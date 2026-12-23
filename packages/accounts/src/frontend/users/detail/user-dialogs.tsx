@@ -2,7 +2,7 @@ import { groupDisplayName } from "@k2b/cloud/shared";
 import { isComposingKey } from "@k2b/stdlib/browser";
 import { mutation } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
-import { Button, DateInput, Dialog, Facts, Field, Input, Lookup, type LookupLoad, Notice, Text } from "@k2b/ui/v2";
+import { Button, DateInput, Dialog, Facts, Field, Input, type LookupLoad, Notice, Select, Text } from "@k2b/ui/v2";
 import { createSignal, For, onCleanup, Show } from "solid-js";
 import { z } from "zod";
 import type { User } from "@/contracts";
@@ -48,6 +48,7 @@ export function EditUserDialog(props: { user: User; localEmailOptional: boolean;
         title: t().removeEmailQuestion({ email: props.user.mail }),
         description: t().removeEmailDescription({ name: props.user.displayName || props.user.uid }),
         confirm: t().removeEmail,
+        danger: true,
         cancel: t().cancel,
       });
       if (!agreed) return;
@@ -366,7 +367,15 @@ export function AddToGroupsDialog(props: { user: Pick<User, "id" | "provider">; 
         hint={r().addToGroupsHint}
         error={tried() && chosen().length === 0 ? r().chooseGroup : undefined}
       >
-        <Lookup label={r().groupsLookup} value={chosen()} onChange={setChosen} load={load} />
+        <Select
+          multiple
+          placeholder={r().findGroup}
+          noResults={r().noGroupFound}
+          value={chosen()}
+          onChange={setChosen}
+          load={load}
+          disabled={busy()}
+        />
       </Field>
       <Show when={error()}>
         {(message) => (

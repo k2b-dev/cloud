@@ -181,9 +181,9 @@ export function VariantDialog(props: {
       foot={
         <>
           <Show when={props.variant && !isStandard()}>
-            {/* k2b-ui gap: a destructive deed in a dialog's foot is no red text button yet; the delete dialog asks first */}
             <Button
               variant="text"
+              danger
               icon="trash"
               disabled={saving()}
               onClick={() => {

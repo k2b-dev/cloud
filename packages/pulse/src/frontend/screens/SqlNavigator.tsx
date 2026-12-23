@@ -1,4 +1,4 @@
-import { Band, Bar, closeSide, Dialog, Digest, Empty, Input, List, Pane, Row, Tabs, Text, useLocale } from "@k2b/ui/v2";
+import { Band, Bar, closeSide, Dialog, Digest, Empty, Illustration, Input, List, Pane, Row, Tabs, Text, useLocale } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, Show } from "solid-js";
 import { usePulseMessages } from "../use-messages";
 import type { SqlConsoleController } from "../workspace/sql-console-controller";
@@ -96,7 +96,7 @@ export function SqlNavigator(props: {
       <Show
         when={!history()}
         fallback={
-          <Show when={entries().length} fallback={<Empty icon="history" text={t().sqlHistoryEmpty} />}>
+          <Show when={entries().length} fallback={<Empty illustration={<Illustration name="welcome" />} text={t().sqlHistoryEmpty} />}>
             <Digest timeline label={words().historyTitle} activity={entries()} />
             <Band>
               <Text muted type="meta">
@@ -121,7 +121,7 @@ export function SqlNavigator(props: {
             }}
           />
         </Band>
-        <Show when={matches().length} fallback={<Empty icon="search" text={t().sqlNoMatches} />}>
+        <Show when={matches().length} fallback={<Empty illustration={<Illustration name="search" />} text={t().sqlNoMatches} />}>
           <List label={t().sqlCatalog} onExpandedChange={expand}>
             <For each={matches()}>
               {(table) => {

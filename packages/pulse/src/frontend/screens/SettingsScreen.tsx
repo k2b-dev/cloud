@@ -15,6 +15,7 @@ import {
   Empty,
   Facts,
   Failed,
+  Illustration,
   Input,
   List,
   Nav,
@@ -163,7 +164,7 @@ export default function SettingsScreen(props: SettingsScreenProps) {
                 tone="bad"
                 icon="alert-circle"
                 title={t().pulseDataRefreshFailed}
-                actions={[{ label: words().reload, icon: "refresh", onClick: () => void refreshBase().catch(() => undefined) }]}
+                actions={[{ label: words().retry, icon: "refresh", onClick: () => void refreshBase().catch(() => undefined) }]}
               >
                 {t().refreshBeforeChanges}
               </Notice>
@@ -500,7 +501,7 @@ function Members(props: { base: PulseBase; canAdmin: boolean; initial: AccessEnt
     if (wrote && !owner.signal.aborted) await Promise.all([load(), props.refreshBase().catch(() => undefined)]);
   };
   return (
-    <Show when={props.canAdmin} fallback={<Empty icon="users" text={t().accessDescription} />}>
+    <Show when={props.canAdmin} fallback={<Empty illustration={<Illustration name="lock" />} text={t().accessAdminsOnly} />}>
       <Section
         icon="users"
         title={t().peopleAndGroups}

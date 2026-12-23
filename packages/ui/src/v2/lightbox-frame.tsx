@@ -38,6 +38,7 @@ import {
   ZOOM_STEP,
 } from "./lightbox-zoom";
 import { Menu, type MenuEntry } from "./menu";
+import { tipText } from "./tips";
 
 /*
  * The frame of the v2 Lightbox, loaded by its shell (lightbox.tsx) when one opens. Pictures, video, audio, content and
@@ -891,7 +892,7 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
             class="k2-lightbox-edge"
             data-direction="previous"
             aria-label={t().previous}
-            title={props.items[(index() + props.items.length - 1) % props.items.length]?.name}
+            data-k2-tip={tipText(props.items[(index() + props.items.length - 1) % props.items.length]?.name)}
             onClick={() => step(-1)}
           >
             <Icon name="chevron-left" />
@@ -908,7 +909,7 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
                     class="k2-lightbox-thumb"
                     data-picture={look().icon === "photo" ? "" : undefined}
                     aria-label={current() ? `${entry().name}, ${t().current}` : entry().name}
-                    title={entry().name}
+                    data-k2-tip={tipText(entry().name)}
                     aria-current={current() ? "true" : undefined}
                     tabIndex={position === pointer() ? 0 : -1}
                     onClick={() => {
@@ -932,7 +933,7 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
             class="k2-lightbox-edge"
             data-direction="next"
             aria-label={t().next}
-            title={props.items[(index() + 1) % props.items.length]?.name}
+            data-k2-tip={tipText(props.items[(index() + 1) % props.items.length]?.name)}
             onClick={() => step(1)}
           >
             <Icon name="chevron-right" />

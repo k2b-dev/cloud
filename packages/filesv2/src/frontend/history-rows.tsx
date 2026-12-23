@@ -1,6 +1,6 @@
 import { query } from "@k2b/stdlib/solid";
 import { prompts, toast, useLocale } from "@k2b/ui";
-import { Button, Digest, Failed, Loading, VisuallyHidden } from "@k2b/ui/v2";
+import { Button, Chip, Digest, Failed, Loading, VisuallyHidden } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, Show } from "solid-js";
 import type { ActivityEntry, ShareAccessPeriod } from "../activity-contracts";
 import type { MarkedEntry, ShareView } from "../contracts";
@@ -206,7 +206,7 @@ export function HistoryRow(props: HistoryRowProps) {
         text: <Sentence parts={parts()} compact={compact()} onNavigate={props.env.onNavigate} />,
         at: at()?.iso,
         time: at()?.text ?? "",
-        place: via()?.text,
+        tag: <Show when={via()}>{(source) => <Chip yours>{source().text}</Chip>}</Show>,
         count: members().length || undefined,
         get open() {
           return props.expanded;
@@ -352,7 +352,7 @@ export function HistoryRunRow(props: HistoryRunRowProps) {
         actor: actor() ? plain(actorParts(actor()!, h())) : undefined,
         text: <Sentence parts={runSentence(props.rows, h(), props.env, locale())} compact />,
         count: props.rows.length,
-        place: via() ?? undefined,
+        tag: <Show when={via()}>{(source) => <Chip yours>{source()}</Chip>}</Show>,
         at: lead().time,
         time: formatTime(lead().time, locale(), props.env),
         get open() {

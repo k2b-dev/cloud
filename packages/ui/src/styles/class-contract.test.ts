@@ -236,7 +236,7 @@ const styledV2Classes = classesIn("v2.css");
 const styledElementClasses = classesIn("elements.css");
 // Placeholder shares its illustration and inline action with v2. Both entry points must style every part.
 const sharedSources = new Set(
-  ["illustration.tsx", "motif-frame.tsx", "state-drawings.ts", "state-action.tsx"].map((file) =>
+  ["illustration.tsx", "motif-frame.tsx", "state-drawings.ts", "state-action.tsx", "state-sentence.tsx"].map((file) =>
     resolve(packageRoot, "src/internal", file),
   ),
 );

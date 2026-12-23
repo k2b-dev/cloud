@@ -203,6 +203,7 @@ export function useNotebookSidebar(props: NotebookSidebarProps) {
     const favoriteItem: DropdownItem = {
       icon: favorite ? "ti ti-star-off" : "ti ti-star",
       label: favorite ? t().removeFavorite : t().addFavorite,
+      variant: undefined, // not red: the same entry marks it again
       action: () => void favorites.toggleFavorite(node),
     };
     const cloudIdItems = cloudId.section({ type: "notebooks.note", id: node.id });
@@ -554,6 +555,7 @@ export function useNotebookSidebar(props: NotebookSidebarProps) {
     treeSortOptions,
     changeTreeSort,
     canWrite,
+    canDeleteNotes: () => canWrite && canDeleteOrLockNotes(),
     orderable,
     attachmentsHref,
     notesHref,

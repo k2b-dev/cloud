@@ -2630,6 +2630,7 @@ export default function MailComposer(props: {
                   {
                     label: quoteSource() ? r().removeQuote : r().attachQuote,
                     icon: "ti ti-quote",
+                    variant: undefined, // not red: the same entry puts the quote back
                     disabled: !editable(),
                     action: toggleQuote,
                   },
@@ -2967,6 +2968,7 @@ export default function MailComposer(props: {
                   data-mail-save-status={saveStatus()}
                   role="status"
                   aria-live="polite"
+                  title={boxStatus()?.text}
                 >
                   <Show when={boxStatus()}>
                     {(current) => (
@@ -3341,6 +3343,7 @@ export default function MailComposer(props: {
               data-mail-save-status={saveStatus()}
               role="status"
               aria-live="polite"
+              title={boxStatus()?.text}
             >
               <Show when={boxStatus()}>
                 {(current) => (

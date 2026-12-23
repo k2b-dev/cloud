@@ -26,6 +26,7 @@ import { Icon } from "./icon";
 import { alignTo } from "./menu";
 import { usePhone } from "./phone";
 import { safeProps } from "./safe-props";
+import { tipText } from "./tips";
 
 export type IconInputProps = {
   /** The chosen class, such as "ti ti-book", or the exact value of a custom option. */
@@ -218,7 +219,7 @@ export const IconInput = (incoming: IconInputProps) => {
               }
             }}
           />
-          <picker.Close class="k2-btn" data-variant="ghost" data-icon-only="" aria-label={words().close} title={words().close}>
+          <picker.Close class="k2-btn" data-variant="ghost" data-icon-only="" aria-label={words().close} data-k2-tip={tipText()}>
             <Icon name="x" />
           </picker.Close>
         </div>
@@ -279,7 +280,7 @@ export const IconInput = (incoming: IconInputProps) => {
                           type="button"
                           role="gridcell"
                           aria-selected={value() === option.value}
-                          title={option.label}
+                          data-k2-tip={tipText(option.label)}
                           tabIndex={active() === index() ? 0 : -1}
                           onFocus={() => setActive(index())}
                           onClick={() => choose(option.value)}

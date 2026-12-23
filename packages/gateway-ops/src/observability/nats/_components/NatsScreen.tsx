@@ -7,6 +7,7 @@ import {
   Bar,
   Button,
   Chip,
+  Empty,
   Facts,
   Failed,
   FilterBar,
@@ -160,7 +161,7 @@ export default function NatsScreen(props: NatsScreenProps) {
       head={
         <Bar
           start={<InfrastructureTabs current="nats" />}
-          end={<Button variant="ghost" icon="refresh" label={t().refresh} title={t().refresh} href={props.refreshHref} />}
+          end={<Button variant="ghost" icon="refresh" label={t().refresh} href={props.refreshHref} />}
         />
       }
     >
@@ -212,7 +213,7 @@ export default function NatsScreen(props: NatsScreenProps) {
               label={t().cluster}
               rows={props.nodes}
               rowKey={(row) => row.id}
-              empty={{ icon: "server-off", text: t().empty }}
+              empty={{ illustration: <Illustration name="welcome" />, text: t().empty }}
               phone={(row) => ({ lines: [row.name, `${row.version} · ${row.storage}`], marks: worded(row.state) })}
               columns={
                 props.stream
@@ -266,7 +267,7 @@ export default function NatsScreen(props: NatsScreenProps) {
                       text: t().noMatches,
                       inlineAction: { label: t().clearFilters, href: PATH, onNavigate: ({ href }) => swapPage(href, { replace: true }) },
                     }
-                  : { icon: "database-off", text: t().empty }
+                  : { illustration: <Illustration name="welcome" />, text: t().empty }
               }
               phone={(row) => ({
                 lines: [row.name, [row.kind, row.messages, row.storage].join(" · ")],
@@ -384,7 +385,7 @@ function StreamPane(props: {
         )}
       </Show>
       <Section icon="users" title={t().consumers} count={consumers.items().length}>
-        <Show when={consumers.items().length > 0} fallback={<Text muted>{t().empty}</Text>}>
+        <Show when={consumers.items().length > 0} fallback={<Empty quiet text={t().empty} />}>
           <VirtualList
             label={t().consumers}
             items={consumers.items()}

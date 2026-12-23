@@ -165,7 +165,7 @@ beforeAll(async () => {
       #main.book { overflow-y:auto; display:block; }
       #main.book:has(.nb-book) {scrollbar-gutter:stable;}
       @media(max-width:600px) { #navigation { display:none; } }
-    </style></head><body class="k2b-ui" style="margin:0"><div id="layout" class="notebook-book-shell"><nav id="navigation">Notizbuch</nav><main id="main"${book ? ' class="book"' : ""}>${book ? (url.searchParams.has("server") ? `<div class="nb-book"><div class="nb-book-col">${article}</div></div>` : article) : ""}</main></div><script id="note-source" type="text/plain">${note}</script><script type="module" src="/harness.js"></script></body></html>`,
+    </style></head><body class="k2b-ui" style="margin:0"><div id="layout" class="notebook-book-shell"><nav id="navigation">Notizbuch</nav><main id="main"${book ? ' class="book"' : url.searchParams.has("title") ? ' class="nb-note"' : ""}>${book ? (url.searchParams.has("server") ? `<div class="nb-book"><div class="nb-book-col">${article}</div></div>` : article) : ""}</main></div><script id="note-source" type="text/plain">${note}</script><script type="module" src="/harness.js"></script></body></html>`,
         { headers: { "content-type": "text/html; charset=utf-8" } },
       );
     },
@@ -181,12 +181,13 @@ const open = async (
   mode: "write" | "book" | "source",
   width: number,
   dark = false,
-  fixture: { queryRows?: number; queryTruncated?: boolean; lineBreaks?: boolean; pendingImage?: boolean } = {},
+  /** `title`: the first line is the note's title, as the note's page draws it. */
+  fixture: { queryRows?: number; queryTruncated?: boolean; lineBreaks?: boolean; pendingImage?: boolean; title?: boolean } = {},
   engine = browser,
 ) => {
   const page = await engine.newPage({ viewport: { width, height: 800 }, isMobile: width === 390, hasTouch: width === 390 });
   await page.goto(
-    `${server.url}?mode=${mode}${dark ? "&dark" : ""}${fixture.queryRows === undefined ? "" : `&queryRows=${fixture.queryRows}`}${fixture.queryTruncated ? "&queryTruncated" : ""}${fixture.lineBreaks ? "&lineBreaks" : ""}${fixture.pendingImage ? "&pendingImage" : ""}`,
+    `${server.url}?mode=${mode}${dark ? "&dark" : ""}${fixture.queryRows === undefined ? "" : `&queryRows=${fixture.queryRows}`}${fixture.queryTruncated ? "&queryTruncated" : ""}${fixture.lineBreaks ? "&lineBreaks" : ""}${fixture.pendingImage ? "&pendingImage" : ""}${fixture.title ? "&title" : ""}`,
     fixture.pendingImage ? { waitUntil: "domcontentloaded" } : undefined,
   );
   await page.waitForFunction(() => "harness" in window);
@@ -638,7 +639,7 @@ for (const width of [390, 1280]) {
 
 for (const width of [390, 1280])
   test("server Book without scripts matches editor glyph positions at " + width, async () => {
-    const write = await open("write", width);
+    const write = await open("write", width, false, { title: true });
     const book = await browser.newPage({
       viewport: { width, height: 800 },
       javaScriptEnabled: false,

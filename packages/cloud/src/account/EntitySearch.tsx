@@ -125,6 +125,8 @@ const EntitySearch = (props: EntitySearchProps) => {
   const [groups, setGroups] = createSignal<ApiGroup[]>([]);
   const [serviceAccounts, setServiceAccounts] = createSignal<ApiServiceAccount[]>([]);
   const [loading, setLoading] = createSignal(false);
+  const [failed, setFailed] = createSignal(false);
+  const t = () => accessMessages.resolve([locale()]).t;
   const serviceAccountKind = (serviceAccount: ApiServiceAccount) =>
     serviceAccountKindDisplay(serviceAccount.kind, accessMessages.resolve([locale()]).t);
 
@@ -140,6 +142,7 @@ const EntitySearch = (props: EntitySearchProps) => {
   }
 
   const doSearch = async (q: string) => {
+    setFailed(false);
     if (q.length < 2) {
       setUsers([]);
       setGroups([]);
@@ -207,7 +210,9 @@ const EntitySearch = (props: EntitySearchProps) => {
         setServiceAccounts(
           items.filter((item) => item.kind === "service_account" && item.serviceAccount).map((item) => item.serviceAccount!),
         );
-      }
+      } else setFailed(true);
+    } catch {
+      setFailed(true);
     } finally {
       setLoading(false);
     }
@@ -231,7 +236,12 @@ const EntitySearch = (props: EntitySearchProps) => {
 
   return (
     <div class="flex flex-col gap-3">
-      <TextInput icon="ti ti-search" placeholder={props.placeholder ?? "Search..."} value={() => search()} onValueChange={handleInput} />
+      <TextInput
+        icon="ti ti-search"
+        placeholder={props.placeholder ?? t().principalSearch}
+        value={() => search()}
+        onValueChange={handleInput}
+      />
 
       <ScrollArea class={`${resultsHeightClass()} `}>
         <Show when={loading()}>
@@ -240,7 +250,16 @@ const EntitySearch = (props: EntitySearchProps) => {
           </div>
         </Show>
 
-        <Show when={!loading() && hasAnyResults()}>
+        <Show when={!loading() && failed()}>
+          <p class="py-8 text-center text-xs text-dimmed" role="status">
+            {t().principalSearchFailed}{" "}
+            <Button variant="text" size="xs" onClick={() => void doSearch(search())}>
+              {t().retry}
+            </Button>
+          </p>
+        </Show>
+
+        <Show when={!loading() && !failed() && hasAnyResults()}>
           <div class="flex flex-col gap-1">
             {/* Synthetic principals — always available when their flag
                 is on, irrespective of the search query. */}
@@ -336,18 +355,12 @@ const EntitySearch = (props: EntitySearchProps) => {
           </div>
         </Show>
 
-        <Show when={!loading() && !hasAnyResults() && search().length >= 2}>
-          <p class="flex items-center justify-center gap-1.5 py-8 text-xs text-dimmed">
-            <i class="ti ti-search-off text-sm" />
-            No results found
-          </p>
+        <Show when={!loading() && !failed() && !hasAnyResults() && search().length >= 2}>
+          <p class="py-8 text-center text-xs text-dimmed">{t().noPrincipalFound}</p>
         </Show>
 
-        <Show when={!loading() && !hasAnyResults() && search().length < 2}>
-          <p class="flex items-center justify-center gap-1.5 py-8 text-xs text-dimmed">
-            <i class="ti ti-search text-sm" />
-            Type at least 2 characters
-          </p>
+        <Show when={!loading() && !failed() && !hasAnyResults() && search().length < 2}>
+          <p class="py-8 text-center text-xs text-dimmed">{t().typeTwoCharacters}</p>
         </Show>
       </ScrollArea>
     </div>

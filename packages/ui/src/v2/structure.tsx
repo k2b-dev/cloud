@@ -7,6 +7,7 @@ import { custom, Icon } from "./marks";
 import { noMemo } from "./no-memo";
 import { safeProps } from "./safe-props";
 import { SectionLevel } from "./section-level";
+import { tipText } from "./tips";
 import type { Action, TwoActions } from "./types";
 
 // An action of a head is the same `Action` as anywhere: `ActionButton` gives it its menu (`items`), its progress
@@ -169,7 +170,7 @@ export const Section = (incoming: SectionProps) => {
                 data-icon-only=""
                 data-fold=""
                 aria-label={props.title}
-                title={props.title}
+                data-k2-tip={tipText()}
               >
                 <Icon name="chevron-down" />
               </fold.Trigger>
@@ -287,7 +288,7 @@ export const Group = (props: GroupProps) => {
                 data-icon-only=""
                 data-fold=""
                 aria-label={props.title}
-                title={props.title}
+                data-k2-tip={tipText()}
               >
                 <Icon name="chevron-down" />
               </fold.Trigger>

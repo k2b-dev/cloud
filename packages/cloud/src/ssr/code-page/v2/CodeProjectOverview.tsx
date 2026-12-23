@@ -1,4 +1,5 @@
-import { Seam, useToast, VirtualTableBody, VisuallyHidden } from "@k2b/ui/v2";
+import { refreshCurrentPath } from "@k2b/ssr/nav";
+import { Empty, Failed, Seam, useToast, VirtualTableBody, VisuallyHidden } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, type JSX, Show } from "solid-js";
 import { missingCodeChat } from "../CodeChatBinding";
 import type { CodeLive } from "../CodeLiveStrip";
@@ -290,8 +291,8 @@ export function CodeProjectOverview(props: {
               <span aria-hidden="true">›</span>
             </a>
           </h2>
-          <Show when={props.state.runs} fallback={<p class="cp-muted">{t().runsLoadFailed}</p>}>
-            <Show when={recent().length > 0} fallback={<p class="cp-muted">{v().noRuns}</p>}>
+          <Show when={props.state.runs} fallback={<Failed quiet text={t().runsLoadFailed} onRetry={() => void refreshCurrentPath()} />}>
+            <Show when={recent().length > 0} fallback={<Empty quiet text={v().noRuns} />}>
               <ul class="cp-inl">
                 <For each={recent()}>
                   {(run) => {

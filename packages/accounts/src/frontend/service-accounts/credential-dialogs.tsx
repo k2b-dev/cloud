@@ -82,7 +82,7 @@ export function KeyDialog(props: {
                   </Button>
                 )}
               </Show>
-              <Button icon="key-off" onClick={() => props.revoke(entry())}>
+              <Button danger icon="key-off" onClick={() => props.revoke(entry())}>
                 {t().revoke}
               </Button>
             </Show>
@@ -118,6 +118,7 @@ export const confirmRevoke = async (t: AccountsMessages, words: ApiKeyMessages, 
     title: words.revokeTitle({ name: entry.name }),
     description: words.revokeConsequence,
     confirm: t.revoke,
+    danger: true,
     cancel: t.cancel,
   });
 
@@ -217,7 +218,7 @@ export function ReplaceKeyDialog(props: {
           <Button onClick={() => props.close(true)} disabled={revocation.loading()}>
             {t().replaceKeyLater}
           </Button>
-          <Button variant="primary" icon="key-off" mutation={revocation} failed={false} action={() => void revokeOld()}>
+          <Button variant="primary" danger icon="key-off" mutation={revocation} failed={false} action={() => void revokeOld()}>
             {t().replaceKeyRevokeOld}
           </Button>
         </Show>

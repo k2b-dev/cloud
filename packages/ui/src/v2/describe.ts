@@ -213,15 +213,19 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
     if (name === "Toast") return `Toast ${quote(element.textContent)}`;
     if (name === "Input" || name === "Select" || name === "DateInput" || name === "TimeInput") {
       const control = element.querySelector("input, textarea, select");
+      // A searching select holds its value in its text input, or in its chips.
+      const search = name === "Select" && element.hasAttribute("data-search-select");
+      const chips = search ? [...element.querySelectorAll(":scope > .k2-chip")].map((chip) => clip(chip.textContent ?? "", 24)) : [];
       // A select without a choice shows its placeholder in the value's place, marked `data-placeholder`.
-      const shownValue = element.querySelector(".k2-input-value");
-      const value =
-        name === "Select"
-          ? shownValue?.hasAttribute("data-placeholder")
-            ? ""
-            : shownValue?.textContent
+      const shownValue = name === "Select" && !search ? element.querySelector(".k2-input-value") : null;
+      const value = shownValue
+        ? shownValue.hasAttribute("data-placeholder")
+          ? ""
+          : shownValue.textContent
+        : chips.length
+          ? chips.join(", ")
           : ((control as HTMLInputElement | null)?.value ?? control?.getAttribute("value"));
-      const placeholder = name === "Select" ? shownValue?.textContent : control?.getAttribute("placeholder");
+      const placeholder = shownValue ? shownValue.textContent : control?.getAttribute("placeholder");
       return `${name}${value ? ` ${quote(value, 40)}` : placeholder ? ` placeholder ${quote(placeholder, 40)}` : " empty"}${element.hasAttribute("data-invalid") ? " invalid" : ""}${element.hasAttribute("data-disabled") ? " disabled" : ""}`;
     }
     if (name === "Kbd") {
@@ -422,7 +426,7 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
       }
       case "Board": {
         const tiles = element.querySelectorAll("[data-k2-part='Board.Tile']").length;
-        const empty = element.querySelector(".k2-board-empty-title")?.textContent;
+        const empty = element.querySelector(".k2-board-empty .k2-state-title")?.textContent;
         return `Board ${quote(label)}${element.hasAttribute("data-arranged") ? " arranged" : ""}: ${tiles ? `${tiles} tiles` : `empty ${quote(empty)}`}`;
       }
       case "Board.Tile": {
@@ -782,7 +786,7 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
       if (
         clips &&
         control.matches(".k2-pane-back > .k2-btn") &&
-        control.getAttribute("title") === label.textContent &&
+        control.getAttribute("data-k2-tip") === label.textContent &&
         labelStyle.textOverflow === "ellipsis" &&
         labelStyle.whiteSpace.startsWith("nowrap") &&
         // Only a compact record head deliberately leaves the arrow alone.

@@ -958,6 +958,49 @@ describe("global search v2 (mockup port)", () => {
     }
   }, 30_000);
 
+  test("nothing found and a failed search each have one state in the middle of the dialog, without a seam and a preview", async () => {
+    const { page, close } = await open(desktop, "q=zwetschgenkuchen");
+    try {
+      const state = port(page).locator(".gs-list .k2-state");
+      const drawn = () =>
+        state.evaluate((element) => {
+          const dialog = element.closest("[data-port]")!;
+          const box = dialog.getBoundingClientRect();
+          const motif = element.querySelector(".k2-ill")!.getBoundingClientRect();
+          return {
+            motif: element.querySelector(".k2-ill")!.getAttribute("data-name"),
+            centred: Math.abs(motif.left + motif.width / 2 - (box.left + box.width / 2)) <= 1,
+            beside: dialog.querySelectorAll('.gs-pv, .gs-body [role="separator"]').length,
+          };
+        });
+      await state.getByText("Keine Treffer für „zwetschgenkuchen“.").waitFor();
+      await settled(page);
+      expect(await drawn()).toEqual({ motif: "search", centred: true, beside: 0 });
+      await shoot(page, "nothing-found-1440");
+
+      await page.route("**/api/search?*", (route) => route.fulfill({ status: 503, json: {} }), { times: 1 });
+      await port(page).locator('input[role="combobox"]').fill("zwetschge");
+      await state.getByText("Die Suche ist gerade nicht erreichbar.").waitFor();
+      await settled(page);
+      expect(await drawn()).toEqual({ motif: "error", centred: true, beside: 0 });
+      await shoot(page, "failed-1440");
+      await state.getByRole("button", { name: "Erneut versuchen" }).click();
+      await state.getByText("Keine Treffer für „zwetschge“.").waitFor();
+
+      // an action nobody has stands alone too, and a hit brings the preview back
+      await port(page).locator('input[role="combobox"]').fill(">zwetschge");
+      await state.getByText("Keine passende Aktion.").waitFor();
+      await settled(page);
+      expect(await drawn()).toEqual({ motif: "search", centred: true, beside: 0 });
+      await port(page).locator('input[role="combobox"]').fill("rechnung 2026-118");
+      await waitForRows(page, 6);
+      await port(page).locator(".gs-pv").waitFor();
+      expect(await port(page).locator('.gs-body [role="separator"]').count()).toBe(1);
+    } finally {
+      await close();
+    }
+  }, 30_000);
+
   test("on the phone the dialog fills the screen and the preview is a second step that Esc and Back leave", async () => {
     const { page, close } = await open(phone, "q=rechnung%202026-118");
     try {

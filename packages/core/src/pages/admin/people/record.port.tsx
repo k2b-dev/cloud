@@ -104,9 +104,9 @@ export const Pairs = (props: {
   </dl>
 );
 
-/** A quiet sentence where a section has no lines. */
-export const None = (props: { children: JSX.Element }) => (
-  <p class="pl-none" data-port="">
+/** What stands under a section's lines, such as how many more there are. */
+export const More = (props: { children: JSX.Element }) => (
+  <p class="pl-more" data-port="">
     {props.children}
   </p>
 );

@@ -68,7 +68,7 @@ const withPage = async (
       await page.keyboard.press("Enter");
       await width(page, 56);
       // its hints are there with it
-      await page.locator(".k2-nav-primary > .k2-btn:not([title])").first().waitFor({ state: "attached" });
+      await page.locator(".k2-tip").first().waitFor({ state: "attached" });
     }
     await settled(page);
     await run(page);
@@ -79,7 +79,7 @@ const withPage = async (
 };
 
 /** The hint beside a symbol. */
-const hint = (page: Page) => page.locator(".k2-tip");
+const hint = (page: Page) => page.locator(".k2-tip:not([hidden])");
 
 test("the rail: 44 px cells in a column of 56 px, the app's mark, then the main action, the search, the places and the foot", async () => {
   await withPage(async (page) => {
@@ -166,11 +166,11 @@ test("a symbol shows its name and count beside it, under the pointer and with th
     await hint(page).waitFor({ state: "visible" });
     await page.keyboard.press("Escape");
     await hint(page).waitFor({ state: "hidden" });
-    // opened again, the sidebar says its names itself, and its symbols name themselves as before
+    // opened again, the sidebar says its names itself, and its symbols name themselves in the page's shared tip
     await page.locator(SEAM).focus();
     await page.keyboard.press("Enter");
     await width(page, 248);
-    await page.locator('.k2-nav-primary > .k2-btn[title="Im Auftrag suchen"]').waitFor({ state: "attached" });
+    await page.locator('.k2-nav-primary > .k2-btn[data-k2-tip][aria-label="Im Auftrag suchen"]').waitFor({ state: "attached" });
     await messages.hover();
     await settled(page);
     await hint(page).waitFor({ state: "hidden" });
@@ -278,18 +278,19 @@ test("a symbol that gets another name shows only its hint, and the open sidebar 
     expect(await fold.getAttribute("title")).toBeNull();
     await page.keyboard.press("Control+Alt+KeyS");
     await width(page, 248);
-    await page.locator('.k2-nav-rail > .k2-btn[title="Ausgang"]').waitFor({ state: "attached" });
+    await page.locator('.k2-nav-rail > .k2-btn[aria-label="Ausgang"]').waitFor({ state: "attached" });
     // renamed and opened in one task: the latest name counts as well
     await page.keyboard.press("Control+Alt+KeyS");
     await width(page, 56);
-    await page.locator(".k2-nav-rail > .k2-btn:not([title])").first().waitFor({ state: "attached" });
+    await settled(page);
     await page.evaluate(() => {
       window.__railRename?.("Rechnungen");
       document.dispatchEvent(new KeyboardEvent("keydown", { code: "KeyS", ctrlKey: true, altKey: true, bubbles: true, cancelable: true }));
     });
     await width(page, 248);
     await settled(page);
-    expect(await fold.getAttribute("title")).toBe("Rechnungen");
+    expect(await fold.getAttribute("aria-label")).toBe("Rechnungen");
+    expect(await fold.getAttribute("title")).toBeNull();
   });
 });
 

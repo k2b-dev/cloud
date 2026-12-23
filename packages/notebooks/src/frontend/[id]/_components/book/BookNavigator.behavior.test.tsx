@@ -96,7 +96,7 @@ describe("Book navigation tree", () => {
       dom.root.querySelector("#navigator")!,
     );
     const disposeController = render(
-      () => createComponent(BookController, { notebookId: "book01", initial }),
+      () => createComponent(BookController, { notebookId: "book01", initial, timeZone: "UTC" }),
       dom.root.querySelector("#controller")!,
     );
     const item = (id: string) => dom.root.querySelector<HTMLElement>(`[data-k2b-nav-tree-id="${id}"]`)!;
@@ -412,7 +412,7 @@ describe("Book navigation tree", () => {
       // Guide is the first chapter of two; its way on is its first sub-page, though its branch stays folded
       expect(places.at(-1)).toEqual({
         selectedNoteId: "note01",
-        pager: { chapter: 1, chapters: 2, previous: null, next: { id: "note02", title: "Setup" } },
+        pager: { previous: null, next: { id: "note02", title: "Setup" } },
       });
       expect(app.expanded("note01")).toBe("false");
     } finally {

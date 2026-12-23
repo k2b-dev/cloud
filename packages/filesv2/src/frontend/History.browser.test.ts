@@ -957,7 +957,8 @@ test("a bulk API job reads as one line per change, opens by keyboard in place, a
     expect(await header.locator(".k2-row-l1").innerText()).toBe(
       "12 Dateien umbenannt und verschoben nach Team Vertrieb › Buchhaltung › Belege › 2026",
     );
-    expect(await header.locator(".k2-event-time").innerText()).toMatch(/^Jonas Berger · \d{2}:\d{2} · API$/);
+    expect(await header.locator(".k2-event-time").innerText()).toMatch(/^Jonas Berger · \d{2}:\d{2}$/);
+    expect(await header.locator(".k2-chip").innerText()).toBe("API");
     expect((await header.locator("time").innerText()).trim()).toMatch(/^\d{2}:\d{2}$/);
     expect(await toggle.getAttribute("aria-expanded")).toBe("false");
     expect(await header.locator(".k2-event-cue").innerText()).toBe("12");
@@ -970,13 +971,13 @@ test("a bulk API job reads as one line per change, opens by keyboard in place, a
             const meta = row.querySelector(".k2-event-time")!.getBoundingClientRect();
             return {
               height: row.getBoundingClientRect().height,
-              inset: Math.round(meta.left - title.left),
+              beside: meta.left >= title.right,
               mark: row.querySelector(".k2-row-lead")!.getBoundingClientRect().width,
             };
           }),
       );
     const collapsed = await lines();
-    // The actor and time share the leading edge of the title for both single changes and runs.
+    // Every entry is one line with the actor and the time at its end, for both single changes and runs.
     expect(collapsed).toHaveLength(3);
     const markers = await tab.locator(".filesv2-history-rows > .k2-event").evaluateAll((events) =>
       events.map((event) => {
@@ -985,7 +986,7 @@ test("a bulk API job reads as one line per change, opens by keyboard in place, a
       }),
     );
     expect(markers).toEqual(["1px", "1px", null]);
-    expect(collapsed).toEqual(Array(3).fill({ height: 52, inset: 0, mark: 17 }));
+    expect(collapsed).toEqual(Array(3).fill({ height: 42, beside: true, mark: 17 }));
     const vanished = tab.locator(".filesv2-history-rows .k2-event").filter({ hasText: "Angebot-alt.pdf" });
     expect(await vanished.innerText()).toContain("Angebot-alt.pdf (nicht mehr verfügbar)");
     expect(await vanished.locator("a").count()).toBe(0);
@@ -1001,7 +1002,7 @@ test("a bulk API job reads as one line per change, opens by keyboard in place, a
     expect(await toggle.boundingBox()).toEqual(box);
     const expanded = await lines();
     expect(expanded).toHaveLength(15);
-    expect(expanded).toEqual(Array(15).fill({ height: 52, inset: 0, mark: 17 }));
+    expect(expanded).toEqual(Array(15).fill({ height: 42, beside: true, mark: 17 }));
     // A moved-away result keeps its name plain; every other row leads to its file.
     const rows = tab.locator(".filesv2-history-rows .k2-event-detail .k2-event");
     // The run line names the actor and the destination; its lines name only the new and the old name.

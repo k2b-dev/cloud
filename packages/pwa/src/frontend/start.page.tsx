@@ -4,7 +4,7 @@ import { type AuthContext, getLocale, getUserBackedActor } from "@k2b/cloud/serv
 import { appIconVersion } from "@k2b/cloud/services/branding/app-icon-source";
 import { publicCloudOrigin } from "@k2b/cloud/shared";
 import { getDisplayRuntimeContext, PwaLayout, visiblePwaParts } from "@k2b/cloud/ssr";
-import { IconButtonLink, installationPlatform, Placeholder } from "@k2b/ui";
+import { IconButtonLink, Illustration, installationPlatform, Placeholder } from "@k2b/ui";
 import { deleteCookie, getCookie } from "hono/cookie";
 import { ssr } from "../config";
 import { shellMessages } from "../messages";
@@ -62,7 +62,7 @@ export default ssr<AuthContext>(async (c) => {
           {parts.length > 0 ? (
             <StartParts parts={starts} label={t.apps} endpoints={endpoints} />
           ) : (
-            <Placeholder icon="ti ti-apps" title={t.noApps} description={t.noAppsDescription} />
+            <Placeholder illustration={<Illustration name="welcome" />} title={t.noApps} description={t.noAppsDescription} />
           )}
         </div>
         <PairingNotice name={user.displayName || user.uid} />
@@ -74,7 +74,12 @@ export default ssr<AuthContext>(async (c) => {
   if (state === "blocked") {
     return () => (
       <PwaLayout c={c} title={cloud}>
-        <Placeholder icon="ti ti-lock" title={t.blocked} description={t.blockedDetail} action={<SignOut cloud={cloud} />} />
+        <Placeholder
+          illustration={<Illustration name="lock" />}
+          title={t.blocked}
+          description={t.blockedDetail}
+          action={<SignOut cloud={cloud} />}
+        />
         <PairingNotice />
       </PwaLayout>
     );
@@ -83,7 +88,7 @@ export default ssr<AuthContext>(async (c) => {
   if (state === "unavailable" || (!isWelcomeState(state) && c.req.query("pwa_launch") !== undefined)) {
     return () => (
       <PwaLayout c={c} title={cloud}>
-        <Placeholder icon="ti ti-cloud-off" title={t.unreachable({ cloud })} action={<Unavailable />} />
+        <Placeholder illustration={<Illustration name="offline" />} title={t.unreachable({ cloud })} action={<Unavailable />} />
         <PairingNotice />
       </PwaLayout>
     );

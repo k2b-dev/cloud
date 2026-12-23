@@ -1,5 +1,18 @@
 import { dates } from "@k2b/stdlib";
-import { Avatar, Button, Canvas, Digest, Icon, Menu, type MenuEntry, Pane, type Person, useLocale, VirtualTableBody } from "@k2b/ui/v2";
+import {
+  Avatar,
+  Canvas,
+  Digest,
+  Empty,
+  Icon,
+  Illustration,
+  Menu,
+  type MenuEntry,
+  Pane,
+  type Person,
+  useLocale,
+  VirtualTableBody,
+} from "@k2b/ui/v2";
 import { createMemo, For, Show } from "solid-js";
 import { v2Paths } from "../paths";
 import { recordChangeTitle } from "../record-change-title";
@@ -158,27 +171,23 @@ export default function BaseHomePane(props: BaseHomePaneProps) {
       </Canvas>
       <Pane.Split>
         <Pane label={t().tables}>
-          <Canvas label={t().tables}>
-            <div class="bh-home" data-port="">
-              <div class="bh-list">
-                <Show
-                  when={props.base.tables.length > 0}
-                  fallback={
-                    // a new base: what a table is for, and the one way to make it
-                    <div class="bh-empty">
-                      <span class="bh-mark bh-m40">
-                        <Icon name="table-plus" />
-                      </span>
-                      <h2>{t().noTableYet}</h2>
-                      <p>{t().noTableText}</p>
-                      <Show when={props.base.permission === "admin"}>
-                        <Button variant="primary" icon="plus" onClick={props.onFirstTable}>
-                          {t().table}
-                        </Button>
-                      </Show>
-                    </div>
-                  }
-                >
+          <Show
+            when={props.base.tables.length > 0}
+            fallback={
+              // a new base: the one way to make its first table
+              <Empty
+                fill
+                illustration={<Illustration name="welcome" />}
+                text={t().noTableYet}
+                inlineAction={
+                  props.base.permission === "admin" ? { label: t().createFirstTable, onClick: () => props.onFirstTable() } : undefined
+                }
+              />
+            }
+          >
+            <Canvas label={t().tables}>
+              <div class="bh-home" data-port="">
+                <div class="bh-list">
                   <table role="table" aria-label={t().tables} aria-rowcount={rows().length + 1}>
                     <thead>
                       <tr>
@@ -245,10 +254,10 @@ export default function BaseHomePane(props: BaseHomePaneProps) {
                       }}
                     />
                   </table>
-                </Show>
+                </div>
               </div>
-            </div>
-          </Canvas>
+            </Canvas>
+          </Show>
         </Pane>
         {/* A shared table name belongs in the heading. A mixed history keeps the table with each change. */}
         <Show when={props.base.activity.length > 0}>

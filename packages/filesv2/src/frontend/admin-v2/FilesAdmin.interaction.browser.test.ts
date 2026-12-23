@@ -304,7 +304,7 @@ test.each([1440, 390])(
       expect(await notice.textContent()).toContain("Die Versionen konnten nicht geladen werden.");
       const version = dialog.getByRole("listitem").filter({ hasText: "Alte Fassung" });
       expect(await version.locator("time").count()).toBe(1);
-      expect(await version.locator(".k2-event-time").innerText()).toContain("Kommentar von Mira · ");
+      expect(await version.locator(".k2-event-time").textContent()).toContain("Kommentar von Mira · ");
       expect(await version.locator("[data-k2-part=Avatar]").count()).toBe(0);
       expect(await version.evaluate((node) => node.scrollWidth - node.clientWidth)).toBe(0);
       const strip = await notice.elementHandle();
@@ -340,6 +340,14 @@ test.each([1440, 390])(
   async (width) => {
     const page = await open("aktivitaet-lang");
     const gate = responseGate();
+    // Entries that were not drawn yet can be taller than their estimate, most of all right after the width changed. The
+    // end moves on then, so this scrolls on to it as a person does.
+    const scrollOn = (until: string) =>
+      page.waitForFunction((until) => {
+        const port = document.querySelector(".fa")!;
+        port.scrollTop = port.scrollHeight;
+        return document.querySelector(until) !== null;
+      }, until);
     try {
       await page.setViewportSize({ width, height: 900 });
       const cursors: (string | null)[] = [];
@@ -363,10 +371,8 @@ test.each([1440, 390])(
       expect(await drawn.count()).toBeGreaterThan(0);
       expect(await drawn.count()).toBeLessThan(100);
       expect(cursors).toEqual([]);
-      await page.locator(".fa").evaluate((port) => {
-        port.scrollTop = port.scrollHeight;
-      });
       const notice = page.locator('.fa-events [data-k2-part="Failed"]');
+      await scrollOn('.fa-events [data-k2-part="Failed"]');
       await notice.waitFor();
       await settled(page);
       const row = await page.locator(".fa-events [data-virtual-key]").last().elementHandle();
@@ -388,10 +394,7 @@ test.each([1440, 390])(
       expect(cursors).toEqual(["older", "older"]);
       // The retry overlaps one event. The list includes one day and 150 unique entries.
       expect(await drawn.last().getAttribute("aria-setsize")).toBe("151");
-      await page.locator(".fa").evaluate((port) => {
-        port.scrollTop = port.scrollHeight;
-      });
-      await page.locator('.fa-events [aria-posinset="151"]').waitFor();
+      await scrollOn('.fa-events [aria-posinset="151"]');
       expect(await drawn.last().textContent()).toContain("Person 149");
       expect(await drawn.count()).toBeLessThan(100);
     } finally {
@@ -576,7 +579,7 @@ test.each([1440, 390])(
         await settled(page);
         expect(await table.getByRole("listitem").filter({ visible: true }).count()).toBe(1);
         expect(await table.locator("time").count()).toBe(1);
-        expect(await table.locator(".k2-event-time").innerText()).toContain("Kommentar von Mira · ");
+        expect(await table.locator(".k2-event-time").textContent()).toContain("Kommentar von Mira · ");
         expect((await table.locator(".k2-row-lead").boundingBox())!.x).toBe(reserved!.x);
         expect(await table.boundingBox()).toEqual(before);
         if (phase === "first") {
@@ -619,7 +622,7 @@ test.each([1440, 390])(
       await settled(page);
       const loaded = await row.boundingBox();
       expect(loaded!.height).toBeGreaterThan(40);
-      expect(await row.locator(".k2-event-time").innerText()).toContain(author);
+      expect(await row.locator(".k2-event-time").textContent()).toContain(author);
       expect(await row.evaluate((node) => node.scrollWidth - node.clientWidth)).toBe(0);
       await dialog.getByRole("button", { name: "Schließen", exact: true }).last().click();
       await dialog.waitFor({ state: "hidden" });

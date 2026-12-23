@@ -640,7 +640,7 @@ export default function ViewScreen(props: ViewScreenProps) {
           order={<ListOrder history="manual" sort="icon" query={list()} state={state()} onChange={change} grouping={false} />}
           table={{ name: props.table.label, record, total: total() }}
           view={props.view || "alle"}
-          newRecord={paths.newRecord}
+          newRecord={props.writable ? paths.newRecord : undefined}
           query={list()}
           state={state()}
           viewState={viewState()}

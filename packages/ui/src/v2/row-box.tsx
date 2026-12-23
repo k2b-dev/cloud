@@ -7,6 +7,7 @@ import { Icon } from "./icon";
 import { Menu, type MenuEntry } from "./menu";
 import { useRowBoxMessages } from "./row-box-messages";
 import { Empty } from "./states";
+import { tipText } from "./tips";
 import { useToast } from "./toast";
 
 /** How a cell stands now: filled by the assistant, missing, wrong, or locked. It colours the cell, never the box. */
@@ -333,7 +334,7 @@ export const RowBox = <T extends object>(props: RowBoxProps<T>): JSX.Element => 
                     <span
                       class="k2-rowbox-lead"
                       draggable="true"
-                      title={t().grip}
+                      data-k2-tip={tipText(t().grip)}
                       onDragStart={(event) => {
                         dragged = row;
                         event.dataTransfer?.setData("text/plain", name());

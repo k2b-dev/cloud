@@ -63,6 +63,7 @@ import { createTableEditing } from "./table-edit";
 import { hasEditor } from "./table-edit-field";
 import { createGroupFolds, type TableGroup, TableGroupRow, watchGroupHeads } from "./table-group";
 import type { TableLayout } from "./table-layout";
+import { tipText } from "./tips";
 import type { TypeRole } from "./tokens";
 import { useTreeMessages } from "./tree-messages";
 import { type Action, type ColumnWidth, columnPx, draggable, type OnNavigate, type Person, type Status } from "./types";
@@ -1411,7 +1412,7 @@ export const Row = (incoming: RowProps) => {
         </Show>
         <Show when={props.badge}>
           {(badge) => (
-            <span class="k2-row-badge" title={badge().label}>
+            <span class="k2-row-badge" data-k2-tip={tipText(badge().label)}>
               <Icon name={badge().icon} label={badge().label} />
             </span>
           )}

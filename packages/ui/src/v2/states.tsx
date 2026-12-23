@@ -42,7 +42,8 @@ export type EmptyProps = {
   /**
    * The state is all its place holds, such as a panel page whose content the state replaced: the motif, the sentence
    * and the ways out stand in the middle of the whole free place, across and in the height (approved 06.12.). It
-   * grows in a column of full height; the place grows with taller content, so nothing is cut away above.
+   * grows in a column of full height; the place grows with taller content, so nothing is cut away above. In a page-high
+   * `Canvas` it keeps the motif at full size.
    */
   fill?: boolean;
   /** One quiet line without a motif, where content stays in sight: a calendar that keeps its empty days. */
@@ -119,7 +120,7 @@ export type LoadingProps = {
     | { wide: readonly [number]; narrow: readonly [number] }
     | { wide: readonly [number, number]; narrow: readonly [number, number] }
     | { wide: readonly [number, number, number]; narrow: readonly [number, number, number] };
-  /** Match the row's icon, mark or avatar. Use "timeline" for the two lines and connected markers of a virtual Digest.Event. */
+  /** Match the row's icon, mark or avatar. Use "timeline" for the lines and connected markers of a virtual Digest.Event. */
   lead?: "icon" | "mark" | "avatar" | "timeline";
   /**
    * Reserve `Row.action`, including its own line on the phone: `"icon"` for a button with a symbol, `true` for words

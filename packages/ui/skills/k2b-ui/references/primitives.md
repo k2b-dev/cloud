@@ -1484,9 +1484,13 @@ screens. Compact buttons keep 28 px.
   it leaves the head on the phone, where the floating button stands for it), `wideOnly` (a deed for a wide screen
   only, such as opening a table's settings, or a head's deed that the app keeps elsewhere there, such as in its "…" or
   its foot: on the phone the button is not there, by the stylesheet alone; `Menu wideOnly` and `Popover wideOnly` as
-  well), `title` (a hint under the pointer, for a button
-  whose words give way to its symbol in a narrow place). Without children
-  it needs `label`. With children, `label` is its name only where the
+  well), `tip` (what its tip says). Without children
+  it needs `label`, which is its name and its tip: on hover after a moment,
+  on a neighbour at once, on the keyboard's focus at once, never on a touch,
+  and gone with a press, Escape or an open menu. Give `tip` where the name
+  says more than the eye needs (`label="Open invoice IN-1840"`, `tip="Open"`),
+  or on a button with words for what they leave out; there `title` is the
+  same. The browser's own hint is never used: no `title` on a symbol. With children, `label` is its name only where the
   words alone do not say enough, and it begins with the words.
   Bind `mutation.create()` from `@k2b/stdlib/solid`: `<Button mutation={save} action={() => save.mutate(vars)}>Save</Button>`.
   Pending/loading is busy; each new failure reports once in the page toaster (a detached region without Workspace).
@@ -1596,20 +1600,41 @@ screens. Compact buttons keep 28 px.
   phone keyboard, such as `numeric` for a code), `spellcheck` and
   `autocapitalize` (`false` and `off` for names, codes and keys). Never set
   them through `ref` after hydration.
-- `Select`: `options` (strings or `{ value, label, disabled }`), `value`,
+- `Select`: `options` (strings or `{ value, label, disabled, description?, meta? }`), `value`,
   `onChange`, `placeholder`, `disabled` (a grey well, the value still
   shown, while it cannot be changed). A single chosen label wraps. Addresses keep their start and domain.
   Use `variant="subtle"` to underline a settled choice until hover, focus or opening.
+  An option leads with an `icon`, the dot of a `color` or a `face` (an avatar
+  or a mark), in the list and in the closed field. It can show a quiet
+  `description` under its label and short `meta` at the end, like a menu
+  entry; both are announced as its description. The chosen value and
+  typeahead use only the label. `id` addresses the visible trigger and
+  survives lazy loading. `DateInput id` addresses its text input, and
+  `Choice id` its visible radio or checkbox group. Field labels and
+  feedback keep naming them.
   The page carries its trigger and
   form input; the list's code loads when someone first reaches for it,
   and their first press or key is carried out then. With `multiple`,
   `value` and `onChange` hold a list: the field is one line of the chosen
   words in the options' order, the list stays open while someone picks,
   and a form gets one entry per value.
-- For a remote selection, use `Combobox` with `load` and
-  `allowCustom={false}`. Set `variant="plain"` when another surface
-  already frames the input. The popup keeps its own surface and handles
-  loading, empty results and failure in a compact line.
+- `Select` with a search: the one way to choose people, groups or any
+  other entry of a long list in a form. With `multiple` each chosen value
+  is a chip in the field, with its face or on its `color`, and its remove
+  button. Two shapes: `load(query, { signal, limit })` asks the server,
+  which filters and limits (`limit` is one more than the list shows). It is
+  a search, not a list: a magnifier leads the field, nothing opens before
+  the first letter, a choice closes the list. `search` with `options` is a
+  list the page has (tags): the arrow, the list opens at once, typing
+  narrows it, with `multiple` it stays open.
+  `placeholder` is required and says what is searched ("Search people").
+  `known` names the chosen values for the first picture, `resolve` finds
+  missing names, `limit` (8, with `options` 50, at most 50) and
+  `minChars` (1) shape the
+  search, and `noResults` is the one line of an empty list ("Nobody
+  found"). One value uses `""` for none and has a clear button unless its
+  `Field` is `required`. Never put a `Lookup` into a `Field` or a dialog's
+  form: its open list takes the room of ten rows.
 - `Combobox`: a free text with suggestions while typing (a maker, a
   brand): `value` (the text), `onChange(text, item?)` (on typing, on a
   chosen suggestion with its item, `""` on "Clear"), `load` (the
@@ -1739,8 +1764,8 @@ screens. Compact buttons keep 28 px.
   frame under the lines (its last part at the end), such as "Read only" and
   the caret's place. `plain` drops the frame (edge, corners, outer ring) so
   the field fills its place edge to edge and the place draws the lines;
-  focus is then a 2 px edge inside, a wrong field a 1 px edge inside in
-  the colour of an error. `popup: { at, content, active, foot }` stands under the
+  the caret then shows the focus, without a ring around the place, and a
+  wrong field has a 1 px line inside in the colour of an error. `popup: { at, content, active, foot }` stands under the
   line of `at`, at its column, and holds `CodeField.Option`s (`id`, `label`,
   `icon`, `detail`, `active`, `onChoose`); `foot` is a line under the
   choices that describes the list. The focus stays in the field. `onKeyDown` sees every key
@@ -2146,9 +2171,15 @@ screens. Compact buttons keep 28 px.
   Use `<Digest timeline activity={events} />` for a history. A 1 px line
   joins the 17 px markers. The markers start on the text edge of their place,
   under the words of the head over them; add no padding of your own.
+  A history by days is one Digest per day with `day="Today"`: a quiet head
+  without a line, not a `Section` per day.
   Put the action in `text`, emphasizing the object with
   `<Text weight="strong">`. The line below shows `actor`, localized
-  `time` and `place` ("Kim · 8 min ago · Planning"). Give `at` the ISO
+  `time` and `place` ("Kim · 8 min ago · Planning"). An entry that is 700 px
+  wide or more is one line of 42 px (44 px on a touch screen): at its end stand
+  `count` with the arrow, `tag`, this text and `end`. Where the times should
+  stand under each other, say the origin with `tag: <Chip yours>Web</Chip>`
+  instead of `place`. Every entry with `detail` shows the arrow. Give `at` the ISO
   timestamp. Omit the place if the heading names it. Use `person` with
   the actor's name for a face or `icon: "code", actor: null` for a
   localized automatic event. A plain activity puts the actor first.
@@ -2158,10 +2189,11 @@ screens. Compact buttons keep 28 px.
   `end`. Give each action a distinct accessible name so focus can follow
   it when the event updates. If the action disappears or its link changes,
   focus returns to the disclosure button or the row. For a window of
-  two-line events use `<Digest.Event timeline entry={event} virtual
+  events use `<Digest.Event timeline entry={event} virtual
   connected={hasNextInGroup} />` in `VirtualList` with `lines={2}`.
-  Use `<Loading lines={2} lead="timeline" />` for the first page and
-  `loadingShape={{ lead: "timeline" }}` on the list for later pages.
+  Use `<Loading lines={2} lead="timeline" />` for the first page and always set
+  `loadingShape={{ lead: "timeline" }}` on the list: it draws later pages and lets
+  the list take the height of its events, one line or two.
   For expandable events set `rowHeight="auto"` on the list. It measures each row by key. Escape returns focus to
   the disclosure button in a timeline. Store `open`
   by event ID and update it in `onOpenChange` when rows can unmount.
@@ -2232,12 +2264,14 @@ screens. Compact buttons keep 28 px.
   presentations share one state. See `list-queries.md`.
 - `Lookup`: `label`, `value`, `onChange`, `load`, `resolve?`, `known?`,
   `limit?`, `minChars?`, `placeholder?` (words in the empty search field;
-  its name stays `label`); values that load while the person types, in a
-  filter (the bar opens it) or in a form. Directly in a `Dialog` it stands
+  its name stays `label`); values that load while the person types, with
+  the list open all the time: in a filter (the bar opens it), in a
+  `Popover`, or in a `Dialog` that asks for this choice alone. In a form
+  use `Select load={…}`. Directly in a `Dialog` it stands
   on the dialog's text edge, as the title and the buttons do. An item may carry its `face`
   (`{ avatar }` or `{ mark }`), then it is a row of two lines; with
   `unavailable` it stays in the list, dimmed, with the reason as its line.
-  `single` makes it one choice (one person a form adds, one owner): no box
+  `single` makes it one choice (the Space a task goes to): no box
   before a value, a tick at its end, and only Enter, Space or a press
   choose; moving or extending the highlight never does. `disabled` locks the
   search field and every entry, such as while its form sends. While it is
@@ -2434,7 +2468,11 @@ For a button whose only deed is its menu, use `Menu` with words or an
   step back (`event.preventDefault()` on its own element) keeps it open.
 - `Dialog.confirm({ title, confirm, description?, cancel?, danger? })`:
   resolves `true` when the person agrees. `danger` makes the agreeing
-  button red, for a deed that destroys ("Delete permanently"). An alert dialog without a close button,
+  button red, for every deed that takes something away: it deletes, removes,
+  revokes or disconnects, also when a trash can bring it back, or discards what
+  the person entered. A question that only leaves, pauses, resets a view or
+  publishes stays blue. The `confirm-danger` check finds a question without it.
+  An alert dialog without a close button,
   never a sheet; focus starts on the other button, Escape answers no, a
   press outside does nothing. Call it from a menu entry with `void`, so the
   menu closes while it asks. Opened while a modal `<dialog>` is open (a v1
@@ -2443,6 +2481,14 @@ For a button whose only deed is its menu, use `Menu` with words or an
 - `overlayParent()`: where an overlay that brings its own host mounts, such as
   a dialog opened from code: the focused control's nearest open auto or hint popover within the current native modal, otherwise that modal, else `<body>`; temporary manual popovers such as menus are skipped.
   Nesting keeps a native auto popover's draft open; staying inside the native modal keeps the overlay interactive.
+- `tipText(words?)`: the shared tip for a symbol a screen draws itself, where no
+  `Button` fits (a drag grip, a colour in a grid of colours, a mark in a row):
+  `<button type="button" aria-label="Copy address" data-k2-tip={tipText()}>`.
+  Without words the tip says the `aria-label`; with words, those. It costs one
+  attribute, loads with the first hover and works in the server's markup. The
+  `icon-controls` check reports a `title` on such a symbol. In older code the page
+  turns the `title` of a button or link without visible words into this tip. A `title`
+  stays right only for the whole of words that a narrow place cuts.
 
 - `Menu`: `items`, the button's look like `Button` (`label`, `icon`,
   `variant`, `disabled`; children are the words). `hosted` marks the page's own "…" in its head:
@@ -2455,7 +2501,8 @@ For a button whose only deed is its menu, use `Menu` with words or an
   head it stays on the phone. With words, the words are its name and
   `label` is not used; `name` says what they name before them ("Text style"
   with the words "Normal" gives "Text style: Normal", the words stay in the
-  name). A menu named by a value keeps the width of the longest value it can
+  name). `tip` is the words of its tip where the "…" stands without words and
+  its name says more than the eye needs, as on `Button`. A menu named by a value keeps the width of the longest value it can
   show, so a new value moves nothing beside it: by itself when its words are
   the chosen option of one of its `choice` sections ("Month ▾"), or with
   `values` (every value it can show, such as "Normal", "H1" … "H6" while it
@@ -2536,8 +2583,10 @@ For a button whose only deed is its menu, use `Menu` with words or an
   and a press outside close it. Like the menu's "…", a button without words
   stays in a head on the phone; there the panel is a sheet from the bottom,
   which a swipe down also closes. `open` and `onOpenChange` let the caller
-  close it itself, such as after a pick. With `tip` instead, a short hint on its one
-  child (a `Button`) after a moment on hover or focus.
+  close it after a pick. For a hint on one child, pass text or a short,
+  non-interactive JSX preview to `tip`. It follows the child's theme and
+  stays open as the pointer moves onto it. Keep the control accessible
+  without the hint. An icon button needs none: its `label` is its tip.
 - `ActionBar`: `label` (for assistive technology, "Actions for …") and
   `actions`: `{ label, icon?, primary?, keys?, short?, folds?, href? |
   onClick?, disabled?, busy? }`. The actions on one thing as a floating
@@ -2706,7 +2755,7 @@ puts the action at the end. `Failed` uses the same marker and accepts
   case"). A list empty for another reason, or behind a filter, is `Empty`.
 - `Loading`: `rows` (3 when not set; give as many as usually come),
   `lines` (1, 2 or 3 text slots, as `Row.lines`), `lead` (`icon`, `mark`,
-  `avatar`, or `timeline` for a two-line virtual event), `action` (`icon` for a button with a symbol), `time`, `marks` (reserve the result's corresponding
+  `avatar`, or `timeline` for a virtual event, two lines in a narrow list and one from 700 px), `action` (`icon` for a button with a symbol), `time`, `marks` (reserve the result's corresponding
   slots, including the action's own line on the phone), `end` (`text` for
   words after the action, `button` for one icon button, such as "…"; words
   share the title's baseline, so leaving them out moves that line). Use
@@ -2736,7 +2785,7 @@ puts the action at the end. `Failed` uses the same marker and accepts
   "loading" once. Rows of `Row` load with `Loading`, a `Table` with its own
   `loading`.
 - `Failed`: `quiet?` (one line without a drawing, where content stays in
-  sight), `text` (what could not be loaded and what stays as it is),
+  sight), `fill?` (all a page-high `Canvas` holds), `text` (what could not be loaded and what stays as it is),
   `onRetry`; the button says "Try again". Only for data that never
   loaded, in its place; beside content that stays, a `Notice` strip with a
   retry ([failed loads](data.md#failed-loads)). Never in a status row: a connection that
@@ -2751,7 +2800,8 @@ puts the action at the end. `Failed` uses the same marker and accepts
   for a missing item, missing access, lost connection or failed load.
   `done` is the general check. Reserve `inbox` for messages. The frame
   stays at 160 × 120 px in the inherited theme, and at most 96 × 72 px in a
-  drawing (`Canvas`) or a tile of a board. The words supply the
+  drawing (`Canvas`) or a tile of a board; `Empty fill` and
+  `Failed fill` in a page-high drawing keep the full size. The words supply the
   accessible description. Keep menus, individual rows and autocomplete
   results to their built-in compact status lines. See
   `illustrated-states.tsx`.

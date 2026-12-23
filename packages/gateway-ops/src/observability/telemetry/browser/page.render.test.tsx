@@ -48,7 +48,7 @@ test("Browser SSR distinguishes retained, empty and failed reads and localizes t
     read.mockRejectedValueOnce(new Error("query unavailable"));
     const failed = await (await server.request("/?view=browser")).text();
     expect(failed).toContain("Could not load browser measurements");
-    expect(failed).not.toContain("No measurements in this selection");
+    expect(failed).not.toContain("No measurements in this time window");
     read.mockResolvedValue({
       ...empty,
       summary: [{ name: "CLS", count: 1, p75: 0 }],

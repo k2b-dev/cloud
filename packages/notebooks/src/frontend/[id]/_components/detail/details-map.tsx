@@ -147,7 +147,8 @@ export const OutlineMap = (props: {
   anyChanged: boolean;
   /** The comparison with yesterday failed: said in the legend's place, with its retry where the changes are linked. */
   failed?: { label: string; retry: string; onRetry: () => void };
-  changes: { label: string; href: string };
+  /** The note's versions; absent for a reader, who may not open them. */
+  changes?: { label: string; href: string };
 }) => (
   <section class="nb-dsec" aria-labelledby="nb-details-contents">
     <h3 id="nb-details-contents">
@@ -180,9 +181,13 @@ export const OutlineMap = (props: {
               <span class="nb-chg" />
               {props.words.changed}
             </span>
-            <a class="nb-lnk" href={props.changes.href}>
-              {props.changes.label}
-            </a>
+            <Show when={props.changes}>
+              {(changes) => (
+                <a class="nb-lnk" href={changes().href}>
+                  {changes().label}
+                </a>
+              )}
+            </Show>
           </>
         }
       >

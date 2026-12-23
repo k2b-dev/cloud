@@ -1,5 +1,5 @@
 import type { DashboardWidgetSize } from "@k2b/cloud/contracts";
-import { BoardSizes, Button, Chip, Dialog, Empty, Input, List, Row, Section, Text, useLocale } from "@k2b/ui/v2";
+import { BoardSizes, Button, Chip, Dialog, Empty, Illustration, Input, List, Row, Section, Text, useLocale } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, Show } from "solid-js";
 import { type DashboardCatalogWidget, hasWidgetSettings } from "../shared";
 import { dashboardMessages } from "./messages";
@@ -71,8 +71,11 @@ export function DashboardGallery(props: {
     <Dialog title={t().addWidget} open={props.open} onOpenChange={props.onOpenChange} foot={<Button closes>{t().close}</Button>}>
       <Text type="meta">{t().galleryDescription}</Text>
       <Input type="search" icon="search" label={t().searchWidgets} placeholder={t().searchWidgets} value={query()} onInput={setQuery} />
-      <Show when={props.catalog.length > 0} fallback={<Empty icon="layout-dashboard" text={t().noWidgets} />}>
-        <Show when={matches().length > 0} fallback={<Empty icon="search" text={t().noMatch({ query: query().trim() })} />}>
+      <Show when={props.catalog.length > 0} fallback={<Empty illustration={<Illustration name="welcome" />} text={t().noWidgets} />}>
+        <Show
+          when={matches().length > 0}
+          fallback={<Empty illustration={<Illustration name="search" />} text={t().noMatch({ query: query().trim() })} />}
+        >
           <Show when={suggested().length > 0}>
             <Section title={t().suggestedForYou}>
               <List>

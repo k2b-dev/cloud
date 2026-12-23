@@ -5,6 +5,7 @@ import { useField } from "./controls";
 import { linkOr } from "./link";
 import { Icon } from "./marks";
 import { safeProps } from "./safe-props";
+import { tipText } from "./tips";
 import type { OnNavigate } from "./types";
 
 /**
@@ -74,7 +75,7 @@ export const SegmentedControl = (incoming: SegmentedControlProps) => {
               class="k2-seg-item"
               onNavigate={props.disabled ? undefined : option.onNavigate}
               aria-label={option.iconOnly && option.icon ? option.label : undefined}
-              title={option.iconOnly && option.icon ? option.label : undefined}
+              data-k2-tip={option.iconOnly && option.icon ? tipText() : undefined}
               href={props.disabled ? undefined : option.href}
               role={props.disabled ? "link" : undefined}
               aria-current={option.value === props.value ? "true" : undefined}
@@ -113,7 +114,7 @@ export const SegmentedControl = (incoming: SegmentedControlProps) => {
               class="k2-seg-item"
               value={option.value}
               aria-label={option.iconOnly && option.icon ? option.label : undefined}
-              title={option.iconOnly && option.icon ? option.label : undefined}
+              data-k2-tip={option.iconOnly && option.icon ? tipText() : undefined}
             >
               <Show when={option.icon}>{(icon) => <Icon name={icon()} />}</Show>
               {option.iconOnly && option.icon ? undefined : option.label}

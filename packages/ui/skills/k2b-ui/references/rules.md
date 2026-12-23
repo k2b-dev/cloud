@@ -27,7 +27,8 @@ The recipes are in `recipes/`. [Recipes](recipes.md) describes each one.
 | editing a value in a table | Give the column a stable `id` and an `editor`. Return a `TableSaveResult` from the save. Use `readOnlyReason` to explain a lock. | `editable-table.tsx` |
 | a searchable list with filters | Declare `defineListQuery` once. Use `FilterBar search={…} statements="below"`, count in the active tab and `display` on the right. Sort by column header or use `ListOrder sort="icon"` for tiles. | `filtered-table.tsx`, [list queries](list-queries.md) |
 | work due above a list | `Pending` in the same scrolling pane, one item per kind, no section when empty | `filtered-table.tsx` |
-| filter values that load (people, customers) | a `lookup` field: `FilterBar` opens `Lookup`; in a form, `Lookup` itself | `filtered-table.tsx` |
+| filter values that load (people, customers) | a `lookup` field: `FilterBar` opens `Lookup` | `filtered-table.tsx` |
+| people, groups or records chosen in a form or a dialog, one or several | `Select load={…}` in a `Field`, with `placeholder` and `noResults`, `multiple` for several; never a `Lookup`, whose list stays open between the fields | `form.tsx` (state `people`) |
 | a period in a filter, a report or a column header | Use `field.dateRange` in a list query, `PeriodPicker` for a standalone pill or `PeriodPanel` for a custom trigger. | `period-picker.tsx` |
 | saved views of a list | `FilterBar views` with the app's `ViewStore`s (cookie, own table, none); leave it out and nothing is saved | – |
 | a month of events, an agenda in a narrow pane | `Calendar` directly in a `Pane` | `calendar.tsx` |
@@ -72,10 +73,10 @@ The recipes are in `recipes/`. [Recipes](recipes.md) describes each one.
 | more actions behind "…", or a choice of actions behind a button; a shortcut (⌘ K, Ctrl + K) | `Menu` with `items` (submenus, ticks, `danger`, one `accent` entry in a palette colour, `keys: menuKeys("mod+d")`); a column's keys ("↑ ↓ Move") `StatusRow shortcuts` (not on touch); elsewhere `Kbd keys="mod+k"`; the page's head runs `keyboardPlatformScript` so a Mac shows ⌘ from the first paint | `actions.tsx`, `list-keys.tsx` |
 | the same actions on a right-click or a long press on a row | `Menu.Context` around the `Row`, plus a `Menu` in its `end` | `actions.tsx` |
 | a small panel behind a button (a preview, details) | `Popover` with `title` and `content` | `actions.tsx` |
-| a short hint on a button | `Popover tip` around the `Button` | `actions.tsx` |
+| a short hint on a button | an icon button says its `label` by itself; other words: `Button tip`; a small preview: `Popover tip` around the `Button`; a symbol you draw yourself: `data-k2-tip={tipText()}`, never `title` | `actions.tsx` |
 | "done" after an action, with a way back | `useToast()`, then `toast(text, { undo })` | `dialogs.tsx` |
 | a short task above the page (invite, save as a template) | `Dialog` with `title`, `foot`, `open`; a sheet on the phone | `dialogs.tsx` |
-| a question before something that cannot be taken back | `await Dialog.confirm({ title, confirm })` | `dialogs.tsx` |
+| a question before something that cannot be taken back; one that takes something away (delete, remove, revoke, disconnect, discard), also when a trash can bring it back | `await Dialog.confirm({ title, confirm })`; `danger: true` for the red button (the `confirm-danger` check asks for it) | `dialogs.tsx` |
 
 ## The rules
 

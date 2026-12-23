@@ -1,7 +1,7 @@
 import { formatNumber } from "@k2b/cloud/shared";
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
 import { refreshCurrentPath, swapPage } from "@k2b/ssr/nav";
-import { Chart, useLocale } from "@k2b/ui";
+import { Chart, Illustration, useLocale } from "@k2b/ui";
 import {
   Bar,
   Button,
@@ -194,15 +194,7 @@ export default function WorkflowsScreen(props: WorkflowsScreenProps) {
               ]}
             />
           }
-          end={
-            <Button
-              variant="ghost"
-              icon="refresh"
-              label={t().refresh}
-              title={t().refresh}
-              href={workflowsHref(new URLSearchParams(props.search))}
-            />
-          }
+          end={<Button variant="ghost" icon="refresh" label={t().refresh} href={workflowsHref(new URLSearchParams(props.search))} />}
         />
       }
     >
@@ -256,7 +248,10 @@ export default function WorkflowsScreen(props: WorkflowsScreenProps) {
             {(timeline) => (
               <Section icon="timeline" title={t().runTimeline} summary={timeline().sample ?? t().workflowTimelineDescription}>
                 <Canvas label={t().runTimeline} height={Math.max(160, 96 + timeline().rows.length * 24)}>
-                  <Show when={timeline().rows.length > 0} fallback={<Empty icon="timeline" text={t().noWorkflowRunsWindow} />}>
+                  <Show
+                    when={timeline().rows.length > 0}
+                    fallback={<Empty illustration={<Illustration name="welcome" />} text={t().noWorkflowRunsWindow} />}
+                  >
                     <Chart
                       kind="stateTimeline"
                       rows={timeline().rows}
@@ -328,7 +323,7 @@ function FamiliesTable(props: { paging: VirtualPaging; rows: FamilyView[]; empty
       paging={props.paging}
       rowKey={(row) => row.key}
       open={(row) => ({ href: row.href })}
-      empty={{ icon: "binary-tree", text: props.empty }}
+      empty={{ illustration: <Illustration name="welcome" />, text: props.empty }}
       phone={(row) => ({ lines: [row.name, `${row.runs} · ${row.failed}`], marks: worded(row.latest) })}
       columns={(
         [
@@ -364,7 +359,7 @@ function EffectsTable(props: { paging: VirtualPaging; rows: EffectView[]; empty:
       paging={props.paging}
       rowKey={(row) => row.key}
       open={(row) => ({ href: row.href })}
-      empty={{ icon: "bolt", text: props.empty }}
+      empty={{ illustration: <Illustration name="welcome" />, text: props.empty }}
       phone={(row) => ({ lines: [row.workflow, `${row.step} · ${row.age}`], marks: worded(row.state) })}
       columns={[
         { title: t().workflow, width: { min: 200, default: 260 }, cell: (row) => ({ lines: [row.workflow, `${row.app} · ${row.step}`] }) },
@@ -386,7 +381,7 @@ function EventsTable(props: { paging: VirtualPaging; rows: EventView[]; empty: s
       rows={props.rows}
       paging={props.paging}
       rowKey={(row) => row.key}
-      empty={{ icon: "mail-check", text: props.empty }}
+      empty={{ illustration: <Illustration name="done" />, text: props.empty }}
       phone={(row) => ({ lines: [row.type, row.error || `${row.app} · ${row.occurred}`], marks: worded(row.state) })}
       columns={[
         { title: t().event, width: { min: 200, default: 260 }, cell: (row) => ({ lines: [row.type, `${row.app} · ${row.scope}`] }) },
@@ -461,7 +456,7 @@ function RunPane(props: { detail: RunDetailView }) {
         </Show>
       </Section>
       <Section icon="list-check" title={t().executionSteps} count={props.detail.steps.length}>
-        <Show when={props.detail.steps.length > 0} fallback={<Empty icon="list-check" text={t().noRecordedStep} />}>
+        <Show when={props.detail.steps.length > 0} fallback={<Empty quiet text={t().noRecordedStep} />}>
           <List label={t().executionSteps}>
             <For each={props.detail.steps}>
               {(step) => (

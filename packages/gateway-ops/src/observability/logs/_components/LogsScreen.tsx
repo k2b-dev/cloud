@@ -486,7 +486,7 @@ export default function LogsScreen(props: LogsScreenProps) {
                           onNavigate: () => change(base()),
                         },
                       }
-                    : { icon: "list-search", text: t().noEntries }
+                    : { illustration: <Illustration name="welcome" />, text: t().noEntries }
                 }
                 phone={(row) => ({
                   lines: [row.message, [row.source, row.requestId, row.duration].filter(Boolean).join(" · ")],
@@ -597,7 +597,7 @@ function CleanupDialog(props: { open: boolean; onOpenChange: (open: boolean) => 
       foot={
         <>
           <Button onClick={() => props.onOpenChange(false)}>{t().cancel}</Button>
-          <Button icon="trash" mutation={cleanup} failed={false} action={() => void submit()}>
+          <Button variant="primary" danger icon="trash" mutation={cleanup} failed={false} action={() => void submit()}>
             {t().cleanupConfirm}
           </Button>
         </>

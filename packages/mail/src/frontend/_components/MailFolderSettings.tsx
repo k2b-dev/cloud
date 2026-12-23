@@ -414,6 +414,7 @@ export default function MailFolderSettings(props: {
           const confirmed = await settings.confirm(messages().removeUnavailableFolderDescription, {
             title: messages().removeFolderFromMail({ name: folderName()(folder) }),
             confirmText: messages().removeFromMail,
+            danger: true,
           });
           if (!confirmed || context.abortSignal.aborted) return { changed: false, action };
           const response = await apiClient.mailboxes[":mailboxId"].folders[":folderId"].$delete(
@@ -428,6 +429,7 @@ export default function MailFolderSettings(props: {
         const confirmed = await settings.confirm(messages().deleteProviderFolderDescription, {
           title: messages().deleteNamedFolder({ name: folderName()(folder) }),
           confirmText: messages().deleteFolder,
+          danger: true,
         });
         if (!confirmed || context.abortSignal.aborted) return { changed: false, action };
         await runFolderCommand(

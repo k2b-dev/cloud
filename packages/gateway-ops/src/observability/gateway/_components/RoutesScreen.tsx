@@ -232,7 +232,7 @@ export default function RoutesScreen(props: RoutesScreenProps) {
                         }}
                       />
                     ) : (
-                      <Empty illustration={<Illustration name="missing" />} text={t().noRouterSnapshot} />
+                      <Empty illustration={<Illustration name="welcome" />} text={t().noRoutes} />
                     )
                   }
                 >

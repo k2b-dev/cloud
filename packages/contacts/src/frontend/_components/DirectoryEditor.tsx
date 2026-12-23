@@ -23,6 +23,7 @@ import { createStore } from "solid-js/store";
 import { apiClient } from "@/api/client";
 import type { Contact, CreateContactInput } from "../../service";
 import type { DirectoryContact, Navigation } from "../../service/directory";
+import { safeTagColor } from "../../shared";
 import { readErrorMessage } from "./api";
 import { AddressStreetField } from "./ContactUpsertForm.fields";
 import {
@@ -79,6 +80,10 @@ export default function DirectoryEditor(props: {
   const original = structuredClone(initial);
   const [draft, setDraft] = createStore(initial);
   const [book, setBook] = createSignal(props.bookId);
+  const tagChoices = () =>
+    props.navigation.tags
+      .filter((tag) => tag.bookId === book())
+      .map((tag) => ({ label: tag.name, value: tag.id, color: safeTagColor(tag.color) }));
   const [photo, setPhoto] = createSignal<string | null>();
   const [reading, setReading] = createSignal(false);
   const [memo, setMemo] = createSignal(contact?.memo ?? "");
@@ -381,7 +386,10 @@ export default function DirectoryEditor(props: {
             <Field name="tags" label={t().tags}>
               <Select
                 multiple
-                options={props.navigation.tags.filter((tag) => tag.bookId === book()).map((tag) => ({ label: tag.name, value: tag.id }))}
+                search
+                placeholder={t().findTag}
+                noResults={tagChoices().length ? t().noTagFound : t().noTagsInBook}
+                options={tagChoices()}
                 value={draft.tagIds}
                 onChange={(v) => setDraft("tagIds", v)}
               />

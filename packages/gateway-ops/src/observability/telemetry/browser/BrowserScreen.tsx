@@ -1,7 +1,7 @@
 import { api } from "@k2b/cloud/browser";
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
 import { refreshCurrentPath, swapPage } from "@k2b/ssr/nav";
-import { useLocale } from "@k2b/ui";
+import { Illustration, useLocale } from "@k2b/ui";
 import { Bar, Button, Facts, Failed, FilterBar, type NavProps, Pane, Section, StatusRow, Table, Tabs, Text } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, Show } from "solid-js";
 import { gatewayOpsMessages } from "../../../messages";
@@ -40,6 +40,7 @@ export default function BrowserScreen(props: BrowserScreenProps) {
   const query = createMemo(() => browserQuery(locale(), props.apps, props.state.filters.app));
   const change = (next: Pick<BrowserState, "filters">) =>
     void swapPage(browserHref(query(), { ...props.state, filters: next.filters }), { replace: true });
+  const filtered = () => Boolean(props.state.filters.app || props.state.filters.route);
   const [denied, setDenied] = createSignal(false);
   const content = () => (
     <AdminWorkspace
@@ -55,7 +56,7 @@ export default function BrowserScreen(props: BrowserScreenProps) {
               ]}
             />
           }
-          end={<Button variant="ghost" icon="refresh" label={t().reload} title={t().reload} href={browserHref(query(), props.state)} />}
+          end={<Button variant="ghost" icon="refresh" label={t().reload} href={browserHref(query(), props.state)} />}
         />
       }
     >
@@ -71,7 +72,7 @@ export default function BrowserScreen(props: BrowserScreenProps) {
               onChange={change}
               icons={{ range: "clock", app: "apps", route: "route" }}
             />
-            <StatusRow lead={props.data ? t().p75Summary({ count: props.data.total }) : t().error} />
+            <Show when={props.data}>{(data) => <StatusRow lead={t().p75Summary({ count: data().total })} />}</Show>
           </>
         }
       >
@@ -97,7 +98,19 @@ export default function BrowserScreen(props: BrowserScreenProps) {
               <Text type="meta" muted>
                 {t().note}
               </Text>
-              <For each={data().charts}>{(chart) => <OpsChartSection chart={chart} icon="chart-line" empty={t().empty} />}</For>
+              {/* without any measurement the list of routes says so, once */}
+              <Show when={data().charts.some((chart) => chart.error || chart.table.rows.length > 0)}>
+                <For each={data().charts}>
+                  {(chart) => (
+                    <OpsChartSection
+                      chart={chart}
+                      icon="chart-line"
+                      motif={filtered() ? "filter" : "welcome"}
+                      empty={filtered() ? t().noMatches : t().empty}
+                    />
+                  )}
+                </For>
+              </Show>
               <Section icon="route" title={t().routes} count={data().total}>
                 <BrowserRoutes query={query()} state={props.state} initial={data().initial} onDenied={() => setDenied(true)} />
               </Section>
@@ -157,7 +170,19 @@ function BrowserRoutes(props: { query: BrowserQuery; state: BrowserState; initia
       paging={paging}
       rowKey={(row) => row.key}
       open={(row) => ({ href: row.href })}
-      empty={{ icon: "route-off", text: t().empty }}
+      empty={
+        app || route
+          ? {
+              illustration: <Illustration name="filter" />,
+              text: t().noMatches,
+              inlineAction: {
+                label: t().clear,
+                href: browserHref(props.query, { ...props.state, filters: { ...props.state.filters, app: undefined, route: undefined } }),
+                onNavigate: ({ href }) => swapPage(href, { replace: true }),
+              },
+            }
+          : { illustration: <Illustration name="welcome" />, text: t().empty }
+      }
       phone={(row) => ({ lines: [row.route, `${row.app} · LCP ${row.lcp} · INP ${row.inp} · CLS ${row.cls}`] })}
       columns={[
         { title: t().app, width: { min: 90, default: 110 }, cell: (row) => row.app, drop: true },

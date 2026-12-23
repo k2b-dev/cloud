@@ -25,6 +25,7 @@ export function CalendarSubscriptionDialog(props: { open: boolean; url: string; 
       title: t().renewCalendarLink,
       description: t().renewCalendarLinkQuestion,
       confirm: t().renewLink,
+      danger: true,
       cancel: t().cancel,
     });
     if (!agreed) return;

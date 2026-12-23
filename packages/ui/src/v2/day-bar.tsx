@@ -1,5 +1,6 @@
 import { For, Show } from "solid-js";
 import { custom } from "./marks";
+import { tipText } from "./tips";
 
 export type DaySpan = {
   /** Where it starts and ends, in hours of the day with a fraction (9.5 is 09:30). */
@@ -45,7 +46,7 @@ export const DayBar = (props: DayBarProps) => {
         <For each={props.spans.filter((span) => span.end > props.from && span.start < props.to)}>
           {(span) => (
             <i
-              title={span.label}
+              data-k2-tip={tipText(span.label)}
               style={custom({
                 "--k2-from": share(span.start, props.from, props.to),
                 "--k2-span": `calc(${share(span.end, props.from, props.to)} - ${share(span.start, props.from, props.to)})`,

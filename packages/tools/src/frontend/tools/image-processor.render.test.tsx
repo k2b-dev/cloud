@@ -87,7 +87,7 @@ describe("Photo editor on v2", () => {
     expect(controls.match(/aria-pressed="true"/g)).toHaveLength(1);
     // one image: the strip holds it and the way to more; no paste to all
     expect(html).toContain('aria-label="Images"');
-    expect(html).toMatch(/aria-label="Add images" title="Add images"/);
+    expect(html).toMatch(/aria-label="Add images" data-k2-tip/);
     expect(controls).not.toContain("Paste adjustments to all images");
   });
 

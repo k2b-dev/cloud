@@ -1,10 +1,11 @@
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
-import { swapPage } from "@k2b/ssr/nav";
+import { refreshCurrentPath, swapPage } from "@k2b/ssr/nav";
 import { useLocale } from "@k2b/ui";
 import {
   Bar,
   Button,
   Chip,
+  Failed,
   FilterBar,
   Illustration,
   ListOrder,
@@ -60,6 +61,8 @@ export type PostgresScreenProps = {
   ignored: string | null;
   cells: KeyCell[];
   runtime: KeyCell[];
+  /** Why the diagnostics could not be read, when they could not: the tables, the charts and the extensions are not known. */
+  error: string | null;
   warnings: { tone: "warn" | "bad"; title: string; text: string }[];
   tables: PostgresTableRow[];
   tablesTotal: string;
@@ -87,7 +90,7 @@ export default function PostgresScreen(props: PostgresScreenProps) {
       head={
         <Bar
           start={<InfrastructureTabs current="postgres" />}
-          end={<Button variant="ghost" icon="refresh" label={t().refresh} title={t().refresh} href={postgresHref(query(), props.state)} />}
+          end={<Button variant="ghost" icon="refresh" label={t().refresh} href={postgresHref(query(), props.state)} />}
         />
       }
     >
@@ -105,10 +108,12 @@ export default function PostgresScreen(props: PostgresScreenProps) {
               onChange={change}
               icons={{ schema: "folders" }}
             />
-            <StatusRow
-              lead={t().tablesOf({ count: String(props.tables.length), total: props.tablesTotal })}
-              filters={<ListOrder history="manual" query={query()} state={props.state} onChange={change} />}
-            />
+            <Show when={!props.error}>
+              <StatusRow
+                lead={t().tablesOf({ count: String(props.tables.length), total: props.tablesTotal })}
+                filters={<ListOrder history="manual" query={query()} state={props.state} onChange={change} />}
+              />
+            </Show>
           </>
         }
       >
@@ -121,55 +126,65 @@ export default function PostgresScreen(props: PostgresScreenProps) {
         </Show>
         <KeyCells cells={props.cells} />
         <KeyCells cells={props.runtime} />
-        <For each={props.warnings}>
-          {(warning) => (
-            <Notice tone={warning.tone} title={warning.title}>
-              {warning.text}
-            </Notice>
-          )}
-        </For>
-        <Section icon="table" title={t().tables} count={props.tables.length}>
-          <Table
-            virtual={{ lines: 2 }}
-            label={t().tables}
-            rows={props.tables}
-            rowKey={(row) => row.key}
-            sticky
-            empty={
-              filtered()
-                ? {
-                    illustration: <Illustration name="filter" />,
-                    text: t().noMatchingTables,
-                    inlineAction: { label: t().clear, href: POSTGRES_PATH, onNavigate: ({ href }) => swapPage(href, { replace: true }) },
-                  }
-                : { icon: "table-off", text: t().noMatchingTables }
-            }
-            phone={(row) => ({
-              lines: [`${row.schema}.${row.name}`, `${row.total} · ${row.rows} ${t().rows}`],
-              marks: row.warnings.length ? <Chip status="warn">{row.warnings[0]}</Chip> : undefined,
-            })}
-            columns={[
-              { title: t().table, width: { min: 180, default: 260 }, cell: (row) => ({ lines: [row.name, row.schema] }) },
-              { title: t().rows, width: { min: 90, default: 110 }, align: "end", cell: (row) => row.rows },
-              { title: t().total, width: { min: 90, default: 110 }, align: "end", cell: (row) => row.total },
-              { title: t().heap, width: { min: 90, default: 100 }, align: "end", cell: (row) => row.heap, drop: true },
-              { title: t().indexes, width: { min: 90, default: 100 }, align: "end", cell: (row) => row.indexes, drop: true },
-              { title: t().sequentialScans, width: { min: 100, default: 120 }, align: "end", cell: (row) => row.seqScans, drop: true },
-              { title: t().indexScans, width: { min: 100, default: 120 }, align: "end", cell: (row) => row.indexScans, drop: true },
-              { title: t().deadRows, width: { min: 90, default: 110 }, align: "end", cell: (row) => row.dead, drop: true },
-              { title: t().analyze, width: { min: 130, default: 150 }, cell: (row) => row.analyzed, drop: true },
-              {
-                title: t().signals,
-                width: { min: 140, default: 200 },
-                cell: (row) => (row.warnings.length ? <Text tone="warn">{row.warnings.join(", ")}</Text> : "—"),
-                drop: true,
-              },
-            ]}
-          />
-        </Section>
-        <OpsChartSection chart={props.charts.schemaSize} icon="chart-bar" height={320} empty={t().noMatchingTables} />
-        <OpsChartSection chart={props.charts.largest} icon="chart-bar" height={320} empty={t().noMatchingTables} />
-        <OpsChartSection chart={props.charts.schemaRows} icon="chart-bar" height={320} empty={t().noMatchingTables} />
+        <Show
+          when={!props.error}
+          fallback={
+            <Failed title={t().postgresDiagnosticsUnavailable} text={props.error ?? ""} onRetry={() => void refreshCurrentPath()} />
+          }
+        >
+          <For each={props.warnings}>
+            {(warning) => (
+              <Notice tone={warning.tone} title={warning.title}>
+                {warning.text}
+              </Notice>
+            )}
+          </For>
+          <Section icon="table" title={t().tables} count={props.tables.length}>
+            <Table
+              virtual={{ lines: 2 }}
+              label={t().tables}
+              rows={props.tables}
+              rowKey={(row) => row.key}
+              sticky
+              empty={
+                filtered()
+                  ? {
+                      illustration: <Illustration name="filter" />,
+                      text: t().noMatchingTables,
+                      inlineAction: { label: t().clear, href: POSTGRES_PATH, onNavigate: ({ href }) => swapPage(href, { replace: true }) },
+                    }
+                  : { illustration: <Illustration name="welcome" />, text: t().noTables }
+              }
+              phone={(row) => ({
+                lines: [`${row.schema}.${row.name}`, `${row.total} · ${row.rows} ${t().rows}`],
+                marks: row.warnings.length ? <Chip status="warn">{row.warnings[0]}</Chip> : undefined,
+              })}
+              columns={[
+                { title: t().table, width: { min: 180, default: 260 }, cell: (row) => ({ lines: [row.name, row.schema] }) },
+                { title: t().rows, width: { min: 90, default: 110 }, align: "end", cell: (row) => row.rows },
+                { title: t().total, width: { min: 90, default: 110 }, align: "end", cell: (row) => row.total },
+                { title: t().heap, width: { min: 90, default: 100 }, align: "end", cell: (row) => row.heap, drop: true },
+                { title: t().indexes, width: { min: 90, default: 100 }, align: "end", cell: (row) => row.indexes, drop: true },
+                { title: t().sequentialScans, width: { min: 100, default: 120 }, align: "end", cell: (row) => row.seqScans, drop: true },
+                { title: t().indexScans, width: { min: 100, default: 120 }, align: "end", cell: (row) => row.indexScans, drop: true },
+                { title: t().deadRows, width: { min: 90, default: 110 }, align: "end", cell: (row) => row.dead, drop: true },
+                { title: t().analyze, width: { min: 130, default: 150 }, cell: (row) => row.analyzed, drop: true },
+                {
+                  title: t().signals,
+                  width: { min: 140, default: 200 },
+                  cell: (row) => (row.warnings.length ? <Text tone="warn">{row.warnings.join(", ")}</Text> : "—"),
+                  drop: true,
+                },
+              ]}
+            />
+          </Section>
+          {/* without a table the list above says so, once */}
+          <Show when={props.tables.length > 0}>
+            <For each={[props.charts.schemaSize, props.charts.largest, props.charts.schemaRows]}>
+              {(chart) => <OpsChartSection chart={chart} icon="chart-bar" height={320} empty={t().noTables} />}
+            </For>
+          </Show>
+        </Show>
         <Section icon="plug-connected" title={t().sessions} count={props.sessions.rows.length} summary={props.sessions.summary}>
           <Show
             when={!props.sessions.error}
@@ -184,7 +199,7 @@ export default function PostgresScreen(props: PostgresScreenProps) {
               label={t().sessions}
               rows={props.sessions.rows}
               rowKey={(row) => row.pid}
-              empty={{ icon: "plug-off", text: t().noClientBackends }}
+              empty={{ illustration: <Illustration name="welcome" />, text: t().noClientBackends }}
               phone={(row) => ({ lines: [row.application ?? t().unnamed, `PID ${row.pid} · ${row.query}`], marks: worded(row.state) })}
               columns={[
                 { title: "PID", width: { min: 70, default: 80 }, align: "end", cell: (row) => row.pid },
@@ -223,7 +238,7 @@ export default function PostgresScreen(props: PostgresScreenProps) {
               label={t().indexes}
               rows={props.indexes.rows}
               rowKey={(row) => row.key}
-              empty={{ icon: "list-search", text: t().noUserIndexes }}
+              empty={{ illustration: <Illustration name="welcome" />, text: t().noUserIndexes }}
               phone={(row) => ({ lines: [row.name, `${row.table} · ${row.size} · ${row.scans}`] })}
               columns={[
                 { title: t().index, width: { min: 200, default: 300 }, cell: (row) => ({ lines: [row.name, row.table] }) },
@@ -239,27 +254,29 @@ export default function PostgresScreen(props: PostgresScreenProps) {
             />
           </Show>
         </Section>
-        <Section icon="plug" title={t().extensions} count={props.extensions.rows.length} summary={props.extensions.summary}>
-          <Table
-            virtual={{ lines: 1 }}
-            label={t().extensions}
-            rows={props.extensions.rows}
-            rowKey={(row) => row.name}
-            empty={{ illustration: <Illustration name="search" />, text: t().noMatchingExtensions }}
-            phone={(row) => ({ lines: [row.name, row.comment] })}
-            columns={[
-              { title: t().extension, width: { min: 140, default: 180 }, cell: (row) => row.name },
-              {
-                title: t().status,
-                width: { min: 110, default: 130 },
-                cell: (row) => (row.installed ? <Chip status="ok">{t().installed}</Chip> : <Chip>{t().available}</Chip>),
-              },
-              { title: t().installed, width: { min: 80, default: 100 }, cell: (row) => row.installedVersion, drop: true },
-              { title: t().default, width: { min: 80, default: 100 }, cell: (row) => row.defaultVersion, drop: true },
-              { title: t().description, cell: (row) => row.comment, drop: true },
-            ]}
-          />
-        </Section>
+        <Show when={!props.error}>
+          <Section icon="plug" title={t().extensions} count={props.extensions.rows.length} summary={props.extensions.summary}>
+            <Table
+              virtual={{ lines: 1 }}
+              label={t().extensions}
+              rows={props.extensions.rows}
+              rowKey={(row) => row.name}
+              empty={{ illustration: <Illustration name="search" />, text: t().noMatchingExtensions }}
+              phone={(row) => ({ lines: [row.name, row.comment] })}
+              columns={[
+                { title: t().extension, width: { min: 140, default: 180 }, cell: (row) => row.name },
+                {
+                  title: t().status,
+                  width: { min: 110, default: 130 },
+                  cell: (row) => (row.installed ? <Chip status="ok">{t().installed}</Chip> : <Chip>{t().available}</Chip>),
+                },
+                { title: t().installed, width: { min: 80, default: 100 }, cell: (row) => row.installedVersion, drop: true },
+                { title: t().default, width: { min: 80, default: 100 }, cell: (row) => row.defaultVersion, drop: true },
+                { title: t().description, cell: (row) => row.comment, drop: true },
+              ]}
+            />
+          </Section>
+        </Show>
       </Pane>
     </AdminWorkspace>
   );

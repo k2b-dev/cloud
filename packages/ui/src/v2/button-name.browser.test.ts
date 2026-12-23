@@ -53,9 +53,11 @@ test("a button with words and a label is named by its label; words alone, a symb
         `- 'button "Lesen: ganzes Kapitel Kapitel 3"': Lesen`,
       ].join("\n"),
     );
-    // the label is no hint under the pointer for a button with words; an icon button keeps its label as the hint
-    const titles = await page.evaluate(() => [...document.querySelectorAll(".k2-btn")].map((button) => button.getAttribute("title")));
-    expect(titles).toEqual([null, null, "Schließen", "Lesen"]);
+    // the label is no tip of a button with words; an icon button says its label in the tip (empty: its name), and none
+    // of them uses the browser's own hint
+    const tips = await page.evaluate(() => [...document.querySelectorAll(".k2-btn")].map((button) => button.getAttribute("data-k2-tip")));
+    expect(tips).toEqual([null, null, "", "Lesen"]);
+    expect(await page.locator(".k2-btn[title]").count()).toBe(0);
     expect(errors).toEqual([]);
   } finally {
     await page.close();

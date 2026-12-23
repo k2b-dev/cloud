@@ -17,7 +17,7 @@ Everything above the page keeps these rules:
 - **Focus on open.** A dialog puts the focus on its first field, else on the first action of its foot. On the phone's sheet it skips text fields, so the keyboard does not cover the sheet. `Dialog.confirm` starts on the button that says no.
 - **Escape closes.** Escape closes a dialog, a menu and a popover, also a dialog with `dismissible={false}`. The one exception is a dialog that is `busy`: while its main action runs (a base being made, an invitation sent), nothing closes it, not Escape, its close button, a press outside or a swipe, so its result has a place to show; the screen keeps its Cancel disabled as long. In `Dialog.confirm`, Escape answers no.
 - **What a person works in stays.** From the first press or key in a dialog, it keeps its top: content that grows or shrinks after that, such as the part a choice shows, does not centre it again, so what stands above the change stays where it is and the dialog grows down, as far as its air allows, and only then up. Content that arrives before anyone works in it (it loads) still centres it. A sheet stands on the window's bottom and a `stage` has one size, so neither moves.
-- **Destroying says so.** A question before an action that cannot be taken back, such as "Delete permanently", passes `danger: true` to `Dialog.confirm`: its agreeing button is red.
+- **Taking away is red.** A question that deletes, removes, revokes, disconnects or discards passes `danger: true` to `Dialog.confirm`, also when a trash can bring the thing back: its agreeing button is red. The primary button of a dialog that does the same takes `danger`, and so does the entry of a menu. A question that only leaves, pauses, resets a view or publishes stays blue. In this repository the `confirm-danger` check finds a question without it.
 - **The focus returns.** When it closes, the focus goes back to the button that opened it.
 - **Dismissible.** A press outside and a swipe down on the sheet close a dialog. With `dismissible={false}` they do not, so nothing is lost by a stray touch (a secret shown once); Escape, the close button and the buttons of the foot still close it. `Dialog.confirm` never closes on a press outside.
 - **Stacking.** One dialog opens at a time. Up to three toasts stack above it at the bottom right, newest closest to the bottom. The page stays in place. On a wide screen the stack rests 16 px above the bottom and moves up to clear the foot of a pane, a `SelectionBar` or an `UnsavedBar` by 8 px when they overlap. A bar beside the stack leaves it in place. When there is too little height for both, the stack stays over the bar. On phones the stack makes room for floating controls, the keyboard and the safe area.
@@ -172,7 +172,7 @@ const remove = async () => {
 };
 ```
 
-Put the question in `title`, and name the action on the button: “Delete invoice”, not “OK”. Set `danger` when agreeing destroys something.
+Put the question in `title`, and name the action on the button: “Delete invoice”, not “OK”. Set `danger` when agreeing deletes, removes, revokes or discards something, also when a trash can bring it back.
 
 #### Details
 

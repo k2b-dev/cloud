@@ -124,9 +124,10 @@ describe("compact activity rows", () => {
     ]);
     expect(rows[1]!.textContent).toContain("Alt.pdf (nicht mehr verfügbar) hochgeladen in Team Vertrieb › Inbox");
     expect(rows[1]!.querySelector("a")).toBeNull();
-    // The second line keeps the actor, time and channel together.
+    // The actor and the time stand together, the channel in a chip of its own before them.
     expect(rows[0]!.querySelector("time")?.textContent).toBe("14:12");
-    expect(rows[1]!.querySelector("time")?.parentElement?.textContent).toBe("Lukas Pohl · 14:12 · Web");
+    expect(rows[1]!.querySelector("time")?.parentElement?.textContent).toBe("Lukas Pohl · 14:12");
+    expect(rows[1]!.querySelector(".k2-chip")?.textContent).toBe("Web");
   });
 
   test("links come only from current sides the reader returned; a hidden side adds no name, folder or address", async () => {
@@ -157,7 +158,8 @@ describe("compact activity rows", () => {
     const label = "12 Dateien umbenannt und verschoben nach Team Vertrieb › Buchhaltung › ebay";
     expect(title.textContent).toBe(label);
     const line = events()[0]!;
-    expect(document.getElementById(toggle.getAttribute("aria-describedby")!)?.textContent).toBe("Valentin Kolb · 12:54 · API");
+    expect(document.getElementById(toggle.getAttribute("aria-describedby")!)?.textContent).toMatch(/^\S+ \S+ · 12:54$/);
+    expect(line.querySelector(".k2-chip")?.textContent).toBe("API");
     expect(line.querySelector("time")?.textContent).toBe("12:54");
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
     expect(toggle.hasAttribute("aria-controls")).toBe(false);

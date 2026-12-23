@@ -166,7 +166,7 @@ export default function AdminBooks(props: Props) {
                   text: t().emptyFiltered({ search: props.search }),
                   inlineAction: { label: results().clearSearch, href: root, onNavigate: () => swapPage(root, { replace: true }) },
                 }
-              : { illustration: <Illustration name="folder" />, text: t().emptyAll }
+              : { illustration: <Illustration name="welcome" />, text: t().emptyAll }
           }
         />
         <Pagination

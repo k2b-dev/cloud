@@ -392,7 +392,11 @@ describe("v2 primitives keep the numbers of the mockup", () => {
           const found = await page.evaluate(() =>
             [...document.querySelectorAll('[data-k2-part="Section"] .k2-sh-end .k2-btn')].map((button) => {
               const label = button.querySelector<HTMLElement>(".k2-btn-label")!;
-              return { words: label.textContent, shown: label.getBoundingClientRect().width > 1, title: button.getAttribute("title") };
+              return {
+                words: label.textContent,
+                shown: label.getBoundingClientRect().width > 1,
+                title: button.getAttribute("data-k2-tip"),
+              };
             }),
           );
           const phone = width === 390;
@@ -428,7 +432,7 @@ describe("v2 primitives keep the numbers of the mockup", () => {
             inside: button.getBoundingClientRect().right <= right + 0.5,
             lines: Math.round(label.getBoundingClientRect().height / 20),
             ellipsis: getComputedStyle(label).textOverflow === "ellipsis" && label.scrollWidth > label.clientWidth,
-            title: button.getAttribute("title"),
+            title: button.getAttribute("data-k2-tip"),
           };
         });
         expect(found).toEqual({ inside: true, lines: 1, ellipsis: true, title: name });
@@ -439,9 +443,9 @@ describe("v2 primitives keep the numbers of the mockup", () => {
         const outline = () => describeV2Page(page, "[data-k2-workspace]");
         expect(await outline()).not.toContain("cuts its label");
         const back = page.getByRole("link", { name, exact: true });
-        await back.evaluate((link) => link.removeAttribute("title"));
+        await back.evaluate((link) => link.removeAttribute("data-k2-tip"));
         expect(await outline()).toContain("cuts its label");
-        await back.evaluate((link, name) => link.setAttribute("title", name), name);
+        await back.evaluate((link, name) => link.setAttribute("data-k2-tip", name), name);
         await back.locator(".k2-btn-label").evaluate((label) => {
           label.style.textOverflow = "clip";
         });
@@ -502,7 +506,7 @@ describe("v2 primitives keep the numbers of the mockup", () => {
             nameWhole: name.scrollWidth <= name.clientWidth,
             after: name.getBoundingClientRect().left >= button.getBoundingClientRect().right,
             inside: name.getBoundingClientRect().right <= box.right - Number.parseFloat(getComputedStyle(bar).paddingRight) + 0.5,
-            title: button.getAttribute("title"),
+            title: button.getAttribute("data-k2-tip"),
           };
         });
         expect(found).toEqual({
@@ -1216,7 +1220,7 @@ describe("v2 section heads on the phone", () => {
               inside: deed.left >= pane.left - 0.5 && deed.right <= pane.right + 0.5,
               cut: label.scrollWidth > label.clientWidth + 0.5,
               ellipsis: getComputedStyle(label).textOverflow,
-              hint: button.getAttribute("title"),
+              hint: button.getAttribute("data-k2-tip"),
             };
           }),
         );

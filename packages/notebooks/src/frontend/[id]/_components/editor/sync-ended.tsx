@@ -4,7 +4,7 @@ import { createLoginRedirectUrl } from "@k2b/cloud/shared";
 import { refreshCurrentPath } from "@k2b/ssr/nav";
 import { clipboard } from "@k2b/stdlib/browser";
 import { prompts, Toolbar, toast, useLocale } from "@k2b/ui";
-import { createEffect, createSignal, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createSignal, type JSX, onCleanup, onMount, Show } from "solid-js";
 import type { YjsProviderError } from "../../../lib/yjs/provider";
 import { notebookWorkspaceMessages } from "../../messages";
 
@@ -92,6 +92,8 @@ export function SyncEndedBar(props: {
   markdown: () => string;
   noteHref: () => string;
   recovery?: DeviceRecovery;
+  /** The page half of the bar (NotePageControls); the note is still left, read as Book and shown its details. */
+  page?: JSX.Element;
 }) {
   const locale = useLocale();
   const t = () => notebookWorkspaceMessages.resolve([locale()]).t;
@@ -133,16 +135,19 @@ export function SyncEndedBar(props: {
     refreshCurrentPath();
   };
   onMount(() => {
-    // Keep keyboard focus reachable when the editor stops accepting input. The pill measured itself before this
-    // runs, so its first action (copy or sign in) is visible.
-    if (document.activeElement?.closest(".cm-editor") || document.activeElement === document.body)
-      row.querySelector<HTMLButtonElement>(".k2b-toolbar__action")?.focus();
+    // Keep keyboard focus reachable when the editor stops accepting input. The pill measures itself as it mounts, after
+    // this, and hides its actions until then; a hidden button takes no focus.
+    queueMicrotask(() => {
+      if (!row.isConnected) return;
+      if (document.activeElement?.closest(".cm-editor") || document.activeElement === document.body)
+        row.querySelector<HTMLButtonElement>(".k2b-toolbar__action")?.focus();
+    });
   });
   return (
-    // One bar of the stopped state, a plain floating bar as the pills are (`k2-floatbar-plain`), replaces them; the
-    // workspace head keeps the Details button. k2b-ui gap: v2 has no bar in a tone with a statement and deeds that fold
-    // on a narrow row (ActionBar has no tone or statement, Notice is a band of at most two deeds, and this pill offers
-    // three: copy, keep, discard), so it stays the v1 Toolbar.
+    // One bar of the stopped state, a plain floating bar as the note's own is (`k2-floatbar-plain`), takes the writing
+    // tools' place; the page half stays beside it, or below it in a narrow note (note.port.css). k2b-ui gap: v2 has no
+    // bar in a tone with a statement and deeds that fold on a narrow row (ActionBar has no tone or statement, Notice is
+    // a band of at most two deeds, and this pill offers three: copy, keep, discard), so it stays the v1 Toolbar.
     <div ref={row} class="notebooks-editor-toolbar text-base" data-sync-ended={props.ended.code}>
       <Toolbar label={t().syncStopped} variant="floating" tone="danger" class="k2-floatbar k2-floatbar-plain">
         {/* The save state leads; a narrow phone row drops the reason, never whether text is lost. */}
@@ -177,6 +182,13 @@ export function SyncEndedBar(props: {
           <Toolbar.Action label={t().reload} icon="ti ti-refresh" priority={1} onClick={() => void onReload()} />
         </Show>
       </Toolbar>
+      <Show when={props.page}>
+        {(page) => (
+          <div class="k2b-pill nb-pill k2-floatbar k2-floatbar-plain" data-mode="edit">
+            {page()}
+          </div>
+        )}
+      </Show>
     </div>
   );
 }

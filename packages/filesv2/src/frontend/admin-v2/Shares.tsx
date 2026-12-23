@@ -83,6 +83,7 @@ export default function Shares(props: SharesData & { nav: NavProps; clock: Admin
           title: t().revokeQuestion({ name: share.title }),
           description: t().revokeText,
           confirm: t().revoke,
+          danger: true,
           cancel: t().cancel,
         }))
       )
@@ -90,7 +91,7 @@ export default function Shares(props: SharesData & { nav: NavProps; clock: Admin
       await revocationFor(share.id).mutate(share);
     };
     return (
-      <Button variant={button.detail ? undefined : "ghost"} mutation={revocation} failed={false} action={revoke}>
+      <Button variant={button.detail ? undefined : "ghost"} danger mutation={revocation} failed={false} action={revoke}>
         {button.detail ? t().revokeLink : t().revoke}
       </Button>
     );

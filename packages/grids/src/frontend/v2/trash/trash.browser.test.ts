@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { Page } from "playwright";
-import { launchHookMs } from "../../../../../ui/test/browser";
+import { launchHookMs, settled } from "../../../../../ui/test/browser";
 import { WERKSTATT_BASE } from "../_fixtures/bases";
 import { largeTrashFixture, rawTrashFixture, trashFixture } from "../_fixtures/trash";
 import {
@@ -512,10 +512,16 @@ describe("Grids v2 trash", () => {
       try {
         const entry = page.entries[0]!;
         const before = await row(tab, entry.name).boundingBox();
+        // A failed write reads the list again, and its answer draws the rows anew: between the two there is no box.
+        const reread = tab.waitForResponse(
+          (response) => response.request().method() === "GET" && response.url().includes("/api/grids/trash/"),
+        );
         await row(tab, entry.name)
           .getByRole("button", { name: /^Wiederherstellen:/ })
           .click();
         await tab.locator(".k2-toast").getByRole("button", { name: "Erneut versuchen", exact: true }).waitFor();
+        await (await reread).finished();
+        await settled(tab);
         expect((await row(tab, entry.name).boundingBox())?.y).toBe(before?.y);
         expect(errors).toEqual([]);
       } finally {

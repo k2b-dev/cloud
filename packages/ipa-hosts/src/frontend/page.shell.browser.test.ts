@@ -260,8 +260,8 @@ describe("Hosts in the Cloud shell", () => {
           } else {
             await tab.getByRole("button", { name: "Zu Hostgruppe hinzufügen" }).click();
             const dialog = tab.getByRole("dialog");
-            await dialog.getByRole("searchbox").fill("a");
-            await dialog.getByRole("option", { name: /^drucker/ }).click();
+            await dialog.getByRole("combobox").fill("a");
+            await tab.getByRole("option", { name: /^drucker/ }).click();
           }
           await settled(tab);
           if (shots) await tab.screenshot({ path: join(shots, `${name}-${width}.png`) });

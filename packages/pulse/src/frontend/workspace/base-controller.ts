@@ -27,7 +27,7 @@ type BaseControllerDeps = {
   /** Reports a finished or failed deed in one sentence (the screen's toast). */
   notify: (text: string, status: "ok" | "bad") => void;
   /** Asks before something that cannot be taken back; resolves true when the person agrees. */
-  confirm: (question: { title: string; description: string; confirm: string }) => Promise<boolean>;
+  confirm: (question: { title: string; description: string; confirm: string; danger: true }) => Promise<boolean>;
   refreshBase: () => Promise<void>;
   writeBlocked: Accessor<boolean>;
   /** Where the person goes after the base's deletion started. */
@@ -119,6 +119,7 @@ export const createBaseController = (deps: BaseControllerDeps) => {
           title: words.confirmShorterTitle,
           description: [words.confirmShorterIntro, ...lines].join(" "),
           confirm: words.confirmShorter,
+          danger: true,
         });
         if (!agreed || disposed) return "failed";
         outcome = await updateMutation.mutate({ ...intent, confirmShorterRetention: true, expectedRetention: refused.previewedFrom });
@@ -143,6 +144,7 @@ export const createBaseController = (deps: BaseControllerDeps) => {
       title: t().clearPulseData,
       description: t().clearDataConfirm({ name: base.name }),
       confirm: t().clearData,
+      danger: true,
     });
     if (disposed || !agreed || !requireWritable()) return;
     deps.setLoading(true);
@@ -166,6 +168,7 @@ export const createBaseController = (deps: BaseControllerDeps) => {
       title: t().deletePulseBase,
       description: t().deleteBaseConfirm({ name: base.name }),
       confirm: t().delete,
+      danger: true,
     });
     if (disposed || !agreed || !requireWritable()) return false;
     deps.setLoading(true);

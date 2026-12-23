@@ -37,8 +37,8 @@ export const basesMessages = i18n.define({
       overview: "Overview",
       access: "Access",
       tables: "Tables",
-      noTableYet: "No table yet",
-      noTableText: "A table holds your records.",
+      noTableYet: "No table yet.",
+      createFirstTable: "Create a table",
       homeMeta: ({ tables, members }: { tables: number; members: number }) =>
         `${tables === 1 ? "1 table" : `${tables} tables`} · ${members === 1 ? "1 member" : `${members} members`}`,
       place: "Place",
@@ -205,8 +205,8 @@ export const basesMessages = i18n.define({
       overview: "Übersicht",
       access: "Zugriff",
       tables: "Tabellen",
-      noTableYet: "Noch keine Tabelle",
-      noTableText: "Eine Tabelle hält deine Einträge.",
+      noTableYet: "Noch keine Tabelle.",
+      createFirstTable: "Tabelle anlegen",
       homeMeta: ({ tables, members }: { tables: number; members: number }) =>
         `${tables === 1 ? "1 Tabelle" : `${tables} Tabellen`} · ${members === 1 ? "1 Mitglied" : `${members} Mitglieder`}`,
       place: "Ort",

@@ -1,0 +1,343 @@
+/**
+ * The behaviour of a searching `Select`: its list, the search behind it, the keys and the position, on the ui-sdk core.
+ * `SelectSearch` draws the same field until this is loaded, so a page with fields carries none of it in its first
+ * bundle.
+ */
+import { isComposingKey } from "@k2b/stdlib/browser";
+import { batch, createEffect, createMemo, createSignal, createUniqueId, on, onCleanup, onMount, Show, untrack } from "solid-js";
+import { useUiMessages } from "../intl/messages";
+import { announce } from "./announce";
+import { type ChoiceItem, useCombobox } from "./behavior/select";
+import { useControlMessages } from "./control-messages";
+import type { SelectOption } from "./controls";
+import { type LookupLoad, useLookupSearch } from "./lookup-search";
+import { Icon } from "./marks";
+import { isSearched, type SearchCarry, SearchField, type SearchModel } from "./select-search-field";
+import { choiceOf, describedBy, hasFace, OptionBody, optionOf } from "./select-values";
+
+/** What the open list shows. */
+type View =
+  | { kind: "list"; options: readonly SelectOption[]; more: boolean }
+  | { kind: "none" }
+  | { kind: "failed" }
+  | { kind: "loading" }
+  | { kind: "short" };
+
+/** Letters compared as people type them: without case and accents. */
+const plain = (text: string) => text.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase();
+
+const nothing: LookupLoad = async () => ({ items: [] });
+
+export const SelectSearchLive = (props: { model: SearchModel; carry: SearchCarry }) => {
+  const { model, carry } = props;
+  const { select, field, values } = model;
+  const t = useControlMessages();
+  const words = useUiMessages();
+  const many = select.multiple === true;
+  const remote = isSearched(select);
+  // a list the page has is there to look through; a search shows its best matches
+  const limit = () => Math.min(Math.max(select.limit ?? (remote ? 8 : 50), 1), 50);
+  const least = () => (select.load ? Math.max(select.minChars ?? 1, 1) : 0);
+  const found = useLookupSearch({
+    load: () => select.load ?? nothing,
+    // one more than the list shows, so it knows whether more match
+    limit: () => Math.min(limit() + 1, 50),
+    minChars: least,
+    onItems: model.remember,
+  });
+  const [open, setOpen] = createSignal(false);
+  // the text a person types; while there is none the field shows what is chosen
+  const [draft, setDraft] = createSignal<string>();
+  const text = () => (draft() ?? "").trim();
+  const searching = () => remote && (found.phase() === "waiting" || found.phase() === "loading");
+
+  const settled = (options: readonly SelectOption[], more: boolean): View =>
+    options.length ? { kind: "list", options: options.slice(0, limit()), more } : { kind: "none" };
+  const matches = createMemo(() => {
+    const needles = plain(text()).split(/\s+/).filter(Boolean);
+    const all = (select.options ?? []).map(optionOf);
+    if (needles.length === 0) return all;
+    return all.filter((option) => {
+      const hay = plain(`${option.label} ${option.meta ?? ""} ${option.description ?? ""}`);
+      return needles.every((needle) => hay.includes(needle));
+    });
+  });
+  // The last answer stays while the next search waits and loads, until its placeholders show. A list that opens starts
+  // with nothing: what an earlier search found is no answer to this one.
+  let fresh = true;
+  const view = createMemo<View | undefined>((before) => {
+    if (!open()) return before;
+    if (!remote) return settled(matches(), matches().length > limit());
+    if (text().length < least()) {
+      // the line that asks for more letters stays until the first answer
+      fresh = false;
+      return { kind: "short" };
+    }
+    const phase = found.phase();
+    if (phase === "error" || phase === "done") {
+      fresh = false;
+      if (phase === "error") return { kind: "failed" };
+      const items = found.items();
+      return settled(items.map(choiceOf), items.length > limit() || items.length >= 50);
+    }
+    if (found.slow()) return { kind: "loading" };
+    return fresh ? undefined : before;
+  });
+  const shown = () => {
+    const now = view();
+    return now?.kind === "list" ? now : undefined;
+  };
+  const options = createMemo(() => shown()?.options ?? []);
+  const items = createMemo((): ChoiceItem[] => options().map(({ value, label, disabled }) => ({ value, label, disabled })));
+  // one option with an icon gives every option its place, so the words of the list stand on one edge
+  const room = () => options().some((option) => hasFace(option) && !option.face);
+
+  const start = () => {
+    // a field that searches opens with the first letter: focus, a press and the arrows open nothing
+    if (open() || select.disabled || (remote && !text())) return;
+    fresh = true;
+    setOpen(true);
+    // typing takes the place of the chosen value
+    const input = model.input();
+    if (!many && draft() === undefined && input && document.activeElement === input) input.select();
+  };
+  // closes the list and forgets what was typed: the field shows what is chosen
+  const end = () =>
+    batch(() => {
+      setOpen(false);
+      setDraft(undefined);
+      if (remote) found.reset();
+    });
+  model.onReset(end);
+  createEffect(() => {
+    if (select.disabled) end();
+  });
+
+  const labelOf = (value: string) => untrack(() => model.entry(value).label);
+  const taken = (next: readonly string[], reason: string | undefined) => {
+    // the list goes with the choice, so what it changed is said
+    if (remote && many && reason === "item-press") {
+      const added = next.find((value) => !values().includes(value));
+      const gone = values().find((value) => !next.includes(value));
+      if (added !== undefined) announce(t().valueAdded({ label: labelOf(added) }));
+      else if (gone !== undefined) announce(t().valueRemoved({ label: labelOf(gone) }));
+    }
+    // only a press or Enter on an option takes it, and only Backspace takes a chip; emptied text chooses nothing
+    if (reason === "item-press" || reason === "remove-press") model.choose(next);
+    // a search has its answer with the choice: the list closes, and the next letter starts another
+    if (remote && reason === "item-press") end();
+  };
+  /** The quiet line of the list. */
+  const note = () => {
+    const now = view();
+    if (now?.kind === "none") return select.noResults ?? t().nothingFound;
+    if (now?.kind === "short") return t().typeMore({ count: least() });
+    if (now?.kind === "list" && now.more) return t().firstOnly({ count: now.options.length });
+    return undefined;
+  };
+  /** The keys Home and End move the mark themselves. */
+  let walking = false;
+  // Core marks the first match, so Enter takes it. For a chosen one that Enter would take it out again, unasked: the next
+  // one is marked instead, or none. The arrows and the pointer still reach it.
+  const marked = (value: string | null) =>
+    untrack(() => {
+      if (!many || !remote || walking || value === null || !values().includes(value)) return;
+      const next = options().find((option) => !option.disabled && !values().includes(option.value));
+      combo.highlight(next ? { value: next.value } : null);
+    });
+  const combo = useCombobox(() => {
+    const kind = view()?.kind;
+    const common = {
+      items: items(),
+      itemToLabel: labelOf,
+      query: draft() ?? model.label(),
+      filter: false as const,
+      status: kind === "loading" ? ("loading" as const) : kind === "failed" ? ("error" as const) : ("idle" as const),
+      open: open() && kind !== undefined,
+      onOpenChange: (next: boolean) => (next ? start() : end()),
+      onQueryChange: (next: string, { reason }: { reason: string }) => {
+        if (reason === "input-change") {
+          setDraft(next);
+          if (!remote) return;
+          found.search(next);
+          if (text()) start();
+          else setOpen(false);
+        } else if (reason === "item-press" && many && !remote && draft() !== undefined) {
+          // a choice empties the text and the list starts over, with nothing marked: a second Enter changes nothing
+          setDraft(undefined);
+          combo.highlight(null);
+        }
+      },
+      // a failure is said by itself (below), and too few letters found nothing
+      empty: kind === "failed" ? "" : note(),
+      onHighlight: (value: string | null, { event }: { event?: Event }) => {
+        if (!event) marked(value);
+      },
+      disabled: select.disabled,
+      required: field?.required,
+    };
+    return many
+      ? {
+          ...common,
+          autoHighlight: true,
+          multiple: true as const,
+          value: [...values()],
+          onValueChange: (next: string[], details?: { reason: string }) => taken(next, details?.reason),
+        }
+      : {
+          ...common,
+          autoHighlight: "selected" as const,
+          value: values()[0] ?? null,
+          onValueChange: (next: string | null, details?: { reason: string }) => taken(next === null ? [] : [next], details?.reason),
+        };
+  });
+
+  const retry = () => {
+    model.input()?.focus();
+    found.run(text());
+  };
+  let list: HTMLElement | undefined;
+  const wire = (box: HTMLElement) => {
+    const keys = (event: KeyboardEvent) => {
+      if (event.target !== model.input()) return;
+      // keys of an input method's composition (Enter, the arrows, Escape) stay with the text being composed
+      if (isComposingKey(event)) {
+        event.stopPropagation();
+        return;
+      }
+      if (!open()) {
+        if (event.key !== "Escape" || draft() === undefined || !model.label()) return;
+        // a person emptied the text of the chosen name: Escape puts it back, and ends only this
+        event.preventDefault();
+        event.stopPropagation();
+        end();
+        return;
+      }
+      const kind = view()?.kind;
+      if (event.key === "Enter" && (searching() || kind === "failed")) {
+        // the list still answers an earlier text: Enter asks for this one instead of choosing from it
+        event.preventDefault();
+        event.stopPropagation();
+        if (found.phase() !== "loading") found.run(text());
+      } else if (event.key === "Escape" && kind === undefined) {
+        // nothing shows yet, and Escape still ends only this
+        event.preventDefault();
+        event.stopPropagation();
+        end();
+      } else if ((event.key === "Home" || event.key === "End") && kind === "list" && !event.shiftKey && !event.ctrlKey && !event.metaKey) {
+        event.preventDefault();
+        event.stopPropagation();
+        walking = true;
+        combo.highlight(event.key === "Home" ? "first" : "last");
+        walking = false;
+      }
+    };
+    const leave = (event: FocusEvent) => {
+      const to = event.relatedTarget;
+      if (to instanceof Node && (box.contains(to) || list?.contains(to))) return;
+      // another window took the focus: this field has it again when the person comes back
+      if (!to && !document.hasFocus()) return;
+      if (open() || draft() !== undefined) end();
+    };
+    box.addEventListener("keydown", keys, true);
+    box.addEventListener("focusout", leave);
+    onCleanup(() => {
+      box.removeEventListener("keydown", keys, true);
+      box.removeEventListener("focusout", leave);
+    });
+  };
+  onMount(() => {
+    const input = model.input();
+    if (!carry.focused || !input) return;
+    input.focus({ preventScroll: true });
+    if (carry.text === undefined) {
+      if (carry.open) start();
+      return;
+    }
+    // goes on with the typed text as if it were typed here
+    input.value = carry.text;
+    input.setSelectionRange(carry.from ?? carry.text.length, carry.to ?? carry.text.length);
+    input.dispatchEvent(new InputEvent("input", { bubbles: true }));
+  });
+
+  const noteId = createUniqueId();
+  // core says how many match a typed text; what else the list says is heard as well
+  createEffect(
+    on(
+      () => (open() ? view()?.kind : undefined),
+      (kind) => {
+        if (kind === "failed") announce(t().optionsFailed);
+        else if (kind === "none" && !text()) announce(select.noResults ?? t().nothingFound);
+      },
+    ),
+  );
+
+  const Row = (choice: ChoiceItem) => {
+    const option = options().find(({ value }) => value === choice.value) ?? choice;
+    const ids = { description: createUniqueId(), meta: createUniqueId() };
+    return (
+      <combo.Item
+        class="k2-mi"
+        value={option.value}
+        label={option.label}
+        disabled={option.disabled}
+        aria-label={option.label}
+        aria-describedby={describedBy(option, ids)}
+      >
+        <OptionBody option={option} room={room()} ids={ids} />
+        <span class="k2-mi-tick" aria-hidden="true">
+          <Show when={values().includes(option.value)}>
+            <Icon name="check" />
+          </Show>
+        </span>
+      </combo.Item>
+    );
+  };
+  return (
+    <>
+      <SearchField
+        model={model}
+        parts={combo}
+        typed={draft()}
+        described={open() && note() ? noteId : undefined}
+        onPress={start}
+        ref={wire}
+      />
+      <combo.Surface
+        ref={(element: HTMLElement) => {
+          list = element;
+        }}
+        class="k2-menu"
+        data-listbox=""
+        data-search-select=""
+        data-k2-part="Select.list"
+        sideOffset={4}
+        collisionPadding={8}
+      >
+        <combo.List option={Row} />
+        <Show when={view()?.kind === "loading"}>
+          <div class="k2-lookup-skel" data-shown="" aria-hidden="true">
+            <span class="k2-skel" />
+            <span class="k2-skel" />
+            <span class="k2-skel" />
+          </div>
+        </Show>
+        <Show when={note()}>
+          {(line) => (
+            <p class="k2-select-note" id={noteId} data-more={shown() ? "" : undefined}>
+              {line()}
+            </p>
+          )}
+        </Show>
+        <Show when={view()?.kind === "failed"}>
+          <p class="k2-select-note">
+            {t().optionsFailed}{" "}
+            <button type="button" class="k2-select-retry" onClick={retry}>
+              {words().retry}
+            </button>
+          </p>
+        </Show>
+      </combo.Surface>
+    </>
+  );
+};

@@ -255,7 +255,8 @@ describe("Files history components", () => {
     // A compact note names the actor alongside the time. A batch uses its own full sentence.
     const proof = () => [...dom.root.querySelectorAll(event)].find((row) => row.textContent?.includes("Proof.pdf"))!;
     expect(proof().textContent).toContain("Proof.pdf überschrieben in Team Vertrieb");
-    expect(proof().querySelector("time")?.parentElement?.textContent).toBe("Mia Schulz · 14:12 · Office-Editor");
+    expect(proof().querySelector("time")?.parentElement?.textContent).toBe("Mia Schulz · 14:12");
+    expect(proof().querySelector(".k2-chip")?.textContent).toBe("Office-Editor");
     expect(text()).toContain("Assistant im Auftrag von Lukas Pohl hat 5 Elemente nach Team Vertrieb › Archiv › 2025 verschoben");
     const more = dom.root.querySelector<HTMLButtonElement>(event + " button[aria-expanded]")!;
     expect(more.getAttribute("aria-expanded")).toBe("false");

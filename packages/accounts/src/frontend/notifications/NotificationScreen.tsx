@@ -239,7 +239,8 @@ export default function NotificationScreen(props: NotificationScreenProps) {
     onError: fail,
   });
   const deleteDraft = async () => {
-    if (!(await Dialog.confirm({ title: t().deleteDraft, description: t().deleteDraftConfirm, confirm: t().deleteDraft }))) return;
+    if (!(await Dialog.confirm({ title: t().deleteDraft, description: t().deleteDraftConfirm, confirm: t().deleteDraft, danger: true })))
+      return;
     if ((await deletion.mutate()) === "success") void openPage(kindHref("notifications"));
   };
   const retryRecipient = async (row: RecipientRow) => {
@@ -370,7 +371,12 @@ export default function NotificationScreen(props: NotificationScreenProps) {
           </Show>
           <Show
             when={!draft()}
-            fallback={<Empty icon="send" text={props.audience.legacy ? t().createNewNotificationBatch : t().finalizeDraftForRecipients} />}
+            fallback={
+              <Empty
+                illustration={<Illustration name="welcome" />}
+                text={props.audience.legacy ? t().createNewNotificationBatch : t().finalizeDraftForRecipients}
+              />
+            }
           >
             <Show when={props.page > 1}>
               <Bar
@@ -407,7 +413,7 @@ export default function NotificationScreen(props: NotificationScreenProps) {
                             onNavigate: ({ href }) => openPage(href, { replace: true }),
                           },
                         }
-                      : { illustration: <Illustration name="folder" />, text: t().noRecipients }
+                      : { illustration: <Illustration name="welcome" />, text: t().noRecipients }
                   }
                   phone={(row) => ({
                     lines: [row.name, row.mail ? `${row.email} · ${row.mail.label}` : row.email],

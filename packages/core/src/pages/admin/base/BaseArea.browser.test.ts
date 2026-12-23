@@ -223,7 +223,7 @@ test("the PDF test reports in a toast and a failure in place; the legacy setting
   expect(fixture.legacyDeletes()).toBe(0);
   await button("Clean up").click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Clean up", exact: true }).click();
-  await page.getByText("2 legacy settings deleted.").waitFor();
+  await page.getByRole("region", { name: "Notifications" }).getByText("2 legacy settings deleted.").waitFor();
   expect(fixture.legacyDeletes()).toBe(1);
   await page.getByText("No legacy settings found.").waitFor({ state: "visible" });
 
@@ -240,7 +240,8 @@ test("legacy cleanup stays successful when the follow-up read fails", async () =
   );
   await button("Clean up").click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Clean up", exact: true }).click();
-  await page.getByText("2 legacy settings deleted.", { exact: true }).waitFor();
+  // the live region says the same words for a moment, so the toast is read in its own region
+  await page.getByRole("region", { name: "Notifications" }).getByText("2 legacy settings deleted.", { exact: true }).waitFor();
   await page.getByText("Could not load legacy settings.", { exact: true }).waitFor();
   expect(await page.getByRole("table", { name: "Legacy settings" }).getByText("mail.old_relay_host").count()).toBe(0);
   await page.getByText("No legacy settings found.", { exact: true }).waitFor({ state: "visible" });

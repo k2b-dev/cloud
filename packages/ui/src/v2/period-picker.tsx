@@ -25,6 +25,7 @@ import { type CalendarTarget, PeriodCalendar } from "./period-calendar";
 import { periodWords, usePeriodMessages } from "./period-messages";
 import { usePhone } from "./phone";
 import { safeProps } from "./safe-props";
+import { tipText } from "./tips";
 
 type PeriodProps<P extends string> = PeriodOptions & {
   /** The field's name, also shown on the statement. */
@@ -305,7 +306,7 @@ export const PeriodPanelContent = <P extends string>(incoming: ContentProps<P>) 
             }}
           />
           <Show when={props.openEnded && !!text()}>
-            <button type="button" aria-label={clearLabel()} title={clearLabel()} onClick={() => clear(bound)}>
+            <button type="button" aria-label={clearLabel()} data-k2-tip={tipText()} onClick={() => clear(bound)}>
               <Icon name="x" />
             </button>
           </Show>
@@ -654,7 +655,7 @@ export const PeriodPicker = <P extends string = string>(incoming: PeriodPickerPr
               class="k2-stmt-x"
               disabled={props.disabled || !mounted()}
               aria-label={removeLabel()}
-              title={removeLabel()}
+              data-k2-tip={tipText()}
               onClick={() => props.onRemove?.()}
             >
               <Icon name="x" />

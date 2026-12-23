@@ -39,7 +39,7 @@ export default function MarkdownDocument(props: {
   const dirty = () => text() !== original();
   let request: AbortController | undefined;
   const load = async (initial = false) => {
-    if (saving() || (!initial && dirty() && !(await prompts.confirm(t().discard)))) return;
+    if (saving() || (!initial && dirty() && !(await prompts.confirm(t().discard, { variant: "danger" })))) return;
     request?.abort();
     const pending = new AbortController();
     request = pending;

@@ -12,6 +12,8 @@ export const outcomeChip = (row: ActivityRow) =>
 export default function AccountHistory(props: {
   rows: readonly ActivityRow[];
   label: string;
+  /** The day over the entries, where the history stands by days. */
+  day?: string;
   current?: string;
   href: (id: string) => string;
 }) {
@@ -19,6 +21,7 @@ export default function AccountHistory(props: {
     <Digest
       timeline
       label={props.label}
+      day={props.day}
       activity={props.rows.map((row) => ({
         id: row.id,
         icon: row.icon,

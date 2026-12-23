@@ -17,13 +17,13 @@ import {
   Field,
   Illustration,
   Input,
-  Lookup,
   Menu,
   type NavProps,
   Notice,
   Pane,
   Row,
   Section,
+  Select,
   Steps,
   Table,
   Tabs,
@@ -83,7 +83,7 @@ export default function ProxyAuthScreen(props: ProxyAuthScreenProps) {
       fallback={
         <AdminWorkspace nav={props.nav} head={<Bar start={<Text>{t().appName}</Text>} />}>
           <Pane label={t().clients}>
-            <Empty icon="lock" text={t().noAccess} action={{ label: t().backToClients, href: LIST }} />
+            <Empty illustration={<Illustration name="lock" />} text={t().noAccess} inlineAction={{ label: t().openAgain, href: LIST }} />
           </Pane>
         </AdminWorkspace>
       }
@@ -215,7 +215,12 @@ function Directory(props: ProxyAuthScreenProps & { denied: () => void }) {
     onError: (error) => setFailure(error.message),
   });
   const remove = async (client: ClientRow) => {
-    const agreed = await confirm({ title: t().deleteClient, description: t().deleteConfirm({ name: client.name }), confirm: t().delete });
+    const agreed = await confirm({
+      title: t().deleteClient,
+      description: t().deleteConfirm({ name: client.name }),
+      confirm: t().delete,
+      danger: true,
+    });
     if (!agreed) return;
     let action = removals.get(client.id);
     if (!action) {
@@ -580,13 +585,14 @@ function Directory(props: ProxyAuthScreenProps & { denied: () => void }) {
           />
         </Field>
         <Field label={t().allowedGroups}>
-          <Lookup
-            label={t().allowedGroups}
+          <Select
+            multiple
+            placeholder={t().findGroup}
+            noResults={t().noGroupFound}
             value={draft().groups}
             onChange={(groups) => setDraft({ ...draft(), groups })}
             load={loadGroups}
             known={known()}
-            minChars={0}
           />
         </Field>
       </Dialog>

@@ -12,6 +12,7 @@ import {
   DatePicker,
   Dialog,
   Field,
+  Illustration,
   Input,
   Menu,
   type NavProps,
@@ -199,8 +200,7 @@ export default function AnnouncementsScreen(props: AnnouncementsScreenProps) {
     mutation: async (_: void, { abortSignal, intent }) => {
       const current = intent.entry;
       if (!current) return;
-      // k2b-ui gap: a destructive question asks with a red button once #4275 lands (danger: true).
-      if (!(await Dialog.confirm({ title: t().deleteConfirm({ title: current.title }), confirm: t().delete }))) return;
+      if (!(await Dialog.confirm({ title: t().deleteConfirm({ title: current.title }), confirm: t().delete, danger: true }))) return;
 
       try {
         const response = await coreClient.admin.core.announcements[":id"].$delete(
@@ -258,7 +258,11 @@ export default function AnnouncementsScreen(props: AnnouncementsScreenProps) {
             rowKey={(row) => row.id}
             current={props.open ?? undefined}
             open={(row) => ({ href: `${ANNOUNCEMENTS_PATH}?entry=${row.id}` })}
-            empty={{ icon: "speakerphone", text: t().noAnnouncements, action: newAction }}
+            empty={{
+              illustration: <Illustration name="welcome" />,
+              text: t().noAnnouncements,
+              inlineAction: { label: newAction.label, href: newAction.href },
+            }}
             phone={(row) => ({
               lines: [row.title, `${t()[row.state]} · ${row.kind === "banner" ? t().banner : t().announcement} · ${row.published}`],
             })}
@@ -353,6 +357,7 @@ export default function AnnouncementsScreen(props: AnnouncementsScreenProps) {
                 <Show when={entry()}>
                   <Button
                     variant="text"
+                    danger
                     icon="trash"
                     disabled={busy()}
                     mutation={removeMutation}

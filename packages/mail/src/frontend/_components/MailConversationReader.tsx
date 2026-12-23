@@ -732,7 +732,14 @@ export default function MailConversationReader(props: {
             action: () => void remindMe(),
           },
           ...(conversationState.reminderDueAt()
-            ? [{ label: readerText().removeReminder, icon: "ti ti-bell-off", action: () => conversationState.setReminder(null) }]
+            ? [
+                {
+                  label: readerText().removeReminder,
+                  icon: "ti ti-bell-off",
+                  variant: undefined, // not red: the entry above sets it again
+                  action: () => conversationState.setReminder(null),
+                },
+              ]
             : []),
         ],
       },
@@ -747,6 +754,7 @@ export default function MailConversationReader(props: {
           ...links.items().map((item) => ({
             label: readerText().unlinkNamed({ name: item.title }),
             icon: "ti ti-unlink",
+            variant: "danger" as const,
             action: () => void links.unlink(item.id),
           })),
         ]

@@ -211,13 +211,14 @@ test("an icon-only option keeps its accessible name and hint for radios and link
     await page.evaluate(() => window.__compactSegments(true));
     const words = page.getByRole("link", { name: "Cloud-Konto", exact: true });
     expect(await words.textContent()).toBe("Cloud-Konto");
-    expect(await words.getAttribute("title")).toBeNull();
+    expect(await words.getAttribute("data-k2-tip")).toBeNull();
     for (const [role, name] of [
       ["radio", "Prozent"],
       ["link", "FreeIPA"],
     ] as const) {
       const target = page.getByRole(role, { name, exact: true });
-      expect(await target.getAttribute("title")).toBe(name);
+      // an empty tip says the control's own name
+      expect(await target.getAttribute("data-k2-tip")).toBe("");
       expect(await target.textContent()).toBe("");
     }
   });

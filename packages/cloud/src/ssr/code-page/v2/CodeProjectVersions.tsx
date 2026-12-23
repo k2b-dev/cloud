@@ -1,5 +1,5 @@
 import { refreshCurrentPath } from "@k2b/ssr/nav";
-import { Bar, Canvas, Pane, Text } from "@k2b/ui/v2";
+import { Bar, Canvas, Pane, Empty as State, Text } from "@k2b/ui/v2";
 import { For, type JSX, Show } from "solid-js";
 import type { CodeVersionReadModel } from "../../../contracts/code-read-model";
 import type { CodePageData, CodePageReady, CodePageVersion } from "../data";
@@ -37,10 +37,7 @@ export function CodeProjectVersions(props: {
   // Loading again keeps the address, so the chosen version stays chosen.
   const retry = () => ({ label: v().tryAgain, onClick: () => void refreshCurrentPath() });
   return (
-    <Show
-      when={!props.state.versionsFailed}
-      fallback={<Empty motif="error" title={t().versionsFailed} text={t().loadKeeps} retry={retry()} />}
-    >
+    <Show when={!props.state.versionsFailed} fallback={<Empty motif="error" title={t().versionsFailed} text={null} retry={retry()} />}>
       <div class="cp-runs cp-vers">
         <Pane>
           <Pane.Split>
@@ -191,7 +188,7 @@ function Examples(props: { words: CodeVersionReadModel; text: CodeProjectText })
       </h3>
       <Show
         when={examples().items.length > 0}
-        fallback={<p class="cp-muted">{examples().state === "none" ? t().examplesNone : examples().summary}</p>}
+        fallback={<State quiet text={examples().state === "none" ? t().examplesNone : examples().summary} />}
       >
         <p class="cp-muted">{examples().explanation}</p>
         <ul class="cp-exs">

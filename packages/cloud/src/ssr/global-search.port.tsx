@@ -4,7 +4,7 @@
    (SearchDialog, Seam with useGrip, Button, Menu); the search itself is `createResourceSearch`. */
 import { dates } from "@k2b/stdlib";
 import { formatShortcut, toast } from "@k2b/ui";
-import { Button, Menu, Seam, usePhone } from "@k2b/ui/v2";
+import { Button, Menu, menuKeys, Seam, usePhone } from "@k2b/ui/v2";
 import { createEffect, createMemo, createSignal, For, type JSX, Match, on, onCleanup, onMount, Show, Switch } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { isOwnAppPath } from "../_internal/app-path";
@@ -16,6 +16,7 @@ import { searchDialogMessages } from "../browser/search-dialog-messages";
 import { invokeCapability, reviewCapabilityAction } from "../capabilities/client";
 import type { CapabilityActionReviewData, CapabilityResult } from "../contracts/capabilities";
 import type { ResultActionPhase } from "./global-search-approval";
+import { NothingFound, PreviewPlace, SearchFailed } from "./global-search-states";
 
 /** The list's default width beside the preview, and on a window up to 1180 px (the mockup's two frames). */
 const LIST_DEFAULT_PX = 432;
@@ -107,6 +108,21 @@ export default function GlobalSearchPort(props: GlobalSearchPortProps) {
   const s = props.search;
   const tt = () => searchDialogMessages.resolve([s.locale()]).t;
   const t = s.t;
+  const previewWaits = () => s.canSearch() && !s.commandMode() && (s.pendingApps().length > 0 || s.waiting());
+  /** Nothing was found, or the search failed without hits: the one state fills the dialog, without a seam and a preview. */
+  const alone = () => s.noMatches() || (s.run().failed && !s.showResults());
+  /** Where one area found nothing: the way to the same search everywhere. */
+  const beyond = () => {
+    const scope = s.scope();
+    if (!scope) return undefined;
+    return {
+      label: tt().searchBeyond({ scope: s.scopeLabel() ?? scope.label }),
+      onClick: () => {
+        s.setScope(undefined);
+        s.focusInput();
+      },
+    };
+  };
   // the v2 phone: the dialog fills the screen and the preview is a second step
   const phone = usePhone();
   const narrow = media(narrowQuery);
@@ -404,7 +420,7 @@ export default function GlobalSearchPort(props: GlobalSearchPortProps) {
     {
       label: tt().keyNewTab,
       icon: "external-link",
-      keys: "shift+mod+enter",
+      keys: menuKeys("shift+mod+enter"),
       disabled: !s.selectable(item),
       onClick: () => s.openNewTab(item),
     },
@@ -684,7 +700,7 @@ export default function GlobalSearchPort(props: GlobalSearchPortProps) {
         </Switch>
       </div>
 
-      <div class="gs-body">
+      <div class="gs-body" classList={{ "is-alone": alone() }}>
         <div
           ref={(element) => (s.refs.body = element)}
           class="gs-list"
@@ -702,7 +718,11 @@ export default function GlobalSearchPort(props: GlobalSearchPortProps) {
                 </div>
                 <Show
                   when={s.suggestions().length > 0}
-                  fallback={<p class="gs-hint">{s.run().failed ? t().searchFailed : s.catalogApps() ? t().noTags : t().loadingTags}</p>}
+                  fallback={
+                    <Show when={s.run().failed} fallback={<p class="gs-hint">{s.catalogApps() ? t().noTags : t().loadingTags}</p>}>
+                      <SearchFailed quiet text={t().searchFailed} onRetry={() => s.startRun(s.searchUrl())} />
+                    </Show>
+                  }
                 >
                   <div role="listbox" id={`${s.id}-options`} aria-label={t().tagSuggestions}>
                     <For each={s.suggestions()}>
@@ -814,48 +834,25 @@ export default function GlobalSearchPort(props: GlobalSearchPortProps) {
               )}
             </For>
             <Show when={s.current() && s.run().failed}>
-              <div class="gs-hint" role="status">
-                {t().searchFailed}{" "}
-                <button type="button" class="gs-link" onClick={() => s.startRun(s.searchUrl())}>
-                  {t().retry}
-                </button>
-              </div>
+              <SearchFailed quiet={s.showResults()} text={t().searchFailed} onRetry={() => s.startRun(s.searchUrl())} />
             </Show>
             <Show when={s.noMatches()}>
-              <div class="gs-empty" role="status">
-                <i class="ti ti-search-off" aria-hidden="true" />
-                <h3>
-                  {s.commandMode()
+              <NothingFound
+                text={
+                  s.commandMode()
                     ? tt().noActions
                     : s.unknownTags().length
                       ? t().unsupportedTags
-                      : tt().noMatchesFor({ query: s.textQuery() })}
-                </h3>
-                <Show when={!s.unknownTags().length && !s.commandMode()}>
-                  <p>{s.scope() ? tt().scopeFoundNothing({ scope: s.scopeLabel() ?? s.scope()!.label }) : tt().tryAnother}</p>
-                </Show>
-                <Show when={s.scope()}>
-                  {(scope) => (
-                    <button
-                      type="button"
-                      class="gs-btn"
-                      onClick={() => {
-                        s.setScope(undefined);
-                        s.focusInput();
-                      }}
-                    >
-                      <i class="ti ti-world-search" aria-hidden="true" />
-                      {tt().searchBeyond({ scope: s.scopeLabel() ?? scope().label })}
-                    </button>
-                  )}
-                </Show>
-              </div>
+                      : tt().noMatchesFor({ query: s.textQuery() })
+                }
+                beyond={beyond()}
+              />
             </Show>
           </Show>
         </div>
 
         {/* the seam stands between the two columns of the grid; the phone has one column and no seam */}
-        <Show when={!phone()}>
+        <Show when={!phone() && !alone()}>
           <Seam
             label={tt().listWidth}
             value={width() ?? listDefault()}
@@ -866,126 +863,119 @@ export default function GlobalSearchPort(props: GlobalSearchPortProps) {
           />
         </Show>
 
-        <section class="gs-pv" aria-label={tt().preview}>
-          <Show
-            when={previewIsHit()}
-            fallback={
-              <div class="gs-pvb">
-                <div class="gs-empty gs-empty-pv">
-                  <i class={`ti ${s.pendingApps().length > 0 ? "ti-loader-2" : "ti-layout-sidebar-right"}`} aria-hidden="true" />
-                  <p>
-                    {s.canSearch() && !s.commandMode()
-                      ? s.pendingApps().length > 0 || s.waiting()
-                        ? tt().previewSoon
-                        : tt().previewNone
-                      : tt().previewPick}
-                  </p>
+        <Show when={!alone()}>
+          <section class="gs-pv" aria-label={tt().preview}>
+            <Show
+              when={previewIsHit()}
+              fallback={
+                <div class="gs-pvb">
+                  <PreviewPlace waiting={previewWaits()} text={previewWaits() ? tt().previewSoon : tt().previewPick} />
                 </div>
-              </div>
-            }
-          >
-            {(item) => (
-              <>
-                <div class="gs-pvh">
-                  <button
-                    ref={back}
-                    type="button"
-                    class="gs-back"
-                    onClick={() => {
-                      s.setMobileDetails(false);
-                      s.focusInput();
-                    }}
-                  >
-                    <i class="ti ti-chevron-left" aria-hidden="true" />
-                    {tt().back}
-                  </button>
-                  <MarkSquare icon={item().icon ?? item().appIcon} accent={accentOf(item())} size="head" />
-                  <div class="gs-hx">
-                    <div class="gs-k">{headLine(item())}</div>
-                    {/* h3: the reader views' panels head with h4 */}
-                    <h3>
-                      <Marked text={item().title} words={words()} />
-                    </h3>
+              }
+            >
+              {(item) => (
+                <>
+                  <div class="gs-pvh">
+                    <button
+                      ref={back}
+                      type="button"
+                      class="gs-back"
+                      onClick={() => {
+                        s.setMobileDetails(false);
+                        s.focusInput();
+                      }}
+                    >
+                      <i class="ti ti-chevron-left" aria-hidden="true" />
+                      {tt().back}
+                    </button>
+                    <MarkSquare icon={item().icon ?? item().appIcon} accent={accentOf(item())} size="head" />
+                    <div class="gs-hx">
+                      <div class="gs-k">{headLine(item())}</div>
+                      {/* h3: the reader views' panels head with h4 */}
+                      <h3>
+                        <Marked text={item().title} words={words()} />
+                      </h3>
+                    </div>
                   </div>
-                </div>
-                <div class="gs-pvb" ref={previewBody}>
-                  <Switch>
-                    <Match when={s.preview().state === "loading" || (s.previewView() && !s.blockTree())}>
-                      <div class="gs-pskel" aria-busy="true">
-                        <i style={{ height: "132px" }} />
-                        <i style={{ height: "18px", width: "80%" }} />
-                        <i style={{ height: "18px", width: "64%" }} />
-                        <i style={{ height: "18px", width: "72%" }} />
-                      </div>
-                    </Match>
-                    <Match when={s.previewView() && s.blockTree()}>
-                      {(tree) => (
-                        <>
-                          <Show when={s.previewNote()}>
-                            {(note) => (
-                              <p class="cloud-blocks__form-note" role="status">
-                                <i class="ti ti-circle-check" aria-hidden="true" />
-                                {note()}
-                              </p>
-                            )}
-                          </Show>
-                          <Dynamic
-                            component={tree()}
-                            blocks={s.previewView()!.blocks}
-                            host="preview"
-                            locale={s.locale()}
-                            timeZone={localTimeZone()}
-                            form={s.previewForm()}
-                          />
-                        </>
+                  <div class="gs-pvb" ref={previewBody}>
+                    <Switch>
+                      <Match when={s.preview().state === "loading" || (s.previewView() && !s.blockTree())}>
+                        <div class="gs-pskel" aria-busy="true">
+                          <i style={{ height: "132px" }} />
+                          <i style={{ height: "18px", width: "80%" }} />
+                          <i style={{ height: "18px", width: "64%" }} />
+                          <i style={{ height: "18px", width: "72%" }} />
+                        </div>
+                      </Match>
+                      <Match when={s.previewView() && s.blockTree()}>
+                        {(tree) => (
+                          <>
+                            <Show when={s.previewNote()}>
+                              {(note) => (
+                                <p class="cloud-blocks__form-note" role="status">
+                                  <i class="ti ti-circle-check" aria-hidden="true" />
+                                  {note()}
+                                </p>
+                              )}
+                            </Show>
+                            <Dynamic
+                              component={tree()}
+                              blocks={s.previewView()!.blocks}
+                              host="preview"
+                              locale={s.locale()}
+                              timeZone={localTimeZone()}
+                              form={s.previewForm()}
+                            />
+                          </>
+                        )}
+                      </Match>
+                      <Match when={true}>
+                        <Show when={item().previewUrl?.startsWith("/") && !s.previewFailed()}>
+                          <img class="gs-image" src={item().previewUrl} alt="" onError={() => s.setPreviewFailed(true)} />
+                        </Show>
+                        <Show when={s.previewMetadata().length > 0}>
+                          <dl class="gs-det">
+                            <For each={s.previewMetadata()}>
+                              {(entry) => (
+                                <div>
+                                  <dt>{entry.label}</dt>
+                                  <dd>
+                                    {entry.format && validDate(entry.value)
+                                      ? entry.format === "date-time"
+                                        ? dates.formatDateTime(entry.value, { locale: s.locale(), timeZone: zoneFor(entry) })
+                                        : dates.formatDate(entry.value, { locale: s.locale(), timeZone: zoneFor(entry) })
+                                      : entry.value}
+                                  </dd>
+                                </div>
+                              )}
+                            </For>
+                          </dl>
+                        </Show>
+                      </Match>
+                    </Switch>
+                    {/* the approval stands after the thing it changes, above the bar (mockup scenario 7) */}
+                    <Show when={asking()?.key === resultKey(item()) && Approval() ? asking() : undefined}>
+                      {(current) => (
+                        <Dynamic
+                          component={Approval()!}
+                          item={current().item}
+                          label={current().action.label}
+                          review={current().review}
+                          locale={s.locale()}
+                          timeZone={localTimeZone()}
+                          phase={current().phase}
+                          error={current().error}
+                          onConfirm={() => void confirmAsked()}
+                          onDecline={declineAsked}
+                        />
                       )}
-                    </Match>
-                    <Match when={true}>
-                      <Show when={item().previewUrl?.startsWith("/") && !s.previewFailed()}>
-                        <img class="gs-image" src={item().previewUrl} alt="" onError={() => s.setPreviewFailed(true)} />
-                      </Show>
-                      <Show when={s.previewMetadata().length > 0}>
-                        <dl class="gs-det">
-                          <For each={s.previewMetadata()}>
-                            {(entry) => (
-                              <div>
-                                <dt>{entry.label}</dt>
-                                <dd>
-                                  {entry.format && validDate(entry.value)
-                                    ? entry.format === "date-time"
-                                      ? dates.formatDateTime(entry.value, { locale: s.locale(), timeZone: zoneFor(entry) })
-                                      : dates.formatDate(entry.value, { locale: s.locale(), timeZone: zoneFor(entry) })
-                                    : entry.value}
-                                </dd>
-                              </div>
-                            )}
-                          </For>
-                        </dl>
-                      </Show>
-                    </Match>
-                  </Switch>
-                  {/* the approval stands after the thing it changes, above the bar (mockup scenario 7) */}
-                  <Show when={asking()?.key === resultKey(item()) && Approval() ? asking() : undefined}>
-                    {(current) => (
-                      <Dynamic
-                        component={Approval()!}
-                        item={current().item}
-                        label={current().action.label}
-                        review={current().review}
-                        locale={s.locale()}
-                        timeZone={localTimeZone()}
-                        phase={current().phase}
-                        error={current().error}
-                        onConfirm={() => void confirmAsked()}
-                        onDecline={declineAsked}
-                      />
-                    )}
-                  </Show>
-                </div>
-              </>
-            )}
-          </Show>
-        </section>
+                    </Show>
+                  </div>
+                </>
+              )}
+            </Show>
+          </section>
+        </Show>
       </div>
 
       <div class="gs-ft">

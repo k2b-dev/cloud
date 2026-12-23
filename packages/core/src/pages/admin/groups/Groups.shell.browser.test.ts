@@ -342,6 +342,8 @@ describe("Gruppen in the Cloud shell", () => {
       await tab.getByRole("button", { name: "Mitglied", exact: true }).click();
       const dialog = tab.getByRole("dialog", { name: "Mitglieder für Werkstatt" });
       await dialog.waitFor();
+      // the label names who can be added; the hint in the field is short enough to stand whole beside chosen names
+      expect(await dialog.getByRole("combobox").getAttribute("placeholder")).toBe("Name suchen");
       await dialog.getByRole("button", { name: "Abbrechen" }).click();
       await dialog.waitFor({ state: "hidden" });
       // only who stands in the group directly can be taken out here
@@ -448,10 +450,8 @@ describe("Gruppen in the Cloud shell", () => {
       await tab.getByRole("button", { name: "Neue Gruppe" }).first().click();
       const dialog = tab.getByRole("dialog", { name: "Neue Gruppe" });
       await dialog.getByRole("textbox", { name: "Gruppe" }).fill("Einkauf");
-      await dialog
-        .getByRole("option", { name: /Hannah Stein/ })
-        .first()
-        .click();
+      await dialog.getByRole("combobox", { name: /Mitglieder/ }).fill("hannah");
+      await tab.getByRole("option", { name: /Hannah Stein/ }).click();
       // listen before the press: the group is made at once, so its first member request can come before any later wait
       const filling = tab.waitForRequest((wanted) => wanted.url().endsWith(`/api/admin/core/groups/${made}/members`));
       await dialog.getByRole("button", { name: "Gruppe anlegen" }).click();
@@ -460,13 +460,9 @@ describe("Gruppen in the Cloud shell", () => {
       const name = dialog.getByRole("textbox", { name: "Gruppe" });
       expect(await name.isDisabled()).toBe(true);
       expect(await dialog.getByRole("textbox", { name: /Wofür/ }).isDisabled()).toBe(true);
-      for (const search of await dialog.getByRole("searchbox").all()) expect(await search.isDisabled()).toBe(true);
-      expect(
-        await dialog
-          .getByRole("option", { name: /Hannah Stein/ })
-          .first()
-          .getAttribute("aria-disabled"),
-      ).toBe("true");
+      expect(await dialog.getByRole("combobox").count()).toBe(2);
+      for (const search of await dialog.getByRole("combobox").all()) expect(await search.isDisabled()).toBe(true);
+      expect(await dialog.getByRole("button", { name: "Entfernen: Hannah Stein" }).isDisabled()).toBe(true);
       slow.resolve();
       // no silent end: the dialog says the group stands and who is missing, and why
       // the notice comes with the names it is about, never before them
@@ -497,9 +493,10 @@ describe("Gruppen in the Cloud shell", () => {
         await tab.getByRole("button", { name: "Neue Gruppe" }).first().click();
         const dialog = tab.getByRole("dialog", { name: "Neue Gruppe" });
         await dialog.getByRole("textbox", { name: "Gruppe", exact: true }).fill("Team Einkauf");
-        const options = dialog.getByRole("option");
+        await dialog.getByRole("combobox", { name: /Mitglieder/ }).fill("leitung");
+        const options = tab.getByRole("option");
         await options.first().waitFor();
-        expect(await options.count()).toBe(4);
+        expect(await options.count()).toBe(2);
         expect(await options.nth(0).textContent()).toContain("Büro Leitung");
         expect(await options.nth(0).textContent()).toContain("bro-leitung");
         expect(await options.nth(1).textContent()).toContain("Büro Leitung");
@@ -539,6 +536,8 @@ describe("Gruppen in the Cloud shell", () => {
         await dialog.getByRole("button", { name: "Gruppe anlegen" }).click();
         await dialog.waitFor({ state: "hidden" });
         expect(submitted).toEqual({ name: saved.label });
+        // the new group's page opens by itself; leaving before it did would cross the two navigations
+        await tab.waitForURL(`**/admin/groups/${saved.id}`);
         // Back to the directory, then a document reload: the SSR snapshot carries the same label.
         await tab.goto(new URL("/admin/groups", tab.url()).href);
         await tab.getByRole("list", { name: "Gruppen" }).getByText(saved.label, { exact: true }).waitFor();

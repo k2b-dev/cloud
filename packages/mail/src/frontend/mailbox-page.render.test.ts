@@ -457,5 +457,5 @@ test("the mailbox's Code loads the shared v2 view, so Runs reads its pages of 50
   const html = await response.text();
   expect(await selectHtml(html, ".cp-rtable")).toHaveLength(1);
   // (the request's language is English)
-  expect(await selectHtml(html, 'a[title="Remove filter"][href="/app/mail/Mb4kd2/code?tab=runs"]')).toHaveLength(1);
+  expect(await selectHtml(html, 'a[data-k2-tip="Remove filter"][href="/app/mail/Mb4kd2/code?tab=runs"]')).toHaveLength(1);
 });

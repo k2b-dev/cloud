@@ -1,6 +1,22 @@
 import { type ViewFormHost, WidgetBlockTree } from "@k2b/cloud/blocks/ui";
 import type { WidgetBlock, WidgetFigureBlock, WidgetListItem } from "@k2b/cloud/contracts";
-import { Avatar, Chip, DayBar, Empty, Facts, Failed, Inline, List, Loading, Row, Text, Ticks, useLocale } from "@k2b/ui/v2";
+import {
+  Avatar,
+  Chip,
+  DayBar,
+  Empty,
+  Facts,
+  Failed,
+  Illustration,
+  type IllustrationName,
+  Inline,
+  List,
+  Loading,
+  Row,
+  Text,
+  Ticks,
+  useLocale,
+} from "@k2b/ui/v2";
 import { createEffect, createMemo, createSignal, For, type JSX, Match, on, onCleanup, Show, Switch } from "solid-js";
 import { isServer } from "solid-js/web";
 import type { DashboardCatalogWidget } from "../shared";
@@ -64,6 +80,10 @@ const ListRow = (props: { item: WidgetListItem; accent?: string }) => {
   );
 };
 
+/** The motif for the sign an app names for its empty widget. */
+const motifOf = (icon: string | undefined): IllustrationName =>
+  icon?.includes("calendar") ? "calendar" : icon?.includes("cloud-off") ? "offline" : icon?.includes("search") ? "search" : "welcome";
+
 const statusOf = { ok: "ok", warn: "warn", error: "bad" } as const;
 
 /** The ported drawings of a list, placed by the screen in a Canvas of its own (see start-port.tsx). */
@@ -73,7 +93,7 @@ export type WidgetDrawings = {
   figure: (block: WidgetFigureBlock, title: string) => JSX.Element;
 };
 
-const Block = (props: { block: WidgetBlock; accent?: string; title?: string; drawings: WidgetDrawings }) => {
+const Block = (props: { block: WidgetBlock; alone: boolean; accent?: string; title?: string; drawings: WidgetDrawings }) => {
   const locale = useLocale();
   const t = () => dashboardMessages.resolve([locale()]).t;
   const block = props.block;
@@ -82,7 +102,7 @@ const Block = (props: { block: WidgetBlock; accent?: string; title?: string; dra
       return <Facts items={[{ label: block.label, value: String(block.value), ...(block.sub ? { hint: block.sub } : {}) }]} />;
     case "list":
       return (
-        <Show when={block.items.length > 0} fallback={<Text type="meta">{block.emptyMessage ?? t().widgetEmpty}</Text>}>
+        <Show when={block.items.length > 0} fallback={<Empty quiet={!props.alone} text={block.emptyMessage ?? t().widgetEmpty} />}>
           <Switch
             fallback={
               <List>
@@ -147,7 +167,7 @@ const Block = (props: { block: WidgetBlock; accent?: string; title?: string; dra
     case "placeholder":
       return (
         <Empty
-          icon={iconName(block.icon) ?? "info-circle"}
+          illustration={<Illustration name={motifOf(block.icon)} />}
           text={block.description ? `${block.title} ${block.description}` : block.title}
         />
       );
@@ -225,7 +245,13 @@ export function WidgetBody(props: {
               fallback={
                 <For each={widget().blocks}>
                   {(block): JSX.Element => (
-                    <Block block={block} accent={props.widget.appAccent} title={widget().title} drawings={props.drawings} />
+                    <Block
+                      block={block}
+                      alone={widget().blocks.length === 1}
+                      accent={props.widget.appAccent}
+                      title={widget().title}
+                      drawings={props.drawings}
+                    />
                   )}
                 </For>
               }
@@ -257,10 +283,10 @@ export function WidgetBody(props: {
         />
       </Match>
       <Match when={props.state.status === "forbidden"}>
-        <Empty icon="lock" text={t().widgetForbidden} />
+        <Empty illustration={<Illustration name="lock" />} text={t().widgetForbidden} />
       </Match>
       <Match when={props.state.status === "empty"}>
-        <Empty icon="mood-empty" text={t().widgetEmpty} />
+        <Empty illustration={<Illustration name="welcome" />} text={t().widgetEmpty} />
       </Match>
     </Switch>
   );

@@ -124,6 +124,7 @@ export default function Templates(props: TemplatesData & { nav: NavProps; clock:
         title: t().deleteTemplateQuestion({ name: template.name }),
         description: t().deleteTemplateText,
         confirm: t().delete,
+        danger: true,
         cancel: t().cancel,
       }))
     )
@@ -337,7 +338,7 @@ export default function Templates(props: TemplatesData & { nav: NavProps; clock:
             <>
               <Show when={current()}>
                 {(template) => (
-                  <Button variant="text" disabled={saving.loading()} onClick={() => void remove(template())}>
+                  <Button variant="text" danger disabled={saving.loading()} onClick={() => void remove(template())}>
                     {t().deleteTemplate}
                   </Button>
                 )}

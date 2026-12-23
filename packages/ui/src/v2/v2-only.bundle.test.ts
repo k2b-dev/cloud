@@ -38,7 +38,7 @@ const allowed: Record<string, number> = {
   "internal/motif-frame.tsx": 413, // 330 B, the frame of one motif
   "internal/state-drawings.ts": 1_727, // 1,381 B with the motif of an unchosen detail, shared with the standalone Balance Flow frame
   "internal/state-action.tsx": 970, // 776 B
-  "internal/state-sentence.tsx": 240, // 192 B
+  "internal/state-sentence.tsx": 290, // 232 B: it keeps the mark after the action beside it, measured 23.12.2026
   "internal/live-region.ts": 1_319, // 1,055 B for the shared, document-local live regions
   "internal/resize-key.ts": 395, // 316 B for separator keys shared with the original workspace
   // Shared scrolling math and translated strings for SettingsDialog. No layout or control from v1.
@@ -275,6 +275,8 @@ const lean = `import { Menu, Nav, Workspace } from ${v2Index};\nconsole.log(Menu
 // Measured 17.12.2026 on 4523521ed2: 69 441 bytes, with both 69 508 (67 more). The reserve stays.
 // Nav's search includes Input. The subtle variant marks its unit, keeps an empty field visible and focuses the
 // native control on a click beside it. Measured 17.12.2026 on b15943574f at 69 508 bytes, with it 69 831 (+323).
+// The tip of a symbol: every button carries `data-k2-tip`, and the first one starts the page's one listener (549 B; the
+// tip itself loads with the first hover). Measured 23.12.2026: 69 651 bytes, with it 70 718 (1 067 more). The reserve stays.
 const leanBudget =
   Math.ceil(64_453 * 1.1) +
   305 /* head block, measured 28.11.2026 on 1574c0a269 */ +
@@ -309,7 +311,9 @@ const leanBudget =
   55 +
   1_402 +
   67 +
-  323;
+  323 +
+  1_067 +
+  100; /* these changes with those of the task detail in one build, measured 23.12.2026: 71 046 bytes */
 
 test("an island with a Workspace, a Nav and a Menu loads no tree and no menu panel, and stays under its measure", async () => {
   const modules = await islandModules(lean);
@@ -462,7 +466,9 @@ test("Board brings the board along, and only it", async () => {
 // feat/ai-button-verbs fcdaa3de47: 6,093 B, as the check knows the word only as a word of its own; within the budget.
 // A `Button opensSide` marks itself for its split's rule and the workspace's drawer (#6194): measured 09.12.2026 on
 // main c4810efd4b: 6,188 B, with it 6,243 B (55 more).
-const buttonBudget = Math.ceil(5_187 * 1.1) + 512 + 55;
+// The tip of a symbol instead of the browser's title (its listener 549 B, the button's words for it 165 B): measured
+// 23.12.2026: 6,184 B, with it 6,898 B (714 more).
+const buttonBudget = Math.ceil(5_187 * 1.1) + 512 + 55 + 714;
 for (const bound of [false, true])
   test(`a Button ${bound ? "bound to a mutation" : "alone"} keeps failure reporting lazy and within its measure`, async () => {
     const source = bound
@@ -486,8 +492,9 @@ const lightbox = `import { Lightbox } from ${v2Index};\nconsole.log(Lightbox);\n
 // Minified with Bun 1.4.4. The shell keeps its original allowance. The frame now includes embedded
 // controls, a bounded file reader, file navigation and printing. The table and PDF engines load separately. Measured
 // 23.12.2026 for the flat viewer: shell 14,280 B, frame 70,423 B (type signs, the picture surface with its own scale
-// menu, the file list, tools in the head or on a strip of their own).
-const lightboxShellBudget = Math.ceil(14_735 * 1.1);
+// menu, the file list, tools in the head or on a strip of their own). With the motif of a frame that failed to load
+// (1.8 KB) and the tip of its button (715 B) the shell measured 16,817 B the same day.
+const lightboxShellBudget = Math.ceil(16_817 * 1.1);
 const lightboxFrameBudget = Math.ceil(70_423 * 1.05);
 /** The shared modules a lightbox can use, including the sentence in a failed preview. */
 const frameHelpers = [

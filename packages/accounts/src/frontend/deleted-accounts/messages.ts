@@ -12,7 +12,7 @@ export const deletedMessages = i18n.define({
       newestFirst: "Newest first",
       loadFailed: "The deleted accounts could not be loaded.",
       noMatches: "No deleted account matches these filters.",
-      entryGone: "This entry is not on this page any more. Open it again from the list.",
+      entryGone: "This entry is not on this page any more.",
     },
     de: {
       searchLabel: "Name, UID oder E-Mail",
@@ -20,7 +20,7 @@ export const deletedMessages = i18n.define({
       newestFirst: "Neueste zuerst",
       loadFailed: "Die gelöschten Konten konnten nicht geladen werden.",
       noMatches: "Kein gelöschtes Konto passt zu diesen Filtern.",
-      entryGone: "Dieser Eintrag steht nicht mehr auf dieser Seite. Öffne ihn erneut aus der Liste.",
+      entryGone: "Dieser Eintrag steht nicht mehr auf dieser Seite.",
     },
   },
 });

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { createComponent } from "solid-js";
-import { isServer, render } from "solid-js/web";
+import { delegateEvents, isServer, render } from "solid-js/web";
 import { createDomTestHarness } from "../../../../../../ui/test/dom";
 import { answerTreeLevels, bookNavigationState } from "../sidebar/sidebar-tree.test-fixture";
 import { dispatchWorkspaceEvent } from "../sidebar/workspace-events";
@@ -25,8 +25,9 @@ describe("independent Book live metadata regression", () => {
     return;
   }
 
-  test("the head's views follow the current note, its lock and the permission without remounting", async () => {
+  test("the bar follows the current note's way back and open comments without remounting", async () => {
     const dom = createDomTestHarness();
+    delegateEvents(["click"], dom.document);
     const { default: BookPage } = await import("./BookPage");
     const dispose = render(
       () =>
@@ -47,26 +48,40 @@ describe("independent Book live metadata regression", () => {
           historyIncomplete: false,
           cursor: null,
           now: "2026-10-16T17:30:00.000Z",
+          timeZone: "UTC",
         }),
       dom.root,
     );
-    const head = () => dom.root.querySelector("[data-k2-workspace] [data-nb-book-view]");
-    const write = () => head()?.querySelector<HTMLAnchorElement>('a[href*="mode=write"]') ?? null;
+    const bar = () => dom.root.querySelector('.nb-pill[data-mode="book"]');
+    const back = () => bar()?.querySelector<HTMLAnchorElement>("a.nb-back")?.getAttribute("href");
+    const comments = () => bar()?.querySelector<HTMLAnchorElement>("a.nb-comments") ?? null;
     try {
-      const first = head();
-      expect(write()?.getAttribute("href")).toBe("/app/notebooks/book01/notes/note01?mode=write");
+      const first = bar();
+      expect(back()).toBe("/app/notebooks/book01/notes/note01?mode=write");
+      expect(comments()).toBeNull();
+      window.dispatchEvent(new CustomEvent(BOOK_SNAPSHOT_EVENT, { detail: { ...metadata, openComments: 2 } }));
+      expect(back()).toBe("/app/notebooks/book01/notes/note02?mode=write");
+      expect(comments()?.textContent?.trim()).toBe("2");
+      // the same bar, with the next note's way back and comments
+      expect(bar()).toBe(first);
+      window.dispatchEvent(new CustomEvent(BOOK_SNAPSHOT_EVENT, { detail: { ...metadata, selectedNoteId: null, openComments: 2 } }));
+      expect(back()).toBe("/app/notebooks/book01?mode=readonly");
+      expect(comments()).toBeNull();
+      // a locked note opens where nothing is written, and a revoked right takes the way back
       window.dispatchEvent(new CustomEvent(BOOK_SNAPSHOT_EVENT, { detail: { ...metadata, locked: true } }));
-      expect(write()).toBeNull();
-      window.dispatchEvent(new CustomEvent(BOOK_SNAPSHOT_EVENT, { detail: metadata }));
-      expect(write()?.getAttribute("href")).toBe("/app/notebooks/book01/notes/note02?mode=write");
-      // the same head, with the next note's views
-      expect(head()).toBe(first);
-      window.dispatchEvent(new CustomEvent(BOOK_SNAPSHOT_EVENT, { detail: { ...metadata, selectedNoteId: null } }));
-      expect(write()).toBeNull();
+      expect(back()).toBe("/app/notebooks/book01/notes/note02?mode=readonly");
+      const versions = () => document.querySelector('[role="menuitem"][href*="mode=versions"], [role="menu"] a[href*="mode=versions"]');
+      bar()!.querySelector<HTMLButtonElement>('button[aria-label="More actions"]')!.click();
+      while (!document.querySelector('[role="menuitemcheckbox"]')) await Bun.sleep(5);
+      expect(versions()).not.toBeNull();
       window.dispatchEvent(new CustomEvent(BOOK_SNAPSHOT_EVENT, { detail: { ...metadata, canWrite: false } }));
-      expect(head()).toBeNull();
+      expect(bar()?.querySelector("a.nb-back")).toBeNull();
+      expect(dom.root.querySelector('a[href*="mode=write"]')).toBeNull();
+      // the server opens the versions only for those who may write
+      expect(versions()).toBeNull();
     } finally {
       dispose();
+      await dom.settlePopupTimers();
       dom.cleanup();
     }
   });

@@ -19,6 +19,17 @@ export const groupDetailMessages = i18n.define({
       lookupPeople: ({ groups, agents }: { groups: boolean; agents: boolean }): string =>
         groups && agents ? "Users, groups and agents" : groups ? "Users and groups" : agents ? "Users and agents" : "Users",
       lookupGroups: "Groups",
+      findPeople: ({ groups, agents }: { groups: boolean; agents: boolean }): string =>
+        groups && agents
+          ? "Search people, groups and agents"
+          : groups
+            ? "Search people and groups"
+            : agents
+              ? "Search people and agents"
+              : "Search people",
+      findGroup: "Search groups",
+      nobodyFound: "Nobody found",
+      noGroupFound: "No group found",
       chooseFirst: "Choose at least one entry.",
       addChosen: ({ count }: { count: number }) => (count > 1 ? `Add ${count}` : "Add"),
       addedSome: ({ count }: { count: number }) => i18n.plural(count, "en", { one: "1 added.", other: `${count} added.` }),
@@ -84,6 +95,17 @@ export const groupDetailMessages = i18n.define({
       lookupPeople: ({ groups, agents }) =>
         groups && agents ? "Benutzer, Gruppen und Agenten" : groups ? "Benutzer und Gruppen" : agents ? "Benutzer und Agenten" : "Benutzer",
       lookupGroups: "Gruppen",
+      findPeople: ({ groups, agents }) =>
+        groups && agents
+          ? "Person, Gruppe oder Agent suchen"
+          : groups
+            ? "Person oder Gruppe suchen"
+            : agents
+              ? "Person oder Agent suchen"
+              : "Person suchen",
+      findGroup: "Gruppe suchen",
+      nobodyFound: "Niemand gefunden",
+      noGroupFound: "Keine Gruppe gefunden",
       chooseFirst: "Wähle mindestens einen Eintrag.",
       addChosen: ({ count }) => (count > 1 ? `${count} hinzufügen` : "Hinzufügen"),
       addedSome: ({ count }) => i18n.plural(count, "de", { one: "1 hinzugefügt.", other: `${count} hinzugefügt.` }),

@@ -77,7 +77,13 @@ export default function SettingsView(props: SettingsData & { nav: NavProps }) {
   const reset = async () => {
     if (
       resetting() ||
-      !(await confirm({ title: t().resetQuestion, description: t().resetText, confirm: t().resetConfiguration, cancel: t().cancel }))
+      !(await confirm({
+        title: t().resetQuestion,
+        description: t().resetText,
+        confirm: t().resetConfiguration,
+        danger: true,
+        cancel: t().cancel,
+      }))
     )
       return;
     setResetting(true);

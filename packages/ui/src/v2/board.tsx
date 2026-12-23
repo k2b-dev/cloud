@@ -6,11 +6,13 @@ import { motifFor } from "../internal/motif-for";
 import { bindLongPress, dressDragCopies, useBoardOrder, useSizeChoice } from "./behavior/board";
 import { useBehaviorMessages } from "./behavior/messages";
 import { useBoardMessages } from "./board-messages";
-import { ActionButton, Button } from "./button";
+import { Button } from "./button";
 import { Icon } from "./icon";
 import { Mark } from "./marks";
 import { safeProps } from "./safe-props";
-import type { Action, OnNavigate } from "./types";
+import { Empty, type EmptyProps } from "./states";
+import { tipText } from "./tips";
+import type { OnNavigate } from "./types";
 
 /** How much of the board a tile takes: small one column, medium two, large two columns and two rows. */
 export type BoardSize = "small" | "medium" | "large";
@@ -76,8 +78,8 @@ export type BoardProps<T extends BoardTile> = {
   arrange?: BoardArrange;
   /** A long press on a tile while the board is not arranged: the page arranges it (sets `arrange`). */
   onArrange?: () => void;
-  /** Nothing on the board: a sign, a title, one sentence and the way to add, in the room of the board. */
-  empty?: { icon: string; title: string; text: string; action?: Action };
+  /** Nothing on the board: the shared empty state (`Empty`) in the middle of the board's ground. */
+  empty?: EmptyProps;
   /** Quiet things under the tiles on the board's ground, such as the legal links of a start page: an `Inline`. */
   foot?: JSX.Element;
   onNavigate?: OnNavigate;
@@ -175,7 +177,7 @@ export function Board<T extends BoardTile>(incoming: BoardProps<T>) {
           >
             <div class="k2-board-head">
               <Show when={props.arrange}>
-                <order.Grip value={tileProps.id} class="k2-board-grip" aria-hidden="true" title={t().grip({ name: name() })}>
+                <order.Grip value={tileProps.id} class="k2-board-grip" aria-hidden="true" data-k2-tip={tipText(t().grip({ name: name() }))}>
                   <Icon name="grip-vertical" />
                 </order.Grip>
               </Show>
@@ -277,10 +279,7 @@ export function Board<T extends BoardTile>(incoming: BoardProps<T>) {
           <Show when={props.empty}>
             {(empty) => (
               <div class="k2-board-empty">
-                <DefaultIllustration name={motifFor(empty().icon)} />
-                <span class="k2-board-empty-title">{empty().title}</span>
-                <span class="k2-board-empty-text">{empty().text}</span>
-                <Show when={empty().action}>{(action) => <ActionButton action={action()} variant="primary" />}</Show>
+                <Empty {...empty()} />
               </div>
             )}
           </Show>
@@ -334,7 +333,7 @@ const SizeChoice = (incoming: {
     <choice.Root class="k2-board-sizes" aria-label={props.label}>
       <For each={props.offered}>
         {(size) => (
-          <choice.Item value={size} class="k2-board-size" aria-label={t()[size]} title={t()[size]}>
+          <choice.Item value={size} class="k2-board-size" aria-label={t()[size]} data-k2-tip={tipText()}>
             {letters[size]}
           </choice.Item>
         )}

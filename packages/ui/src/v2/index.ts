@@ -156,6 +156,7 @@ export {
   Select,
   type SelectOption,
   type SelectProps,
+  type SelectSearchProps,
   Setting,
   type SettingProps,
   Slider,
@@ -329,6 +330,7 @@ export type { TableEditor, TableSaveResult } from "./table-draft";
 export { createTableLayout, type LayoutColumn, readTableLayout, type TableLayout, type TableLayoutValue } from "./table-layout";
 export { tableOrder } from "./table-order";
 export { TileButton, type TileButtonProps } from "./tile-button";
+export { tipText } from "./tips";
 export { type ShowToast, type ToastOptions, useToast } from "./toast";
 export { fontWeights, gripTolerance, hairline, heights, radii, type TypeRole, textEdge, typeRoles } from "./tokens";
 export type { Action, FourActions, OnNavigate, Person, State, Status, TwoActions, Width } from "./types";

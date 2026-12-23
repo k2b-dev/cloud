@@ -1,4 +1,4 @@
-import { For, Show } from "solid-js";
+import { For, type JSX, Show } from "solid-js";
 import { agendaDays, type CalendarEntry, clockOf, dotColor } from "./calendar-model";
 
 export type AgendaListProps = {
@@ -7,7 +7,9 @@ export type AgendaListProps = {
   locale: string;
   /** Today as `YYYY-MM-DD` in the person's time zone, so its day reads "Heute". */
   today: string;
-  words: { today: string; list: string; empty: string; allDay: string };
+  words: { today: string; list: string; allDay: string };
+  /** What a week without an entry shows. */
+  empty: JSX.Element;
   /** The week shown and the steps to the weeks around it ("KW 49  30.11. – 06.12.  ‹ ›"). */
   week: { number: string; range: string; previous: { href: string; label: string }; next: { href: string; label: string } };
 };
@@ -37,7 +39,7 @@ export default function AgendaList(props: AgendaListProps) {
           <span class="gc-sr">{props.week.next.label}</span>
         </a>
       </div>
-      <Show when={props.entries.length > 0} fallback={<p class="gc-agenda-empty">{props.words.empty}</p>}>
+      <Show when={props.entries.length > 0} fallback={props.empty}>
         <For each={agendaDays(props.entries, props.timeZone)}>
           {(day) => (
             <section aria-label={dayName(day.day)}>

@@ -2,7 +2,7 @@ import { AccessList } from "@k2b/cloud/access/v2";
 import type { AccessEntry } from "@k2b/cloud/contracts";
 import { icons as iconCatalogue } from "@k2b/cloud/shared";
 import { text } from "@k2b/stdlib";
-import { Button, IconInput, Input, useLocale } from "@k2b/ui/v2";
+import { Button, IconInput, Input, tipText, useLocale } from "@k2b/ui/v2";
 import { For, type JSX, Show } from "solid-js";
 import type { RetentionSummary } from "../../../v2/retention-contracts";
 import type { BaseSettingsTab } from "../paths";
@@ -135,7 +135,7 @@ export default function BaseSettingsDrawing(props: BaseSettingsDrawingProps) {
                     class={`bs-swatch bs-c-${color}`}
                     aria-pressed={color === props.identity.color}
                     aria-label={t().colorName({ color })}
-                    title={t().colorName({ color })}
+                    data-k2-tip={tipText()}
                     disabled={!props.manages}
                     onClick={() => props.onChange("color", color)}
                   />

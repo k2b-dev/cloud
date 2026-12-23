@@ -9,6 +9,7 @@ import { type Accessor, createMemo, createSignal, For, Show } from "solid-js";
 import type { CodeReviewComment } from "../../../code/review-contracts";
 import type { CodeVersionDiffFile } from "../../../code/version-contracts";
 import type { CodeReviewMessages } from "./review-messages";
+import { NoMatch } from "./review-no-match";
 
 /** Comments of one line, in time order; a reply stays under its line even without its root. */
 export type ReviewThread = { key: string; path: string; line: number; entries: CodeReviewComment[]; rootId: string };
@@ -182,7 +183,10 @@ export function ReviewCode(props: ReviewCodeProps) {
           </Show>
         </div>
       </Show>
-      <Show when={!query().trim() || matches().length} fallback={<p role="status">{t().noMatch}</p>}>
+      <Show
+        when={!query().trim() || matches().length}
+        fallback={<NoMatch text={t().noMatch} clear={t().clearQuery} onClear={() => setQuery("")} />}
+      >
         <CodeDiff
           files={matches()}
           mark={query().trim() ? hit() : props.view === "code" ? props.mark() : undefined}

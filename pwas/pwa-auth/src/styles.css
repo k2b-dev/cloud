@@ -97,11 +97,6 @@ body {
   text-align: center;
 }
 
-.auth-mark {
-  display: block;
-  margin: 0 auto 1.5rem;
-}
-
 @media (min-width: 40rem) {
   .auth-app .k2b-mobile-shell__header {
     width: 100%;
@@ -516,7 +511,7 @@ body {
 .auth-cloud p {
   margin: 0;
 }
-.auth-quiet,
+.auth-aside,
 .auth-recovery {
   color: var(--k2b-text-muted);
   font-size: 0.875rem;
@@ -691,7 +686,7 @@ body {
   font-size: 0.875rem;
   font-weight: 600;
 }
-.auth-details dd .auth-quiet {
+.auth-details dd .auth-aside {
   font-size: inherit;
 }
 /* The 44 px target overlaps the row's spacing instead of pushing the value down. */

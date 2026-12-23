@@ -275,7 +275,10 @@ export default function OperationsScreen(props: OperationsScreenProps) {
                   />
                 </Cells>
                 <Section icon="server-2" title={t().runners} count={current().runners.length}>
-                  <Show when={current().runners.length} fallback={<Empty icon="plug-off" text={t().noRunnersList} />}>
+                  <Show
+                    when={current().runners.length}
+                    fallback={<Empty illustration={<Illustration name="offline" />} text={t().noRunnersList} />}
+                  >
                     <Table
                       virtual={{ lines: 1 }}
                       label={t().runners}

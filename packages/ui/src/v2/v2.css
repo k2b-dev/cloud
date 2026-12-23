@@ -1350,11 +1350,15 @@
 /* Centre the whole row on the space above the hairline. Tabs still reach 1 px past that space for their
    2 px mark. The extra pixel above the words balances the other pixel of the mark. The grid keeps the name
    and count on one baseline while centring that line at any head height. */
-.k2-ui [data-slot="head"] > .k2-bar > .k2-bar-start .k2-tab {
+.k2-ui [data-slot="head"] > .k2-bar > :is(.k2-bar-start, .k2-bar-end) .k2-tab {
   display: grid;
   grid-auto-flow: column;
   align-content: center;
   padding-block: 1px 0;
+}
+/* tabs at the end reach over the line as well: the end cuts only to its side */
+.k2-ui [data-slot="head"] > .k2-bar > .k2-bar-end {
+  overflow-y: visible;
 }
 /* A strut in the tabs' type keeps smaller labels on the same baseline as the tabs. */
 .k2-ui [data-slot="head"] > .k2-bar:has(> .k2-bar-start > .k2-tabs-nav, > .k2-bar-start > .k2-inline > .k2-tabs-nav) > .k2-bar-end :is(.k2-btn-label, .k2-chip-text)::after {
@@ -4876,6 +4880,12 @@
   font: var(--k2-t-row);
   font-weight: 600;
 }
+/* The day over dated entries (`Digest day`, the groups of a virtual timeline): quiet and without a line, since the rail
+   starts again under it. */
+.k2-ui :is(.k2-digest, .k2-virtual[data-timeline] > .k2-virtual-item) > .k2-list-group {
+  border-top: 0;
+  color: var(--k2-muted);
+}
 /* A quiet action keeps the head's 20 px line box; the shared text button owns its small control size. */
 .k2-ui .k2-list-group > .k2-btn[data-variant="text"],
 .k2-ui .k2-group-row > .k2-btn[data-variant="text"] {
@@ -4918,7 +4928,7 @@
   height: auto;
   min-height: var(--k2-virtual-row);
 }
-/* The event keeps its two lines. An expanded detail adds only to the height of its own slot. */
+/* The event keeps its own height. An expanded detail adds only to the height of its own slot. */
 .k2-ui .k2-virtual[data-row-height="auto"] > .k2-virtual-item > .k2-event[data-virtual-event] {
   height: auto;
 }
@@ -5186,6 +5196,14 @@
 .k2-ui .k2-list > .k2-list-group:nth-child(1 of :not(.k2-hidden-text)) {
   padding-top: 12px;
   border-top: 0;
+}
+/* a day of a history is the first entry of its own list: it keeps its air, and has 8 px more at the top of the page.
+   Written with `:first-child + .k2-list-group` instead, WebKit took twice as long for every redraw of a page. */
+.k2-ui .k2-digest > .k2-list-group:nth-child(1 of :not(.k2-hidden-text)) {
+  padding-top: 16px;
+}
+.k2-ui .k2-digest:first-child > .k2-list-group:nth-child(1 of :not(.k2-hidden-text)) {
+  padding-top: 24px;
 }
 /* The head stands one pixel up, over the quiet line of the row before it, on its own surface, so only its clear line
    shows: a selector from the head back to that row (`:has(+ …)`) would cost every page that redraws many nodes its
@@ -9408,9 +9426,10 @@
 .k2-ui .k2-codefield[data-invalid]:not(:focus-within) {
   border-color: var(--k2-bad);
 }
-/* A plain field (`plain`) is its place: no edge, corners or ring outside, so it reaches the lines its place draws. Its
-   focus is an edge of 2 px inside, over the numbers and the drawing, in the colour of focus; a wrong field's edge
-   inside is 1 px in the colour of an error. The edge is a layer over the field, above its numbers (z-index 2). */
+/* A plain field (`plain`) is its place: no edge, corners or ring, so it reaches the lines its place draws. The caret in
+   its text shows the focus, as in a note; a field that only reads has no caret, so its focus is a line of 1 px inside.
+   A wrong field's line inside is 1 px in the colour of an error. The line is a layer over the field, above its numbers
+   (z-index 2). */
 .k2-ui .k2-codefield[data-plain] {
   position: relative;
   border: 0;
@@ -9426,13 +9445,13 @@
   z-index: 3;
   pointer-events: none;
 }
-.k2-ui .k2-codefield[data-plain]:focus-within::after {
-  box-shadow: inset 0 0 0 2px var(--k2-blue);
+.k2-ui .k2-codefield[data-plain][data-readonly]:not([data-invalid]):focus-within::after {
+  box-shadow: inset 0 0 0 1px var(--k2-line-control);
 }
-.k2-ui .k2-codefield[data-plain][data-invalid]:not(:focus-within)::after {
+.k2-ui .k2-codefield[data-plain][data-invalid]::after {
   box-shadow: inset 0 0 0 1px var(--k2-bad);
 }
-/* forced colours drop every shadow: the edges inside stand as outlines in the system's colours, focus in Highlight,
+/* forced colours drop every shadow: the lines inside stand as outlines in the system's colours, focus in Highlight,
    a wrong field dashed, as forced colours have no colour of an error */
 @media (forced-colors: active) {
   .k2-ui .k2-codefield[data-plain]:focus-within::after {
@@ -10149,10 +10168,9 @@
   height: var(--k2-h-control);
 }
 /* a value in a field speaks in one type step: a chip of tags reads as the typed text and the placeholder beside it
-   (row, 400, the text colour), not as a chip's meta label */
+   (row, 400, the text colour), not as a chip's meta label; its ground stays that of its kind */
 .k2-ui .k2-input[data-tags] > .k2-chip {
   padding-right: 2px;
-  background: var(--k2-n100);
   max-width: 100%;
   /* A long value wraps inside the field, leaving its remove button in reach even at phone text size. */
   height: auto;
@@ -10219,6 +10237,134 @@
 }
 .k2-ui .k2-input[data-tags][data-disabled] > .k2-chip {
   color: var(--k2-subtle);
+}
+/* Select with a search (select-search.tsx): the field is its own search. One value stands in it as its text, with its
+   face before it; several are chips before the text. The sign at the end keeps its place on the first line. */
+.k2-ui .k2-input[data-search-select] {
+  position: relative;
+}
+.k2-ui .k2-input[data-search-select] > input::placeholder {
+  text-overflow: ellipsis;
+}
+.k2-ui .k2-input[data-search-select] > input {
+  text-overflow: ellipsis;
+}
+.k2-ui .k2-select-open {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+}
+.k2-ui .k2-select-open::after {
+  content: "";
+  position: absolute;
+  inset: calc((20px - var(--k2-h-control)) / 2) -12px;
+}
+.k2-ui .k2-select-face {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 11px;
+  min-width: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+.k2-ui .k2-select-face > .k2-skel {
+  width: 96px;
+}
+.k2-ui .k2-input[data-search-select][data-face] > input {
+  padding-inline-start: 41px;
+}
+.k2-ui :is(.k2-select-face, .k2-input[data-select]) > :is(.k2-av, .k2-mk) {
+  width: 20px;
+  height: 20px;
+  font-size: 9px;
+}
+.k2-ui .k2-input[data-search-select][data-tags] {
+  padding-inline-end: 36px;
+}
+.k2-ui .k2-input[data-search-select][data-tags] > .k2-input-end {
+  inset-block: 0 auto;
+  inset-inline-end: 12px;
+  height: calc(var(--k2-h-control) - 2px);
+}
+/* The text takes what the chips leave of their line and only as much of a new one as it needs, so a chip that fits
+   moves nothing. Its line is as high as its box: centred in a taller box, the browser puts it 1 px under the chips. */
+.k2-ui .k2-input[data-search-select][data-tags] > input {
+  flex: 1 1 24px;
+  min-width: min(100%, calc(var(--k2-typed, 0) * 1ch + 24px));
+  line-height: 24px;
+}
+.k2-ui .k2-input[data-search-select][data-filled] > input {
+  padding-inline-start: 4px;
+}
+/* What `load` brings is searched, not listed: a magnifier leads the field, and its words, the typed text and a chosen
+   name all begin 39 px in. Behind chips the words keep a place of their own. */
+.k2-ui .k2-input[data-searched] > .k2-icon {
+  position: absolute;
+  inset: 0 auto auto 11px;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: calc(var(--k2-h-control) - 2px);
+  margin: 0;
+  pointer-events: none;
+}
+.k2-ui .k2-input[data-searched][data-combobox] > input {
+  padding-inline-start: 39px;
+}
+.k2-ui .k2-input[data-searched][data-tags] {
+  padding-inline: 34px 5px;
+}
+.k2-ui .k2-input[data-searched][data-tags] > input {
+  padding-inline-start: 4px;
+}
+.k2-ui .k2-input[data-searched][data-filled]:not([data-disabled]) > input {
+  min-width: min(100%, max(112px, calc(var(--k2-typed, 0) * 1ch + 24px)));
+}
+/* A chip is one line: a long name ends inside it, before its remove button. */
+.k2-ui .k2-input[data-search-select] > .k2-chip {
+  max-width: min(100%, 260px);
+  height: 24px;
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+.k2-ui .k2-input[data-search-select] > .k2-chip[data-face] {
+  padding-inline-start: 3px;
+}
+.k2-ui .k2-input[data-search-select] > .k2-chip > :is(.k2-av, .k2-mk) {
+  width: 18px;
+  height: 18px;
+  font-size: 8px;
+}
+.k2-ui .k2-input[data-search-select] > .k2-chip > .k2-mk {
+  border-radius: 5px;
+}
+/* a dot takes only its own width, so it stands at the edge of its chip as an icon does */
+.k2-ui .k2-input[data-search-select] > .k2-chip > .k2-mi-lead {
+  width: auto;
+}
+.k2-ui .k2-input[data-search-select] > .k2-chip > .k2-skel {
+  width: 72px;
+}
+.k2-ui .k2-input[data-search-select] > .k2-chip:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--k2-blue);
+}
+.k2-ui .k2-input[data-search-select][data-disabled] > .k2-chip {
+  background: var(--k2-surface);
+}
+.k2-ui .k2-input[data-search-select][data-disabled] :is(.k2-chip-x, .k2-select-open) {
+  opacity: 0.5;
+}
+.k2-ui .k2-input[data-search-select][data-variant="subtle"][data-filled]:not(:hover, :focus-within, [data-invalid], [data-disabled]) {
+  border-color: transparent;
 }
 /* an image: its preview, then its buttons; the preview takes dropped and pasted files */
 .k2-ui .k2-image {
@@ -10851,6 +10997,40 @@
   max-height: min(320px, var(--available-height, 320px));
   overflow-y: auto;
   scrollbar-width: none;
+}
+/* The list of a searching Select: as wide as its field, 240 px at least. A name keeps its words before the quiet ones
+   after it; what the list has to say of itself is one quiet line. */
+.k2-ui .k2-menu[data-listbox][data-search-select] {
+  width: max(240px, var(--anchor-width, 240px));
+  min-width: 0;
+  max-width: calc(100vw - 16px);
+}
+.k2-ui .k2-menu[data-search-select] .k2-mi > .k2-mi-label {
+  flex: 1 1 auto;
+}
+.k2-ui .k2-menu[data-search-select] .k2-mi-meta {
+  flex: 0 999999 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.k2-ui .k2-select-note {
+  margin: 0;
+  padding: 7px 8px;
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+  text-align: center;
+  text-wrap: balance;
+}
+.k2-ui .k2-select-retry {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--k2-text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 /* the copy button beside a value: quiet, 28 px, its icon on the text edge */
 .k2-ui .k2-fact-pair > dd > .k2-fact-main > .k2-btn {
@@ -12577,7 +12757,8 @@
   background: var(--k2-grip);
 }
 .k2-ui .k2-event[data-current] > .k2-row .k2-event-dot,
-.k2-ui .k2-event:first-child > .k2-row .k2-event-dot {
+.k2-ui .k2-event:first-child > .k2-row .k2-event-dot,
+.k2-ui .k2-list-group + .k2-event > .k2-row .k2-event-dot {
   background: var(--k2-app-ink, var(--k2-blue));
 }
 .k2-ui .k2-event > .k2-row > .k2-row-l1 {
@@ -12743,7 +12924,7 @@
   }
 }
 
-/* VirtualList owns the two-line slot and its list semantics. Keep the same text and
+/* VirtualList owns the slot and its list semantics. Keep the same text and
    avatar origin as its placeholder, including when a contributor has a long name. */
 .k2-ui .k2-event[data-virtual-event] {
   --k2-event-pad: 8px;
@@ -12777,7 +12958,7 @@
   text-overflow: ellipsis;
 }
 
-/* A timeline has the same first line at every width, including in a two-line virtual slot.
+/* A timeline takes two lines in a narrow place and one line from 700 px of its own width (below), also in a virtual list.
    The rail runs from the centre of one marker to the next, behind their solid backings.
    Its icons stand on the text edge of what holds it, under the head's words: a v2 part gives the edge (a pane, a Section,
    a dialog's body, a virtual list), an app's own markup has the edge as its own padding. */
@@ -12786,6 +12967,13 @@
   --k2-event-mark: 17px;
   --k2-event-gap: 9px;
   --k2-event-pad: 7px;
+  /* the height of an entry on one line */
+  --k2-event-slot: 42px;
+}
+@media (any-pointer: coarse) {
+  .k2-ui .k2-event[data-timeline] {
+    --k2-event-slot: 44px;
+  }
 }
 .k2-ui
   :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-group-body, .k2-board-body, .k2-pane, .k2-canvas, .k2-disc-body, .k2-dialog-body, .k2-dialog-body > :where(form), .k2-pop-body)
@@ -12795,8 +12983,18 @@
 .k2-ui .k2-virtual-end .k2-event[data-timeline] {
   --k2-event-edge: var(--k2-edge);
 }
-/* The first page has no VirtualList yet. Reserve its two-line slot even for the last placeholder. */
-.k2-ui .k2-loading .k2-event[data-timeline] {
+/* The entry decides its height by its own width, so a virtual list takes it instead of giving a slot (it measures the
+   first one). The first page has no VirtualList yet: a placeholder reserves the same height, also the last one. */
+.k2-ui .k2-virtual[data-timeline] > .k2-virtual-item:not([data-group]) {
+  height: auto;
+  min-height: 0;
+}
+.k2-ui .k2-loading .k2-event[data-timeline][data-virtual-event],
+.k2-ui .k2-virtual[data-timeline] .k2-event[data-timeline][data-virtual-event] {
+  height: auto;
+}
+.k2-ui .k2-loading .k2-event[data-timeline][data-virtual-event] > .k2-row[data-activity][data-lead],
+.k2-ui .k2-virtual[data-timeline] .k2-event[data-timeline][data-virtual-event] > .k2-row[data-activity][data-lead] {
   height: var(--k2-virtual-row, calc(var(--k2-h-row2) + 1px));
 }
 .k2-ui .k2-event[data-timeline]::before {
@@ -12835,6 +13033,21 @@
   height: 16px;
   font-size: 15px;
 }
+/* the newest entry of a list, and of each group of a virtual one, carries the app's colour, as its dot does; an entry in
+   an open detail is not the newest. A `*` inside `:is()` or `:not()` here would restyle every element of the page at
+   every change of its DOM, so the places that take the colour back do it through a variable. */
+.k2-ui .k2-virtual,
+.k2-ui .k2-event-detail {
+  --k2-event-newest: var(--k2-subtle);
+}
+.k2-ui .k2-event[data-timeline]:first-child > .k2-row > .k2-row-lead > .k2-icon:not([data-tone]),
+.k2-ui .k2-list-group + .k2-event[data-timeline] > .k2-row > .k2-row-lead > .k2-icon:not([data-tone]) {
+  color: var(--k2-event-newest, var(--k2-app-ink, var(--k2-blue)));
+}
+.k2-ui .k2-virtual-item[data-virtual-index="0"] > .k2-event[data-timeline] > .k2-row > .k2-row-lead > .k2-icon:not([data-tone]),
+.k2-ui .k2-virtual-item[data-group] + .k2-virtual-item > .k2-event[data-timeline] > .k2-row > .k2-row-lead > .k2-icon:not([data-tone]) {
+  color: var(--k2-app-ink, var(--k2-blue));
+}
 .k2-ui .k2-event[data-timeline] > .k2-row > .k2-row-l1 strong {
   font-weight: 600;
 }
@@ -12847,11 +13060,88 @@
 .k2-ui .k2-event[data-timeline] > .k2-row > .k2-row-l2 > .k2-event-time {
   order: -1;
 }
+/* the number of a run reads as text of the row, and what the entry came from is a small round of 20 px */
+.k2-ui .k2-event[data-timeline] > .k2-row > .k2-row-l2 > .k2-event-cue {
+  gap: 3px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.k2-ui .k2-event[data-timeline] > .k2-row > .k2-row-l2 > .k2-chip {
+  height: 20px;
+  padding: 0 6px;
+  font-weight: 400;
+}
+/* with a chip the second line is 20 px high and stands 4 px under the sentence */
+@container k2-event not (min-width: 700px) {
+  .k2-ui .k2-event[data-timeline][data-tagged]:not([data-virtual-event]) > .k2-row[data-activity] {
+    row-gap: 4px;
+    padding-block-end: 11px;
+  }
+  /* a button in it does not grow the line either */
+  .k2-ui .k2-event[data-timeline][data-tagged]:not([data-virtual-event]) > .k2-row > .k2-row-l2 > .k2-event-end {
+    margin-block: -4px;
+  }
+}
+/* In the fixed slot of a virtual list a long name or place is cut, never the time. */
+.k2-ui .k2-event[data-timeline][data-virtual-event] .k2-event-time {
+  display: flex;
+  min-width: 0;
+  white-space: pre;
+}
+.k2-ui .k2-event[data-timeline][data-virtual-event] .k2-event-time > * {
+  flex: none;
+}
+.k2-ui .k2-event[data-timeline][data-virtual-event] .k2-event-time > :is(.k2-event-actor, .k2-event-place) {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* From 700 px an entry is one line of 42 px: the sentence, and at the end how much it holds, where it came from and the
+   time, which ends on the right edge of the list. */
+@container k2-event (min-width: 700px) {
+  .k2-ui .k2-event[data-timeline]::before {
+    top: calc(var(--k2-event-slot) / 2);
+    bottom: calc(var(--k2-event-slot) / -2);
+  }
+  .k2-ui .k2-event[data-timeline] > .k2-row[data-activity] {
+    grid-template-areas: "lead l1 l2";
+    grid-template-columns: var(--k2-event-mark) minmax(0, 1fr) fit-content(60%);
+    grid-template-rows: auto;
+    padding-block: calc((var(--k2-event-slot) - 20px) / 2);
+    min-height: var(--k2-event-slot);
+  }
+  .k2-ui .k2-loading .k2-event[data-timeline][data-virtual-event] > .k2-row[data-activity][data-lead],
+  .k2-ui .k2-virtual[data-timeline] .k2-event[data-timeline][data-virtual-event] > .k2-row[data-activity][data-lead] {
+    height: var(--k2-event-slot);
+  }
+  .k2-ui .k2-event[data-timeline] > .k2-row > .k2-row-l2 {
+    flex-wrap: nowrap;
+    justify-content: flex-end;
+    gap: 12px;
+    padding-inline-start: 9px;
+    line-height: 20px;
+  }
+  .k2-ui .k2-event[data-timeline] > .k2-row > .k2-row-l2 > .k2-event-time {
+    order: 0;
+    flex: 0 1 auto;
+    min-width: 42px;
+    text-align: end;
+  }
+  /* a button stands in the line and does not grow it */
+  .k2-ui .k2-event[data-timeline] > .k2-row > .k2-row-l2 > .k2-event-end {
+    flex: none;
+    margin-block: -8px;
+  }
+  .k2-ui .k2-loading .k2-event[data-timeline] > .k2-row > .k2-row-l2 > .k2-skel {
+    width: 42px;
+  }
+}
 .k2-ui .k2-event[data-timeline] > .k2-event-detail {
-  /* A single line keeps the 30px detail slot. Wrapped text uses the same rhythm as the metadata. */
+  /* 14 px under the words of the entry, and the entry's own distance to the next one after it */
   padding-block: 3px 11px;
   color: var(--k2-subtle);
-  font: var(--k2-t-meta);
+  font: var(--k2-t-row);
 }
 .k2-ui .k2-event[data-timeline] > .k2-row[data-open] > .k2-event-toggle {
   position: absolute;
@@ -16370,17 +16660,18 @@
 .k2-ui .k2-menu[data-covered] {
   visibility: hidden;
 }
-/* Tip: a short hint, dark, in the meta role */
+/* Tips share the floating surface of their local theme. */
 .k2-ui .k2-tip {
   margin: 0;
-  border: 0;
+  border: var(--k2-hairline);
   display: inline-block;
   max-width: min(360px, calc(100vw - 16px));
-  background: var(--k2-n950);
-  color: var(--k2-surface);
+  background: var(--k2-surface);
+  color: var(--k2-text);
+  box-shadow: var(--k2-float);
   font: var(--k2-t-meta);
-  padding: 4px 8px;
-  border-radius: var(--k2-r-mark);
+  padding: 6px 10px;
+  border-radius: var(--k2-r-overlay);
   overflow-wrap: anywhere;
   pointer-events: none;
 }
@@ -18667,7 +18958,7 @@
   }
   /* Full-page states stay centred when the panes stack. When the side pane moves into a drawer, the
      remaining pane can use the full height for its footer. Tall contents still scroll with the split. */
-  .k2-ui .k2-split > .k2-pane:has(> .k2-scroll > .k2-state[data-done]),
+  .k2-ui .k2-split > .k2-pane:has(> .k2-scroll > .k2-state > .k2-ill),
   .k2-ui .k2-split > .k2-pane:has(> .k2-scroll > .k2-state[data-fill]),
   .k2-ui .k2-split[data-flows] > .k2-pane:has(.k2-btn[data-opens-side]) {
     flex: 1 0 auto;
@@ -19865,7 +20156,12 @@
   max-width: none;
   text-align: center;
 }
+/* the action and the comma after it stay on one line; long words of the action still wrap */
+.k2-ui .k2-state-way {
+  white-space: nowrap;
+}
 .k2-ui .k2-state-inline {
+  white-space: normal;
   color: var(--k2-app-text);
   font: inherit;
   font-weight: 500;
@@ -19946,14 +20242,15 @@
 .k2-ui .k2-state:has(> .k2-ill) > .k2-state-ways {
   justify-content: center;
 }
-/* A drawing's place is lower than a page: the motif is smaller and gives its height to the words first. */
-.k2-ui :is(.k2-canvas, .k2-board-body) .k2-state:has(> .k2-ill) {
+/* A drawing's place is lower than a page: the motif is smaller and gives its height to the words first. `Empty fill`
+   is all a page-high drawing holds, so it keeps the size of a page. */
+.k2-ui :is(.k2-canvas, .k2-board-body) .k2-state:not([data-fill]):has(> .k2-ill) {
   flex: 1 1 auto;
   justify-content: safe center;
   min-height: 0;
   padding-block: 8px;
 }
-.k2-ui :is(.k2-canvas, .k2-board-body) .k2-state > .k2-ill {
+.k2-ui :is(.k2-canvas, .k2-board-body) .k2-state:not([data-fill]) > .k2-ill {
   flex: 0 1 72px;
   width: 96px;
   height: 72px;
@@ -19982,7 +20279,7 @@
 @media not all and (min-width: 1024px) {
   /* The scroll area's spacer already clears the floating button for full-page states. Rows at a list's end, a drawing, a
      menu and a lookup are no free place: the button never stands over their middle. */
-  .k2-ui .k2-ws:has(> .k2-fab) .k2-state:has(> .k2-ill):not([data-done], [data-fill], :is(.k2-virtual-end, tr[data-more], .k2-table-phone[data-virtual], .k2-canvas, .k2-board-body, .k2-pop, .k2-menu, .k2-lookup-state, .k2-nav, .k2-rowbox) *) {
+  .k2-ui .k2-ws:has(> .k2-fab) .k2-state:has(> .k2-ill):not([data-done], [data-fill], .k2-pane > .k2-scroll > *, :is(.k2-virtual-end, tr[data-more], .k2-table-phone[data-virtual], .k2-canvas, .k2-board-body, .k2-pop, .k2-menu, .k2-lookup-state, .k2-nav, .k2-rowbox) *) {
     padding-bottom: 80px;
   }
   /* the main action the floating button repeats (`Empty action floats`) leaves the state, as it leaves a head: one main
@@ -21944,33 +22241,15 @@
   cursor: default;
   opacity: 0.6;
 }
-/* nothing on the board: motif, title, one sentence and the way to add, inside the dashed room of two rows */
-.k2-ui .k2-board-empty {
+/* nothing on the board: the shared state in the middle of its free ground, over the quiet things in the foot */
+.k2-ui .k2-board:has(> .k2-board-empty) {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  min-height: 360px;
-  padding: 32px 16px;
-  text-align: center;
-  background: var(--k2-surface);
-  border: 1.5px dashed var(--k2-n200);
-  border-radius: 12px;
 }
-.k2-ui .k2-board-empty-title {
-  margin-top: 4px;
-  font: var(--k2-t-body);
-  font-weight: 600;
-  color: var(--k2-text);
-}
-.k2-ui .k2-board-empty-text {
-  max-width: 44ch;
-  color: var(--k2-muted);
-  overflow-wrap: anywhere;
-}
-.k2-ui .k2-board-empty > .k2-btn {
-  margin-top: 4px;
+.k2-ui .k2-board-empty {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
 }
 /* quiet things under the tiles (legal links), on the board's ground at its edge */
 .k2-ui .k2-board-foot {
@@ -22018,9 +22297,6 @@
   }
   .k2-ui .k2-board-tile[data-size="small"] .k2-board-source {
     display: none;
-  }
-  .k2-ui .k2-board-empty {
-    min-height: 0;
   }
 }
 @media (forced-colors: active) {
@@ -22223,6 +22499,67 @@
   .k2-ui .k2-code > input,
   .k2-ui .k2-code-box {
     font-size: 16px;
+  }
+  /* A searching Select on a phone: chips of 36 px on a pitch of 44 px, so each remove button takes a finger without
+     reaching into the next line, and rows of 44 px in every list of a selection. */
+  .k2-ui .k2-input[data-search-select][data-tags] {
+    gap: 8px 6px;
+    padding: 3px 40px 3px 3px;
+  }
+  .k2-ui .k2-input[data-search-select][data-tags] > :is(input, .k2-chip) {
+    height: 36px;
+  }
+  .k2-ui .k2-input[data-search-select][data-tags] > input {
+    line-height: 36px;
+  }
+  .k2-ui .k2-input[data-search-select][data-tags]:not([data-filled]) > input {
+    padding-inline-start: 9px;
+  }
+  .k2-ui .k2-input[data-searched][data-tags] {
+    padding-inline: 34px 3px;
+  }
+  .k2-ui .k2-input[data-searched][data-tags]:not([data-filled]) > input {
+    padding-inline-start: 4px;
+  }
+  .k2-ui .k2-input[data-searched][data-filled]:not([data-disabled]) > input {
+    min-width: min(100%, max(136px, calc(var(--k2-typed, 0) * 1ch + 24px)));
+  }
+  .k2-ui .k2-input[data-search-select] > .k2-chip {
+    border-radius: 18px;
+    padding-inline-start: 12px;
+  }
+  .k2-ui .k2-input[data-search-select] > .k2-chip[data-face] {
+    padding-inline-start: 6px;
+  }
+  .k2-ui .k2-input[data-search-select] > .k2-chip > :is(.k2-av, .k2-mk) {
+    width: 24px;
+    height: 24px;
+    font-size: 10px;
+  }
+  .k2-ui .k2-input[data-search-select] > .k2-chip > .k2-chip-x {
+    position: relative;
+    width: 32px;
+    height: 32px;
+  }
+  .k2-ui .k2-input[data-search-select] > .k2-chip > .k2-chip-x::after {
+    content: "";
+    position: absolute;
+    inset: -6px;
+  }
+  .k2-ui .k2-input[data-search-select][data-combobox] > .k2-input-end > .k2-btn[data-icon-only] {
+    position: relative;
+  }
+  .k2-ui .k2-input[data-search-select][data-combobox] > .k2-input-end > .k2-btn[data-icon-only]::after {
+    content: "";
+    position: absolute;
+    inset: -8px;
+  }
+  .k2-ui .k2-menu[data-listbox] .k2-mi {
+    min-height: 44px;
+  }
+  .k2-ui .k2-select-retry {
+    padding: 12px 8px;
+    margin: -12px -4px;
   }
   /* Only flow bars grow around a field. Head/status/foot slots keep their frame and collapse contracts. */
   .k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane, .k2-dialog-body, .k2-dialog-body > :where(form), .k2-pop-body) > .k2-bar:has(.k2-input) {

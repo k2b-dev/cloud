@@ -24,6 +24,7 @@ import { MarginContents } from "../detail/MarginContents";
 import type { TocItem } from "../detail/toc";
 import { followFullWidth } from "../full-width";
 import { WORKSPACE_EVENT, type WorkspaceEventDetail } from "../sidebar/workspace-events";
+import { titleMetaHtml, withTitleMeta } from "../title-meta";
 import { followBookReadingPosition, restoreBookPosition } from "./book-reading-position";
 import {
   answerBookState,
@@ -36,7 +37,12 @@ import {
 } from "./book-state";
 import { bookMessages } from "./messages";
 
-type Props = { notebookId: string; initial: Pick<BookMetadata, "href" | "selectedNoteId"> };
+type Props = {
+  notebookId: string;
+  initial: Pick<BookMetadata, "href" | "selectedNoteId">;
+  /** The reader's time zone, for the line under the title of a note opened in place. */
+  timeZone: string;
+};
 type ScrollPosition = { top: number; left: number; windowX: number; windowY: number };
 type PendingNavigation = { href: string; hash: string; kind: "push" | "pop"; scroll?: ScrollPosition; settled?: (error?: Error) => void };
 const SCROLL_KEY = "notebooksBookScroll";
@@ -154,8 +160,15 @@ export default function BookController(props: Props) {
             (block) => [block.dataset.queryLine!, block.getBoundingClientRect().height] as const,
           ),
         );
-    // This string is produced only by the permission-aware server renderer.
-    if (html !== null) article.innerHTML = html;
+    // This string is produced only by the permission-aware server renderer; the line under the title escapes its words.
+    if (html !== null)
+      article.innerHTML = withTitleMeta(
+        html,
+        titleMetaHtml(
+          { by: metadata.authors?.lastEditedBy ?? null, at: metadata.updatedAt ?? null },
+          { now: new Date().toISOString(), timeZone: props.timeZone, locale: locale() },
+        ),
+      );
     else article.textContent = metadata.hasNotes ? t().selectNote : t().empty;
     for (const block of article.querySelectorAll<HTMLElement>(".notebook-book-query[data-query-line]")) {
       const height = listHeights.get(block.dataset.queryLine!);

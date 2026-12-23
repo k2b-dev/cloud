@@ -12,6 +12,15 @@ type Page = Awaited<ReturnType<Browser["newPage"]>>;
 export const showcaseMounted = () =>
   [...document.querySelectorAll("solid-island")].every((island) => island.firstChild?.nodeType !== Node.COMMENT_NODE);
 
+/**
+ * The symbols that say their name in the browser's own hint: buttons and links without words that carry a title. They speak
+ * through the shared tip (`data-k2-tip`). One that is off may keep its reason as the title until the reason's tip has loaded.
+ */
+const browserHints = () =>
+  [...document.querySelectorAll<HTMLElement>(".ui-stage :is(button, a, summary, [role=button])[title]")]
+    .filter((control) => control.title && !control.textContent?.trim() && control.getAttribute("aria-disabled") !== "true")
+    .map((control) => `a symbol names itself in the browser's hint: ${control.title}`);
+
 export async function visitPreview(page: Page, address: string) {
   await page.goto(address, { waitUntil: "domcontentloaded" });
   await page.waitForFunction(showcaseMounted);
@@ -60,6 +69,7 @@ export function testVariants(
                 if (parts < 2) found.push("draws nothing");
                 const beyond = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
                 if (beyond) found.push(`scrolls sideways by ${beyond} px`);
+                if (group === "components") found.push(...(await page.evaluate(browserHints)));
               } catch (error) {
                 found.push(String(error));
               }

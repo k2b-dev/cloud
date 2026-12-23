@@ -209,6 +209,7 @@ export default function GroupScreen(props: GroupScreenProps) {
             ? a().removeManagerConfirm({ name: member.name })
             : a().removeMemberConfirm({ name: member.name }),
       confirm: a().remove,
+      danger: true,
       cancel: a().cancel,
     });
     const entity = entityOf(member.key);
@@ -253,6 +254,7 @@ export default function GroupScreen(props: GroupScreenProps) {
       title: a().deleteGroupQuestion({ name: props.group.name }),
       description: a().deleteGroupExplanation({ freeIpa: props.group.provider === "ipa" }),
       confirm: a().delete,
+      danger: true,
       cancel: a().cancel,
     });
     if (!agreed || busy()) return;
@@ -300,6 +302,7 @@ export default function GroupScreen(props: GroupScreenProps) {
       return {
         title: t().addToGroupsTitle,
         lookup: t().lookupGroups,
+        placeholder: t().findGroup,
         load: loadEntities(
           {
             kinds: ["group"],
@@ -316,6 +319,7 @@ export default function GroupScreen(props: GroupScreenProps) {
     return {
       title: props.tab === "managers" ? t().addManagersTitle : t().addMembersTitle,
       lookup: t().lookupPeople({ groups, agents }),
+      placeholder: t().findPeople({ groups, agents }),
       load: loadEntities(
         {
           kinds: ["user", ...(groups ? (["group"] as const) : []), ...(agents ? (["service_account"] as const) : [])],
@@ -405,6 +409,7 @@ export default function GroupScreen(props: GroupScreenProps) {
           <AddEntriesDialog
             title={spec().title}
             lookup={spec().lookup}
+            placeholder={spec().placeholder}
             load={spec().load}
             add={spec().add}
             role={props.tab === "managers" ? "managers" : props.tab === "member-of" ? "parents" : "members"}
@@ -497,13 +502,13 @@ export default function GroupScreen(props: GroupScreenProps) {
                 <div>
                   <dt>{a().members}</dt>
                   <dd>
-                    {props.group.members} <span class="gr-quiet">{t().memberMix(props.group.mix)}</span>
+                    {props.group.members} <span class="gr-muted">{t().memberMix(props.group.mix)}</span>
                   </dd>
                 </div>
                 <div>
                   <dt>{t().managedBy}</dt>
                   <dd>
-                    <Show when={props.group.managers.faces.length > 0} fallback={<span class="gr-quiet">{t().noManagers}</span>}>
+                    <Show when={props.group.managers.faces.length > 0} fallback={<span class="gr-muted">{t().noManagers}</span>}>
                       <a
                         href={props.tab === "managers" ? undefined : tabHref("managers")}
                         aria-label={t().managersCount(props.group.managers.total)}
@@ -516,7 +521,7 @@ export default function GroupScreen(props: GroupScreenProps) {
                 <div>
                   <dt>{t().subGroups}</dt>
                   <dd>
-                    {props.group.subGroups} <span class="gr-quiet">{t().subGroupsMeta}</span>
+                    {props.group.subGroups} <span class="gr-muted">{t().subGroupsMeta}</span>
                   </dd>
                 </div>
                 <Show when={changed()}>
@@ -595,7 +600,7 @@ export default function GroupScreen(props: GroupScreenProps) {
                       when={props.total > 0}
                       fallback={
                         <Empty
-                          illustration={<Illustration name={props.search ? "search" : "folder"} />}
+                          illustration={<Illustration name={props.search ? "search" : "welcome"} />}
                           text={emptyText()}
                           inlineAction={
                             props.search
@@ -693,7 +698,7 @@ export default function GroupScreen(props: GroupScreenProps) {
                       <dl class="gr-fl">
                         <dt>{a().description}</dt>
                         <dd>
-                          <Show when={props.group.description} fallback={<span class="gr-quiet">{a().noDescription}</span>}>
+                          <Show when={props.group.description} fallback={<span class="gr-muted">{a().noDescription}</span>}>
                             {props.group.description}
                           </Show>
                         </dd>

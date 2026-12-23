@@ -47,7 +47,7 @@ test("a timeline draws the day bar with its spans in their colours and the line 
   });
   expect(html).toContain('data-k2-part="DayBar"');
   expect(html).toContain('aria-label="Heute: 2 Termine"');
-  expect(html).toContain('title="Teamrunde"');
+  expect(html).toContain('data-k2-tip="Teamrunde"');
   expect(html).toContain("#2563eb");
   // a span outside the hours is not drawn
   expect(html).not.toContain("Nach dem Tag");

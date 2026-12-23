@@ -6,6 +6,7 @@ import { Icon } from "./marks";
 import { checkTableScale, createTableDraft, validTableNumber } from "./table-draft";
 import { type Cell, described, type Editing, type Field, hasEditor } from "./table-edit-field";
 import { useEditMessages } from "./table-edit-messages";
+import { tipText } from "./tips";
 
 type Live = typeof import("./table-edit-live").TableEditLayer;
 
@@ -90,7 +91,8 @@ export function createTableEditing<T>(options: Editing<T>) {
                   type="button"
                   class="k2-cell-edit"
                   disabled={!draft.canLeave()}
-                  title={t().hint}
+                  data-k2-tip={tipText(t().hint)}
+                  aria-description={t().hint}
                   aria-keyshortcuts="F2"
                   aria-label={`${t().edit({ field: column().title })}, ${described(column().editor, props.row, locale(), t())}`}
                   onDblClick={begin}

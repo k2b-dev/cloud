@@ -8,10 +8,12 @@ import { createNavigation, protectUnsavedInput } from "@k2b/ssr/nav";
 import { query } from "@k2b/stdlib/solid";
 import { createDelayedLoading } from "@k2b/ui";
 import {
+  Bar,
   Button,
   Empty,
   Failed,
   Icon,
+  Illustration,
   Loading,
   Menu,
   Nav,
@@ -455,6 +457,36 @@ export default function Directory(props: Props) {
       : active() === "all" && typeof stats.data()?.total === "number"
         ? t().count({ n: stats.data()!.total })
         : title() + (count() != null ? " · " + count() : "");
+  const unfiltered = () => {
+    const url = new URL(buildContactsQueryHref(list(), { email: "all", phone: "all" }), "http://contacts.local");
+    url.searchParams.delete("search");
+    return url.pathname + url.search;
+  };
+  /** The list holds nobody: a search or a filter hides them, or there is no contact, or not even a book, yet. */
+  const nobody = () =>
+    narrowed() ? (
+      <Empty
+        illustration={<Illustration name={filters().search ? "search" : "filter"} />}
+        text={filters().search ? t().noHit : t().noFiltered}
+        inlineAction={{
+          label: filters().search ? t().clearSearch : t().clearFilter,
+          onClick: () => change(unfiltered(), { replace: true }),
+        }}
+      />
+    ) : (
+      <Empty
+        illustration={<Illustration name="welcome" />}
+        title={t().empty}
+        text={!books().length ? t().noBook : defaultBook() ? t().emptyText : t().chooseWritable}
+        inlineAction={
+          !books().length
+            ? { label: t().noBookAct, onClick: () => void addBook() }
+            : defaultBook()
+              ? { label: t().emptyAct, onClick: () => create() }
+              : undefined
+        }
+      />
+    );
   const rowName = (c: DirectoryItem) => resolveContactName(c, "") || c.email || c.phone || d().unnamedContact;
   const select = (ids: string[]) => {
     if (ids.length > MAX_BULK_CONTACTS) return toast(t().selectionLimit({ n: MAX_BULK_CONTACTS }), { status: "bad" });
@@ -493,7 +525,6 @@ export default function Directory(props: Props) {
       <Workspace
         accent={pageAccent("#4f46e5")}
         detail={430}
-        detailEmpty={{ icon: "address-book", text: t().choose }}
         sidebar={<Nav title={t().contacts} icon="address-book" primary={primary()} actions={[searchAction()]} groups={groups()} />}
         primary={showFloatingAction() ? primary() : undefined}
       >
@@ -542,10 +573,7 @@ export default function Directory(props: Props) {
               {(error) => <Failed text={error().message} onRetry={() => void pages.refresh()} />}
             </Show>
             <Show when={current()} fallback={!pages.error() ? <Loading rows={6} /> : undefined}>
-              <Show
-                when={rows().length}
-                fallback={<Empty icon="address-book" title={t().empty} text={books().length ? t().emptyText : t().noBook} />}
-              >
+              <Show when={rows().length} fallback={nobody()}>
                 <VirtualList
                   ref={(value) => {
                     handle = value;
@@ -585,10 +613,10 @@ export default function Directory(props: Props) {
           <Show when={route().create && !defaultBook()}>
             <Pane detail label={d().newContact} back={{ label: t().contacts, onClick: cancel }}>
               <Empty
-                icon="address-book"
+                illustration={<Illustration name="lock" />}
                 title={t().cannotCreate}
                 text={t().chooseWritable}
-                action={{ label: t().close, onClick: cancel }}
+                inlineAction={{ label: t().close, onClick: cancel }}
               />
             </Pane>
           </Show>
@@ -600,17 +628,19 @@ export default function Directory(props: Props) {
                   when={contact()}
                   keyed
                   fallback={
-                    <Pane detail label={t().details} back={{ label: t().contacts, onClick: back }}>
+                    <Pane
+                      detail
+                      label={t().details}
+                      back={{ label: t().contacts, onClick: back }}
+                      head={<Bar end={<Button label={t().close} icon="x" closes variant="ghost" onClick={back} />} />}
+                    >
                       <Show
                         when={!failedDetail() && (detail.loading() || detail.refreshing() || (!currentDetail() && !detail.error()))}
                         fallback={
-                          <>
-                            <Failed
-                              text={failedDetail()?.error.message ?? detail.error()?.message ?? t().unavailable}
-                              onRetry={() => (failedDetail() ? retryChange() : void detail.refresh())}
-                            />
-                            <Button onClick={back}>{t().close}</Button>
-                          </>
+                          <Failed
+                            text={failedDetail()?.error.message ?? detail.error()?.message ?? t().unavailable}
+                            onRetry={() => (failedDetail() ? retryChange() : void detail.refresh())}
+                          />
                         }
                       >
                         <Loading rows={5} />
@@ -644,10 +674,10 @@ export default function Directory(props: Props) {
                           when={canWrite(c.bookId) && c.addresses.some((a) => a.id === route().address)}
                           fallback={
                             <Empty
-                              icon="map-pin-off"
+                              illustration={<Illustration name="missing" />}
                               title={d().addressUnavailableTitle}
                               text={d().addressUnavailableDescription}
-                              action={{ label: d().backToContact, onClick: cancel }}
+                              inlineAction={{ label: d().backToContact, onClick: cancel }}
                             />
                           }
                         >

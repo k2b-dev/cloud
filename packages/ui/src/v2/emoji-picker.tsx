@@ -6,6 +6,7 @@ import { Field, Input } from "./controls";
 import { Failed } from "./failed";
 import { useReactionMessages } from "./reaction-messages";
 import { safeProps } from "./safe-props";
+import { tipText } from "./tips";
 
 export type EmojiPickerProps = {
   /** The chosen emoji; the application owns adding it, limits, and any failure to save. */
@@ -167,7 +168,7 @@ export const EmojiPicker = (incoming: EmojiPickerProps) => {
                           class="k2-emoji-cell"
                           role="gridcell"
                           aria-label={emojiName(entry, locale())}
-                          title={emojiName(entry, locale())}
+                          data-k2-tip={tipText()}
                           tabIndex={active() === rowIndex() * columns + cellIndex() ? 0 : -1}
                           onFocus={() => setActive(rowIndex() * columns + cellIndex())}
                           onClick={() => props.onPick(entry.emoji)}

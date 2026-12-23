@@ -283,7 +283,7 @@ describe("a user's record on v2", () => {
           if (name === "empty-overview") {
             expect(text).toContain(t.noGroupMemberships.slice(0, 30));
             const state = tab.locator(".k2-state").filter({ hasText: t.noGroupMemberships });
-            expect(await state.locator('.k2-ill[data-name="folder"]').count()).toBe(1);
+            expect(await state.locator('.k2-ill[data-name="welcome"]').count()).toBe(1);
             expect(await state.locator(".k2-state-text button").textContent()).toBe(r.addToGroups);
           }
           await shoot(tab, `${name}-light-${view.name}`);
@@ -485,10 +485,11 @@ describe("a user's record on v2", () => {
       const dialog = tab.locator("[data-k2-part=Dialog]");
       await dialog.getByRole("button", { name: t.add }).click();
       await dialog.getByText(r.chooseGroup).waitFor();
-      await dialog.getByRole("searchbox").fill("la");
-      await dialog.getByRole("option", { name: /Lagerhalle Süd/ }).click();
+      await dialog.getByRole("combobox").fill("la");
+      await tab.getByRole("option", { name: /Lagerhalle Süd/ }).waitFor();
       // a group the person is already in is not offered
-      expect(await dialog.getByRole("option", { name: /^Lager$/ }).count()).toBe(0);
+      expect(await tab.getByRole("option", { name: /^Lager$/ }).count()).toBe(0);
+      await tab.getByRole("option", { name: /Lagerhalle Süd/ }).click();
       await shoot(tab, "add-groups-light-1440");
       const reloaded = next(tab, page);
       await dialog.getByRole("button", { name: t.add }).click();

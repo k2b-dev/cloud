@@ -1,5 +1,6 @@
 import { formatRelative } from "@k2b/cloud/shared";
-import { Button, Check, Tabs, VirtualTableBody } from "@k2b/ui/v2";
+import { refreshCurrentPath } from "@k2b/ssr/nav";
+import { Button, Check, Empty, Failed, Illustration, Tabs, VirtualTableBody } from "@k2b/ui/v2";
 import { createMemo, createSignal, type JSX, Show } from "solid-js";
 import { codeAreaHref } from "./area";
 import { VersionComparison } from "./automations.port";
@@ -155,14 +156,17 @@ function AccessTable(props: { review: CodeReview }) {
       <Show
         when={filtered().length}
         fallback={
-          <p role="status">
-            {!p.readModel ? review.ta().notLoaded : rows().length ? t().noMatch : t().mayNothing}{" "}
-            <Show when={query()}>
-              <Button variant="ghost" onClick={() => setQuery("")}>
-                {t().clearQuery}
-              </Button>
+          <div role="status">
+            <Show when={p.readModel} fallback={<Failed text={t().accessFailed} onRetry={() => void refreshCurrentPath()} />}>
+              <Show when={rows().length} fallback={<Empty illustration={<Illustration name="done" />} text={t().noAccessAsked} />}>
+                <Empty
+                  illustration={<Illustration name="search" />}
+                  text={t().noMatch}
+                  inlineAction={{ label: t().clearQuery, onClick: () => setQuery("") }}
+                />
+              </Show>
             </Show>
-          </p>
+          </div>
         }
       >
         <table aria-label={t().accessHeading} aria-rowcount={filtered().length + 1}>
@@ -312,7 +316,7 @@ export function ReviewSections(props: { review: CodeReview }) {
             <>
               <DecisionStatus review={review} codeHref={codeAreaHref({ sec: "code", id: p.codeId })} />
               <Show when={review.mayRevoke()}>
-                <Button variant="ghost" icon="arrow-back-up" disabled={review.busy()} onClick={() => void review.revoke()}>
+                <Button variant="ghost" danger icon="arrow-back-up" disabled={review.busy()} onClick={() => void review.revoke()}>
                   {t().revokeAction}
                 </Button>
               </Show>

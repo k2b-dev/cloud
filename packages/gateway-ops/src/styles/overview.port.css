@@ -282,11 +282,6 @@
 .gw-ov-more:hover {
   color: var(--k2-text);
 }
-.gw-ov-empty {
-  padding: 10px 0 12px;
-  color: var(--k2-n500);
-}
-
 /* the failing routes: a dense table on wide screens, rows on the phone */
 .gw-ov-tbl {
   width: 100%;

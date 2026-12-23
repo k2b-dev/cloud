@@ -671,7 +671,7 @@ export function AddModelsDialog(props: {
         </Notice>
       </Show>
       <Show when={list() !== undefined && (list() ?? []).length === 0}>
-        <Empty icon="list-search" text={`${t().amEmpty}. ${t().amEmptySub}`} />
+        <Empty quiet text={t().amEmpty} />
       </Show>
       <Show when={!availableLoading() && list() !== undefined && (list() ?? []).length > 0}>
         <Input type="search" icon="search" label={t().amSearch} placeholder={t().amSearch} value={query()} onInput={setQuery} />

@@ -146,11 +146,6 @@
   color: var(--k2-n500);
   overflow-wrap: anywhere;
 }
-.gc-agenda-empty {
-  padding: 24px 16px;
-  font: var(--k2-t-meta);
-  color: var(--k2-n500);
-}
 .gc-agenda :focus-visible {
   outline: 2px solid var(--k2-blue);
   outline-offset: -2px;
@@ -158,6 +153,12 @@
 /* room under the last row for the floating button */
 .gc-agenda {
   padding-bottom: 88px;
+}
+/* a week without dates: its state stands in the middle of what the phone has left */
+.gc-room {
+  display: flex;
+  flex-direction: column;
+  min-height: 60svh;
 }
 .gc-sr {
   position: absolute;

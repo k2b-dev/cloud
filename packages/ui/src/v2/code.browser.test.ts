@@ -155,7 +155,7 @@ for (const width of [1440, 390])
         "bun run dev:cld -- grids export --base 7K4QX --json > export.json",
       );
       expect(await button.getAttribute("aria-label")).toBe("Kopiert");
-      expect(await button.getAttribute("title")).toBe("Kopiert");
+      expect(await button.getAttribute("data-k2-tip")).toBe("");
       await page.waitForFunction(() => document.querySelector("[data-k2-news='polite']")?.textContent?.includes("Kopiert: Befehl"));
       expect(await block(page, "Befehl").boundingBox()).toEqual(box);
       // after two seconds the button is the copy button again

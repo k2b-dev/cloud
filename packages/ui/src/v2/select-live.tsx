@@ -3,12 +3,12 @@
  * ui-sdk core. `Select` in `controls.tsx` draws the same trigger until someone opens it, so a page with selects
  * carries none of this in its first bundle.
  */
-import { createRenderEffect, createSignal, onMount, Show } from "solid-js";
+import { createMemo, createRenderEffect, createSignal, createUniqueId, onMount, Show } from "solid-js";
 import { type ChoiceItem, useSelect } from "./behavior/select";
 import type { FieldIds, SelectProps } from "./controls";
 import { Ends } from "./ends";
 import { Icon } from "./marks";
-import { SelectEntries, selectedWords, selectValues } from "./select-values";
+import { ChosenFace, describedBy, hasFace, OptionBody, optionOf, SelectEntries, selectedWords, selectValues } from "./select-values";
 
 /** Takes the place of the page's trigger when someone opened it: with its focus, if it had it, and open. */
 export const SelectLive = (props: { select: SelectProps; field?: FieldIds; focus: boolean }) => {
@@ -16,8 +16,10 @@ export const SelectLive = (props: { select: SelectProps; field?: FieldIds; focus
   let trigger: HTMLElement | undefined;
   // the behaviour layer owns the trigger's id, so the field names it through aria-labelledby; its label focuses it
   field?.named(() => trigger?.focus());
-  const items = (): ChoiceItem[] =>
-    props.select.options.map((option) => (typeof option === "string" ? { value: option, label: option } : option));
+  const options = createMemo(() => props.select.options.map(optionOf));
+  const items = (): ChoiceItem[] => options().map(({ value, label, disabled }) => ({ value, label, disabled }));
+  // one option with an icon gives every option its place, so the words of the list stand on one edge
+  const room = () => options().some((option) => hasFace(option) && !option.face);
   // Without `onChange` core holds the choice (so a form's reset puts it back); the field only follows it.
   const [chosen, setChosen] = createSignal<readonly string[]>(selectValues(props.select));
   const values = () => (props.select.onChange ? selectValues(props.select) : chosen());
@@ -66,6 +68,7 @@ export const SelectLive = (props: { select: SelectProps; field?: FieldIds; focus
   return (
     <>
       <select.Trigger
+        id={props.select.id}
         ref={(element: HTMLElement) => {
           trigger = element;
         }}
@@ -81,6 +84,7 @@ export const SelectLive = (props: { select: SelectProps; field?: FieldIds; focus
         aria-describedby={field?.described}
         aria-invalid={field?.invalid ? "true" : undefined}
       >
+        <ChosenFace select={props.select} chosen={values()} />
         <span class="k2-input-value" data-placeholder={words() === undefined ? "" : undefined}>
           {/* the value part of core, with the chosen label in a form that keeps its start and its domain; several
               chosen labels are one line that is cut at its end */}
@@ -112,16 +116,25 @@ export const SelectLive = (props: { select: SelectProps; field?: FieldIds; focus
         data-listbox=""
         sideOffset={4}
         collisionPadding={8}
-        option={(item: ChoiceItem) => (
-          <select.Item class="k2-mi" value={item.value} label={item.label} disabled={item.disabled}>
-            <span class="k2-mi-label">
-              <Ends text={item.label} />
-            </span>
-            <select.ItemIndicator item={item.value} class="k2-mi-meta">
-              <Icon name="check" />
-            </select.ItemIndicator>
-          </select.Item>
-        )}
+        option={(choice: ChoiceItem) => {
+          const item = options().find(({ value }) => value === choice.value) ?? choice;
+          const ids = { description: createUniqueId(), meta: createUniqueId() };
+          return (
+            <select.Item
+              class="k2-mi"
+              value={item.value}
+              label={item.label}
+              disabled={item.disabled}
+              aria-label={item.label}
+              aria-describedby={describedBy(item, ids)}
+            >
+              <OptionBody option={item} room={room()} ids={ids} />
+              <select.ItemIndicator item={item.value} class="k2-mi-meta">
+                <Icon name="check" />
+              </select.ItemIndicator>
+            </select.Item>
+          );
+        }}
       />
     </>
   );
