@@ -165,6 +165,24 @@ right before merging: release-please rewrites the body on every push to
 `main`. Re-run the failed job after saving the body; a body edit does not
 start CI.
 
+To start CI automatically when release-please opens or updates the PR, install
+a private GitHub App owned by the repository's organization. Grant write access
+to contents, issues, and pull requests in this repository. Configure a
+[workload federation policy](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/creating-a-workload-federation-policy-for-a-github-app)
+for this repository, `.github/workflows/main.yml`, branch `main`, event `push`
+and the additional claim `environment=release-please`. This last condition
+excludes the image and publishing jobs, which also use OpenID Connect. The job requests
+an installation token for this repository only. The policy itself can grant
+access to all the app's permissions, so limit the app's installation scope.
+
+After configuring trust, set the Actions variable `RELEASE_PLEASE_APP_CLIENT_ID`
+to the app's client ID. The next push to `main` uses that identity. If token
+creation fails, the job stops before updating the PR. Remove the variable to
+restore the previous credentials. Manual runs and repositories without that
+variable use `RELEASE_PLEASE_TOKEN` if configured, otherwise `GITHUB_TOKEN`.
+With the latter, GitHub asks a maintainer to approve the PR's workflows.
+The required gate, merge queue and maintainer's release decision stay in place.
+
 Merge the release PR only after release-please has refreshed it after the last
 feature PR merged. Check that its parent is the current `main`:
 
