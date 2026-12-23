@@ -1898,6 +1898,12 @@ screens. Compact buttons keep 28 px.
   and `renderers`. Use `initialPages="closed"` for a collapsed PDF page
   list or `initialFit="page"` for the whole page. A pane expands and
   restores without reloading. Use stable items and forward abort signals.
+  In a column, dialog, panel, tab or unfolded result that names the file,
+  reserve its height and add `compact`. Keep square edges and one strip of
+  tools below, between two lines. Put **Open large preview** with
+  `arrows-maximize` in the surrounding head. Use the same action for
+  `onOpen` on a fitted picture. `onPageChange` and the
+  item's `page` carry the page of a PDF from one view to the other.
   Serve the PDF engine, worker, and decoder modules emitted by the bundler
   with the app. A scan can contain up to 36 million pixels per image.
   For larger images the viewer offers the original PDF in a new tab.

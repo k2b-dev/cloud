@@ -74,6 +74,14 @@ export function ReportPreview() {
 }
 ```
 
+**In a column, panel, dialog, tab or unfolded result**, reserve the height before reading the file. Use `embedded compact` when the surrounding view names the file. The file fills the width with square corners. One strip below it holds the page, zoom, fit and rotation controls between two lines. Put an `arrows-maximize` button labelled **Open large preview** in the surrounding head. Use the same handler for `onOpen` on a fitted picture. Pass the PDF page from `onPageChange` as the large item's `page`. Escape and Close return focus to the opener. Thumbnails, chips and rows open the large viewer directly.
+
+```tsx
+<div class="details-file">
+  <Lightbox embedded compact items={[file]} onOpen={openLarge} onPageChange={setPage} renderers={lightboxRenderers} />
+</div>
+```
+
 **For an overlay**, mount the viewer when someone opens a file. Pass a zero-based `index`, update it in `onIndexChange`, and remove the viewer in `onClose`. The [attachment example](#example) keeps the last selection when the viewer closes.
 
 Keep each `LightboxItem` object stable while switching files so the viewer can restore the reading position, zoom, and rotation. Give each item a `name`. If the name alone does not identify the format, supply `file` with its path, media type, and size.

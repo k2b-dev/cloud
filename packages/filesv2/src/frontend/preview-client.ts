@@ -93,13 +93,9 @@ export async function loadPreview(url: string, signal: AbortSignal): Promise<Pre
 }
 
 const prefetched = new Set<string>();
-/**
- * Warms the browser's cache with the large preview while the pointer rests on a file, so its details show it at once.
- * A preview still being drawn is only requested; the details ask again when they open.
- */
+/** Warms the browser's cache with a picture's large preview while the pointer rests on it, so its details show it at once. */
 export function prefetchPreview(baseId: string, entry: FileEntry) {
-  const kind = previewSource(entry);
-  if (kind !== "image" && kind !== "pdf" && kind !== "office") return;
+  if (previewSource(entry) !== "image") return;
   const url = previewUrl(baseId, entry, "large");
   if (prefetched.has(url)) return;
   prefetched.add(url);

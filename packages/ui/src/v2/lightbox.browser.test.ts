@@ -5,6 +5,7 @@ import { files } from "@k2b/stdlib/browser";
 import type { Browser, Page } from "playwright";
 import { browserName, launchBrowser, pageErrors, settled } from "../../test/browser";
 import { pdfFixture, scanFixture } from "../../test/pdf-fixture";
+import { toneFixture } from "../../test/tone-fixture";
 
 // #6121: the v2 Lightbox. A page offers it with its shell; the frame loads when one opens, from the shipped browser
 // build with its chunks, as in an app. It draws pictures, video, audio, content and PDFs itself (#6153), a PDF's pages
@@ -33,6 +34,7 @@ const result = await Bun.build({
     window.done = [];
     window.lightboxClosed = 0;
     window.renewed = 0;
+    window.pagesShown = [];
     // renderers that cannot load the first time (\`?failRenderers\`), as when the network drops
     let rendererFailures = query.has("failRenderers") ? 1 : 0;
     const renderers = () => rendererFailures-- > 0 ? Promise.reject(new Error("offline")) : lightboxRenderers();
@@ -60,6 +62,8 @@ const result = await Bun.build({
     if(query.has("large"))items.splice(0,items.length,{name:"Large.csv",src:"/large.csv",downloadUrl:"/original.csv"});
     if(query.has("legacy"))items.splice(0,items.length,{name:"Items.csv",src:"/items.csv"});
     if (query.has("embedded")) items.splice(0, items.length, items[1]);
+    if (query.has("emptyFile")) items[1].file = {path:"Empty.pdf",size:0};
+    if (query.has("compact")) items.splice(0, items.length, items[Number(query.get("compact"))]);
     if (query.has("converted")) items.splice(0, items.length, {
       name: "Minutes.docx", downloadUrl: "/original.docx",
       open: { onOpen: () => window.done.push("open") },
@@ -93,11 +97,13 @@ const result = await Bun.build({
     if (query.has("gallery")) items.splice(0, items.length, ...["Front","Side","Back"].map(name=>({
       name: name+".jpg", src: picture("#a8a29e",1200,800), thumbnail: picture("#a8a29e",64,64)
     })));
+    if (query.has("page")) for (const item of items) item.page = Number(query.get("page"));
     const [index, setIndex] = createSignal(Number(query.get("index") ?? 0));
     const [entries, setEntries] = createSignal(items);
     window.showFile = setIndex;
     window.keepFirst = () => setEntries(items.slice(0, 1));
-    const mode = query.has("embedded") ? { embedded: true } : {
+    const compact = { embedded: true, compact: true, onOpen: () => window.done.push("large"), onPageChange: (page) => window.pagesShown.push(page) };
+    const mode = query.has("compact") ? compact : query.has("embedded") ? { embedded: true } : {
       get index() { return index(); }, onIndexChange: setIndex,
       onClose: () => { window.lightboxClosed++; setOpen(false); }
     };
@@ -109,6 +115,7 @@ const result = await Bun.build({
           get items() { return entries(); },
           get index() { return mode.index; }, onIndexChange: mode.onIndexChange,
           embedded: mode.embedded, onClose: mode.onClose,
+          compact: mode.compact, onOpen: mode.onOpen, onPageChange: mode.onPageChange,
           renderers: query.has("renderers") ? renderers : null,
         });
       } }),
@@ -172,23 +179,7 @@ const locked = Buffer.from(
     ),
   "latin1",
 );
-/** Half a second of silence at 8 kHz. */
-const tone = (() => {
-  const bytes = Buffer.alloc(44 + 8000);
-  bytes.write("RIFF", 0);
-  bytes.writeUInt32LE(36 + 8000, 4);
-  bytes.write("WAVEfmt ", 8);
-  bytes.writeUInt32LE(16, 16);
-  bytes.writeUInt16LE(1, 20);
-  bytes.writeUInt16LE(1, 22);
-  bytes.writeUInt32LE(8000, 24);
-  bytes.writeUInt32LE(16000, 28);
-  bytes.writeUInt16LE(2, 32);
-  bytes.writeUInt16LE(16, 34);
-  bytes.write("data", 36);
-  bytes.writeUInt32LE(8000, 40);
-  return bytes;
-})();
+const tone = toneFixture();
 // a short video that plays (`?clip`): each address the item gives (`/clip.webm?n=0`, `?n=1`, …) answers it
 const clip = new Uint8Array(readFileSync(resolve(ui, "test/media/landscape-320x180.webm")));
 const shots = process.env.LIGHTBOX_SHOTS;
@@ -296,7 +287,7 @@ const load = async ({
     .catch((error: unknown) => {
       throw new AggregateError([error, ...errors], "The fixture did not start");
     });
-  if (!failFrame) await page.locator("dialog.k2-lightbox[open]").waitFor();
+  if (!failFrame) await page.locator("dialog.k2-lightbox:is([open], [data-inline])").waitFor();
   return page;
 };
 const name = (page: Page) => page.locator(".k2-lightbox-name b").textContent();
@@ -994,7 +985,10 @@ test("embedded page keeps its document while expanding, rotating, jumping, searc
     expect(await page.locator(".k2-lightbox-pages,.k2-lightbox-strip").count()).toBe(0);
     const original = await sheet.elementHandle();
     const button = (name: string) => page.getByRole("button", { name, exact: true });
+    // In its pane the viewer is a part of the page; a dialog only while it fills the screen.
+    expect(await page.getByRole("dialog").count()).toBe(0);
     await button("Full screen").click();
+    expect(await page.getByRole("dialog").count()).toBe(1);
     await button("Page thumbnails").click();
     await page.locator('.k2-lightbox-pages [data-page="2"]').click();
     expect(await page.locator(".k2-lightbox-jump").inputValue()).toBe("3");
@@ -1020,6 +1014,75 @@ test("embedded page keeps its document while expanding, rotating, jumping, searc
   } finally {
     await page.context().close();
   }
+});
+
+describe("the compact viewer of a column that names its file", () => {
+  for (const [search, label] of [
+    ["?compact=4", "There is no preview for this file."],
+    ["?compact=1&emptyFile", "This file is empty."],
+  ] as const)
+    test(`keeps the file name in the surrounding head for ${search}`, async () => {
+      const page = await load({ search, width: 390 });
+      try {
+        expect(await page.locator(".k2-lightbox-notice").textContent()).toContain(label);
+        expect(await page.locator(".k2-lightbox-notice b").count()).toBe(0);
+      } finally {
+        await page.close();
+      }
+    });
+  for (const width of [256, 480, 1200])
+    test(`has no head and one strip of tools, and keeps its place among the page's own content at ${width} px`, async () => {
+      const page = await load({ search: "?compact=1", width: width + 64 });
+      try {
+        await page.locator(".k2-lightbox-pdf[data-drawn]").waitFor();
+        await settled(page);
+        expect(await page.locator(".k2-lightbox-name, .k2-lightbox-actions, .k2-lightbox-strip").count()).toBe(0);
+        const [viewer, tools] = [await page.locator(".k2-lightbox").boundingBox(), await page.locator(".k2-lightbox-tools").boundingBox()];
+        expect(viewer!.width).toBe(width);
+        expect(Math.round(tools!.y + tools!.height)).toBe(Math.round(viewer!.y + viewer!.height));
+        await page.locator(".k2-lightbox-fit button").waitFor({ state: "visible" });
+        expect(await page.locator(".k2-lightbox-tools").evaluate((strip) => strip.scrollWidth <= strip.clientWidth)).toBe(true);
+        expect(
+          await page
+            .locator(".k2-lightbox-sheet")
+            .first()
+            .evaluate((sheet) => getComputedStyle(sheet).borderTopLeftRadius),
+        ).toBe("0px");
+        if (shots) await page.screenshot({ path: `${shots}/compact-pdf-light-${width}.png` });
+      } finally {
+        await page.context().close();
+      }
+    });
+
+  test("a press on a picture that fits asks for the large view; an enlarged one is dragged instead", async () => {
+    const page = await load({ search: "?compact=0", width: 480 });
+    try {
+      const picture = page.locator(".k2-lightbox-image");
+      await picture.waitFor();
+      await settled(page);
+      await picture.click();
+      expect(await page.evaluate(() => Reflect.get(window, "done"))).toEqual(["large"]);
+      await page.getByRole("button", { name: "Zoom in", exact: true }).click();
+      await settled(page);
+      await picture.click();
+      expect(await page.evaluate(() => Reflect.get(window, "done"))).toEqual(["large"]);
+    } finally {
+      await page.context().close();
+    }
+  });
+
+  test("a document opens on the page it is given and tells which one is in view", async () => {
+    const page = await load({ search: "?compact=1&page=3", width: 480 });
+    try {
+      await page.locator('[data-pdf-page="2"] img').waitFor();
+      expect(await page.locator(".k2-lightbox-jump").inputValue()).toBe("3");
+      await page.locator(".k2-lightbox-jump").fill("2");
+      await page.keyboard.press("Enter");
+      await page.waitForFunction(() => Reflect.get(window, "pagesShown").at(-1) === 2);
+    } finally {
+      await page.context().close();
+    }
+  });
 });
 
 test("CSV detects quoted fields, windows rows and remembers the chosen delimiter", async () => {
@@ -1129,7 +1192,7 @@ test("browser print isolates the picture or the text and clears it after printin
   try {
     await page.locator(".k2-lightbox-image").waitFor();
     await page.evaluate(() => window.dispatchEvent(new Event("beforeprint")));
-    expect(await page.locator("body > .k2-lightbox-paper > img").count()).toBe(1);
+    expect(await page.locator("html > .k2-lightbox-paper > img").count()).toBe(1);
     await page.evaluate(() => window.dispatchEvent(new Event("afterprint")));
     await page.locator('.k2-lightbox-thumb[data-k2-tip="Meeting-notes.md"]').click();
     await page.locator(".k2-lightbox-text").getByText("Gutter").first().waitFor();

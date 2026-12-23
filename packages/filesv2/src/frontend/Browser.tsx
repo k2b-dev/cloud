@@ -920,12 +920,16 @@ export default function Browser(props: {
    * A file opens large in the Lightbox, with the folder's other files to step through; the highlight follows the
    * shown file, so its details are ready when the Lightbox closes. A Markdown file offers its editor as Open.
    */
-  const [viewing, setViewing] = createSignal<{ files: readonly FileEntry[]; base: string } | null>(null);
+  const [viewing, setViewing] = createSignal<{
+    files: readonly FileEntry[];
+    base: string;
+    start?: { path: string; page: number };
+  } | null>(null);
   const [viewingIndex, setViewingIndex] = createSignal(0);
-  const preview = (entry: FileEntry) => {
+  const preview = (entry: FileEntry, page?: number) => {
     const files = visibleItems().filter((row) => !row.directory);
     const index = files.findIndex((row) => row.path === entry.path);
-    setViewing({ files: index >= 0 ? files : [entry], base: baseId() });
+    setViewing({ files: index >= 0 ? files : [entry], base: baseId(), start: page ? { path: entry.path, page } : undefined });
     setViewingIndex(Math.max(0, index));
   };
   const showInLightbox = (index: number) => {
@@ -2293,6 +2297,7 @@ export default function Browser(props: {
           <FolderPreview
             baseId={folder().base}
             files={folder().files}
+            start={folder().start}
             index={viewingIndex()}
             onIndexChange={showInLightbox}
             onClose={() => setViewing(null)}
