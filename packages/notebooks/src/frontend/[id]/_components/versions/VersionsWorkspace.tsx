@@ -30,6 +30,7 @@ import { diffLines } from "diff";
 import { createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import { renderNotebookBook } from "@/lib/book-renderer";
+import { withSidebarFilter } from "@/lib/sidebar-filter";
 import { buildNoteUrl, buildVersionsUrl } from "../../../params";
 import { notebookWorkspaceMessages } from "../../messages";
 import { NoteSymbolGlyph } from "../look/NoteLook";
@@ -94,17 +95,20 @@ export default function VersionsWorkspace(props: VersionsWorkspaceProps) {
   const t = () => notebookWorkspaceMessages.resolve([locale()]).t;
   const toast = useToast();
   const notebookId = () => props.ctx.notebook.id;
-  const listUrl = () => buildVersionsUrl(notebookId(), props.noteId);
   const [selectedVersionId, setSelectedVersionId] = createSignal<string | null>(props.initialVersionId);
   const targetId = (id: string | null, compare?: string | null) => (compare && compare !== id ? compare : CURRENT_ID);
   const [comparisonId, setComparisonId] = createSignal(targetId(props.initialVersionId, props.initialComparison));
   const [previewMode, setPreviewMode] = createSignal<PreviewMode>(
     props.initialComparison && props.initialVersionId ? "changes" : "content",
   );
+  /** The address of the list or of one version, with the filter the sidebar shows beside it. */
   const versionUrl = (id: string | null) =>
-    id && previewMode() === "changes"
-      ? `${buildVersionsUrl(notebookId(), props.noteId, id)}&${COMPARE_PARAM}=${encodeURIComponent(targetId(id, comparisonId()))}`
-      : buildVersionsUrl(notebookId(), props.noteId, id ?? undefined);
+    withSidebarFilter(
+      id && previewMode() === "changes"
+        ? `${buildVersionsUrl(notebookId(), props.noteId, id)}&${COMPARE_PARAM}=${encodeURIComponent(targetId(id, comparisonId()))}`
+        : buildVersionsUrl(notebookId(), props.noteId, id ?? undefined),
+      sidebar.filter(),
+    );
   const sidebar = useNotebookSidebar({
     ctx: props.ctx,
     get graphBack() {
@@ -386,8 +390,8 @@ export default function VersionsWorkspace(props: VersionsWorkspaceProps) {
                 </div>
               </div>
               <nav class="nb-otabs" aria-label={t().noteViews}>
-                <a href={buildNoteUrl(notebookId(), props.noteId)}>{t().note}</a>
-                <a href={listUrl()} aria-current="page">
+                <a href={withSidebarFilter(buildNoteUrl(notebookId(), props.noteId), sidebar.filter())}>{t().note}</a>
+                <a href={versionUrl(null)} aria-current="page">
                   {t().versions} <em>{new Intl.NumberFormat(locale()).format(total())}</em>
                 </a>
               </nav>
@@ -473,7 +477,7 @@ export default function VersionsWorkspace(props: VersionsWorkspaceProps) {
               label={t().versionPreview}
               back={{
                 label: t().savedVersions,
-                href: listUrl(),
+                href: versionUrl(null),
                 onNavigate: ({ push }) => {
                   open(null);
                   push();
@@ -602,26 +606,30 @@ export default function VersionsWorkspace(props: VersionsWorkspaceProps) {
                 }
               >
                 {/* what is compared with what, standing before the diff while it loads, so nothing moves */}
-                <Show when={comparison()}>
-                  {(order) => (
-                    <Bar
-                      start={
-                        <>
-                          <Text type="meta">{t().comparing}</Text>
-                          <Text weight="medium">{order().from}</Text>
-                          <Text muted>→</Text>
-                          <Text weight="medium">{order().to}</Text>
-                        </>
-                      }
-                      end={
-                        <Show when={!changesLoading() && diffSummary().hasChanges}>
-                          <Text type="meta">
-                            +{diffSummary().added} −{diffSummary().removed}
-                          </Text>
+                <Show when={!!comparison() || changesLoading()}>
+                  <Bar
+                    start={
+                      <>
+                        <Text type="meta">{t().comparing}</Text>
+                        <Show when={comparison()}>
+                          {(order) => (
+                            <>
+                              <Text weight="medium">{order().from}</Text>
+                              <Text muted>→</Text>
+                              <Text weight="medium">{order().to}</Text>
+                            </>
+                          )}
                         </Show>
-                      }
-                    />
-                  )}
+                      </>
+                    }
+                    end={
+                      <Show when={!changesLoading() && diffSummary().hasChanges}>
+                        <Text type="meta">
+                          +{diffSummary().added} −{diffSummary().removed}
+                        </Text>
+                      </Show>
+                    }
+                  />
                 </Show>
                 <Show when={!changesLoading()} fallback={<Loading rows={8} lines={1} />}>
                   <Show

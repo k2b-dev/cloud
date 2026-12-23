@@ -41,6 +41,21 @@ const open = async (query: string, width = 1440, height = 900, waitForEditor = t
   return page;
 };
 const close = (page: Page) => page.context().close();
+/** Starts a comment on a passage of the note and writes its words. */
+const comment = async (page: Page, passage: string, words: string) => {
+  await select(page, passage);
+  await page.locator(".k2b-selection-toolbar").getByRole("button", { name: "Kommentieren" }).click();
+  await settle(page);
+  await page.keyboard.type(words);
+};
+const save = async (page: Page) => {
+  await page.keyboard.press("Control+Enter");
+  await settle(page);
+  await settle(page);
+};
+/** What the page sent to create or change a comment, in order. */
+const writes = () => server.calls.filter((call) => call.method === "POST" || call.method === "PATCH");
+const head = (page: Page) => page.locator(".notebook-comments__head").textContent();
 // On a phone the comments are one entry of the pill's "⋮" while the note has focus (cloud-dev/notebooks-editor-pill v1).
 const openCommentsOnPhone = async (page: Page) => {
   await page.locator(".cm-content").focus();
@@ -213,28 +228,67 @@ describe("inline comments", () => {
     }
   }, 60_000);
 
-  test("changed text after a failed save is a new save", async () => {
+  test("a save whose answer got lost ends as one comment, although the note changed before the retry", async () => {
     const page = await open("s=base");
     try {
-      await select(page, "regelmäßiges Training");
-      await page.locator(".k2b-selection-toolbar").getByRole("button", { name: "Kommentieren" }).click();
+      await comment(page, "regelmäßiges Training", "answer lost");
+      await save(page);
+      expect(await page.locator("[data-composer] [role=alert]").textContent()).toContain("Nicht gespeichert");
+      // Text before the passage moves it and changes nothing about the request that may have arrived.
+      await page.locator(".cm-content").focus();
+      await page.keyboard.press("Control+Home");
+      await page.keyboard.insertText("Neu ");
       await settle(page);
-      await page.keyboard.type("fail");
-      await page.keyboard.press("Control+Enter");
+      await page.getByRole("button", { name: "Erneut versuchen" }).click();
       await settle(page);
       await settle(page);
+      const [first, second, ...more] = writes();
+      expect(more).toEqual([]);
+      expect(second).toEqual(first!);
+      expect(await page.locator("[data-composer]").count()).toBe(0);
+      expect(await page.locator("[data-annotation-card]", { hasText: "answer lost" }).count()).toBe(1);
+      expect(await head(page)).toContain("6 offen");
+    } finally {
+      await close(page);
+    }
+  }, 60_000);
+
+  test("words written after a lost answer change that comment instead of adding a second one", async () => {
+    const page = await open("s=base");
+    try {
+      await comment(page, "regelmäßiges Training", "answer lost");
+      await save(page);
       await page.getByRole("textbox", { name: "Kommentar" }).fill("Auch Wanderfahrten nennen?");
-      await settle(page);
-      await page.locator("[data-composer]").getByRole("button", { name: "Kommentieren" }).click();
-      await settle(page);
-      await settle(page);
-      const posted = server.calls.filter((call) => call.method === "POST" && call.path === "/");
-      expect(posted).toHaveLength(2);
-      expect((posted[1]!.body as { idempotencyKey: string }).idempotencyKey).not.toBe(
-        (posted[0]!.body as { idempotencyKey: string }).idempotencyKey,
-      );
+      await save(page);
+      const [first, second, third, ...more] = writes();
+      expect(more).toEqual([]);
+      expect(second).toEqual(first!);
+      expect(third).toMatchObject({ method: "PATCH", body: { body: "Auch Wanderfahrten nennen?" } });
       expect(await page.locator("[data-annotation-card][data-active]").textContent()).toContain("Auch Wanderfahrten nennen?");
-      expect(await page.locator(".notebook-comments__head").textContent()).toContain("6 offen");
+      expect(await head(page)).toContain("6 offen");
+    } finally {
+      await close(page);
+    }
+  }, 60_000);
+
+  test("a refused comment starts over with a new key, and a list that fails afterwards does not undo the save", async () => {
+    const page = await open("s=base");
+    try {
+      await comment(page, "regelmäßiges Training", "refused");
+      await save(page);
+      await page.getByRole("textbox", { name: "Kommentar" }).fill("list lost");
+      await save(page);
+      const keys = writes().map((call) => (call.body as { idempotencyKey: string }).idempotencyKey);
+      expect(keys).toHaveLength(2);
+      expect(keys[1]).not.toBe(keys[0]);
+      // The comment is saved, so the composer closes; the list says that it could not load and brings it with its retry.
+      expect(await page.locator("[data-composer]").count()).toBe(0);
+      expect(await head(page)).toContain("Kommentare konnten nicht geladen werden");
+      await page.locator(".notebook-comments__head").getByRole("button", { name: "Erneut versuchen" }).click();
+      await settle(page);
+      await settle(page);
+      expect(await head(page)).toContain("6 offen");
+      expect(writes()).toHaveLength(2);
     } finally {
       await close(page);
     }
@@ -368,6 +422,39 @@ describe("inline comments", () => {
       await settle(page);
       await settle(page);
       expect(await sheet.count()).toBe(0);
+    } finally {
+      await close(page);
+    }
+  }, 60_000);
+
+  test("on a phone, a comment put aside asks before its note is left, and staying keeps it", async () => {
+    const page = await open("s=base", 390, 844);
+    try {
+      const sheet = page.locator('[data-k2-part="Dialog"]');
+      const held = () => page.evaluate(() => !window.dispatchEvent(new Event("beforeunload", { cancelable: true })));
+      expect(await held()).toBe(false);
+      await select(page, "regelmäßiges Training");
+      await page.locator(".k2b-selection-toolbar").getByRole("button", { name: "Kommentieren" }).click();
+      await sheet.locator("textarea").fill("My parked comment");
+      await sheet.getByRole("button", { name: "Schließen" }).first().click();
+      await sheet.waitFor({ state: "detached" });
+      expect(await held()).toBe(true);
+      await page.evaluate(() => {
+        const link = document.createElement("a");
+        link.href = "/app/notebooks/book01/notes/note02";
+        document.body.append(link);
+        link.click();
+      });
+      await settle(page);
+      const question = page.getByText("Notiz verlassen? Nicht gespeicherte Änderungen gehen verloren.");
+      await question.waitFor();
+      await page.keyboard.press("Escape");
+      await settle(page);
+      await question.waitFor({ state: "detached" });
+      expect(new URL(page.url()).pathname).toBe("/");
+      await openCommentsOnPhone(page);
+      await sheet.locator("textarea").waitFor();
+      expect(await sheet.locator("textarea").inputValue()).toBe("My parked comment");
     } finally {
       await close(page);
     }

@@ -53,7 +53,9 @@ export default function NoteWorkspace(props: NoteWorkspaceProps) {
 
   // The editor loads after the first picture: the server and the first browser render both show the preview.
   const [Editor, setEditor] = createSignal<Component<NoteEditorProps>>();
-  const [failed, setFailed] = createSignal(false);
+  /** How often the editor failed to load; a load that works starts over. */
+  const [failures, setFailures] = createSignal(0);
+  const failed = () => failures() > 0;
   const [loading, setLoading] = createSignal(false);
   let surface: HTMLDivElement | undefined;
   const loadEditor = async () => {
@@ -66,10 +68,11 @@ export default function NoteWorkspace(props: NoteWorkspaceProps) {
       if (notice) surface?.style.setProperty("--nb-retry-space", `${notice.offsetHeight}px`);
       batch(() => {
         setEditor(() => loaded);
-        setFailed(false);
+        setFailures(0);
       });
-    } catch {
-      setFailed(true);
+    } catch (error) {
+      console.warn("[notebooks] Could not load the note editor", error);
+      setFailures((count) => count + 1);
     } finally {
       setLoading(false);
     }
@@ -177,6 +180,9 @@ export default function NoteWorkspace(props: NoteWorkspaceProps) {
                         historyIncomplete={view().preview.historyIncomplete}
                         head={lookHead()}
                         onRetry={failed() ? () => void loadEditor() : undefined}
+                        // A release replaces the page's code files, so the same import then fails for good: from the
+                        // second failure on, only a fresh page can bring the editor.
+                        onReload={failures() > 1 ? () => window.location.reload() : undefined}
                         retrying={loading()}
                         titleMeta={titleMetaHtml(view().editor.lastChange, {
                           now: view().editor.now ?? new Date().toISOString(),

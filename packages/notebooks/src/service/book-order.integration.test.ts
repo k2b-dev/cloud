@@ -147,7 +147,16 @@ postgresTest("a refresh shares ordering keys and reads details only for the open
 });
 
 postgresTest("Book supplies the last sub-page of the previous chapter without opening it", async () => {
-  const navigation = await loadBookNavigation({ notebookId, homepageId: null, locale: "de", selectedNoteId: ids.k10 });
+  const load = () => loadBookNavigation({ notebookId, homepageId: null, locale: "de", selectedNoteId: ids.k10 });
+  const navigation = await load();
+  const meter = await meterSql();
+  try {
+    // The count, the way down (ancestors, keys, rows), the page's own level, and one public-ID mapping; Back adds the
+    // keys and the row of one level for each step into the chapter before.
+    expect(await meter.during(load)).toHaveLength(6 + 2);
+  } finally {
+    await meter.close();
+  }
   const chapter = navigation.levels[0]!.items.find((row) => row.title === "Kapitel 10")!;
   expect(navigation.expandedIds).toEqual([]);
   expect(navigation.levels).toHaveLength(1);

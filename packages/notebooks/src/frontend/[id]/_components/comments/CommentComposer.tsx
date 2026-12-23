@@ -12,12 +12,8 @@ import type { CommentsUi } from "./comments-ui";
 export function CommentComposer(props: { ui: CommentsUi; ref?: (element: HTMLElement) => void; style?: JSX.CSSProperties }) {
   const t = () => props.ui.t();
   const draft = () => props.ui.draft();
-  // A retry of the same text keeps its key, so a save that did arrive is not made twice; changed text is a new save.
-  const update = (patch: Partial<NonNullable<ReturnType<CommentsUi["draft"]>>>) =>
-    props.ui.setDraft(
-      (current) =>
-        current && { ...current, ...patch, failed: false, idempotencyKey: current.failed ? crypto.randomUUID() : current.idempotencyKey },
-    );
+  const update = (patch: { body: string } | { suggestion: string }) =>
+    props.ui.setDraft((current) => current && { ...current, ...patch, failed: false });
   const changed = () => {
     const current = draft();
     return !!current && current.suggestion !== null && current.suggestion !== current.quote;

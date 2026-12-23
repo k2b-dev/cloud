@@ -1,6 +1,6 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { completionStatus } from "@codemirror/autocomplete";
-import { EditorView } from "@codemirror/view";
+import { EditorView, runScopeHandlers } from "@codemirror/view";
 import type { InferResponseType } from "hono/client";
 import { delegateEvents, isServer, render } from "solid-js/web";
 import * as Y from "yjs";
@@ -368,6 +368,30 @@ describe("Notebook attachment and recovery surface integration", () => {
     expect(item?.matches(":disabled, [aria-disabled=true]")).toBe(false);
     insert.click();
     await app.dom.settlePopupTimers();
+  });
+
+  test("a deleted passage that undo brings back takes the comment being written for it back", async () => {
+    await using app = await mount("Before the passage after it.");
+    // the live note is open, so every change below reaches the shared text at once
+    await Bun.sleep(20);
+    const marked = () => app.view.dom.querySelector(".cm-annotation-draft")?.textContent;
+    app.view.dispatch({ selection: { anchor: 11, head: 18 } });
+    const shortcut = new KeyboardEvent("keydown", { key: "m", ctrlKey: true, altKey: true, bubbles: true, cancelable: true });
+    expect(runScopeHandlers(app.view, shortcut, "editor")).toBe(true);
+    expect(marked()).toBe("passage");
+    app.view.dispatch({ changes: { from: 0, to: app.view.state.doc.length, insert: "Rest" } });
+    await Promise.resolve();
+    expect(marked()).toBeUndefined();
+    // Elsewhere the same words are another passage; between its old neighbours they are this one again.
+    app.view.dispatch({ changes: { from: 4, insert: " of a passage" } });
+    await Promise.resolve();
+    expect(marked()).toBeUndefined();
+    app.view.dispatch({ changes: { from: 0, to: app.view.state.doc.length, insert: "Now before the passage after it." } });
+    await Promise.resolve();
+    expect(marked()).toBeUndefined();
+    app.view.dispatch({ changes: { from: 0, to: app.view.state.doc.length, insert: "Before the passage after it." } });
+    await Promise.resolve();
+    expect(marked()).toBe("passage");
   });
 
   test("the actual blank surface handler leaves preserved input selectable and recovery controls operable", async () => {

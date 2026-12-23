@@ -142,9 +142,10 @@ export function useBookNavigator(props: BookNavigatorProps) {
   const [previousLevels, setPreviousLevels] = createSignal<SidebarLevel[]>(props.navigation.previousLevels ?? []);
   const [previousFailed, setPreviousFailed] = createSignal(false);
   const [retry, setRetry] = createSignal(0);
+  /** One press repairs both: the levels that could not load, then the pages only Back needs. */
   const retryNavigation = async () => {
+    if (tree.error()) await tree.refresh().catch(() => undefined);
     if (previousFailed()) setRetry((n) => n + 1);
-    else await tree.refresh().catch(() => undefined);
   };
   // Opening unrelated branches or preloading Next leaves the same request and its answer in place.
   const needed = createMemo(() => {
