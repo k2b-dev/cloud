@@ -1,5 +1,7 @@
 import { For, Index, type JSX, children as resolveChildren, Show } from "solid-js";
 import { Dynamic } from "solid-js/web";
+import { DefaultIllustration } from "../internal/illustration";
+import { motifFor } from "../internal/motif-for";
 import { type InlineStateAction, StateAction } from "../internal/state-action";
 import { StateSentence } from "../internal/state-sentence";
 import { useUiMessages } from "../intl/messages";
@@ -11,9 +13,22 @@ import type { Action } from "./types";
 // empty, loading and failed. None draws a box; each stands where the list, the table or the content would stand, so
 // the head and the status row above it never move.
 
-type EmptyCommon = {
+export type EmptyProps = {
   /** One sentence that says what is the matter: "Noch keine Einlieferung." is not "Keine Treffer mit diesem Filter." */
   text: string;
+  /**
+   * The motif above the sentence, an `Illustration` that names the situation: `search` for no match, `filter` for a
+   * filter that hides everything, `done` for finished work, `inbox` only for messages. `welcome`, the first entry of a
+   * place, when not set. In a menu, a list of suggestions or a sidebar the state is one quiet line without a motif.
+   */
+  illustration?: JSX.Element;
+  /** A few words above the sentence, such as "Dieser Ordner ist leer"; a heading for assistive technology. */
+  title?: string;
+  /**
+   * The title's heading level: 2 (the default) where the state fills a page under its head, 3 where it fills a column
+   * under a heading of level 2.
+   */
+  titleLevel?: 2 | 3 | 4;
   /** Underlined words at the last `{action}` in the translated text, or after it if omitted. */
   inlineAction?: InlineStateAction;
   /**
@@ -25,68 +40,26 @@ type EmptyCommon = {
   /** A second, quieter way out after the first, such as "Ganzes Notizbuch zeigen"; a text button. */
   secondary?: Action;
   /**
-   * The state is all its place holds, such as a panel page whose content the state replaced: the sign, the sentence
+   * The state is all its place holds, such as a panel page whose content the state replaced: the motif, the sentence
    * and the ways out stand in the middle of the whole free place, across and in the height (approved 06.12.). It
-   * grows in a column of full height; the place grows with taller content, so nothing is cut away above. A state in a
-   * list or a column of data keeps its place on the text edge, where the data will stand.
+   * grows in a column of full height; the place grows with taller content, so nothing is cut away above.
    */
   fill?: boolean;
+  /** One quiet line without a motif, where content stays in sight: a calendar that keeps its empty days. */
+  quiet?: boolean;
+  /**
+   * @deprecated Nothing draws the icon any more: it only chooses the motif that fits it. Pass an `illustration`, or
+   * leave both out.
+   */
+  icon?: string;
+  /** @deprecated `bad` chooses the motif `error`. Data that failed to load is `Failed`. */
+  tone?: "bad" | "warn" | "app";
 };
 
-export type EmptyProps = EmptyCommon &
-  (
-    | {
-        /** A Tabler icon for the round sign, such as `inbox`. */
-        icon: string;
-        /**
-         * The sign in the colour of a state, for a place that holds nothing because something went wrong or waits and
-         * the person cannot retry it here, such as a server's error page: `bad` for wrong, `warn` for waiting. Without
-         * it the sign is neutral. Data that failed to load once and can be loaded again is `Failed`, with its retry.
-         * `app` draws the sign as the app's mark, a tinted square in the app's colour, for a place that holds the app's
-         * own word on what to do instead, such as a task the phone leaves to a computer (`Pane wideOnly`).
-         */
-        tone?: "bad" | "warn" | "app";
-        illustration?: never;
-        /**
-         * A few words above the sentence where the state fills a place on its own, such as a task the phone leaves to a
-         * computer (`Pane wideOnly`); a heading for assistive technology. A state in a list or a dense column has none.
-         */
-        title?: string;
-        /** The title's heading level, as with an illustration. */
-        titleLevel?: 2 | 3 | 4;
-      }
-    | {
-        /**
-         * An `Illustration` in place of the sign, for the free space in a page, pane or section: the
-         * state then stands in the middle of the place with a title above its sentence. Never in a dense list, a
-         * toolbar or a dialog.
-         */
-        illustration: JSX.Element;
-        /** A few words above the sentence, such as "Dieser Ordner ist leer"; a heading for assistive technology. */
-        title?: string;
-        /**
-         * The title's heading level: 2 (the default) where the state fills a page under its head, 3 where it fills a
-         * column under a heading of level 2.
-         */
-        titleLevel?: 2 | 3 | 4;
-        icon?: never;
-        tone?: never;
-      }
-  );
-
-/**
- * Nothing here: a round sign, one sentence, a way out, without a box (mockup: Notice · Empty). A second way out stands
- * after the first, quieter; the first stays first, so it is the one a focus that comes to the state reaches. With an
- * `illustration`, the picture, a title, the sentence and the way out stand in the middle of the place.
- */
-export const Empty = (props: EmptyProps) => (
-  <div class="k2-state" data-k2-part="Empty" data-fill={props.fill ? "" : undefined}>
-    {/* the illustration is read once, in one place (it is JSX); the stylesheet sees it through `:has(> .k2-ill)` */}
-    {props.illustration ?? (
-      <span class="k2-sign" data-tone={props.tone}>
-        <Icon name={props.icon ?? ""} />
-      </span>
-    )}
+/** `Empty` around a picture it is given (internal): a part that draws one motif only loads no other. */
+export const EmptyFrame = (props: Omit<EmptyProps, "illustration" | "icon" | "tone"> & { picture: JSX.Element }) => (
+  <div class="k2-state" data-k2-part="Empty" data-fill={props.fill ? "" : undefined} data-quiet={props.quiet ? "" : undefined}>
+    {!props.quiet && props.picture}
     {props.title && (
       <Dynamic component={`h${props.titleLevel ?? 2}`} class="k2-state-title">
         {props.title}
@@ -107,6 +80,23 @@ export const Empty = (props: EmptyProps) => (
         <Show when={props.secondary}>{(secondary) => <ActionButton action={secondary()} variant="text" />}</Show>
       </span>
     </Show>
+  </div>
+);
+
+/**
+ * Nothing here: a motif, one sentence and a way out in the middle of the free place, without a box. The way out is part
+ * of the sentence, underlined (`inlineAction`). A second button stands after the first, quieter; the first stays first,
+ * so it is the one a focus that comes to the state reaches.
+ */
+export const Empty = (props: EmptyProps) => (
+  // the illustration is read once, in one place (it is JSX); the stylesheet sees it through `:has(> .k2-ill)`
+  <EmptyFrame {...props} picture={props.illustration ?? <DefaultIllustration name={motifFor(props.icon, props.tone)} />} />
+);
+
+/** One quiet line in the middle of a menu or a list of suggestions that found nothing (internal). */
+export const QuietState = (props: { text: string }) => (
+  <div class="k2-state" data-k2-part="Empty" data-quiet="">
+    <span class="k2-state-text">{props.text}</span>
   </div>
 );
 

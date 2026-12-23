@@ -1,5 +1,6 @@
 import type { JSX } from "solid-js";
-import { errorDrawing, filterDrawing } from "./state-drawings";
+import { MotifFrame } from "./motif-frame";
+import { errorDrawing, filterDrawing, previewDrawing } from "./state-drawings";
 
 // All the motifs share the same 160 × 120 artboard and theme roles. The drawing sits inside a roughly
 // square area. The surrounding space belongs to the composition, so the picture never stretches to fill a panel.
@@ -84,16 +85,7 @@ const drawings = {
     </g>
   ),
   filter: () => <g innerHTML={filterDrawing} />,
-  preview: () => (
-    <g>
-      <rect class="k2-ill-paper" x="33" y="17" width="94" height="86" rx="8" />
-      <path class="k2-ill-edge" d="M74 17v86" />
-      <rect class="k2-ill-tint" x="39" y="48" width="29" height="20" rx="4" />
-      <path class="k2-ill-text" d="M45 37h16M45 80h16M45 58h12" />
-      <rect class="k2-ill-front" x="85" y="40" width="31" height="40" rx="5" stroke-dasharray="3 5" />
-      <path class="k2-ill-spark" d="M55 59q-1-3 2-2l22 10q3 1 0 3l-9 2-3 9q-1 3-3 0Z" />
-    </g>
-  ),
+  preview: () => <g innerHTML={previewDrawing} />,
   upload: () => (
     <g>
       <rect class="k2-ill-front" x="33" y="32" width="94" height="73" rx="8" stroke-dasharray="6 6" />
@@ -146,21 +138,14 @@ export type IllustrationProps = {
 
 /**
  * A spot illustration: 160 × 120 px, in the colours of the app and the theme, hidden from assistive technology (the
- * sentence beside it says what it means). It stands above the sentence of `Empty` or `Failed` through their
- * `illustration`, in the free space of a page, pane or section. A suggestion list uses one quiet line.
+ * sentence beside it says what it means). It stands above the sentence of `Empty` or `Failed` in the free space of a
+ * page, pane or section. Both choose one themselves; pass another through their `illustration` where it says more.
  */
-export const Illustration = (props: IllustrationProps) => (
-  <svg
-    class="k2-ill"
-    data-k2-part="Illustration"
-    data-name={props.name}
-    viewBox="0 0 160 120"
-    width="160"
-    height="120"
-    aria-hidden="true"
-    // `focusable="false"` only kept Internet Explorer from focusing an svg; Solid's types do not know it, and no
-    // browser this package supports focuses a drawing without a tabindex
-  >
+export const Illustration = (props: IllustrationProps) => <MotifFrame name={props.name}>{drawings[props.name]()}</MotifFrame>;
+
+/** The motif a state chose itself: it leaves where only one quiet line fits, such as a menu or a list of suggestions. */
+export const DefaultIllustration = (props: IllustrationProps) => (
+  <MotifFrame name={props.name} auto>
     {drawings[props.name]()}
-  </svg>
+  </MotifFrame>
 );

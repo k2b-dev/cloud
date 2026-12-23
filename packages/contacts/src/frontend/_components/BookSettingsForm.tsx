@@ -336,7 +336,7 @@ export default function BookSettingsForm(props: Props) {
       <Show when={tagReconciling()}>
         <Loading rows={1} />
       </Show>
-      <Show when={tagReconcileError()}>{(error) => <Failed text={error()} onRetry={() => void tagCoverage.retry()} />}</Show>
+      <Show when={tagReconcileError()}>{(error) => <Failed quiet text={error()} onRetry={() => void tagCoverage.retry()} />}</Show>
       <TagEditor
         items={props.context().tags}
         onCreate={createTag}
@@ -393,7 +393,9 @@ export default function BookSettingsForm(props: Props) {
       busy={dialogBusy()}
       unsaved={tagEditorDirty()}
       onClose={props.onClose}
-      notice={<Show when={reconcileError()}>{(error) => <Failed text={error()} onRetry={() => void settingsCoverage.retry()} />}</Show>}
+      notice={
+        <Show when={reconcileError()}>{(error) => <Failed quiet text={error()} onRetry={() => void settingsCoverage.retry()} />}</Show>
+      }
       tabs={[
         { id: "general", label: t().tabGeneral, icon: "address-book", group: t().groupBook, content: general },
         { id: "tags", label: t().tabTags, icon: "tags", group: t().groupBook, content: tags },

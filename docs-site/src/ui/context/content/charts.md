@@ -1018,7 +1018,7 @@ data loads, is empty, fails or goes stale. Pass the host's latest read as
 The explorer, Balance Flow and dashboard panels share the illustration, type
 and inline action of a placeholder. The drawing occupies up to 96 × 72 px
 and makes room for longer messages. A compact dashboard panel keeps its
-single line. An explicit `emptyIcon` overrides the empty illustration.
+single line.
 
 With `request` the subtitle (`description`) is one reserved line that never
 wraps, the view controls keep their place while there is nothing to view, and

@@ -178,17 +178,17 @@ describe("states: loading, empty and failed stand where the data will stand", ()
       );
     });
 
-  test("empty: a centred round sign and sentence, one way out; a table without rows shows its own", async () => {
+  test("empty: a centred motif and sentence, one way out; a table without rows shows its own", async () => {
     await withPage(async (page) => {
       await setState(page, "empty");
       const shape = await page.evaluate(() => {
         const state = document.querySelector('.k2-pane[aria-label="Liste"] [data-k2-part="Empty"]')!;
         const pane = state.closest(".k2-pane")!.getBoundingClientRect();
-        const sign = state.querySelector(".k2-sign")!;
+        const sign = state.querySelector(".k2-ill")!;
         const text = state.querySelector(".k2-state-text")!;
         const button = state.querySelector(".k2-btn")!;
         return {
-          sign: [sign.getBoundingClientRect().width, sign.getBoundingClientRect().height, getComputedStyle(sign).borderRadius],
+          sign: [sign.getBoundingClientRect().width, sign.getBoundingClientRect().height],
           signCentre: sign.getBoundingClientRect().left + sign.getBoundingClientRect().width / 2,
           textCentre: text.getBoundingClientRect().left + text.getBoundingClientRect().width / 2,
           centre: pane.left + pane.width / 2,
@@ -197,12 +197,11 @@ describe("states: loading, empty and failed stand where the data will stand", ()
           box: [getComputedStyle(state).borderTopWidth, getComputedStyle(state).backgroundColor],
         };
       });
-      expect(shape.sign.slice(0, 2)).toEqual([40, 40]);
-      expect(shape.sign[2]).toBe("999px");
+      expect(shape.sign).toEqual([160, 120]);
       expect(Math.abs(shape.signCentre - shape.centre)).toBeLessThan(1);
       expect(Math.abs(shape.textCentre - shape.centre)).toBeLessThan(1);
-      expect(shape.font).toContain("13px / 20px");
-      expect(shape.button).toBe(heights.controlSmall);
+      expect(shape.font).toContain("14px / 20px");
+      expect(shape.button).toBe(heights.control);
       // no box: no edge, no surface of its own
       expect(shape.box).toEqual(["0px", "rgba(0, 0, 0, 0)"]);
       await page.getByRole("button", { name: "Filter zurücksetzen" }).click();
@@ -221,7 +220,7 @@ describe("states: loading, empty and failed stand where the data will stand", ()
       await setState(page, "failed");
       const failed = page.locator('.k2-pane[aria-label="Liste"] [data-k2-part="Failed"]');
       expect(await failed.getAttribute("role")).toBe("alert");
-      expect(await failed.locator(".k2-sign").getAttribute("data-tone")).toBe("bad");
+      expect(await failed.locator(".k2-ill").getAttribute("data-name")).toBe("error");
       expect((await places(page)).status).toEqual(before.status);
       // A failure can stand after an already loaded table. Its links are not the incoming rows.
       await failed.evaluate((state) => {
