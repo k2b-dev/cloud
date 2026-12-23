@@ -560,7 +560,8 @@ describe("Files selection pill in a browser", () => {
         const images = await grid.locator("img").evaluateAll((nodes) =>
           nodes.map((node) => {
             const slot = node.closest(".k2b-file-grid__preview")!.getBoundingClientRect();
-            const rect = node.getBoundingClientRect();
+            // A workbook shows its first cells through a sheet, and the sheet is what stands in the tile.
+            const rect = (node.closest(".filesv2-thumbnail__page--table") ?? node).getBoundingClientRect();
             return {
               width: rect.width,
               height: rect.height,
