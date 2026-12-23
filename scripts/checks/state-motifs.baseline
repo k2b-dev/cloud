@@ -25,11 +25,22 @@ packages/assistant/src/frontend/AssistantChatSidebar.tsx | state | assistant-sid
 packages/assistant/src/frontend/AssistantCodeBlock.tsx | line | fallback li
 packages/assistant/src/frontend/AssistantEmptyChat.tsx | state | assistant-empty-project
 packages/assistant/src/frontend/v2/AssistantAllChatsDialogV2.tsx | icon | Empty icon
+packages/assistant/src/frontend/v2/AssistantChatSettingsV2.tsx | icon | Empty icon
 packages/assistant/src/frontend/v2/AssistantLearningActivityV2.tsx | icon | Empty icon
 packages/assistant/src/frontend/v2/AssistantLearningActivityV2.tsx | icon | Empty icon
+packages/assistant/src/frontend/v2/AssistantPrefsV2.tsx | line | fallback p
+packages/assistant/src/frontend/v2/AssistantPrefsV2.tsx | state | gs-none
+packages/assistant/src/frontend/v2/AssistantPrefsV2.tsx | state | gs-none
 packages/assistant/src/frontend/v2/AssistantProjectV2.tsx | line | fallback p
 packages/assistant/src/frontend/v2/AssistantProjectV2.tsx | state | gp-none
 packages/assistant/src/frontend/v2/AssistantProjectV2.tsx | state | gp-none
+packages/assistant/src/frontend/v2/assistant-prefs-tabs.port.tsx | line | fallback p
+packages/assistant/src/frontend/v2/assistant-prefs-tabs.port.tsx | line | fallback p
+packages/assistant/src/frontend/v2/assistant-prefs-tabs.port.tsx | line | fallback p
+packages/assistant/src/frontend/v2/assistant-prefs-tabs.port.tsx | state | gs-none
+packages/assistant/src/frontend/v2/assistant-prefs-tabs.port.tsx | state | gs-none
+packages/assistant/src/frontend/v2/assistant-skill-editor.port.tsx | state | gs-none
+packages/assistant/src/frontend/v2/assistant-skill-editor.port.tsx | state | gs-none
 packages/assistant/src/pwa/AllChats.tsx | icon | Placeholder icon
 packages/assistant/src/pwa/AllChats.tsx | state | assistant-pwa-empty
 packages/assistant/src/pwa/AssistantPwa.island.tsx | icon | Placeholder icon
@@ -281,10 +292,20 @@ packages/pulse/src/frontend/screens/SqlScreen.tsx | icon | empty icon
 packages/pwa/src/frontend/start.page.tsx | icon | Placeholder icon
 packages/pwa/src/frontend/start.page.tsx | icon | Placeholder icon
 packages/pwa/src/frontend/start.page.tsx | icon | Placeholder icon
+packages/spaces/src/frontend/[id]/_components/calendar/PhoneAgenda.port.tsx | state | sp-cal-quiet
+packages/spaces/src/frontend/[id]/_components/calendar/TaskTray.port.tsx | state | sp-tray-empty
 packages/spaces/src/frontend/[id]/_components/detail/EventInvitations.port.tsx | icon | Empty icon
 packages/spaces/src/frontend/[id]/_components/detail/EventInvitations.port.tsx | state | it-quiet
 packages/spaces/src/frontend/[id]/_components/detail/ItemDetailPane.tsx | state | it-quiet
 packages/spaces/src/frontend/[id]/_components/detail/TaskChecklistSection.port.tsx | line | fallback p
+packages/spaces/src/frontend/[id]/_components/kanban/KanbanBoard.port.tsx | state | spaces-kanban-column-empty
+packages/spaces/src/frontend/calendar/AgendaList.tsx | line | fallback p
+packages/spaces/src/pwa/SpaceList.tsx | icon | Placeholder icon
+packages/spaces/src/pwa/SpaceList.tsx | icon | Placeholder icon
+packages/spaces/src/pwa/SpacesPwa.island.tsx | icon | Placeholder icon
+packages/spaces/src/pwa/TaskDetail.tsx | icon | Placeholder icon
+packages/spaces/src/pwa/TaskDetail.tsx | icon | Placeholder icon
+packages/spaces/src/pwa/TaskDetail.tsx | state | spaces-pwa-task__quiet
 packages/speedtest/src/ui/speedtest.port.tsx | state | spd-empty
 packages/tools/src/frontend/tools/QrCodeGenerator.island.tsx | icon | Empty icon
 packages/tools/src/frontend/tools/WebhookTester.island.tsx | icon | Empty icon
