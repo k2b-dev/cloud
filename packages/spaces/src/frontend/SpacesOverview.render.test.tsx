@@ -251,8 +251,9 @@ describe("Spaces overview", () => {
       "Later",
       "10 Sep",
       "Later thing",
+      // the column has a dash; the words stand on the phone's line under the title
+      "–Undated thing",
       "No date",
-      "Undated thing",
     ];
     const places = order.map((part) => text.indexOf(part));
     expect(places.every((place) => place >= 0)).toBe(true);

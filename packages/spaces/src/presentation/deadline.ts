@@ -5,6 +5,15 @@ export const isDateOnlyDeadline = (value: string): boolean => /^\d{4}-\d{2}-\d{2
 export const deadlineDayKey = (deadline: string, dateConfig?: DateContext): string =>
   isDateOnlyDeadline(deadline) ? deadline : dates.formatDateKey(deadline, { weekStartsOn: 1, ...dateConfig });
 
+/**
+ * Calendar days from `now` to the deadline's day in the viewer's time zone; 0 is today. It changes at midnight, never at
+ * the minute the deadline names.
+ */
+export const daysUntilDeadline = (deadline: string, now: Date, dateConfig?: DateContext): number => {
+  const day = (key: string) => Date.UTC(Number(key.slice(0, 4)), Number(key.slice(5, 7)) - 1, Number(key.slice(8, 10)));
+  return Math.round((day(deadlineDayKey(deadline, dateConfig)) - day(deadlineDayKey(now.toISOString(), dateConfig))) / 86_400_000);
+};
+
 /** Calendar dates are formatted on a neutral clock built from their parts, never interpreted as instants. */
 export const formatDeadline = (
   deadline: string,

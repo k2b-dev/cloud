@@ -5,9 +5,8 @@ import { layoutCalendarIntervals } from "./calendar-event-layout";
  * The time model of the day and week views with `dayHours`: a day runs from its start hour to the same hour of the next
  * day, so the night after the waking hours belongs to the day before it. Every place in a day is a count of minutes on
  * the wall clock after that start, which keeps a day 24 hours long on the clock across a change to or from summer
- * time. Timed events over calendar dates go to the all-day row, unless they end by the next day's start hour.
- * An event that crosses only the day start stays bands in both days. The functions here are pure and work on
- * `YYYY-MM-DD` day keys in the calendar's time zone.
+ * time. A timed event of a whole day or more goes to the all-day row; a shorter one that crosses the start of a day is
+ * a band in both days. The functions here are pure and work on `YYYY-MM-DD` day keys in the calendar's time zone.
  */
 
 /** Waking hours: `start` begins the day, `end` begins its night, which lasts until `start` of the next day. */
@@ -146,8 +145,9 @@ export type DayEntry<T> = {
 export type DayBand<T> = { item: T; start: number; end: number };
 export type DayMarker<T> = { item: T; minute: number };
 /**
- * An entry of the all-day row: all-day events, points due on a day, and timed events over calendar dates, ignoring
- * the end date when the event ends by its day start. Events crossing only the day start stay bands in both days.
+ * An entry of the all-day row: all-day events, points due on a day, and timed events of a whole day or longer over
+ * calendar dates, ignoring the end date when the event ends by its day start. A shorter timed event keeps its hours: a
+ * night that runs into the next morning is a band in both days.
  */
 export type DaySpan<T> = { item: T; firstKey: string; lastKey: string; marker: boolean };
 
@@ -182,9 +182,12 @@ export const placeEntry = <T>(
   if (entry.marker) return { kind: "marker", key, marker: { item: entry.item, minute: start } };
   const startDate = wallClock(entry.start, context).slice(0, 10);
   const endWall = wallClock(entry.end, context);
+  // On the wall clock, so 09:00 to 09:00 is a whole day across a clock change too.
+  const wholeDay = minuteInDay(key, entry.end, hours, context) - start >= DAY_MINUTES;
   let endDate = endWall.slice(0, 10);
   if (endDate > startDate && wallMinutes(endWall) <= hours[0] * 60) endDate = addDayKeys(endDate, -1);
-  if (endDate > startDate) return { kind: "span", span: { item: entry.item, firstKey: startDate, lastKey: endDate, marker: false } };
+  if (wholeDay && endDate > startDate)
+    return { kind: "span", span: { item: entry.item, firstKey: startDate, lastKey: endDate, marker: false } };
   const lastKey = dayKeyOf(new Date(Math.max(entry.start.getTime(), entry.end.getTime() - 60_000)), hours, context);
   const real = Math.round((entry.end.getTime() - entry.start.getTime()) / 60_000);
   const bands = dayKeyRange(key, lastKey).map((key) => {
