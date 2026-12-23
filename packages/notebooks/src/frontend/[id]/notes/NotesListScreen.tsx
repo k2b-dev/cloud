@@ -82,7 +82,12 @@ const menuEntries = (items: readonly DropdownItem[]): MenuEntry[] =>
 
 /** The server filters and orders the whole notebook before selecting the requested page. */
 export default function NotesListScreen(
-  props: NotesListScreenProps & { ctx: NotebookContext; sidebar: ReturnType<typeof useNotebookSidebar> },
+  props: NotesListScreenProps & {
+    ctx: NotebookContext;
+    sidebar: ReturnType<typeof useNotebookSidebar>;
+    /** Set while this empty list could not be read again. */
+    onRetry?: () => void;
+  },
 ) {
   const locale = useLocale();
   const t = createMemo(() => notesListMessages.resolve([locale()]).t);
@@ -280,21 +285,25 @@ export default function NotesListScreen(
         // an old link to a later page keeps its way back to the earlier rows
         when={rows().length > 0 || pages.hasMore() || props.page > 1}
         fallback={
-          <Empty
-            illustration={<Illustration name={state().search ? "search" : filtered() ? "filter" : "folder"} />}
-            text={emptyText()}
-            inlineAction={
-              filtered()
-                ? {
-                    label: t().resetFilters,
-                    onNavigate: () => showChanges(href(query().reset())),
-                    href: href(query().reset()),
-                  }
-                : !inFavorites() && sidebar.canWrite
-                  ? { label: sidebar.t().firstNote, onClick: () => sidebar.actions.handleCreateNote() }
-                  : undefined
-            }
-          />
+          props.onRetry ? (
+            <Failed text={sidebar.t().listingLoadFailed} onRetry={props.onRetry} />
+          ) : (
+            <Empty
+              illustration={<Illustration name={state().search ? "search" : filtered() ? "filter" : "folder"} />}
+              text={emptyText()}
+              inlineAction={
+                filtered()
+                  ? {
+                      label: t().resetFilters,
+                      onNavigate: () => showChanges(href(query().reset())),
+                      href: href(query().reset()),
+                    }
+                  : !inFavorites() && sidebar.canWrite
+                    ? { label: sidebar.t().firstNote, onClick: () => sidebar.actions.handleCreateNote() }
+                    : undefined
+              }
+            />
+          )
         }
       >
         <Canvas label={t().notes} height="fill">
