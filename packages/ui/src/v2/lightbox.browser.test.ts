@@ -282,15 +282,19 @@ const load = async ({
 };
 const name = (page: Page) => page.locator(".k2-lightbox-name b").textContent();
 const percent = (page: Page) => page.locator(".k2-lightbox-percent").textContent();
-/** Chooses a command from "…" or from another menu of the viewer. */
-const choose = async (page: Page, menu: string, entry: string) => {
-  await page.locator(".k2-lightbox").getByRole("button", { name: menu }).first().click();
+/** Chooses an entry of the open menu; every menu of the viewer closes with the choice. */
+const pick = async (page: Page, entry: string) => {
   await page
     .getByRole("menuitem", { name: entry })
     .or(page.getByRole("menuitemradio", { name: entry }))
-    .or(page.getByRole("menuitemcheckbox", { name: entry }))
     .first()
     .click();
+  await page.getByRole("menu").waitFor({ state: "detached" });
+};
+/** Chooses a command from "…" or from another menu of the viewer. */
+const choose = async (page: Page, menu: string, entry: string) => {
+  await page.locator(".k2-lightbox").getByRole("button", { name: menu }).first().click();
+  await pick(page, entry);
 };
 /** The words the search marks as its current match: a highlight where the browser has one, a selection elsewhere. */
 const marked = (page: Page) =>
@@ -438,16 +442,19 @@ describe("v2 Lightbox", () => {
         expect(await page.locator(".k2-lightbox-actions").innerText()).toBe("");
         expect(await page.locator(".k2-lightbox-actions").getByRole("button", { name: "More actions" }).count()).toBe(1);
         expect(await shown(page, ".k2-lightbox-edge")).toBe(2);
-        expect(await page.locator(".k2-lightbox-count").innerText()).toBe("1 / 6");
+        // the counter names its list for assistive technology, then the place of the file
+        expect((await page.locator(".k2-lightbox-count").innerText()).split("\n")).toEqual(["Files:", "1 / 6"]);
         // the dialog has the whole screen, and nothing scrolls sideways
         const box = (await page.locator("dialog.k2-lightbox").boundingBox())!;
         expect([box.width, box.height]).toEqual([width, phone ? 844 : 900]);
         await shot(page, `lightbox-open-light-${width}.png`);
 
         await page.getByRole("button", { name: "Zoom in" }).click();
+        await settled(page);
         expect(await percent(page)).not.toBe(fitted);
         expect(await percent(page)).toBe(await drawn());
         await page.keyboard.press("0");
+        await settled(page);
         expect(await percent(page)).toBe("100 %");
         expect(await drawn()).toBe("100 %");
 
@@ -999,7 +1006,7 @@ test("CSV detects quoted fields, windows rows and remembers the chosen delimiter
     expect(count).toBeGreaterThan(0);
     expect(count).toBeLessThan(2000);
     await page.getByRole("button", { name: /Delimiter/ }).click();
-    await page.getByText("Tab", { exact: true }).last().click();
+    await pick(page, "Tab");
     expect(await page.evaluate(() => JSON.parse(localStorage.getItem("cloud.csv.v1") ?? "null")?.separator)).toBe("\t");
   } finally {
     await page.context().close();
@@ -1239,7 +1246,9 @@ describe("the look of the viewer", () => {
             continue;
           }
           expect(now.tools!.height).toBe(toolsHeight);
-          expect(Math.abs(now.toolsMiddle! - width / 2)).toBeLessThanOrEqual(1.5);
+          // in the head the group stands in the middle with its margins, in the strip its controls do
+          const middle = phone ? now.toolsMiddle! : now.tools!.x + now.tools!.width / 2;
+          expect(Math.abs(middle - width / 2)).toBeLessThanOrEqual(1.5);
           if (phone) {
             // the tools: a strip of their own between the file and the files
             expect([now.tools!.x, now.tools!.width]).toEqual([0, width]);
@@ -1285,7 +1294,8 @@ describe("the look of the viewer", () => {
         const thumb = page.locator('.k2-lightbox-thumb[aria-current="true"]');
         expect(await thumb.locator("img").count()).toBe(1);
         const png = (await thumb.screenshot()).toString("base64");
-        // the middle of each edge, one pixel in: the frame of 2 px is painted there and nothing covers it
+        // from the middle of each edge inwards: within 6 px the frame is painted and nothing covers it (the small picture
+        // may stand on half a pixel, so the picture of it starts beside it)
         const edges = await page.evaluate(async (data) => {
           const image = new Image();
           image.src = `data:image/png;base64,${data}`;
@@ -1295,19 +1305,20 @@ describe("the look of the viewer", () => {
           canvas.height = image.naturalHeight;
           const context = canvas.getContext("2d")!;
           context.drawImage(image, 0, 0);
-          const [right, bottom] = [canvas.width - 2, canvas.height - 2];
-          return [
-            [1, bottom / 2],
-            [right, bottom / 2],
-            [right / 2, 1],
-            [right / 2, bottom],
-          ].map(([x, y]) => [...context.getImageData(Math.round(x!), Math.round(y!), 1, 1).data].slice(0, 3));
+          const [right, bottom] = [canvas.width - 1, canvas.height - 1];
+          const framed = (x: number, y: number) => {
+            const [red, green, blue] = context.getImageData(Math.round(x), Math.round(y), 1, 1).data;
+            return blue! > 200 && red! < 110 && green! < 150;
+          };
+          const inwards = [0, 1, 2, 3, 4, 5];
+          return {
+            left: inwards.some((n) => framed(n, bottom / 2)),
+            right: inwards.some((n) => framed(right - n, bottom / 2)),
+            top: inwards.some((n) => framed(right / 2, n)),
+            bottom: inwards.some((n) => framed(right / 2, bottom - n)),
+          };
         }, png);
-        for (const [red, green, blue] of edges) {
-          expect(blue!).toBeGreaterThan(200);
-          expect(red!).toBeLessThan(110);
-          expect(green!).toBeLessThan(150);
-        }
+        expect(edges).toEqual({ left: true, right: true, top: true, bottom: true });
       } finally {
         await page.context().close();
       }
@@ -1433,9 +1444,11 @@ describe("the look of the viewer", () => {
       expect([inline.tools!.radius, inline.tools!.shadow, inline.strip]).toEqual(["0px", "none", null]);
       expect(await page.locator(".k2-lightbox-actions").getByRole("button", { name: "Close" }).count()).toBe(0);
       await page.locator(".k2-lightbox-actions").getByRole("button", { name: "Full screen" }).click();
+      await settled(page);
       const full = await measure(page);
       expect([full.viewer.x, full.viewer.y, full.viewer.width, full.viewer.height]).toEqual([0, 0, 800, 900]);
       await page.keyboard.press("Escape");
+      await settled(page);
       expect((await measure(page)).viewer).toEqual(inline.viewer);
     } finally {
       await page.context().close();
@@ -1491,6 +1504,7 @@ describe("the functions of the viewer", () => {
         expect(await percent(page)).toBe("100 %");
         const natural = await width();
         const scaled = async (value: number) => {
+          await settled(page);
           expect(await percent(page)).toBe(`${Math.round(value * 100)} %`);
           expect(Math.abs((await width()) - natural * value)).toBeLessThanOrEqual(2);
         };
@@ -1661,11 +1675,11 @@ describe("the functions of the viewer", () => {
     try {
       await page.locator(".k2-lightbox-image").waitFor();
       await page.locator(".k2-lightbox-name button").click();
-      expect(await page.getByRole("menu").getByText("Archive.zip").count()).toBe(1);
-      await page.getByRole("menu").getByText("Archive.zip").click();
+      expect(await page.locator('[role="menuitemradio"][aria-checked="true"]').innerText()).toBe("Garden-north-side.jpg");
+      await pick(page, "Archive.zip");
       expect(await name(page)).toBe("Archive.zip");
       await page.locator(".k2-lightbox-count button").click();
-      await page.getByRole("menu").getByText("Facade.png").click();
+      await pick(page, "Facade.png");
       expect(await name(page)).toBe("Facade.png");
     } finally {
       await page.context().close();

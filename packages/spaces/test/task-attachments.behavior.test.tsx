@@ -23,8 +23,9 @@ const mount = async (attachments: SpaceItemAttachment[], canWrite: boolean) => {
   );
   return {
     dom,
-    done: () => {
+    done: async () => {
       dispose();
+      await dom.settlePopupTimers();
       dom.cleanup();
     },
   };
@@ -76,7 +77,7 @@ describe("Spaces task attachments", () => {
 
     dialog?.querySelector<HTMLButtonElement>('button[aria-label="Close"]')?.click();
     expect(dom.document.querySelector("dialog.k2-lightbox")).toBeNull();
-    done();
+    await done();
   });
 
   test("a writer finds Delete in the Lightbox and on the attachment row", async () => {
@@ -86,7 +87,7 @@ describe("Spaces task attachments", () => {
     image.querySelector<HTMLButtonElement>("button.k2-row-open")!.click();
     await settle();
     expect(await deeds(dom.document.querySelector("dialog.k2-lightbox"))).toContain("Delete attachment");
-    done();
+    await done();
   });
 
   test("shows a video's first frame and plays it in the Lightbox, which steps on to the images", async () => {
@@ -148,6 +149,6 @@ describe("Spaces task attachments", () => {
     await settle();
     expect(dialog?.getAttribute("aria-label")).toBe("Board.webp");
     expect(dialog?.querySelector<HTMLImageElement>('img[alt="Board.webp"]')).not.toBeNull();
-    done();
+    await done();
   });
 });

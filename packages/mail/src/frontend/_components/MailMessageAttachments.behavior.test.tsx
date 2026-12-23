@@ -53,17 +53,19 @@ describe("Mail attachment preview", () => {
       dom.root,
     );
     const lightbox = () => dom.document.querySelector<HTMLDialogElement>("dialog.k2-lightbox")!;
-    /** Mail's own commands: the entries of "…" above the viewer's Download. */
-    const menu = async () => {
+    // the tiles have menus of their own; the viewer's is the one of @k2b/ui/v2
+    const entries = () => [...dom.document.querySelectorAll<HTMLElement>('.k2-menu [role="menuitem"]')];
+    /** Presses "…" and waits until its menu is there, or gone. */
+    const toggleMenu = async (open: boolean) => {
       lightbox().querySelector<HTMLButtonElement>('button[aria-label="More actions"]')!.click();
-      await settle();
-      return [...dom.document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+      for (let wait = 0; wait < 50 && entries().length > 0 !== open; wait++) await settle();
     };
-    const actions = async () => {
-      const labels = (await menu()).map((entry) => entry.textContent?.trim());
-      lightbox().querySelector<HTMLButtonElement>('button[aria-label="More actions"]')!.click();
-      await settle();
-      return labels.slice(0, labels.indexOf("Download"));
+    /** The entries of "…": Mail's own commands, then the viewer's Download. */
+    const commands = async () => {
+      await toggleMenu(true);
+      const labels = entries().map((entry) => entry.textContent?.trim());
+      await toggleMenu(false);
+      return labels;
     };
     const step = async () => {
       lightbox().querySelector<HTMLButtonElement>('button[aria-label="Next file"]')!.click();
@@ -89,7 +91,7 @@ describe("Mail attachment preview", () => {
       expect(download).toHaveLength(1);
       expect(download[0]?.getAttribute("href")).toBe("/api/mail/mailboxes/Box001/messages/Msg001/attachments/Att001");
       expect(lightbox().querySelector(".k2b-content-file-view__overlay a")).toBeNull();
-      expect(await actions()).toEqual(["Save to…"]);
+      expect(await commands()).toEqual(["Save to…", "Download"]);
       // All four attachments are in the strip; the next one is the plain text.
       expect(lightbox()?.querySelectorAll(".k2-lightbox-thumb")).toHaveLength(3);
       expect(lightbox()?.querySelector(".k2-lightbox-strip")?.textContent).toContain("1 / 4");
@@ -97,30 +99,34 @@ describe("Mail attachment preview", () => {
       expect(lightbox().getAttribute("aria-label")).toBe("Packing_list.txt");
       // Plain text has no code box with its own copy header; Copy text stands in the menu and copies the text.
       expect(lightbox().querySelector(".k2b-content-code-display__header")).toBeNull();
-      expect(await actions()).toEqual(["Copy text", "Save to…"]);
+      expect(await commands()).toEqual(["Copy text", "Save to…", "Download"]);
       const copied: string[] = [];
       Object.defineProperty(dom.window.navigator, "clipboard", {
         configurable: true,
         value: { writeText: (text: string) => (copied.push(text), Promise.resolve()) },
       });
-      (await menu()).find((entry) => entry.textContent?.trim() === "Copy text")!.click();
-      await settle();
+      await toggleMenu(true);
+      entries()
+        .find((entry) => entry.textContent?.trim() === "Copy text")!
+        .click();
+      for (let wait = 0; wait < 50 && entries().length > 0; wait++) await settle();
       expect(copied).toEqual(["Packing list\n- Pavilion\n"]);
 
       // A table's raw view has no code box either, so Copy text stays in the menu.
       await step();
       expect(lightbox().getAttribute("aria-label")).toBe("Stands.csv");
-      expect(await actions()).toEqual(["Copy text", "Save to…"]);
+      expect(await commands()).toEqual(["Copy text", "Save to…", "Download"]);
 
       // JSON that does not parse falls back to text without a code box; the menu still copies it.
       await step();
       expect(lightbox().querySelector(".k2b-content-code-display__header")).toBeNull();
-      expect(await actions()).toEqual(["Copy text", "Save to…"]);
+      expect(await commands()).toEqual(["Copy text", "Save to…", "Download"]);
       lightbox().querySelector<HTMLButtonElement>('button[aria-label="Close"]')!.click();
       await settle();
       expect(dom.document.querySelector("dialog.k2-lightbox")).toBeNull();
     } finally {
       dispose();
+      await dom.settlePopupTimers();
       dom.cleanup();
     }
   });
