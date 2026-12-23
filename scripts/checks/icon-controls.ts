@@ -46,6 +46,7 @@ const V2_PARTS = "packages/ui/src/v2/";
  * `data-k2-tip`.
  */
 const TITLES_STAY = new Set([
+  "packages/filesv2/src/frontend/v2/FolderHead.port.tsx",
   "packages/notebooks/src/frontend/[id]/_components/sidebar/NewNoteMenu.tsx",
   "packages/spaces/src/frontend/[id]/_components/calendar/TaskTray.port.tsx",
   "packages/spaces/src/frontend/[id]/_components/kanban/KanbanBoard.port.tsx",

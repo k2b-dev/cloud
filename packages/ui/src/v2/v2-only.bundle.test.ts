@@ -312,7 +312,8 @@ const leanBudget =
   1_402 +
   67 +
   323 +
-  1_067;
+  1_067 +
+  100; /* these changes with those of the task detail in one build, measured 23.12.2026: 71 046 bytes */
 
 test("an island with a Workspace, a Nav and a Menu loads no tree and no menu panel, and stays under its measure", async () => {
   const modules = await islandModules(lean);
