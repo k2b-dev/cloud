@@ -25,7 +25,7 @@ export const webReaderMessages = i18n.define({
       askRemember: "Remembering this website is done in the approval.",
       fetch: "Fetch page",
       dontFetch: "Don’t fetch",
-      redirectBlocked: ({ address }: { address: string }) => `The page leads on to ${address}, which this chat has not allowed.`,
+      redirectBlocked: ({ address }: { address: string }) => `The page leads on to an address this chat has not allowed: ${address}`,
       unreadable: "This page cannot be read here.",
       unavailable: "Reading views are not set up in this Cloud.",
     },
@@ -50,7 +50,8 @@ export const webReaderMessages = i18n.define({
       askRemember: "Für diese Website merken geht in der Freigabe.",
       fetch: "Seite holen",
       dontFetch: "Nicht holen",
-      redirectBlocked: ({ address }: { address: string }) => `Die Seite leitet auf ${address} weiter, was dieser Chat nicht erlaubt hat.`,
+      redirectBlocked: ({ address }: { address: string }) =>
+        `Die Seite leitet auf eine Adresse weiter, die dieser Chat nicht erlaubt hat: ${address}`,
       unreadable: "Diese Seite lässt sich hier nicht lesen.",
       unavailable: "Leseansichten sind in dieser Cloud nicht eingerichtet.",
     },

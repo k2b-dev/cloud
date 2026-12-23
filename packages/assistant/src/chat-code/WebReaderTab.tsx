@@ -25,8 +25,6 @@ const standOf = (iso: string, locale: string, today: string, now = new Date()) =
     : `${new Intl.DateTimeFormat(locale, { day: "numeric", month: "short" }).format(date)}, ${time}`;
 };
 
-const hostOf = (url: string) => (URL.canParse(url) ? new URL(url).host : url);
-
 /** What the address carries to the website, as "wert = 2000 · ziel = lyon". */
 const queryOf = (url: string) => {
   if (!URL.canParse(url)) return "";
@@ -192,11 +190,12 @@ export function WebReaderTab(props: {
           </Match>
           <Match when={page.latest?.status === "redirect_blocked" && page.latest}>
             {(result) => (
-              <div role="alert">
+              // a permission covers one address, so the sentence names all of it, whatever its length
+              <div class="[overflow-wrap:anywhere]" role="alert">
                 <Placeholder
                   state="no-access"
                   description={t().redirectBlocked({
-                    address: hostOf((result() as Extract<WebReaderResult, { status: "redirect_blocked" }>).finalUrl),
+                    address: (result() as Extract<WebReaderResult, { status: "redirect_blocked" }>).finalUrl,
                   })}
                 />
               </div>

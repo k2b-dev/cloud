@@ -104,7 +104,7 @@ export const chatSidebarMessages = i18n.define({
       yesterday: "Yesterday",
 
       boxEmpty: "Results, sources, and automations of this chat appear here.",
-      boxFailed: "“In this chat” could not be loaded.",
+      boxFailed: "“In this chat” could not be loaded: the chat itself is not affected.",
       boxNone: "None yet",
       boxShowAll: "Show all",
       boxMore: ({ count }: { count: number }) => `Show ${count} more`,
@@ -251,7 +251,7 @@ export const chatSidebarMessages = i18n.define({
       yesterday: "Gestern",
 
       boxEmpty: "Ergebnisse, Quellen und Automationen dieses Chats erscheinen hier.",
-      boxFailed: "„In diesem Chat“ konnte nicht geladen werden.",
+      boxFailed: "„In diesem Chat“ konnte nicht geladen werden: Der Chat selbst ist nicht betroffen.",
       boxNone: "Noch keine",
       boxShowAll: "Alle anzeigen",
       boxMore: ({ count }: { count: number }) => `${count} weitere anzeigen`,

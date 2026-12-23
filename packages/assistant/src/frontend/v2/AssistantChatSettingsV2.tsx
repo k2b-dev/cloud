@@ -164,11 +164,17 @@ function SearchIndex(props: { conversationId: string }) {
       <Show
         when={state() !== "failed" || runs().length > 0}
         fallback={
-          // no run is there to keep, so the failure stands where the runs would
+          // no run is there to keep, so the failure stands where the runs would; it stays while the state is read again
+          // every few seconds, and only a person's own retry puts the loading lines in its place
           <Show when={!unconfirmed()}>
-            <Show when={!reading()} fallback={<Loading rows={3} lines={2} />}>
-              <Failed text={text("Index state unavailable.")} retryLabel={text("Reload status")} onRetry={() => void load()} />
-            </Show>
+            <Failed
+              text={text("Index state unavailable.")}
+              retryLabel={text("Reload status")}
+              onRetry={() => {
+                setState("loading");
+                void load();
+              }}
+            />
           </Show>
         }
       >

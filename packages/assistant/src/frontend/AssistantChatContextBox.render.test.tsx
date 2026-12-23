@@ -169,7 +169,7 @@ describe('Box "In this chat", server render', () => {
     expect(loading).toContain('role="status"');
     expect(loading.match(/k2b-skeleton/g)?.length).toBe(3);
     const failed = renderBox(null, { error: new Error("offline") });
-    expect(failed).toContain("„In diesem Chat“ konnte nicht geladen werden.");
+    expect(failed).toContain("„In diesem Chat“ konnte nicht geladen werden: Der Chat selbst ist nicht betroffen.");
     expect(failed).toMatch(/class="k2b-placeholder[^>]*data-state="error"/);
     expect(failed).toContain('role="alert"');
     expect(failed).toContain(">Erneut versuchen<");

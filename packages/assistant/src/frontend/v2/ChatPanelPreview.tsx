@@ -14,7 +14,7 @@ const textOf = (content: { encoding: "utf8" | "base64"; content: string }) =>
 function MailPreview(props: { file: ChatPanelUnfold; source: ConversationFileSource }) {
   const locale = useLocale();
   const t = () => chatPanelMessages.resolve([locale()]).t;
-  const [mail] = createResource(
+  const [mail, { refetch }] = createResource(
     () => props.file.path,
     async (path) => readMailFile(textOf(await props.source.read(path))),
   );
@@ -23,7 +23,12 @@ function MailPreview(props: { file: ChatPanelUnfold; source: ConversationFileSou
       when={!mail.error && mail()}
       fallback={
         mail.error ? (
-          <Placeholder state="error" variant="inline" description={t().previewFailed} />
+          <Placeholder
+            state="error"
+            variant="inline"
+            description={t().previewFailed}
+            inlineAction={{ label: t().retry, onClick: () => void refetch() }}
+          />
         ) : (
           <span class="gv-inline__wait" aria-hidden="true" />
         )

@@ -849,7 +849,7 @@ export default function AssistantPwa(props: AssistantPwaProps) {
   const StartList = () => (
     <Switch>
       <Match when={listState() === "failed" && !list()}>
-        <Placeholder state="error" description={t().allFailed} inlineAction={{ label: t().retry, onClick: retryList }} />
+        <Placeholder state="error" description={t().listFailed} inlineAction={{ label: t().retry, onClick: retryList }} />
       </Match>
       <Match when={listState() === "loading" && !list()}>
         <h2 class="assistant-pwa-section">{t().recent}</h2>
