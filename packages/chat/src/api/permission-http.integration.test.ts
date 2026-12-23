@@ -11,6 +11,7 @@ import { testShortId } from "../../../../scripts/fixtures/test-short-id";
 import { chatCapabilities } from "../capabilities";
 import { ConversationSchema, CreateOutcomeSchema, MessageViewSchema } from "../service/contracts";
 import { mockDiscussionCatalog } from "../service/discussions.test-fixture";
+import { notificationOutbox } from "../service/notification-delivery";
 import * as resources from "../service/resource-access";
 import chatApi from ".";
 import { messageFixtures } from "./messages.test-fixture";
@@ -395,6 +396,8 @@ suite("conversation HTTP admission parity", () => {
     const owner = await f.person();
     const reader = await f.person();
     const chat = await f.fixture(owner, [{ person: reader, permission: "read" }]);
+    // The send wakes the notification outbox without waiting for it; its pass would count in whichever window is open.
+    const wake = spyOn(notificationOutbox, "notify").mockResolvedValue(undefined);
     const sent = await f.request(owner.headers, `/${chat.shortId}/messages`, "POST", { clientId: "budget-message", body: "Original" });
     expect(sent.status).toBe(201);
     const message = MessageViewSchema.parse(await sent.json());
@@ -424,9 +427,10 @@ suite("conversation HTTP admission parity", () => {
         ).toHaveLength(1);
         counts.push(statements.length);
       }
-      expect(counts).toEqual([21, 22, 23]);
+      expect(counts).toEqual([15, 22, 23]);
     } finally {
       await meter.close();
+      wake.mockRestore();
     }
   });
 });
