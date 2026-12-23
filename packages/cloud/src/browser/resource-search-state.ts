@@ -360,7 +360,7 @@ export function createResourceSearch(props: CloudResourceSearchProps, options: R
     return t().stillSearching({ apps: new Intl.ListFormat(locale(), { type: "conjunction" }).format(shown), count: names.length });
   };
 
-  const { debouncedFn: scheduleSearch, cancel } = timed.debounce((url: string) => setSearchUrl(url), 200);
+  const { debouncedFn: scheduleSearch, cancel, trigger: submitSearch, isPending } = timed.debounce((url: string) => setSearchUrl(url), 200);
   createEffect(() => {
     const url = desiredUrl();
     if (choosingTag()) {
@@ -468,6 +468,8 @@ export function createResourceSearch(props: CloudResourceSearchProps, options: R
       setBrowsingTags(false);
       focusInput(parsed.caret);
     }
+    // A paste supplies the text at once. Unfinished filters still belong to the tag chooser.
+    if (event.inputType === "insertFromPaste" && !props.disabled && canSearch() && !choosingTag()) submitSearch(desiredUrl());
   };
   const chooseItem = (item: SearchItem) => {
     if (!selectable(item)) return;
@@ -492,6 +494,11 @@ export function createResourceSearch(props: CloudResourceSearchProps, options: R
   };
   const handleKeyDown = (event: KeyboardEvent) => {
     if (isComposingKey(event)) return;
+    // Holding the key that submitted the query must not also open the first result as it arrives.
+    if (event.key === "Enter" && event.repeat) {
+      event.preventDefault();
+      return;
+    }
     if (event.key === "Escape") {
       if (mobileDetails()) {
         event.preventDefault();
@@ -531,10 +538,17 @@ export function createResourceSearch(props: CloudResourceSearchProps, options: R
           : (activeIndex() + (event.key === "ArrowDown" ? 1 : -1) + items().length) % items().length;
       selectIndex(next);
       scrollOption(next, "result");
-    } else if (event.key === "Enter" && activeItem()) {
-      event.preventDefault();
-      const item = activeItem()!;
+    } else if (event.key === "Enter") {
+      const item = activeItem();
       const mod = event.metaKey || event.ctrlKey;
+      // Local pages and commands can already be chosen. A row from an older query cannot.
+      if (!mod && !event.shiftKey && !event.altKey && !props.disabled && isPending() && (!item || !selectable(item))) {
+        event.preventDefault();
+        submitSearch(desiredUrl());
+        return;
+      }
+      if (!item) return;
+      event.preventDefault();
       if (keys === "v2" && mod && !event.shiftKey && options.onPrimary && !props.selectionMode && !commandFor(item)) {
         if (selectable(item)) options.onPrimary(item);
       } else if (mod && (keys === "v1" || event.shiftKey) && props.onOpenInNewTab && !props.selectionMode) {
