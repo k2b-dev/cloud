@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { sql } from "@k2b/cloud";
 import { type CloudResourceReaderView, DISCUSSION_PAGE_LIMIT } from "@k2b/cloud/contracts";
-import { type Principal, type RequestActor, resolveDisplayNames } from "@k2b/cloud/server";
+import { type Principal, REQUEST_IDLE_TIMEOUT_SECONDS, type RequestActor, resolveDisplayNames } from "@k2b/cloud/server";
 import {
   AccountIdentityError,
   type AccountIdentityGroup,
@@ -148,6 +148,12 @@ type Inspection = { summary: BaseSummary; candidate: Candidate; binding: Binding
 const PAGE_SIZE = 50;
 const maintenanceLog = logger("filesv2:maintenance");
 const basesLog = logger("filesv2:bases");
+const listingLog = logger("filesv2:listing");
+/**
+ * How long a folder or a search waits for its authors and links: a fifth of a request's idle time, so a slow history
+ * leaves the listing its own.
+ */
+const LISTING_FACTS_MS = (REQUEST_IDLE_TIMEOUT_SECONDS * 1000) / 5;
 /** Covers a tab left open overnight; every WOPI call re-checks permissions, the token only names user and file. */
 const EDITOR_TOKEN_TTL_MS = 24 * 60 * 60 * 1000;
 /** Collabora hands over whole documents; Cloud holds one in memory while forwarding it to Filegate. */
@@ -1591,7 +1597,10 @@ export function createFilesService(
       },
     };
   }
-  /** The listing facts of one page of a folder: one read of the history and the links, one of the authors' names. */
+  /**
+   * The listing facts of one page of a folder: one read of the history and the links, one of the authors' names. They
+   * only add to a listing: a history that fails or takes too long leaves its entries without them.
+   */
   async function listingFacts(current: Awaited<ReturnType<typeof authorized>>, items: FileEntry[], nodes: Node[], signal?: AbortSignal) {
     const binding = current.inspection.binding;
     if (!binding || !items.length) return;
@@ -1600,8 +1609,9 @@ export function createFilesService(
       requestContext: (actor, budget) => historyRequestContext(actor, budget, current),
       displayNames: deps.displayNames,
     });
+    const late = AbortSignal.timeout(LISTING_FACTS_MS);
     const facts = await reader(
-      { actor: current.state.actor, requestAbort: signal },
+      { actor: current.state.actor, requestAbort: signal ? AbortSignal.any([signal, late]) : late },
       {
         binding,
         baseId: current.inspection.summary.id,
@@ -1616,8 +1626,15 @@ export function createFilesService(
           };
         }),
       },
-    );
-    for (const item of items) item.facts = facts.get(item.path);
+    ).catch((error: unknown) => {
+      signal?.throwIfAborted();
+      listingLog.warn("The authors and links of a listing could not be read; it shows without them", {
+        baseId: current.inspection.summary.id,
+        error: String(error),
+      });
+      return null;
+    });
+    if (facts) for (const item of items) item.facts = facts.get(item.path);
   }
   const activityReader = createActivityReader({
     recordAdminRead: recordAdminHistoryRead,

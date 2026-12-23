@@ -56,6 +56,16 @@ suite("Files listing facts in one batched page read", () => {
     });
     await sql`INSERT INTO filesv2.activity ${sql({ ...row, name: "Stored name" })}`;
   }
+  /** Fifty new files of one folder: created, copied and restored as copies. */
+  async function seedFolder() {
+    for (let index = 0; index < 50; index++)
+      await seed(index + 1, {
+        action: (["file.create", "item.copy", "version.restore_copy"] as const)[index % 3],
+        path_after: `${home}/folder/file-${index}`,
+        item_after_id: `stable-${index}`,
+        directory: false,
+      });
+  }
   async function link(patch: Partial<Parameters<typeof shares.create>[0]> = {}) {
     return shares.create({
       token_hash: `test-token-${patch.title ?? "own"}`,
@@ -89,6 +99,51 @@ suite("Files listing facts in one batched page read", () => {
       displayNames: resolveDisplayNames,
     });
     return { ...f, reader };
+  }
+
+  /** The files service on one folder of fifty files, with the names of their authors read as given. */
+  async function listingService(displayNames: typeof resolveDisplayNames = resolveDisplayNames) {
+    const f = historyFixture();
+    const context = await withActivityReadBudget(undefined, (budget) => f.deps.requestContext(testActor, budget));
+    const nodes = Array.from({ length: 50 }, (_, index) => f.node(`${home}/folder/file-${index}`, `stable-${index}`, false));
+    const transport: typeof fetch = Object.assign(
+      async (request: Parameters<typeof fetch>[0]) => {
+        const url = new URL(typeof request === "string" ? request : request instanceof URL ? request.href : request.url);
+        if (url.pathname === "/v1/roots/cloud")
+          return Response.json({
+            stableIds: true,
+            managed: true,
+            execution: false,
+            index: { enabled: true },
+            versioning: { enabled: true },
+          });
+        const path = url.searchParams.get("path") ?? "";
+        if (url.pathname.endsWith("/stat")) return Response.json(f.node(path, "folder-id"));
+        if (url.pathname.endsWith("/search")) return Response.json({ items: nodes, total: 50 });
+        if (url.pathname.endsWith("/entries")) return Response.json({ items: url.searchParams.has("search") ? [] : nodes });
+        throw new Error(`Unexpected Filegate request ${url.pathname}`);
+      },
+      { preconnect: fetch.preconnect },
+    );
+    return createFilesService({
+      identities: {
+        ...accountIdentities,
+        self: async () => ({
+          user: { id: actorId, username: "alice", provider: "local", profile: "user", posix: null },
+          availability: { localLinuxEnabled: true, freeipaEnabled: false },
+        }),
+        groups: async () => ({ items: [], nextCursor: null }),
+      },
+      bindings,
+      displayNames,
+      readConfiguration: async () => context.config,
+      writeConfiguration: async () => {},
+      resetConfiguration: async () => {},
+      publicOrigin: async () => "https://cloud.test",
+      userById: async () => null,
+      transfer: transport,
+      connect: (config, signal) => connectFilegate(config, transport, signal),
+    });
   }
 
   test("the newest completed user content action wins, using effective time and live names", async () => {
@@ -212,54 +267,8 @@ suite("Files listing facts in one batched page read", () => {
 
   test("listing and search pin the full 50-entry page to three existing statements plus facts and one name lookup", async () => {
     // the new files of a page were created, copied and restored as copies: each names who made it
-    for (let index = 0; index < 50; index++)
-      await seed(index + 1, {
-        action: (["file.create", "item.copy", "version.restore_copy"] as const)[index % 3],
-        path_after: `${home}/folder/file-${index}`,
-        item_after_id: `stable-${index}`,
-        directory: false,
-      });
-    const f = historyFixture();
-    const context = await withActivityReadBudget(undefined, (budget) => f.deps.requestContext(testActor, budget));
-    const nodes = Array.from({ length: 50 }, (_, index) => f.node(`${home}/folder/file-${index}`, `stable-${index}`, false));
-    const transport: typeof fetch = Object.assign(
-      async (request: Parameters<typeof fetch>[0]) => {
-        const url = new URL(typeof request === "string" ? request : request instanceof URL ? request.href : request.url);
-        if (url.pathname === "/v1/roots/cloud")
-          return Response.json({
-            stableIds: true,
-            managed: true,
-            execution: false,
-            index: { enabled: true },
-            versioning: { enabled: true },
-          });
-        const path = url.searchParams.get("path") ?? "";
-        if (url.pathname.endsWith("/stat")) return Response.json(f.node(path, "folder-id"));
-        if (url.pathname.endsWith("/search")) return Response.json({ items: nodes, total: 50 });
-        if (url.pathname.endsWith("/entries")) return Response.json({ items: url.searchParams.has("search") ? [] : nodes });
-        throw new Error(`Unexpected Filegate request ${url.pathname}`);
-      },
-      { preconnect: fetch.preconnect },
-    );
-    const service = createFilesService({
-      identities: {
-        ...accountIdentities,
-        self: async () => ({
-          user: { id: actorId, username: "alice", provider: "local", profile: "user", posix: null },
-          availability: { localLinuxEnabled: true, freeipaEnabled: false },
-        }),
-        groups: async () => ({ items: [], nextCursor: null }),
-      },
-      bindings,
-      displayNames: resolveDisplayNames,
-      readConfiguration: async () => context.config,
-      writeConfiguration: async () => {},
-      resetConfiguration: async () => {},
-      publicOrigin: async () => "https://cloud.test",
-      userById: async () => null,
-      transfer: transport,
-      connect: (config, signal) => connectFilegate(config, transport, signal),
-    });
+    await seedFolder();
+    const service = await listingService();
     const meter = await meterSql();
     try {
       for (const read of [
@@ -282,5 +291,40 @@ suite("Files listing facts in one batched page read", () => {
     } finally {
       await meter.close();
     }
+  });
+
+  for (const [history, displayNames] of [
+    [
+      "breaks",
+      async () => {
+        throw new Error("history unavailable");
+      },
+    ],
+    // longer than a listing waits for what only adds to it
+    ["never answers", () => new Promise<never>(() => {})],
+  ] as const)
+    test(`a folder and a search still open when the history ${history}: they stand without authors and links`, async () => {
+      await seedFolder();
+      const service = await listingService(displayNames);
+      const [folder, search] = await Promise.all([
+        service.list(call, { baseId: publicBaseId, path: "folder", facts: "1" }),
+        service.search(call, { baseId: publicBaseId, path: "folder", q: "file", facts: "1" }),
+      ]);
+      for (const result of [folder, search]) {
+        expect(result.items).toHaveLength(50);
+        expect(result.items.every((item) => item.facts === undefined)).toBe(true);
+      }
+    });
+
+  test("a reader who left ends the listing instead of getting it without its facts", async () => {
+    await seedFolder();
+    const left = new AbortController();
+    const service = await listingService(() => {
+      left.abort(new Error("the reader left"));
+      return new Promise<never>(() => {});
+    });
+    await expect(service.list(call, { baseId: publicBaseId, path: "folder", facts: true, signal: left.signal })).rejects.toThrow(
+      "the reader left",
+    );
   });
 });
