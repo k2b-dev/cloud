@@ -420,7 +420,9 @@ export async function abortS3Session(root: string, id: string, objects: S3Object
 
 /**
  * Maintenance: end idle sessions in S3 and forget finished ones after their retention, in bounded batches. An upload
- * whose end S3 did not confirm stays for the next run; the operator's incomplete-upload cleanup is the backstop.
+ * whose end S3 did not confirm stays for the next run; the operator's incomplete-upload cleanup is the backstop. A
+ * finished session also stays while its reservation is open: Files may have stopped before it recorded the result, and the
+ * session is then the only proof that the file arrived.
  */
 export async function sweepS3Sessions(input: { signal: AbortSignal }, objects: S3Objects = storage) {
   const idle = await sql<{ id: string; object_key: string; upload_id: string | null }[]>`
@@ -438,8 +440,10 @@ export async function sweepS3Sessions(input: { signal: AbortSignal }, objects: S
   }
   const forgotten = await sql`
     DELETE FROM filesv2.s3_upload_sessions WHERE id IN (
-      SELECT id FROM filesv2.s3_upload_sessions WHERE terminal_at < now() - make_interval(days => ${TERMINAL_RETENTION_DAYS})
-      ORDER BY terminal_at LIMIT ${SWEEP_BATCH}
+      SELECT s.id FROM filesv2.s3_upload_sessions s
+      WHERE s.terminal_at < now() - make_interval(days => ${TERMINAL_RETENTION_DAYS})
+        AND NOT EXISTS (SELECT 1 FROM filesv2.uploads u WHERE u.id = s.idempotency_key AND u.state = 'open')
+      ORDER BY s.terminal_at LIMIT ${SWEEP_BATCH}
     )`;
   return { expired, forgotten: forgotten.count };
 }

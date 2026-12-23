@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { sql, storage } from "@k2b/cloud";
 import { resolveDisplayNames } from "@k2b/cloud/server";
 import { accountIdentities } from "@k2b/cloud/services";
@@ -15,7 +15,7 @@ import { readConfiguration, resetConfiguration, writeConfiguration } from "./con
 import { connectFilegate } from "./filegate-facade";
 import { createFilesService } from "./index";
 import { S3_ROOT, S3RootClient } from "./s3-root";
-import { handleS3SessionRequest } from "./s3-sessions";
+import { handleS3SessionRequest, sweepS3Sessions } from "./s3-sessions";
 
 const suite = suiteFor("s3", "database", "valkey");
 suite("Public S3 inboxes without a Filegate server", () => {
@@ -184,6 +184,34 @@ suite("Public S3 inboxes without a Filegate server", () => {
     expect(await uploads.getForShare(opened.id, id)).toMatchObject({ state: "open", error_code: null });
     expect(await service.publicInboxCommit(token, opened.id)).toEqual({ name: input.name, size: 6 });
     expect(await (await root.contentRaw("users/alice/Inbox/limited.txt")).text()).toBe("abcdef");
+  });
+
+  test("an upload that finished just before a long outage still settles its reservation", async () => {
+    const { id, token } = await inbox();
+    const input = { idempotencyKey: "10000000-0000-4000-8000-000000000111", name: "outage.txt", size: 3 };
+    const opened = await service.publicInboxUpload(token, input);
+    const lease = await service.publicInboxLease(token, opened.id);
+    const request = new Request(`${lease.url}?segment=0`, { method: "PUT", headers: { "content-length": "3" }, body: "abc" });
+    expect((await handleS3SessionRequest(lease.url.split("/").at(-1)!, request)).status).toBe(200);
+    const stopped = spyOn(uploads, "finish").mockRejectedValue(new Error("Files stopped"));
+    try {
+      await expect(service.publicInboxCommit(token, opened.id)).rejects.toThrow("Files stopped");
+    } finally {
+      stopped.mockRestore();
+    }
+    const session = await sessionId(opened.id, id);
+    expect(await root.session(session)).toMatchObject({ state: "committed" });
+    expect(await uploads.getForShare(opened.id, id)).toMatchObject({ state: "open" });
+    // Eight days later the first maintenance run cleans up before it settles uploads.
+    await sql`UPDATE filesv2.s3_upload_sessions SET terminal_at=now()-interval '8 days' WHERE id=${session}::uuid`;
+    const sweep = () => sweepS3Sessions({ signal: new AbortController().signal });
+    await sweep();
+    await service.reconcileInboxUploads();
+    expect(await uploads.getForShare(opened.id, id)).toMatchObject({ state: "committed", error_code: null });
+    expect(await sql`SELECT 1 FROM filesv2.activity WHERE upload_id=${opened.id} AND state='done'`).toHaveLength(1);
+    // The settled reservation no longer needs the session.
+    await sweep();
+    await expect(root.session(session)).rejects.toMatchObject({ status: 404 });
   });
 
   test("revocation prevents new leases, publication and replay of an unconfirmed create", async () => {
