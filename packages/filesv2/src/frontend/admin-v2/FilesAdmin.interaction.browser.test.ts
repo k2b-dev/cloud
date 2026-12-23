@@ -122,7 +122,7 @@ const shot = async (page: Page, name: string, width: number) => {
 
 for (const kind of ["grant", "create"] as const) {
   for (const ending of ["Escape", "Cancel", "save"] as const) {
-    test.each(kind === "create" ? [1440] : [1440, 390])(
+    test.each([1440, 390])(
       `machine ${kind} returns focus to its opener after ${ending} (%s)`,
       async (width) => {
         const page = await open(kind === "create" ? "maschinen-liste" : "maschinen");
@@ -1137,6 +1137,9 @@ for (const width of [1440, 390]) {
         const port = page.locator(".fa");
         const beginning = port.getByText(list === "shares" ? "Freigabe 1" : "Datei 1.pdf", { exact: true }).filter({ visible: true });
         await beginning.waitFor();
+        // a list that begins somewhere in the middle has no total to show
+        if (list === "uploads")
+          expect((await page.getByRole("link", { name: /^Ungeklärte Uploads/ }).textContent())?.includes("50+")).toBe(width === 1440);
         if (list === "shares") {
           const first = await port.getByRole("link", { name: /Freigabe 1\b/ }).getAttribute("href");
           expect(new URL(first!, page.url()).searchParams.get("after")).toBe(width === 390 ? adminRowId(0) : null);
@@ -1267,6 +1270,42 @@ test("settings save the changed values with the floating bar; the token only whe
     await page.close();
   }
 }, 60_000);
+
+test("a retention that is no whole number is a change of its own: the bar shows it, and discard takes it back", async () => {
+  const page = await open("einstellungen");
+  try {
+    const days = page.getByRole("spinbutton", { name: "Aufbewahren für" });
+    await days.fill("365.5");
+    await page.getByRole("button", { name: "Speichern" }).click();
+    await page.getByText("Gib eine ganze Zahl von 30 bis 3.650 Tagen ein.").waitFor({ state: "visible" });
+    await page.getByRole("button", { name: "Verwerfen" }).click();
+    await page.getByRole("button", { name: "Speichern" }).waitFor({ state: "hidden" });
+    expect(await days.inputValue()).toBe("365");
+    expect(posted("/api/filesv2/admin/configuration")).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 60_000);
+
+test.each([1440, 390])(
+  "a new template starts from every list of templates, once on the phone (%s)",
+  async (width) => {
+    for (const state of ["vorlagen", "vorlagen-leer"]) {
+      const page = await open(state);
+      try {
+        await page.setViewportSize({ width, height: 844 });
+        await settled(page);
+        const create = page.getByRole("button", { name: "Neue Vorlage", exact: true });
+        if (width === 390) expect({ state, count: await create.count() }).toEqual({ state, count: 1 });
+        await create.first().click();
+        await page.getByRole("dialog", { name: "Neue Vorlage", exact: true }).waitFor();
+      } finally {
+        await page.close();
+      }
+    }
+  },
+  60_000,
+);
 
 test("a retention outside 30 to 3,650 days is not sent and the bar says why", async () => {
   const page = await open("einstellungen");
