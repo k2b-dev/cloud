@@ -248,7 +248,10 @@ exclusive time bounds and the shared event contract.
 ## Operate S3 snapshots
 
 Notebook managers configure snapshots under **Settings → Data → Export &
-snapshots**. Operators own the network allowlist. Public storage is allowed by
+snapshots**. Save a changed destination before choosing **Upload now**; an
+upload always goes to the saved one.
+
+Operators own the network allowlist. Public storage is allowed by
 default; internal S3 endpoints need `NOTEBOOKS_SNAPSHOT_ALLOWED_TARGETS` in the
 Notebooks container. Use an exact host/IP or the smallest required CIDR;
 entries cover every port and path. Invalid entries, including `/0`, stop startup.

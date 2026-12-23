@@ -21,6 +21,8 @@ export function createMailboxActions(input: {
   openId: () => string;
   assignedOnly: () => boolean;
   eventsBadge?: () => string | undefined;
+  /** How the open mailbox lists its mail; absent on pages without a list. */
+  display?: () => MenuEntry | undefined;
   openMailbox?: OnNavigate;
   settings: (id: string) => void;
 }) {
@@ -43,6 +45,8 @@ export function createMailboxActions(input: {
           { label: labels().hideMailbox({ name }), icon: "eye-off", onClick: () => preferences.change(id, "hidden", true) },
         ];
     const active = id === input.openId();
+    const display = active ? input.display?.() : undefined;
+    if (display) entries.push("separator", display);
     const log = mailboxEventsEntry({
       mailboxId: id,
       assignedOnly: active ? input.assignedOnly() : scopes.get(id) !== "mailbox",
@@ -73,6 +77,8 @@ export type MailV2NavOpen = {
   folders: readonly MailFolderView[];
   canWrite: boolean;
   scheduledCount: number;
+  /** Messages whose delivery failed or waits for a retry; their place shows only while there are some or it is open. */
+  sendProblems: { label: string; count: number; active: boolean };
   /** The mailbox's start, a folder, or its outbox is open; on another page of the mailbox (its Code) none is. */
   current: { folderId: string | null; scheduled: boolean };
   /**
@@ -134,6 +140,16 @@ export const mailV2NavGroups = (input: {
           count: open.scheduledCount > 0 ? formatCount(open.scheduledCount) : undefined,
         });
       }
+      if (role === "sent" && active && (open.sendProblems.count > 0 || open.sendProblems.active)) {
+        children.push({
+          key: `${id}:problems`,
+          label: open.sendProblems.label,
+          icon: "alert-circle",
+          href: `/app/mail/${id}?view=send_problems`,
+          onNavigate,
+          count: open.sendProblems.count > 0 ? formatCount(open.sendProblems.count) : undefined,
+        });
+      }
       children.push(...tree.filter((folder) => folder.role === role).map(folderItem));
     }
     const secondary = tree.filter((folder) => SECONDARY_ROLES.has(folder.role)).map(folderItem);
@@ -158,9 +174,11 @@ export const mailV2NavGroups = (input: {
     ? `${open.id}:code`
     : open.current.scheduled
       ? `${open.id}:outbox`
-      : open.current.folderId
-        ? folderKey(open.id, open.current.folderId)
-        : open.id;
+      : open.sendProblems.active
+        ? `${open.id}:problems`
+        : open.current.folderId
+          ? folderKey(open.id, open.current.folderId)
+          : open.id;
   const ordered = orderMailboxes([...input.mailboxes], preferences.pinnedMailboxIds());
   const visible = ordered.filter((box) => box.id === open.id || !preferences.isHidden(box.id));
   const box = ({ id, name }: Pick<MailSidebarMailbox, "id" | "name">): NavTreeNode => ({
@@ -191,24 +209,23 @@ export const mailV2NavFoot = (input: {
   rowMenu: (id: string, name: string) => MenuEntry[];
 }): NavItem[] | undefined => {
   const { preferences } = input;
-  const hiddenCount = input.mailboxes.filter((mailbox) => preferences.isHidden(mailbox.id)).length;
+  // The open mailbox stands in the list above even when it is hidden, so the fold neither counts nor lists it.
+  const boxes = input.mailboxes.filter((mailbox) => mailbox.id !== input.open.id && preferences.isHidden(mailbox.id));
   const hidden: NavItem[] =
-    hiddenCount === 0
+    boxes.length === 0
       ? []
       : [
           {
-            label: input.hiddenLabel(hiddenCount),
-            items: orderMailboxes([...input.mailboxes], preferences.pinnedMailboxIds())
-              .filter((mailbox) => mailbox.id !== input.open.id && preferences.isHidden(mailbox.id))
-              .map(
-                (mailbox): NavItem => ({
-                  label: mailbox.name,
-                  icon: "mail",
-                  href: `/app/mail/${mailbox.id}?inbox=1`,
-                  onNavigate: input.openMailbox,
-                  menu: input.rowMenu(mailbox.id, mailbox.name),
-                }),
-              ),
+            label: input.hiddenLabel(boxes.length),
+            items: orderMailboxes(boxes, preferences.pinnedMailboxIds()).map(
+              (mailbox): NavItem => ({
+                label: mailbox.name,
+                icon: "mail",
+                href: `/app/mail/${mailbox.id}?inbox=1`,
+                onNavigate: input.openMailbox,
+                menu: input.rowMenu(mailbox.id, mailbox.name),
+              }),
+            ),
           },
         ];
   return hidden.length > 0 ? hidden : undefined;

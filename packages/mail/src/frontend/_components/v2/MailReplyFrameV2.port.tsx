@@ -81,8 +81,9 @@ export function MailReplyFrameV2(props: {
     if (writing()) parts().resume();
   };
   const showCopies = () => {
-    parts().showCc();
     parts().showBcc();
+    // last, so the first of the two fields takes the focus
+    parts().showCc();
     setDetails(true);
   };
   const sender = () => parts().sender();

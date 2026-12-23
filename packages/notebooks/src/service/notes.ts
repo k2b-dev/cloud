@@ -2375,15 +2375,16 @@ export const restoreFromSnapshot = async (params: {
 export const getVersionWithContent = async (params: {
   noteId: string;
   versionId: string;
-}): Promise<{ yjsSnapshot: Uint8Array; contentMd: string | null } | null> => {
+}): Promise<{ createdAt: string; yjsSnapshot: Uint8Array; contentMd: string | null } | null> => {
   if (!VERSION_ID_REGEX.test(params.versionId)) return null;
-  const [row] = await sql<{ yjs_snapshot: Buffer; content_md: string | null }[]>`
-    SELECT yjs_snapshot, content_md FROM notebooks.note_versions
+  const [row] = await sql<{ created_at: Date; yjs_snapshot: Buffer; content_md: string | null }[]>`
+    SELECT created_at, yjs_snapshot, content_md FROM notebooks.note_versions
     WHERE id = ${params.versionId}::uuid AND note_id = ${params.noteId}::uuid
   `;
 
   return row
     ? {
+        createdAt: row.created_at.toISOString(),
         yjsSnapshot: new Uint8Array(row.yjs_snapshot),
         contentMd: row.content_md,
       }

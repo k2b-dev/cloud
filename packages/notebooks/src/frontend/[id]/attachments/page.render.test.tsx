@@ -122,7 +122,7 @@ test("attachments render their current sidebar destination and the v2 empty stat
     userId: user.id,
     permission: "write",
     notebookId: notebook.shortId,
-    listing: { kind: "attachments", fileType: "pdf", search: "team", pages: 3, total: 401, graphBack: path },
+    listing: { kind: "attachments", fileType: "pdf", search: "team", page: 1, total: 401, graphBack: path },
   });
   expect(notebooksService.note.sidebar.tree).not.toHaveBeenCalled();
   expect(notebooksService.workspaceEvents.latestCursor).not.toHaveBeenCalled();
