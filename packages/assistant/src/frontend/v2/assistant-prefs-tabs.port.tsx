@@ -1,8 +1,10 @@
 import type { AiApprovalPreferenceView, AiMemory, AiMemoryKind, AiPeopleModels, AiSkill, AiSkillSummary, AiUserPrefs } from "@k2b/cloud/ai";
 import { files as browserFiles } from "@k2b/stdlib/browser";
+import { query as solidQuery } from "@k2b/stdlib/solid";
 import { LocaleProvider, useLocale } from "@k2b/ui";
 import {
   Button,
+  Check,
   confirm,
   Dialog,
   Empty,
@@ -18,7 +20,7 @@ import {
   Text,
   useToast,
 } from "@k2b/ui/v2";
-import { createResource, createSignal, For, type JSX, Show } from "solid-js";
+import { createMemo, createResource, createSignal, For, type JSX, Show } from "solid-js";
 import { render } from "solid-js/web";
 import { assistantApi } from "../../api/client";
 import { type AiSkillImport, downloadAiSkillMarkdown, downloadAiSkillZip, readAiSkillImport } from "../assistant-skill-files";
@@ -40,7 +42,8 @@ export type OpenAiApiAccess = { baseUrl: string; models: AiPeopleModels["options
 /** What Gustav's settings page shows first: the person's settings and, when it is on, the OpenAI-compatible API. */
 export type AssistantPrefsSeed = {
   prefs: AiUserPrefs;
-  access: OpenAiApiAccess | null;
+  /** `null` while the operator offers no API access; `undefined` when that could not be read. */
+  access?: OpenAiApiAccess | null;
   /** The list behind the Skills count, shared by every settings tab. */
   skills?: AiSkillSummary[];
   /** The Skill whose editor the page opens on. */
@@ -52,7 +55,8 @@ export type AssistantSkillEditorRequest = { skillId?: string; access?: boolean; 
 /** The tab shows where to connect; keys stay in the profile, so there is one place to review and revoke them. */
 export const loadOpenAiApiAccess = async (): Promise<OpenAiApiAccess | null> => {
   const status = await assistantApi.getAiStatus();
-  if (!status?.openaiApi.enabled) return null;
+  if (!status) throw new Error("API access unavailable");
+  if (!status.openaiApi.enabled) return null;
   return { baseUrl: `${globalThis.location.origin}/api/ai/openai/v1`, models: status.options };
 };
 
@@ -71,7 +75,7 @@ const Section = (props: { id: string; title: string; description?: string; wide?
 
 /** A read that is on its way or failed, said in the section's place, with a way to read again. */
 const ReadState = (props: { loading: boolean; failed: string | false; onRetry: () => void }) => (
-  <Show when={props.failed} fallback={<Show when={props.loading}>{<Loading rows={3} lines={2} />}</Show>}>
+  <Show when={props.failed} fallback={<Show when={props.loading}>{<Loading rows={3} lead="mark" />}</Show>}>
     {(failed) => <Failed text={failed()} onRetry={() => props.onRetry()} />}
   </Show>
 );
@@ -96,10 +100,6 @@ export function ChatTab(props: { suggest: boolean; onSuggestChange: (next: boole
       setSaving(false);
     }
   };
-  const hint = () =>
-    text(
-      "After an answer, the empty field shows what you might write next. Tab takes it over; nothing is sent. It costs hardly any budget.",
-    );
   return (
     <div class="gs" data-port="">
       <Section id="gs-composer" title={text("Composer")} description={text("Changes to suggestions take effect immediately.")} wide>
@@ -107,16 +107,15 @@ export function ChatTab(props: { suggest: boolean; onSuggestChange: (next: boole
           <li class="gs-r">
             <span class="gs-main">
               <span class="gs-nm gs-inline">{text("Suggest next message")}</span>
-              <span class="gs-meta">{hint()}</span>
+              <span class="gs-meta">{text("Press Tab to accept.")}</span>
             </span>
-            <button
-              type="button"
-              role="switch"
-              class="gs-toggle"
-              aria-checked={props.suggest}
-              aria-label={text("Suggest next message")}
+            <Check
+              switch
+              labelHidden
+              label={text("Suggest next message")}
+              checked={props.suggest}
               disabled={saving()}
-              onClick={() => void change(!props.suggest)}
+              onChange={(checked) => void change(checked)}
             />
           </li>
         </ul>
@@ -372,24 +371,17 @@ export function SkillsTab(props: {
       <section class="gs-sec" aria-labelledby="gs-skills">
         <div class="gs-shead">
           <h2 id="gs-skills">{text("Skills")}</h2>
-          <p class="gs-desc">
-            {text(
-              "Each Skill combines reusable instructions with optional extra information. Shared Skills start enabled for you; turn off any you don't want Gustav to use.",
-            )}
-          </p>
         </div>
         <div class="gs-fields gs-wide">
           <Show when={(props.list?.length ?? 0) > SKILL_SEARCH_FROM || props.query.trim()}>
-            <label class="gs-search">
-              <i class="ti ti-search" aria-hidden="true" />
-              <input
-                type="search"
-                aria-label={text("Search skills")}
-                placeholder={text("Search skills")}
-                value={props.query}
-                onInput={(event) => props.setQuery(event.currentTarget.value)}
-              />
-            </label>
+            <Input
+              type="search"
+              icon="search"
+              label={text("Search skills")}
+              placeholder={text("Search skills")}
+              value={props.query}
+              onInput={props.setQuery}
+            />
           </Show>
           <Show
             when={props.list}
@@ -569,6 +561,9 @@ function MemoryDialog(props: { memory?: AiMemory; close: (value?: MemoryDraft) =
   );
 }
 
+/** Memories a screen holds before the list gets its search. */
+const MEMORY_SEARCH_FROM = 10;
+
 /**
  * Gustav's saved personalization for the settings page: the list with its search, and adding, editing, pinning and
  * deleting an entry, each asking in a v2 dialog and saying a failure as a toast that offers to try again.
@@ -579,7 +574,18 @@ export const createPersonalization = () => {
   const locale = useLocale();
   const toast = useToast();
   const [query, setQuery] = createSignal("");
-  const [memories, { refetch }] = createResource(query, (q) => assistantApi.listMemories({ q: q.trim() || undefined, limit: 50 }));
+  const limit = 50;
+  let loadsNext = false;
+  const memories = solidQuery.createInfinite<string, { q: string; rows: AiMemory[]; next?: number }, number>({
+    source: () => query().trim(),
+    loadPage: async (q, { cursor = 0, abortSignal, cause }) => {
+      loadsNext = cause.type === "load-more";
+      const rows = await assistantApi.listMemories({ q: q || undefined, limit, offset: cursor, signal: abortSignal });
+      return { q, rows, next: rows.length === limit ? cursor + limit : undefined };
+    },
+    getNextCursor: (page) => page.next,
+  });
+  const refetch = memories.refresh;
   const [busyId, setBusyId] = createSignal<string | null>(null);
   const busy = () => Boolean(busyId());
   /**
@@ -599,8 +605,14 @@ export const createPersonalization = () => {
     await Promise.resolve(refetch()).catch(() => undefined);
     setBusyId(null);
   };
-  /** The list as read, or nothing while it loads or after a failed read (a resource in error throws when read). */
-  const items = () => (memories.error ? undefined : memories());
+  // Keep the previous rows while the next search is in flight, then replace them together. A failed search or re-read
+  // has no rows to show: the previous ones answer another question.
+  const items = createMemo<AiMemory[] | undefined>((previous) => {
+    const pages = memories.pages();
+    if (memories.error() && !loadsNext) return undefined;
+    if (!pages.length) return previous;
+    return [...new Map(pages.flatMap((page) => page.rows).map((row) => [row.id, row])).values()];
+  });
   const addMemory = async () => {
     if (busyId()) return;
     const value = await openMemoryDialog(locale());
@@ -644,5 +656,22 @@ export const createPersonalization = () => {
       text("Failed to delete personalization"),
     );
   };
-  return { query, setQuery, memories, items, refetch, busyId, busy, addMemory, editMemory, togglePinned, removeMemory };
+  /** The list's own paging: only a failed next page is its error; a failed read of the whole list takes its place. */
+  const paging = {
+    hasMore: memories.hasMore,
+    loadingMore: memories.loadingMore,
+    loadMore: memories.loadMore,
+    error: () => {
+      const error = memories.error();
+      return loadsNext ? error : null;
+    },
+  };
+  /** The search shows where the list is longer than a screen, and it stays while a search or its clearing loads. */
+  const searchable = createMemo<boolean>((before) => {
+    if (query().trim()) return true;
+    // Only the whole list decides: right after clearing, the rows still answer the search, or it failed.
+    const first = memories.pages()[0];
+    return first && !first.q ? first.rows.length > MEMORY_SEARCH_FROM : before;
+  }, false);
+  return { query, setQuery, searchable, memories, paging, items, refetch, busyId, busy, addMemory, editMemory, togglePinned, removeMemory };
 };

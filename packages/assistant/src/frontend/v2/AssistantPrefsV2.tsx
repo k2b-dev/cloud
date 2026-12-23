@@ -6,6 +6,7 @@ import { toast, useLocale } from "@k2b/ui";
 import {
   Button,
   Canvas,
+  Check,
   createDraft,
   createSettings,
   Empty,
@@ -19,8 +20,9 @@ import {
   Select,
   SettingsBar,
   useToast,
+  VirtualList,
 } from "@k2b/ui/v2";
-import { createEffect, createMemo, createResource, createSignal, For, Match, on, Show, Switch } from "solid-js";
+import { createEffect, createMemo, createResource, createSignal, For, Match, on, Show, Switch, untrack } from "solid-js";
 import { assistantApi } from "../../api/client";
 import { type AssistantPrefsTab, assistantPrefsHref } from "../assistant-navigation";
 import type { AiSkillImport } from "../assistant-skill-files";
@@ -63,13 +65,13 @@ const ANSWER_STYLES: readonly AiAnswerStyle[] = ["short", "balanced", "detailed"
 /** The menu's value for "no preference" (the stored style is then null). */
 const NO_STYLE = "none";
 
-/** Memories a screen holds before the list gets its search. */
-const MEMORY_SEARCH_FROM = 10;
+/** A memory's row with its line; on the phone the port's stacked row grows the list's slot, which the list measures. */
+const MEMORY_ROW = 51;
 
 export default function AssistantPrefsV2(props: {
   basePath: string;
   tab: AssistantPrefsTab;
-  onTab: (tab: AssistantPrefsTab) => void;
+  onTab: (tab: AssistantPrefsTab, options?: { replace?: boolean }) => void;
   /** The Skill whose editor the Skills tab shows (`new` for one not stored yet), or the list. */
   skill?: string | null;
   /** Opens a Skill's editor, or the list (`null`); `replace` keeps the address's place in the history. */
@@ -83,11 +85,23 @@ export default function AssistantPrefsV2(props: {
   // and shows no loader (a resource whose source is 0 still loads).
   const [reads, setReads] = createSignal<number | false>(props.initial ? false : 1);
   const [read] = createResource(reads, async (): Promise<AssistantPrefsSeed> => {
-    // The optional tab is known before the tabs show, so the list never shifts; a failed lookup only hides it.
-    const [prefs, access] = await Promise.all([assistantApi.getPrefs(), loadOpenAiApiAccess().catch(() => null)]);
+    const [prefs, access] = await Promise.all([
+      assistantApi.getPrefs(),
+      loadOpenAiApiAccess().catch((error: unknown) => {
+        if (props.tab === "api-access") throw error;
+        return undefined;
+      }),
+    ]);
     return { prefs, access };
   });
   const data = () => (reads() === false ? (props.initial ?? undefined) : read.error ? undefined : read());
+  createEffect(() => {
+    if (props.tab !== "api-access") return;
+    const known = data();
+    if (known?.access === null) props.onTab("personalization", { replace: true });
+    // The status could not be read on another tab: read it now, and say so here if it fails again.
+    else if (known && !known.access && !read.loading) untrack(refetch);
+  });
   const refetch = () => setReads((count) => (count === false ? 0 : count) + 1);
   const v2 = () => assistantV2Messages.resolve([locale()]).t;
   const settings = createSettings();
@@ -164,12 +178,6 @@ export default function AssistantPrefsV2(props: {
     },
   });
   const dateOf = (iso: string) => new Intl.DateTimeFormat(locale(), { day: "2-digit", month: "2-digit" }).format(new Date(iso));
-  // The head's facts (mockup screen 4): how many memories, the person's own Skills, the model new chats start with.
-  const [memoryCount, setMemoryCount] = createSignal<number>();
-  createEffect(() => {
-    const items = memory.items();
-    if (items && !memory.query().trim()) setMemoryCount(items.length);
-  });
   // The head and the list read the same snapshot. A supplied SSR list needs no second request.
   const [readsSkills, setReadsSkills] = createSignal<number | false>(props.initial?.skills ? false : 0);
   const [skills] = createResource(readsSkills, () => assistantApi.listSkills());
@@ -182,7 +190,6 @@ export default function AssistantPrefsV2(props: {
       (skill) => !needle || skill.name.toLowerCase().includes(needle) || skill.description.toLowerCase().includes(needle),
     );
   });
-  const ownSkills = () => skillList()?.filter((skill) => !skill.source && skill.permission === "admin").length;
   let scroll: HTMLDivElement | undefined;
   let skillTop = 0;
   createEffect(
@@ -196,7 +203,7 @@ export default function AssistantPrefsV2(props: {
           const opener = [...scroll.querySelectorAll<HTMLButtonElement>("[data-skill-id]")].find(
             (button) => button.dataset.skillId === previous[1],
           );
-          (opener ?? scroll.querySelector<HTMLInputElement>(".gs-search input"))?.focus({ preventScroll: true });
+          (opener ?? scroll.querySelector<HTMLInputElement>('.gs input[type="search"]'))?.focus({ preventScroll: true });
         }
       },
     ),
@@ -272,7 +279,7 @@ export default function AssistantPrefsV2(props: {
     { id: "skills", label: text("Skills"), icon: "sparkles" },
     { id: "system-prompt", label: text("System prompt"), icon: "code" },
     { id: "approvals", label: text("Approvals"), icon: "shield-check" },
-    ...(data()?.access ? [{ id: "api-access" as const, label: text("API access"), icon: "api" }] : []),
+    ...(data()?.access !== null ? [{ id: "api-access" as const, label: text("API access"), icon: "api" }] : []),
   ];
 
   return (
@@ -289,18 +296,8 @@ export default function AssistantPrefsV2(props: {
                     </span>
                     <div class="gp-oname">
                       <h1>{v2().prefsTitle}</h1>
-                      <p class="gp-ometa">{v2().prefsMeta}</p>
                     </div>
                     <dl class="gp-facts">
-                      {/* Always three facts, each "–" until read, so the head never moves (mockup screen 4). */}
-                      <div>
-                        <dt>{v2().prefsMemories}</dt>
-                        <dd>{memoryCount()?.toLocaleString(locale()) ?? "–"}</dd>
-                      </div>
-                      <div>
-                        <dt>{text("Skills")}</dt>
-                        <dd>{ownSkills() === undefined ? "–" : v2().prefsOwnSkills({ count: ownSkills()! })}</dd>
-                      </div>
                       <div>
                         <dt>{v2().prefsModel}</dt>
                         <dd>{modelLabel(loaded().prefs.selection)}</dd>
@@ -328,7 +325,7 @@ export default function AssistantPrefsV2(props: {
                 </header>
                 <div ref={scroll} class="gp-body gp-body--settings" data-dirty={settings.dirty() ? "" : undefined}>
                   <Switch>
-                    <Match when={props.tab === "personalization" ? draft() : undefined}>
+                    <Match when={props.tab === "personalization" || (props.tab === "api-access" && !loaded().access) ? draft() : undefined}>
                       {(form) => (
                         <div class="gs">
                           {/* Mockup screen 4 leads with "Über dich": what Gustav reads in every chat. */}
@@ -370,10 +367,7 @@ export default function AssistantPrefsV2(props: {
                           </section>
                           <section class="gs-sec" aria-labelledby="gs-memories">
                             <div class="gs-shead">
-                              <h2 id="gs-memories">
-                                {v2().prefsMemories}
-                                <Show when={!memory.query().trim() && memory.items()?.length}>{(count) => <em>{count()}</em>}</Show>
-                              </h2>
+                              <h2 id="gs-memories">{v2().prefsMemories}</h2>
                               <p class="gs-desc">{v2().prefsMemoriesHint}</p>
                             </div>
                             <div class="gs-fields gs-wide">
@@ -400,36 +394,38 @@ export default function AssistantPrefsV2(props: {
                                           onClick={() => void openLearningActivity()}
                                         />
                                       </Show>
-                                      <button
-                                        type="button"
-                                        role="switch"
-                                        class="gs-toggle"
-                                        aria-checked={form().value()[entry.key]}
-                                        aria-label={entry.label}
+                                      <Check
+                                        switch
+                                        labelHidden
+                                        label={entry.label}
+                                        checked={form().value()[entry.key]}
                                         disabled={memory.busy()}
-                                        onClick={() => form().set(entry.key, !form().value()[entry.key])}
+                                        onChange={(checked) => form().set(entry.key, checked)}
                                       />
                                     </li>
                                   )}
                                 </For>
                               </ul>
-                              {/* The search only where the list is longer than a screen (more than ten), and while it searches. */}
-                              <Show when={(memoryCount() ?? 0) > MEMORY_SEARCH_FROM || memory.query().trim()}>
-                                <label class="gs-search">
-                                  <i class="ti ti-search" aria-hidden="true" />
-                                  <input
+                              <Show when={memory.searchable()}>
+                                <div class="gs-find">
+                                  <Input
                                     type="search"
-                                    aria-label={v2().prefsSearch}
+                                    icon="search"
+                                    label={v2().prefsSearch}
                                     placeholder={v2().prefsSearch}
                                     value={memory.query()}
-                                    onInput={(event) => memory.setQuery(event.currentTarget.value)}
+                                    onInput={memory.setQuery}
                                   />
-                                </label>
+                                  <button type="button" class="gs-btn" disabled={memory.busy()} onClick={() => void memory.addMemory()}>
+                                    <i class="ti ti-plus" aria-hidden="true" />
+                                    {v2().prefsAdd}
+                                  </button>
+                                </div>
                               </Show>
                               <Show
                                 when={memory.items()}
                                 fallback={
-                                  <Show when={memory.memories.error} fallback={<Loading rows={3} lines={2} />}>
+                                  <Show when={memory.memories.error()} fallback={<Loading rows={3} lines={2} />}>
                                     <Failed text={text("Could not load personalization.")} onRetry={() => void memory.refetch()} />
                                   </Show>
                                 }
@@ -444,47 +440,59 @@ export default function AssistantPrefsV2(props: {
                                       />
                                     }
                                   >
-                                    <ul class="gs-rows gs-memories" aria-busy={memory.busy() || memory.memories.loading}>
-                                      <For each={items()}>
-                                        {(item) => (
-                                          <li class="gs-r">
+                                    <div
+                                      class="gs-memories"
+                                      aria-busy={memory.busy() || memory.memories.loading() || memory.memories.refreshing()}
+                                    >
+                                      <VirtualList
+                                        items={items()}
+                                        rowKey={(item) => item.id}
+                                        label={v2().prefsMemories}
+                                        rowHeight={MEMORY_ROW}
+                                        paging={memory.paging}
+                                        loadingShape={{ lead: "avatar", action: true }}
+                                        row={(item, index) => (
+                                          <div class="gs-r" data-first={index() === 0 ? "" : undefined}>
                                             <span class="gs-mark" aria-hidden="true">
-                                              <i class={item.priority === "pinned" ? "ti ti-pin" : "ti ti-bulb"} />
+                                              <i class={item().priority === "pinned" ? "ti ti-pin" : "ti ti-bulb"} />
                                             </span>
                                             <span class="gs-main gs-main--line">
-                                              <span class="gs-nm" title={item.content}>
-                                                {item.content}
+                                              <span class="gs-nm" title={item().content}>
+                                                {item().content}
                                               </span>
                                               <span class="gs-meta">
-                                                {item.source === "user" ? v2().prefsFromYou : v2().prefsLearned} · {dateOf(item.updatedAt)}
+                                                {item().source === "user" ? v2().prefsFromYou : v2().prefsLearned} ·{" "}
+                                                {dateOf(item().updatedAt)}
                                               </span>
                                             </span>
                                             <Menu
-                                              label={text("Actions for") + " " + item.content.slice(0, 60)}
+                                              label={text("Actions for") + " " + item().content.slice(0, 60)}
                                               items={[
-                                                { label: v2().prefsEdit, icon: "pencil", onClick: () => void memory.editMemory(item) },
+                                                { label: v2().prefsEdit, icon: "pencil", onClick: () => void memory.editMemory(item()) },
                                                 {
-                                                  label: item.priority === "pinned" ? v2().prefsUnpin : v2().prefsPin,
-                                                  icon: item.priority === "pinned" ? "pinned-off" : "pin",
-                                                  onClick: () => void memory.togglePinned(item),
+                                                  label: item().priority === "pinned" ? v2().prefsUnpin : v2().prefsPin,
+                                                  icon: item().priority === "pinned" ? "pinned-off" : "pin",
+                                                  onClick: () => void memory.togglePinned(item()),
                                                 },
                                                 "separator",
-                                                { label: v2().prefsDelete, icon: "trash", onClick: () => void memory.removeMemory(item) },
+                                                { label: v2().prefsDelete, icon: "trash", onClick: () => void memory.removeMemory(item()) },
                                               ]}
                                             />
-                                          </li>
+                                          </div>
                                         )}
-                                      </For>
-                                    </ul>
+                                      />
+                                    </div>
                                   </Show>
                                 )}
                               </Show>
-                              <div>
-                                <button type="button" class="gs-btn" disabled={memory.busy()} onClick={() => void memory.addMemory()}>
-                                  <i class="ti ti-plus" aria-hidden="true" />
-                                  {v2().prefsAdd}
-                                </button>
-                              </div>
+                              <Show when={!memory.searchable()}>
+                                <div>
+                                  <button type="button" class="gs-btn" disabled={memory.busy()} onClick={() => void memory.addMemory()}>
+                                    <i class="ti ti-plus" aria-hidden="true" />
+                                    {v2().prefsAdd}
+                                  </button>
+                                </div>
+                              </Show>
                             </div>
                           </section>
                         </div>

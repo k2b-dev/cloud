@@ -4,6 +4,7 @@ import { isAiSkillManualOnly } from "@k2b/cloud/ai/browser";
 import { LocaleProvider, MarkdownEditor, useLocale } from "@k2b/ui";
 import {
   Button,
+  Check,
   confirm,
   createDraft,
   createSettings,
@@ -12,6 +13,7 @@ import {
   describeChanges,
   Failed,
   Field,
+  Illustration,
   Input,
   Loading,
   Menu,
@@ -436,7 +438,7 @@ export function SkillEditorView(props: { editor: SkillEditor; onBack?: () => voi
       <Show
         when={e.creating || skill()}
         fallback={
-          <Show when={e.failed() && !e.loading()} fallback={<Loading rows={4} lines={2} />}>
+          <Show when={e.failed() && !e.loading()} fallback={<Loading rows={3} lines={2} />}>
             <Failed text={text("Could not load skill.")} onRetry={() => e.retry()} />
           </Show>
         }
@@ -637,14 +639,13 @@ export function SkillEditorView(props: { editor: SkillEditor; onBack?: () => voi
                       <span class="gs-nm gs-inline">{text("Use for me")}</span>
                       <span class="gs-meta">{text("Off: Gustav no longer loads it in your chats.")}</span>
                     </span>
-                    <button
-                      type="button"
-                      role="switch"
-                      class="gs-toggle"
-                      aria-checked={enabled() ?? skill()?.enabled ?? true}
-                      aria-label={text("Use for me")}
+                    <Check
+                      switch
+                      labelHidden
+                      label={text("Use for me")}
+                      checked={enabled() ?? skill()?.enabled ?? true}
                       disabled={enabling()}
-                      onClick={() => void use(!(enabled() ?? skill()?.enabled ?? true))}
+                      onChange={(checked) => void use(checked)}
                     />
                   </li>
                 }
@@ -655,13 +656,12 @@ export function SkillEditorView(props: { editor: SkillEditor; onBack?: () => voi
                       <span class="gs-nm gs-inline">{text("Start only when selected")}</span>
                       <span class="gs-meta">{text("Gustav does not choose this Skill automatically. Select it with / in a message.")}</span>
                     </span>
-                    <button
-                      type="button"
-                      role="switch"
-                      class="gs-toggle"
-                      aria-checked={values().manualOnly}
-                      aria-label={text("Start only when selected")}
-                      onClick={() => set("manualOnly", !values().manualOnly)}
+                    <Check
+                      switch
+                      labelHidden
+                      label={text("Start only when selected")}
+                      checked={values().manualOnly}
+                      onChange={(checked) => set("manualOnly", checked)}
                     />
                   </li>
                 )}
@@ -698,9 +698,9 @@ export function SkillEditorView(props: { editor: SkillEditor; onBack?: () => voi
             {/* A Skill the person manages whose grants could not be read (again): says so beside what it shows, with a
                 retry that runs once at a time. */}
             <Show when={e.failed() && e.current()?.skill.permission === "admin"}>
-              <Show when={!e.loading()} fallback={<Loading rows={1} />}>
-                <Failed text={text("Could not load access.")} onRetry={() => e.retry()} />
-              </Show>
+              <Notice tone="bad" actions={[{ label: text("Retry"), busy: e.loading(), onClick: () => e.retry() }]}>
+                {text("Could not load access.")}
+              </Notice>
             </Show>
             <Show when={e.current()?.access && !editingAccess()}>
               <div>

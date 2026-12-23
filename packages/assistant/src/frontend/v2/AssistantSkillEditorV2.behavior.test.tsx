@@ -68,7 +68,7 @@ const mount = (options: Parameters<typeof createSkillEditor>[0]) => {
       root();
     };
   });
-  delegateEvents(["click", "input"]);
+  delegateEvents(["click", "input", "change"]);
   cleanups.push(async () => {
     dispose();
     await dom.settlePopupTimers();
@@ -97,8 +97,8 @@ test("an imported Skill lists the files it left out and saves its manual-only sw
     onDeleted: () => {},
   });
   expect(h.text()).toContain("LICENSE.txt, scripts/");
-  const manualOnly = h.root.querySelector<HTMLButtonElement>('button[role="switch"][aria-label="Start only when selected"]')!;
-  expect(manualOnly.getAttribute("aria-checked")).toBe("false");
+  const manualOnly = h.root.querySelector<HTMLInputElement>('section[aria-labelledby="gs-use"] input[role="switch"]')!;
+  expect(manualOnly.checked).toBe(false);
   manualOnly.click();
   const save = () =>
     [...h.document.querySelectorAll<HTMLButtonElement>('[data-k2-part="UnsavedBar"] button')].find(
@@ -131,12 +131,12 @@ test("a Skill the person only reads shows its text and one switch that applies a
     onSaved: () => {},
     onDeleted: () => {},
   });
-  expect(h.root.querySelector("input")).toBeNull();
+  expect(h.root.querySelector('input:not([role="switch"])')).toBeNull();
   expect(h.text()).toContain("Write release notes.");
   expect(h.text()).toContain("From app Mail");
   expect(h.text()).not.toContain("Manage access");
-  const use = h.root.querySelector<HTMLButtonElement>('button[role="switch"][aria-label="Use for me"]')!;
-  expect(use.getAttribute("aria-checked")).toBe("true");
+  const use = h.root.querySelector<HTMLInputElement>('section[aria-labelledby="gs-use"] input[role="switch"]')!;
+  expect(use.checked).toBe(true);
   use.click();
   await waitFor(() => setSkillEnabled.mock.calls.length === 1);
   expect(setSkillEnabled.mock.calls[0]).toEqual(["SkL123", false]);
