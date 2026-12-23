@@ -76,6 +76,8 @@ import * as reviewReaders from "./service/capability-review-readers";
 import { previewMailCodeMessage, resolveMailCodeEvent, selectMailCodeMessages } from "./service/code-messages";
 import { composeRenderFailure } from "./service/compose-render-errors";
 import { localizedRejection } from "./service/error-messages";
+import * as execution from "./service/execution";
+import * as searchActions from "./service/search-actions";
 import { senderIdentityUnverified } from "./service/sender-identity-errors";
 
 test("conditional Mail outcomes keep counted automation wording instead of claiming creation or a full conversation move", () => {
@@ -289,8 +291,43 @@ const tagFixture = {
   createdAt: timestamp,
   updatedAt: timestamp,
 } as const;
+const messageActionFixture: searchActions.MessageActionState = {
+  messageId: internalMessageId,
+  mailboxId: internalMailboxId,
+  mailboxShortId: mailboxId,
+  subject: "Question",
+  conversationId: internalConversationId,
+  conversationShortId: conversationId,
+  senderIdentityId,
+  sourceFolderId: folderId,
+  sourceFolderInternalId: internalFolderId,
+  canCompose: true,
+  canArchive: true,
+};
+const mockMessageActions = () => {
+  spyOn(publicResources, "resolveMessagesWithMailbox").mockResolvedValue([{ id: internalMessageId, mailboxId: internalMailboxId }]);
+  spyOn(searchActions, "listMessageActionStates").mockResolvedValue([messageActionFixture]);
+  spyOn(execution, "resolveMailExecution").mockResolvedValue({ ok: true, data: {} } as never);
+  spyOn(folders, "resolveRoleFolder").mockResolvedValue({
+    ok: true,
+    data: { id: internalFolderAId, role: "archive", providerRole: "archive", configured: true },
+  });
+  spyOn(platformSettings, "get").mockResolvedValue("Europe/Berlin" as never);
+  spyOn(messages, "getMessage").mockResolvedValue(
+    ok({
+      id: internalMessageId,
+      subject: "Question",
+      internalDate: timestamp,
+      from: [{ name: "Ada", address: "ada@example.test" }],
+      to: [{ name: null, address: "team@example.test" }],
+      plainText: "Could you send the offer?",
+    }) as never,
+  );
+  return { ...context, target: { type: "mail.message", id: messageId }, idempotencyKey: "message-action-test" };
+};
 
 beforeEach(() => {
+  spyOn(searchActions, "listMessageActionStates").mockResolvedValue([]);
   spyOn(drafts, "prepareDraftSeed").mockImplementation(async ({ mailboxId, origin }) => {
     if (origin.kind !== "compose") throw new Error("This unit fixture only prepares compose origins");
     return {
@@ -359,6 +396,236 @@ beforeEach(() => {
 afterEach(() => mock.restore());
 
 describe("mail capabilities", () => {
+  describe("message search actions", () => {
+    const state = messageActionFixture;
+    const actionContext = () => ({ ...context, target: { type: "mail.message", id: messageId }, idempotencyKey: "search-action-1" });
+    beforeEach(() => {
+      mockMessageActions();
+    });
+
+    test.each(["reply", "forward"] as const)("%s creates only an editable draft with both composer links", async (intent) => {
+      const create = spyOn(drafts, "materializeDraftSeed").mockResolvedValue(
+        ok({ ...mutableDraftFixture, intent, conversationId: internalConversationId, sourceMessageId: internalMessageId }),
+      );
+      const send = spyOn(commands, "createActorCommand");
+      const action = mailCapabilities.actions[`message.${intent}`];
+      expect(action.target).toBe("message");
+      expect(action.idempotency).toBe("required");
+      const result = await action.run({ senderIdentityId }, actionContext());
+      expect(result).toMatchObject({
+        ok: true,
+        data: {
+          data: { id: draftId },
+          links: [
+            { rel: "open", href: `/app/mail/${mailboxId}/compose/${draftId}` },
+            { rel: "edit", href: `/app/mail/${mailboxId}/compose/${draftId}` },
+          ],
+        },
+      });
+      expect(create.mock.calls[0]?.[0]).toMatchObject({
+        mailboxId: internalMailboxId,
+        input: {
+          origin: {
+            kind: "compose",
+            input: {
+              intent,
+              sourceMessageId: internalMessageId,
+              conversationId: internalConversationId,
+              // A forward shows the original as text, so the quote card of a reply never sends it a second time.
+              quoteSource: intent === "forward" ? null : { locale: "en", timeZone: "Europe/Berlin" },
+              body: intent === "forward" ? expect.stringContaining("Could you send the offer?") : "",
+              includeSourceAttachments: intent === "forward",
+            },
+          },
+        },
+      });
+      expect(send).not.toHaveBeenCalled();
+    });
+
+    test.each([
+      ["en", "already has an open draft"],
+      ["de", "liegt schon ein Entwurf"],
+    ])("another open draft stays as it is and is named in the person's words in %s", async (locale, words) => {
+      spyOn(drafts, "materializeDraftSeed").mockResolvedValue(
+        ok({ ...mutableDraftFixture, intent: "reply", sourceMessageId: internalMessageId, creationOutcome: "existing" }),
+      );
+      const update = spyOn(drafts, "updateDraft");
+      const result = await mailCapabilities.actions["message.forward"].run({ senderIdentityId }, { ...actionContext(), locale });
+      expect(result).toMatchObject({ ok: false, error: { status: 409, message: expect.stringContaining(words) } });
+      expect(update).not.toHaveBeenCalled();
+    });
+
+    test("the same reply pressed again opens its draft", async () => {
+      spyOn(drafts, "materializeDraftSeed").mockResolvedValue(
+        ok({ ...mutableDraftFixture, intent: "reply", sourceMessageId: internalMessageId, creationOutcome: "existing" }),
+      );
+      expect(await mailCapabilities.actions["message.reply"].run({ senderIdentityId }, actionContext())).toMatchObject({
+        ok: true,
+        data: { links: [{ rel: "open" }, { rel: "edit", href: `/app/mail/${mailboxId}/compose/${draftId}` }] },
+      });
+    });
+
+    test("a changed folder is named in German", async () => {
+      spyOn(searchActions, "listMessageActionStates").mockResolvedValue([{ ...state, sourceFolderId: null }]);
+      expect(
+        await mailCapabilities.actions["message.archive"].run({ sourceFolderId: folderId }, { ...actionContext(), locale: "de" }),
+      ).toMatchObject({ ok: false, error: { message: expect.stringContaining("Suche noch einmal") } });
+    });
+
+    test.each(["en", "de"])("reviews name a reply draft and one message in %s", async (locale) => {
+      const review = await mailCapabilities.actions["message.reply"].review({ senderIdentityId }, { ...actionContext(), locale });
+      expect(review.ok).toBeTrue();
+      if (!review.ok) throw new Error("Expected a review");
+      expect(CapabilityActionCallReviewSchema.safeParse(review.data).success).toBeTrue();
+      expect(review.data.sentence.action).toContain(locale === "de" ? "Antwortentwurf" : "reply draft");
+      expect(review.data.scope).toBe(`mailbox:${mailboxId}`);
+      expect(review.data.ask).toBeUndefined();
+      expect(review.data.slots.message).toMatchObject({ kind: "object", ref: { type: "mail.message", id: messageId } });
+    });
+
+    test("archive moves only the target mail and leaves search in its preview", async () => {
+      const move = spyOn(triage, "createConversationTriageCommands").mockResolvedValue(ok({ correlationId: "archive-1", commands: [] }));
+      const result = await mailCapabilities.actions["message.archive"].run({ sourceFolderId: folderId }, actionContext());
+      expect(move.mock.calls[0]?.[0]).toMatchObject({
+        mailboxId: internalMailboxId,
+        conversationId: internalConversationId,
+        input: {
+          kind: "move_to_folder",
+          sourceFolderId: internalFolderId,
+          destinationFolderId: internalFolderAId,
+          messageIds: [internalMessageId],
+        },
+      });
+      expect(result).toMatchObject({
+        ok: true,
+        data: { data: { messageId }, links: [{ rel: "open", href: `/app/mail/${mailboxId}?message=${messageId}` }] },
+      });
+    });
+
+    test.each([null, folderAId])("archive rejects a changed or ambiguous source %j", async (sourceFolderId) => {
+      spyOn(searchActions, "listMessageActionStates").mockResolvedValue([{ ...state, sourceFolderId }]);
+      const move = spyOn(triage, "createConversationTriageCommands");
+      const action = mailCapabilities.actions["message.archive"];
+      expect(await action.review({ sourceFolderId: folderId }, actionContext())).toMatchObject({ ok: false, error: { status: 409 } });
+      expect(await action.run({ sourceFolderId: folderId }, actionContext())).toMatchObject({ ok: false, error: { status: 409 } });
+      expect(move).not.toHaveBeenCalled();
+    });
+
+    test("revoked or read-only access prevents every mutation", async () => {
+      spyOn(searchActions, "listMessageActionStates").mockResolvedValue([]);
+      const create = spyOn(drafts, "materializeDraftSeed");
+      const move = spyOn(triage, "createConversationTriageCommands");
+      expect(await mailCapabilities.actions["message.reply"].run({ senderIdentityId }, actionContext())).toMatchObject({
+        ok: false,
+        error: { status: 404 },
+      });
+      expect(await mailCapabilities.actions["message.archive"].run({ sourceFolderId: folderId }, actionContext())).toMatchObject({
+        ok: false,
+        error: { status: 404 },
+      });
+      expect(create).not.toHaveBeenCalled();
+      expect(move).not.toHaveBeenCalled();
+    });
+
+    test("search offers localized actions for the attachment's concrete message with one batch read", async () => {
+      spyOn(publicResources, "publicIds").mockImplementation(async (table) =>
+        table === "messages"
+          ? new Map([
+              [internalConversationId, "Other01"],
+              [internalMessageId, messageId],
+            ])
+          : new Map((publicIdsByTable as Record<string, Map<string, string>>)[table] ?? []),
+      );
+      spyOn(mailboxes, "listMailboxes").mockResolvedValue(ok([{ id: internalMailboxId, name: "Support" }]) as never);
+      spyOn(search, "searchMessages").mockResolvedValue(
+        ok({
+          items: [
+            {
+              id: internalConversationId,
+              conversationId: internalConversationId,
+              subject: "Question",
+              from: [],
+              to: [],
+              snippet: "Question",
+              internalDate: timestamp,
+              attachmentCount: 1,
+              folderPath: "Inbox",
+              attachmentMatch: {
+                messageId: internalMessageId,
+                attachmentId: internalAttachmentId,
+                filename: "answer.pdf",
+                snippet: "Answer",
+              },
+            },
+          ],
+          nextCursor: null,
+          backend: "native",
+        }) as never,
+      );
+      const states = spyOn(searchActions, "listMessageActionStates");
+      const result = await mailCapabilities.queries.search.run({ query: "answer", limit: 10, tags: [] }, { ...context, locale: "de" });
+      expect(states).toHaveBeenCalledTimes(1);
+      expect(states.mock.calls[0]?.[1]).toEqual([internalMessageId]);
+      expect(result).toMatchObject({
+        ok: true,
+        data: {
+          data: [
+            {
+              ref: { type: "mail.message", id: messageId },
+              actions: [
+                { action: "message.reply", label: "Antworten", primary: true },
+                { action: "message.forward", label: "Weiterleiten" },
+                { action: "message.archive", label: "Archivieren", input: { sourceFolderId: folderId } },
+              ],
+            },
+          ],
+        },
+      });
+    });
+
+    test("a hit comes without its actions when their facts cannot be read", async () => {
+      spyOn(mailboxes, "listMailboxes").mockResolvedValue(ok([{ id: internalMailboxId, name: "Support" }]) as never);
+      spyOn(search, "searchMessages").mockResolvedValue(
+        ok({
+          items: [
+            { id: internalMessageId, subject: "Question", from: [], to: [], snippet: "", internalDate: timestamp, attachmentCount: 0 },
+          ],
+          nextCursor: null,
+          backend: "native",
+        }) as never,
+      );
+      spyOn(searchActions, "listMessageActionStates").mockRejectedValue(new Error("statement timeout"));
+      const result = await mailCapabilities.queries.search.run({ query: "question", limit: 10, tags: [] }, context);
+      if (!result.ok) throw new Error("Expected search success");
+      expect(result.data.data).toHaveLength(1);
+      expect(result.data.data[0]?.actions).toBeUndefined();
+    });
+
+    test("search omits unavailable actions", async () => {
+      spyOn(mailboxes, "listMailboxes").mockResolvedValue(ok([{ id: internalMailboxId, name: "Support" }]) as never);
+      spyOn(search, "searchMessages").mockResolvedValue(
+        ok({
+          items: [
+            {
+              id: internalMessageId,
+              subject: "Question",
+              from: [],
+              to: [],
+              snippet: "",
+              internalDate: timestamp,
+              attachmentCount: 0,
+            },
+          ],
+          nextCursor: null,
+          backend: "native",
+        }) as never,
+      );
+      spyOn(searchActions, "listMessageActionStates").mockResolvedValue([{ ...state, canCompose: false, sourceFolderId: null }]);
+      const result = await mailCapabilities.queries.search.run({ query: "question", limit: 10, tags: [] }, context);
+      if (!result.ok) throw new Error("Expected search success");
+      expect(result.data.data[0]?.actions).toBeUndefined();
+    });
+  });
   test("declares mailbox targets separately from domain input and keeps chat/MCP fields flat", () => {
     const manifest = compileCapabilityManifest("mail", mailCapabilities);
     // message-draft.create is the one Action without a mailbox target: the shared messageDrafts contract names the
@@ -366,7 +633,7 @@ describe("mail capabilities", () => {
     const targetless = manifest.actions.filter((action) => action.target === undefined).map((action) => action.localId);
     expect(targetless).toEqual(["message-draft.create"]);
     const mailboxActions = manifest.actions.filter(
-      (action) => !action.localId.startsWith("code.access.") && action.localId !== "message-draft.create",
+      (action) => !action.localId.startsWith("code.access.") && action.localId !== "message-draft.create" && action.target !== "message",
     );
     expect(mailboxActions).toHaveLength(34);
     for (const action of mailboxActions) {
@@ -1118,6 +1385,9 @@ describe("mail capabilities", () => {
       "mailbox.tag.create",
       "mailbox.tag.update",
       "message-draft.create",
+      "message.archive",
+      "message.forward",
+      "message.reply",
     ]);
   });
 
@@ -1218,6 +1488,9 @@ describe("mail capabilities", () => {
       "mailbox.tag.update",
       "mailing-list.unsubscribe",
       "message-draft.create",
+      "message.archive",
+      "message.forward",
+      "message.reply",
     ]);
     expect(
       Object.entries(mailCapabilities.actions)
@@ -1260,6 +1533,9 @@ describe("mail capabilities", () => {
       "mailbox.tag.update",
       "mailing-list.unsubscribe",
       "message-draft.create",
+      "message.archive",
+      "message.forward",
+      "message.reply",
     ]);
   });
 
@@ -1923,6 +2199,7 @@ describe("mail capabilities", () => {
   });
 
   test("returns schema-valid per-call reviews with mailbox scopes where allowed", async () => {
+    const messageContext = mockMessageActions();
     spyOn(mailboxAccess, "requireMailboxPermission").mockResolvedValue({ ok: true, data: "write" });
     spyOn(drafts, "getDraft").mockResolvedValue({ ok: true, data: draftFixture } as never);
     spyOn(messages, "listConversationMessages").mockResolvedValue({
@@ -1974,6 +2251,9 @@ describe("mail capabilities", () => {
       },
     });
     const results = [
+      await mailCapabilities.actions["message.reply"].review({ senderIdentityId }, messageContext),
+      await mailCapabilities.actions["message.forward"].review({ senderIdentityId }, messageContext),
+      await mailCapabilities.actions["message.archive"].review({ sourceFolderId: folderId }, messageContext),
       await mailCapabilities.actions["conversation.note.create"].review({ conversationId, text: "Internal context" }, context),
       await mailCapabilities.actions["conversation.reference.ensure"].review({ conversationId }, context),
 
@@ -2076,6 +2356,7 @@ describe("mail capabilities", () => {
   });
 
   test("returns a schema-valid user outcome from every Mail action", async () => {
+    const messageContext = mockMessageActions();
     spyOn(conversationKeeps, "canLiftConversationKeeps").mockResolvedValue(true);
     spyOn(conversationKeeps, "keepConversation").mockResolvedValue({
       ok: true,
@@ -2258,6 +2539,21 @@ describe("mail capabilities", () => {
     });
     const idempotentContext = { ...context, idempotencyKey: "mail-summary-test" };
     const results = [
+      {
+        localId: "message.reply",
+        action: mailCapabilities.actions["message.reply"],
+        run: () => mailCapabilities.actions["message.reply"].run({ senderIdentityId }, messageContext),
+      },
+      {
+        localId: "message.forward",
+        action: mailCapabilities.actions["message.forward"],
+        run: () => mailCapabilities.actions["message.forward"].run({ senderIdentityId }, messageContext),
+      },
+      {
+        localId: "message.archive",
+        action: mailCapabilities.actions["message.archive"],
+        run: () => mailCapabilities.actions["message.archive"].run({ sourceFolderId: folderId }, messageContext),
+      },
       {
         localId: "conversation.note.create",
         action: mailCapabilities.actions["conversation.note.create"],

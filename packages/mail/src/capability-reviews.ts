@@ -322,6 +322,9 @@ const reviewBuilder =
   (locale: string | undefined, slots: Record<K, CapabilitySlot>, options: MailReviewOptions = {}) =>
     buildMailReview(message, locale, slots, options);
 export const mailActionReviews = {
+  "message.reply": reviewBuilder<"message">("message.reply"),
+  "message.forward": reviewBuilder<"message">("message.forward"),
+  "message.archive": reviewBuilder<"message">("message.archive"),
   "draft.create": reviewBuilder<"draft">("draft.create"),
   // The messageDrafts role creates through draft.create and shows the same review.
   "message-draft.create": reviewBuilder<"draft">("draft.create"),
