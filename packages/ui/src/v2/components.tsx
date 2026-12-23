@@ -1546,7 +1546,7 @@ export type ActivityEntry = {
   /** A dot by default. Choose a symbol for different kinds of events, or a face for a person. */
   icon?: string;
   person?: Person;
-  /** Name beside the time in a timeline, otherwise before the sentence. Use null for an automatic event and omit to show no actor. */
+  /** Name before the time in a timeline, otherwise before the sentence. Use null for an automatic event and omit to show no actor. */
   actor?: string | null;
   /** A spoken label for a meaningful symbol, for example a failed operation. */
   iconLabel?: string;
@@ -1595,7 +1595,10 @@ export type DigestProps =
       items?: never;
       /** What happened, newest first. Wide lists put the metadata at the end of the row. */
       activity: readonly ActivityEntry[];
-      /** Connect compact markers and put the actor, time and optional place below the action. Emphasize the object in `text`. */
+      /**
+       * Connect compact markers. The actor, the time and an optional place stand below the sentence, and from 700 px at the
+       * end of its line. Emphasize the object in `text`.
+       */
       timeline?: boolean;
       children?: never;
       /** The name of the list, for assistive technology. */
@@ -1763,7 +1766,7 @@ const DigestEvent = (props: { entry: ActivityEntry; connected?: boolean; timelin
           />
         </Show>
         <div class="k2-row-l2">
-          <Show when={event().detail && (!props.timeline || event().count !== undefined)}>
+          <Show when={event().detail}>
             <span class="k2-event-cue" aria-hidden="true">
               {event().count}
               <Icon name={open() ? "chevron-up" : "chevron-down"} />

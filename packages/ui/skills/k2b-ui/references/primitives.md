@@ -2133,7 +2133,9 @@ screens. Compact buttons keep 28 px.
   under the words of the head over them; add no padding of your own.
   Put the action in `text`, emphasizing the object with
   `<Text weight="strong">`. The line below shows `actor`, localized
-  `time` and `place` ("Kim · 8 min ago · Planning"). Give `at` the ISO
+  `time` and `place` ("Kim · 8 min ago · Planning"). From 700 px of its own
+  width an entry is one line of 42 px: `count` with the arrow, `tag` and the
+  time stand at its end. Every entry with `detail` shows the arrow. Give `at` the ISO
   timestamp. Omit the place if the heading names it. Use `person` with
   the actor's name for a face or `icon: "code", actor: null` for a
   localized automatic event. A plain activity puts the actor first.
@@ -2143,10 +2145,11 @@ screens. Compact buttons keep 28 px.
   `end`. Give each action a distinct accessible name so focus can follow
   it when the event updates. If the action disappears or its link changes,
   focus returns to the disclosure button or the row. For a window of
-  two-line events use `<Digest.Event timeline entry={event} virtual
+  events use `<Digest.Event timeline entry={event} virtual
   connected={hasNextInGroup} />` in `VirtualList` with `lines={2}`.
-  Use `<Loading lines={2} lead="timeline" />` for the first page and
-  `loadingShape={{ lead: "timeline" }}` on the list for later pages.
+  Use `<Loading lines={2} lead="timeline" />` for the first page and always set
+  `loadingShape={{ lead: "timeline" }}` on the list: it draws later pages and lets
+  the list take the height of its events, one line or two.
   For expandable events set `rowHeight="auto"` on the list. It measures each row by key. Escape returns focus to
   the disclosure button in a timeline. Store `open`
   by event ID and update it in `onOpenChange` when rows can unmount.

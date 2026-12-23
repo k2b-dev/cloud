@@ -81,6 +81,10 @@ const timeline = (page: Page) =>
                 }
               : null,
           offset: meta.getBoundingClientRect().top - text.bottom,
+          // the end of the time, or of an action after it, from the list's own end
+          end: digest.getBoundingClientRect().right - row.querySelector(".k2-row-l2")!.getBoundingClientRect().right,
+          cue: row.querySelector(".k2-event-cue")?.textContent,
+          arrow: row.querySelectorAll(".k2-event-cue > .k2-icon").length,
           type: [style.fontSize, style.lineHeight],
           meta: meta.textContent,
           sentence: title.textContent,
@@ -91,9 +95,16 @@ const timeline = (page: Page) =>
 
 for (const width of [260, 300, 320, 390, 480, 1024, 1440])
   for (const dark of [false, true])
-    test(`at ${width}${dark ? " in dark" : ""} the timeline joins faces and symbols and puts the actor below the activity`, async () => {
+    test(`at ${width}${dark ? " in dark" : ""} the timeline joins faces and symbols, two lines in a narrow list and one line in a wide one`, async () => {
       await withPage(width, dark, async (page) => {
         const { joined, plain } = await timeline(page);
+        const wide = width >= 1024;
+        // every entry that opens says so, with or without a number before the arrow
+        expect(joined.map((entry) => [entry.cue, entry.arrow])).toEqual([
+          [undefined, 0],
+          ["", 1],
+          ["4", 1],
+        ]);
         expect(joined.map((entry) => entry.meta)).toEqual([
           "Kim Beispiel · vor 8 Min. · Messe 2026",
           "Automatisch · vor 25 Min.",
@@ -105,12 +116,18 @@ for (const width of [260, 300, 320, 390, 480, 1024, 1440])
           [15, 16],
           [17, 17],
         ]);
-        expect(joined[1]!.height).toBe(52);
+        expect(joined[1]!.height).toBe(wide ? 42 : 52);
         for (const [index, entry] of joined.entries()) {
           // the marker starts on the text edge of its place, as the head over it does
-          expect([entry.edge, entry.gap, entry.right]).toEqual([width < 1024 ? 16 : 20, 9, width < 1024 ? 16 : 20]);
-          expect(entry.type).toEqual(["12px", "16px"]);
-          expect(entry.offset).toBeGreaterThanOrEqual(1);
+          const edge = wide ? 20 : 16;
+          expect([entry.edge, entry.gap, entry.end]).toEqual([edge, 9, edge]);
+          expect(entry.type).toEqual(["12px", wide ? "20px" : "16px"]);
+          // on one line the time stands on the sentence's own line
+          if (wide) expect(entry.offset).toBe(-20);
+          else {
+            expect(entry.right).toBe(edge);
+            expect(entry.offset).toBeGreaterThanOrEqual(1);
+          }
           const next = joined[index + 1];
           if (!next) {
             expect(entry.line).toBeNull();
@@ -257,7 +274,7 @@ for (const width of [320, 1440]) {
     );
   }, 30000);
 
-  test(`at ${width} virtual timeline rows keep the rail, actions and two-line slots across the window`, async () => {
+  test(`at ${width} virtual timeline rows keep the rail, actions and equal slots across the window`, async () => {
     await withPage(
       width,
       width === 320,
@@ -266,7 +283,8 @@ for (const width of [320, 1440]) {
         await feed.getByRole("link", { name: /^Vorgang 1 / }).waitFor();
         const windowState = () =>
           feed.evaluate((list) => {
-            const edge = innerWidth < 1024 ? 16 : 20;
+            const wide = innerWidth >= 1024;
+            const edge = wide ? 20 : 16;
             const rows = [...list.querySelectorAll<HTMLElement>(".k2-virtual-item")];
             const slots = rows.map((item) => {
               const row = item.querySelector(".k2-event")!;
@@ -284,8 +302,8 @@ for (const width of [320, 1440]) {
                 marker.left === box.left + edge &&
                 text.left === marker.right + 9 &&
                 text.height === 20 &&
-                meta.top === text.bottom + 1 &&
-                meta.height === 16 &&
+                box.height === (wide ? 42 : 53) &&
+                (wide ? meta.top === text.top && meta.height === 20 : meta.top === text.bottom + 1 && meta.height === 16) &&
                 (item.hasAttribute("data-last") ? rail.content === "none" : rail.width === "1px" && rail.left === `${edge + 8}px`) &&
                 row.scrollWidth <= row.clientWidth
               );

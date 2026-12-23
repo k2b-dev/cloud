@@ -172,10 +172,7 @@ export const VirtualList = <T,>(incoming: VirtualListProps<T>) => {
     return typeof value === "number" && value > 0 ? value : undefined;
   };
   const automatic = () => props.rowHeight === "auto";
-  const height = () =>
-    (automatic() ? undefined : measuredHeight()) ??
-    rowHeight() ??
-    (props.lines === 3 ? 73 : props.lines === 2 ? 53 : props.marked ? 44 : 40);
+  const height = () => measuredHeight() ?? rowHeight() ?? (props.lines === 3 ? 73 : props.lines === 2 ? 53 : props.marked ? 44 : 40);
   let root: HTMLDivElement | undefined;
   let end: HTMLDivElement | undefined;
   const left = useRowFocusLeft();
@@ -217,10 +214,13 @@ export const VirtualList = <T,>(incoming: VirtualListProps<T>) => {
     () => places().position,
   );
   const measure = () => {
-    if (automatic()) return sizes.measure();
-    const sample = root?.querySelector<HTMLElement>(".k2-virtual-item:not([data-group])");
+    // an event's own line is its closed height, also while its detail is open; other rows that unfold keep the height of `lines`
+    const sample = root?.querySelector<HTMLElement>(
+      automatic() ? ":scope > .k2-virtual-item > .k2-event > .k2-row" : ".k2-virtual-item:not([data-group])",
+    );
     const measured = sample?.getBoundingClientRect().height;
     if (measured) setMeasuredHeight(measured);
+    if (automatic()) return sizes.measure();
   };
   const windowed = useVirtualRows({
     count: () => entries().length,
@@ -373,6 +373,7 @@ export const VirtualList = <T,>(incoming: VirtualListProps<T>) => {
       data-marked={props.marked ? "" : undefined}
       data-grouped={props.group ? "" : undefined}
       data-row-height={automatic() ? "auto" : rowHeight() ? "" : undefined}
+      data-timeline={props.loadingShape?.lead === "timeline" ? "" : undefined}
       style={rowHeight() ? { "--k2-virtual-row": `${rowHeight()}px` } : undefined}
       role="list"
       aria-label={props.label}

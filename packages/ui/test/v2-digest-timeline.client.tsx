@@ -69,6 +69,7 @@ const Stream = () => {
       rowKey={(id) => id}
       lines={2}
       rowHeight={expand ? "auto" : undefined}
+      loadingShape={{ lead: "timeline" }}
       row={(id, index) => (
         <Digest.Event
           virtual

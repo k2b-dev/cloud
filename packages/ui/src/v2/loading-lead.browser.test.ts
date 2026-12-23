@@ -20,7 +20,7 @@ afterAll(async () => {
 });
 
 for (const width of [1440, 390])
-  test(`${width}: the first and next page of a timeline reserve the same marker and both text lines as a virtual event`, async () => {
+  test(`${width}: the first and next page of a timeline reserve the same marker, words and time as a virtual event`, async () => {
     const page = await browser.newPage({ viewport: { width, height: 900 }, hasTouch: width === 390 });
     try {
       const lead = "timeline";
@@ -73,10 +73,10 @@ for (const width of [1440, 390])
       );
       if (!event) throw new Error("Missing reference event");
       const { geometry } = event;
-      expect(geometry.height).toBe(53);
+      expect(geometry.height).toBe(width === 390 ? 53 : 42);
       // the marker stands on the text edge of the pane, the words 9 px after it
       const edge = width === 390 ? 16 : 20;
-      expect(geometry.marker).toEqual([edge, 8.5, 17, 17]);
+      expect(geometry.marker).toEqual([edge, width === 390 ? 8.5 : 12.5, 17, 17]);
       expect(geometry.title[0]).toBe(edge + 26);
       // Three at the tail, two on a first page, then two groups of one and two. The rail stops at each boundary.
       const rails = [true, true, false, true, false, false, true, false];

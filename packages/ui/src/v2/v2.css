@@ -12731,7 +12731,7 @@
   text-overflow: ellipsis;
 }
 
-/* A timeline has the same first line at every width, including in a two-line virtual slot.
+/* A timeline takes two lines in a narrow place and one line from 700 px of its own width (below), also in a virtual list.
    The rail runs from the centre of one marker to the next, behind their solid backings.
    Its icons stand on the text edge of what holds it, under the head's words: a v2 part gives the edge (a pane, a Section,
    a dialog's body, a virtual list), an app's own markup has the edge as its own padding. */
@@ -12740,6 +12740,13 @@
   --k2-event-mark: 17px;
   --k2-event-gap: 9px;
   --k2-event-pad: 7px;
+  /* the height of an entry on one line */
+  --k2-event-slot: 42px;
+}
+@media (any-pointer: coarse) {
+  .k2-ui .k2-event[data-timeline] {
+    --k2-event-slot: 44px;
+  }
 }
 .k2-ui
   :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-group-body, .k2-board-body, .k2-pane, .k2-canvas, .k2-disc-body, .k2-dialog-body, .k2-dialog-body > :where(form), .k2-pop-body)
@@ -12749,8 +12756,16 @@
 .k2-ui .k2-virtual-end .k2-event[data-timeline] {
   --k2-event-edge: var(--k2-edge);
 }
-/* The first page has no VirtualList yet. Reserve its two-line slot even for the last placeholder. */
-.k2-ui .k2-loading .k2-event[data-timeline] {
+/* The entry decides its height by its own width, so a virtual list takes it instead of giving a slot (it measures the
+   first one). The first page has no VirtualList yet: a placeholder reserves the same height, also the last one. */
+.k2-ui .k2-virtual[data-timeline] > .k2-virtual-item:not([data-group]) {
+  height: auto;
+  min-height: 0;
+}
+.k2-ui .k2-event[data-timeline]:is(.k2-loading *, .k2-virtual[data-timeline] *) {
+  height: auto;
+}
+.k2-ui .k2-event[data-timeline]:is(.k2-loading *, .k2-virtual[data-timeline] *) > .k2-row[data-activity][data-lead] {
   height: var(--k2-virtual-row, calc(var(--k2-h-row2) + 1px));
 }
 .k2-ui .k2-event[data-timeline]::before {
@@ -12789,6 +12804,10 @@
   height: 16px;
   font-size: 15px;
 }
+/* the newest entry of a list carries the app's colour, as its dot does */
+.k2-ui .k2-digest > .k2-event[data-timeline]:first-child > .k2-row > .k2-row-lead > .k2-icon:not([data-tone]) {
+  color: var(--k2-app-ink, var(--k2-blue));
+}
 .k2-ui .k2-event[data-timeline] > .k2-row > .k2-row-l1 strong {
   font-weight: 600;
 }
@@ -12800,6 +12819,46 @@
 }
 .k2-ui .k2-event[data-timeline] > .k2-row > .k2-row-l2 > .k2-event-time {
   order: -1;
+}
+/* From 700 px an entry is one line of 42 px: the sentence, and at the end how much it holds, where it came from and the
+   time, which ends on the right edge of the list. */
+@container k2-event (min-width: 700px) {
+  .k2-ui .k2-event[data-timeline]::before {
+    top: calc(var(--k2-event-slot) / 2);
+    bottom: calc(var(--k2-event-slot) / -2);
+  }
+  .k2-ui .k2-event[data-timeline] > .k2-row[data-activity] {
+    grid-template-areas: "lead l1 l2";
+    grid-template-columns: var(--k2-event-mark) minmax(0, 1fr) fit-content(50%);
+    grid-template-rows: auto;
+    padding-block: calc((var(--k2-event-slot) - 20px) / 2);
+    min-height: var(--k2-event-slot);
+  }
+  .k2-ui .k2-event[data-timeline]:is(.k2-loading *, .k2-virtual[data-timeline] *) > .k2-row[data-activity][data-lead] {
+    height: auto;
+    min-height: var(--k2-event-slot);
+  }
+  .k2-ui .k2-event[data-timeline] > .k2-row > .k2-row-l2 {
+    justify-content: flex-end;
+    gap: 4px 14px;
+    padding-inline-start: 9px;
+    line-height: 20px;
+  }
+  .k2-ui .k2-event[data-timeline] > .k2-row > .k2-row-l2 > .k2-event-time {
+    order: 0;
+    min-width: 42px;
+    text-align: end;
+  }
+  /* a chip of 24 px and a button stand in the line and do not grow it */
+  .k2-ui .k2-event[data-timeline] > .k2-row > .k2-row-l2 > :not(.k2-event-cue, .k2-event-time) {
+    margin-block: -2px;
+  }
+  .k2-ui .k2-event[data-timeline] > .k2-row > .k2-row-l2 > .k2-event-end {
+    margin-block: -8px;
+  }
+  .k2-ui .k2-loading .k2-event[data-timeline] > .k2-row > .k2-row-l2 > .k2-skel {
+    width: 42px;
+  }
 }
 .k2-ui .k2-event[data-timeline] > .k2-event-detail {
   /* A single line keeps the 30px detail slot. Wrapped text uses the same rhythm as the metadata. */
