@@ -5198,10 +5198,12 @@
   border-top: 0;
 }
 /* a day of a history is the first entry of its own list: it keeps its air, and has 8 px more at the top of the page */
-.k2-ui .k2-digest > .k2-list-group:nth-child(1 of :not(.k2-hidden-text)) {
+.k2-ui .k2-list.k2-digest > .k2-list-group:first-child,
+.k2-ui .k2-list.k2-digest > .k2-hidden-text:first-child + .k2-list-group {
   padding-top: 16px;
 }
-.k2-ui .k2-digest:first-child > .k2-list-group:nth-child(1 of :not(.k2-hidden-text)) {
+.k2-ui .k2-list.k2-digest:first-child > .k2-list-group:first-child,
+.k2-ui .k2-list.k2-digest:first-child > .k2-hidden-text:first-child + .k2-list-group {
   padding-top: 24px;
 }
 /* The head stands one pixel up, over the quiet line of the row before it, on its own surface, so only its clear line
@@ -12780,7 +12782,8 @@
   background: var(--k2-grip);
 }
 .k2-ui .k2-event[data-current] > .k2-row .k2-event-dot,
-.k2-ui .k2-event:is(:first-child, .k2-list-group + *) > .k2-row .k2-event-dot {
+.k2-ui .k2-event:first-child > .k2-row .k2-event-dot,
+.k2-ui .k2-list-group + .k2-event > .k2-row .k2-event-dot {
   background: var(--k2-app-ink, var(--k2-blue));
 }
 .k2-ui .k2-event > .k2-row > .k2-row-l1 {
@@ -13011,10 +13014,12 @@
   height: auto;
   min-height: 0;
 }
-.k2-ui .k2-event[data-timeline][data-virtual-event]:is(.k2-loading *, .k2-virtual[data-timeline] *) {
+.k2-ui .k2-loading .k2-event[data-timeline][data-virtual-event],
+.k2-ui .k2-virtual[data-timeline] .k2-event[data-timeline][data-virtual-event] {
   height: auto;
 }
-.k2-ui .k2-event[data-timeline][data-virtual-event]:is(.k2-loading *, .k2-virtual[data-timeline] *) > .k2-row[data-activity][data-lead] {
+.k2-ui .k2-loading .k2-event[data-timeline][data-virtual-event] > .k2-row[data-activity][data-lead],
+.k2-ui .k2-virtual[data-timeline] .k2-event[data-timeline][data-virtual-event] > .k2-row[data-activity][data-lead] {
   height: var(--k2-virtual-row, calc(var(--k2-h-row2) + 1px));
 }
 .k2-ui .k2-event[data-timeline]::before {
@@ -13054,14 +13059,18 @@
   font-size: 15px;
 }
 /* the newest entry of a list, and of each group of a virtual one, carries the app's colour, as its dot does; an entry in
-   an open detail is not the newest */
-.k2-ui .k2-event[data-timeline]:is(:first-child, .k2-list-group + *):not(.k2-virtual *, .k2-event-detail *) > .k2-row > .k2-row-lead > .k2-icon:not([data-tone]),
-.k2-ui
-  .k2-virtual-item:is([data-virtual-index="0"], .k2-virtual-item[data-group] + *)
-  > .k2-event[data-timeline]
-  > .k2-row
-  > .k2-row-lead
-  > .k2-icon:not([data-tone]) {
+   an open detail is not the newest. A `*` inside `:is()` or `:not()` here would restyle every element of the page at
+   every change of its DOM, so the places that take the colour back do it through a variable. */
+.k2-ui .k2-virtual,
+.k2-ui .k2-event-detail {
+  --k2-event-newest: var(--k2-subtle);
+}
+.k2-ui .k2-event[data-timeline]:first-child > .k2-row > .k2-row-lead > .k2-icon:not([data-tone]),
+.k2-ui .k2-list-group + .k2-event[data-timeline] > .k2-row > .k2-row-lead > .k2-icon:not([data-tone]) {
+  color: var(--k2-event-newest, var(--k2-app-ink, var(--k2-blue)));
+}
+.k2-ui .k2-virtual-item[data-virtual-index="0"] > .k2-event[data-timeline] > .k2-row > .k2-row-lead > .k2-icon:not([data-tone]),
+.k2-ui .k2-virtual-item[data-group] + .k2-virtual-item > .k2-event[data-timeline] > .k2-row > .k2-row-lead > .k2-icon:not([data-tone]) {
   color: var(--k2-app-ink, var(--k2-blue));
 }
 .k2-ui .k2-event[data-timeline] > .k2-row > .k2-row-l1 strong {
@@ -13127,7 +13136,8 @@
     padding-block: calc((var(--k2-event-slot) - 20px) / 2);
     min-height: var(--k2-event-slot);
   }
-  .k2-ui .k2-event[data-timeline][data-virtual-event]:is(.k2-loading *, .k2-virtual[data-timeline] *) > .k2-row[data-activity][data-lead] {
+  .k2-ui .k2-loading .k2-event[data-timeline][data-virtual-event] > .k2-row[data-activity][data-lead],
+  .k2-ui .k2-virtual[data-timeline] .k2-event[data-timeline][data-virtual-event] > .k2-row[data-activity][data-lead] {
     height: var(--k2-event-slot);
   }
   .k2-ui .k2-event[data-timeline] > .k2-row > .k2-row-l2 {
