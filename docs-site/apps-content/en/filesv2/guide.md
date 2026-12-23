@@ -41,7 +41,9 @@ file and use **Try again**; see [upload recovery](#recover-an-interrupted-upload
 The sidebar is the same on every page of Files. It leads to **Recent**,
 **Favorites**, **Shares** and **Activity**, to every storage location, and to
 the **Trash** at its foot. Folders with a star stand below the storage
-locations under **Quick access**.
+locations under **Quick access**. Drag the edge of the sidebar to the left, or
+press Enter on it, to show only its icons. Files keeps your choice for the next
+page.
 
 Click a folder in the list or the grid to open it. The arrow and folder name
 before the title lead up one level. Search results hide this button. Backspace
@@ -49,6 +51,7 @@ in the listing and Alt+↑ also go up, including in search results.
 
 A file opens its details. Each list row has an info button. Drag the divider
 or use the arrow keys on it to adjust the width of the docked details panel.
+A cookie keeps this width.
 The grid gives every preview the same space. Photos appear square, document
 pages keep their proportions and Markdown files use the Markdown symbol.
 **List**, **Grid** and the tile size are remembered
@@ -106,8 +109,10 @@ opens it. A folder selected with its child is processed once.
 A batch reports each item's result. Successful changes remain if another item
 fails; retry only failed items. A batch is not an all-or-nothing transaction.
 The star in the details of a file or folder adds or removes a favorite. The
-sidebar shows up to 12 favorite folders under **Quick access**; the menu of an
-entry removes it there. Recent checks current access and existence before
+sidebar shows your first 12 favorite folders by name under **Quick access**.
+Choose **Remove from favorites** in the menu of an entry there to take its star
+away. A folder also loses its star when it is renamed, moved, or deleted.
+Recent checks current access and existence before
 showing favorites and recent files.
 
 Recent groups your latest actions by day in your time zone. **New from others**
