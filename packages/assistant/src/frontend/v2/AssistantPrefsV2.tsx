@@ -211,12 +211,6 @@ export default function AssistantPrefsV2(props: {
   const modelLabel = (selection: AiModelRequest | null) =>
     !selection ? v2().prefsModelDefault : "class" in selection ? aiModelClassLabel(locale(), selection.class) : v2().prefsModelOwn;
   const [suggest, setSuggest] = createSignal<boolean>();
-  const addMemory = () => (
-    <button type="button" class="gs-btn" disabled={memory.busy()} onClick={() => void memory.addMemory()}>
-      <i class="ti ti-plus" aria-hidden="true" />
-      {v2().prefsAdd}
-    </button>
-  );
   const notify = useToast();
   // A Skill to import, from its file: it fills the editor of a new Skill once.
   let imported: AiSkillImport | undefined;
@@ -431,7 +425,10 @@ export default function AssistantPrefsV2(props: {
                                     value={memory.query()}
                                     onInput={memory.setQuery}
                                   />
-                                  {addMemory()}
+                                  <button type="button" class="gs-btn" disabled={memory.busy()} onClick={() => void memory.addMemory()}>
+                                    <i class="ti ti-plus" aria-hidden="true" />
+                                    {v2().prefsAdd}
+                                  </button>
                                 </div>
                               </Show>
                               <Show
@@ -502,7 +499,12 @@ export default function AssistantPrefsV2(props: {
                                 )}
                               </Show>
                               <Show when={!memory.searchable()}>
-                                <div>{addMemory()}</div>
+                                <div>
+                                  <button type="button" class="gs-btn" disabled={memory.busy()} onClick={() => void memory.addMemory()}>
+                                    <i class="ti ti-plus" aria-hidden="true" />
+                                    {v2().prefsAdd}
+                                  </button>
+                                </div>
                               </Show>
                             </div>
                           </section>
