@@ -565,8 +565,9 @@ export default function MailMessageCard(props: {
                     <Placeholder variant="inline" description={messages().noBody} />
                   ) : (
                     // Every pending state has a motif or the turning icon and one sentence with its action, in the middle of
-                    // a reserved height, so switching between them moves nothing below the body.
-                    <div class="flex min-h-52 flex-col justify-center" data-mail-body-state>
+                    // a reserved height (its tallest, a sentence of several lines), so switching between them moves nothing
+                    // below the body.
+                    <div class="flex min-h-60 flex-col justify-center" data-mail-body-state>
                       {props.message.hydrationStatus === "failed" ? (
                         <Placeholder
                           state="error"
