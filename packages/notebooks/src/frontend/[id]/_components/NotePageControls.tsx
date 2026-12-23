@@ -15,9 +15,10 @@ import {
   NOTE_ACTION_EVENT,
   type NoteActionEventDetail,
   PRESENCE_EVENT,
+  SYNC_STATE_REQUEST_EVENT,
 } from "./detail/events";
 import { PageFaces } from "./NotePageFaces";
-import NoteViewMenu from "./NoteViewMenu";
+import NoteViewMenu, { printEntry } from "./NoteViewMenu";
 import { useCopyNoteLink } from "./note-link";
 
 /** The note's open comments and how to open them; only the editor knows them. */
@@ -28,6 +29,8 @@ export type NotePageProps = {
   noteId: () => string;
   mode: "edit" | "read";
   canEdit: boolean;
+  /** The right to write, also while the note is locked: the server opens the version history only with it. */
+  canWrite: boolean;
   /** The reader's own id: the bar shows the other people here. */
   me: string;
   hasDetails: boolean;
@@ -73,7 +76,12 @@ export function NotePagePill(props: NotePageProps) {
     const onPresence = (event: Event) => setPeople((event as CustomEvent<NotebookPresenceParticipant[]>).detail ?? []);
     window.addEventListener(DETAIL_PANEL_STATE_EVENT, onState);
     window.addEventListener(PRESENCE_EVENT, onPresence);
+    // The editor draws this half anew when it takes over and when its sync stops or runs again, and the people here and
+    // the text's mode were told before: it asks for them once its "⋯" listens too, which mounts after this.
+    let mounted = true;
+    queueMicrotask(() => mounted && window.dispatchEvent(new CustomEvent(SYNC_STATE_REQUEST_EVENT)));
     onCleanup(() => {
+      mounted = false;
       window.removeEventListener(DETAIL_PANEL_STATE_EVENT, onState);
       window.removeEventListener(PRESENCE_EVENT, onPresence);
     });
@@ -99,8 +107,8 @@ export function NotePagePill(props: NotePageProps) {
         : []),
       { label: t().copyNoteLink, icon: "link", onClick: () => copyNoteLink(props.notebookId, props.noteId()) },
       ...(props.hasDetails ? [{ label: t().copyAsText, icon: "copy", onClick: () => askDetails("copy") }] : []),
-      // the menu closes first; the note prints its own copy (editor/note-print-copy.ts)
-      { label: t().print, icon: "printer", onClick: () => void setTimeout(() => window.print()) },
+      // the note prints its own copy (editor/note-print-copy.ts)
+      printEntry(t().print),
       ...(props.hasDetails
         ? [
             {
@@ -124,6 +132,8 @@ export function NotePagePill(props: NotePageProps) {
           type="button"
           class="nb-edit"
           aria-pressed={writing() ? "true" : "false"}
+          // the name stays while the word is left out in a narrow bar; the title says what a press does now
+          aria-label={t().openAsEdit}
           title={writing() ? t().stopEditing : t().openAsEdit}
           onClick={toggleEdit}
         >
@@ -160,7 +170,7 @@ export function NotePagePill(props: NotePageProps) {
         fullWidth={props.fullWidth}
         initialRich={props.initialRich}
         compact
-        versionsHref={buildVersionsUrl(props.notebookId, props.noteId())}
+        versionsHref={props.canWrite ? buildVersionsUrl(props.notebookId, props.noteId()) : undefined}
         look={writing() && props.canEdit ? props.look : undefined}
         comments={props.comments}
         actions={actions}

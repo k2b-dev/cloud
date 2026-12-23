@@ -54,8 +54,10 @@ export function followNoteLinks(root: HTMLElement, id: string, locale: string) {
   let active: HTMLElement | undefined;
   let card: ReturnType<typeof notePreview> | undefined;
   let delay: ReturnType<typeof setTimeout> | undefined;
+  let frame = 0;
   const close = () => {
     clearTimeout(delay);
+    cancelAnimationFrame(frame);
     card?.destroy();
     card?.dom.remove();
     card = undefined;
@@ -79,7 +81,10 @@ export function followNoteLinks(root: HTMLElement, id: string, locale: string) {
     const match = /^\/app\/notebooks\/([^/]+)\/notes\/([A-Za-z0-9]{6})$/.exec(url.pathname);
     if (url.origin !== location.origin || !match || match[1] !== id) return;
     active = link;
-    display({ noteId: match[2]!, anchor: url.hash.slice(1) }, link.getBoundingClientRect());
+    const open = () => display({ noteId: match[2]!, anchor: url.hash.slice(1) }, link.getBoundingClientRect());
+    // The browser scrolls a link into view as it takes the focus, and reports that before the next frame.
+    if (event.type === "focusin") frame = requestAnimationFrame(open);
+    else open();
   };
   const display = (target: Target, box: { top: number; left: number; bottom: number }) => {
     card = notePreview(id, target, locale);
@@ -105,7 +110,7 @@ export function followNoteLinks(root: HTMLElement, id: string, locale: string) {
   document.addEventListener("keydown", key, { signal });
   document.addEventListener("pointerdown", close, { signal });
   window.addEventListener("resize", close, { signal });
-  window.addEventListener("scroll", close, { signal, capture: true });
+  window.addEventListener("scroll", () => card && close(), { signal, capture: true });
   return {
     display,
     close,

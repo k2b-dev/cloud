@@ -5,7 +5,7 @@ import { withPresentationMode } from "../../../../lib/presentation-url";
 import { buildVersionsUrl } from "../../../params";
 import { notebookWorkspaceMessages } from "../../messages";
 import { commentMessages } from "../comments/messages";
-import NoteViewMenu from "../NoteViewMenu";
+import NoteViewMenu, { printEntry } from "../NoteViewMenu";
 import { useCopyNoteLink } from "../note-link";
 import { commentsHref } from "./book-comments";
 import { BOOK_SNAPSHOT_EVENT, type BookInitial, type BookMetadata, requestBookState } from "./book-state";
@@ -22,9 +22,10 @@ export type BookBarProps = {
 /**
  * Book's bar over the bottom of the page (cloud-dev/notebooks-lesen v3, variant C): "Zur Notiz" back to where the note
  * is written, the note's open comments with their number, and "⋯" with the view options, the version history and the
- * note's link. Book is where a note is read, so a person who may not write it has no way back: they are already where
- * they read. Book has no head row; who changed the note last stands under its title. The reader moves between notes
- * without a new page, so the bar follows each note's snapshot.
+ * note's link. Book is where a note is read, so a person who may not write it has no way back and no version history,
+ * which the server opens only for writers: they are already where they read. Book has no head row; who changed the note
+ * last stands under its title. The reader moves between notes without a new page, so the bar follows each note's
+ * snapshot.
  */
 export default function BookBar(props: BookBarProps) {
   const locale = useLocale();
@@ -52,8 +53,7 @@ export default function BookBar(props: BookBarProps) {
     const noteId = shown().selectedNoteId;
     return [
       ...(noteId ? [{ label: t().copyNoteLink, icon: "link", onClick: () => copyNoteLink(props.notebookId, noteId) }] : []),
-      // the menu closes first, so the page prints without it
-      { label: t().print, icon: "printer", onClick: () => void setTimeout(() => window.print()) },
+      printEntry(t().print),
     ];
   };
   return (
@@ -78,7 +78,9 @@ export default function BookBar(props: BookBarProps) {
           fullWidth={props.fullWidth}
           initialRich
           compact
-          versionsHref={shown().selectedNoteId ? buildVersionsUrl(props.notebookId, shown().selectedNoteId!) : undefined}
+          versionsHref={
+            shown().canWrite && shown().selectedNoteId ? buildVersionsUrl(props.notebookId, shown().selectedNoteId!) : undefined
+          }
           actions={actions}
           host={() => document.querySelector(".notebook-book-document")}
         />

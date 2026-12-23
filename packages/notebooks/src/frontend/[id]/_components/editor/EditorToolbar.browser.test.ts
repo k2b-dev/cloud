@@ -354,8 +354,8 @@ for (const [app, theme] of [
   });
 
 // The note's pill is 44 px with its controls centred in it, on the phone too while the note has focus. The bar of a stopped sync
-// that replaces it keeps the same space around its controls on every side (@k2b/ui `--k2b-pill-control` and
-// `--k2b-pill-inset`); the PdfViewer bar has the same 38 px (packages/ui pdf-viewer.browser.test.ts).
+// that takes the writing tools' place is as high and keeps the same space around its controls on every side (@k2b/ui
+// `--k2b-pill-control` and `--k2b-pill-inset`).
 for (const [name, device] of Object.entries(devices))
   test(`every pill keeps the same space around its controls on every side (${name})`, async () => {
     const page = await open(device);
@@ -403,7 +403,7 @@ for (const [name, device] of Object.entries(devices))
       const check = (pills: Awaited<ReturnType<typeof measure>>) => {
         expect(pills.length).toBeGreaterThan(0);
         for (const pill of pills) {
-          expect(pill.height).toBe(38);
+          expect(pill.height).toBe(44);
           const inset = pill.tops[0]!;
           for (const value of [...pill.tops, ...pill.bottoms, pill.start ?? inset, pill.end ?? inset])
             expect(Math.abs(value - inset)).toBeLessThanOrEqual(0.5);
@@ -1154,7 +1154,7 @@ describe.each(Object.entries(devices))("sync ended toolbar layout (%s)", (_name,
                 .filter((button) => button.getClientRects().length > 0 && !button.closest('[data-overflow="hidden"]'))
                 .every((button) => {
                   const control = button.getBoundingClientRect();
-                  return control.width >= 24 && control.height === 24;
+                  return control.width >= 32 && control.height === 32;
                 }),
               // The save state is never cut: it shows whole, and only the reason after it may drop.
               stateWhole: (() => {
@@ -1211,6 +1211,54 @@ describe.each(Object.entries(devices))("sync ended toolbar layout (%s)", (_name,
     }
   }, 30_000);
 });
+
+// A stopped sync takes the writing tools, never the page: Bearbeiten, Buch, Details and "⋯" stay, beside the statement
+// where both fit and below it, in the place they had, where they do not (also while the statement's button has the
+// focus). Both bars are as high as the note's own and as far from its bottom edge.
+for (const [name, device, shell] of [
+  ["desktop", { viewport: { width: 1440, height: 800 } }, true],
+  ["phone", devices.phone!, false],
+] as const)
+  test(`a stopped sync keeps the page half of the bar in reach (${name})`, async () => {
+    const page = await open(device, { shell, page: true, locale: "de" });
+    try {
+      await load(page, fullNote);
+      await page.evaluate(async () => {
+        window.toolbarHarness.endSync("RESYNC_REQUIRED", true, true);
+        await window.toolbarHarness.settle();
+      });
+      await page.locator("[data-sync-ended] .nb-pill").waitFor();
+      const geometry = await page.evaluate(() => {
+        const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
+        const frame = box(".notebook-editor-frame");
+        const statement = box("[data-sync-ended] .k2b-toolbar");
+        const half = box("[data-sync-ended] .nb-pill");
+        return {
+          heights: [statement.height, half.height],
+          below: [frame.bottom - statement.bottom, frame.bottom - half.bottom].map(Math.round),
+          beside: statement.right < half.left,
+          centred: Math.abs(half.left - frame.left - (frame.right - half.right)) <= 1,
+          statementFocused: !!document.activeElement?.closest("[data-sync-ended] .k2b-toolbar"),
+        };
+      });
+      expect(geometry).toEqual(
+        name === "desktop"
+          ? { heights: [44, 44], below: [20, 20], beside: true, centred: false, statementFocused: true }
+          : { heights: [44, 44], below: [80, 28], beside: false, centred: true, statementFocused: true },
+      );
+      const half = page.locator("[data-sync-ended] .nb-pill");
+      for (const control of [".nb-edit", ".nb-book-link", ".nb-det", 'button[aria-label="Weitere Aktionen"]'])
+        expect([control, await half.locator(control).isVisible()]).toEqual([control, true]);
+      if (name === "phone") return;
+      // "⋯" works there too, with the browser's own keys beside Drucken
+      await half.locator('button[aria-label="Weitere Aktionen"]').click();
+      const print = page.getByRole("menuitem", { name: /^Drucken/ });
+      await print.waitFor();
+      expect(await print.textContent()).toMatch(/Drucken.*P/);
+    } finally {
+      await page.context().close();
+    }
+  }, 30_000);
 
 // Each icon a tool in the pill shows has one size, 16 px as the mockup draws it (cloud-dev/notebooks-editor-pill v1),
 // the comments among them (an icon with its own size class once read smaller than its neighbours).

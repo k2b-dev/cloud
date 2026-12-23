@@ -30,7 +30,7 @@ import { clipboard, files } from "@k2b/stdlib/browser";
 import { query } from "@k2b/stdlib/solid";
 import { prompts, ScrollArea, TextInput, toast, useLocale } from "@k2b/ui";
 import { TextEditor } from "@k2b/ui/text-editor";
-import { type Accessor, createEffect, createSignal, type JSX, on, onCleanup, onMount, Show } from "solid-js";
+import { type Accessor, createEffect, createMemo, createSignal, type JSX, on, onCleanup, onMount, Show } from "solid-js";
 import { yCollab, ySyncAnnotation } from "y-codemirror.next";
 import { Awareness } from "y-protocols/awareness";
 import * as Y from "yjs";
@@ -178,6 +178,8 @@ type EditorInstanceProps = {
   lookHead?: () => JSX.Element;
   /** Who changed the note last and when: the quiet line under its title (title-meta.ts). */
   lastChange?: LastChange | null;
+  /** The same for a note while it is open, once the details know it: it follows each save (detail/NoteDetails.tsx). */
+  liveChange?: (noteId: string) => LastChange | undefined;
   /** The server's time and the reader's time zone for that line, as in the preview. */
   now?: string;
   timeZone?: string;
@@ -605,6 +607,13 @@ function EditorInstance(
     view: editorView,
   });
   addExtension(comments.extension);
+  /** What the page half of the bar needs, beside the writing tools and beside the bar of a stopped sync. */
+  const pageComments: NoteComments = {
+    get open() {
+      return comments.openCount();
+    },
+    onOpen: comments.ui.requestList,
+  };
   let commentsHost: HTMLDivElement | undefined;
   const [commentsExtent, setCommentsExtent] = createSignal(0);
   // With the detail panel open, comments show as dots beside the lines (the server renders the first state).
@@ -861,15 +870,16 @@ function EditorInstance(
   });
 
   addExtension(editor.noteScroller);
-  // the title's type and the quiet line under it in the formatted text, as the preview and Book draw them
-  const titleLine = titleLineExtension(
-    titleMetaHtml(props.lastChange, {
+  // the title's type and the quiet line under it in the formatted text, as the preview and Book draw them; the line has
+  // one height, so a newer change takes its place without moving the text
+  const titleMeta = createMemo(() =>
+    titleMetaHtml(props.liveChange?.(props.noteId) ?? props.lastChange, {
       now: props.now ?? new Date().toISOString(),
       timeZone: props.timeZone ?? "UTC",
       locale: locale(),
     }),
   );
-  addExtension(() => (richMode() ? titleLine : []));
+  addExtension(() => (richMode() ? titleLineExtension(titleMeta()) : []));
 
   // Markdown shows formula results beside the raw table cells; the formatted grid renders them in the cells.
   addExtension(() => (richMode() ? [] : [lineNumbers(), notebookSourceFormulasExtension({ locale })]));
@@ -1245,19 +1255,23 @@ function EditorInstance(
     printCopy?.changed();
   });
 
-  const onCopy = () => {
+  // each takes the request, so the details do not answer it with the saved text
+  const onCopy = (event: Event) => {
+    event.preventDefault();
     void clipboard.copy(exportContent()).then(
       () => toast.success(t().contentCopied, { title: t().copiedTitle }),
       () => toast.error(t().contentCopyFailed, { title: t().copyFailedTitle }),
     );
   };
 
-  const onDownload = () => {
+  const onDownload = (event: Event) => {
+    event.preventDefault();
     const filename = `${deriveNoteTitle(currentText())}.md`;
     files.downloadFileFromContent(exportContent(), filename, "text/markdown");
   };
 
   const onPdf = (event: Event) => {
+    event.preventDefault();
     const detail = (event as CustomEvent<EditorPdfEventDetail>).detail;
     if (typeof detail?.open === "function") detail.open(exportContent());
   };
@@ -1771,12 +1785,7 @@ function EditorInstance(
                 }}
                 comments={{ open: comments.openCount(), onOpen: comments.ui.requestList, start: comments.startFromSelection }}
                 dictation={props.liveDictation ? liveDictationSource : undefined}
-                page={props.pagePill?.({
-                  get open() {
-                    return comments.openCount();
-                  },
-                  onOpen: comments.ui.requestList,
-                })}
+                page={props.pagePill?.(pageComments)}
               />
             </Show>
           }
@@ -1785,6 +1794,8 @@ function EditorInstance(
             <SyncEndedBar
               ended={ended()}
               sync={syncEnded}
+              // a note that is only shown keeps the workspace's own bar below this one (NoteWorkspace)
+              page={props.readOnly ? undefined : props.pagePill?.(pageComments)}
               markdown={() => (collabActive() ? provider?.recoveryInput().text : undefined) ?? currentText()}
               noteHref={() => window.location.pathname + window.location.search}
               recovery={

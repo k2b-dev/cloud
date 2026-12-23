@@ -352,7 +352,7 @@
       :has(.nb-pill[data-holding]),
       :has(.nb-pill [aria-expanded="true"]:not(.nb-pill-page *))
     ):not(:has(.nb-pill-page:focus-within, .nb-pill-page [aria-expanded="true"]))
-    .nb-pill.k2b-pill {
+    .nb-pill.nb-with-tools.k2b-pill {
     max-width: calc(100% - 12px);
     top: -12px;
     margin: -44px 6px 0;
@@ -363,7 +363,7 @@
       :has(.nb-pill[data-holding]),
       :has(.nb-pill [aria-expanded="true"]:not(.nb-pill-page *))
     ):not(:has(.nb-pill-page:focus-within, .nb-pill-page [aria-expanded="true"]))
-    .nb-pill
+    .nb-pill.nb-with-tools
     > :is(.nb-pill-page, .nb-sep) {
     display: none;
   }
@@ -443,6 +443,12 @@
   font: 600 9px/1 var(--k2-font);
   color: #fff;
 }
+/* On paper the note stands alone, in the note's print and in Book's. */
+@media print {
+  :is(.nb-title-meta-block, .nb-title-meta) {
+    display: none;
+  }
+}
 @container k2b-app-area (max-width: 600px) {
   .nb-note :is(.cm-line, .notebook-note-preview__line).nb-title-line {
     font-size: calc(26px / 1.875);
@@ -453,17 +459,68 @@
   }
 }
 
-/* ── the bar of a stopped sync (sync-ended.tsx), which takes the pills' place ── */
-/* It floats as the pills it replaces do (@k2b/ui `k2-floatbar k2-floatbar-plain`): the page's surface with its words,
+/* ── the bar of a stopped sync (sync-ended.tsx), which takes the writing tools' place ── */
+/* The note is still left, read as Book and shown its details, so the page half stands beside it: two bars as high as
+   the note's own at its distance from the bottom edge. A note too narrow for both has the statement above the page half,
+   which then keeps its place in the middle. The row takes no room, as in app.css. */
+.k2b-ui .nb-note .notebooks-editor-toolbar[data-sync-ended] {
+  --k2b-pill-control: 32px;
+  --k2b-pill-inset: 5px;
+  --nb-stop-below: 20px;
+  --nb-stop-bars: var(--notebook-pill-height);
+  height: calc(var(--nb-stop-bars) + var(--nb-stop-below));
+  margin-top: calc(-1 * (var(--nb-stop-bars) + var(--nb-stop-below)));
+  padding: 0 16px var(--nb-stop-below);
+}
+/* A note that is only shown keeps its own bar in that place (NoteWorkspace), and the statement stands above it. */
+.k2b-ui .nb-note .notebooks-editor-toolbar[data-sync-ended]:not(:has(> .nb-pill)) {
+  --nb-stop-below: calc(20px + var(--notebook-pill-height) + 8px);
+}
+.k2b-ui .nb-note .notebooks-editor-toolbar[data-sync-ended] > .nb-pill.k2b-pill {
+  top: 0;
+  max-width: 100%;
+  margin: 0;
+}
+@container notebook-surface (max-width: 54rem) {
+  .k2b-ui .nb-note .notebooks-editor-toolbar[data-sync-ended] {
+    --nb-stop-bars: calc(2 * var(--notebook-pill-height) + 8px);
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+  .k2b-ui .nb-note .notebooks-editor-toolbar[data-sync-ended] > .k2b-toolbar-float {
+    flex: none;
+    width: 100%;
+  }
+}
+@container k2b-app-area (max-width: 600px) {
+  .k2b-ui .nb-note .notebooks-editor-toolbar[data-sync-ended] {
+    --nb-stop-below: 28px;
+    padding-inline: 8px;
+  }
+  .k2b-ui .nb-note .notebooks-editor-toolbar[data-sync-ended]:not(:has(> .nb-pill)) {
+    --nb-stop-below: calc(28px + var(--notebook-pill-height) + 8px);
+  }
+}
+/* It floats as the note's own bar does (@k2b/ui `k2-floatbar k2-floatbar-plain`): the page's surface with its words,
    its edge and shadow, not the red surface; the stopped state is its words and its sign, in the bar's own colour for
-   what went wrong. Its 1 px edge becomes room inside it (the edge is the floating bar's ring), so its height is the
-   pills' it replaces. Concentric: the radius of its controls and the room around them. */
+   what went wrong. Its 1 px edge becomes room inside it (the edge is the floating bar's ring), so it is as high as the
+   page half beside it, and its words have the type of that half's. Concentric: the radius of its controls and the room
+   around them. */
+.k2b-ui .nb-note .notebooks-editor-toolbar[data-sync-ended] :is(.k2b-toolbar__label, .k2b-toolbar__text) {
+  font-size: 13px;
+}
+.k2b-ui .nb-note .notebooks-editor-toolbar[data-sync-ended] .k2b-toolbar .k2b-button i {
+  font-size: 16px;
+}
 .k2b-ui .notebooks-editor-toolbar[data-sync-ended] .k2b-toolbar[data-variant="floating"][data-tone="danger"] {
   border-width: 0;
   padding: calc(var(--k2b-pill-inset) + 1px);
   border-radius: calc(var(--k2-r-control) + var(--k2b-pill-inset) + 1px);
   background: var(--k2-bar-bg);
   color: var(--k2-bar-ink);
+  box-shadow: 0 0 0 1px var(--k2-line-control), var(--k2-float);
 }
 .k2b-ui .notebooks-editor-toolbar[data-sync-ended] .k2b-toolbar[data-variant="floating"][data-tone="danger"] .k2b-toolbar__label i {
   color: var(--k2-bar-bad);

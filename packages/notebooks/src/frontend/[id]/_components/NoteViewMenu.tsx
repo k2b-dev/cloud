@@ -1,5 +1,5 @@
 import { useLocale, watchAppHostWidth } from "@k2b/ui";
-import { Menu, type MenuEntry, type MenuItem } from "@k2b/ui/v2";
+import { Menu, type MenuEntry, type MenuItem, menuKeys } from "@k2b/ui/v2";
 import { createSignal, onCleanup, onMount, Show } from "solid-js";
 import { type NoteLook, noteEmoji } from "../../../lib/note-appearance";
 import { notebookWorkspaceMessages } from "../messages";
@@ -9,6 +9,14 @@ import { changeFullWidth, createFullWidth } from "./full-width";
 import { noteLookMessages } from "./look/messages";
 import { type LookPicker, NOTE_LOOK_OPEN_EVENT } from "./look/note-look";
 import type { NoteComments } from "./NotePageControls";
+
+/** "Drucken" for the "⋯" of the note and of Book, with the browser's own keys. The menu closes first, so it is not printed. */
+export const printEntry = (label: string): MenuItem => ({
+  label,
+  icon: "printer",
+  keys: menuKeys("mod+p"),
+  onClick: () => void setTimeout(() => window.print()),
+});
 
 /**
  * The note's view options under one heading, "Ansicht": how the editor shows its text (Bearbeiten only), the personal
@@ -24,6 +32,7 @@ export default function NoteViewMenu(props: {
   initialRich: boolean;
   /** The bar's "⋯": a symbol alone, named "More actions". */
   compact?: boolean;
+  /** The version history; absent for a reader, for whom the server does not open it. */
   versionsHref?: string;
   /**
    * The note's symbol and cover, for a writer in Bearbeiten: a phone has no pointer over the title, so there its "⋯"
@@ -34,7 +43,7 @@ export default function NoteViewMenu(props: {
   comments?: NoteComments;
   /** What else the note's "⋯" offers under the view options. */
   actions?: () => MenuEntry[];
-  /** The element inside the app host whose width decides whether full width is offered. */
+  /** An element inside the app host, whose width decides what full width says and whether the phone's entries show. */
   host: () => Element | null | undefined;
 }) {
   const locale = useLocale();
@@ -46,16 +55,16 @@ export default function NoteViewMenu(props: {
   const [phone, setPhone] = createSignal(false);
   onMount(() => {
     const host = props.host();
-    if (host instanceof HTMLElement) onCleanup(watchAppHostWidth(host, 64, setWide));
+    if (host instanceof HTMLElement) {
+      onCleanup(watchAppHostWidth(host, 64, setWide));
+      // The bar leaves out the comments where the app is as narrow as a phone (note.port.css, k2b-app-area up to
+      // 600 px), also beside another panel in a wide window. The menu opens only in the browser, so these entries never
+      // differ from a server picture.
+      onCleanup(watchAppHostWidth(host, 37.5, (wide) => setPhone(!wide)));
+    }
     const onRich = (event: Event) => setRich((event as CustomEvent<{ isRich: boolean }>).detail.isRich);
     window.addEventListener(RICH_MODE_CHANGED_EVENT, onRich);
     onCleanup(() => window.removeEventListener(RICH_MODE_CHANGED_EVENT, onRich));
-    // the menu opens only in the browser, so its phone entries never differ from a server picture
-    const narrow = window.matchMedia("(max-width: 37.5rem)");
-    const widthChanged = () => setPhone(narrow.matches);
-    widthChanged();
-    narrow.addEventListener("change", widthChanged);
-    onCleanup(() => narrow.removeEventListener("change", widthChanged));
   });
   // the menu closes first; the picker then opens over the note
   const openLook = (picker: LookPicker) =>

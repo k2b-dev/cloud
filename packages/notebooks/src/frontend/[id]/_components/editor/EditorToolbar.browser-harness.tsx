@@ -134,6 +134,23 @@ function Harness() {
   const shell = new URLSearchParams(window.location.search).get("shell") === "1";
   // `?page=1` hands the pill its page half, as the note page does: the views, Details and the note's menu.
   const pageHalf = new URLSearchParams(window.location.search).get("page") === "1";
+  const pagePill = () =>
+    pageHalf ? (
+      <NotePagePill
+        notebookId="Book01"
+        noteId={() => "Note01"}
+        mode="edit"
+        canEdit
+        canWrite
+        me="me"
+        hasDetails
+        initialDetailsOpen={false}
+        fullWidth={false}
+        initialRich
+        comments={{ open: 2, onOpen: () => {} }}
+        look={() => ({ icon: "emoji:📦", cover: { kind: "image", value: "Att001" } })}
+      />
+    ) : undefined;
   const frame = () => (
     // The same surface and frame as the note page (NoteWorkspace, NoteEditor): the pill floats over the note's bottom edge.
     <div data-comments="" class="notebook-document-surface nb-note flex flex-1 min-w-0 min-h-0 flex-col">
@@ -154,23 +171,7 @@ function Harness() {
                 format={format()}
                 // as on the note page, which always offers the comments: the page pill stands at the end
                 comments={{ open: 2, onOpen: () => {} }}
-                page={
-                  pageHalf ? (
-                    <NotePagePill
-                      notebookId="Book01"
-                      noteId={() => "Note01"}
-                      mode="edit"
-                      canEdit
-                      me="me"
-                      hasDetails
-                      initialDetailsOpen={false}
-                      fullWidth={false}
-                      initialRich
-                      comments={{ open: 2, onOpen: () => {} }}
-                      look={() => ({ icon: "emoji:📦", cover: { kind: "image", value: "Att001" } })}
-                    />
-                  ) : undefined
-                }
+                page={pagePill()}
                 onUndo={() => {
                   const editor = view();
                   if (editor) undo(editor);
@@ -188,6 +189,7 @@ function Harness() {
                 sync={sync}
                 markdown={() => view()?.state.doc.toString() ?? ""}
                 noteHref={() => "/app/notebooks/Book01/Note01"}
+                page={pagePill()}
                 recovery={deviceCopy() ? { kept: false, canKeep: true, keep: () => undefined, discard: () => undefined } : undefined}
               />
             )}

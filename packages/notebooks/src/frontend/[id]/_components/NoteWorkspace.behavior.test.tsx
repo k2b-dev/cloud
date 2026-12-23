@@ -3,9 +3,78 @@ import { createComponent } from "solid-js";
 import { delegateEvents, isServer, render } from "solid-js/web";
 import { createDomTestHarness } from "../../../../../ui/test/dom";
 import { NOTES_NOW, notesContext, sampleNotes } from "../notes/notes-list.fixture";
+import { PRESENCE_EVENT, RICH_MODE_CHANGED_EVENT, SYNC_STATE_REQUEST_EVENT } from "./detail/events";
+import type { NoteDetailsProps } from "./detail/NoteDetails";
 import type { NoteEditorProps } from "./editor/NoteEditor";
+import type { NoteView } from "./NoteWorkspace";
+import { WORKSPACE_EVENT } from "./sidebar/workspace-events";
 
 const domTest = isServer ? test.skip : test;
+const noteId = "N00000";
+/** The open note as the page hands it over. */
+const noteView = (
+  ctx: ReturnType<typeof notesContext>,
+  text: string,
+  { mode, details = null, ...editor }: { mode: "read" | "edit"; details?: NoteDetailsProps | null } & Partial<NoteEditorProps>,
+): NoteView => ({
+  details,
+  images: [],
+  look: { icon: null, cover: null },
+  preview: { text, me: ctx.userId, historyIncomplete: false, annotations: null, mode: "rich" },
+  editor: {
+    noteId,
+    noteTitle: "Tourenplanung KW 48",
+    notebookId: ctx.notebook.id,
+    notebookName: ctx.notebook.name,
+    noteLockedAt: null,
+    historyIncomplete: false,
+    appUrl: "https://cloud.example.test",
+    userId: ctx.userId,
+    displayName: "Reader",
+    initialContent: text,
+    initialRichMode: "rich",
+    initialPanelOpen: false,
+    canWrite: true,
+    readOnly: mode === "read",
+    initialHref: "/app/notebooks/Lager1/notes/N00000",
+    initialDetail: {
+      noteId,
+      noteTitle: "Tourenplanung KW 48",
+      contentMd: text,
+      noteAuthors: { createdBy: null, lastEditedBy: null },
+      createdAt: NOTES_NOW,
+      updatedAt: NOTES_NOW,
+      lockedAt: null,
+      historyIncomplete: false,
+      isLocked: false,
+      tocItems: [],
+      taskProgress: { total: 0, done: 0 },
+      attachments: [],
+      backlinks: [],
+      backlinksTotal: 0,
+      relations: { outgoing: [], tags: [] },
+      namedBlocks: [],
+    },
+    ...editor,
+  },
+});
+/** Opens the bar's "⋯"; the button names its menu, since the sidebar has menus of its own. */
+const openMenu = async (root: HTMLElement) => {
+  const more = root.querySelector<HTMLButtonElement>('.nb-pill-page button[aria-label="More actions"]')!;
+  const menu = () => document.getElementById(more.getAttribute("aria-controls") ?? "");
+  more.click();
+  while (!menu()) await Bun.sleep(5);
+  return menu()!;
+};
+/** The page's own storage, which the sidebar reads as a global; gives the way back. */
+const bindSessionStorage = (dom: ReturnType<typeof createDomTestHarness>) => {
+  const original = Object.getOwnPropertyDescriptor(globalThis, "sessionStorage");
+  Object.defineProperty(globalThis, "sessionStorage", { configurable: true, value: dom.window.sessionStorage });
+  return () => {
+    if (original) Object.defineProperty(globalThis, "sessionStorage", original);
+    else Reflect.deleteProperty(globalThis, "sessionStorage");
+  };
+};
 for (const [mode, works] of [
   ["read", true],
   ["edit", true],
@@ -25,9 +94,7 @@ for (const [mode, works] of [
       const warn = spyOn(console, "warn").mockImplementation(() => {});
       const reload = spyOn(dom.window.location, "reload").mockImplementation(() => {});
       const ctx = notesContext(sampleNotes());
-      const noteId = "N00000";
       const text = "A readable preview";
-      const title = "Tourenplanung KW 48";
       let dispose: (() => void) | undefined;
       try {
         dispose = render(
@@ -37,47 +104,7 @@ for (const [mode, works] of [
               mode,
               canEdit: true,
               emptyText: "",
-              note: {
-                details: null,
-                images: [],
-                look: { icon: null, cover: null },
-                preview: { text, me: ctx.userId, historyIncomplete: false, annotations: null, mode: "rich" },
-                editor: {
-                  noteId,
-                  noteTitle: title,
-                  notebookId: ctx.notebook.id,
-                  notebookName: ctx.notebook.name,
-                  noteLockedAt: null,
-                  historyIncomplete: false,
-                  appUrl: "https://cloud.example.test",
-                  userId: ctx.userId,
-                  displayName: "Reader",
-                  initialContent: text,
-                  initialRichMode: "rich",
-                  initialPanelOpen: false,
-                  canWrite: true,
-                  readOnly: mode === "read",
-                  initialHref: "/app/notebooks/Lager1/notes/N00000",
-                  initialDetail: {
-                    noteId,
-                    noteTitle: title,
-                    contentMd: text,
-                    noteAuthors: { createdBy: null, lastEditedBy: null },
-                    createdAt: NOTES_NOW,
-                    updatedAt: NOTES_NOW,
-                    lockedAt: null,
-                    historyIncomplete: false,
-                    isLocked: false,
-                    tocItems: [],
-                    taskProgress: { total: 0, done: 0 },
-                    attachments: [],
-                    backlinks: [],
-                    backlinksTotal: 0,
-                    relations: { outgoing: [], tags: [] },
-                    namedBlocks: [],
-                  },
-                },
-              },
+              note: noteView(ctx, text, { mode }),
             }),
           dom.root,
         );
@@ -139,3 +166,168 @@ for (const [mode, works] of [
       }
     },
   );
+
+domTest("the last change, the people here and the text's mode are current when the editor takes over", async () => {
+  const dom = createDomTestHarness();
+  const restoreStorage = bindSessionStorage(dom);
+  delegateEvents(["click"], dom.document);
+  const loader = await import("./editor/load-editor");
+  const { default: Workspace } = await import("./NoteWorkspace");
+  const load = spyOn(loader, "loadNoteEditor").mockRejectedValue(new Error("offline"));
+  const warn = spyOn(console, "warn").mockImplementation(() => {});
+  const person = (name: string) => ({ kind: "user" as const, id: name, displayName: name, avatarHash: null });
+  let saved = { name: "Reader", at: "2026-11-20T12:05:00.000Z" };
+  const network = spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(
+      async (input: string | URL | Request) => {
+        // the sidebar's own reads are not this test's subject
+        if (!String(input instanceof Request ? input.url : input).includes("/api/notebooks/overview/activity"))
+          return Response.json({ message: "Unavailable" }, { status: 503 });
+        return Response.json({
+          data: [
+            { id: saved.at, actor: person(saved.name), action: "note.edited", metadata: {}, occurrenceCount: 1, lastOccurredAt: saved.at },
+          ],
+          nextCursor: null,
+        });
+      },
+      { preconnect: fetch.preconnect },
+    ),
+  );
+  const ctx = notesContext(sampleNotes());
+  const text = "# Tour\n\nMonday north";
+  const lastEditedBy = person("Ada Renz");
+  // The workspace socket and the editor told their state before the bar was drawn again; they tell it once more on request.
+  const tell = () => {
+    window.dispatchEvent(new CustomEvent(RICH_MODE_CHANGED_EVENT, { detail: { isRich: false } }));
+    window.dispatchEvent(
+      new CustomEvent(PRESENCE_EVENT, {
+        detail: [{ userId: "u-ben", displayName: "Ben Roth", color: "#0f766e", peerCount: 1, joinedAt: NOTES_NOW }],
+      }),
+    );
+  };
+  window.addEventListener(SYNC_STATE_REQUEST_EVENT, tell);
+  const dispose = render(
+    () =>
+      createComponent(Workspace, {
+        ctx: { ...ctx, selectedNoteId: noteId },
+        mode: "edit",
+        canEdit: true,
+        emptyText: "",
+        note: noteView(ctx, text, {
+          mode: "edit",
+          lastChange: { by: lastEditedBy, at: NOTES_NOW },
+          now: NOTES_NOW,
+          details: {
+            mode: "edit",
+            initiallyOpen: false,
+            initialActivity: { data: [], nextCursor: null },
+            noteAuthors: { createdBy: null, lastEditedBy },
+            fullWidth: false,
+            tocItems: [],
+            taskProgress: { total: 0, done: 0 },
+            attachments: [],
+            backlinks: [],
+            backlinksTotal: 0,
+            relations: { outgoing: [], tags: [] },
+            namedBlocks: [],
+            currentNotebookId: ctx.notebook.id,
+            notebookId: ctx.notebook.id,
+            noteId,
+            noteTitle: "Tour",
+            contentMd: text,
+            createdAt: NOTES_NOW,
+            updatedAt: NOTES_NOW,
+            lockedAt: null,
+            historyIncomplete: false,
+            isLocked: false,
+            canWrite: true,
+            currentUserId: ctx.userId,
+            dateConfig: ctx.dateConfig,
+            now: NOTES_NOW,
+          },
+        }),
+      }),
+    dom.root,
+  );
+  const line = () => dom.root.querySelector(".nb-title-meta > span:last-child")?.textContent;
+  const shows = async (expected: string) => {
+    while (line() !== expected) await Bun.sleep(5);
+  };
+  const save = (name: string, at: string) => {
+    saved = { name, at };
+    window.dispatchEvent(
+      new CustomEvent(WORKSPACE_EVENT, {
+        detail: {
+          cursor: null,
+          event: { v: 1, type: "note.updated", notebookId: ctx.notebook.id, note: { id: noteId, shortId: noteId } },
+          cover: (coverage: Promise<void>) => void coverage.catch(() => undefined),
+        },
+      }),
+    );
+  };
+  try {
+    while (!dom.root.querySelector(".nb-editor-error button")) await Bun.sleep(5);
+    expect(line()).toBe("Ada Renz · last changed Nov 20, 13:00");
+    // the person's own edit, then a colleague's
+    save("Reader", "2026-11-20T12:05:00.000Z");
+    await shows("Reader · last changed Nov 20, 13:05");
+    save("Ben Roth", "2026-11-20T12:09:00.000Z");
+    await shows("Ben Roth · last changed Nov 20, 13:09");
+
+    load.mockResolvedValue((props: NoteEditorProps) => [
+      props.liveChange?.(props.noteId)?.by?.displayName,
+      props.pagePill?.({ open: 0, onOpen: () => {} }),
+    ]);
+    dom.root.querySelector<HTMLButtonElement>(".nb-editor-error button")!.click();
+    while (dom.root.querySelector(".nb-editor-error")) await Bun.sleep(5);
+    expect(dom.root.querySelector(".notebook-document-surface")?.textContent).toStartWith("Ben Roth");
+    // the bar the editor draws knows the people here and that the text stands in Markdown
+    expect(dom.root.querySelectorAll(".nb-pill-page")).toHaveLength(1);
+    expect(dom.root.querySelector(".nb-pill-page .nb-faces")).not.toBeNull();
+    const menu = await openMenu(dom.root);
+    expect(menu.querySelector('[role="menuitemradio"][aria-checked="true"]')?.textContent).toContain("Markdown");
+  } finally {
+    window.removeEventListener(SYNC_STATE_REQUEST_EVENT, tell);
+    dispose();
+    await dom.settlePopupTimers();
+    network.mockRestore();
+    warn.mockRestore();
+    load.mockRestore();
+    restoreStorage();
+    dom.cleanup();
+  }
+});
+
+for (const canWrite of [true, false])
+  domTest(`"⋯" of a note that is only shown ${canWrite ? "leads a writer" : "never leads a reader"} to the version history`, async () => {
+    const dom = createDomTestHarness();
+    const restoreStorage = bindSessionStorage(dom);
+    delegateEvents(["click"], dom.document);
+    const loader = await import("./editor/load-editor");
+    const { default: Workspace } = await import("./NoteWorkspace");
+    const load = spyOn(loader, "loadNoteEditor").mockResolvedValue(() => null);
+    const ctx = notesContext(sampleNotes(), canWrite ? "write" : "read");
+    const dispose = render(
+      () =>
+        createComponent(Workspace, {
+          ctx: { ...ctx, selectedNoteId: noteId },
+          mode: "read",
+          canEdit: false,
+          emptyText: "",
+          note: noteView(ctx, "Text", { mode: "read", canWrite }),
+        }),
+      dom.root,
+    );
+    try {
+      const menu = await openMenu(dom.root);
+      const entries = [...menu.querySelectorAll('[role^="menuitem"]')].map((entry) => entry.textContent?.trim() ?? "");
+      expect(entries.some((entry) => entry.startsWith("Print"))).toBe(true);
+      expect(entries.includes("Version history")).toBe(canWrite);
+    } finally {
+      dispose();
+      await dom.settlePopupTimers();
+      load.mockRestore();
+      restoreStorage();
+      dom.cleanup();
+    }
+  });

@@ -1,7 +1,7 @@
 import { WorkspaceNavigationProvider } from "@k2b/cloud/ssr/islands";
 import { useLocale } from "@k2b/ui";
 import { Canvas, Empty, Illustration, Pane, Workspace } from "@k2b/ui/v2";
-import { batch, type Component, createSignal, onCleanup, onMount, Show } from "solid-js";
+import { batch, type Component, createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
 import { isServer } from "solid-js/web";
 import type { AnnotationProjection } from "../../../lib/annotation-contracts";
 import type { NoteLook } from "../../../lib/note-appearance";
@@ -17,7 +17,7 @@ import NotePillRow, { NotePagePill, type NotePageProps } from "./NotePageControl
 import NotebookSidebarBody from "./sidebar/NotebookSidebarBody";
 import { useNotebookSidebar } from "./sidebar/notebook-sidebar-state";
 import type { NotebookContext } from "./sidebar/types";
-import { titleMetaHtml } from "./title-meta";
+import { type LastChange, titleMetaHtml } from "./title-meta";
 
 export type NoteWorkspaceProps = {
   ctx: NotebookContext;
@@ -50,6 +50,12 @@ export default function NoteWorkspace(props: NoteWorkspaceProps) {
   // The editor opens other notes of the notebook in place; the sidebar follows it, and so does the pill's views.
   const note = () => sidebar.currentNoteId() ?? props.note?.editor.noteId ?? "";
   const [detailsOpen, setDetailsOpen] = createSignal(props.note?.details?.initiallyOpen ?? false);
+  // The details follow each save; the line under the title says what they say.
+  const [lastChange, setLastChange] = createSignal<{ noteId: string; change: LastChange }>();
+  const liveChange = (noteId: string) => {
+    const known = lastChange();
+    return known?.noteId === noteId ? known.change : undefined;
+  };
 
   // The editor loads after the first picture: the server and the first browser render both show the preview.
   const [Editor, setEditor] = createSignal<Component<NoteEditorProps>>();
@@ -97,6 +103,7 @@ export default function NoteWorkspace(props: NoteWorkspaceProps) {
     noteId: note,
     mode: mode(),
     canEdit: props.canEdit && !failed(),
+    canWrite: view.editor.canWrite,
     me: view.preview.me,
     hasDetails: !!view.details,
     initialDetailsOpen: view.details?.initiallyOpen ?? false,
@@ -149,6 +156,13 @@ export default function NoteWorkspace(props: NoteWorkspaceProps) {
             const lookHead = () => (
               <NoteLookHead store={look} canEdit={props.mode === "edit" && props.canEdit} unavailable={failed()} me={view().preview.me} />
             );
+            const titleMeta = createMemo(() =>
+              titleMetaHtml(liveChange(view().editor.noteId) ?? view().editor.lastChange, {
+                now: view().editor.now ?? new Date().toISOString(),
+                timeZone: timeZone(),
+                locale: locale(),
+              }),
+            );
             return (
               <Pane.Split>
                 <Pane label={view().editor.noteTitle || t().untitled}>
@@ -168,6 +182,7 @@ export default function NoteWorkspace(props: NoteWorkspaceProps) {
                             <Loaded_
                               {...view().editor}
                               timeZone={timeZone()}
+                              liveChange={liveChange}
                               lookHead={lookHead}
                               pagePill={(comments) => <NotePagePill {...page(view())} look={look.look} comments={comments} />}
                             />
@@ -186,11 +201,7 @@ export default function NoteWorkspace(props: NoteWorkspaceProps) {
                         // second failure on, only a fresh page can bring the editor.
                         onReload={failures() > 1 ? () => window.location.reload() : undefined}
                         retrying={loading()}
-                        titleMeta={titleMetaHtml(view().editor.lastChange, {
-                          now: view().editor.now ?? new Date().toISOString(),
-                          timeZone: timeZone(),
-                          locale: locale(),
-                        })}
+                        titleMeta={titleMeta()}
                       />
                       <Show when={props.mode === "read" || !Editor()}>
                         <NotePillRow {...page(view())} look={look.look} />
@@ -198,7 +209,9 @@ export default function NoteWorkspace(props: NoteWorkspaceProps) {
                     </div>
                   </Canvas>
                 </Pane>
-                <Show when={view().details}>{(details) => <NoteDetails {...details()} />}</Show>
+                <Show when={view().details}>
+                  {(details) => <NoteDetails {...details()} onLastChange={(noteId, change) => setLastChange({ noteId, change })} />}
+                </Show>
               </Pane.Split>
             );
           }}

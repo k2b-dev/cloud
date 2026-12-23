@@ -1103,6 +1103,6 @@ test("the title is the first line and a quiet line with the last change follows 
   expect(first?.attributes.class).toContain("nb-title-line");
   expect(first?.text).toContain("Wochenplan");
   const [meta] = await select(html, "#notebook-note-preview .nb-title-meta-block .nb-title-meta");
-  expect(meta?.text).toContain("zuletzt");
+  expect(meta?.text).toContain("Jana Berger · zuletzt");
   expect(await select(html, "#notebook-note-preview .nb-title-meta .nb-title-face")).toHaveLength(1);
 });

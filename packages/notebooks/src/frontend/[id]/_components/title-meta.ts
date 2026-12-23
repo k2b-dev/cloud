@@ -42,18 +42,24 @@ export const titleMetaHtml = (
   return `<div class="nb-title-meta" data-nb-title-meta="">${face}<span>${highlight.escape(text)}</span></div>`;
 };
 
+/** Where the page's own text starts: after the note's symbol and cover (`bookLookHtml`, service/book.ts), nested divs. */
+const textStart = (html: string): number => {
+  if (!html.startsWith('<div class="nb-look"')) return 0;
+  let depth = 0;
+  for (const tag of html.matchAll(/<(\/?)div\b[^>]*>/g)) {
+    depth += tag[1] ? -1 : 1;
+    if (depth === 0) return tag.index + tag[0].length;
+  }
+  return 0;
+};
+
 /**
- * Book's article with the quiet line under its title: after the first heading when the page starts with it (the
- * note's symbol and cover may stand before it). A page whose first line is no heading has no title line to follow.
+ * Book's article with the quiet line under its title: after the first heading when the page starts with it. A page
+ * whose first line is no title has the line above its text, below the note's symbol and cover.
  */
 export const withTitleMeta = (html: string, meta: string | null): string => {
   if (!meta) return html;
-  const start = html.indexOf("<h1");
-  if (start < 0) return html;
-  const before = html.slice(0, start);
-  if (before.trim() && (!before.startsWith('<div class="nb-look"') || /<(p|h[2-6]|ul|ol|table|pre|blockquote|hr)\b/.test(before)))
-    return html;
-  const end = html.indexOf("</h1>", start);
-  if (end < 0) return html;
-  return `${html.slice(0, end + 5)}${meta}${html.slice(end + 5)}`;
+  const start = textStart(html);
+  const at = start + (/^\s*<h1\b[^>]*>[\s\S]*?<\/h1>/.exec(html.slice(start))?.[0].length ?? 0);
+  return `${html.slice(0, at)}${meta}${html.slice(at)}`;
 };

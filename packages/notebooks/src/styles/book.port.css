@@ -22,6 +22,8 @@
   --nb-book-shift: max(1.5rem, (100cqi - 66.5rem) / 2);
   position: relative;
   container-type: inline-size;
+  /* what the keyboard reaches stops above the bar: its 44 px, the room below it and a line's gap */
+  scroll-padding-bottom: 96px;
 }
 .nb-book .nb-book-col {
   width: 100%;
@@ -64,11 +66,18 @@
   line-height: 40px;
   letter-spacing: -0.01em;
 }
-.nb-book .notebook-book-content > h1:is(:first-child, .nb-look + h1):has(+ .nb-title-meta) {
-  margin-bottom: 0;
+/* on paper the line is left out (note.port.css), so the title keeps its own gap there */
+@media screen {
+  .nb-book .notebook-book-content > h1:is(:first-child, .nb-look + h1):has(+ .nb-title-meta) {
+    margin-bottom: 0;
+  }
 }
 .nb-book .notebook-book-content > .nb-title-meta {
   margin: 8px 0 22px;
+}
+/* a page without a title has the line first */
+.nb-book .notebook-book-content > .nb-title-meta:is(:first-child, .nb-look + .nb-title-meta) {
+  margin-top: 0;
 }
 .nb-book .notebook-book-content > :is(h1,h2,h3,h4,h5,h6) {
   white-space: pre-wrap;

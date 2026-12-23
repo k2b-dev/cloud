@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { createComponent } from "solid-js";
-import { isServer, render } from "solid-js/web";
+import { delegateEvents, isServer, render } from "solid-js/web";
 import { createDomTestHarness } from "../../../../../../ui/test/dom";
 import { answerTreeLevels, bookNavigationState } from "../sidebar/sidebar-tree.test-fixture";
 import { dispatchWorkspaceEvent } from "../sidebar/workspace-events";
@@ -27,6 +27,7 @@ describe("independent Book live metadata regression", () => {
 
   test("the bar follows the current note's way back and open comments without remounting", async () => {
     const dom = createDomTestHarness();
+    delegateEvents(["click"], dom.document);
     const { default: BookPage } = await import("./BookPage");
     const dispose = render(
       () =>
@@ -69,11 +70,18 @@ describe("independent Book live metadata regression", () => {
       // a locked note opens where nothing is written, and a revoked right takes the way back
       window.dispatchEvent(new CustomEvent(BOOK_SNAPSHOT_EVENT, { detail: { ...metadata, locked: true } }));
       expect(back()).toBe("/app/notebooks/book01/notes/note02?mode=readonly");
+      const versions = () => document.querySelector('[role="menuitem"][href*="mode=versions"], [role="menu"] a[href*="mode=versions"]');
+      bar()!.querySelector<HTMLButtonElement>('button[aria-label="More actions"]')!.click();
+      while (!document.querySelector('[role="menuitemcheckbox"]')) await Bun.sleep(5);
+      expect(versions()).not.toBeNull();
       window.dispatchEvent(new CustomEvent(BOOK_SNAPSHOT_EVENT, { detail: { ...metadata, canWrite: false } }));
       expect(bar()?.querySelector("a.nb-back")).toBeNull();
       expect(dom.root.querySelector('a[href*="mode=write"]')).toBeNull();
+      // the server opens the versions only for those who may write
+      expect(versions()).toBeNull();
     } finally {
       dispose();
+      await dom.settlePopupTimers();
       dom.cleanup();
     }
   });

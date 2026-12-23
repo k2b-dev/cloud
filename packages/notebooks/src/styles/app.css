@@ -583,9 +583,9 @@
   overflow-x: clip;
   pointer-events: none;
 }
-/* When sync has ended, one bar (@k2b/ui `Toolbar tone="danger"`) takes the pills' place and spans the row. Its
-   strip sits in the row like a ToolbarDock child, and it has the controls and inset of the pills it replaces, so it
-   has their height: nothing moves when it appears. */
+/* When sync has ended, one bar (@k2b/ui `Toolbar tone="danger"`) takes the writing tools' place and spans the row's
+   rest beside the page half. Its strip sits in the row like a ToolbarDock child, and it has the controls and inset of the
+   bar it replaces, so it has its height (note.port.css): nothing moves when it appears. */
 .k2b-ui .notebooks-editor-toolbar[data-sync-ended] > .k2b-toolbar-float {
   position: static;
   flex: 1 1 0;

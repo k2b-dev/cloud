@@ -1145,6 +1145,34 @@ test("the text being read stays in place when the sidebar's seam moves", async (
   }
 }, 60_000);
 
+// The bar floats over the page's end: what the keyboard reaches stops above it. On paper there is no bar and no quiet
+// line under the title, which then keeps its own gap to the text.
+test("a link the keyboard reaches never stands under the bar, and paper leaves out the line of the last change", async () => {
+  const page = await open(1440);
+  try {
+    const covered = await page.evaluate((selector) => {
+      const article = document.getElementById("notebook-book-content")!;
+      for (let index = 0; index < 60; index++) article.insertAdjacentHTML("beforeend", `<p><a href="#ziel-${index}">Ziel ${index}</a></p>`);
+      const top = document.querySelector(selector)!.getBoundingClientRect().top;
+      return [...article.querySelectorAll<HTMLAnchorElement>('a[href^="#ziel-"]')].filter((link) => {
+        link.focus();
+        return link.getBoundingClientRect().bottom > top;
+      }).length;
+    }, bar);
+    expect(covered).toBe(0);
+    await page.emulateMedia({ media: "print" });
+    await settled(page);
+    expect(
+      await page.evaluate(() => {
+        const title = document.querySelector("#notebook-book-content > h1")!;
+        return [getComputedStyle(title.nextElementSibling!).display, Number.parseFloat(getComputedStyle(title).marginBottom) > 0];
+      }),
+    ).toEqual(["none", true]);
+  } finally {
+    await close(page);
+  }
+}, 60_000);
+
 test("the reading order in the sidebar opens a note in place", async () => {
   const page = await open(1440);
   try {

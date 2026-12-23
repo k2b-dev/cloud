@@ -215,12 +215,12 @@ Restricting deletion does not prevent writers from removing text inside a note.
 
 ### Recover an earlier version
 
-Open **⋯ → Version history** and select a saved version. Compare its content
-or changes with the current note. **As new note** creates a copy beside the
-original so you can inspect it first. **Restore this version** replaces the
-current note's content and offers Undo. Both need Edit access; a locked note
-cannot be restored in place. The address keeps the selected version and its
-comparison, so closing **Links** or going back returns you to them.
+With Edit access, open **⋯ → Version history** and select a saved version.
+Compare its content or changes with the current note. **As new note** creates a
+copy beside the original so you can inspect it first. **Restore this version**
+replaces the current note's content and offers Undo. A locked note cannot be
+restored in place. The address keeps the selected version and its comparison,
+so closing **Links** or going back returns you to them.
 
 ## Show data as a chart
 
