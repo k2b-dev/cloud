@@ -163,20 +163,14 @@
   font-family: var(--c-sans);
 }
 
-:where(.cloud-site, .fibel-app) [data-fibel-footer] > div {
-  padding-block: .5625rem;
-  row-gap: .25rem;
-}
-
 @media (width < 48rem) {
   :where(.cloud-site, .fibel-app) [data-fibel-footer] > div {
     font-size: .8125rem;
+    gap: .25rem;
     padding-block: .375rem;
   }
 
   :where(.cloud-site, .fibel-app) [data-fibel-footer] > div > div {
-    flex-flow: row wrap;
-    align-items: center;
     gap: .25rem .75rem;
   }
 }
@@ -220,26 +214,6 @@ html:not(.dark) :where(.cloud-site, .fibel-app) .fibel-control-icon-button:hover
 :where(.cloud-site, .fibel-app) a:focus-visible {
   outline: 2px solid var(--c-accent);
   outline-offset: 2px;
-}
-
-/* The reader's background starts at the edge. Keep its own padding around
-   the links and the existing reading width for articles and their outline. */
-@media (min-width: 64rem) {
-  .fibel-app > .fibel-reader-grid {
-    margin-inline-start: 0;
-    padding-inline-start: 0;
-  }
-}
-
-/* Temporary until Fibel exposes page and reading-width tokens. Keep article
-   and full custom pages on one frame without stretching prose line lengths. */
-.fibel-app main > :is(article.mx-auto, div.mx-auto) {
-  max-width: var(--c-shell);
-}
-
-.fibel-app main > article.mx-auto > div:first-child,
-.fibel-app main > article.mx-auto > .fibel-prose > :where(p, ul, ol, blockquote, h2, h3, h4) {
-  max-width: 56rem;
 }
 
 /* Keep the navigation cards close to the last paragraph and the footer. */

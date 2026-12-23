@@ -244,18 +244,27 @@ test("the hydrated administration table continues a filtered Space list and pres
     });
     await page.goto(app.origin + "/admin/spaces?view=noaccess&search=Workshop");
     // Only the mounted body has row indices. The initial server markup can already scroll.
-    await page.locator(".sp-ad-row[data-virtual-index]").first().waitFor();
-    const list = page.locator(".sp-admin").first();
+    const rows = page.locator("tbody tr[data-virtual-index]:has(a)");
+    await rows.first().waitFor();
+    /** Scrolls the surface that holds the table and says how high it is. */
     const bottom = () =>
-      list.evaluate((el) => {
+      rows.first().evaluate((row) => {
+        let el = row.parentElement;
+        while (el && !(el.scrollHeight > el.clientHeight && getComputedStyle(el).overflowY.match(/auto|scroll/))) el = el.parentElement;
+        if (!el) throw new Error("The table has no scroller.");
         el.scrollTop = el.scrollHeight;
+        return el.scrollHeight;
       });
-    expect(await page.locator(".sp-ad-row").count()).toBeLessThan(80);
+    expect(await rows.count()).toBeLessThan(80);
     expect(queries).toEqual([]);
+    const last = rows.filter({ hasText: "Workshop 120" });
+    // Measured rows move the end, so the list is scrolled until page two extends it; then its last row is in reach.
+    expect(await bottom()).toBeGreaterThan(4000);
+    for (let step = 0; step < 50 && (await page.getByRole("table").getAttribute("aria-rowcount")) !== "122"; step++) {
+      await bottom();
+      await page.waitForTimeout(100);
+    }
     await bottom();
-    await page.waitForFunction(() => Number(document.querySelector(".sp-admin")?.scrollHeight) > 5000);
-    await bottom();
-    const last = page.locator(".sp-ad-row").filter({ hasText: "Workshop 120" });
     await last.waitFor();
     expect(await last.locator("a").getAttribute("href")).toBe("/admin/spaces?view=noaccess&search=Workshop&page=2&open=sp0120");
     expect(await last.getAttribute("aria-rowindex")).toBe("122");
@@ -264,7 +273,7 @@ test("the hydrated administration table continues a filtered Space list and pres
     // Reload restores the previous window by requesting page two again. A refusal clears the whole view.
     await page.reload();
     await page.getByText("You no longer have access to Spaces administration.").waitFor();
-    expect(await page.locator(".sp-ad-row").count()).toBe(0);
+    expect(await rows.count()).toBe(0);
     expect(errors).toEqual([]);
   } finally {
     summary.mockRestore();

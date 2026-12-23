@@ -514,7 +514,15 @@ export default function SpaceList(props: Props) {
             </ul>
           </Show>
           <Show when={left() && group().pages >= PWA_MAX_STATUS_PAGES}>
-            <p class="spaces-pwa__more">{t().more({ count: left().toLocaleString(locale()) })}</p>
+            <p class="spaces-pwa__more">
+              <a
+                href={`/app/spaces/${props.spaceShortId}?view=list&columns=${encodeURIComponent(group().statusId)}`}
+                target="_blank"
+                rel="noopener"
+              >
+                {t().more({ count: left().toLocaleString(locale()) })}
+              </a>
+            </p>
           </Show>
           <Show
             when={left() && group().pages < PWA_MAX_STATUS_PAGES && (group().rows.length || pageState().get(group().statusId) === "failed")}

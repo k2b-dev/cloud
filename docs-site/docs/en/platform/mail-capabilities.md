@@ -3,14 +3,14 @@ title: Mail capability targets
 navTitle: Mail capabilities
 section: Platform services
 order: 554
-description: Address Mail Actions at one mailbox, keep their contained resources in that mailbox, and offer attachments in the file chooser.
+description: Address Mail Actions at a mailbox or message, keep contained resources in that mailbox, and offer attachments in the file chooser.
 tags: [mail, capabilities, agents]
-updated: 2026-11-27
+updated: 2026-12-23
 ---
 
 # Mail capability targets
 
-Every Mail Action acts at one `mail.mailbox` target. Supply its public mailbox
+Mailbox-scoped Mail Actions act at one `mail.mailbox` target. Supply its public mailbox
 ID in `target`, and put the change in `input`. The input no longer accepts
 `mailboxId`:
 
@@ -30,6 +30,52 @@ review, CLI, digest and retry contracts, see
 Chat and MCP arguments stay flat: the target field is `mailbox`, followed by
 the domain fields such as `conversationId`, `status` and `expectedRevision`.
 Capability names, approval policies and idempotency requirements stay the same.
+
+## Act on a search result
+
+Mail search and recently opened messages offer **Reply**, **Forward**, and
+**Archive** on a concrete `mail.message`. Attachment matches act on the message
+containing the matched attachment. These three Actions use that message as
+their `target`; their input contains no mailbox ID:
+
+| Action | Input | Result |
+| --- | --- | --- |
+| `message.reply` | `senderIdentityId` | Editable reply draft |
+| `message.forward` | `senderIdentityId` | Editable forwarding draft with source attachments |
+| `message.archive` | `sourceFolderId` | Queued move of this message to the mailbox's archive |
+
+Every Action requires an idempotency key and current write access. Reply and
+Forward use Mail's normal recipient, subject, signature, and quotation logic:
+a reply quotes the original in its collapsed quote, a forward carries it as
+text in the body, where the person can shorten it. They send nothing; other
+members of a shared mailbox can see the draft. Their result includes `open`
+and `edit` links to the Mail composer.
+
+A conversation holds one open reply or forwarding draft. While it has one,
+search omits both draft Actions. The same Action for the same message, such as
+a second press after a lost answer, returns the draft that is already there.
+Any other open draft answers 409 and keeps its text and mode.
+
+Archive appears only when the message has one unambiguous active source
+folder, a resolved archive destination and the required provider rights. A copy
+in a folder with the role `all`, such as Gmail's All Mail, does not count.
+It moves every provider copy of **this message** in that source folder; other
+messages in the conversation stay where they are. Execution checks current
+access, message containment and source placement again. A changed or ambiguous
+source returns 409 and requires a fresh search. An already archived message
+does not offer Archive. Its result has an `open` link and keeps the search
+preview open.
+
+Search chooses a verified sender as the composer does: the address the message
+went to, then the one that sent it, then the mailbox's default. Without one, it
+omits Reply and Forward. Read-only results offer no mutation Actions. The
+provider loads availability for the result page in one batch and resolves
+archive execution once per mailbox, four mailboxes at a time. When these facts
+fail or take longer than a second, the hits come without the missing Actions.
+
+The three Actions are for a person at a search result and carry `code: false`.
+Resource-owned Code uses `draft.create` and `conversation.move`, whose mailbox
+target Cloud checks.
 
 ## Keep contained resources in the mailbox
 

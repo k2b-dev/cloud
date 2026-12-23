@@ -245,9 +245,9 @@ describe("the notes list on v2", () => {
       expect(await head.getByRole("button", { name: "Neue Notiz" }).count()).toBe(0);
       const side = tab.locator(".notebook-sidebar-head");
       const search = side.getByRole("button", { name: "Notizen durchsuchen" });
-      const create = side.getByRole("button", { name: "Neue Notiz" });
+      const create = side.getByRole("button", { name: "Neue Notiz", exact: true });
       const [searchBox, createBox] = [await search.boundingBox(), await create.boundingBox()];
-      expect(Math.abs(searchBox!.y - createBox!.y)).toBeLessThanOrEqual(1);
+      expect(Math.abs(searchBox!.y + searchBox!.height / 2 - createBox!.y - createBox!.height / 2)).toBeLessThanOrEqual(1);
       expect(searchBox!.x).toBeLessThan(createBox!.x);
       await tab.waitForFunction(() => document.querySelectorAll(".nb-notes .nb-tbl tr.nb-row").length === 1);
       expect(await titles(tab)).toEqual(["Messe Leipzig"]);
@@ -609,3 +609,99 @@ describe("the notes list under worst-case data", () => {
         }
       }, 60_000);
 });
+
+test("a filter in the sidebar keeps the list's own tag, also through a reload and a changed order", async () => {
+  const { context, tab, errors } = await open(wide, PATH + "?tag=logistik");
+  try {
+    await tab.locator(".notebook-sidebar-frame").getByRole("button", { name: "Zuletzt" }).click();
+    const params = () => new URL(tab.url()).searchParams;
+    expect(params().get("tag")).toBe("logistik");
+    expect(params().get("sidebarView")).toBe("recents");
+    await tab.reload();
+    await tab.locator(".nb-row").first().waitFor();
+    expect(await titles(tab)).toHaveLength(2);
+    expect(await tab.locator('[data-k2-part="Notice"]').count()).toBe(0);
+    await tab.locator(".nb-tbl th a").first().click();
+    await tab.waitForURL((url) => url.searchParams.has("sort"));
+    expect(params().get("tag")).toBe("logistik");
+    expect(params().get("sidebarView")).toBe("recents");
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+}, 60_000);
+
+for (const width of [390, 680])
+  test(`${width}: the title keeps its room, and a note leaves the favorites with its star`, async () => {
+    const { context, tab, errors } = await open({ ...phone, width }, PATH + "?view=favorites");
+    try {
+      await tab.route(origin + "/api/notebooks/Lager1/notes/*/favorite", (route) => route.fulfill({ json: { ok: true } }));
+      const row = tab.locator(".nb-notes tr.nb-row").first();
+      expect((await row.locator("td").first().boundingBox())!.width).toBeGreaterThan(150);
+      const count = tab.locator('[data-k2-part="Tabs"] [aria-current="page"] .k2-tab-count');
+      expect(await count.textContent()).toBe("5");
+      await row.getByRole("button", { name: /Aktionen für/ }).waitFor({ state: "visible" });
+      await row
+        .getByRole("button", { name: /Tourenplanung KW 48/ })
+        .first()
+        .click();
+      await tab.waitForFunction(
+        () => document.querySelector('[data-k2-part="Tabs"] [aria-current="page"] .k2-tab-count')?.textContent === "4",
+      );
+      expect(await titles(tab)).not.toContain("Tourenplanung KW 48");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+const deleteNote = (tab: Page, noteId: string) =>
+  tab.evaluate(
+    (id) =>
+      window.dispatchEvent(
+        new CustomEvent("notebooks.workspace.event", {
+          detail: {
+            cursor: "1-0",
+            cover: (pending: Promise<void>) => pending.catch(() => undefined),
+            event: { type: "note.deleted", v: 1, notebookId: "Lager1", noteId: id },
+          },
+        }),
+      ),
+    noteId,
+  );
+
+test("deleting the last match leaves no empty table: the count and the way out follow", async () => {
+  const { context, tab } = await open(wide, PATH + "?q=Tourenplanung&tag=logistik");
+  try {
+    await deleteNote(tab, "N00000");
+    await tab.getByText("Keine Notiz passt zu diesen Filtern.").waitFor();
+    expect(await tab.locator('[data-k2-part="Tabs"] [aria-current="page"] .k2-tab-count').textContent()).toBe("0");
+    expect(await tab.getByRole("link", { name: "Filter zurücksetzen" }).first().getAttribute("href")).toBe(PATH);
+    expect(await tab.locator(".nb-tbl").count()).toBe(0);
+  } finally {
+    await context.close();
+  }
+}, 60_000);
+
+test("a deletion skips no note when the next rows load", async () => {
+  const { context, tab, errors } = await open(wide, PATH, { sample: "huge" });
+  try {
+    // the server's order after the deletion: every later note stands one place further up
+    const left = sampleNotes(1200).filter((note) => note.shortId !== "N00000");
+    await tab.route("**/api/notebooks/Lager1/note-list?*", (route) => {
+      const page = Number(new URL(route.request().url()).searchParams.get("page"));
+      const items = left.slice((page - 1) * 50, page * 50).map(({ shortId, ...note }) => ({ ...note, id: shortId, favorite: false }));
+      return route.fulfill({ json: { page, items, hasMore: page < 24 } });
+    });
+    await deleteNote(tab, "N00000");
+    await tab.waitForFunction(() => document.querySelector(".nb-tbl")?.getAttribute("aria-rowcount") === "1200");
+    await tab.locator(".nb-notes").evaluate((area) => {
+      area.scrollTop = area.scrollHeight;
+    });
+    // the first note of the second page moved onto the first page
+    await tab.locator(`.nb-tbl a[href$="/${left[49]!.shortId}"]`).waitFor();
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+}, 60_000);

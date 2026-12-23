@@ -98,6 +98,15 @@
 .it-dfacts dd > :last-child {
   min-width: 0;
 }
+/* A long overdue date wraps inside its own column instead of running into the fact beside it. */
+:root .it-dfacts .it-when dd button {
+  flex: 0 1 auto;
+  max-width: 100%;
+  height: auto;
+  min-height: 30px;
+  white-space: normal;
+  text-align: start;
+}
 /* Make room for a long appointment time or location, even in a narrow inspector. */
 .it-dfacts .it-wide dd {
   flex-wrap: wrap;
@@ -273,6 +282,10 @@
 }
 .it-sec.it-fold {
   padding-block: 0;
+}
+/* A note keeps its own lines. */
+.it-was {
+  white-space: pre-line;
 }
 .it-chk.it-on {
   color: var(--k2-n500);
