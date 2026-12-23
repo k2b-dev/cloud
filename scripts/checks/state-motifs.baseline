@@ -156,9 +156,6 @@ packages/dashboard/src/frontend/widget-body.tsx | icon | Empty icon
 packages/dashboard/src/frontend/widget-body.tsx | icon | Empty icon
 packages/dashboard/src/frontend/widget-body.tsx | icon | Empty icon
 packages/dashboard/src/frontend/widget-body.tsx | line | fallback Text
-packages/filesv2/src/frontend/FileInspector.tsx | line | fallback p
-packages/filesv2/src/frontend/FileInspector.tsx | state | filesv2-details-none
-packages/filesv2/src/frontend/FileTags.tsx | line | fallback Text
 packages/filesv2/src/frontend/StorageOverview.tsx | icon | Placeholder icon
 packages/filesv2/src/frontend/StorageOverview.tsx | icon | Placeholder icon
 packages/gateway-ops/src/observability/_components/OpsChartSection.tsx | icon | Empty icon

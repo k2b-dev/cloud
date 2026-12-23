@@ -20,11 +20,13 @@ export const createAdminPages = <T extends { id: string } | { path: string }>(
     source: () => after,
     initial: { source: after, pages: [pageOf(initial, after)] },
     getNextCursor: (page) => page.next,
+    // An empty cursor means that the server found nothing in time: the first page is asked for again.
     loadPage: async (_, { cursor, abortSignal }) =>
-      cursor ? pageOf(await fetchPage(cursor, abortSignal), cursor) : pageOf(initial, after),
+      cursor === undefined ? pageOf(initial, after) : pageOf(await fetchPage(cursor, abortSignal), cursor || undefined),
   });
-  // Filegate directory entries use their path within the current listing. Shares and archives have their own IDs.
-  const key = (row: T) => ("id" in row ? row.id : row.path);
+  // Entries use their path within the current listing. Shares and archives have their own IDs. The same directory can
+  // lie in two storage backends at once; both rows stay.
+  const key = (row: T) => ("id" in row ? row.id : "backend" in row ? `${row.backend}:${row.path}` : row.path);
   const rows = createMemo(() => [...new Map(paging.pages().flatMap((page) => page.items.map((row) => [key(row), row] as const))).values()]);
   // A list opened at a cursor holds only the rest: how many rows it has says nothing about how many there are.
   return { paging, rows, fromStart: after === undefined };

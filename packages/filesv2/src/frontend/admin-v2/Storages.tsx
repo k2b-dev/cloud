@@ -25,8 +25,17 @@ import {
   useLocale,
   useToast,
 } from "@k2b/ui/v2";
-import { createSignal, For, Match, Show, Switch } from "solid-js";
-import type { AdminBrowseResult, AdminResult, ArchiveEntry, ArchivePage, FileEntry, InventoryEntry, InventoryState } from "../../contracts";
+import { createMemo, createSignal, For, Match, Show, Switch } from "solid-js";
+import type {
+  AdminBrowseResult,
+  AdminEntry,
+  AdminResult,
+  ArchiveEntry,
+  ArchivePage,
+  FileEntry,
+  InventoryEntry,
+  InventoryState,
+} from "../../contracts";
 import AdminIssue from "../AdminIssue";
 import { type AdminLocation, adminHref } from "../admin-location";
 import { useAdminMessages } from "../admin-messages";
@@ -82,7 +91,24 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
   const view = () => location().view;
   const { denied, directories, archivePages, entryPages, machinePages } = createStoragePages(props, () => t().failed);
   const rows = () => directories()?.rows() ?? [];
-  const open = () => (location().open ? rows().find((row) => row.name === location().open) : undefined);
+  const rowKey = (row: InventoryEntry) => (row.backend ? `${row.name}/${row.backend}` : row.name);
+  const shownPath = (row: InventoryEntry) => (row.backend === "s3" ? `S3 · ${row.path}` : row.path);
+  const storageInfo = (row: InventoryEntry) => {
+    if (row.backend === "s3") return { root: "S3", owner: t().s3Ownership };
+    if (row.backend === "filegate") return { root: result().configuration[row.area].root, owner: t().cloudOwnership };
+    return { root: t().unknown, owner: t().unknown };
+  };
+  const open = createMemo(() => {
+    const key = location().open;
+    if (!key) return;
+    // A name alone is an old link. Never choose between two storage backends by list order.
+    const matches = rows().filter((row) => (key.includes("/") ? rowKey(row) : row.name) === key);
+    return matches.length === 1 ? matches[0] : undefined;
+  });
+  const openKey = () => {
+    const row = open();
+    return row ? rowKey(row) : location().open;
+  };
   const stateWord = (state: InventoryState) =>
     ({
       existing: t().stateExisting,
@@ -159,7 +185,7 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
       path: row.path,
       deed: () => actions.deleteArchive(row),
     });
-  const deleteEntry = (browse: AdminBrowseResult, entry: FileEntry) =>
+  const deleteEntry = (browse: AdminBrowseResult, entry: AdminEntry) =>
     startDelete({
       title: t().deleteEntry,
       text: t().deleteEntryText({ name: entry.name }),
@@ -170,7 +196,7 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
   const [creatingMachine, setCreatingMachine] = createSignal(false);
 
   const directoryMenu = (row: InventoryEntry): MenuEntry[] => [
-    { label: t().details, icon: "info-circle", href: href({ open: row.name, pane: undefined }) },
+    { label: t().details, icon: "info-circle", href: href({ open: rowKey(row), pane: undefined }) },
     ...(row.actions.browse
       ? [{ label: t().viewContent, icon: "folder-open", href: href({ name: row.name, path: "", after: undefined, open: undefined }) }]
       : []),
@@ -345,7 +371,7 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
           onClick: () => setVersionsOf(entry),
         }
       : undefined;
-  const entryMenu = (browse: AdminBrowseResult, entry: FileEntry): MenuEntry[] => {
+  const entryMenu = (browse: AdminBrowseResult, entry: AdminEntry): MenuEntry[] => {
     const history = historyAction(browse, entry);
     return [
       ...(history ? [history] : []),
@@ -392,6 +418,12 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
   const MachineDialogs = machines.Dialogs;
 
   const issue = () => result().issue;
+  /**
+   * One storage backend answered: its rows stay, and the end of the list says that the rest failed and tries again. The
+   * archive list comes from the database and is whole without either.
+   */
+  const partial = () =>
+    issue() === "unavailable" && (view() === "archive" ? !!props.archives : view() === "directories" && rows().length > 0);
   /** The area is switched off in the settings: nothing is broken, it only has to be turned on. */
   const areaOff = () => ["area_disabled", "local_linux_disabled", "freeipa_disabled"].includes(issue() ?? "");
   /** How far the figures of the root can be trusted: no scan, an incomplete one, one the index did not confirm. */
@@ -430,7 +462,7 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
       <Match when={issue() === "not_configured" || issue() === "configuration_unreadable"}>
         <Empty
           illustration={<Illustration name="offline" />}
-          title={t().noConnection}
+          title={issue() === "not_configured" ? t().noConnection : t().unreadableTitle}
           text={s().can}
           inlineAction={{ label: t().noConnectionAction, href: settingsHref() }}
         />
@@ -581,7 +613,7 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
                   </>
                 )}
               </Match>
-              <Match when={issue()}>
+              <Match when={issue() && !partial()}>
                 <Unavailable />
               </Match>
               <Match when={true}>
@@ -923,11 +955,11 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
                           <Table
                             label={t().directories}
                             rows={rows()}
-                            rowKey={(row) => row.name}
+                            rowKey={rowKey}
                             paging={directories()?.paging}
-                            virtual={{ lines: 1, initialKey: location().open, restoreKey: href({ open: undefined, pane: undefined }) }}
-                            current={location().open}
-                            open={(row) => ({ href: href({ after: row.after, open: row.name, pane: undefined }) })}
+                            virtual={{ lines: 1, initialKey: openKey(), restoreKey: href({ open: undefined, pane: undefined }) }}
+                            current={openKey()}
+                            open={(row) => ({ href: href({ after: row.after, open: rowKey(row), pane: undefined }) })}
                             menu={directoryMenu}
                             phone={(row) => ({
                               avatar: faceOf(row) ? { name: displayName(row) } : undefined,
@@ -935,7 +967,7 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
                               lines: [
                                 displayName(row),
                                 <>
-                                  <span class="fa-mono">{row.path}</span>
+                                  <span class="fa-mono">{shownPath(row)}</span>
                                   <Show when={row.status !== "existing"}>
                                     {" "}
                                     · <State tone={STATE_TONE[row.status]}>{stateWord(row.status)}</State>
@@ -965,7 +997,7 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
                               {
                                 title: t().path,
                                 width: { min: 120, default: 178 },
-                                cell: (row) => <code class="fa-muted">{row.path}</code>,
+                                cell: (row) => <code class="fa-muted">{shownPath(row)}</code>,
                               },
                               { title: t().actions, width: { fixed: 166 }, align: "end", cell: rowDeed },
                             ]}
@@ -1125,14 +1157,14 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
                                   <Facts
                                     fixedLabels
                                     items={[
-                                      { label: t().root, value: result().configuration[row().area].root, mono: true },
+                                      { label: t().root, value: storageInfo(row()).root, mono: true },
                                       { label: t().path, value: row().path, mono: true, copy: row().path },
                                       ...(row().area === "freeipa"
                                         ? [
                                             { label: "UID", value: row().uid === null ? t().unknown : String(row().uid), mono: true },
                                             { label: "GID", value: row().gid === null ? t().unknown : String(row().gid), mono: true },
                                           ]
-                                        : [{ label: t().owner, value: t().cloudOwnership }]),
+                                        : [{ label: t().owner, value: storageInfo(row()).owner }]),
                                     ]}
                                   />
                                 </div>

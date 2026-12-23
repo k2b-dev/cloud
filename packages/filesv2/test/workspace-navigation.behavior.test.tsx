@@ -612,7 +612,7 @@ describe("Filesv2 progressive navigation", () => {
     apiRequests[0]!.resolve(Response.json([make("Planung/Budget.xlsx"), make("Notizen.md")]));
     await flush();
     expect(dom.root.textContent).toContain("Budget.xlsx");
-    expect(dom.root.textContent).toContain("Persönlich / Planung · heute, 12:00");
+    expect(dom.root.textContent).toContain("Persönlich / Planung · Heute, 12:00");
     [...dom.root.querySelectorAll<HTMLElement>(".k2b-file-grid__row")]
       .find((row) => row.textContent?.includes("Budget.xlsx"))!
       .querySelector<HTMLButtonElement>(".k2b-file-grid__open")!

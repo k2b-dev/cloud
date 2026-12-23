@@ -99,7 +99,7 @@ export default function TrashView(props: {
   const visible = () => (page()?.baseKey === baseKey() ? page()?.entries : undefined);
   return (
     <AppWorkspace.Main class="filesv2-browser" scroll>
-      <header class="filesv2-browser__header">
+      <header class="filesv2-page-head">
         <div class="flex min-w-0 flex-wrap items-center justify-between gap-2">
           <div class="min-w-0">
             <h1 class="truncate text-base font-semibold text-primary">{b().trashTitle}</h1>
@@ -140,7 +140,7 @@ export default function TrashView(props: {
               <For each={visible()}>
                 {(entry) => (
                   <div role="listitem" class="filesv2-list__row">
-                    <span class="filesv2-list__cell filesv2-list__cell--info">
+                    <span class="filesv2-list__cell filesv2-list__cell--icon">
                       <i class={entry.directory ? "ti ti-folder" : "ti ti-file"} aria-hidden="true" />
                     </span>
                     <span class="filesv2-list__cell filesv2-list__cell--name">

@@ -1,5 +1,5 @@
 import type { FileEntry } from "../../contracts";
-import { type PreviewVariant, previewSource, previewUrl } from "../preview-client";
+import { previewSource, previewUrl } from "../preview-client";
 
 /** The sign of a thing by its kind: the symbol and colour of `Mark`, the type on its corner. */
 export function entrySign(entry: { name: string; directory: boolean }): { icon: string; color: string; kind?: string } {
@@ -19,9 +19,10 @@ export function entrySign(entry: { name: string; directory: boolean }): { icon: 
 }
 
 /**
- * The picture of a thing from Files' preview service, for the kinds it draws as a picture (photos, PDFs, Office
- * documents). The address carries the version, so the browser keeps it; one still being drawn answers without a
- * picture, and the thing's sign stands in its place until the next visit.
+ * The picture of a thing in a row, from Files' preview service. A row has room for a photo alone; the page of a document
+ * would be an empty white square there, so every document keeps its sign. The address carries the version, so the
+ * browser keeps it; one still being drawn answers without a picture, and the sign stands in its place until the next
+ * visit.
  */
-export const pictureOf = (baseId: string, entry: FileEntry, size: PreviewVariant) =>
-  ["image", "pdf", "office"].includes(previewSource(entry) ?? "") ? previewUrl(baseId, entry, size) : undefined;
+export const rowPicture = (baseId: string, entry: FileEntry) =>
+  previewSource(entry) === "image" ? previewUrl(baseId, entry, "small") : undefined;

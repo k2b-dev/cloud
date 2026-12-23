@@ -1,6 +1,20 @@
 import type { LinkNavigateEvent } from "@k2b/ssr/nav";
 import { mutation, query } from "@k2b/stdlib/solid";
-import { Button, Chip, Dialog, Failed, Inline, Input, Loading, Row, TagsInput, Text, useLocale, VirtualList } from "@k2b/ui/v2";
+import {
+  Button,
+  Chip,
+  Dialog,
+  Empty,
+  Failed,
+  Illustration,
+  Inline,
+  Input,
+  Loading,
+  Row,
+  TagsInput,
+  useLocale,
+  VirtualList,
+} from "@k2b/ui/v2";
 import { createMemo, createSignal, For, Show } from "solid-js";
 import { apiClient } from "../api/client";
 import { ENTRY_TAG_LENGTH, ENTRY_TAG_LIMIT, type TagPage, tagKey, tagLabel } from "../contracts";
@@ -50,7 +64,10 @@ function TagOptions(props: { pages: ReturnType<typeof createTagPages>; labels: r
   const t = useBrowserMessages();
   return (
     <Show when={props.pages.paging.pages().length} fallback={<props.pages.FirstPage />}>
-      <Show when={props.labels.length || props.pages.paging.hasMore()} fallback={<Text muted>{t().noTags}</Text>}>
+      <Show
+        when={props.labels.length || props.pages.paging.hasMore()}
+        fallback={<Empty text={t().noTags} illustration={<Illustration name="search" />} />}
+      >
         <VirtualList label={t().tags} items={props.labels} rowKey={tagKey} paging={props.pages.paging}>
           {(label) => <Row icon="tag" lines={[label]} onOpen={() => props.onPick(label)} />}
         </VirtualList>
@@ -186,8 +203,10 @@ export function FileTags(props: {
             <Inline wrap>
               <For each={current()}>{(label) => <Chip onClick={() => setFind(label)}>{label}</Chip>}</For>
               <Show when={writable()}>
+                {/* Alone, its sign stands on the edge of the column; behind the tags it is one more sign in the row. */}
                 <Button
                   variant="ghost"
+                  flush={!current().length}
                   icon={current().length ? "pencil" : "tag-plus"}
                   label={current().length ? t().tagEdit : t().tagAdd}
                   onClick={() => {
@@ -259,7 +278,7 @@ export function TagSearch(props: {
           </VirtualList>
         </Show>
         <Show when={pages.paging.pages().length && !pages.paging.hasMore() && !pages.results().length}>
-          <Text muted>{t().tagNotFound(result.tag)}</Text>
+          <Empty text={t().tagNotFound(result.tag)} illustration={<Illustration name="search" />} />
         </Show>
       </>
     );

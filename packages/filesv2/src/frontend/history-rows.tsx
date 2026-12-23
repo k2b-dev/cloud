@@ -410,7 +410,7 @@ export function OpenedRow(props: {
       at: [{ kind: "place", segments, hrefs: segments.map((_, index) => filesUrl(base.id, folders.slice(0, index).join("/"))) }],
     });
   });
-  // Under a day heading the time alone; in a list without headings the same "today, 14:32" as the change rows.
+  // Under a day heading the time alone; in a list without headings the same "Today, 14:32" as the change rows.
   const time = () =>
     props.when === "relative"
       ? formatWhen(props.item.markedAt, locale(), h(), props.env)
@@ -472,8 +472,8 @@ export function AccessRow(props: { share: ShareView; period: ShareAccessPeriod; 
       const count = period.pageNetworks;
       return count === null ? h().accessPages(period.pages) : h().accessPagesNetworks({ pages: period.pages, networks: count });
     }
-    if (period.downloads > 0) return h().accessDownloads.replace("{count}", String(period.downloads));
-    return h().accessPasswords.replace("{count}", String(period.passwordFailed));
+    if (period.downloads > 0) return h().accessDownloads(period.downloads);
+    return h().accessPasswords(period.passwordFailed);
   };
   const meta = (): MetaPart[] => {
     const period = props.period;
@@ -481,10 +481,9 @@ export function AccessRow(props: { share: ShareView; period: ShareAccessPeriod; 
       { kind: "time", iso: period.date, text: periodLabel(period, h(), locale(), props.env) },
       { kind: "text", text: props.share.title ? h().linkNamed.replace("{title}", props.share.title) : h().publicLink },
     ];
-    if (period.pages > 0 && period.downloads > 0)
-      parts.push({ kind: "text", text: h().periodDownloads.replace("{count}", String(period.downloads)) });
+    if (period.pages > 0 && period.downloads > 0) parts.push({ kind: "text", text: h().periodDownloads(period.downloads) });
     if ((period.pages > 0 || period.downloads > 0) && period.passwordFailed > 0)
-      parts.push({ kind: "text", text: h().periodPasswords.replace("{count}", String(period.passwordFailed)) });
+      parts.push({ kind: "text", text: h().periodPasswords(period.passwordFailed) });
     return parts;
   };
   return (

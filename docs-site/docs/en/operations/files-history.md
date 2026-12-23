@@ -226,7 +226,9 @@ Cloud grant; a visible source does not disclose a hidden destination. Rows in
 other areas cannot change page sizes, counts, scan limits or cursor anchors.
 Losing a grant also removes access to the person's own earlier actions in that
 area. Administrators can read local snapshots, including archived bindings;
-they receive no POSIX history. Stored snapshots never authorize navigation or
+they receive no POSIX history. A row in an area that they may open themselves
+is checked against the storage like anyone else's, so it leads to the item. A
+row from any other area shows only what was recorded. Stored snapshots never authorize navigation or
 recovery: those operations check the current target separately.
 
 Names are resolved from live accounts; deleted accounts have no retained name.
@@ -384,8 +386,10 @@ returning the result. Ordinary signed-in listings, searches, previews, and
 downloads do not create read-history events.
 
 For public links, Files counts page views, released downloads, and failed
-password attempts. A download count means that Files released a download or
-archive lease; Filegate does not report whether the visitor completed it.
+password attempts. Files counts a download when it issues permission to
+download a file or archive. The count does not confirm that the visitor
+received the data. For example, an S3 archive download can still fail if the
+owner revokes the link before the visitor starts the transfer.
 Internal share-management listing does not increment the public counters.
 
 Only shortened networks are stored: IPv4 /24 and IPv6 /48. Browser names come

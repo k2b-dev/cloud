@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { entry, env, gone, hidden, live, snapshot } from "../../test/history-fixtures";
-import type { ActivityEntry } from "../activity-contracts";
+import type { ActivityEntry, ActivitySide } from "../activity-contracts";
 import {
   historyRows,
   historyRuns,
@@ -12,6 +12,7 @@ import {
   runDestination,
   runSentence,
   sentence,
+  subjectName,
 } from "./history-actions";
 import { historyMessages } from "./history-messages";
 
@@ -199,6 +200,38 @@ describe("a run of changes by one person at one time collapses", () => {
   });
 });
 
+describe("an upload that has not finished", () => {
+  const upload = (state: ActivityEntry["state"], seconds: number, patch: Partial<ActivityEntry> = {}) =>
+    entry({ action: "file.upload", state, time: at(seconds), after: live("vertrieb/Plan.pdf", { directory: false }), ...patch });
+  const shown = (entries: ActivityEntry[]) => historyRows(entries, { batches: true, merge: true }).map((row) => row.lead);
+
+  test("reads in note style without the reader's own name, like every finished change", () => {
+    for (const [action, words] of [
+      ["file.upload", "Plan.pdf wird hochgeladen"],
+      ["folder.create", "Plan.pdf wird angelegt"],
+      ["item.trash", "Plan.pdf wird in den Papierkorb verschoben"],
+    ] as const) {
+      const row = historyRows([upload("pending", 0, { action })], { batches: true, merge: true })[0]!;
+      expect(plain(sentence(row, de, env, { context: "activity", links: true, member: true }))).toBe(words);
+    }
+  });
+
+  test("gives way to the finished upload of the same file, and to nothing else", () => {
+    const done = upload("done", 40);
+    expect(shown([done, upload("pending", 20), upload("not_done", 10), upload("unclear", 5)])).toEqual([done]);
+    const kept = [
+      upload("pending", 50),
+      done,
+      upload("failed", 30),
+      upload("pending", 20, { actor: { kind: "user", userId: "mia", name: "Mia Schulz" } }),
+      upload("pending", 10, { after: live("vertrieb/Archiv/Plan.pdf", { directory: false }) }),
+    ];
+    expect(shown(kept)).toEqual(kept);
+    // the administrators' record keeps every attempt
+    expect(historyRows([done, upload("pending", 20)], { batches: true })).toHaveLength(2);
+  });
+});
+
 describe("names lead to where an item is now, and only there", () => {
   test("a current side links its name and every folder; a snapshot says it is no longer available", () => {
     const moved = entry({
@@ -216,7 +249,10 @@ describe("names lead to where an item is now, and only there", () => {
         "/app/filesv2?base=cloud%3Agroups%3Avertrieb&path=Buchhaltung%2F2026",
       ],
     });
-    const stale = entry({ action: "file.upload", after: snapshot("vertrieb/Inbox/Alt.pdf", { directory: false }) });
+    const stale = entry({
+      action: "file.upload",
+      after: { ...snapshot("vertrieb/Inbox/Alt.pdf", { directory: false }), publicBaseId: "cloud:groups:vertrieb" } as ActivitySide,
+    });
     const staleParts = sentence(historyRows([stale], { batches: true })[0]!, de, env, { context: "activity", links: true });
     expect(plain(staleParts)).toBe("Lukas Pohl hat Alt.pdf hochgeladen");
     expect(names(staleParts)).toEqual([{ kind: "name", text: "Alt.pdf", hint: "nicht mehr verfügbar" }]);
@@ -224,6 +260,12 @@ describe("names lead to where an item is now, and only there", () => {
     expect(names(sentence(historyRows([vanished], { batches: true })[0]!, de, env, { context: "activity", links: true }))).toEqual([
       { kind: "name", text: "Weg.pdf", hint: "nicht mehr verfügbar" },
     ]);
+  });
+
+  test("a row from a storage nobody looked into claims nothing about where the item is now", () => {
+    const elsewhere = entry({ action: "file.upload", after: snapshot("vertrieb/Inbox/A.pdf", { directory: false }) });
+    const row = historyRows([elsewhere], { batches: true })[0]!;
+    expect(names(sentence(row, de, env, { context: "activity", links: true }))).toEqual([{ kind: "name", text: "A.pdf" }]);
   });
 
   test("a linked name replaces the separate jump action; other actions stay", () => {
@@ -234,6 +276,22 @@ describe("names lead to where an item is now, and only there", () => {
     expect(rowAction(row, de, actions, { links: true })).toBeNull();
     const unclear = historyRows([{ ...moved, state: "unclear" }], { batches: true })[0]!;
     expect(rowAction(unclear, de, actions, { links: true })?.label).toBe("Jetzt prüfen");
+  });
+
+  test("a trashed item goes by the name it had, not by the ID it lies under in the trash", () => {
+    const inTrash = "vertrieb/trash/86688604-7f2a-4a5d-a3cb-19fbe47ae1e2";
+    for (const directory of [true, false]) {
+      // An administrator's row knows both sides; everyone else's hides the second.
+      const trashed = entry({
+        action: "item.trash",
+        before: snapshot("vertrieb/Angebote/Plan", { directory }),
+        after: snapshot(inTrash, { directory }),
+      });
+      const row = historyRows([trashed], { batches: true })[0]!;
+      expect(plain(sentence(row, de, env, { context: "activity", links: true, member: true }))).toBe("Plan in den Papierkorb verschoben");
+      expect(plain(sentence(row, de, env, { context: "activity" }))).toBe("Lukas Pohl hat Plan in den Papierkorb verschoben");
+      expect(subjectName(trashed)).toBe("Plan");
+    }
   });
 
   test("a trashed item needs no second hint, and lists without links stay as they were", () => {

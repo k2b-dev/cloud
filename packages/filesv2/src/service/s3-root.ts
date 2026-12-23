@@ -28,7 +28,8 @@ import {
   type VersionCopyOptions,
   type WriteOptions,
 } from "@k2b/filegate";
-import { lockObjects, type S3Objects, scheduleObjectDeletions } from "./s3-objects";
+import type { Configuration } from "../contracts";
+import { deletionDelayDays, lockObjects, type S3Objects, scheduleObjectDeletions } from "./s3-objects";
 import {
   compareBytes,
   compareRelevance,
@@ -39,15 +40,51 @@ import {
   relevance,
   searchExtensions,
 } from "./s3-search";
-import { abortS3Session, commitS3Session, createS3Session, s3Session, s3SessionLease, s3SessionSegments } from "./s3-sessions";
+import {
+  abortS3Session,
+  commitS3Session,
+  createS3Session,
+  s3Session,
+  s3SessionLease,
+  s3SessionSegments,
+  writeS3Segment,
+} from "./s3-sessions";
 
 /**
  * The root name of every S3 base. Filegate root names allow only letters, digits, `_` and `-`, so this name never names a
  * Filegate root, and every stored root name says by itself which backend holds the entry.
  */
 export const S3_ROOT = "s3:cloud";
+/**
+ * The storage server a journal row names. For a Filegate root it is the configured address, because another address may
+ * be another Filegate. S3 storage has its records in this database, so its rows stay valid when the address changes.
+ */
+export const storageServer = (config: { url: string }, root: string): string => (root === S3_ROOT ? S3_ROOT : config.url);
+/** Opaque identity of a storage: its server, root, path and binding. It changes when the name behind it means another one. */
+export const storageLocationKey = (config: { url: string }, root: string, path: string, bindingId: string | undefined): string =>
+  new Bun.CryptoHasher("sha256").update(JSON.stringify([storageServer(config, root), root, path, bindingId])).digest("hex");
+/**
+ * The root for new storage of a local account or group. While Filegate is connected, it keeps receiving new storage until
+ * an administrator chooses object storage: a bucket that another application needed must not move new accounts to a store
+ * with other limits and backups. Existing storage always stays on the root of its binding.
+ */
+export const newLocalRoot = async (config: Pick<Configuration, "url" | "cloud">): Promise<string> => {
+  if (config.url && config.cloud.newStorage !== "s3") return config.cloud.root;
+  return (await storage.configured()) ? S3_ROOT : config.cloud.root;
+};
+/** Lifecycle effects and their durable receipt commit together; parent mkdirs have no receipt. */
+export type S3LifecycleReceipt = {
+  path: string;
+  before: (tx: typeof sql) => Promise<void>;
+  /** Throws unless the entry, now locked, is the one the operation was confirmed for. */
+  source: (entry: { id: string; directory: boolean; revision_id: string | null }) => void;
+  record: (tx: typeof sql, receipt: Node | { deleted: true }) => Promise<void>;
+};
 /** Largest file Files stores: Filegate's default `max_file_size`, which Files promised so far. */
 export const S3_MAX_FILE_BYTES = 10 * 1024 ** 3;
+/** The largest file S3 storage takes now: the operator's object size setting, at most Files' own limit. */
+export const s3FileLimit = async (): Promise<number> =>
+  Math.min(S3_MAX_FILE_BYTES, await coreSettings.get<number>("storage.max_object_bytes"));
 const LIST_LIMIT = { default: 100, max: 1000 };
 const DOWNLOAD_EXPIRY = { default: 60, max: 900 };
 
@@ -85,17 +122,17 @@ export const VERSION_KEEP: Keep = { last: 10, hourly: 0, daily: 30, weekly: 0, m
 const VERSION_COOLDOWN_MS = 60_000;
 /** Filegate's bound for one tree copy. */
 const TREE_COPY_ENTRIES = 100_000;
-/** The longest one tree copy may run, waits for locks included: the 10 minutes Files grants a Filegate tree operation. */
-const TREE_COPY_MS = 10 * 60 * 1000;
+/** The longest one copy, move or removal may run, waits for locks included: what Files grants a Filegate tree operation. */
+const TREE_MS = 10 * 60 * 1000;
 /** Bounds of one client. Production uses the defaults; tests shrink them to reach a bound quickly. */
 export type S3Tuning = {
-  treeCopyMs?: number;
+  treeMs?: number;
   /** Rows per search scan statement. */
   searchBatch?: number;
   /** Runs before each search scan statement after the first, inside the search's snapshot. */
   beforeSearchBatch?: () => Promise<void>;
 };
-/** Runs before each statement of a step: a folder copy sets what is left of its time budget there. */
+/** Runs before each statement of a step: a tree operation sets what is left of its time budget there. */
 type BeforeStatement = () => Promise<void>;
 const unbudgeted: BeforeStatement = async () => {};
 const METADATA_BYTES = 8192;
@@ -136,6 +173,25 @@ export function versionsToPrune(versions: readonly { id: string; at: Date }[], k
 const fail = (status: number, code: string, message: string) => new FilegateError(status, code, message);
 const notFound = () => fail(404, "not_found", "Entry does not exist.");
 const overBudget = () => fail(413, "limit_exceeded", "The operation took longer than its budget.");
+/**
+ * The time one tree operation has for running and for waiting on locks. Each statement gets what is left of it, and an
+ * operation that runs longer is cancelled and rolls back. Time between statements is the process's own; an idle timeout
+ * would end the pooled connection with it, so there is none.
+ */
+class TreeBudget {
+  readonly #end: number;
+  constructor(ms: number) {
+    this.#end = performance.now() + ms;
+  }
+  get spent(): boolean {
+    return this.#end - performance.now() < 1;
+  }
+  async apply(tx: typeof sql): Promise<void> {
+    if (this.spent) throw overBudget();
+    const timeout = `${Math.floor(this.#end - performance.now())}ms`;
+    await tx`SELECT set_config('statement_timeout', ${timeout}, true), set_config('lock_timeout', ${timeout}, true)`;
+  }
+}
 /** Bun.SQL carries the SQLSTATE in `errno`, postgres.js in `code`. */
 const sqlState = (error: unknown) =>
   error && typeof error === "object"
@@ -146,18 +202,18 @@ const sqlState = (error: unknown) =>
  * same entries in crossing order can deadlock; Postgres rolls one back, and it answers `409 conflict` (the caller may
  * retry). Two moves that each put their source into the other's folder do. A file copy locks its target before its
  * source and follows no common order with moves or other copies either; where such a pair deadlocks, the same holds. A
- * folder copy that outruns its budget, running or waiting for locks, is `413 limit_exceeded` like a Filegate tree copy
+ * tree operation that outruns its budget, running or waiting for locks, is `413 limit_exceeded` like a Filegate tree copy
  * over its bounds; any other cancelled statement is `503 busy`, and the caller may retry.
  */
-const raced = async <T>(run: () => Promise<T>, budgeted = false): Promise<T> => {
+const raced = async <T>(run: () => Promise<T>, budget?: TreeBudget): Promise<T> => {
   try {
     return await run();
   } catch (error) {
     const state = sqlState(error);
     if (state === "23505") throw fail(409, "path_conflict", "Entry already exists.");
     if (state === "40P01") throw fail(409, "conflict", "A concurrent change collided; try again.");
-    if (budgeted && (state === "57014" || state === "55P03")) throw overBudget();
-    if (state === "57014") throw fail(503, "busy", "The storage is busy; try again.");
+    if (state === "57014" || (budget && state === "55P03"))
+      throw budget?.spent ? overBudget() : fail(503, "busy", "The storage is busy; try again.");
     throw error;
   }
 };
@@ -447,7 +503,12 @@ export class S3RootClient {
     readonly name: string,
     private readonly objects: S3Objects = storage,
     private readonly tuning: S3Tuning = {},
+    private readonly lifecycleReceipt?: S3LifecycleReceipt,
   ) {}
+
+  withLifecycleReceipt(receipt: S3LifecycleReceipt): S3RootClient {
+    return new S3RootClient(this.name, this.objects, this.tuning, receipt);
+  }
 
   /** S3 has no Unix identity; access is Cloud's grants alone. */
   as(): S3RootClient {
@@ -865,9 +926,8 @@ export class S3RootClient {
   /** A browser upload in parts; the lease URL points at Cloud's session route. */
   async createSession(path: string, size: number, options: SessionCreateOptions = {}): Promise<SessionCreated> {
     checkedPath(path, false);
-    // The operator's object size setting is the ceiling below Files' own limit; refuse before any part arrives.
-    const limit = Math.min(S3_MAX_FILE_BYTES, await coreSettings.get<number>("storage.max_object_bytes"));
-    return createS3Session(this.name, this.objects, path, size, limit, options);
+    // Refuse before any part arrives.
+    return createS3Session(this.name, this.objects, path, size, await s3FileLimit(), options);
   }
 
   session(id: string): Promise<Session> {
@@ -882,8 +942,13 @@ export class S3RootClient {
     return s3SessionLease(this.name, id, options);
   }
 
-  commitSession(id: string): Promise<Node> {
-    return commitS3Session(this.name, id, this.objects, (path, object, options, published) =>
+  /** A segment from this process; the browser's segments arrive through the session route with their lease. */
+  async writeSegment(id: string, index: number, bytes: Uint8Array, signal: AbortSignal): Promise<void> {
+    await writeS3Segment(this.name, id, index, bytes, this.objects, signal);
+  }
+
+  async commitSession(id: string): Promise<Node> {
+    return commitS3Session(this.name, id, this.objects, await s3FileLimit(), (path, object, options, published) =>
       this.publish(path, object, options, published),
     );
   }
@@ -897,6 +962,7 @@ export class S3RootClient {
     checkedPath(path, false);
     const parent = parentOf(path);
     return sql.begin(async (tx) => {
+      if (this.lifecycleReceipt?.path === path) await this.lifecycleReceipt.before(tx);
       await this.#lockAncestors(tx, [path]);
       const [row] = await tx<EntryRow[]>`
         INSERT INTO filesv2.s3_entries (root, path, parent, directory, modified)
@@ -904,7 +970,9 @@ export class S3RootClient {
         ON CONFLICT (root, path) DO NOTHING
         RETURNING id, path, directory, size, revision_id, modified`;
       if (!row) throw fail(409, "path_conflict", "Entry already exists.");
-      return node(this.name, row);
+      const created = node(this.name, row);
+      if (this.lifecycleReceipt?.path === path) await this.lifecycleReceipt.record(tx, created);
+      return created;
     });
   }
 
@@ -1086,7 +1154,9 @@ export class S3RootClient {
     }
     if (options.move) {
       if (options.precondition || options.metadata) throw fail(400, "invalid_argument", "A move takes only onConflict.");
-      return { state: "completed", node: await raced(() => this.#move(path, targetPath, conflict)) };
+      const budget = this.#treeBudget();
+      const days = conflict === "overwrite" ? await deletionDelayDays() : 0;
+      return { state: "completed", node: await raced(() => this.#move(path, targetPath, conflict, budget, days), budget) };
     }
     const metadata = checkedMetadata(options.metadata);
     const precondition = checkedPrecondition(options.precondition, conflict);
@@ -1121,8 +1191,14 @@ export class S3RootClient {
     // A folder has no revision to match.
     if (precondition?.ifMatch !== undefined) throw fail(412, "precondition_failed", "A folder has no revision.");
     if (targetPath.startsWith(`${path}/`)) throw fail(400, "invalid_argument", "The target is inside the source.");
-    return { state: "completed", node: await raced(() => this.#copyTree(path, targetPath, conflict, !!precondition?.ifNoneMatch), true) };
+    const budget = this.#treeBudget();
+    return {
+      state: "completed",
+      node: await raced(() => this.#copyTree(path, targetPath, conflict, !!precondition?.ifNoneMatch, budget), budget),
+    };
   }
+
+  readonly #treeBudget = () => new TreeBudget(this.tuning.treeMs ?? TREE_MS);
 
   /**
    * Resolve the target name; the caller holds the folders above it. Returns the path to use and, for a file overwritten
@@ -1158,27 +1234,36 @@ export class S3RootClient {
     throw fail(409, "path_conflict", "Entry already exists.");
   }
 
-  async #move(path: string, targetPath: string, conflict: "error" | "overwrite" | "rename"): Promise<Node> {
+  async #move(
+    path: string,
+    targetPath: string,
+    conflict: "error" | "overwrite" | "rename",
+    treeBudget: TreeBudget,
+    deletionDays: number,
+  ): Promise<Node> {
     return sql.begin(async (tx) => {
+      const budget = () => treeBudget.apply(tx);
+      await budget();
+      if (this.lifecycleReceipt?.path === targetPath) await this.lifecycleReceipt.before(tx);
       // The folders above source and target stay while the subtree moves; writers below the source wait for the move,
       // or it for them. Then the source, then the target. This order does not exclude every deadlock between two
       // transfers (see `raced`); Postgres rolls one back, and it answers 409 conflict.
       await this.#lockAncestors(tx, [path, targetPath]);
-      const [source] = await tx<{ id: string; directory: boolean }[]>`
-        SELECT id, directory FROM filesv2.s3_entries WHERE root = ${this.name} AND path = ${path} FOR UPDATE`;
+      const [source] = await tx<{ id: string; directory: boolean; revision_id: string | null }[]>`
+        SELECT id, directory, revision_id FROM filesv2.s3_entries WHERE root = ${this.name} AND path = ${path} FOR UPDATE`;
       if (!source) throw notFound();
+      if (this.lifecycleReceipt?.path === targetPath) this.lifecycleReceipt.source(source);
       if (source.directory && targetPath.startsWith(`${path}/`)) throw fail(400, "invalid_argument", "The target is inside the source.");
-      const target = await this.#target(tx, targetPath, path, conflict, source.directory);
-      if (target.replaces) {
+      // One file is a few short statements; only a folder's work grows, so only it sets the rest of its time again.
+      const target = await this.#target(tx, targetPath, path, conflict, source.directory, false, source.directory ? budget : unbudgeted);
+      if (target.replaces)
         // A file moved over a file replaces it with its history, as a native rename does.
-        const keys = await tx<{ object_key: string }[]>`
+        await tx`
           WITH gone AS (DELETE FROM filesv2.s3_entries WHERE id = ${target.replaces} RETURNING id)
-          SELECT DISTINCT r.object_key FROM filesv2.s3_revisions r WHERE r.entry_id IN (SELECT id FROM gone)`;
-        await scheduleObjectDeletions(
-          tx,
-          keys.map((row) => row.object_key),
-        );
-      }
+          INSERT INTO filesv2.s3_object_deletions (object_key, due_at)
+          SELECT DISTINCT r.object_key, now() + make_interval(days => ${deletionDays})
+          FROM filesv2.s3_revisions r WHERE r.entry_id IN (SELECT id FROM gone)`;
+      if (source.directory) await budget();
       // Path lengths count in characters on both sides, so a name beyond the BMP moves correctly.
       await tx`
         UPDATE filesv2.s3_entries SET
@@ -1188,23 +1273,22 @@ export class S3RootClient {
         WHERE root = ${this.name} AND path >= ${path} AND path < ${subtreeEnd(path)} AND (path = ${path} OR path > ${`${path}/`})`;
       const [row] = await tx<EntryRow[]>`
         SELECT id, path, directory, size, revision_id, modified FROM filesv2.s3_entries WHERE id = ${source.id}`;
-      return node(this.name, row!);
+      const moved = node(this.name, row!);
+      if (this.lifecycleReceipt?.path === targetPath) await this.lifecycleReceipt.record(tx, moved);
+      return moved;
     });
   }
 
   /** Copy a folder with everything below it; the copy appears whole or not at all. */
-  async #copyTree(path: string, targetPath: string, conflict: "error" | "overwrite" | "rename", ifNoneMatch: boolean): Promise<Node> {
-    const end = performance.now() + (this.tuning.treeCopyMs ?? TREE_COPY_MS);
+  async #copyTree(
+    path: string,
+    targetPath: string,
+    conflict: "error" | "overwrite" | "rename",
+    ifNoneMatch: boolean,
+    treeBudget: TreeBudget,
+  ): Promise<Node> {
     return sql.begin(async (tx) => {
-      // Files' budget for tree operations covers the whole copy: each statement gets what is left of it for running and
-      // for waiting on locks, and a copy that runs longer is cancelled and rolls back. Time between statements is the
-      // process's own; an idle timeout would end the pooled connection with it, so there is none.
-      const budget = async () => {
-        const left = Math.floor(end - performance.now());
-        if (left < 1) throw overBudget();
-        const timeout = `${left}ms`;
-        await tx`SELECT set_config('statement_timeout', ${timeout}, true), set_config('lock_timeout', ${timeout}, true)`;
-      };
+      const budget = () => treeBudget.apply(tx);
       // The folders above source and target first, then the source, then the target, as a move locks.
       await this.#lockAncestors(tx, [path, targetPath], budget);
       await budget();
@@ -1256,30 +1340,42 @@ export class S3RootClient {
     });
   }
 
-  /** Delete an entry, and with `recursive` its subtree. Their objects wait out the deletion delay. */
+  /**
+   * Delete an entry, and with `recursive` its subtree. Their objects wait out the deletion delay; the statement that
+   * deletes the entries queues them, so the keys of a large tree never pass through this process.
+   */
   async remove(path: string, recursive = false): Promise<void> {
     checkedPath(path, false);
+    const budget = this.#treeBudget();
+    const days = await deletionDelayDays();
+    await raced(() => this.#remove(path, recursive, budget, days), budget);
+  }
+
+  async #remove(path: string, recursive: boolean, budget: TreeBudget, days: number): Promise<void> {
     await sql.begin(async (tx) => {
+      await budget.apply(tx);
+      if (this.lifecycleReceipt?.path === path) await this.lifecycleReceipt.before(tx);
       await this.#lockAncestors(tx, [path]);
       // A writer below holds this folder shared until it commits; the delete below then sees its rows.
-      const [entry] = await tx<{ id: string; directory: boolean }[]>`
-        SELECT id, directory FROM filesv2.s3_entries WHERE root = ${this.name} AND path = ${path} FOR UPDATE`;
+      const [entry] = await tx<{ id: string; directory: boolean; revision_id: string | null }[]>`
+        SELECT id, directory, revision_id FROM filesv2.s3_entries WHERE root = ${this.name} AND path = ${path} FOR UPDATE`;
       if (!entry) throw notFound();
+      if (this.lifecycleReceipt?.path === path) this.lifecycleReceipt.source(entry);
       if (entry.directory && !recursive) {
         const [child] = await tx`SELECT 1 FROM filesv2.s3_entries WHERE root = ${this.name} AND parent = ${path} LIMIT 1`;
         if (child) throw fail(409, "not_empty", "Directory is not empty.");
       }
-      const keys = await tx<{ object_key: string }[]>`
+      if (entry.directory) await budget.apply(tx);
+      await tx`
         WITH gone AS (
           DELETE FROM filesv2.s3_entries
           WHERE root = ${this.name} AND path >= ${path} AND path < ${subtreeEnd(path)} AND (path = ${path} OR path > ${`${path}/`})
           RETURNING id
         )
-        SELECT DISTINCT r.object_key FROM filesv2.s3_revisions r WHERE r.entry_id IN (SELECT id FROM gone)`;
-      await scheduleObjectDeletions(
-        tx,
-        keys.map((row) => row.object_key),
-      );
+        INSERT INTO filesv2.s3_object_deletions (object_key, due_at)
+        SELECT DISTINCT r.object_key, now() + make_interval(days => ${days})
+        FROM filesv2.s3_revisions r WHERE r.entry_id IN (SELECT id FROM gone)`;
+      if (this.lifecycleReceipt?.path === path) await this.lifecycleReceipt.record(tx, { deleted: true });
     });
   }
 }

@@ -36,6 +36,7 @@ function fixture(count = 1, now?: () => number) {
   let failDone = false;
   let failUser: string | null = null;
   let linuxEnabled = true;
+  let localRoot = "cloud";
   let beforeProvision: (() => void) | undefined;
   const reconcile: HomeProvisioningResult["reconcile"] = { running: false, lastRunAt: null, lastResult: null };
   const store: typeof homeProvisioning = {
@@ -107,6 +108,7 @@ function fixture(count = 1, now?: () => number) {
     identities,
     store,
     readConfiguration: async () => config,
+    localRoot: async () => localRoot,
     lock: async (run) => run(),
     now,
     provision: async (_config, base, actorId, actorName) => {
@@ -153,6 +155,9 @@ function fixture(count = 1, now?: () => number) {
     },
     disableLinux: () => {
       linuxEnabled = false;
+    },
+    useObjectStorage: () => {
+      localRoot = "s3:cloud";
     },
     beforeProvision: (run: () => void) => {
       beforeProvision = run;
@@ -216,6 +221,24 @@ test("disabled or unreadable configuration and disabled Linux do not touch Fileg
     expect((await f.service.ensure(id(1))).state).toBe("not_configured");
     expect(f.creates).toBe(0);
   }
+});
+test("a home in object storage needs neither a Filegate connection nor a Linux identity", async () => {
+  const f = fixture();
+  f.useObjectStorage();
+  f.disableLinux();
+  f.config.url = "";
+  f.config.token = "";
+  f.users[0]!.posix = null;
+  expect((await f.service.ensure(id(1))).state).toBe("done");
+  expect(f.calls[0]).toMatchObject({ root: "s3:cloud", path: "users/user1", area: "cloud", uid_number: null, gid_number: null });
+});
+test("object storage never receives the home of a directory-service account", async () => {
+  const f = fixture();
+  f.useObjectStorage();
+  f.users[0]!.provider = "ipa";
+  f.config.freeipa.autoCreate = true;
+  expect((await f.service.ensure(id(1))).state).toBe("done");
+  expect(f.calls[0]).toMatchObject({ root: "freeipa", area: "freeipa", uid_number: 200001, gid_number: 200500 });
 });
 test("deleted, expired, or otherwise inactive identities cannot provision", async () => {
   const f = fixture(0);

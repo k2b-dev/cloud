@@ -3,7 +3,7 @@ import { createComponent } from "solid-js";
 import { delegateEvents, isServer, render } from "solid-js/web";
 import { createDomTestHarness } from "../../ui/test/dom";
 import type { DirectoryResult, EditorLaunch } from "../src/contracts";
-import { browserWithUploads } from "./browser-with-uploads";
+import { browserWithUploads, menuButton } from "./browser-with-uploads";
 
 const requests: Array<{ kind: string; input: unknown; resolve: (response: Response) => void }> = [];
 if (!isServer) {
@@ -59,9 +59,9 @@ describe("Filesv2 office editing", () => {
     test.skip("requires the package DOM runner", () => {});
     return;
   }
-  let cleanup = () => {};
-  afterEach(() => {
-    cleanup();
+  let cleanup: () => unknown = () => {};
+  afterEach(async () => {
+    await cleanup();
     requests.length = 0;
   });
 
@@ -73,10 +73,11 @@ describe("Filesv2 office editing", () => {
     let backs = 0;
     jest.useFakeTimers();
     const dispose = render(() => createComponent(Editor, { launch, onBack: () => backs++ }), dom.root);
-    cleanup = () => {
+    cleanup = async () => {
       dispose();
       jest.useRealTimers();
       dom.window.HTMLFormElement.prototype.submit = submit;
+      await dom.settlePopupTimers();
       dom.cleanup();
     };
     await flush();
@@ -104,13 +105,14 @@ describe("Filesv2 office editing", () => {
       onEdit: (entry: { path: string }) => edited.push(entry.path),
     };
     let dispose = render(() => createComponent(Browser, { ...props, editor: null }), dom.root);
-    cleanup = () => {
+    cleanup = async () => {
       dialogCore.close();
       dispose();
+      await dom.settlePopupTimers();
       dom.cleanup();
     };
     await flush();
-    dom.root.querySelector<HTMLButtonElement>('button[aria-label="Add"]')!.click();
+    menuButton(dom.root, "New").click();
     await flush();
     expect(dom.document.body.textContent).not.toContain("New text document");
     dispose();
@@ -140,7 +142,7 @@ describe("Filesv2 office editing", () => {
     rows[0]!.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
     await flush();
     expect(edited).toEqual(["Minutes.odt"]);
-    dom.root.querySelector<HTMLButtonElement>('button[aria-label="Add"]')!.click();
+    menuButton(dom.root, "New").click();
     await flush();
     const item = [...dom.document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((node) =>
       node.textContent?.includes("New spreadsheet"),
@@ -164,7 +166,7 @@ describe("Filesv2 office editing", () => {
     );
     await flush();
     expect(edited).toEqual(["Minutes.odt", "Budget.ods"]);
-    dom.root.querySelector<HTMLButtonElement>('button[aria-label="Add"]')!.click();
+    menuButton(dom.root, "New").click();
     await flush();
     [...dom.document.querySelectorAll<HTMLElement>('[role="menuitem"]')]
       .find((node) => node.textContent?.includes("New spreadsheet"))!
@@ -196,8 +198,9 @@ describe("Filesv2 office editing", () => {
       ),
       dom.root,
     );
-    cleanup = () => {
+    cleanup = async () => {
       dispose();
+      await dom.settlePopupTimers();
       dom.cleanup();
     };
     await flush();
@@ -216,9 +219,10 @@ describe("Filesv2 office editing", () => {
     const { default: Editor } = await import("../src/frontend/Editor");
     const backs: number[] = [];
     const dispose = render(() => createComponent(Editor, { launch, onBack: () => backs.push(1) }), dom.root);
-    cleanup = () => {
+    cleanup = async () => {
       dispose();
       dom.window.HTMLFormElement.prototype.submit = submit;
+      await dom.settlePopupTimers();
       dom.cleanup();
     };
     await flush();
@@ -258,9 +262,10 @@ describe("Filesv2 office editing", () => {
     };
     const { default: Editor } = await import("../src/frontend/Editor");
     let dispose = () => {};
-    cleanup = () => {
+    cleanup = async () => {
       dispose();
       dom.window.HTMLFormElement.prototype.submit = submit;
+      await dom.settlePopupTimers();
       dom.cleanup();
     };
     // Collabora takes `lang` only from the cool.html query; a posted field leaves it in the browser language.
@@ -298,11 +303,12 @@ describe("Filesv2 office editing", () => {
     });
     const { default: Editor } = await import("../src/frontend/Editor");
     let dispose = () => {};
-    cleanup = () => {
+    cleanup = async () => {
       dispose();
       dom.window.HTMLFormElement.prototype.submit = submit;
       if (previousStorage) Object.defineProperty(globalThis, "localStorage", previousStorage);
       else delete (globalThis as { localStorage?: unknown }).localStorage;
+      await dom.settlePopupTimers();
       dom.cleanup();
     };
     // Dialogs mount on the next animation frame.

@@ -20,19 +20,19 @@ Use a small file without sensitive content, such as `meeting-notes.txt`.
 
 1. Open **Files**. The start page is **Recent**.
 2. Choose **Personal**, or a shared storage location you may write to.
-3. Choose **Add → New folder**, enter `First upload`, and choose **Create folder**.
-4. Open **First upload**, choose **Add → Upload**, and select your file. You can
+3. Choose **New → New folder**, enter `First upload`, and choose **Create folder**.
+4. Open **First upload**, choose **New → Upload**, and select your file. You can
    also drop it from your computer into the folder.
-5. Wait for the upload to finish. The file appears in the folder. Use its info
-   button to open details, then choose **Download** and check the contents.
+5. Wait for the upload to finish. The file appears in the folder. Click it to
+   open its details, then choose **Download** and check the contents.
 
-To undo the example, select the file and move it to the trash through
-**Actions**. You can [restore it](#restore-a-deleted-file) before an
+To undo the example, open the **…** menu of the file and move it to the
+trash. You can [restore it](#restore-a-deleted-file) before an
 administrator empties the trash.
 
 If no storage is available, or its status says it is missing or inaccessible,
 ask your administrator to check the assignment. An empty folder and unavailable
-storage are different states. If **Add** is disabled, leave search and open a
+storage are different states. If **New** is disabled, leave search and open a
 writable folder, or ask for write access. For a stalled transfer, keep the same
 file and use **Try again**; see [upload recovery](#recover-an-interrupted-upload).
 
@@ -45,26 +45,34 @@ locations under **Quick access**. Drag the edge of the sidebar to the left, or
 press Enter on it, to show only its icons. Files keeps your choice for the next
 page.
 
-Click a folder in the list or the grid to open it. The arrow and folder name
-before the title lead up one level. Search results hide this button. Backspace
-in the listing and Alt+↑ also go up, including in search results.
+Click a folder in the list or the tiles to open it. The path at the top names
+the folders above; click one to go there. In a deep folder the ones in between
+stand behind **…**. The arrow before the path leads up one level. Search
+results hide this button. Backspace in the listing and Alt+↑ also go up,
+including in search results. On a phone the bar at the top names the folder
+and leads back.
 
-A file opens its details. Each list row has an info button. Drag the divider
-or use the arrow keys on it to adjust the width of the docked details panel.
-A cookie keeps this width.
-The grid gives every preview the same space. Photos appear square, document
-pages keep their proportions and Markdown files use the Markdown symbol.
-**List**, **Grid** and the tile size are remembered
-per storage location in a cookie. A saved Tree preference opens the list.
+A file opens its details. For the details of a folder choose **Details** in
+the menu of its row. Drag the divider or use the arrow keys on it to adjust the
+width of the docked details panel. A cookie keeps this width.
+The buttons at the top switch between a list and tiles. In the tiles a photo
+fills its space, a document shows its first page, and other files show their
+symbol. The menu beside the buttons sets the tile size. View and tile size are
+remembered per storage location in a cookie. A saved Tree preference opens the
+list.
 
 Open a file to see its preview and history. Editable documents open in their editor.
 
-The details of a file start with a small preview: the picture, the first page,
-the first frame of a video, or the beginning of a text or table. Click it to
-open the file large. Texts, Markdown, JSON and CSV files open up to 2 MiB,
+The details of a file start with a small preview: the picture, the beginning of
+the first page, the first frame of a video, or the beginning of a text or table.
+A spreadsheet shows its first columns. An `.xlsx` workbook up to 2 MiB shows
+them as a table. Click the preview to open the file large. Its name and size
+follow, the buttons to edit, share and download it, then who changed the file,
+who can see it, where it is, its tags, versions and history. The star and the
+menu at the top hold everything else you can do. Texts, Markdown, JSON and CSV files open up to 2 MiB,
 PDFs up to 50 MiB and `.xlsx` workbooks up to 64 MiB; download larger files.
 
-A readable `README.md` describes the current folder above List and Grid.
+A readable `README.md` describes the current folder above its entries.
 **Open large preview** in its corner opens it large. The file remains in the listing. Detection ignores case, prefers `README.md` then
 `readme.md`, and stops at 10,000 immediate entries; an incomplete scan shows
 no folder description.
@@ -77,12 +85,13 @@ page with a notice.
 
 ### Sort and find files
 
-**Sort and filter** offers name, modification date, size, order, and entry
-type. The default is name ascending with folders first. Turn off **Group
-folders** to sort folders and files together. Sorting and filtering apply
-before pagination.
+Click **Name**, **Modified** or **Size** above the list to sort by it, and click
+again to turn the order around. The menu at the top offers the same for the
+tiles; it can also show only files or only folders. On a phone the order stands
+at the left of the list. The default is name ascending with folders first. Turn off **Folders first** to sort folders and files together.
+Sorting and filtering apply before pagination.
 
-Search looks for file and folder names below the current folder, including
+Choose the magnifier to search. Search looks for file and folder names below the current folder, including
 names of folders along the path. It tolerates typos and abbreviations and
 shows the best matches first. It does not search file contents. Use up to
 eight words, or filter by **Type**, **Size**, or **Modified** without words.
@@ -97,12 +106,15 @@ Cloud search restricted to files.
 
 ### Organize a selection
 
-Choose **Select** to show checkboxes in any view, then use **Actions** to
-download, move, copy, share, or trash the selection. One file downloads
+Choose the tick above the list, or **Select** in the menu at the top, to choose
+several entries. Ctrl+click or ⌘+click on an entry starts it too. Then use the
+bar at the bottom to download, move, copy, share, or trash them. One file downloads
 directly; folders and multiple entries download as a ZIP.
 
 Moves stay inside one storage location. Copies can cross Cloud and FreeIPA
-locations when you may read the source and create in the destination. Drag
+locations when you may read the source and create in the destination. If Files
+reports that two areas keep their files in different storage, download the file
+and upload it at the destination. Drag
 entries onto a folder or **Parent folder** to move them; pausing over a folder
 opens it. A folder selected with its child is processed once.
 
@@ -126,8 +138,8 @@ press Enter, or choose a suggestion. The suggestions come from entries you can
 read, starting with the current storage. If there are more suggestions than the
 field can show, **Browse tags** opens the full list. Suggestions and search
 results load as you scroll. Each change saves immediately.
-Use **Edit tags** to remove a tag. Choose a tag or **Search by tag** next
-to the search field to find matching entries across your storage.
+Use **Edit tags** to remove a tag. Choose a tag, or **Search by tag** in the
+menu at the top, to find matching entries across your storage.
 
 A tag belongs to one file or folder. Everyone who can read the entry can see its
 tags. Anyone who can write it can add or remove a tag. A public download link
@@ -142,7 +154,7 @@ There is no setup step and no separate catalog to administer.
 
 ## Create folders
 
-**Add → New folder** accepts a single name, a nested path such as
+**New → New folder** accepts a single name, a nested path such as
 `Projects/Launch`, or siblings such as `Projects/Drafts, Approved`. When you
 type a comma, choose whether it separates folders or belongs in the name.
 Check the preview, then create the folders.
@@ -174,7 +186,7 @@ the upload. Once commit has been sent, a lost response may already mean the
 file was published; Files keeps its upload identity to check the result.
 Leaving the workspace ends waits; moving between folders inside it does not
 stop queued uploads. While files are on their way, closing or leaving the page
-asks first; downloading a file meanwhile does not. A Filegate upload session lasts 24 hours, and terminal
+asks first; downloading a file meanwhile does not. An upload session lasts 24 hours, and terminal
 receipts are retained for seven days.
 
 | Symptom | Safe next step |
@@ -183,6 +195,7 @@ receipts are retained for seven days.
 | Busy file server or too many uploads | Let the displayed wait finish, or retry later |
 | Name or write conflict | Check the destination and choose whether replacement is intended |
 | Not enough space | Ask the administrator to free space, then retry |
+| File larger than this Cloud allows | Ask the administrator to raise the limit, or split the file |
 | Result unconfirmed or upload changed | Retry the same upload to check its receipt; inspect the destination before starting a separate copy |
 
 An unconfirmed result keeps its original upload key. Starting again under a
@@ -193,7 +206,7 @@ separate copy.
 
 ## Markdown workspace and file templates
 
-Choose **Add → Markdown document** to create a note without Collabora. UTF-8
+Choose **New → Markdown document** to create a note without Collabora. UTF-8
 `.md` and `.markdown` files up to 2 MiB open in the Markdown workspace.
 Choose **Save** or press Ctrl/Cmd+S, then **Close** to return. Leaving with
 unsaved changes asks for confirmation. A failed save keeps the draft: reload
@@ -204,7 +217,7 @@ content instead of silently overwriting it. Other storage checks observed
 metadata; this cannot prevent simultaneous writes outside Cloud. Avoid editing
 the same file through another filesystem client at the same time.
 
-**Add → Template** lists the templates you may use. Search by name and press
+**New → Template** lists the templates you may use. Search by name and press
 Enter. A new search starts on the first page. When nothing matches, **clear the
 search** brings back the catalog. If a page fails to load, **Try again**
 requests that page with the same search.
@@ -222,7 +235,7 @@ files already created from it unchanged.
 ## Edit office documents
 
 When your administrator enables Collabora Online, open an `odt`, `ods`, `odp`,
-`docx`, `xlsx`, or `pptx` file for collaborative editing. **Add** also offers
+`docx`, `xlsx`, or `pptx` file for collaborative editing. **New** also offers
 new text documents, spreadsheets, and presentations. New files use OpenDocument
 unless the administrator selects Microsoft Office formats. Read-only FreeIPA
 files open in view mode.
@@ -240,10 +253,11 @@ folder**. If editing is unavailable, you can still download the document.
 
 ## Download files
 
-Open file details and choose **Download**. Use **Actions** for a folder or a
-selection to download a ZIP. Files checks current access and issues a
-short-lived transfer lease. Ordinary transfers go directly through Filegate;
-you need to reach its public address as well as Cloud.
+Open file details and choose **Download**. A folder downloads as a ZIP from
+its **…** menu. For several entries, choose them and use the download button of
+the bar at the bottom. Files checks current access and issues a
+short-lived transfer lease. Ordinary transfers go directly to the file server or
+object storage; you need to reach its public address as well as Cloud.
 
 Removing access or disabling storage prevents new leases. Ordinary leases
 already issued can remain usable until expiry. Machine-storage transfers
@@ -279,7 +293,8 @@ from ordinary browsing and downloads.
 
 ## Public shares
 
-Use the selection's **Actions** to create a download link. A download share
+Choose **Share** in the details of an entry, or choose several entries and use
+the share button of the bar at the bottom, to create a download link. A download share
 contains entries from one storage location and shows their current contents,
 including later additions to shared folders. Visitors can browse shared
 folders, download files, or request a ZIP. **Back**, **Forward**, and reload keep
@@ -349,7 +364,7 @@ with a shared batch ID; a folder move records the whole tree once.
 | `done` | Files has evidence of completion |
 | `failed` | A definite refusal made no change |
 | `unclear` | A missing response leaves the outcome unproven |
-| `not_done` | An upload was confirmed aborted or expired without publication |
+| `not_done` | An upload was confirmed aborted or expired without publication, or an administrator replaced a deletion before it began |
 
 A plausible destination is not proof of completion. An uncertain restore or
 transfer does not authorize another move or overwrite. Pending work remains

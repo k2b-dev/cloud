@@ -5,6 +5,7 @@ import { createSignal } from "solid-js";
 import { render } from "solid-js/web";
 import { createDomTestHarness } from "../../ui/test/dom";
 import type { DirectoryResult } from "../src/contracts";
+import { menuButton } from "./browser-with-uploads";
 
 const storageDescriptor = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
 const calls: string[] = [];
@@ -257,7 +258,10 @@ const emptySession = (async () =>
     uploadedSegments: 0,
     received: 0,
   })) as unknown as typeof fetch;
-async function mountBrowser(directory: () => DirectoryResult = () => initial) {
+async function mountBrowser(
+  directory: () => DirectoryResult = () => initial,
+  callbacks: Partial<Pick<BrowserProps, "onChanged" | "onReread">> = {},
+) {
   globalThis.fetch = emptySession;
   const dom = createDomTestHarness();
   Object.defineProperty(globalThis, "localStorage", { configurable: true, value: dom.window.localStorage });
@@ -268,6 +272,7 @@ async function mountBrowser(directory: () => DirectoryResult = () => initial) {
     bases: [initial.base],
     onNavigate: async () => {},
     onChanged: () => {},
+    ...callbacks,
   });
   cleanup = () => {
     dispose();
@@ -561,7 +566,7 @@ test("a new empty file is created at once instead of waiting behind a running up
   Object.defineProperty(input, "files", { configurable: true, value: [new File(["abcdef"], "large.bin")] });
   input.dispatchEvent(new Event("change", { bubbles: true }));
   await flush();
-  dom.root.querySelector<HTMLButtonElement>('button[aria-label="Add"]')!.click();
+  menuButton(dom.root, "New").click();
   await flush();
   [...dom.document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((node) => node.textContent?.includes("New file"))!.click();
   await flush();
@@ -813,4 +818,31 @@ test("a platform rate limit fails visibly after ten waits and keeps the upload k
   expect(starts[11]!.idempotencyKey).toBe(starts[0]!.idempotencyKey);
   expect(uploadKeys()).toEqual([]);
   expect(calls).not.toContain("abort");
+});
+
+test("files stored in the open folder appear while a later file still uploads", async () => {
+  const changes: unknown[] = [];
+  const dom = await mountBrowser(undefined, {
+    onChanged: (path) => void changes.push(["moved to", path]),
+    onReread: () => void changes.push("read again in place"),
+  });
+  // The large file never finishes; only the empty ones before it are stored.
+  globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) =>
+    calls.includes("open Documents/large.bin 6 error")
+      ? new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => reject(init.signal!.reason), { once: true });
+        })
+      : emptySession(input, init)) as typeof fetch;
+  jest.useFakeTimers();
+  pickFiles(dom, [new File([], "a.txt"), new File([], "b.txt"), new File(["abcdef"], "large.bin")]);
+  await until(() => calls.filter((call) => call === "commit").length === 2);
+  await until(() => calls.includes("open Documents/large.bin 6 error"));
+  await advance(1_999);
+  expect(changes).toEqual([]);
+  await advance(1);
+  // One read for both files, in place: what is chosen or open beside the list stays.
+  expect(changes).toEqual(["read again in place"]);
+  expect(dom.document.querySelector(".filesv2-upload")?.getAttribute("data-phase")).toBe("running");
+  await advance(10_000);
+  expect(changes).toEqual(["read again in place"]);
 });

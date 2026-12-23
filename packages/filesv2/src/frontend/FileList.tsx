@@ -1,10 +1,11 @@
-import { Button, Checkbox, type CollectionSelection, FileTypeIcon, Format, IconButton, MatchText } from "@k2b/ui";
+import { Button, Checkbox, type CollectionSelection, FileTypeIcon, formatFileViewSize, MatchText, useLocale } from "@k2b/ui";
 import { createMemo, For, type JSX, Show } from "solid-js";
 
 export type RowAttributes = JSX.HTMLAttributes<HTMLDivElement> & { [key: `data-${string}`]: string | undefined };
 
 import type { FileEntry } from "../contracts";
 import FileThumbnail from "./FileThumbnail";
+import { rowDates } from "./row-dates";
 
 export type FileRow = FileEntry & {
   /** Search matches: code point ranges into the path below the searched folder. */
@@ -44,9 +45,8 @@ export default function FileList(props: {
   pathBase?: string | null;
   /** The quiet text beside a hit directly in the searched folder, such as that folder's name. */
   hereLabel?: string;
-  showModified: boolean;
-  /** The request timezone shared with the inspector and history. */
-  timeZone?: string;
+  /** The request's time and zone, shared with the details and the history; without them a date is written in full. */
+  dates?: { now: string; timeZone: string };
   /** Folder currently being opened; its icon becomes a spinner instead of a separate loader. */
   opening?: string | null;
   /** Checkboxes are shown only while the user is selecting. */
@@ -57,19 +57,38 @@ export default function FileList(props: {
     name: string;
     size: string;
     modified: string;
-    details: (name: string) => string;
+    modifiedBy: string;
+    shared: string;
+    today: (time: string) => string;
+    yesterday: (time: string) => string;
+    actions: (name: string) => string;
     select: (name: string) => string;
+    /** The button at the end of the column heads: starts or ends choosing several. */
+    selectSeveral: string;
   };
   /** Current order; clicking a column header asks the host to sort by it. */
   sort?: { key: "name" | "modified" | "size" | "type"; direction: "asc" | "desc" };
   onSort?: (key: "name" | "modified" | "size") => void;
   onOpen: (row: FileRow) => void;
-  onDetails: (row: FileRow) => void;
+  /** The "…" at the end of a row: opens the menu of its commands at that button. */
+  onMenu: (row: FileRow, button: HTMLElement) => void;
+  /** With a pointer, pressing a row's icon chooses the row and starts choosing several. */
+  onPick: (row: FileRow) => void;
+  /** Starts or ends choosing several; absent while there is nothing to choose. */
+  onSelecting?: () => void;
   onContextMenu?: (row: FileRow) => void;
   onRowClick?: (row: FileRow, event: MouseEvent) => void;
 }) {
   const nested = (event: Event) => event.target instanceof Element && !!event.target.closest("button,a,input,label,[role=button]");
 
+  const locale = useLocale();
+  const written = createMemo(() => rowDates(locale(), props.dates, { today: props.messages.today, yesterday: props.messages.yesterday }));
+  const when = (row: FileRow) => (
+    <time datetime={row.modified} title={written()(row.modified).exact}>
+      {written()(row.modified).text}
+    </time>
+  );
+  const size = (row: FileRow) => formatFileViewSize(row.size, locale());
   const active = (row: FileRow) => !props.selecting && props.selection.selected().has(row.path);
   const icon = (row: FileRow) => {
     const busy = props.opening === row.path;
@@ -84,8 +103,8 @@ export default function FileList(props: {
   };
   const ariaSort = (key: "name" | "modified" | "size") =>
     props.sort?.key === key ? (props.sort.direction === "asc" ? "ascending" : "descending") : undefined;
-  const header = (key: "name" | "modified" | "size", label: string) => (
-    <span role="columnheader" aria-sort={ariaSort(key)} class={`filesv2-list__cell filesv2-list__cell--${key}`}>
+  const header = (key: "name" | "modified" | "size", label: string, columns?: number) => (
+    <span role="columnheader" aria-colspan={columns} aria-sort={ariaSort(key)} class={`filesv2-list__cell filesv2-list__cell--${key}`}>
       <Show when={props.onSort} fallback={label}>
         <button type="button" class="filesv2-list__sort" onClick={() => props.onSort?.(key)}>
           {label}
@@ -94,6 +113,17 @@ export default function FileList(props: {
           </Show>
         </button>
       </Show>
+    </span>
+  );
+  const shared = (row: FileRow) => (
+    <Show when={row.facts?.links}>
+      <i class="ti ti-link filesv2-list__shared" role="img" aria-label={props.messages.shared} title={props.messages.shared} />
+    </Show>
+  );
+  const fresh = (label: () => string) => (
+    <span class="filesv2-list__fresh">
+      <i class="ti ti-circle-check" aria-hidden="true" />
+      {label()}
     </span>
   );
   // Rows are keyed by path: a poll that brings new objects keeps the element of every row whose path stays, so the
@@ -110,14 +140,28 @@ export default function FileList(props: {
       data-search={props.pathBase !== undefined && props.pathBase !== null ? "true" : undefined}
     >
       <div role="row" class="filesv2-list__head">
-        <Show when={props.selecting}>
-          <span role="columnheader" class="filesv2-list__cell filesv2-list__cell--check" />
-        </Show>
-        <span role="columnheader" class="filesv2-list__cell filesv2-list__cell--icon" />
-        {header("name", props.messages.name)}
+        {header("name", props.messages.name, 2)}
+        <span role="columnheader" class="filesv2-list__cell filesv2-list__cell--author">
+          {props.messages.modifiedBy}
+        </span>
+        {header("modified", props.messages.modified)}
         {header("size", props.messages.size)}
-        <Show when={props.showModified}>{header("modified", props.messages.modified)}</Show>
-        <span role="columnheader" class="filesv2-list__cell filesv2-list__cell--info" />
+        <span role="columnheader" class="filesv2-list__cell filesv2-list__cell--menu">
+          <Show when={props.onSelecting}>
+            {(toggle) => (
+              <button
+                type="button"
+                class="filesv2-row-menu"
+                aria-label={props.messages.selectSeveral}
+                title={props.messages.selectSeveral}
+                aria-pressed={!!props.selecting}
+                onClick={() => toggle()()}
+              >
+                <i class="ti ti-square-check" aria-hidden="true" />
+              </button>
+            )}
+          </Show>
+        </span>
       </div>
       <For each={paths()}>
         {(path) => {
@@ -127,9 +171,6 @@ export default function FileList(props: {
               when={!row().operation}
               fallback={
                 <div role="row" class="filesv2-list__row filesv2-list__row--operation" data-state={row().operation!.state}>
-                  <Show when={props.selecting}>
-                    <span role="gridcell" class="filesv2-list__cell filesv2-list__cell--check" />
-                  </Show>
                   <span role="gridcell" class="filesv2-list__cell filesv2-list__cell--icon">
                     <span class="filesv2-thumbnail" aria-hidden="true">
                       <i class={row().operation!.state === "failed" ? "ti ti-alert-triangle" : "ti ti-loader-2 animate-spin"} />
@@ -181,31 +222,49 @@ export default function FileList(props: {
                   }
                 }}
               >
-                <Show when={props.selecting}>
-                  <span role="gridcell" class="filesv2-list__cell filesv2-list__cell--check">
+                <span role="gridcell" class="filesv2-list__cell filesv2-list__cell--icon" data-pick={props.selecting ? "box" : "sign"}>
+                  <Show
+                    when={props.selecting}
+                    fallback={
+                      <>
+                        {icon(row())}
+                        {/* for the pointer alone: the keyboard chooses with the row's own keys, a finger with "Select" */}
+                        <button
+                          type="button"
+                          class="filesv2-list__pick"
+                          tabIndex={-1}
+                          aria-label={props.messages.select(row().name)}
+                          onClick={() => props.onPick(row())}
+                        />
+                      </>
+                    }
+                  >
                     <Checkbox
                       value={props.selection.selected().has(path)}
                       label={<span class="sr-only">{props.messages.select(row().name)}</span>}
                       onValueChange={() => props.selection.toggle(path)}
                     />
-                  </span>
-                </Show>
-                <span role="gridcell" class="filesv2-list__cell filesv2-list__cell--icon">
-                  {icon(row())}
+                  </Show>
                 </span>
                 <span role="gridcell" class="filesv2-list__cell filesv2-list__cell--name">
                   <Show
                     when={props.pathBase !== undefined && props.pathBase !== null && hitParts(path, props.pathBase, row().highlight)}
                     fallback={
-                      <span class="filesv2-list__name" title={path}>
-                        {row().name}
+                      <span class="filesv2-list__title">
+                        <span class="filesv2-list__name" title={path}>
+                          {row().name}
+                        </span>
+                        {shared(row())}
                       </span>
                     }
                   >
                     {(hit) => (
                       <>
-                        <span class="filesv2-list__name" title={row().name}>
-                          <MatchText text={hit().name} ranges={hit().nameRanges} />
+                        <span class="filesv2-list__title">
+                          <span class="filesv2-list__name" title={row().name}>
+                            <MatchText text={hit().name} ranges={hit().nameRanges} />
+                          </span>
+                          {shared(row())}
                         </span>
                         <span class="filesv2-list__detail" title={hit().folder || props.hereLabel}>
                           <Show when={hit().folder} fallback={props.hereLabel}>
@@ -215,36 +274,37 @@ export default function FileList(props: {
                       </>
                     )}
                   </Show>
+                  {/* the phone has no columns: what they say stands under the name */}
+                  <span class="filesv2-list__sub">
+                    <Show when={row().fresh} fallback={when(row())}>
+                      {fresh}
+                    </Show>
+                    <Show when={!row().directory}>{` · ${size(row())}`}</Show>
+                  </span>
                 </span>
-                <span role="gridcell" class="filesv2-list__cell filesv2-list__cell--size">
-                  <Show when={!row().directory}>
-                    <Format.Bytes value={row().size} />
+                <span role="gridcell" class="filesv2-list__cell filesv2-list__cell--author" title={row().facts?.author?.name}>
+                  {row().facts?.author?.name}
+                </span>
+                <span role="gridcell" class="filesv2-list__cell filesv2-list__cell--modified">
+                  <Show when={row().fresh} fallback={when(row())}>
+                    {fresh}
                   </Show>
                 </span>
-                <Show when={props.showModified}>
-                  <span role="gridcell" class="filesv2-list__cell filesv2-list__cell--modified">
-                    <Show when={row().fresh} fallback={<Format.DateTime value={row().modified} timeZone={props.timeZone} />}>
-                      {(label) => (
-                        <span class="filesv2-list__fresh">
-                          <i class="ti ti-circle-check" aria-hidden="true" />
-                          {label()}
-                        </span>
-                      )}
-                    </Show>
-                  </span>
-                </Show>
-                <span role="gridcell" class="filesv2-list__cell filesv2-list__cell--info">
+                <span role="gridcell" class="filesv2-list__cell filesv2-list__cell--size">
+                  <Show when={!row().directory}>{size(row())}</Show>
+                </span>
+                <span role="gridcell" class="filesv2-list__cell filesv2-list__cell--menu">
                   {/* while choosing several, a tap anywhere on the row chooses it */}
                   <Show when={!props.selecting}>
-                    <IconButton
-                      size="xs"
-                      variant="ghost"
-                      class="filesv2-list__info"
-                      label={props.messages.details(row().name)}
-                      onClick={() => props.onDetails(row())}
+                    <button
+                      type="button"
+                      class="filesv2-row-menu"
+                      aria-label={props.messages.actions(row().name)}
+                      aria-haspopup="menu"
+                      onClick={(event) => props.onMenu(row(), event.currentTarget)}
                     >
-                      <i class="ti ti-info-circle" aria-hidden="true" />
-                    </IconButton>
+                      <i class="ti ti-dots" aria-hidden="true" />
+                    </button>
                   </Show>
                 </span>
               </div>

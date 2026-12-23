@@ -23,6 +23,8 @@ type CloudShellProps =
       authenticated: boolean;
       pageSearch?: boolean;
       title?: string;
+      /** The title is the page's own name (`headTitle="page"`), so it follows the page when that changes in place. */
+      namesPage?: boolean;
       /** A signed-in v2 page: the page above it in its trail (`null`: none), which the phone bar names as its way up. */
       up?: PageTrailLink | null;
       launchpad: boolean;
@@ -83,6 +85,7 @@ function HeaderControls(props: {
   authenticated: boolean;
   pageSearch?: boolean;
   title?: string;
+  namesPage?: boolean;
   up?: PageTrailLink | null;
   launchpad: boolean;
   breadcrumbs?: LayoutBreadcrumb[];
@@ -97,6 +100,7 @@ function HeaderControls(props: {
   // server knows it from the page's title array; in the browser the published trail follows `layout.update()`.
   const trail = props.up !== undefined && !isServer ? usePageTrail() : undefined;
   const up = () => (trail ? trail()?.ancestors.at(-1) : props.up) ?? undefined;
+  const title = () => (props.namesPage ? trail?.()?.title : undefined) ?? props.title;
   return (
     <>
       <div class="ml-2 flex min-w-0 flex-1 items-center">
@@ -130,7 +134,7 @@ function HeaderControls(props: {
               )}
             </Show>
           ) : null}
-          <span class="layout-header-title truncate font-semibold">{props.title}</span>
+          <span class="layout-header-title truncate font-semibold">{title()}</span>
           {props.launchpad && (
             <AppLaunchpadButton
               profile={
@@ -146,7 +150,7 @@ function HeaderControls(props: {
               apps={data.apps}
               legalLinks={data.legalLinks}
               variant="title"
-              label={props.title}
+              label={title()}
               // a v2 page (`pageSearch`) hands its navigation to this bar on the phone (`data-k2-host-navigation`)
               hostsNavigation={props.authenticated && props.pageSearch}
             />

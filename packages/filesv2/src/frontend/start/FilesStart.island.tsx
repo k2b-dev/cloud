@@ -5,9 +5,10 @@ import { Button, Canvas, Empty, Failed, Icon, Illustration, Notice, navRail, Pan
 import { For, type JSX, Match, Show, Switch } from "solid-js";
 import type { BaseSummary, FileEntry, MarkedEntry } from "../../contracts";
 import { baseLabel } from "../base-label";
+import FileThumbnail from "../FileThumbnail";
 import { useStateMessages } from "../state-messages";
 import { filesUrl } from "../urls";
-import { entrySign, pictureOf } from "../v2/entry-sign";
+import { entrySign, rowPicture } from "../v2/entry-sign";
 import { createAction, FilesNav } from "../v2/files-nav";
 import { storageIcon } from "../v2/files-places";
 import { createQuickAccess } from "../v2/quick-access";
@@ -201,18 +202,12 @@ function Favorites(props: {
         <ul class="fz-tiles" data-first-row={props.more ? "" : undefined}>
           <For each={props.items}>
             {(item) => {
-              const sign = entrySign(item.entry);
-              const picture = pictureOf(item.base.id, item.entry, "large");
               return (
                 <li class="fz-tile">
                   <a class="fz-open" href={entryHref(item.base.id, item.entry)}>
-                    <span class="fz-face" style={{ "--c": sign.color }}>
-                      <Icon name={sign.icon} />
-                      {/* the picture lies over the sign; one that fails or is still being drawn leaves the sign */}
-                      <Show when={picture}>{(src) => <img src={src()} alt="" loading="lazy" decoding="async" />}</Show>
-                      <Show when={sign.kind}>
-                        <span class="fz-kind">{sign.kind}</span>
-                      </Show>
+                    {/* the picture of a tile in its folder: a photo, the sheet of a document, a folder */}
+                    <span class="fz-face filesv2-grid-wrap">
+                      <FileThumbnail baseId={item.base.id} entry={item.entry} large />
                     </span>
                     <span class="fz-name">{item.entry.name}</span>
                     <span class="fz-place">{placeOf(props.label(item.base), item.entry.path)}</span>
@@ -236,10 +231,10 @@ function Favorites(props: {
   );
 }
 
-/** A row's thumbnail: the thing's picture over its sign, 32 px (40 on the phone) as in the mockup's rows. */
+/** A row's thumbnail: a photo over its sign, for every other thing the sign alone; 32 px (40 on the phone). */
 function Thumb(props: { baseId: string; entry: FileEntry }) {
   const sign = entrySign(props.entry);
-  const picture = pictureOf(props.baseId, props.entry, "small");
+  const picture = rowPicture(props.baseId, props.entry);
   return (
     <span class="fz-th" style={{ "--c": sign.color }} aria-hidden="true">
       <Icon name={sign.icon} />

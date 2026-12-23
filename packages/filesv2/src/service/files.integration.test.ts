@@ -2757,6 +2757,15 @@ suite("Files service and durable bindings", () => {
       await service.download(testCall(actor), { baseId, path: "offer.pdf", intent: "open" });
       await service.download(testCall(actor), { baseId, path: "offer.pdf", intent: "download" });
       expect(touch.mock.calls.map(([input]) => input.kind)).toEqual(["opened", "opened", "downloaded"]);
+      // the bytes Cloud serves itself: a viewer opens the file, the small preview beside a list does not
+      contents.set("freeipa:users/alice/offer.pdf", "%PDF-1.7");
+      const read = async (intent?: "open" | "preview") =>
+        void (await service.content(testCall(actor), { baseId, path: "offer.pdf", intent }, AbortSignal.timeout(10_000))).body.cancel();
+      await read("preview");
+      expect(touch).toHaveBeenCalledTimes(3);
+      await read();
+      await read("open");
+      expect(touch.mock.calls.slice(3).map(([input]) => input.kind)).toEqual(["opened", "opened"]);
     } finally {
       touch.mockRestore();
     }
@@ -3546,15 +3555,17 @@ suite("Files service and durable bindings", () => {
     expect(result.root?.bytes).toBeNull();
     expect(reconciliations).toBe(0);
   });
-  test("slow FreeIPA inventory returns unknown with a continuation instead of waiting for the upstream timeout", async () => {
+  test("an interrupted FreeIPA lookup resumes the same identity and a provider failure grants no actions", async () => {
     const admin = await user("admin", "local", true);
     await user("alice", "ipa");
     directory("freeipa", "users/alice");
+    let attempts = 0;
     const slowService = createFilesService({
       identities: {
         ...accountIdentities,
         async reconcile(_actor, input) {
           if (!input.signal) throw new Error("Inventory must supply its cancellation signal");
+          if (++attempts > 1) return { state: "unknown", reason: "provider_unavailable" };
           await new Promise<void>((resolve) => {
             if (input.signal!.aborted) resolve();
             else input.signal!.addEventListener("abort", () => resolve(), { once: true });
@@ -3576,7 +3587,12 @@ suite("Files service and durable bindings", () => {
       transfer: transport,
       connect: (configuration) => connectFilegate(configuration, transport),
     });
-    const result = await slowService.admin(testCall(admin), { area: "freeipa", kind: "users" });
+    const first = await slowService.admin(testCall(admin), { area: "freeipa", kind: "users" });
+    expect(first.items).toEqual([]);
+    expect(first.next).toBe("");
+    expect(first.issue).toBeNull();
+    const result = await slowService.admin(testCall(admin), { area: "freeipa", kind: "users", after: first.next! });
+    expect(attempts).toBe(2);
     expect(result.items).toHaveLength(1);
     expect(result.items[0]).toMatchObject({
       name: "alice",
@@ -3584,7 +3600,7 @@ suite("Files service and durable bindings", () => {
       reason: "identity_unknown",
       actions: { create: false, archive: false, delete: false },
     });
-    expect(result.next).not.toBeNull();
+    expect(result.next).toBeNull();
     expect(nodes.has("freeipa:users/alice")).toBeTrue();
   }, 10_000);
   test("filtered inventory finds identities beyond the first source page", async () => {
@@ -3737,6 +3753,121 @@ suite("Files service and durable bindings", () => {
       service.deleteDirectory(testCall(admin), { area: "cloud", kind: "users", name: "alice", confirmPath: "alice" }),
     ).rejects.toMatchObject({ code: "confirmation_mismatch" });
     await service.deleteDirectory(testCall(admin), { area: "cloud", kind: "users", name: "alice", confirmPath: "users/alice" });
+    expect(nodes.has("cloud:users/alice")).toBeFalse();
+  });
+  test("Filegate deletes a version, an entry and a whole directory by name without the storage key", async () => {
+    const admin = await user("admin", "local", true);
+    await user("alice");
+    directory("cloud", "users/alice", 0, 0, "0700");
+    directory("cloud", "users/alice/plan.txt", 0, 0, "0600", false);
+    const saved = { id: "v1", fileId: "file", created: "2026-01-01T00:00:00Z", size: 1, pinned: false, copyMode: "copy", content: "draft" };
+    versions.set("cloud:users/alice/plan.txt", [saved]);
+    const target = { area: "cloud" as const, kind: "users" as const, name: "alice" };
+    const file = { ...target, path: "plan.txt", confirmPath: "users/alice/plan.txt" };
+    expect(await service.adminDeleteVersion(testCall(admin), { ...file, id: "v1" })).toEqual({ deleted: true });
+    expect(versions.get("cloud:users/alice/plan.txt")).toEqual([]);
+    expect(await service.adminDelete(testCall(admin), file)).toMatchObject({ state: "complete" });
+    expect(nodes.has("cloud:users/alice/plan.txt")).toBeFalse();
+    expect(await service.deleteDirectory(testCall(admin), { ...target, confirmPath: "users/alice" })).toMatchObject({ state: "complete" });
+    expect(nodes.has("cloud:users/alice")).toBeFalse();
+  });
+  /** Files stops after it recorded the deletion and before it marked the removal as sent. */
+  const stoppedBeforeRemoval = async (run: () => Promise<unknown>) => {
+    await sql`ALTER TABLE filesv2.operations ADD CONSTRAINT test_stop_before CHECK (action<>'delete' OR NOT effect_started) NOT VALID`.simple();
+    try {
+      await expect(run()).rejects.toThrow();
+    } finally {
+      await sql`ALTER TABLE filesv2.operations DROP CONSTRAINT test_stop_before`.simple();
+    }
+    const [pending] = await sql<
+      { id: string; snapshot: Node; effect_started: boolean }[]
+    >`SELECT id,snapshot,effect_started FROM filesv2.operations WHERE action='delete' AND state='pending'`;
+    expect(pending).toMatchObject({ effect_started: false });
+    return pending!;
+  };
+  test("an interrupted Filegate deletion never takes a later edit, and confirming the file of now replaces it", async () => {
+    const admin = await user("admin", "local", true);
+    await user("alice");
+    directory("cloud", "users/alice", 0, 0, "0700");
+    const file = "cloud:users/alice/plan.txt";
+    const write = () => nodes.set(file, { ...directory("cloud", "users/alice/plan.txt", 0, 0, "0600", false), id: "plan-file" });
+    const target = { area: "cloud" as const, kind: "users" as const, name: "alice" };
+    const shown = async () => {
+      const page = await service.adminList(testCall(admin), { ...target, path: "" });
+      const { entryId, revision } = page.items.find((item) => item.path === "plan.txt")!;
+      return { ...target, path: "plan.txt", locationKey: page.locationKey, confirmPath: "users/alice/plan.txt", entryId, revision };
+    };
+    write();
+    const first = await shown();
+    expect(first).toMatchObject({ entryId: "plan-file", revision: nodes.get(file)!.revision });
+    const pending = await stoppedBeforeRemoval(() => service.adminDelete(testCall(admin), first));
+    // The owner saves the file again: same id, new revision.
+    write();
+    const { entryId: _id, revision: _revision, ...unspecific } = first;
+    for (const run of [
+      () => service.adminDelete(testCall(admin), first),
+      () => service.adminDelete(testCall(admin), unspecific),
+      () => service.retry(testCall(admin), pending.id),
+    ])
+      await expect(run()).rejects.toMatchObject({ code: "source_changed" });
+    const [kept] = await sql<{ snapshot: Node }[]>`SELECT snapshot FROM filesv2.operations WHERE id=${pending.id}::uuid`;
+    expect(kept!.snapshot).toEqual(pending.snapshot);
+    expect(nodes.has(file)).toBeTrue();
+
+    const deleted = await service.adminDelete(testCall(admin), await shown());
+    expect(deleted).toMatchObject({ state: "complete" });
+    expect(deleted.id).not.toBe(pending.id);
+    expect(nodes.has(file)).toBeFalse();
+    expect(await sql`SELECT 1 FROM filesv2.operations WHERE state='pending'`).toHaveLength(0);
+    expect(
+      await sql<
+        { operation_id: string; state: string }[]
+      >`SELECT operation_id,state FROM filesv2.activity WHERE action='item.purge' ORDER BY id`,
+    ).toEqual([
+      { operation_id: pending.id, state: "not_done" },
+      { operation_id: deleted.id, state: "done" },
+    ]);
+  });
+  test("a Filegate deletion that may have begun keeps refusing, also for the file of now", async () => {
+    const admin = await user("admin", "local", true);
+    await user("alice");
+    directory("cloud", "users/alice", 0, 0, "0700");
+    directory("cloud", "users/alice/plan.txt", 0, 0, "0600", false);
+    const target = { area: "cloud" as const, kind: "users" as const, name: "alice" };
+    const shown = async () => {
+      const page = await service.adminList(testCall(admin), { ...target, path: "" });
+      const { entryId, revision } = page.items[0]!;
+      return { ...target, path: "plan.txt", locationKey: page.locationKey, confirmPath: "users/alice/plan.txt", entryId, revision };
+    };
+    const first = await shown();
+    const pending = await stoppedBeforeRemoval(() => service.adminDelete(testCall(admin), first));
+    await sql`UPDATE filesv2.operations SET effect_started=true WHERE id=${pending.id}::uuid`;
+    directory("cloud", "users/alice/plan.txt", 0, 0, "0600", false);
+    const fresh = await shown();
+    await expect(service.adminDelete(testCall(admin), fresh)).rejects.toMatchObject({ code: "operation_unresolved" });
+    expect(nodes.has("cloud:users/alice/plan.txt")).toBeTrue();
+    expect(await sql<{ id: string }[]>`SELECT id FROM filesv2.operations WHERE action='delete'`).toEqual([{ id: pending.id }]);
+  });
+  test("an interrupted deletion of a whole Filegate directory can be confirmed anew from the inventory", async () => {
+    const admin = await user("admin", "local", true);
+    const alice = await user("alice");
+    directory("cloud", "users/alice", 0, 0, "0700");
+    await service.adopt(testCall(admin), { area: "cloud", kind: "users", identityId: id(alice) });
+    const confirm = async () => {
+      const row = (await service.admin(testCall(admin), { area: "cloud", kind: "users" })).items.find((item) => item.name === "alice")!;
+      expect(row.actions.delete).toBeTrue();
+      const { locationKey, entryId, revision } = row;
+      return { area: "cloud" as const, kind: "users" as const, name: "alice", locationKey, entryId, revision, confirmPath: row.path };
+    };
+    const first = await confirm();
+    const pending = await stoppedBeforeRemoval(() => service.deleteDirectory(testCall(admin), first));
+    // Without stable ids a new file at the top changes the directory.
+    directory("cloud", "users/alice", 0, 0, "0700");
+    directory("cloud", "users/alice/new.txt", 0, 0, "0600", false);
+    await expect(service.deleteDirectory(testCall(admin), first)).rejects.toMatchObject({ code: "source_changed" });
+    await expect(service.retry(testCall(admin), pending.id)).rejects.toMatchObject({ code: "source_changed" });
+    expect(nodes.has("cloud:users/alice/new.txt")).toBeTrue();
+    expect(await service.deleteDirectory(testCall(admin), await confirm())).toMatchObject({ state: "complete" });
     expect(nodes.has("cloud:users/alice")).toBeFalse();
   });
   test("pending archive recovery refuses recreated source and changed server, then completes durable intent", async () => {

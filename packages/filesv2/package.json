@@ -20,8 +20,10 @@
     "@k2b/ssr": "workspace:*",
     "@k2b/stdlib": "workspace:*",
     "@k2b/ui": "workspace:*",
+    "client-zip": "2.6.0",
     "hono": "catalog:",
     "hono-openapi": "catalog:",
+    "read-excel-file": "9.3.14",
     "solid-js": "catalog:",
     "zod": "catalog:"
   },

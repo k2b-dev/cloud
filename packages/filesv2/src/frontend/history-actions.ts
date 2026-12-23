@@ -97,10 +97,10 @@ export const visible = (side: ActivitySide): side is VisibleSide => side.visibil
 export const isCurrent = (side: ActivitySide): side is CurrentSide =>
   side.visibility === "full" && side.source === "current" && side.publicBaseId !== null;
 
-/** The visible name of the entry's subject, preferring where it went over where it was. */
-export const subjectName = (entry: ActivityEntry) =>
-  visible(entry.after) ? entry.after.name : visible(entry.before) ? entry.before.name : null;
-const subjectSide = (entry: ActivityEntry) => (visible(entry.after) ? entry.after : visible(entry.before) ? entry.before : null);
+/** The visible side that names the subject: where it went, else where it was. In the trash it lies under an ID, so there the name it had counts. */
+const subjectSide = (entry: ActivityEntry) =>
+  (entry.action === "item.trash" ? [entry.before, entry.after] : [entry.after, entry.before]).find(visible) ?? null;
+export const subjectName = (entry: ActivityEntry) => subjectSide(entry)?.name ?? null;
 export const isDirectory = (entry: ActivityEntry): boolean | null => {
   for (const side of [entry.after, entry.before]) if (side.visibility !== "hidden" && side.directory !== null) return side.directory;
   return null;
@@ -141,6 +141,8 @@ const subjectPart = (side: ActivitySide, entry: ActivityEntry, t: HistoryMessage
   }
   // The sentence already says the item left; a vanished trash or purge subject needs no second hint.
   if (entry.action === "item.trash" || entry.action === "item.purge" || entry.action === "item.missing") return name(side.name);
+  // A snapshot without a storage was never looked for there, so nothing is known about where the item is now.
+  if (side.visibility === "full" && side.publicBaseId === null) return name(side.name);
   return { kind: "name", text: side.name, hint: t.noLongerAvailable };
 };
 
@@ -241,11 +243,10 @@ export function formatDate(iso: string, locale: string, env: HistoryEnvironment,
     ...(otherYear ? { year: "numeric" } : {}),
   }).format(new Date(iso));
 }
-/** "today, 08:52", "yesterday, 17:20" or "15.10., 11:03". */
+/** "Today, 08:52", "Yesterday, 17:20" or "15.10., 11:03", as the folder list writes it. */
 export function formatWhen(iso: string, locale: string, t: HistoryMessages, env: HistoryEnvironment) {
   const ago = daysAgo(iso, env);
-  const day =
-    ago === 0 ? t.today.toLocaleLowerCase(locale) : ago === 1 ? t.yesterday.toLocaleLowerCase(locale) : formatDate(iso, locale, env);
+  const day = ago === 0 ? t.today : ago === 1 ? t.yesterday : formatDate(iso, locale, env);
   return `${day}, ${formatTime(iso, locale, env)}`;
 }
 /** Day heading: "Today" with "Tuesday, 20 October" beside it, or the dated weekday alone. */
@@ -301,17 +302,43 @@ function pairs(newer: ActivityEntry, older: ActivityEntry) {
   return !(ids[0] && ids[1] && ids[0] !== ids[1]);
 }
 
+const UPLOADS = new Set<HistoryAction>(["file.upload", "file.overwrite"]);
+/** The person and the place an upload went to; null for anything else. */
+const uploadKey = (entry: ActivityEntry) => {
+  const { after } = entry;
+  if (!UPLOADS.has(entry.action) || after.visibility === "hidden") return null;
+  return JSON.stringify([entry.actor.kind, entry.actor.userId, after.visibility === "full" ? after.root : null, after.path]);
+};
+/** Uploads that never ended although the same person brought the same file there afterwards; that later row says it all. */
+function repeatedUploads(entries: readonly ActivityEntry[]): Set<ActivityEntry> {
+  const finished = new Map<string, number>();
+  const uploads = entries.map((entry) => ({ entry, key: uploadKey(entry) }));
+  for (const { entry, key } of uploads)
+    if (key && entry.state === "done") finished.set(key, Math.max(finished.get(key) ?? 0, Date.parse(entry.time)));
+  return new Set(
+    uploads
+      .filter(
+        ({ entry, key }) =>
+          key && entry.state !== "done" && entry.state !== "failed" && Date.parse(entry.startedAt) <= (finished.get(key) ?? 0),
+      )
+      .map(({ entry }) => entry),
+  );
+}
+
 /**
  * Presentation rows in the given order. Entries of one batch become one row at the batch's first visible entry; its
  * count is what this person can see, never the stored batch size. Consecutive editor saves of one person, channel
- * and run become one row; each save stays its own stored entry.
+ * and run become one row; each save stays its own stored entry. With `merge`, an upload that broke off and was done
+ * again shows only as the finished one.
  */
 export function historyRows(entries: readonly ActivityEntry[], options: { batches: boolean; merge?: boolean }): HistoryRowModel[] {
   const rows: HistoryRowModel[] = [];
   const batches = new Map<string, ActivityEntry[]>();
   // Unpaired newer renames and moves, by the place they started from, for joining the older half of the same change.
   const open = new Map<string, number>();
+  const repeated = options.merge ? repeatedUploads(entries) : null;
   for (const entry of entries) {
+    if (repeated?.has(entry)) continue;
     if (options.merge) {
       const older = pairKey(entry, "after");
       const index = older ? open.get(older) : undefined;
@@ -527,10 +554,30 @@ const NOTES: Partial<Record<HistoryAction, { key: HistoryMessageKey; place: bool
   "version.restore": { key: "memberVersionRestore", place: false },
 };
 
+/** The same notes for a change that is not finished; the row's status says how it stands. */
+const ONGOING_NOTES: Partial<Record<HistoryAction, HistoryMessageKey>> = {
+  "file.upload": "memberUploadPending",
+  "folder.create": "memberCreatePending",
+  "file.create": "memberCreatePending",
+  "file.edit": "memberEditPending",
+  "file.overwrite": "memberOverwritePending",
+  "item.rename": "memberRenamePending",
+  "item.move": "memberMovePending",
+  "item.copy": "memberCopyPending",
+  "item.trash": "memberTrashPending",
+  "item.restore": "memberRestorePending",
+  "item.purge": "memberPurgePending",
+};
+
 /** The change in note style, the item first; null where only the full sentence says it right. */
 function memberParts(row: HistoryRowModel, t: HistoryMessages, env: HistoryEnvironment, links: boolean, short: boolean): Part[] | null {
   const entry = row.lead;
-  if (entry.state !== "done" || row.kind === "batch" || row.kind === "saves") return null;
+  if (row.kind === "batch" || row.kind === "saves") return null;
+  if (entry.state !== "done") {
+    const pending = ONGOING_NOTES[entry.action];
+    const subject = subjectName(entry);
+    return pending && subject ? fill(t[pending], { object: [name(subject)] }) : null;
+  }
   const { before, after } = entry;
   const now = (side: VisibleSide) => subjectPart(side, entry, t, links) ?? name(side.name);
   if (row.kind === "renameMove") {
