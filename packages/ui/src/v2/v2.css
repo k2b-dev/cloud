@@ -13691,6 +13691,10 @@
   .k2-ui .k2-btn[data-wide-only] {
     display: none;
   }
+  /* and words beside a head's actions (`Text wideOnly`) */
+  .k2-ui .k2-text[data-wide-only] {
+    display: none;
+  }
 }
 
 /* A head that scrolls away (`Pane headScrolls`; a consuming app's mockup, v46, approved as a v2 pattern on

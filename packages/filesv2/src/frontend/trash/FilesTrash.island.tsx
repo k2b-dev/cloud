@@ -202,11 +202,9 @@ export default function FilesTrash(props: FilesTrashProps) {
         <Inline>
           {/* beside the title there is no room for it on the phone */}
           <Show when={loaded()}>
-            <span class="filesv2-trash-count">
-              <Text muted>
-                {count()} · {t().kept}
-              </Text>
-            </span>
+            <Text muted wideOnly>
+              {count()} · {t().kept}
+            </Text>
           </Show>
           <Menu
             variant="ghost"

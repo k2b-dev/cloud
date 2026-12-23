@@ -109,6 +109,12 @@ export type TextProps = {
    * names: the symbol and its words are one thing, which a wrapping line never parts. Read once, when the Text is made.
    */
   icon?: string;
+  /**
+   * Words for a wide screen only, such as a count beside a head's actions: on the phone, where the title and the actions
+   * need the line, they are not there. Never the only place of what a person needs. As `Button wideOnly`: server and
+   * phone draw the same, the stylesheet chooses.
+   */
+  wideOnly?: boolean;
   /** The words. */
   children: JSX.Element;
 };
@@ -140,6 +146,7 @@ export const Text = (props: TextProps) => {
       data-tone={props.tone}
       data-mono={props.mono ? "" : undefined}
       data-icon={icon ? "" : undefined}
+      data-wide-only={props.wideOnly ? "" : undefined}
     >
       {content()}
     </Dynamic>
