@@ -4,9 +4,12 @@ import { render } from "solid-js/web";
 import type { BaseSummary } from "../contracts";
 import Browser from "./Browser";
 import { createFilesUploads } from "./files-uploads";
+import { openShareDialog } from "./ShareDialog";
 import type { DirectoryView } from "./workspace-state";
 
-// The real Browser on one invented folder; the test serves its listing, previews and PDF actions.
+// The real Browser on one invented folder; the test serves its listing, previews and PDF actions. `?root` shows it as
+// the storage's top with its trash, `?share` opens the real share dialog.
+const flags = new URLSearchParams(location.search);
 const host = document.getElementById("root");
 if (!host) throw new Error("Missing harness root");
 const base: BaseSummary = {
@@ -22,7 +25,7 @@ const base: BaseSummary = {
 };
 const listing = async (): Promise<DirectoryView> => ({
   base,
-  path: "Angebote 2026",
+  path: flags.has("root") ? "" : "Angebote 2026",
   items: await (await fetch("/harness/items")).json(),
   next: null,
 });
@@ -42,7 +45,12 @@ render(() => {
               source="/app/filesv2"
               uploads={uploads}
               onOpenDirectory={(path) => host.setAttribute("data-opened", path)}
-              onShare={(paths) => host.setAttribute("data-shared", JSON.stringify(paths))}
+              onOpenTrash={flags.has("root") ? () => host.setAttribute("data-trash", "opened") : undefined}
+              onShare={(paths) => {
+                host.setAttribute("data-shared", JSON.stringify(paths));
+                if (flags.has("share"))
+                  void openShareDialog({ baseId: base.id, kind: "download", defaultTitle: paths[0]!.split("/").at(-1)!, paths });
+              }}
               onChanged={async () => {
                 setDirectory(await listing());
               }}

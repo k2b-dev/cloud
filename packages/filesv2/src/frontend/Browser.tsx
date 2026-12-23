@@ -1,6 +1,5 @@
 import { useCloudIdCopy } from "@k2b/cloud/browser/cloud-id";
 import { registerContextAwareCommand } from "@k2b/cloud/browser/commands";
-import { downloadArchive } from "@k2b/filegate/utils";
 import { navigate as commitHistory, type LinkNavigateEvent } from "@k2b/ssr/nav";
 import { cookies } from "@k2b/stdlib/browser";
 import { mutation } from "@k2b/stdlib/solid";
@@ -53,6 +52,7 @@ import {
   withView,
 } from "./browser-preferences";
 import { directoryContext } from "./directory-pages";
+import { startArchiveDownload, startFileDownload } from "./downloads";
 import { readDroppedEntries, uploadRelativePath } from "./dropped-files";
 import FileInspector from "./FileInspector";
 import FileList, { type FileOperationView, type FileRow, type RowAttributes, type VirtualRow } from "./FileList";
@@ -102,6 +102,10 @@ export type InspectorHistory = {
 const SEARCH_SKELETON_ROWS = 8;
 const nameValid = (value: string | undefined) =>
   !!value && !value.includes("/") && value.trim() === value && value !== "." && value !== "..";
+/** The trash stands in the tile grid under a path no file can have: the keys reach it, but it is never selected. */
+const VIRTUAL = "\u0000";
+const TRASH_KEY = "trash";
+const isVirtual = (path: string) => path.startsWith(VIRTUAL);
 const parentPath = (path: string) => path.split("/").slice(0, -1).join("/");
 const relativeName = uploadRelativePath;
 
@@ -257,8 +261,10 @@ export default function Browser(props: {
     }
   };
   createEffect(on(locationKey, () => setMoreError(false), { defer: true }));
+  const showsTrash = () => !folder() && !searching() && !!props.onOpenTrash;
   const selection = createCollectionSelection({
-    ids,
+    ids: () => (view().view === "grid" && showsTrash() ? [...ids(), VIRTUAL + TRASH_KEY] : ids()),
+    isDisabled: isVirtual,
     initial: requestedFile() ? [requestedFile()!] : [],
     onChange: (paths) => {
       if (!mounted || syncing || location !== locationKey()) return;
@@ -324,13 +330,7 @@ export default function Browser(props: {
     mutation: async (items: readonly FileEntry[], { abortSignal }) => {
       if (items.length === 1 && !items[0]!.directory) {
         const lease = await contentLease(baseId(), items[0]!.path, abortSignal, t().downloadFailed, "download");
-        const link = document.createElement("a");
-        link.href = lease.url;
-        link.download = items[0]!.name;
-        link.rel = "noreferrer";
-        document.body.append(link);
-        link.click();
-        link.remove();
+        startFileDownload(lease.url, items[0]!.name);
         return;
       }
       const response = await apiClient.bases[":baseId"].archive.$post(
@@ -338,7 +338,7 @@ export default function Browser(props: {
         { init: { signal: abortSignal } },
       );
       if (!response.ok) return apiFailure(response, t().downloadFailed);
-      downloadArchive(await response.json());
+      startArchiveDownload(await response.json());
     },
     onError: (error) => toast.error(error.message),
   });
@@ -1411,11 +1411,8 @@ export default function Browser(props: {
     onCleanup(() => surface.removeEventListener("keydown", upOnBackspace));
   });
   const virtualAfter = (): VirtualRow[] =>
-    !folder() && !searching() && props.onOpenTrash
-      ? [{ key: "trash", label: b().trashTitle, icon: "ti ti-trash", onClick: openTrash }]
-      : [];
-  // Virtual rows join the tile grid as entries with a reserved path; they are never selectable.
-  const virtualKey = (row: VirtualRow) => `\u0000${row.key}`;
+    showsTrash() ? [{ key: TRASH_KEY, label: b().trashTitle, icon: "ti ti-trash", onClick: openTrash }] : [];
+  const virtualKey = (row: VirtualRow) => VIRTUAL + row.key;
   const gridRows = createMemo<FileRow[]>(() => [
     ...withOperations(visibleItems()),
     ...virtualAfter().map((row) => ({ name: row.label, path: virtualKey(row), directory: true, size: 0, modified: "" })),
@@ -1436,7 +1433,10 @@ export default function Browser(props: {
   // Ranges, toggles and select-all exist only with checkboxes; otherwise clicks and keys move the single highlight.
   const interactiveSelection = {
     ...selection,
+    // the grid opens nothing that is disabled; the trash only cannot be selected
+    isDisabled: () => false,
     select: (id: string, modifiers?: Parameters<typeof selection.select>[1]) => {
+      if (isVirtual(id)) return;
       // As in the list: Shift or Ctrl/⌘ on a tile starts choosing several and keeps what is already chosen.
       if (!selecting() && (modifiers?.shiftKey || modifiers?.ctrlKey || modifiers?.metaKey)) setSelecting(true);
       return selecting() ? (modifiers?.shiftKey ? selection.select(id, modifiers) : selection.toggle(id)) : selection.select(id);
