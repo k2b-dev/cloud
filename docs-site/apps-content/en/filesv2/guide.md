@@ -26,8 +26,8 @@ Use a small file without sensitive content, such as `meeting-notes.txt`.
 5. Wait for the upload to finish. The file appears in the folder. Click it to
    open its details, then choose **Download** and check the contents.
 
-To undo the example, select the file and move it to the trash through
-**Actions**. You can [restore it](#restore-a-deleted-file) before an
+To undo the example, open the **…** menu of the file and move it to the
+trash. You can [restore it](#restore-a-deleted-file) before an
 administrator empties the trash.
 
 If no storage is available, or its status says it is missing or inaccessible,
@@ -250,8 +250,9 @@ folder**. If editing is unavailable, you can still download the document.
 
 ## Download files
 
-Open file details and choose **Download**. Use **Actions** for a folder or a
-selection to download a ZIP. Files checks current access and issues a
+Open file details and choose **Download**. A folder downloads as a ZIP from
+its **…** menu. For several entries, choose them and use the download button of
+the bar at the bottom. Files checks current access and issues a
 short-lived transfer lease. Ordinary transfers go directly through Filegate;
 you need to reach its public address as well as Cloud.
 
@@ -289,7 +290,8 @@ from ordinary browsing and downloads.
 
 ## Public shares
 
-Use the selection's **Actions** to create a download link. A download share
+Choose **Share** in the details of an entry, or choose several entries and use
+the share button of the bar at the bottom, to create a download link. A download share
 contains entries from one storage location and shows their current contents,
 including later additions to shared folders. Visitors can browse shared
 folders, download files, or request a ZIP. **Back**, **Forward**, and reload keep

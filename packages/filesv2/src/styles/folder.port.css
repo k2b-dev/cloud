@@ -132,7 +132,7 @@
   overflow: hidden;
   height: 0;
   padding-inline: 8px;
-  font: var(--k2-t-row);
+  font: var(--k2-t-meta);
   font-weight: 500;
   visibility: hidden;
   white-space: nowrap;
@@ -374,6 +374,10 @@
   justify-content: center;
   margin-inline-end: -2px;
 }
+/* A box to tick stands in the middle of the place the sign had; its hidden name takes room after it. */
+.filesv2-list__cell--icon[data-pick="box"] > * {
+  margin-inline: 8px auto;
+}
 .filesv2-list__cell--name {
   flex: 1 1 0;
   gap: 8px;
@@ -480,7 +484,7 @@
   .filesv2-list__cell--icon:hover > .filesv2-list__pick {
     opacity: 1;
   }
-  .filesv2-list__cell--icon[data-pick]:hover > :not(.filesv2-list__pick) {
+  .filesv2-list__cell--icon[data-pick="sign"]:hover > :not(.filesv2-list__pick) {
     visibility: hidden;
   }
 }
