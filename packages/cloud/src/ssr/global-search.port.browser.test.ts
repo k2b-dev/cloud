@@ -422,7 +422,8 @@ describe("global search v2 (mockup port)", () => {
     const { page, close } = await open(desktop, "q=reply");
     try {
       await waitForRows(page, 2);
-      const button = page.locator('[data-k2-part="ActionBar"]').getByRole("button", { name: "Antworten" });
+      const bar = page.locator(".gs-actions");
+      const button = bar.getByRole("button", { name: "Antworten" });
       const api = "**/api/capabilities/v1/actions/mail/message.reply";
       const result = (href: string) => ({
         data: {},
@@ -435,7 +436,8 @@ describe("global search v2 (mockup port)", () => {
       const pressArchive = async (answer: { status?: number; json: unknown }, toast: string) => {
         await page.route(archiveApi, (route) => route.fulfill(answer), { times: 1 });
         const request = page.waitForRequest(archiveApi);
-        await page.locator('[data-k2-part="ActionBar"]').getByRole("button", { name: "Archivieren" }).click();
+        await bar.getByRole("button", { name: "Weitere Aktionen" }).click();
+        await page.getByRole("menuitem", { name: "Archivieren" }).click();
         await page.locator("[data-k2b-toast]", { hasText: toast }).first().waitFor();
         return (await request).headers()["idempotency-key"];
       };
