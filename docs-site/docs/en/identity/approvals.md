@@ -54,7 +54,8 @@ every time. Cloud records the level and checks the decision channel.
 
 A form in chat, search or a dashboard tile does not lower the level. After
 the person submits it, an Action that asks still shows its review and waits
-for a separate decision. See [Forms](/en/docs/platform/capability-views#forms).
+for a separate decision. So does a call whose review leaves out the scope, and
+a rememberable Action that gets fixed input the form does not show. See [Forms](/en/docs/platform/capability-views#forms).
 
 ## Where to decide
 

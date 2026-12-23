@@ -43,6 +43,7 @@ const reviewData = {
   locale: "en",
   sentence: { action: "Save this amount", running: "Saving", done: "Saved", confirm: "Save", decline: "Cancel" },
   slots: {},
+  scope: "item:i1",
 };
 const op = { title: "Save", description: "Save an item", openWorld: false, dataSchema: {}, inputSchema: {}, schemaHash: "a".repeat(64) };
 const app: CapabilityRegistryEntry = {
@@ -250,6 +251,28 @@ suite("issued view submissions", () => {
     expect(calls[0]?.review).toBe(true);
     expect(calls[1]?.request.headers.get("idempotency-key")).toBe(id);
   });
+  test("values the form does not show and a review without a scope to remember ask first", async () => {
+    const { scope: _, ...unscoped } = reviewData;
+    for (const placement of [{ host: "preview" }, { host: "widget", size: "small" }] as const)
+      for (const [policy, input, review, status] of [
+        [{ silent: "shared" }, {}, reviewData, "done"],
+        [{ silent: "shared" }, { item: "i1" }, reviewData, "review"],
+        [{ silent: "shared" }, {}, unscoped, "review"],
+        [undefined, {}, { message: "Release?", approvalScope: "item:i1" }, "done"],
+        [undefined, {}, { message: "Release someone else's claim?" }, "review"],
+      ] as const) {
+        const { calls, submit } = fixture(changed(policy, { approval: "rememberable" }), (params) =>
+          Response.json(params.review ? review : { data: {} }),
+        );
+        const id = await issueViewForm(who("first"), "demo", placement, [{ ...form, input }]);
+        const first = await submit({ id, values: { amount: 1 } });
+        expect(first.status).toBe(status);
+        expect(calls.filter((call) => !call.review)).toHaveLength(status === "done" ? 1 : 0);
+        if (first.status !== "review") continue;
+        expect(await submit({ id, values: { amount: 1 }, confirmation: first.confirmation })).toEqual({ status: "done" });
+        expect(calls.filter((call) => !call.review)).toHaveLength(1);
+      }
+  });
   test("an asking Action without a proposal never runs from a form", async () => {
     const { calls, submit } = fixture(changed(undefined, { review: undefined }));
     const id = await issueViewForm(who("first"), "demo", { host: "preview" }, [{ ...form, input: {} }]);
@@ -273,7 +296,8 @@ suite("issued view submissions", () => {
     const { calls, submit } = fixture(changed({ silent: "shared" }, { approval: "rememberable" }), (params) =>
       params.review ? Response.json(reviewData) : refusal,
     );
-    const id = await issueViewForm(who("first"), "demo", { host: "preview" }, [form]);
+    const plain = { ...form, input: {} };
+    const id = await issueViewForm(who("first"), "demo", { host: "preview" }, [plain]);
     const first = await submit({ id, values: { amount: 1 } });
     if (first.status !== "failed" || !first.formId) throw new Error(first.status);
     expect(first.message).toBe("This title already exists.");
@@ -287,7 +311,7 @@ suite("issued view submissions", () => {
       ["INTERNAL", 500],
     ] as const) {
       refusal = Response.json({ code, message: "Unclear" }, { status });
-      const next = await issueViewForm(who("first"), "demo", { host: "preview" }, [form]);
+      const next = await issueViewForm(who("first"), "demo", { host: "preview" }, [plain]);
       expect(await submit({ id: next, values: { amount: 1 } })).toEqual({ status: "unknown" });
       expect(await submit({ id: next, values: { amount: 1 } })).toEqual({ status: "expired" });
     }

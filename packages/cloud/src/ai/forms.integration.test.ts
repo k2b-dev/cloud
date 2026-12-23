@@ -160,10 +160,13 @@ suite("form admission transaction", () => {
     { fixedInput: false, policy: { ask: "cannot_undo" }, reviewed: "cannot_undo", asks: true },
     // The live review of a normally silent Action asks too; without one the submission is the decision.
     { fixedInput: false, policy: { silent: "shared" }, reviewed: "involves_people", asks: true },
-    { fixedInput: true, policy: { silent: "shared" }, reviewed: undefined, asks: false },
-  ] satisfies { fixedInput: boolean; policy: CapabilityActionPolicy; reviewed?: CapabilityAskReason; asks: boolean }[])(
+    { fixedInput: false, policy: { silent: "shared" }, reviewed: undefined, asks: false },
+    // A value the form did not show, or a review without a scope to remember, needs the person's decision as well.
+    { fixedInput: true, policy: { silent: "shared" }, reviewed: undefined, asks: true },
+    { fixedInput: false, policy: { silent: "shared" }, reviewed: undefined, scope: null, asks: true },
+  ] satisfies { fixedInput: boolean; policy: CapabilityActionPolicy; reviewed?: CapabilityAskReason; scope?: null; asks: boolean }[])(
     "the actual executor decides about the form's own call from its policy and live review: %j",
-    async ({ fixedInput, policy, reviewed, asks }) => {
+    async ({ fixedInput, policy, reviewed, scope = "art:all", asks }) => {
       const f = await fixture(true, fixedInput);
       const silent = "silent" in policy;
       const current = {
@@ -178,13 +181,14 @@ suite("form admission transaction", () => {
           })),
         },
       };
-      for (const conversationId of asks ? [null, f.conversation.id] : [])
+      // A rule the person made for this scope covers a silent Action; every other asking call ignores it.
+      for (const conversationId of asks && !(silent && fixedInput) ? [null, f.conversation.id] : [])
         await rememberAiToolApproval({ actorUserId: f.user.id }, { toolName: "art.save", approvalScope: "art:all", conversationId });
       const registrySpy = spyOn(registry, "listCapabilities").mockResolvedValue([current]);
       const { ask: _, ...proposal } = reviewFixture();
       const review = spyOn(execution, "reviewAiCapability").mockResolvedValue({
         ...proposal,
-        scope: "art:all",
+        ...(scope ? { scope } : {}),
         ...(reviewed ? { ask: reviewed } : {}),
       });
       const execute = spyOn(execution, "executeAiCapability").mockResolvedValue({ data: {} });

@@ -85,7 +85,7 @@ describe("issued chat forms", () => {
     };
   };
   test("a submitted form decides for its own first call when the Action asks for nothing", () => {
-    const { ask: _, ...review } = reviewFixture();
+    const review = { ...reviewFixture(), scope: "art:all" };
     const entry = actionEntry({ silent: "you" }, { approval: "rememberable" });
     expect(entry.name).toBe(actionCall.name);
     const consent = createFormCapabilityConsent(actionCall, false);
@@ -96,13 +96,15 @@ describe("issued chat forms", () => {
     expect(createFormCapabilityConsent(undefined, false)(entry, review, actionCall.callId)).toBe(false);
     expect(createFormCapabilityConsent({ ...actionCall, name: "art.other" }, false)(entry, review, actionCall.callId)).toBe(false);
     expect(createFormCapabilityConsent(actionCall, false)(entry, null, actionCall.callId)).toBe(false);
+    // What the form did not show is no decision of the person's, so the Action shows its review.
+    expect(createFormCapabilityConsent({ ...actionCall, fixedInput: true }, false)(entry, review, actionCall.callId)).toBe(false);
     // A legacy Action that a person may remember is the same promise without a policy.
     expect(
       createFormCapabilityConsent(actionCall, false)(actionEntry(undefined, { approval: "rememberable" }), review, actionCall.callId),
     ).toBe(true);
   });
   test("deleting, sending and every other asking Action keep their own approval after a form", () => {
-    const { ask: _, ...review } = reviewFixture();
+    const review = { ...reviewFixture(), scope: "art:all" };
     const consents = (entry: ReturnType<typeof actionEntry>, data: CapabilityActionReviewData = review) =>
       createFormCapabilityConsent(actionCall, false)(entry, data, actionCall.callId);
     for (const ask of CAPABILITY_ASK_REASONS) {
@@ -118,6 +120,11 @@ describe("issued chat forms", () => {
     }
     // Without a policy or an approval declaration, every call asks.
     expect(consents(actionEntry(undefined))).toBe(false);
+    // A review that names no scope to remember asks every time, in both review formats.
+    const rememberable = actionEntry(undefined, { approval: "rememberable" });
+    expect(consents(rememberable, { message: "Release?", approvalScope: "art:all" })).toBe(true);
+    expect(consents(rememberable, { message: "Release someone else's claim?" })).toBe(false);
+    expect(consents(rememberable, reviewFixture())).toBe(false);
   });
   test("new forms supersede old ones; recorded values and public source turn survive reload and paging", () => {
     const older = formHistory();

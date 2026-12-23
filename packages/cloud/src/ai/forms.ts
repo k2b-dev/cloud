@@ -8,7 +8,8 @@ import type { AiStoredMessage } from "./types";
 
 export type AiFormTarget = { turnId: string; toolCallId: string; blockId: string; values: unknown };
 export type AiFormSubmission = AiFormTarget & { catalog: readonly AiCapabilityCatalogEntry[] };
-export type AiFormCall = { callId: string; appId: string; name: string };
+/** `fixedInput`: the form also sent values it did not show. */
+export type AiFormCall = { callId: string; appId: string; name: string; fixedInput?: true };
 export type AiFormCapabilityConsent = (
   entry: AiCapabilityCatalogEntry,
   review: CapabilityActionReviewData | null,
@@ -69,7 +70,11 @@ export function resolveAiForm(messages: readonly AiStoredMessage[], target: AiFo
   };
   const values = found.form.fields.map((field) => `${field.label}: ${JSON.stringify(checked.values[field.name])}`).join("\n");
   const text = `${locale.startsWith("de") ? "Eingegeben in" : "Entered in"} ${found.presentation.appName} · ${found.form.title}\n${values}`;
-  return { provenance, text, then: { entry, input: formInput(found.form, checked.values) } };
+  return {
+    provenance,
+    text,
+    then: { entry, input: formInput(found.form, checked.values), fixedInput: Object.keys(found.form.input ?? {}).length > 0 },
+  };
 }
 
 /**
@@ -84,11 +89,10 @@ export function createFormCapabilityConsent(form: AiFormCall | undefined, settle
     pending = false;
     return (
       review !== null &&
-      formAsk(
-        capabilityActionPolicy(entry.app.manifest, entry.operation.localId),
-        entry.operation as CapabilityActionManifest,
-        review && "sentence" in review ? review.ask : undefined,
-      ) === undefined
+      formAsk(capabilityActionPolicy(entry.app.manifest, entry.operation.localId), entry.operation as CapabilityActionManifest, {
+        fixedInput: form.fixedInput === true,
+        review,
+      }) === undefined
     );
   };
 }

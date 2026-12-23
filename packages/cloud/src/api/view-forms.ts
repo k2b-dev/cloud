@@ -83,7 +83,9 @@ async function submit(
   };
   const dispatch = deps.dispatch;
   const policy = action && capabilityActionPolicy(entry.manifest, action.localId);
-  const ask = action && formAsk(policy, action);
+  // The person confirmed the fields they saw; a fixed value goes along unseen.
+  const fixedInput = Object.keys(form.input ?? {}).length > 0;
+  const ask = action && formAsk(policy, action, { fixedInput });
   // Without a proposal there is nothing to approve, so an asking Action never runs from a form.
   if (action && !action.review && ask) return { status: "failed" };
   if (action?.review) {
@@ -96,7 +98,7 @@ async function submit(
     const review = CapabilityActionReviewDataSchema.safeParse(result.data);
     if (!review.success) return { status: "failed" };
     // A concrete review can require confirmation even for a normally silent Action.
-    const reason = formAsk(policy, action, "sentence" in review.data ? review.data.ask : undefined);
+    const reason = formAsk(policy, action, { fixedInput, review: review.data });
     const proposal = "sentence" in review.data && reason ? { ...review.data, ask: reason } : review.data;
     const snapshot = capabilityValueDigest(proposal);
     if ((body.confirmation || reason) && (!body.confirmation || previous?.snapshot !== snapshot)) {

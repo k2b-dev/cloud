@@ -441,7 +441,9 @@ the submission is the person's decision only for an Action that asks for nothing
 
 | The form's Action | After submission |
 | --- | --- |
-| A silent policy, `approval: "rememberable"` or `approval: "none"` | Runs once |
+| `approval: "none"` | Runs once |
+| A silent policy or `approval: "rememberable"` | Runs once when the form shows every value and the live review names a scope |
+| The same, with fixed `input` or a review without a scope | Shows the review and waits for confirmation |
 | An `ask` policy, or `ask` in the live review | Shows the review and waits for confirmation |
 | `destructive` or `openWorld` | Shows the review and waits for confirmation |
 | Neither a policy nor `approval` | Shows the review and waits for confirmation |
@@ -450,7 +452,10 @@ Deleting and sending always wait for this separate confirmation. A form that
 shows every value, a remembered approval, or `chat: "automatic"` does not
 replace it. Return `review()` from an Action that asks: without a proposal
 to confirm, Cloud does not run it from a form. If the proposal changes
-before confirmation, Cloud asks again. Actions that Gustav initiates follow
+before confirmation, Cloud asks again. Make a value a field, for example the
+target as a `choice`, when the submission should decide about it. In chat, an
+approval that the person remembered for the scope also covers fixed `input`.
+Actions that Gustav initiates follow
 the full approval policy.
 
 When the app refuses a submission with a `4xx` error, the form stays open with
