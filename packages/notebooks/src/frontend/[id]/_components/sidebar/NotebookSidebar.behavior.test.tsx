@@ -292,7 +292,7 @@ describe("notebook sidebar", () => {
       trigger.click();
       await Promise.resolve();
       const rows = Array.from(view.dom.document.querySelectorAll('[role="menuitem"]'), (row) => row.textContent?.trim());
-      expect(rows).toEqual(["Blank note", "Weekly", "Meeting notesAgenda", "Manage templates…"]);
+      expect(rows).toEqual(["Weekly", "Meeting notesAgenda", "Manage templates…"]);
       const phone = view.phoneItems();
       expect(phone.slice(0, 2).map((item) => item.id)).toEqual(["new", "new-from-template"]);
       expect(phone[1]?.children?.map((item) => [item.label, item.action])).toEqual([
