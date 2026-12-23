@@ -56,7 +56,8 @@ The preview displays image descriptions and link text without fetching images
 or opening links. Focus the field or click a word to start writing.
 
 The note reads as plain text, without a line or a frame. The pointer brings a
-light surface and a pencil; touch always shows the pencil. Writing uses the
+light surface and a pencil; touch always shows the pencil. An empty note
+without a `placeholder` keeps its frame, so it can be found. Writing uses the
 font, size and line height of reading, so each line keeps its words. The
 formatting bar opens above the text and moves it down by the bar's height.
 

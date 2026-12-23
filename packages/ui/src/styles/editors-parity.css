@@ -416,7 +416,7 @@
   border-color: var(--k2b-edge-color);
 }
 
-.k2b-ui .k2b-markdown-editor[data-invalid="true"]:not([data-variant="paper"], [data-variant="subtle"]):focus-within {
+.k2b-ui .k2b-markdown-editor[data-invalid="true"]:not([data-variant="paper"]):focus-within {
   --k2b-edge-color: var(--k2b-edge-focus);
 }
 
@@ -877,11 +877,13 @@
 .k2-ui .k2b-markdown-editor[data-variant="subtle"] {
   --k2b-text: var(--k2-text);
   --k2b-text-muted: var(--k2-subtle);
+  --k2b-edge: var(--k2-line-control);
+  --k2b-edge-hover: var(--k2-line-control);
   --k2b-edge-focus: var(--k2-blue);
   --k2b-edge-danger: var(--k2-bad);
   --k2b-edge-disabled: var(--k2-line);
 }
-.k2-ui .k2b-markdown-editor[data-variant="subtle"]:focus-within:not([data-invalid]) {
+.k2-ui .k2b-markdown-editor[data-variant="subtle"]:focus-within {
   --k2b-edge-ring: var(--k2-blue-ring);
 }
 .k2b-ui .k2b-markdown-editor[data-variant="subtle"] :is(.k2b-markdown-editor__input, .k2b-markdown-editor__preview, .k2b-markdown-editor__placeholder) {
@@ -904,11 +906,12 @@
   height: auto;
   background: transparent;
 }
-.k2b-ui .k2b-markdown-editor[data-reading]:not([data-invalid]) {
+/* A blank note without a hint keeps the ordinary edge: there is nothing else to see. */
+.k2b-ui .k2b-markdown-editor[data-reading]:not([data-invalid], [data-blank]) {
   --k2b-edge-color: transparent;
 }
-/* A wrong note keeps its red edge while it is written; the ring says that it has the focus. */
-.k2b-ui .k2b-markdown-editor[data-reading][data-invalid]:not([data-disabled]) {
+/* At rest a wrong field of a v2 screen has its red edge alone; the blue ring comes with the focus. */
+.k2-ui .k2b-markdown-editor[data-reading][data-invalid]:not([data-disabled]) {
   --k2b-edge-ring: transparent;
 }
 /* A locked note is a grey well, as a locked field beside it, and its words stay readable. */

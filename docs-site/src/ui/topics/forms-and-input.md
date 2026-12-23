@@ -240,7 +240,7 @@ A placeholder is an example, never the label: it disappears as soon as someone t
 
 **Value.** `onInput` runs on every key and `onCommit` once the change is accepted with Enter or by leaving the field. Both pass a string, also for `type="number"`. Keep the text as typed in your state and parse it in `onCommit` or when saving.
 
-**Error.** Set `error` on the `Field`; it marks the input too, and both parts of a `DateTimeInput`. The red edge stays while someone corrects the value; a ring shows the focus. Use `invalid` and `describedBy` only where the label and the error stand elsewhere, for example in a table row.
+**Error.** Set `error` on the `Field`; it marks the input too, and both parts of a `DateTimeInput`. With the focus the edge turns blue, as on every field, and the message stays. Use `invalid` and `describedBy` only where the label and the error stand elsewhere, for example in a table row.
 
 **Secrets.** Use `type="password"` with `reveal` for a password or an API key, and add `mono` when the value is code. The eye button shows and hides the value. While it shows, spell checking and autocorrect are off, so the value never reaches a spelling service. Set `autocomplete` to `current-password`, `new-password` or `off`.
 

@@ -181,9 +181,10 @@ test.skipIf(browserName === "webkit")("forced colours show a subtle field by its
   });
 });
 
-test("a wrong field stays red while it has the focus, and a field's error marks both parts of a date and time", async () => {
+test("a wrong field is red until it has the focus, whose own edge it then shows, and a field's error marks both parts of a date and time", async () => {
   await withPage(async (page) => {
     const bad = await token(page, "var(--k2-bad)");
+    const blue = await token(page, "var(--k2-blue)");
     const frame = (control: Locator) => control.locator("xpath=ancestor-or-self::*[contains(@class,'k2-input')][1]");
     for (const control of [
       page.locator('[data-k2-part="Input"]').nth(5).locator("input"),
@@ -198,7 +199,7 @@ test("a wrong field stays red while it has the focus, and a field's error marks 
       expect(await look()).toEqual([bad, false]);
       await control.focus();
       await settled(page);
-      expect(await look()).toEqual([bad, true]);
+      expect(await look()).toEqual([blue, true]);
     }
     const parts = page.getByRole("group", { name: "Rückgabe" }).getByRole("textbox");
     expect(await parts.evaluateAll((inputs) => inputs.map((input) => input.getAttribute("aria-invalid")))).toEqual([null, null]);

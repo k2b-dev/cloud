@@ -51,12 +51,12 @@ document.body.append(locked);
 render(() => createComponent(MarkdownEditor, { label: "Locked", variant: "subtle", value: "A *fixed* value", disabled: true }), locked);
 // neither passes a font: a subtle editor writes in the type it reads in, whatever the font of the source would be
 const lines = "Take a Test of 1.114 Waves: AV, To, fi and Ty stand as they are written.\\nThe second line follows.";
-for (const [id, noToolbar, value, error] of [["place", false, lines], ["bare", true, lines], ["wrong", true, lines, "Too long"], ["blocks", true, "Check the frame.\\n\\n- Clean it"]]) {
+for (const [id, noToolbar, value, error, placeholder] of [["place", false, lines], ["bare", true, lines], ["wrong", true, lines, "Too long"], ["blocks", true, "Check the frame.\\n\\n- Clean it"], ["blank", true, ""], ["hinted", true, "", undefined, "Add a note"]]) {
   const box = document.createElement("div");
   box.id = id;
   box.style.width = "250px";
   document.body.append(box);
-  render(() => createComponent(MarkdownEditor, { label: id, variant: "subtle", noToolbar, error, value }), box);
+  render(() => createComponent(MarkdownEditor, { label: id, variant: "subtle", noToolbar, error, placeholder, value }), box);
 }
 `;
 const build = await Bun.build({ entrypoints: [entry], files: { [entry]: fixture }, target: "browser", format: "iife" });
@@ -234,15 +234,22 @@ for (const scrollbars of [false, true])
     }
   }, 20_000);
 
-test("a wrong subtle editor keeps its edge while it is corrected, and its blocks stand apart while they are read", async () => {
+test("a subtle editor shows its edge when it is wrong or blank without a hint, and the focus' own edge while it is written", async () => {
   const page = await load(preset);
   try {
+    const clear = "rgba(0, 0, 0, 0)";
+    expect([(await look(page, "blank")).border === clear, (await look(page, "hinted")).border === clear]).toEqual([false, true]);
     const wrong = await look(page, "wrong");
-    expect(wrong.border).not.toBe("rgba(0, 0, 0, 0)");
+    expect(wrong.border).not.toBe(clear);
+    await page.getByRole("textbox", { name: "bare" }).focus();
+    await settled(page);
+    const focus = await look(page, "bare");
     await page.getByRole("textbox", { name: "wrong" }).focus();
     await settled(page);
     const corrected = await look(page, "wrong");
-    expect([corrected.border === wrong.border, corrected.ring === wrong.ring]).toEqual([true, false]);
+    expect([corrected.border, corrected.ring]).toEqual([focus.border, focus.ring]);
+    expect(corrected.border).not.toBe(wrong.border);
+    // the blocks of a text stand apart while they are read
     const gap = page.locator("#blocks .k2b-markdown-editor__read").evaluate((read) => {
       const [first, second] = [...read.children].map((block) => block.getBoundingClientRect());
       return first && second && second.top - first.bottom;

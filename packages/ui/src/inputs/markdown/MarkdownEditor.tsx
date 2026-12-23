@@ -588,6 +588,7 @@ export function MarkdownEditor(props: MarkdownEditorProps): JSX.Element {
         data-invalid={error() ? "true" : undefined}
         data-variant={props.variant === "default" ? undefined : props.variant}
         data-reading={reading() ? "" : undefined}
+        data-blank={reading() && !props.placeholder && !localValue().trim() ? "" : undefined}
         data-font={props.font === "sans" ? "sans" : undefined}
         data-fill={props.fill ? "true" : undefined}
         style={{
