@@ -89,7 +89,8 @@ const places = (page: Page) =>
     [...document.querySelectorAll(".k2-field, .k2-input, .k2-chip, .k2-chip-text, .k2-av, .k2-input-end, .k2-input > input")].map(
       (element) => {
         const { x, y, width, height } = element.getBoundingClientRect();
-        return `${element.className || element.tagName}: ${[x, y, width, height].map((side) => side.toFixed(2)).join(" ")}`;
+        // the server writes a space after some class names
+        return `${element.className.trim() || element.tagName}: ${[x, y, width, height].map((side) => side.toFixed(2)).join(" ")}`;
       },
     ),
   );
@@ -115,7 +116,7 @@ for (const scene of ["form", "empty", "many"] as const)
         const height = async (locator: ReturnType<Page["locator"]>) => (await locator.boundingBox())!.height;
         expect(await height(box(page, "Ansprechperson"))).toBe(await height(page.locator("[data-k2-part='Input']").first()));
         if (scene !== "many") expect(await height(box(page, "Themen"))).toBe(await height(page.locator("[data-k2-part='Input']").first()));
-        expect((await measureV2Layout(page)).map((finding) => JSON.stringify(finding))).toEqual([]);
+        expect((await measureV2Layout(page)).problems).toEqual([]);
       });
     }, 30_000);
 
@@ -162,7 +163,7 @@ test("several people: a press shows the first of a hundred, a choice is a chip, 
     expect(await chips(page, "Zuständig")).toEqual(["Clara Haas"]);
     await page.keyboard.press("Escape");
     await list(page).waitFor({ state: "detached" });
-    expect(await page.evaluate(() => window.__k2Changes)).toEqual(["assignees", "assignees", "assignees"]);
+    expect(await page.evaluate(() => window.__k2SelectChanges)).toEqual(["assignees", "assignees", "assignees"]);
   });
 }, 30_000);
 
@@ -261,14 +262,18 @@ test("nothing found is one line, a failure says so once and can be tried again, 
     await page.getByRole("button", { name: "Erneut versuchen" }).click();
     await page.getByRole("option", { name: "Ben Alt", exact: true }).waitFor();
     expect(await field(page, "Zuständig").inputValue()).toBe("ben");
+    // this load ends only when the next search takes its place
     await page.evaluate(() => {
-      window.__k2LoadMs = 600;
+      window.__k2LoadMs = 60_000;
     });
     await field(page, "Zuständig").pressSequentially(" c");
     await list(page).locator(".k2-lookup-skel").waitFor();
     // Enter asks for the typed text and never takes a match of the earlier one
     await page.keyboard.press("Enter");
     expect(await chips(page, "Zuständig")).toEqual(["Ada Brandt", "Maximiliane-Henriette von Hohenstein-Wittgenau zu Lauterbach"]);
+    await page.evaluate(() => {
+      window.__k2LoadMs = 10;
+    });
     await field(page, "Zuständig").pressSequentially("o");
     await page.getByRole("option", { name: "Ben Conrad", exact: true }).waitFor();
     expect(await page.evaluate(() => window.__k2Aborted)).toContain("ben c");
@@ -280,7 +285,7 @@ test("a form checks, sends and resets it like any other control", async () => {
   await withPage({}, async (page) => {
     await page.getByRole("button", { name: "Speichern" }).click();
     // the required person is missing: nothing is sent, and the focus is in that field
-    expect(await page.evaluate(() => window.__k2Sent)).toBeUndefined();
+    expect(await page.evaluate(() => window.__k2SelectSent)).toBeUndefined();
     expect(await field(page, "Ansprechperson").evaluate((input) => input === document.activeElement)).toBe(true);
     await search(page, "Ansprechperson", "ida", "Ida Alt");
     await page.keyboard.press("Enter");
@@ -290,7 +295,7 @@ test("a form checks, sends and resets it like any other control", async () => {
     await page.keyboard.press("Escape");
     await list(page).waitFor({ state: "detached" });
     await page.getByRole("button", { name: "Speichern" }).click();
-    expect(await page.evaluate(() => window.__k2Sent)).toEqual([
+    expect(await page.evaluate(() => window.__k2SelectSent)).toEqual([
       ["title", "Messestand planen"],
       ["assignees", "p01"],
       ["team", "p00"],
@@ -375,7 +380,7 @@ for (const dark of [false, true])
       expect(popup.x + popup.width).toBeLessThanOrEqual(390);
       expect(popup.y + popup.height).toBeLessThanOrEqual(900);
       await shot(page, `people-390${dark ? "-dark" : ""}`);
-      expect((await measureV2Layout(page)).map((finding) => JSON.stringify(finding))).toEqual([]);
+      expect((await measureV2Layout(page)).problems).toEqual([]);
     });
   }, 30_000);
 

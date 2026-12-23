@@ -6,7 +6,7 @@ import type { LookupItem } from "../src/v2/list-query";
 // A form that chooses people, one or several, from a hundred (`Select` with `load`), topics from a list the page has
 // (`search`), and a priority with icons (a plain Select). A dialog holds the same people. `__k2Loads` holds each search
 // the app was asked for with its limit, `__k2Aborted` each one it no longer needed; `__k2LoadMs` and `__k2LoadFails`
-// say how long the next loads take and that they fail; `__k2Sent` holds what the form sent, `__k2Changes` every
+// say how long the next loads take and that they fail; `__k2SelectSent` holds what the form sent, `__k2SelectChanges` every
 // `change` a form hears.
 
 declare global {
@@ -15,8 +15,8 @@ declare global {
     __k2Aborted?: string[];
     __k2LoadMs?: number;
     __k2LoadFails?: boolean;
-    __k2Sent?: [string, string][];
-    __k2Changes?: string[];
+    __k2SelectSent?: [string, string][];
+    __k2SelectChanges?: string[];
   }
 }
 
@@ -88,11 +88,11 @@ const Form = (props: { scene: Scene }) => {
     <form
       onSubmit={(event) => {
         event.preventDefault();
-        window.__k2Sent = [...new FormData(event.currentTarget).entries()].map(([name, value]) => [name, String(value)]);
+        window.__k2SelectSent = [...new FormData(event.currentTarget).entries()].map(([name, value]) => [name, String(value)]);
       }}
       onChange={(event) => {
-        window.__k2Changes ??= [];
-        if (event.target instanceof HTMLInputElement) window.__k2Changes.push(event.target.name || "assignees");
+        window.__k2SelectChanges ??= [];
+        if (event.target instanceof HTMLInputElement) window.__k2SelectChanges.push(event.target.name || "assignees");
       }}
     >
       <Section title="Eintrag">

@@ -296,6 +296,8 @@ describe("Hosts on v2", () => {
       const dialog = tab.getByRole("dialog");
       await dialog.getByRole("combobox").fill("a");
       await tab.getByRole("option", { name: /drucker/ }).click();
+      // a choice empties the search, and this one needs a letter
+      await dialog.getByRole("combobox").fill("ka");
       await tab.getByRole("option", { name: /kameras/ }).click();
       await tab.keyboard.press("Escape");
       await dialog.getByRole("button", { name: "Hinzufügen" }).click();
@@ -307,6 +309,7 @@ describe("Hosts on v2", () => {
       expect(new URL((await search).url()).searchParams.get("exclude")?.split(",")).toContain("drucker");
       await settled(tab);
       expect(await tab.getByRole("option", { name: /drucker/ }).count()).toBe(0);
+      await tab.keyboard.press("Escape");
       expect(calls).toEqual([
         "POST /api/ipa-hosts/db1.werkstatt.example/hostgroups drucker",
         "POST /api/ipa-hosts/db1.werkstatt.example/hostgroups kameras",

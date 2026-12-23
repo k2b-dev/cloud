@@ -1,6 +1,7 @@
 import { groupDisplayName } from "@k2b/cloud/shared";
 import { mutation } from "@k2b/stdlib/solid";
 import { Button, Dialog, Field, Input, type LookupLoad, Notice, Select } from "@k2b/ui/v2";
+import type { LookupItem } from "@k2b/ui/v2/list-query";
 import { batch, createSignal, Show } from "solid-js";
 import { z } from "zod";
 import type { GroupsMessages } from "./messages";
@@ -77,7 +78,7 @@ export const searchEntries =
     if (kinds.includes("service_account")) params.set("service_account_kinds", "agent,standalone");
     const response = await fetch(`/api/accounts/entities?${params}`, { signal: context.signal });
     if (!response.ok) throw new Error(t.lookupFailed);
-    const items = EntitiesSchema.parse(await response.json()).items.flatMap((item) => {
+    const items = EntitiesSchema.parse(await response.json()).items.flatMap((item): LookupItem[] => {
       if (item.kind === "user")
         return [
           {
