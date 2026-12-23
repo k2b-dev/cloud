@@ -55,7 +55,6 @@ describe("Files reports its current page to the shell", () => {
         base,
         entry: { name: path.split("/").at(-1)!, path, directory: false, size: 0, modified: "2026-10-01T00:00:00Z" },
         canWrite: true,
-        url: "/document",
       },
     });
     expect(trailOf(editor("Projects/plan.md"))).toEqual({

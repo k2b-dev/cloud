@@ -533,6 +533,8 @@ suite("actual Filegate 7.1.0 transfer contract (isolated local prefix)", () => {
     expect(await response.text()).toBe("old draft");
     const etag = response.headers.get("etag")!;
     expect(etag).toMatch(/^"[^"\\]+"$/);
+    // Cloud's own read of the bytes, which the editor takes, names the same version.
+    expect((await root.contentRaw(path)).headers.get("etag")).toBe(etag);
     expect(response.headers.get("access-control-expose-headers")?.toLowerCase()).toContain("etag");
     const opened = await root.createSession(path, 5, { onConflict: "overwrite", precondition: { ifMatch: etag.slice(1, -1) } });
     pending.add(opened.session.id);

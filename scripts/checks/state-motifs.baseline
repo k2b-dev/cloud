@@ -84,7 +84,6 @@ packages/cloud/src/ssr/global-search.port.tsx | state | gs-empty
 packages/cloud/src/ssr/global-search.port.tsx | state | gs-empty
 packages/filesv2/src/frontend/FileInspector.tsx | line | fallback p
 packages/filesv2/src/frontend/FileInspector.tsx | state | filesv2-details-none
-packages/filesv2/src/frontend/FilePreview.tsx | icon | Placeholder icon
 packages/filesv2/src/frontend/FileTags.tsx | line | fallback Text
 packages/filesv2/src/frontend/MoveDialog.tsx | line | fallback p
 packages/filesv2/src/frontend/StorageOverview.tsx | icon | Placeholder icon
@@ -213,9 +212,6 @@ packages/spaces/src/frontend/[id]/_components/detail/EventInvitations.port.tsx |
 packages/spaces/src/frontend/[id]/_components/detail/ItemDetailPane.tsx | state | it-quiet
 packages/spaces/src/frontend/[id]/_components/detail/TaskChecklistSection.port.tsx | line | fallback p
 packages/spaces/src/frontend/[id]/_components/kanban/KanbanBoard.port.tsx | state | spaces-kanban-column-empty
-packages/spaces/src/frontend/_components/AdminSpacesScreen.tsx | line | fallback div
-packages/spaces/src/frontend/_components/AdminSpacesScreen.tsx | line | fallback p
-packages/spaces/src/frontend/_components/AdminSpacesScreen.tsx | line | fallback p
 packages/spaces/src/frontend/calendar/AgendaList.tsx | line | fallback p
 packages/spaces/src/pwa/SpaceList.tsx | icon | Placeholder icon
 packages/spaces/src/pwa/SpaceList.tsx | icon | Placeholder icon

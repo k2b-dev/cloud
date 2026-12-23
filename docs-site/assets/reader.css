@@ -5,26 +5,16 @@
   font-display: swap;
 }
 
+/* Fibel owns the header, the columns, tables and code. This file only gives its reader Cloud's face and colours. */
 :root {
-  --fibel-nav-h: 3.75rem;
-  scroll-padding-top: calc(var(--fibel-nav-h) + .75rem);
-  --reader-sidebar: clamp(12.75rem, 16vw, 16.125rem);
   --reader-face: Geist, "Segoe UI", sans-serif;
-  --reader-selected: color-mix(in srgb, var(--c-ink) 7%, transparent);
   --reader-quiet: color-mix(in srgb, var(--c-ink) 2.2%, var(--c-canvas));
   --reader-hover: color-mix(in srgb, var(--c-ink) 4%, transparent);
 }
-@media (min-width: 64rem) {
-  :root[data-compact-nav] { --fibel-nav-h: 2.25rem; }
-}
-@media (pointer: coarse), (width < 64rem) {
-  :root[data-compact-nav] { --fibel-nav-h: 2.75rem; }
-}
 
-/* Keep component previews on their own typography. */
-.fibel-reader :is(.fibel-topbar, .fibel-sidebar, .fibel-outline, [data-fibel-footer]),
-.fibel-reader-grid > main > article,
-.fibel-reader .api-ref {
+/* Component previews keep their own typography. */
+.fibel-reader :is(.fibel-topbar, .fibel-sidebar, .fibel-outline, [data-fibel-footer], .api-ref, .ui-show, .ui-preview__bar),
+.fibel-reader-grid > main > article {
   --c-sans: var(--reader-face);
   --c-display: var(--reader-face);
   font-family: var(--reader-face);
@@ -33,20 +23,6 @@
 .fibel-reader .api-ref {
   --api-face: var(--reader-face);
   --api-mono: var(--c-mono);
-}
-.fibel-reader:has(> .fibel-topbar) { padding-top: 3.75rem; }
-.fibel-reader > .fibel-topbar {
-  position: fixed;
-  inset: 0 0 auto;
-  height: var(--fibel-nav-h);
-  background: var(--c-canvas);
-  border-bottom: 1px solid var(--c-line);
-}
-.fibel-reader .fibel-topbar > div {
-  height: 100%;
-  max-width: none;
-  gap: 1rem;
-  padding-inline: clamp(.75rem, 2vw, 1.5rem);
 }
 .fibel-reader .fibel-topbar nav { gap: 1.125rem; }
 .fibel-reader .fibel-topbar nav::before {
@@ -60,7 +36,6 @@
   display: inline-flex;
   align-items: center;
   font: 400 .84375rem/1.3 var(--reader-face);
-  height: min(2.75rem, var(--fibel-nav-h));
   padding: 0;
   background: transparent;
   border: 0;
@@ -72,7 +47,7 @@
 .fibel-reader .fibel-topbar .fibel-header-link.is-active { color: var(--fibel-accent); text-shadow: 0 0 .4px currentColor; }
 .fibel-reader .fibel-topbar .fibel-search-button {
   min-width: 0;
-  height: min(1.9375rem, calc(var(--fibel-nav-h) - .55rem));
+  height: 1.9375rem;
   width: clamp(10rem, 17vw, 15.5rem);
   font: 400 .8rem/1 var(--reader-face);
   padding: 0 .5rem 0 .65rem;
@@ -91,10 +66,8 @@
   border-radius: .25rem;
 }
 .fibel-reader .fibel-topbar .fibel-control-icon-button {
-  box-shadow: none;
-  height: min(2rem, var(--fibel-nav-h));
-  width: 2rem;
   border: 0;
+  box-shadow: none;
   color: var(--c-muted);
   background: none;
 }
@@ -102,128 +75,16 @@
   background: var(--reader-hover);
   color: var(--c-ink);
 }
-
 .fibel-reader .fibel-sidebar {
-  top: var(--fibel-nav-h);
-  width: min(20rem, 90vw);
-  padding: 1.25rem .875rem 3rem;
   border-right: 1px solid var(--c-line);
   background: var(--reader-quiet);
-  scrollbar-width: thin;
 }
-.fibel-reader [data-sidebar-backdrop] { top: var(--fibel-nav-h); }
-@media (width < 64rem) and (scripting: enabled) {
-  .fibel-reader .fibel-sidebar:not([data-open="true"]) { visibility: hidden; }
-}
-.fibel-reader .fibel-outline { padding-top: 2.2rem; }
-.fibel-reader .fibel-outline :is(strong, a) { border: 0; padding: .32rem .75rem; font-size: .8125rem; }
-.fibel-reader .fibel-outline a { color: var(--c-muted); }
-.fibel-reader .fibel-outline a:is([aria-current], :hover) { color: var(--fibel-accent); font-weight: 500; }
-.fibel-reader .fibel-outline a[aria-current] { box-shadow: inset 2px 0 var(--fibel-accent); }
+.fibel-reader .fibel-prose code { font-family: var(--c-mono); }
 
-@media (min-width: 64rem) {
-  .fibel-reader > .fibel-reader-grid,
-  .fibel-reader > .fibel-reader-grid:has(> main > article) {
-    max-width: none;
-    padding: 0;
-    grid-template-columns: var(--reader-sidebar) minmax(0, 1fr);
-  }
-  /* The UI examples also load the component library's mobile-first utilities. */
-  .fibel-reader .fibel-sidebar {
-    position: sticky;
-    z-index: 20;
-    width: auto;
-    height: calc(100dvh - var(--fibel-nav-h));
-    translate: 0;
-  }
-  .fibel-reader-grid > main:has(> article) { padding: 2.25rem clamp(2rem, 3vw, 4rem) 2rem; }
-}
-@media (min-width: 75rem) {
-  .fibel-reader > .fibel-reader-grid:has(> main > article):has(> .fibel-outline) {
-    grid-template-columns: var(--reader-sidebar) minmax(0, 1fr) clamp(14rem, 20vw, 19rem);
-  }
-}
-.fibel-reader-grid > main > article.mx-auto { max-width: 46rem; }
-.fibel-reader-grid > main > article > div:first-child > h1 {
-  font-size: clamp(1.875rem, 2.65vw, 2.5rem);
-  line-height: 1.16;
-  letter-spacing: -.042em;
-}
-.fibel-reader-grid > main > article > div:first-child > p { font-size: 1.03rem; color: var(--c-muted); }
-.fibel-reader-grid > main > article .fibel-prose { color: var(--c-ink); font-size: 1rem; line-height: 1.7; }
-.fibel-reader-grid > main > article > .fibel-prose :is(h2,h3,h4,h5,h6) {
-  font-weight: 600;
-  color: var(--c-ink);
-  letter-spacing: -.028em;
-}
-.fibel-reader-grid > main > article > .fibel-prose h2 { margin: 2.25rem 0 1rem; font-size: 1.47rem; }
-.fibel-reader .fibel-prose :is(p,li,td) a:not(.page-chip) {
-  color: var(--c-ink);
-  text-decoration: underline;
-  text-underline-offset: .2em;
-  text-decoration-thickness: 1px;
-  text-decoration-color: color-mix(in srgb, var(--fibel-accent) 50%, transparent);
-}
-.fibel-reader .fibel-prose :is(p,li,td) a:hover { color: var(--c-accent-ink); }
-.fibel-reader .fibel-prose .fibel-table-scroll { border: 1px solid var(--c-line); border-radius: 0; margin: 1.2rem 0 2rem; }
-.fibel-reader .fibel-prose .fibel-table-scroll table { border: 0; border-collapse: collapse; width: 100%; }
-.fibel-reader .fibel-prose .fibel-table-scroll :is(td, th) { padding: .55rem .8rem; font: 400 .9rem/1.5 var(--reader-face); color: var(--c-ink); }
-.fibel-reader .fibel-prose .fibel-table-scroll :is(td, th) + :is(td, th) { border-left: 1px solid var(--c-line); }
-.fibel-reader .fibel-prose .fibel-table-scroll th { background: var(--reader-quiet); font-size: .84rem; font-weight: 500; }
-.fibel-reader .fibel-prose .fibel-table-scroll td { border-top: 1px solid var(--c-line); }
-.fibel-reader .fibel-prose .fibel-table-scroll tbody tr:hover { background: var(--reader-hover); }
-.fibel-reader .fibel-prose :is(code,pre) { font-family: var(--c-mono); }
-.fibel-reader .fibel-prose .code-frame {
-  color: var(--c-ink);
-  background: var(--reader-quiet);
-  border: 1px solid var(--c-line);
-  box-shadow: none;
-}
-.fibel-reader .fibel-prose .code-frame :is(pre,code) { color: inherit; font-size: .85rem; background: transparent; }
-.fibel-reader .fibel-prose .code-frame pre { padding: 1rem 3rem 1rem 1rem; }
-.fibel-reader .fibel-prose .code-toolbar { left: auto; }
-.fibel-reader .fibel-prose .code-language { display: none; }
-.fibel-reader .fibel-prose .code-copy { color: var(--fibel-accent); background: var(--reader-quiet); }
-.fibel-reader .fibel-prose .code-copy:hover { color: var(--c-ink); background: var(--reader-selected); }
-.fibel-reader .fibel-prose .code-copy[data-copied] { color: var(--c-live); }
-.fibel-reader .fibel-prose .code-copy[data-copy-error] { color: light-dark(#ae1234, #ff96a1); }
-.fibel-reader .fibel-prose .code-frame :is(.hl-variable,.hl-identifier,.hl-operator) { color: inherit; }
-.fibel-reader .fibel-prose .code-frame :is(.hl-string,.hl-function) { color: var(--c-live); }
-.fibel-reader .fibel-prose .code-frame :is(.hl-keyword,.hl-command) { color: var(--c-ai-ink); }
-.fibel-reader .fibel-prose .code-frame :is(.hl-number,.hl-parameter,.hl-flag) { color: var(--c-accent-ink); }
-.fibel-reader .fibel-prose .code-frame .hl-comment { color: var(--c-muted); }
-
-.fibel-reader .fibel-prose :is(pre, .fibel-table-scroll):focus-visible {
-  outline: 2px solid var(--c-accent);
-  outline-offset: 2px;
-}
-.fibel-reader main .page-chip > svg,
-.fibel-reader main .page-chip-action:not([data-copied], [data-copy-error]) { color: var(--fibel-accent); }
-.fibel-reader main .heading-anchor { display: flex; align-items: center; gap: .4rem; }
-.fibel-reader main .heading-anchor > .heading-copy {
-  display: inline-grid;
-  place-items: center;
-  flex: none;
-  width: 1.75rem;
-  height: 1.75rem;
-  margin-left: 0;
-  padding: 0;
-  color: var(--fibel-accent);
-  background: none;
-  border: 0;
-  border-radius: .3rem;
-  opacity: 1;
-  cursor: pointer;
-}
-.fibel-reader main .heading-anchor > .heading-copy:focus-visible { outline: 2px solid var(--fibel-accent); }
-.fibel-reader main .heading-anchor > .heading-copy:hover { background: color-mix(in srgb, var(--fibel-accent) 8%, transparent); }
-.fibel-reader main .heading-anchor > .heading-copy[data-copied] { color: var(--c-live); }
-.fibel-reader main .heading-anchor > .heading-copy[data-copy-error] { color: light-dark(#ae1234, #ff96a1); }
-@media (pointer: coarse) {
-  .fibel-reader .fibel-topbar :is(.fibel-icon-button, .fibel-control-icon-button, .fibel-search-button),
-  .fibel-reader main .heading-anchor > .heading-copy {
-    min-height: 2.75rem;
-  }
-  .fibel-reader main .heading-anchor > .heading-copy { width: 2.75rem; }
-  .fibel-reader .fibel-prose .code-copy { width: 2.75rem; height: 2.75rem; }
+/* Until Fibel 0.12.1: columns stay as wide as their longest word, the sticky API details lie outside the header's scroll
+   padding so focus in them never moves the page, and only a wide page keeps room for the scrollbar. */
+.fibel-reader .fibel-prose :is(th, td) { overflow-wrap: break-word; }
+html:has(.api-ref) { scroll-padding-top: var(--fibel-nav-compact); }
+@media (width < 75rem) {
+  html:has(.fibel-reader) { scrollbar-gutter: auto; }
 }
