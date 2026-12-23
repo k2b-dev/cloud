@@ -5197,13 +5197,12 @@
   padding-top: 12px;
   border-top: 0;
 }
-/* a day of a history is the first entry of its own list: it keeps its air, and has 8 px more at the top of the page */
-.k2-ui .k2-list.k2-digest > .k2-list-group:first-child,
-.k2-ui .k2-list.k2-digest > .k2-hidden-text:first-child + .k2-list-group {
+/* a day of a history is the first entry of its own list: it keeps its air, and has 8 px more at the top of the page.
+   Written with `:first-child + .k2-list-group` instead, WebKit took twice as long for every redraw of a page. */
+.k2-ui .k2-digest > .k2-list-group:nth-child(1 of :not(.k2-hidden-text)) {
   padding-top: 16px;
 }
-.k2-ui .k2-list.k2-digest:first-child > .k2-list-group:first-child,
-.k2-ui .k2-list.k2-digest:first-child > .k2-hidden-text:first-child + .k2-list-group {
+.k2-ui .k2-digest:first-child > .k2-list-group:nth-child(1 of :not(.k2-hidden-text)) {
   padding-top: 24px;
 }
 /* The head stands one pixel up, over the quiet line of the row before it, on its own surface, so only its clear line
