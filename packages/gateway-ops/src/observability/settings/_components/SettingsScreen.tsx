@@ -113,7 +113,8 @@ export default function SettingsScreen(props: SettingsScreenProps) {
       }
     >
       <Pane.Split>
-        <Pane label={t().alerts} width={{ min: 300, default: 380 }}>
+        {/* without a list there is nothing to stand beside: the state takes the whole page and its middle */}
+        <Pane label={t().alerts} width={props.webhooks?.length || props.open ? { min: 300, default: 380 } : undefined}>
           <Show
             when={props.webhooks}
             fallback={
@@ -127,7 +128,7 @@ export default function SettingsScreen(props: SettingsScreenProps) {
             {(webhooks) => (
               <Show
                 when={webhooks().length > 0}
-                fallback={<Empty illustration={<Illustration name="welcome" />} text={t().noWebhooksDetail} inlineAction={add()} />}
+                fallback={<Empty fill illustration={<Illustration name="welcome" />} text={t().noWebhooks} inlineAction={add()} />}
               >
                 <List label={t().alerts}>
                   <For each={webhooks()}>
