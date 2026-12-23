@@ -115,11 +115,19 @@ export function FormBlock(props: { block: ViewForm; locale: string; timeZone: st
   const editing = createMemo(
     () => open() && (phase() === "unknown" || (!settled() && (focused() || dirty() || busy() || phase() === "review"))),
   );
-  createEffect(on(editing, (now, before) => (now || before) && props.host?.onEditing?.(now)));
+  /** The host that keeps the view: it hears of the end too, also when the place already shows something else. */
+  let holding: ViewFormHost | undefined;
+  createEffect(
+    on(editing, (now) => {
+      holding?.onEditing?.(false);
+      holding = now ? props.host : undefined;
+      holding?.onEditing?.(true);
+    }),
+  );
   let shown = true;
   onCleanup(() => {
     shown = false;
-    if (editing()) props.host?.onEditing?.(false);
+    holding?.onEditing?.(false);
   });
 
   const number = (value: number) => value.toLocaleString(props.locale);

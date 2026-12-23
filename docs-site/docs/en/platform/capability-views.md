@@ -433,6 +433,9 @@ In search and on the dashboard, Core keeps the form for 15 minutes in the
 session that received it. The browser sends the issued ID and field values.
 A successful response replaces the preview or tile with the next view.
 A widget pauses live updates while someone edits a field or reviews a change.
+Its form belongs to the settings the widget was asked with. When the person
+applies other settings, the dashboard asks before it discards an entry and then
+removes the old form at once.
 In chat, the conversation holds the original form. The person can ignore it,
 or submit it once to add an entry and get the result in a new card. The form
 stays answered when the person has an earlier message answered again, and its

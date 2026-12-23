@@ -157,7 +157,7 @@ const requests = (() => {
 /** What the page sent to Cloud's form route, and how that route answers. */
 type SentForm = { id: string; values: Record<string, unknown>; confirmation?: string };
 const forms: SentForm[] = [];
-let formAnswer: (sent: SentForm) => unknown = () => ({ status: "failed" });
+let formAnswer: (sent: SentForm) => unknown | Promise<unknown> = () => ({ status: "failed" });
 const saved: DashboardSettings[] = [];
 const scripts: string[] = [];
 /** Holds the answer to a save until the test opens it. */
@@ -250,7 +250,7 @@ beforeAll(async () => {
       if (url.pathname === "/api/capabilities/v1/forms" && request.method === "POST") {
         const sent = (await request.json()) as SentForm;
         forms.push(sent);
-        return Response.json(formAnswer(sent));
+        return Response.json(await formAnswer(sent));
       }
       if (url.pathname !== "/api/widgets/v1" || request.method !== "POST") return new Response(null, { status: 404 });
       const asked = ((await request.json()) as { widgets: Asked[] }).widgets;
@@ -472,6 +472,130 @@ describe("the dashboard on v2 in a browser", () => {
       answer = answerAll;
       formAnswer = () => ({ status: "failed" });
       await second.close();
+    }
+  }, 60_000);
+
+  test("other settings end a widget's form: its entry is asked about, and a late answer never shows in the new view", async () => {
+    // the widget is about the item its settings name; every answer issues a form of its own for it
+    const issued = new Map<string, string>();
+    let ready: Promise<void> | undefined;
+    answer = async (asked, write) => {
+      await ready;
+      for (const entry of asked) {
+        const item = String(entry.settings?.item ?? "first");
+        const formId = crypto.randomUUID();
+        issued.set(formId, item);
+        write({
+          type: "widget",
+          id: entry.id,
+          key: entry.key,
+          status: "ok",
+          ms: 1,
+          widget: {
+            title: "Today",
+            blocks: [],
+            formId,
+            view: {
+              version: 1,
+              blocks: [
+                {
+                  kind: "Form",
+                  id: "quick",
+                  title: `Note for ${item}`,
+                  fields: [{ kind: "text", name: "text", label: "Entry", required: true }],
+                  submit: "Save",
+                  then: { action: "spaces.action.note" },
+                },
+              ],
+            },
+          },
+        });
+      }
+    };
+    forms.length = 0;
+    const { page, close } = await open(desktop, {
+      props: {
+        ...baseProps,
+        catalog: [
+          {
+            ...catalog[0]!,
+            capability: true,
+            settings: {
+              item: {
+                kind: "choice",
+                label: "Item",
+                options: ["first", "second", "third"].map((value) => ({ label: value, value })),
+                default: "first",
+              },
+            },
+          },
+        ],
+        board: [{ ...board[0], settings: { item: "first" } }],
+        kept: [],
+      },
+    });
+    const widget = tile(page, "spaces/today");
+    // by its place: a widget's content rests while the board is arranged
+    const field = widget.locator('[data-field="text"] input');
+    const choose = async (item: string) => {
+      await widget.getByRole("button", { name: /^Settings: / }).click();
+      const dialog = page.getByRole("dialog", { name: /^Customize / });
+      await dialog.waitFor();
+      await dialog.getByRole("radio", { name: item }).click();
+      await dialog.getByRole("button", { name: "Apply" }).click();
+      return dialog;
+    };
+    const question = page.locator("[data-k2-part='Dialog'][data-alert]", { hasText: "Discard your entry?" });
+    try {
+      await widget.getByText("Note for first").waitFor();
+      await field.fill("Milk");
+      await page.getByRole("button", { name: "Arrange dashboard" }).click();
+
+      // keeping the entry keeps the settings as they were chosen, still open
+      const dialog = await choose("second");
+      await question.getByRole("button", { name: "Cancel" }).click();
+      await question.waitFor({ state: "detached" });
+      await dialog.waitFor();
+      expect(await field.inputValue()).toBe("Milk");
+
+      // discarding it takes the old form away before the new answer is there
+      const slow = gate();
+      ready = slow.opened;
+      const asked = requests.count;
+      await dialog.getByRole("button", { name: "Apply" }).click();
+      await question.getByRole("button", { name: "Discard" }).click();
+      await dialog.waitFor({ state: "detached" });
+      expect((await requests.next(asked))[0]!.settings).toEqual({ item: "second" });
+      expect(await widget.locator("form").count()).toBe(0);
+      slow.open();
+      await widget.getByText("Note for second").waitFor();
+      expect(await field.inputValue()).toBe("");
+      await page.getByRole("button", { name: "Done" }).first().click();
+      await page.locator(".k2-board-tools").first().waitFor({ state: "detached" });
+
+      // what is entered now belongs to the new settings; its answer arrives after they changed once more
+      const running = gate();
+      formAnswer = async () => {
+        await running.opened;
+        return { status: "done", summary: "Saved for second", view: { version: 1, blocks: [{ kind: "Text", text: "Second is saved" }] } };
+      };
+      await field.fill("Bread");
+      await widget.getByRole("button", { name: "Save" }).click();
+      await widget.getByText("Sending…").waitFor();
+      await page.getByRole("button", { name: "Arrange dashboard" }).click();
+      const again = await choose("third");
+      await question.getByRole("button", { name: "Discard" }).click();
+      await again.waitFor({ state: "detached" });
+      await widget.getByText("Note for third").waitFor();
+      running.open();
+      await page.locator(".k2-toast", { hasText: "Saved for second" }).waitFor();
+      expect(await widget.textContent()).toContain("Note for third");
+      expect(await widget.textContent()).not.toContain("Second is saved");
+      expect(forms.map(({ id, values }) => ({ item: issued.get(id), values }))).toEqual([{ item: "second", values: { text: "Bread" } }]);
+    } finally {
+      answer = answerAll;
+      formAnswer = () => ({ status: "failed" });
+      await close();
     }
   }, 60_000);
 

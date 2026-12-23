@@ -139,8 +139,11 @@ Rows count Table rows, Cards items and List items across all sections. Blocks st
 after another in a tile. Links follow the result place's rules: app routes,
 Cloud resource links and HTTPS links. A tile can include one
 [form](/en/docs/platform/capability-views#forms) within its field budget.
-Live updates pause while a field has focus, the person has unsaved changes,
-or a submission or confirmation is pending. The next view replaces the tile.
+Live updates pause while a field has focus, the person has unsaved changes, a
+submission or confirmation is pending, or its outcome is unclear. The next view
+replaces the tile. The form belongs to the settings the widget was asked with:
+when the person applies other settings, the dashboard asks before it discards an
+entry and removes the old form at once.
 Choice, Draft, Button, page Forms and `Cards.choose` are forbidden. Exceeding any
 limit fails with `blocks_limit`; Cloud never silently shortens an answer.
 
