@@ -380,7 +380,7 @@ export default function EditorToolbar(props: Props) {
       <Toolbar
         editor={props.editor}
         label={t().formatting}
-        class={`k2b-pill nb-pill k2-floatbar k2-floatbar-plain${props.dictation ? " nb-with-dictation" : ""}`}
+        class={`k2b-pill nb-pill nb-with-tools k2-floatbar k2-floatbar-plain${props.dictation ? " nb-with-dictation" : ""}`}
         toolsClass="notebooks-editor-toolbar__tools nb-pill-tools no-scrollbar min-w-0 overflow-x-auto"
         // the writing half (the tools and dictation) in one wrapper the phone hides while the page half shows
         mainClass="nb-pill-write"

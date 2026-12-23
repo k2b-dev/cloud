@@ -76,8 +76,8 @@ const PreviewPart = (props: { part: NotePreviewPart }) =>
   );
 
 /** CodeMirror draws an empty line as a `<br>`, which gives it the line height. */
-const PreviewLine = (props: { line: NotePreviewLine; title?: boolean }) => (
-  <div class={props.title ? "notebook-note-preview__line nb-title-line" : "notebook-note-preview__line"}>
+const PreviewLine = (props: { line: NotePreviewLine; class?: string }) => (
+  <div class={props.class ? `notebook-note-preview__line ${props.class}` : "notebook-note-preview__line"}>
     {props.line.parts.length ? props.line.parts.map((part) => <PreviewPart part={part} />) : <br />}
   </div>
 );
@@ -102,7 +102,9 @@ export default function NotePreview(props: Props) {
   const lastNumber = "9".repeat(String((props.text.match(/\r\n?|\n/g)?.length ?? 0) + 1).length);
   // the formatted text only: Markdown shows the note's source as it is
   const titled = props.mode === "rich" && TITLE_LINE.test(props.text.split(/\r\n?|\n/, 1)[0] ?? "");
-  const blankAfterTitle = titled && (props.text.split(/\r\n?|\n/, 2)[1] ?? "x").trim() === "";
+  const blankAfterTitle = titled && !!props.titleMeta && (props.text.split(/\r\n?|\n/, 2)[1] ?? "x").trim() === "";
+  const lineClass = (index: number) =>
+    index === 0 && titled ? "nb-title-line" : index === 1 && blankAfterTitle ? "nb-title-gap" : undefined;
   return (
     <div id={NOTE_PREVIEW_ID} data-mode={props.mode} class="relative flex-1 min-w-0 flex flex-col overflow-hidden">
       <div class="flex-1 min-w-0 flex flex-col overflow-hidden">
@@ -149,7 +151,7 @@ export default function NotePreview(props: Props) {
                   </>
                 ) : (
                   <>
-                    <PreviewLine line={line} title={title} />
+                    <PreviewLine line={line} class={lineClass(index)} />
                     {title && props.titleMeta && (
                       <div class="nb-title-meta-block" data-blank-after={blankAfterTitle ? "" : undefined} innerHTML={props.titleMeta} />
                     )}

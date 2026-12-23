@@ -16,8 +16,9 @@ export type BookReaderProps = {
   fullWidth: boolean;
   /** What the controller starts from; later notes arrive as snapshots without a new page. */
   initial: BookInitial;
-  /** The server's time, the base of "vor 4 Min" under the title on both sides. */
+  /** The server's time and the reader's time zone, for the line under the title. */
   now: string;
+  timeZone: string;
   /** The page's place in the reading order on arrival; the navigation sends it again as the reader moves. */
   pager: BookPagerDetail;
 };
@@ -37,7 +38,7 @@ export default function BookReader(props: BookReaderProps) {
     props.initial.selectedNoteId
       ? titleMetaHtml(
           { by: props.initial.authors?.lastEditedBy ?? null, at: props.initial.updatedAt ?? null },
-          { now: props.now, locale: locale() },
+          { now: props.now, timeZone: props.timeZone, locale: locale() },
         )
       : null;
   return (
@@ -48,6 +49,7 @@ export default function BookReader(props: BookReaderProps) {
         <BookController
           notebookId={props.notebookId}
           initial={{ href: props.initial.href, selectedNoteId: props.initial.selectedNoteId }}
+          timeZone={props.timeZone}
         />
         <div
           id="notebook-book-history-warning"

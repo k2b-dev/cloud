@@ -96,7 +96,7 @@ describe("Book navigation tree", () => {
       dom.root.querySelector("#navigator")!,
     );
     const disposeController = render(
-      () => createComponent(BookController, { notebookId: "book01", initial }),
+      () => createComponent(BookController, { notebookId: "book01", initial, timeZone: "UTC" }),
       dom.root.querySelector("#controller")!,
     );
     const item = (id: string) => dom.root.querySelector<HTMLElement>(`[data-k2b-nav-tree-id="${id}"]`)!;

@@ -12,18 +12,19 @@
    - bar 44 px high, 6 px inside, radius 14 (a control's 8 and the 6 around it), 20 px above the page's bottom edge (28 px
      on the phone); controls 32 px with 8 px inside, radius 8, 2 px apart, icons 16 px, words 13 px in 500;
    - separator 1 × 20 px with 6 px on each side; the faces 4 px inside;
-   - the room below the text 88 px;
+   - the room below the text 120 px;
    - the title 32/40 in 600 with -0.01em (phone 26/32); the line under it 20 px high, 8 px above and 22 px below, its face
      18 px, 8 px from the words. */
 .nb-note {
   position: relative;
   container: notebook-surface / inline-size;
 }
+/* the editor adds this to the 16 px its text keeps below itself */
 .nb-note .notebook-editor-frame[data-notebook-pills] {
-  --notebook-pill-room: 88px;
+  --notebook-pill-room: 104px;
 }
 .nb-note .notebook-note-preview__scroller {
-  padding-bottom: 88px;
+  padding-bottom: 120px;
 }
 
 /* ── the editor could not load: the preview stays, and the message above it takes the retry ── */
@@ -76,9 +77,6 @@
 :is(.nb-note, .nb-book) .nb-pill.k2b-pill {
   --k2b-pill-control: 32px;
   --k2b-pill-inset: 5px;
-  /* the plain floating bar of @k2b/ui (`k2-floatbar k2-floatbar-plain` in the markup): the page's surface and the
-     float shadow, its edge a control's */
-  --k2-bar-edge: var(--k2-line-control);
   position: relative;
   z-index: 5;
   display: flex;
@@ -100,6 +98,11 @@
   border-radius: calc(var(--k2-r-control) + 6px);
   white-space: nowrap;
   pointer-events: auto;
+}
+/* The plain floating bar of @k2b/ui (`k2-floatbar k2-floatbar-plain` in the markup) gives the surface; its edge here is
+   a control's, a step stronger than a line, as the mockup draws it. */
+:is(.nb-note, .nb-book) .nb-pill.nb-pill.k2b-pill {
+  box-shadow: 0 0 0 1px var(--k2-line-control), var(--k2-float);
 }
 /* its controls in the control radius, also over @k2b/ui's round pill buttons (the same selector, outside its menus) */
 :is(.nb-note, .nb-book) .nb-pill :is(.k2b-button, .nb-room-style, .nb-room-tool, .nb-done),
@@ -151,11 +154,11 @@
     :is(.k2b-button, .nb-edit, .nb-book-link, .nb-det, .nb-back, .nb-comments):not(:disabled, [aria-pressed="true"], [aria-expanded="true"]):hover {
     background: var(--k2-bar-hover);
   }
-  :scope.nb-pill.nb-pill.nb-pill :is(.k2b-button, .nb-edit, .nb-det, .k2-btn.k2-btn):is([aria-pressed="true"], [aria-expanded="true"]) {
+  :scope.nb-pill.nb-pill.nb-pill :is(.k2b-button, .nb-edit, .nb-det):is([aria-pressed="true"], [aria-expanded="true"]) {
     background: var(--k2-blue-tint);
     color: var(--k2-blue-ink);
   }
-  :scope.nb-pill.nb-pill.nb-pill :is(.k2b-button, .nb-edit, .nb-det, .k2-btn.k2-btn):is([aria-pressed="true"], [aria-expanded="true"]) i {
+  :scope.nb-pill.nb-pill.nb-pill :is(.k2b-button, .nb-edit, .nb-det):is([aria-pressed="true"], [aria-expanded="true"]) i {
     color: var(--k2-blue-ink);
   }
   :scope.nb-pill.nb-pill.nb-pill :is(.k2b-button, .nb-edit, .nb-book-link, .nb-det, .nb-back, .nb-comments, .nb-done):focus-visible {
@@ -240,10 +243,10 @@
    (Details keeps its sign and its name), then the tools the text style menu and "+" offer too, then the word of
    Bearbeiten, which keeps its sign and its name. */
 @container notebook-surface (max-width: 54rem) {
-  .nb-note .nb-pill:has(.nb-pill-tools, .nb-pill-tools-room) :is(.nb-faces, .nb-det-word) {
+  .nb-note .nb-with-tools :is(.nb-faces, .nb-det-word) {
     display: none;
   }
-  .nb-note .nb-pill:has(.nb-pill-tools, .nb-pill-tools-room) .nb-det {
+  .nb-note .nb-pill.nb-with-tools .nb-det {
     padding: 0;
   }
 }
@@ -254,10 +257,10 @@
   }
 }
 @container notebook-surface (max-width: 38rem) {
-  .nb-note .nb-pill:has(.nb-pill-tools, .nb-pill-tools-room) .nb-edit > span {
+  .nb-note .nb-pill.nb-with-tools .nb-edit > span {
     display: none;
   }
-  .nb-note .nb-pill:has(.nb-pill-tools, .nb-pill-tools-room) .nb-edit {
+  .nb-note .nb-pill.nb-with-tools .nb-edit {
     padding: 0;
   }
 }
@@ -317,10 +320,10 @@
   .nb-note .nb-pill .nb-det {
     padding: 0;
   }
-  .nb-note .nb-pill .nb-edit {
+  .nb-note .nb-pill.nb-pill .nb-edit {
     padding: 0 8px;
   }
-  .nb-note .nb-pill .nb-edit > span {
+  .nb-note .nb-pill.nb-pill .nb-edit > span {
     display: inline;
   }
   /* The editor's bar shows its page half while the note has no focus, or while the focus or an open menu is in that
@@ -392,9 +395,10 @@
 /* ── the title and the quiet line under it: the editor's first line (title-line.ts), its preview and Book's first
    heading (book.port.css) in one type ── */
 /* The editor's heading style sets 1.875em with a line height of 1.25 on the heading's text; the line's size makes that
-   the mockup's 32/40. */
+   the mockup's 32/40. The line itself stays low, so the text alone gives the height. */
 .nb-note :is(.cm-line, .notebook-note-preview__line).nb-title-line {
   font-size: calc(32px / 1.875);
+  line-height: 1;
 }
 .nb-note .cm-line.nb-title-line > span,
 .nb-note .notebook-note-preview__line.nb-title-line > .notebook-note-preview__heading-1 {
@@ -404,9 +408,12 @@
 .nb-title-meta-block {
   padding: 8px 0 22px;
 }
-/* A blank line under the title is the note's own gap to its text, one body line, about the mockup's 22 px. */
+/* A blank line under the title is the note's own gap to its text: it takes the mockup's 22 px in their place. */
 .nb-title-meta-block[data-blank-after] {
   padding-bottom: 0;
+}
+.nb-note :is(.cm-line, .notebook-note-preview__line).nb-title-gap {
+  line-height: 22px;
 }
 .nb-title-meta {
   display: flex;

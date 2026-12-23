@@ -28,7 +28,7 @@ export const bookMessages = i18n.define({
       diagramError: "The diagram could not be displayed. Its source is shown below.",
       backToNote: "Back to note",
       pager: "Before and after this page",
-      previousPage: "Back",
+      previousPage: "Previous",
       nextPage: "Next",
     },
     de: {
@@ -55,8 +55,8 @@ export const bookMessages = i18n.define({
       diagramError: "Das Diagramm konnte nicht angezeigt werden. Der Quelltext steht unten.",
       backToNote: "Zur Notiz",
       pager: "Vor und nach dieser Seite",
-      previousPage: "Zurück",
-      nextPage: "Weiter",
+      previousPage: "Vorige",
+      nextPage: "Nächste",
     },
   },
 });

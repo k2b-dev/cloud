@@ -21,8 +21,9 @@ export type BookPageProps = BookNavigatorProps & {
   authors?: NoteAuthors | null;
   /** When the note last changed. */
   updatedAt?: string | null;
-  /** The server's time, the base of "vor 4 Min" on both sides. */
+  /** The server's time and the reader's time zone, for the line under the title. */
   now: string;
+  timeZone: string;
 };
 
 /**
@@ -75,6 +76,7 @@ export default function BookPage(props: BookPageProps) {
             fullWidth={props.fullWidth}
             initial={initial}
             now={props.now}
+            timeZone={props.timeZone}
             pager={{
               selectedNoteId: props.selectedNoteId,
               pager: bookPager(props.navigation.levels, props.selectedNoteId, props.navigation.previousLevels),

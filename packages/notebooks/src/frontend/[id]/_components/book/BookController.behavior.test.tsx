@@ -78,7 +78,7 @@ describe("Book controller", () => {
     const { default: BookController } = await import("./BookController");
     const opening = leaving ? (await import("@k2b/ssr/nav")).beginNavigation() : undefined;
     const dispose = render(
-      () => createComponent(BookController, { notebookId: "book01", initial: current }),
+      () => createComponent(BookController, { notebookId: "book01", initial: current, timeZone: "UTC" }),
       dom.root.querySelector("#controller")!,
     );
     return {
@@ -197,7 +197,7 @@ describe("Book controller", () => {
       const { default: BookPager } = await import("./BookPager");
       const host = document.createElement("div");
       app.dom.root.append(host);
-      dispose = render(() => createComponent(BookPager, { notebookId: "book01", initial: place("note01", "note02"), part: "pager" }), host);
+      dispose = render(() => createComponent(BookPager, { notebookId: "book01", initial: place("note01", "note02") }), host);
       await flush();
       expect(host.querySelector(".nb-book-pn-next")?.getAttribute("href")).toContain("/notes/note03");
       expect(sent.at(-1)?.selectedNoteId).toBe("note02");

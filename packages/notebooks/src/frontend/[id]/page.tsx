@@ -110,6 +110,7 @@ export default ssr<AuthContext>(async (c) => {
           authors={data.bookAuthors}
           updatedAt={data.selectedNote?.updatedAt ?? null}
           now={data.now}
+          timeZone={data.dateConfig.timeZone ?? "UTC"}
         />
       </Layout>
     );

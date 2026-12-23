@@ -65,13 +65,15 @@ beforeAll(async () => {
     hostname: "127.0.0.1",
     port: 0,
     fetch(request) {
-      const path = new URL(request.url).pathname;
+      const { pathname: path, searchParams } = new URL(request.url);
       if (path === "/harness.js") return new Response(bundle, { headers: { "content-type": "application/javascript; charset=utf-8" } });
       if (path === "/styles.css") return new Response(css, { headers: { "content-type": "text/css; charset=utf-8" } });
       return new Response(
         '<!doctype html><html lang="en" class="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' +
           '<link rel="stylesheet" href="/styles.css"></head><body class="k2b-ui k2-ui" style="margin:0">' +
-          '<div id="root" style="display:flex;width:100%;height:100dvh;min-width:0"></div><script src="/harness.js"></script></body></html>',
+          // with its page half the bar follows the app area's width, as on the note page
+          `<div id="root" style="display:flex;width:100%;height:100dvh;min-width:0${searchParams.has("page") ? ";container:k2b-app-area / inline-size" : ""}"></div>` +
+          '<script src="/harness.js"></script></body></html>',
         { headers: { "content-type": "text/html" } },
       );
     },

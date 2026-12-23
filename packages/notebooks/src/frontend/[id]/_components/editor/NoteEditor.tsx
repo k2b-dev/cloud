@@ -178,8 +178,9 @@ type EditorInstanceProps = {
   lookHead?: () => JSX.Element;
   /** Who changed the note last and when: the quiet line under its title (title-meta.ts). */
   lastChange?: LastChange | null;
-  /** The server's time, the base of the line's "vor 4 Min", as in the preview. */
+  /** The server's time and the reader's time zone for that line, as in the preview. */
   now?: string;
+  timeZone?: string;
   /** The note's comments from the server response; a note opened in the page loads its own. */
   initialAnnotations?: AnnotationProjection | null;
 };
@@ -289,7 +290,6 @@ export default function NoteEditor(props: NoteEditorProps) {
         historyIncomplete: note.historyIncomplete,
         initialContent: note.contentMd,
         initialAnnotations: null,
-        // a note opened in place counts its last change from the browser's time
         lastChange: { by: detail.noteAuthors.lastEditedBy, at: detail.updatedAt },
         now: new Date().toISOString(),
       },
@@ -862,7 +862,13 @@ function EditorInstance(
 
   addExtension(editor.noteScroller);
   // the title's type and the quiet line under it in the formatted text, as the preview and Book draw them
-  const titleLine = titleLineExtension(titleMetaHtml(props.lastChange, { now: props.now ?? new Date().toISOString(), locale: locale() }));
+  const titleLine = titleLineExtension(
+    titleMetaHtml(props.lastChange, {
+      now: props.now ?? new Date().toISOString(),
+      timeZone: props.timeZone ?? "UTC",
+      locale: locale(),
+    }),
+  );
   addExtension(() => (richMode() ? titleLine : []));
 
   // Markdown shows formula results beside the raw table cells; the formatted grid renders them in the cells.

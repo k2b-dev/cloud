@@ -45,6 +45,7 @@ const render = (
               noteTitle: "Welcome",
               cursor: null,
               now: "2026-10-16T17:30:00.000Z",
+              timeZone: "Europe/Berlin",
               authors,
               updatedAt: "2026-10-16T17:26:00.000Z",
               openComments,
@@ -79,8 +80,16 @@ describe("Book on v2", () => {
       levels: all.levels.slice(0, 1),
       previousLevels: all.levels.slice(1),
     });
-    expect((await selectHtml(html, '.nb-book-pn a[rel="prev"]'))[0]?.attributes.href).toContain("/notes/note03");
-    expect((await selectHtml(html, '.nb-book-pn a[rel="next"]'))[0]?.attributes.href).toContain("/notes/note04");
+    const [previous] = await selectHtml(html, '.nb-book-pn a[rel="prev"]');
+    const [next] = await selectHtml(html, '.nb-book-pn a[rel="next"]');
+    expect([previous?.attributes.href, previous?.text.replace(/\s+/g, " ").trim()]).toEqual([
+      "/app/notebooks/book01/notes/note03?mode=book",
+      "‹ Previous Setup",
+    ]);
+    expect([next?.attributes.href, next?.text.replace(/\s+/g, " ").trim()]).toEqual([
+      "/app/notebooks/book01/notes/note04?mode=book",
+      "Next › Glossary",
+    ]);
   });
   test("only a rendered note becomes a print region", async () => {
     expect(await selectHtml(render(), "article#notebook-book-content[data-print-region]")).toHaveLength(1);
@@ -150,7 +159,7 @@ describe("Book on v2", () => {
       const [title, meta] = await selectHtml(page, "#notebook-book-content > *");
       expect(title?.attributes.id).toBe("welcome");
       expect(meta?.attributes.class).toBe("nb-title-meta");
-      expect(meta?.text).toContain("Lena Hartwig · last changed 4 minutes ago");
+      expect(meta?.text).toContain("Lena Hartwig · last changed Oct 16, 19:26");
       expect(await selectHtml(page, "#notebook-book-content > .nb-title-meta .nb-title-face")).toHaveLength(1);
     }
     // without a known person only the time; without a note no line at all
@@ -158,7 +167,7 @@ describe("Book on v2", () => {
       render(false, false, "de", undefined, false, undefined, false, null),
       "#notebook-book-content > .nb-title-meta",
     );
-    expect(anonymous?.text.trim()).toBe("zuletzt vor 4 Minuten");
+    expect(anonymous?.text.trim()).toBe("zuletzt 16. Okt., 19:26");
     expect(await selectHtml(render(false, false, "en", null), ".nb-title-meta")).toEqual([]);
   });
   test("the bar carries the open comments and opens ⋯ from the first frame; a writer's leads back to the note", async () => {

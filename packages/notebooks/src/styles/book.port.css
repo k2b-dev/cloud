@@ -1,6 +1,6 @@
-/* Book's reading surface: the way on at the page's end is the `.pn` of cloud-dev/notebooks-v2-mockup v1, screen 6
-   ("Buch"); its column, title and bar are the note's since cloud-dev/notebooks-lesen v3, variant C (note.port.css), and
-   its type follows the rich editor, one blank line between blocks. Scope: `.nb-book` (BookReader.tsx, BookPager.tsx). */
+/* Book's reading surface, ported from cloud-dev/notebooks-lesen v3, variant C: its column, title and bar are the note's
+   (note.port.css), the way on at the page's end is the mockup's `.pager`, and its type follows the rich editor, one
+   blank line between blocks. Scope: `.nb-book` (BookReader.tsx, BookPager.tsx). */
 
 /* Book's column is the editor's, so the title and the text stand at the same place while the note is written and here:
    the scroller's 1 rem beside the text, the text at most the note's measure wide, with room for the comments' dots and
@@ -17,25 +17,26 @@
 }
 .nb-book .nb-book-col {
   width: 100%;
-  padding: 40px 1rem 88px;
+  padding: 40px 1rem 120px;
 }
-.nb-book .nb-book-col > * {
+/* the article and the way on after it, which stands in its island */
+.nb-book .nb-book-col :is(.notebook-book-content, .nb-book-pn) {
   max-width: min(100%, var(--notebook-measure));
   margin-inline: auto;
 }
 @container notebook-surface (min-width: 48rem) {
-  .nb-book .nb-book-col > * {
+  .nb-book .nb-book-col :is(.notebook-book-content, .nb-book-pn) {
     max-width: min(100% - 5rem, var(--notebook-measure));
   }
 }
 @container notebook-surface (min-width: 69.5rem) {
-  .nb-book:not([data-full-width]) .nb-book-col > * {
+  .nb-book:not([data-full-width]) .nb-book-col :is(.notebook-book-content, .nb-book-pn) {
     max-width: var(--notebook-measure);
     margin-inline: max(1.5rem, (100cqi - 66.5rem) / 2) auto;
   }
 }
 @container notebook-surface (min-width: 90rem) {
-  .nb-book:not([data-full-width]) .nb-book-col > * {
+  .nb-book:not([data-full-width]) .nb-book-col :is(.notebook-book-content, .nb-book-pn) {
     margin-inline: auto;
   }
 }
@@ -199,47 +200,40 @@
   padding-inline-end: 0;
 }
 
-/* The way on at the page's end: previous and next page (the mockup's `.pn`). */
+/* The way on at the page's end: the page before and the page after, under a line (the mockup's `.pager`). */
 .nb-book .nb-book-pn {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
-  gap: 12px;
-  margin-top: 32px;
+  display: flex;
+  justify-content: space-between;
+  gap: 24px;
+  margin-top: 28px;
+  padding-top: 14px;
+  border-top: 1px solid var(--k2-line);
+  font: var(--k2-t-row);
+  color: var(--k2-muted);
 }
 .nb-book .nb-book-pn > a {
-  display: flex;
   min-width: 0;
-  flex-direction: column;
-  gap: 2px;
-  padding: 10px 14px;
-  border: 1px solid var(--k2-line-control);
-  border-radius: 10px;
-  color: var(--k2-n950);
+  color: inherit;
   text-decoration: none;
 }
-.nb-book .nb-book-pn > a:hover {
-  background: var(--k2-n50);
+.nb-book .nb-book-pn > a > b {
+  display: block;
+  color: var(--k2-text);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.nb-book .nb-book-pn > a:hover > b {
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 .nb-book .nb-book-pn > a:focus-visible {
   outline: 2px solid var(--k2-blue);
-  outline-offset: 2px;
+  outline-offset: 4px;
+  border-radius: var(--k2-r-mark);
 }
-.nb-book .nb-book-pn > a > small {
-  font-size: 12px;
-  line-height: 16px;
-  color: var(--k2-n500);
-}
-.nb-book .nb-book-pn > a > b {
-  overflow: hidden;
-  font-size: 14px;
-  line-height: 20px;
-  font-weight: 500;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow-wrap: anywhere;
-}
+/* also alone it stands at the end of the line */
 .nb-book .nb-book-pn > .nb-book-pn-next {
+  margin-left: auto;
   text-align: right;
 }
 

@@ -16,7 +16,7 @@ class TitleMetaWidget extends WidgetType {
     const wrap = document.createElement("div");
     wrap.className = "nb-title-meta-block";
     wrap.contentEditable = "false";
-    // A blank line under the title already holds the gap to the text (note.port.css).
+    // A blank line under the title holds the gap to the text itself (`nb-title-gap`, note.port.css).
     if (this.blankAfter) wrap.dataset.blankAfter = "";
     // The string comes from `titleMetaHtml`, which escapes every name and word it holds.
     wrap.innerHTML = this.html;
@@ -32,8 +32,11 @@ const decorate = (state: EditorState, meta: string | null): DecorationSet => {
   const first = state.doc.line(1);
   if (!TITLE_LINE.test(first.text)) return builder.finish();
   builder.add(first.from, first.from, Decoration.line({ class: "nb-title-line" }));
-  const blankAfter = state.doc.lines > 1 && state.doc.line(2).text.trim() === "";
-  if (meta) builder.add(first.to, first.to, Decoration.widget({ widget: new TitleMetaWidget(meta, blankAfter), block: true, side: 1 }));
+  if (!meta) return builder.finish();
+  const second = state.doc.lines > 1 ? state.doc.line(2) : null;
+  const blankAfter = second?.text.trim() === "";
+  builder.add(first.to, first.to, Decoration.widget({ widget: new TitleMetaWidget(meta, blankAfter), block: true, side: 1 }));
+  if (second && blankAfter) builder.add(second.from, second.from, Decoration.line({ class: "nb-title-gap" }));
   return builder.finish();
 };
 

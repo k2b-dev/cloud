@@ -48,7 +48,7 @@ import { type Attachment, confirmAndDownload } from "../editor/attachments-clien
 import { CONNECT_SETTLE_MS } from "../editor/sync-state";
 import { NoteSymbolGlyph } from "../look/NoteLook";
 import { NOTE_LOOK_EVENT } from "../look/note-look";
-import { copyNoteLink } from "../note-link";
+import { useCopyNoteLink } from "../note-link";
 import { setDetailPanelOpen } from "../settings/NotebookSettingsStore";
 import { WORKSPACE_EVENT, type WorkspaceEventDetail } from "../sidebar/workspace-events";
 import {
@@ -251,6 +251,7 @@ export default function NoteDetails(props: NoteDetailsProps) {
   const locale = useLocale();
   const t = () => notebookWorkspaceMessages.resolve([locale()]).t;
   const toast = useToast();
+  const copyNoteLink = useCopyNoteLink();
   const formatCount = (value: number) => new Intl.NumberFormat(locale()).format(value);
   const duplicateNote = useDuplicateNote(props.notebookId);
   const saveAsTemplate = useSaveAsTemplate(props.notebookId);
@@ -1239,7 +1240,7 @@ export default function NoteDetails(props: NoteDetailsProps) {
                     {t().retry}
                   </Button>
                 </Show>
-                <button type="button" class="nb-lnk nb-plink" onClick={() => copyNoteLink(toast, props.notebookId, noteId(), locale())}>
+                <button type="button" class="nb-lnk nb-plink" onClick={() => copyNoteLink(props.notebookId, noteId())}>
                   <i class="ti ti-link" aria-hidden="true" />
                   {t().copyNoteLink}
                 </button>

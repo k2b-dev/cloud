@@ -53,6 +53,7 @@ export default function NoteWorkspace(props: NoteWorkspaceProps) {
 
   // The editor loads after the first picture: the server and the first browser render both show the preview.
   const [Editor, setEditor] = createSignal<Component<NoteEditorProps>>();
+  const timeZone = () => props.ctx.dateConfig.timeZone ?? "UTC";
   /** How often the editor failed to load; a load that works starts over. */
   const [failures, setFailures] = createSignal(0);
   const failed = () => failures() > 0;
@@ -166,6 +167,7 @@ export default function NoteWorkspace(props: NoteWorkspaceProps) {
                           return (
                             <Loaded_
                               {...view().editor}
+                              timeZone={timeZone()}
                               lookHead={lookHead}
                               pagePill={(comments) => <NotePagePill {...page(view())} look={look.look} comments={comments} />}
                             />
@@ -186,6 +188,7 @@ export default function NoteWorkspace(props: NoteWorkspaceProps) {
                         retrying={loading()}
                         titleMeta={titleMetaHtml(view().editor.lastChange, {
                           now: view().editor.now ?? new Date().toISOString(),
+                          timeZone: timeZone(),
                           locale: locale(),
                         })}
                       />

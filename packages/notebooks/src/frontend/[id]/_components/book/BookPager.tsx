@@ -11,9 +11,9 @@ export type BookPagerProps = {
 };
 
 /**
- * Book's way on in the reading order, ported from cloud-dev/notebooks-v2-mockup v1 (screen 6): "Zurück" / "Weiter" as
- * two choice cards at the page's end. Nothing stands above the page, so its title is its first line, where Bearbeiten
- * has it (cloud-dev/notebooks-lesen v3). The cards follow the reader in place: the navigation
+ * Book's way on in the reading order, ported from cloud-dev/notebooks-lesen v3 (`.pager`): under a line at the text's
+ * end "‹ Vorige" and "Nächste ›", each with its page's name. Nothing stands above the page, so its title is its first
+ * line, where Bearbeiten has it. The two ways follow the reader in place: the navigation
  * sends the place it reads from its levels, and only the place of the page now open shows; a link opens its page in
  * Book without a new page (BookController takes the click), and works as a plain link before any script.
  * Markup and classes are the port's (book.port.css, scope `.nb-book`).
@@ -43,15 +43,16 @@ export default function BookPager(props: BookPagerProps) {
         <Show when={pager()!.previous}>
           {(previous) => (
             <a href={href(previous().id)} rel="prev">
-              <small>{t().previousPage}</small>
-              <b>{previous().title}</b>
+              <span aria-hidden="true">‹ </span>
+              {t().previousPage} <b>{previous().title}</b>
             </a>
           )}
         </Show>
         <Show when={pager()!.next}>
           {(next) => (
             <a class="nb-book-pn-next" href={href(next().id)} rel="next">
-              <small>{t().nextPage}</small>
+              {t().nextPage}
+              <span aria-hidden="true"> › </span>
               <b>{next().title}</b>
             </a>
           )}

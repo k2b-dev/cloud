@@ -41,3 +41,17 @@ export const shortWhen = (value: string, context: DateContext & { base?: string 
   if (day.slice(0, 4) !== today.slice(0, 4)) return dates.formatDate(at, { locale, timeZone });
   return short.format(at);
 };
+
+/**
+ * The day and the time of something that stays on the page as it was read ("20. Nov., 12:00"), with the year only in
+ * another one. It does not count, so it stays true while the page is open.
+ */
+export const dayAndTime = (value: string, context: DateContext & { base?: string | Date } = {}): string => {
+  const at = new Date(value);
+  const base = context.base ? new Date(context.base) : new Date();
+  const locale = context.locale ?? "en";
+  const timeZone = context.timeZone ?? "UTC";
+  const { key, day } = formats(locale, timeZone);
+  const sameYear = key.format(at).slice(0, 4) === key.format(base).slice(0, 4);
+  return `${sameYear ? day.format(at) : dates.formatDate(at, { locale, timeZone })}, ${dates.formatTime(at, { timeZone })}`;
+};

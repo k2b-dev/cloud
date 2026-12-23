@@ -1,6 +1,7 @@
-import { dates, highlight } from "@k2b/stdlib";
+import { highlight } from "@k2b/stdlib";
 import { personColor } from "@k2b/ui";
 import type { NotebookActivityActor } from "../../../lib/activity-actions";
+import { dayAndTime } from "../../lib/short-when";
 import { notebookWorkspaceMessages } from "../messages";
 
 /** A first line that is a level-one heading is the note's title: the editor, its preview and Book read it the same way. */
@@ -19,13 +20,17 @@ const initials = (name: string) =>
 
 /**
  * The quiet line under a note's title (cloud-dev/notebooks-lesen v3, C, F3): the face and name of who changed it last
- * and when, "Lena Hartwig · zuletzt vor 4 Min". One string for the server's preview, the editor's line and Book, so the
- * three draw the same thing; the time counts from the server's `now` on both sides. Without a time there is no line.
+ * and when, "Lena Hartwig · zuletzt 20. Nov., 12:00". One string for the server's preview, the editor's line and Book,
+ * so the three draw the same thing in the reader's time zone; `now` only decides whether the year is told. Without a
+ * time there is no line.
  */
-export const titleMetaHtml = (change: LastChange | null | undefined, options: { now: string; locale: string }): string | null => {
+export const titleMetaHtml = (
+  change: LastChange | null | undefined,
+  options: { now: string; timeZone: string; locale: string },
+): string | null => {
   if (!change?.at) return null;
   const t = notebookWorkspaceMessages.resolve([options.locale]).t;
-  const when = dates.formatDateTimeRelative(change.at, { base: options.now, locale: options.locale });
+  const when = dayAndTime(change.at, { base: options.now, timeZone: options.timeZone, locale: options.locale });
   const by = change.by;
   const name = by && by.kind !== "system" ? by.displayName : null;
   const text = name ? t.titleMeta({ name, when }) : t.titleMetaAt({ when });

@@ -2,7 +2,7 @@ import { cloudAvatarSource } from "@k2b/cloud/account/ui";
 import type { NotebookPresenceParticipant } from "@k2b/cloud/contracts";
 import { Link } from "@k2b/ssr/nav";
 import { useLocale } from "@k2b/ui";
-import { type MenuEntry, useToast } from "@k2b/ui/v2";
+import type { MenuEntry } from "@k2b/ui/v2";
 import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import type { NoteLook } from "../../../lib/note-appearance";
 import { navigateToNotebookNote } from "../../lib/soft-navigation";
@@ -18,7 +18,7 @@ import {
 } from "./detail/events";
 import { PageFaces } from "./NotePageFaces";
 import NoteViewMenu from "./NoteViewMenu";
-import { copyNoteLink } from "./note-link";
+import { useCopyNoteLink } from "./note-link";
 
 /** The note's open comments and how to open them; only the editor knows them. */
 export type NoteComments = { open: number; onOpen: () => void };
@@ -60,7 +60,7 @@ const askDetails = (action: NoteActionEventDetail["action"]) =>
  */
 export function NotePagePill(props: NotePageProps) {
   const locale = useLocale();
-  const toast = useToast();
+  const copyNoteLink = useCopyNoteLink();
   const t = () => notebookWorkspaceMessages.resolve([locale()]).t;
   const book = () => bookMessages.resolve([locale()]).t;
   const writing = () => props.mode === "edit";
@@ -97,7 +97,7 @@ export function NotePagePill(props: NotePageProps) {
             },
           ]
         : []),
-      { label: t().copyNoteLink, icon: "link", onClick: () => copyNoteLink(toast, props.notebookId, props.noteId(), locale()) },
+      { label: t().copyNoteLink, icon: "link", onClick: () => copyNoteLink(props.notebookId, props.noteId()) },
       ...(props.hasDetails ? [{ label: t().copyAsText, icon: "copy", onClick: () => askDetails("copy") }] : []),
       // the menu closes first; the note prints its own copy (editor/note-print-copy.ts)
       { label: t().print, icon: "printer", onClick: () => void setTimeout(() => window.print()) },
@@ -193,7 +193,11 @@ export default function NotePillRow(props: NotePageProps) {
   const t = () => notebookWorkspaceMessages.resolve([locale()]).t;
   return (
     <div class="notebooks-editor-toolbar nb-pillrow">
-      <div class="k2b-pill nb-pill k2-floatbar k2-floatbar-plain" data-mode={props.mode}>
+      <div
+        class="k2b-pill nb-pill k2-floatbar k2-floatbar-plain"
+        classList={{ "nb-with-tools": props.mode === "edit" }}
+        data-mode={props.mode}
+      >
         <Show when={props.mode === "edit"}>
           {/* The editor's writing tools as the server draws them, asleep: the same signs in the same places, so the bar
               shows its whole self at once, as the mockup does; the editor's live tools take their place once it loads. */}

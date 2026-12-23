@@ -224,6 +224,7 @@ const pageMarkup = (sidebarCollapsed: boolean, fullWidth: boolean, reader: boole
               historyIncomplete: false,
               cursor: null,
               now: "2026-10-16T17:30:00.000Z",
+              timeZone: "Europe/Berlin",
               // who wrote the note and who changed it last, four minutes before the server's time
               authors: { createdBy: ADA, lastEditedBy: LENA },
               updatedAt: "2026-10-16T17:26:00.000Z",
@@ -513,7 +514,8 @@ for (const width of [1280, 390])
               meta: words(meta),
               text: meta.querySelector(":scope > span:last-child")?.textContent?.trim(),
               bar: [Math.round(pill.height), Math.round(canvas.bottom - pill.bottom)],
-              // from the quiet line to the text's first words: the note's blank line under its title is that gap
+              // from the quiet line to the text's first words: the note's blank line under its title is that gap, as
+              // high as Book's
               gap: (words(body)?.[1] ?? Number.NaN) - Math.round(meta.getBoundingClientRect().bottom - canvas.top),
             };
           })),
@@ -522,13 +524,10 @@ for (const width of [1280, 390])
         await close(page);
       }
     }
-    // the text's first words start alike under the line in every view (the note's body and Book's differ in leading)
-    const gaps = measured.map(({ gap }) => gap as number);
-    expect(Math.max(...gaps) - Math.min(...gaps)).toBeLessThanOrEqual(3);
-    const [first] = measured.map(({ gap: _gap, ...rest }) => rest);
-    expect(measured.map(({ gap: _gap, ...rest }) => rest)).toEqual(views.map(([view]) => ({ ...first, view })));
+    const [first] = measured;
+    expect(measured).toEqual(views.map(([view]) => ({ ...first, view })));
     expect(first).toMatchObject({ head: 0, type: [width === 390 ? 26 : 32, "600"], bar: [44, width === 390 ? 28 : 20] });
-    expect(first!.text).toBe("Lena Hartwig · zuletzt vor 4 Minuten");
+    expect(first!.text).toBe("Lena Hartwig · zuletzt 16. Okt., 19:26");
   }, 60_000);
 
 for (const width of [1440, 390]) {

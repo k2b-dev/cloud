@@ -37,7 +37,12 @@ import {
 } from "./book-state";
 import { bookMessages } from "./messages";
 
-type Props = { notebookId: string; initial: Pick<BookMetadata, "href" | "selectedNoteId"> };
+type Props = {
+  notebookId: string;
+  initial: Pick<BookMetadata, "href" | "selectedNoteId">;
+  /** The reader's time zone, for the line under the title of a note opened in place. */
+  timeZone: string;
+};
 type ScrollPosition = { top: number; left: number; windowX: number; windowY: number };
 type PendingNavigation = { href: string; hash: string; kind: "push" | "pop"; scroll?: ScrollPosition; settled?: (error?: Error) => void };
 const SCROLL_KEY = "notebooksBookScroll";
@@ -161,7 +166,7 @@ export default function BookController(props: Props) {
         html,
         titleMetaHtml(
           { by: metadata.authors?.lastEditedBy ?? null, at: metadata.updatedAt ?? null },
-          { now: new Date().toISOString(), locale: locale() },
+          { now: new Date().toISOString(), timeZone: props.timeZone, locale: locale() },
         ),
       );
     else article.textContent = metadata.hasNotes ? t().selectNote : t().empty;
