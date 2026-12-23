@@ -53,9 +53,8 @@ const flip = (input: HTMLInputElement) => {
   input.dispatchEvent(new Event("change", { bubbles: true }));
 };
 
-/** The section of the statuses (the second, each labelled by its heading); the automatic-column switches above it name the
- * same columns. */
-const statusList = (dom: DomTestHarness) => dom.document.querySelectorAll<HTMLElement>("section[aria-labelledby]")[1]!;
+/** The switches above this section name the same columns. */
+const statusList = (dom: DomTestHarness) => dom.document.querySelector<HTMLElement>('section[aria-label="Workflow statuses"]')!;
 const listText = (dom: DomTestHarness) => statusList(dom).textContent!;
 /** The switch of an automatic column, by its name. */
 const switchFor = (dom: DomTestHarness, label: string) =>

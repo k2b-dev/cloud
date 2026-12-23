@@ -6,16 +6,12 @@
  */
 
 import { cookies } from "@k2b/stdlib/browser";
-import type { Priority } from "@/contracts";
 import { MAX_FOLDED_KANBAN_COLUMNS, SpaceCalendarViewSchema, type SpaceUserSettings, type ViewType } from "@/settings-context";
 
 export type { SpaceUserSettings, ViewType } from "@/settings-context";
 
 /** Cookie name for space settings */
 const COOKIE_NAME = "settings-app-spaces";
-
-/** Cookie name for global widget settings (applies across all spaces) */
-const WIDGET_SETTINGS_COOKIE = "settings-widgets";
 
 /** Wrapper that holds per-space settings + global last-opened id */
 export type AllSpacesSettings = {
@@ -176,66 +172,3 @@ export const parseLastSpaceId = (cookieHeader: string | undefined): string | nul
 export const parsePinnedSpaceIds = (cookieHeader: string | undefined): string[] => parseCookie(cookieHeader).pinnedSpaceIds;
 
 export const parseRecentSpaceIds = (cookieHeader: string | undefined): string[] => parseCookie(cookieHeader).recentSpaceIds;
-
-// =============================================================================
-// Global Widget Settings (applies across all spaces)
-// =============================================================================
-
-/** Days ahead options for events widget */
-export type EventsDaysAhead = 1 | 3 | 7 | 14;
-
-/** Global widget settings */
-export type WidgetSettings = {
-  /** Events widget: days to look ahead */
-  eventsDaysAhead: EventsDaysAhead;
-  /** Tasks widget: minimum priority to show (null = all) */
-  tasksMinPriority: Priority | null;
-};
-
-/** Default widget settings */
-export const DEFAULT_WIDGET_SETTINGS: WidgetSettings = {
-  eventsDaysAhead: 7,
-  tasksMinPriority: null,
-};
-
-/** Check if a value is a valid EventsDaysAhead */
-export const isValidEventsDaysAhead = (value: number): value is EventsDaysAhead =>
-  value === 1 || value === 3 || value === 7 || value === 14;
-
-/** Check if a value is a valid Priority */
-export const isValidPriority = (value: string | null): value is Priority | null =>
-  value === null || value === "urgent" || value === "high" || value === "medium" || value === "low";
-
-/** Read widget settings from cookie (client-side) */
-export const readWidgetSettings = (): WidgetSettings => {
-  const parsed = cookies.readJsonCookie(WIDGET_SETTINGS_COOKIE, DEFAULT_WIDGET_SETTINGS);
-  return {
-    eventsDaysAhead: isValidEventsDaysAhead(parsed.eventsDaysAhead) ? parsed.eventsDaysAhead : DEFAULT_WIDGET_SETTINGS.eventsDaysAhead,
-    tasksMinPriority: isValidPriority(parsed.tasksMinPriority) ? parsed.tasksMinPriority : DEFAULT_WIDGET_SETTINGS.tasksMinPriority,
-  };
-};
-
-/** Write widget settings to cookie (1 year expiry) */
-export const writeWidgetSettings = (settings: Partial<WidgetSettings>) => {
-  const current = readWidgetSettings();
-  const updated = { ...current, ...settings };
-  cookies.writeJsonCookie(WIDGET_SETTINGS_COOKIE, updated);
-};
-
-/** Parse widget settings from cookie string (for server-side use) */
-export const parseWidgetSettings = (cookieHeader: string | undefined): WidgetSettings => {
-  if (!cookieHeader) return DEFAULT_WIDGET_SETTINGS;
-  try {
-    const match = cookieHeader.match(new RegExp(`${WIDGET_SETTINGS_COOKIE}=([^;]+)`));
-    if (match) {
-      const parsed = JSON.parse(decodeURIComponent(match[1]!));
-      return {
-        eventsDaysAhead: isValidEventsDaysAhead(parsed.eventsDaysAhead) ? parsed.eventsDaysAhead : DEFAULT_WIDGET_SETTINGS.eventsDaysAhead,
-        tasksMinPriority: isValidPriority(parsed.tasksMinPriority) ? parsed.tasksMinPriority : DEFAULT_WIDGET_SETTINGS.tasksMinPriority,
-      };
-    }
-  } catch {
-    // Ignore parse errors
-  }
-  return DEFAULT_WIDGET_SETTINGS;
-};
