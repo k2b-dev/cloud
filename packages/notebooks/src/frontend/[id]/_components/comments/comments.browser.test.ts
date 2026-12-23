@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { Browser, Page } from "playwright";
-import { launchBrowser, settled } from "../../../../../../ui/test/browser";
+import { launchBrowser, pageErrors, settled } from "../../../../../../ui/test/browser";
 import { LONG_AGENT_NAME, NOTE, NOW, startCommentsServer } from "./comments.browser-server";
 
 // Where comments stand is layout: the margin's width rule, the column that never moves, the marks the server
@@ -376,8 +376,7 @@ describe("inline comments", () => {
   for (const deleted of [false, true])
     test(`a parked phone draft follows edits and ${deleted ? "survives deletion without saving" : "saves the shifted passage"}`, async () => {
       const page = await open("s=base", 390, 844);
-      const errors: string[] = [];
-      page.on("pageerror", (error) => errors.push(error.message));
+      const errors = pageErrors(page);
       try {
         const quote = "regelmäßiges Training";
         const sheet = page.locator('[data-k2-part="Dialog"]');
