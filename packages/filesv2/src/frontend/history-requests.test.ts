@@ -108,7 +108,10 @@ describe("shared history requests", () => {
     expect(say("admin.read", { publicBaseId: own.id, relativePath: "", storage: account })[0]).toStartWith(
       "Lukas Pohl hat die Ablage Persönlich",
     );
-    expect(say("admin.read", { publicBaseId: null, storage: account })).toEqual([
+    expect(say("admin.read", { publicBaseId: null, recordedBaseId: own.id, storage: account })[0]).toStartWith(
+      "Lukas Pohl hat die Ablage Persönlich",
+    );
+    expect(say("admin.read", { publicBaseId: null, recordedBaseId: "cloud:users:2", storage: account })).toEqual([
       "Lukas Pohl hat eine Ablage als Administration geöffnet",
       "Lukas Pohl opened a storage as an administrator",
     ]);
@@ -155,6 +158,11 @@ describe("shared history requests", () => {
     expect(describe({ kind: "side", side: namedSnapshot })).toEqual(["Team Vertrieb", "Kunden"]);
     expect(isCurrent(namedSnapshot)).toBe(false);
     expect(describe({ kind: "side", side: { ...recorded, relativePath: null } })).toEqual(["anderer Ablage"]);
+    // recorded before their storage moved to another server: its label, never the server's folders
+    expect(describe({ kind: "side", side: { ...recorded, relativePath: null, recordedBaseId: base.id } })).toEqual(["Team Vertrieb"]);
+    expect(describe({ kind: "side", side: { ...recorded, relativePath: null, recordedBaseId: "cloud:users:2" } })).toEqual([
+      "anderer Ablage",
+    ]);
     expect(describe({ kind: "side", side: { ...full("users/raw-id/A"), publicBaseId: "unknown", relativePath: "A" } })).toEqual([
       "anderer Ablage",
     ]);

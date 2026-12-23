@@ -86,6 +86,7 @@ export type ActivitySide =
       publicBaseId: string | null;
       relativePath?: string | null;
       storage?: ActivityStorage;
+      recordedBaseId?: string;
     }
   | {
       visibility: "full";
@@ -100,6 +101,13 @@ export type ActivitySide =
       relativePath?: string | null;
       /** Set where the side is a whole storage instead of an entry in it. Display metadata only. */
       storage?: ActivityStorage;
+      /**
+       * The storage area the change was recorded in, where `publicBaseId` is null: only an administrator's rows have it.
+       * It names the place (the reader's own storage before it moved to another server) and never leads there.
+       */
+      recordedBaseId?: string;
+      /** The reader looked at this place just now and nothing is there: trashed, moved on or deleted. Snapshots only. */
+      gone?: true;
       itemId: string | null;
       directory: boolean;
       size: number | null;

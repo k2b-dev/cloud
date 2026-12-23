@@ -3,6 +3,7 @@ import { REQUEST_IDLE_TIMEOUT_SECONDS } from "@k2b/cloud/server";
 import { stubConnections } from "../../../../scripts/fixtures/platform";
 import { actorId, baseId, candidate, historyFixture, home, otherId, publicBaseId } from "../../test/activity-reader-fixture";
 import { testActor, testCall } from "../../test/files-call";
+import { ActivityPageSchema } from "../activity-transport";
 import { withActivityReadBudget } from "./activity-read-budget";
 import { FilesError } from "./errors";
 
@@ -599,6 +600,7 @@ test("unknown snapshot metadata stays minimal for own, admin and currently autho
       directory: null,
       publicBaseId: viewer !== "admin" ? publicBaseId : null,
       relativePath: viewer !== "admin" ? "new" : null,
+      ...(viewer === "admin" ? { recordedBaseId: publicBaseId } : {}),
     });
     expect(page.items[0]?.execution).toBeUndefined();
     expect(JSON.stringify(page)).not.toMatch(/revision|observation|stable-a|version-private/);
@@ -953,15 +955,30 @@ test("an administrator's row in a storage of their own leads to the item that is
     const row = (await f.reader.activity(call)).items[0]!;
     expect(row.after).toMatchObject({ visibility: "full", source: "current", publicBaseId, relativePath: "new" });
     // the place it left is recorded in full; nothing is there any more
-    expect(row.before).toMatchObject({ visibility: "full", source: "snapshot", publicBaseId, relativePath: "old" });
+    expect(row.before).toMatchObject({ visibility: "full", source: "snapshot", publicBaseId, relativePath: "old", gone: true });
+    expect(row.after).not.toHaveProperty("gone");
     f.statFailures.set(`${home}/new`, 500);
-    expect((await f.reader.activity(call)).items[0]?.after).toMatchObject({ source: "snapshot", publicBaseId });
+    // an outage says nothing about the item
+    const unread = (await f.reader.activity(call)).items[0]?.after;
+    expect(unread).toMatchObject({ source: "snapshot", publicBaseId });
+    expect(unread).not.toHaveProperty("gone");
     // a storage they are no member of is not looked into
     f.requests.length = 0;
     f.setMember(false);
-    expect((await f.reader.activity(call)).items[0]?.after).toMatchObject({ source: "snapshot", publicBaseId: null });
+    const foreign = (await f.reader.activity(call)).items[0]?.after;
+    expect(foreign).toMatchObject({ source: "snapshot", publicBaseId: null });
+    expect(foreign).not.toHaveProperty("gone");
     expect(f.requests).toEqual([]);
   }
+});
+
+test("a change from before a storage moved to another server names its storage, and leads nowhere", async () => {
+  const f = historyFixture([candidate(1, { actor_user_id: actorId, path_before: null })]);
+  f.setAdmin(true);
+  f.setServer("http://another.test");
+  const page = ActivityPageSchema.parse(await f.reader.activity(call, { baseId: publicBaseId }));
+  expect(page.items[0]?.after).toMatchObject({ source: "snapshot", publicBaseId: null, relativePath: null, recordedBaseId: publicBaseId });
+  expect(f.requests).toEqual([]);
 });
 
 test("own snapshots may name a current binding without acquiring current item authority", async () => {

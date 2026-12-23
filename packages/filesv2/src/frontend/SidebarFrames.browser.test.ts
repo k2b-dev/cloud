@@ -342,14 +342,21 @@ for (const [width, height] of [
       const said = async () => {
         const text = (await page.locator(".filesv2-history").innerText()).replace(/\s+/g, " ");
         return {
-          foreign: text.includes("Felix Thal hat eine Ablage als Administration geöffnet"),
+          // three looks into it one after another are one line with their number
+          foreign: [...(text.match(/Felix Thal hat eine Ablage als Administration geöffnet(?: 3)?/g) ?? [])],
           own: text.includes("Jonas Kern hat die Ablage Persönlich als Administration geöffnet"),
           group: text.includes("Felix Thal hat die Ablage Einkauf als Administration geöffnet"),
           setUp: text.includes("Sami Yilmaz hat eine Ablage eingerichtet"),
           identifiers: text.match(/xk7qp|mso4z/g),
         };
       };
-      const expected = { foreign: true, own: true, group: true, setUp: true, identifiers: null };
+      const expected = {
+        foreign: ["Felix Thal hat eine Ablage als Administration geöffnet 3"],
+        own: true,
+        group: true,
+        setUp: true,
+        identifiers: null,
+      };
       expect(await said()).toEqual(expected);
       await mount(page, "aktivitaet-verwaltung");
       await shoot(page, "aktivitaet-verwaltung", width);

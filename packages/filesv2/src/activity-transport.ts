@@ -52,6 +52,7 @@ export const ActivitySideSchema = z.discriminatedUnion("visibility", [
       publicBaseId: nullableId,
       relativePath: nullableId.optional(),
       storage: storage.optional(),
+      recordedBaseId: z.string().optional(),
     })
     .strict(),
   z
@@ -65,6 +66,8 @@ export const ActivitySideSchema = z.discriminatedUnion("visibility", [
       publicBaseId: nullableId,
       relativePath: nullableId.optional(),
       storage: storage.optional(),
+      recordedBaseId: z.string().optional(),
+      gone: z.literal(true).optional(),
       itemId: nullableId,
       directory: z.boolean(),
       size: z.number().nullable(),

@@ -137,6 +137,8 @@ const storage = (kind: "users" | "groups", name: string, own?: string): Activity
 });
 const administration: ActivityEntry[] = [
   event("31", "admin.read", "2026-12-02T14:57:00Z", { before: storage("users", "xk7qp"), by: people.felix }),
+  event("35", "admin.read", "2026-12-02T14:52:00Z", { before: storage("users", "xk7qp"), by: people.felix }),
+  event("36", "admin.read", "2026-12-02T14:45:00Z", { before: storage("users", "xk7qp"), by: people.felix }),
   event("32", "admin.read", "2026-12-02T14:40:00Z", { before: storage("users", "mso4z", "home"), by: people.jonas }),
   event("33", "admin.read", "2026-12-02T13:12:00Z", { before: storage("groups", "einkauf"), by: people.felix }),
   event("34", "place.provision", "2026-12-02T12:30:00Z", { after: storage("users", "xk7qp"), by: people.sami }),

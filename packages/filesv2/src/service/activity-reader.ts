@@ -246,7 +246,8 @@ export function createActivityReader(deps: ActivityReaderDependencies) {
         // A row about a whole storage names it by its account or group; the reader of the row sees a label instead.
         const storage =
           base && (relative === "" || action.startsWith("place.")) ? { storage: { kind: base.kind, name: base.identity_name } } : {};
-        const full = (source: "current" | "snapshot"): ActivitySide => {
+        const recorded = base && displayBaseId === null ? { recordedBaseId: publicId(base) } : {};
+        const full = (source: "current" | "snapshot", gone = false): ActivitySide => {
           const observed = observationSchema.safeParse(after ? row.observed_after : row.observed_before);
           const size = row.size === null ? null : Number(row.size);
           return {
@@ -259,6 +260,8 @@ export function createActivityReader(deps: ActivityReaderDependencies) {
             publicBaseId: source === "current" ? basePublicId : displayBaseId,
             relativePath: source === "current" || displayBaseId !== null ? relative : null,
             ...storage,
+            ...recorded,
+            ...(gone ? { gone: true as const } : {}),
             itemId,
             directory: row.directory,
             size: size !== null && Number.isSafeInteger(size) && size >= 0 ? size : null,
@@ -275,6 +278,7 @@ export function createActivityReader(deps: ActivityReaderDependencies) {
           publicBaseId: currentBaseId,
           relativePath: currentBaseId === null ? null : relative,
           ...storage,
+          ...recorded,
         });
         const invisible = { value: hidden, base: null, relative: null };
         if (!base || base.area !== "cloud" || base.root !== root) return invisible;
@@ -297,9 +301,9 @@ export function createActivityReader(deps: ActivityReaderDependencies) {
         if (entitled && row.metadataUnknown) return snapshot;
         /*
          * Storage refines current identity only: "current" when the same item is still there and readable now,
-         * "snapshot" when a refusal leaves only the Cloud grant, "minimal" when the item is gone or replaced.
+         * "snapshot" when a refusal leaves only the Cloud grant, "gone" when nothing is there, "minimal" when it was replaced.
          */
-        const live = async (): Promise<"current" | "snapshot" | "minimal"> => {
+        const live = async (): Promise<"current" | "snapshot" | "gone" | "minimal"> => {
           const key = JSON.stringify([row.server_url, root, base.id, path]);
           let stat = statCache.get(key);
           if (!stat) {
@@ -320,7 +324,8 @@ export function createActivityReader(deps: ActivityReaderDependencies) {
             identityCache.set(root, stable);
           }
           const stableIds = await stable;
-          if (!node || !(!stableIds || !itemId || !node.id || node.id === itemId)) return "minimal";
+          if (!node) return "gone";
+          if (stableIds && itemId && node.id && node.id !== itemId) return "minimal";
           const current = await access(base, relative);
           if (!matches(current, base, path)) return "snapshot";
           return stableIds &&
@@ -340,7 +345,8 @@ export function createActivityReader(deps: ActivityReaderDependencies) {
             if (budget.signal.aborted) throw error;
             return "snapshot" as const;
           });
-          return state === "current" ? { value: full("current"), base: basePublicId, relative } : snapshot;
+          if (state === "current") return { value: full("current"), base: basePublicId, relative };
+          return state === "gone" ? { ...snapshot, value: full("snapshot", true) } : snapshot;
         }
         // A failed stat must never remove a row after SQL pagination; an outage stays a visible failure.
         const state = await live();

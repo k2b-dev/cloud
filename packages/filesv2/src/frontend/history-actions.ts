@@ -264,8 +264,11 @@ export function dayHeading(iso: string, locale: string, t: HistoryMessages, env:
 
 export type HistoryRowModel = {
   key: string;
-  /** `renameMove`: one item renamed and moved by one person at one time, newer entry first. */
-  kind: "single" | "batch" | "saves" | "renameMove";
+  /**
+   * `renameMove`: one item renamed and moved by one person at one time, newer entry first. `looks`: an administrator
+   * opened one storage again and again.
+   */
+  kind: "single" | "batch" | "saves" | "looks" | "renameMove";
   /** Newest entry first. The row's time, actor and state come from the lead. */
   entries: readonly ActivityEntry[];
   lead: ActivityEntry;
@@ -281,6 +284,14 @@ const saveGroup = (entry: ActivityEntry) =>
         subjectSide(entry)?.path ?? null,
       ])
     : null;
+
+/** An administrator who reads on opens the same storage every few minutes: this close together it is one visit. */
+const SAME_VISIT_MS = 60 * 60_000;
+const lookGroup = (entry: ActivityEntry) => {
+  const side = subjectSide(entry);
+  if (entry.action !== "admin.read" || entry.state !== "done" || !side) return null;
+  return JSON.stringify([entry.actor.kind, entry.actor.userId, entry.via, side.visibility === "full" ? side.root : null, side.path]);
+};
 
 const RELOCATIONS = new Set<HistoryAction>(["item.rename", "item.move"]);
 /** One minute: a rename and a move, or a run of changes, this close together read as one operation. */
@@ -331,7 +342,7 @@ function repeatedUploads(entries: readonly ActivityEntry[]): Set<ActivityEntry> 
  * Presentation rows in the given order. Entries of one batch become one row at the batch's first visible entry; its
  * count is what this person can see, never the stored batch size. Consecutive editor saves of one person, channel
  * and run become one row; each save stays its own stored entry. With `merge`, an upload that broke off and was done
- * again shows only as the finished one.
+ * again shows only as the finished one, and an administrator's visit to one storage is one row.
  */
 export function historyRows(entries: readonly ActivityEntry[], options: { batches: boolean; merge?: boolean }): HistoryRowModel[] {
   const rows: HistoryRowModel[] = [];
@@ -368,6 +379,16 @@ export function historyRows(entries: readonly ActivityEntry[], options: { batche
     const group = saveGroup(entry);
     if (group && previous && !previous.key.startsWith("batch:") && saveGroup(previous.lead) === group) {
       rows[rows.length - 1] = { ...previous, kind: "saves", entries: [...previous.entries, entry] };
+      continue;
+    }
+    const look = options.merge ? lookGroup(entry) : null;
+    if (
+      look &&
+      previous &&
+      lookGroup(previous.lead) === look &&
+      Math.abs(Date.parse(previous.entries.at(-1)!.time) - Date.parse(entry.time)) <= SAME_VISIT_MS
+    ) {
+      rows[rows.length - 1] = { ...previous, kind: "looks", entries: [...previous.entries, entry] };
       continue;
     }
     rows.push({ key: entry.id, kind: "single", entries: [entry], lead: entry });

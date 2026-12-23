@@ -90,7 +90,7 @@ export function storageDescriber(
   locale: string,
 ): NonNullable<HistoryEnvironment["describeStorage"]> {
   return (side) => {
-    const base = bases.find((item) => item.id === side.publicBaseId);
+    const base = bases.find((item) => item.id === (side.publicBaseId ?? side.recordedBaseId));
     if (base) return baseLabel(base, messages, locale);
     return side.storage?.kind === "groups" ? baseLabel(side.storage, messages, locale) : undefined;
   };
@@ -98,8 +98,9 @@ export function storageDescriber(
 
 /**
  * Names approved places with their current storage label and base-relative folders. A place outside the person's
- * storages is recorded with the server's own folders, which say nothing to them: it reads "another storage". Matching a
- * name or suffix never establishes authority.
+ * storages is recorded with the server's own folders, which say nothing to them: it reads "another storage". One of their
+ * storages before it moved to another server keeps its label, without folders. Matching a name or suffix never
+ * establishes authority.
  */
 export function placeDescriber(
   bases: readonly BaseSummary[],
@@ -110,7 +111,10 @@ export function placeDescriber(
     const baseId = place.kind === "endpoint" ? place.endpoint.baseId : place.side.publicBaseId;
     const path = place.kind === "endpoint" ? place.endpoint.path : place.side.relativePath;
     const base = bases.find((item) => item.id === baseId);
-    if (!base || path == null) return [messages.otherStorage];
+    if (!base || path == null) {
+      const recorded = place.kind === "side" && bases.find((item) => item.id === place.side.recordedBaseId);
+      return [recorded ? baseLabel(recorded, messages, locale) : messages.otherStorage];
+    }
     return [baseLabel(base, messages, locale), ...path.split("/").filter(Boolean).slice(0, -1)];
   };
 }
