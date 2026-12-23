@@ -12,6 +12,9 @@
  */
 import { type PropRow, type PropsDoc, recipeSource, recipesPath, v2Props } from "./build-results";
 import { isRecipeName, type RecipeName, recipeStates } from "./recipes";
+import { splitTopicSections, type TopicSectionKind } from "./topic-sections";
+
+export type { TopicSectionKind } from "./topic-sections";
 
 export type ExampleAttributes = { recipe: RecipeName; height: number; defaultLabel: string; width?: 1440 | 1024 | 390 };
 export type TopicBlock =
@@ -19,23 +22,12 @@ export type TopicBlock =
   | { kind: "example"; example: ExampleAttributes }
   | { kind: "props"; names: string[] };
 export type TopicSubsection = { heading: string; blocks: TopicBlock[] };
-export type TopicSectionKind = "example" | "choice" | "parts" | "missing" | "rules" | "next";
 export type TopicSection = { heading: string; kind: TopicSectionKind; blocks: TopicBlock[]; subsections: TopicSubsection[] };
 export type TopicFrontMatter = { thumbnail?: RecipeName; status?: "stub"; parts?: string };
 export type ParsedTopic = { title: string; lead: string; front: TopicFrontMatter; sections: TopicSection[] };
 
 const placeholder = /^<(Example|Props)\s+([^>]*?)\s*\/>\s*$/;
 const attributes = (text: string) => Object.fromEntries([...text.matchAll(/(\w+)="([^"]*)"/g)].map((match) => [match[1]!, match[2]!]));
-
-/** Fixed section headings; a heading ending in "?" is the choice ("List or table?"), every other one shows examples. */
-const sectionKind = (heading: string): TopicSectionKind => {
-  if (heading === "Parts") return "parts";
-  if (heading === "Not in v2 yet") return "missing";
-  if (heading === "Do and don't") return "rules";
-  if (heading === "Next") return "next";
-  if (heading.endsWith("?")) return "choice";
-  return "example";
-};
 
 const exampleAttributes = (raw: Record<string, string>, line: string): ExampleAttributes => {
   const recipe = raw.recipe ?? "";
@@ -78,6 +70,9 @@ const frontMatter = (markdown: string): { front: TopicFrontMatter; body: string 
   };
 };
 
+/** Opens the second half of a part's text. */
+export const detailsHeading = "#### Details";
+
 /** Splits Markdown into prose and placeholders, never inside a code block. */
 const blocksOf = (lines: readonly string[]): TopicBlock[] => {
   const blocks: TopicBlock[] = [];
@@ -89,6 +84,8 @@ const blocksOf = (lines: readonly string[]): TopicBlock[] => {
     prose = [];
   };
   for (const line of lines) {
+    // What only some readers need stands apart: a component page shows it after the props.
+    if (!fence && line === detailsHeading) flush();
     const opener = line.match(/^(`{3,}|~{3,})/)?.[1];
     if (fence) {
       if (line.startsWith(fence)) fence = undefined;
@@ -115,24 +112,6 @@ const blocksOf = (lines: readonly string[]): TopicBlock[] => {
   return blocks;
 };
 
-/** Splits lines at headings of one depth, never inside a code block. */
-const splitAt = (lines: readonly string[], marker: "## " | "### ") => {
-  const head: string[] = [];
-  const parts: { heading: string; lines: string[] }[] = [];
-  let fence: string | undefined;
-  for (const line of lines) {
-    const opener = line.match(/^(`{3,}|~{3,})/)?.[1];
-    if (fence && line.startsWith(fence)) fence = undefined;
-    else if (!fence && opener) fence = opener;
-    else if (!fence && line.startsWith(marker)) {
-      parts.push({ heading: line.slice(marker.length).trim(), lines: [] });
-      continue;
-    }
-    (parts.at(-1)?.lines ?? head).push(line);
-  }
-  return { head, parts };
-};
-
 /** Reads a topic file: its title (`# …`), its lead, its front matter and its sections. Throws on a wrong placeholder. */
 export const parseTopic = (markdown: string): ParsedTopic => {
   const { front, body } = frontMatter(markdown);
@@ -140,18 +119,13 @@ export const parseTopic = (markdown: string): ParsedTopic => {
   const titleIndex = lines.findIndex((line) => line.startsWith("# "));
   if (titleIndex < 0) throw new Error("A topic page starts with its title as `# …`");
   const title = lines[titleIndex]!.slice(2).trim();
-  const { head, parts } = splitAt(lines.slice(titleIndex + 1), "## ");
-  const sections = parts.map(({ heading, lines: sectionLines }): TopicSection => {
-    const kind = sectionKind(heading);
-    if (kind === "example") return { heading, kind, blocks: blocksOf(sectionLines), subsections: [] };
-    const split = splitAt(sectionLines, "### ");
-    return {
-      heading,
-      kind,
-      blocks: blocksOf(split.head),
-      subsections: split.parts.map((part) => ({ heading: part.heading, blocks: blocksOf(part.lines) })),
-    };
-  });
+  const { head, sections: rawSections } = splitTopicSections(lines.slice(titleIndex + 1));
+  const sections = rawSections.map(({ heading, kind, lines, subsections }) => ({
+    heading,
+    kind,
+    blocks: blocksOf(lines),
+    subsections: subsections.map((part) => ({ heading: part.heading, blocks: blocksOf(part.lines) })),
+  }));
   return { title, lead: head.join("\n").trim(), front, sections };
 };
 
@@ -205,12 +179,16 @@ export const topicShapeProblems = (topic: ParsedTopic): string[] => {
 };
 
 const fenceFor = (source: string) => "`".repeat(Math.max(3, ...[...source.matchAll(/`+/g)].map((match) => match[0].length + 1)));
-const cell = (text: string) => text.replaceAll("|", "\\|").replaceAll("\n", " ");
+/** Text as it stands in a cell of a Markdown table. */
+export const tableCell = (text: string) => text.replaceAll("|", "\\|").replaceAll("\n", " ");
 
 /** The states of a recipe as the Example offers them: the default first, then the file's states in order. */
 export const exampleStates = (example: ExampleAttributes) => [
   { value: "", label: example.defaultLabel },
-  ...Object.keys(recipeStates(example.recipe)).map((name) => ({ value: name, label: name.charAt(0).toUpperCase() + name.slice(1) })),
+  ...Object.keys(recipeStates(example.recipe)).map((name) => ({
+    value: name,
+    label: name.charAt(0).toUpperCase() + name.slice(1).replace(/[A-Z][a-z]+/g, (word) => ` ${word.toLowerCase()}`),
+  })),
 ];
 
 /** The recipe file and what it is, from its first comment line (`// Recipe: …`). */
@@ -220,7 +198,7 @@ export const recipeFile = (recipe: RecipeName) => {
   return { source, path: `${recipesPath}/${recipe}.tsx`, about };
 };
 
-const exampleMarkdown = (example: ExampleAttributes) => {
+export const exampleMarkdown = (example: ExampleAttributes) => {
   const { source, path } = recipeFile(example.recipe);
   const states = Object.keys(recipeStates(example.recipe));
   const fence = fenceFor(source);
@@ -230,7 +208,7 @@ const exampleMarkdown = (example: ExampleAttributes) => {
 const propRows = (rows: readonly PropRow[], variant = false) =>
   rows.map(
     (row) =>
-      `| \`${row.name}\`${row.required ? (variant ? " (required in this variant)" : " (required)") : ""} | \`${cell(row.type)}\` | ${cell(row.description) || "–"} |`,
+      `| \`${row.name}\`${row.required ? (variant ? " (required in this variant)" : " (required)") : ""} | \`${tableCell(row.type)}\` | ${tableCell(row.description) || "–"} |`,
   );
 
 /** One props table as Markdown: shared props, then a table per variant. */

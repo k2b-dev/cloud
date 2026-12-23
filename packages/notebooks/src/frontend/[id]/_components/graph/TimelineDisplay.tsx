@@ -1,3 +1,4 @@
+import { Link } from "@k2b/ssr/nav";
 import { dates } from "@k2b/stdlib";
 import { useLocale } from "@k2b/ui";
 import { createEffect, createMemo, createSignal, For, onCleanup, onMount } from "solid-js";
@@ -222,7 +223,7 @@ export default function TimelineDisplay(props: Props) {
               </div>
               <For each={group.notes}>
                 {(note) => (
-                  <a
+                  <Link
                     class="notebook-graph__row"
                     href={props.noteHref(note.id)}
                     data-row={note.id}
@@ -235,11 +236,9 @@ export default function TimelineDisplay(props: Props) {
                     aria-label={label(note)}
                     aria-current={note.id === props.currentId ? "page" : undefined}
                     onKeyDown={onKeyDown}
-                    onClick={(event) => {
-                      if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-                      event.preventDefault();
+                    onNavigate={() => {
                       saveScroll();
-                      props.onOpen(note.id);
+                      return props.onOpen(note.id);
                     }}
                   >
                     <span class="notebook-graph__row-dot" aria-hidden="true" />
@@ -260,7 +259,7 @@ export default function TimelineDisplay(props: Props) {
                         {dates.formatDateTimeRelative(note.updatedAt, { base: props.now, locale: locale() })}
                       </span>
                     </span>
-                  </a>
+                  </Link>
                 )}
               </For>
             </>

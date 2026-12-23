@@ -232,9 +232,10 @@ lets you restore them separately:
   delete an unused object. Every object that a database backup of that age
   names is then still in the bucket.
 
-No built-in app applies the delay yet; they delete objects at once. Until an
-app applies it, a restored database can name objects of that app that are
-gone. The app's documentation says when it follows the contract.
+[Mail](/en/docs/operations/mail-object-storage) applies this delay to
+retired files. Check each application's retention policy before relying on
+the delay. Immediate deletion can leave a restored database with references
+to missing objects.
 
 Set the delay at least to the age of the oldest database backup you might
 restore. Space for deleted objects comes back only after the delay. Apps fix

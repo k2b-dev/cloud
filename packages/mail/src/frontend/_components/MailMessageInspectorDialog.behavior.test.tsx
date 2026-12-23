@@ -1,44 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { isServer } from "solid-js/web";
 import { createDomTestHarness } from "../../../../ui/test/dom";
-import type { MessageInspector } from "../../contracts";
-
-const imap = {
-  folderId: "Fold01",
-  folderName: "Inbox",
-  remotePath: "INBOX",
-  uid: "42",
-  uidValidity: "10",
-  modseq: null,
-  flags: [],
-  keywords: [],
-};
-const jmap = { folderId: "Fold02", folderName: "Archive", remotePath: "Archive", remoteId: "email_alpha", flags: [], keywords: [] };
-const inspector: MessageInspector = {
-  id: "Mesg01",
-  messageId: "<fixture@example.test>",
-  inReplyTo: null,
-  referenceIds: [],
-  subject: "Locator fixture",
-  internalDate: "2026-11-19T12:00:00.000Z",
-  sentAt: null,
-  sizeBytes: 0,
-  hydrationStatus: "envelope",
-  hydrationErrorCode: null,
-  contentHash: "a".repeat(64),
-  sourceHash: null,
-  contentType: null,
-  source: { available: false, exact: false, byteLength: null, contentHash: null },
-  headers: [],
-  rawHeaders: "",
-  headersComplete: false,
-  placements: [],
-  parts: [],
-  attachments: [],
-  mailingList: null,
-  spam: { flag: null, status: null, score: null },
-  warnings: [],
-};
+import { imap, inspector, jmap } from "./message-inspector.test-fixture";
 
 describe("message inspector protocol addresses", () => {
   if (isServer) {

@@ -1,9 +1,11 @@
+import { swapPage } from "@k2b/ssr/nav";
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { attachResizeSeparator, attachSheetHandle, LocaleProvider, parkWorkspaceDetailDrawers } from "@k2b/ui";
 import { createComponent, createSignal } from "solid-js";
 import { render } from "solid-js/web";
 import { PANEL_MAX_WIDTH_REM, PANEL_MIN_WIDTH_REM, readPanelCookie, serializePanelCookie } from "../_internal/panel-cookie";
 import { CloudResourceRefSchema } from "../contracts/capabilities";
-import type { PanelPageContext } from "../contracts/panel-context";
+import { PanelOpenSchema, type PanelPageContext } from "../contracts/panel-context";
 import { isPanelPageContext, PANEL_CONTEXT_PARAM, withPanelContext } from "../contracts/panel-context-plain";
 import { platformMessages } from "../ssr/platform-messages";
 import { readShellData } from "../ssr/shell-data";
@@ -76,7 +78,7 @@ export function installPanelSlot(): () => void {
       const scope = new URL(provider.href, location.origin).pathname.replace(/\/$/, "");
       const internal = url.pathname === scope || url.pathname.startsWith(`${scope}/`);
       if (internal) host.frame?.contentWindow?.location.assign(url.href);
-      else window.location.assign(url.href);
+      else void swapPage(url.href);
     },
     onSearch: () => {
       const command = contextCommandsWithShortcuts().find((command) => command.id === "cloud.search" && command.shortcut);
@@ -240,9 +242,22 @@ export function installPanelSlot(): () => void {
     const source = collection.sources.findLast((source) => source.scope !== undefined);
     const parsed = source ? CloudResourceRefSchema.safeParse(source.scope) : undefined;
     const scope = source ? (parsed?.success ? parsed.data : undefined) : base?.scope;
-    if (scope?.type === context.scope?.type && scope?.id === context.scope?.id) return;
-    const { scope: _previous, ...previous } = context;
-    context = { ...previous, seq: ++lastSeq, ...(scope ? { scope } : {}) };
+    const detail = collection.sources.findLast((source) => source.open !== undefined);
+    // A changed scope without an explicit detail must not inherit the previous server page's detail.
+    const fromServer = scope?.type === base?.scope?.type && scope?.id === base?.scope?.id;
+    const next = detail ? PanelOpenSchema.safeParse(detail.open).data : fromServer ? base?.open : undefined;
+    const app = context.app;
+    const open = next?.every((ref) => ref.type.startsWith(app + ".")) ? next : undefined;
+    const before = context.open;
+    if (
+      scope?.type === context.scope?.type &&
+      scope?.id === context.scope?.id &&
+      open?.length === before?.length &&
+      (!open || open.every((ref, i) => ref.type === before?.[i]?.type && ref.id === before[i]?.id))
+    )
+      return;
+    const { scope: _previous, open: _detail, ...previous } = context;
+    context = { ...previous, seq: ++lastSeq, ...(scope ? { scope } : {}), ...(open ? { open } : {}) };
     sendContext();
   };
   // Share or stop sharing after every consent step; an open question or its absence follows in update().
@@ -616,9 +631,11 @@ export function installPanelSlot(): () => void {
     }
   };
   const key = (event: KeyboardEvent) => {
-    if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if (event.defaultPrevented || isComposingKey(event) || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     if (!(event.target instanceof Element) || !slot.contains(event.target)) return;
     if (event.key === "Escape") {
+      // A held Escape may just have cancelled a resize. Closing needs a fresh press.
+      if (event.repeat) return;
       event.preventDefault();
       close();
       return;

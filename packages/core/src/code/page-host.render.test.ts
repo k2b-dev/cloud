@@ -328,7 +328,8 @@ describe("Code pages in the Cloud layout", () => {
     // The card is a closed dialog beside the pill; a press opens it once the island runs.
     expect(label).toContain('aria-haspopup="dialog"');
     expect(label).toContain('popover="manual"');
-    expect(label).toContain(madeWith);
+    expect(label).not.toContain(madeWith);
+    expect(label).toContain('data-variant="wordmark"');
     // Printing keeps the label: the print region is the host around frame and label.
     expect(html.match(/data-print-region/g)).toHaveLength(1);
     expect(html).toMatch(/<div class="code-page-host" data-code-page-host[^>]*data-print-region/);
@@ -357,7 +358,7 @@ describe("Code pages in the Cloud layout", () => {
       }
       const german = await (await host(false).request("https://cloud.test/code/c_page/", { headers: { "Accept-Language": "de" } })).text();
       expectLabelOutsideFrame(german, "Selbst gebaute Seite", "Erstellt mit");
-      expect(german).toContain("Gib hier nie ein Passwort oder einen Wiederherstellungscode ein.");
+      expect(german).toContain("Keine Passwörter oder Wiederherstellungscodes eingeben.");
     }));
 
   test("a members' route shows the page in the workspace with the member's rail and profile", () =>
@@ -399,6 +400,31 @@ describe("Code pages in the Cloud layout", () => {
     expect(html).toMatch(/<link rel="stylesheet" href="\/public\/global\.css/);
     expect(html).not.toContain("/public/v2.css");
   };
+
+  test("an iframe keeps the member page and its label, omits a second workspace and still checks admission", () =>
+    withRateLimit(async () => {
+      const url = "https://cloud.test/code/c_page/";
+      const embedded = { headers: { Accept: "text/html", "Sec-Fetch-Dest": "iframe" } };
+      const page = await host(true, undefined, { isPublic: false }).request(url, embedded);
+      expect(page.headers.get("Vary")).toContain("Sec-Fetch-Dest");
+      const html = await page.text();
+      expect(html).toContain('data-frame="workspace"');
+      expect(html).toContain("data-code-page-frame");
+      expect(html).toContain("data-code-provenance");
+      expect(html).not.toContain("data-layout-authenticated");
+      expect(shellData(html)).toBeUndefined();
+      expectReception(await (await host(true).request(url, embedded)).text());
+      const guest = UserSchema.parse({ ...person, profile: "guest" });
+      const closed = await host(true, undefined, { viewer: guest, isPublic: false }).request(url, embedded);
+      const missing = await host(true).request(url + "gone", embedded);
+      for (const response of [closed, missing]) {
+        expect(response.status).toBe(404);
+        const message = await response.text();
+        expect(message).toContain("This page is not available right now");
+        expect(message).not.toContain("data-layout-authenticated");
+        expect(message).not.toContain("data-code-page-frame");
+      }
+    }));
 
   test("a public route stands in the Empfang frame for every viewer: a member sees exactly what a visitor sees", () =>
     withRateLimit(async () => {
@@ -551,13 +577,13 @@ describe("Code pages in the Cloud layout", () => {
 
 describe("the feat/code label in the first HTML", () => {
   const seed = (label: CodePageLabel) => ({ label, version: "v".repeat(32), path: "/", cloudName: "Möbel Beispiel Cloud" });
-  const render = async (page: string, label: CodePageLabel, locale = "en") => {
+  const render = async (page: string, label: CodePageLabel, locale = "en", scripts = false) => {
     const { default: CodePageHost } = await import("./PageHost");
     return renderToString(() =>
       createComponent(CodePageHost, {
         document: codeFrameDocument({ body: page, locale, theme: "light" }),
         title: "Page",
-        scripts: false,
+        scripts,
         codeId: "c_page",
         csrf: "session-bound",
         locale,
@@ -602,16 +628,29 @@ describe("the feat/code label in the first HTML", () => {
       const german = await render(noForm, label, "de");
       expect(pill(german)).toContain(de);
       expect(german).toContain(deTitle);
-      expect(german).toContain("in Möbel Beispiel Cloud");
+      expect(german).toContain("Möbel Beispiel Cloud");
       // The card's facts are not in the first HTML; only its placeholders and the three promises are.
-      expect(german).toContain("Von Cloud geprüft:");
+      expect(german).toContain("Von Cloud geprüft");
       expect(german).not.toContain("Automation öffnen");
       expect(german).not.toContain("Seite melden");
     }
   });
 
-  test("every page's pill leads with no passwords, without a press: no page can tell whether it will draw a field", async () => {
-    // A plain page, a script and an event handler that draws a field later: the label cannot know, so it always warns.
+  test("one wordmark in the trigger, with a separate disclosure only for pages that run scripts", async () => {
+    for (const scripts of [true, false]) {
+      const html = await render(noForm, { kind: "anonymous" }, "de", scripts);
+      expect(pill(html)).toContain('data-variant="wordmark"');
+      expect(html.match(/data-variant="wordmark"/g)).toHaveLength(1);
+      expect(html).not.toContain("Erstellt mit");
+      expect(html).toContain('aria-label="Schließen"');
+      expect(html.includes("Daten können die Cloud verlassen")).toBe(scripts);
+      expect(html).toContain("Nicht geprüft");
+      expect(html).toContain("Keine Passwörter oder Wiederherstellungscodes eingeben.");
+    }
+  });
+
+  test("the host includes the visitor warning before the owner so a frame change can reveal it immediately", async () => {
+    // Presence in the markup is independent of page content. The active frame controls visibility.
     for (const page of [noForm, body, "<p>Hi</p><svg onload=\"document.body.append(document.createElement('input'))\"></svg>"]) {
       const html = await render(page, { kind: "person", name: "Lea Muster" });
       expect(password(html)).toBeDefined();

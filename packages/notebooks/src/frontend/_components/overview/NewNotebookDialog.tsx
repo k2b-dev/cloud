@@ -1,4 +1,4 @@
-import { navigateTo } from "@k2b/ssr/nav";
+import { swapPage } from "@k2b/ssr/nav";
 import { isComposingKey } from "@k2b/stdlib/browser";
 import { mutation } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
@@ -41,7 +41,9 @@ export default function NewNotebookDialog(props: {
   const [name, setName] = createSignal("");
   const [description, setDescription] = createSignal("");
   const [templateId, setTemplateId] = createSignal("");
-  const busy = () => createNotebook.loading();
+  // A document navigation can return before the browser leaves. Keep the closing form locked throughout that gap.
+  const [leaving, setLeaving] = createSignal(false);
+  const busy = () => leaving() || createNotebook.loading();
   // a refusal without a field stands under the fields; what is wrong with a field stands at that field
   const [failed, setFailed] = createSignal<string | null>(null);
   const [nameError, setNameError] = createSignal<string | undefined>();
@@ -52,6 +54,7 @@ export default function NewNotebookDialog(props: {
   createEffect(() => {
     const source = props.source;
     if (!source) return;
+    setLeaving(false);
     const chosen = source.kind === "template" ? (source.templateId ?? props.templates[0]?.id ?? "") : "";
     named = false;
     setName(props.templates.find((candidate) => candidate.id === chosen)?.name ?? "");
@@ -106,9 +109,9 @@ export default function NewNotebookDialog(props: {
         if (!response.ok) throw new Error(await reasonOf(response, fallback));
         const created: unknown = await response.json().catch(() => null);
         if (!created || typeof created !== "object" || !("id" in created) || typeof created.id !== "string") throw new Error(fallback);
+        setLeaving(true);
         props.onLeave();
-        navigateTo(`/app/notebooks/${created.id}`);
-        return new Promise<never>(() => {});
+        await swapPage(`/app/notebooks/${created.id}`);
       } catch (error) {
         const failure = error instanceof Error ? error : new Error(fallback);
         setFailed(failure.message);
@@ -132,6 +135,7 @@ export default function NewNotebookDialog(props: {
             variant="primary"
             icon="plus"
             mutation={createNotebook}
+            busy={leaving()}
             failed={false}
             disabled={fromTemplate() && !template()}
             action={() => void create()}

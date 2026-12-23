@@ -1,6 +1,6 @@
 import { type DateContext, dates } from "@k2b/stdlib";
 import { isComposingKey } from "@k2b/stdlib/browser";
-import { Button, Dialog, Input, Menu, type MenuEntry, Notice, SegmentedControl, useLocale } from "@k2b/ui/v2";
+import { Button, Dialog, Field, Input, Menu, type MenuEntry, Notice, SegmentedControl, TimeInput, useLocale } from "@k2b/ui/v2";
 import { createMemo, createSignal, Show } from "solid-js";
 import type { ItemTemplateKind, SpaceItem, SpaceItemTemplate } from "@/contracts";
 import { draftFromTemplate, templateText } from "@/presentation/item-templates";
@@ -26,9 +26,10 @@ export const quickCreateKind = (create: string | undefined, days: CalendarDays):
   KINDS.find((kind) => kind === create) ?? (days.first === days.last ? "event" : "allday");
 
 /** A timed event over the days: from 09:00 on the first to 10:00 on one day, or to 17:00 on the last of several. */
+const initialEnd = (days: CalendarDays) => (days.first === days.last ? "10:00" : "17:00");
 export const timedEventDefaults = (days: CalendarDays, dateConfig?: DateContext) => ({
   startsAt: instantFromLocalDateTime(days.first, "09:00", dateConfig),
-  endsAt: instantFromLocalDateTime(days.last, days.first === days.last ? "10:00" : "17:00", dateConfig),
+  endsAt: instantFromLocalDateTime(days.last, initialEnd(days), dateConfig),
 });
 
 /** Without a time slot, a task is due all day on the last selected day. */
@@ -56,7 +57,7 @@ export const quickCreateDefaults = (
 
 /**
  * The quick create at the selected days of the month view, or at a time slot of the day and week views: a title,
- * Event, All day, or Task, and a line that says when. Enter creates at once; With details carries everything into the full dialog, where times and the rest change.
+ * Event, All day, or Task, and editable times for a month selection. With details carries the draft into the full dialog.
  */
 export default function QuickCreate(props: {
   spaceId: string;
@@ -79,6 +80,10 @@ export default function QuickCreate(props: {
   const locale = useLocale();
   const [title, setTitle] = createSignal("");
   const [kind, setKind] = createSignal<QuickCreateKind>(props.kind);
+  const [start, setStart] = createSignal("09:00");
+  const [end, setEnd] = createSignal(initialEnd(props.days));
+  const editTimes = () => kind() === "event" && !props.time;
+  let form: HTMLFormElement | undefined;
   const [template, setTemplate] = createSignal<SpaceItemTemplate>();
   const templateKind = (): ItemTemplateKind => (kind() === "task" ? "task" : "event");
   const kindTemplates = createMemo(() => (props.templates ?? []).filter((candidate) => candidate.kind === templateKind()));
@@ -98,6 +103,7 @@ export default function QuickCreate(props: {
   /** A template belongs to one kind, so switching the kind leaves it; the typed title stays. */
   const changeKind = (next: QuickCreateKind) => {
     setKind(next);
+    setError("");
     if (template() && template()!.kind !== templateKind()) setTemplate(undefined);
   };
   /** What the chosen template adds beyond its title, and that the selection decides when. */
@@ -179,21 +185,41 @@ export default function QuickCreate(props: {
       });
     const range = props.days.first === props.days.last ? day(props.days.first) : `${day(props.days.first)} – ${day(props.days.last)}`;
     if (kind() === "allday") return t.quickCreateAllDay({ range });
+    if (editTimes()) return range;
     if (props.days.first === props.days.last) return `${range} · ${time(values.startsAt ?? "")}–${time(values.endsAt ?? "")}`;
     return `${day(props.days.first)}, ${time(values.startsAt ?? "")} – ${day(props.days.last)}, ${time(values.endsAt ?? "")}`;
   };
 
-  const formDefaults = (): QuickCreateDefaults & { templateId?: string } => ({
-    ...props.defaults,
-    ...quickCreateDefaults(kind(), props.days, props.dateConfig, props.time),
-    title: title().trim() || undefined,
-    templateId: template()?.id,
-  });
+  const formDefaults = (): QuickCreateDefaults | undefined => {
+    if (!form?.reportValidity()) return;
+    let slot = props.time;
+    if (editTimes()) {
+      if (!start() || !end()) {
+        setError(t.invalidTime);
+        return;
+      }
+      slot = {
+        start: instantFromLocalDateTime(props.days.first, start(), props.dateConfig),
+        end: instantFromLocalDateTime(props.days.last, end(), props.dateConfig),
+      };
+      if (Date.parse(slot.end) <= Date.parse(slot.start)) {
+        setError(t.endAfterStart);
+        return;
+      }
+    }
+    return {
+      ...props.defaults,
+      ...quickCreateDefaults(kind(), props.days, props.dateConfig, slot),
+      title: title().trim() || undefined,
+      templateId: template()?.id,
+    };
+  };
 
   const submit = async () => {
     if (submitting()) return;
     setError("");
     const defaults = formDefaults();
+    if (!defaults) return;
     if (!defaults.title) {
       setError(t.titleRequired);
       return;
@@ -244,6 +270,7 @@ export default function QuickCreate(props: {
 
   return (
     <form
+      ref={form}
       class="sp-qc"
       data-port
       data-spaces-quick-create
@@ -283,6 +310,16 @@ export default function QuickCreate(props: {
       <p class="sp-qc-when" data-spaces-quick-create-when="">
         {when()}
       </p>
+      <Show when={editTimes()}>
+        <div class="sp-qc-times">
+          <Field label={t.startTime} name="start">
+            <TimeInput value={start()} onInput={setStart} />
+          </Field>
+          <Field label={t.end} name="end">
+            <TimeInput value={end()} onInput={setEnd} />
+          </Field>
+        </div>
+      </Show>
       <Show when={error()}>
         {/* k2b-ui gap: InlineGuidance has no v2 export; Notice owns inline failure feedback. */}
         <Notice tone="bad">{error()}</Notice>
@@ -309,11 +346,19 @@ export default function QuickCreate(props: {
           </span>
         </Show>
         {/* While a save runs, the full form would create the same item a second time. */}
-        <Button type="button" variant="ghost" disabled={submitting()} onClick={() => props.onMoreOptions(formDefaults())}>
+        <Button
+          type="button"
+          variant="ghost"
+          disabled={submitting()}
+          onClick={() => {
+            const defaults = formDefaults();
+            if (defaults) props.onMoreOptions(defaults);
+          }}
+        >
           {t.withDetails}
         </Button>
-        <Button type="submit" variant="primary" busy={submitting()}>
-          {kind() === "task" ? t.quickCreateTask : t.quickCreateSubmit}
+        <Button type="submit" variant="primary" label={kind() === "task" ? t.quickCreateTask : undefined} busy={submitting()}>
+          {t.quickCreateSubmit}
         </Button>
       </div>
     </form>

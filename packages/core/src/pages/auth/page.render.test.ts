@@ -72,11 +72,20 @@ const page = async (query = "", cookie = "") => {
   };
 };
 
+test("the first visit records the browser time zone without reloading the sign-in form", async () => {
+  for (const query of ["?credential=legacy", "?credential=app", "?method=ipa", "?method=admin"]) {
+    const { html } = await page(query);
+    const timezone = /data-file="TimezoneCookie\.island\.tsx"><!--ssr-props:([^>]*)-->/.exec(html);
+    expect(timezone).not.toBeNull();
+    expect(fromJSON(JSON.parse(timezone![1]!))).toMatchObject({ reload: false });
+  }
+});
+
 test("FreeIPA opens with the password and the name from the link, one link away from the app", async () => {
   const password = await page("?method=ipa&ipa-uid=mira&redirectTo=%2Fapp%2Ffiles");
   expect(password.form).toBe("LoginForm");
   expect(password.html).toContain('value="mira"');
-  expect(password.html).toContain("Sign in with your FreeIPA password.");
+  expect(password.html).toContain("Enter your FreeIPA password.");
   expect(password.alternative).toEqual(["/auth/login?method=ipa&ipa-uid=mira&redirectTo=%2Fapp%2Ffiles&credential=app", "With the app"]);
 
   const app = await page(new URL(password.alternative![0]!, "https://cloud.example.test").search);

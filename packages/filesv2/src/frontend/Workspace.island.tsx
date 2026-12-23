@@ -1,10 +1,9 @@
 import { openCommand } from "@k2b/cloud/browser/commands";
 import { publishPageContext } from "@k2b/cloud/browser/panel";
-import { openGlobalSearch } from "@k2b/cloud/browser/search";
 import { WorkspaceNavigationProvider } from "@k2b/cloud/ssr/islands";
 import { layout } from "@k2b/cloud/ssr/layout-runtime";
-import { navigate as commitHistory, type LinkNavigateEvent, listenPopState } from "@k2b/ssr/nav";
-import { AppWorkspace, ButtonLink, createNavigation, Dropdown, InlineGuidance, Placeholder, toast, useLocale } from "@k2b/ui";
+import { beginNavigation, navigate as commitHistory, type LinkNavigateEvent, listenPopState, swapPage } from "@k2b/ssr/nav";
+import { AppWorkspace, ButtonLink, createNavigation, Dropdown, Illustration, InlineGuidance, Placeholder, toast, useLocale } from "@k2b/ui";
 import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
 import type { ActivityEntry } from "../activity-contracts";
 import { apiClient } from "../api/client";
@@ -19,7 +18,7 @@ import { directoryContext, directoryPageCount, directoryPages } from "./director
 import Editor from "./Editor";
 import { historyExecutionHref } from "./execution-url";
 import FavoritesPage from "./FavoritesPage";
-import { IssueMessage } from "./feedback";
+import { issueMessage } from "./feedback";
 import { createFilesUploads } from "./files-uploads";
 import { type HistoryActions, type HistoryEnvironment, type HistoryTarget, isCurrent } from "./history-actions";
 import {
@@ -41,13 +40,14 @@ import { MovedNotice } from "./MissingItemView";
 import { useFilesMessages } from "./messages";
 import { filesPageScope } from "./page-scope";
 import { openShareDialog } from "./ShareDialog";
-import SharesOverview from "./SharesOverview";
 import StorageOverview from "./StorageOverview";
 import { searchRequest, searchState } from "./search-state";
+import { useStartMessages } from "./start/start-messages";
 import TrashView from "./TrashView";
 import { snapshotTitle } from "./trail";
 import { UploadSurface } from "./UploadPanel";
 import { activityUrl, editorUrl, filesUrl, leavesWorkspace, parseActivityFilters, showsOverview } from "./urls";
+import { FilesNavTitle } from "./v2/files-nav";
 import { createWorkspaceState, type MovedSnapshot, type WorkspaceSnapshot } from "./workspace-state";
 
 const ancestors = (path: string) => {
@@ -102,22 +102,17 @@ export default function Workspace(props: {
         ? undefined
         : filters
           ? bases.items.find((base) => base.id === filters.baseId)
-          : requested && url.searchParams.get("view") !== "shares"
+          : requested
             ? bases.items.find((base) => base.id === requested)
             : (bases.items.find((base) => base.status === "existing") ?? bases.items[0]);
-      if (requested && !selected && url.searchParams.get("view") !== "shares") throw new Error(t().missingDescription);
+      if (requested && !selected) throw new Error(t().missingDescription);
       const view = url.searchParams.get("view");
       const file = url.searchParams.get("file");
       let directory: WorkspaceSnapshot["directory"] = null;
-      let shares: WorkspaceSnapshot["shares"];
       let editor: WorkspaceSnapshot["editor"];
       let marks: WorkspaceSnapshot["marks"];
       let moved: MovedSnapshot | null = null;
-      if (view === "shares") {
-        const response = await apiClient.shares.$get({ query: {} }, { init: { signal } });
-        if (!response.ok) throw await apiError(response);
-        shares = await response.json();
-      } else if (view === "recent" || view === "favorites") {
+      if (view === "recent" || view === "favorites") {
         const response =
           view === "recent"
             ? await apiClient.recent.$get({}, { init: { signal } })
@@ -202,7 +197,6 @@ export default function Workspace(props: {
         selectedId: selected?.id ?? null,
         directory,
         errorCode: null,
-        shares,
         editor,
         marks,
         moved,
@@ -230,12 +224,12 @@ export default function Workspace(props: {
   // Uploads belong to the workspace, not to a folder view: navigating or opening the editor keeps them running.
   const uploads = createFilesUploads();
   const [preserveSelection, setPreserveSelection] = createSignal(false);
-  let refreshBrowserBranches: ((signal: AbortSignal) => Promise<void>) | null = null;
   let activePoll: AbortController | undefined;
   createEffect(() => {
     if (workspace.pending()) activePoll?.abort();
   });
   // Every load returns fresh base objects; the sidebar tree only re-renders when a base really changed.
+  const heading = useStartMessages();
   const bases = createMemo<WorkspaceSnapshot["bases"]["items"]>((previous = []) => {
     const next = snapshot().bases.items.map((base) => {
       const known = previous.find((item) => item.id === base.id);
@@ -267,7 +261,7 @@ export default function Workspace(props: {
     const target = activityUrl(filters);
     setActivitySource(target);
     workspace.rememberSource(target);
-    commitHistory(target, { scroll: "manual" });
+    commitHistory(target, { replace: true, scroll: "manual" });
   };
   // People to filter by are the actors this person has seen in Activity; the reader has no directory of them.
   const [people, setPeople] = createSignal<Record<string, string>>({});
@@ -344,32 +338,51 @@ export default function Workspace(props: {
     setCursorNotice(true);
     await workspace.navigate(first, () => commitHistory(first, { replace: true, scroll: "manual" }));
   };
+  /** Asks before a change in place closes the open document; a page swap, Back and Forward ask by themselves. */
   let editorGuard: (() => Promise<boolean>) | null = null;
   const onNavigate = async (event: LinkNavigateEvent) => {
     workspace.cancelNavigationActions();
-    if (editorGuard && !(await editorGuard())) return;
-    setCursorNotice(false);
     // "Zuletzt" (the start) is a page of @k2b/ui v2 of its own; this workspace never draws it in place.
     if (event.url.pathname !== "/app/filesv2" || leavesWorkspace(event.url.searchParams)) {
-      event.fallback();
-      return;
+      return swapPage(event.href, { replace: event.replace });
     }
+    if (editorGuard && !(await editorGuard())) return;
+    if (event.signal.aborted) return;
+    setCursorNotice(false);
     const target = `${event.url.pathname}${event.url.search}`;
-    await workspace.navigate(target, () => {
-      if (target === `${window.location.pathname}${window.location.search}` || event.replace)
-        event.replaceWith(target, { scroll: "manual" });
-      else event.push(target, { scroll: "manual" });
-    });
-    await resetCursor(target);
+    await workspace.navigate(
+      target,
+      () => {
+        if (target === `${window.location.pathname}${window.location.search}` || event.replace)
+          event.replaceWith(target, { scroll: "manual" });
+        else event.push(target, { scroll: "manual" });
+      },
+      undefined,
+      event.signal,
+    );
+    if (!event.signal.aborted) await resetCursor(target);
   };
   const go = async (target: string, replace = false, signal?: AbortSignal) => {
     if (!signal) workspace.cancelNavigationActions();
+    if (leavesWorkspace(new URL(target, window.location.origin).searchParams)) return void swapPage(target, { replace });
     if (editorGuard && !(await editorGuard())) return;
     if (signal?.aborted) return;
-    if (leavesWorkspace(new URL(target, window.location.origin).searchParams)) return void window.location.assign(target);
     setCursorNotice(false);
-    await workspace.navigate(target, () => commitHistory(target, { replace, scroll: "manual" }));
-    await resetCursor(target);
+    const intent = target === workspace.committedSource() ? undefined : beginNavigation();
+    try {
+      await workspace.navigate(
+        target,
+        () => {
+          intent?.finish();
+          commitHistory(target, { replace, scroll: "manual" });
+        },
+        undefined,
+        intent?.signal,
+      );
+      if (!intent?.signal.aborted) await resetCursor(target);
+    } finally {
+      intent?.finish();
+    }
   };
   const currentBrowse = () =>
     browseOptions(new URL(snapshot().source, "https://files.invalid").searchParams, preference(snapshot().selectedId ?? ""));
@@ -406,7 +419,6 @@ export default function Workspace(props: {
         label: b().shares,
         icon: "ti ti-world-share",
         href: viewUrl(snapshot().selectedId, "shares"),
-        active: currentView() === "shares",
         navigation: "enhanced" as const,
       },
       ...snapshot().bases.items.map((base) => ({
@@ -423,25 +435,26 @@ export default function Workspace(props: {
   });
   onMount(() =>
     onCleanup(
-      listenPopState(async ({ url }) => {
+      listenPopState(async ({ url, beginNavigation: beginTraversal, deferScrollRestore }) => {
         workspace.cancelNavigationActions();
         if (url.pathname !== "/app/filesv2") return;
         const target = `${url.pathname}${url.search}`;
         // Back to "Zuletzt": the page of its own loads again.
-        if (leavesWorkspace(url.searchParams)) return void window.location.assign(target);
+        if (leavesWorkspace(url.searchParams)) return void swapPage(target, { replace: true });
         if (target === workspace.committedSource() && !workspace.pending()) return;
         const previous = workspace.committedSource();
-        if (editorGuard && !(await editorGuard())) {
+        const intent = beginTraversal();
+        const restore = deferScrollRestore();
+        const rollback = () => {
+          intent.finish();
           commitHistory(previous, { replace: true, scroll: "manual", viewTransition: false });
-          return;
+        };
+        try {
+          await workspace.navigate(target, restore, rollback, intent.signal);
+          if (!intent.signal.aborted) await resetCursor(target);
+        } finally {
+          intent.finish();
         }
-        void workspace
-          .navigate(
-            target,
-            () => {},
-            () => commitHistory(previous, { replace: true, scroll: "manual", viewTransition: false }),
-          )
-          .then(() => resetCursor(target));
       }),
     ),
   );
@@ -566,7 +579,7 @@ export default function Workspace(props: {
     ),
   );
   onMount(() => ensureLoaded(expanded()));
-  // Poll the current page and the branches actually visible in either tree. A root's mtime says nothing about deeper files.
+  // Poll the current page and the branches visible in the sidebar. A root's mtime says nothing about deeper files.
   onMount(() => {
     let polling = false;
     const timer = setInterval(async () => {
@@ -639,7 +652,6 @@ export default function Workspace(props: {
           if (base?.status === "existing") await loadFolders(baseId, path, true, undefined, request.signal);
         }
         if (request.signal.aborted || workspace.pending() || snapshot().directory !== directory) return;
-        await refreshBrowserBranches?.(request.signal);
         if (unchanged || request.signal.aborted || workspace.pending() || snapshot().directory !== directory) return;
         setPreserveSelection(true);
         polledDirectory = { source: workspace.committedSource(), value: page };
@@ -726,11 +738,6 @@ export default function Workspace(props: {
   const after = () => new URL(snapshot().source, "https://files.invalid").searchParams.get("after") ?? undefined;
   const problem = () => workspace.failure()?.message ?? snapshot().errorCode;
   const retryHref = () => workspace.failure()?.source ?? snapshot().source;
-  const retry = () => (
-    <ButtonLink size="sm" variant="secondary" href={retryHref()} navigation="enhanced" onNavigate={onNavigate}>
-      {t().refresh}
-    </ButtonLink>
-  );
   const centered = (content: () => ReturnType<typeof Placeholder>) => (
     <div class="flex min-h-0 flex-1 items-center justify-center">{content()}</div>
   );
@@ -781,8 +788,9 @@ export default function Workspace(props: {
                     state="error"
                     variant="panel"
                     title={b().editorFailed}
-                    description={workspace.failure()?.message ?? <IssueMessage code={snapshot().errorCode} />}
-                    action={retry()}
+                    description={workspace.failure()?.message ?? issueMessage(snapshot().errorCode, t)}
+                    inlineAction={{ href: retryHref(), replace: true, label: t().refresh, onNavigate }}
+                    illustration={<Illustration name="error" />}
                   />
                 ))}
               </Show>
@@ -793,6 +801,7 @@ export default function Workspace(props: {
             launch.kind === "markdown" ? (
               <MarkdownDocument
                 launch={launch}
+                leaves={(url) => `${url.pathname}${url.search}` !== workspace.committedSource()}
                 onGuard={(guard) => {
                   editorGuard = guard;
                 }}
@@ -817,6 +826,9 @@ export default function Workspace(props: {
           <WorkspaceNavigationProvider label={t().files} navigation={navigation} />
           <AppWorkspace.Sidebar label={t().storage} collapsible defaultSize={248}>
             <AppWorkspace.SidebarDesktop>
+              <div class="k2-ui filesv2-nav-heading">
+                <FilesNavTitle bases={bases()} onNavigate={onNavigate} />
+              </div>
               <AppWorkspace.SidebarBody scrollPreserveKey="filesv2-storage">
                 {/* Places across all storage first, as approved: overview, recent, favorites, links and activity. */}
                 <AppWorkspace.SidebarSection>
@@ -837,22 +849,9 @@ export default function Workspace(props: {
                     <AppWorkspace.SidebarItemIcon icon="ti ti-history" />
                     <AppWorkspace.SidebarItemLabel>{b().activity}</AppWorkspace.SidebarItemLabel>
                   </AppWorkspace.SidebarItem>
-                  <AppWorkspace.SidebarItem
-                    href={viewUrl(snapshot().selectedId, "shares")}
-                    navigation="enhanced"
-                    onNavigate={onNavigate}
-                    active={currentView() === "shares"}
-                  >
+                  <AppWorkspace.SidebarItem href={viewUrl(snapshot().selectedId, "shares")} navigation="enhanced" onNavigate={onNavigate}>
                     <AppWorkspace.SidebarItemIcon icon="ti ti-world-share" />
                     <AppWorkspace.SidebarItemLabel>{b().shares}</AppWorkspace.SidebarItemLabel>
-                    <Show when={snapshot().shares} keyed>
-                      {(page) => (
-                        <AppWorkspace.SidebarItemMeta>
-                          {page.items.length}
-                          {page.next ? "+" : ""}
-                        </AppWorkspace.SidebarItemMeta>
-                      )}
-                    </Show>
                   </AppWorkspace.SidebarItem>
                 </AppWorkspace.SidebarSection>
                 <AppWorkspace.SidebarSection title={t().storage}>
@@ -878,8 +877,7 @@ export default function Workspace(props: {
                           icon={base.kind === "users" ? "ti ti-home" : "ti ti-users"}
                           href={filesUrl(base.id)}
                           navigation="enhanced"
-                          meta={base.kind === "users" ? <span class="text-xs text-dimmed">{base.name}</span> : undefined}
-                          title={`${base.kind === "users" ? `${baseLabel(base, b(), locale())} · ${base.name}` : baseLabel(base, b(), locale())} (${t()[base.area]})`}
+                          title={`${baseLabel(base, b(), locale())} (${t()[base.area]})`}
                           onNavigate={(event) => withSpinner(treeId(base.id, ""), () => onNavigate(event))}
                           actions={
                             // A storage's own history: everyone's changes there. Activity in the sidebar is "Me".
@@ -917,14 +915,8 @@ export default function Workspace(props: {
                 </AppWorkspace.SidebarSection>
               </AppWorkspace.SidebarBody>
               <AppWorkspace.SidebarFooter>
-                <AppWorkspace.SidebarItem
-                  icon="ti ti-search"
-                  title={b().globalSearch}
-                  onClick={() =>
-                    openGlobalSearch({ query: "", scope: { appId: "filesv2", tag: "file", label: t().files, icon: "ti ti-folders" } })
-                  }
-                >
-                  {b().sidebarSearch}
+                <AppWorkspace.SidebarItem href="/app/filesv2?view=trash" icon="ti ti-trash" active={currentView() === "trash"}>
+                  {heading().trash}
                 </AppWorkspace.SidebarItem>
               </AppWorkspace.SidebarFooter>
             </AppWorkspace.SidebarDesktop>
@@ -968,206 +960,209 @@ export default function Workspace(props: {
                 }
               >
                 <Show
-                  when={currentView() !== "shares"}
+                  when={!(currentView() === "trash" && selected()?.status === "existing")}
                   fallback={
-                    <SharesOverview
-                      shares={snapshot().shares ?? { items: [], next: null }}
-                      baseId={snapshot().selectedId}
+                    <TrashView
+                      base={selected()!}
                       onNavigate={onNavigate}
+                      onRestored={(path) => void go(filesUrl(selected()!.id, path.split("/").slice(0, -1).join("/"), null, path))}
                     />
                   }
                 >
                   <Show
-                    when={!(currentView() === "trash" && selected()?.status === "existing")}
+                    when={!overview() || !!problem()}
                     fallback={
-                      <TrashView
-                        base={selected()!}
+                      <StorageOverview
+                        bases={snapshot().bases.items}
+                        issues={snapshot().bases.issues}
+                        favorites={snapshot().favoritesPreview}
+                        env={historyEnv()}
                         onNavigate={onNavigate}
-                        onRestored={(path) => void go(filesUrl(selected()!.id, path.split("/").slice(0, -1).join("/"), null, path))}
                       />
                     }
                   >
                     <Show
-                      when={!overview() || !!problem()}
+                      when={snapshot().directory}
                       fallback={
-                        <StorageOverview
-                          bases={snapshot().bases.items}
-                          issues={snapshot().bases.issues}
-                          favorites={snapshot().favoritesPreview}
-                          env={historyEnv()}
-                          onNavigate={onNavigate}
-                        />
-                      }
-                    >
-                      <Show
-                        when={snapshot().directory}
-                        fallback={
-                          <AppWorkspace.Main class="flex min-h-0 flex-col gap-3 p-[var(--ui-space-shell)]" aria-busy={workspace.pending()}>
+                        <AppWorkspace.Main class="flex min-h-0 flex-col gap-3 p-[var(--ui-space-shell)]" aria-busy={workspace.pending()}>
+                          <Show
+                            when={!workspace.pending()}
+                            fallback={centered(() => <Placeholder state="loading" variant="panel" description={t().loadingFiles} />)}
+                          >
                             <Show
-                              when={!workspace.pending()}
-                              fallback={centered(() => <Placeholder state="loading" variant="panel" description={t().loadingFiles} />)}
+                              when={!problem()}
+                              fallback={centered(() => (
+                                <Placeholder
+                                  state="error"
+                                  variant="panel"
+                                  title={t().loadFailed}
+                                  description={workspace.failure()?.message ?? issueMessage(snapshot().errorCode, t)}
+                                  inlineAction={{ href: retryHref(), replace: true, label: t().refresh, onNavigate }}
+                                  illustration={<Illustration name="error" />}
+                                />
+                              ))}
                             >
                               <Show
-                                when={!problem()}
-                                fallback={centered(() => (
-                                  <Placeholder
-                                    state="error"
-                                    variant="panel"
-                                    title={t().loadFailed}
-                                    description={workspace.failure()?.message ?? <IssueMessage code={snapshot().errorCode} />}
-                                    action={retry()}
-                                  />
-                                ))}
+                                when={snapshot().moved}
+                                keyed
+                                fallback={
+                                  <Show
+                                    when={selected()}
+                                    fallback={centered(() => (
+                                      <Placeholder
+                                        variant="panel"
+                                        title={t().noStorage}
+                                        description={
+                                          <div class="flex flex-col gap-2">
+                                            <p>{t().noStorageDescription}</p>
+                                            <For each={snapshot().bases.issues}>
+                                              {(issue) => (
+                                                <p>
+                                                  <strong>{t()[issue.area]}: </strong>
+                                                  {issueMessage(issue.code, t)}
+                                                </p>
+                                              )}
+                                            </For>
+                                          </div>
+                                        }
+                                        action={
+                                          <ButtonLink
+                                            size="sm"
+                                            variant="text"
+                                            href={retryHref()}
+                                            replace
+                                            navigation="enhanced"
+                                            onNavigate={onNavigate}
+                                          >
+                                            {t().refresh}
+                                          </ButtonLink>
+                                        }
+                                        illustration={<Illustration name="folder" />}
+                                      />
+                                    ))}
+                                  >
+                                    {(base) => (
+                                      <Show
+                                        when={base().status === "existing"}
+                                        fallback={centered(() => (
+                                          <Placeholder
+                                            variant="panel"
+                                            state={base().status === "conflict" || base().status === "unknown" ? "error" : "empty"}
+                                            title={t()[base().status]}
+                                            description={issueMessage(base().reason ?? base().status, t)}
+                                            inlineAction={{ href: retryHref(), replace: true, label: t().refresh, onNavigate }}
+                                            illustration={<Illustration name={base().status === "missing" ? "missing" : "error"} />}
+                                          />
+                                        ))}
+                                      >
+                                        <For each={snapshot().bases.issues}>
+                                          {(issue) => (
+                                            <InlineGuidance tone="info">
+                                              <strong>{t()[issue.area]}: </strong>
+                                              {issueMessage(issue.code, t)}
+                                            </InlineGuidance>
+                                          )}
+                                        </For>
+                                      </Show>
+                                    )}
+                                  </Show>
+                                }
                               >
-                                <Show
-                                  when={snapshot().moved}
-                                  keyed
-                                  fallback={
-                                    <Show
-                                      when={selected()}
-                                      fallback={centered(() => (
-                                        <Placeholder
-                                          variant="panel"
-                                          icon="ti ti-folder-off"
-                                          title={t().noStorage}
-                                          description={
-                                            <div class="flex flex-col gap-2">
-                                              <p>{t().noStorageDescription}</p>
-                                              <For each={snapshot().bases.issues}>
-                                                {(issue) => (
-                                                  <p>
-                                                    <strong>{t()[issue.area]}: </strong>
-                                                    <IssueMessage code={issue.code} />
-                                                  </p>
-                                                )}
-                                              </For>
-                                            </div>
-                                          }
-                                          action={retry()}
-                                        />
-                                      ))}
-                                    >
-                                      {(base) => (
-                                        <Show
-                                          when={base().status === "existing"}
-                                          fallback={centered(() => (
-                                            <Placeholder
-                                              variant="panel"
-                                              state={base().status === "conflict" || base().status === "unknown" ? "error" : "empty"}
-                                              icon="ti ti-folder-off"
-                                              title={t()[base().status]}
-                                              description={<IssueMessage code={base().reason ?? base().status} />}
-                                              action={retry()}
-                                            />
-                                          ))}
-                                        >
-                                          <For each={snapshot().bases.issues}>
-                                            {(issue) => (
-                                              <InlineGuidance tone="info">
-                                                <strong>{t()[issue.area]}: </strong>
-                                                <IssueMessage code={issue.code} />
-                                              </InlineGuidance>
-                                            )}
-                                          </For>
-                                        </Show>
-                                      )}
-                                    </Show>
-                                  }
-                                >
-                                  {(moved) => <MovedHere moved={moved} />}
-                                </Show>
+                                {(moved) => <MovedHere moved={moved} />}
                               </Show>
                             </Show>
-                          </AppWorkspace.Main>
-                        }
-                      >
-                        {(directory) => (
-                          <Browser
-                            directory={directory()}
-                            bases={snapshot().bases.items}
-                            after={after()}
-                            source={snapshot().source}
-                            onLoadMore={async () => {
-                              const url = new URL(workspace.committedSource(), window.location.origin);
-                              url.searchParams.set("pages", String((snapshot().directory?.loadedPages ?? 1) + 1));
-                              setPreserveSelection(true);
-                              try {
-                                await go(`${url.pathname}${url.search}`, true);
-                              } finally {
-                                setPreserveSelection(false);
-                              }
-                              if (workspace.failure()) throw new Error(workspace.failure()!.message);
-                            }}
-                            detail={snapshot().detail}
-                            preferences={props.preferences}
-                            issues={snapshot().bases.issues}
-                            onSelectionSource={(source) => {
-                              workspace.rememberSource(source);
-                              setContextSource(source);
-                            }}
-                            onBranchRefreshReady={(refresh) => {
-                              refreshBrowserBranches = refresh;
-                            }}
-                            pending={workspace.pending()}
-                            preserveSelection={preserveSelection()}
-                            error={workspace.failure()?.message}
-                            notice={cursorNotice() ? b().cursorReset : undefined}
-                            onRetry={() => void go(retryHref(), true)}
-                            onOpenDirectory={(path) =>
-                              goTree(
-                                treeId(directory().base.id, path),
-                                filesUrl(directory().base.id, path, null, null, null, currentBrowse()),
-                              )
+                          </Show>
+                        </AppWorkspace.Main>
+                      }
+                    >
+                      {(directory) => (
+                        <Browser
+                          directory={directory()}
+                          bases={snapshot().bases.items}
+                          after={after()}
+                          source={snapshot().source}
+                          onLoadMore={async () => {
+                            const url = new URL(workspace.committedSource(), window.location.origin);
+                            url.searchParams.set("pages", String((snapshot().directory?.loadedPages ?? 1) + 1));
+                            setPreserveSelection(true);
+                            try {
+                              await go(`${url.pathname}${url.search}`, true);
+                            } finally {
+                              setPreserveSelection(false);
                             }
-                            onOpenOverview={hasOverview() ? () => void go(filesUrl()) : undefined}
-                            onOpenTrash={() => void go(viewUrl(directory().base.id, "trash"))}
-                            pendingSearch={pendingSearch()}
-                            onSearch={(search) => go(filesUrl(directory().base.id, directory().path, null, null, search, currentBrowse()))}
-                            onSearchHistory={(query) => void go(activityUrl({ q: query }))}
-                            history={{
-                              env: historyEnv(),
-                              initial: snapshot().history,
-                              actions: { onOpen: openHistoryTarget, onRecheck: activityActions.onRecheck },
-                              activityHref: (baseId, path, scope) =>
-                                activityUrl({ baseId, path, ...(scope === "folder" ? { scope } : {}) }),
-                            }}
-                            onBrowseChange={(options) =>
-                              void go(filesUrl(directory().base.id, directory().path, null, null, null, options))
-                            }
-                            onChanged={(selectPath) => {
-                              // Refresh every loaded tree level in place; lists are swapped only when fresh data arrives.
-                              ensureLoaded(Object.keys(folders()), true);
-                              return go(
-                                filesUrl(directory().base.id, directory().path, null, selectPath ?? null, currentSearch(), currentBrowse()),
-                                true,
-                              );
-                            }}
-                            onShare={(paths) =>
-                              void openShareDialog({
-                                baseId: directory().base.id,
-                                kind: "download",
-                                paths,
-                                defaultTitle:
-                                  paths.length === 1
-                                    ? paths[0]!.split("/").at(-1)!
-                                    : `${directory().path.split("/").at(-1) || baseLabel(directory().base, b(), locale())} (${paths.length})`,
-                              })
-                            }
-                            onShareInbox={(folder) =>
-                              void openShareDialog({
-                                baseId: directory().base.id,
-                                kind: "inbox",
-                                folder,
-                                defaultTitle: folder.split("/").at(-1) || baseLabel(directory().base, b(), locale()),
-                              })
-                            }
-                            editor={snapshot().bases.editor}
-                            onEdit={(entry) => void go(editorUrl(directory().base.id, entry.path))}
-                            onNavigate={onNavigate}
-                            uploads={uploads}
-                          />
-                        )}
-                      </Show>
+                            if (workspace.failure()) throw new Error(workspace.failure()!.message);
+                          }}
+                          detail={snapshot().detail}
+                          preferences={props.preferences}
+                          issues={snapshot().bases.issues}
+                          onSelectionSource={(source) => {
+                            workspace.rememberSource(source);
+                            setContextSource(source);
+                          }}
+                          pending={workspace.pending()}
+                          preserveSelection={preserveSelection()}
+                          error={workspace.failure()?.message}
+                          notice={cursorNotice() ? b().cursorReset : undefined}
+                          onRetry={() => void go(retryHref(), true)}
+                          onOpenDirectory={(path) =>
+                            goTree(
+                              treeId(directory().base.id, path),
+                              filesUrl(directory().base.id, path, null, null, null, currentBrowse()),
+                            )
+                          }
+                          onOpenOverview={hasOverview() ? () => void go(filesUrl()) : undefined}
+                          onOpenTrash={() => void go(viewUrl(directory().base.id, "trash"))}
+                          pendingSearch={pendingSearch()}
+                          onSearch={(search) =>
+                            go(filesUrl(directory().base.id, directory().path, null, null, search, currentBrowse()), true)
+                          }
+                          onSearchHistory={(query) => void go(activityUrl({ q: query }))}
+                          history={{
+                            env: historyEnv(),
+                            initial: snapshot().history,
+                            actions: { onOpen: openHistoryTarget, onRecheck: activityActions.onRecheck },
+                            activityHref: (baseId, path, scope) => activityUrl({ baseId, path, ...(scope === "folder" ? { scope } : {}) }),
+                          }}
+                          onBrowseChange={(options) =>
+                            void go(filesUrl(directory().base.id, directory().path, null, null, null, options), true)
+                          }
+                          onChanged={(selectPath) => {
+                            // Refresh every loaded tree level in place; lists are swapped only when fresh data arrives.
+                            ensureLoaded(Object.keys(folders()), true);
+                            // An in-place change keeps the selected file, its search and all loaded directory pages.
+                            const source = workspace.committedSource();
+                            if (selectPath && new URL(source, window.location.origin).searchParams.get("file") === selectPath)
+                              return go(source, true);
+                            return go(
+                              filesUrl(directory().base.id, directory().path, null, selectPath ?? null, currentSearch(), currentBrowse()),
+                              true,
+                            );
+                          }}
+                          onShare={(paths) =>
+                            void openShareDialog({
+                              baseId: directory().base.id,
+                              kind: "download",
+                              paths,
+                              defaultTitle:
+                                paths.length === 1
+                                  ? paths[0]!.split("/").at(-1)!
+                                  : `${directory().path.split("/").at(-1) || baseLabel(directory().base, b(), locale())} (${paths.length})`,
+                            })
+                          }
+                          onShareInbox={(folder) =>
+                            void openShareDialog({
+                              baseId: directory().base.id,
+                              kind: "inbox",
+                              folder,
+                              defaultTitle: folder.split("/").at(-1) || baseLabel(directory().base, b(), locale()),
+                            })
+                          }
+                          editor={snapshot().bases.editor}
+                          onEdit={(entry) => void go(editorUrl(directory().base.id, entry.path))}
+                          onNavigate={onNavigate}
+                          uploads={uploads}
+                        />
+                      )}
                     </Show>
                   </Show>
                 </Show>

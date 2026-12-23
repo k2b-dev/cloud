@@ -35,6 +35,7 @@ import { migrate as migrateAuth } from "../migrate/core/auth";
 import { migrate as migrateCode } from "../migrate/core/code";
 import { migrate as migrateActivation } from "../migrate/core/code-activation";
 import { migrate as migrateJobs } from "../migrate/core/code-jobs";
+import { migrate as migratePageReports } from "../migrate/core/code-page-reports";
 import { migrate as migratePolicy } from "../migrate/core/code-policy";
 import { migrate as migrateScheduling } from "../migrate/core/code-scheduling";
 import { migrate as migrateVersions } from "../migrate/core/code-versions";
@@ -231,6 +232,7 @@ databaseSuite()("C8 immutable versions, comparisons and platform decisions", () 
     await migrateScheduling();
     await migrateActivation();
     await migrateJobs();
+    await migratePageReports();
     // C5's population lock conflicts with VACUUM/ANALYZE. Keep automatic maintenance
     // out of this private fixture; test conflicts explicitly below.
     await sql`ALTER TABLE auth.users SET (autovacuum_enabled=false)`;

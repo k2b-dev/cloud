@@ -1,6 +1,7 @@
-import type { ActivityEntry } from "@k2b/ui";
+import { type DateContext, dates } from "@k2b/stdlib";
 import type { MailActivityEvent } from "../../service/collaboration";
 import { mailConversationUiMessages } from "./mail-conversation-ui-messages";
+import { mailEventDay } from "./mail-events-presentation";
 
 type CollaborationSnapshot = {
   assigneeUserIds?: unknown;
@@ -107,11 +108,12 @@ export const mailActivityIcon = (event: MailActivityEvent): string => {
 export const mailActivityActorLabel = (event: MailActivityEvent): string => event.actor.displayName;
 
 /** One row of the activity timeline: the sentence, its icon, and who did it; the timeline bundles repeats of a day. */
-export const mailActivityEntry = (event: MailActivityEvent, locale = "en"): ActivityEntry => {
+export const mailActivityEntry = (event: MailActivityEvent, locale = "en") => {
   const t = mailConversationUiMessages.resolve([locale]).t;
   const label = mailActivityLabel(event, locale);
   const failed = event.outcome === "failed";
   return {
+    id: event.id,
     at: event.createdAt,
     icon: `ti ${failed ? "ti-alert-circle" : mailActivityIcon(event)}`,
     tone: failed ? "danger" : "neutral",
@@ -134,6 +136,26 @@ export const mailActivityEntry = (event: MailActivityEvent, locale = "en"): Acti
           ? `/api/accounts/users/${encodeURIComponent(event.actor.id)}/avatar?rev=${encodeURIComponent(event.actor.avatarHash)}`
           : undefined,
     },
-    bundle: { key: `${event.actor.kind}:${event.actor.id ?? ""}:${label}`, text: (count) => t.activityRepeated({ label, count }) },
+    bundle: {
+      key: JSON.stringify([event.actor.kind, event.actor.id ?? event.actor.displayName, event.outcome, label]),
+      text: (count: number) => t.activityRepeated({ label, count }),
+    },
   };
 };
+
+/** Keep the most recent instant outside a group. Only adjacent repeats on one local calendar day belong together. */
+export function conversationActivityDays(events: readonly MailActivityEvent[], locale: string, dateConfig: DateContext, now: Date) {
+  type Row = ReturnType<typeof mailActivityEntry> & { times: { id: string; at: string; time: string }[] };
+  const days = new Map<string, Row[]>();
+  for (const event of events.toSorted((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))) {
+    const entry = mailActivityEntry(event, locale);
+    const day = mailEventDay(entry.at, { locale, dateConfig, now });
+    const rows = days.get(day) ?? [];
+    const previous = rows.at(-1);
+    const instant = { id: event.id, at: event.createdAt, time: dates.formatTime(event.createdAt, dateConfig) };
+    if (previous?.bundle.key === entry.bundle.key) previous.times.push(instant);
+    else rows.push({ ...entry, times: [instant] });
+    days.set(day, rows);
+  }
+  return [...days];
+}

@@ -88,7 +88,7 @@ type Islands = { selector: string; as: "wrap" | "empty" | "remove" };
 const page = async (css: string, html: string, width: number, islands?: Islands) => {
   const opened = await browser.newPage({ viewport: { width, height: 900 } });
   await opened.setContent(
-    `<!doctype html><html lang="de"><head><style>${islandStyle}</style><style>${css}</style><style>${testCss}</style></head>` +
+    `<!doctype html><html lang="en-GB"><head><style>${islandStyle}</style><style>${css}</style><style>${testCss}</style></head>` +
       `<body class="k2-ui"><div class="frame">${html}</div></body></html>`,
   );
   if (islands)
@@ -258,6 +258,38 @@ test("groups, fields and cells keep their spacing beside empty islands, and cont
         }
       }
 }, 90_000);
+
+test("the initial tabular search hides only the adjacent bar in the workspace head across islands", async () => {
+  const bar = '<div class="k2-bar"></div>';
+  const canvas = '<div class="k2-canvas"></div>';
+  const head = (content: string) => `<div class="k2-slot" data-slot="head">${content}</div>`;
+  const gap = "<solid-island></solid-island>".repeat(3);
+  const html =
+    '<div class="k2-ws-main">' +
+    head(bar + gap + `<solid-client>${canvas}</solid-client>`) +
+    '<div class="k2-split"><section class="k2-pane" data-tabular-first data-tabular>' +
+    head(bar + canvas) +
+    "</section></div></div>";
+  const opened = await page(shipped, html, 1440);
+  try {
+    const hidden = () =>
+      opened.locator(".k2-bar, .k2-canvas").evaluateAll((nodes) => nodes.map((node) => getComputedStyle(node).display === "none"));
+    expect(await hidden()).toEqual([true, false, false, false]);
+    await opened
+      .locator("solid-island")
+      .first()
+      .evaluate((node) => node.append(document.createElement("span")));
+    expect(await hidden()).toEqual([false, false, false, false]);
+    await opened
+      .locator("solid-island")
+      .first()
+      .evaluate((node) => node.replaceChildren());
+    await opened.locator(".k2-pane").evaluate((node) => node.removeAttribute("data-tabular"));
+    expect(await hidden()).toEqual([false, true, false, false]);
+  } finally {
+    await opened.close();
+  }
+});
 
 describe("a small island inside a v2 container keeps the container's layout", () => {
   test("there are recipes", () => {

@@ -1,15 +1,18 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { Page, WebSocketRoute } from "playwright";
+import { publishedDetails } from "../../../../../../scripts/fixtures/panel-references";
 import { browserName, launchHookMs, settled } from "../../../../../ui/test/browser";
 import type { GridsBase } from "../../../engine/base";
 import { applySchema } from "../../../engine/schema-change";
+import { activeTableIdentity } from "../../../engine/table-lifetimes";
 import { fileOfRecord } from "../../../v2/files";
-import { memoryClaims, serveWerkstatt, werkstattEngine } from "../_fixtures/werkstatt-engine";
+import { BASE, memoryClaims, serveWerkstatt, werkstattEngine } from "../_fixtures/werkstatt-engine";
 import { belowTable } from "../titles";
 import {
   axeViolations,
   buildV2Browser,
   expectClean,
+  expectResizableColumn,
   openV2,
   phone,
   shoot,
@@ -44,6 +47,16 @@ const open = (address: string, view = wide, engine = werkstatt.engine, calls?: C
   openV2(view, address, (tab) => serveWerkstatt(tab, engine, calls));
 
 describe("Datensatz", () => {
+  test("the context column has a full-height draggable separator", async () => {
+    const { context, tab, errors } = await open(mia());
+    try {
+      await expectResizableColumn(tab, ".gv-dside");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
   test("on the phone the bar names the table as the record's way up; on a wide screen nothing of it shows", async () => {
     // the record page's own title array (record/page.tsx), from the helper it uses
     const shell = { title: belowTable("werkstatt", { id: "rechnungen", name: "Rechnungen" }, "Mia Lindqvist · Rechnungen") };
@@ -69,6 +82,119 @@ describe("Datensatz", () => {
       }
     }
   }, 60_000);
+
+  test("a blank note uses a full-width subtle field and saves line breaks and Markdown", async () => {
+    for (const view of [wide, phone]) {
+      const own = await werkstattEngine();
+      const calls: Calls = [];
+      const { context, tab, errors } = await open("/app/grids/werkstatt/notizen/1", view, own.engine, calls);
+      try {
+        const note = tab.getByRole("textbox", { name: "Notiz", exact: true });
+        expect(await note.getAttribute("placeholder")).toBe("–");
+        expect(await note.evaluate((field) => field.closest("[data-variant]")?.getAttribute("data-variant"))).toBe("subtle");
+        expect(await note.evaluate((field) => field.clientWidth / (field.closest("dd")?.clientWidth || 1))).toBeGreaterThan(0.7);
+        const box = tab.locator("dd").filter({ has: note });
+        const tools = box.getByRole("toolbar");
+        const height = () => box.evaluate((field) => field.getBoundingClientRect().height);
+        const blank = await height();
+        expect(blank).toBeLessThan(60);
+        await tab.locator('label[for="gv-f-notiz"]').click();
+        await tools.waitFor();
+        const expanded = await height();
+        expect(expanded).toBeGreaterThanOrEqual(160);
+        expect(expanded).toBeLessThanOrEqual(166);
+        expect(await tools.getByRole("button").count()).toBe(10);
+        expect(await tools.evaluate((bar) => bar.getBoundingClientRect().height)).toBe(view.touch ? 45 : 26);
+        await note.fill("Erste Zeile\nZweite Zeile");
+        await note.evaluate((element: HTMLTextAreaElement) => element.setSelectionRange(0, 5));
+        await tools.getByRole("button").first().click();
+        expect(await note.inputValue()).toBe("**Erste** Zeile\nZweite Zeile");
+        await note.press("Escape");
+        await tools.waitFor({ state: "hidden" });
+        await box.locator("strong", { hasText: "Erste" }).waitFor();
+        expect(await height()).toBeGreaterThan(blank);
+        expect(await height()).toBeLessThan(expanded);
+        await box.getByText("Erste", { exact: true }).click();
+        await tools.waitFor();
+        expect(await note.evaluate((input) => input === document.activeElement)).toBe(true);
+        await bar(tab).getByRole("button", { name: "Speichern" }).click();
+        await bar(tab).waitFor({ state: "hidden" });
+        expect(JSON.stringify(calls)).toContain("**Erste** Zeile\\nZweite Zeile");
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 60_000);
+
+  test("a long note scrolls inside its field, formats without fetching remote images and leaves the next control usable", async () => {
+    for (const view of [wide, phone, { ...phone, width: 320 }]) {
+      const { engine } = await werkstattEngine();
+      const { context, tab, errors } = await open("/app/grids/werkstatt/notizen/1", view, engine);
+      try {
+        const attempted: string[] = [];
+        await tab.route("https://external.invalid/**", async (route) => {
+          attempted.push(route.request().url());
+          await route.abort();
+        });
+        const note = tab.getByRole("textbox", { name: "Notiz", exact: true });
+        const box = tab.locator("dd").filter({ has: note });
+        const tools = box.getByRole("toolbar");
+        const short = "**Lampenschirme** auf Kratzer prüfen.";
+        const long = [
+          short,
+          ...Array.from({ length: 16 }, (_, index) => `- Absatz ${index}`),
+          "![Rand](https://external.invalid/scan.png)",
+        ].join("\n");
+        await tab.getByRole("textbox", { name: "Titel", exact: true }).press("Tab");
+        await tools.waitFor();
+        await note.fill(long);
+        await note.press("Escape");
+        const title = box.getByText("Lampenschirme", { exact: true });
+        await title.waitFor();
+        const reader = title.locator("../..");
+        const geometry = await reader.evaluate((node) => ({
+          height: node.clientHeight,
+          scroll: node.scrollHeight,
+          overflow: node.scrollWidth - node.clientWidth,
+          images: node.querySelectorAll("img").length,
+        }));
+        expect(geometry.height).toBe(158);
+        expect(geometry.scroll).toBeGreaterThan(geometry.height);
+        expect(geometry.overflow).toBeLessThanOrEqual(1);
+        expect(geometry.images).toBe(0);
+        expect(attempted).toEqual([]);
+        await reader.evaluate((node) => {
+          node.scrollTop = 0;
+        });
+        await shoot(tab, `note-read-${view.width}`);
+        if (view.touch) await title.tap();
+        else await title.click();
+        await tools.waitFor();
+        expect(await note.inputValue()).toBe(long);
+        const at = await note.evaluate((node: HTMLTextAreaElement) => node.selectionStart);
+        expect(at).toBeGreaterThan(1);
+        expect(at).toBeLessThan(short.length);
+        await note.fill(short);
+        await shoot(tab, `note-edit-${view.width}`);
+        const next = tab.getByRole("checkbox", { name: "Wichtig", exact: true });
+        if (view.touch) await next.tap();
+        else await next.click();
+        await tools.waitFor({ state: "hidden" });
+        expect(await next.isChecked()).toBe(true);
+        expect(await note.inputValue()).toBe(short);
+        expect(await box.evaluate((field) => field.clientHeight)).toBeLessThan(160);
+        expect(await tab.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+        await bar(tab).getByRole("button", { name: "Verwerfen" }).click();
+        await bar(tab).waitFor({ state: "hidden" });
+        expect(await note.inputValue()).toBe("");
+        expect(await next.isChecked()).toBe(false);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 90_000);
 
   test("a record finalised meanwhile refuses deletion with the reversal message", async () => {
     const own = await werkstattEngine();
@@ -355,7 +481,9 @@ describe("Datensatz", () => {
       expect(await desk.tab.locator(".gv-grid tbody tr").evaluateAll(heights)).toEqual([32, 32, 32, 32]);
       await cell(desk.tab, "Menge", 1).focus();
       await settled(desk.tab);
-      expect(await cell(desk.tab, "Menge", 1).evaluate((input) => getComputedStyle(input).borderRadius)).toBe("0px");
+      const value = cell(desk.tab, "Menge", 1).locator("..");
+      expect(await value.getAttribute("data-variant")).toBe("subtle");
+      expect(await value.evaluate((field) => getComputedStyle(field).borderRadius)).toBe("0px");
       expect(await desk.tab.locator(".gv-grid tbody tr").evaluateAll(heights)).toEqual([32, 32, 32, 32]);
       expect(desk.errors).toEqual([]);
     } finally {
@@ -440,6 +568,9 @@ describe("Datensatz", () => {
       }),
     );
     try {
+      const table = await activeTableIdentity(own.engine.store, "rechnungen");
+      const parent = { type: "grids.base-table", id: `${BASE}:${table}` };
+      expect(await tab.evaluate(publishedDetails)).toEqual([parent]);
       await tab.locator("#gv-f-datum").fill("01.12.2026");
       await tab.locator("#gv-f-datum").press("Tab");
       await tab.locator('[data-gv-field="kunde"] button').first().click();
@@ -448,10 +579,13 @@ describe("Datensatz", () => {
       holding = true;
       await bar(tab).getByRole("button", { name: "Speichern" }).click();
       await tab.locator("#gv-f-bestellnummer").fill("BN-77");
+      expect(await tab.evaluate(publishedDetails)).toEqual([parent]);
       holding = false;
       release();
       await tab.waitForURL(/\/rechnungen\/\d+$/);
       await bar(tab).getByText("1 Änderung").waitFor();
+      const id = new URL(tab.url()).pathname.split("/").at(-1);
+      expect(await tab.evaluate(publishedDetails)).toEqual([{ type: "grids.base-record", id: `${parent.id}:${id}` }, parent]);
       expect(await tab.locator("#gv-f-bestellnummer").inputValue()).toBe("BN-77");
       await bar(tab).getByRole("button", { name: "Speichern" }).click();
       await bar(tab).waitFor({ state: "detached" });
@@ -459,6 +593,7 @@ describe("Datensatz", () => {
       expect(calls[1]!.body).toEqual({ revision: 0, values: { bestellnummer: "BN-77" } });
       expect(errors).toEqual([]);
     } finally {
+      release();
       await context.close();
     }
   }, 60_000);
@@ -884,7 +1019,7 @@ describe("Datensatz", () => {
         await tab.getByText("Korrekturen gehen nur mit einem Storno.").waitFor();
         // the history shows the finalising at once, without a reload
         const history = tab.getByRole("complementary", { name: "Verlauf" });
-        await history.getByText("hat Rechnung finalisiert").waitFor();
+        await history.getByRole("listitem").filter({ hasText: "Rechnung finalisiert" }).waitFor();
         expect(await history.getByRole("listitem").filter({ visible: true }).count()).toBe(2);
         expect(await bar(tab).count()).toBe(0);
         const stored = await own.engine.get("rechnungen", own.ids.get("re-mia")!);
@@ -1019,12 +1154,38 @@ describe("Datensatz", () => {
     }
     for (const view of [wide, phone]) {
       const { context, tab, errors } = await open(mia(own.ids), view, own.engine);
+      const history = Promise.withResolvers<void>();
       try {
+        await tab.route(
+          /\/records\/[^/]+\/changes\?/,
+          async (route) => {
+            await history.promise;
+            await route.fallback();
+          },
+          { times: 1 },
+        );
         await tab.getByRole("button", { name: "56 insgesamt" }).click();
         const dialog = tab.getByRole("dialog", { name: "Verlauf" });
-        // the newest write first, the person in strong words as beside the record
-        await dialog.getByText("hat Datum und Bestellnummer geändert").first().waitFor();
+        const loading = dialog.locator('[data-k2-part="Loading"]').first();
+        await dialog.waitFor();
         await settled(tab);
+        expect(await loading.count()).toBe(1);
+        const marker = loading.locator("[data-timeline] .k2-row-lead .k2-skel").first();
+        expect(await marker.count()).toBe(1);
+        const reserved = await marker.boundingBox();
+        expect(reserved).toMatchObject({ width: 17, height: 17 });
+        history.resolve();
+        // The small list and the paged dialog use the same activity, including actor and timestamp.
+        await dialog.getByRole("listitem").filter({ hasText: "Datum und Bestellnummer geändert" }).first().waitFor();
+        await settled(tab);
+        const current = dialog.locator('[data-k2-part="Digest.Entry"][data-virtual-event]').first();
+        expect(await current.locator(".k2-row-lead > .k2-av").boundingBox()).toEqual(reserved);
+        expect(await current.locator("time").getAttribute("datetime")).toBe(new Date(moment).toISOString());
+        expect(await current.innerText()).not.toContain("account:");
+        if (view === wide) {
+          const recent = tab.locator(".gv-dside [data-k2-part='Digest.Entry']").first();
+          expect(await recent.textContent()).toBe(await current.textContent());
+        }
         await shoot(tab, `history-all-light-${view.name}`);
         // scrolled a little: the dialog's head draws its line over the rows that went beneath it
         await dialog.locator("[data-virtual-index]").last().scrollIntoViewIfNeeded();
@@ -1032,16 +1193,18 @@ describe("Datensatz", () => {
         await shoot(tab, `history-all-scrolled-light-${view.name}`);
         // the list loads on as it scrolls, down to the making; every write once
         const rows = dialog.locator("[data-virtual-index]");
-        for (let step = 0; step < 20 && !(await dialog.getByText("hat Rechnung angelegt").filter({ visible: true }).count()); step++) {
+        const creation = dialog.getByRole("listitem").filter({ hasText: "Rechnung angelegt", visible: true });
+        for (let step = 0; step < 20 && !(await creation.count()); step++) {
           await rows.last().scrollIntoViewIfNeeded();
           await settled(tab);
         }
         const last = dialog.locator('[aria-posinset="56"]');
-        await last.getByText("hat Rechnung angelegt").waitFor();
+        await last.filter({ hasText: "Rechnung angelegt" }).waitFor();
         expect(await last.getAttribute("aria-setsize")).toBe("56");
         expect(await dialog.getByRole("button", { name: "Weitere laden" }).count()).toBe(0);
         expect(errors).toEqual([]);
       } finally {
+        history.resolve();
         await context.close();
       }
     }

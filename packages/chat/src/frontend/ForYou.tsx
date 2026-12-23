@@ -1,4 +1,4 @@
-import type { LinkNavigateEvent } from "@k2b/ssr/nav";
+import { Link, type LinkNavigateEvent } from "@k2b/ssr/nav";
 import type { DateContext } from "@k2b/stdlib";
 import { Button, IconButtonLink, InlineGuidance, ScrollArea, Skeleton, useLocale } from "@k2b/ui";
 import { createEffect, createSignal, For, type JSX, on, onCleanup, Show } from "solid-js";
@@ -90,7 +90,7 @@ export default function ForYou(props: {
   dateConfig: DateContext;
   now: () => Date;
   /** Opens the item's thread at its message in place; a modified click opens the link as usual. */
-  onOpen: (item: ForYouItem) => Promise<void> | void;
+  onOpen: (item: ForYouItem, navigation: LinkNavigateEvent) => Promise<void> | void;
   onBack: (navigation: LinkNavigateEvent) => Promise<void>;
 }): JSX.Element {
   const locale = useLocale();
@@ -145,16 +145,11 @@ export default function ForYou(props: {
             <For each={items()}>
               {(item) => (
                 <li>
-                  <a
+                  <Link
                     class="chat-for-you__row"
                     data-unread={item.unread ? "" : undefined}
                     href={threadHref(item.conversation.id, item.thread.id, item.message.id, props.basePath)}
-                    onClick={(event) => {
-                      if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
-                        return;
-                      event.preventDefault();
-                      void props.onOpen(item);
-                    }}
+                    onNavigate={(navigation) => props.onOpen(item, navigation)}
                   >
                     <span class="chat-for-you__icon" aria-hidden="true">
                       <i class="ti ti-at" />
@@ -170,7 +165,7 @@ export default function ForYou(props: {
                         1
                       </span>
                     </span>
-                  </a>
+                  </Link>
                 </li>
               )}
             </For>

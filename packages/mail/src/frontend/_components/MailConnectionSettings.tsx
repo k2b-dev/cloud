@@ -2,15 +2,10 @@ import { mutation } from "@k2b/stdlib/solid";
 import {
   Button,
   CheckboxCard,
-  confirmDiscardIfDirty,
-  Dropdown,
-  dialogCore,
   NoticeCard,
   NumberInput,
   PanelDialog,
   Placeholder,
-  prompts,
-  Select,
   StatusBadge,
   type StatusTone,
   TextInput,
@@ -22,7 +17,8 @@ import { apiClient } from "../../api/client";
 import type { ProviderConnection, SenderIdentity } from "../../contracts";
 import type { DiscoveredMailConfiguration } from "../../service/onboarding-discovery";
 import { isProviderBusy, readApiError, readApiFailure } from "./api-response";
-import { connectionEditorDialogOptions, type ProviderSettingsProps } from "./mail-provider-settings-shared";
+import { ConnectionActions, MailSettingsSelect, useMailSettings } from "./MailSettingsControls";
+import type { ProviderSettingsProps } from "./mail-provider-settings-shared";
 import { deriveDefaultSenderSetupState } from "./mail-provider-setup";
 import { senderIdentityReasonCopy } from "./mail-sender-identity-status";
 import { mailSettingsMessages } from "./mail-settings-messages";
@@ -41,6 +37,7 @@ const connectionStatusTone = (status: ProviderConnection["status"]): StatusTone 
 };
 
 export function MailConnectionSettings(props: ProviderSettingsProps) {
+  const settings = useMailSettings();
   const locale = useLocale();
   const messages = createMemo(() => mailSettingsMessages.resolve([locale()]).t);
   const connectionStateLabel = (state: ProviderConnection["status"] | "pending" | "verifying" | "expiring" | "reconnect_required") => {
@@ -104,7 +101,7 @@ export function MailConnectionSettings(props: ProviderSettingsProps) {
   const editorDirty = () => editing() && editorValue() !== editorBaseline();
   const captureEditorBaseline = () => setEditorBaseline(editorValue());
   const closeEditor = async () => {
-    if (!(await confirmDiscardIfDirty(editorDirty))) return;
+    if (!(await settings.discard(editorDirty))) return;
     closeConnectionDialog?.();
     closeConnectionDialog = null;
     setEditing(false);
@@ -178,7 +175,7 @@ export function MailConnectionSettings(props: ProviderSettingsProps) {
       setDiscoverySource(candidate.source.replaceAll("_", " "));
       toast.success(messages().providerSettingsFound);
     },
-    onError: (error) => prompts.error(error.message),
+    onError: (error) => toast.error(error.message, { title: messages().connectedAccount }),
   });
 
   const canSubmit = createMemo(
@@ -289,22 +286,21 @@ export function MailConnectionSettings(props: ProviderSettingsProps) {
       setReplacingConnectionId(null);
       props.onWorkspaceChange();
       void props.onReload();
-      if (result.setupError) void prompts.error(result.setupError);
+      if (result.setupError) void toast.error(result.setupError, { title: messages().sender });
     },
     onError: (error) => {
       void props.onReload();
       // Busy is not a verification result: keep the dialog and its entries and offer the same request again.
       if (isProviderBusy(error)) setEditorBusy(true);
-      else prompts.error(error.message);
+      else toast.error(error.message, { title: messages().connectedAccount });
     },
   });
 
   const revoke = mutation.create<boolean, string>({
     mutation: async (connectionId, { abortSignal }) => {
-      const confirmed = await prompts.confirm(messages().removeProviderConnectionDescription, {
+      const confirmed = await settings.confirm(messages().removeProviderConnectionDescription, {
         title: messages().removeProviderConnection,
         confirmText: messages().removeConnection,
-        variant: "danger",
       });
       if (!confirmed || abortSignal.aborted) return false;
       const response = await apiClient.mailboxes[":mailboxId"].connections[":connectionId"].$delete(
@@ -321,7 +317,7 @@ export function MailConnectionSettings(props: ProviderSettingsProps) {
       props.onWorkspaceChange();
       await props.onReload();
     },
-    onError: (error) => prompts.error(error.message),
+    onError: (error) => toast.error(error.message, { title: messages().connectedAccount }),
   });
 
   const finishSetup = mutation.create<
@@ -333,9 +329,9 @@ export function MailConnectionSettings(props: ProviderSettingsProps) {
       if (!result.setupError) toast.success(result.senderCreated ? messages().providerAndIdentityConnected : messages().providerConnected);
       props.onWorkspaceChange();
       void props.onReload();
-      if (result.setupError) void prompts.error(result.setupError);
+      if (result.setupError) void toast.error(result.setupError, { title: messages().sender });
     },
-    onError: (error) => prompts.error(error.message),
+    onError: (error) => toast.error(error.message, { title: messages().connectedAccount }),
   });
 
   const setupSender = mutation.create<SenderIdentity, string>({
@@ -361,7 +357,7 @@ export function MailConnectionSettings(props: ProviderSettingsProps) {
     setEditorBusy(false);
     setEditing(true);
     try {
-      await dialogCore.open<void>((close) => {
+      await settings.detail<void>((close) => {
         closeConnectionDialog = () => close();
         return (
           <PanelDialog>
@@ -453,7 +449,7 @@ export function MailConnectionSettings(props: ProviderSettingsProps) {
                       min={1}
                       max={65_535}
                     />
-                    <Select
+                    <MailSettingsSelect
                       label="TLS"
                       value={imapTls}
                       onValueChange={(value) => setImapTls(value === "starttls" ? "starttls" : "implicit")}
@@ -481,7 +477,7 @@ export function MailConnectionSettings(props: ProviderSettingsProps) {
                       min={1}
                       max={65_535}
                     />
-                    <Select
+                    <MailSettingsSelect
                       label="TLS"
                       value={smtpTls}
                       onValueChange={(value) => setSmtpTls(value === "implicit" ? "implicit" : "starttls")}
@@ -543,7 +539,7 @@ export function MailConnectionSettings(props: ProviderSettingsProps) {
             </PanelDialog.Footer>
           </PanelDialog>
         );
-      }, connectionEditorDialogOptions);
+      });
     } finally {
       closeConnectionDialog = null;
       setEditing(false);
@@ -633,41 +629,14 @@ export function MailConnectionSettings(props: ProviderSettingsProps) {
                 {messages().finishSetup}
               </Button>
             </Show>
-            <Dropdown.Root
-              position="bottom-left"
-              items={[
-                {
-                  label: messages().editAccount,
-                  icon: "ti ti-pencil",
-                  action: () => {
-                    prepareEdit();
-                    void openConnectionEditor();
-                  },
-                },
-                {
-                  sectionLabel: messages().dangerZone,
-                  items: [
-                    {
-                      label: messages().removeAccount,
-                      icon: "ti ti-trash",
-                      variant: "danger" as const,
-                      action: () => revoke.mutate(connection().id),
-                    },
-                  ],
-                },
-              ]}
-            >
-              <Dropdown.Trigger
-                iconOnly
-                type="button"
-                variant="ghost"
-                class="k2b-progressive-action"
-                label={messages().connectedAccountActions}
-                disabled={props.reloading || revoke.loading()}
-              >
-                <i class="ti ti-dots" aria-hidden="true" />
-              </Dropdown.Trigger>
-            </Dropdown.Root>
+            <ConnectionActions
+              edit={() => {
+                prepareEdit();
+                void openConnectionEditor();
+              }}
+              remove={() => void revoke.mutate(connection().id)}
+              disabled={props.reloading || revoke.loading()}
+            />
           </div>
         )}
       </Show>

@@ -11,11 +11,11 @@ test("All chats stays while the person has any chat, also only archived ones, an
 });
 
 // A chat's state stands as one mark at the end of its row; a running chat keeps its own sign at the start.
-test("a chat's state is one mark at its end: running, waiting, failed, a new answer", () => {
+test("a chat's state is one mark at its end: no spinner, waiting, failed, a new answer", () => {
   const chat = (runStatus: string, unreadCompletion = false) =>
     ({ id: "c1", runStatus, unreadCompletion }) as Parameters<typeof chatDot>[0];
-  expect(chatDot(chat("running"), null)).toBe("running");
-  expect(chatDot(chat("queued"), null)).toBe("running");
+  expect(chatDot(chat("running"), null)).toBeUndefined();
+  expect(chatDot(chat("queued"), null)).toBeUndefined();
   expect(chatDot(chat("needs_attention"), null)).toBe("warn");
   expect(chatDot(chat("failed"), null)).toBe("bad");
   expect(chatDot(chat("idle", true), null)).toBe("ok");

@@ -2,6 +2,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { arg, type CloudCliContext, type CloudCliFlags, command, defineCliCommands, flag, printStructured } from "@k2b/cloud/cli";
 import { encoding, password, crypto as stdCrypto } from "@k2b/stdlib";
 import { qr } from "@k2b/stdlib/qr";
+import { checksums, hashText } from "./checksums";
 import { runCloudSpeedtest } from "./speedtest-cli";
 
 type CorrectionLevel = "L" | "M" | "Q" | "H";
@@ -79,9 +80,6 @@ const decodeText = (format: "base64" | "hex" | "base32", input: string): string 
   if (format === "hex") return decoder.decode(encoding.fromHex(input));
   return decoder.decode(encoding.fromBase32(input));
 };
-
-const hashText = async (algorithm: "sha256" | "fnv1a", input: string): Promise<string> =>
-  algorithm === "sha256" ? stdCrypto.common.hash(input) : stdCrypto.common.fnv1aHash(input);
 
 const LOREM_WORDS = [
   "lorem",
@@ -478,7 +476,7 @@ export default defineCliCommands({
         },
       }),
     ]),
-    ...(["sha256", "fnv1a"] as const).map((algorithm) =>
+    ...checksums.map(({ id: algorithm }) =>
       command(`hash ${algorithm}`, {
         summary: `Hash text with ${algorithm}`,
         args: textArgs,

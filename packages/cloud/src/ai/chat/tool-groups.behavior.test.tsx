@@ -286,7 +286,8 @@ domTest("a failed read stays outside repeated reads as its own row", async () =>
     view.toggle(view.work());
     const steps = view.steps();
     expect(steps).toHaveLength(3);
-    expect(steps[1]!.textContent).toContain("This did not work.");
+    expect(steps[1]!.textContent).not.toContain("This did not work.");
+    expect(steps[1]!.querySelector(".k2b-chat-activity__meta")?.textContent).toContain("Failed");
     expect(steps[0]!.querySelector("summary")?.textContent).toContain("2 times");
     expect(steps[2]!.querySelector("summary")?.textContent).toContain("2 times");
     for (const repeat of [steps[0]!, steps[2]!]) {

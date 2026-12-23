@@ -11,6 +11,7 @@ import { internalMailSearchStateSchema } from "../contracts";
 import { withOpenWork } from "../folder-display-rules";
 import { withShortIdDb } from "../lib/short-id";
 import { MAIL_SEARCH_MATCHES_NOTHING, mailSearchReferences, replaceMailSearchReferences } from "../search-state";
+import { mailboxStillOpen, requireMailboxPermission } from "./access";
 import { type MailRequestContext, userBackedActor } from "./auth";
 import { lockMailboxForCollaboration } from "./collaboration";
 import { hasCurrentMailboxUserPermission } from "./collaborators";
@@ -221,17 +222,21 @@ const loadVisibleView = async (params: {
   return rows[0] ?? null;
 };
 
-export const listSavedConversationViews = async (params: {
+export const listSavedConversationViews = async ({
+  context,
+  mailboxId,
+}: {
   context: MailRequestContext;
   mailboxId: string;
 }): Promise<Result<SavedConversationView[]>> => {
-  const allowed = await lockMailboxForCollaboration(params.context, params.mailboxId, "read", sql);
+  const allowed = await requireMailboxPermission(context, mailboxId, "read");
   if (!allowed.ok) return allowed;
-  const userId = userBackedActor(params.context)?.id ?? null;
+  const userId = userBackedActor(context)?.id ?? null;
   const rows = await sql<SavedViewRow[]>`
     SELECT ${viewColumns()}
     FROM mail.saved_conversation_views
-    WHERE mailbox_id = ${params.mailboxId}::uuid
+    WHERE mailbox_id = ${mailboxId}::uuid
+      AND ${mailboxStillOpen(mailboxId)}
       AND disabled_at IS NULL
       AND (scope = 'mailbox' OR owner_user_id = ${userId}::uuid)
     ORDER BY CASE scope WHEN 'private' THEN 0 ELSE 1 END, lower(name), id
@@ -463,6 +468,7 @@ export const listSavedViewConversations = async (params: {
       subject: item.subject,
       participantSummary: item.participantSummary,
       participantLabels: item.participantLabels,
+      ...(item.participantAddress ? { participantAddress: item.participantAddress } : {}),
       latestMessageAt: item.latestMessageAt,
       workStatus: item.workStatus ?? "needs_action",
       assigneeUserIds: item.assigneeUserIds,

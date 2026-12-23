@@ -1,10 +1,26 @@
 import { i18n } from "@k2b/stdlib";
+import { useLocale } from "../intl/locale";
 
-/** Status line and errors of the typed date field; dates, weekdays and distances come from Intl. */
+/** Date fields and the picker; dates, weekdays and distances come from Intl. */
 const dateInputMessages = i18n.define({
   baseLocale: "en",
   messages: {
     en: {
+      calendar: "Calendar",
+      clearDate: "Clear date",
+      datePicker: "Date picker",
+      datePresets: "Date presets",
+      durationPresets: "Duration presets",
+      pickDate: "Pick date",
+      previousMonth: "Previous month",
+      previousYear: "Previous year",
+      nextMonth: "Next month",
+      nextYear: "Next year",
+      time: "Time",
+      timeLabel: ({ label }: { label: string }) => `${label} time`,
+      todayDate: ({ date }: { date: string }) => `Today, ${date}`,
+      addTime: "Add time",
+      removeTime: "Remove time",
       dayLetters: "DD",
       monthLetters: "MM",
       yearLetters: "YYYY",
@@ -38,6 +54,21 @@ const dateInputMessages = i18n.define({
       noDate: "No date",
     },
     de: {
+      calendar: "Kalender",
+      clearDate: "Datum löschen",
+      datePicker: "Datumsauswahl",
+      datePresets: "Datumsvorgaben",
+      durationPresets: "Dauervorgaben",
+      pickDate: "Datum auswählen",
+      previousMonth: "Vorheriger Monat",
+      previousYear: "Vorheriges Jahr",
+      nextMonth: "Nächster Monat",
+      nextYear: "Nächstes Jahr",
+      time: "Uhrzeit",
+      timeLabel: ({ label }) => `${label}zeit`,
+      todayDate: ({ date }) => `Heute, ${date}`,
+      addTime: "Uhrzeit hinzufügen",
+      removeTime: "Uhrzeit entfernen",
       dayLetters: "TT",
       monthLetters: "MM",
       yearLetters: "JJJJ",
@@ -77,5 +108,11 @@ export type DateInputMessages = ReturnType<(typeof dateInputMessages)["resolve"]
 
 /** Resolved from the date locale, so the words join the dates they describe in one language. */
 export const resolveDateInputMessages = (locale?: string): DateInputMessages => dateInputMessages.resolve([locale ?? "en"]).t;
+
+/** Control labels follow the inherited UI locale even when a field formats dates in another locale. */
+export const useDateInputMessages = () => {
+  const locale = useLocale();
+  return () => resolveDateInputMessages(locale());
+};
 
 export const checkDateInputMessages = () => dateInputMessages.check();

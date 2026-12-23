@@ -99,10 +99,10 @@ let codeUnavailable: ToastHandle | undefined;
  * Resolves `undefined` when the code cannot load. A release replaces the
  * page's code files, so a page that was open before it cannot load code it
  * has not loaded yet; a dropped connection fails the same way. The helper
- * then shows a toast that offers a reload, and the caller only ends its
- * action.
+ * then offers a reload. If a failed action can also recover in place,
+ * `onNotice` receives a way to dismiss just this notice when those controls appear.
  */
-export const importOnDemand = async <T>(load: () => Promise<T>): Promise<T | undefined> => {
+export const importOnDemand = async <T>(load: () => Promise<T>, onNotice?: (dismiss: () => void) => void): Promise<T | undefined> => {
   try {
     return await load();
   } catch (error) {
@@ -113,6 +113,7 @@ export const importOnDemand = async <T>(load: () => Promise<T>): Promise<T | und
       duration: 0,
       action: { label: t.reload, onClick: () => window.location.reload() },
     });
+    onNotice?.(codeUnavailable.dismiss);
     return undefined;
   }
 };

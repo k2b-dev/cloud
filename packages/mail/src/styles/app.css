@@ -6,6 +6,7 @@
 @import "./public-attachment.port.css";
 @import "./mailbox.port.css";
 @import "./mail-code.port.css";
+@import "./mail-thread.port.css";
 /* The composer frame of the v2; it draws only inside a v2 scope. */
 @import "@k2b/editor/composer.css";
 @source "../**/*.{ts,tsx}";
@@ -63,7 +64,7 @@
     background: var(--k2b-row-selected);
   }
 
-  /* A row an action takes out of the list closes its gap from its measured height, so the rows below slide up
+  /* A row an action takes out of the list closes its gap from its current density, so the rows below slide up
      instead of jumping; the list drops the row when the collapse ends. It keeps no hover or focus meanwhile. */
   .mail-list-entry[data-leaving] {
     align-items: start;
@@ -305,43 +306,6 @@
     white-space: nowrap;
   }
 
-  /* "All done.": a calm moment in the list's place, with the way to what automations did today. */
-  .mail-all-done {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 0.5rem;
-    padding: 3rem 1.5rem;
-    text-align: center;
-  }
-
-  .mail-all-done-mark {
-    display: inline-flex;
-    width: 4.5rem;
-    height: 4.5rem;
-    align-items: center;
-    justify-content: center;
-    margin-bottom: 0.5rem;
-    border-radius: 9999px;
-    background: var(--k2b-surface-muted);
-    font-size: 2.25rem;
-    color: var(--ui-app-accent-text);
-  }
-
-  .mail-all-done h2 {
-    margin: 0;
-    font-size: 1.375rem;
-    font-weight: 600;
-    color: var(--k2b-text);
-  }
-
-  .mail-all-done p {
-    max-width: 26rem;
-    margin: 0 0 0.5rem;
-    font-size: 0.875rem;
-    color: var(--k2b-text-secondary);
-  }
-
   .mail-row-from,
   .mail-row-subject-line,
   .mail-row-marks,
@@ -469,25 +433,14 @@
   }
 
   .mail-row-tag {
-    display: inline-block;
+    display: inline-flex;
+    align-items: center;
     flex: none;
     height: 1.25rem;
     max-width: 10rem;
     overflow: hidden;
     line-height: 1.25rem;
-    padding: 0 0.4375rem;
-    border-radius: 9999px;
-    background: color-mix(in srgb, var(--mail-tag) 15%, var(--k2b-surface));
-    font-size: 0.75rem;
-    font-weight: 500;
-    color: color-mix(in srgb, var(--mail-tag) 60%, var(--k2b-text));
-    text-overflow: ellipsis;
     white-space: nowrap;
-  }
-
-  .dark .mail-row-tag {
-    background: color-mix(in srgb, var(--mail-tag) 24%, var(--k2b-surface));
-    color: color-mix(in srgb, var(--mail-tag) 40%, white);
   }
 
   /* A row whose delete request runs keeps its place and size until the answer. */
@@ -1095,10 +1048,10 @@
 /* The end state takes the list's 0.125rem row gap along, so nothing moves when the row is dropped. */
 @keyframes mail-list-row-leave {
   from {
-    height: var(--mail-row-height);
+    block-size: var(--mail-row-size);
   }
   to {
-    height: 0;
+    block-size: 0;
     margin-bottom: -0.125rem;
     opacity: 0;
   }
@@ -1815,7 +1768,7 @@
 }
 /* A minimized window lies over the bottom of the list: the list scrolls its last row above the bars. */
 .k2b-ui .mail-windows-docked .mail-columns-area {
-  padding-bottom: calc(2.625rem + 1.5rem);
+  padding-bottom: calc(3.125rem + 1.5rem);
 }
 
 /* An upload fills a thin bar on its chip's lower edge; the chip keeps its size. */
@@ -2001,7 +1954,7 @@
 .k2b-ui
   .mail-folder-tree__row:is(
     :has(> .mail-folder-tree__toggle:hover),
-    :has(> .mail-folder-tree__menu-root > .mail-folder-tree__main:is(:hover, [aria-expanded="true"])),
+    :has(> .mail-folder-tree__menu-root > button:is(:hover, [aria-expanded="true"])),
     :focus-within
   ) {
   background: var(--k2b-hover);
@@ -2041,9 +1994,21 @@
 }
 
 .k2b-ui .mail-folder-tree__menu-root {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   min-width: 0;
   flex: 1;
+}
+
+.k2b-ui .mail-folder-tree__menu-root > button {
+  height: 100%;
+  min-width: 0;
+  padding-inline: 0;
+}
+
+.k2b-ui .mail-folder-tree__menu-root > button > span:has(> .mail-folder-tree__main) {
+  flex: 1;
+  min-width: 0;
 }
 
 .k2b-ui .mail-folder-tree__main {
@@ -2064,11 +2029,7 @@
   cursor: pointer;
 }
 
-.k2b-ui .mail-folder-tree__main:disabled {
-  cursor: default;
-}
-
-.k2b-ui :is(.mail-folder-tree__main, .mail-folder-tree__toggle):focus-visible {
+.k2b-ui .mail-folder-tree__toggle:focus-visible {
   outline: var(--k2b-focus-width) solid var(--k2b-focus-ring);
   outline-offset: var(--k2b-focus-offset);
 }
@@ -2175,7 +2136,7 @@
 .k2b-ui
   .mail-folder-tree__row:is(
     :has(> .mail-folder-tree__toggle:hover),
-    :has(> .mail-folder-tree__menu-root > .mail-folder-tree__main:is(:hover, [aria-expanded="true"])),
+    :has(> .mail-folder-tree__menu-root > button:is(:hover, [aria-expanded="true"])),
     :focus-within
   )
   .mail-folder-tree__state[data-kind="default"] {
@@ -2310,51 +2271,6 @@
 .mail-bulk-actions > * { flex: none; }
 .mail-bulk-actions > [data-section-start] { margin-inline-start: 0.75rem; }
 
-/* The Events tab: one flat feed in the list's place. The filter strip keeps its height when labels grow or Reset
-   appears, like the workspace head's horizontal filters. */
-.mail-events {
-  display: flex;
-  height: 100%;
-  min-height: 0;
-  flex: 1;
-  flex-direction: column;
-  overflow: hidden;
-}
-.k2b-ui .mail-events__filters {
-  display: flex;
-  min-width: 0;
-  min-height: 2.75rem;
-  flex: none;
-  align-items: center;
-  gap: 0.5rem;
-  padding: 0.375rem 1rem;
-  scrollbar-width: none;
-}
-.mail-events__filters > * { flex: none; }
-.mail-events__filters::-webkit-scrollbar { display: none; }
-.mail-events__scroll,
-.mail-events__feed {
-  flex: 1;
-}
-/* The embedded loading timeline aligns with VirtualFeed's 0.5rem inset plus the shared row's 0.75rem padding. */
-.mail-events__skeleton { padding: 0 1.25rem 0.5rem; }
-/* VirtualFeed owns scrolling. Each item supplies the message list's two half-rem insets. */
-[data-mail-event] { padding-inline: 0.5rem; }
-/* Neighbouring selected rows read as one surface, without notches at the shared edge. */
-.k2b-ui [data-mail-event]:is([data-selected-join="above"], [data-selected-join="both"]) > .mail-events__row {
-  border-start-start-radius: 0;
-  border-start-end-radius: 0;
-}
-.k2b-ui [data-mail-event]:is([data-selected-join="below"], [data-selected-join="both"]) > .mail-events__row {
-  border-end-start-radius: 0;
-  border-end-end-radius: 0;
-}
-/* Keep exactly the Mail message-list hover token on the shared row. */
-.k2b-ui .mail-events__row:where(:hover) {
-  --k2b-activity-row-surface: var(--ui-hover);
-  background: var(--ui-hover);
-}
-
 /* The reply box (Mail v5): always open above the newest message or under the conversation, one reply draft, and the internal note. One flat
    surface with the 2 px field edge; every state keeps the same place and height, so nothing above or below moves. */
 .k2b-ui .mail-reply-box-frame {
@@ -2375,9 +2291,19 @@
 .k2b-ui .mail-reply-box-frame[data-presentation="frame"] {
   margin-block-end: 0;
 }
-.k2b-ui .mail-reply-frame {
-  position: relative;
+.k2b-ui .mail-reply-frame-body [contenteditable="true"]:focus-visible {
+  outline: none;
 }
+.k2b-ui .mail-write .mail-inline-draft-subject .k2b-input-shell {
+  box-shadow: none;
+  border: none;
+  background: transparent;
+  padding-inline: 8px;
+}
+.k2b-ui .mail-write .mail-inline-draft-subject .k2b-input {
+  font-weight:400;
+}
+.k2b-ui .mail-write .mail-recipient-control[data-filled] input::placeholder {color:transparent}
 .k2b-ui .mail-reply-frame[hidden] {
   display: none;
 }
@@ -2388,15 +2314,6 @@
   /* The recipient's name starts where the resting composer writes it: the field's inner edge stands left of it, so
      its edge on hover and focus has room (its padding and its edge) and the name does not move when the reply opens. */
   margin-inline-start: calc(-0.5rem - var(--k2b-edge-width));
-}
-/* The chips read as the resting row: the head's type, the whole name while there is room (the field scrolls, it never
-   cuts a single name short). */
-.k2b-ui .mail-reply-frame-to :is(.mail-recipient-pill-shell, .mail-recipient-input input) {
-  max-width: none;
-  font: inherit;
-}
-.k2b-ui .mail-reply-frame-to .mail-recipient-control {
-  font: inherit;
 }
 /* The text and its placeholder take the composer's own type and quiet colour, so the empty reply reads as at rest;
    only written lines take the text colour. */
@@ -2426,9 +2343,7 @@
 .k2b-ui .mail-reply-frame-body .cm-line:has(.cm-placeholder) {
   color: inherit;
 }
-/* In the band the text starts on the band's own edge and as high as the resting composer's words, with room for six
-   lines above the signature. The band grows with its text: the reader scrolls, never the text inside it, and the
-   band's foot stays at the bottom of the view. */
+/* The inline reply shares the reader's scroll area. The chat frame sets its own available height. */
 .k2b-ui .mail-reply-frame .mail-compose-body.mail-reply-frame-body {
   --mail-compose-inset: 0px;
   /* the scroll area brings v1's family; the band's text keeps the composer's */
@@ -2438,7 +2353,7 @@
 }
 .k2b-ui .mail-reply-frame-body .mail-inline-draft-text,
 .k2b-ui .mail-reply-frame-body .mail-inline-text-editor .k2b-ste-host {
-  min-height: calc(6 * 26px);
+  min-height: 1lh;
 }
 .k2b-ui .mail-reply-frame-body > .mail-inline-draft-space {
   min-height: 0;
@@ -2448,8 +2363,7 @@
 .k2b-ui .mail-reply-frame-top:not(:has(> *)) {
   display: none;
 }
-/* The signature stays as the resting band shows it: 20 px under the text, with no box of its own (v1's block brings
-   22 px of edges), 14/22 in the subtle text colour. It still stands before the quote, as the sent mail has it. */
+/* The thread reserves its signature gap on the editor, including when its last paragraph is empty. */
 .k2b-ui .mail-reply-frame-body .mail-inline-draft-signature:not([data-signature-sent-html]) {
   margin-block: 20px 0;
   padding-block: 0;
@@ -3119,134 +3033,6 @@
   color: var(--ui-text-dimmed);
   font-size: 0.75rem;
   line-height: 1.25rem;
-}
-/* The retired rules' history: the day, then one line per entry (time, rule, subject, outcome) and its effects below. */
-.k2b-ui .mail-code-history__day {
-  max-width: 18rem;
-}
-.k2b-ui .mail-code-history__rows {
-  display: grid;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.k2b-ui .mail-code-history__row {
-  display: grid;
-  gap: 0.125rem;
-  padding: 0.5rem 0;
-  border-bottom: 1px solid var(--k2b-border);
-}
-.k2b-ui .mail-code-history__row:last-child {
-  border-bottom: 0;
-}
-.k2b-ui .mail-code-history__line {
-  display: grid;
-  grid-template-columns: 3.5rem minmax(0, 12rem) minmax(0, 1fr) auto;
-  grid-template-areas: "time who subject outcome";
-  align-items: center;
-  gap: 0.75rem;
-  color: var(--k2b-text);
-  font-size: 0.8125rem;
-  line-height: 1.25rem;
-  text-decoration: none;
-}
-.k2b-ui .mail-code-history__line:hover .mail-code-history__subject {
-  text-decoration: underline;
-}
-.k2b-ui .mail-code-history__line > .k2b-status-badge {
-  grid-area: outcome;
-}
-.k2b-ui .mail-code-history__time {
-  grid-area: time;
-  color: var(--k2b-text-subtle);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-.k2b-ui .mail-code-history__who,
-.k2b-ui .mail-code-history__subject {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.k2b-ui .mail-code-history__who {
-  grid-area: who;
-  color: var(--k2b-text-subtle);
-}
-.k2b-ui .mail-code-history__subject {
-  grid-area: subject;
-}
-.k2b-ui .mail-code-history__effects {
-  margin: 0 0 0 4.25rem;
-  color: var(--k2b-text-subtle);
-  font-size: 0.75rem;
-  line-height: 1.25rem;
-}
-.k2b-ui .mail-code-history__detail {
-  display: grid;
-  gap: 0.375rem;
-  margin: 0.25rem 0 0 4.25rem;
-}
-.k2b-ui .mail-code-history__label {
-  margin: 0;
-  color: var(--k2b-text);
-  font-size: 0.75rem;
-  font-weight: 600;
-  line-height: 1.25rem;
-}
-/* A run line: its date and time on one line, the rule, its state. */
-.k2b-ui .mail-code-history__line[data-kind="run"] {
-  grid-template-columns: max-content minmax(0, 1fr) auto;
-  grid-template-areas: "time subject outcome";
-}
-/* An opened run starts at the line's edge: its date column is wider than an entry's time. */
-.k2b-ui .mail-code-history__line[data-kind="run"] + .mail-code-history__detail {
-  margin-left: 0;
-}
-/* An opened run: one line per step with its state, its error text below it. */
-.k2b-ui .mail-code-history__steps {
-  display: grid;
-  gap: 0.25rem;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.k2b-ui .mail-code-history__step {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  column-gap: 0.75rem;
-  font-size: 0.8125rem;
-  line-height: 1.25rem;
-}
-.k2b-ui .mail-code-history__step-key {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.k2b-ui .mail-code-history__step-error {
-  grid-column: 1 / -1;
-  color: var(--k2b-danger-text);
-  font-size: 0.75rem;
-  overflow-wrap: anywhere;
-}
-/* On the phone time, rule and outcome share the first row; the subject takes the whole second row. */
-@media (max-width: 63.99rem) {
-  .k2b-ui .mail-code-history__line {
-    grid-template-columns: 3.5rem minmax(0, 1fr) auto;
-    grid-template-areas:
-      "time who outcome"
-      "subject subject subject";
-    row-gap: 0.125rem;
-  }
-  .k2b-ui .mail-code-history__line[data-kind="run"] {
-    grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-areas:
-      "time outcome"
-      "subject subject";
-  }
-  .k2b-ui .mail-code-history__effects,
-  .k2b-ui .mail-code-history__detail {
-    margin-left: 0;
-  }
 }
 .k2b-ui .mail-code-catchup__pick {
   display: grid;

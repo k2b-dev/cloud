@@ -26,6 +26,7 @@ const apps: RuntimeAppMeta[] = [
     icon: "ti ti-box",
     description: "Fixture",
     routes: ["/app/fixture"],
+    appearance: { accent: "#f59e0b" },
     nav: { href: "/app/fixture", section: "primary" },
   },
   {
@@ -69,6 +70,9 @@ export const server = new Hono<FixtureEnvironment>()
           Draft
           <textarea aria-label="Provider draft" />
         </label>
+        <a href="/app/fixture/B" id="provider-page">
+          Open page B
+        </a>
         <output id="provider-context" />
         <output id="pending-result" />
         <ProviderProbe />
@@ -115,12 +119,20 @@ export const server = new Hono<FixtureEnvironment>()
         <Layout
           c={c}
           title={page === "A" ? label : [{ title: "Regular page A", href: "/app/fixture/A" }, { title: label }]}
-          fullPage={page === "B"}
+          fullPage={page === "B" || page === "runs"}
           fullWidth={page === "B"}
+          ui={page === "v2" ? "v2" : undefined}
           focusMode={page === "focus"}
           context={{ scope: { type: "fixture.page", id: page } }}
         >
           <h1>{label}</h1>
+          {page === "runs" && (
+            <>
+              <a href="?tab=runs&run=first">First run</a>
+              <a href="?tab=runs&run=second">Second run</a>
+              <output id="run">{c.req.query("run")}</output>
+            </>
+          )}
           <Column page={page} historyProbe={page === "order"} />
           <a id="to-A" href="/app/fixture/A">
             A
@@ -130,6 +142,9 @@ export const server = new Hono<FixtureEnvironment>()
           </a>
           <a id="to-C" href="/app/fixture/C">
             C
+          </a>
+          <a id="to-v2" href="/app/fixture/v2">
+            V2
           </a>
           <a id="to-order" href="/app/fixture/order">
             Order

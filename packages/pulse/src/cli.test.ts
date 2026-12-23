@@ -767,57 +767,11 @@ describe("Pulse SQL CLI", () => {
     expect(context.calls[1]?.path).toBe(`/api/pulse/bases/${baseId}/sql/cancel`);
     expect(context.lines).toContain("CANCELLED: Query cancelled.");
   });
-  test.each(["sql", "queries list", "queries get", "queries save", "queries delete"])("help for %s sends no request", async (command) => {
-    const context = createContext([...command.split(" "), "--help"]);
+  test("help for SQL sends no request", async () => {
+    const context = createContext(["sql", "--help"]);
     await pulseCli.run(context.ctx);
     expect(context.calls).toHaveLength(0);
     expect(context.lines.length).toBeGreaterThan(0);
-  });
-});
-
-describe("Pulse saved query CLI", () => {
-  const query = {
-    id: "Query1",
-    baseId,
-    name: "Count",
-    sql: "SELECT 1",
-    params: {},
-    revision: 2,
-    createdBy: userId,
-    updatedBy: userId,
-    createdAt: "2026-10-20T10:00:00Z",
-    updatedAt: "2026-10-20T10:00:00Z",
-  };
-  test("lists a bounded page", async () => {
-    const context = createContext(["queries", "list"], { base: baseId, page: "2", "per-page": "5" }, [
-      jsonResponse({ items: [query], total: 6, nextOffset: null }),
-    ]);
-    await pulseCli.run(context.ctx);
-    expect(context.calls[0]?.path).toBe(`/api/pulse/bases/${baseId}/queries?limit=5&offset=5`);
-  });
-  test("saves an update with its expected revision and retry key", async () => {
-    const context = createContext(
-      ["queries", "save", "SELECT 1"],
-      { base: baseId, name: "Count", query: "Query1", "expected-revision": "1", "idempotency-key": "fixture-save" },
-      [jsonResponse(query)],
-    );
-    await pulseCli.run(context.ctx);
-    expect(context.calls[0]?.init?.method).toBe("PATCH");
-    expect(new Headers(context.calls[0]?.init?.headers).get("Idempotency-Key")).toBe("fixture-save");
-    expect(JSON.parse(String(context.calls[0]?.init?.body))).toEqual({ name: "Count", sql: "SELECT 1", params: {}, expectedRevision: 1 });
-  });
-  test("delete sends the revision that was confirmed", async () => {
-    const context = createContext(["queries", "delete", "Query1"], { base: baseId, "expected-revision": "2", yes: true }, [
-      jsonResponse({ deleted: true }),
-    ]);
-    await pulseCli.run(context.ctx);
-    expect(context.calls[0]?.init?.method).toBe("DELETE");
-    expect(JSON.parse(String(context.calls[0]?.init?.body))).toEqual({ expectedRevision: 2 });
-  });
-  test("delete needs confirmation", async () => {
-    const context = createContext(["queries", "delete", "Query1"], { base: baseId, "expected-revision": "1" });
-    await expect(pulseCli.run(context.ctx)).rejects.toThrow("without --yes");
-    expect(context.calls).toHaveLength(0);
   });
 });
 
@@ -945,10 +899,10 @@ test("source expectation help follows each request locale", async () => {
   }
 });
 
-test("saved queries no longer accept pin flags", async () => {
-  const help = createContext(["queries", "save", "--help"]);
-  await pulseCli.run(help.ctx);
-  expect(help.lines.join("\n")).not.toContain("--pin");
+test.each(["list", "get", "save", "delete"])("removed queries %s sends no request", async (command) => {
+  const { ctx, calls } = createContext(["queries", command]);
+  await expect(pulseCli.run(ctx)).rejects.toThrow("Unknown pulse command");
+  expect(calls).toHaveLength(0);
 });
 
 test("ordinary Pulse administrator changes stop before requests without --yes", async () => {

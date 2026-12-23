@@ -22,7 +22,6 @@ import { migrate } from "../migrate";
 import { spacesService } from "../service";
 import { listSourceCalendars, readSourceEvents } from "../service/calendar-source";
 import * as calendarView from "../service/calendar-view";
-import * as estimate from "../service/estimate-suggestion";
 import * as mailIntegration from "../service/mail-integration";
 import { defaultFilter } from "./[id]/_components/filter/types";
 import { KANBAN_PAGE_SIZE, kanbanBucketFilter } from "./[id]/_components/kanban/bucket-filter";
@@ -240,7 +239,8 @@ const STATEMENTS = {
   home: 8,
   "home today": 8,
   "home upcoming": 8,
-  list: 35,
+  // Deadline groups are disjoint, so their counts also give the list total.
+  list: 34,
   table: 34,
   kanban: 34,
   "kanban filtered": 34,
@@ -249,7 +249,8 @@ const STATEMENTS = {
   month: 31,
   week: 31,
   day: 41,
-  "list with item": 51,
+  // The detail reads the task and comments. Only settings load the list of members.
+  "list with item": 49,
   // +1 for the reader who may delete the Space: one statement counts what deleting takes away (open, done, tags, templates)
   settings: 25,
   // Only Integrations reads destination columns: fixed for 6 or 100 reachable Spaces.
@@ -282,6 +283,8 @@ const CALENDAR_PAGES = {
  * (840,552 B with four weeks of whole entries; 143,769 B when the stand-in read only the first 100 entries). Its month
  * carries of a crowded day only what the cell draws and counts the rest for "+N" (#6092, FIRST_PICTURES); before, worst:
  * calendar month 316,271 B.
+ * ShellRuntime carries the server's renderedTimeZone to avoid a redundant reload on a first visit.
+ * Its key and UTC value cost exactly 37 B per page in Seroval, independent of the number of items.
  * The shell no longer serializes the removed Help prop: each page carries 21 B less.
  * The v2 frame entry takes no app id (the layout's mark names the cookie it kept): each page carries 20 B less (#5104).
  * The admin bar gained its "Sign-in" group (People, Groups, and Settings in the place of "Sign-in & security"): the
@@ -289,6 +292,7 @@ const CALENDAR_PAGES = {
  * The shell's phone bar names the page above as its way up (`up`, #5775): the Spaces overview and the admin page carry
  * 19 B more (nothing above them), a Space's views and the Cloud calendar 106 B, a Space's settings 114 B (usual) and
  * 164 B (worst), whose way up is the Space and so carries its longer name.
+ * A task omits the membership list: 1,187 B less for the usual detail, 12,426 B less with many members.
  * A Space view's island carries its state packed (#4690, #4487): each tag and person once, entries naming them by ID,
  * the Space's name and colour not per calendar entry, and no field at its default. Before, worst: month 808,184 B,
  * week 705,551, day 674,604, board 79,137, list 86,143; usual: board 55,359, month 51,101. A board with almost no cards
@@ -296,48 +300,49 @@ const CALENDAR_PAGES = {
  * A Space calendar's first HTML carries only the days it shows and of a crowded day what it draws (#4487, FIRST_PICTURES).
  * Before, worst: month 294,981 B, week 259,969, day 249,210; usual: month 22,302 (66 B more now, the first picture's
  * mark, as all its entries fit), week 21,054, day 21,425.
+ * Admin includes the first page with its total and continuation flag for the windowed table.
  */
 const PROPS_BYTES: Record<"usual" | "worst", Record<string, number>> = {
   usual: {
-    home: 11_401,
-    "home today": 10_551,
-    "home upcoming": 16_269,
-    list: 31_670,
-    table: 31_095,
-    kanban: 28_102,
-    "kanban filtered": 20_735,
-    "kanban one column": 7_084,
-    "kanban one column filtered": 6_062,
-    month: 22_368,
-    week: 13_085,
-    day: 11_686,
-    "list with item": 37_867,
-    settings: 7_486,
-    "settings integrations": 9_413,
-    calendar: 9_749,
-    "calendar month": 16_283,
-    admin: 7_022,
+    home: 11_438,
+    "home today": 10_588,
+    "home upcoming": 16_306,
+    list: 31_611,
+    table: 31_036,
+    kanban: 28_043,
+    "kanban filtered": 20_676,
+    "kanban one column": 7_025,
+    "kanban one column filtered": 6_003,
+    month: 22_309,
+    week: 13_026,
+    day: 11_627,
+    "list with item": 36_681,
+    settings: 7_523,
+    "settings integrations": 9_450,
+    calendar: 9_786,
+    "calendar month": 16_320,
+    admin: 7_134,
   },
   worst: {
-    home: 60_757,
-    "home today": 26_669,
-    "home upcoming": 26_986,
-    list: 50_773,
-    table: 50_660,
-    kanban: 48_097,
-    "kanban filtered": 41_583,
-    "kanban one column": 10_883,
-    "kanban one column filtered": 9_558,
-    month: 188_831,
-    week: 106_551,
-    day: 36_732,
-    "list with item": 102_013,
-    settings: 31_694,
+    home: 60_794,
+    "home today": 26_706,
+    "home upcoming": 27_023,
+    list: 50_714,
+    table: 50_601,
+    kanban: 48_038,
+    "kanban filtered": 41_524,
+    "kanban one column": 10_824,
+    "kanban one column filtered": 9_499,
+    month: 188_772,
+    week: 106_492,
+    day: 36_673,
+    "list with item": 89_588,
+    settings: 31_731,
     // the first 20 wormhole destinations, not every Space the person administers (#5130)
-    "settings integrations": 40_267,
-    calendar: 179_129,
-    "calendar month": 138_919,
-    admin: 74_132,
+    "settings integrations": 40_304,
+    calendar: 179_166,
+    "calendar month": 138_956,
+    admin: 74_247,
   },
 };
 
@@ -390,7 +395,7 @@ const measure = async (fixture: Fixture, admin: string) => {
   const firstPages: Record<string, [number, number][]> = {};
   /** My work's Activity as the page carries it: how many entries, and whether "Show more" has a next page. */
   let activity: [number, boolean] = [-1, false];
-  /** The unfiltered board's "N open" and the sidebar's open count of the same Space, as the page shows them. */
+  /** The active board tab and the sidebar count the open items of the same Space. */
   let boardOpen: [number, number] = [-1, -1];
   const meter = await meterSql();
   try {
@@ -405,7 +410,25 @@ const measure = async (fixture: Fixture, admin: string) => {
       pages[target.name] = sourcePages;
       // every island's props as the HTML carries them: what the browser parses before it hydrates
       bytes[target.name] = islandProps(html).total;
-      loading[target.name] = html.split('data-k2-part="Loading"').length - 1;
+      // Both responsive tables reserve the next page after all 50 rows. Only the two idle tails can carry
+      // placeholders on first render. A placeholder in the first page or an active read still fails the test.
+      const tails: string[] = [];
+      if (target.name === "table") {
+        new HTMLRewriter()
+          .on('tr[data-more][data-virtual-index="50"]:not([aria-busy]) [data-k2-part="Loading"]', {
+            element() {
+              tails.push("desktop");
+            },
+          })
+          .on('.k2-virtual-end[data-virtual-index="50"]:not([aria-busy]) [data-k2-part="Loading"]', {
+            element() {
+              tails.push("phone");
+            },
+          })
+          .transform(html);
+        expect(tails.sort()).toEqual(["desktop", "phone"]);
+      }
+      loading[target.name] = html.split('data-k2-part="Loading"').length - 1 - tails.length;
       // A Space view's entries name their tags and people by ID: a whole tag or person object per entry is what made
       // the month 808 KB (#4487) and every board card 1.4 KB (#4690).
       type Entry = { tags?: unknown[]; assignees?: unknown[] };
@@ -468,7 +491,16 @@ const measure = async (fixture: Fixture, admin: string) => {
         firstPages[target.name] = (board?.state?.kanbanBuckets ?? []).map((bucket) => [bucket.items.length, bucket.total]);
       }
       if (target.name === "kanban") {
-        const shown = /class="k2-fbar-results"[^>]*>([\d,]+) open</.exec(html)?.[1];
+        let shown = "";
+        await new HTMLRewriter()
+          .on('[data-k2-part="Tabs"] a[aria-current="page"] .k2-tab-count', {
+            text(chunk) {
+              shown += chunk.text;
+            },
+          })
+          .transform(new Response(html))
+          .text();
+        expect(shown).toMatch(/^[\d,]+$/);
         type Sidebar = { id: string; openItemCount: number };
         const find = (value: unknown): number | undefined => {
           if (Array.isArray(value)) {
@@ -487,7 +519,7 @@ const measure = async (fixture: Fixture, admin: string) => {
           }
           return undefined;
         };
-        boardOpen = [Number((shown ?? "-1").replace(/,/g, "")), find(islandProps(html).islands.map((island) => island.props)) ?? -1];
+        boardOpen = [Number(shown.replace(/,/g, "")), find(islandProps(html).islands.map((island) => island.props)) ?? -1];
       }
       if (target.name === "home") {
         type Home = { initialActivity?: { items: unknown[]; nextCursor: string | null } };
@@ -515,7 +547,6 @@ suite("every Spaces page's first view (integration)", () => {
       stubRailSnapshot(),
       // Other apps answer these over HTTP; they read nothing of Spaces.
       spyOn(mailIntegration, "isMailInvitationIntegrationAvailable").mockResolvedValue(false),
-      spyOn(estimate, "isEstimateSuggestionAvailable").mockResolvedValue(false),
       // Core forwards the calendar's reads to each app; Spaces answers them with its own source, as here.
       spyOn(calendarView, "loadCalendarSources").mockImplementation(async () => [
         {
@@ -597,7 +628,7 @@ suite("every Spaces page's first view (integration)", () => {
       expect(result.bytes).toEqual(PROPS_BYTES[scale === USUAL ? "usual" : "worst"]);
       // A Space calendar's first HTML carries only the days it shows, and of a crowded day only what it draws (#4487).
       expect(result.firstPictures).toEqual(FIRST_PICTURES[scale === USUAL ? "usual" : "worst"]);
-      expect(Object.values(result.loading).every((count) => count === 0)).toBe(true);
+      expect(Object.entries(result.loading).filter(([, count]) => count !== 0)).toEqual([]);
       // Each board column's first page is what the approved frame shows (Backlog 8: five cards and "Show 3 more").
       expect(Object.keys(result.firstPages).length).toBeGreaterThan(0);
       for (const [name, columns] of Object.entries(result.firstPages)) {

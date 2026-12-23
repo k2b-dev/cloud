@@ -3,7 +3,6 @@ import {
   auth,
   getLocale,
   getTimeZone,
-  getUserBackedActor,
   hasCredentialScope,
   REQUEST_IDLE_TIMEOUT_SECONDS,
   setRequestTimeout,
@@ -89,7 +88,6 @@ export default ssr<AuthContext>(async (c) => {
     const start = await loadStart(requestCall(c), {
       now: new Date().toISOString(),
       timeZone: getTimeZone(c),
-      self: getUserBackedActor(c)?.id ?? null,
       allFavorites: c.req.query("favorites") === "all",
     }).catch(() => null);
     if (start)
@@ -107,7 +105,6 @@ export default ssr<AuthContext>(async (c) => {
         </Layout>
       );
   }
-  // the trash and the shares are v2 pages of their own, with the same fallback
   const v2Page = v2View(new URL(c.req.url).searchParams);
   if (v2Page === "trash") {
     const trashed = await loadTrash(requestCall(c), {
@@ -136,20 +133,19 @@ export default ssr<AuthContext>(async (c) => {
       q: c.req.query("q") ?? "",
       now: new Date().toISOString(),
       timeZone: getTimeZone(c),
-    }).catch(() => null);
-    if (shared)
-      return () => (
-        <Layout
-          c={c}
-          fullWidth
-          fullPage
-          ui="v2"
-          headTitle="page"
-          title={[{ title: t.files }, { title: startMessages.resolve([getLocale(c)]).t.shares }]}
-        >
-          <FilesShares {...shared} />
-        </Layout>
-      );
+    });
+    return () => (
+      <Layout
+        c={c}
+        fullWidth
+        fullPage
+        ui="v2"
+        headTitle="page"
+        title={[{ title: t.files }, { title: startMessages.resolve([getLocale(c)]).t.shares }]}
+      >
+        <FilesShares {...shared} />
+      </Layout>
+    );
   }
   const activityFilters = view === "activity" ? parseActivityFilters(new URL(c.req.url).searchParams) : undefined;
   if (activityFilters === null) return ssr.error(c, 400);
@@ -162,7 +158,7 @@ export default ssr<AuthContext>(async (c) => {
     "https://files.invalid",
   );
   if (pages > 1) source.searchParams.set("pages", String(pages));
-  if (view === "trash" || view === "shares" || view === "favorites" || editView) source.searchParams.set("view", view);
+  if (view === "trash" || view === "favorites" || editView) source.searchParams.set("view", view);
   if (c.req.query("refreshed") === "true") source.searchParams.set("refreshed", "true");
   const timeZone = getTimeZone(c);
   const now = new Date().toISOString();
@@ -186,10 +182,10 @@ export default ssr<AuthContext>(async (c) => {
       ? undefined
       : activityFilters
         ? initial.bases.items.find((base) => base.id === activityFilters.baseId)
-        : requestedBase && view !== "shares"
+        : requestedBase
           ? initial.bases.items.find((base) => base.id === requestedBase)
           : (initial.bases.items.find((base) => base.status === "existing") ?? initial.bases.items[0]);
-    if (requestedBase && !selected && view !== "shares") throw new FilesError("not_found", 404);
+    if (requestedBase && !selected) throw new FilesError("not_found", 404);
     initial.selectedId = selected?.id ?? null;
     browse = browseOptions(new URL(c.req.url).searchParams, viewFor(preferences, selected?.id ?? ""));
     if (!activityFilters && !search) for (const [key, value] of Object.entries(browse)) source.searchParams.set(key, String(value));
@@ -205,8 +201,7 @@ export default ssr<AuthContext>(async (c) => {
         // "Me" also lists the files this person opened; without them it still shows the changes.
         activityFilters.actor === "me" ? filesService.recent(requestCall(c)).catch(() => undefined) : undefined,
       ]);
-    } else if (view === "shares") initial.shares = await filesService.listShares(requestCall(c));
-    else if (view === "favorites") initial.marks = await filesService.favorites(requestCall(c));
+    } else if (view === "favorites") initial.marks = await filesService.favorites(requestCall(c));
     else if (overview)
       // Favorites stand above the storage locations, so the first frame holds them and nothing below moves.
       initial.favoritesPreview = await filesService

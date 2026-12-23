@@ -30,16 +30,16 @@ export const codeListQuery = (locale: string, apps: readonly { id: string; name:
     },
     search: { label: t.search },
     sort: { fixed: { field: "title", direction: "asc", label: t.sortTitle } },
-    pageParams: ["sec", "id", "version", "after"],
+    pageParams: ["sec", "id", "version", "after", "tab"],
   });
 };
 export type CodeListQuery = ReturnType<typeof codeListQuery>;
 export type CodeListState = ListQueryStateOf<CodeListQuery>;
 
 /** The list's address for a filter state, keeping the open automation; a new filter starts on the first page. */
-export const codeListHref = (state: CodeListState, id?: string): string => {
+export const codeListHref = (state: CodeListState, id?: string, view?: CodeAreaQuery["view"]): string => {
   const status = CODE_LIST_STATUSES.find((value) => value === state.filters.status);
   const app = typeof state.filters.app === "string" && state.filters.app ? state.filters.app : undefined;
-  const query: CodeAreaQuery = { sec: "code", id, status, app, q: state.search || undefined };
+  const query: CodeAreaQuery = { sec: "code", id, view, status, app, q: state.search || undefined };
   return codeAreaHref(query);
 };

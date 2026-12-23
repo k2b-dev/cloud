@@ -205,8 +205,10 @@ describe("@k2b/ui complete action migrations", () => {
     expect(button).toContain('data-variant="subtle"');
     expect(button).toContain('type="button"');
     expect(rule('.k2b-ui .k2b-button[data-size="xs"]')).toContain("min-height: 1.5rem");
-    // Subtle and secondary share one look: white with a light 1 px border.
-    const quiet = rule('.k2b-ui .k2b-button:is([data-variant="secondary"], [data-variant="subtle"])');
+    const secondary = rule('.k2b-ui .k2b-button[data-variant="secondary"]');
+    expect(secondary).toContain("border-color: var(--k2b-secondary)");
+    expect(secondary).toContain("background: var(--k2b-secondary)");
+    const quiet = rule('.k2b-ui .k2b-button[data-variant="subtle"]');
     expect(quiet).toContain("border-color: var(--k2b-edge)");
     expect(quiet).toContain("background: var(--k2b-surface)");
     const warningRule = rule('.k2b-ui .k2b-button[data-variant="warning"]');
@@ -1128,7 +1130,7 @@ describe("@k2b/ui action geometry parity", () => {
     expect(actionsCss).toContain("@media (prefers-reduced-motion: reduce)");
     expect(disabled).toContain("opacity: 0.4");
     // A focusable aria-disabled button looks disabled and gets no hover or press feedback.
-    for (const variant of ["", '[data-variant="ghost"]', ':is([data-variant="secondary"], [data-variant="subtle"])'])
+    for (const variant of ["", '[data-variant="ghost"]', '[data-variant="secondary"]', '[data-variant="subtle"]'])
       expect(actionsCss).toContain(`.k2b-ui .k2b-button${variant}:not(:disabled, [aria-disabled="true"]):hover {`);
     expect(actionsCss).not.toMatch(/\.k2b-button[^{}\n]*:not\(:disabled\):(hover|active)/);
   });
@@ -1215,6 +1217,8 @@ test("Toolbar inherits the More label and shortcut tooltip locale without transl
 });
 
 describe("workspace head navigation", () => {
+  const currentLinks = (html: string) =>
+    [...html.matchAll(/<a\b[^>]*\saria-current="page"[^>]*>/g)].map(([link]) => link.match(/\shref="([^"]*)"/)?.[1]);
   const items = Array.from({ length: 8 }, (_, index) => ({
     id: String(index + 1),
     label: `View ${index + 1}`,
@@ -1249,7 +1253,7 @@ describe("workspace head navigation", () => {
     expect([...html.matchAll(/data-view-tab="([^"]+)"/g)].map((match) => match[1])).toEqual(["1", "2", "3", "4", "5", "8"]);
     expect(html.indexOf('data-view-tab="8"')).toBeGreaterThan(html.indexOf("k2b-view-tabs__more"));
     expect(html).toMatch(/class="k2b-view-tabs__badge"[^>]*>New</);
-    expect(html).toMatch(/href="\?view=8" aria-current="page"/);
+    expect(currentLinks(html)).toEqual(["?view=8"]);
   });
   test("SSR renders ordinary view links and both CSS overflow levels", () => {
     const html = renderToString(() => createComponent(ViewTabs, { label: "Views", items, current: "7", class: "custom" }));
@@ -1263,7 +1267,7 @@ describe("workspace head navigation", () => {
     const moreCount = (level: string) => html.split(`data-level="${level}">`)[1]?.split("</span>")[0];
     expect(moreCount("wide")).toEndWith("+3");
     expect(moreCount("compact")).toEndWith("+5");
-    expect(html).toMatch(/href="\?view=7" aria-current="page"/);
+    expect(currentLinks(html)).toEqual(["?view=7"]);
     expect(html.match(/aria-current="page"/g)).toHaveLength(1);
     expect(html.match(/<a /g)).toHaveLength(5);
     expect(html).not.toContain('role="tab');

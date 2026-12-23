@@ -1,7 +1,4 @@
 import {
-  ActivityCard,
-  type ActivityEntry,
-  ActivityList,
   announce,
   BalanceSummary,
   Button,
@@ -33,7 +30,6 @@ import {
   installInputModeController,
   Kbd,
   LabelChip,
-  Lightbox,
   LinkCard,
   LoadMore,
   LocaleProvider,
@@ -57,14 +53,12 @@ import {
   type MessageRowStatus,
   MessageSystemRow,
   mapPalette,
-  openActivityDialog,
   Pagination,
   PanelDialog,
   Paper,
   PdfThumbnails,
   PdfViewer,
   Placeholder,
-  ProgressPath,
   panelDialogFixedOptions,
   panelDialogOptions,
   ReactionBar,
@@ -93,6 +87,7 @@ import {
   ZoomPanViewport,
 } from "@k2b/ui";
 import { CodeDiff, type CodeDiffFile, type CodeDiffLocation } from "@k2b/ui/code-diff";
+import { Lightbox } from "@k2b/ui/v2";
 import { batch, createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
 import { createStore } from "solid-js/store";
 import { DemoCard } from "../DemoCard";
@@ -1088,263 +1083,6 @@ const LoadMoreDemo = () => {
   );
 };
 
-// The history of a project in the approved mockup, with a fixed "now" so the server and the browser agree.
-const ACTIVITY_NOW = "2026-11-12T15:31:00Z";
-const activityKinds = [
-  { key: "mail", label: "Emails" },
-  { key: "change", label: "Changes" },
-  { key: "file", label: "Files" },
-];
-const activityDraft = (minute: string): ActivityEntry => ({
-  at: `2026-10-27T10:${minute}:00+01:00`,
-  icon: "ti ti-pencil",
-  text: "Draft changed",
-  bundle: { key: "draft", text: (count) => `Draft changed ${count} times` },
-  actor: "Elif Kaya",
-  kind: "change",
-});
-const activityEntries = (): ActivityEntry[] => [
-  {
-    at: "2026-11-12T08:31:00+01:00",
-    icon: "ti ti-mail-x",
-    tone: "danger",
-    text: "Invitation not delivered",
-    detail: "team@stadtpark.example · Mailbox full",
-    action: { icon: "ti ti-send", label: "Send the invitation again", onClick: () => toast.success("Invitation sent again") },
-    kind: "mail",
-  },
-  {
-    at: "2026-11-12T08:30:00+01:00",
-    icon: "ti ti-bell-ringing",
-    tone: "warning",
-    text: "Reminder sent",
-    detail: (
-      <>
-        New deadline Nov 20 · <a href="#activity-list">Letter</a>
-      </>
-    ),
-    actor: "Mira Lang",
-    kind: "mail",
-  },
-  {
-    at: "2026-11-10T14:05:00+01:00",
-    icon: "ti ti-circle-check",
-    tone: "success",
-    text: "Approved",
-    detail: <ActivityList.Change term="State" before="In review" now="Approved" />,
-    actor: "Jonas Weber",
-    kind: "change",
-  },
-  { at: "2026-10-28T08:14:00+01:00", icon: "ti ti-eye", text: "Opened through the link", actor: "Guest" },
-  {
-    at: "2026-10-27T11:02:00+01:00",
-    icon: "ti ti-mail",
-    text: "Sent by email",
-    actor: "Mira Lang",
-    kind: "mail",
-    details: () => "To team@stadtpark.example · Subject “Invitation to the summer party”",
-  },
-  { at: "2026-10-27T10:38:00+01:00", icon: "ti ti-lock-open", text: "Shared with the team", actor: "Mira Lang" },
-  {
-    at: "2026-10-27T10:36:00+01:00",
-    icon: "ti ti-paperclip",
-    text: (
-      <>
-        File <a href="#activity-list">Schedule.pdf</a> added
-      </>
-    ),
-    actor: "Elif Kaya",
-    kind: "file",
-  },
-  activityDraft("35"),
-  activityDraft("30"),
-  activityDraft("24"),
-  activityDraft("20"),
-  {
-    at: "2026-10-27T10:12:00+01:00",
-    icon: "ti ti-table-import",
-    text: "38 tasks taken over from a file",
-    actor: "Elif Kaya",
-    kind: "file",
-  },
-  {
-    at: "2026-10-27T10:05:00+01:00",
-    icon: "ti ti-plus",
-    text: (
-      <>
-        Created from the template <a href="#activity-list">Event</a>
-      </>
-    ),
-    actor: "Tom Reiter",
-    kind: "change",
-  },
-];
-
-type ActivityDemoState = "filled" | "loading" | "empty" | "error" | "reload-error";
-const ActivityListDemo = () => {
-  const [state, setState] = createSignal<ActivityDemoState>("filled");
-  const entries = () => (state() === "loading" || state() === "error" ? null : state() === "empty" ? [] : activityEntries());
-  return (
-    <DemoCard
-      id="activity-list"
-      chip={[
-        { kind: "component", name: "ActivityCard", from: "@k2b/ui" },
-        { kind: "component", name: "ActivityList", from: "@k2b/ui" },
-      ]}
-      description="The history of a project as a card: six rows, dashed day dividers, four drafts bundled into one row, and All 10 for the dialog with the filter by kind. Switch the state to see loading, empty, and both errors."
-      code={`<ActivityCard
-  entries={entries()}
-  now={data.now}
-  timeZone="Europe/Berlin"
-  subtitle="Summer party"
-  kinds={[{ key: "mail", label: "Emails" }, { key: "change", label: "Changes" }, { key: "file", label: "Files" }]}
-  error={failed()}
-  onReload={reload}
-/>`}
-    >
-      <div style={{ display: "flex", "flex-direction": "column", gap: "0.75rem", "max-width": "40rem" }}>
-        <SegmentedControl
-          ariaLabel="State"
-          value={state()}
-          onValueChange={setState}
-          options={[
-            { value: "filled", label: "Filled" },
-            { value: "loading", label: "Loading" },
-            { value: "empty", label: "Empty" },
-            { value: "error", label: "Error" },
-            { value: "reload-error", label: "Error on reload" },
-          ]}
-        />
-        <ActivityCard
-          entries={entries()}
-          now={ACTIVITY_NOW}
-          timeZone="Europe/Berlin"
-          subtitle="Summer party"
-          kinds={activityKinds}
-          loading={state() === "loading"}
-          error={state() === "error" || state() === "reload-error"}
-          onReload={() => setState("filled")}
-        />
-      </div>
-    </DemoCard>
-  );
-};
-
-const ActivityWideDemo = () => (
-  <DemoCard
-    id="activity-list-wide"
-    chip={{ kind: "component", name: "ActivityList", from: "@k2b/ui" }}
-    description="The wide density of the dialog: avatars and full sentences beside the time, at most 80rem wide. Long sentences wrap in their own column on a phone."
-    code={`<ActivityList entries={entries()} density="wide" now={data.now} timeZone="Europe/Berlin" />`}
-  >
-    <ActivityList entries={activityEntries()} density="wide" now={ACTIVITY_NOW} timeZone="Europe/Berlin" />
-    <div style={{ padding: "0.5rem", "margin-top": "1rem" }}>
-      <ActivityList.Row
-        now={ACTIVITY_NOW}
-        timeZone="Europe/Berlin"
-        entry={{
-          at: ACTIVITY_NOW,
-          actor: "Import service",
-          avatar: { name: "Import service", kind: "service" },
-          text: "Imported the latest records",
-        }}
-      />
-    </div>
-  </DemoCard>
-);
-
-const ActivityDialogDemo = () => (
-  <DemoCard
-    id="activity-list-dialog"
-    chip={{ kind: "component", name: "openActivityDialog", from: "@k2b/ui" }}
-    description="The same dialog as All N, opened from anywhere, such as a menu entry Show activity: the subtitle under the title, the filter by kind, and the list in the wide density."
-    code={`<Button onClick={() => void openActivityDialog({
-  entries: () => entries(),
-  subtitle: "Summer party",
-  kinds,
-  now: data.now,
-  timeZone: "Europe/Berlin",
-})}>Show activity</Button>`}
-  >
-    <div>
-      <Button
-        variant="secondary"
-        onClick={() =>
-          void openActivityDialog({
-            entries: activityEntries,
-            subtitle: "Summer party",
-            kinds: activityKinds,
-            now: ACTIVITY_NOW,
-            timeZone: "Europe/Berlin",
-          })
-        }
-      >
-        <i class="ti ti-history" aria-hidden="true" />
-        Show activity
-      </Button>
-    </div>
-  </DemoCard>
-);
-
-// Linked rows of a recent-activity column: each row links to its object and keeps its key across a refresh.
-const linkedActivity = (refreshes: number): ActivityEntry[] => [
-  {
-    id: "event-3",
-    at: "2026-11-12T14:58:00+01:00",
-    icon: "ti ti-circle-check",
-    tone: "success",
-    text: "Venue booked completed in Summer party",
-    href: "#activity-list-links",
-    actor: "Jonas Weber",
-  },
-  {
-    id: "event-2",
-    at: "2026-11-12T11:20:00+01:00",
-    icon: "ti ti-message-plus",
-    text: "Commented on Catering offers",
-    detail: refreshes > 0 ? `Refreshed ${refreshes} ${refreshes === 1 ? "time" : "times"}` : undefined,
-    href: "#activity-list-links",
-    actor: "Mira Lang",
-  },
-  {
-    id: "event-1",
-    at: "2026-11-11T09:02:00+01:00",
-    icon: "ti ti-mail",
-    text: "Invitation sent",
-    details: () => "To team@stadtpark.example · Subject “Invitation to the summer party”",
-    actor: "Mira Lang",
-  },
-];
-
-const ActivityLinksDemo = () => {
-  const [refreshes, setRefreshes] = createSignal(0);
-  return (
-    <DemoCard
-      id="activity-list-links"
-      chip={{ kind: "component", name: "ActivityList", from: "@k2b/ui" }}
-      description="Rows with href link to their object: the sentence is the link and a click anywhere on the row follows it; a middle click opens a new tab. With id a row keeps its node: fold out Invitation sent, then Refresh builds every entry anew and the details stay open. Below, a card under a page heading takes level 3."
-      code={`<ActivityList
-  entries={events().map((event) => ({ id: event.id, at: event.at, icon, text, href: event.href, actor }))}
-  now={data.now}
-  timeZone="Europe/Berlin"
-/>
-<ActivityCard level={3} entries={entries()} limit={3} now={data.now} timeZone="Europe/Berlin" />`}
-    >
-      <div style={{ display: "flex", "flex-direction": "column", gap: "1rem", "max-width": "40rem" }}>
-        <div>
-          <Button variant="secondary" size="sm" onClick={() => setRefreshes(refreshes() + 1)}>
-            <i class="ti ti-refresh" aria-hidden="true" />
-            Refresh
-          </Button>
-        </div>
-        <ActivityList entries={linkedActivity(refreshes())} now={ACTIVITY_NOW} timeZone="Europe/Berlin" label="Recent activity" />
-        <h2 style={{ margin: 0, "font-size": "1.125rem" }}>Summer party</h2>
-        <ActivityCard level={3} entries={activityEntries()} limit={3} now={ACTIVITY_NOW} timeZone="Europe/Berlin" kinds={activityKinds} />
-      </div>
-    </DemoCard>
-  );
-};
-
 // A week of a product team around today, in UTC so the server and the browser agree. Every week repeats the same
 // days: a busy today, a train ride, an empty day, a dense day with more overlaps than lanes, and a quiet one.
 const timelineDay = (offset: number) => {
@@ -1402,7 +1140,7 @@ const timelineWeek = (week: number): TimelineItem[] => {
       color: "emerald",
     },
     band("standup", "Daily stand-up", 0, "08:30", "09:00", "emerald"),
-    band("workshop", "Customer workshop", 0, "09:30", "11:00", "cyan", "Room Förde"),
+    band("workshop", "Customer workshop", 0, "09:30", "11:00", "cyan", "Fjord room"),
     band("offer", "Offer review", 0, "10:30", "11:30", "cyan"),
     band("review", "Design review", 0, "13:00", "13:45", "emerald"),
     task("slides", "Release planning slides", 0, "15:30", "red"),
@@ -1615,7 +1353,7 @@ const chatShowcase: Omit<ChatEntry, "id" | "at">[] = [
     attachments: [
       {
         kind: "file",
-        name: "Testplan_Sign-in_v3.pdf",
+        name: "Sign-in_test_plan_v3.pdf",
         detail: "PDF · 412 KB",
         mediaType: "application/pdf",
         href: "https://example.com/testplan.pdf",
@@ -2315,7 +2053,7 @@ const MediaDemo = () => {
     <DemoCard
       id="media"
       chip={[
-        { kind: "component", name: "Lightbox", from: "@k2b/ui" },
+        { kind: "component", name: "Lightbox", from: "@k2b/ui/v2" },
         { kind: "component", name: "PdfThumbnails", from: "@k2b/ui" },
         { kind: "component", name: "PdfViewer", from: "@k2b/ui" },
         { kind: "component", name: "ThumbnailStrip", from: "@k2b/ui" },
@@ -2326,7 +2064,7 @@ const [shown, setShown] = createSignal(0);
 
 <Button variant="secondary" onClick={() => setOpen(true)}>Open gallery</Button>
 <Show when={open()}>
-  <Lightbox items={items} index={shown()} onIndexChange={setShown} onClose={() => setOpen(false)} />
+  <Lightbox renderers={null} items={items} index={shown()} onIndexChange={setShown} onClose={() => setOpen(false)} />
 </Show>
 <PdfViewer request={() => Promise.resolve(pdfBlob)} title="Report" emptyText="Generate the report to inspect it." open />
 <PdfViewer data={pdfBlob} title="Report" />
@@ -2341,7 +2079,7 @@ const [shown, setShown] = createSignal(0);
         </Button>
       </div>
       <Show when={open()}>
-        <Lightbox items={gallery} index={shown()} onIndexChange={setShown} onClose={() => setOpen(false)} />
+        <Lightbox renderers={null} items={gallery} index={shown()} onIndexChange={setShown} onClose={() => setOpen(false)} />
       </Show>
       <div class="ui-thumbnail-strip-demo">
         <ThumbnailStrip
@@ -2919,53 +2657,15 @@ const demos: DemoSection = {
         id="match-text"
         chip={{ kind: "component", name: "MatchText", from: "@k2b/ui" }}
         description="A search result's name and folder path with their matches."
-        code={`<MatchText text="Rechnung Oktober.pdf" ranges={[[0, 8]]} />
-<span class="text-dimmed"><MatchText text="Kunden/Bäckerei Sonnenschein" ranges={[[0, 6]]} /></span>`}
+        code={`<MatchText text="October invoice.pdf" ranges={[[0, 7]]} />
+<span class="text-dimmed"><MatchText text="Customers/Sunshine Bakery" ranges={[[0, 9]]} /></span>`}
       >
         <p>
-          <MatchText text="Rechnung Oktober.pdf" ranges={[[0, 8]]} />
+          <MatchText text="October invoice.pdf" ranges={[[0, 7]]} />
         </p>
         <p class="text-sm text-dimmed">
-          <MatchText text="Kunden/Bäckerei Sonnenschein" ranges={[[0, 6]]} />
+          <MatchText text="Customers/Sunshine Bakery" ranges={[[0, 9]]} />
         </p>
-      </DemoCard>
-    </DemoGrid>
-  ),
-  "progress-path": () => (
-    <DemoGrid columns="one">
-      <DemoCard
-        id="progress-path"
-        chip={{ kind: "component", name: "ProgressPath", from: "@k2b/ui" }}
-        description="Where one order is on its way. Done stages carry a check and a green line; the words say the state too. A narrow container, such as a phone sheet, lists the stages one below the other."
-        code={`<ProgressPath
-  label="Order 2026-0418"
-  steps={[
-    { label: "Ordered", detail: "Nov 3", done: true },
-    { label: "Paid", detail: "Nov 3", done: true },
-    { label: "Shipped", detail: "Nov 5", done: true },
-    { label: "Delivered", detail: "expected Nov 8", icon: "ti ti-home" },
-  ]}
-/>`}
-      >
-        <ProgressPath
-          label="Order 2026-0418"
-          steps={[
-            { label: "Ordered", detail: "Nov 3", done: true },
-            { label: "Paid", detail: "Nov 3", done: true },
-            { label: "Shipped", detail: "Nov 5", done: true },
-            { label: "Delivered", detail: "expected Nov 8", icon: "ti ti-home" },
-          ]}
-        />
-        <div class="ui-progress-path-demo__narrow">
-          <ProgressPath
-            label="Order 2026-0419"
-            steps={[
-              { label: "Ordered", detail: "Nov 6", done: true },
-              { label: "Paid", detail: "not yet", icon: "ti ti-credit-card" },
-              { label: "Shipped", detail: "not yet", icon: "ti ti-truck" },
-            ]}
-          />
-        </div>
       </DemoCard>
     </DemoGrid>
   ),
@@ -3069,14 +2769,6 @@ const demos: DemoSection = {
   "load-more": () => (
     <DemoGrid columns="one">
       <LoadMoreDemo />
-    </DemoGrid>
-  ),
-  "activity-list": () => (
-    <DemoGrid columns="one">
-      <ActivityListDemo />
-      <ActivityWideDemo />
-      <ActivityDialogDemo />
-      <ActivityLinksDemo />
     </DemoGrid>
   ),
   "message-rows": () => (

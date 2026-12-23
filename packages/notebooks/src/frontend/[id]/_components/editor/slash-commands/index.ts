@@ -49,7 +49,7 @@ export const slashCommandsExtension = (ctx: SlashCommandContext): Extension => [
       { name: "table-formulas", source: tableFormulaCompletionSource },
       { name: "table-columns", source: tableColumnCompletionSource },
       { name: "attachment", source: buildAttachmentCompletionSource(ctx.notebookId) },
-      { name: "note-link", source: buildNoteLinkCompletionSource(ctx.notebookId) },
+      { name: "note-link", source: buildNoteLinkCompletionSource(ctx.notebookId, ctx.locale) },
       { name: "tag", source: buildTagCompletionSource(ctx.notebookId) },
     ],
   }),

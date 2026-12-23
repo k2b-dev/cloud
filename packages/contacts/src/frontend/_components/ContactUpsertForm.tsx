@@ -1,5 +1,5 @@
 import type { GeoAvailabilityData } from "@k2b/cloud/contracts/geo";
-import { navigateTo } from "@k2b/ssr/nav";
+import { swapPage } from "@k2b/ssr/nav";
 import { mutation as mutations } from "@k2b/stdlib/solid";
 import { Button, ButtonLink, InlineGuidance, PanelDialog, prompts, TextInput, toast, useLocale } from "@k2b/ui";
 import { type Accessor, createSignal, onCleanup, type Setter, Show } from "solid-js";
@@ -364,7 +364,7 @@ const afterSave = (config: { mode: ContactUpsertMode; bookId: string; onSaved?: 
     config.onSaved(contact);
     return;
   }
-  navigateTo(contactOutcomeHref(contact, config.mode === "create" ? "created" : "updated"));
+  void swapPage(contactOutcomeHref(contact, config.mode === "create" ? "created" : "updated"));
 };
 
 const afterDelete = (config: { bookId: string; onDeleted?: () => void }, text: ContactFormText) => {
@@ -373,7 +373,7 @@ const afterDelete = (config: { bookId: string; onDeleted?: () => void }, text: C
     toast.success(text.contactDeleted);
     return;
   }
-  navigateTo(`/app/contacts/${config.bookId}`);
+  void swapPage(`/app/contacts/${config.bookId}`);
 };
 
 const contactParent = (contact: Contact | null, defaultParent: ContactRef | null | undefined): ContactRef | null =>
@@ -586,7 +586,7 @@ export default function ContactUpsertForm(props: Props) {
       return;
     }
     if (props.backHref) {
-      navigateTo(props.backHref);
+      void swapPage(props.backHref);
     }
   };
 

@@ -8,18 +8,22 @@
 import { type JSX, mergeProps, splitProps } from "solid-js";
 import { createDynamic } from "solid-js/web";
 import {
-  cancelPageSwap,
+  beginNavigation,
+  captureEnabled,
   captureScroll,
+  commitHistory,
   documentNavigate,
-  navigate,
   resolveNavigationUrl,
   restoreScroll,
   startViewTransition,
   swapOvertakes,
 } from "./nav-history";
-import { islandOwnedLinks } from "./nav-prefetch";
+import { prepareIntent } from "./nav-intent";
+import { registerLink } from "./nav-prefetch";
+import { linkTarget, parseUrl } from "./nav-target";
 
 export {
+  beginNavigation,
   captureScroll,
   currentPathWithQuery,
   documentNavigate,
@@ -28,9 +32,13 @@ export {
   navigateTo,
   type RefreshOutcome,
   refreshCurrentPath,
+  replaceUrl,
   restoreScroll,
   startViewTransition,
 } from "./nav-history";
+export { type NavigationIntent, trackNavigation } from "./nav-intent";
+export { createNavigation, type QueryNavigationOptions } from "./nav-query";
+export { getFormUrl, linkClick } from "./nav-target";
 
 type AnchorProps = JSX.AnchorHTMLAttributes<HTMLAnchorElement>;
 
@@ -55,6 +63,8 @@ export type EnhancedNavigateOptions = {
 
 export type PopStateNavigationEvent = {
   event: PopStateEvent;
+  /** Start a local query without cancelling the arriving entry’s scroll restoration. */
+  beginNavigation: () => import("./nav-intent").NavigationIntent;
   url: URL;
   state: unknown;
   /** Call during the handler, then call the returned completion after an asynchronous DOM commit.
@@ -65,6 +75,8 @@ export type PopStateNavigationEvent = {
 };
 
 export type LinkNavigateEvent = {
+  /** Forward to async work. A superseded click cannot push, replace or fall back. */
+  signal: AbortSignal;
   event: MouseEvent;
   href: string;
   url: URL;
@@ -80,23 +92,17 @@ export type LinkNavigateEvent = {
 
 export type LinkProps = Omit<AnchorProps, "href" | "onClick"> & {
   href: string;
+  /** Skip document capture for immediate, in-place changes. */
+  viewTransition?: boolean;
   /** Default history mode for enhanced clicks. Ignored without `onNavigate`. */
   replace?: boolean;
   /** Default scroll mode for enhanced clicks. Ignored without `onNavigate`. */
   scroll?: NavigationScrollMode;
   onClick?: JSX.EventHandlerUnion<HTMLAnchorElement, MouseEvent>;
+  /** Finish an enclosing interaction before an enhanced click owns history. Return false to decline the click. */
+  beforeNavigate?: () => boolean | void | Promise<boolean | void>;
   /** Enables enhanced same-origin clicks. Without it, `Link` is a native anchor. */
   onNavigate?: (event: LinkNavigateEvent) => void | Promise<void>;
-};
-
-const shouldEnhanceClick = (event: MouseEvent, anchor: HTMLAnchorElement): boolean => {
-  if (event.defaultPrevented || event.button !== 0) return false;
-  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return false;
-  if (anchor.target && anchor.target !== "_self") return false;
-  if (anchor.hasAttribute("download")) return false;
-
-  const url = new URL(anchor.href);
-  return url.origin === window.location.origin;
 };
 
 const callUserClick = (handler: LinkProps["onClick"], event: MouseEvent, anchor: HTMLAnchorElement): void => {
@@ -117,77 +123,113 @@ const callUserClick = (handler: LinkProps["onClick"], event: MouseEvent, anchor:
  * SSR-safe anchor with opt-in progressive navigation.
  */
 export function Link(props: LinkProps) {
-  const [local, anchorProps] = splitProps(props, ["href", "replace", "scroll", "onNavigate", "onClick"]);
+  const [local, anchorProps] = splitProps(props, [
+    "href",
+    "replace",
+    "scroll",
+    "beforeNavigate",
+    "onNavigate",
+    "onClick",
+    "viewTransition",
+  ]);
 
   const handleClick: JSX.EventHandler<HTMLAnchorElement, MouseEvent> = (event) => {
     callUserClick(local.onClick, event, event.currentTarget);
     const onNavigate = local.onNavigate;
     if (!onNavigate) return;
-    if (!shouldEnhanceClick(event, event.currentTarget)) return;
+    if (linkTarget(event, event.currentTarget) !== "self") return;
+    const url = parseUrl(event.currentTarget.href);
+    if (!url || url.origin !== window.location.origin) return;
 
     const href = local.href;
-    const url = new URL(event.currentTarget.href);
-
     const scroll = local.scroll ?? "top";
     const replace = Boolean(local.replace);
-    const scrollSnapshot = captureScroll();
-
     event.preventDefault();
-    // The island owns this navigation now; a pending page swap must not commit while onNavigate loads.
-    cancelPageSwap();
-    // A page swap started while onNavigate loads is the newer navigation: this handler no longer moves history.
-    const overtaken = swapOvertakes();
+    const transition = local.viewTransition ?? captureEnabled(event.currentTarget);
+    const start = () => {
+      const scrollSnapshot = captureScroll();
+      // The island owns this navigation now; a pending page swap must not commit while onNavigate loads.
+      const intent = beginNavigation();
+      // A page swap started while onNavigate loads is the newer navigation: this handler no longer moves history.
+      const swapped = swapOvertakes();
+      const overtaken = () => intent.signal.aborted || swapped();
 
-    let navigationOutcome: "none" | "history" | "document" = "none";
-    const runNavigation = async () => {
-      try {
-        await onNavigate({
-          event,
-          href,
-          url,
-          replace,
-          scroll,
-          push: (nextHref = url.href, options = {}) => {
-            if (overtaken()) return;
-            navigate(nextHref, {
-              ...options,
-              replace: false,
-              scroll: options.scroll ?? scroll,
-              scrollSnapshot: options.scrollSnapshot ?? scrollSnapshot,
-              viewTransition: false,
-            });
-            navigationOutcome = "history";
-          },
-          replaceWith: (nextHref = url.href, options = {}) => {
-            if (overtaken()) return;
-            navigate(nextHref, {
-              ...options,
-              replace: true,
-              scroll: options.scroll ?? scroll,
-              scrollSnapshot: options.scrollSnapshot ?? scrollSnapshot,
-              viewTransition: false,
-            });
-            navigationOutcome = "history";
-          },
-          fallback: (nextHref = url.href) => {
-            if (overtaken()) return;
-            documentNavigate(resolveNavigationUrl(nextHref).href, { replace });
-            navigationOutcome = "document";
-          },
-          scrollSnapshot,
-          captureScroll,
-          restoreScroll,
-        });
-      } catch (error) {
-        console.error("[@k2b/ssr/nav] onNavigate failed; falling back to document navigation.", error);
-        if (navigationOutcome === "document" || overtaken()) return;
-        const historyCommitted = navigationOutcome === "history";
-        const fallbackHref = historyCommitted ? window.location.href : url.href;
-        documentNavigate(fallbackHref, { replace: historyCommitted || replace });
-      }
+      let navigationOutcome: "none" | "history" | "document" = "none";
+      const runNavigation = async () => {
+        try {
+          if (overtaken()) return;
+          await onNavigate({
+            signal: intent.signal,
+            event,
+            href,
+            url,
+            replace,
+            scroll,
+            push: (nextHref = url.href, options = {}) => {
+              if (overtaken()) return;
+              commitHistory(nextHref, {
+                ...options,
+                replace: false,
+                scroll: options.scroll ?? scroll,
+                scrollSnapshot: options.scrollSnapshot ?? scrollSnapshot,
+                viewTransition: false,
+              });
+              navigationOutcome = "history";
+            },
+            replaceWith: (nextHref = url.href, options = {}) => {
+              if (overtaken()) return;
+              commitHistory(nextHref, {
+                ...options,
+                replace: true,
+                scroll: options.scroll ?? scroll,
+                scrollSnapshot: options.scrollSnapshot ?? scrollSnapshot,
+                viewTransition: false,
+              });
+              navigationOutcome = "history";
+            },
+            fallback: (nextHref = url.href) => {
+              if (overtaken()) return;
+              documentNavigate(resolveNavigationUrl(nextHref).href, { replace });
+              navigationOutcome = "document";
+            },
+            scrollSnapshot,
+            captureScroll,
+            restoreScroll,
+          });
+        } catch (error) {
+          if (overtaken()) return;
+          console.error("[@k2b/ssr/nav] onNavigate failed; falling back to document navigation.", error);
+          if (navigationOutcome === "document") return;
+          const historyCommitted = navigationOutcome === "history";
+          const fallbackHref = historyCommitted ? window.location.href : url.href;
+          documentNavigate(fallbackHref, { replace: historyCommitted || replace });
+        } finally {
+          intent.finish();
+        }
+      };
+
+      if (!transition) void runNavigation();
+      else startViewTransition(runNavigation);
     };
 
-    startViewTransition(runNavigation);
+    // A sheet may need to finish its own Back first. Its traversal belongs
+    // to the old entry and must not cancel the selected destination.
+    const prepare = local.beforeNavigate;
+    if (!prepare) return start();
+    const departure = window.location.href;
+    const swapped = swapOvertakes();
+    const controller = prepareIntent();
+    const ready = async () => {
+      try {
+        if ((await prepare()) === false || controller.signal.aborted || swapped() || window.location.href !== departure) return;
+        start();
+      } catch (error) {
+        if (!controller.signal.aborted) console.error("[@k2b/ssr/nav] beforeNavigate failed.", error);
+      } finally {
+        controller.abort();
+      }
+    };
+    void ready();
   };
 
   return createDynamic(
@@ -197,10 +239,8 @@ export function Link(props: LinkProps) {
         return local.href;
       },
       onClick: handleClick,
-      // The island owns this click: a page fetched for it ahead would go unused. A mark outside the markup keeps
-      // the anchor the same as the server rendered it.
       ref: (anchor: HTMLAnchorElement) => {
-        if (local.onNavigate) islandOwnedLinks().add(anchor);
+        registerLink(anchor, () => Boolean(local.onNavigate));
         const ref: unknown = anchorProps.ref;
         if (typeof ref === "function") ref(anchor);
       },

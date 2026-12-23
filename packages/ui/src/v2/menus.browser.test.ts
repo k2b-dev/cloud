@@ -9,7 +9,7 @@ import { heights } from "./tokens";
 
 // Menu, Popover and Toast of v2 in a real engine, with v2.css: the shapes of the mockup (entries of 32 px in a menu
 // of at least 232 px, lined up with the end of a button on the right, a line before the dangerous deed; a panel of
-// 280 px; a toast at the bottom in the middle), and what the behaviour layer promises through them: keys, submenus to
+// 280 px; a toast at the bottom right), and what the behaviour layer promises through them: keys, submenus to
 // the side, a context menu at the pointer, ticks that update in place, a hint on hover, Undo, Escape and focus return.
 
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
@@ -154,6 +154,32 @@ test("menu: keys open it, walk it, open the submenu to the side, skip nothing di
     await closed(page, menu);
     expect(await deeds(page)).toEqual(["move:lager"]);
   });
+});
+
+test("menu: opening a side menu reveals its trigger even when focus did not scroll the parent", async () => {
+  await withPage(
+    async (page) => {
+      await headMenu(page).click();
+      const parent = page.locator(menu).first();
+      const trigger = parent.getByRole("menuitem", { name: "Verschieben nach" });
+      await trigger.evaluate((item) => item.focus({ preventScroll: true }));
+      await settled(page);
+      const original = await box(parent);
+      expect((await box(trigger)).y + (await box(trigger)).height).toBeGreaterThan(original.y + original.height);
+      await page.keyboard.press("ArrowRight");
+      const child = page.locator(menu).nth(1);
+      await child.locator('[role="menuitem"]:focus').waitFor();
+      await settled(page);
+      const [row, popup] = [await box(trigger), await box(child)];
+      expect(row.y).toBeGreaterThanOrEqual(original.y);
+      expect(row.y + row.height).toBeLessThanOrEqual(original.y + original.height);
+      expect(popup.y).toBeGreaterThanOrEqual(0);
+      expect(popup.y + popup.height).toBeLessThanOrEqual(132);
+      await page.keyboard.press("ArrowLeft");
+      await trigger.and(page.locator(":focus")).waitFor();
+    },
+    { height: 132, reducedMotion: true },
+  );
 });
 
 test("menu: a tick flips in place (the same element) and stands at the end of its entry", async () => {
@@ -850,7 +876,7 @@ test("tip: hovering the button shows its hint above it after a moment; the butto
   });
 });
 
-test("toast: at the bottom in the middle with Undo; Undo runs and closes it", async () => {
+test("toast: at the bottom right with Undo; Undo runs and closes it", async () => {
   await withPage(async (page) => {
     // the toaster loads with the first toast, so before it there is no region and no open popover: a page that lets an
     // open popover take Escape first still gets it
@@ -871,9 +897,9 @@ test("toast: at the bottom in the middle with Undo; Undo runs and closes it", as
     await toast.waitFor();
     await settled(page);
     const t = await box(toast);
-    expect(Math.abs(t.x + t.width / 2 - 720)).toBeLessThanOrEqual(1);
+    expect(Math.round(t.x + t.width)).toBe(1440 - 16);
     expect(Math.round(900 - (t.y + t.height))).toBe(16);
-    expect(t.height).toBe(44);
+    expect(t.height).toBe(80);
     expect(await toast.locator(".k2-toast-text").textContent()).toBe("Auftrag gespeichert");
     // the page's one region is the Workspace's, also for a toast asked for above the Workspace (no region of its own)
     expect(
@@ -911,6 +937,31 @@ const sheetAtRest = (page: Page) =>
     undefined,
     { polling: "raf", timeout: 5_000 },
   );
+
+test("phone: Undo stays above the next menu and returns when it closes", async () => {
+  await withPage(
+    async (page) => {
+      await page.getByRole("button", { name: "Speichern" }).tap();
+      const toast = page.locator(".k2-toast");
+      await toast.waitFor();
+      await settled(page);
+      const rest = await box(toast);
+      await headMenu(page).tap();
+      await sheetAtRest(page);
+      const sheet = await box(page.locator(menu));
+      const lifted = await box(toast);
+      expect(lifted.y).toBeGreaterThanOrEqual(8);
+      expect(lifted.y + lifted.height).toBeLessThanOrEqual(sheet.y - 8);
+      await page.keyboard.press("Escape");
+      await closed(page, menu);
+      await settled(page);
+      expect((await box(toast)).y).toBe(rest.y);
+      await toast.getByRole("button", { name: "Rückgängig" }).tap();
+      expect(await deeds(page)).toEqual(["save", "undo"]);
+    },
+    { width: 390, touch: true, reducedMotion: true },
+  );
+});
 
 test("phone: the head keeps the '…', its menu is a sheet at the bottom; a submenu is its next step, with the way back", async () => {
   await withPage(

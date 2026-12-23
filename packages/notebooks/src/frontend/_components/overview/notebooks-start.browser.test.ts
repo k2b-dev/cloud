@@ -412,9 +412,21 @@ for (const [answer, says] of [
   }, 60_000);
 
 test("the open dialog stands in the address: a reload shows it again, back closes it, closing returns to the cards", async () => {
-  const page = await open();
+  const page = await open(1440, "/app/notebooks?from=home");
   try {
+    // When opening a dialog starts a second transition, the form can appear before its history entry.
+    await page.evaluate(() => {
+      const shown = new MutationObserver(() => {
+        if (!document.querySelector('dialog[open], [role="dialog"]')) return;
+        shown.disconnect();
+        document.documentElement.dataset.addressAtOpen = window.location.search;
+      });
+      shown.observe(document.body, { childList: true, subtree: true, attributes: true });
+    });
     await start(page, "Leseliste");
+    const atOpen = new URLSearchParams(await page.evaluate(() => document.documentElement.dataset.addressAtOpen));
+    expect(atOpen.get("new")).toBe("reading-list");
+    expect(atOpen.get("from")).toBe("home");
     expect(new URL(page.url()).searchParams.get("new")).toBe("reading-list");
     await page.reload();
     await dialogOf(page).getByText("Bücher, Leseliste, Notizen, Zitate und Bewertungen.").waitFor();

@@ -68,11 +68,10 @@ The checker, submitted manifest and SDK index classify `core.ai.chat.send` as
 `read`, and creating a chat uses `silent_you`.
 
 The chat worker rechecks the current policy and the **executed model** before
-inference. Only a positive input or output reference price qualifies for
-`ai_chat_you`. A missing price or two zero prices stop the turn before version
-approval: without a positive reference price, Code cannot enforce its daily
-budget. The chat reports `host_rejected` with a localized reason naming the
-automation and model. An administrator can configure the model's reference
+inference. A positive token rate, including a cache-write rate, qualifies for
+`ai_chat_you`. Missing or entirely free prices stop a personal Code chat
+before version approval. The chat reports `host_rejected` with a localized
+reason naming the automation and model. An administrator can configure the model's reference
 price; ordinary AI approval does not bypass this requirement. Model names and
 requested model classes grant no exception.
 
@@ -81,25 +80,20 @@ prices. The chat directs the person to ask an administrator to enter the price
 in model management. Administrators also receive a link there; other viewers
 see the explanation without the administration link.
 
-A priced turn must have a known context window. At start, Cloud atomically
-reserves the turn's maximum against both the Code and owner's remaining daily
-allowance, using the executed profile's prices: 192,000 input tokens plus one
-32,000-token call for the last round's estimation margin, and 12,000 output
-tokens. Each call may return at most 4,096 output tokens, and reasoning tokens
-share that ceiling. Compaction and attributed tool inference share the same
-call allocation and reservation. Nested inference may use only the reserved
-model and output ceiling; another model fails before dispatch. If the full
-maximum does not fit, the turn fails before inference. The person's configured
-AI allowance also applies. The default daily limit of 1 USD per Code and per
-owner is hard: at 2.50/10 USD per million tokens a turn reserves 0.68 USD, so a
-second turn still starts after a typical briefing that cost 0.28 USD.
+A priced turn needs a known context window. Each turn allows at most
+192,000 input tokens, 12 model calls and 12,000 output tokens. Each call
+can return up to 4,096 tokens, including reasoning. Compaction, retries
+and attributed tool inference share the same technical limits.
 
-Worker retries and approval resumptions reuse the reservation. A changed price,
-profile or output ceiling stops a resumed turn instead of enlarging its budget.
-At terminal completion, Cloud books measured cost and releases the remainder
-on the original admission day. Unknown or estimated priced usage retains the reservation.
-A sweep recovers missed finalization after a worker crash. Deleting a chat,
-Code or run does not restore a day's spend.
+Before each request Cloud checks the known charges for both the Code and
+its owner. A positive balance permits a full request. At the limit the next
+request stops. For example, with 0.10 left a call may cost 0.15. Concurrent
+requests may also finish. The person's Assistant allowance still applies.
+
+Worker retries and approvals retain the model identity and technical
+ceilings. Each attempt keeps its reference prices. The daily totals include
+measured charges and labelled estimates. A missing measurement alone does
+not stop a turn. Deleting a chat, Code, or run leaves the day's spend intact.
 
 Existing installations receive `ai_chat_you` with their existing default `ai`
 requirement: `admin` stays `admin`, `never` stays `never`, and `automatic` stays

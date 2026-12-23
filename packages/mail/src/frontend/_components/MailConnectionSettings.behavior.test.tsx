@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { createComponent, createSignal } from "solid-js";
-import { isServer, render } from "solid-js/web";
+import { delegateEvents, isServer, render } from "solid-js/web";
 import { createDomTestHarness } from "../../../../ui/test/dom";
 import type { Mailbox, ProviderBinding, ProviderConnection, SenderIdentity } from "../../contracts";
 import type { MailboxAdminSettingsContext } from "../../settings-context";
@@ -12,7 +12,8 @@ const load = async () => {
   try {
     const { MailConnectionSettings } = await import("./MailConnectionSettings");
     const { LocaleProvider } = await import("@k2b/ui");
-    return { MailConnectionSettings, LocaleProvider };
+    const { SettingsDialog, createSettings } = await import("@k2b/ui/v2");
+    return { MailConnectionSettings, LocaleProvider, SettingsDialog, createSettings };
   } finally {
     dom.cleanup();
   }
@@ -141,8 +142,6 @@ describe("Mail connection settings recovery", () => {
 
   const originalFetch = globalThis.fetch;
   afterEach(async () => {
-    const { dialogCore } = await import("@k2b/ui");
-    dialogCore.close();
     globalThis.fetch = originalFetch;
     await settle();
   });
@@ -167,31 +166,45 @@ describe("Mail connection settings recovery", () => {
     options: { locale?: string; admin?: MailboxAdminSettingsContext; afterReload?: MailboxAdminSettingsContext } = {},
   ) => {
     const dom = createDomTestHarness();
-    const { MailConnectionSettings, LocaleProvider } = modules!;
+    const { MailConnectionSettings, LocaleProvider, SettingsDialog, createSettings } = modules!;
+    delegateEvents(["click", "input", "change", "keydown"], dom.document);
     const [admin, setAdmin] = createSignal(options.admin ?? connectedAdmin);
     const dispose = render(
       () =>
         createComponent(LocaleProvider, {
           locale: options.locale ?? "en",
           get children() {
-            return createComponent(MailConnectionSettings, {
-              mailbox,
-              get admin() {
-                return admin();
-              },
-              currentUserEmail: "person@example.test",
-              reloading: false,
-              onReload: async () => {
-                if (options.afterReload) setAdmin(options.afterReload);
-              },
-              onWorkspaceChange: () => undefined,
+            return createComponent(SettingsDialog, {
+              settings: createSettings(),
+              title: "Mail",
+              onClose: () => {},
+              tabs: [
+                {
+                  id: "delivery",
+                  label: "Delivery",
+                  icon: "mail",
+                  content: () =>
+                    createComponent(MailConnectionSettings, {
+                      mailbox,
+                      get admin() {
+                        return admin();
+                      },
+                      currentUserEmail: "person@example.test",
+                      reloading: false,
+                      onReload: async () => {
+                        if (options.afterReload) setAdmin(options.afterReload);
+                      },
+                      onWorkspaceChange: () => undefined,
+                    }),
+                },
+              ],
             });
           },
         }),
       dom.root,
     );
     const button = (label: string) => {
-      const found = Array.from(dom.document.querySelectorAll<HTMLButtonElement>("button")).find(
+      const found = Array.from(dom.document.querySelectorAll<HTMLElement>('button,[role="menuitem"]')).find(
         (candidate) => candidate.textContent?.trim() === label || candidate.getAttribute("aria-label") === label,
       );
       if (!found) throw new Error(`Missing button: ${label}`);
@@ -206,7 +219,17 @@ describe("Mail connection settings recovery", () => {
       field.dispatchEvent(new Event("input", { bubbles: true }));
     };
     const text = () => dom.document.body.textContent ?? "";
-    return { dom, button, fill, text, dispose: () => (dispose(), dom.cleanup()) };
+    return {
+      dom,
+      button,
+      fill,
+      text,
+      dispose: async () => {
+        dispose();
+        await Promise.resolve();
+        dom.cleanup();
+      },
+    };
   };
 
   test("offers sender setup again after receiving connected and names the failed step", async () => {
@@ -242,7 +265,7 @@ describe("Mail connection settings recovery", () => {
         expect(call.body).toEqual({ bindingId, savesSentAutomatically: false });
       }
     } finally {
-      view.dispose();
+      await view.dispose();
     }
   });
 
@@ -259,7 +282,7 @@ describe("Mail connection settings recovery", () => {
       expect(view.text()).not.toContain("Receiving is connected; sending is not set up yet");
       expect(view.text()).not.toContain("Sending needs verification");
     } finally {
-      view.dispose();
+      await view.dispose();
     }
   });
 
@@ -285,13 +308,13 @@ describe("Mail connection settings recovery", () => {
         "/mailboxes/Mbx123/bindings",
         "/mailboxes/Mbx123/sender-identities/default/setup",
       ]);
-      expect(view.dom.document.querySelector("dialog[open]")).toBeNull();
+      expect(view.dom.document.querySelector(".k2-settings-panel:not([role])")).toBeNull();
       const alert = view.dom.document.querySelector('[role="alert"]');
       expect(alert?.textContent).toContain("Empfang verbunden, Versand ist noch nicht eingerichtet");
       expect(alert?.textContent).toContain("Du musst das Konto nicht neu verbinden und das Passwort nicht erneut eingeben.");
       expect(view.button("Versand einrichten")).toBeDefined();
     } finally {
-      view.dispose();
+      await view.dispose();
     }
   });
 
@@ -314,7 +337,7 @@ describe("Mail connection settings recovery", () => {
       view.button("Prüfen und speichern").click();
       await settle();
 
-      const dialog = view.dom.document.querySelector("dialog[open]");
+      const dialog = view.dom.document.querySelector(".k2-settings-panel:not([role])");
       expect(dialog?.querySelector('[role="status"]')?.textContent).toContain("Synchronisierung läuft");
       expect(dialog?.textContent).toContain("Versuche es in einem Moment erneut.");
       expect(view.dom.document.querySelector('[role="alertdialog"]')).toBeNull();
@@ -324,9 +347,9 @@ describe("Mail connection settings recovery", () => {
       expect(calls).toHaveLength(2);
       expect(calls[1]).toEqual(calls[0]!);
       expect(calls[0]?.method).toBe("PUT");
-      expect(view.dom.document.querySelector("dialog[open]")).toBeNull();
+      expect(view.dom.document.querySelector(".k2-settings-panel:not([role])")).toBeNull();
     } finally {
-      view.dispose();
+      await view.dispose();
     }
   });
 });

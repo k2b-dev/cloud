@@ -1,6 +1,7 @@
 import type { GroupRelations } from "@k2b/cloud/contracts";
+import { replaceUrl } from "@k2b/ssr/nav";
 import { useLocale } from "@k2b/ui";
-import { Canvas, Empty, Failed, Lookup, Menu, Notice, Pane, Popover, Row, Section, Text } from "@k2b/ui/v2";
+import { Canvas, Empty, Failed, Illustration, Lookup, Menu, Notice, Pane, Popover, Row, Section, Text } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import { usePageSwap } from "../../lib/page-swap";
@@ -72,7 +73,7 @@ export default function RelationsView(props: RelationsViewProps) {
   const select = async (id: string) => {
     setSelection(id);
     // Selection is part of the URL, so a reload shows the same details.
-    if (await reload(id, allRoots())) window.history.replaceState(window.history.state, "", href({ sel: id }));
+    if (await reload(id, allRoots())) replaceUrl(href({ sel: id }));
   };
 
   const name = (id: string) => loaded()?.nodes.find((node) => node.id === id)?.name ?? id;
@@ -101,9 +102,15 @@ export default function RelationsView(props: RelationsViewProps) {
   return (
     <Show
       when={props.relations !== null}
-      fallback={<Failed text={`${t().errorTitle}. ${t().errorText}`} onRetry={() => void showChanges()} />}
+      fallback={
+        <Failed
+          illustration={<Illustration name="error" />}
+          text={`${t().errorTitle}. ${t().errorText}`}
+          onRetry={() => void showChanges()}
+        />
+      }
     >
-      <Show when={initial} fallback={<Empty icon="hierarchy-3" text={t().noRelations} />}>
+      <Show when={initial} fallback={<Empty illustration={<Illustration name="folder" />} text={t().noRelations} />}>
         {(relations) => (
           <>
             <Show when={relations().cycles.first}>
@@ -166,8 +173,17 @@ export default function RelationsView(props: RelationsViewProps) {
                 </Show>
               </Pane>
               <Pane side label={t().details} width={sideWidth}>
-                <Show when={!detailsFailed()} fallback={<Failed text={t().errorTitle} onRetry={() => void select(selection() ?? "")} />}>
-                  <Show when={selected() && node()} fallback={<Empty icon="hand-click" text={t().choose} />}>
+                <Show
+                  when={!detailsFailed()}
+                  fallback={
+                    <Failed
+                      illustration={<Illustration name="error" />}
+                      text={t().errorTitle}
+                      onRetry={() => void select(selection() ?? "")}
+                    />
+                  }
+                >
+                  <Show when={selected() && node()} fallback={<Empty illustration={<Illustration name="preview" />} text={t().choose} />}>
                     {(chosen) => (
                       <>
                         <Section

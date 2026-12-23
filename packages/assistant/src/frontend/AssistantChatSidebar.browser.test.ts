@@ -299,17 +299,31 @@ describe(`Tab "In this chat" in ${browserName}`, () => {
     }
   }, 20_000);
 
+  test("a CSV from Gustav uses the original bytes and the shared table", async () => {
+    const results = [fileResult("/Zubehör.csv", { at: SIDEBAR_NOW, turn: "turn-4", seq: 12, mediaType: "text/csv" })];
+    const page = await tabPage(1280, sidebarSnapshot({ results }));
+    try {
+      await page.route("**/files/content?**", (route) =>
+        route.fulfill({ contentType: "text/csv", body: Buffer.from("Artikel;Anzahl\nGriffe;6\nFüße;4", "latin1") }),
+      );
+      await page.getByRole("button", { name: "Vorschau von Zubehör.csv" }).click();
+      await page.getByRole("table").getByText("Füße", { exact: true }).waitFor();
+    } finally {
+      await page.close();
+    }
+  }, 20_000);
+
   test("⤢ on a file result shows the chat's file results in the Lightbox, whose Open opens the file as a tab", async () => {
     const page = await tabPage(1280);
     try {
       await page.getByRole("button", { name: "Vorschau von Umsatzbericht Q1-Q3.pdf" }).click();
-      const lightbox = page.locator("dialog.k2b-lightbox[open]");
+      const lightbox = page.locator("dialog.k2-lightbox[open]");
       await lightbox.waitFor();
       expect(await lightbox.getAttribute("aria-label")).toBe("Umsatzbericht Q1-Q3.pdf");
       // The blue Open pill leads the actions; the strip holds the other file results to step to.
-      const actions = lightbox.locator(".k2b-lightbox__actions");
+      const actions = lightbox.locator(".k2-lightbox-actions");
       expect(await actions.locator("button").first().textContent()).toContain("Öffnen");
-      expect(await lightbox.locator(".k2b-thumbnail-strip__thumb").count()).toBeGreaterThan(1);
+      expect(await lightbox.locator(".k2-lightbox-thumb").count()).toBeGreaterThan(1);
       await actions.getByRole("button", { name: "Öffnen" }).click();
       await lightbox.waitFor({ state: "detached" });
       expect(await page.evaluate(() => (window as unknown as { sidebar: { opened: string[] } }).sidebar.opened)).toEqual([

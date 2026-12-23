@@ -2,6 +2,7 @@ const localServices = {
   PostgreSQL: { protocols: ["postgres:", "postgresql:"], hosts: ["localhost", "127.0.0.1", "ipa_postgres"] },
   NATS: { protocols: ["nats:"], hosts: ["localhost", "127.0.0.1", "nats"] },
   Gotenberg: { protocols: ["http:"], hosts: ["localhost", "127.0.0.1", "gotenberg"] },
+  S3: { protocols: ["http:"], hosts: ["localhost", "127.0.0.1", "s3-test"] },
 };
 
 /** Reject remote targets without including credentials in diagnostics. */

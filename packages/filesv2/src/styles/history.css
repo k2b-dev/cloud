@@ -1,5 +1,4 @@
-/* Files history: activity list, item history, vanished-item result, moved notice, link facts. Sizes follow the
-   approved mockup: list 920px, result 760px, search 340px, rows 58px, detail rows with 26px leading. */
+/* Files supplies the filter strip, file links, and version commands. Digest owns row geometry. */
 
 .filesv2-history {
   container-type: inline-size;
@@ -40,19 +39,22 @@
   overflow: auto;
   padding: 0.25rem 1.25rem 1.25rem;
 }
-.filesv2-history-list {
-  max-width: 920px;
+.filesv2-history-body:has(> .filesv2-history-list--feed),
+.filesv2-history-list--feed {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+  overflow: hidden;
 }
+.filesv2-history-list--feed { flex: 1; }
+.filesv2-history-list { width: 100%; }
 
 /* Day groups */
-.filesv2-history-day + .filesv2-history-day {
-  margin-top: 1.125rem;
-}
 .filesv2-history-day__title {
   display: flex;
   align-items: baseline;
   gap: 0.5rem;
-  margin: 0.375rem 0 0.25rem 0.5rem;
+  margin: 0.375rem 0 0;
   font-size: 0.8125rem;
   font-weight: 600;
   color: var(--k2b-text-secondary);
@@ -63,52 +65,12 @@
   color: var(--k2b-text-muted);
 }
 .filesv2-history-rows {
+  min-width: 0;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-/* Rows */
-.filesv2-history-row {
-  display: grid;
-  grid-template-columns: 30px minmax(0, 1fr) auto;
-  align-items: start;
-  gap: 0.75rem;
-  min-height: 58px;
-  padding: 0.625rem 0.5rem;
-  border-radius: var(--k2b-radius-control);
-}
-.filesv2-history-row[data-variant="list"]:hover {
-  background: var(--k2b-hover);
-}
-.filesv2-history-row[data-variant="detail"] {
-  grid-template-columns: 26px minmax(0, 1fr);
-  gap: 0.625rem;
-  min-height: 0;
-  padding: 0.4375rem 0;
-}
-.filesv2-history-row__who {
-  display: flex;
-  justify-content: center;
-  padding-top: 1px;
-}
-.filesv2-history-row__text {
-  min-width: 0;
-}
-.filesv2-history-row__sentence {
-  margin: 0;
-  line-height: 1.4;
-  color: var(--k2b-text-secondary);
-  overflow-wrap: anywhere;
-}
-.filesv2-history-row__sentence strong {
-  font-weight: 600;
-  color: var(--k2b-text);
-}
-.filesv2-history-row[data-variant="detail"] .filesv2-history-row__sentence {
-  font-size: 0.84375rem;
-  line-height: 1.38;
-}
 /* Inline text, so a long fact wraps inside itself; see `MetaLine`. */
 .filesv2-history-row__meta {
   margin: 0.125rem 0 0;
@@ -116,14 +78,11 @@
   line-height: 1.6;
   color: var(--k2b-text-muted);
 }
-.filesv2-history-row[data-variant="detail"] .filesv2-history-row__meta {
-  font-size: 0.75rem;
-  margin-top: 1px;
-}
 .filesv2-history-row__dot {
   margin-inline: 0.375rem;
 }
 .filesv2-history-row__lead {
+  margin-inline-end: 0.5rem;
   white-space: nowrap;
 }
 .k2b-ui .k2b-status-badge.filesv2-history-row__status {
@@ -151,30 +110,6 @@
 .k2b-ui .k2b-button.filesv2-history-link[data-variant="text"]:not(:disabled, [aria-disabled="true"]):hover {
   text-decoration-color: currentColor;
 }
-.filesv2-history-row__members {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  margin: 0.375rem 0 0;
-  padding: 0;
-  list-style: none;
-}
-.filesv2-history-row__members li {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  height: 26px;
-  font-size: 0.8125rem;
-  color: var(--k2b-text-secondary);
-}
-.filesv2-history-row__members .ti {
-  color: var(--k2b-text-muted);
-}
-.filesv2-history-row__member-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 .filesv2-history-row__error {
   margin: 0.375rem 0 0;
   font-size: 0.8125rem;
@@ -183,34 +118,6 @@
 
 /* One action per row: revealed on hover and keyboard focus on fine pointers, always visible on touch. Its space is
    always reserved, so revealing it never moves the sentence. */
-.filesv2-history-row__action {
-  padding-top: 1px;
-}
-.filesv2-history-row[data-variant="detail"] .filesv2-history-row__action {
-  grid-column: 2;
-}
-.filesv2-history-row[data-variant="detail"] .filesv2-history-row__action:empty {
-  display: none;
-}
-.filesv2-history-row[data-variant="detail"] .filesv2-history-row__action:not(:empty) {
-  margin-top: 0.3125rem;
-}
-@media (hover: hover) and (pointer: fine) {
-  .filesv2-history-row[data-variant="list"] .filesv2-history-row__action:not([data-keep]) {
-    opacity: 0;
-    transition: opacity 0.12s;
-  }
-  .filesv2-history-row[data-variant="list"]:hover .filesv2-history-row__action,
-  .filesv2-history-row[data-variant="list"]:focus-within .filesv2-history-row__action {
-    opacity: 1;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .filesv2-history-row__action {
-    transition: none;
-  }
-}
-
 /* Breadcrumb inside a sentence */
 .filesv2-history-path {
   font-weight: 500;
@@ -221,30 +128,6 @@
   color: var(--k2b-text-muted);
 }
 
-/* Loading geometry matches real rows */
-.filesv2-history-row--skeleton {
-  pointer-events: none;
-}
-.filesv2-history-skeleton__who {
-  width: 30px;
-  height: 30px;
-  border-radius: 999px;
-}
-.filesv2-history-row[data-variant="detail"] .filesv2-history-skeleton__who {
-  width: 26px;
-  height: 26px;
-}
-.filesv2-history-skeleton__line {
-  width: 66%;
-  height: 13px;
-  margin: 3px 0 8px;
-}
-.filesv2-history-row--skeleton:nth-child(3n + 1) .filesv2-history-skeleton__line {
-  width: 72%;
-}
-.filesv2-history-row--skeleton:nth-child(3n + 2) .filesv2-history-skeleton__line {
-  width: 58%;
-}
 .filesv2-history-skeleton__meta {
   width: 40%;
   height: 10px;
@@ -398,22 +281,6 @@
 .k2b-ui .filesv2-inspector-info .k2b-description-list[data-layout="rows"] .k2b-description-list__item dt {
   padding-block-start: 0;
 }
-@media not all and (any-pointer: coarse) {
-  .k2b-ui .filesv2-inspector-versions .k2b-button.k2b-detail-panel__action {
-    min-height: 30px;
-    padding-block: 0.1875rem;
-  }
-}
-/* The current version has no menu; it keeps the menu's 2.25rem free, so every date ends on one edge. */
-.k2b-ui .filesv2-inspector-versions .k2b-button.k2b-detail-panel__action:has(+ .k2b-detail-panel__action-row) {
-  width: calc(100% - 2.25rem);
-}
-/* The phone's version count reads as a value of the facts list; it opens the versions. */
-.k2b-ui .filesv2-inspector-info [data-inspector-only="phone"] .k2b-button[data-variant="text"] {
-  font-size: inherit;
-  font-weight: inherit;
-}
-
 /* Details: the preview leads the panel without a heading. A PDF shows its whole first page, narrower than the panel,
    in an area of 26rem (at most 60 % of the screen's height); images and video keep their frames. The expand icon
    floats in the top corner, a pill of small controls like the PDF's bar (`k2b-pill`), beside a centred page rather than
@@ -421,10 +288,6 @@
 .filesv2-inspector-preview {
   position: relative;
   min-width: 0;
-}
-.k2b-ui .filesv2-inspector-preview .k2b-pdf-viewer {
-  height: min(26rem, 60svh);
-  flex: none;
 }
 .k2b-ui .filesv2-inspector-preview__expand {
   position: absolute;
@@ -449,22 +312,6 @@
     row-gap: 0.625rem;
   }
 }
-/* Info rows that belong to one form only; the shared list has no per-row class. */
-@container k2b-app-area (min-width: 48rem) {
-  .k2b-ui .filesv2-inspector-info .k2b-description-list .k2b-description-list__item:has([data-inspector-only="phone"]) {
-    display: none;
-  }
-}
-/* Phones show the short form: the preview, no folder Info, the change date and version count only, and the versions
-   list once the count opens it. */
-@container k2b-app-area (max-width: 47.999rem) {
-  .filesv2-inspector-versions:not([data-open]),
-  .k2b-ui .k2b-detail-panel__summary.filesv2-inspector-info--folder,
-  .k2b-ui .filesv2-inspector-info .k2b-description-list .k2b-description-list__item:has([data-inspector-only="desktop"]) {
-    display: none;
-  }
-}
-
 /* Old address of a moved item */
 .filesv2-history-moved {
   max-width: 560px;
@@ -568,52 +415,12 @@
   height: 46px;
 }
 .filesv2-share-facts__networks {
-  margin: 0.25rem 0 0;
-  padding: 0;
-  list-style: none;
+  margin-top: 0.25rem;
+  max-height: 45dvh;
+  overflow-y: auto;
 }
-.filesv2-share-facts__networks li {
-  display: flex;
-  align-items: center;
-  height: 28px;
-  font-size: 0.84375rem;
-}
-.filesv2-share-facts__networks code {
-  font: 500 0.78125rem ui-monospace, SFMono-Regular, Menlo, monospace;
-  color: var(--k2b-text-secondary);
-}
-.filesv2-share-facts__networks span {
-  margin-left: auto;
-  font-size: 0.78125rem;
-  color: var(--k2b-text-muted);
-}
-.filesv2-share-facts__subtitle {
-  margin: 0.625rem 0 0;
-  font-size: 0.75rem;
-  font-weight: 600;
-  color: var(--k2b-text-secondary);
-}
-.filesv2-share-facts__periods {
-  margin: 0.125rem 0 0;
-  padding: 0;
-  list-style: none;
-}
-.filesv2-share-facts__periods li {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0 0.5rem;
-  min-height: 28px;
-  padding: 0.25rem 0;
-  font-size: 0.8125rem;
-}
-.filesv2-share-facts__periods time {
-  color: var(--k2b-text-secondary);
-}
-.filesv2-share-facts__periods span {
-  margin-left: auto;
-  font-size: 0.78125rem;
-  color: var(--k2b-text-muted);
+.filesv2-share-facts__networks[data-expanded] {
+  overflow-y: scroll;
 }
 .filesv2-share-facts__revoke {
   margin-top: 0.375rem;
@@ -641,22 +448,6 @@
   }
   .filesv2-history-body {
     padding-inline: 1rem;
-  }
-  .filesv2-history-row {
-    grid-template-columns: 1.875rem minmax(0, 1fr);
-    min-height: 0;
-    padding: 0.5625rem 0;
-  }
-  .filesv2-history-row .filesv2-history-row__action,
-  .filesv2-history-row[data-variant="list"] .filesv2-history-row__action:not([data-keep]) {
-    grid-column: 2;
-    opacity: 1;
-  }
-  .filesv2-history-row .filesv2-history-row__action:empty {
-    display: none;
-  }
-  .filesv2-history-day__title {
-    margin-left: 0;
   }
   .filesv2-history-result {
     padding: 0.25rem 0 0;
@@ -697,15 +488,7 @@
 /* The approved audit table reads at the same scale as the activity sentences. */
 .k2b-ui .k2b-data-table.filesv2-admin-history-data { font-size: 0.84375rem; }
 .k2b-ui .filesv2-admin-history-data .k2b-data-table__head-row > th { font-size: 0.78125rem; }
-/* History's approved empty/error presentation, using the shared Placeholder and feedback semantics. */
-.k2b-ui .k2b-placeholder.filesv2-history-placeholder { gap: 6px; padding: 72px 20px; }
-.k2b-ui .k2b-placeholder.filesv2-history-placeholder .k2b-placeholder__icon { width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; background: var(--k2b-surface-muted); color: var(--k2b-text-muted); margin-bottom: 6px; }
-.k2b-ui .k2b-placeholder.filesv2-history-placeholder[data-state="error"] .k2b-placeholder__icon { background: var(--k2b-danger-surface); color: var(--k2b-danger-text); }
-.k2b-ui .k2b-placeholder.filesv2-history-placeholder .k2b-placeholder__title { font-size: 15px; }
-.k2b-ui .k2b-placeholder.filesv2-history-placeholder .k2b-placeholder__description { max-width: 420px; }
-.k2b-ui .k2b-placeholder.filesv2-history-placeholder .k2b-placeholder__action { margin-top: 12px; }
 @container filesv2-history (max-width: 40rem) {
-  .k2b-ui .k2b-placeholder.filesv2-history-placeholder { padding: 48px 8px; }
   .filesv2-history-head__filters .k2b-filter-chip > i:not(.k2b-filter-chip__chevron) { display: none; }
   .k2b-ui .filesv2-history-head__filters .k2b-filter-chip { padding-inline: 7px; gap: 4px; }
 }
@@ -721,112 +504,6 @@
     font-size: 1.5rem;
     height: auto;
     line-height: 2rem;
-  }
-}
-
-@container files-browser (max-width: 40rem) {
-  .k2b-ui .k2b-placeholder.filesv2-history-placeholder { padding: 48px 8px; }
-}
-
-/* Compact rows: the activity list, one line each on a wide area. Under "All": a small avatar and the actor in their
-   own columns (both left out when the actor repeats), then the change in note style with the item first, then the
-   facts with the time at the end so times line up. Under "Me" the actor columns go. The item name is the strong
-   element; verbs and places stay quiet. A long line ends in an ellipsis instead of wrapping, so every row keeps one
-   height. A row's action covers the facts on hover and focus instead of taking a column. The page uses the full
-   width, like every other page of Files. */
-.filesv2-history-list--compact {
-  max-width: none;
-}
-.filesv2-history-row[data-variant="compact"] {
-  position: relative;
-  grid-template-columns: 20px 8.5rem minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 0.625rem;
-  min-height: 2.25rem;
-  padding: 0.5rem;
-  font-size: 0.875rem;
-}
-.filesv2-history-row[data-variant="compact"][data-mode="me"] {
-  grid-template-columns: minmax(0, 1fr) auto;
-}
-.filesv2-history-row[data-variant="compact"]:hover {
-  background: var(--k2b-hover);
-}
-.filesv2-history-row[data-variant="compact"] .filesv2-history-row__who {
-  padding-top: 0;
-}
-.filesv2-history-row__actor {
-  overflow: hidden;
-  font-size: 0.8125rem;
-  color: var(--k2b-text-secondary);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-/* A repeated actor keeps its column and its text for screen readers; only the eye skips it. */
-.filesv2-history-row__actor[data-repeat] {
-  color: transparent;
-}
-.filesv2-history-row[data-variant="compact"] .filesv2-history-row__sentence {
-  overflow: hidden;
-  line-height: 1.25rem;
-  color: var(--k2b-text-muted);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  overflow-wrap: normal;
-}
-.filesv2-history-actor {
-  color: var(--k2b-text);
-}
-.filesv2-history-row__facts {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 0.5rem;
-  /* One line box of fixed height: a tag, an icon or the count chip centre in it and never make a row taller, whatever
-     line height a browser gives mixed text (WebKit's "normal" is a pixel taller than Chromium's). */
-  height: 1.25rem;
-  line-height: 1.25rem;
-  font-size: 0.78125rem;
-  color: var(--k2b-text-muted);
-  white-space: nowrap;
-}
-.filesv2-history-row__time {
-  font-variant-numeric: tabular-nums;
-}
-.k2b-ui .k2b-tag.filesv2-history-via {
-  --k2b-choice-color: var(--k2b-text-muted);
-  --k2b-choice-background: var(--k2b-hover);
-}
-.filesv2-history-row[data-variant="compact"] > .filesv2-history-row__action {
-  position: absolute;
-  inset-block: 0;
-  right: 0;
-  display: flex;
-  align-items: center;
-  padding: 0 0.5rem 0 0.75rem;
-  border-radius: var(--k2b-radius-control);
-  background: var(--k2b-hover);
-}
-.filesv2-history-row[data-variant="compact"] > .filesv2-history-row__action:empty {
-  display: none;
-}
-@media (hover: hover) and (pointer: fine) {
-  .filesv2-history-row[data-variant="compact"] > .filesv2-history-row__action:not([data-keep]) {
-    opacity: 0;
-    pointer-events: none;
-  }
-  .filesv2-history-row[data-variant="compact"]:hover > .filesv2-history-row__action,
-  .filesv2-history-row[data-variant="compact"]:focus-within > .filesv2-history-row__action {
-    opacity: 1;
-    pointer-events: auto;
-  }
-}
-@media not all and (hover: hover) and (pointer: fine) {
-  .filesv2-history-row[data-variant="compact"] > .filesv2-history-row__action {
-    position: static;
-    grid-column: 2 / -1;
-    padding: 0.25rem 0 0;
-    background: none;
   }
 }
 
@@ -856,138 +533,4 @@
 /* Same size as the sentence, so a hint never changes the line's height. */
 .filesv2-history-hint {
   color: var(--k2b-text-muted);
-}
-
-/* A run of changes: one line that opens its rows below it. The chevron turns; nothing else changes size. */
-.filesv2-history-run__toggle {
-  width: 100%;
-  margin: 0;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  font-size: 0.875rem;
-  text-align: start;
-  cursor: pointer;
-}
-.filesv2-history-run__toggle:focus-visible {
-  outline: var(--k2b-focus-width, 2px) solid var(--k2b-focus-ring);
-  outline-offset: calc(-1 * var(--k2b-focus-width, 2px));
-}
-.filesv2-history-run__toggle .filesv2-history-row__sentence {
-  display: block;
-}
-/* The count says how many lines open; its chevron turns. The chip keeps one width open and closed. */
-.filesv2-history-run__count {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.125rem;
-  /* As tall as the facts' line, with its content centred: no padding or line height can grow it. */
-  height: 1.25rem;
-  padding: 0 0.375rem;
-  line-height: 1;
-  border-radius: var(--k2b-radius-control);
-  font-variant-numeric: tabular-nums;
-}
-.filesv2-history-run__toggle:hover .filesv2-history-run__count {
-  background: var(--k2b-surface-muted, var(--k2b-hover));
-}
-.filesv2-history-run__chevron {
-  display: inline-block;
-  font-size: 0.875rem;
-  transition: transform var(--k2b-motion-fast) var(--k2b-ease-out);
-}
-.filesv2-history-run[data-expanded] .filesv2-history-run__chevron {
-  transform: rotate(180deg);
-}
-.filesv2-history-run__toggle:hover .filesv2-history-run__chevron {
-  color: var(--k2b-action);
-}
-.filesv2-history-run__rows {
-  margin: 0;
-  padding: 0 0 0 1.25rem;
-  list-style: none;
-}
-.filesv2-history-run__rows[hidden] {
-  display: none;
-}
-@media (prefers-reduced-motion: reduce) {
-  .filesv2-history-run__chevron {
-    transition: none;
-  }
-}
-
-.filesv2-history-row[data-variant="compact"] .filesv2-history-skeleton__who {
-  width: 20px;
-  height: 20px;
-}
-.filesv2-history-row[data-variant="compact"] .filesv2-history-skeleton__line {
-  height: 12px;
-  margin: 4px 0;
-}
-.filesv2-history-skeleton__facts {
-  width: 4.5rem;
-  height: 12px;
-  margin-top: 4px;
-}
-
-/* Phones: two lines. The change first and allowed to wrap; below it the actor, the channel and the time. */
-@container filesv2-history (max-width: 40rem) {
-  .filesv2-history-row[data-variant="compact"] {
-    grid-template-columns: 20px auto minmax(0, 1fr);
-    grid-template-areas: "who sentence sentence" "who actor facts" "who action action";
-    align-items: start;
-    gap: 0.125rem 0.625rem;
-    min-height: 0;
-    padding: 0.5rem 0;
-  }
-  .filesv2-history-row[data-variant="compact"][data-mode="me"] {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-areas: "sentence" "facts" "action";
-  }
-  .filesv2-history-row[data-variant="compact"] > .filesv2-history-row__who {
-    grid-area: who;
-  }
-  .filesv2-history-row[data-variant="compact"] > .filesv2-history-row__actor {
-    grid-area: actor;
-    font-size: 0.78125rem;
-    color: var(--k2b-text-muted);
-  }
-  .filesv2-history-row[data-variant="compact"] > .filesv2-history-row__actor:empty {
-    display: none;
-  }
-  /* On a phone every line names its actor: there is no column to line it up with. */
-  .filesv2-history-row__actor[data-repeat] {
-    color: var(--k2b-text-muted);
-  }
-  .filesv2-history-row[data-variant="compact"] > .filesv2-history-row__text {
-    grid-area: sentence;
-  }
-  .filesv2-history-row[data-variant="compact"] .filesv2-history-row__sentence {
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
-  .filesv2-history-row[data-variant="compact"] .filesv2-history-row__facts {
-    grid-area: facts;
-    /* On a phone the facts may wrap onto a second line. */
-    height: auto;
-    min-height: 1.25rem;
-    flex-wrap: wrap;
-    justify-content: flex-start;
-    gap: 0.125rem 0.5rem;
-    white-space: normal;
-  }
-  /* Same weight as the hover rule above, so a phone always shows the action under the sentence. */
-  .filesv2-history-row[data-variant="compact"] > .filesv2-history-row__action,
-  .filesv2-history-row[data-variant="compact"] > .filesv2-history-row__action:not([data-keep]) {
-    position: static;
-    grid-area: action;
-    padding: 0.25rem 0 0;
-    background: none;
-    opacity: 1;
-    pointer-events: auto;
-  }
-  .filesv2-history-run__rows {
-    padding-left: 0.75rem;
-  }
 }

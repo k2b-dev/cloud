@@ -874,7 +874,6 @@ CREATE TABLE mail.conversations (
     revision bigint DEFAULT 1 NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    summary text,
     summary_revision bigint DEFAULT 1 NOT NULL,
     CONSTRAINT conversations_revision_check CHECK ((revision > 0)),
     CONSTRAINT conversations_short_id_format CHECK ((short_id ~ '^[0-9A-Za-z]{6}$'::text)),

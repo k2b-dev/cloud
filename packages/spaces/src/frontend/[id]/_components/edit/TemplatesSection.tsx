@@ -10,6 +10,7 @@ import {
   Dialog,
   Empty,
   Field,
+  Illustration,
   Inline,
   Input,
   Lookup,
@@ -584,7 +585,10 @@ export function TemplatesSection(props: {
           </Button>
         }
       >
-        <Show when={list().length > 0} fallback={<Empty icon="template" text={kind === "task" ? t.noTaskTemplates : t.noEventTemplates} />}>
+        <Show
+          when={list().length > 0}
+          fallback={<Empty illustration={<Illustration name="folder" />} text={kind === "task" ? t.noTaskTemplates : t.noEventTemplates} />}
+        >
           <For each={list()}>
             {(template) => (
               <Row

@@ -15,7 +15,7 @@ import {
   type ScheduledSendPage,
   type SenderIdentity,
 } from "../contracts";
-import { isAggregatedListing, mailListingExcludesTrashAndJunk, withOpenWork } from "../folder-display-rules";
+import { isAggregatedListing, mailInbox, mailListingExcludesTrashAndJunk, withOpenWork } from "../folder-display-rules";
 import { mailFolderNames } from "../folder-names";
 import { isMailEventsRoute, type MailEventsFilter, mailEventsKinds, readMailEventsFilter } from "../mail-events-route";
 import type { MailDoneTodayCounts, MailViewPreference } from "../mail-view-preference";
@@ -23,9 +23,11 @@ import {
   MAIL_SEARCH_MATCHES_NOTHING,
   MAIL_SEARCH_PARAMETER,
   mailSearchReferences,
+  parseMailQuickSearchFields,
   type ResolvedMailSearchRoute,
   replaceMailSearchReferences,
   resolveMailSearchRoute,
+  simpleMailSearchExpression,
 } from "../search-state";
 import { forMailboxView, type MailboxAccess, requireMailboxAccess, requireVisibleConversation, requireVisibleMessages } from "./access";
 import type { MailRequestContext } from "./auth";
@@ -80,6 +82,8 @@ export type MailListItem = {
   subject: string;
   participantSummary: string;
   participantLabels: string[];
+  /** The visible address of the first label, omitted for Bcc and summary-only rows. */
+  participantAddress?: string;
   latestMessageAt: string;
   preview: string | null;
   attachmentMatch: search.MessageSearchHit["attachmentMatch"];
@@ -186,7 +190,7 @@ const optionalUuidSearchParam = (url: URL, name: string): string | null => {
   return parsed.success ? parsed.data : null;
 };
 
-export type MailWorkspaceMessage = Omit<MessageDetail, "forwardText"> & { forwardText?: string };
+export type MailWorkspaceMessage = Omit<messages.ConversationMessageDetail, "forwardText"> & { forwardText?: string };
 
 const workspaceMessage = (message: MessageDetail): MailWorkspaceMessage => {
   if (!message.plainText?.trim()) return message;
@@ -268,8 +272,8 @@ export type MailboxPageData = {
    */
   dropAssignees: MailDropAssignees | null;
   /**
-   * The mails this mailbox received per day over the last 53 weeks, for the v2 reader while no mail is open. Loaded
-   * with the page and a mailbox switch when asked for (`receivedPerDay: "load"`); null otherwise and when it failed.
+   * The mails this mailbox received per day over the last 53 weeks. Returned from the cache
+   * on explicit request (`receivedPerDay: "load"`); null otherwise and when it failed.
    */
   receivedPerDay?: MailReceivedPerDay | null;
   activity: MailActivityEvent[];
@@ -356,6 +360,7 @@ const conversationToListItem = (conversation: ConversationSummary): MailListItem
   subject: conversation.subject,
   participantSummary: conversation.participantSummary,
   participantLabels: conversation.participantLabels,
+  ...(conversation.participantAddress ? { participantAddress: conversation.participantAddress } : {}),
   latestMessageAt: conversation.latestMessageAt,
   preview: conversation.preview,
   attachmentMatch: null,
@@ -410,6 +415,7 @@ export const searchHitToListItem = (item: search.MessageSearchHit, listMode: Mai
     subject: item.subject,
     participantSummary: item.participantSummary,
     participantLabels: item.participantLabels,
+    ...(item.participantAddress ? { participantAddress: item.participantAddress } : {}),
     latestMessageAt: item.latestMessageAt,
     preview: item.snippet,
     attachmentMatch: item.attachmentMatch,
@@ -528,6 +534,7 @@ const loadConversationDetails = async (
     mailboxId: string;
     conversationId: string;
     preferredFolderId?: string | null;
+    includeSummaries?: boolean;
     locale?: string | null;
   },
   access: MailboxAccess,
@@ -621,6 +628,7 @@ export const loadMailboxConversationDetail = async ({
   mailboxId: string;
   conversationId: string;
   preferredFolderId?: string | null;
+  includeSummaries?: boolean;
   locale?: string | null;
 }): Promise<MailConversationDetailData | null> => {
   const context = forMailboxView(params.context);
@@ -656,6 +664,7 @@ const loadSelectionDetail = async (params: {
   conversationId: string | null;
   messageId: string | null;
   preferredFolderId?: string | null;
+  includeSummaries?: boolean;
   locale?: string | null;
 }): Promise<MailSelectionDetail> => {
   if (params.conversationId) {
@@ -665,6 +674,7 @@ const loadSelectionDetail = async (params: {
         mailboxId: params.mailboxId,
         conversationId: params.conversationId,
         preferredFolderId: params.preferredFolderId,
+        includeSummaries: params.includeSummaries,
         locale: params.locale,
       },
       params.access,
@@ -995,7 +1005,7 @@ export const workspaceRouteCounts = (requestUrl: URL, search: Pick<ResolvedMailS
 
 const buildMailboxListView = async (
   params: MailboxListParams,
-  folderResult: Awaited<ReturnType<typeof messages.listFolders>>,
+  folderResult: Awaited<ReturnType<typeof messages.listWorkspaceFolders>>,
   savedViewResult: Awaited<ReturnType<typeof savedViews.listSavedConversationViews>>,
 ): Promise<Omit<MailboxListView, "mailbox" | "permission" | "access" | "savedViews">> => {
   const t = workspaceMessages.resolve([params.locale ?? "en"]).t;
@@ -1005,17 +1015,22 @@ const buildMailboxListView = async (
   const parsedView = conversationViewSchema.safeParse(params.requestUrl.searchParams.get("view") ?? undefined);
   const activeView = parsedView.success ? parsedView.data : null;
   const savedViewId = activeView || eventsMode ? null : optionalUuidSearchParam(params.requestUrl, "savedView");
-  const folderId = activeView || savedViewId || eventsMode ? null : optionalUuidSearchParam(params.requestUrl, "folder");
   const resolvedSearch = params.search;
   const { query, expression: searchExpression, sort: searchSort } = resolvedSearch;
   const listCursor = params.requestUrl.searchParams.get("cursor");
   const folders = folderResult.ok ? folderResult.data : [];
+  const folderId =
+    activeView || savedViewId || eventsMode
+      ? null
+      : (optionalUuidSearchParam(params.requestUrl, "folder") ??
+        (params.requestUrl.searchParams.get("inbox") === "1" ? (mailInbox(folders)?.id ?? null) : null));
   const activeSavedView = savedViewResult.ok ? (savedViewResult.data.find((view) => view.id === savedViewId) ?? null) : null;
   const listMode = params.listMode ?? "conversations";
   const activeFolder = folders.find((folder) => folder.id === folderId);
+  const fields = parseMailQuickSearchFields(params.requestUrl);
   const draftsMode =
     !scheduledMode &&
-    !searchExpression &&
+    (!searchExpression || (query.length > 0 && Bun.deepEquals(searchExpression, simpleMailSearchExpression(query, fields)))) &&
     !resolvedSearch.error &&
     !!activeFolder &&
     messages.isEffectiveDraftsFolder(activeFolder, folders);
@@ -1058,7 +1073,13 @@ const buildMailboxListView = async (
         })
       : Promise.resolve(null),
     draftsMode
-      ? drafts.listDraftFolder({ context: params.context, mailboxId: params.mailboxId, cursor: listCursor ?? undefined, limit: 50 })
+      ? drafts.listDraftFolder({
+          context: params.context,
+          mailboxId: params.mailboxId,
+          search: { query, fields },
+          cursor: listCursor ?? undefined,
+          limit: 50,
+        })
       : Promise.resolve(null),
     eventsMode ? loadEventsPage(params.context, params.mailboxId, readMailEventsFilter(params.requestUrl)) : Promise.resolve(null),
   ]);
@@ -1120,7 +1141,7 @@ export const loadMailboxListView = async (listParams: MailboxListParams): Promis
   if (!permission.ok) return fail(permission.error);
   const [mailboxResult, folderResult, savedViewResult] = await Promise.all([
     mailboxes.getMailbox(params.context, params.mailboxId),
-    messages.listFolders(params.context, params.mailboxId),
+    messages.listWorkspaceFolders(params.context, params.mailboxId),
     savedViews.listSavedConversationViews({ context: params.context, mailboxId: params.mailboxId }),
   ]);
   if (!mailboxResult.ok) return fail(mailboxResult.error);
@@ -1191,6 +1212,7 @@ export const loadMailboxPageData = async (pageParams: {
   search: ResolvedMailSearchRoute;
   publicSearch: ResolvedMailSearchRoute;
   listMode?: MailListMode;
+  includeSummaries?: boolean;
   locale?: string | null;
   /**
    * "keep": the browser already holds the drag's people for this mailbox, so a reload of the same mailbox skips them
@@ -1198,8 +1220,7 @@ export const loadMailboxPageData = async (pageParams: {
    */
   dropAssignees?: "load" | "keep";
   /**
-   * "load": the mails per day in `timeZone` when the cache holds them (a v2 page load or mailbox switch that opens no
-   * mail); the page never waits for a count. Without it the answer leaves them out (null).
+   * "load": the mails per day in `timeZone` when the cache holds them; the page never waits for a count. Without it the answer leaves them out (null).
    */
   receivedPerDay?: "load" | "keep";
   timeZone?: string;
@@ -1263,7 +1284,7 @@ export const loadMailboxPageData = async (pageParams: {
           params.mailboxId,
         )
       : null,
-    // only from the cache: the page never waits for a year count; on a miss the empty reader loads it itself
+    // only from the cache: the page never waits for a year count
     pageParams.receivedPerDay === "load" && pageParams.timeZone
       ? peekReceivedPerDay({ mailboxId: params.mailboxId, access: permission.data, timeZone: pageParams.timeZone })
       : null,
@@ -1294,6 +1315,7 @@ export const loadMailboxPageData = async (pageParams: {
           conversationId: selectedConversationId,
           messageId: selectedMessageId,
           preferredFolderId,
+          includeSummaries: params.includeSummaries,
           locale: params.locale,
         });
 

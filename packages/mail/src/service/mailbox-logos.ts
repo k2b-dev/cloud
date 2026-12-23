@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { sql } from "@k2b/cloud";
 import type { MailboxComposeLogo } from "../contracts";
+import { readStoredBlobPrefix } from "./message-blobs";
 import type { OutboundDraftSnapshot } from "./outbound-mime";
 
 type SqlClient = typeof sql;
@@ -41,35 +42,52 @@ export const mapMailboxLogo = (row: DbMailboxLogo | null): MailboxComposeLogo =>
     : null,
 });
 
-/** In a send transaction the version lock survives rendering, MIME measurement and outbox insertion. */
-export const currentMailboxLogo = async (db: SqlClient, mailboxId: string, lock: boolean): Promise<DbMailboxLogo | null> => {
-  const rows = await db<DbMailboxLogo[]>`
-    SELECT version.* FROM mail.mailboxes mailbox
+export type StoredMailboxLogo = Omit<DbMailboxLogo, "content"> & { content: Buffer | null; blob_id: string | null; byte_length: number };
+
+const damagedLogo = () =>
+  Object.assign(new Error("The frozen mailbox logo is unavailable or damaged"), { code: "INLINE_LOGO_UNAVAILABLE" });
+
+async function logoBytes(row: Pick<StoredMailboxLogo, "content" | "blob_id" | "sha256" | "byte_length">): Promise<Buffer> {
+  if (row.byte_length < 1 || row.byte_length > 102400) throw damagedLogo();
+  let bytes = row.content;
+  if (row.blob_id) {
+    const read = await readStoredBlobPrefix(row.blob_id, row.byte_length);
+    if (read.truncated) throw damagedLogo();
+    bytes = Buffer.from(read.bytes);
+  }
+  if (!bytes || bytes.byteLength !== row.byte_length || mailboxLogoSha256(bytes) !== row.sha256) throw damagedLogo();
+  return Buffer.from(bytes);
+}
+
+/** Send transactions lock only the version. They never fetch content from S3. */
+export const currentMailboxLogoMetadata = async (db: SqlClient, mailboxId: string, lock: boolean): Promise<StoredMailboxLogo | null> => {
+  const [row] = await db<StoredMailboxLogo[]>`
+    SELECT version.id,version.content_type,version.pixel_width,version.pixel_height,version.display_width,version.alt_text,
+      version.sha256,version.created_at,version.blob_id,coalesce(version.byte_length,octet_length(version.content)) as byte_length,
+      CASE WHEN version.blob_id IS NULL THEN version.content END AS content
+    FROM mail.mailboxes mailbox
     JOIN mail.mailbox_logo_versions version ON version.id = mailbox.logo_version_id AND version.mailbox_id = mailbox.id
-    WHERE mailbox.id = ${mailboxId}::uuid AND mailbox.deleted_at IS NULL
+    WHERE mailbox.id=${mailboxId}::uuid AND mailbox.deleted_at IS NULL
     ${lock ? db`FOR KEY SHARE OF version` : db``}
   `;
-  return rows[0] ?? null;
+  return row ?? null;
+};
+
+export const currentMailboxLogo = async (mailboxId: string): Promise<DbMailboxLogo | null> => {
+  const row = await currentMailboxLogoMetadata(sql, mailboxId, false);
+  return row ? { ...row, content: await logoBytes(row) } : null;
 };
 
 /** Never substitute today's logo for a queued message's frozen bytes. */
-export const loadInlineLogoContent = async (
-  inlineLogo: OutboundDraftSnapshot["inlineLogo"],
-  db: SqlClient = sql,
-): Promise<Buffer | null> => {
+export const loadInlineLogoContent = async (inlineLogo: OutboundDraftSnapshot["inlineLogo"]): Promise<Buffer | null> => {
   if (!inlineLogo) return null;
-  const [row] = await db<{ content: Buffer; content_type: string }[]>`
-    SELECT content, content_type FROM mail.mailbox_logo_versions WHERE id = ${inlineLogo.versionId}::uuid
+  const [row] = await sql<Pick<StoredMailboxLogo, "content" | "blob_id" | "content_type" | "sha256" | "byte_length">[]>`
+    SELECT CASE WHEN blob_id IS NULL THEN content END AS content,blob_id,content_type,sha256,coalesce(byte_length,octet_length(content)) AS byte_length
+    FROM mail.mailbox_logo_versions WHERE id=${inlineLogo.versionId}::uuid
   `;
-  if (
-    !row ||
-    row.content_type !== inlineLogo.contentType ||
-    row.content.byteLength !== inlineLogo.byteLength ||
-    mailboxLogoSha256(row.content) !== inlineLogo.sha256
-  ) {
-    throw Object.assign(new Error("The frozen mailbox logo is unavailable or damaged"), { code: "INLINE_LOGO_UNAVAILABLE" });
-  }
-  return Buffer.from(row.content);
+  if (!row || row.content_type !== inlineLogo.contentType || row.byte_length !== inlineLogo.byteLength || row.sha256 !== inlineLogo.sha256)
+    throw damagedLogo();
+  return logoBytes(row);
 };
 
 export const deleteUnusedMailboxLogoVersions = async (

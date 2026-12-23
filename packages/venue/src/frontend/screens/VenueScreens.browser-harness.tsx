@@ -1,6 +1,7 @@
 import { LocaleProvider } from "@k2b/ui";
 import { render } from "solid-js/web";
 import type { VenueView } from "../_components/venue-workspace/types";
+import { feedbackQuery, parseFeedbackAddress } from "../feedback-query";
 import { parseCalendarView, parseShiftSelection } from "../schedule-url";
 import {
   emptyDashboard,
@@ -96,6 +97,17 @@ const screen = () => {
     );
   }
   const base = venueProps();
+  const filters = parseFeedbackAddress(feedbackQuery("de"), params);
+  const feedback =
+    variant === "many-ratings" && view === "feedback"
+      ? {
+          feedbackEntries: Array.from({ length: 50 }, (_, index) => ({
+            ...base.dashboard.feedbackEntries[0]!,
+            comment: `Kaffee ${index + 1}`,
+          })),
+          feedbackEntriesPage: { page: filters.page, pageSize: 50, total: filters.page * 50 + 1 },
+        }
+      : {};
   const venue = { ...base.dashboard.venue, permission, ...(variant === "worst" ? { name: worst[0]!.name } : {}) };
   return (
     <VenueScreen
@@ -103,9 +115,13 @@ const screen = () => {
       dashboard={{
         ...(variant === "worst" ? worstDashboard() : variant === "empty" ? emptyDashboard() : base.dashboard),
         venue,
+        ...feedback,
         ...(variant === "preview-failed-empty" ? { sections: [] } : {}),
       }}
       initialView={view}
+      initialFeedbackSearch={filters.search}
+      initialFeedbackDays={filters.days}
+      initialFeedbackComments={filters.comments}
       initialCalendarView={parseCalendarView(params.get("cv")) ?? "week"}
       initialCalendarDate={params.get("cd") ?? base.initialCalendarDate}
       initialShiftId={parseShiftSelection(params.get("shift"))}

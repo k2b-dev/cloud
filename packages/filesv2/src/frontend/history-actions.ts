@@ -362,7 +362,7 @@ export function historyRuns(rows: readonly HistoryRowModel[]): HistoryRun[] {
   const result: HistoryRun[] = [];
   let pending: HistoryRowModel[] = [];
   const flush = () => {
-    if (pending.length >= RUN_MIN) result.push({ kind: "run", key: `run:${pending.at(-1)!.key}`, rows: pending });
+    if (pending.length >= RUN_MIN) result.push({ kind: "run", key: `run:${pending[0]!.lead.id}`, rows: pending });
     else for (const row of pending) result.push({ kind: "row", row });
     pending = [];
   };

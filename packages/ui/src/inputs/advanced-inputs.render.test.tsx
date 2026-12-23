@@ -135,6 +135,25 @@ describe("@k2b/ui complete advanced input migrations", () => {
     expect(markdown).toContain("ti ti-device-floppy");
   });
 
+  test("a subtle Markdown editor starts with formatted text and a labelled native control, without external resources", () => {
+    const markdown = renderToString(() =>
+      createComponent(MarkdownEditor, {
+        id: "memo",
+        label: "Note",
+        variant: "subtle",
+        value: "**Lamp**\n\n![shade](https://external.invalid/thumb) [item](https://external.invalid) <video src=outside>",
+        error: "Review this note",
+      }),
+    );
+    expect(markdown).toContain('for="memo"');
+    expect(markdown).toContain("<strong>Lamp</strong>");
+    expect(markdown).toContain('aria-describedby="memo-error"');
+    expect(markdown).toContain('aria-invalid="true"');
+    expect(markdown).toContain("**Lamp**");
+    expect(markdown).not.toContain('role="toolbar"');
+    expect(markdown).not.toMatch(/<(?:img|video|a)\b/);
+  });
+
   test("renders complete text and numeric controls", () => {
     const text = renderToString(() =>
       createComponent(TextInput, {

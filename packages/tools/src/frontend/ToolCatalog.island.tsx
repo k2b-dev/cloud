@@ -1,7 +1,7 @@
-import { listenPopState } from "@k2b/ssr/nav";
+import { listenPopState, replaceUrl } from "@k2b/ssr/nav";
 import { i18n } from "@k2b/stdlib";
 import { useLocale } from "@k2b/ui";
-import { Empty, Input, List, Pane, Row, Section, StatusRow, Tiles } from "@k2b/ui/v2";
+import { Empty, Illustration, Input, List, Pane, Row, Section, StatusRow, Tiles } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { findTools } from "./catalog-search";
 import ToolsScreen, { categoryColor, toolIcon } from "./ToolsScreen";
@@ -17,7 +17,7 @@ export const toolCatalogMessages = i18n.define({
       quickTools: "Used often",
       matchingTools: ({ count }: { count: number }) =>
         i18n.plural(count, "en", { one: `${count} matching tool`, other: `${count} matching tools` }),
-      emptyTitle: "No tool matches this task. Try a tool name, format, or action.",
+      emptyTitle: "No tool matches this task. {action} to see all tools.",
       clearSearch: "Clear search",
     },
     de: {
@@ -25,7 +25,7 @@ export const toolCatalogMessages = i18n.define({
       searchPlaceholder: "Aufgabe oder Werkzeug suchen",
       quickTools: "Oft gebraucht",
       matchingTools: ({ count }) => i18n.plural(count, "de", { one: `${count} passendes Werkzeug`, other: `${count} passende Werkzeuge` }),
-      emptyTitle: "Kein Werkzeug passt zu dieser Aufgabe. Suche nach einem Werkzeug, Format oder Arbeitsschritt.",
+      emptyTitle: "Kein Werkzeug passt zu dieser Aufgabe. {action}, um alle Werkzeuge zu sehen.",
       clearSearch: "Suche zurücksetzen",
     },
   },
@@ -51,7 +51,7 @@ export default function ToolCatalog(props: { search?: string }) {
     if (!state) return;
     const url = new URL(location.href);
     url.search = query().serialize(state, url.search).toString();
-    history.replaceState(history.state, "", url);
+    replaceUrl(url);
   };
   // Back and Forward within the catalog bring its search back; other pages belong to the navigation.
   onMount(() => onCleanup(listenPopState(({ url }) => setSearch(query().parse(url.searchParams).state.search ?? ""))));
@@ -100,9 +100,9 @@ export default function ToolCatalog(props: { search?: string }) {
           when={matches().length > 0}
           fallback={
             <Empty
-              icon="search-off"
+              illustration={<Illustration name="search" />}
               text={t().emptyTitle}
-              action={{
+              inlineAction={{
                 label: t().clearSearch,
                 onClick: () => {
                   update("");

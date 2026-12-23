@@ -1,4 +1,5 @@
 import type { SettingsDraftOutcome } from "@k2b/cloud/ssr/settings-draft";
+import { swapPage } from "@k2b/ssr/nav";
 import { i18n } from "@k2b/stdlib";
 import { useLocale } from "@k2b/ui";
 import { Band, Check, Notice } from "@k2b/ui/v2";
@@ -67,7 +68,7 @@ export function SettingsOutcome(props: {
           <Notice
             tone="warn"
             title={t().unknownOutcome}
-            actions={[{ label: t().checkNow, icon: "refresh", onClick: () => location.reload() }]}
+            actions={[{ label: t().checkNow, icon: "refresh", onClick: () => void swapPage(window.location.href) }]}
           >
             {t().unknownOutcomeKeep}
             <Show when={props.partial}>{(partial) => ` ${a().savedBefore({ saved: list(partial().saved) })}`}</Show>

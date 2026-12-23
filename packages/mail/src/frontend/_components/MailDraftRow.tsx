@@ -1,6 +1,6 @@
 import { type DateContext, dates } from "@k2b/stdlib";
 import { AvatarFaces, ContextMenu, Dropdown, type DropdownItem, Tooltip, useLocale } from "@k2b/ui";
-import { createEffect, createMemo, createSignal, Show } from "solid-js";
+import { createMemo, createSignal, Show } from "solid-js";
 import type { DraftFolderItem } from "../../contracts";
 import { mailConversationMenuItems } from "./mail-conversation-menu";
 import { mailConversationUiMessages } from "./mail-conversation-ui-messages";
@@ -34,11 +34,6 @@ export default function MailDraftRow(props: {
   const startedBy = () => t().draftStartedBy({ name: props.item.createdByDisplayName });
   const attachmentLabel = () => t().attachmentCount({ count: props.item.attachmentCount });
   const [menuOpen, setMenuOpen] = createSignal(false);
-  let entry: HTMLDivElement | undefined;
-  // The collapse starts from the row's own height, as for a conversation that leaves the list.
-  createEffect(() => {
-    if (props.leaving && entry) entry.style.setProperty("--mail-row-height", `${entry.offsetHeight}px`);
-  });
 
   const remove = () => {
     if (!props.pending && !props.leaving) props.onDelete?.(props.item);
@@ -129,7 +124,6 @@ export default function MailDraftRow(props: {
 
   return (
     <div
-      ref={entry}
       data-leaving={props.leaving ? "true" : undefined}
       inert={props.leaving}
       aria-hidden={props.leaving ? "true" : undefined}

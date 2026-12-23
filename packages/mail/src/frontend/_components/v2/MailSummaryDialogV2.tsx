@@ -1,6 +1,6 @@
 import { mutation } from "@k2b/stdlib/solid";
-import { Button, Dialog, Field, Input, useLocale } from "@k2b/ui/v2";
-import { createSignal } from "solid-js";
+import { Button, Dialog, Field, Input, Notice, Text, useLocale } from "@k2b/ui/v2";
+import { createSignal, Show } from "solid-js";
 import { apiClient } from "../../../api/client";
 import type { ConversationContentSummary } from "../../../service/conversation-summary";
 import { readApiError } from "../api-response";
@@ -11,7 +11,14 @@ import { mailConversationUiMessages } from "../mail-conversation-ui-messages";
  * never the workspace's store, which a live refresh changes in place. A save meanwhile is then a conflict the server
  * refuses, which stands at the field.
  */
-export type MailSummaryTarget = { mailboxId: string; conversationId: string; text: string | null; revision: number };
+export type MailSummaryTarget = {
+  mailboxId: string;
+  conversationId: string;
+  text: string | null;
+  revision: number;
+  remove?: boolean;
+  fromHistory?: boolean;
+};
 
 /**
  * A person writes a conversation's summary; an empty text removes it. Only a save the server took closes the dialog: a
@@ -31,10 +38,11 @@ export function MailSummaryDialogV2(props: {
   let field: HTMLElement | undefined;
   const saving = mutation.create<ConversationContentSummary, void>({
     mutation: async (_, { abortSignal }) => {
+      if (target.fromHistory && !text().trim()) throw new Error(t.reviseHint);
       const response = await apiClient.mailboxes[":mailboxId"].conversations[":conversationId"].summary.$put(
         {
           param: { mailboxId: target.mailboxId, conversationId: target.conversationId },
-          json: { expectedSummaryRevision: target.revision, summary: text() },
+          json: { expectedSummaryRevision: target.revision, summary: target.remove ? null : text() },
         },
         { init: { signal: abortSignal } },
       );
@@ -50,7 +58,7 @@ export function MailSummaryDialogV2(props: {
   });
   return (
     <Dialog
-      title={exists ? t.editSummary : t.createSummary}
+      title={target.fromHistory ? t.reviseSummary : target.remove ? t.removeSummary : exists ? t.editSummary : t.createSummary}
       open
       onOpenChange={(open) => !open && !saving.loading() && props.onClose()}
       foot={
@@ -58,25 +66,42 @@ export function MailSummaryDialogV2(props: {
           <Button disabled={saving.loading()} onClick={() => props.onClose()}>
             {t.cancel}
           </Button>
-          <Button variant="primary" mutation={saving} failed={false} action={() => saving.mutate()}>
-            {exists ? t.saveSummary : t.createSummary}
+          <Button
+            variant="primary"
+            disabled={target.fromHistory && !text().trim()}
+            danger={Boolean(target.remove)}
+            mutation={saving}
+            failed={false}
+            action={() => saving.mutate()}
+          >
+            {target.remove ? t.removeSummary : exists ? t.saveSummary : t.createSummary}
           </Button>
         </>
       }
     >
-      <Field label={t.summary} hint={t.summaryDescription} error={saving.error()?.message}>
-        <Input
-          multiline
-          rows={8}
-          maxLength={50_000}
-          value={text()}
-          onInput={setText}
-          disabled={saving.loading()}
-          ref={(element) => {
-            field = element;
-          }}
-        />
-      </Field>
+      <Show
+        when={!target.remove}
+        fallback={
+          <>
+            <Text>{t.removeSummaryHint}</Text>
+            <Show when={saving.error()}>{(error) => <Notice tone="bad">{error().message}</Notice>}</Show>
+          </>
+        }
+      >
+        <Field label={t.summary} hint={target.fromHistory ? t.reviseHint : t.summaryDescription} error={saving.error()?.message}>
+          <Input
+            multiline
+            rows={8}
+            maxLength={50_000}
+            value={text()}
+            onInput={setText}
+            disabled={saving.loading()}
+            ref={(element) => {
+              field = element;
+            }}
+          />
+        </Field>
+      </Show>
     </Dialog>
   );
 }

@@ -5,7 +5,7 @@ section: Frontend
 order: 890
 description: Apply Cloud's visual and interaction rules without forking shared primitives.
 tags: [css, accessibility, themes, design, colors, selection]
-updated: 2026-12-04
+updated: 2026-12-21
 ---
 
 # Styling and accessibility
@@ -84,7 +84,7 @@ App code draws no vertical or horizontal borders between workspace regions
 either: not between sidebar, list, and detail, not under header rows, and not
 at the edge between the app rail and the application. The regions separate
 through the surfaces, spacing, and edges that `AppWorkspace`, `Panes`, and
-`SettingsModal` own. A line that app code adds between regions splits one
+`SettingsDialog` own. A line that app code adds between regions splits one
 workbench into separate boxes and competes with the content for attention.
 
 To verify, look at the changed screen in light and dark mode and search the

@@ -2,7 +2,7 @@ import { AppWorkspaceSidebarItemStatus, type AppWorkspaceSidebarItemStatusProps 
 
 export type { AppWorkspaceSidebarItemStatusProps } from "./AppWorkspaceSidebarItemStatus";
 
-import { Link, type LinkNavigateEvent, type NavigationScrollMode } from "@k2b/ssr/nav";
+import { Link, type LinkNavigateEvent, linkClick, type NavigationScrollMode } from "@k2b/ssr/nav";
 import {
   children,
   createContext,
@@ -163,7 +163,14 @@ export type AppWorkspaceHeadProps = {
    * says it opens a menu, such as one a `Dropdown` with `attach` shows: server HTML then carries `aria-haspopup`, and a
    * chevron follows the label.
    */
-  primary?: { label: string; icon: string; href?: string; onClick?: (event: MouseEvent) => void; popup?: "menu" | "dialog" };
+  primary?: {
+    label: string;
+    icon: string;
+    href?: string;
+    onNavigate?: (navigation: LinkNavigateEvent) => void | Promise<void>;
+    onClick?: (event: MouseEvent) => void;
+    popup?: "menu" | "dialog";
+  };
 };
 
 /** Head row slot. Must be a direct child of AppWorkspace; its parts may be islands. */
@@ -384,6 +391,7 @@ export type AppWorkspaceDetailProps = {
   phone?: "sheet" | "page";
   viewTransitionName?: string;
   resizable?: boolean;
+  /** In px. A column waits until the larger of this minimum and the width token fits beside Main. */
   minWidth?: number;
   maxWidth?: number;
   /**
@@ -1077,8 +1085,28 @@ function AppWorkspaceDetail(props: AppWorkspaceDetailProps): JSX.Element {
   // cannot read the panel's own variables, so this rule hands the open
   // panel's size to its workspace.
   const workspaceRule = () => {
-    const open = `#${domId()}:not([hidden])`;
-    return `.k2b-app-workspace:has(> .k2b-app-workspace__content > ${open}, > .k2b-app-workspace__content > :is(solid-island, solid-client) > ${open}){--k2b-detail-size:${size()};--k2b-detail-min:${minWidth()}px;--k2b-detail-max:${maxWidth()}px}`;
+    const id = `#${domId()}`;
+    const open = `${id}:not([hidden])`;
+    const owner = (panel: string) =>
+      `.k2b-app-workspace:has(> .k2b-app-workspace__content > ${panel}, > .k2b-app-workspace__content > :is(solid-island, solid-client) > ${panel})`;
+    const dimensions = `--k2b-detail-size:${size()};--k2b-detail-min:${minWidth()}px;--k2b-detail-max:${maxWidth()}px`;
+    if (props.minWidth === undefined) return `${owner(open)}{${dimensions}}`;
+    // A size query cannot read var(). Use one threshold for the grid and the waiting
+    // state, also on the server. Keep the head row while this panel is closed.
+    const fit = `calc(20.5rem + max(${defaultWidth() / 16}rem, ${minWidth()}px))`;
+    const detail = `.k2b-app-workspace__detail[data-width]:where(${id})`;
+    return `${owner(open)}{${dimensions};--k2b-workspace-detail-fit:${fit}}
+@container k2b-workspace (width < ${fit}){
+  ${open}{--k2b-workspace-detail-waiting:1}
+  ${open}:not([data-workspace-detail-drawer]){display:none;transition:none}
+  .k2b-app-workspace__resize:has(+ ${open}){display:none}
+  .k2b-app-workspace__content:has(> ${open},> :is(solid-island,solid-client) > ${open}){--k2b-workspace-detail-track:0px}
+  .k2b-app-workspace__detail-toggle:has(+ ${open},+ .k2b-app-workspace__resize + ${open}){display:inline-flex}
+  .k2b-ui ${owner(detail)} > .k2b-app-workspace__head.k2b-app-workspace__head:is([data-trail],:not([data-trail])){
+    position:static;display:flex;width:auto;height:auto;min-height:2.875rem;margin:0;--k2b-workspace-head-end:6.25rem;
+    padding:0.25rem 6.25rem 0.25rem 0.5rem;overflow:visible;clip-path:none;white-space:normal
+  }
+}`;
   };
   let aside: HTMLElement | undefined;
   onMount(() => {
@@ -1129,7 +1157,6 @@ function AppWorkspaceDetail(props: AppWorkspaceDetailProps): JSX.Element {
           defaultSize={defaultWidth()}
           minSize={minWidth()}
           maxSize={maxWidth()}
-          shadow
           style={sizeStyle()}
         />
       </Show>
@@ -1622,59 +1649,86 @@ type AppWorkspaceSidebarRowProps = {
  * label keeps all the width the overlay leaves it. The stylesheet applies
  * both only while the overlay shows, and assumes its usual size until then.
  */
-function observeSidebarRowCover(row: HTMLElement): void {
-  if (isServer || typeof ResizeObserver === "undefined") return;
+function measureSidebarRowCover(row: HTMLElement) {
   // A hidden count, such as an empty status, or hidden actions have no box to measure from.
   const laidOut = (element: Element | null | undefined): element is Element => Boolean(element?.getClientRects().length);
-  const measure = () => {
-    const main = row.querySelector(":scope > .k2b-app-workspace__sidebar-item-main");
-    const label = main?.querySelector(":scope > :is(.k2b-app-workspace__sidebar-item-copy, .k2b-app-workspace__sidebar-item-label)");
-    const overlays = Array.from(
-      row.querySelectorAll(
-        ':scope > .k2b-app-workspace__sidebar-item-actions[data-visibility="hover"]:last-child, :scope > .k2b-app-workspace__sidebar-item-action[data-visibility="hover"]',
-      ),
-    ).filter((element) => laidOut(element) && getComputedStyle(element).position === "absolute");
-    if (!main || !laidOut(label) || !overlays.length) {
+  const main = row.querySelector(":scope > .k2b-app-workspace__sidebar-item-main");
+  const label = main?.querySelector(":scope > :is(.k2b-app-workspace__sidebar-item-copy, .k2b-app-workspace__sidebar-item-label)");
+  const overlays = Array.from(
+    row.querySelectorAll(
+      ':scope > .k2b-app-workspace__sidebar-item-actions[data-visibility="hover"]:last-child, :scope > .k2b-app-workspace__sidebar-item-action[data-visibility="hover"]',
+    ),
+  ).filter((element) => laidOut(element) && getComputedStyle(element).position === "absolute");
+  if (!main || !laidOut(label) || !overlays.length) {
+    return () => {
       row.style.removeProperty("--k2b-sidebar-item-cover");
       row.style.removeProperty("--k2b-sidebar-item-label-trail");
-      return;
-    }
-    // Lengths along the inline axis, measured toward the row's end.
-    const rtl = getComputedStyle(row).direction === "rtl";
-    const end = (element: Element) => {
-      const box = element.getBoundingClientRect();
-      return rtl ? -box.left : box.right;
     };
-    const start = Math.min(
-      ...overlays.map((element) => {
-        const box = element.getBoundingClientRect();
-        return rtl ? -box.right : box.left;
-      }),
-    );
-    const meta = main.querySelector(":scope > .k2b-app-workspace__sidebar-item-meta");
-    const content = end(laidOut(meta) ? meta : label);
-    row.style.setProperty("--k2b-sidebar-item-cover", `${Math.max(0, content - start)}px`);
-    row.style.setProperty("--k2b-sidebar-item-label-trail", `${Math.max(0, content - end(label))}px`);
+  }
+  // Lengths along the inline axis, measured toward the row's end.
+  const rtl = getComputedStyle(row).direction === "rtl";
+  const end = (element: Element) => {
+    const box = element.getBoundingClientRect();
+    return rtl ? -box.left : box.right;
   };
-  const resized = new ResizeObserver(measure);
+  const start = Math.min(
+    ...overlays.map((element) => {
+      const box = element.getBoundingClientRect();
+      return rtl ? -box.right : box.left;
+    }),
+  );
+  const meta = main.querySelector(":scope > .k2b-app-workspace__sidebar-item-meta");
+  const content = end(laidOut(meta) ? meta : label);
+  const cover = Math.max(0, content - start);
+  const trail = Math.max(0, content - end(label));
+  return () => {
+    row.style.setProperty("--k2b-sidebar-item-cover", `${cover}px`);
+    row.style.setProperty("--k2b-sidebar-item-label-trail", `${trail}px`);
+  };
+}
+
+const sidebarCoverObservers = new WeakMap<Document, ResizeObserver>();
+
+function observeSidebarRowCover(row: HTMLElement): void {
+  if (isServer || typeof ResizeObserver === "undefined") return;
+  let observer = sidebarCoverObservers.get(row.ownerDocument);
+  if (!observer) {
+    // Read every affected row before writing any masks. A separate observer per row
+    // forces layout between rows whenever the sidebar mounts or changes width.
+    observer = new ResizeObserver((entries) => {
+      const rows = new Set<HTMLElement>();
+      for (const { target } of entries) {
+        const owner = target.closest<HTMLElement>(".k2b-app-workspace__sidebar-item");
+        if (owner) rows.add(owner);
+      }
+      const writes = Array.from(rows, measureSidebarRowCover);
+      for (const write of writes) write();
+    });
+    sidebarCoverObservers.set(row.ownerDocument, observer);
+  }
+  const resized = observer;
+  let watched: Element[] = [];
+  const stop = () => {
+    replaced.disconnect();
+    for (const element of watched) resized.unobserve(element);
+  };
   // The label, the count, and the actions can be replaced while the row stays.
   const replaced = new MutationObserver(() => observe());
   const observe = () => {
+    stop();
+    replaced.observe(row, { childList: true });
     const main = row.querySelector(":scope > .k2b-app-workspace__sidebar-item-main");
     if (main) replaced.observe(main, { childList: true });
-    resized.disconnect();
-    resized.observe(row);
-    for (const element of row.querySelectorAll(
-      ":scope > .k2b-app-workspace__sidebar-item-main > :is(.k2b-app-workspace__sidebar-item-copy, .k2b-app-workspace__sidebar-item-label, .k2b-app-workspace__sidebar-item-meta), :scope > :is(.k2b-app-workspace__sidebar-item-actions, .k2b-app-workspace__sidebar-item-action)",
-    ))
-      resized.observe(element);
+    watched = [
+      row,
+      ...row.querySelectorAll(
+        ":scope > .k2b-app-workspace__sidebar-item-main > :is(.k2b-app-workspace__sidebar-item-copy, .k2b-app-workspace__sidebar-item-label, .k2b-app-workspace__sidebar-item-meta), :scope > :is(.k2b-app-workspace__sidebar-item-actions, .k2b-app-workspace__sidebar-item-action)",
+      ),
+    ];
+    for (const element of watched) resized.observe(element);
   };
-  replaced.observe(row, { childList: true });
   observe();
-  onCleanup(() => {
-    replaced.disconnect();
-    resized.disconnect();
-  });
+  onCleanup(stop);
 }
 
 /** Shared visual and semantic row frame for flat sidebar items and tree items. */
@@ -2559,7 +2613,7 @@ function AppWorkspaceHead(props: { sidebarId: () => string; nested: boolean; hea
                     onClick={
                       props.head?.onReset
                         ? (event) => {
-                            if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                            if (!linkClick(event)) return;
                             event.preventDefault();
                             props.head?.onReset?.();
                           }
@@ -2611,6 +2665,8 @@ function AppWorkspaceHead(props: { sidebarId: () => string; nested: boolean; hea
                     aria-haspopup={primary().popup}
                     aria-expanded={primary().popup ? "false" : undefined}
                     href={href()}
+                    navigation={primary().onNavigate ? "enhanced" : "document"}
+                    onNavigate={primary().onNavigate}
                     onClick={primary().onClick}
                   >
                     {primaryContent()}

@@ -63,6 +63,8 @@ describe("CodeProject head", () => {
     const routes = data.state.kind === "ready" ? (data.state.automations ?? []).filter((a) => a.kind === "route" && !a.isNew).length : 0;
     const markup = html({ data: ready({ fileCount: 7 }) });
     expect(tabs(markup).map((tab) => tab.label)).toEqual(["Übersicht", "Läufe", `Routen ${routes}`, "Dateien 7", "Rechte"]);
+    // Label and count share one text run, so the underline also covers the space.
+    expect(markup.replace(/<!--.*?-->/g, "")).toContain('<span class="cp-tab-label">Dateien <span class="cp-c">7</span></span>');
     expect(openTab(markup)).toBe("Übersicht");
     expect(tabs(markup)[2]?.href).toBe("/app/mail/Mb4kd2/code?tab=routes");
     expect(tabs(markup)[4]?.href).toBe("/app/mail/Mb4kd2/code?tab=rights");
@@ -174,7 +176,7 @@ describe("CodeProject head", () => {
   test("names the place under the title, or whose Code it is", () => {
     expect(words(html({ data: ready() }))).toContain("Postfach info@moebel-beispiel.de");
     const personal = ready({}, { owner: { kind: "person", ref: null, title: "Angebote nachfassen", typeTitle: null, runsAs: null } });
-    expect(words(html({ data: personal }))).toContain("Dein Code");
+    expect(words(html({ data: personal }))).toContain("Eigener Code");
     const shared = { ...personal, owner: { ...personal.owner, runsAs: { name: "Ana Roth" } } };
     expect(words(html({ data: shared }))).toContain("Code von Ana Roth");
   });
@@ -316,8 +318,8 @@ describe("a resource's Code the person may not see (mockup v4 noAccessPage)", ()
     expect(seen).toContain("Postfach Kontakt");
     expect(seen).toContain("Seiten 1");
     expect(seen).toContain("Nur wer den Code bearbeiten darf, sieht ihn.");
-    expect(seen).toContain("Wer info@moebel-beispiel.de verwaltet, kann dir Bearbeiten geben.");
-    expect(seen).toContain("Seiten, die du öffnen kannst 1");
+    expect(seen).toContain("Wer info@moebel-beispiel.de verwaltet, kann das Recht „Bearbeiten“ erteilen.");
+    expect(seen).toContain("Verfügbare Seiten 1");
     expect(seen).toContain("Rückruf bestätigen /rueckruf Öffnen");
     expect(markup).toContain('href="/code/c_3mfa/rueckruf"');
     // Nothing else of the Code: no route of a page they may not open, no tabs, no automations, no Gustav.
@@ -500,27 +502,29 @@ describe("CodeProject overview (code-ueberall v4)", () => {
       const markup = html({ data: ready({ ...patch, code: { ...state.code, ...code } }) });
       return markup.slice(markup.indexOf("<h2>Kontingent"), markup.indexOf("</dl>", markup.indexOf("<h2>Kontingent")));
     };
-    const day = { spentUsd: 0.12, limitUsd: 0.5 };
-    expect(words(quota({ ai: day }))).toContain("Kontingent KI heute 0,12 von 0,50 USD Datenbank");
+    const day = { spent: 0.12, limit: 0.5, unit: "Credits" };
+    expect(words(quota({ ai: day }))).toContain("Kontingent KI heute 0,12 von 0,50 Credits Datenbank");
     expect(quota({ ai: day })).toContain('<b style="width:24%"');
-    expect(words(quota({ ai: day }, { permission: "reader" }))).toContain("KI heute 0,12 von 0,50 USD");
+    expect(words(quota({ ai: day }, { permission: "reader" }))).toContain("KI heute 0,12 von 0,50 Credits");
     // Core could not price a call: no number is invented.
-    expect(words(quota({ ai: { spentUsd: null, limitUsd: 0.5 } }))).toContain("KI heute nicht messbar");
+    expect(words(quota({ ai: { spent: null, limit: 0.5, unit: "Credits" } }))).toContain("KI heute nicht messbar");
     // Without a database the section still holds the AI row; without both it steps aside.
-    expect(words(quota({ ai: day, database: undefined }))).toContain("Kontingent KI heute 0,12 von 0,50 USD");
+    expect(words(quota({ ai: day, database: undefined }))).toContain("Kontingent KI heute 0,12 von 0,50 Credits");
     expect(words(quota({ ai: day, database: undefined }))).not.toContain("Datenbank");
     expect(html({ data: ready({ code: { ...state.code, ai: undefined, database: undefined } }) })).not.toContain("Kontingent");
     const english = html({ data: ready({ code: { ...state.code, ai: day } }, {}, "en") }, "en");
-    expect(words(english)).toContain("AI today 0.12 of 0.50 USD");
+    expect(words(english)).toContain("AI today 0.12 of 0.50 Credits");
   });
 });
 
 describe("Files: all versions in the switcher", () => {
   /** The versions part of the page: from the list to the end. */
   const versionsPart = (markup: string) => markup.slice(markup.indexOf('class="cp-runs cp-vers"'));
-  /** Each version row's words: number, state word, who and when. */
   const versionRows = (markup: string) =>
-    [...markup.matchAll(/<a class="cp-vrow"[^>]*>(.*?)<\/a>/g)].map((match) => words(match[1]!).trim());
+    [...versionsPart(markup).matchAll(/<a ([^>]*data-k2-slot="open"[^>]*)>([\s\S]*?)<\/a>/g)].map(([, attributes, text]) => ({
+      current: attributes!.includes('aria-current="true"'),
+      label: words(text!).trim(),
+    }));
 
   test("?tab=versions opens all versions with their switcher as the head of their column, with the way back to the running version's files", () => {
     const markup = html({ data: ready({}, { tab: "versions" }) });
@@ -532,9 +536,12 @@ describe("Files: all versions in the switcher", () => {
     expect(markup).toContain('class="cp-runs cp-vers"');
   });
 
-  test("every version is a flat row with its state word; without a chosen version the default detail asks for one", () => {
+  test("the version timeline shows the status of each version and asks for a selection", () => {
     const markup = html({ data: codePageFixture("versions-list") });
-    const rows = versionRows(markup);
+    const rows = versionRows(markup).map((row) => row.label);
+    expect(markup.match(/data-k2-part="Digest.Entry"/g)).toHaveLength(5);
+    expect(markup.match(/data-connected=""/g)).toHaveLength(4);
+    expect(markup).toMatch(/<time datetime="[^"]+">heute, 13:41<\/time>/);
     expect(rows.map((row) => row.split(" ").slice(0, 2).join(" "))).toEqual([
       "Version 5",
       "Version 4",
@@ -545,7 +552,7 @@ describe("Files: all versions in the switcher", () => {
     expect(rows[0]).toContain("Bereit, noch aus");
     expect(rows[1]).toContain("Eingeschaltet");
     expect(markup).not.toContain('aria-current="true"');
-    expect(words(versionsPart(markup))).toContain("Wähle eine Version.");
+    expect(words(versionsPart(markup))).toContain("Eine Version auswählen");
     expect(versionsPart(markup)).toContain('data-detail-default=""');
     expect(markup).not.toContain("data-step=");
     // No v1 boxes: no islands, no master-detail of the old page.
@@ -557,7 +564,7 @@ describe("Files: all versions in the switcher", () => {
     const markup = html({ data: codePageFixture("versions") });
     const part = versionsPart(markup);
     expect(markup).toContain('data-step="version"');
-    expect(part).toMatch(/<a class="cp-vrow"[^>]*aria-current="true"[^>]*>.*?Version 5/);
+    expect(versionRows(markup).filter((row) => row.current)).toEqual([{ current: true, label: expect.stringContaining("Version 5") }]);
     expect(part).toContain('aria-label="Version 5"');
     expect(part).toContain('data-slot="head"');
     // Rights' flat approval (one shared part): a sentence and the page's blue primary, no approval box, no plum, no

@@ -1,6 +1,7 @@
+import { NOTES_PER_PAGE } from "../../../lib/notes-list";
 import type { PageEditor, PageListEntry } from "../../../service/page-list";
 import type { NotebookContext } from "../_components/sidebar/types";
-import { NOTES_PER_PAGE, type NotesState } from "./query";
+import type { NotesState } from "./query";
 
 /** Invented sample data for the notes list: render and browser tests. Times relative to a fixed now. */
 export const NOTES_NOW = "2026-11-20T12:00:00.000Z";
@@ -45,6 +46,7 @@ export const sampleNotes = (count: number = titles.length): PageListEntry[] =>
       lockedAt: index === 3 ? at(100) : null,
       parentId: null,
       hasChildren: false,
+      attachmentCount: index % 4,
       editors: index % 7 === 6 ? [] : editorsOf(index),
     };
   });
@@ -61,6 +63,7 @@ export const worstNotes = (): PageListEntry[] => [
     lockedAt: null,
     parentId: null,
     hasChildren: false,
+    attachmentCount: 0,
     editors: Array.from({ length: 8 }, (_, index) => ({
       kind: "user" as const,
       id: `u-long-${index}`,
@@ -78,6 +81,7 @@ export const worstNotes = (): PageListEntry[] => [
     lockedAt: null,
     parentId: null,
     hasChildren: false,
+    attachmentCount: 0,
     editors: [],
   },
   {
@@ -90,6 +94,7 @@ export const worstNotes = (): PageListEntry[] => [
     lockedAt: at(3),
     parentId: null,
     hasChildren: false,
+    attachmentCount: 0,
     editors: [
       { kind: "user", id: "u-li", name: "李小龍", avatarHash: null },
       { kind: "user", id: "u-jo", name: "Jo", avatarHash: null },
@@ -105,6 +110,7 @@ export const worstNotes = (): PageListEntry[] => [
     lockedAt: null,
     parentId: null,
     hasChildren: false,
+    attachmentCount: 0,
     editors: [
       {
         kind: "service_account",
@@ -153,6 +159,7 @@ export const intlNotes = (): PageListEntry[] =>
     lockedAt: index === 2 ? at(4) : null,
     parentId: null,
     hasChildren: false,
+    attachmentCount: 0,
     editors: [{ kind: "user" as const, id: `u-intl-${index}`, name, avatarHash: null }],
   }));
 
@@ -165,13 +172,22 @@ export const filterNotes = (all: PageListEntry[], state: NotesState, page: numbe
     .filter((note) => (favorite === undefined ? true : favorites.includes(note.shortId) === favorite))
     .filter((note) => !tag || note.tags.includes(tag))
     .filter((note) => !search || note.title.toLowerCase().includes(search) || (note.preview ?? "").toLowerCase().includes(search))
-    .sort((left, right) =>
-      state.sort.field === "title"
-        ? left.title.localeCompare(right.title, "de")
-        : right[state.sort.field === "created" ? "createdAt" : "updatedAt"].localeCompare(
-            left[state.sort.field === "created" ? "createdAt" : "updatedAt"],
-          ),
-    );
+    .sort((left, right) => {
+      const field = state.sort.field;
+      const key = (entry: PageListEntry) =>
+        field === "title"
+          ? entry.title
+          : field === "editor"
+            ? entry.editors[0]?.name
+            : field === "created"
+              ? entry.createdAt
+              : entry.updatedAt;
+      const a = key(left),
+        b = key(right);
+      if (field === "editor" && (!a || !b)) return Number(!a) - Number(!b);
+      const cmp = field === "attachments" ? left.attachmentCount - right.attachmentCount : (a ?? "").localeCompare(b ?? "", "de");
+      return cmp * (state.sort.direction === "asc" ? 1 : -1) || left.title.localeCompare(right.title, "de");
+    });
   return { total: rows.length, items: rows.slice((page - 1) * NOTES_PER_PAGE, page * NOTES_PER_PAGE) };
 };
 

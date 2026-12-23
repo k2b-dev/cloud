@@ -255,13 +255,9 @@ export const versionStatus = (
         : { tone: "ai", icon: "ti ti-circle-dashed", label: t.vReady };
   }
 };
-export const versionStatusWords = (t: CodePageMessages) => [
-  t.vOn,
-  t.vReady,
-  t.vWaiting,
-  t.vChanges,
-  t.vRejected,
-  t.approvalRevoked,
-  t.vWithdrawn,
-  t.vReplaced,
-];
+
+export const versionMeta = (version: CodePageVersion, text: PageText) =>
+  text.t().versionMeta({ name: version.createdBy?.name ?? null, date: text.short(version.createdAt), decision: version.decisionLabel });
+
+export const versionTone = (tone: Tone) =>
+  tone === "ok" ? "ok" : tone === "warn" || tone === "ai" ? "warn" : tone === "danger" ? "bad" : undefined;

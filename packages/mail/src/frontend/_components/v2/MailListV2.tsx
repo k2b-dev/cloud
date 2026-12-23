@@ -4,37 +4,38 @@ import { useLocale } from "@k2b/ui";
 import {
   type Action,
   Avatar,
-  Band,
-  Button,
-  Chip,
   Empty,
   Failed,
   Hit,
   Icon,
   Illustration,
-  List,
   Menu,
   type MenuEntry,
   Notice,
   Row,
+  type RowsHandle,
   Text,
+  VirtualList,
+  type VirtualPaging,
 } from "@k2b/ui/v2";
-import { For, type JSX, Match, Show, Switch } from "solid-js";
+import { createMemo, type JSX, Match, Show, Switch } from "solid-js";
 import type { MailListError, MailListItem } from "../../../service/workspace";
 import { mailRowSnoozeDay, mailRowSuggestedBy } from "../MailConversationRow";
 import { mailConversationListMessages } from "../mail-conversation-list-messages";
 import { mailConversationUiMessages } from "../mail-conversation-ui-messages";
+import { mailListRowKey } from "../mail-list-projection";
 import { buildMailSearchClearHref, buildMailSelectionHref, isMailListItemActive, mailRouteUrl } from "../mail-navigation";
+import { MailTag } from "./MailTag";
 import type { MailV2Text } from "./mail-v2-messages";
 import { mailV2RowTime } from "./mail-v2-time";
 
 /**
  * What the list is when it holds nothing: all mail of the mailbox (no folder) or its inbox, both with the new message
- * the floating button repeats when the person may write; another folder, a view, or a search or filter without a match.
+ * linked inside the sentence when the person may write; another folder, a view, or a search or filter without a match.
  * A search clears itself here only when the list's head row does not offer it already (`reset`): one way out, not two.
  */
 export type MailListEmpty =
-  | { kind: "all" | "inbox"; compose?: Action & { floats?: boolean }; done?: { today: number; automated: number } }
+  | { kind: "all" | "inbox"; compose?: { href: string; onNavigate?: Action["onNavigate"] }; done?: { today: number; automated: number } }
   | { kind: "folder"; role: string | null }
   | { kind: "view" }
   | { kind: "search"; query: string; reset: boolean };
@@ -60,7 +61,8 @@ export default function MailListV2(props: {
   error: MailListError | null;
   /** What the list is when it holds nothing; it picks the picture and the words of the empty list. */
   empty: MailListEmpty;
-  nextCursor: string | null | undefined;
+  paging: VirtualPaging;
+  bindList: (handle: RowsHandle) => void;
   assigneeNames: (userIds: readonly string[]) => string[];
   text: MailV2Text;
   label: string;
@@ -73,10 +75,11 @@ export default function MailListV2(props: {
   selection?: { active: boolean; selected: (item: MailListItem) => boolean; toggle: (item: MailListItem, range: boolean) => void };
   /** The conversation's menu (v1's row menu), on a right click, a long press or Shift+F10 on the row; empty for none. */
   menu?: (item: MailListItem) => MenuEntry[];
+  readToggle?: (item: MailListItem) => { disabled: boolean; onClick: () => void } | undefined;
   /** A plain click on a row opens its conversation in place; the row stays a link for a new tab. */
   onOpen: (nav: LinkNavigateEvent, item: MailListItem) => void | Promise<void>;
   onRetry: () => void;
-  onLoadMore: () => void;
+  onClearSearch: (nav: LinkNavigateEvent) => void | Promise<void>;
 }) {
   const locale = useLocale();
   const t = () => mailConversationUiMessages.resolve([locale()]).t;
@@ -87,29 +90,33 @@ export default function MailListV2(props: {
     error === "invalid_search" ? listText().invalidSearch : error === "search_failed" ? listText().searchFailed : listText().loadFailed;
   const errorAction = (error: MailListError) =>
     error === "invalid_search"
-      ? { label: listText().clearSearch, href: buildMailSearchClearHref(requestUrl()) }
+      ? { label: listText().clearSearch, href: buildMailSearchClearHref(requestUrl()), onNavigate: props.onClearSearch }
       : { label: props.text.retry, onClick: props.onRetry };
   const requestUrl = () => mailRouteUrl(props.requestPath);
   // The empty list fills its column: a picture of the place, a title and one way out (the spot illustrations' rule).
+  const inboxText = (start: Extract<MailListEmpty, { kind: "inbox" | "all" }>) => {
+    const sentence = start.done?.today
+      ? props.text.allDoneToday({ done: start.done.today, automated: start.done.automated })
+      : start.kind === "inbox"
+        ? props.text.emptyInbox
+        : props.text.emptyAll;
+    return start.compose ? `${sentence} ${props.text.composePrompt}` : sentence;
+  };
   const emptyList = () => (
     <Switch>
       <Match when={(props.empty.kind === "inbox" || props.empty.kind === "all") && props.empty}>
         {(start) => (
           <Empty
-            illustration={<Illustration name="inbox" />}
+            illustration={<Illustration name={start().done?.today ? "done" : "inbox"} />}
             // the empty inbox says what was done today, once (cloud-dev/mail-v3-study v3, V7); with nothing done today it
             // says only that it is empty
             title={
               start().done?.today ? props.text.allDone : start().kind === "inbox" ? props.text.emptyInboxTitle : props.text.emptyAllTitle
             }
-            text={
-              start().done?.today
-                ? props.text.allDoneToday({ done: start().done!.today, automated: start().done!.automated })
-                : start().kind === "inbox"
-                  ? props.text.emptyInbox
-                  : props.text.emptyAll
+            text={inboxText(start())}
+            inlineAction={
+              start().compose && { label: props.text.composeInline, href: start().compose!.href, onNavigate: start().compose!.onNavigate }
             }
-            action={start().compose}
           />
         )}
       </Match>
@@ -128,10 +135,26 @@ export default function MailListV2(props: {
       <Match when={props.empty.kind === "search" && props.empty}>
         {(search) => (
           <Empty
-            illustration={<Illustration name="search" />}
+            illustration={<Illustration name={search().query ? "search" : "filter"} />}
             title={search().query ? props.text.noResultsFor({ query: search().query }) : props.text.noResults}
-            text={search().query ? props.text.noResultsQuery : props.text.noResultsFilter}
-            action={search().reset ? { label: listText().clearSearch, icon: "x", href: buildMailSearchClearHref(requestUrl()) } : undefined}
+            text={
+              search().reset
+                ? search().query
+                  ? props.text.searchAgain
+                  : props.text.filterAgain
+                : search().query
+                  ? props.text.noResultsQuery
+                  : props.text.noResultsFilter
+            }
+            inlineAction={
+              search().reset
+                ? {
+                    label: search().query ? props.text.clearSearchInline : props.text.clearFiltersInline,
+                    href: buildMailSearchClearHref(requestUrl()),
+                    onNavigate: props.onClearSearch,
+                  }
+                : undefined
+            }
           />
         )}
       </Match>
@@ -143,38 +166,44 @@ export default function MailListV2(props: {
       ? mailRowSnoozeDay(item.snoozedUntil, new Date(), locale(), props.dateConfig.timeZone)
       : null;
 
-  const marks = (item: MailListItem) => {
+  // A draft or reminder takes precedence. With neither, a tag and the work state share
+  // the marks in a wide view. Other labels lead the preview, which already cuts to one line.
+  const annotations = (item: MailListItem) => {
     const tag = item.localTags[0];
     const assignee = props.assigneeNames(item.assigneeUserIds)[0];
-    const drafted = item.drafts.count > 0;
-    const suggested = drafted && mailRowSuggestedBy(item.drafts) !== null;
-    const parts = [
-      item.workStatus === "waiting" ? props.text.waiting : null,
-      tag ? (
-        <Chip tag color={tag.color}>
-          {tag.name}
-        </Chip>
-      ) : null,
-      snoozeDay(item) ? (
-        <>
-          <Icon name="clock" />
-          {t().snoozedUntilDay({ day: snoozeDay(item)! })}
-        </>
-      ) : null,
-      drafted ? (
-        suggested ? (
-          <Text tone="ai">
-            <Icon name="sparkles" /> {t().suggestionMark}
+    const day = snoozeDay(item);
+    const extra: string[] = [];
+    let label: JSX.Element;
+    if (item.drafts.count > 0) {
+      label =
+        mailRowSuggestedBy(item.drafts) !== null ? (
+          <Text tone="ai" icon="sparkles">
+            {t().suggestionMark}
           </Text>
         ) : (
           <Text tone="draft">{props.text.draft}</Text>
-        )
-      ) : null,
+        );
+    }
+    if (day) {
+      const until = t().snoozedUntilDay({ day });
+      if (label) extra.push(until);
+      else label = <Text icon="clock">{until}</Text>;
+    }
+    if (item.workStatus === "waiting" || item.workStatus === "done") {
+      const status = item.workStatus === "waiting" ? props.text.waiting : props.text.done_;
+      if (label) extra.push(status);
+      else label = <Text>{status}</Text>;
+    }
+    const tagged = tag && item.drafts.count === 0 && !day;
+    if (tag && !tagged) extra.push(tag.name);
+    const parts = [
+      tagged ? <MailTag tag={tag} /> : null,
+      label,
       item.attachmentCount ? <Icon name="paperclip" label={t().attachmentCount({ count: item.attachmentCount })} /> : null,
       item.kept ? <Icon name="lock" label={t().keptConversation} /> : null,
       assignee ? <Avatar name={assignee} /> : null,
-    ].filter((part) => part !== null);
-    return parts.length > 0 ? <>{parts}</> : undefined;
+    ].filter((part) => part != null);
+    return { marks: parts.length > 0 ? <>{parts}</> : undefined, extra: extra.join(" · ") };
   };
 
   return (
@@ -188,7 +217,7 @@ export default function MailListV2(props: {
         )}
       </Show>
       <Show
-        when={props.items.length > 0}
+        when={props.items.length > 0 || props.paging.hasMore()}
         fallback={
           <Show when={props.error} fallback={emptyList()}>
             {(error) => (
@@ -204,56 +233,72 @@ export default function MailListV2(props: {
           </Show>
         }
       >
-        <List label={props.label}>
-          <For each={props.items}>
-            {(item) => {
-              const entries = () => props.menu?.(item) ?? [];
-              const row = () => (
-                <Row
-                  href={buildMailSelectionHref(requestUrl(), item)}
-                  onNavigate={(nav) => props.onOpen(nav, item)}
-                  // the mockup's rows with a face: who wrote, in their colour (PORT, mailbox screen)
-                  avatar={{ name: sender(item) }}
-                  lines={[
-                    sender(item),
-                    marked(item.subject || t().noSubject, props.hits ?? []),
-                    item.preview ? marked(item.preview, props.hits ?? []) : " ",
-                  ]}
-                  meta={item.selectionKind === "conversation" && item.messageCount > 1 ? String(item.messageCount) : undefined}
-                  time={mailV2RowTime(item.latestMessageAt, props.dateConfig)}
-                  unread={item.unread}
-                  current={isMailListItemActive(item, props.selectedConversationId, props.selectedMessageId)}
-                  select={
-                    props.selection && item.conversationId
-                      ? {
-                          selected: props.selection.selected(item),
-                          active: props.selection.active,
-                          onChange: (_selected, how) => props.selection?.toggle(item, how.range),
-                        }
-                      : undefined
-                  }
-                  marks={marks(item)}
-                />
-              );
-              // A right click, a long press, Shift+F10 or the context menu key open the menu on the row. Its "…" at the end
-              // waits for the Row primitive: an end makes a row of three lines grow from 72 to 80 px (reported to TI).
+        <VirtualList
+          label={props.label}
+          messages
+          lines={3}
+          items={props.items}
+          rowKey={mailListRowKey}
+          paging={props.paging}
+          loadingShape={{ lead: "avatar", time: true }}
+          ref={(handle) => props.bindList(handle)}
+          row={(item) => {
+            const entries = createMemo(() => props.menu?.(item()) ?? []);
+            const notes = createMemo(() => annotations(item()));
+            const message = () => {
+              const current = item();
+              const kind = current.selectionKind === "message" ? t().message : t().conversation;
+              const action = props.readToggle?.(current);
+              return {
+                state: current.unread ? t().unreadItem({ kind }) : t().readItem({ kind }),
+                detail: current.participantAddress !== sender(current) ? current.participantAddress : undefined,
+                toggle: action && { ...action, label: `${current.unread ? t().markRead : t().markUnread} · ${sender(current)}` },
+              };
+            };
+            const preview = () => {
+              const text = marked(item().preview || " ", props.hits ?? []);
+              const extra = notes().extra;
+              if (!extra) return text;
               return (
-                <Show when={entries().length > 0} fallback={row()}>
-                  <Menu.Context items={entries()} title={item.subject || t().noSubject} label={sender(item)}>
-                    {row()}
-                  </Menu.Context>
-                </Show>
+                <>
+                  <Text title={extra}>{extra}</Text>
+                  {item().preview ? <> · {text}</> : null}
+                </>
               );
-            }}
-          </For>
-        </List>
-      </Show>
-      <Show when={props.nextCursor}>
-        <Band>
-          <Button variant="text" onClick={() => props.onLoadMore()}>
-            {props.text.loadMore}
-          </Button>
-        </Band>
+            };
+            const row = () => (
+              <Row
+                href={buildMailSelectionHref(requestUrl(), item())}
+                onNavigate={(nav) => props.onOpen(nav, item())}
+                // the mockup's rows with a face: who wrote, in their colour (PORT, mailbox screen)
+                avatar={{ name: sender(item()) }}
+                lines={[sender(item()), marked(item().subject || t().noSubject, props.hits ?? []), preview()]}
+                meta={item().selectionKind === "conversation" && item().messageCount > 1 ? String(item().messageCount) : undefined}
+                time={mailV2RowTime(item().latestMessageAt, props.dateConfig)}
+                unread={item().unread}
+                message={message()}
+                current={isMailListItemActive(item(), props.selectedConversationId, props.selectedMessageId)}
+                select={
+                  props.selection && item().conversationId
+                    ? {
+                        selected: props.selection.selected(item()),
+                        active: props.selection.active,
+                        onChange: (_selected, how) => props.selection?.toggle(item(), how.range),
+                      }
+                    : undefined
+                }
+                marks={notes().marks}
+              />
+            );
+            return (
+              <Show when={entries().length > 0} fallback={row()}>
+                <Menu.Context items={entries()} title={item().subject || t().noSubject} label={sender(item())}>
+                  {row()}
+                </Menu.Context>
+              </Show>
+            );
+          }}
+        />
       </Show>
     </>
   );

@@ -1,4 +1,5 @@
 import type { SQL } from "bun";
+import { sql } from "../runtime/clients";
 import { coreSettings } from "../services";
 import {
   type AiModelRequest,
@@ -7,7 +8,9 @@ import {
   providerRequiresCredential,
   providerSupportsCredential,
 } from "../shared/ai-models";
+import type { AiQuotaConfig } from "../shared/ai-quotas";
 import { providerSupportsRequestHeaders } from "../shared/ai-request-options";
+import { readAiConfigOnce } from "./config-reads";
 import { getAiCredential, listAiCredentialProviderIds } from "./credentials";
 import { AI_FIRECRAWL_API_KEY_SETTING_KEY } from "./firecrawl-tools";
 import { aiModelCatalog, readAiModelProfiles } from "./model-catalog";
@@ -20,6 +23,14 @@ export { providerRequiresCredential, providerSupportsCredential };
 export const aiSettingsFailure = (code: AiSettingsError["code"], message: string, fields?: AiSettingsError["fields"]): never => {
   throw Object.assign(new Error(message), { aiError: { code, message, ...(fields ? { fields } : {}) } satisfies AiSettingsError });
 };
+export async function readAiQuotaConfig(db: SQL = sql): Promise<AiQuotaConfig> {
+  const read = async (): Promise<AiQuotaConfig> => {
+    const [row] = await db<AiQuotaConfig[]>`SELECT enabled,revision,rules,unit,background FROM ai.cost_config WHERE singleton`;
+    return row ? { ...row, background: row.background ?? undefined } : { enabled: false, revision: 0, rules: [], unit: "EUR" };
+  };
+  // Read once per request through the shared client; a transaction reads its own state.
+  return db === sql ? readAiConfigOnce("quotas:config", read) : read();
+}
 export const readAiSettingsState = async (db?: SQL): Promise<AiSettingsState> => {
   const [
     enabled,
@@ -28,7 +39,7 @@ export const readAiSettingsState = async (db?: SQL): Promise<AiSettingsState> =>
     compactionInstructions,
     maxToolResultChars,
     firecrawlApiKey,
-    profiles,
+    models,
     assignments,
   ] = await Promise.all([
     coreSettings.get<boolean>("ai.enabled", db),
@@ -40,6 +51,8 @@ export const readAiSettingsState = async (db?: SQL): Promise<AiSettingsState> =>
     readAiModelProfiles(db),
     aiModelCatalog.assignments(db),
   ]);
+  const unit = models.some((model) => model.pricing) ? ((await readAiQuotaConfig(db)).unit ?? "EUR") : undefined;
+  const profiles = models.map((model) => (model.pricing ? { ...model, priceUnit: unit } : model));
   return {
     ok: true,
     enabled: Boolean(enabled),

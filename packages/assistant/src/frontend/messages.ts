@@ -51,7 +51,7 @@ export const assistantMessages = i18n.define({
         "Use for Cloud Notebooks, Markdown notes and company handbooks: finding, reading, editing, organizing and discussing pages, flexible named data, query filters, tables of contents, charts, table formulas and Book mode. Load it whenever a request involves notebooks, notes, wiki pages, note links, tags, comments, :::data, :::query, :::toc or :::chart.",
       skillCloudPulseTitle: "cloud-pulse",
       skillCloudPulseDescription:
-        "Set up Pulse bases, sources, Prometheus scrapes and filters, ingest metrics, events and states, query base measurements with SQL, save queries, inspect collection status, and guide Cloud administrators through ClickHouse setup and recovery.",
+        "Set up Pulse bases, sources, Prometheus scrapes and filters, ingest metrics, events and states, query base measurements with SQL, inspect collection status, and guide Cloud administrators through ClickHouse setup and recovery.",
       skillCloudSpacesTitle: "cloud-spaces",
       skillCloudSpacesDescription:
         "Use for work involving Cloud Spaces: finding, reading, creating, or updating tasks and events, templates, assignees, blockers, comments, reactions, tags, linked Cloud resources, and calendar invitations. Load it whenever a request involves a Space, task, work item, deadline, event, calendar entry, or shared work queue.",
@@ -69,6 +69,7 @@ export const assistantMessages = i18n.define({
         "The conversation could not be confirmed. Retrying uses the same creation request. Only an empty creation attempt can be abandoned.",
       panelRetryCreate: "Retry creating conversation",
       panelCreateDraftCollision: "Another local draft belongs to this conversation. Save or resolve it before retrying creation.",
+      leaveUnsaved: "You have unsaved changes. If you leave now, they may be lost. Leave this page?",
       panelLeaveUnknownCreate: "Leave despite unclear creation",
       panelLeaveUnknownCreateConfirm:
         "The conversation may already exist. Leaving abandons only local tracking of this empty creation attempt; it does not delete or cancel the conversation. Nothing is retried automatically. Check your conversations later. Leave now?",
@@ -79,6 +80,11 @@ export const assistantMessages = i18n.define({
       panelLeaveUnknownHint: "You can also leave knowingly. First save other drafts and wait for uploads or saves to finish.",
       panelLeaveUnknownConfirm:
         "The message may already have been sent or may still be accepted. Leaving does not cancel it. Check the conversation later; nothing is retried automatically. Leaving discards the restored message and any later unsaved text or attachments in conversations with unclear message status. Leave now?",
+      panelTarget: "About",
+      panelPreviousTarget: "Previous view",
+      panelThisTarget: "Open item",
+      panelChooseTarget: "Use current view",
+      panelRemoveTarget: "Remove reference from this message",
       panelAttach: "Attach current view",
       panelAttaching: "Checking access…",
       panelAttachFailed: "This view could not be attached. Check your access and try again.",
@@ -126,6 +132,7 @@ export const assistantMessages = i18n.define({
       older: "Older",
       chats: "Chats",
       allChats: "All chats",
+      openFullView: "Open in Gustav",
       noChats: "No chats yet",
       seeAllChats: "See all chats",
       seeAll: "See all",
@@ -368,6 +375,7 @@ export const assistantMessages = i18n.define({
       panelRetryCreate: "Erstellen erneut versuchen",
       panelCreateDraftCollision:
         "Zu dieser Unterhaltung gehört ein weiterer lokaler Entwurf. Speichere oder kläre ihn vor dem erneuten Erstellversuch.",
+      leaveUnsaved: "Du hast ungespeicherte Änderungen. Beim Verlassen können sie verloren gehen. Seite verlassen?",
       panelLeaveUnknownCreate: "Trotz unklarem Erstellen verlassen",
       panelLeaveUnknownCreateConfirm:
         "Die Unterhaltung kann bereits existieren. Verlassen gibt nur die lokale Nachverfolgung dieses leeren Erstellversuchs auf; die Unterhaltung wird weder gelöscht noch storniert. Es wird nichts automatisch wiederholt. Prüfe deine Unterhaltungen später. Jetzt verlassen?",
@@ -380,6 +388,11 @@ export const assistantMessages = i18n.define({
         "Du kannst auch bewusst verlassen. Speichere zuerst andere Entwürfe und warte, bis Uploads oder Speichervorgänge fertig sind.",
       panelLeaveUnknownConfirm:
         "Die Nachricht kann bereits gesendet sein oder noch angenommen werden. Verlassen storniert sie nicht. Prüfe die Unterhaltung später; es wird nichts automatisch wiederholt. Beim Verlassen werden die wiederhergestellte Nachricht und späterer ungespeicherter Text oder Anhänge in Unterhaltungen mit unklarem Versand verworfen. Jetzt verlassen?",
+      panelTarget: "Zu",
+      panelPreviousTarget: "Vorherige Ansicht",
+      panelThisTarget: "Geöffneter Eintrag",
+      panelChooseTarget: "Aktuelle Ansicht verwenden",
+      panelRemoveTarget: "Bezug dieser Nachricht entfernen",
       panelAttach: "Aktuelle Ansicht anhängen",
       panelAttaching: "Zugriff wird geprüft…",
       panelAttachFailed: "Diese Ansicht konnte nicht angehängt werden. Prüfe deinen Zugriff und versuche es erneut.",
@@ -427,6 +440,7 @@ export const assistantMessages = i18n.define({
       older: "Älter",
       chats: "Chats",
       allChats: "Alle Chats",
+      openFullView: "In Gustav öffnen",
       noChats: "Noch keine Chats",
       seeAllChats: "Alle Chats anzeigen",
       seeAll: "Alle anzeigen",

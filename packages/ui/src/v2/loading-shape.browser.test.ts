@@ -81,7 +81,7 @@ for (const width of [1440, 390])
         if (example.startsWith("table-")) {
           const loading = page.locator('[data-state="loading"] .k2-table-phone');
           expect(await loading.locator('.k2-row:not([aria-hidden="true"]):visible').count()).toBe(0);
-          expect(await loading.locator('[data-k2-part="Loading"]').count()).toBe(example === "table-grouped" ? 0 : 1);
+          expect(await loading.locator('[data-k2-part="Loading"]').count()).toBe(example.endsWith("-grouped") ? 0 : 1);
           const slots = await loading
             .locator(".k2-row")
             .evaluateAll((rows) =>
@@ -103,6 +103,27 @@ for (const width of [1440, 390])
           );
           for (const edge of edges) expect(edge).toBeLessThanOrEqual(0.5);
           if (example === "table-slots") expect(slots.map((slot) => slot.time)).toEqual([true, true, false]);
+          if (example.startsWith("table-select")) {
+            const positions = (state: "loading" | "loaded") =>
+              page.locator(`[data-state="${state}"] .k2-table-phone .k2-row`).evaluateAll((rows) =>
+                rows.map((row) => {
+                  const left = (selector: string) => row.querySelector(selector)?.getBoundingClientRect().left;
+                  const box = row.querySelector(".k2-row-lead > .k2-mark > :is(.k2-skel, .k2-check)")?.getBoundingClientRect();
+                  return {
+                    box: box && [box.left, box.top - row.getBoundingClientRect().top, box.width, box.height],
+                    picture: left(".k2-row-lead > .k2-mk"),
+                    text: left(".k2-row-l1"),
+                  };
+                }),
+              );
+            const result = await positions("loaded");
+            expect(result).toHaveLength(3);
+            expect(result.every((item) => item.box?.[2] === 16 && (item.picture !== undefined) === (example === "table-select"))).toBe(
+              true,
+            );
+            expect(await positions("loading")).toEqual(result);
+            expect(await loading.locator(".k2-row-lead :is(input, button, a, [tabindex])").count()).toBe(0);
+          }
           const leads = await loading
             .locator(".k2-row")
             .evaluateAll((rows) =>
@@ -112,7 +133,7 @@ for (const width of [1440, 390])
             example === "table-mixed"
               ? ["mark", "avatar", "avatar"]
               : Array.from({ length: geometry[0]!.rows.length }, () =>
-                  example === "table-avatar" ? "avatar" : example === "table-mark" ? "mark" : null,
+                  example === "table-avatar" ? "avatar" : example === "table-mark" || example === "table-select" ? "mark" : null,
                 ),
           );
           const ends = await loading

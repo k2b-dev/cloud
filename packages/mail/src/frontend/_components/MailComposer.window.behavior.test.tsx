@@ -298,9 +298,10 @@ describe("MailComposer in a floating window", () => {
   const status = () => statusSlot.querySelector(".mail-compose-window-status")?.textContent?.trim() ?? "";
   const foot = () => dom.root.querySelector<HTMLElement>(".mail-compose-window-foot")!;
 
-  test("the window's head carries the save status; the bar starts with Send and ends with the trash", async () => {
+  test("the window's head keeps routine saves silent; the bar starts with Send and ends with the trash", async () => {
     await mount();
-    await waitFor(() => status() === "Saved");
+    await waitFor(() => Boolean(statusSlot.querySelector('[data-mail-save-status="saved"]')));
+    expect(status()).toBe("");
     expect(statusSlot.querySelector("[role=status]")).not.toBeNull();
     // The window has its own Minimize, Maximize, and Close; the draft shows no intent, full screen, or collapse.
     expect(dom.root.querySelector(".mail-inline-draft-intent")).toBeNull();
@@ -323,7 +324,8 @@ describe("MailComposer in a floating window", () => {
       isDefault: false,
     };
     await mount({ identities: [identity, info] });
-    await waitFor(() => status() === "Saved");
+    await waitFor(() => Boolean(statusSlot.querySelector('[data-mail-save-status="saved"]')));
+    expect(status()).toBe("");
     const trigger = statusSlot.querySelector<HTMLButtonElement>("[data-mail-compose-sender] button");
     expect(trigger?.getAttribute("aria-label")).toBe("Change sender identity. Current sender: Support, support@example.test");
     expect(trigger?.textContent).toBe("fromSupport");
@@ -659,7 +661,8 @@ describe("MailComposer in a floating window", () => {
       expect(frameRow("Subject")!.querySelector<HTMLInputElement>('input[aria-label="Subject"]')).not.toBeNull();
       // The window's head keeps its title and its own controls; sender and save state stand in the draft.
       expect(statusSlot.childElementCount).toBe(0);
-      await waitFor(() => frameFoot().querySelector(".mail-compose-window-status")?.textContent?.trim() === "Saved");
+      await waitFor(() => Boolean(frameFoot().querySelector('[data-mail-save-status="saved"]')));
+      expect(frameFoot().querySelector(".mail-compose-window-status")?.textContent?.trim()).toBe("");
       const controls = [...frameFoot().querySelectorAll("button")].map(
         (button) => button.getAttribute("aria-label") ?? button.textContent?.trim() ?? "",
       );
@@ -675,12 +678,13 @@ describe("MailComposer in a floating window", () => {
       ).toBeNull();
     });
 
-    test("Formatting is a toggle that says whether it is on", async () => {
+    test("formatting tools sit directly before attachments without a second toolbar", async () => {
       await mount({ frame: true });
-      const formatting = () => frameFoot().querySelector<HTMLButtonElement>('button[aria-label="Formatting"]')!;
-      expect(formatting().getAttribute("aria-pressed")).toBe("false");
-      formatting().click();
-      await waitFor(() => formatting().getAttribute("aria-pressed") === "true");
+      const names = [...frameFoot().querySelectorAll("button")].map((button) => button.getAttribute("aria-label"));
+      const start = names.indexOf("Bold");
+      expect(start).toBeGreaterThanOrEqual(0);
+      expect(names.slice(start, start + 5)).toEqual(["Bold", "Italic", "Bulleted list", "Insert link", "Attach files"]);
+      expect(names).not.toContain("Formatting");
     });
 
     test("Cc and Bcc at the end of To add their own rows under it", async () => {
@@ -812,7 +816,7 @@ describe("MailComposer in a floating window", () => {
       socket.open();
       socket.message({ type: "replayReady", payload: { docId: "Draft1", generation: "1", cursor, peerId: "peer1" } });
       const position = Y.relativePositionToJSON(Y.createRelativePositionFromTypeIndex(document.getText(DRAFT_BODY), 4));
-      peer.setLocalState({ user: { name: "Tom Berg", color: "#2f6fb2" }, cursor: { head: position, anchor: position } });
+      peer.setLocalState({ user: { userId: "Usr002", name: "Tom Berg", color: "#2f6fb2" }, cursor: { head: position, anchor: position } });
       socket.message({
         type: "awarenessPush",
         payload: {

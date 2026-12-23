@@ -22,7 +22,7 @@ keeps its size, because only the painted ring moves.
 
 The shared containers that clip their content already do this:
 `AppWorkspace`, `Panes`, `ScrollArea`, `DetailPanel`, `DataPanel`,
-`FloatingWindow`, `SettingsModal`, `PanelDialog`, prompts and dialogs,
+`FloatingWindow`, `PanelDialog`, prompts and dialogs,
 `Disclosure`, menus and picker popovers, input fields, `Tabs`, `DataTable`,
 `Pagination`, widgets, `StatGrid`, and the calendar, code, file, Markdown, chart,
 image, template, and chat views that scroll or clip. This includes controls

@@ -4,36 +4,45 @@ thumbnail: actions
 
 # Actions and menus
 
-Where deeds stand: the page's deeds in the head, an entry's deeds in its row and behind its "…", the same deeds on a right-click, and a small panel behind a button. A deed is a `Button`; more deeds wait in a `Menu`.
+Where actions stand: the page's actions in the head, an entry's actions in its row and behind its "…", the same actions on a right-click, and a small panel behind a button. An action is a `Button`; more actions wait in a `Menu`.
 
-## Deeds in the head and in the rows
+## Actions in the head and in the rows
 
-Offers of a workshop. The head holds the views, a hint on the refresh button, a filter menu with two toggles, a view menu with one choice and two toggles, and the one main action, "Neues Angebot", a menu of its own. Each row has a star that is pressed or not and its deeds behind "…"; a right-click or a long press on the row opens the same menu. Switch the state: "Open" shows the offer the address names beside the list with its own deeds, "Sending" turns "Senden" while it sends, and "Menu" and "View" open the menus.
+Offers of a workshop. The head holds the views, a hint on the refresh button, a filter menu with two toggles, a view menu with one choice and two toggles, and the one main action, "New quote", a menu of its own. Each row has a star that is pressed or not and its actions behind "…"; a right-click or a long press on the row opens the same menu. Switch the state: "Open" shows the offer the address names beside the list with its own actions, "Sending" turns "Send" while it sends, and "Menu" and "View" open the menus.
 
 <Example recipe="actions" height="560" default="List" />
 
-- The main actions follow one rule: creating something new is `Nav primary`, the "+" beside the app's name, never a button in a head; an open object's main deed is the one filled button in its head with `floats`. `Workspace primary` mirrors what floats on the phone.
-- A deed that cannot be taken now is `disabled`, and a sentence beside it says why, such as the `Notice` "Freigabe fehlt".
-- A deed under way is `busy`: the button keeps its width, its look and the focus, and takes no second press.
+- Use `Nav primary`, the "+" beside the app's name, to create an entry. Put the open record's main action in its header as a tinted primary button with `floats`. Pass the same action to `Workspace primary` on the phone.
+- A default `Button` (`secondary`) has a soft neutral fill in both themes. Hover darkens it in light mode and lightens it in dark mode. Destructive actions keep their warning colour.
+- An action that cannot be taken now is `disabled`, and a sentence beside it says why, such as the `Notice` "Approval missing".
+- An action under way is `busy`: the button keeps its width, its look and the focus, and takes no second press.
 - A toggle is `pressed`: `true` on, `false` off. Never on a link or on the primary action.
+
+## Tile buttons
+
+Place `TileButton` controls in `Inline wrap` to share a line. Each tile asks for 12 rem and grows to fill any space left on that line. A single tile fits a narrower column.
+
+Choose a location, tick any enclosures and create a document. The status row shows the result. Choose the workshop to enable its inspection report. The preview button toggles the summary of the current selection.
+
+<Example recipe="tile-buttons" height="542" />
 
 ## On the phone
 
-Every control of a head stays on the phone, a `Popover` and a `Menu` alike. Only the twin of `Workspace primary` (`floats`) and a detail's close × beside its way back (`closes`) leave the head there, and the page's own "…" marked `Menu hosted` where the host repeats it in its bar (Cloud's phone bar, see `V2WorkspaceNavigation` `menu`). A head that folds deeds into its own "…" sets that "…" right before its close × (`closes`), so the head ends in "…", then ×, and the Tab key goes the same way.
+Every control of a head stays on the phone, a `Popover` and a `Menu` alike. Only the twin of `Workspace primary` (`floats`) and a detail's close × beside its way back (`closes`) leave the head there, and the page's own "…" marked `Menu hosted` where the host repeats it in its bar (Cloud's phone bar, see `V2WorkspaceNavigation` `menu`). A head that folds actions into its own "…" sets that "…" right before its close × (`closes`), so the head ends in "…", then ×, and the Tab key goes the same way.
 
 ## Menu or popover?
 
 ### Menu
 
-- The person picks one deed or one option, and the menu closes.
-- Entries, sections under a heading, a choice with a tick, toggles, a submenu, a red deed after a line.
+- The person picks one action or one option, and the menu closes.
+- Entries, sections under a heading, a choice with a tick, toggles, a submenu, a red action after a line.
 - The same entries go to the row's "…" and to its `Menu.Context`.
-- A deed with further choices, such as "Später" with its times in a selection's bar, is an `Action` with `items`: as a button it opens them as a menu, and where the bar folds it into its "…" it is a submenu there, on the phone the next step of the sheet.
+- An action with further choices, such as "Later" with its times in a selection's bar, is an `Action` with `items`: as a button it opens them as a menu, and where the bar folds it into its "…" it is a submenu there, on the phone the next step of the sheet.
 
 ### Popover
 
 - The person looks at more about one thing next to the button: a short preview, details.
-- A panel of primitives (`Facts`, `Text`, `Check`) under a title. A filter is not one: a Popover in the head leaves on the phone, so a few filters are a `Menu` with ticked entries, and a list people really filter has a `FilterBar` ([Filter, sort, group](/en/ui/v2/filter-sort-group)).
+- A panel of primitives (`Facts`, `Text`, `Check`) under a title. A filter is not one: a few filters are a `Menu` with ticked entries, and a list people really filter has a `FilterBar` ([Filter, sort, group](/en/ui/v2/filter-sort-group)).
 - With `tip` it is a short hint on one button instead.
 
 ## Parts
@@ -42,69 +51,180 @@ Each part in one line. Props are generated from the types of `@k2b/ui/v2`, so th
 
 ### Button
 
-The one button: `primary` once per page, framed by default, `ghost` and `text` for quiet places; `busy`, `pressed` and `disabled` for its state. `primary` takes the main colour of its app: blue, or plum for an app with `appearance.primary: "ai"`, such as the Assistant. `ai` is filled plum in light and dark for a deed the assistant does with the person, such as "Untersuchen" on a failed run. The plum says it is the assistant, so its words are the verb alone, never the assistant's name ("Untersuchen", not "Mit Gustav klären"); assistive technology hears "Assistant" as its description, unless its name already says so. It is no primary action: it may stand beside the page's one primary, and the layout check does not count it as a second.
+Give a page one `primary` button: the action most people came for. Everything beside it is `secondary`, and actions inside rows and heads are `ghost`.
 
-Bind the mutation that changes the data, created with `mutation.create()` from `@k2b/stdlib/solid`:
+A button without words needs a `label`. If it can be disabled, say why with `reason`; the button then shows the reason on hover and focus.
+
+#### Details
+
+**Variants.** `secondary` is the default. `ghost` and `text` are for quiet actions. `ai` marks an action the assistant does with the person, such as “Investigate” on a failed run, and may stand beside the primary one. Write only the verb: assistive technology adds “Assistant” by itself.
+
+**Links.** Give a button that leads to an address an `href`, never an `onClick`. It is then a real link that also opens in a new tab. Add `onNavigate` when the page changes only a part of itself, such as another view of the same list.
+
+**Saving and other server calls.** Create the call with `mutation.create()` from `@k2b/stdlib/solid` and bind it:
 
 ```tsx
-<Button mutation={save} action={() => save.mutate(vars)} failed="Nicht gespeichert">
-  Speichern
+<Button mutation={save} action={() => save.mutate(vars)} failed="Not saved">
+  Save
 </Button>
 ```
 
-`action` runs on a press, alongside `onClick` when given. Pending and loading make the button busy, including when a form or hotkey starts the mutation. For a form, call `save.mutate()` in `onSubmit` (its mutation reads the fields) and bind `<Button type="submit" mutation={save}>Speichern</Button>`; leave `action` out so a press submits only once.
+- The button is busy while the mutation runs, also when a form or a shortcut started it. `action` runs on a press.
+- In a form, call `save.mutate()` in `onSubmit` and write `<Button type="submit" mutation={save}>Save</Button>`. Leave `action` out, or the form is sent twice.
+- A failure shows one toast with **Try again**. `failed` is its sentence; use `(error) => error.message` for the words of the server. Without `failed` the toast says “That did not work.”
+- Trying again repeats the same call with the same `vars`. Pass a snapshot, not a live object. A form's save takes no `vars` and reads its fields when it runs, so newer input is kept.
+- Set `failed={false}` when a field error or a `Notice` reports the failure at its place. Do not also show a toast in `onError`.
+- Put what follows a success in the mutation's `onSuccess`. The button shows no message for a success or an abort, and never stops a call: a Cancel button calls `save.abort()`.
+- An adapter around another kind of mutation gets a **Try again** only if it offers `failure()`.
 
-Each new failure shows one toast with Retry: it repeats the failed call with its variables and never runs `action` again, so it cannot act on what is selected by then. When every button bound to the mutation is gone, hidden, disabled or busy, it does nothing and says so. Pass what the deed is about as `vars` (a snapshot nothing changes later; it is not copied); a form's save takes no `vars` and reads its fields when it runs, so a Retry never overwrites newer edits. Put what follows a success in the mutation's `onSuccess`. A mutation of your own (an adapter) without `failure()` gets the toast without Retry. The toast uses the page toaster, or a detached region when there is no Workspace. `failed` is the app's final sentence, or `(error) => error.message` to show the server's own words; without it the toast says "That did not work." ("Das hat nicht geklappt." in German). Success, abort and a failure already present at mount report nothing. Do not toast again in `onError` when a Button reports.
+**The same action in every row.** Create one mutation per row with `mutation.keyed((id) => …)` in the component that holds the list. Rows then run side by side, and a row that is drawn again keeps its running call. Bind several buttons to one mutation only if one call at a time is right, such as a reorder: the pressed button turns busy and the others take no press.
 
-A deed every row runs on its own, such as a delete or a revoke, gets one mutation per row id, created with `mutation.keyed((id) => …)` in the list's component so a re-rendered row keeps its running call, and rows run in parallel. Several buttons may bind one mutation only when one call at a time is right, such as a reorder: only the pressed button turns busy, and its failure shows one toast whose Retry repeats that call; a press on another row while one runs is dropped. A call no button started (a form's Enter, a hotkey) makes every bound button busy and is reported once.
+**Dangerous actions.** Use `danger` for what cannot be undone and ask first with [`Dialog.confirm`](/en/ui/v2/dialogs-and-overlays/dialog-confirm). Group several of them in a [`DangerZone`](/en/ui/v2/forms-and-input/danger-zone).
 
-A deed that destroys or cannot be taken back, such as "In den Papierkorb" in a row of a settings page, is `danger`: a framed button's words and edge, and a filled one, take the colour of wrong. Ask with `Dialog.confirm` before it acts. Several such deeds at the end of a page belong in a `DangerZone`.
-
-A toast reports a deed; a fixable error belongs at its place. Set `failed={false}` when a field error or `Notice` reports it there. The Button never aborts work: a dialog's Cancel calls `save.abort()`.
-
-A `ghost` button with words that starts a value, such as "Datei hinzufügen" alone in a record's value or a picker's "Hinzufügen" after its chips, is marked `flush` (`Button flush`, `Popover flush`, `Menu flush`). Its words stand on the text edge, where the value's text starts, and its surface reaches 8 px past them on both sides, out over the edge. 8 px is the gap of a line of chips, so beside a chip it covers nothing, and when it wraps to its own line it still starts on the edge. It holds wherever the value stands: as the value of `Facts` (a menu that chooses a model), in a line inside a line, and directly in a column. A button at the end of a head or a bar keeps its plain inset.
+**A button in place of a value.** Mark a `ghost` button that stands where a value would, such as “Add file” in a record's facts, with `flush`. Its words then line up with the values around it. `Menu` and `Popover` have the same prop. Do not use it in a head or a bar.
 
 <Props of="Button" />
 
+### TileButton
+
+Use tiles when people choose between a few options that need a symbol or a short explanation. For more than about six options use a [`Combobox`](/en/ui/v2/forms-and-input/combobox); for a plain action use a [`Button`](/en/ui/v2/actions-and-menus/button).
+
+Put the tiles in `<Inline wrap>`. They share the line, grow to fill it and wrap when they get too narrow. A tile that chooses does nothing else: confirm the choice with a separate button.
+
+#### Details
+
+- **One of several:** `type="radio"`. Give all tiles of the group the same `name`, each its own `value`, and `checked={selected() === item.id}` with `onChange={setSelected}`. Wrap the group in an element with `role="radiogroup"` and an `aria-label`. Tab enters the group once and the arrow keys move the choice.
+- **Any of several:** `type="checkbox"`. `onChange` receives `true` or `false`.
+- **An action:** `onClick`. Add `pressed` for a toggle. A tile never submits a form.
+- **A link:** `href`. Set `current` on the page that is open.
+- **Pictures:** set `labelHidden` and pass a `visual`, for example to choose an avatar. The `label` stays the name for assistive technology. These tiles are square and as wide as their column, so put them in a grid with fixed columns instead of an `Inline`.
+
+<Props of="TileButton" />
+
 ### Tools
 
-The small place of deeds where no bar stands, such as the corner of a card or the head of a board's column: its icon buttons and menus stand at 28 px, as in a bar, and keep 44 px to touch on a touch screen. It has no height, padding or line of its own. A button takes its size from its place, never from a prop.
+Use it to place small icon buttons and menus outside a head or a row, for example in a table cell, on a card or above a board column. A `Row` and a `Bar` make their buttons small by themselves and need no `Tools`.
+
+Every icon button needs a `label`. For a choice of views, give the group a `label` too.
+
+#### Details
+
+- **Choice of views:** put `<Tools label="View">` in the `end` of a `Bar` and set `pressed` on every button. The buttons then share one background, as in the [article list](/en/ui/v2/screens/article-table).
+- On a touch screen each button reacts to an area of 44 px, although it looks smaller.
 
 <Props of="Tools" />
 
+### ActionBar
+
+Use it for the actions on one item that people read or scroll through, such as a message in a search preview. For actions on several selected rows use a [`SelectionBar`](/en/ui/v2/actions-and-menus/selection-bar); on a page with a head, put the actions in the head instead.
+
+Place it last in the scrolling column, for example as the last child of a `Pane`. Mark at most one action as `primary`.
+
+#### Details
+
+- **Phone:** the bar takes the full width and shows no shortcuts. Actions with `folds` move into a “…” menu, and `short` replaces a long label. The primary action always stays visible, so do not fold it.
+- **Shortcuts:** `keys` only shows the text. The app has to listen for the keys itself.
+
+<Props of="ActionBar ActionBarAction" />
+
+### SelectionBar
+
+Use it for what people can do with the rows they selected in a list or table. For a single item use a menu in its row or an [`ActionBar`](/en/ui/v2/actions-and-menus/action-bar).
+
+Place it last in the `Pane` of the list and keep it there while `count` is `0`. It then appears without moving the rows.
+
+#### Details
+
+- **Too little room:** the actions lose their words first and then move into the “…” menu, the last one first. The words stay as a hint, so every action needs an `icon`.
+- **Deleting:** put it in `more` with `danger` and ask first.
+- **Keyboard:** the bar is one Tab stop and the arrow keys move inside it. Escape calls `onClear`, but closes an open menu or dialog first.
+- **While an action is `busy`**, the rest of the bar and the filters of the list are locked.
+- **Failure:** keep the selection and pass `failure` with the reason and a retry. The bar shows it in place of the actions.
+- **The whole list:** pass `all` only if the server can act on every matching row, not just on the loaded ones.
+- **New filter or sort order:** decide in the app whether the selection still holds; the bar does not clear it.
+
+Open a dialog with a copy of the selection. A later change to the selection then cannot change what is moved:
+
+```tsx
+<SelectionBar
+  count={selected().size}
+  onClear={() => setSelected(new Set())}
+  actions={[{ label: "Move", icon: "folder", onClick: () => openMoveDialog([...selected()]) }]}
+/>
+```
+
+<Props of="SelectionBar SelectionAction" />
+
 ### SplitButton
 
-A main way with a menu of the other ways beside it, such as "Neue Aufgabe" with "Neuer Termin" and templates: two buttons joined into one shape, each a Tab stop of its own; the chevron opens the menu. As the page's main action it is `primary` and `floats`: on the phone the floating button stands for the main way and the head keeps the other ways behind a "…", so no way is lost. A button whose only deed is its menu is a `Menu` with words instead.
+Use it when one action is right most of the time and a few others start the same kind of thing, such as “New task” with “From a template”. If no action is the usual one, use a [`Menu`](/en/ui/v2/actions-and-menus/menu) with words instead.
+
+`label` names the arrow button, so say what the menu offers: “Other ways to start”.
+
+#### Details
+
+- The action and the arrow are two Tab stops.
+- As the page's main action, set `variant="primary"` and `floats`, and pass the same action to `Workspace primary`. On the phone the floating button then replaces the action, and the menu stays in the head behind a “…”.
 
 <Props of="SplitButton" />
 
 ### Menu
 
-More deeds behind a button or behind "…": items, sections, one choice, toggles and submenus. An entry may carry a data `color`, such as the colour of an area in a filter: a dot before its words, in place of an icon; it adds nothing to the entry's name. An entry whose `onClick` returns a Promise keeps the menu open and turns until it settles. The one entry that stands apart from the deeds around it, such as making something with the assistant, takes an `accent` from the data palette: its words and its symbol in that colour, a little towards the ink, so the words keep 4.5:1 on the menu and on a marked entry, light and dark. `danger` and `disabled` take its place; use it for one entry of a menu at most.
+Keep the one main action outside the menu. Name what each entry does, and put a deleting entry last with `danger`.
 
-An entry can also open a `panel`, such as a `DatePicker`, as its next step: `panel: menuPanel((close) => …)`, which brings the panel's code along, so a menu without a panel loads none of it. The panel is a dialog of its own: it takes the place of the menu the entry stands in (on the phone a sheet of its own), under a head that leads back. Its keys and focus are its own, so the arrows walk a calendar, not the menu; Escape and the back button lead back to the entry. An entry that sets a value through its submenu or panel shows that value with `current` at its end, in the app's colour, in place of `meta`. A choice whose options say enough by themselves, such as offered times with the one set now ticked, may go without a heading (`title: ""`).
+#### Details
+
+- **Entries that take time:** return the Promise from `onClick`. The menu stays open and the entry shows its progress until the call ends.
+- **A choice:** use a section with `choice` and `onChoose`. Set `title: ""` when the options explain themselves.
+- **A value set in a submenu:** show it with `current` at the end of the entry. It takes the place of `meta`.
+- **A calendar or another panel:** `panel: menuPanel((close) => …)` opens it as the next step, and Escape leads back to the menu. Call `close` when the person has chosen.
+- **Colours:** `color` shows the data colour of a thing, such as a calendar. `accent` sets one entry apart, such as an action of the assistant; use it once per menu at most.
+- **A wide menu:** set `submenuBelow: true` on an entry in the last row so its submenu opens below instead of beside it.
+- **Phone:** the menu is a sheet from the bottom, and a submenu is its next step.
 
 <Props of="Menu MenuItem MenuSection" />
 
 ### Menu.Context
 
-The same menu on the thing itself: a right-click or a long press at the pointer, Shift+F10 or the context menu key at the thing. On the phone it opens as a sheet, like every menu there, by a long press or by the menu key; with `title` and `label`, the sheet names the deed and the thing in its head, such as "Status ändern" over the card's title. It adds no wrapper, so a `Row` stays a child of its `List`.
+Use it to repeat the actions of a row or card on a right-click. It is only a shortcut: people do not see it, so the same actions must also stand in a visible “…” menu. Pass the same `items` to both.
+
+#### Details
+
+- Wrap exactly one element. It gets no extra element around it, so a `Row` stays a direct child of its `List`.
+- **Keyboard:** Shift+F10 or the context menu key opens it on the focused element.
+- **Touch:** pressing and holding opens it. On the phone it is a sheet; `title` and `label` are its heading, such as “Change status” above the name of the card.
+- For the rows of a `Table` use its `menu` prop. It serves all rows with one menu.
 
 <Props of="Menu.Context" />
 
 ### Popover
 
-A panel behind a button: Escape and a press outside close it, the focus moves in and back. With `tip`, a hint after a moment on hover or focus. The panel is at most as high as the room on the side it opens on, so its end stays in the window, and a longer content scrolls inside it.
+Use it to show a little more about one thing without leaving the page, such as details or a short preview. For a list of actions use a [`Menu`](/en/ui/v2/actions-and-menus/menu); for a form or a decision use a [`Dialog`](/en/ui/v2/dialogs-and-overlays/dialog).
 
-Menus, popovers and drawers keep their room and their drag in registered custom properties. `popupPropertiesScript`, an inline script in the page's `<head>`, registers them before the first paint. Cloud puts it in the head of every page; a page outside Cloud adds `<script>${popupPropertiesScript}</script>` itself. Without it the page works the same, but the first popup registers them after the page is drawn, and WebKit then restyles the whole page once.
+With `tip` it is a short hint on one element. Never put information there that people need: a touch screen shows no hover.
+
+#### Details
+
+- **Closing:** Escape and a press outside close the panel, and the focus returns to the button. To close it yourself, for example after a choice, control it with `open` and `onOpenChange`.
+- **Long content** scrolls inside the panel.
+- **Phone:** the panel is a sheet from the bottom.
+- **Icon buttons** already show their `label` as a hint and need no `tip`.
+- **Outside Cloud:** add `<script>${popupPropertiesScript}</script>` to the page's `<head>`. Without it everything works, but Safari recalculates the whole page once when the first menu, popover or drawer is used. Cloud pages already contain the script.
 
 <Props of="Popover" />
 
 ### Kbd
 
-A shortcut as one quiet hint, such as ⌘ K on a Mac and Strg K elsewhere: its keys in one thin chip in the meta type, one meta line high and on the baseline of the words beside it, so it never makes a line taller. Assistive technology hears the keys by name. A menu entry shows its shortcut with `keys: menuKeys("mod+d")`, which brings the keycaps along, so a menu without shortcuts loads none of them.
+Use it to tell people about a shortcut, in a sentence or beside an action. It only shows the keys; the app has to react to them.
 
-The markup is the same on every device: a shortcut whose caps differ by keyboard holds both, and the one that does not show is not rendered, so it is not heard either. `keyboardPlatformScript`, an inline script in the page's `<head>`, sets `<html data-k2-keyboard="apple">` on a Mac, iPhone or iPad before the first paint, and the Apple caps show. Cloud puts it in the head of every page; a page outside Cloud adds `<script>${keyboardPlatformScript}</script>` itself. Without it a page shows Strg + K. An explicit `platform` shows that keyboard only.
+Write `mod` for the main key: it becomes ⌘ on a Mac and Ctrl elsewhere. Do not write the symbols yourself.
+
+#### Details
+
+- **In a menu:** use `keys: menuKeys("mod+d")` on the entry.
+- **Outside Cloud:** add `<script>${keyboardPlatformScript}</script>` from `@k2b/ui` to the page's `<head>`. Without it a Mac shows Ctrl too. Cloud pages already contain the script.
+- Set `platform` only to explain the keys of one certain keyboard.
+- Assistive technology reads the names of the keys, such as “Command K”.
 
 <Props of="Kbd" />
 
@@ -117,17 +237,17 @@ A head whose controls do not fit beside its title folds the last ones into "…"
 ### Do
 
 - Give a row's "…" and its `Menu.Context` the same list of entries.
-- Name every icon button and every "…" with `label`, such as "Aktionen für Regal Archiv". A button with words takes a `label` only where the words alone do not say enough; it begins with the words, such as "Öffnen: Hausordnung" for "Öffnen".
-- Put deeds that destroy last, with `danger`; the line before them comes by itself.
-- Say why a deed is disabled, in the sentence beside it.
+- Name every icon button and every "…" with `label`, such as "Actions for Archive shelving". A button with words takes a `label` only where the words alone do not say enough; it begins with the words, such as "Open: House rules" for "Open".
+- Put actions that destroy last, with `danger`; the line before them comes by itself.
+- Say why an action is disabled, in the sentence beside it.
 
 ### Don't
 
 - Put a second `primary` on a page, or confirm a dialog with `Workspace primary`.
-- Hide a deed only in `Menu.Context`; not everyone right-clicks.
+- Hide an action only in `Menu.Context`; not everyone right-clicks.
 - Open with `onClick` what has an address; give the entry an `href`.
 - Build a menu or panel of your own from a `Band` or a `Section`, or switch views with a segmented control: views are `Tabs`, a segmented control only chooses a value.
 
 ## Next
 
-[Dialogs and overlays](/en/ui/v2/dialogs-and-overlays)
+[Things and people](/en/ui/v2/identity)

@@ -44,3 +44,16 @@ test("a split that holds a detail keeps its columns beside each other", () => {
   expect(html.match(/<div class="k2-split"[^>]*>/)?.[0]).not.toContain("data-flows");
   expect(html).not.toContain("data-k2-rule");
 });
+
+test("a phone stack has a separate history key from its pane", () => {
+  const html = renderToString(() =>
+    createComponent(Pane.Split, {
+      scrollKey: "stack",
+      get children() {
+        return createComponent(Pane, { label: "Items", scrollKey: "column", children: "Order" });
+      },
+    }),
+  );
+  expect(html.match(/<div class="k2-split"[^>]*>/)?.[0]).toContain('data-scroll-preserve="stack"');
+  expect(html.match(/<div class="k2-scroll"[^>]*>/)?.[0]).toContain('data-scroll-preserve="column"');
+});

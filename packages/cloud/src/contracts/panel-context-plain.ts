@@ -6,6 +6,8 @@ import type { PanelContextMessage, PanelPageContext } from "./panel-context";
  * ./panel-context stays the contract; a parity test keeps the check below at least as strict.
  */
 export const PANEL_CONTEXT_PARAM = "cloud_panel_context";
+/** The detail and its containing view, e.g. a record and its table. The workspace is separate. */
+export const PANEL_OPEN_LIMIT = 2;
 
 /** Core is the platform's own surface. Every other provider asks once per app. */
 export const panelProviderNeedsConsent = (appId: string): boolean => appId !== "core";
@@ -41,9 +43,12 @@ const exactKeys = (value: unknown, required: string[], optional: string[] = []):
 const text = (value: unknown, min: number, max: number, pattern?: RegExp): value is string =>
   typeof value === "string" && value.length >= min && value.length <= max && (!pattern || pattern.test(value));
 
+const resource = (ref: unknown): ref is { type: string; id: string } =>
+  exactKeys(ref, ["type", "id"]) && text(ref.type, 3, 180, QUALIFIED_ID) && text(ref.id, 1, 512);
+
 export function isPanelPageContext(value: unknown): value is PanelPageContext {
-  if (!exactKeys(value, ["v", "seq", "pageId", "app"], ["scope"])) return false;
-  const { v, seq, pageId, app, scope } = value;
+  if (!exactKeys(value, ["v", "seq", "pageId", "app"], ["scope", "open"])) return false;
+  const { v, seq, pageId, app, scope, open } = value;
   return (
     v === 1 &&
     typeof seq === "number" &&
@@ -51,7 +56,15 @@ export function isPanelPageContext(value: unknown): value is PanelPageContext {
     seq >= 0 &&
     text(pageId, 36, 36, PAGE_ID) &&
     text(app, 1, 80, APP_ID) &&
-    (scope === undefined || (exactKeys(scope, ["type", "id"]) && text(scope.type, 3, 180, QUALIFIED_ID) && text(scope.id, 1, 512)))
+    (scope === undefined || resource(scope)) &&
+    (open === undefined ||
+      (Array.isArray(open) &&
+        open.length >= 1 &&
+        open.length <= PANEL_OPEN_LIMIT &&
+        Array.from(open).every(
+          (ref, index) =>
+            resource(ref) && ref.type.startsWith(`${app}.`) && (index === 0 || ref.type !== open[0].type || ref.id !== open[0].id),
+        )))
   );
 }
 

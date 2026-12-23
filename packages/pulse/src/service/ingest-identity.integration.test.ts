@@ -4,6 +4,7 @@ import { SQL } from "bun";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import { adminFixtureIdentity } from "../store/admin-identity.test-fixture";
 import { installFixtureStore } from "../store/base-store.test-fixture";
+import { userScope } from "./access.test-fixture";
 import { adminBaseAction } from "./base-admin";
 import * as lifecycle from "./base-lifecycle";
 import { clearBaseData } from "./base-management";
@@ -328,7 +329,7 @@ suiteFor(
         if (++transactions === 2) {
           expect(await sql`SELECT kind FROM pulse.event_kinds WHERE base_id=${f.base.id}::uuid`).toHaveLength(1);
           if (reset === "clear") {
-            const result = await clearBaseData({ baseId: f.base.id, user: { id: userId } });
+            const result = await clearBaseData({ baseId: f.base.id, user: userScope(userId) });
             if (!result.ok) throw new Error(result.error.message);
           } else {
             await adminBaseAction(adminFixtureIdentity(userId), f.base.shortId, "recreate");

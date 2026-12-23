@@ -1,3 +1,4 @@
+import { swapPage } from "@k2b/ssr/nav";
 import { i18n } from "@k2b/stdlib";
 import { Button, InlineGuidance, useLocale } from "@k2b/ui";
 import { Show } from "solid-js";
@@ -16,7 +17,7 @@ const messages = i18n.define({
     },
     de: {
       notSaved: "Nicht gespeichert.",
-      notSavedKeep: "Es gelten weiter die alten Werte. Deine Änderungen bleiben hier stehen.",
+      notSavedKeep: "Es gelten weiter die alten Werte. Die Änderungen bleiben hier stehen.",
       unknownOutcome: "Die Verbindung brach beim Speichern ab.",
       unknownOutcomeKeep: "Ob die neuen Werte gelten, ist offen. Cloud speichert nicht von selbst noch einmal.",
       checkNow: "Stand jetzt prüfen",
@@ -47,7 +48,7 @@ export default function SettingsSaveOutcome(props: { outcome: SettingsDraftOutco
         ) : (
           <InlineGuidance tone="warning" icon="ti ti-help-circle">
             <b>{t().unknownOutcome}</b> {t().unknownOutcomeKeep}{" "}
-            <Button type="button" variant="ghost" size="xs" onClick={() => window.location.reload()}>
+            <Button type="button" variant="ghost" size="xs" onClick={() => void swapPage(window.location.href)}>
               {t().checkNow}
             </Button>
           </InlineGuidance>

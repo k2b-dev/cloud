@@ -19,11 +19,11 @@ import {
 
 ## CopyButton
 
-Pass the exact clipboard value through `text`. With `label`, or with `iconOnly={false}` for the default “Copy”, the component shows text and changes it to “Copied” for about two seconds; the button keeps the width of the longer word, so a field beside it does not move. Without `label`, it renders an icon button with a tooltip. Both forms announce success to screen readers. The default action is neutral rather than primary.
+Pass the exact clipboard value through `text`. With `label`, or with `iconOnly={false}` for the default “Copy”, the component shows text and changes it to “Copied” for about two seconds; the button keeps the width of the longer word, so a field beside it does not move. Without `label`, it renders an icon button with a tooltip. An icon-only button gives a compact confirmation unless the caller handles success through `onCopied`. A button with a visible label confirms the copy in place. Both forms announce success to screen readers. The default action is neutral rather than primary.
 
 `class` adds classes. Use `variant` (default `"ghost"`) and `size` (default `"sm"`) to change the button treatment. `iconOnly` overrides the default derived from whether `label` is present; `copiedLabel` overrides the success text.
 
-`onCopyError(error: unknown)` reports a failed write; the click handler absorbs the rejection and does not show success. `onCopied(): void` reports success. `resetAfter` sets the feedback duration in milliseconds (default `2000`). `text` or its `value` alias is required; `text` wins when both are set.
+A failed write clears the check mark and shows an error toast. If the caller provides `onCopyError(error: unknown)`, that handler owns the error feedback. `onCopied(): void` reports success. `resetAfter` sets the feedback duration in milliseconds (default `2000`). `text` or its `value` alias is required; `text` wins when both are set.
 
 ## RemoveButton
 

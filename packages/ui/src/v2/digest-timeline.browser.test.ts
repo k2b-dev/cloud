@@ -1,16 +1,20 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import type axeCore from "axe-core";
 import type { Browser, Page } from "playwright";
-import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
+import { hoverInPlace, launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-digest-timeline.client";
 import { measureV2Layout } from "./testing";
 
-// An activity timeline (`Digest timeline`, test/v2-digest-timeline.client.tsx), as the My work mockup's side column
-// draws it (XP #4711): 28 px faces joined by a 1 px line from one face to the next, none after the last; the sentence
-// beside the face, the time before the place under it. A plain activity keeps its 24 px faces without a line.
+declare global {
+  interface Window {
+    axe?: typeof axeCore;
+  }
+}
 
+const axeSource = readFileSync(Bun.resolveSync("axe-core/axe.min.js", import.meta.dir), "utf8");
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
 const testCss =
   "html, body { margin: 0; height: 100%; } #root { position: fixed; inset: 0; display: flex; } .ti { display: inline-block; width: 1em; height: 1em; }";
@@ -24,7 +28,7 @@ afterAll(async () => {
   await browser?.close();
 });
 
-const withPage = async (width: number, dark: boolean, run: (page: Page) => Promise<void>) => {
+const withPage = async (width: number, dark: boolean, run: (page: Page) => Promise<void>, virtual: boolean | "expand" = false) => {
   const page = await browser.newPage({ viewport: { width, height: 900 } });
   page.setDefaultTimeout(2000);
   const errors = pageErrors(page);
@@ -32,6 +36,10 @@ const withPage = async (width: number, dark: boolean, run: (page: Page) => Promi
     await page.setContent(
       `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"${dark ? ' data-theme="dark"' : ""}><div id="root"></div></body></html>`,
     );
+    if (virtual)
+      await page.evaluate((mode) => {
+        window.virtualDigest = mode;
+      }, virtual);
     await page.addScriptTag({ content: client });
     await page.waitForFunction(() => window.__k2Mounted === true);
     await settled(page);
@@ -46,63 +54,363 @@ const timeline = (page: Page) =>
   page.evaluate(() => {
     const [joined, plain] = [...document.querySelectorAll<HTMLElement>('[data-k2-part="Digest"]')];
     const read = (digest: HTMLElement) =>
-      [...digest.querySelectorAll<HTMLElement>(":scope > .k2-row")].map((row) => {
-        const face = row.querySelector<HTMLElement>(".k2-row-lead > .k2-av")!.getBoundingClientRect();
+      [...digest.querySelectorAll<HTMLElement>(":scope > .k2-event")].map((row) => {
+        const sign = row.querySelector<HTMLElement>(".k2-row-lead")!.getBoundingClientRect();
+        const face = row.querySelector<HTMLElement>(".k2-row-lead > *")!.getBoundingClientRect();
+        const title = row.querySelector<HTMLElement>(".k2-row-l1")!;
+        const text = title.getBoundingClientRect();
+        const meta = row.querySelector<HTMLElement>(".k2-event-time")!;
+        const style = getComputedStyle(meta);
         const line = getComputedStyle(row, "::before");
         const box = row.getBoundingClientRect();
-        const drawn = line.content !== "none" && line.display !== "none";
         return {
-          face: {
-            size: `${Math.round(face.width)}x${Math.round(face.height)}`,
-            centre: face.left + face.width / 2,
-            top: face.top,
-            bottom: face.bottom,
-          },
-          line: drawn
-            ? {
-                width: line.width,
-                centre: box.left + Number.parseFloat(line.left) + Number.parseFloat(line.width) / 2,
-                top: box.top + Number.parseFloat(line.top),
-                bottom: box.bottom - Number.parseFloat(line.bottom),
-              }
-            : null,
-          sentenceTop: row.querySelector<HTMLElement>(".k2-row-l1")!.getBoundingClientRect().top,
-          meta: row.querySelector<HTMLElement>(".k2-row-l2")!.textContent,
-          sentence: row.querySelector<HTMLElement>(".k2-row-l1")!.textContent,
+          height: box.height,
+          edge: sign.left - digest.getBoundingClientRect().left,
+          right: digest.getBoundingClientRect().right - text.right,
+          gap: text.left - sign.right,
+          mark: [face.width, face.height],
+          centre: sign.left + sign.width / 2,
+          top: sign.top + sign.height / 2,
+          line:
+            line.content !== "none" && line.display !== "none"
+              ? {
+                  width: line.width,
+                  centre: box.left + Number.parseFloat(line.left) + Number.parseFloat(line.width) / 2,
+                  top: box.top + Number.parseFloat(line.top),
+                  bottom: box.bottom - Number.parseFloat(line.bottom),
+                }
+              : null,
+          offset: meta.getBoundingClientRect().top - text.bottom,
+          type: [style.fontSize, style.lineHeight],
+          meta: meta.textContent,
+          sentence: title.textContent,
         };
       });
     return { joined: read(joined!), plain: read(plain!) };
   });
 
-for (const width of [390, 1024, 1440])
+for (const width of [260, 300, 320, 390, 480, 1024, 1440])
   for (const dark of [false, true])
-    test(`at ${width}${dark ? " in dark" : ""} a timeline joins its 28 px faces by a line, none after the last; time before place`, async () => {
+    test(`at ${width}${dark ? " in dark" : ""} the timeline joins faces and symbols and puts the actor below the activity`, async () => {
       await withPage(width, dark, async (page) => {
         const { joined, plain } = await timeline(page);
-        expect(joined.map((entry) => entry.meta)).toEqual(["vor 8 Min. · Messe 2026", "vor 25 Min. · Planung", "Gestern, 16:20 · Ideen"]);
-        expect(joined[0]!.sentence).toContain("Kim Beispiel hat");
+        expect(joined.map((entry) => entry.meta)).toEqual([
+          "Kim Beispiel · vor 8 Min. · Messe 2026",
+          "Automatisch · vor 25 Min.",
+          "Lee Beispiel · Gestern, 16:20 · Ideen",
+        ]);
+        expect(joined[0]!.sentence).toBe("Standplan v3 geändert");
+        expect(joined.map((entry) => entry.mark)).toEqual([
+          [17, 17],
+          [15, 16],
+          [17, 17],
+        ]);
+        expect(joined[1]!.height).toBe(52);
         for (const [index, entry] of joined.entries()) {
-          expect(entry.face.size).toBe("28x28");
-          // the sentence starts on the face's top
-          expect(Math.abs(entry.sentenceTop - entry.face.top)).toBeLessThanOrEqual(4);
+          expect([entry.edge, entry.gap, entry.right]).toEqual([12, 9, 12]);
+          expect(entry.type).toEqual(["12px", "16px"]);
+          expect(entry.offset).toBeGreaterThanOrEqual(1);
           const next = joined[index + 1];
           if (!next) {
             expect(entry.line).toBeNull();
             continue;
           }
-          // a line under the face down to the next one, through the faces' middle, touching neither
           expect(entry.line?.width).toBe("1px");
-          expect(Math.abs(entry.line!.centre - entry.face.centre)).toBeLessThanOrEqual(0.5);
-          expect(entry.line!.top).toBeGreaterThanOrEqual(entry.face.bottom);
-          expect(entry.line!.top - entry.face.bottom).toBeLessThanOrEqual(4);
-          expect(entry.line!.bottom).toBeLessThanOrEqual(next.face.top);
-          expect(next.face.top - entry.line!.bottom).toBeLessThanOrEqual(4);
+          expect(entry.line!.centre).toBe(entry.centre);
+          expect(entry.line!.top).toBe(entry.top);
+          expect(entry.line!.bottom).toBe(next.top);
         }
-        // the plain activity stays as it was: 24 px faces, no line
         for (const entry of plain) {
-          expect(entry.face.size).toBe("24x24");
+          expect(entry.mark).toEqual([24, 24]);
           expect(entry.line).toBeNull();
         }
         expect((await measureV2Layout(page)).problems).toEqual([]);
       });
     });
+
+const accessible = async (page: Page) => {
+  await page.addScriptTag({ content: axeSource });
+  const violations = await page.evaluate(async () => {
+    const result = await window.axe!.run('[role="list"]', {
+      runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21aa"] },
+    });
+    return result.violations.map((rule) => [rule.id, rule.nodes.map((node) => node.target)]);
+  });
+  expect(violations).toEqual([]);
+};
+
+for (const width of [320, 1440]) {
+  test(`at ${width} only the object takes the hover, and the link, disclosure and end action stay independent`, async () => {
+    await withPage(width, width === 320, async (page) => {
+      const feed = page.getByRole("list", { name: "Aktivität", exact: true });
+      const row = feed.locator(".k2-event").filter({ hasText: "Agenda" });
+      const toggle = row.getByRole("button", { name: "Agenda angelegt" });
+      const style = () =>
+        row.evaluate((el) => {
+          const words = getComputedStyle(el.querySelector("strong")!);
+          return {
+            background: getComputedStyle(el.querySelector(".k2-row")!).backgroundColor,
+            title: words.textDecorationLine,
+            color: words.color,
+            verb: getComputedStyle(el.querySelector(".k2-row-l1")!).textDecorationLine,
+          };
+        });
+      await toggle.waitFor();
+      const before = await style();
+      const marker = { x: 20, y: 17 };
+      await hoverInPlace(row, marker);
+      await settled(page);
+      const after = await style();
+      expect(after).toEqual({ ...before, title: "underline", color: after.color, verb: "none" });
+      expect(after.color).not.toBe(before.color);
+      await row.click({ position: marker });
+      const log = row.getByRole("button", { name: "Protokoll" });
+      await log.waitFor();
+      const { joined } = await timeline(page);
+      expect(joined[1]!.line!.bottom).toBe(joined[2]!.top);
+      expect(
+        await row.evaluate(
+          (el) =>
+            el.querySelector(".k2-event-detail")!.getBoundingClientRect().left +
+            Number.parseFloat(getComputedStyle(el.querySelector(".k2-event-detail")!).paddingLeft) -
+            el.querySelector(".k2-row-l1")!.getBoundingClientRect().left,
+        ),
+      ).toBe(0);
+      await hoverInPlace(log);
+      await settled(page);
+      expect(await style()).toEqual(before);
+      await log.press("Escape");
+      await log.waitFor({ state: "detached" });
+      expect(await toggle.evaluate((el) => document.activeElement === el)).toBe(true);
+      expect((await style()).title).toBe("underline");
+      expect(await toggle.evaluate((el) => document.getElementById(el.getAttribute("aria-describedby")!)?.textContent)).toBe(
+        "Automatisch · vor 25 Min.",
+      );
+      const link = feed.getByRole("link", { name: "Standplan v3 geändert" });
+      await link.focus();
+      await settled(page);
+      expect(await link.locator(".k2-strong").evaluate((el) => getComputedStyle(el).textDecorationLine)).toBe("underline");
+      expect(await feed.locator("time").getAttribute("datetime")).toBe("2026-03-02T09:52:00Z");
+      const combined = feed.locator(".k2-event").filter({ hasText: "Ideenrunde" });
+      const details = combined.getByRole("button", { name: "Ideenrunde verschoben" });
+      await combined.click({ position: marker });
+      expect(await details.getAttribute("aria-expanded")).toBe("true");
+      await settled(page);
+      expect((await measureV2Layout(page)).problems).toEqual([]);
+      expect((await combined.locator(".k2-event-detail").boundingBox())?.height).toBe(30);
+      await combined.getByRole("button", { name: "Kopieren" }).click();
+      await combined.getByRole("link", { name: "Ideenrunde verschoben" }).click();
+      expect(page.url()).toContain("#ideen");
+      expect(await details.getAttribute("aria-expanded")).toBe("true");
+      await details.press("Escape");
+      expect(await details.getAttribute("aria-expanded")).toBe("false");
+      await accessible(page);
+    });
+  }, 30000);
+
+  test(`at ${width} virtual timeline details resize only their own row and survive scrolling`, async () => {
+    await withPage(
+      width,
+      false,
+      async (page) => {
+        const feed = page.getByRole("list", { name: "Ereignisse" });
+        const second = feed.locator('[data-virtual-key="2"]');
+        const toggle = second.getByRole("button", { name: /^Vorgang 2 / });
+        const measure = () =>
+          feed.evaluate((list) => {
+            const bounds = (key: number) => list.querySelector(`[data-virtual-key="${key}"]`)!.getBoundingClientRect();
+            const item = bounds(2);
+            return { total: list.scrollHeight, height: item.height, next: bounds(3).height, gap: bounds(3).top - item.bottom };
+          });
+        const closed = await measure();
+        await toggle.press("Enter");
+        const detail = second.getByRole("button", { name: "Protokoll" });
+        await detail.waitFor();
+        await settled(page);
+        const expanded = await measure();
+        expect(expanded.height).toBeGreaterThan(closed.height);
+        expect(expanded.next).toBe(closed.next);
+        expect(expanded.gap).toBe(0);
+        expect(expanded.total - closed.total).toBe(expanded.height - closed.height);
+        await feed.getByRole("link", { name: /^Vorgang 1 / }).focus();
+        await feed.evaluate((list) => {
+          const scroll = list.closest(".k2-scroll")!;
+          scroll.scrollTop = scroll.scrollHeight;
+        });
+        await feed.getByRole("link", { name: /^Vorgang 200 / }).waitFor();
+        await settled(page);
+        expect(await second.count()).toBe(0);
+        expect(await feed.evaluate((list) => list.scrollHeight)).toBe(expanded.total);
+        await feed.evaluate((list) => {
+          list.closest(".k2-scroll")!.scrollTop = 0;
+        });
+        await detail.waitFor();
+        await settled(page);
+        expect(await measure()).toEqual(expanded);
+        await detail.press("Escape");
+        await settled(page);
+        expect(await toggle.evaluate((button) => button === document.activeElement)).toBe(true);
+        expect(await measure()).toEqual(closed);
+      },
+      "expand",
+    );
+  }, 30000);
+
+  test(`at ${width} virtual timeline rows keep the rail, actions and two-line slots across the window`, async () => {
+    await withPage(
+      width,
+      width === 320,
+      async (page) => {
+        const feed = page.getByRole("list", { name: "Ereignisse" });
+        await feed.getByRole("link", { name: /^Vorgang 1 / }).waitFor();
+        const windowState = () =>
+          feed.evaluate((list) => {
+            const rows = [...list.querySelectorAll<HTMLElement>(".k2-virtual-item")];
+            const slots = rows.map((item) => {
+              const row = item.querySelector(".k2-event")!;
+              const marker = row.querySelector(".k2-row-lead")!.getBoundingClientRect();
+              const text = row.querySelector(".k2-row-l1")!.getBoundingClientRect();
+              const meta = row.querySelector(".k2-event-time")!.getBoundingClientRect();
+              const box = item.getBoundingClientRect();
+              const rail = getComputedStyle(row, "::before");
+              return (
+                item.getAttribute("role") === "listitem" &&
+                !row.hasAttribute("role") &&
+                box.height === row.getBoundingClientRect().height &&
+                meta.bottom <= box.bottom &&
+                marker.width === 17 &&
+                marker.left === box.left + 12 &&
+                text.left === marker.right + 9 &&
+                text.height === 20 &&
+                meta.top === text.bottom + 1 &&
+                meta.height === 16 &&
+                (item.hasAttribute("data-last") ? rail.content === "none" : rail.width === "1px" && rail.left === "20px") &&
+                row.scrollWidth <= row.clientWidth
+              );
+            });
+            return { visible: rows.length, valid: slots.every(Boolean) };
+          });
+        const first = await windowState();
+        expect(first.visible).toBeGreaterThan(1);
+        expect(first.visible).toBeLessThan(200);
+        expect(first.valid).toBe(true);
+        await feed.evaluate((list) => {
+          const scroll = list.closest(".k2-scroll")!;
+          scroll.scrollTop = scroll.scrollHeight;
+        });
+        const last = feed.getByRole("link", { name: /^Vorgang 200 / });
+        await last.waitFor();
+        await settled(page);
+        expect((await windowState()).valid).toBe(true);
+        await last.press("Enter");
+        expect(page.url()).toContain("#vorgang-200");
+        await accessible(page);
+      },
+      true,
+    );
+  }, 30000);
+}
+
+for (const width of [390, 1440]) {
+  test(`at ${width} replacing activity entries restores the same action without closing the details`, async () => {
+    await withPage(width, false, async (page) => {
+      const feed = page.getByRole("list", { name: "Verlauf", exact: true });
+      const toggle = feed.getByRole("button", { name: /Bilder in/ });
+      await toggle.press("Enter");
+      for (const action of [
+        feed.getByRole("link", { name: "Motive" }),
+        feed.getByRole("button", { name: "Herunterladen" }),
+        feed.getByRole("button", { name: "Infos" }),
+      ]) {
+        await action.focus();
+        await page.evaluate(() => window.refreshDigest());
+        await settled(page);
+        expect(await action.evaluate((el) => document.activeElement === el)).toBe(true);
+        expect(await toggle.getAttribute("aria-expanded")).toBe("true");
+      }
+    });
+  }, 30000);
+
+  test(`at ${width} an event owns its hover and preserves its disclosure through refresh`, async () => {
+    await withPage(width, width === 390, async (page) => {
+      const feed = page.getByRole("list", { name: "Verlauf", exact: true });
+      const row = feed.locator(".k2-event").filter({ hasText: "Bilder in" });
+      const plain = feed.locator(".k2-event").filter({ hasText: "Projektmappe" });
+      const toggle = row.getByRole("button", { name: /Bilder in/ });
+      const shade = () => feed.locator(".k2-row").evaluateAll((rows) => rows.map((el) => getComputedStyle(el).backgroundColor));
+      expect(await plain.locator("a,button,[tabindex]").count()).toBe(0);
+      const before = await shade();
+      // Hit-test the marker through the disclosure button's stretched target.
+      const marker = await row.evaluate((el) => {
+        const mark = el.querySelector(".k2-row-lead")!.getBoundingClientRect();
+        const box = el.getBoundingClientRect();
+        return { x: mark.x - box.x + mark.width / 2, y: mark.y - box.y + mark.height / 2 };
+      });
+      await hoverInPlace(row, marker);
+      await settled(page);
+      const during = await shade();
+      expect(during[0]).not.toBe(before[0]);
+      expect(during.slice(1)).toEqual(before.slice(1));
+      await hoverInPlace(plain);
+      await settled(page);
+      expect((await shade())[0]).toBe(before[0]);
+      const stacked = await row.evaluate((el) => {
+        const rect = (selector: string) => el.querySelector(selector)!.getBoundingClientRect();
+        return rect(".k2-event-time").top >= rect(".k2-row-l1").bottom;
+      });
+      expect(stacked).toBe(width === 390);
+      await row.click({ position: marker });
+      expect(await toggle.getAttribute("aria-expanded")).toBe("true");
+      await row.getByRole("button", { name: "Herunterladen" }).click();
+      await row.getByRole("link").click();
+      expect(page.url()).toContain("#motive");
+      expect(await toggle.getAttribute("aria-expanded")).toBe("true");
+      await toggle.focus();
+      await page.keyboard.press("Space");
+      expect(await toggle.getAttribute("aria-expanded")).toBe("false");
+      await page.keyboard.press("Enter");
+      await settled(page);
+      expect(await toggle.evaluate((el) => getComputedStyle(el, "::after").boxShadow)).not.toBe("none");
+      await page.evaluate(() => window.refreshDigest());
+      expect(await toggle.evaluate((el) => document.activeElement === el)).toBe(true);
+      expect(await toggle.getAttribute("aria-expanded")).toBe("true");
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    });
+  }, 30000);
+}
+
+test("a refreshed activity never focuses an ambiguous or changed action and respects a new focus", async () => {
+  await withPage(1440, false, async (page) => {
+    const feed = page.getByRole("list", { name: "Verlauf", exact: true });
+    const toggle = feed.getByRole("button", { name: /Bilder in/ });
+    const download = feed.getByRole("button", { name: "Herunterladen" });
+    await toggle.press("Enter");
+    await feed.getByRole("link", { name: "Motive" }).focus();
+    await page.evaluate(() => window.refreshDigest("changedLink"));
+    await settled(page);
+    expect(await toggle.evaluate((el) => document.activeElement === el)).toBe(true);
+    await download.focus();
+    await page.evaluate(() => window.refreshDigest("duplicates"));
+    await settled(page);
+    expect(await toggle.evaluate((el) => document.activeElement === el)).toBe(true);
+    await download.first().focus();
+    await page.evaluate(() => window.refreshDigest());
+    await settled(page);
+    expect(await toggle.evaluate((el) => document.activeElement === el)).toBe(true);
+    await download.focus();
+    const other = feed.getByRole("button", { name: "Zeit geändert" });
+    await other.evaluate((button) => {
+      window.refreshDigest();
+      button.focus();
+    });
+    await settled(page);
+    expect(await other.evaluate((el) => document.activeElement === el)).toBe(true);
+    await download.focus();
+    await page.evaluate(() => window.refreshDigest("noDetails"));
+    await settled(page);
+    const row = feed.locator(".k2-row").filter({ hasText: "Bilder in" });
+    expect(await row.evaluate((el) => document.activeElement === el)).toBe(true);
+    await other.focus();
+    expect(await row.getAttribute("tabindex")).toBeNull();
+  });
+}, 30000);

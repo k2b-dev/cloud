@@ -4,7 +4,7 @@ import { z } from "zod";
 
 const MAX_HEADER_LENGTH = 4_096;
 const MAX_LIST_LINKS = 20;
-const MAX_MESSAGE_HEADER_BYTES = 2 * 1024 * 1024;
+export const MAX_MESSAGE_HEADER_BYTES = 2 * 1024 * 1024;
 
 const nullableHeaderSchema = z.string().trim().max(MAX_HEADER_LENGTH).nullable();
 const listLinksSchema = z.array(z.string().trim().min(1).max(2_048)).max(MAX_LIST_LINKS);

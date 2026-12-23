@@ -208,8 +208,8 @@ domTest("an answer that did not arrive says so and asks again with the focus on 
     view.button("Code ausführen").focus();
     view.button("Code ausführen").click();
     await settle();
-    expect(view.line()).toContain("Deine Antwort zu Code ausführen ist nicht bestätigt.");
-    expect(view.line()).toContain("Kam sie an, siehst du das Ergebnis gleich hier.");
+    expect(view.line()).toContain("Die Antwort zu Code ausführen ist noch nicht bestätigt.");
+    expect(view.line()).toContain("Ist sie angekommen, erscheint das Ergebnis gleich hier.");
     view.button("Noch einmal antworten").click();
     await settle();
     expect(view.question()).not.toBeNull();
@@ -303,11 +303,11 @@ domTest("a declined question and one a stop left open read as outcome lines in t
     await settle();
     expect(view.decisions).toEqual([{ approved: false }]);
     const outcome = view.outcome()!;
-    expect(view.line()).toBe("Abgelehnt: Code ausführen. Du hast abgelehnt.");
+    expect(view.line()).toBe("Abgelehnt: Code ausführen. Hier abgelehnt.");
     view.setBlocks([{ ...runCode, status: "rejected", approval: undefined }]);
     await settle();
     expect(view.outcome() === outcome).toBe(true);
-    expect(view.line()).toBe("Abgelehnt: Code ausführen. Du hast abgelehnt.");
+    expect(view.line()).toBe("Abgelehnt: Code ausführen. Hier abgelehnt.");
   } finally {
     view.cleanup();
   }
@@ -653,7 +653,7 @@ domTest("an app Action's catalog sentences name the question and every outcome l
     await german.openDetails();
     german.button("Nicht ausführen").click();
     await settle();
-    expect(german.line()).toBe("E-Mail an jana@example.com nicht gesendet. Du hast abgelehnt.");
+    expect(german.line()).toBe("E-Mail an jana@example.com nicht gesendet. Hier abgelehnt.");
   } finally {
     german.cleanup();
   }

@@ -1,6 +1,6 @@
 import { consumeCommandLink, registerCommandHandler, registerContextAwareCommand } from "@k2b/cloud/browser/commands";
 import type { GeoAvailabilityData } from "@k2b/cloud/contracts/geo";
-import { navigateTo } from "@k2b/ssr/nav";
+import { replaceUrl, swapPage } from "@k2b/ssr/nav";
 import { useLocale } from "@k2b/ui";
 import { createEffect, onCleanup, onMount } from "solid-js";
 import { ContactComposeInputSchema } from "../../commands";
@@ -11,7 +11,7 @@ import { detailMessages } from "./detail-messages";
 
 const consumeCreateQuery = (url: URL): void => {
   for (const key of CONTACTS_CREATE_QUERY_KEYS) url.searchParams.delete(key);
-  window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
+  replaceUrl(`${url.pathname}${url.search}${url.hash}`);
 };
 
 export default function ContactCreateLauncher(props: {
@@ -38,7 +38,7 @@ export default function ContactCreateLauncher(props: {
         chooseBook: !bookId,
         locale: locale(),
       });
-      if (result && active) navigateTo(contactOutcomeHref(result.contact, "created"));
+      if (result && active) void swapPage(contactOutcomeHref(result.contact, "created"));
     } finally {
       pending = false;
     }
@@ -75,7 +75,7 @@ export default function ContactCreateLauncher(props: {
       initialValues: { label: seed.name, email: seed.email },
       locale: locale(),
     }).then((result) => {
-      if (result) navigateTo(contactOutcomeHref(result.contact, "created"));
+      if (result) void swapPage(contactOutcomeHref(result.contact, "created"));
     });
   });
 

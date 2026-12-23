@@ -224,7 +224,7 @@ const renderBookPage = async (preferences: Record<string, unknown> = {}, layout?
   );
   spies.push(spyOn(notebooksService.note, "getByShortId").mockResolvedValue(home));
   spies.push(spyOn(noteStore, "getWithContentByShortId").mockResolvedValue(home));
-  spies.push(spyOn(notebooksService.tag, "listForNotebook").mockResolvedValue([]));
+  spies.push(spyOn(notebooksService.tag, "listForNotebook").mockResolvedValue([{ tag: "garden", count: 2 }]));
   spies.push(spyOn(notebooksService.pageTemplate, "list").mockResolvedValue({ ok: true, data: [] }));
   spies.push(spyOn(notebooksService.note.favorites, "listIds").mockResolvedValue([]));
   spies.push(spyOn(notebooksService.attachment, "count").mockResolvedValue(0));
@@ -249,6 +249,17 @@ const renderBookPage = async (preferences: Record<string, unknown> = {}, layout?
   expect(response.status).toBe(200);
   return response.text();
 };
+
+test("only the book navigation receives the notebook's tag catalog on arrival", async () => {
+  const html = await renderBookPage();
+  const props = (name: string) => islandProps(html, `solid-island[data-file="${name}.island.tsx"]`);
+  expect((await props("BookSidebar")).tags).toEqual([{ tag: "garden", count: 2 }]);
+  for (const name of ["BookHead", "BookController"]) {
+    const { initial } = await props(name);
+    expect(initial).toMatchObject({ selectedNoteId: "note04" });
+    expect(initial).not.toHaveProperty("tags");
+  }
+});
 
 test("a book page is server-rendered with the start page first and the other pages by title", async () => {
   const rows = await select(await renderBookPage(), '[role="tree"] [data-k2b-nav-tree-id]');
@@ -319,7 +330,7 @@ test.each(["write", "book"] as const)("a notebook shown in %s mode owns the new-
 test.each([
   ["attachments", "/app/notebooks/:id/attachments", "/app/notebooks/book01/attachments?search=x&page=2", attachmentsHandler, false],
   ["notes", "/app/notebooks/:id/notes", "/app/notebooks/book01/notes?tag=ideas&q=x", notesHandler, false],
-] as const)("the %s page of a notebook also records the notebook", async (_name, route, path, pageHandler, bookMode) => {
+] as const)("the %s page of a notebook also records the notebook", async (name, route, path, pageHandler, bookMode) => {
   spies.push(spyOn(cloudServices, "get").mockResolvedValue("https://cloud.example.test"));
   spies.push(spyOn(notebooksService.notebook, "getByShortId").mockResolvedValue(notebook));
   spies.push(spyOn(notebooksService.notebook, "get").mockResolvedValue(notebook));
@@ -328,7 +339,13 @@ test.each([
   spies.push(spyOn(notebooksService.note.outgoingLinks, "list").mockResolvedValue([]));
   spies.push(spyOn(notebooksService.workspaceEvents, "latestCursor").mockResolvedValue("1-0"));
   spies.push(...mockNoteTree([]));
-  spies.push(spyOn(notebooksService.tag, "listForNotebook").mockResolvedValue([]));
+  spies.push(
+    spyOn(notebooksService.tag, "listForNotebook").mockResolvedValue([
+      { tag: "ideas", count: 7 },
+      { tag: "constructor", count: 3 },
+      { tag: "a/b", count: 2 },
+    ]),
+  );
   spies.push(spyOn(notebooksService.pageTemplate, "list").mockResolvedValue({ ok: true, data: [] }));
   spies.push(spyOn(notebooksService.pages, "list").mockResolvedValue({ items: [], total: 0 }));
   const quietDays = Array.from({ length: 30 }, () => 0);
@@ -356,6 +373,16 @@ test.each([
 
   expect(others).toEqual([]);
   expect(await islandProps(html, 'solid-island[data-file="RememberNotebook.island.tsx"]')).toEqual({ notebookId: "book01" });
+  const { ctx, listing } = await islandProps(html, 'solid-island[data-file="ListingWorkspace.island.tsx"]');
+  expect(listing).toMatchObject({ kind: name, graphBack: path });
+  if (!ctx || typeof ctx !== "object" || !("tagCounts" in ctx) || !(ctx.tagCounts instanceof Map))
+    throw new Error("Missing ordered tag counts");
+  expect([...ctx.tagCounts]).toEqual([
+    ["ideas", 7],
+    ["constructor", 3],
+    ["a/b", 2],
+  ]);
+  expect(ctx).not.toHaveProperty("tags");
   const [links] = await select(html, '.notebook-sidebar-views a[href*="mode=graph"]');
   expect(links?.attributes.href).toBe(
     `/app/notebooks/book01?mode=graph${bookMode ? "&amp;from=book" : ""}&amp;back=${encodeURIComponent(path)}`,
@@ -677,10 +704,12 @@ test("version history is a v2 workspace whose address names the open version", a
   ];
   const list = await renderEditorPage({ mode: "versions", versions });
   expect(await select(list, "[data-k2-workspace]")).toHaveLength(1);
-  const rows = await select(list, ".nb-versions a.nb-vr");
-  expect(rows.map((row) => row.attributes.href)).toEqual(
-    versions.map((version) => `/app/notebooks/book01/notes/note01?mode=versions&amp;version=${version.id}`),
-  );
+  const urls = versions.map((version) => `/app/notebooks/book01/notes/note01?mode=versions&amp;version=${version.id}`);
+  const links = '.nb-versions a[href*="version="]';
+  const rows = await select(list, links);
+  expect(rows.map((row) => row.attributes.href)).toEqual(urls);
+  expect(rows.some((row) => row.attributes["aria-current"])).toBe(false);
+  expect((await select(list, ".nb-versions time")).map((time) => time.attributes.datetime)).toEqual(versions.map((v) => v.createdAt));
   // nothing is open: no detail, and its place says how to open one
   expect(await select(list, '[data-k2-part="Pane"][data-detail]')).toEqual([]);
   // no chart above the versions (notebooks-v2-mockup): the versions stand in groups of their day from the first picture
@@ -690,7 +719,8 @@ test("version history is a v2 workspace whose address names the open version", a
   expect(await select(list, ".k2-ws-main > [data-slot=head] [data-k2-part=Bar]")).toEqual([]);
   const opened = await renderEditorPage({ mode: "versions", versions, query: "&version=Version02" });
   expect(await select(opened, '[data-k2-part="Pane"][data-detail]')).toHaveLength(1);
-  expect((await select(opened, ".nb-versions .nb-vr[aria-current]")).length).toBe(1);
+  const selected = await select(opened, `${links}[aria-current="true"]`);
+  expect(selected.map((row) => row.attributes.href)).toEqual([urls[1]]);
 });
 
 test("Links from version history returns to version history", async () => {
@@ -1022,18 +1052,16 @@ for (const mode of ["write", "book", "graph", "graph&from=readonly"] as const)
 // from the server's first frame, and the phone's round button stands beside it (cloud-dev/notebooks-editor-pill v1).
 test.each(["write", "readonly"] as const)("%s: the note's pill holds the views and the Details toggle", async (mode) => {
   const html = await renderNotebookWithNotes({}, mode);
-  const views = await select(html, ".nb-pill .nb-seg a");
-  expect(views.map((view) => view.text.trim())).toEqual(["Bearbeiten", "Lesen", "Buch"]);
-  expect(views.map((view) => view.attributes["aria-current"])).toEqual(
-    mode === "write" ? ["page", undefined, undefined] : [undefined, "page", undefined],
-  );
-  expect(await select(html, ".nb-pill button.nb-det[aria-pressed]")).toHaveLength(1);
-  expect(await select(html, '.nb-pill button[aria-label="Weitere Aktionen"]')).toHaveLength(1);
+  const views = await select(html, ".nb-pill-page .nb-seg a");
+  expect(views.map((view) => view.text.trim())).toEqual(mode === "write" ? ["Buch"] : ["Bearbeiten", "Buch"]);
+  expect(await select(html, ".nb-pill-page .nb-favorite")).toHaveLength(1);
+  expect(await select(html, ".nb-pill-page button.nb-det:not(.nb-favorite)[aria-pressed]")).toHaveLength(1);
+  expect(await select(html, '.nb-pill-page button[aria-label="Weitere Aktionen"]')).toHaveLength(1);
   expect(await select(html, '.nb-fab button[aria-label="Notiz: Schreiben, Ansicht, Details"]')).toHaveLength(1);
   expect(await select(html, '[data-k2-part="Tabs"]')).toEqual([]);
   expect(await select(html, ".k2b-app-workspace__head")).toEqual([]);
   // the writing half is drawn by the server too, never an empty stretch before the editor loads; Read has none
   const room = await select(html, ".nb-pill .nb-pill-tools-room .nb-room-tool");
-  expect(room).toHaveLength(mode === "write" ? 9 : 0);
-  if (mode === "write") expect((await select(html, ".nb-pill .nb-room-style"))[0]?.text.trim()).toBe("Normal");
+  expect(room).toHaveLength(mode === "write" ? 10 : 0);
+  if (mode === "write") expect((await select(html, ".nb-pill .nb-room-style"))[0]?.text.trim()).toBe("Text");
 });

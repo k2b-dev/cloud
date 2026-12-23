@@ -10,7 +10,7 @@ import type {
   AiSettingsError,
   AiStoredMessage,
 } from "@k2b/cloud/ai";
-import { aiQuotesWith, aiWorkSummary, buildAiMessageTimeline, createLiveDictationSource, parseAiTodoPlan } from "@k2b/cloud/ai/browser";
+import { aiQuotesWith, createLiveDictationSource, parseAiTodoPlan } from "@k2b/cloud/ai/browser";
 import { createAiChatController } from "@k2b/cloud/ai/solid";
 import {
   AI_COMPOSER_TEXT_MAX_CHARS,
@@ -52,15 +52,15 @@ import type { CloudResourceRef } from "@k2b/cloud/contracts";
 import type { ApprovalPage } from "@k2b/cloud/contracts/approvals";
 import { type AiModelRequest, type AiPeopleModels, aiModelClassFallbackChain } from "@k2b/cloud/shared";
 import type { CodePageData } from "@k2b/cloud/ssr/code-page";
-import { navigate, navigateTo } from "@k2b/ssr/nav";
+import { listenPopState, navigate, protectUnsavedInput, swapPage, trackNavigation } from "@k2b/ssr/nav";
 import { mutation, query } from "@k2b/stdlib/solid";
 import {
   Button,
-  ButtonLink,
   Chat,
   ChatComposerQuotes,
   type ChatMention,
   dialogCore,
+  IconButtonLink,
   LocaleProvider,
   NoticeCard,
   Placeholder,
@@ -121,6 +121,7 @@ import AssistantProjectView, { type ProjectParts } from "./AssistantProjectView"
 import type { AssistantQueueEntry } from "./AssistantQueue";
 import type { AssistantQueueHost } from "./AssistantQueueConnected";
 import { createAssistantQuota, createAssistantQuotaSections } from "./AssistantQuota";
+import AssistantViewTarget from "./AssistantViewTarget";
 import { AssistantWaitingStrip, createWaitingQuestionFocus } from "./AssistantWaitingStrip";
 import { assistantArchiveBlocker } from "./archive-blocker";
 import { assistantChatFilePaths } from "./assistant-context";
@@ -166,7 +167,7 @@ import { submitAssistantProjectMessage } from "./assistant-project-chat";
 import { assistantSearchOptions } from "./assistant-search";
 import { audioMessages } from "./audio-messages";
 import { resolveChatFileLink } from "./chat-file-link";
-import { revealChatDelivery } from "./chat-sidebar-layout";
+import { chatContextMode, revealChatDelivery } from "./chat-sidebar-layout";
 import { chatSidebarMessages } from "./chat-sidebar-messages";
 import { AssistantCodeDecisionEntry } from "./code-decision-deferred";
 import type { CodeListStatsMap, ManagedCodePage } from "./code-list-v4";
@@ -191,10 +192,12 @@ import {
   type ComposerSession,
   confirmComposerSave,
   editComposerSession,
+  editDraftView,
   newComposerSession,
   observeComposerRevision,
   sameComposerSubmission,
   sendBesideComposer,
+  viewForDraft,
 } from "./composer-session";
 import { isPlainChat } from "./conversation-view";
 import { lazyAction } from "./lazy-action";
@@ -330,6 +333,7 @@ const ChatWorkspace = lazy(() => import("../chat-code/Workspace").then((module) 
 // instead of breaking the chat. A draft's quote rows render from the first frame, so a saved draft never shifts.
 const QuoteSelection = lazy(async () => (await importOnDemand(() => import("./assistant-quotes"))) ?? { default: () => null });
 /** Loaded once a chat has queued messages; most chats never need it. */
+const AllChats = lazy(() => import("./v2/AssistantAllChatsDialogV2"));
 const AssistantQueue = lazy(() => import("./AssistantQueueConnected"));
 // Like "Queued", the alarms' row loads on first use: it lies on the timeline's free end, so it comes without a shift.
 const AssistantWakeupDock = lazy(async () => (await importOnDemand(() => import("./wakeup-dock"))) ?? { default: () => null });
@@ -479,7 +483,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
   const openCode = () => {
     // A personal Code page leads back to the list, which the server renders with its counts.
     if (codeDetailShown()) {
-      navigateTo(codeHref);
+      void swapPage(codeHref);
       return;
     }
     if (codeOpen()) return;
@@ -779,7 +783,8 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     touchSession();
     setComposerMentions((all) => ({ ...all, [key]: mentions }));
   };
-  const setComposerDraft = (key: string, value: string) => {
+  const setComposerDraft = (key: string, value: string, preserveView = false) => {
+    if (props.embedded && !preserveView) editDraftView(session(key), value, getContext());
     setMentionsFor(key, reconcileChatMentions(composerDraft(key), value, mentionsFor(key)));
     editComposerSession(session(key));
     touchSession();
@@ -796,6 +801,9 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
   const pastedLinkRestores = new WeakMap<ComposerSession, Set<() => void>>();
   const hydrateComposer = (key: string, draft: AiConversation["draft"]) => {
     const restored = aiComposerDraft(draft.content);
+    // Hydrating text from another tab or an earlier visit must never point it at today's page.
+    if (props.embedded && restored.text !== composerDraft(key) && !composerSubmitting())
+      session(key).view = restored.text.trim() ? null : undefined;
     setComposerDrafts((current) => ({ ...current, [key]: restored.text }));
     setComposerAttachments((current) => ({ ...current, [key]: restored.attachments }));
     setComposerMentions((current) => ({ ...current, [key]: restored.mentions }));
@@ -973,7 +981,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
       setComposerIdentities((all) => ({ ...all, [conversation.id]: all[from] ?? from, [from]: `${from}:${++newComposerIdentities}` }));
     // The replay may contain another tab's newer draft. Keep the revision this local text was based on.
     sessions.set(conversation.id, local);
-    setComposerDraft(conversation.id, composerDraft(from));
+    setComposerDraft(conversation.id, composerDraft(from), true);
     setComposerAttachmentsFor(conversation.id, composerAttachmentsFor(from));
     setMentionsFor(conversation.id, mentionsFor(from));
     setComposerDrafts((all) => ({ ...all, [from]: "" }));
@@ -1163,6 +1171,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
       newConversation.loading() ||
       [...creationRequests.keys()].some((key) => !emptyCreationCovered(key, exit)) ||
       dictation.busy() ||
+      dictation.hasLocalAudio() ||
       artifactWorkspace.hasDirty() ||
       Object.entries(chat.uncertainSubmissions()).some(([id, revision]) => exit?.revisions[id] !== revision) ||
       [...sessions].some(([key, local]) => {
@@ -1402,6 +1411,8 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
       !chat.activeTurn(),
   );
   let navigationRequest = 0;
+  const [openingProject, setOpeningProject] = createSignal<number>();
+  trackNavigation(() => openingProject() !== undefined || chat.loadingConversation());
   const openAndFocusConversation = async (conversationId: string) => {
     if (conversationId !== chat.activeConversationId() && !artifactWorkspace.canLeave()) return false;
     const requestId = ++navigationRequest;
@@ -1459,7 +1470,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
       waitingConversationId() === question.conversationId;
     // The URL keeps the question, so a reload and Back land on it again.
     if (question.href) {
-      window.location.assign(question.href);
+      void swapPage(question.href);
       return;
     }
     const href = assistantQuestionHref(window.location.href, question.conversationId, question.anchor);
@@ -1472,7 +1483,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     const result = await chat.openConversation(question.conversationId);
     if (navigation !== navigationRequest || jump !== questionJump || result === "stale") return;
     // The page load shows the chat, or why it cannot.
-    if (result === "failed") return navigateTo(href);
+    if (result === "failed") return void swapPage(href);
     navigate(href, { scroll: "manual", viewTransition: false });
     await waitingFocus.focus(question.anchor, current);
   };
@@ -1513,13 +1524,16 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     const project = projects().find((item) => item.id === projectId);
     if (!project) throw new Error(t().projectNotFound);
     const requestId = ++navigationRequest;
+    setOpeningProject(requestId);
     const loaded = await Promise.all([
       assistantApi.listConversationsPage({ projectId, page: 1, perPage: 20 }),
       assistantApi.loadProjectContext(projectId),
-    ]).catch((error: unknown) => {
-      if (requestId !== navigationRequest) return null;
-      throw error;
-    });
+    ])
+      .catch((error: unknown) => {
+        if (requestId !== navigationRequest) return null;
+        throw error;
+      })
+      .finally(() => setOpeningProject((pending) => (pending === requestId ? undefined : pending)));
     if (!loaded || requestId !== navigationRequest) return false;
     const [page, context] = loaded;
     // Another Project, or the same one again: its settings open only when asked, and never with the server's seed,
@@ -1571,7 +1585,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
       window.open(assistantSkillHref("/app/assistant", skillId), "_top");
       return;
     }
-    window.history.replaceState(window.history.state, "", assistantSkillHref(basePath, skillId));
+    navigate(assistantSkillHref(basePath, skillId), { scroll: "manual", replace: true });
   });
   onMount(() => {
     onCleanup(() => {
@@ -1600,14 +1614,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     else if (initialQuestion && !mainView() && !projectView()) void landOnQuestion(initialQuestion);
     artifactWorkspace.restore();
     setWorkspaceMounted(true);
-    const guardUnsaved = (event: BeforeUnloadEvent) => {
-      if (hasUnsavedPanelState()) {
-        event.preventDefault();
-        event.returnValue = "";
-      }
-    };
-    window.addEventListener("beforeunload", guardUnsaved);
-    onCleanup(() => window.removeEventListener("beforeunload", guardUnsaved));
+    protectUnsavedInput({ dirty: hasUnsavedPanelState, confirm: () => prompts.confirm(t().leaveUnsaved) });
     const initialConversationId = chat.activeConversationId();
     if (initialConversationId && !mainView()) commitConversationUrl(initialConversationId, true);
     if (props.initialArtifactPath) requestAnimationFrame(() => void openFiles(props.initialArtifactPath!));
@@ -1647,13 +1654,13 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
       if (projectId) {
         // The Project shown until the arriving one has loaded keeps its own page: openProject switches the Project,
         // its view and its settings together, so Back never shows one Project's settings for another.
-        void openProject(projectId, { settings }).catch(() => navigateTo(basePath));
+        void openProject(projectId, { settings }).catch(() => void swapPage(basePath));
         return;
       }
       setMainView(null);
       setProjectSettings(settings);
       if (!conversationId) {
-        navigateTo(`${window.location.pathname}${window.location.search}${window.location.hash}`);
+        void swapPage(`${window.location.pathname}${window.location.search}${window.location.hash}`);
         return;
       }
       if (projectView() || conversationId !== chat.activeConversationId()) {
@@ -1666,7 +1673,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
             if (navigationRequest === generation && artifactPath) void openFiles(artifactPath);
           })
           .catch(() => {
-            if (navigationRequest === generation) navigateTo(window.location.href);
+            if (navigationRequest === generation) void swapPage(window.location.href);
           });
         return;
       }
@@ -1674,12 +1681,17 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
       else if (questionAnchor) void landOnQuestion(questionAnchor);
       if (artifactPath) void openFiles(artifactPath);
     };
-    window.addEventListener("popstate", handlePopState);
-    onCleanup(() => window.removeEventListener("popstate", handlePopState));
+    const stopFollowing = listenPopState(handlePopState);
+    onCleanup(() => stopFollowing());
   });
 
+  let sharingGeneration = 0;
   const send = async (input: AiComposerSendInput) => {
     if (!canSend() || dictation.busy()) return false;
+    // The creation of a place chat reloads its draft. Keep the target from this submit,
+    // even if the visible composer is replaced during that round trip.
+    const submittedView = props.embedded ? session(composerSessionKey()).view : null;
+    const generation = sharingGeneration;
     dictation.invalidateAutomatic();
     setComposerSubmitting(true);
     try {
@@ -1708,6 +1720,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
           submissionSnapshots.set(target, input);
           const result = await chat.send({
             ...input,
+            ...(submittedView && generation === sharingGeneration ? { currentView: submittedView } : {}),
             conversationId: target,
             expectedDraftRevision: local.baseRevision,
             model: selectedModelRequest(),
@@ -1715,6 +1728,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
           const draft = chat.conversation()?.id === target ? chat.conversation()?.draft : undefined;
           if (draft) local.baseRevision = draft.revision;
           if (!result) failComposerSave(local, target);
+          else if (!composerDraft(target)) delete local.view;
           return result;
         } finally {
           local.saving = false;
@@ -1769,7 +1783,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
           return next;
         });
       },
-      navigate: (conversationId) => navigateTo(assistantConversationHref(window.location.href, conversationId)),
+      navigate: (conversationId) => void swapPage(assistantConversationHref(window.location.href, conversationId)),
     });
   };
   /** The active chat's queued messages, in the order the server received them. */
@@ -1811,10 +1825,12 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
           submissionSnapshots.set(conversationId, input);
           const accepted = await chat.queueMessage({
             ...input,
+            ...(props.embedded && local.view ? { currentView: local.view } : {}),
             conversationId,
             expectedDraftRevision: local.baseRevision,
             model: selectedModelRequest(),
           });
+          if (accepted && !composerDraft(conversationId)) delete local.view;
           if (accepted && chat.conversation()?.id === conversationId) local.baseRevision = chat.conversation()!.draft.revision;
           if (!accepted && chat.draftSaveFailure(conversationId) === "conflict") local.conflict = true;
           // Acceptance is durable even if refreshing the visible queue fails.
@@ -2021,7 +2037,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
       else if (target.kind === "jump") actions.onJump(target.target);
       else if (target.kind === "wakeup") {
         wakeupLineHost.act("edit", target.id);
-      } else window.location.assign(target.href);
+      } else void swapPage(target.href);
     },
     onJump: (target) => void jumpTo(target),
     onOpenAll: () => openContextOverview("files", sidebarCopy().title),
@@ -2029,26 +2045,19 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     onOpenContext: () => openContextOverview("context", artifactCopy().context),
   });
   // The head row above the timeline (title, "In diesem Chat"); the v2 page carries both in its own head instead.
+  let chatLayout: HTMLDivElement | undefined;
+  const [panelRequest, requestPanel] = createSignal<{ chatId: string }>();
+  createEffect(on(chat.activeConversationId, () => requestPanel(undefined), { defer: true }));
+  const requestedPanel = () => (panelRequest()?.chatId === chat.activeConversationId() ? panelRequest() : undefined);
   const [contextHead, setContextHead] = createSignal(true);
   // v1's "back to the chat" above the tabs on the phone; the v2 page's pane has its own way back.
   const [tabsBackToChat, setTabsBackToChat] = createSignal(true);
   // The v2 page's tabs: the pane's head leaves the title to the tab chip, and "Kontext" shows v2's rows.
   const [v2Tabs, setV2Tabs] = createSignal(false);
-  // What each loaded turn did, in the words of its work line, for the heads of its results in the v2 panel. A memo:
-  // read only while the panel draws, built again when the chat's stored messages change, not on every streamed word.
-  const turnLabels = createMemo(() => {
-    const labels = new Map<string, string>();
-    for (const item of buildAiMessageTimeline(chat.messages())) {
-      if (item.type !== "assistant" || !item.loopId) continue;
-      const did = aiWorkSummary(item.blocks, locale(), props.timeZone);
-      if (did) labels.set(item.loopId, did);
-    }
-    return labels;
-  });
-  const turnLabel = (turnId: string) => turnLabels().get(turnId) ?? null;
   // The v2 page's side panel: its rows' actions, and the composer that takes files added or dropped there.
   const chatPanelActions = (): ChatPanelActions => ({
     ...contextBoxActions(),
+    sidebar: sidebarActions(),
     onCatchUp: (wakeupId) => void wakeupLineHost.act("catch-up", wakeupId),
   });
   const addPanelFiles = () => {
@@ -2070,7 +2079,6 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
               actions: chatPanelActions(),
               project: activeConversationProject(),
               onAddFiles: addPanelFiles,
-              turnLabel,
               wrap: (content) => (
                 <LocaleProvider locale={locale()}>
                   <AssistantLiveProvider value={liveHub}>{content()}</AssistantLiveProvider>
@@ -2387,6 +2395,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
   const dictationKey = () => (activeProject() ? projectComposerKey(activeProject()!.id) : composerSessionKey());
   const dictationTarget = () => (activeProject() ? (pendingProjectChats()[activeProject()!.id]?.id ?? null) : chat.activeConversationId());
   const liveDictationSource = createLiveDictationSource({ app: "assistant" });
+  const showRecordingControl = () => dictation.busy() || dictation.pendingResult() || Boolean(dictation.problem());
   const dictation = createAssistantDictation({
     // At a place the first sent message creates the chat (O2); dictation needs a chat to upload to, so it starts there
     // once the chat exists.
@@ -2660,7 +2669,10 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
         <Show
           when={
             props.embedded &&
-            ((panelLeaveAttempted() && hasUnsavedPanelState()) || panelStorageFailed() || hasUnknownSends() || hasUnknownCreations())
+            ((panelLeaveAttempted() && hasUnsavedPanelState() && !dictation.hasLocalAudio()) ||
+              panelStorageFailed() ||
+              hasUnknownSends() ||
+              hasUnknownCreations())
           }
         >
           <NoticeCard tone="warning" title={t().panelUnsaved}>
@@ -2741,6 +2753,16 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
               </Button>
             </Show>
           </NoticeCard>
+        </Show>
+        <Show
+          when={dictation.problem()}
+          fallback={
+            <Show when={panelLeaveAttempted() && dictation.hasLocalAudio()}>
+              <NoticeCard role="status" tone="warning" title={audioCopy().navigateRecording} />
+            </Show>
+          }
+        >
+          {(problem) => <NoticeCard role="alert" tone="danger" icon={true} title={problem()} />}
         </Show>
         <dictation.Status />
         <Show when={(sessionVersion(), session(sessionKey()).conflict) && !submissionUnknown(sessionKey())}>
@@ -2972,19 +2994,13 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
                 lockedReason={t().modelLockedWhileRunning}
               />
               {/* Without live dictation or an audio model there is nothing to start, so no greyed microphone stands there. */}
-              <Show
-                when={
-                  dictation.busy() ||
-                  dictation.pendingResult() ||
-                  (!props.status.liveDictationAvailable && props.status.audioModelConfigured)
-                }
-              >
+              <Show when={showRecordingControl() || (!props.status.liveDictationAvailable && props.status.audioModelConfigured)}>
                 <dictation.Control />
               </Show>
             </>
           }
           dictation={
-            props.status.liveDictationAvailable && canUseComposer() && !dictation.busy() && !dictation.pendingResult()
+            props.status.liveDictationAvailable && canUseComposer() && !showRecordingControl()
               ? {
                   source: liveDictationSource,
                   alternative: props.status.audioModelConfigured
@@ -2995,7 +3011,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
           }
           footerContent={dictation.recording() ? <dictation.RecordingFooter /> : undefined}
           value={composerDraft(sessionKey())}
-          onValueChange={(value) => setComposerDraft(sessionKey(), value)}
+          onValueChange={(value, reason) => setComposerDraft(sessionKey(), value, Boolean(reason))}
           attachments={aiChatAttachments(composerAttachmentsFor(sessionKey()), {
             onShowText: (attachment) => showComposerTextAttachment(sessionKey(), attachment),
           })}
@@ -3180,7 +3196,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
       delete next[archived.id];
       return next;
     });
-    if (archived.id === chat.activeConversationId()) navigateTo(basePath);
+    if (archived.id === chat.activeConversationId()) void swapPage(basePath);
   };
 
   // While a turn runs, its work line says that the chat reconnects.
@@ -3252,8 +3268,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     );
   };
 
-  // The side panel has no head row; a quiet row under the composer leads on. "All chats" opens the Assistant
-  // application at what the panel shows (the current chat, Project or approvals), so a chat continues in the full view.
+  // Open the panel’s current conversation or view in the full application.
   const panelFullViewHref = () => {
     const project = activeProject();
     const pending = project ? pendingProjectChats()[project.id]?.id : undefined;
@@ -3385,6 +3400,12 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
           // Also invalidate the controller's in-flight open, so its late detail cannot become the active chat.
           chat.setActiveConversationId(assistantConversationIdFromHref(window.location.href));
         }
+        if (!next) {
+          // Withdrawing sharing also invalidates inactive and unsent drafts.
+          sharingGeneration++;
+          for (const local of sessions.values()) if (local.view) local.view = null;
+          touchSession();
+        }
         pagePlace.receive(next);
         if (!next) retryOtherPlace();
         // Consent arrives as a new context: the open chat's own place loads again too.
@@ -3500,18 +3521,44 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
       setStartingOver(false);
     }
   };
+  const [allChats, setAllChats] = createSignal<"all" | "done" | null>(null);
+  const ChatHistory = () => (
+    <Show when={allChats()} keyed>
+      {(view) => (
+        <Suspense>
+          <AssistantLiveProvider value={liveHub}>
+            <AllChats
+              basePath={basePath}
+              initialView={view}
+              projects={projects}
+              openConversation={async (conversation) => {
+                if (!mainView() && !projectView() && conversation.id === chat.activeConversationId()) return "unchanged";
+                return (await openAndFocusConversation(conversation.id)) ? "opened" : "stale";
+              }}
+              onClose={() => setAllChats(null)}
+            />
+          </AssistantLiveProvider>
+        </Suspense>
+      )}
+    </Show>
+  );
   const PanelAllChats = () => (
-    <ButtonLink
-      href={panelFullViewHref()}
-      size="xs"
-      variant="ghost"
-      class="assistant-panel-link"
-      // Before the panel scripts run, the host opens the link instead of the panel frame.
-      target={workspaceMounted() ? undefined : "_top"}
-    >
-      <i class="ti ti-messages" aria-hidden="true" />
-      {t().allChats}
-    </ButtonLink>
+    <div class="assistant-panel-history">
+      <Button size="xs" variant="ghost" class="assistant-panel-link" onClick={() => setAllChats("all")}>
+        <i class="ti ti-messages" aria-hidden="true" />
+        {t().allChats}
+      </Button>
+      <IconButtonLink
+        href={panelFullViewHref()}
+        size="xs"
+        variant="ghost"
+        class="assistant-panel-link"
+        label={t().openFullView}
+        target={workspaceMounted() ? undefined : "_top"}
+      >
+        <i class="ti ti-external-link" aria-hidden="true" />
+      </IconButtonLink>
+    </div>
   );
   // The panel reopens the chat it remembers, so the row also starts a new one whenever the panel holds a chat, even one
   // without messages (a saved draft, or a chat that failed to load).
@@ -3562,10 +3609,25 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
   );
 
   // The parts of the page, shared by the v1 frame of the panel and the v2 frame of the page.
+  const boundView = () => {
+    sessionVersion();
+    return sessions.get(composerSessionKey())?.view;
+  };
   const PanelTop = () => (
     <>
       <Show when={props.embedded && !mainView()}>
         <Show when={placeBar()}>{(state) => <AssistantPlaceBar state={state()} />}</Show>
+        <Show when={!activeProject() && composerDraft(composerSessionKey()).trim()}>
+          <AssistantViewTarget
+            bound={boundView() ?? null}
+            available={viewForDraft(pagePlace.context())}
+            disabled={composerSubmitting()}
+            change={(view) => {
+              session(composerSessionKey()).view = view;
+              touchSession();
+            }}
+          />
+        </Show>
         <AssistantCodeBlock
           initial={props.initialCodeBlock}
           timeZone={props.timeZone}
@@ -3625,7 +3687,11 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
           when={projectView()}
           fallback={
             <Chat class="assistant-chat-shell min-h-0 flex-1">
-              <div class="assistant-chat-layout" data-tabs={artifactWorkspace.state().tabs.length > 0 ? "open" : undefined}>
+              <div
+                class="assistant-chat-layout"
+                ref={chatLayout}
+                data-tabs={artifactWorkspace.state().tabs.length > 0 ? "open" : undefined}
+              >
                 <div class="contents">
                   <section class="assistant-chat-messages min-h-0 overflow-hidden" data-scroll-preserve="assistant-messages">
                     <Show
@@ -3808,7 +3874,8 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
                     title={activeConversation()?.title ?? null}
                     onSheet={openContextSheet}
                     head={contextHead()}
-                    panelLabel={contextHead() ? undefined : chatPanelMessages.resolve([locale()]).t.tabs}
+                    requested={!!requestedPanel()}
+                    panelLabel={contextHead() ? undefined : chatPanelMessages.resolve([locale()]).t.tabLive}
                     column={
                       contextHead()
                         ? undefined
@@ -3817,10 +3884,10 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
                               state={contextState}
                               actions={chatPanelActions()}
                               project={activeConversationProject()}
+                              request={requestedPanel()}
                               initial={props.initialChatPanel ?? DEFAULT_CHAT_PANEL}
                               cookiePath={basePath}
                               onAddFiles={addPanelFiles}
-                              turnLabel={turnLabel}
                               onDropFiles={dropPanelFiles}
                             />
                           )
@@ -3933,6 +4000,8 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     artifactWorkspace,
     artifactCopy,
     MainContent,
+    ChatHistory,
+    setAllChats,
     PanelRow,
     TabsContent,
     codeHref,
@@ -3947,7 +4016,12 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     setV2Tabs,
     focusComposer,
     /** What belongs to the open chat (files, results, sources) as a tab beside it, "In diesem Chat". */
-    openChatContext: (title: string) => openContextOverview("context", title),
+    openChatContext: () => {
+      const chatId = chat.activeConversationId();
+      if (!chatId) return;
+      if (chatLayout && chatContextMode(chatLayout) === "column") requestPanel({ chatId });
+      else openContextSheet();
+    },
   };
 }
 

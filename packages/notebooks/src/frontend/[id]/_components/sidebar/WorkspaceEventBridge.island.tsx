@@ -94,6 +94,7 @@ export default function WorkspaceEventBridge(props: Props) {
       if (reconnectTimer) clearTimeout(reconnectTimer);
       socket?.close();
       if (reloadOnce(`notebooks:live:${props.notebookId}`)) return;
+      // The terminated bridge lives in the persistent shell. Only a fresh document reopens its authenticated socket.
       toast(t().liveUpdatesStopped, { duration: 0, action: { label: t().reload, onClick: () => window.location.reload() } });
     };
 

@@ -5,7 +5,7 @@ section: Operations
 order: 1132
 description: Verify application readiness and complete feature-specific upgrade checks.
 tags: [deployment, dependencies, infrastructure, configuration, bootstrap]
-updated: 2026-12-12
+updated: 2026-12-15
 ---
 
 # Verify deployment readiness
@@ -13,6 +13,12 @@ updated: 2026-12-12
 Continue from [Deployment requirements](/en/docs/operations/deployment-requirements).
 
 ## Verify readiness and upgrades
+
+Upgrade all Core replicas before Assistant and other apps that render the
+shared Code page. The page requests up to 20 calls per
+[`core.code.run.read` request](/en/docs/platform/code-data-model#read-through-core-queries).
+Older Core replicas reject the new `limit` field. Older pages continue to
+receive one call per request from the updated Core.
 
 Resource readers may now return optional localized `context` and `status`
 presentation strings. Upgrade Core and capability consumers before provider
@@ -82,7 +88,7 @@ The schema update records the creating access subject on new sources. Existing
 source tokens and API writes continue working; sources without a recorded
 creator need a new source for `ingest.write`. No data backfill is required.
 Website collectors keep tokens in their backend secret store and send through
-the existing HTTP ingest endpoint. See [Pulse](/en/apps/pulse#track-a-website-from-its-backend).
+the existing HTTP ingest endpoint. See [Pulse](/en/apps/pulse/automation#track-a-website-from-its-backend).
 
 ### Prepare Pulse's new data store
 
@@ -185,7 +191,7 @@ Assignee replacements that remove an active user claim holder now return
 acting for someone else. CLI and capability callers must release first.
 Releasing your own claim keeps your assignment; forcibly releasing another
 person's claim removes their assignment. See
-[Implementation tasks and agent handoffs](/en/apps/spaces#implementation-tasks-and-agent-handoffs).
+[Implementation tasks and agent handoffs](/en/apps/spaces/automation#implementation-tasks-and-agent-handoffs).
 
 ### Upgrade Mail to several assignees
 
@@ -333,7 +339,7 @@ Mail adds the table `mail.conversation_keeps` and a trigger on
 `mail.conversation_messages` on its next start. No configuration change is
 needed. Replicas of an older Mail image do not know kept conversations and
 still accept deletes, so update every Mail replica before people rely on
-[Keep](/en/apps/mail#keep-conversations-that-must-not-be-deleted).
+[Keep](/en/apps/mail/guide#keep-conversations-that-must-not-be-deleted).
 
 Mail stores every message it loads in Postgres: the original source, the
 attachments a second time as decoded files for previews and downloads, and the
@@ -529,7 +535,7 @@ new channel value. It does not apply the ACP restriction or serve the new
 approval lists.
 
 After the rollout, ask Assistant to send a Mail draft. Open
-**My account → Approvals**, the Assistant's **Approvals** view, and the draft.
+**My account → Activity → Open approvals**, the Assistant's **Approvals** view, and the draft.
 Check that each shows the waiting request.
 Try to approve a `confirm` request through a client that sends
 `x-cloud-client: acp`. It must return `403` and leave the request open.

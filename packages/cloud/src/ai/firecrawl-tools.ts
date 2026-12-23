@@ -259,7 +259,7 @@ const webReadApprovalMessage = (kind: "page" | "file", url: string, locale: stri
   locale?.startsWith("de")
     ? [
         `${kind === "page" ? "Webseite lesen" : "Datei laden"}: ${url}`,
-        "Diese Adresse steht nicht in deiner Nachricht, in einem Suchergebnis oder als Link einer gelesenen Seite.",
+        "Die Adresse stammt weder aus der eigenen Nachricht noch aus einem Suchergebnis oder einem Link auf einer zuvor gelesenen Seite.",
         "Die vollständige Adresse geht an die Website.",
       ].join("\n")
     : [

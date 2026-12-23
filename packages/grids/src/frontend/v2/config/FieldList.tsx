@@ -1,3 +1,4 @@
+import { Link, type LinkNavigateEvent } from "@k2b/ssr/nav";
 import { For, Show } from "solid-js";
 import { describeField, FIELD_ICONS, type Words } from "../describe";
 import type { V2Words } from "../messages";
@@ -13,7 +14,7 @@ export type FieldListProps = {
   fields: Field[];
   open?: string;
   href: (field: string) => string;
-  onOpen: (field: string, event: MouseEvent) => void;
+  onOpen: (field: string, navigation: LinkNavigateEvent) => void;
   /** Makes a row draggable by its grip (stdlib `dnd`), with the keyboard too. */
   sortable: (element: HTMLElement, field: string) => void;
   /** The field a dragged row would land before or after. */
@@ -40,11 +41,11 @@ export default function FieldList(props: FieldListProps) {
             <span class="gv-grip" role="button" tabindex="0" aria-label={props.t.moveField({ name: field.name })}>
               <i class="ti ti-grip-vertical" aria-hidden="true" />
             </span>
-            <a
+            <Link
               class="gv-r-open"
               href={props.href(field.id)}
               aria-current={field.id === props.open ? "true" : undefined}
-              onClick={(event) => props.onOpen(field.id, event)}
+              onNavigate={(navigation) => props.onOpen(field.id, navigation)}
             >
               <span class="gv-mark gv-m24 gv-m28-phone">
                 <i class={`ti ti-${FIELD_ICONS[field.type]}`} aria-hidden="true" />
@@ -61,7 +62,7 @@ export default function FieldList(props: FieldListProps) {
                 </Show>
               </span>
               <i class="ti ti-chevron-right" aria-hidden="true" />
-            </a>
+            </Link>
           </li>
         )}
       </For>

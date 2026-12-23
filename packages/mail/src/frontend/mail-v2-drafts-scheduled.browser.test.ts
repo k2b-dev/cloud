@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, setSystemTime, test } from "bun:test";
 import type { Browser, Page } from "playwright";
 import { launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
-import { MAIL_V2_NOW } from "./mail-v2.browser-clock";
+import { MAIL_V2_NOW, pinPageClock } from "./mail-v2.browser-clock";
 import { mailV2Page, waitForMailV2 } from "./mail-v2-ready.test-fixture";
 
 // Drafts and the Outbox of Mail's v2: their own entries in rows, with v1's deeds from each row's menu. A draft
@@ -9,23 +9,6 @@ import { mailV2Page, waitForMailV2 } from "./mail-v2-ready.test-fixture";
 // becomes of it. The fixture's drafts and sends are in mail-v2.browser-fixture.tsx (`v2Drafts`, `v2Scheduled`).
 setSystemTime(new Date(MAIL_V2_NOW));
 const { startMailV2Server, MAIL_V2_PATH } = await import("./mail-v2.browser-server");
-
-/** Pins only the page's Date to the server's frozen instant, so SSR and hydration name the same day (timers run). */
-const pinPageClock = (at: number) => {
-  const RealDate = Date;
-  const offset = at - RealDate.now(); // real clock: the page's distance to the pinned instant
-  class PinnedDate extends RealDate {
-    constructor(...args: ConstructorParameters<DateConstructor> | []) {
-      if (args.length === 0)
-        super(RealDate.now() + offset); // real clock: flows from the pinned instant
-      else super(...(args as ConstructorParameters<DateConstructor>));
-    }
-    static override now() {
-      return RealDate.now() + offset; // real clock: flows from the pinned instant
-    }
-  }
-  globalThis.Date = PinnedDate as DateConstructor;
-};
 
 let server: Awaited<ReturnType<typeof startMailV2Server>>;
 let browser: Browser;
@@ -55,47 +38,40 @@ const openRowMenu = async (page: Page, text: string) => {
   await row.getByRole("button").last().click();
 };
 
-/** Every folder has the same head (mockup 05): the views and the search; the list's own head names the place, once. */
+/** These folders keep search and filters but have no conversation status tabs. */
 const expectFolderHead = async (page: Page) => {
   const head = page.locator('.k2-ws-main > [data-slot="head"]');
-  expect(await head.locator('[data-k2-part="Tabs"]').count()).toBe(1);
+  expect(await head.locator('[data-k2-part="Tabs"]').count()).toBe(0);
   expect(await head.locator('[data-k2-part="Path"]').count()).toBe(0);
+  await page
+    .locator(".list-search")
+    .getByRole("button", { name: /^Filter/ })
+    .waitFor();
 };
 
 describe("Mail v2 Drafts and Outbox", () => {
-  // The list head is the same StatusRow in every folder: Drafts' lead ("Entwürfe · 4") has the type of Eingang's
-  // ("7 ungelesen"), not a larger one (design QA, #4947).
-  // The inbox has no status row outside a selection (mail v3, V2): its head is the list's one head row. The lists that
-  // keep theirs, Drafts and the Outbox, name their place in one type.
-  test("the Drafts list head's lead has the same type as the Outbox's", async () => {
-    const type = async (query: string) => {
-      const { page } = await open(query);
-      try {
-        return await page
-          .locator('[data-k2-part="StatusRow"] .k2-status-lead')
-          .first()
-          .evaluate((lead) => {
-            const style = getComputedStyle(lead);
-            return {
-              font: style.font,
-              lead: lead.getBoundingClientRect().height,
-              row: lead.closest('[data-k2-part="StatusRow"]')!.getBoundingClientRect().height,
-            };
-          });
-      } finally {
-        await page.close();
-      }
-    };
-    const outbox = await type("?scheduled=1");
-    const drafts = await type("?folder=Drafts1");
-    expect(drafts).toEqual(outbox);
-  }, 60_000);
+  test("Drafts uses one compact row per draft across the list without a repeated folder heading", async () => {
+    const { page, errors } = await open("?folder=Drafts1");
+    try {
+      await expectFolderHead(page);
+      expect(await page.locator('[data-k2-part="StatusRow"]').count()).toBe(0);
+      const layout = await rows(page).evaluateAll((items) =>
+        items.map((item) => {
+          const rect = item.getBoundingClientRect();
+          return { wide: rect.width > 900, compact: rect.height <= 52, clipped: item.scrollWidth > item.clientWidth + 1 };
+        }),
+      );
+      expect(layout).toEqual(Array(3).fill({ wide: true, compact: true, clipped: false }));
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60000);
 
   test("Drafts lists each draft by its recipients: a new message opens as a window over the list, a reply in its conversation", async () => {
     const { page, errors } = await open("?folder=Drafts1");
     try {
       expect(await rows(page).count()).toBe(3);
-      expect(await page.locator('[data-k2-part="StatusRow"]').textContent()).toContain("Entwürfe · 3");
       await expectFolderHead(page);
       // each row shows the face of whom the draft goes to, as a message shows its sender's
       expect(await rows(page).filter({ hasText: "Holzwerk Brandt" }).locator('[data-k2-part="Avatar"]').first().textContent()).toBe("HB");

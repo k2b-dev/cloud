@@ -1,3 +1,5 @@
+import type { FinanceIssue } from "./common";
+
 /** All monetary values are unsigned decimal strings; direction is separate. */
 export type CamtAmount = { amount: string; currency: string };
 export type CamtDirection = "CRDT" | "DBIT";
@@ -89,6 +91,8 @@ export type CamtEntry = {
   details: CamtEntryDetails[];
   additionalInformation?: string;
 };
+/** First unreadable field of one balance. The index counts all Bal elements in this report, starting at zero. */
+export type CamtBalanceIssue = FinanceIssue & { index: number };
 export type CamtReport = {
   id: string;
   createdAt?: string;
@@ -99,6 +103,8 @@ export type CamtReport = {
   copyDuplicate?: "COPY" | "DUPL" | "CODU";
   account: CamtAccount;
   balances: CamtBalance[];
+  /** Present only with invalidBalances: "report". Rejected balances are absent from balances. */
+  balanceIssues?: CamtBalanceIssue[];
   entries: CamtEntry[];
   additionalInformation?: string;
 };
@@ -111,11 +117,15 @@ export type CamtDocument = {
   /** Complete element/attribute/text tree, including fields outside the typed projection. */
   document: CamtXmlElement;
 };
-export type CamtParseOptions = {
+export type CamtLimits = {
   /** Maximum JS string length (UTF-16 code units), default 10 Mi. */
   maxCharacters?: number;
   /** Maximum element count, default 250,000. */
   maxElements?: number;
   /** Maximum nesting depth, default 64. */
   maxDepth?: number;
+};
+export type CamtParseOptions = CamtLimits & {
+  /** Reject the entire document by default, or keep entries and report each unreadable Bal separately. */
+  invalidBalances?: "reject" | "report";
 };

@@ -1,6 +1,5 @@
-import { navigateTo } from "@k2b/ssr/nav";
-import { createSignal, lazy, Show, Suspense } from "solid-js";
-import { AssistantLiveProvider } from "../assistant-live";
+import { swapPage } from "@k2b/ssr/nav";
+import { Show } from "solid-js";
 import { assistantProjectHref } from "../assistant-navigation";
 import type { AssistantWorkspaceParts } from "../assistant-workspace";
 import { lazyAction } from "../lazy-action";
@@ -13,8 +12,6 @@ import AssistantPrefsV2 from "./AssistantPrefsV2";
 import AssistantProjectV2 from "./AssistantProjectV2";
 import AssistantWaitingV2 from "./AssistantWaitingV2";
 
-/** Loaded when someone opens All chats. */
-const AllChats = lazy(() => import("./AssistantAllChatsDialogV2"));
 /** Loaded when someone creates a project: the form stays out of the page's bundle. */
 const createProjectForm = lazyAction(() => import("../AssistantProjectsDialog"));
 
@@ -32,8 +29,6 @@ export default function AssistantPageFrame(frame: { w: AssistantWorkspaceParts }
   // The tabs say each title once (on the chip) and show the chat's context in v2's rows.
   w.setV2Tabs(true);
   const deeds = w.chatDeeds;
-  // All chats is a v2 dialog of this page, loaded when someone opens it.
-  const [allChats, setAllChats] = createSignal<"all" | "done" | null>(null);
   return (
     <>
       <AssistantFrameV2
@@ -69,16 +64,16 @@ export default function AssistantPageFrame(frame: { w: AssistantWorkspaceParts }
           createProject: async () => {
             // Loaded when someone creates a project: the form stays out of the workspace bundle.
             const project = await createProjectForm(w.locale(), (module) => module.openAssistantCreateProjectDialog());
-            if (project) navigateTo(assistantProjectHref(w.basePath, project.id));
+            if (project) void swapPage(assistantProjectHref(w.basePath, project.id));
           },
           editConversation: deeds.edit,
           archiveConversation: deeds.archive,
           archiveBlocker: w.archiveBlocker,
-          openAllChats: (view = "all") => setAllChats(view),
+          openAllChats: (view = "all") => w.setAllChats(view),
           openPreferences: () => w.openPrefs("personalization"),
           onConversationUpdated: w.updateConversation,
         }}
-        openContext={(title) => w.openChatContext(title)}
+        openContext={w.openChatContext}
         openChat={() => (w.mainView() || w.activeProject() ? null : (w.activeConversation() ?? null))}
         // No floating New chat: Code has its own main action ("Anlegen" in Gustav's plum, mockup code-projekte v21), a Project its
         // composer, which starts its new chat (look rules).
@@ -171,24 +166,7 @@ export default function AssistantPageFrame(frame: { w: AssistantWorkspaceParts }
           content: <w.TabsContent />,
         }}
       />
-      <Show when={allChats()} keyed>
-        {(view) => (
-          <Suspense>
-            <AssistantLiveProvider value={w.liveHub}>
-              <AllChats
-                basePath={w.basePath}
-                initialView={view}
-                projects={w.projects}
-                openConversation={async (conversation) => {
-                  if (conversation.id === w.chat.activeConversationId()) return "unchanged";
-                  return (await w.openAndFocusConversation(conversation.id)) ? "opened" : "stale";
-                }}
-                onClose={() => setAllChats(null)}
-              />
-            </AssistantLiveProvider>
-          </Suspense>
-        )}
-      </Show>
+      <w.ChatHistory />
     </>
   );
 }

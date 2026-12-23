@@ -112,6 +112,26 @@ const pressWithoutFocus = (page: Page) =>
 const sent = (page: Page, name: string) =>
   page.locator("#form").evaluate((form: HTMLFormElement, field) => new FormData(form).get(field), name);
 
+test("390 px: a selected account wraps before and after the list loads", async () => {
+  await withPage(async (page) => {
+    await page.setViewportSize({ width: 390, height: 800 });
+    await settled(page);
+    const button = trigger(page, "Account");
+    const shape = () =>
+      button.locator(".k2-input-value").evaluate((value) => ({
+        fits: value.scrollWidth <= value.clientWidth && value.scrollHeight <= value.clientHeight,
+        height: value.clientHeight,
+        multiline: value.clientHeight > Number.parseFloat(getComputedStyle(value).lineHeight),
+        inside: value.getBoundingClientRect().bottom <= value.parentElement!.getBoundingClientRect().bottom,
+      }));
+    const first = await shape();
+    expect(first).toMatchObject({ fits: true, multiline: true, inside: true });
+    await button.click();
+    await page.locator(listbox).waitFor();
+    expect(await shape()).toEqual(first);
+  });
+});
+
 test("before anyone opens it, the trigger is named, shows its value or placeholder and carries no list", async () => {
   await withPage(async (page) => {
     expect(await live(page, "Kunde")).toBe(false);

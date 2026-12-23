@@ -15,16 +15,19 @@ type Props = {
   onChanged: () => void;
 };
 
-/**
- * The checklist of an open task, ported from the approved mockup v6 (frame "task", styles in item.port.css): its head
- * says done of all with a bar of its progress, each subtask a row with its box and its words, a writer edits a row in
- * its panel and adds one in the field under them. It stands in the open item's Canvas (port markup).
- */
+/** Keep a new subtask in place across live updates until the writer saves or cancels it. */
 export default function TaskChecklistSection(props: Props) {
   const t = useSpaceMessages();
   const toast = useToast();
   const [entries, setEntries] = createSignal([...props.entries]);
   const [newLabel, setNewLabel] = createSignal("");
+  const [adding, setAdding] = createSignal(false);
+  let trigger: HTMLElement | undefined;
+  const closeAdding = () => {
+    setAdding(false);
+    setNewLabel("");
+    trigger?.focus();
+  };
   let currentItemId = props.itemId;
 
   createEffect(() => {
@@ -32,6 +35,8 @@ export default function TaskChecklistSection(props: Props) {
     setEntries([...snapshot.entries]);
     if (snapshot.itemId !== currentItemId) {
       currentItemId = snapshot.itemId;
+      setAdding(false);
+      setDraft({});
       setNewLabel("");
     }
   });
@@ -47,7 +52,7 @@ export default function TaskChecklistSection(props: Props) {
     },
     onSuccess: (entry) => {
       setEntries((current) => [...current, entry]);
-      setNewLabel("");
+      closeAdding();
       props.onChanged();
     },
     onError: (error) => toast(error.message, { status: "bad" }),
@@ -102,8 +107,22 @@ export default function TaskChecklistSection(props: Props) {
       <h3 class="it-sh">
         {t.checklist}
         <Show when={entries().length > 0}>
-          <em>{`${done()}/${entries().length}`}</em>
-          <meter class="it-kmeter" aria-hidden="true" min={0} max={entries().length} value={done()} />
+          <em>{t.checklistProgress({ done: done(), total: entries().length })}</em>
+        </Show>
+        <Show when={props.canWrite}>
+          <span class="it-sh-act">
+            <Button
+              variant="ghost"
+              icon={adding() ? "x" : "plus"}
+              label={adding() ? t.cancel : t.addChecklistEntry}
+              disabled={createEntry.loading()}
+              onClick={(event) => {
+                trigger = event.currentTarget;
+                if (adding()) closeAdding();
+                else setAdding(true);
+              }}
+            />
+          </span>
         </Show>
       </h3>
       <Show when={entries().length > 0 || props.canWrite} fallback={<p class="it-quiet">{t.noChecklistEntries}</p>}>
@@ -156,10 +175,10 @@ export default function TaskChecklistSection(props: Props) {
             </div>
           )}
         </For>
-        <Show when={props.canWrite}>
-          {/* The words stand once, as the field's hint and name, not again as a label above it. */}
+        <Show when={props.canWrite && adding()}>
           <div class="it-add">
             <Input
+              ref={(input) => queueMicrotask(() => input.focus())}
               label={t.addChecklistEntry}
               name="checklist-new"
               value={newLabel()}
@@ -167,8 +186,24 @@ export default function TaskChecklistSection(props: Props) {
               disabled={createEntry.loading()}
               onInput={setNewLabel}
               onKeyDown={(event) => {
-                if (event.key === "Enter" && !isComposingKey(event)) add(newLabel());
+                if (isComposingKey(event)) return;
+                if (event.key === "Escape") {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  closeAdding();
+                } else if (event.key === "Enter") {
+                  event.preventDefault();
+                  add(newLabel());
+                }
               }}
+            />
+            <Button
+              variant="ghost"
+              icon="check"
+              label={t.save}
+              busy={createEntry.loading()}
+              disabled={!newLabel().trim()}
+              onClick={() => add(newLabel())}
             />
           </div>
         </Show>

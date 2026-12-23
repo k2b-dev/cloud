@@ -5,14 +5,7 @@
 import { Bar, Button, List, Nav, Pane, Row, Section, Text, Workspace } from "@k2b/ui/v2";
 import { For, Show } from "solid-js";
 
-const headings = [
-  "Ablauf an Rampe 2",
-  "Schäden melden",
-  "Einlagern",
-  "Lieferanten mit Zeitfenster",
-  "Sonderfälle an Feiertagen",
-  "Rückfragen",
-];
+const headings = ["Steps at dock 2", "Report damage", "Put away", "Suppliers with time slots", "Public holiday exceptions", "Questions"];
 
 type Props = { details?: boolean };
 
@@ -25,28 +18,26 @@ export default function NoteScreen(props: Props) {
       detail
       sidebar={
         <Nav
-          title="Notizbücher"
+          title="Notebooks"
           icon="notebook"
-          groups={[{ items: [{ label: "Wareneingang", icon: "file-text", current: true, href: "/lager/wareneingang" }] }]}
+          groups={[{ items: [{ label: "Goods in", icon: "file-text", current: true, href: "/warehouse/goods-in" }] }]}
         />
       }
       head={
         <Bar
           start={
             <Text type="row" weight="strong">
-              Lager & Logistik
+              Warehouse & logistics
             </Text>
           }
-          end={<Button icon="info-circle" label="Details" href="/lager/wareneingang?details" />}
+          end={<Button icon="info-circle" label="Details" href="/warehouse/goods-in?details" />}
         />
       }
     >
       <Pane.Split>
-        <Pane label="Wareneingang">
-          <Section title="Wareneingang">
-            <Text>
-              Der Wareneingang ist die erste Station im Lager. Jede Lieferung wird an Rampe 2 angenommen, geprüft und eingelagert.
-            </Text>
+        <Pane label="Goods in">
+          <Section title="Goods in">
+            <Text>Goods in is the first stop in the warehouse. Every delivery is received at dock 2, checked and put away.</Text>
           </Section>
         </Pane>
         <Show when={details()}>
@@ -54,50 +45,50 @@ export default function NoteScreen(props: Props) {
             detail
             // on the phone a sheet over the note instead of a page of its own
             phone="sheet"
-            label="Details zur Notiz"
+            label="Note details"
             width={{ min: 300, default: 360 }}
-            back={{ label: "Notiz", href: "/lager/wareneingang" }}
+            back={{ label: "Note", href: "/warehouse/goods-in" }}
             head={
               <Bar
                 start={
                   <Text type="row" weight="strong">
-                    Wareneingang
+                    Goods in
                   </Text>
                 }
                 // the sheet's close: on the phone it stays, as the way back gives way to it
-                end={<Button icon="x" label="Details schließen" closes href="/lager/wareneingang" />}
+                end={<Button icon="x" label="Close details" closes href="/warehouse/goods-in" />}
               />
             }
           >
-            <Section title="Inhalt" count={headings.length}>
+            <Section title="Contents" count={headings.length}>
               <List>
                 <For each={headings}>{(heading) => <Row lines={[heading]} icon="hash" />}</For>
               </List>
             </Section>
-            <Section title="Verbindungen">
+            <Section title="Links">
               <Row
-                lines={["Verlinkt von"]}
+                lines={["Linked from"]}
                 icon="arrow-back-up"
                 time={
-                  <Text href="/lager/wareneingang/backlinks">
+                  <Text href="/warehouse/goods-in/backlinks">
                     250 <Text muted>›</Text>
                   </Text>
                 }
               />
               <Row
-                lines={["Verweist auf"]}
+                lines={["Links to"]}
                 icon="arrow-forward-up"
                 time={
-                  <Text href="/lager/wareneingang/links">
+                  <Text href="/warehouse/goods-in/links">
                     6 <Text muted>›</Text>
                   </Text>
                 }
               />
               <Row
-                lines={["Anhänge"]}
+                lines={["Attachments"]}
                 icon="paperclip"
                 time={
-                  <Text href="/lager/wareneingang/files">
+                  <Text href="/warehouse/goods-in/files">
                     3 <Text muted>›</Text>
                   </Text>
                 }

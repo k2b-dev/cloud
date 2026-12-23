@@ -1,18 +1,7 @@
-import {
-  type Accessor,
-  createEffect,
-  createMemo,
-  createRenderEffect,
-  createSignal,
-  DEV,
-  For,
-  type JSX,
-  onMount,
-  Show,
-  untrack,
-} from "solid-js";
+import { type Accessor, createEffect, createMemo, createRenderEffect, DEV, For, type JSX, onMount, Show, untrack } from "solid-js";
 import { isServer } from "solid-js/web";
-import { useVirtualPaging, useVirtualRows, type VirtualOptions, type VirtualPaging } from "./behavior/virtual";
+import { useRowHeights, useVirtualPaging, useVirtualRows, type VirtualOptions, type VirtualPaging } from "./behavior/virtual";
+import { Failed } from "./failed";
 import { safeProps } from "./safe-props";
 import { useVirtualMessages } from "./virtual-messages";
 
@@ -103,22 +92,21 @@ export const VirtualTableBody = <T,>(incoming: VirtualTableBodyProps<T>) => {
     }
     return { keys, index, rows };
   });
-  // Drawn heights by key; a new width (the phone layout) measures again.
-  const measured = new Map<string, number>();
-  let measuredWidth: number | undefined;
-  const [version, setVersion] = createSignal(0);
+  const { get: measured, measure } = useRowHeights(
+    () => root,
+    () => entries().index,
+  );
   /**
    * How the drawn rows compare to their estimates: the scale for a row not drawn yet, from the drawn rows of its own
    * estimate, else from all drawn rows. Rows and group heads grow apart on the phone (58 px rows estimated at 44, heads
    * of 34 that stay near it); one scale for both missed a list's end by rows after a first view of few rows (#4942).
    */
   const scale = createMemo(() => {
-    version();
     const byEstimate = new Map<number, { drawn: number; estimated: number }>();
     const all = { drawn: 0, estimated: 0 };
     const { keys, rows } = entries();
     keys.forEach((key, index) => {
-      const height = measured.get(key);
+      const height = measured(key);
       if (height === undefined) return;
       const estimate = props.estimate(rows[index]!);
       const same = byEstimate.get(estimate) ?? { drawn: 0, estimated: 0 };
@@ -135,36 +123,18 @@ export const VirtualTableBody = <T,>(incoming: VirtualTableBodyProps<T>) => {
       return (same && ratio(same)) ?? overall;
     };
   });
-  const measure = () => {
-    if (!root) return;
-    const width = root.getBoundingClientRect().width;
-    let changed = false;
-    if (width !== measuredWidth) {
-      changed = measured.size > 0;
-      measured.clear();
-      measuredWidth = width;
-    }
-    for (const row of root.querySelectorAll<HTMLElement>(":scope > tr[data-virtual-key]")) {
-      const height = row.getBoundingClientRect().height;
-      const key = row.dataset.virtualKey!;
-      // a row out of the page's layout (hidden) says nothing about its height
-      if (!height || Math.abs((measured.get(key) ?? 0) - height) < 0.5) continue;
-      measured.set(key, height);
-      changed = true;
-    }
-    if (changed) setVersion((value) => value + 1);
-  };
   const windowed = useVirtualRows({
     count: () => entries().keys.length,
     key: (index) => entries().keys[index],
     height: (index) => {
-      version();
       const { keys, rows } = entries();
       const estimate = props.estimate(rows[index]!);
-      return measured.get(keys[index]!) ?? estimate * scale()(estimate);
+      return measured(keys[index]!) ?? estimate * scale()(estimate);
     },
     root: () => root,
     restoreKey: () => props.restoreKey,
+    initialKey: () => props.initialKey,
+    paging: () => props.paging,
     more: () => props.paging?.hasMore() ?? false,
     failed: () => paging.failed(),
     loading: () => props.loading === true || paging.waiting() || (props.paging?.loadingMore() ?? false),
@@ -230,6 +200,13 @@ export const VirtualTableBody = <T,>(incoming: VirtualTableBodyProps<T>) => {
   return (
     // its role said: an app's phone layout of blocks (`display: block`) takes a table's own roles from it in WebKit
     <tbody ref={root} role="rowgroup" data-k2-part="VirtualTableBody" onKeyDown={tab}>
+      <Show when={windowed.previousFailed()}>
+        <tr>
+          <td colSpan={props.columns}>
+            <Failed text={t().failed} onRetry={windowed.retryPrevious} />
+          </td>
+        </tr>
+      </Show>
       <For each={shown()}>
         {(key) => {
           // a row that left the data keeps its last place and object until it goes

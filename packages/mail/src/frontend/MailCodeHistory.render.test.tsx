@@ -12,7 +12,7 @@ import { mailCodeHistoryRedirect, opensMailCodeHistory } from "./mail-code-histo
 const root = mkdtempSync(join(tmpdir(), "mail-code-history-render-"));
 registerSsrTestPlugin({ dev: true, rootDir: root });
 process.once("exit", () => rmSync(root, { recursive: true, force: true }));
-const { default: MailCodeHistory } = await import("./MailCodeHistory");
+const { default: MailCodeHistory } = await import("./_components/v2/MailCodeHistoryV2");
 const { MAIL_CODE_HISTORY_STATES, mailCodeHistoryFixture } = await import("./MailCodeHistory.fixture");
 const { logFixtureItems } = await import("./_components/mail-rule-history-fixtures");
 const { LocaleProvider } = await import("@k2b/ui");
@@ -43,7 +43,7 @@ for (const state of MAIL_CODE_HISTORY_STATES)
       expect(html).not.toContain('"outcome"');
       expect(html).not.toContain('"effects"');
       expect(html).not.toContain("<pre");
-      expect(text(html)).toContain(locale === "de" ? "Frühere Mail-Regeln" : "Retired Mail rules");
+      expect(text(html)).toContain(locale === "de" ? "Was die Regeln am" : "What the rules did");
     });
 
 test("each entry shows its time, rule, subject, outcome and what it did; an older page has its address", () => {
@@ -71,10 +71,10 @@ test("a day without entries says so; a run opens with its steps, their states an
   const run = text(render("lauf"));
   expect(run).toContain("2 Schritte");
   expect(run).toContain("assign Erledigt");
-  expect(run).toContain("move Fehlgeschlagen Den Ordner „Rechnungen 2025“ gibt es nicht mehr.");
+  expect(run).toContain("move: Den Ordner „Rechnungen 2025“ gibt es nicht mehr. Fehlgeschlagen");
   expect(run).not.toContain("failed");
   expect(run).not.toContain("succeeded");
-  expect(render("lauf")).toMatch(/data-tone="error"[^>]*>(?:(?!<\/span>).)*Fehlgeschlagen/s);
+  expect(render("lauf")).toMatch(/data-tone="bad"[^>]*>Fehlgeschlagen<\//);
 });
 
 test("on an older page, opening an entry or a run keeps both pages' cursors", () => {

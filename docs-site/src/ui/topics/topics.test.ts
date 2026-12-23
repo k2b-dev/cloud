@@ -13,16 +13,38 @@ const { uiCatalogEntries } = await import("../catalog");
 const { v1Pointer } = await import("./v1-pointers");
 
 describe("recipes", () => {
+  test("every screen has a home in exactly one topic and each child page has its own address", async () => {
+    const { collections, chartLinks } = await import("../showcase/collections");
+    const assigned = collections.flatMap((group) => group.examples.map((screen) => screen.recipe));
+    expect(assigned.sort()).toEqual([...recipeNames].sort());
+    const children = [
+      ...chartLinks.map((link) => link.href),
+      ...collections.flatMap(({ components, examplesHref }) => [...components.map((item) => item.href), examplesHref]),
+    ];
+    expect(new Set(children).size).toBe(children.length);
+    for (const group of collections) {
+      expect(group.examples.length).toBeGreaterThan(0);
+      expect(group.components.length).toBeGreaterThan(0);
+      for (const page of group.components) {
+        expect(page.markdown).toContain("Prop | Type");
+        expect(page.markdown).toContain(group.examplesHref);
+      }
+    }
+  });
   test("every recipe file of the skill k2b-ui is one entry of recipes.ts", () => {
     const registered: string[] = [...recipeNames];
     expect(registered.sort()).toEqual(Object.keys(recipeSource).sort());
   });
 
-  test("every recipe stands on the page Whole screens", async () => {
-    const screens = await Bun.file(new URL("./screens.md", import.meta.url)).text();
-    const shown = [...screens.matchAll(/<Example recipe="([^"]+)"/g)].map((match) => match[1]);
-    const registered: string[] = [...recipeNames];
-    expect([...new Set(shown)].sort()).toEqual(registered.sort());
+  test("each recipe has one address and its own Markdown for search and read_doc", async () => {
+    const { screens, screenLinks } = await import("./screens");
+    expect(screens.map((screen) => screen.recipe).sort()).toEqual([...recipeNames].sort());
+    for (const screen of screens) {
+      expect(screen.href).toBe(`/en/ui/v2/screens/${screen.recipe}`);
+      expect(screenLinks.some((link) => link.includes(`](${screen.href})`))).toBe(true);
+      expect(screen.markdown).toContain(recipeSource[screen.recipe]!.trimEnd());
+      expect(screen.markdown).not.toContain("<Example recipe=");
+    }
   });
 
   test("every recipe names what it is in its first line", () => {
@@ -41,23 +63,71 @@ describe("recipes", () => {
     expect(Object.keys(recipeStates("list-detail"))).toEqual(["closed", "loading"]);
     expect(Object.keys(recipeStates("list-keys"))).toEqual(["none", "deep"]);
     expect(Object.keys(recipeStates("table-expand"))).toEqual(["closed", "end"]);
+    expect(Object.keys(recipeStates("article-table"))).toEqual([
+      "grouped",
+      "returns",
+      "selected",
+      "tiles",
+      "readOnly",
+      "paging",
+      "pageError",
+      "sortError",
+      "initialError",
+      "empty",
+    ]);
+    expect(Object.keys(recipeStates("receipt-table"))).toEqual(["sticky", "paging", "pageError", "sortError"]);
+    expect(Object.keys(recipeStates("period-picker"))).toEqual(["open", "from", "until", "months", "report", "column"]);
+    expect(Object.keys(recipeStates("editable-table"))).toEqual([
+      "amount",
+      "customer",
+      "longText",
+      "scrollText",
+      "choice",
+      "date",
+      "locked",
+      "computed",
+      "conflict",
+      "revoked",
+      "retry",
+      "grouped",
+    ]);
+    expect(Object.keys(recipeStates("filtered-table"))).toEqual([
+      "threeColumns",
+      "unfiltered",
+      "grouped",
+      "pending",
+      "empty",
+      "loading",
+      "editor",
+    ]);
   });
 });
 
 describe("topic pages", () => {
-  test("there are the ten topics of the concept, in order", () => {
+  test("there are the ten topics, in the order of the approved showcase", () => {
     expect(topics.map((topic) => topic.slug)).toEqual([
-      "frame",
+      "forms-and-input",
       "lists-and-tables",
+      "actions-and-menus",
       "identity",
       "filter-sort-group",
-      "record-and-detail",
-      "forms-and-input",
-      "actions-and-menus",
-      "dialogs-and-overlays",
       "states-and-notices",
+      "frame",
+      "dialogs-and-overlays",
+      "record-and-detail",
       "content",
     ]);
+  });
+
+  test('each "Next" leads to the following topic, and the last one to the whole screens', () => {
+    const next = (topic: (typeof topics)[number]) =>
+      topic.parsed.sections
+        .find((section) => section.kind === "next")
+        ?.blocks.map((block) => (block.kind === "markdown" ? block.text : ""))
+        .join("");
+    topics.forEach((topic, index) => {
+      expect(next(topic)).toContain(`(${topics[index + 1]?.href ?? "/en/ui/v2/screens"})`);
+    });
   });
 
   for (const topic of topics)
@@ -76,6 +146,7 @@ describe("topic pages", () => {
       "VirtualTableBody",
       "Row",
       "NowLine",
+      "Pending",
       "Table",
       "Trees",
       "StatusRow",

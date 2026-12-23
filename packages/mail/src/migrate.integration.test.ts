@@ -107,6 +107,8 @@ suite("mail baseline schema", () => {
       { version: 3, name: "suggestions_per_author" },
       { version: 4, name: "one_reply_draft" },
       { version: 5, name: "rules_retired" },
+      { version: 6, name: "summary_entries" },
+      { version: 7, name: "internal_notes" },
     ]);
     await migrate();
     expect(
@@ -261,7 +263,7 @@ suite("mail baseline schema", () => {
     const suggestionsAt = new Date("2026-11-02T12:00:00Z");
     try {
       // Earlier Code-branch history: retirement at 3, suggestions at 4, F6 not yet run.
-      await sql`DELETE FROM mail.schema_migrations WHERE version IN (3, 4, 5)`;
+      await sql`DELETE FROM mail.schema_migrations WHERE version IN (3, 4, 5, 6, 7)`;
       await sql`INSERT INTO mail.schema_migrations(version, name, applied_at)
         VALUES (3, 'rules_retired', ${retiredAt}), (4, 'suggestions_per_author', ${suggestionsAt})`;
       await migrate();
@@ -273,6 +275,8 @@ suite("mail baseline schema", () => {
         { version: 3, name: "suggestions_per_author" },
         { version: 4, name: "one_reply_draft" },
         { version: 5, name: "rules_retired" },
+        { version: 6, name: "summary_entries" },
+        { version: 7, name: "internal_notes" },
       ]);
       expect(after.find((row) => row.name === "suggestions_per_author")!.applied_at).toEqual(suggestionsAt);
       expect(after.find((row) => row.name === "rules_retired")!.applied_at).toEqual(retiredAt);
@@ -293,7 +297,7 @@ suite("mail baseline schema", () => {
   test("serializes concurrent runs behind a transaction-scoped guard", async () => {
     await Promise.all([migrate(), migrate(), migrate()]);
     const rows = await sql<{ version: number }[]>`SELECT version FROM mail.schema_migrations ORDER BY version`;
-    expect(rows).toEqual([{ version: 1 }, { version: 2 }, { version: 3 }, { version: 4 }, { version: 5 }]);
+    expect(rows).toEqual([{ version: 1 }, { version: 2 }, { version: 3 }, { version: 4 }, { version: 5 }, { version: 6 }, { version: 7 }]);
     // pg_locks spans the whole server; other databases on it may hold advisory locks of their own.
     const [locks] = await sql<{ held: number }[]>`
       SELECT count(*)::int AS held
@@ -320,7 +324,7 @@ suite("mail baseline schema", () => {
     const [mailbox] = await sql<{ id: string }[]>`INSERT INTO mail.mailboxes (short_id, name)
       VALUES (${newShortId()}, 'Newer schema data') RETURNING id`;
     if (!mailbox) throw new Error("Newer schema fixture missing");
-    await sql`INSERT INTO mail.schema_migrations (version, name) VALUES (6, 'future_schema')`;
+    await sql`INSERT INTO mail.schema_migrations (version, name) VALUES (8, 'future_schema')`;
     try {
       const before = await sql`SELECT * FROM mail.schema_migrations ORDER BY version`;
       const live = await liveFunctionDefinition();
@@ -329,7 +333,7 @@ suite("mail baseline schema", () => {
         (error: unknown) => error,
       );
       expect(failure).toBeInstanceOf(Error);
-      expect(String(failure)).toContain("6 (future_schema)");
+      expect(String(failure)).toContain("8 (future_schema)");
       expect(String(failure)).toContain("Use an image compatible with this schema");
       expect(String(failure)).not.toContain("DROP SCHEMA");
       expect(await liveFunctionDefinition()).toBe(live);
@@ -338,7 +342,7 @@ suite("mail baseline schema", () => {
         { name: "Newer schema data" },
       ]);
     } finally {
-      await sql`DELETE FROM mail.schema_migrations WHERE version = 6`;
+      await sql`DELETE FROM mail.schema_migrations WHERE version = 8`;
       await sql`DELETE FROM mail.mailboxes WHERE id = ${mailbox.id}::uuid`;
     }
     await migrate();
@@ -451,7 +455,7 @@ suite("mail baseline schema", () => {
       receipt_pending: "false",
       signature_template_id: true,
       signature_template_fk: true,
-      versions: 5,
+      versions: 7,
     });
   });
 
@@ -463,16 +467,34 @@ suite("mail baseline schema", () => {
     await migrate();
     await migrate();
     const [shape] = await sql<
-      { table_exists: boolean; mailbox_fk: boolean; outbox_fk: boolean; mailbox_index: boolean; outbox_index: boolean; checks: number }[]
+      {
+        table_exists: boolean;
+        blob_fk: boolean;
+        mailbox_fk: boolean;
+        outbox_fk: boolean;
+        mailbox_index: boolean;
+        outbox_index: boolean;
+        checks: number;
+      }[]
     >`
       SELECT to_regclass('mail.mailbox_logo_versions') IS NOT NULL AS table_exists,
         EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'mail.mailboxes'::regclass AND confrelid = 'mail.mailbox_logo_versions'::regclass AND confdeltype = 'a') AS mailbox_fk,
         EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'mail.outbox_submissions'::regclass AND confrelid = 'mail.mailbox_logo_versions'::regclass AND confdeltype = 'n') AS outbox_fk,
+        EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'mail.mailbox_logo_versions'::regclass
+          AND confrelid = 'mail.message_part_blobs'::regclass AND confdeltype = 'r') AS blob_fk,
         to_regclass('mail.mailbox_logo_versions_mailbox_idx') IS NOT NULL AS mailbox_index,
         EXISTS (SELECT 1 FROM pg_index WHERE indexrelid = 'mail.outbox_inline_logo_version_idx'::regclass AND indpred IS NOT NULL) AS outbox_index,
         (SELECT count(*)::int FROM pg_constraint WHERE conrelid = 'mail.mailbox_logo_versions'::regclass AND contype = 'c') AS checks
     `;
-    expect(shape).toEqual({ table_exists: true, mailbox_fk: true, outbox_fk: true, mailbox_index: true, outbox_index: true, checks: 8 });
+    expect(shape).toEqual({
+      table_exists: true,
+      blob_fk: true,
+      mailbox_fk: true,
+      outbox_fk: true,
+      mailbox_index: true,
+      outbox_index: true,
+      checks: 9,
+    });
   });
 
   test("upgrades human assignments once, preserves both account kinds, and blocks previous startup before it overwrites live functions", async () => {
@@ -504,7 +526,7 @@ suite("mail baseline schema", () => {
       await sql`ALTER TABLE mail.conversation_assignees ALTER COLUMN user_id SET NOT NULL`;
       await sql`ALTER TABLE mail.conversation_assignees ADD PRIMARY KEY (conversation_id, user_id)`;
       // The schema before both compatibility markers.
-      await sql`DELETE FROM mail.schema_migrations WHERE version IN (2, 3, 4, 5)`;
+      await sql`DELETE FROM mail.schema_migrations WHERE version IN (2, 3, 4, 5, 6, 7)`;
       // This is the preceding function body: only people receive assignment updates.
       const previousLive = (await liveFunctionDefinition()).replaceAll("assignee.principal_id", "assignee.user_id");
       expect(previousLive).toContain("assignee.user_id");
@@ -523,6 +545,8 @@ suite("mail baseline schema", () => {
         { version: 3, name: "suggestions_per_author" },
         { version: 4, name: "one_reply_draft" },
         { version: 5, name: "rules_retired" },
+        { version: 6, name: "summary_entries" },
+        { version: 7, name: "internal_notes" },
       ]);
       // The marker excludes the predecessor even before the first account assignment.
       await expect(previousMailStartup(previousLive)).rejects.toThrow("Previous Mail refuses non-baseline schema history");
@@ -967,7 +991,7 @@ suite("mail baseline schema", () => {
       expect((await displays())[older]).toBe("everywhere");
 
       const [shape] = await sql<{ versions: number }[]>`SELECT count(*)::int AS versions FROM mail.schema_migrations`;
-      expect(shape).toEqual({ versions: 5 });
+      expect(shape).toEqual({ versions: 7 });
       const invalid = await sql`UPDATE mail.folders SET display = 'sidebar' WHERE id = ${shown}::uuid`.then(
         () => null,
         (error: unknown) => error,
@@ -1145,7 +1169,8 @@ suite("mail baseline schema", () => {
     // Retained domain/retention functions and permanent retirement fences replace the old Undo invalidation hooks;
     // four access-hint functions and twelve narrowly scoped triggers revoke room writers without per-edit queries.
     // One more trigger moves the attachment file index with a message's date (attachment-file-index.ts).
-    expect(shape).toEqual({ extensions: 3, functions: 18, triggers: 50, workflow_ai_table: true });
+    // A fence change archives a superseded sync claim on the remote resource.
+    expect(shape).toEqual({ extensions: 3, functions: 18, triggers: 51, workflow_ai_table: true });
     const accessTriggers = await sql<{ table_name: string; trigger_name: string; enabled: string }[]>`
       SELECT pg_class.relname AS table_name, tgname AS trigger_name, tgenabled AS enabled
       FROM pg_trigger JOIN pg_class ON pg_class.oid = tgrelid

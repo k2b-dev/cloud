@@ -1,16 +1,29 @@
-import { coreClient } from "@k2b/cloud/clients/core";
-import { type Administrators, type GroupDirectoryEntry, type GroupDirectoryPage, GroupDirectoryPageSchema } from "@k2b/cloud/contracts";
+import type { Administrators, GroupDirectoryPage } from "@k2b/cloud/contracts";
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
-import { query as dataQuery } from "@k2b/stdlib/solid";
+import { swapPage } from "@k2b/ssr/nav";
 import { useLocale } from "@k2b/ui";
-import { Bar, Button, Canvas, Empty, Failed, HeadSearch, type NavProps, Pane, Text, VirtualList, Workspace } from "@k2b/ui/v2";
-import { createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
+import {
+  Bar,
+  Button,
+  Canvas,
+  Empty,
+  Failed,
+  HeadSearch,
+  Illustration,
+  type NavProps,
+  Pane,
+  Text,
+  VirtualList,
+  Workspace,
+} from "@k2b/ui/v2";
+import { createSignal, Show } from "solid-js";
 import { Hero } from "../people/people.port";
+import { createGroupDirectory } from "./directory";
 import GroupRecordPane, { type GroupApps, type OpenGroup } from "./GroupRecordPane";
 import { NewGroupDialog, searchEntries } from "./group-deeds";
 import { AdministratorFaces, GroupColumnHead, GroupPlaceholders, GroupRow, type GroupsContext } from "./groups.port";
 import { groupsMessages } from "./messages";
-import { GROUPS_PATH, groupsHref, groupsSearch } from "./query";
+import { GROUPS_PATH, groupsHref } from "./query";
 
 export type GroupsScreenProps = {
   /** The admin bar; null for someone who manages groups and administers nothing: the page stands alone then. */
@@ -29,8 +42,6 @@ export type GroupsScreenProps = {
 /** Where FreeIPA's groups are managed until the FreeIPA app takes them over. */
 const FREEIPA_GROUPS = "/app/accounts/groups?scope=all&provider=ipa";
 
-type Loaded = GroupDirectoryPage & { source: string };
-
 /**
  * Gruppen: who administers this Cloud, then Core's groups and FreeIPA's with who is in them, who manages them and what
  * they open. Ported from the approved mockup cloud/core-personen-v2 v3. A manager sees the Core groups they manage.
@@ -41,51 +52,17 @@ export default function GroupsScreen(props: GroupsScreenProps) {
   const number = (value: number) => new Intl.NumberFormat(locale()).format(value);
   const ctx = (): GroupsContext => ({ t: t(), locale: locale(), number, apps: props.apps });
   const admin = () => props.nav !== null;
-  const [search, setSearch] = createSignal(props.search);
   const [asking, setAsking] = createSignal(false);
-  const [retried, setRetried] = createSignal(false);
-  const list = dataQuery.createInfinite<string, Loaded, string>({
-    source: search,
-    initial: { source: props.search, pages: props.first ? [{ ...props.first, source: props.search }] : [] },
-    // a first page the server could not read waits for the person's retry
-    enabled: () => retried() || props.first !== null || search() !== props.search,
-    loadPage: async (wanted, { cursor, abortSignal }) => {
-      const response = await coreClient.admin.core.groups.$get(
-        { query: { ...(wanted ? { q: wanted } : {}), ...(cursor ? { after: cursor } : {}) } },
-        { init: { signal: abortSignal } },
-      );
-      if (!response.ok) throw new Error(t().loadFailed);
-      return { ...GroupDirectoryPageSchema.parse(await response.json()), source: wanted };
-    },
-    getNextCursor: (page) => page.next,
-  });
-  /** The rows on screen are another search's until this one's first page came. */
-  const current = () => list.pages()[0]?.source === search();
-  const entries = createMemo((): GroupDirectoryEntry[] => {
-    const seen = new Set<string>();
-    return list
-      .pages()
-      .flatMap((page) => page.items)
-      .filter((entry) => !seen.has(entry.id) && seen.add(entry.id));
-  });
-  const failed = () => (list.pages().length === 0 ? !list.loading() : !current() && list.error() !== null);
-  const replacing = () => !failed() && !current() && list.pages().length > 0;
-  const listed = () => entries().length > 0 || replacing();
+  const { groups, members } = createGroupDirectory(props.search, props.first, props.open, t);
+  const { search, shown, searchFor, list, current, failed, entries } = groups;
+  // Rows give way to placeholders of their shape; an empty result stays until the next one is here.
+  const listed = () => entries().length > 0;
   const totals = () => list.pages()[0]?.totals ?? { core: 0, freeipa: 0 };
   const total = () => totals().core + totals().freeipa;
   const lastOf = (index: number) => {
     const next = entries()[index + 1];
     return next ? admin() && entries()[index]?.source !== next.source : !list.hasMore();
   };
-  const searchFor = (text: string) => {
-    history.pushState(history.state, "", groupsHref(text.trim(), props.open?.id));
-    setSearch(text.trim());
-  };
-  onMount(() => {
-    const back = () => setSearch(groupsSearch(new URLSearchParams(location.search)));
-    addEventListener("popstate", back);
-    onCleanup(() => removeEventListener("popstate", back));
-  });
 
   const hero = (phone = false) => (
     <Show when={admin()}>
@@ -113,14 +90,14 @@ export default function GroupsScreen(props: GroupsScreenProps) {
     </Show>
   );
   const empty = () =>
-    search() ? (
+    shown() ? (
       <Empty
-        icon="search-off"
-        text={t().noSearchMatch({ search: search() })}
-        action={{ label: t().clearSearch, onClick: () => searchFor("") }}
+        illustration={<Illustration name="search" />}
+        text={t().noSearchMatch({ search: shown() })}
+        inlineAction={{ label: t().clearSearch, onClick: () => searchFor("") }}
       />
     ) : (
-      <Empty icon="users-group" text={admin() ? t().noGroups : t().noneManaged} />
+      <Empty illustration={<Illustration name="welcome" />} text={admin() ? t().noGroups : t().noneManaged} />
     );
 
   const pane = () => (
@@ -150,7 +127,10 @@ export default function GroupsScreen(props: GroupsScreenProps) {
                 value={search()}
                 send={{
                   action: props.open ? groupsHref("", props.open.id) : GROUPS_PATH,
-                  params: new URLSearchParams(),
+                  params: new URLSearchParams({
+                    ...(members.search() ? { member: members.search() } : {}),
+                    ...(members.details() ? { details: "" } : {}),
+                  }),
                   onSearch: searchFor,
                 }}
               />
@@ -169,17 +149,17 @@ export default function GroupsScreen(props: GroupsScreenProps) {
       </Show>
       <Show
         when={!failed()}
-        fallback={<Failed text={t().loadFailed} onRetry={() => (retried() ? void list.refresh() : setRetried(true))} />}
+        fallback={<Failed illustration={<Illustration name="error" />} text={t().loadFailed} onRetry={groups.retry} />}
       >
         <Show when={listed()} fallback={empty()}>
           <Canvas label={t().groups}>
             <div class="pl pl-list" data-beside={props.open ? "" : undefined}>
-              <Show when={!replacing()} fallback={<GroupPlaceholders rows={Math.min(entries().length, 40)} />}>
+              <Show when={current()} fallback={<GroupPlaceholders rows={Math.min(entries().length, 40)} />}>
                 <VirtualList
                   label={t().groups}
                   items={entries()}
                   rowKey={(entry) => entry.id}
-                  restoreKey={`admin-groups:${list.pages()[0]?.source ?? search()}`}
+                  restoreKey={`admin-groups:${shown()}`}
                   marked
                   // two lines beside an open group
                   lines={props.open ? 2 : 1}
@@ -221,7 +201,14 @@ export default function GroupsScreen(props: GroupsScreenProps) {
       {(open) => (
         <Pane.Split>
           {pane()}
-          <GroupRecordPane open={open()} admin={admin()} listSearch={search()} apps={props.apps} onChanged={() => void list.refresh()} />
+          <GroupRecordPane
+            open={open()}
+            members={members}
+            admin={admin()}
+            listSearch={search()}
+            apps={props.apps}
+            onChanged={() => void list.refresh()}
+          />
         </Pane.Split>
       )}
     </Show>
@@ -242,7 +229,7 @@ export default function GroupsScreen(props: GroupsScreenProps) {
               load={(kinds) => searchEntries(kinds, t(), locale())}
               close={(id) => {
                 setAsking(false);
-                if (id) location.assign(groupsHref(search(), id));
+                if (id) void swapPage(groupsHref(search(), id));
               }}
             />
           </Show>

@@ -2,7 +2,7 @@ import { type AuthContext, auth, middleware } from "@k2b/cloud/server";
 import { Hono } from "hono";
 import { ssr } from "../../config";
 import { entryPage, homePage, settingsPage } from "./bases/page";
-import { automationsPage, toAutomations } from "./code/page";
+import { automationsPage, basePage, toAutomations } from "./code/page";
 import configPage from "./config/page";
 import recordPage from "./record/page";
 import sqlPage from "./sql/page";
@@ -18,6 +18,7 @@ export const v2PageRoutes = new Hono<AuthContext>()
   .get("/:baseId/-/papierkorb/frist", auth.requireRole("user", ssr.access), ...expiredPage)
   .get("/:baseId/-/sql", auth.requireRole("user", ssr.access), ...sqlPage)
   .get("/:baseId/-/automationen", auth.requireRole("user", ssr.access), ...automationsPage)
+  .get("/:baseId/-/seiten", auth.requireRole("user", ssr.access), ...basePage)
   // the base's Code had a settings tab and a runs page in mockup v3; it lives on its own page now
   .get("/:baseId/-/laeufe", auth.requireRole("user", ssr.access), ...toAutomations("runs"))
   .get("/:baseId/einstellungen/code", auth.requireRole("user", ssr.access), ...toAutomations())

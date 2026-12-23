@@ -1,3 +1,4 @@
+import { navigate as commitHistory, documentNavigate, listenPopState } from "@k2b/ssr/nav";
 import { prompts, type ToastHandle, toast } from "@k2b/ui";
 import { onCleanup, onMount } from "solid-js";
 import { z } from "zod";
@@ -110,13 +111,19 @@ export default function CodePageFrame(props: {
         : null;
     };
     /** One request to an own route as the viewer. `frame` asks hosting for the next page; `raw` for the route's answer. */
-    const send = (url: string, init: Request, marker: "frame" | "raw", signal?: AbortSignal) => {
+    const send = (
+      url: string,
+      init: Request | Extract<CodeFrameMessage, { type: "upload" }>,
+      marker: "frame" | "raw",
+      signal?: AbortSignal,
+    ) => {
       const bodyless = init.method === "GET" || init.method === "HEAD";
       return fetch(url, {
         method: init.method,
         headers: {
           "X-Code-Page": marker,
           ...(bodyless ? {} : { "Content-Type": init.contentType }),
+          ...(init.body instanceof Blob ? { "X-Code-Upload-Bytes": String(init.body.size) } : {}),
           ...(csrf ? { "X-Code-CSRF": csrf } : {}),
         },
         ...(bodyless ? {} : { body: init.body }),
@@ -149,8 +156,7 @@ export default function CodePageFrame(props: {
       host.toggleAttribute("data-scripts", answer.scripts);
       if (document.title.startsWith(previous)) document.title = answer.title + document.title.slice(previous.length);
       if (url && url !== location.pathname + location.search) {
-        if (mode === "push") history.pushState(null, "", url);
-        else history.replaceState(null, "", url);
+        commitHistory(url, { scroll: "manual", replace: mode === "replace", viewTransition: false });
         (host.closest(".code-page-main") ?? document.scrollingElement)?.scrollTo(0, 0);
         wrapper.focus({ preventScroll: true });
       }
@@ -162,8 +168,7 @@ export default function CodePageFrame(props: {
     const openWhole = (url: string, mode: "push" | "replace") => {
       const target = new URL(url, location.origin).href;
       if (target === location.href) location.reload();
-      else if (mode === "replace") location.replace(target);
-      else location.assign(target);
+      else documentNavigate(target, { replace: mode === "replace" });
     };
     /** The label as the card's head row, before the page, as the visitor frame draws it. */
     const labelToHead = () => {
@@ -243,7 +248,7 @@ export default function CodePageFrame(props: {
     };
 
     /** The page's fetch: the route's answer goes back as it is, or fails as a network error would. */
-    const proxy = async (port: MessagePort, message: Extract<CodeFrameMessage, { type: "fetch" }>) => {
+    const proxy = async (port: MessagePort, message: Extract<CodeFrameMessage, { type: "fetch" | "upload" }>) => {
       const refuse = (error: string) => {
         if (port === active) port.postMessage({ type: "result", id: message.id, error });
       };
@@ -305,6 +310,7 @@ export default function CodePageFrame(props: {
           wrapper.style.height = `${Math.ceil(message.px)}px`;
           wrapper.style.minHeight = "0px";
           return;
+        case "upload":
         case "fetch":
           return void proxy(port, message);
         case "abort":
@@ -381,7 +387,7 @@ export default function CodePageFrame(props: {
       connect();
     };
     wrapper.addEventListener("load", attach);
-    window.addEventListener("popstate", returned);
+    const stopFollowing = listenPopState(returned);
     themes.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
     attach();
     onCleanup(() => {
@@ -392,7 +398,7 @@ export default function CodePageFrame(props: {
       wrapper.removeEventListener("load", attach);
       wrapper.contentDocument?.removeEventListener("securitypolicyviolation", blocked);
       frame?.removeEventListener("load", loaded);
-      window.removeEventListener("popstate", returned);
+      stopFollowing();
       for (const notice of notices) notice.dismiss();
     });
   });

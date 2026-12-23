@@ -1,5 +1,6 @@
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
 import { swapPage } from "@k2b/ssr/nav";
+import type { DateContext } from "@k2b/stdlib";
 import { isComposingKey } from "@k2b/stdlib/browser";
 import { mutation } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
@@ -11,6 +12,7 @@ import {
   Chip,
   Failed,
   HeadSearch,
+  Illustration,
   Inline,
   Mark,
   type NavProps,
@@ -21,13 +23,16 @@ import {
   Text,
   useToast,
 } from "@k2b/ui/v2";
-import { createMemo, createSignal, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, Show } from "solid-js";
+import { apiClient } from "../../../api/client";
+import { ADMIN_PAGE_SIZE, keptRow } from "../../admin-rows";
 import { keptListHref } from "../../admin-sections";
 import { mailKeptAdminMessages } from "../../kept-admin-messages";
 import { downloadKeptConversations } from "../kept-admin-download";
 import { keptMark } from "./mail-admin-kept-mark";
+import { createAdminPages, MailAdminAccessLost } from "./mail-admin-pages";
 
-/** One kept conversation as the list shows it; the page words and formats it, so the first render matches the server. */
+/** One kept conversation as the list shows it; initial and subsequent batches use the same presentation. */
 export type MailAdminKeptRow = {
   mailboxId: string;
   conversationId: string;
@@ -46,6 +51,7 @@ export type MailAdminKeptRow = {
 export type MailAdminKeptListProps = {
   /** The admin bar, as the page built it with `adminNavigation(c, mailAdminSections(…))`. */
   nav: NavProps;
+  dateConfig: DateContext;
   rows: MailAdminKeptRow[];
   /** All kept conversations that match; `null` when the list could not be loaded. */
   total: number | null;
@@ -63,57 +69,90 @@ const rowKey = (row: MailAdminKeptRow) => `${row.mailboxId}/${row.conversationId
 /**
  * Cloud administration › Mail › Kept on v2, after the filtered-table recipe: the search in the head, how many are kept
  * as the status row, one row of the same shape per kept conversation (its mark, subject, mailbox, sender, who kept it
- * and since when at the end), and a selection that downloads as one JSON file. The server searches and pages; a
- * search or a page is an address.
+ * and since when at the end), and a selection that downloads as one JSON file. The URL keeps the search and starting cursor.
  */
 export default function MailAdminKeptList(props: MailAdminKeptListProps) {
   const locale = useLocale();
   const t = createMemo(() => mailKeptAdminMessages.resolve([locale()]).t);
+  const source = keptListHref({ q: props.query, cursor: props.cursor });
+  const { rows, paging, denied } = createAdminPages(source, props, rowKey, async (cursor, signal) => {
+    const response = await apiClient.admin.kept.$get(
+      { query: { q: props.query || undefined, cursor: cursor ?? props.cursor ?? undefined, limit: String(ADMIN_PAGE_SIZE) } },
+      { init: { signal } },
+    );
+    if ([401, 403].includes(response.status)) return null;
+    if (!response.ok) throw new Error(t().loadFailed);
+    const page = await response.json();
+    return { rows: page.items.map((item) => keptRow(item, locale(), props.dateConfig)), nextCursor: page.nextCursor };
+  });
   const toast = useToast();
   const [selected, setSelected] = createSignal<readonly string[]>([]);
-  const chosen = () => props.rows.filter((row) => selected().includes(rowKey(row)));
+  // The export endpoint accepts at most 50 references. Never silently omit selected conversations.
+  const overLimit = () => selected().length > 50;
+  const chosen = () => {
+    const keys = new Set(selected());
+    return rows().filter((row) => keys.has(rowKey(row)));
+  };
   const download = mutation.create<void, void>({
-    mutation: (_, { abortSignal }) => downloadKeptConversations(chosen(), t().downloadFailed, abortSignal),
+    mutation: (_, { abortSignal }) => {
+      if (overLimit()) throw new Error(t().overLimit({ count: selected().length }));
+      return downloadKeptConversations(chosen(), t().downloadFailed, abortSignal);
+    },
     onSuccess: () => toast(t().downloadStarted, { status: "ok" }),
     onError: (error) => toast(error.message, { status: "bad", retry: () => void download.mutate() }),
   });
+  createEffect(() => {
+    if (denied()) {
+      download.abort();
+      setSelected([]);
+    }
+  });
+  const number = (value: number) => new Intl.NumberFormat(locale()).format(value);
   const lead = () => {
     if (props.total === null) return t().title;
     // the hero's statement until DP's band: how many are kept, or how many the search shows
     return props.query
-      ? t().filteredCount({ count: props.rows.length, total: props.total })
+      ? t().filteredCount({ count: rows().length, total: props.total })
       : t().keptTotal({ count: props.total, shown: number(props.total) });
   };
   // only what is not fine speaks up: conversations whose mailbox is gone live on as Cloud's kept copy alone
-  const orphaned = () => props.rows.filter((row) => row.mailboxDeleted);
-  const number = (value: number) => new Intl.NumberFormat(locale()).format(value);
-  const search = (text: string) => void swapPage(keptListHref({ q: text.trim() }));
+  const orphaned = createMemo(() => rows().filter((row) => row.mailboxDeleted));
+  const orphanedNames = createMemo(() => {
+    const names = [...new Set(orphaned().map((row) => row.mailboxName))];
+    const first = names.slice(0, 3).join(", ");
+    return names.length > 3 ? `${first} +${number(names.length - 3)}` : first;
+  });
+  const [searchText, setSearchText] = createSignal(props.query);
+  const search = (text: string) => void swapPage(keptListHref({ q: text.trim() }), { replace: true });
 
-  return (
+  const content = () => (
     <AdminWorkspace nav={props.nav}>
       {/* HEAD RULE: no head of the page; the list's head is its status row with the search beside it, a symbol until used */}
       <Pane
         label={t().title}
         scrollKey="mail-admin-kept"
         head={
-          <Bar
-            end={
-              <HeadSearch
-                label={t().searchLabel}
-                placeholder={t().searchPlaceholder}
-                value={props.query}
-                onKeyDown={(event) => {
-                  if (isComposingKey(event)) return;
-                  const input = event.currentTarget as HTMLInputElement;
-                  if (event.key === "Enter") search(input.value);
-                  if (event.key === "Escape" && input.value) {
-                    input.value = "";
-                    search("");
-                  }
-                }}
-              />
-            }
-          />
+          <Show when={selected().length === 0}>
+            <Bar
+              end={
+                <HeadSearch
+                  label={t().searchLabel}
+                  placeholder={t().searchPlaceholder}
+                  value={searchText()}
+                  onInput={setSearchText}
+                  onKeyDown={(event) => {
+                    if (isComposingKey(event)) return;
+                    const input = event.currentTarget as HTMLInputElement;
+                    if (event.key === "Enter") search(input.value);
+                    if (event.key === "Escape" && input.value) {
+                      input.value = "";
+                      search("");
+                    }
+                  }}
+                />
+              }
+            />
+          </Show>
         }
         status={
           <StatusRow
@@ -138,12 +177,12 @@ export default function MailAdminKeptList(props: MailAdminKeptListProps) {
             selection={
               selected().length > 0
                 ? {
-                    count: t().selected({ count: selected().length }),
+                    count: overLimit() ? t().overLimit({ count: selected().length }) : t().selected({ count: selected().length }),
                     actions: [
                       {
                         label: t().downloadSelection,
                         icon: "download",
-                        disabled: download.loading(),
+                        disabled: download.loading() || overLimit(),
                         onClick: () => void download.mutate(),
                       },
                     ],
@@ -162,17 +201,34 @@ export default function MailAdminKeptList(props: MailAdminKeptListProps) {
               <Text tone="warn" weight="medium">
                 ● {t().orphanedCount({ count: orphaned().length })}
               </Text>{" "}
-              <Text muted>{[...new Set(orphaned().map((row) => row.mailboxName))].join(", ")}</Text>
+              <Text muted>{orphanedNames()}</Text>
             </Text>
           </Band>
         </Show>
         <Show
           when={props.failure === null}
-          fallback={<Failed text={props.failure ?? t().loadFailed} onRetry={() => void swapPage(location.href)} />}
+          fallback={
+            <Failed
+              illustration={<Illustration name="error" />}
+              text={props.failure ?? t().loadFailed}
+              onRetry={() => void swapPage(location.href, { replace: true })}
+            />
+          }
         >
+          <Show when={props.cursor}>
+            <Bar
+              start={
+                <Button icon="arrow-up" href={keptListHref({ q: props.query })}>
+                  {t().firstPage}
+                </Button>
+              }
+            />
+          </Show>
           <Table
+            virtual={{ restoreKey: source }}
+            paging={paging}
             label={t().title}
-            rows={props.rows}
+            rows={rows()}
             rowKey={rowKey}
             select={{
               selected: selected(),
@@ -184,11 +240,15 @@ export default function MailAdminKeptList(props: MailAdminKeptListProps) {
             empty={
               props.query
                 ? {
-                    icon: "search-off",
+                    illustration: <Illustration name="search" />,
                     text: t().noMatches({ query: props.query }),
-                    action: { label: t().clearSearch, icon: "x", href: keptListHref({}) },
+                    inlineAction: {
+                      label: t().clearSearch,
+                      href: keptListHref({}),
+                      onNavigate: ({ href }) => swapPage(href, { replace: true }),
+                    },
                   }
-                : { icon: "lock", text: `${t().empty} ${t().emptyDescription}` }
+                : { illustration: <Illustration name="folder" />, title: t().empty, text: t().emptyDescription }
             }
             phone={(row) => ({
               mark: keptMark(row.mailboxDeleted),
@@ -259,31 +319,16 @@ export default function MailAdminKeptList(props: MailAdminKeptListProps) {
               },
             ]}
           />
-          <Show when={props.cursor || props.nextCursor}>
-            <Bar
-              end={
-                <>
-                  <Show when={props.cursor}>
-                    <Button icon="chevrons-left" href={keptListHref({ q: props.query })}>
-                      {t().firstPage}
-                    </Button>
-                  </Show>
-                  <Show when={props.nextCursor}>
-                    {(next) => (
-                      <Button href={keptListHref({ q: props.query, cursor: next() })} forward>
-                        {t().nextPage}
-                      </Button>
-                    )}
-                  </Show>
-                </>
-              }
-            />
-          </Show>
           <Text type="meta" muted>
             {t().description}
           </Text>
         </Show>
       </Pane>
     </AdminWorkspace>
+  );
+  return (
+    <Show when={!denied()} fallback={<MailAdminAccessLost nav={props.nav} />}>
+      {content()}
+    </Show>
   );
 }

@@ -148,6 +148,7 @@ suiteFor(
       ["/me", ""],
       ["/me", "?groups=all"],
       ["/me/security", ""],
+      ["/me/security", "?view=keys"],
       ["/me/notifications", ""],
       ["/me/activity", ""],
       ["/me/activity", "?kind=deliveries"],
@@ -164,13 +165,15 @@ suiteFor(
       seen[`${path}${query}`] = statements;
     }
     // Each count holds with three rows of every list (passkeys, groups, events, keys, approvals, deliveries, phones and
-    // devices): one statement per list, never one per row, all of a page in one round. Three of each are the shell's
+    // devices): no reads per row. The profile preview reads the approvals page and count in a transaction
+    // (four statements) and no longer fetches the key list. Three of each are the shell's
     // (rail, its shortcuts, the screen preferences); the security page also checks the browser session (one). It reads the
     // app approval settings twice, once for its offer and once inside the device list (platform service, #4528).
     const budget = {
-      "/me": 10,
-      "/me?groups=all": 11,
+      "/me": 13,
+      "/me?groups=all": 14,
       "/me/security": 12,
+      "/me/security?view=keys": 4,
       "/me/notifications": 5,
       "/me/activity": 7,
       "/me/activity?kind=deliveries": 7,

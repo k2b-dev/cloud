@@ -5,9 +5,7 @@ import { createDomTestHarness } from "../../../ui/test/dom";
 
 test("SSR links work before hydration while local actions wait for their owner", async () => {
   const dom = createDomTestHarness();
-  const { createNavigation } = await import("@k2b/ui");
-  const { default: WorkspaceNavigationProvider } = await import("./WorkspaceNavigationProvider");
-  const { observeWorkspaceNavigation, readWorkspaceNavigation } = await import("./workspace-navigation");
+  const { readWorkspaceNavigation } = await import("./workspace-navigation");
   dom.root.innerHTML =
     '<script data-cloud-workspace-navigation type="application/json">{"label":"App","items":[{"id":"link","label":"Link","href":"/app","action":"open"},{"id":"new","label":"New","action":"new"}]}</script>';
   const items = readWorkspaceNavigation()!.navigation.items();
@@ -99,6 +97,34 @@ test("an inline action sits in its row as a square icon button and waits for its
   dom.cleanup();
 });
 
+test("the mounted workspace waits for the phone menu before reading its entries", async () => {
+  const dom = createDomTestHarness();
+  const { createNavigation } = await import("@k2b/ui");
+  const { default: WorkspaceNavigationProvider } = await import("./WorkspaceNavigationProvider");
+  const { readWorkspaceNavigation } = await import("./workspace-navigation");
+  const [badge, setBadge] = createSignal(1);
+  let reads = 0;
+  const navigation = createNavigation({
+    items: () => {
+      reads++;
+      return [{ id: "inbox", label: "Inbox", href: "/inbox", badge: badge() }];
+    },
+  });
+  const dispose = render(() => <WorkspaceNavigationProvider navigation={navigation} label="Mail" />, dom.root);
+  try {
+    setBadge(2);
+    const workspace = readWorkspaceNavigation();
+    expect(workspace?.label).toBe("Mail");
+    expect(reads).toBe(0);
+    expect(workspace?.owner.textContent).toBe("");
+    expect(workspace?.navigation.items()[0]?.badge).toBe(2);
+    expect(reads).toBe(1);
+  } finally {
+    dispose();
+    dom.cleanup();
+  }
+});
+
 test("live snapshots update and old owner cleanup cannot remove a newer workspace", async () => {
   const dom = createDomTestHarness();
   const { createNavigation } = await import("@k2b/ui");
@@ -131,7 +157,6 @@ test("live snapshots update and old owner cleanup cannot remove a newer workspac
 test("the snapshot keeps only the switcher's presentation before its owner takes over", async () => {
   const dom = createDomTestHarness();
   const { createNavigation, Navigation } = await import("@k2b/ui");
-  const { default: WorkspaceNavigationProvider } = await import("./WorkspaceNavigationProvider");
   const { readWorkspaceNavigation } = await import("./workspace-navigation");
   const presentation = {
     currentId: "team",
@@ -152,13 +177,13 @@ test("the snapshot keeps only the switcher's presentation before its owner takes
       class: "flex-1",
     }),
   });
-  const dispose = render(() => <WorkspaceNavigationProvider navigation={owned} label="Notes" />, dom.root);
+  const script = dom.document.createElement("script");
+  script.type = "application/json";
+  script.setAttribute("data-cloud-workspace-navigation", "");
+  script.textContent = JSON.stringify({ label: "Notes", items: owned.items(), switcher: presentation });
+  dom.root.append(script);
   let disposeMenu = () => {};
   try {
-    const script = dom.root.querySelector("script")!;
-    expect(script.textContent).not.toContain("</script>");
-    expect(JSON.parse(script.textContent ?? "")).toEqual({ label: "Notes", items: owned.items(), switcher: presentation });
-    delete window.__cloudWorkspaceNavigation;
     const snapshot = readWorkspaceNavigation()!;
     expect(snapshot.navigation.switcher?.()).toEqual(presentation);
     expect(snapshot.navigation.switcher?.().options).toBeUndefined();
@@ -183,22 +208,18 @@ test("the snapshot keeps only the switcher's presentation before its owner takes
     expect(host.textContent).not.toContain("Loading...");
   } finally {
     disposeMenu();
-    dispose();
     dom.cleanup();
   }
 });
 
 test("a snapshot without a switcher adds no head", async () => {
   const dom = createDomTestHarness();
-  const { createNavigation, Navigation } = await import("@k2b/ui");
-  const { default: WorkspaceNavigationProvider } = await import("./WorkspaceNavigationProvider");
+  const { Navigation } = await import("@k2b/ui");
   const { readWorkspaceNavigation } = await import("./workspace-navigation");
-  const navigation = createNavigation({ items: () => [{ id: "notes", label: "Notes", href: "/notes" }] });
-  const dispose = render(() => <WorkspaceNavigationProvider navigation={navigation} label="Notes" />, dom.root);
+  dom.root.innerHTML =
+    '<script data-cloud-workspace-navigation type="application/json">{"label":"Notes","items":[{"id":"notes","label":"Notes","href":"/notes"}]}</script>';
   let disposeMenu = () => {};
   try {
-    expect(JSON.parse(dom.root.querySelector("script")?.textContent ?? "")).toEqual({ label: "Notes", items: navigation.items() });
-    delete window.__cloudWorkspaceNavigation;
     const snapshot = readWorkspaceNavigation()!;
     expect(snapshot.navigation.switcher).toBeUndefined();
     const host = dom.document.createElement("div");
@@ -208,7 +229,6 @@ test("a snapshot without a switcher adds no head", async () => {
     expect(host.querySelector("a")?.getAttribute("href")).toBe("/notes");
   } finally {
     disposeMenu();
-    dispose();
     dom.cleanup();
   }
 });

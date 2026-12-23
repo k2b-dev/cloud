@@ -1,6 +1,6 @@
 import type { MailAdminMailboxesProps, MailAdminMailboxRow } from "../../src/frontend/_components/v2/MailAdminMailboxes.island";
 import type { ContactDirectoryAdminView } from "../../src/service/contact-directory";
-import { keptAdminNav } from "./mail-admin-kept";
+import { keptAdminNav, keptDateConfig } from "./mail-admin-kept";
 
 // Invented mailboxes of a firm for Cloud administration › Mail › Mailboxes: most sync, a few need someone. Times are
 // already worded as the page words them for a fixed clock.
@@ -76,6 +76,8 @@ export const mailboxesProps = (overrides: Partial<MailAdminMailboxesProps> = {})
   contactDirectory: contactDirectoryView(),
   failure: null,
   query: "",
+  dateConfig: keptDateConfig,
+  cursor: null,
   nextCursor: null,
   ...overrides,
 });

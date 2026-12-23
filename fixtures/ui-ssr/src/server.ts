@@ -9,6 +9,7 @@ const stylesPath = fileURLToPath(import.meta.resolve("@k2b/ui/styles.css"));
 const assetRoot = dirname(stylesPath);
 const styles = [
   readFileSync(stylesPath, "utf8"),
+  readFileSync(fileURLToPath(import.meta.resolve("@k2b/ui/v2.css")), "utf8"),
   readFileSync(fileURLToPath(import.meta.resolve("@k2b/ui/icons/tabler.css")), "utf8"),
 ].join("\n");
 const fontAssets = new Map(

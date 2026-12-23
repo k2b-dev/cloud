@@ -16,6 +16,7 @@ export type Adjustments = {
 
 export type MarkupPoint = { x: number; y: number };
 export type MarkupTool = "select" | "pen" | "highlighter" | "redact" | "shape" | "text" | "eraser";
+export type MarkupFont = "sans" | "serif" | "mono";
 export type MarkupShapeKind = "rectangle" | "circle" | "arrow";
 
 export type MarkupElement =
@@ -38,6 +39,7 @@ export type MarkupElement =
       id: string;
       kind: "shape";
       shape: MarkupShapeKind;
+      fill?: string;
       start: MarkupPoint;
       end: MarkupPoint;
       color: string;
@@ -48,9 +50,14 @@ export type MarkupElement =
       kind: "text";
       position: MarkupPoint;
       text: string;
+      font: MarkupFont;
+      /** Measured once on confirmation. The same advance in em applies through crop, resize and export. */
+      widthEm: number;
       color: string;
       size: number;
     };
+
+export type MarkupText = Extract<MarkupElement, { kind: "text" }>;
 
 export type ImageEntry = {
   id: string;

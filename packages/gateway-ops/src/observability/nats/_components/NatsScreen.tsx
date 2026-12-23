@@ -1,14 +1,16 @@
+import { api } from "@k2b/cloud/browser";
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
-import { isComposingKey } from "@k2b/stdlib/browser";
+import { refreshCurrentPath, swapPage } from "@k2b/ssr/nav";
+import { query as queries } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import {
   Bar,
   Button,
   Chip,
   Facts,
+  Failed,
   FilterBar,
-  Input,
-  List,
+  Illustration,
   type NavProps,
   Notice,
   Pane,
@@ -17,44 +19,18 @@ import {
   StatusRow,
   Table,
   Text,
+  VirtualList,
 } from "@k2b/ui/v2";
-import { createMemo, For, Show } from "solid-js";
+import { createMemo, createSignal, Show } from "solid-js";
+import { gatewayOpsMessages } from "../../../messages";
 import { InfrastructureTabs } from "../../_components/InfrastructureTabs";
+import { ListSearch } from "../../_components/ListSearch";
 import { listHref, type NatsListState, natsQuery, type SyncNatsFacets } from "../../_components/sync-nats-query";
+import type { NatsApiType } from "../api";
 import { natsMessages } from "../messages";
+import { type NatsConsumerRow, type NatsNodeRow, type NatsNotice, type NatsStreamRow, natsRows, type Worded } from "../rows";
 
 const PATH = "/admin/observability/infrastructure/nats";
-
-/** A worded state with its tone; no tone is a plain chip. */
-export type Worded = { label: string; status: "ok" | "warn" | "bad" | null };
-export type NatsNotice = { tone: "note" | "warn"; title: string; text?: string };
-
-export type NatsNodeRow = {
-  id: string;
-  name: string;
-  version: string;
-  state: Worded;
-  leader: string;
-  storage: string;
-  memory: string;
-  streams: string;
-};
-export type NatsStreamRow = {
-  name: string;
-  kind: string;
-  owner: { label: string; href: string } | null;
-  messages: string;
-  /** Messages of a dead-letter stream, worded and toned. */
-  deadLetters: Worded | null;
-  storage: string;
-  retention: string;
-  replicas: string;
-  replicaState: Worded | null;
-  consumers: string;
-  problem: boolean;
-  href: string;
-};
-export type NatsConsumerRow = { name: string; numbers: string; leader: string; replicas: Worded | null };
 
 export type NatsScreenProps = {
   nav: NavProps;
@@ -70,18 +46,42 @@ export type NatsScreenProps = {
   streams: NatsStreamRow[];
   streamsTotal: string;
   facts: { problems: string; deadLetters: string; replication: string; partial: boolean };
-  previousHref: string | null;
-  nextHref: string | null;
+  firstHref: string | null;
+  offset: number;
+  nextOffset: number | null;
   /** The stream open beside the list, with its consumers. */
   stream: {
     name: string;
     row: NatsStreamRow | null;
     consumers: NatsConsumerRow[];
     firstHref: string | null;
-    nextHref: string | null;
+    offset: number;
+    nextOffset: number | null;
     closeHref: string;
   } | null;
 };
+
+const client = api.create<NatsApiType>({ baseUrl: "/api/gateway/nats" });
+type Page<Row> = { items: Row[]; nextOffset: number | null };
+function inventoryPages<Row extends { name: string }>(
+  offset: number,
+  initial: Page<Row>,
+  read: (offset: number, signal: AbortSignal) => Promise<Page<Row>>,
+) {
+  const paging = queries.createInfinite<number, Page<Row>, number>({
+    source: () => offset,
+    initial: { source: offset, pages: [initial] },
+    getNextCursor: (last) => last.nextOffset,
+    loadPage: (_, { cursor, abortSignal }) => read(cursor ?? offset, abortSignal),
+  });
+  // A broker snapshot can change between reads. Keep one row per name.
+  const items = createMemo(() => {
+    const rows = new Map<string, Row>();
+    for (const page of paging.pages()) for (const row of page.items) if (!rows.has(row.name)) rows.set(row.name, row);
+    return [...rows.values()];
+  });
+  return { paging, items };
+}
 
 /** A worded number in a table cell: its tone on the words, no chip, so the column keeps its width. */
 const toned = (value: Worded) => (value.status && value.status !== "ok" ? <Text tone={value.status}>{value.label}</Text> : value.label);
@@ -97,35 +97,70 @@ export default function NatsScreen(props: NatsScreenProps) {
     natsQuery(locale(), props.facets, { app: props.state.filters.app, namespace: props.state.filters.namespace }),
   );
   // A filter reloads the page from the server, which filters the bounded account scan; the bar wrote the address.
-  const change = (next: NatsListState) => location.replace(listHref(PATH, query().serialize(next)));
-  const search = (text: string) => location.assign(listHref(PATH, query().serialize({ ...props.state, search: text.trim() || undefined })));
+  const change = (next: NatsListState) => void swapPage(listHref(PATH, query().serialize(next)), { replace: true });
+  const search = (text: string) =>
+    void swapPage(listHref(PATH, query().serialize({ ...props.state, search: text.trim() || undefined })), { replace: true });
   const changed = () => query().serialize(props.state).size > 0;
 
-  return (
+  const [denied, setDenied] = createSignal(false);
+  const [partial, setPartial] = createSignal(false);
+  const read = async (params: { offset: string } | { stream: string; consumerOffset: string }, signal: AbortSignal) => {
+    const response = await client.index.$get(
+      {
+        query: {
+          app: props.state.filters.app,
+          namespace: props.state.filters.namespace,
+          resource: props.state.search,
+          problems: props.state.filters.state === "problems" ? "true" : undefined,
+          ...params,
+        },
+      },
+      { init: { signal } },
+    );
+    if (!signal.aborted && [401, 403].includes(response.status)) setDenied(true);
+    if (!response.ok) throw new Error(t().inventoryIssue);
+    const { inventory } = await response.json();
+    if (inventory.status === "partial" && !signal.aborted) setPartial(true);
+    if (inventory.status !== "available" && inventory.status !== "partial") throw new Error(t().inventoryIssue);
+    return inventory;
+  };
+  const rows = natsRows(locale());
+  const streams = inventoryPages(props.offset, { items: props.streams, nextOffset: props.nextOffset }, async (offset, signal) => {
+    const data = await read({ offset: String(offset) }, signal);
+    if (
+      data.offset !== offset ||
+      (data.nextOffset !== null && data.nextOffset <= offset) ||
+      (data.status === "partial" && !data.streams.length)
+    )
+      throw new Error(t().inventoryIssue);
+    const items = data.streams.map((row) => {
+      const params = query().serialize(props.state);
+      if (offset) params.set("offset", String(offset));
+      params.set("stream", row.name);
+      return rows.stream(row, listHref(PATH, params));
+    });
+    return { items, nextOffset: data.nextOffset };
+  });
+  const readConsumers = async (stream: string, consumerOffset: number, signal: AbortSignal) => {
+    const data = await read({ stream, consumerOffset: String(consumerOffset) }, signal);
+    if (
+      data.consumerStream !== stream ||
+      data.consumerOffset !== consumerOffset ||
+      (data.consumerNextOffset !== null && data.consumerNextOffset <= consumerOffset) ||
+      (data.status === "partial" && !data.consumers.length)
+    )
+      throw new Error(t().inventoryIssue);
+    return { items: data.consumers.map(rows.consumer), nextOffset: data.consumerNextOffset };
+  };
+
+  const content = () => (
     <AdminWorkspace
       nav={props.nav}
       detail={props.stream ? 420 : undefined}
       head={
         <Bar
           start={<InfrastructureTabs current="nats" />}
-          end={
-            <>
-              <Input
-                type="search"
-                icon="search"
-                label={t().resourceFilter}
-                placeholder={t().resourceFilter}
-                value={props.state.search ?? ""}
-                onKeyDown={(event) => {
-                  if (isComposingKey(event)) return;
-                  const input = event.currentTarget as HTMLInputElement;
-                  if (event.key === "Enter") search(input.value);
-                  if (event.key === "Escape" && input.value) search("");
-                }}
-              />
-              <Button variant="ghost" icon="refresh" label={t().refresh} title={t().refresh} href={props.refreshHref} />
-            </>
-          }
+          end={<Button variant="ghost" icon="refresh" label={t().refresh} title={t().refresh} href={props.refreshHref} />}
         />
       }
     >
@@ -136,11 +171,14 @@ export default function NatsScreen(props: NatsScreenProps) {
           status={
             <>
               <FilterBar
+                history="manual"
+                statements="below"
+                search={<ListSearch label={t().resourceFilter} href={listHref(PATH, query().serialize(props.state))} onSearch={search} />}
                 query={query()}
                 state={props.state}
                 onChange={(next) => change({ ...props.state, filters: next.filters, search: next.search })}
                 icons={{ app: "apps", namespace: "folders", state: "alert-triangle" }}
-                results={t().streamsCount({ count: props.streamsTotal })}
+                sheetResults={t().streamsCount({ count: props.streamsTotal })}
               />
               <StatusRow
                 lead={t().streamsCount({ count: props.streamsTotal })}
@@ -148,7 +186,7 @@ export default function NatsScreen(props: NatsScreenProps) {
                   { value: props.facts.problems, after: t().problemStreams },
                   { value: props.facts.deadLetters, after: t().deadLetterStreams },
                   { value: props.facts.replication, after: t().replicationProblems },
-                  ...(props.facts.partial ? [{ after: t().partial }] : []),
+                  ...(props.facts.partial || partial() ? [{ after: t().partial }] : []),
                 ]}
               />
             </>
@@ -170,6 +208,7 @@ export default function NatsScreen(props: NatsScreenProps) {
           </Show>
           <Section icon="server" title={t().cluster} count={props.nodes.length} summary={t().nodeScope}>
             <Table
+              virtual={{ lines: props.stream ? 1 : 2 }}
               label={t().cluster}
               rows={props.nodes}
               rowKey={(row) => row.id}
@@ -200,16 +239,33 @@ export default function NatsScreen(props: NatsScreenProps) {
               </Notice>
             )}
           </Show>
+          <Show when={props.firstHref}>
+            {(href) => (
+              <Bar
+                start={
+                  <Button variant="ghost" icon="arrow-up" href={href()}>
+                    {t().first}
+                  </Button>
+                }
+              />
+            )}
+          </Show>
           <Section icon="database" title={t().streams} count={props.streamsTotal} summary={t().accountScope}>
             <Table
+              virtual={{ lines: 2 }}
               label={t().streams}
-              rows={props.streams}
+              rows={streams.items()}
+              paging={streams.paging}
               rowKey={(row) => row.name}
               current={props.stream?.name}
               open={(row) => ({ href: row.href })}
               empty={
                 changed()
-                  ? { icon: "filter-off", text: t().noMatches, action: { label: t().clearFilters, icon: "filter-off", href: PATH } }
+                  ? {
+                      illustration: <Illustration name="filter" />,
+                      text: t().noMatches,
+                      inlineAction: { label: t().clearFilters, href: PATH, onNavigate: ({ href }) => swapPage(href, { replace: true }) },
+                    }
                   : { icon: "database-off", text: t().empty }
               }
               phone={(row) => ({
@@ -253,32 +309,40 @@ export default function NatsScreen(props: NatsScreenProps) {
               }
             />
           </Section>
-          <Show when={props.previousHref || props.nextHref}>
-            <Bar
-              end={
-                <>
-                  <Button icon="chevron-left" href={props.previousHref ?? undefined} disabled={!props.previousHref}>
-                    {t().previous}
-                  </Button>
-                  <Button href={props.nextHref ?? undefined} disabled={!props.nextHref} forward>
-                    {t().next}
-                  </Button>
-                </>
-              }
-            />
-          </Show>
         </Pane>
-        <Show when={props.stream}>{(stream) => <StreamPane stream={stream()} />}</Show>
+        <Show when={props.stream}>{(stream) => <StreamPane stream={stream()} read={readConsumers} />}</Show>
       </Pane.Split>
     </AdminWorkspace>
+  );
+  return (
+    <Show
+      when={!denied()}
+      fallback={
+        <AdminWorkspace nav={props.nav}>
+          <Pane label={t().streams}>
+            <Failed text={gatewayOpsMessages.resolve([locale()]).t.apiAccessDenied} onRetry={() => void refreshCurrentPath()} />
+          </Pane>
+        </AdminWorkspace>
+      }
+    >
+      {content()}
+    </Show>
   );
 }
 
 /** One stream beside the list: what it holds and its consumers with their backlog. */
-function StreamPane(props: { stream: NonNullable<NatsScreenProps["stream"]> }) {
+function StreamPane(props: {
+  stream: NonNullable<NatsScreenProps["stream"]>;
+  read: (stream: string, offset: number, signal: AbortSignal) => Promise<Page<NatsConsumerRow>>;
+}) {
   const locale = useLocale();
   const t = () => natsMessages.resolve([locale()]).t;
   const row = () => props.stream.row;
+  const consumers = inventoryPages(
+    props.stream.offset,
+    { items: props.stream.consumers, nextOffset: props.stream.nextOffset },
+    (offset, signal) => props.read(props.stream.name, offset, signal),
+  );
   return (
     <Pane
       detail
@@ -308,35 +372,35 @@ function StreamPane(props: { stream: NonNullable<NatsScreenProps["stream"]> }) {
           </Section>
         )}
       </Show>
-      <Section icon="users" title={t().consumers} count={props.stream.consumers.length}>
-        <Show when={props.stream.consumers.length > 0} fallback={<Text muted>{t().empty}</Text>}>
-          <List label={t().consumers}>
-            <For each={props.stream.consumers}>
-              {(consumer) => (
-                <Row
-                  lines={[consumer.name, consumer.numbers]}
-                  meta={consumer.leader}
-                  end={consumer.replicas ? worded(consumer.replicas) : undefined}
-                />
-              )}
-            </For>
-          </List>
-        </Show>
-      </Section>
-      <Show when={props.stream.firstHref || props.stream.nextHref}>
-        <Bar
-          end={
-            <>
-              <Button href={props.stream.firstHref ?? undefined} disabled={!props.stream.firstHref}>
+      <Show when={props.stream.firstHref}>
+        {(href) => (
+          <Bar
+            start={
+              <Button variant="ghost" icon="arrow-up" href={href()}>
                 {t().first}
               </Button>
-              <Button href={props.stream.nextHref ?? undefined} disabled={!props.stream.nextHref} forward>
-                {t().next}
-              </Button>
-            </>
-          }
-        />
+            }
+          />
+        )}
       </Show>
+      <Section icon="users" title={t().consumers} count={consumers.items().length}>
+        <Show when={consumers.items().length > 0} fallback={<Text muted>{t().empty}</Text>}>
+          <VirtualList
+            label={t().consumers}
+            items={consumers.items()}
+            rowKey={(row) => row.name}
+            paging={consumers.paging}
+            lines={2}
+            row={(consumer) => (
+              <Row
+                lines={[consumer().name, consumer().numbers]}
+                meta={consumer().leader}
+                end={<Show when={consumer().replicas}>{(replica) => worded(replica())}</Show>}
+              />
+            )}
+          />
+        </Show>
+      </Section>
     </Pane>
   );
 }

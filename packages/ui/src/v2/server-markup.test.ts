@@ -17,6 +17,7 @@ const { Cells, Pane, Tiles, Workspace } = await import("./layout");
 const { Check, Choice, Field, Input, Select } = await import("./controls");
 const { List, Row, Table, Text } = await import("./content");
 const { CodeFigure, Nav, Notice, Steps, Tabs } = await import("./components");
+const { createTableLayout, readTableLayout } = await import("./table-layout");
 const { readWidthCookie, retainedWidth } = await import("./width-cookie");
 const { ActionButton, Button } = await import("./button");
 const { Empty } = await import("./states");
@@ -236,20 +237,28 @@ test("persisted widths are validated and clamped before the server renders panes
     }),
   );
   expect(pane).toMatch(/--k2-pane-w:\s*420px/);
+  const encoded = encodeURIComponent(JSON.stringify({ orders: { widths: { name: 420, state: 999 } } }));
+  const initial = readTableLayout(`other=private; k2_table_layouts=${encoded}`, "orders");
   const table = renderToString(() =>
     createComponent(Table<string>, {
-      persist,
       rows: ["Order"],
-      columns: [
-        { title: "Name", width: { min: 120, default: 200 }, cell: (row) => row },
-        { title: "State", cell: () => "Open" },
-      ],
+      columns: createTableLayout<string>({
+        key: "orders",
+        initial,
+        columns: [
+          { id: "customer", title: "Customer", rest: true, width: { min: 160, default: 220 }, cell: (row) => row },
+          { id: "name", title: "Name", width: { min: 120, default: 200 }, cell: (row) => row },
+          { id: "state", title: "State", width: { fixed: 100 }, cell: () => "Open" },
+        ],
+      }),
     }),
   );
-  expect(table).toMatch(/<col[^>]*width:\s*420px/);
+  expect(table).toContain("--k2-col-1:clamp(120px, calc(100cqi - 260px), 420px)");
+  expect(table).toContain("--k2-col-2:100px");
+  expect(table).not.toContain("999px");
+  expect(table).not.toContain("private");
   const rest = renderToString(() =>
     createComponent(Table<string>, {
-      persist,
       rows: ["Order"],
       columns: [
         { title: "Name", rest: true, width: { min: 120, default: 200 }, cell: (row) => row },
@@ -772,23 +781,23 @@ test("WorkspaceLayout writes the page's sidebar state as a hidden mark for the W
   expect(mark(false)).not.toContain("data-sidebar-collapsed");
 });
 
-test("Failed writes out the button a `Button` with its icon and words draws, so a change to Button reaches it", async () => {
+test("Failed puts one retry button inside the sentence, in the position chosen by the translator", async () => {
   const { Failed } = await import("./failed");
-  const { Button } = await import("./button");
   const { resolveUiMessages } = await import("../intl/messages");
-  // the same markup apart from hydration keys, Solid's markers and spacing inside a class list or before a tag's end
-  const button = (markup: string) =>
-    markup
-      .match(/<button\b[\s\S]*?<\/button>/)?.[0]
+  const render = (text: string, retryLabel?: string) =>
+    renderToString(() => createComponent(Failed, { text, retryLabel, onRetry: () => undefined }))
       .replace(/ data-hk="[^"]*"/g, "")
       .replace(/<!--[\s\S]*?-->/g, "")
-      .replace(/\s+>/g, ">")
-      .replace(/class="([^"]*)"/g, (_, names: string) => `class="${names.trim().split(/\s+/).join(" ")}"`);
-  const failed = renderToString(() => createComponent(Failed, { text: "Nicht geladen.", onRetry: () => undefined }));
-  const retry = resolveUiMessages().retry;
-  const plain = renderToString(() => createComponent(Button, { icon: "refresh", children: retry }));
-  expect(button(failed)).toBeDefined();
-  expect(button(failed)).toBe(button(plain));
+      .replace(/\s+>/g, ">");
+  const button = (label: string) => `<button type="button" class="k2-state-inline" data-k2-part="Button">${label}</button>`;
+  const fallback = render("Nicht geladen.");
+  expect(fallback).toContain(`<span class="k2-state-text">Nicht geladen. ${button(resolveUiMessages().retry)}</span>`);
+  const placed = render("Du kannst es {action}.", "erneut versuchen");
+  expect(placed).toContain(`<span class="k2-state-text">Du kannst es ${button("erneut versuchen")}.</span>`);
+  for (const html of [fallback, placed]) {
+    expect(html.match(/<button\b/g)).toHaveLength(1);
+    expect(html).toContain('role="alert"');
+  }
 });
 
 test("Ticks are drawn by the server alone: a picture with its sentence and one tick per slot", async () => {
@@ -1245,6 +1254,25 @@ test("inline required marks and string field labels send plain hints and complet
   expect(labels.some((label) => label[3] === longLabel && !label[4]?.includes(" *</span>"))).toBe(true);
 });
 
+test("clearing an error with an empty string leaves a visible hint that describes the input", () => {
+  const markup = renderToString(() =>
+    createComponent(Field, {
+      label: "Verification code",
+      hint: "Enter six digits.",
+      error: "",
+      get children() {
+        return createComponent(Input, {});
+      },
+    }),
+  );
+  const hint = markup.match(/<input[^>]* aria-describedby="([^"]+)"/)?.[1];
+  expect(hint).toBeTruthy();
+  expect(markup).toContain(`class="k2-field-message" id="${hint}"`);
+  expect(markup).toContain("Enter six digits.");
+  expect(markup).not.toContain('role="alert"');
+  expect(markup).not.toContain('aria-invalid="true"');
+});
+
 test("inline labels name select triggers and choice groups by their rendered label", () => {
   for (const grouped of [false, true]) {
     for (const explicit of [false, true]) {
@@ -1274,4 +1302,15 @@ test("inline labels name select triggers and choice groups by their rendered lab
       else expect(markup).not.toContain("title=");
     }
   }
+});
+
+test("subtle Input sends one native field with an editable value and a quiet unit", () => {
+  const markup = renderToString(() =>
+    createComponent(Input, { variant: "subtle", label: "Versand", value: "25,90", align: "end", end: "€" }),
+  );
+  expect(markup).toContain('data-variant="subtle"');
+  expect(markup).toContain("data-unit");
+  expect(markup.match(/25,90/g)).toHaveLength(1);
+  expect(markup).toContain('value="25,90"');
+  expect(renderToString(() => createComponent(Input, { label: "Versand" }))).not.toContain("data-variant");
 });

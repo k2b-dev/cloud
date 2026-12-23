@@ -9,6 +9,7 @@ import type { CapabilityExecutionContext, User } from "@k2b/cloud/contracts";
 import { coreSettings } from "@k2b/cloud/services";
 import { nestedInvocationLeases } from "@k2b/cloud/services/identity";
 import { signInvocationToken, verifyInvocationToken } from "@k2b/cloud/services/identity/invocation-token";
+import { estimateCost } from "@k2b/nessi/ai";
 import { Hono } from "hono";
 import { createLocalJWKSet, exportJWK, generateKeyPair } from "jose";
 import { z } from "zod";
@@ -41,10 +42,10 @@ import { admitCodeChatTurn } from "./ai-chat-budget";
 import { validateQueuedChatStart } from "./ai-chat-queue";
 import { aiChatSendAction, lockOwnerCodeChats } from "./ai-chat-send";
 import { aiCapabilities } from "./capabilities";
-import { reserveCodeAiBudget, settleCodeAiBudget } from "./code/ai-budget";
+import { codeRunBudget, readCodeAiDay } from "./code/ai-budget";
 import { setCodeChatBinding } from "./code/chat-binding";
 import { codeChatBudgetMessages } from "./code/chat-budget-messages";
-import { reserveCodeChatTurnBudget } from "./code/chat-turn-budget";
+import { installCodeChatBudget } from "./code/chat-turn-budget";
 import { createCodeResourceContext } from "./code/permissions";
 import { codeSettings } from "./code/settings";
 import { codeBundleHash, codeSourceHash } from "./code/store";
@@ -131,10 +132,21 @@ const start = async (context = ctx()) => {
   return data;
 };
 
-// Historical calls predate worker reservations. Exercise their real quota admission
+const measured = (input: number, output: number, rate = 1) => ({
+  input,
+  output,
+  cost: estimateCost({ currency: "EUR", inputPerMillion: rate, outputPerMillion: rate }, { input, output }),
+});
+
+// Historical calls predate per-attempt attribution. Exercise their real quota admission
 // and settlement, then attach the attribution that was already stored before upgrade.
 const beginLegacyCodeCall = async (profile: Parameters<typeof beginAiCall>[0], turnId: string, input: number, output: number) => {
-  const call = await beginAiCall(profile, { kind: "chat", task: "chat", subject: { type: "user", userId: owner } }, input, output);
+  const call = await beginAiCall(
+    profile,
+    { requestId: crypto.randomUUID(), kind: "chat", task: "chat", subject: { type: "user", userId: owner } },
+    input,
+    output,
+  );
   await sql`UPDATE ai.inference_calls SET turn_id=${turnId}::uuid,code_id=${codeId} WHERE id=${call.id}::uuid`;
   return call;
 };
@@ -763,7 +775,7 @@ suiteFor(
     });
     const charge = async (turnId: string, input = 10_000, output = 10_000) => {
       const call = await beginLegacyCodeCall(profile, turnId, input, output);
-      await finishAiCall(call.id, { input, output }, "ok");
+      await finishAiCall(call.id, measured(input, output), "ok");
     };
     for (let i = 0; i < 3; i++) {
       await start(ctx(`cheap-${i}`));
@@ -778,14 +790,12 @@ suiteFor(
     expect(usage?.attributed).toBe(3);
     const [run] = await sql<{ cost: string }[]>`SELECT ai_reference_cost::text AS cost FROM code.runs WHERE id=${runId}::uuid`;
     expect(Number(run?.cost)).toBe(0);
-    // Exercise the bridge reservation and the compiled generation capability as separate seams.
-    // The attempt allowance stays intact; only the actual 0.06 daily cost reduces its headroom.
-    const claims = { runId, codeId, generation: 0 };
-    const reserved = await sql.begin((db) => reserveCodeAiBudget(claims, 1, 1, db, { code: 1, owner: 1, timeZone: "UTC" }));
-    expect(reserved.ok).toBeTrue();
-    if (!reserved.ok) throw new Error(reserved.code);
-    expect(Number(reserved.reserved)).toBeCloseTo(0.94, 12);
-    spyOn(publicAi, "runAiStructured").mockResolvedValue({
+    // Chat and direct generation see the same settled history without holding the remaining balance.
+    const budget = await codeRunBudget({ runId, codeId, generation: 0 }, sql);
+    expect(Number(budget.prior?.code)).toBeCloseTo(0.06, 12);
+    expect(Number(budget.prior?.owner)).toBeCloseTo(0.06, 12);
+    expect(await runtime.exhaustedAutomationBudget(sql, budget)).toBeNull();
+    const network = spyOn(publicAi, "runAiStructured").mockResolvedValue({
       structuredMeta: { mode: "native", repaired: false, attempts: 1, usedResponseFormat: true },
       output: { text: "Available" },
       model: { id: "fixture" },
@@ -799,11 +809,12 @@ suiteFor(
       input: { task: "budget-regression", prompt: "Write a brief summary", input: {}, output: { type: "text", maxChars: 100 } },
       context: { ...ctx(), idempotencyKey: undefined },
     });
-    expect(generated).toMatchObject({ ok: true, data: { data: { output: "Available" } } });
-    await sql.begin((db) => settleCodeAiBudget(claims, 1, "0.01", db));
+    // A chat-send receipt alone does not grant a synchronous Code worker lease.
+    expect(generated).toMatchObject({ ok: false, error: { code: "code_ai_run_required" } });
+    expect(network).not.toHaveBeenCalled();
     // Spend the remaining owner allowance through an ordinary interactive call.
-    const final = await beginAiCall(profile, { kind: "chat", task: "chat", subject }, 5_000, 5_000);
-    await finishAiCall(final.id, { input: 5_000, output: 5_000 }, "ok");
+    const final = await beginAiCall(profile, { requestId: crypto.randomUUID(), kind: "chat", task: "chat", subject }, 5_000, 5_000);
+    await finishAiCall(final.id, measured(5000, 5000), "ok");
     expect(await invoke(chat.shortId, ctx("exhausted"))).toMatchObject({ ok: false, error: { code: "quota_exhausted" } });
     expect(await sql`SELECT * FROM ai.queued_messages WHERE origin->>'runId'=${runId}`).toHaveLength(3);
   });
@@ -819,7 +830,7 @@ suiteFor(
       maxOutputTokens: 1000,
     });
     const call = await beginLegacyCodeCall(profile, turn!.id, 200_000, 200_000);
-    await finishAiCall(call.id, { input: 200_000, output: 200_000 }, "ok");
+    await finishAiCall(call.id, measured(200_000, 200_000, 0.5), "ok");
     await sql`UPDATE ai.turns SET status='completed',completed_at=clock_timestamp() WHERE id=${turn!.id}::uuid`;
     spyOn(codeSettings, "get").mockImplementation(async (key) =>
       key === (scope === "code" ? "core.code.ai_daily_budget_usd" : "core.code.ai_owner_daily_budget_usd") ? 0.2 : 1,
@@ -835,7 +846,7 @@ suiteFor(
     expect(Number(run?.cost)).toBe(0);
   });
 
-  test("unknown legacy turn usage blocks another turn without adding a text-AI-only budget refusal", async () => {
+  test("unknown legacy usage stays visible but cannot consume a known budget", async () => {
     await setup();
     await start();
     const turn = await aiConversations.getLatestTurn({ conversationId: chat.id });
@@ -848,17 +859,13 @@ suiteFor(
     const call = await beginLegacyCodeCall(profile, turn!.id, 1, 1);
     await finishAiCall(call.id, undefined, "ok");
     await sql`UPDATE ai.turns SET status='completed',completed_at=clock_timestamp() WHERE id=${turn!.id}::uuid`;
-    expect(await invoke(chat.shortId, ctx("unknown"))).toMatchObject({ ok: false, error: { code: "code_ai_owner_daily_budget_limit" } });
-    // Normal owner quotas remain authoritative for text AI; Code does not add an unrelated unknown-usage ban.
-    const claims = { runId, codeId, generation: 0 };
-    expect(await sql.begin((db) => reserveCodeAiBudget(claims, 1, 1, db, { code: 1, owner: 1, timeZone: "UTC" }))).toEqual({
-      ok: true,
-      reserved: "1.000000000000",
-    });
-    await sql.begin((db) => settleCodeAiBudget(claims, 1, "0", db));
+    expect(await invoke(chat.shortId, ctx("unknown"))).toMatchObject({ ok: true });
+    const budget = await codeRunBudget({ runId, codeId, generation: 0 }, sql);
+    expect(await runtime.exhaustedAutomationBudget(sql, budget)).toBeNull();
+    expect(await readCodeAiDay(codeId, { timeZone: "UTC", code: 1 }, sql)).toMatchObject({ spent: null });
   });
 
-  test("a live legacy owner inference reservation counts until it settles to actual usage", async () => {
+  test("a live legacy owner inference only counts once it reports usage", async () => {
     await setup();
     await start();
     const turn = await aiConversations.getLatestTurn({ conversationId: chat.id });
@@ -876,15 +883,14 @@ suiteFor(
     const call = await beginLegacyCodeCall(profile, turn!.id, 200_000, 200_000);
     chat = await aiConversations.createConversation({ ownerUserId: owner });
     spyOn(codeSettings, "get").mockResolvedValue(0.2);
-    // The earlier turn's state no longer holds the owner; its live call still reserves.
     await sql`UPDATE ai.turns SET status='completed',completed_at=clock_timestamp() WHERE id=${turn!.id}::uuid`;
     try {
-      expect(await invoke(chat.shortId, ctx("reserved"))).toMatchObject({ ok: false, error: { code: "code_ai_owner_daily_budget_limit" } });
+      expect(await invoke(chat.shortId, ctx("pending"))).toMatchObject({ ok: true });
+      expect(await readCodeAiDay(codeId, { timeZone: "UTC", code: 0.2 }, sql)).toMatchObject({ spent: 0 });
     } finally {
-      await finishAiCall(call.id, { input: 10_000, output: 10_000 }, "ok");
+      await finishAiCall(call.id, measured(10_000, 10_000, 0.5), "ok");
     }
-    // Settlement retains the actual 0.01, releasing the other 0.19.
-    expect(await invoke(chat.shortId, ctx("settled"))).toMatchObject({ ok: true });
+    expect(await readCodeAiDay(codeId, { timeZone: "UTC", code: 0.2 }, sql)).toMatchObject({ spent: 0.01 });
   });
 
   test("existing text AI daily spend still refuses a new turn", async () => {
@@ -981,7 +987,7 @@ suiteFor(
         // This seam isolates owner tool approval; actual Core admission is covered by chat-turn-budget.integration.test.ts.
         beforeChatTurn: async ({ turnId, profile }) => {
           await sql.begin((db) =>
-            reserveCodeChatTurnBudget({ turnId, profile, codeId, ownerUserId: owner }, db, { code: 1, owner: 1, timeZone: "UTC" }),
+            installCodeChatBudget({ turnId, profile, codeId, ownerUserId: owner }, db, { code: 1, owner: 1, timeZone: "UTC" }),
           );
         },
         validateTurn: async () => ({
@@ -1026,7 +1032,7 @@ suiteFor(
     }
   }, 30_000);
 
-  test("send now promotes an automation once under its reserved bounded allowance", async () => {
+  test("send now promotes an automation once under its technical limits", async () => {
     await setup();
     const old = await aiConversations.submitChatTurn({
       conversationId: chat.id,
@@ -1054,17 +1060,15 @@ suiteFor(
     expect(jobs).toHaveLength(1);
     const turnId = jobs[0]!.turnId;
     const profile = aiModelFixture({ id: "fixture", pricing: { inputPerMillion: 1, outputPerMillion: 1 }, contextWindow: 128_000 });
-    const reserve = () =>
-      sql.begin((db) =>
-        reserveCodeChatTurnBudget({ turnId, profile, codeId, ownerUserId: owner }, db, { code: 1, owner: 1, timeZone: "UTC" }),
-      );
-    await reserve();
+    const install = () =>
+      sql.begin((db) => installCodeChatBudget({ turnId, profile, codeId, ownerUserId: owner }, db, { code: 1, owner: 1, timeZone: "UTC" }));
+    await install();
     const config = await aiConversations.getTurnRunConfig({ conversationId: chat.id, turnId });
     expect(config).toMatchObject({
       send: { id: sent.id },
       turnTrigger: { kind: "automation", id: codeId },
       writerOrigin: { kind: "automation", id: codeId },
-      inferenceBudget: { modelCalls: 12, inputTokens: 192_000, outputTokens: 12_000 },
+      inferenceBudget: { automation: { codeId }, modelCalls: 12, inputTokens: 192_000, outputTokens: 12_000 },
     });
     const claim = await aiConversations.claimTurn({
       conversationId: chat.id,
@@ -1078,14 +1082,17 @@ suiteFor(
     expect(claim).not.toBeNull();
     const inference = { userId: owner, conversationId: chat.id, turnId, kind: "chat" as const, task: "chat" };
     for (let attempt = 0; attempt < 12; attempt++) {
-      if (attempt === 6) await reserve(); // Recovery must not refill the already charged attempts.
-      const call = await beginAiCall(profile, inference, 1, 16);
-      await finishAiCall(call.id, { input: 1, output: 1 }, "ok");
+      if (attempt === 6) await install(); // Recovery must not refill the already charged attempts.
+      const call = await beginAiCall(profile, { requestId: crypto.randomUUID(), ...inference }, 1, 16);
+      await finishAiCall(call.id, measured(1, 1), "ok");
     }
-    await expect(beginAiCall(profile, inference, 1, 16)).rejects.toMatchObject({ code: "automation_turn_limit", reason: "model_calls" });
-    await reserve(); // Recovery reuses the reservation, without another turn or receipt.
+    await expect(beginAiCall(profile, { requestId: crypto.randomUUID(), ...inference }, 1, 16)).rejects.toMatchObject({
+      code: "automation_turn_limit",
+      reason: "model_calls",
+    });
+    await install(); // Recovery reuses the same budget, without another turn or receipt.
     expect(await aiConversations.getTurnRunConfig({ conversationId: chat.id, turnId })).toEqual(config);
-    expect(await sql`SELECT turn_id FROM code.chat_turn_budgets WHERE turn_id=${turnId}::uuid`).toHaveLength(1);
+    expect(await sql`SELECT turn_id FROM code.chat_turn_budgets WHERE turn_id=${turnId}::uuid`).toHaveLength(0);
     expect(await invoke()).toMatchObject({ ok: true, data: { data: { id: sent.id } } });
     await requestQueuedMessageSendNow(chat.id, sent.id);
     await drainQueuedMessages(push, chat.id, validateQueuedChatStart);
@@ -1095,7 +1102,7 @@ suiteFor(
       content: [{ type: "text", text: "Unfinished" }],
     });
   });
-  test("a durable queue interrupt resumes Code through admission with its original scope and reservation", async () => {
+  test("a durable queue interrupt resumes Code through admission with its original scope and technical limits", async () => {
     await setup();
     const hashes = { source: codeSourceHash({}, "code.ts"), sdk: "c".repeat(64), bundle: codeBundleHash("fixture") };
     const manifest = {
@@ -1131,7 +1138,9 @@ suiteFor(
     await sql`UPDATE ai.conversations SET allowed_tools=ARRAY['client_probe','budget_probe'],loaded_tools=ARRAY['client_probe','budget_probe','excluded_operation'] WHERE id=${chat.id}::uuid`;
     const allowed = mock(async (args: { round: number }) => {
       if (args.round === 11)
-        await expect(beginAiCall(profile, { ...target, userId: owner, kind: "chat", task: "chat" }, 1, 16)).rejects.toMatchObject({
+        await expect(
+          beginAiCall(profile, { requestId: crypto.randomUUID(), ...target, userId: owner, kind: "chat", task: "chat" }, 1, 16),
+        ).rejects.toMatchObject({
           code: "automation_turn_limit",
           reason: "model_calls",
         });
@@ -1240,46 +1249,47 @@ suiteFor(
       if (!claim) throw new Error("Expected C8 worker claim");
       await executor.run({ ...target, claim, signal: new AbortController().signal });
     };
-    const reservation = () => sql`SELECT * FROM code.chat_turn_budgets WHERE turn_id=${turn.id}::uuid`;
+    const legacyHolds = () => sql`SELECT * FROM code.chat_turn_budgets WHERE turn_id=${turn.id}::uuid`;
     const usage = () => sql<{ calls: number; input: number; output: number }[]>`SELECT count(*)::int AS calls,
       COALESCE(sum(input),0)::int AS input,COALESCE(sum(output),0)::int AS output FROM ai.inference_calls WHERE turn_id=${turn.id}::uuid`;
     try {
       await run("queue");
       expect((await aiConversations.getTurn(target))?.status).toBe("waiting_for_action");
       expect(admissions).toBe(1);
-      const reserved = await reservation();
-      expect(reserved).toHaveLength(1);
-      expect(Number(reserved[0]!.reserved)).toBeGreaterThan(0);
+      expect(await legacyHolds()).toHaveLength(0);
       const originalConfig = await aiConversations.getTurnRunConfig(target);
       expect(originalConfig).toMatchObject({
         turnTrigger: { kind: "automation", id: codeId },
         writerOrigin: { kind: "automation", id: codeId },
-        inferenceBudget: { modelCalls: 12, inputTokens: 192_000, outputTokens: 12_000 },
+        inferenceBudget: { automation: { codeId }, modelCalls: 12, inputTokens: 192_000, outputTokens: 12_000 },
       });
       expect((await usage())[0]).toEqual({ calls: 1, input: 5, output: 3 });
-      // An uncertain client receipt withdraws Send now and keeps this reserved turn alive.
+      // An uncertain client receipt withdraws Send now and keeps this turn alive.
       const urgent = await invoke(chat.shortId, { ...personContext(), idempotencyKey: "c8-urgent" }, "Urgent");
       if (!urgent.ok) throw new Error(urgent.error.message);
       const urgentId = dataSchema.parse(urgent.data.data).id;
       await requestQueuedMessageSendNow(chat.id, urgentId);
-      await aiConversations.resolvePendingTurnAction({
+      const pending = (await aiConversations.listPendingActionRecords(target)).find((action) => action.name === "client_probe");
+      if (!pending) throw new Error("Missing client action for the interrupted turn");
+      const resolved = await aiConversations.resolvePendingTurnAction({
         ...target,
-        callId: "c8-client",
+        callId: pending.callId,
         signedInSession: false,
-        event: { type: "tool_result", callId: "c8-client", result: { code: "ACTION_OUTCOME_UNKNOWN" } },
+        event: { type: "tool_result", callId: pending.callId, result: { code: "ACTION_OUTCOME_UNKNOWN" } },
       });
+      expect(resolved?.callId).toBe(pending.callId);
       await reconcileQueuedInterruptions(chat.id);
       expect((await usage())[0]?.calls).toBe(1);
-      expect(await reservation()).toEqual(reserved);
+      expect(await legacyHolds()).toHaveLength(0);
       await run("waiting");
       expect(admissions).toBe(2); // Real Core admission ran again under the new worker claim.
       expect(excluded).not.toHaveBeenCalled();
       const messages = await aiConversations.listTurnMessages({ conversationId: chat.id, loopId: turn.id });
-      const refused = messages.find(({ message }) => message.role === "tool_result" && message.callId === "c8-excluded")?.message;
+      const refused = messages.find(({ message }) => message.role === "tool_result" && message.name === "excluded_operation")?.message;
       expect(refused).toMatchObject({ role: "tool_result", isError: true });
       expect(JSON.stringify(refused)).toMatch(/not (found|available)|unknown tool/i);
-      expect(messages.filter(({ message }) => message.role === "tool_result" && message.callId === "c8-client")).toHaveLength(1);
-      expect(await reservation()).toEqual(reserved);
+      expect(messages.filter(({ message }) => message.role === "tool_result" && message.callId === pending.callId)).toHaveLength(1);
+      expect(await legacyHolds()).toHaveLength(0);
       expect(await aiConversations.getTurnRunConfig(target)).toMatchObject({
         sourceRestricted: true,
         inferenceBudget: originalConfig?.kind === "chat" ? originalConfig.inferenceBudget : undefined,

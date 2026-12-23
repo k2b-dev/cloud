@@ -2,7 +2,8 @@ import { afterAll, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { browserName, launchBrowser, settled } from "../test/browser";
+import type { Locator } from "playwright";
+import { browserName, hoverInPlace, launchBrowser, settled } from "../test/browser";
 
 const kit = resolve(import.meta.dir, "../skills/k2b-ui/mockup");
 const assets = Bun.serve({
@@ -15,10 +16,11 @@ const assets = Bun.serve({
   },
 });
 afterAll(() => assets.stop(true));
-// the starter loads the faces of the published version it pins; here it runs on this checkout's sheets and preset
-const starter = readFileSync(join(kit, "starter.html"), "utf8")
-  .replaceAll("https://cdn.jsdelivr.net/npm/@k2b/ui@0.67.0/dist/", assets.url.href)
-  .replace(`${assets.url.href}plex.css`, `${assets.url.href}onest.css`);
+// the starter loads the sheets of the published version it pins; here it runs on this checkout's sheets
+const starter = readFileSync(join(kit, "starter.html"), "utf8").replaceAll(
+  "https://cdn.jsdelivr.net/npm/@k2b/ui@0.71.0/dist/",
+  assets.url.href,
+);
 const root = mkdtempSync(join(tmpdir(), "k2-shoot-"));
 
 const shoot = async (name: string, addition = "", states = "default", widths = "390,1440") => {
@@ -62,6 +64,61 @@ test("shoot rejects an unsupported browser with its usage", async () => {
 
 const longWord = "Wartungsprotokollnummernverzeichnisübersichtsdokumentationsablage";
 
+test("the starter matches Button colours in the record head and on the phone", async () => {
+  const browser = await launchBrowser();
+  try {
+    const page = await browser.newPage();
+    await page.setContent(starter);
+    await page.evaluate(() => {
+      const button = document.createElement("button");
+      button.id = "reference";
+      button.className = "k2-btn";
+      button.textContent = "Reference";
+      button.style.cssText = "position:fixed;top:50%;left:10px;z-index:10";
+      document.body.append(button);
+    });
+    const reference = page.locator("#reference");
+    const paint = async (button: Locator) => {
+      await settled(page);
+      return button.evaluate((el) => {
+        const style = getComputedStyle(el);
+        return [style.color, style.backgroundColor, style.borderTopColor];
+      });
+    };
+    for (const [width, state, selector, variant] of [
+      [1440, "", ".ohead .btn.primary", "primary"],
+      [390, "", ".fab.list-only", "primary"],
+      [390, "failed", ".state.failed .btn", "secondary"],
+    ] as const) {
+      await page.setViewportSize({ width, height: 900 });
+      const action = page.locator(selector);
+      await reference.evaluate(
+        (button, { state, variant }) => {
+          document.body.dataset.state = state;
+          button.dataset.variant = variant;
+        },
+        { state, variant },
+      );
+      await action.waitFor();
+      for (const theme of ["light", "dark"]) {
+        await page.evaluate((theme) => {
+          document.body.dataset.theme = theme;
+        }, theme);
+        await page.mouse.move(0, 0);
+        const resting = await paint(reference);
+        expect(await paint(action)).toEqual(resting);
+        await hoverInPlace(reference);
+        const hovered = await paint(reference);
+        expect(hovered).not.toEqual(resting);
+        await hoverInPlace(action);
+        expect(await paint(action)).toEqual(hovered);
+      }
+    }
+  } finally {
+    await browser.close();
+  }
+}, 30_000);
+
 test("the starter wraps a word wider than its line inside titles and table names", async () => {
   const browser = await launchBrowser();
   try {
@@ -79,8 +136,8 @@ test("the starter wraps a word wider than its line inside titles and table names
               contentType: "text/html",
               body: starter
                 .replaceAll(assets.url.href, "/dist/")
-                .replaceAll("Heizung im Lager 3 fällt nachts aus", longWord)
-                .replaceAll(">Dichtung<", `>${longWord}<`),
+                .replaceAll("Warehouse 3 heating fails at night", longWord)
+                .replaceAll(">Seal<", `>${longWord}<`),
             });
       });
       await page.goto(`http://mockup.test/${hash}`);

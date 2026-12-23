@@ -84,7 +84,7 @@ function fixtures(permission: PermissionLevel, defaultPresentationMode: Presenta
   track(spyOn(notebooksService.notebook, "getByShortId")).mockResolvedValue(currentNotebook);
   track(spyOn(notebooksService.notebook, "get")).mockResolvedValue(currentNotebook);
   track(spyOn(server, "getEffectivePermissions")).mockResolvedValue([permission, permission]);
-  track(spyOn(notebooksService.notebook.access, "memberPermission")).mockResolvedValue(permission);
+  const memberPermission = track(spyOn(notebooksService.notebook.access, "memberPermission")).mockResolvedValue(permission);
   track(spyOn(notebooksService.note.outgoingLinks, "list")).mockResolvedValue([]);
   track(spyOn(notebooksService.workspaceEvents, "latestCursor")).mockResolvedValue("1-0");
   for (const spy of mockNoteTree([{ ...currentNote, children: [] }])) track(spy);
@@ -107,7 +107,7 @@ function fixtures(permission: PermissionLevel, defaultPresentationMode: Presenta
   });
   const graph = track(spyOn(notebooksService.notebook, "graphView")).mockResolvedValue({ nodes: [], edges: [] });
   const versions = track(spyOn(notebooksService.note.versions, "list"));
-  return { backlinks, comments, graph, versions };
+  return { backlinks, comments, graph, versions, memberPermission };
 }
 
 async function requestPageData(
@@ -142,13 +142,39 @@ async function load(mode?: string, path?: string) {
 }
 
 describe("notebook page presentation authorization", () => {
-  test("the panel shows who has access only to people with access of their own", async () => {
-    fixtures("write");
-    expect((await load("write")).accessVisible).toBe(true);
-    // Write through a public grant alone: the page opens, the access list stays hidden.
-    track(spyOn(notebooksService.notebook.access, "memberPermission")).mockResolvedValue("none");
-    expect((await load("write")).accessVisible).toBe(false);
+  test("note details load neither an access list nor general comments", async () => {
+    const calls = fixtures("write");
+    const data = await load("write");
+    expect(data).not.toHaveProperty("initialCommentsPage");
+    expect(data).not.toHaveProperty("accessVisible");
+    expect(calls.comments).not.toHaveBeenCalled();
+    expect(calls.memberPermission).not.toHaveBeenCalled();
   });
+  for (const [mode, book] of [
+    ["book", true],
+    ["graph&from=book", true],
+    ["write", false],
+    ["graph&from=write", false],
+  ] as const) {
+    test(`${mode} only loads the navigation that the reader sees`, async () => {
+      fixtures("write");
+      const data = await load(`${mode}&view=favorites`);
+      const sidebar = notebooksService.note.sidebar;
+      expect(sidebar.book).toHaveBeenCalledTimes(book ? 1 : 0);
+      for (const request of [
+        sidebar.tree,
+        sidebar.list,
+        notebooksService.attachment.count,
+        notebooksService.pageTemplate.list,
+        notebooksService.note.favorites.listIds,
+      ])
+        expect(request).toHaveBeenCalledTimes(book ? 0 : 1);
+      expect(data.ctx.tags).toEqual([{ tag: "team", count: 1 }]);
+      const navigation = book ? data.bookNavigation : data.ctx.sidebarTree;
+      expect(navigation.levels[0]?.items[0]?.id).toBe(note.shortId);
+    });
+  }
+
   test("the initial context reads the personal full-width cookie", async () => {
     fixtures("write");
     for (const preferences of [{}, { fullWidth: true }]) {
@@ -248,7 +274,7 @@ describe("notebook page presentation authorization", () => {
       expect(data.selectedNote?.contentMd).toBeNull();
       expect(data.bookHtml).toContain("<strong>handbook</strong>");
       expect(data.ctx.tags).toEqual([{ tag: "team", count: 1 }]);
-      expect(data.initialCommentsPage).toBeNull();
+      expect(data).not.toHaveProperty("initialCommentsPage");
       expect(calls.backlinks).not.toHaveBeenCalled();
       expect(calls.comments).not.toHaveBeenCalled();
       expect(calls.graph).not.toHaveBeenCalled();
@@ -261,11 +287,11 @@ describe("notebook page presentation authorization", () => {
       test(`${permission} honors the ${mode} notebook default`, async () => {
         fixtures(permission, mode);
         const data = await load();
-        expect(data.presentationMode).toBe(mode);
-        expect(data.isBookMode).toBe(mode === "book");
+        expect(data.presentationMode).toBe(mode === "write" ? "write" : "book");
+        expect(data.isBookMode).toBe(mode !== "write");
         expect(data.readonlyMode).toBe(mode !== "write");
-        expect(data.showDetailPanel).toBe(mode !== "book");
-        expect(data.selectedRouteState !== null).toBe(mode !== "book");
+        expect(data.showDetailPanel).toBe(mode === "write");
+        expect(data.selectedRouteState !== null).toBe(mode === "write");
       });
     }
   }
@@ -348,7 +374,7 @@ for (const [permission, query, shell, from] of [
     expect(data.backlinks).toEqual([]);
     expect(data.tocItems).toEqual([]);
     expect(data.namedBlocks).toEqual([]);
-    expect(data.initialCommentsPage).toBeNull();
+    expect(data).not.toHaveProperty("initialCommentsPage");
     expect(data.showDetailPanel).toBe(false);
     expect(data.graph).toEqual({ nodes: [], edges: [] });
     expect(calls.graph).toHaveBeenCalledTimes(1);

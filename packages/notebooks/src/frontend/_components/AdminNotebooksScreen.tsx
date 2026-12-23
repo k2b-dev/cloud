@@ -1,12 +1,32 @@
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
-import { navigateTo } from "@k2b/ssr/nav";
+import { swapPage } from "@k2b/ssr/nav";
 import { type DateContext, dates } from "@k2b/stdlib";
 import { isComposingKey } from "@k2b/stdlib/browser";
+import { query } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import type { NavProps, Person } from "@k2b/ui/v2";
-import { Avatar, Bar, Button, Canvas, Icon, Input, Mark, Menu, Pane, Tabs, Text, useToast } from "@k2b/ui/v2";
-import { For, onCleanup, Show } from "solid-js";
-import { describeNoteActivity } from "../activity-messages";
+import {
+  Avatar,
+  Bar,
+  Button,
+  Canvas,
+  Digest,
+  Failed,
+  Icon,
+  Input,
+  Mark,
+  Menu,
+  Pane,
+  Row,
+  Section,
+  Tabs,
+  Text,
+  useToast,
+  VirtualTableBody,
+} from "@k2b/ui/v2";
+import { createMemo, createSignal, For, onCleanup, Show } from "solid-js";
+import { apiClient } from "../../api/client";
+import { describeNoteActivityEntry } from "../activity-messages";
 import { notebooksAdminMessages } from "../admin-messages";
 import { openNotebooksAppSettings } from "./AdminNotebooksAppSettings";
 import { deleteNotebook, openPermissionDialog } from "./admin-notebook-actions";
@@ -21,7 +41,6 @@ export type AdminNotebookPrincipal = {
 
 export type AdminNotebookRow = {
   id: string;
-  shortId: string;
   name: string;
   icon: string | null;
   permissionCount: number;
@@ -72,10 +91,7 @@ export type AdminNotebooksScreenProps = {
   nav: NavProps;
   /** The Notebooks colour: the notebooks belong to Notebooks, so their signs carry it. */
   color?: string;
-  rows: AdminNotebookRow[];
-  total: number;
-  page: number;
-  pages: number;
+  initial: { page: number; total: number; items: AdminNotebookRow[]; hasMore: boolean };
   search: string;
   /** The view of the list (`?view=`); all notebooks without one. */
   view?: AdminNotebooksView;
@@ -150,17 +166,60 @@ export default function AdminNotebooksScreen(props: AdminNotebooksScreenProps) {
     ({ user: t().kindUser, group: t().kindGroup, service_account: t().kindAccount, authenticated: t().kindGroup })[kind];
   const permissionWord = (permission: string) =>
     permission === "admin" ? t().permissionAdmin : permission === "write" ? t().permissionWrite : t().permissionRead;
-  const listHref = () => pageHref(props.view, props.search, props.page);
+  const listHref = () => pageHref(props.view, props.search, props.initial.page);
   // an access list still loading when the page goes opens no dialog over another page
   const leaving = new AbortController();
   onCleanup(() => leaving.abort());
+  // Detail URLs start on their own page. While this island lives, its filters stay fixed.
+  const [denied, setDenied] = createSignal(false);
+  const read = async (page: number, signal: AbortSignal) => {
+    const response = await apiClient.admin.activity.$get(
+      {
+        query: { page: String(page), search: props.search || undefined, view: props.view },
+      },
+      { init: { signal } },
+    );
+    if (!signal.aborted && [401, 403].includes(response.status)) setDenied(true);
+    if (!response.ok) throw new Error(t().moreFailed);
+    const result = await response.json();
+    if (result.page !== page) throw new Error(t().moreFailed);
+    return result;
+  };
+  const pages = query.createInfinite<string, typeof props.initial, number>({
+    source: listHref,
+    initial: { source: listHref(), pages: [props.initial] },
+    getNextCursor: (last) => (last.hasMore ? last.page + 1 : null),
+    loadPage: (_, { cursor, abortSignal }) => read(cursor ?? props.initial.page, abortSignal),
+  });
+  const [before, setBefore] = createSignal<(typeof props.initial)[]>([]);
+  const start = () => before()[0]?.page ?? props.initial.page;
+  const paging = {
+    ...pages,
+    hasPrevious: () => start() > 1,
+    loadPrevious: async () => {
+      const earlier = await read(start() - 1, leaving.signal);
+      setBefore((current) => [earlier, ...current]);
+    },
+  };
+  const rows = createMemo(() => {
+    const seen = new Set<string>();
+    const rows = [];
+    for (const page of [...before(), ...pages.pages()]) {
+      for (const row of page.items) {
+        if (seen.has(row.id)) continue;
+        seen.add(row.id);
+        rows.push({ ...row, page: page.page });
+      }
+    }
+    return rows;
+  });
   const editAccess = (notebook: { shortId: string; name: string }) =>
     openPermissionDialog({ notebookId: notebook.shortId, notebookName: notebook.name }, locale(), leaving.signal).catch(() => {
       // a failure says so in fixed words; a load the leaving page cut short says nothing
       if (leaving.signal.aborted) return;
       toast(t().loadPermissionsFailed, { status: "bad" });
     });
-  return (
+  const content = () => (
     <AdminWorkspace
       nav={props.nav}
       head={
@@ -199,7 +258,7 @@ export default function AdminNotebooksScreen(props: AdminNotebooksScreenProps) {
                 onKeyDown={(event) => {
                   if (event.key !== "Enter" || isComposingKey(event)) return;
                   event.preventDefault();
-                  navigateTo(pageHref(props.view, (event.currentTarget as HTMLInputElement).value.trim(), 1));
+                  void swapPage(pageHref(props.view, (event.currentTarget as HTMLInputElement).value.trim(), 1));
                 }}
               />
               {/* k2b-ui gap: Setting – the app's settings open in the v1 panel dialog until v2 has Setting (#4223) */}
@@ -219,7 +278,7 @@ export default function AdminNotebooksScreen(props: AdminNotebooksScreenProps) {
           <Canvas label={t().notebookRecords} height="fill">
             <div class="nb-admin" style={{ "--nb-c": props.color ?? "var(--k2-app)" }}>
               <Show
-                when={props.rows.length > 0}
+                when={rows().length > 0}
                 fallback={
                   <div class="nb-ad-empty">
                     <Mark
@@ -251,46 +310,55 @@ export default function AdminNotebooksScreen(props: AdminNotebooksScreenProps) {
                   </div>
                 }
               >
-                <div class="nb-ad-tbl" role="table" aria-label={t().notebookRecords}>
-                  <div class="nb-ad-th" role="row">
-                    <span role="columnheader">{t().notebook}</span>
-                    <span role="columnheader">{t().access}</span>
-                    <span role="columnheader" class="nb-ad-num">
-                      {t().notes}
-                    </span>
-                    <span role="columnheader" class="nb-ad-num">
-                      {t().changes30}
-                    </span>
-                    <span role="columnheader">{t().lastChange}</span>
-                  </div>
-                  <For each={props.rows}>
-                    {(row) => (
-                      <div class="nb-ad-row" role="row" classList={{ "nb-ad-sel": row.shortId === props.detail?.shortId }}>
-                        <span role="cell" class="nb-ad-name">
+                <table class="nb-ad-tbl" aria-rowcount={props.initial.total + 1} aria-label={t().notebookRecords}>
+                  <thead>
+                    <tr class="nb-ad-th">
+                      <th scope="col">{t().notebook}</th>
+                      <th scope="col">{t().access}</th>
+                      <th scope="col" class="nb-ad-num">
+                        {t().notes}
+                      </th>
+                      <th scope="col" class="nb-ad-num">
+                        {t().changes30}
+                      </th>
+                      <th scope="col">{t().lastChange}</th>
+                    </tr>
+                  </thead>
+                  <VirtualTableBody
+                    items={rows()}
+                    columns={5}
+                    estimate={() => 44}
+                    rowKey={(row) => row.id}
+                    paging={paging}
+                    restoreKey={listHref()}
+                    initialKey={props.detail?.shortId}
+                    row={(row) => (
+                      <tr class="nb-ad-row" classList={{ "nb-ad-sel": row().id === props.detail?.shortId }}>
+                        <td class="nb-ad-name">
                           <span class="nb-ad-mark" aria-hidden="true">
-                            <Icon name={notebookSign(row.icon)} />
+                            <Icon name={notebookSign(row().icon)} />
                           </span>
                           {/* the name opens the notebook; its press area is the whole row */}
                           <a
                             class="nb-ad-open"
-                            href={pageHref(props.view, props.search, props.page, row.shortId)}
-                            aria-current={row.shortId === props.detail?.shortId ? "true" : undefined}
+                            href={pageHref(props.view, props.search, row().page, row().id)}
+                            aria-current={row().id === props.detail?.shortId ? "true" : undefined}
                           >
-                            {row.name}
+                            {row().name}
                           </a>
                           {/* the phone's second line: notes, who has access, the last change */}
                           <span class="nb-ad-pmeta">
-                            {row.permissionCount === 0 ? (
+                            {row().permissionCount === 0 ? (
                               <span class="nb-ad-bad">{t().nobodyHasAccess}</span>
                             ) : (
-                              `${t().noteCount({ count: row.noteCount })} · ${t().withAccess({ count: row.permissionCount })}`
+                              `${t().noteCount({ count: row().noteCount })} · ${t().withAccess({ count: row().permissionCount })}`
                             )}
                             {" · "}
-                            {lastChange(row.lastActivityAt)}
+                            {lastChange(row().lastActivityAt)}
                           </span>
-                        </span>
-                        <span role="cell" class="nb-ad-access">
-                          {row.permissionCount === 0 ? (
+                        </td>
+                        <td class="nb-ad-access">
+                          {row().permissionCount === 0 ? (
                             <span class="nb-ad-nobody">
                               <span class="nb-ad-dot" aria-hidden="true" />
                               {t().nobody}
@@ -298,38 +366,24 @@ export default function AdminNotebooksScreen(props: AdminNotebooksScreenProps) {
                           ) : (
                             <>
                               {/* the mockup's stack: the first faces the server sends, overlapping, and one "+n" after them for the rest */}
-                              <span class="nb-ad-stack" role="img" aria-label={t().withAccess({ count: row.permissionCount })}>
-                                <For each={row.access}>{(principal) => <Avatar {...face(principal)} decorative />}</For>
+                              <span class="nb-ad-stack" role="img" aria-label={t().withAccess({ count: row().permissionCount })}>
+                                <For each={row().access}>{(principal) => <Avatar {...face(principal)} decorative />}</For>
                               </span>
-                              <Show when={row.permissionCount > row.access.length}>
-                                <span class="nb-ad-more">{`+${count(row.permissionCount - row.access.length)}`}</span>
+                              <Show when={row().permissionCount > row().access.length}>
+                                <span class="nb-ad-more">{`+${count(row().permissionCount - row().access.length)}`}</span>
                               </Show>
                             </>
                           )}
-                        </span>
-                        <span role="cell" class="nb-ad-num">
-                          {count(row.noteCount)}
-                        </span>
-                        <span role="cell" class="nb-ad-num">
-                          {count(row.changes)}
-                        </span>
-                        <span role="cell" class="nb-ad-when">
-                          {lastChange(row.lastActivityAt)}
-                        </span>
-                      </div>
+                        </td>
+                        <td class="nb-ad-num">{count(row().noteCount)}</td>
+                        <td class="nb-ad-num">{count(row().changes)}</td>
+                        <td class="nb-ad-when">{lastChange(row().lastActivityAt)}</td>
+                      </tr>
                     )}
-                  </For>
-                </div>
-                <Show when={props.pages > 1}>
-                  <div class="nb-ad-pager">
-                    <span>{t().pageOf({ page: props.page, pages: props.pages })}</span>
-                    <Button icon="chevron-left" href={pageHref(props.view, props.search, props.page - 1)} disabled={props.page <= 1}>
-                      {t().previous}
-                    </Button>
-                    <Button href={pageHref(props.view, props.search, props.page + 1)} disabled={props.page >= props.pages} forward>
-                      {t().next}
-                    </Button>
-                  </div>
+                  />
+                </table>
+                <Show when={pages.error()}>
+                  <Failed text={t().moreFailed} onRetry={() => void pages.loadMore()} />
                 </Show>
               </Show>
             </div>
@@ -445,30 +499,37 @@ export default function AdminNotebooksScreen(props: AdminNotebooksScreenProps) {
                         </ul>
                       </Show>
                     </section>
-                    <section class="nb-ad-sec" aria-labelledby="nb-ad-history">
-                      <h3 id="nb-ad-history">{t().history}</h3>
-                      <Show
-                        when={detail().history.length > 0}
-                        fallback={<p class="nb-ad-quiet">{detail().historyVisible ? t().noHistory : t().historyMembersOnly}</p>}
-                      >
-                        <ol class="nb-ad-tl">
-                          <For each={detail().history}>
-                            {(entry) => (
-                              <li class="nb-ad-tli">
-                                <Avatar {...face(entry.actor)} decorative />
-                                <div>
-                                  <p>
-                                    <b>{face(entry.actor).name}</b> {describeNoteActivity(entry.action, { self: false, locale: locale() })}
-                                  </p>
-                                  <small>{entry.noteTitle ? `${entry.noteTitle} · ${when(entry.at)}` : when(entry.at)}</small>
-                                </div>
-                              </li>
-                            )}
-                          </For>
-                        </ol>
-                      </Show>
-                    </section>
                   </div>
+                  <Section level={3} title={t().history}>
+                    <Show
+                      when={detail().history.length > 0}
+                      fallback={<Row lines={[detail().historyVisible ? t().noHistory : t().historyMembersOnly]} />}
+                    >
+                      <Digest
+                        timeline
+                        label={t().history}
+                        activity={detail().history.map((entry) => {
+                          const person = face(entry.actor);
+                          return {
+                            id: entry.id,
+                            person,
+                            actor: person.name,
+                            text: (
+                              <>
+                                {describeNoteActivityEntry(entry.action, locale())}
+                                <Show when={entry.noteTitle}>
+                                  {" "}
+                                  · <strong>{entry.noteTitle}</strong>
+                                </Show>
+                              </>
+                            ),
+                            at: entry.at,
+                            time: when(entry.at),
+                          };
+                        })}
+                      />
+                    </Show>
+                  </Section>
                 </div>
               </Canvas>
             </Pane>
@@ -476,5 +537,19 @@ export default function AdminNotebooksScreen(props: AdminNotebooksScreenProps) {
         </Show>
       </Pane.Split>
     </AdminWorkspace>
+  );
+  return (
+    <Show
+      when={!denied()}
+      fallback={
+        <AdminWorkspace nav={props.nav}>
+          <Pane label={t().notebooks}>
+            <Failed text={t().accessLost} onRetry={() => void swapPage(location.href)} />
+          </Pane>
+        </AdminWorkspace>
+      }
+    >
+      {content()}
+    </Show>
   );
 }

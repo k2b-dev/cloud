@@ -182,37 +182,54 @@ export const count = async (params: { notebookId: string }): Promise<number> => 
   return row?.count ?? 0;
 };
 
-/**
- * Paginated + filterable list — drives the overview page. Search is a
- * case-insensitive substring match against `filename` (KISS — mime_type
- * is internal noise that wouldn't help users find a file by name).
- */
+export type AttachmentFilter = "image" | "pdf" | "sheet";
+export type ListedAttachment = Attachment & { source: { id: string; title: string } | null };
+
+/** A file may occur in several notes. Show one matching source, newest first, without multiplying files or counts. */
 export const searchPaginated = async (params: {
   notebookId: string;
   search?: string;
+  type?: AttachmentFilter;
   pagination: { limit: number; offset: number };
-}): Promise<{ items: Attachment[]; total: number }> => {
+}): Promise<{ items: ListedAttachment[]; total: number }> => {
   const q = params.search?.trim().toLowerCase();
-  const pattern = q && q.length > 0 ? `%${escapeLikePattern(q)}%` : null;
+  const pattern = q ? `%${escapeLikePattern(q)}%` : null;
+  const references = sql`FROM notebooks.note_attachments ref
+    JOIN notebooks.notes n ON n.id = ref.note_id AND n.notebook_id = ref.notebook_id
+    WHERE ref.attachment_id = a.id AND ref.notebook_id = a.notebook_id`;
+  const matches = sql`WHERE a.notebook_id = ${params.notebookId}
+    ${
+      params.type === "image"
+        ? sql`AND a.kind = 'image'`
+        : params.type === "pdf"
+          ? sql`AND (a.mime_type = 'application/pdf' OR lower(a.filename) LIKE '%.pdf')`
+          : params.type === "sheet"
+            ? sql`AND lower(a.filename) ~ '[.](csv|tsv|xls|xlsx|ods)$'`
+            : sql``
+    }
+    ${pattern ? sql`AND (lower(a.filename) LIKE ${pattern} OR EXISTS (SELECT 1 ${references} AND lower(n.title) LIKE ${pattern}))` : sql``}`;
 
-  const rows = await sql<DbRow[]>`
-    SELECT id, short_id, notebook_id, filename, mime_type, size_bytes, kind, created_by, created_at
-    FROM notebooks.attachments
-    WHERE notebook_id = ${params.notebookId}
-      AND (${pattern}::text IS NULL OR LOWER(filename) LIKE ${pattern})
-    ORDER BY created_at DESC, id DESC
-    LIMIT ${params.pagination.limit}
-    OFFSET ${params.pagination.offset}
+  const rows = await sql<(DbRow & { source_id: string | null; source_title: string | null })[]>`
+    WITH page AS MATERIALIZED (
+      SELECT a.id, a.short_id, a.notebook_id, a.filename, a.mime_type, a.size_bytes, a.kind, a.created_by, a.created_at
+      FROM notebooks.attachments a ${matches}
+      ORDER BY a.created_at DESC, a.id DESC
+      LIMIT ${params.pagination.limit} OFFSET ${params.pagination.offset}
+    )
+    SELECT a.*, source.short_id AS source_id, source.title AS source_title
+    FROM page a LEFT JOIN LATERAL (
+      SELECT n.short_id, n.title ${references}
+      ORDER BY ${pattern ? sql`(lower(n.title) LIKE ${pattern}) DESC,` : sql``} n.updated_at DESC, n.short_id LIMIT 1
+    ) source ON true
+    ORDER BY a.created_at DESC, a.id DESC
   `;
-
   const [countRow] = await sql<{ count: number }[]>`
-    SELECT COUNT(*)::int AS count
-    FROM notebooks.attachments
-    WHERE notebook_id = ${params.notebookId}
-      AND (${pattern}::text IS NULL OR LOWER(filename) LIKE ${pattern})
+    SELECT COUNT(*)::int AS count FROM notebooks.attachments a ${matches}
   `;
-
-  return { items: rows.map(mapRow), total: countRow?.count ?? 0 };
+  return {
+    items: rows.map((row) => ({ ...mapRow(row), source: row.source_id ? { id: row.source_id, title: row.source_title ?? "" } : null })),
+    total: countRow?.count ?? 0,
+  };
 };
 
 // =============================================================================

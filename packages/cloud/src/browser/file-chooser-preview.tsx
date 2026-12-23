@@ -1,4 +1,5 @@
-import { Button, createDelayedLoading, PdfViewer, Skeleton } from "@k2b/ui";
+import { Button, createDelayedLoading, Skeleton } from "@k2b/ui";
+import { Lightbox } from "@k2b/ui/v2";
 import { createMemo, createSignal, type JSX, Match, onCleanup, Show, Switch } from "solid-js";
 import type { FileProviderEntry } from "../contracts/file-provider";
 import type { fileChooserMessages } from "./file-chooser-messages";
@@ -148,9 +149,9 @@ function PreviewRead(props: {
     const value = file();
     return value && fits(props.kind, value) ? value : undefined;
   });
-  const imageUrl = createMemo(() => {
+  const previewUrl = createMemo(() => {
     const value = shown();
-    if (!value || props.kind !== "image") return undefined;
+    if (!value) return undefined;
     const url = URL.createObjectURL(value);
     onCleanup(() => URL.revokeObjectURL(url));
     return url;
@@ -180,17 +181,15 @@ function PreviewRead(props: {
           </Show>
         </div>
       </Match>
-      <Match when={props.kind === "pdf" && shown()}>
-        {(pdf) => (
-          <div class="cloud-file-preview__frame" data-state="pdf">
-            <PdfViewer title={props.entry.name} data={pdf()} fit="page" zoom={false} />
-          </div>
-        )}
-      </Match>
-      <Match when={imageUrl()}>
+      <Match when={previewUrl()}>
         {(url) => (
-          <div class="cloud-file-preview__frame" data-state="image">
-            <img class="cloud-file-preview__image" src={url()} alt={props.t().preview({ name: props.entry.name })} />
+          <div class="cloud-file-preview__frame" data-state={props.kind}>
+            <Lightbox
+              embedded
+              initialFit="page"
+              renderers={null}
+              items={[{ name: props.entry.name, file: { path: props.entry.name, mediaType: shown()?.type }, src: url() }]}
+            />
           </div>
         )}
       </Match>

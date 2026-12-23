@@ -205,8 +205,8 @@ context allows service workers and performs these steps:
    relaunch. `launch-warm` keeps the HTTP cache and worker. `launch-expired`
    removes only `pwa_session` and records the three response hops: `/pwa/`,
    `/pwa/_auth/session/launch?to=…`, and `/pwa/?pwa_launch=1`. `launch-timezone`
-   removes only the time zone cookie and expects two documents because of
-   TimezoneCookie's one reload. Warm, expired, and time zone launches are
+   sets the previous time zone to UTC. The browser uses Europe/Berlin, so the
+   page corrects the cookie and reloads once, giving two documents. Warm, expired, and time zone launches are
    round 2. Their content and mount times describe the final document.
 
 A second fresh context blocks service workers and repeats `launch-first`,
@@ -339,8 +339,8 @@ Static metrics use the served HTML and the production build files:
 Each load uses a fresh browser context, the administrator session, the
 `en-US` locale, light theme, blocked service workers, and the `Europe/Berlin` time zone with
 Cloud's time zone cookie already set, like a returning user. Without that
-cookie, the first visit reloads once to render times in the browser's zone,
-and the harness fails any load that navigates again. The static HTML fetch
+cookie, the first visit reloads once if the server used a different time zone.
+The harness fails any load that navigates again. The static HTML fetch
 sends the same `Accept-Language` and time zone cookie as the browsers:
 
 | Profile | Viewport | Chromium | WebKit |

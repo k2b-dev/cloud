@@ -1,4 +1,5 @@
 import { createSignal, Show } from "solid-js";
+import { LocaleProvider } from "../src/intl/locale";
 import {
   Bar,
   Button,
@@ -165,7 +166,9 @@ export function Fixture() {
                 <Select options={["Neubau", "Reparatur", "Montage"]} value="Neubau" />
               </Field>
               <Field name="due" label="Fällig am">
-                <DateInput value="15.12.2026" />
+                <LocaleProvider locale="de">
+                  <DateInput weekday value="15.12.2026" />
+                </LocaleProvider>
               </Field>
               <Probe />
             </Field.Row>
@@ -214,6 +217,9 @@ export function Fixture() {
             </Field>
             <Field name="accent" label="Akzentfarbe">
               <ColorInput value="#0f766e" swatches={["#0f766e", "#1d4ed8"]} />
+            </Field>
+            <Field name="fill" label="Füllfarbe" hint="Eine freie Fläche bleibt durchsichtig.">
+              <ColorInput compact none swatches={["#0f766e", "#1d4ed8"]} />
             </Field>
             <Field name="format" label="Format">
               <SegmentedControl

@@ -35,9 +35,14 @@ export type CodeUser = {
   kind: "user" | "guest";
   name: string;
 };
+/** A private page upload. Pass once to http.fetch during this request. */
+declare const __codePageUpload: unique symbol;
+export type CodePageUpload = { readonly [__codePageUpload]: true; readonly size: number };
 /** Request helpers for hosted routes. */
 export type CodeRequest = {
   raw: Request;
+  /** A binary POST has no text body. The file stays outside the runner. */
+  readonly upload?: CodePageUpload;
   /** Code-relative path decoded once per segment, as used to select middleware. */
   readonly path: string;
   readonly method: string;
@@ -192,6 +197,7 @@ export type KnownCodeErrorCode =
   | "code_http_secret_forbidden"
   | "code_http_secret_unavailable"
   | "code_http_timeout"
+  | "code_http_upload_redirect"
   | "code_import_elided"
   | "code_import_forbidden"
   | "code_input_limit"
@@ -358,6 +364,8 @@ export type CodeHttp = {
       method?: "GET" | "HEAD" | "POST" | "PUT" | "PATCH" | "DELETE" | "OPTIONS";
       headers?: Record<string, string>;
       body?: string;
+      /** Forward the current page upload with POST or PUT to an approved endpoint. No redirects. */
+      upload?: CodePageUpload;
     },
   ): Promise<CodeHttpResult>;
 };

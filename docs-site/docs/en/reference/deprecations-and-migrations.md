@@ -5,10 +5,16 @@ section: Reference
 order: 1250
 description: Find removed or superseded APIs and the supported migration path.
 tags: [deprecations, migrations, compatibility]
-updated: 2026-12-12
+updated: 2026-12-16
 ---
 
 # Deprecations and migrations
+
+## Resource operations require permission contexts
+
+The server no longer exports `PermissionSet`, `resolvePermissionSet` or
+`requirePermission`. [Adopt permission contexts](/en/docs/operations/permission-set-upgrade)
+before updating applications that use these exports.
 
 ## The new Grids replaces the old Grids
 
@@ -345,8 +351,8 @@ Cloud app sessions receive `403 BROWSER_SIGN_IN_REQUIRED` for those writes.
 An older browser sign-in receives `403 REAUTHENTICATE`.
 
 Automation that created personal API keys using an OAuth token or another API
-key must stop doing so. Create the key in **Security & devices → API keys**
-(`/me/security`) after signing in again in the browser, then provide it to the
+key must stop doing so. Create the key in **My account → API keys**
+(`/me/security?view=keys`) after signing in again in the browser, then provide it to the
 integration through its credential store. Resource and standalone
 service-account keys keep their existing rules.
 

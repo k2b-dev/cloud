@@ -1,3 +1,4 @@
+import { Link } from "@k2b/ssr/nav";
 import {
   batch,
   type ChildrenReturn,
@@ -24,7 +25,8 @@ import { useLocale } from "../intl/locale";
 import { useUiMessages } from "../intl/messages";
 import { type Fold, InBarStart, refold, watchFold } from "./bar-fold";
 import { BarFold } from "./bar-fold-context";
-import { ActionButton } from "./button";
+import { useTip } from "./behavior/tip";
+import { ActionButton, CopyButton } from "./button";
 import { RailContext } from "./columns-context";
 import { RowOpen } from "./content";
 import { Input, MarkCheck } from "./controls";
@@ -41,11 +43,13 @@ import { noMemo } from "./no-memo";
 import { useOverlayMessages } from "./overlay-messages";
 import { PaneFloatContext, type StatusSelection } from "./pane-float";
 import { type RecordPager, RecordPagerControls } from "./record-pager";
+import { keepEventFocus } from "./row-focus";
 import { safeProps } from "./safe-props";
 import { useStatusToolbar } from "./status-toolbar";
 import { useStepsMessages } from "./steps-messages";
 import type { Action, FourActions, OnNavigate, Person, Status, TwoActions } from "./types";
 import { wordsOf } from "./words";
+import { resolveWorkspaceMessages } from "./workspace-messages";
 
 // Layer 2: components made only of the primitives. They exist where a form must be the same everywhere.
 
@@ -258,7 +262,6 @@ export const countIn = (count: number | string, locale: string) => (typeof count
 const levelOf = (item: NavItem, within?: number) => within ?? (item.nested ? 2 : 1);
 
 const NavEnd = (props: { item: NavItem; hintId?: string }) => {
-  const t = useUiMessages();
   const locale = useLocale();
   const status = (): Status | undefined => (props.item.dot === "running" ? undefined : props.item.dot);
   return (
@@ -266,7 +269,7 @@ const NavEnd = (props: { item: NavItem; hintId?: string }) => {
       <span class="k2-ni-name">{props.item.label}</span>
       {/* one place for the dot or the running mark, so an entry without either renders as it did before */}
       <Show when={props.item.dot}>
-        <Show when={status()} fallback={<NavRunning label={t().running} />}>
+        <Show when={status()} fallback={<NavRunning label={resolveWorkspaceMessages(locale()).running} />}>
           {(dot) => <Dot status={dot() === "ok" ? "new" : dot()} />}
         </Show>
       </Show>
@@ -415,6 +418,42 @@ const NavFold = (props: { item: NavItem; items: readonly NavItem[]; level: numbe
 const groupMenu = (action: NavGroup["action"]) => (action?.items ? { label: action.label, items: action.items } : undefined);
 const groupDeed = (action: NavGroup["action"]) => (action && !action.items ? action : undefined);
 
+export type NavTitleProps = Pick<NavProps, "title" | "icon" | "actions" | "primary">;
+
+/** The same app name and commands for a sidebar that owns its own navigation tree. */
+export const NavTitle = (props: NavTitleProps) => (
+  <div class="k2-nav-title">
+    <Icon name={props.icon} />
+    {props.title}
+    <Show when={props.primary || props.actions?.length}>
+      <span
+        class="k2-nav-primary"
+        ref={(group) => {
+          // A fast response can clear busy before the first animation frame.
+          createEffect(() => {
+            const fetching = (action: Action) => action.icon === "refresh" && action.busy;
+            if (!(props.primary && fetching(props.primary)) && !props.actions?.some(fetching)) return;
+            if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+            for (const icon of group.querySelectorAll('[data-busy] > .k2-icon[data-name="refresh"]')) {
+              icon.toggleAttribute("data-turning", true);
+            }
+          });
+        }}
+        onAnimationIteration={(event) => {
+          const icon = event.target;
+          if (icon instanceof HTMLElement && !icon.closest("[data-busy]")) icon.removeAttribute("data-turning");
+        }}
+        on:animationcancel={(event) => {
+          if (event.target instanceof HTMLElement) event.target.removeAttribute("data-turning");
+        }}
+      >
+        <For each={props.actions ?? []}>{(action) => <ActionButton action={action} variant="ghost" iconOnly />}</For>
+        <Show when={props.primary}>{(primary) => <ActionButton action={primary()} variant="ghost" iconOnly />}</Show>
+      </span>
+    </Show>
+  </div>
+);
+
 /**
  * The sidebar of an app: its name, its search and main action, groups of round entries with counts, its own rows, and
  * entries at the foot.
@@ -427,16 +466,7 @@ export const Nav = (props: NavProps) => {
   if (release) onCleanup(release);
   return (
     <nav class="k2-nav" data-k2-part="Nav" data-primary={props.primary ? "" : undefined} aria-label={props.title}>
-      <div class="k2-nav-title">
-        <Icon name={props.icon} />
-        {props.title}
-        <Show when={props.primary || props.actions?.length}>
-          <span class="k2-nav-primary">
-            <For each={props.actions ?? []}>{(action) => <ActionButton action={action} variant="ghost" iconOnly />}</For>
-            <Show when={props.primary}>{(primary) => <ActionButton action={primary()} variant="ghost" iconOnly />}</Show>
-          </span>
-        </Show>
-      </div>
+      <NavTitle title={props.title} icon={props.icon} actions={props.actions} primary={props.primary} />
       <Show when={props.search}>
         {(search) => (
           <div class="k2-nav-search">
@@ -785,7 +815,7 @@ export const Tabs = (props: TabsProps) => {
  * path that has no room even so folds once, in the browser. On the phone the path gives way to the phone bar of the
  * shell, which names the page; its head stays only for a search.
  */
-export type PathProps = { items: readonly { label: string; href?: string }[]; label: string };
+export type PathProps = { items: readonly { label: string; href?: string; onNavigate?: OnNavigate }[]; label: string };
 
 /** How much of a path stands in "…": nothing, the places between the first one and the parent, or every place. */
 type PathFold = 0 | 1 | 2;
@@ -892,7 +922,11 @@ export const Path = (incoming: PathProps) => {
   const fold = (): MenuEntry[] =>
     props.items
       .filter((_, index) => folds(index))
-      .map((item) => (item.href !== undefined ? { label: item.label, href: item.href } : { label: item.label, disabled: true }));
+      .map((item) =>
+        item.href !== undefined
+          ? { label: item.label, href: item.href, onNavigate: item.onNavigate }
+          : { label: item.label, disabled: true },
+      );
   return (
     <nav
       ref={nav}
@@ -921,9 +955,15 @@ export const Path = (incoming: PathProps) => {
                       </span>
                     }
                   >
-                    <a class="k2-path-step" href={item.href} data-folded={away() ? "" : undefined} tabIndex={away() ? -1 : undefined}>
+                    <Link
+                      class="k2-path-step"
+                      href={item.href ?? ""}
+                      onNavigate={item.onNavigate}
+                      data-folded={away() ? "" : undefined}
+                      tabIndex={away() ? -1 : undefined}
+                    >
                       {item.label}
-                    </a>
+                    </Link>
                   </Show>
                 }
               >
@@ -1269,7 +1309,7 @@ export const StatusRow = (incoming: StatusRowProps) => {
               {/* laid out as its contents; before the first fit it shows only the actions with room (v2.css), and none
                   of them takes the focus until then: one that wrapped out of sight would be reached */}
               <span class="k2-status-acts" inert>
-                <For each={selection().actions}>{(action) => <ActionButton action={action} titled />}</For>
+                <Index each={selection().actions}>{(action) => <ActionButton action={action()} />}</Index>
               </span>
               <Show when={folded().length > 0}>
                 <span class="k2-bar-fold">
@@ -1277,9 +1317,10 @@ export const StatusRow = (incoming: StatusRowProps) => {
                 </span>
               </Show>
               <span class="k2-status-clear" data-closes="">
-                <ActionButton action={{ icon: "x", ...selection().clear }} variant="text" titled />
+                <ActionButton action={{ icon: "x", ...selection().clear }} variant="text" />
               </span>
             </div>
+            <SelectionHints bar={() => bar} />
             {/* the row's filters and marks, kept while the selection stands */}
             <div class="k2-status-held" hidden inert>
               {marks()}
@@ -1289,6 +1330,57 @@ export const StatusRow = (incoming: StatusRowProps) => {
         )}
       </Show>
     </div>
+  );
+};
+
+// One tooltip for the whole selection. CSS keeps the accessible label in the button
+// even when it shrinks to one pixel. Wrapping each action would break the fold.
+const SelectionHints = (props: { bar: () => HTMLElement | undefined }) => {
+  const [hint, setHint] = createSignal("");
+  const tip = useTip(() => ({ onPayloadChange: (value) => setHint(String(value)) }), "visual");
+  onMount(() => {
+    const bar = props.bar();
+    const end = bar?.querySelector(":scope > .k2-bar-end");
+    if (!bar || !end) return;
+    const bound = new Map<HTMLElement, { name: string; release: () => void }>();
+    const update = () => {
+      const current = new Map<HTMLElement, string>();
+      for (const button of end.querySelectorAll<HTMLElement>(":is(.k2-status-acts, .k2-status-clear, .k2-bar-fold) > .k2-btn")) {
+        const label = button.querySelector<HTMLElement>(":scope > .k2-btn-label");
+        if (button.hasAttribute("aria-description") || (label && label.offsetWidth !== 1)) continue;
+        const name = button.getAttribute("aria-label") ?? label?.textContent;
+        if (name) current.set(button, name);
+      }
+      for (const [button, entry] of bound) {
+        if (current.get(button) === entry.name) continue;
+        entry.release();
+        bound.delete(button);
+      }
+      for (const [button, name] of current) {
+        if (button.title === name) button.removeAttribute("title");
+        if (!bound.has(button)) bound.set(button, { name, release: tip.bindTrigger(button, name) });
+      }
+    };
+    const size = new ResizeObserver(update);
+    size.observe(bar);
+    const changes = new MutationObserver(update);
+    changes.observe(end, {
+      subtree: true,
+      childList: true,
+      characterData: true,
+      attributes: true,
+      attributeFilter: ["aria-label", "aria-description", "data-k2-folded"],
+    });
+    onCleanup(() => {
+      changes.disconnect();
+      size.disconnect();
+      for (const entry of bound.values()) entry.release();
+    });
+  });
+  return (
+    <tip.Popup class="k2-tip" data-k2-part="Popover" side="top" sideOffset={6} collisionPadding={8}>
+      {hint()}
+    </tip.Popup>
   );
 };
 
@@ -1449,17 +1541,40 @@ export type DigestEntry = {
 
 /** One thing a person (or a form, a workflow) did: who, a sentence, where and when. */
 export type ActivityEntry = {
-  /** Who did it: a person, or a form or workflow shown as one (`{ name: "Webformular" }`). */
-  person: Person;
-  /**
-   * What they did, as one sentence: `<Text weight="strong">` for names, and the thing itself as
-   * `<Mark icon color />` followed by its name, so it looks the same as in its list.
-   */
+  /** A stable identity holds disclosure state and focus when refreshing or prepending a page. */
+  id?: string;
+  /** A dot by default. Choose a symbol for different kinds of events, or a face for a person. */
+  icon?: string;
+  person?: Person;
+  /** Name beside the time in a timeline, otherwise before the sentence. Use null for an automatic event and omit to show no actor. */
+  actor?: string | null;
+  /** A spoken label for a meaningful symbol, for example a failed operation. */
+  iconLabel?: string;
+  tone?: Status;
+  /** A sentence that can include emphasis and links. Keep important information in this line. */
   text: JSX.Element;
-  /** When, such as "vor 8 Min." or "Gestern, 16:20": it leads the quiet line. */
+  /** The time in the reader's locale. Pass the original ISO value as `at` when available. */
   time: string;
-  /** Where, quiet after the time, such as the base "Werkstatt". */
+  at?: string;
   place?: string;
+  /** Extra visible information, such as a file size. */
+  description?: JSX.Element;
+  /** Source badge and an optional number of grouped events. */
+  tag?: JSX.Element;
+  count?: number;
+  /** Supply only when there is more to show. The body mounts on expansion. */
+  detail?: () => JSX.Element;
+  /** Control expansion for rows that leave the viewport in a virtual list. */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  /** A current version, for example. Its disclosure button announces this state. */
+  current?: boolean;
+  /** For restoring focus after an update replaces the active event. */
+  toggleRef?: (button: HTMLButtonElement) => void;
+  selected?: boolean;
+  /** An independent action such as a download, outside the disclosure button. */
+  end?: JSX.Element;
+  onOpen?: () => void;
   /** The page of the thing that changed: the sentence becomes the link … */
   href?: string;
   /** … which opens in place on a plain click, while it still opens in a new tab (see `OnNavigate`). */
@@ -1478,12 +1593,9 @@ export type DigestProps =
     }
   | {
       items?: never;
-      /** What people did, newest first: an avatar, a sentence that may wrap, then time and place. */
+      /** What happened, newest first. Wide lists put the metadata at the end of the row. */
       activity: readonly ActivityEntry[];
-      /**
-       * A timeline, such as the activity in a side column: 28 px faces joined by a line from one to the next, so the
-       * entries read as one course of events.
-       */
+      /** Connect compact markers and put the actor, time and optional place below the action. Emphasize the object in `text`. */
       timeline?: boolean;
       children?: never;
       /** The name of the list, for assistive technology. */
@@ -1500,10 +1612,10 @@ export type DigestProps =
     };
 
 /**
- * The newest few on a first page, without lines (decided 22.11.): dated entries in a grid of date, number with state
- * and sentence, or plain rows whose second line is a sentence.
+ * A short list of dated records, plain rows or a history. A full history can use one Digest per day.
+ * A virtual feed renders Digest.Event for each visible event.
  */
-export const Digest = (props: DigestProps) => {
+const DigestList = (props: DigestProps) => {
   // the entries hold JSX (their sentence): made once, here
   const items = createMemo(() => props.items);
   const activity = createMemo(() => props.activity);
@@ -1517,27 +1629,8 @@ export const Digest = (props: DigestProps) => {
     >
       <Show when={activity()}>
         {(list) => (
-          <For each={list()}>
-            {(entry) => (
-              <div
-                class="k2-row"
-                data-k2-part="Digest.Entry"
-                data-activity=""
-                data-lines="2"
-                data-open={entry.href !== undefined ? "" : undefined}
-                role="listitem"
-              >
-                <span class="k2-row-lead">
-                  <Avatar {...entry.person} />
-                </span>
-                <span class="k2-row-l1">
-                  <RowOpen href={entry.href} onNavigate={entry.onNavigate}>
-                    {entry.text}
-                  </RowOpen>
-                </span>
-                <span class="k2-row-l2">{entry.place ? `${entry.time} · ${entry.place}` : entry.time}</span>
-              </div>
-            )}
+          <For each={list().map((entry) => entry.id ?? entry)}>
+            {(_, index) => <DigestEvent entry={list()[index()]!} timeline={props.timeline} connected={index() < list().length - 1} />}
           </For>
         )}
       </Show>
@@ -1548,6 +1641,7 @@ export const Digest = (props: DigestProps) => {
               <div
                 class="k2-row"
                 data-k2-part="Digest.Entry"
+                data-lead=""
                 data-digest=""
                 data-open={entry.href !== undefined ? "" : undefined}
                 role="listitem"
@@ -1576,6 +1670,130 @@ export const Digest = (props: DigestProps) => {
     </div>
   );
 };
+
+/** A single activity. `timeline` uses the same layout as a Digest timeline. Use `connected` when the next
+ * row belongs to this group. `virtual` lets VirtualList own the list semantics and its two-line slot. */
+const DigestEvent = (props: { entry: ActivityEntry; connected?: boolean; timeline?: boolean; virtual?: boolean }) => {
+  // The object can contain JSX. Read it once under the component owner, including for later button clicks.
+  let node: HTMLDivElement | undefined;
+  const event = createMemo((before?: ActivityEntry) => {
+    const next = props.entry;
+    if (node && next.id !== undefined && before?.id === next.id) keepEventFocus(node);
+    return next;
+  });
+  const t = useUiMessages();
+  const [expanded, setExpanded] = createSignal(false);
+  const titleId = createUniqueId();
+  const bodyId = createUniqueId();
+  const timeId = () => (props.timeline || props.virtual ? bodyId + "-time" : undefined);
+  const joined = () => props.timeline ?? !event().person;
+  const open = () => !!event().detail && (event().open ?? expanded());
+  const toggle = () => {
+    const next = !open();
+    setExpanded(next);
+    event().onOpenChange?.(next);
+  };
+  return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: Escape from a control inside the detail returns focus to its disclosure button.
+    <div
+      class="k2-event"
+      ref={node}
+      data-virtual-event={props.virtual ? "" : undefined}
+      role={props.virtual ? undefined : "listitem"}
+      data-k2-part="Digest.Entry"
+      data-face={event().person ? "" : undefined}
+      data-timeline={props.timeline ? "" : undefined}
+      data-connected={joined() && props.connected ? "" : undefined}
+      data-link-next={joined() && props.connected === undefined ? "" : undefined}
+      data-current={event().current ? "" : undefined}
+      data-selected={event().selected ? "" : undefined}
+      onKeyDown={(e) => {
+        if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || !props.timeline || !open()) return;
+        e.preventDefault();
+        e.stopPropagation();
+        e.currentTarget.querySelector<HTMLButtonElement>(":scope > .k2-row > .k2-event-toggle")?.focus({ preventScroll: true });
+        toggle();
+      }}
+    >
+      <div
+        class="k2-row"
+        data-lead=""
+        data-activity=""
+        data-selected={event().selected ? "" : undefined}
+        data-expandable={event().detail ? "" : undefined}
+        data-time-only={!props.timeline && !event().tag && !event().end && event().count === undefined && !event().person ? "" : undefined}
+        data-open={event().href !== undefined || event().onOpen ? "" : undefined}
+      >
+        <span class="k2-row-lead">
+          <Show
+            when={event().person}
+            fallback={
+              <Show when={event().icon} fallback={<span class="k2-event-dot" aria-hidden="true" />}>
+                {(icon) => <Icon name={icon()} tone={event().tone} label={event().iconLabel} />}
+              </Show>
+            }
+          >
+            {(person) => <Avatar {...person()} decorative={event().actor !== undefined} />}
+          </Show>
+        </span>
+        <div class="k2-row-l1" id={titleId}>
+          <Show when={!props.timeline && event().actor !== undefined}>{event().actor ?? t().automatic} · </Show>
+          <RowOpen
+            href={event().href}
+            current={event().current}
+            describedBy={timeId()}
+            onNavigate={event().onNavigate}
+            onOpen={event().onOpen}
+          >
+            {event().text}
+          </RowOpen>
+          <Show when={event().description}>{(description) => <div class="k2-event-description">{description()}</div>}</Show>
+        </div>
+        <Show when={event().detail}>
+          <button
+            type="button"
+            class="k2-event-toggle"
+            ref={(button) => event().toggleRef?.(button)}
+            aria-current={event().current ? "true" : undefined}
+            aria-labelledby={titleId}
+            aria-describedby={timeId()}
+            aria-expanded={open()}
+            aria-controls={open() ? bodyId : undefined}
+            onClick={toggle}
+          />
+        </Show>
+        <div class="k2-row-l2">
+          <Show when={event().detail && (!props.timeline || event().count !== undefined)}>
+            <span class="k2-event-cue" aria-hidden="true">
+              {event().count}
+              <Icon name={open() ? "chevron-up" : "chevron-down"} />
+            </span>
+          </Show>
+          {event().tag}
+          <span class="k2-event-time" id={timeId()}>
+            <Show when={props.timeline && event().actor !== undefined}>{event().actor ?? t().automatic} · </Show>
+            <Show when={event().at} fallback={event().place ? event().time + " · " + event().place : event().time}>
+              {(at) => (
+                <>
+                  <time datetime={at()}>{event().time}</time>
+                  {event().place ? " · " + event().place : ""}
+                </>
+              )}
+            </Show>
+          </span>
+          <Show when={event().end}>{(end) => <span class="k2-event-end">{end()}</span>}</Show>
+        </div>
+      </div>
+      <Show when={open()}>
+        <div class="k2-event-detail" id={bodyId}>
+          {event().detail?.()}
+        </div>
+      </Show>
+    </div>
+  );
+};
+
+export const Digest = /* @__PURE__ */ Object.assign(DigestList, { Event: DigestEvent });
 
 // ── Steps ────────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -1737,6 +1955,9 @@ export type RecordId = {
   label?: string;
   /** The identifier itself. */
   value: string;
+  /** Link to the referenced record. The copy button remains a separate action. */
+  href?: string;
+  onNavigate?: OnNavigate;
   /** A Tabler icon instead of the label, such as `phone`. */
   icon?: string;
   /** Offers a copy button for the value. */
@@ -1745,6 +1966,8 @@ export type RecordId = {
 
 /** A fact in a record's own head: its quiet label over its value, and a quiet word after the value. */
 export type RecordFact = {
+  /** Emphasize one amount or count. Give it a string or number so the compact head can repeat it safely. */
+  lead?: boolean;
   label: string;
   /** The value, 13/500, such as a date, a count, a state's word or faces. */
   value: JSX.Element;
@@ -1771,10 +1994,12 @@ export type RecordNote = {
 
 export type RecordHeadProps = {
   /**
-   * The name of the record, the page's heading. One line, cut with "…" where the head has no room; as a pane's `head`
-   * on the phone two lines, then "…". Its hint on hover says it whole.
+   * The record's heading. In a pane's expanded head words wrap by default. A single overlong word ends in an ellipsis. In a Bar it takes one line
+   * unless `wrap` or `clampName` is set.
    */
   name: string;
+  /** For a long generated heading, show at most two lines and keep the full name in the heading and its tooltip. */
+  clampName?: boolean;
   /**
    * As a pane's `head` (the record's own page): its deeds at the end of the name's line. Buttons with a symbol keep
    * only the symbol on the phone. In the start of a `Bar` the bar's `end` holds them instead.
@@ -1783,7 +2008,8 @@ export type RecordHeadProps = {
   /**
    * As a pane's `head`: the facts that sum the record up (usually up to four) under the name, each its label over its
    * value, side by side without boxes or lines; they fold to a second line where the room ends (each as wide as its
-   * words), on the phone two by two. Every value stands on the face line (24 px, centred): a word, a face (`Avatar`) and
+   * words). Phones show two facts per row where they fit. Text wraps, and a `Chip` amount keeps
+   * its arrow, number and currency together. Values start on a 24 px line. A word, a face (`Avatar`) and
    * a control share it, so a face that comes and goes keeps its row's height. Every fact given shows; the rest of the record stands in the page's `Facts`. A head that scrolls
    * away shows in its line the facts with a word or a number as far as they fit beside the name, whole, from the first.
    * A fact that comes and goes while the page is open (who reads along) stays, with a quiet "–", where its row would
@@ -1820,9 +2046,9 @@ export type RecordHeadProps = {
    */
   tabs?: JSX.Element;
   /**
-   * In a head `Bar`: show the full name at every width, on as many lines as it takes and never with "…", wrapping
-   * between words and breaking a token only when it cannot fit. As a pane's `head` the name always does so (look rule
-   * 5), without `wrap`; its deeds fold into "…" first while the name would need more than two lines.
+   * In a head `Bar`: wrap the name between words. An overlong word ends in an ellipsis.
+   * The full name remains in the heading and tooltip. As a pane's `head` this is the default. Its deeds
+   * fold into "…" first while the name would need more than two lines. `clampName` limits either form to two lines.
    * The head grows with the name before hydration. Renaming to a longer name can move the content below.
    */
   wrap?: boolean;
@@ -1844,14 +2070,16 @@ export type RecordHeadProps = {
    */
   brief?: JSX.Element;
   /**
-   * A quiet line under the name, such as a run's "Job · Notizbücher · notebooks:reindex": the name and its line stand
-   * in the head's 56 px, the mark or avatar before both. On the phone the line gives way to the name, as identifiers
+   * Supporting text under the name, including a reference such as `<Text href={url}>{customer}</Text>`.
+   * Only plain text repeats in a scrolling head's summary. A head Bar grows beyond its usual 56 px
+   * to fit a touch link. The mark or avatar stands before both lines. On the phone the line gives way to the name, as identifiers
    * do, so it says nothing that is not also in the record. With `wrap`, the name stays complete above the quiet line.
    */
-  meta?: string;
+  meta?: JSX.Element;
   /**
    * In a narrow place, such as a side panel's head: the name in the size of a row's strong words (14/600) instead of
-   * the head's 18/600. In the start of a head `Bar`.
+   * the head's 18/600 in a head `Bar`. As a pane head, keep the full title type and use a compact
+   * row of actions and deeds on the surface, including the line left when scrolling.
    */
   compact?: boolean;
   /**
@@ -1867,7 +2095,7 @@ export type RecordHeadProps = {
    */
   kinds?: readonly string[];
   /**
-   * Identifiers and contact at a glance. They give way when the head has no room (cut, then out of sight; always on
+   * Identifiers and contact in a head `Bar`. In an expanded head put a link in `meta`. They give way when the head has no room (cut, then out of sight; always on
    * the phone), before the name is cut with "…"; the head's actions keep their place.
    */
   ids?: readonly RecordId[];
@@ -1893,7 +2121,11 @@ export type RecordHeadProps = {
  * end, the facts that sum it up (label over value, usually up to four; more wrap), its way (`steps`), its one problem or note, and its tabs as the last line on the head's bottom edge.
  * In the start of a head `Bar` it is the identity in the bar's line: avatar or mark, name, kinds, identifiers.
  */
-export const RecordHead = (props: RecordHeadProps) => (useContext(InBarStart) ? <RecordLine {...props} /> : <RecordBlock {...props} />);
+export const RecordHead = (props: RecordHeadProps) => {
+  // Resolve the slot once, even when a scrolling head also needs its plain text in the summary.
+  const meta = resolveChildren(() => props.meta);
+  return useContext(InBarStart) ? <RecordLine {...props} meta={meta()} /> : <RecordBlock {...props} meta={meta()} />;
+};
 
 /**
  * A record's own head: the tinted block of a pane's head. In a pane whose head scrolls away (`Pane headScrolls`) its
@@ -1907,10 +2139,10 @@ const RecordBlock = (props: RecordHeadProps) => {
   // own deeds, once.
   const problem = resolveChildren(() => props.problem);
   const tabs = resolveChildren(() => props.tabs);
-  // the line's brief, only for a head that condenses (never with a head that scrolls away)
-  const brief = resolveChildren(() => (props.condense && !scrolls ? props.brief : undefined));
   // The facts are read once as well: a fact's value can be JSX (a link), which each read of the prop would make anew.
   const facts = createMemo(() => props.facts);
+  // the line's brief, only for a head that condenses (never with a head that scrolls away)
+  const brief = resolveChildren(() => (props.condense && !scrolls ? (props.brief ?? leadFact(facts())?.value) : undefined));
   return (
     <>
       <Show when={scrolls}>{(scrolls) => <RecordHeadLine {...props} facts={facts()} problem={problem()} back={scrolls().back()} />}</Show>
@@ -1997,6 +2229,9 @@ const useHeadFold = (parts: FoldParts, deeds: () => JSX.Element) => {
   };
 };
 
+const leadFact = (facts?: readonly RecordFact[]) =>
+  facts?.find((fact) => fact.lead && (typeof fact.value === "string" || typeof fact.value === "number"));
+
 /**
  * The line of a head that has scrolled away: its sign, its name, its quiet line and the facts that fit, which repeat
  * the head and stay hidden from assistive technology, and the same deeds (its own copies of them; on
@@ -2007,9 +2242,14 @@ const useHeadFold = (parts: FoldParts, deeds: () => JSX.Element) => {
  * says it (Valentin 03.12.).
  */
 const RecordHeadLine = (props: RecordHeadProps & { back?: Action }) => {
+  const lead = createMemo(() => leadFact(props.facts));
+  const meta = createMemo(() => {
+    const value = props.meta;
+    return typeof value === "string" ? value : undefined;
+  });
   // its own copy of the deeds, made once (#5378), which fold as the block's do
   const head = useHeadFold(
-    { start: ":scope > :is(.k2-av, .k2-mk, .k2-ohead-line-name)", end: ":scope > .k2-ohead-line-end" },
+    { start: ":scope > :is(.k2-av, .k2-mk, .k2-ohead-line-name, .k2-ohead-lead)", end: ":scope > .k2-ohead-line-end" },
     () => props.actions,
   );
   const actions = head.deeds;
@@ -2036,6 +2276,7 @@ const RecordHeadLine = (props: RecordHeadProps & { back?: Action }) => {
         head.ref(element);
       }}
       class="k2-ohead-line"
+      data-compact={props.compact ? "" : undefined}
       inert
     >
       <Show when={props.back}>
@@ -2050,11 +2291,19 @@ const RecordHeadLine = (props: RecordHeadProps & { back?: Action }) => {
       <b class="k2-ohead-line-name" aria-hidden="true">
         {props.name}
       </b>
+      <Show when={lead()}>
+        {(fact) => (
+          <span class="k2-ohead-lead" aria-hidden="true" title={fact().label}>
+            {fact().value}
+          </span>
+        )}
+      </Show>
       <span class="k2-ohead-line-facts" aria-hidden="true">
-        <Show when={props.meta}>
-          <span class="k2-ohead-line-fact k2-ohead-line-meta">{props.meta}</span>
+        {/* The summary is aria-hidden. Never repeat a focusable link here. */}
+        <Show when={meta()}>
+          <span class="k2-ohead-line-fact k2-ohead-line-meta">{meta()}</span>
         </Show>
-        <For each={props.facts?.filter((fact) => typeof fact.value === "string" || typeof fact.value === "number")}>
+        <For each={props.facts?.filter((fact) => fact !== lead() && (typeof fact.value === "string" || typeof fact.value === "number"))}>
           {(fact) => (
             <span class="k2-ohead-line-fact">
               <Show when={fact.status} fallback={<span class="k2-ohead-line-label">{fact.label}</span>}>
@@ -2134,6 +2383,7 @@ const RecordHeadBlock = (
     <header
       ref={block}
       class="k2-ohead"
+      data-compact={props.compact ? "" : undefined}
       data-k2-part="RecordHead"
       data-sign={props.avatar || props.mark ? "" : undefined}
       data-condenses={props.condense ? "" : undefined}
@@ -2142,10 +2392,10 @@ const RecordHeadBlock = (
         <Show when={props.avatar}>{(person) => <Avatar {...person()} decorative />}</Show>
         <Show when={props.mark}>{(mark) => <RecordMark {...mark()} />}</Show>
         <div class="k2-ohead-name">
-          <h1 class="k2-record-title">{props.name}</h1>
-          <Show when={props.meta}>
-            <span class="k2-ohead-meta">{props.meta}</span>
-          </Show>
+          <h1 class="k2-record-title" title={props.name} data-clamp={props.clampName ? "" : undefined}>
+            {props.name}
+          </h1>
+          <Show when={props.meta}>{(value) => <span class="k2-ohead-meta">{value()}</span>}</Show>
         </div>
         <For each={props.kinds}>{(kind) => <Chip>{kind}</Chip>}</For>
         <Show when={props.made.brief()}>
@@ -2172,7 +2422,7 @@ const RecordHeadBlock = (
         <dl class="k2-ohead-facts">
           <For each={props.facts}>
             {(fact) => (
-              <div class="k2-ohead-fact" data-wide-only={fact.wideOnly ? "" : undefined}>
+              <div class="k2-ohead-fact" data-lead={fact.lead ? "" : undefined} data-wide-only={fact.wideOnly ? "" : undefined}>
                 <dt>{fact.label}</dt>
                 <dd>
                   <Show when={fact.status}>{(status) => <Dot status={status()} />}</Show>
@@ -2228,12 +2478,13 @@ const RecordHeadBlock = (
 
 /** A record's identity in the start of a head `Bar`. */
 const RecordLine = (props: RecordHeadProps) => {
+  const wraps = () => props.wrap || props.clampName;
   // made once, as the block's slots (#5378)
   const switcher = resolveChildren(() => props.switcher);
   return (
     <>
       {/* a name of two lines on the phone: the row keeps the avatar's height, also without one (see v2.css) */}
-      <Show when={props.wrap}>
+      <Show when={wraps()}>
         <span class="k2-record-strut" aria-hidden="true" />
       </Show>
       <Show when={props.avatar}>{(person) => <Avatar {...person()} decorative />}</Show>
@@ -2245,7 +2496,9 @@ const RecordLine = (props: RecordHeadProps) => {
           <h1
             class="k2-record-name"
             data-k2-part="RecordHead"
-            data-wrap={props.wrap ? "" : undefined}
+            title={props.name}
+            data-clamp={props.clampName ? "" : undefined}
+            data-wrap={wraps() ? "" : undefined}
             data-compact={props.compact ? "" : undefined}
           >
             {props.name}
@@ -2253,8 +2506,8 @@ const RecordLine = (props: RecordHeadProps) => {
         }
       >
         {(meta) => (
-          <div class="k2-record-name" data-meta="" data-wrap={props.wrap ? "" : undefined} data-compact={props.compact ? "" : undefined}>
-            <h1 class="k2-record-title" data-k2-part="RecordHead">
+          <div class="k2-record-name" data-meta="" data-wrap={wraps() ? "" : undefined} data-compact={props.compact ? "" : undefined}>
+            <h1 class="k2-record-title" data-k2-part="RecordHead" title={props.name} data-clamp={props.clampName ? "" : undefined}>
               {props.name}
             </h1>
             <span class="k2-record-meta">{meta()}</span>
@@ -2284,14 +2537,14 @@ const RecordLine = (props: RecordHeadProps) => {
               <Icon name={id.icon!} />
             </Show>
             {/* the words in a part of their own, so a short place cuts them with "…" (a flex box alone cuts without) */}
-            <span class="k2-record-id-text">
+            <Dynamic component={linkOr(id.href, "span")} class="k2-record-id-text" href={id.href} onNavigate={id.onNavigate}>
               <Show when={id.label}>{id.label} </Show>
               <Show when={id.label} fallback={id.value}>
                 <b>{id.value}</b>
               </Show>
-            </span>
+            </Dynamic>
             <Show when={id.copy}>
-              <Icon name="copy" />
+              <CopyButton label={id.label ?? id.value} value={id.value} />
             </Show>
           </span>
         )}

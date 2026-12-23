@@ -137,14 +137,16 @@ does that for the head's primary action.
 Both components accept `DropdownItem[]`. An item is one of:
 
 - an action with `label`, optional `icon`, and `action`;
-- a link with `label`, `href`, and optional `external`; with an `action` as
-  well, a plain click runs the action instead of following the link, while
-  modified clicks, a middle click, and the link's context menu keep the link,
-  for example for an in-app panel that also has its own address;
+- a link with `label`, `href`, and optional `external`. An optional `action`
+  runs on a plain click in the current window. Modified clicks,
+  middle-clicks and links targeting another window keep their native
+  behavior. Use this for a panel that also has its own address.
 - a radio or checkbox choice with `choice`, `checked`, and `action`;
 - a section with optional `sectionLabel` and nested actions or choices.
 
-A choice can also take `href`: a plain click, Enter, or Space runs its action, while modified clicks and middle-click can open the link in a new tab.
+A choice can also take `href`. A plain click, Enter or Space runs its action
+in the current window. Modified clicks, middle-clicks and other targets
+keep the link.
 
 A section with `layout: "row"` sets a few short radio choices side by side as
 one segmented row, such as a sort direction or a color mode. Give it a

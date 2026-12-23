@@ -1,22 +1,17 @@
-import { documentNavigate, refreshCurrentPath } from "@k2b/ssr/nav";
-import { mutation as mutations } from "@k2b/stdlib/solid";
-import { Dropdown, type DropdownSection, prompts, toast, useLocale } from "@k2b/ui";
-import { createMemo, onCleanup, Show } from "solid-js";
-import { apiClient } from "../../api/client";
-import { automationLogHref } from "../automation-log-href";
-import { readApiError } from "./api-response";
-import { registerMailtoHandler } from "./mail-compose-route";
+import { Dropdown, type DropdownSection, useLocale } from "@k2b/ui";
+import { createMemo, Show } from "solid-js";
+import { createMailRefresh } from "./mail-refresh";
 import { mailSidebarMessages } from "./mail-sidebar-messages";
 
 export type MailboxMenuOptions = {
   mailboxId: string;
+  reconcile: () => Promise<void>;
   syncEnabled: boolean;
   needsConnection: boolean;
   canWrite: boolean;
   canAdmin: boolean;
   /** The person sees only the conversations assigned to them; every entry here needs mailbox-wide access. */
   assignedOnly: boolean;
-  managementOpening: "health" | "links" | "remote-content" | "subscriptions" | null;
   settingsOpening: boolean;
   detailsOpening: boolean;
   onOpenDetails: () => void;
@@ -24,7 +19,7 @@ export type MailboxMenuOptions = {
   onOpenSharedLinks: () => void;
   onOpenRemoteContent: () => void;
   onOpenSubscriptions: () => void;
-  onOpenSettings: () => void;
+  onOpenSettings: (tab?: "browser") => void;
 };
 
 type MailboxMenuItem = DropdownSection["items"][number] & { id: string };
@@ -37,35 +32,7 @@ export type MailboxMenuSection = Omit<DropdownSection, "items"> & { items: Mailb
 export function createMailboxMenu(options: () => MailboxMenuOptions) {
   const locale = useLocale();
   const messages = createMemo(() => mailSidebarMessages.resolve([locale()]).t);
-  const sync = mutations.create<void, void, { idempotencyKey: string }>({
-    onBefore: () => ({ idempotencyKey: crypto.randomUUID() }),
-    mutation: async (_input, { abortSignal, idempotencyKey }) => {
-      const response = await apiClient.mailboxes[":mailboxId"].commands.$post(
-        { param: { mailboxId: options().mailboxId }, json: { kind: "sync_mailbox", idempotencyKey } },
-        { init: { signal: abortSignal } },
-      );
-      if (!response.ok) throw new Error(await readApiError(response, messages().failedStartSync));
-    },
-    onSuccess: () => {
-      toast.success(messages().syncQueued);
-      refreshCurrentPath();
-    },
-    onError: (error) => toast.error(error.message),
-  });
-  onCleanup(() => sync.abort());
-
-  const registerEmailLinks = async () => {
-    const result = registerMailtoHandler(navigator, window.location.origin);
-    if (result.kind === "requested") {
-      await prompts.alert(messages().browserHandlerInstructions, { title: messages().checkBrowser });
-      return;
-    }
-    if (result.kind === "unsupported") {
-      await prompts.alert(messages().handlerUnsupported, { title: messages().emailLinksUnsupported });
-      return;
-    }
-    await prompts.error(messages().emailLinkRegistrationFailed, { title: messages().couldNotRegisterEmailLinks });
-  };
+  const refresh = createMailRefresh(options, messages);
 
   const sections = (): MailboxMenuSection[] => {
     const current = options();
@@ -75,26 +42,20 @@ export function createMailboxMenu(options: () => MailboxMenuOptions) {
       {
         sectionLabel: t.mailbox,
         items: [
-          {
-            id: "automations",
-            label: t.automationLog,
-            icon: "ti ti-route",
-            action: () => documentNavigate(automationLogHref(current.mailboxId)),
-          },
           ...(current.canAdmin
             ? [
                 {
                   id: "sync",
                   label: current.syncEnabled ? t.syncMailbox : t.mailboxPaused,
                   icon: current.syncEnabled ? "ti ti-refresh" : "ti ti-player-play",
-                  action: current.syncEnabled ? () => sync.mutate() : current.onOpenHealth,
+                  action: current.syncEnabled ? refresh.onClick : current.onOpenHealth,
                   // The mailbox notice names the missing connection; a sync request would queue nothing.
-                  disabled: current.syncEnabled && current.needsConnection,
+                  disabled: current.syncEnabled && (current.needsConnection || refresh.busy),
                 },
                 { id: "health", label: t.mailboxHealth, icon: "ti ti-heartbeat", action: current.onOpenHealth },
               ]
             : []),
-          { id: "settings", label: t.settings, icon: "ti ti-settings", action: current.onOpenSettings },
+          { id: "settings", label: t.settings, icon: "ti ti-settings", action: () => current.onOpenSettings() },
         ],
       },
       {
@@ -116,16 +77,16 @@ export function createMailboxMenu(options: () => MailboxMenuOptions) {
       },
       {
         sectionLabel: t.thisBrowser,
-        items: [{ id: "email-links", label: t.emailLinkSetup, icon: "ti ti-link", action: () => void registerEmailLinks() }],
+        items: [{ id: "email-links", label: t.emailLinkSetup, icon: "ti ti-link", action: () => current.onOpenSettings("browser") }],
       },
     ];
   };
   /** A dialog's code can still be loading: the trigger keeps its place and focus and shows progress. */
   const busy = () => {
     const current = options();
-    return current.managementOpening !== null || current.settingsOpening || current.detailsOpening || sync.loading();
+    return current.settingsOpening || current.detailsOpening || refresh.busy;
   };
-  return { sections, busy, syncing: sync.loading };
+  return { sections, busy, refresh };
 }
 
 export type MailboxMenu = ReturnType<typeof createMailboxMenu>;
@@ -153,7 +114,7 @@ export function MailboxMenuButton(props: {
           size={props.size ?? "sm"}
           class={props.class}
           label={props.label}
-          disabled={props.menu.syncing()}
+          disabled={props.menu.refresh.busy}
           aria-busy={props.menu.busy() ? "true" : undefined}
         >
           <i class={props.menu.busy() ? "ti ti-loader-2 animate-spin" : "ti ti-dots"} aria-hidden="true" />

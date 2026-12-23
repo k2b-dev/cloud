@@ -1,4 +1,3 @@
-import { toAccessMember } from "@k2b/cloud/contracts";
 import { REQUEST_IDLE_TIMEOUT_SECONDS, type RequestAuthority } from "@k2b/cloud/server";
 import { logger } from "@k2b/cloud/services";
 import { dates as calendar, type DateContext } from "@k2b/stdlib";
@@ -13,7 +12,7 @@ import {
   type SpaceWormhole,
   type User,
 } from "@/contracts";
-import { openSpace, type SpaceRequest, spaceMember } from "@/permissions";
+import { openSpace, type SpaceRequest } from "@/permissions";
 import { spacesService } from "@/service";
 import { authorizedSpace } from "@/service/authorized-space";
 import { spacesLive } from "@/service/live";
@@ -980,11 +979,7 @@ export const loadSpacesWorkspaceState = async (params: WorkspaceRequest): Promis
 
   // Capture after authorization but before any snapshot reads. Replaying an
   // event already reflected below is harmless; starting after it can miss one.
-  // Who has access is shown only to people with access of their own; public access alone never shows it.
-  const [eventCursor, memberPermission] = await Promise.all([
-    loadEventCursor(authorized.value.permissions.spaceId),
-    params.request.permissions.require(spaceMember, authorized.value.permissions.spaceId, "read"),
-  ]);
+  const eventCursor = await loadEventCursor(authorized.value.permissions.spaceId);
   const snapshotTime = new Date();
   const snapshotDay = calendar.formatDateKey(snapshotTime, params.dateConfig);
   const context = await loadWorkspaceContext(params, authorized.value);
@@ -1014,18 +1009,13 @@ export const loadSpacesWorkspaceState = async (params: WorkspaceRequest): Promis
     authorizationHeader: params.authorizationHeader,
     authority: params.authority,
   });
-  const [publicItemsResult, publicKanbanBuckets, publicCalendarItems, publicCalendarTray, publicWormholes, accessMembers] =
-    await Promise.all([
-      spacesPublicResources.projectItemListResult(itemsResult, route.filter.groupBy),
-      projectKanbanBuckets(kanbanBuckets, columnIds),
-      spacesPublicResources.projectCalendarItems(calendarState.calendarItems),
-      projectCalendarTray(calendarState.calendarTray),
-      spacesPublicResources.projectWormholes(wormholes),
-      // The open item shows who has access to the space; its first picture carries the list instead of loading it.
-      selectedItemDetail && memberPermission.ok
-        ? authorizedSpace.members(memberPermission.data).then((entries) => entries.items.map(toAccessMember))
-        : Promise.resolve(null),
-    ]);
+  const [publicItemsResult, publicKanbanBuckets, publicCalendarItems, publicCalendarTray, publicWormholes] = await Promise.all([
+    spacesPublicResources.projectItemListResult(itemsResult, route.filter.groupBy),
+    projectKanbanBuckets(kanbanBuckets, columnIds),
+    spacesPublicResources.projectCalendarItems(calendarState.calendarItems),
+    projectCalendarTray(calendarState.calendarTray),
+    spacesPublicResources.projectWormholes(wormholes),
+  ]);
 
   return {
     kind: "ok",
@@ -1037,7 +1027,6 @@ export const loadSpacesWorkspaceState = async (params: WorkspaceRequest): Promis
     hasOverride: route.hasOverride,
     isAdmin: permissions.isAdmin,
     canWrite: permissions.canWrite,
-    accessVisible: memberPermission.ok,
     query: route.url.searchParams.toString(),
     icalBaseUrl: `${route.url.protocol}//${route.url.host}`,
     eventCursor,
@@ -1055,7 +1044,6 @@ export const loadSpacesWorkspaceState = async (params: WorkspaceRequest): Promis
     // only the month and the week carry it, so the other views' first HTML stays as it was
     ...(calendarState.calendarOverdue ? { calendarOverdue: calendarState.calendarOverdue } : {}),
     selectedItemDetail,
-    accessMembers,
     wormholes: publicWormholes,
   };
 };

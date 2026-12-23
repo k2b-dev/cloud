@@ -247,6 +247,17 @@ describe("days", () => {
     ]);
   });
 
+  test("empty runs split at the configured week start even across the year boundary", () => {
+    const keys = ["2026-12-31", "2027-01-01", "2027-01-02", "2027-01-03", "2027-01-04"];
+    for (const start of [0, 1] as const) {
+      const split = start === 0 ? 3 : 4;
+      expect(dayGroups(keys, () => true, new Set(), start)).toEqual([
+        { kind: "empty", keys: keys.slice(0, split) },
+        { kind: "empty", keys: keys.slice(split) },
+      ]);
+    }
+  });
+
   test("empty days that load before an unfolded run fold on their own and leave the run open", () => {
     const unfolded = new Set(["2026-10-10", "2026-10-11"]);
     const keys = ["2026-10-07", "2026-10-08", "2026-10-09", "2026-10-10", "2026-10-11", "2026-10-12"];

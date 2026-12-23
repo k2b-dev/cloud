@@ -27,20 +27,6 @@ const resultSummary = (block: ToolBlock): string => {
   return typeof value === "string" && value.trim().length <= 500 ? value.trim() : "";
 };
 
-/** Why a call did not go through, in the reader's words; the app's codes and messages stay in the data. */
-const failureReason = (block: ToolBlock, t: Messages): string => {
-  const kind = stepFailure(block);
-  return kind === "denied"
-    ? t.stepNoAccess
-    : kind === "not_found"
-      ? t.stepNotFound
-      : kind === "timeout"
-        ? t.stepTimedOut
-        : kind === "limit"
-          ? t.stepLimit
-          : t.stepDidNotWork;
-};
-
 /** The details of one step, for the card behind the ⓘ at the end of its row. */
 type StepCard = { label: string; title: string; detail?: string; content: JSX.Element; actions?: JSX.Element };
 
@@ -69,8 +55,6 @@ function StepInfo(props: { card: StepCard; triggerRef?: (button: HTMLButtonEleme
 
 /** What the opened work knows about its turn, for each of its steps. */
 export type AiWorkContextValue = {
-  /** Whether the turn went on after a step, so a failed step says "Went on without this result" only when it did. */
-  followed: (id: string) => boolean;
   /** How the turn ended when it did not end normally; a call still running then was stopped or cut off with it. */
   ending: () => "stopped" | "failed" | null;
   /** The running step's time on the work clock, formatted, while the turn works. */
@@ -80,7 +64,6 @@ export type AiWorkContextValue = {
 };
 
 export const AiWorkContext = createContext<AiWorkContextValue>({
-  followed: () => false,
   ending: () => null,
   liveDuration: () => undefined,
   turnId: () => undefined,
@@ -163,8 +146,7 @@ function StepCheck(props: { block: ToolBlock; turnId: string; onChecked: (check:
 
 /**
  * One step of the opened work: its icon in its app's colour, what it did in one line, its outcome as a word in meta,
- * and an ⓘ whose card holds what came of it. A step that did not go through says why in the card and, when the turn
- * went on after it, the consequence. The row itself never opens.
+ * and an ⓘ whose card holds what came of it. Only actionable details need a card. The row itself never opens.
  */
 export function AiWorkStep(props: { block: ToolBlock; busy: boolean }): JSX.Element {
   const locale = useLocale();
@@ -206,12 +188,10 @@ export function AiWorkStep(props: { block: ToolBlock; busy: boolean }): JSX.Elem
       return [
         check()?.state === "done" ? t().stepCheckedDone : check()?.state === "not_done" ? t().stepCheckedNotDone : t().stepUnclearDetail,
       ];
-    // "No access" already stands in the card's second line; any other failure says why first.
-    if (kind)
-      return [
-        kind === "denied" ? "" : failureReason(props.block, t()),
-        work.followed(props.block.id) ? t().stepConsequence({ consequence: t().stepWentOn }) : "",
-      ];
+    // Keep details only when they add something to the outcome in the row.
+    if (kind === "timeout") return [t().stepTimedOut];
+    if (kind === "not_found") return [t().stepNotFound];
+    if (kind) return [];
     return [
       props.block.status === "running" ? (props.block.progress ?? "") : "",
       props.block.status === "completed" ? resultSummary(props.block) : "",

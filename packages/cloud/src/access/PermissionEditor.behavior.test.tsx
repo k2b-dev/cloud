@@ -1055,7 +1055,10 @@ describe("PermissionEditor group coverage", () => {
         : Response.json({ items: [], pagination: { page: 1, per_page: 1, total: 0, total_pages: 0, has_next: false } }),
     );
     try {
-      await waitFor(() => view.panel().textContent?.includes("Dein Konto kann nicht sehen") === true, "the withheld note");
+      await waitFor(
+        () => view.panel().textContent?.includes("Für dieses Konto ist die Mitgliederliste der Gruppe nicht sichtbar") === true,
+        "the withheld note",
+      );
       expect(view.groupRow().outerHTML).toBe(view.initialRow);
       view.toggle().click();
       expect(view.panel().hidden).toBe(false);

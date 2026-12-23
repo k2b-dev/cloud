@@ -25,7 +25,7 @@ test("cards render one radio group: each card its mark, words and line; the chos
   );
   expect(html).toContain('role="radiogroup"');
   expect(html).toContain("data-cards");
-  const cards = [...html.matchAll(/<label class="k2-choice-card"([^>]*)>([\s\S]*?)<\/label>/g)];
+  const cards = [...html.matchAll(/<label class="k2-tile-button"([^>]*)>([\s\S]*?)<\/label>/g)];
   expect(cards).toHaveLength(2);
   expect(cards.map(([, attributes]) => attributes?.includes("data-checked"))).toEqual([false, true]);
   const [blank, inventar] = cards.map(([, , inner]) => inner ?? "");
@@ -43,6 +43,6 @@ test("a choice of several keeps its boxes: cards are for one to choose", () => {
     createComponent(Choice, { name: "kinds", multiple: true, cards: true, value: [], options }),
   );
   expect(html).not.toContain("data-cards");
-  expect(html).not.toContain("k2-choice-card");
+  expect(html).not.toContain("k2-tile-button");
   expect(html).toContain('type="checkbox"');
 });

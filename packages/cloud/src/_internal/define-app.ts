@@ -44,7 +44,6 @@ import type { Sync } from "@k2b/sync";
 import { keyboardPlatformScript } from "@k2b/ui";
 import { foldScript, popupPropertiesScript } from "@k2b/ui/v2";
 import { type Context, type Handler, Hono } from "hono";
-import { generateSpecs } from "hono-openapi";
 import { CLOUD_CLI_PLUGIN_ROUTE } from "../cli/plugin";
 import { env } from "../config/env";
 import type {
@@ -67,6 +66,8 @@ import {
   CAPABILITY_ORIGIN_HEADER,
   type CapabilityDefinitions,
   CapabilityOriginSchema,
+  type CloudResourceRef,
+  resolveCapabilityResourceReader,
 } from "../contracts/capabilities";
 import { capabilityViewLevel } from "../contracts/capability-view-level";
 import { type AppInstallable, installableContains, validateInstallable } from "../contracts/installable";
@@ -75,6 +76,7 @@ import { type PlatformPermission, PlatformPermissionSchema } from "../contracts/
 import { isPwaPartId, PWA_AUTH_PATH, PWA_CANVAS_COLORS, PWA_MANIFEST_PATH, PWA_SHELL_APP_ID } from "../contracts/pwa";
 import { rememberedPwaAddress } from "../contracts/pwa-location";
 import type { AppRegistryEntry } from "../contracts/registry";
+import { type CloudResourcePage, matchCloudResourcePage } from "../contracts/resource-pages";
 import type { ScreenPreferences } from "../contracts/screen-preferences";
 import type { AppSettingsMap, KindToType } from "../contracts/settings-types";
 import type { Role } from "../contracts/shared";
@@ -84,6 +86,7 @@ import { type AuthContext, auth } from "../server/middleware/auth";
 import { requireInvocation } from "../server/middleware/invocation";
 import { sessionOriginGuard } from "../server/middleware/session-origin";
 import { preloadAdminCodeApprovals } from "../ssr/admin-status";
+import { openApiDocument } from "./openapi";
 import { createPublicSurfaceHandler, validatePublicSurfaceRoutes } from "./public-surface";
 import "../events/app-access";
 import { createNestedCapabilityQuery } from "../capabilities/nested";
@@ -94,7 +97,6 @@ import { DEPENDENCY_STARTUP_BUDGET_MS } from "../runtime/startup-budget";
 import { matchedRouteTemplate, routeTemplate } from "../server/middleware/route-template";
 import { runtime as runtimeMiddleware } from "../server/middleware/runtime";
 import { preloadLayoutAnnouncements, settings as settingsMiddleware } from "../server/middleware/settings";
-import { validationErrorResponse } from "../server/middleware/validator";
 import { REQUEST_IDLE_TIMEOUT_SECONDS } from "../server/request-timeout";
 import { setWidgetRequest } from "../server/widget-request";
 import {
@@ -169,12 +171,15 @@ export type PageOptions = {
 };
 
 type ResolvedPageOptions = PageOptions & {
+  openResource?: CloudResourceRef;
   installable?: AppInstallable;
   performanceRoute?: string;
   themePreference?: CloudThemePreference;
   appAccent?: string;
-  /** `Layout ui="v2"`: the body carries the app's v2 inks beside its accent. */
-  appUi?: "v2";
+  /** Both documents carry the app's v2 inks. Only an initial v2 column needs the prepaint script. */
+  appUi?: "v2" | "swap";
+  /** The admin sidebar must accept another click as soon as the document appears. */
+  adminLayout?: boolean;
   /**
    * `MinimalLayout ui="v2"`: the page links Core's `v2.css` in place of `global.css` (see `pageStylesheetLinks`). The
    * layout sets it only where the registered Core serves that sheet (`servedStylesheets`); the document trusts it.
@@ -554,6 +559,7 @@ export const defineApp = <
   const installable = opts.installable === undefined ? undefined : validateInstallable(opts.id, opts.routes, opts.installable);
   if (installable === null)
     throw new Error(`App "${opts.id}" declares invalid installable; use a canonical own /app/<id>/<surface>/ path covered by routes`);
+  let resourcePages: CloudResourcePage[] = [];
   const swapPaths = typeof opts.pageSwap === "object" ? opts.pageSwap : undefined;
   if (swapPaths) assertPageSwapPaths(swapPaths);
   const requestInstallable = (path: string) => (installable && installableContains(installable.path, path) ? installable : undefined);
@@ -603,13 +609,16 @@ export const defineApp = <
       pwa,
       appAccent,
       appUi,
+      adminLayout,
       stylesheets,
       appPrimary,
       installable: pageInstallable,
     }) => {
       // A URL changes only when what it names changes: the app's own files by their content, Core's shared sheets by
       // the release of the Core build in the registry, so every app links them under one URL per Core build.
-      const sharedVersion = isDevelopment ? String(developmentStamp) : sharedStylesheetVersion(registeredCoreRelease());
+      // All development apps revalidate Core's sheets by ETag. Per-process start times
+      // would force a full download of the same sheet on every app switch.
+      const sharedVersion = isDevelopment ? undefined : sharedStylesheetVersion(registeredCoreRelease());
       const appStylesheet = `/public/${opts.id}/app.css`;
       const appVersion = isDevelopment ? String(developmentStamp) : publicFileVersion(appStylesheet);
       const faviconVersion = isDevelopment
@@ -617,11 +626,9 @@ export const defineApp = <
         : opts.id === "core"
           ? undefined
           : publicFileVersion(`/public/${opts.id}/favicon.svg`);
-      // A v2 page adds its app's v2 inks beside the accent; every other page keeps exactly the accent's declarations.
-      const accentStyle =
-        appUi === "v2"
-          ? [appAccentStyle(appAccent), appV2InkStyle(appAccent)].filter(Boolean).join(";") || undefined
-          : appAccentStyle(appAccent);
+      const accentStyle = appUi
+        ? [appAccentStyle(appAccent), appV2InkStyle(appAccent)].filter(Boolean).join(";") || undefined
+        : appAccentStyle(appAccent);
       // A v2 page without the shell links Core's v2.css alone; its layout asked whether the registered Core serves it.
       // A v2 page also carries the fold that folds its heads before the first paint (`foldScript`); every other page
       // keeps its head as it was.
@@ -632,6 +639,9 @@ export const defineApp = <
       // status bar. No status-bar style: `black-translucent` lays a blur band
       // over the top edge on iOS 26.
       const canvas = resolved ? PWA_CANVAS_COLORS[resolved] : undefined;
+      // During a document cross-fade the browser sends clicks to <html> instead of the next tab or sidebar link.
+      // Override global.css after the shared sheet, before the first paint.
+      const instantNavigation = "<style data-cloud-app-navigation>@view-transition{navigation:none}</style>";
       const head = pageInstallable
         ? installableHead(pageInstallable, resolved)
         : pwa
@@ -649,18 +659,14 @@ export const defineApp = <
     <link rel="manifest" href="${PWA_MANIFEST_PATH}">
     <link rel="apple-touch-icon" href="/branding/apple-touch-icon.png">
     <meta name="apple-mobile-web-app-title" content="${escapeHtml(pwa.name)}">`,
-              // The web cross-fades between pages; an app page swaps at once. The browser ignores taps while a
-              // cross-document transition runs, so a tab tap right after the last one would be lost. After
-              // global.css, whose `navigation: auto` it overrides.
-              styles: `
-    <style data-cloud-app-navigation>@view-transition{navigation:none}</style>`,
+              styles: instantNavigation,
             }
           : {
               html: "",
               viewport: "width=device-width, initial-scale=1.0",
               app: `<meta name="theme-color" content="#09090b">
     <meta name="mobile-web-app-capable" content="yes">`,
-              styles: "",
+              styles: adminLayout ? instantNavigation : "",
             };
       // The inline layer statement fixes the cascade order before any
       // stylesheet declares a layer. Tailwind's `properties` layer resets
@@ -731,6 +737,12 @@ export const defineApp = <
         return;
       }
       if (c.get("page").installable) return;
+      // Use the owning app's compiled declarations. A refused page, redirect or ambiguous
+      // address cannot supply a detail. No capability call (or additional read) on render.
+      if (user && resourcePages.length && c.newResponse(null).status < 300) {
+        const url = new URL(c.req.raw.url);
+        c.get("page").openResource = matchCloudResourcePage(url.pathname + url.search, resourcePages) ?? undefined;
+      }
       // read only when the page shows the shell: `Layout` asks for it, a page without the shell reads none of it (#4889)
       deferShellData(c, () =>
         Promise.all([
@@ -846,6 +858,13 @@ export const defineApp = <
       const advertiseOpenapi = !!(opts.openapi && startOpts.openapi);
       const compiledCapabilities = startOpts.capabilities ? compileCapabilities(meta.id, startOpts.capabilities, meta.routes) : undefined;
       if (compiledCapabilities) {
+        const { manifest } = compiledCapabilities;
+        resourcePages = (manifest.resourcePages ?? []).flatMap((page) => {
+          const type = `${meta.id}.${page.type}`;
+          return resolveCapabilityResourceReader(manifest, { type, id: "candidate" })
+            ? [{ type, path: page.path, prefixes: meta.routes }]
+            : [];
+        });
         const requiredSkills = new Set(compiledCapabilities.manifest.types.flatMap((type) => type.assistant?.skills ?? []));
         const available = new Set(appSkills?.map((skill) => skill.name) ?? []);
         for (const name of requiredSkills) {
@@ -1047,7 +1066,7 @@ export const defineApp = <
         })
         .route(ssrMountPath, routes(config))
         .all(`${ssrMountPath}/*`, (c) => c.notFound())
-        .all("/public/*", servePublicAsset(isDevelopment, sharedStylesheetVersion(buildMetadata.release)))
+        .all("/public/*", servePublicAsset(isDevelopment, sharedStylesheetVersion(buildMetadata.release), opts.id))
         .use(
           "/_internal/sync/*",
           requireInvocation(
@@ -1265,26 +1284,8 @@ export const defineApp = <
       // user-fetch catch-all below) so it bypasses any auth / rate-limit
       // middleware on the api router — the spec must stay reachable without
       // a session for legacy apps. Declared app access is enforced above.
-      //
-      // The `servers` override is load-bearing: hono-openapi walks the
-      // BARE api router and emits paths relative to its own root (e.g.
-      // `/{id}`, `/{id}/notes`), without the `/api/<id>` prefix it ends
-      // up under in the user's outer router. We derive that prefix from
-      // `opts.openapi` (everything before the trailing `/openapi.json`)
-      // so combined Scalar URLs resolve to the real public paths.
       if (advertiseOpenapi) {
-        const apiPrefix = opts.openapi!.replace(/\/openapi\.json$/, "") || "/";
-        const spec = await generateSpecs(startOpts.openapi!, {
-          defaultValidationErrorResponse: validationErrorResponse,
-          documentation: {
-            info: {
-              title: meta.name,
-              version: "0.0.1",
-              description: meta.description,
-            },
-            servers: [{ url: apiPrefix }],
-          },
-        });
+        const spec = await openApiDocument(startOpts.openapi!, meta, opts.openapi!);
         server.get(opts.openapi!, (c) => c.json(spec));
       }
 

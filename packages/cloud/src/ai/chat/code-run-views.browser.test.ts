@@ -323,7 +323,7 @@ for (const width of [1440, 390])
         const before = await step.boundingBox();
         await page.keyboard.press("Enter");
         await page.locator(".ai-code-step__note").waitFor();
-        expect(await page.locator(".ai-code-step__note").innerText()).toContain("Daten für deine Anfrage verarbeitet");
+        expect(await page.locator(".ai-code-step__note").innerText()).toContain("Daten für diese Anfrage verarbeitet");
         expect(await step.boundingBox()).toEqual(before);
         expect(await step.evaluate((node) => node === document.activeElement)).toBe(true);
         expect(await page.locator("body").innerText()).not.toContain("export default");

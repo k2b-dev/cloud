@@ -237,6 +237,8 @@ describe("@k2b/ui AppWorkspace behavior", () => {
       expect(dom.root.querySelector('[data-workspace-level="1"]')?.getAttribute("data-workspace-mobile-active")).toBe("true");
       setLevel("item");
       dom.root.querySelector<HTMLAnchorElement>('[aria-label="Back to Items"]')!.click();
+      // The navigation intent releases its window listeners after awaiting onLevelNavigate.
+      await Promise.resolve();
       expect(navigated).toEqual(["/?level=items"]);
       expect(level()).toBe("items");
       expect(dom.root.querySelector("input") === input).toBe(true);
@@ -511,6 +513,41 @@ describe("@k2b/ui AppWorkspace behavior", () => {
     dispose();
     pushState.mockRestore();
     dom.cleanup();
+  });
+
+  test("resetting a filter in a new tab keeps the current workspace filtered", async () => {
+    const dom = createDomTestHarness();
+    delegateEvents(["click"], dom.document);
+    const { default: AppWorkspace } = await import("../src/layout/AppWorkspace");
+    let resets = 0;
+    const dispose = render(
+      () => (
+        <AppWorkspace>
+          <AppWorkspace.Head
+            filtered
+            resetHref="/all"
+            onReset={() => {
+              resets++;
+            }}
+          />
+          <AppWorkspace.Main>Results</AppWorkspace.Main>
+        </AppWorkspace>
+      ),
+      dom.root,
+    );
+    try {
+      const link = dom.root.querySelector<HTMLAnchorElement>('a[href="/all"]')!;
+      dom.document.head.insertAdjacentHTML("beforeend", '<base target="_blank">');
+      dom.window.addEventListener("click", (event) => event.preventDefault());
+      link.click();
+      expect(resets).toBe(0);
+      link.setAttribute("target", "");
+      link.click();
+      expect(resets).toBe(1);
+    } finally {
+      dispose();
+      dom.cleanup();
+    }
   });
 
   test("keeps the head row's views mounted when another direct child of the workspace changes", async () => {

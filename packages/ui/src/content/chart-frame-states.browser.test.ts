@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
-import { launchBrowser, pageErrors, settled } from "../../test/browser";
+import { hoverInPlace, launchBrowser, pageErrors, settled } from "../../test/browser";
 
 let browser: Browser;
 let bundle: string;
@@ -77,6 +77,17 @@ for (const width of [1280, 390]) {
       await page.evaluate((next) => (window as unknown as { setFrameState(s: string): void }).setFrameState(next), state);
       await settled(page);
       expect({ state, boxes: await boxes(page) }).toEqual({ state, boxes: reference });
+      if (state === "empty" || state === "error") {
+        const content = page.locator(`.frame .k2b-chart-explorer__state[data-state="${state}"]`);
+        const art = content.locator(`svg.k2-ill[data-name="${state === "empty" ? "filter" : "error"}"][aria-hidden=true]`);
+        expect(await art.count()).toBe(1);
+        const size = await art.boundingBox();
+        expect(size?.width).toBe(96);
+        expect(size?.height).toBe(72);
+        expect(await content.evaluate((el) => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight)).toBe(true);
+        expect(await content.locator(".k2b-placeholder__title").evaluate((el) => getComputedStyle(el).fontSize)).toBe("15px");
+        expect(await page.locator('.frame [role="alert"]').count()).toBe(state === "error" ? 1 : 0);
+      }
     }
     // The table view reaches the frame's left, right and bottom edges and keeps the frame's height.
     await page.evaluate(() => (window as unknown as { setFrameView(v: string): void }).setFrameView("table"));
@@ -102,7 +113,10 @@ test("the stale line offers Try again in one line, and a failure without rows ha
   await settled(page);
   expect(await page.locator(".k2b-chart-explorer__status-line").textContent()).toContain("As of 09:12 · Refresh failed");
   await page.evaluate(() => (window as unknown as { setFrameState(s: string): void }).setFrameState("error"));
-  await page.getByRole("button", { name: "Try again" }).click();
+  const retry = page.getByRole("button", { name: "Try again" });
+  expect(await retry.evaluate((el) => el.matches(".k2b-placeholder__description .k2-state-inline"))).toBe(true);
+  await retry.focus();
+  await page.keyboard.press("Enter");
   await page.waitForSelector(".frame-bar .stdlib-chart-bar");
   await page.close();
 });
@@ -164,6 +178,55 @@ test("calm hover: rows get a band from the baseline to the longest bar", async (
   expect(band.height).toBeGreaterThan(rect.height);
   await page.close();
 });
+
+for (const kind of ["heat", "inventory"]) {
+  test(`${kind} has one hint, a sharp full-strength outline and an unchanged fill`, async () => {
+    const { page, errors } = await open(1280);
+    try {
+      const chart = page.locator(`.${kind}`);
+      const cell = chart.locator("[data-chart-datum]").first();
+      const name = await cell.locator("title").textContent();
+      const fill = () =>
+        cell.locator("rect").evaluate((rect) => {
+          const style = getComputedStyle(rect);
+          return [style.fill, Number(style.fillOpacity) * Number(style.opacity)];
+        });
+      for (const theme of ["light", "dark"]) {
+        await page.locator("body").evaluate((body, theme) => {
+          body.dataset.theme = theme;
+        }, theme);
+        const before = await fill();
+        await cell.scrollIntoViewIfNeeded();
+        await settled(page);
+        await hoverInPlace(cell.locator("rect"));
+        const tip = chart.locator('[role="tooltip"]:popover-open');
+        await tip.waitFor();
+        expect(await cell.locator("title").count()).toBe(0);
+        expect(await cell.getAttribute("aria-label")).toBe(name);
+        expect(await fill()).toEqual(before);
+        const edge = await cell.locator("rect").evaluate((rect) => {
+          const s = getComputedStyle(rect);
+          return [s.stroke, s.strokeWidth, s.vectorEffect, s.opacity, s.strokeOpacity] as const;
+        });
+        expect(edge.slice(1)).toEqual(["2px", "non-scaling-stroke", "1", "1"]);
+        expect(edge[0]).not.toBe("none");
+        const hint = await tip.evaluate((node) => {
+          const s = getComputedStyle(node);
+          return [s.boxShadow, s.borderColor, s.borderWidth, s.borderStyle];
+        });
+        expect(hint).toEqual(["none", edge[0], "1px", "solid"]);
+        await page.mouse.move(0, 0);
+        await tip.waitFor({ state: "hidden" });
+        expect(await cell.locator("title").textContent()).toBe(name);
+        expect(await cell.getAttribute("aria-label")).toBeNull();
+        expect(await fill()).toEqual(before);
+      }
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 20_000);
+}
 
 test("calm hover keeps a 2 px ring on points, so a tiny point stays the pointer's target", async () => {
   const { page } = await open(1280);

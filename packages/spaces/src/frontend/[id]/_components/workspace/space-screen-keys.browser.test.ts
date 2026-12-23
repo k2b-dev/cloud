@@ -4,7 +4,7 @@ import type { Page } from "playwright";
 import { launchHookMs, settled } from "../../../../../../ui/test/browser";
 import { createScreenBrowser, phone, wide } from "../../../../../test/v2-screen-browser";
 import { spaceOpener } from "./space-screen.browser-open";
-import { spaceScreenProps } from "./space-screen.fixture";
+import { hugeItems, spaceScreenProps } from "./space-screen.fixture";
 
 // J and K step through the rows of a Space's list, table and board while an item is open, as on main (v1's
 // workspace-step suite): the address names the item and the step replaces it, the focus follows the step, a field
@@ -256,3 +256,94 @@ const inView = (tab: Page, id: string) =>
     const bounds = (scroller ?? pane).getBoundingClientRect();
     return box.top >= bounds.top - 1 && box.bottom <= Math.min(bounds.bottom, innerHeight) + 1;
   });
+
+for (const size of [wide, phone]) {
+  test(`${size.name}: a windowed table retries a failed batch, keeps its search and steps beyond the drawn rows`, async () => {
+    const reads: string[] = [];
+    const { tab, context, errors } = await open(size, table + "&priority=high", "huge", {
+      api: async (url) => {
+        if (url.pathname !== "/api/spaces/workspace/view") return;
+        const href = url.searchParams.get("href") ?? "";
+        reads.push(href);
+        if (reads.length === 1) return Response.json({ message: "Offline" }, { status: 503 });
+      },
+    });
+    try {
+      const rows = tab.locator("[data-virtual-index]:visible");
+      expect(await rows.count()).toBeGreaterThan(0);
+      expect(await rows.count()).toBeLessThan(50);
+      await rows.first().evaluate((element) => {
+        for (let p = element.parentElement; p; p = p.parentElement) {
+          if (p.scrollHeight > p.clientHeight && /^(auto|scroll)$/.test(getComputedStyle(p).overflowY)) {
+            p.scrollTop = p.scrollHeight;
+            return;
+          }
+        }
+        throw new Error("Missing table scroller");
+      });
+      const retry = tab.getByRole("button", { name: /^retry$|try again/i });
+      await retry.first().waitFor();
+      expect(await retry.count()).toBe(1);
+      await retry.click();
+      const last = tab.locator('a[href*="item=Huge0049"]:visible').first();
+      const next = tab.locator('a[href*="item=Huge0050"]:visible').first();
+      await next.waitFor();
+      expect(new URL((await next.getAttribute("href")) ?? "", tab.url()).searchParams.get("page")).toBe("2");
+      expect(reads.map((href) => new URL(href, "http://spaces.local").searchParams.get("page"))).toEqual(["2", "2"]);
+      expect(reads.every((href) => href.includes("priority=high"))).toBe(true);
+      expect(await rows.count()).toBeLessThan(50);
+      await tab.evaluate(async () => {
+        const pending: Promise<void>[] = [];
+        const cover = (promise: Promise<void>) => pending.push(promise);
+        window.dispatchEvent(
+          new CustomEvent("spaces-data-invalidated", { detail: { domains: ["view"], cursor: null, itemId: null, cover } }),
+        );
+        await Promise.all(pending);
+      });
+      expect(reads.slice(2).map((href) => new URL(href, "http://spaces.local").searchParams.get("page"))).toEqual([null, "2"]);
+      await last.click();
+      await selected(tab, "Huge0049", hugeItems[49]!.title);
+      expect(await detail(tab).locator(".it-pos").count()).toBe(0);
+      const entries = await tab.evaluate(() => history.length);
+      await tab.keyboard.press("j");
+      await selected(tab, "Huge0050", hugeItems[50]!.title);
+      expect(await tab.evaluate(() => history.length)).toBe(entries);
+      if (size === phone) {
+        await tab.locator('[data-k2-part="Back"] a').click();
+        await tab.waitForFunction(() => !location.search.includes("item="));
+        await settled(tab);
+        expect(await focused(tab)).toBe("row: Huge0050");
+      } else {
+        await tab.locator(".it-dhead .it-h1").focus();
+        for (let step = 51; step <= 73; step++) {
+          await tab.keyboard.press("j");
+          await tab.waitForURL(new RegExp(`item=${hugeItems[step]!.id}`));
+        }
+        await selected(tab, hugeItems[73]!.id, hugeItems[73]!.title);
+        expect(await focused(tab)).toBe(`title: ${hugeItems[73]!.title}`);
+        await tab.keyboard.press("k");
+        await selected(tab, hugeItems[72]!.id, hugeItems[72]!.title);
+      }
+      expect(new URL(tab.url()).searchParams.has("page")).toBe(false);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60000);
+}
+
+test("a windowed table opens a link on its own page and can return to the start with its filters", async () => {
+  const { tab, context, errors } = await open(wide, table + "&priority=high&page=2&item=Huge0050", "huge");
+  try {
+    await selected(tab, "Huge0050", hugeItems[50]!.title);
+    await row(tab, "Huge0050").waitFor();
+    await tab.getByRole("button", { name: "Show from the start" }).click();
+    await row(tab, "Huge0000").waitFor();
+    const params = new URL(tab.url()).searchParams;
+    expect(params.has("page")).toBe(false);
+    expect(params.get("priority")).toBe("high");
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+}, 30000);

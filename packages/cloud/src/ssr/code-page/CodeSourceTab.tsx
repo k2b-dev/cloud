@@ -1,20 +1,12 @@
+import { beginNavigation, replaceUrl } from "@k2b/ssr/nav";
 import { type DateContext, dates } from "@k2b/stdlib";
-import { ButtonLink, Paper, Placeholder, Select, useLocale } from "@k2b/ui";
+import { Illustration, Paper, Placeholder, Select, useLocale } from "@k2b/ui";
 import { CodeDiff, type CodeDiffFile } from "@k2b/ui/code-diff";
-import { createMemo, createSignal, type JSX, onCleanup, onMount, Show } from "solid-js";
-import { invokeCapabilityWithDataSchema } from "../../capabilities/client";
-import type { CodePageInvoke } from "./data";
-import {
-  type CodeSourceTabInitial,
-  type CodeSourceTabReady,
-  type CodeSourceTabSelection,
-  loadSourceTabInitial,
-  loadSourceTabView,
-} from "./source-tab-load";
+import { createMemo, createSignal, type JSX, onMount, Show } from "solid-js";
+import { createSourceReader } from "./source-reader";
+import type { CodeSourceTabInitial, CodeSourceTabReady, CodeSourceTabSelection } from "./source-tab-load";
 import { sourceTabMessages } from "./source-tab-messages";
 
-/** The browser asks Core with the person's own session, like the rest of the page. */
-const browserInvoke: CodePageInvoke = (invocation, schema) => invokeCapabilityWithDataSchema(invocation, schema);
 /** The entry for "no comparison"; version IDs are UUIDs and never take this value. */
 const NONE = "none";
 
@@ -45,14 +37,10 @@ export function CodeSourceTab(props: {
   const t = createMemo(() => sourceTabMessages.resolve([locale()]).t);
   const [view, setView] = createSignal<CodeSourceTabInitial>(props.data);
   /** The selection the tab is loading, or the one that failed to load. */
-  const [pending, setPending] = createSignal<CodeSourceTabSelection | null>(null);
+  const { pending, read } = createSourceReader(props.codeId);
   const [failed, setFailed] = createSignal<CodeSourceTabSelection | null>(null);
   const [announcement, setAnnouncement] = createSignal("");
   const cache = new Map<string, CodeSourceTabReady>();
-  let request = 0;
-  // A load that finishes after the tab is gone changes nothing.
-  onCleanup(() => request++);
-
   const ready = (): CodeSourceTabReady | null => {
     const current = view();
     return current.state === "ready" ? current : null;
@@ -71,7 +59,7 @@ export function CodeSourceTab(props: {
     else url.searchParams.delete("file");
     if (next.compare) url.searchParams.set("compare", next.compare);
     else url.searchParams.delete("compare");
-    if (url.href !== window.location.href) window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
+    if (url.href !== window.location.href) replaceUrl(`${url.pathname}${url.search}${url.hash}`);
   };
   // An old link whose file or version no longer fits opened the code alone; the address now says what is shown.
   onMount(() => {
@@ -89,54 +77,40 @@ export function CodeSourceTab(props: {
     );
   };
 
-  const show = async (next: CodeSourceTabSelection) => {
-    const current = ready();
-    if (!current || (sameSelection(next, selection()) && !failed())) return;
+  const accept =
+    (next: CodeSourceTabSelection, compareChanged = false) =>
+    (result: CodeSourceTabInitial) => {
+      if (result.state === "error") {
+        setFailed(next);
+        return;
+      }
+      if (result.state === "ready") {
+        cache.set(cacheKey(result), result);
+        writeAddress(result);
+        if (compareChanged) announce(result);
+      }
+      setView(result);
+    };
+  const show = (next: CodeSourceTabSelection) => {
+    if (!ready() || (sameSelection(next, selection()) && !failed())) return;
     const compareChanged = next.compare !== selection().compare;
     setFailed(null);
     writeAddress(next);
     const cached = cache.get(cacheKey(next));
     if (cached) {
-      request++;
-      setPending(null);
+      // A cached comparison still supersedes an unfinished read.
+      beginNavigation().finish();
       const shown = next.compare ? { ...cached, file: next.file ?? cached.file } : cached;
       setView(shown);
       if (compareChanged) announce(shown);
       return;
     }
-    const token = ++request;
-    setPending(next);
-    const result = await loadSourceTabView(browserInvoke, props.codeId, next);
-    if (token !== request) return;
-    setPending(null);
-    if (result.state === "error") {
-      setFailed(next);
-      return;
-    }
-    if (result.state === "ready") {
-      cache.set(cacheKey(result), result);
-      writeAddress(result);
-      if (compareChanged) announce(result);
-    }
-    setView(result);
+    return read(next, accept(next, compareChanged));
   };
-  const retry = async () => {
+  const retry = () => {
     const next = failed() ?? selection();
-    const token = ++request;
     setFailed(null);
-    setPending(next);
-    // Nothing loaded yet: start again from the address, as the server did.
-    const result = ready()
-      ? await loadSourceTabView(browserInvoke, props.codeId, next)
-      : await loadSourceTabInitial(browserInvoke, props.codeId, new URL(window.location.href));
-    if (token !== request) return;
-    setPending(null);
-    if (result.state === "error") return setFailed(next);
-    if (result.state === "ready") {
-      cache.set(cacheKey(result), result);
-      writeAddress(result);
-    }
-    setView(result);
+    return read(ready() ? next : null, accept(next));
   };
 
   /** The comparison on screen, when it belongs to the chosen version. */
@@ -236,14 +210,10 @@ export function CodeSourceTab(props: {
       fallback={
         <Placeholder
           state="empty"
-          icon="ti ti-code"
           title={t().noneTitle}
           description={t().noneText}
-          action={
-            <ButtonLink href={props.versionsHref} size="sm" variant="secondary">
-              {t().noneAction}
-            </ButtonLink>
-          }
+          illustration={<Illustration name="preview" />}
+          inlineAction={{ label: t().noneAction, href: props.versionsHref }}
         />
       }
     >

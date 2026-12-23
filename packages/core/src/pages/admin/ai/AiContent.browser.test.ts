@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, expect, setDefaultTimeout, test } from
 import { measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, Page } from "playwright";
 import { launchBrowser, pageErrors } from "../../../../../ui/test/browser";
-import { aiAreaBrowserFixture } from "./AiArea.browser-fixture";
+import { aiAreaBrowserFixture, visibleLoaders } from "./AiArea.browser-fixture";
 
 // AI › Skills and Projects on v2: the lists keep the layout rules at every width (also with the worst data), an entry
 // opens beside the list by its address, and every deed (delete, compare and reset, bring back an app Skill, search,
@@ -52,7 +52,7 @@ test("Skills and Projects keep the v2 rules at every width, with no loader in th
       await goto(path, width);
       const problems = (await measureV2Layout(page, { root: "main.k2-ui" })).problems;
       expect({ path, width, problems }).toEqual({ path, width, problems: [] });
-      expect(await page.locator('main [data-k2-part="Loading"], main [aria-busy="true"]').count()).toBe(0);
+      expect(await visibleLoaders(page)).toBe(0);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     }
   expect(fixture.requests.some((request) => request.path.endsWith("/app-version"))).toBe(false);
@@ -172,5 +172,54 @@ test("a refused app Skill reset shows the server's reason", async () => {
   await page.getByRole("alertdialog").getByRole("button", { name: "Auf App-Version zurücksetzen", exact: true }).click();
   await page.getByText("Synthetic fixture: the change was refused.", { exact: true }).waitFor();
   await dialog.waitFor({ state: "visible" });
+  expect(errors).toEqual([]);
+});
+
+const scrollContent = () =>
+  main()
+    .locator(".k2-table-scroll:visible, .k2-table-phone:visible")
+    .first()
+    .evaluate((element) => {
+      element.scrollIntoView({ block: "end" });
+      element.scrollTop = element.scrollHeight;
+    });
+
+for (const [section, key, id] of [
+  ["skills", "skill", "sk0101"],
+  ["projects", "project", "pj0101"],
+] as const)
+  for (const width of [1440, 390])
+    test(`content continuation for ${section} preserves the search, link and selection at ${width}px`, async () => {
+      const calls: string[] = [];
+      const path = `/api/admin/core/ai-${section}`;
+      page.on("request", (request) => {
+        const url = new URL(request.url());
+        if (url.pathname === path) calls.push(url.search);
+      });
+      await goto(`sec=${section}&search=Archiv`, width);
+      expect(calls).toEqual([]);
+      await scrollContent();
+      const last = main().locator(`a[href*="${key}=${id}"]:visible`).first();
+      await last.waitFor({ timeout: 5000 });
+      expect(calls).toHaveLength(1);
+      expect(Object.fromEntries(new URLSearchParams(calls[0]))).toEqual({ search: "Archiv", page: "2", perPage: "100" });
+      expect(await last.getAttribute("href")).toBe(`/admin/ai?sec=${section}&search=Archiv&page=2&${key}=${id}`);
+      await last.click();
+      await page.waitForURL((url) => url.searchParams.get(key) === id);
+      await main().getByText(id, { exact: true }).first().waitFor();
+      expect(errors).toEqual([]);
+    }, 60000);
+
+test("content continuation clears the open Project on access loss", async () => {
+  await page.route("**/api/admin/core/ai-projects?*", (route) => route.fulfill({ status: 403, json: { message: "Forbidden" } }));
+  await goto("sec=projects&search=Archiv&project=pj0001");
+  const detail = main().getByText("pj0001", { exact: true }).first();
+  await detail.waitFor();
+  await scrollContent();
+  await main()
+    .getByText(/Keine Berechtigung/)
+    .waitFor({ timeout: 5000 });
+  expect(await detail.count()).toBe(0);
+  expect(await main().locator('[data-k2-part="Table"]').count()).toBe(0);
   expect(errors).toEqual([]);
 });

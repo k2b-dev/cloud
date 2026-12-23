@@ -8,6 +8,30 @@ const W = ":where(solid-island,solid-client)";
 const E = ":where(solid-island:empty,solid-client:empty)";
 
 describe("transparentIslands", () => {
+  test("simple alternative classes index the subject without changing the weight of the selector", () => {
+    const parts = new Set(["k2-lead"]);
+    expect(transparentIslands(".k2-row > :is(.k2-lead, .k2-mark):hover::before{x:1}", parts)).toBe(
+      `.k2-row>.k2-lead:hover::before,\n.k2-row>.k2-mark:hover::before,\n.k2-row>${W}>.k2-mark:hover::before{x:1}`,
+    );
+    // Splitting the mixed list would make the tag less specific. Ancestors and the zero weight of :where also stay intact.
+    expect(transparentIslands(":is(.a, .b) :is(.c, input){x:1}")).toBe(":is(.a,.b) :is(.c,input){x:1}");
+    expect(transparentIslands(".a :where(.b, .c){x:1}")).toBe(".a :where(.b,.c){x:1}");
+  });
+
+  test("each class in a sibling list can be indexed, also on the left inside a generated :has()", () => {
+    const css = transparentIslands(":is(.a, .b) + :is(.c, .d){x:1}");
+    for (const right of [".c", ".d"]) {
+      expect(css).toContain(`:is(.a,.b)+${right}`);
+      expect(css).toContain(`${W}:has(>.a:where(:last-child),>.b:where(:last-child))+${right}`);
+    }
+    expect(css).not.toContain(":has(>:is(");
+    expect(css).not.toContain(":is(.c,.d)");
+    expect(transparentIslands(":is(.a, .b) ~ .c{x:1}")).toContain(`${W}:has(>.a,>.b)~.c`);
+    expect(transparentIslands(":is(.a, input) + .c{x:1}")).toContain(":has(>:is(.a,input):where(:last-child))");
+    expect(transparentIslands(":is(.a, .b):hover + .c{x:1}")).toContain(":has(>:is(.a,.b):hover:where(:last-child))");
+    expect(transparentIslands(".a:has(:focus-visible) :is(.b,.c){x:1}")).toContain(":is(.b,.c)");
+  });
+
   test("a scope's roots and limits also hold through one wrapper", () => {
     // a bar whose root crosses a wrapper still starts its scope; a limit with no relation stays as it is, and `:scope`,
     // naming nothing a wrapper could be, is kept off the wrapper as any such compound
@@ -80,6 +104,11 @@ describe("transparentIslands", () => {
     expect(transparentIslands(".r:has(> .l){x:1}")).toBe(`.r:has(>.l,>${W}>.l){x:1}`);
     // never past the anchor's own wrapper: `W:has(~ …)` would restyle the whole island on every change in it
     expect(transparentIslands(".b:has(~ .c){x:1}")).toBe(`.b:has(~.c,~${W}>.c){x:1}`);
+  });
+
+  test(":has() keeps each descendant path relative and its last class visible to the browser", () => {
+    expect(transparentIslands(".p:has(.a > .b){x:1}")).toBe(`.p:has(.a>.b,.a>${W}>.b){x:1}`);
+    expect(transparentIslands(".p:has(> .first .a > .b){x:1}")).toBe(`.p:has(>.first .a>.b,>.first .a>${W}>.b,>${W}>.first .a>.b){x:1}`);
   });
 
   test("the last of some siblings counts like the last child: the wrapper's place, and empty wrappers count as none", () => {

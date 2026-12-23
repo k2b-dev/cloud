@@ -11,7 +11,6 @@ import {
   ChoiceList,
   ChoiceSlider,
   ChoiceSliderIndicator,
-  ChoiceTiles,
   ColorChoices,
   ColorInput,
   Combobox,
@@ -152,31 +151,37 @@ const selectGroups = [
   { value: "media", label: "Media" },
 ];
 
-const artCategories: readonly AutocompleteSelectOption[] = [
-  { value: "551", label: "Gemälde", description: "Kunst > Malerei > Gemälde", icon: "ti ti-brush", groups: ["recommended", "fine-art"] },
-  { value: "553", label: "Zeichnungen", description: "Kunst > Grafik > Zeichnungen", icon: "ti ti-pencil", groups: ["fine-art"] },
+const deviceCategories: readonly AutocompleteSelectOption[] = [
+  {
+    value: "551",
+    label: "Notebooks",
+    description: "Devices > Computers > Laptops",
+    icon: "ti ti-device-laptop",
+    groups: ["recommended", "hardware"],
+  },
+  { value: "553", label: "Styluses", description: "Devices > Accessories > Styluses", icon: "ti ti-pencil", groups: ["hardware"] },
   {
     value: "557",
-    label: "Druckgrafik",
-    description: "Kunst > Grafik > Druckgrafik",
+    label: "Printers",
+    description: "Devices > Accessories > Printers",
     icon: "ti ti-printer",
-    groups: ["recommended", "fine-art"],
+    groups: ["recommended", "hardware"],
   },
-  { value: "619", label: "Skulpturen", description: "Kunst > Plastik > Skulpturen", icon: "ti ti-building-monument", groups: ["fine-art"] },
-  { value: "870", label: "Fotografie", description: "Kunst > Fotografie", icon: "ti ti-camera", groups: ["recommended", "media"] },
-  { value: "901", label: "Textilien", description: "Kunsthandwerk > Textilien", icon: "ti ti-shirt", groups: ["craft"] },
+  { value: "619", label: "Router", description: "Devices > Network > Routers", icon: "ti ti-router", groups: ["hardware"] },
+  { value: "870", label: "Cameras", description: "Devices > Video > Cameras", icon: "ti ti-camera", groups: ["recommended", "media"] },
+  { value: "901", label: "Office software", description: "Software > Office", icon: "ti ti-apps", groups: ["software"] },
 ];
 
-const artCategoryGroups = [
+const deviceCategoryGroups = [
   { value: "recommended", label: "Recommended" },
-  { value: "fine-art", label: "Fine art" },
+  { value: "hardware", label: "Hardware" },
   { value: "media", label: "Media" },
-  { value: "craft", label: "Craft" },
+  { value: "software", label: "Software" },
 ];
 
 const normalizeCategoryQuery = (query: string) => query.trim().toLocaleLowerCase();
 
-const categoryMatch = (query: string, options = artCategories): AutocompleteSelectOption | undefined => {
+const categoryMatch = (query: string, options = deviceCategories): AutocompleteSelectOption | undefined => {
   const normalized = normalizeCategoryQuery(query);
   if (!normalized) return undefined;
   const exact = options.find(
@@ -202,9 +207,9 @@ const waitForCategorySearch = (signal: AbortSignal, milliseconds = 180) =>
     );
   });
 
-const findArtCategories = (query: string, group: string | null = null): AutocompleteSelectSearchResult => {
+const findDeviceCategories = (query: string, group: string | null = null): AutocompleteSelectSearchResult => {
   const normalized = normalizeCategoryQuery(query);
-  const grouped = group ? artCategories.filter((option) => option.groups?.includes(group)) : artCategories;
+  const grouped = group ? deviceCategories.filter((option) => option.groups?.includes(group)) : deviceCategories;
   const options = normalized
     ? fuzzy
         .filter(normalized, grouped, {
@@ -216,22 +221,22 @@ const findArtCategories = (query: string, group: string | null = null): Autocomp
   return { options, match: categoryMatch(query, grouped) };
 };
 
-const searchArtCategories = async (
+const searchDeviceCategories = async (
   query: string,
   signal: AbortSignal,
   group: string | null = null,
 ): Promise<AutocompleteSelectSearchResult> => {
   await waitForCategorySearch(signal);
-  return findArtCategories(query, group);
+  return findDeviceCategories(query, group);
 };
 
-const searchArtCategoriesImmediately = async (
+const searchDeviceCategoriesImmediately = async (
   query: string,
   signal: AbortSignal,
   group: string | null = null,
 ): Promise<AutocompleteSelectSearchResult> => {
   if (signal.aborted) throw new DOMException("Search aborted", "AbortError");
-  return findArtCategories(query, group);
+  return findDeviceCategories(query, group);
 };
 
 const people = [
@@ -482,7 +487,7 @@ const MarkdownDemo = () => {
 };
 
 const MarkdownSelectionDemo = () => {
-  const [value, setValue] = createSignal("Thanks for the photos of the oak chest. Select a few words to format them.");
+  const [value, setValue] = createSignal("Thanks for the screenshots of the dashboard. Select a few words to format them.");
   const [textarea, setTextarea] = createSignal<HTMLTextAreaElement>();
   return (
     <DemoCard
@@ -770,7 +775,7 @@ const DateDemo = () => {
         { kind: "component", name: "DateTimePicker", from: "@k2b/ui" },
         { kind: "component", name: "DateRangePicker", from: "@k2b/ui" },
       ]}
-      description="Date, date-time, and range pickers share one controlled, timezone-aware calendar interaction with clear and preset support. Date fields take typed dates too, such as 11.11., morgen, wed or +14, and the line below says which day that means before it is saved. Every calendar marks today in its time zone; the empty Due picker opens on it. The Deadline picker keeps a date and adds a time only on request."
+      description="Date, date-time, and range pickers share one controlled, timezone-aware calendar interaction with clear and preset support. Date fields take typed dates too, such as 11.11., tomorrow, wed or +14, and the line below says which day that means before it is saved. Every calendar marks today in its time zone; the empty Due picker opens on it. The Deadline picker keeps a date and adds a time only on request."
       code={`<DatePicker label="Release date" value={date()} onValueChange={setDate} clearable />
 <DatePicker label="In July" min="2026-07-01" max="2026-07-31" value={inJuly()} onValueChange={setInJuly} />
 <DatePicker label="Created" value="2026-07-14" readOnly />
@@ -1261,7 +1266,7 @@ const AutocompleteSelectWorkflowDemo = () => {
   label="Category"
   value={category}
   onValueChange={setCategory}
-  selectedOption={{ value: "551", label: "Gemälde" }}
+  selectedOption={{ value: "551", label: "Notebooks" }}
   search={searchCategories}
   formatValue={(option) => \`\${option.value} — \${option.label}\`}
 />`}
@@ -1274,9 +1279,9 @@ const AutocompleteSelectWorkflowDemo = () => {
           description="Try 551 or gem, then press Tab. Escape restores the value present when editing began."
           value={category}
           onValueChange={setCategory}
-          selectedOption={artCategories[0]}
-          search={searchArtCategories}
-          groups={artCategoryGroups}
+          selectedOption={deviceCategories[0]}
+          search={searchDeviceCategories}
+          groups={deviceCategoryGroups}
           defaultGroup="recommended"
           formatValue={(option) => `${option.value} — ${option.label}`}
           clearable
@@ -1308,7 +1313,7 @@ const search = async (query, signal, group) => {
 };
 
 <AutocompleteSelect
-  label="Art category"
+  label="Device category"
   value={category}
   onValueChange={setCategory}
   search={search}
@@ -1317,13 +1322,13 @@ const search = async (query, signal, group) => {
 />`}
     >
       <AutocompleteSelect
-        label="Art category"
-        description="Try druck, skulptur, or an abbreviated label. Arrow keys and Enter select a fuzzy suggestion explicitly."
+        label="Device category"
+        description="Try printer, camera, or an abbreviated label. Arrow keys and Enter select a fuzzy suggestion explicitly."
         value={category}
         onValueChange={setCategory}
-        selectedOption={artCategories.find((option) => option.value === category())}
-        search={searchArtCategoriesImmediately}
-        groups={artCategoryGroups}
+        selectedOption={deviceCategories.find((option) => option.value === category())}
+        search={searchDeviceCategoriesImmediately}
+        groups={deviceCategoryGroups}
         debounceMs={0}
         placeholder="Search code, label, or path…"
         clearable
@@ -1339,7 +1344,7 @@ const AutocompleteSelectFeedbackDemo = () => {
       await waitForCategorySearch(signal);
       throw new Error("Category service unavailable");
     }
-    return searchArtCategories(query, signal);
+    return searchDeviceCategories(query, signal);
   };
   return (
     <DemoCard
@@ -1356,10 +1361,10 @@ const AutocompleteSelectFeedbackDemo = () => {
     >
       <AutocompleteSelect
         label="Category with validation"
-        description="Type 552 and press Tab for no match. Type offline for a technical error. Escape restores 551 — Gemälde."
+        description="Type 552 and press Tab for no match. Type offline for a technical error. Escape restores 551 — Notebooks."
         value={category}
         onValueChange={setCategory}
-        selectedOption={artCategories[0]}
+        selectedOption={deviceCategories[0]}
         search={search}
         formatValue={(option) => `${option.value} — ${option.label}`}
         noMatchText="No matching category found"
@@ -1392,7 +1397,7 @@ const ComboboxDemo = () => (
   </DemoCard>
 );
 
-const streets = ["Frauenstraße 28", "Frauenstraße 2", "Frauengraben 28", "Münsterplatz 1"];
+const streets = ["28 Baker Street", "2 Baker Street", "28 Baker Lane", "1 Minster Square"];
 const FreeTextComboboxDemo = () => {
   const [street, setStreet] = createSignal("");
   return (
@@ -1937,7 +1942,7 @@ const invoiceRead = {
   gross: 312.4,
   vat: "19",
   deduct: true,
-  text: "Purchase of a cherry chest of drawers, delivered 27 Oct",
+  text: "Purchase of a studio workstation, delivered 27 Oct",
 } as const;
 type InvoiceField = keyof typeof invoiceRead;
 
@@ -2036,7 +2041,7 @@ const accept = (id: string) => setAccepted((ids) => [...ids, id]);
     label="VAT rate"
     value={vat}
     onValueChange={setVat}
-    options={[{ value: "19", label: "19 %" }, { value: "7", label: "7 %" }]}
+    options={[{ value: "19", label: "19%" }, { value: "7", label: "7%" }]}
     suggestion={{
       id: "inv-4471:v1:vat",
       state: "ready",
@@ -2060,8 +2065,8 @@ const accept = (id: string) => setAccepted((ids) => [...ids, id]);
               value={supplier}
               onValueChange={setSupplier}
               options={[
-                { value: "berger", label: "Berger Antiques Ltd" },
-                { value: "lenz", label: "Lenz Furniture" },
+                { value: "berger", label: "Orbit Systems Ltd" },
+                { value: "lenz", label: "Lenz Systems" },
               ]}
               suggestion={suggest("supplier")}
               onSuggestionAccept={accept}
@@ -2094,9 +2099,9 @@ const accept = (id: string) => setAccepted((ids) => [...ids, id]);
               value={vat}
               onValueChange={setVat}
               options={[
-                { value: "19", label: "19 %" },
-                { value: "7", label: "7 %" },
-                { value: "0", label: "0 %" },
+                { value: "19", label: "19%" },
+                { value: "7", label: "7%" },
+                { value: "0", label: "0%" },
               ]}
               suggestion={suggest("vat", { confidence: "low", reason: "The invoice shows no VAT." })}
               onSuggestionAccept={accept}
@@ -2296,55 +2301,6 @@ const ChoiceListDemo = () => {
               />
             ) : undefined
           }
-        />
-      </div>
-    </DemoCard>
-  );
-};
-
-const shapePreview = (radius: string, fill: string) => (
-  <span style={{ display: "inline-block", width: "3rem", height: "3rem", "border-radius": radius, background: fill }} />
-);
-
-const ChoiceTilesDemo = () => {
-  const [shape, setShape] = createSignal<string | null>("round");
-  const [kind, setKind] = createSignal<string | null>("drawing");
-  return (
-    <DemoCard
-      id="choice-tiles"
-      chip={{ kind: "component", name: "ChoiceTiles", from: "@k2b/ui" }}
-      description="A labeled radio group of tiles with a preview. Choosing changes only fill and colour, so no tile moves; the row layout keeps a status line under every label and stacks on phones."
-      code={`<ChoiceTiles
-  label="Frame"
-  value={shape}
-  onValueChange={setShape}
-  options={[
-    { value: "round", label: "Round", visual: <RoundPreview /> },
-    { value: "square", label: "Square", visual: <SquarePreview /> },
-  ]}
-/>`}
-    >
-      <div class="flex flex-col gap-4">
-        <ChoiceTiles
-          aria-label="Kind of picture"
-          layout="row"
-          value={kind}
-          onValueChange={setKind}
-          options={[
-            { value: "photo", label: "Photo", visual: shapePreview("9999px", "#a7c7e7") },
-            { value: "drawing", label: "Drawing", visual: shapePreview("9999px", "#f5e6c6"), status: "Active" },
-            { value: "letters", label: "Letters", visual: shapePreview("9999px", "#dbe7fe") },
-          ]}
-        />
-        <ChoiceTiles
-          label="Frame"
-          value={shape}
-          onValueChange={setShape}
-          options={[
-            { value: "round", label: "Round", visual: shapePreview("9999px", "#d3efe1") },
-            { value: "soft", label: "Soft", visual: shapePreview("28%", "#d3efe1") },
-            { value: "square", label: "Square", visual: shapePreview("0.25rem", "#d3efe1") },
-          ]}
         />
       </div>
     </DemoCard>
@@ -2578,11 +2534,6 @@ const demos: DemoSection = {
   "choice-list": () => (
     <DemoGrid columns="one">
       <ChoiceListDemo />
-    </DemoGrid>
-  ),
-  "choice-tiles": () => (
-    <DemoGrid columns="one">
-      <ChoiceTilesDemo />
     </DemoGrid>
   ),
   "color-choices": () => (

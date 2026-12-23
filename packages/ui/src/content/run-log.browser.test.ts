@@ -502,15 +502,15 @@ test("the catalog host loads history and reports action requests without changin
     await settled(page);
     const card = page.locator("#runlog-many .k2b-run-log");
     const height = await card.evaluate((node) => node.getBoundingClientRect().height);
-    await page.getByRole("button", { name: "312 ältere Zeilen anzeigen", exact: true }).click();
+    await page.getByRole("button", { name: "Show 312 older lines", exact: true }).click();
     await settled(page);
     expect(await page.locator('#runlog-many .k2b-run-log__line:not([data-level="step"])').count()).toBe(315);
-    expect(await page.getByText("Ältere Ausgabe geladen", { exact: true }).isVisible()).toBe(true);
+    expect(await page.getByText("Earlier output loaded", { exact: true }).isVisible()).toBe(true);
     expect(await card.evaluate((node) => node.getBoundingClientRect().height)).toBe(height);
     await page.addStyleTag({ content: "#runlog-many{display:none}#runlog-succeeded{display:block}" });
-    await page.locator("#runlog-succeeded").getByRole("button", { name: "Wiederholen", exact: true }).click();
+    await page.locator("#runlog-succeeded").getByRole("button", { name: "Retry", exact: true }).click();
     await settled(page);
-    expect(await page.getByText("Wiederholen angefordert", { exact: true }).first().isVisible()).toBe(true);
+    expect(await page.getByText("Retry requested", { exact: true }).first().isVisible()).toBe(true);
   } finally {
     await page.close();
   }

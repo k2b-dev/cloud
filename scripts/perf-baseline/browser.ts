@@ -1234,7 +1234,11 @@ export class Browsers {
         if (fresh) {
           await page.close();
           if (id === "launch-expired") await context.clearCookies({ name: "pwa_session" });
-          if (id === "launch-timezone") await context.clearCookies({ name: TIMEZONE_COOKIE });
+          if (id === "launch-timezone") {
+            // A missing cookie can already render in the browser's zone. Exercise a real change to Europe/Berlin.
+            await context.clearCookies({ name: TIMEZONE_COOKIE });
+            await context.addCookies([{ name: TIMEZONE_COOKIE, value: "UTC", url: origin, secure: true, sameSite: "Lax" }]);
+          }
           page = await newPage();
         }
         await measure(

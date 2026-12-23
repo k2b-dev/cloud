@@ -46,6 +46,7 @@ export const defineV2Schema = async (sql: SQL): Promise<void> => {
     purge_failures: "integer DEFAULT 0 NOT NULL",
     purge_retry_at: "timestamp with time zone",
     initializing_at: "timestamp with time zone",
+    attachments_external: "boolean NOT NULL DEFAULT false",
   });
   await createIndexes(sql, "grids.bases", [{ name: "bases_trash", definition: "(id) WHERE deleted_at IS NOT NULL" }]);
   await createIndexes(sql, "grids.bases", [
@@ -72,7 +73,13 @@ export const defineV2Schema = async (sql: SQL): Promise<void> => {
   ]);
   // Only a missing index takes the table lock, not every start.
   await createIndexes(sql, "grids.base_access", [{ name: "idx_grids_base_access_access", definition: "(access_id)" }]);
-  // File capabilities retain only metadata and receipts; bytes stay in the base, as with HTTP uploads.
+  // Register each private area before the first PUT. A failed import or creation has no directory row,
+  // so cleanup must still be able to find it after a lost reply. Never retain bytes in this catalog.
+  await sql`CREATE TABLE IF NOT EXISTS grids.attachment_areas (
+    area text PRIMARY KEY,
+    touched_at timestamptz NOT NULL DEFAULT now()
+  )`.simple();
+  // File capabilities retain only metadata and receipts. Both upload transports use private objects.
   await sql`CREATE TABLE IF NOT EXISTS grids.file_uploads (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     base_id uuid NOT NULL REFERENCES grids.bases(id) ON DELETE CASCADE,

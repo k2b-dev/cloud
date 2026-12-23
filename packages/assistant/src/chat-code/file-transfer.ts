@@ -38,10 +38,11 @@ async function resolve(location: Container, identity: ArtifactIdentity, write = 
 }
 export const chatFiles = {
   async list(container: Container, identity: ArtifactIdentity, after = "", limit = 100) {
-    const resolved = await resolve(container, identity);
+    const entry = container.scope === "project" ? aiProjects.context(identity) : identity;
+    const resolved = await resolve(container, entry);
     let items: { path: string; size: number; mediaType: string }[];
     if (resolved.scope === "project") {
-      items = await aiProjects.listFiles(resolved.id, identity, { after, limit });
+      items = await aiProjects.listFiles(resolved.id, entry, { after, limit });
     } else items = await listAiConversationFiles(resolved.id, undefined, { after, limit });
     return {
       container: resolved,
@@ -55,10 +56,11 @@ export const chatFiles = {
     };
   },
   async read(location: AiFileLocation, identity: ArtifactIdentity) {
-    const resolved = await resolve(location, identity);
+    const entry = location.scope === "project" ? aiProjects.context(identity) : identity;
+    const resolved = await resolve(location, entry);
     let file: { bytes: Uint8Array; mediaType: string; version: string } | null = null;
     if (resolved.scope === "project") {
-      const result = await aiProjects.readFileByPath(resolved.id, location.path, identity);
+      const result = await aiProjects.readFileByPath(resolved.id, location.path, entry);
       if (result) file = { bytes: result.bytes, mediaType: result.mediaType, version: aiFileContentVersion(result) };
     } else {
       const result = await readAiConversationFile({ conversationId: resolved.id, ownerUserId: user(identity).id, path: location.path });

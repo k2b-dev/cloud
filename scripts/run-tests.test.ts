@@ -530,20 +530,20 @@ for (const mode of ["unit", "webkit", "integration"] as const) {
     expect(job.strategy["fail-fast"]).toBeFalse();
     expect(options.maxMinutes).toBe(20);
     expect(options.maxMinutes).toBeLessThan(job["timeout-minutes"]);
+    // Check the whole plan once. Rediscovering and planning the entire repository per WebKit shard timed out under load.
     const all = await discoverTestSuites(workspaceRoot, { ...options, shard: undefined });
-    const selected = await Promise.all(
-      shards.map((index) => discoverTestSuites(workspaceRoot, { ...options, shard: { index, total: shards.length } })),
-    );
+    const weights = (await import("./test-weights.json")).default[mode === "webkit" ? "browser" : mode];
+    const rank = unmeasuredRank(mode === "integration");
+    const selected = planShards(all, shards.length, weights, rank).map((shard) => shard.suites);
+    expect(selected[0]).toEqual(await discoverTestSuites(workspaceRoot, options));
     const names = selected.flat().map((suite) => suite.name);
     expect(names.toSorted()).toEqual(all.map((suite) => suite.name).toSorted());
     expect(new Set(names).size).toBe(all.length);
-    const weights = (await import("./test-weights.json")).default[mode === "webkit" ? "browser" : mode];
     for (const shard of selected) {
       expect(shard.length).toBeGreaterThan(0);
       // WebKit's measured p95 slowdown is 1.61x; reserve its full 2-minute warm-up:
       // 11 min * 1.61 + 2 min < the unchanged 20-minute execution budget (#1998).
       const targetMinutes = mode === "webkit" ? options.maxMinutes! * 0.55 : 15;
-      const rank = unmeasuredRank(mode === "integration");
       expect(shard.reduce((sum, suite) => sum + suiteWeight(suite.name, weights, rank), 0)).toBeLessThanOrEqual(targetMinutes * 60);
     }
     if (mode === "unit") {

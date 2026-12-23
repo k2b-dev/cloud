@@ -59,13 +59,7 @@ export async function installTemplate(
   for (const file of template.exampleFiles ?? []) {
     const sha256 = new Bun.CryptoHasher("sha256").update(file.bytes).digest("hex");
     const chunks = Math.max(1, Math.ceil(file.bytes.byteLength / FILE_CHUNK));
-    for (let n = 0; n < chunks; n++)
-      await base.stageFileChunk(actor, {
-        sha256,
-        n,
-        bytes: file.bytes.subarray(n * FILE_CHUNK, (n + 1) * FILE_CHUNK),
-        maxBytes: file.bytes.byteLength,
-      });
+    await base.stageFile(actor, { sha256, bytes: file.bytes, maxBytes: file.bytes.byteLength });
     const upload = await base.readFileUpload(sha256);
     if (!upload) throw new GridsDbError("template file upload is missing", "file");
     await base.publishFile(actor, { sha256, uploadId: upload.uploadId, type: file.type, size: file.bytes.byteLength, chunks });

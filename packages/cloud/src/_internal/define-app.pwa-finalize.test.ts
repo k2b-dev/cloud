@@ -1,13 +1,11 @@
 import { expect, test } from "bun:test";
+import { mkdtempDisposableSync } from "node:fs";
 
 test("Cloud app pages skip the web layout's announcements and rail reads; Core's pages below /pwa/_auth keep them, and a page without the shell reads none", async () => {
   const module = (path: string) => JSON.stringify(new URL(path, import.meta.url).pathname);
   const script = `
     import { mock } from "bun:test";
     import { strict as assert } from "node:assert";
-    import { mkdtempSync, rmSync } from "node:fs";
-    import { tmpdir } from "node:os";
-    import { resolve } from "node:path";
     import { createConfig } from "@k2b/ssr";
     import { Hono } from "hono";
 
@@ -23,8 +21,7 @@ test("Cloud app pages skip the web layout's announcements and rail reads; Core's
       readRailSnapshot: async () => { reads.push("rail"); return undefined; },
     }));
 
-    const root = mkdtempSync(resolve(tmpdir(), "cloud-pwa-finalize-"));
-    const { plugin } = createConfig({ dev: true, rootDir: root });
+    const { plugin } = createConfig({ dev: true, rootDir: process.cwd() });
     Bun.plugin(plugin());
     const { defineApp } = await import(${module("./define-app.ts")});
     const app = defineApp({
@@ -51,18 +48,16 @@ test("Cloud app pages skip the web layout's announcements and rail reads; Core's
       assert.equal((await server.request(path)).status, 200);
       return reads.sort();
     };
-    try {
-      assert.deepEqual(await read("/pwa/finalize-probe"), []);
-      assert.deepEqual(await read("/app/finalize-probe"), ["announcements /app/finalize-probe", "rail"]);
-      // Core's not-found page there renders in the web layout.
-      assert.deepEqual(await read("/pwa/_auth/missing"), ["announcements /pwa/_auth/missing", "rail"]);
-      assert.deepEqual(await read("/auth/bare-probe"), []);
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
+    assert.deepEqual(await read("/pwa/finalize-probe"), []);
+    assert.deepEqual(await read("/app/finalize-probe"), ["announcements /app/finalize-probe", "rail"]);
+    // Core's not-found page there renders in the web layout.
+    assert.deepEqual(await read("/pwa/_auth/missing"), ["announcements /pwa/_auth/missing", "rail"]);
+    assert.deepEqual(await read("/auth/bare-probe"), []);
   `;
-  const child = Bun.spawn([process.execPath, "-e", script], {
-    cwd: new URL("../..", import.meta.url).pathname,
+  // A production render loads assets beside Bun.main, which for -e lives in the working directory.
+  using fixture = mkdtempDisposableSync(new URL("../../node_modules/.pwa-finalize-", import.meta.url).pathname);
+  const child = Bun.spawn([process.execPath, "--no-env-file", "-e", script], {
+    cwd: fixture.path,
     stdout: "pipe",
     stderr: "pipe",
   });

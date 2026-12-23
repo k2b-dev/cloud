@@ -132,7 +132,7 @@ for (const width of [1440, 390])
     });
   }, 30_000);
 
-test("1440: while rows are chosen the views and filters rest in place, and come back", async () => {
+test("1440: views and filters remain usable with a selection and rest only during an action", async () => {
   await withPage(1440, async (page) => {
     const parts = '[data-slot="head"] .k2-tabs, [data-k2-part="StatusRow"] > .k2-bar-end';
     const state = () =>
@@ -143,10 +143,18 @@ test("1440: while rows are chosen the views and filters rest in place, and come 
     ]);
     await act(page, "window.__sel.choose(2)");
     expect(await state()).toEqual([
+      [false, false],
+      [false, false],
+    ]);
+    const tab = page.locator('[data-slot="head"] .k2-tabs a').first();
+    await tab.focus();
+    expect(await tab.evaluate((el) => document.activeElement === el)).toBeTrue();
+    await act(page, "window.__sel.busy(true)");
+    expect(await state()).toEqual([
       [true, true],
       [true, true],
     ]);
-    await act(page, "window.__sel.choose(0)");
+    await act(page, "window.__sel.busy(false)");
     expect(await state()).toEqual([
       [false, false],
       [false, false],
@@ -158,7 +166,7 @@ test("1440: while rows are chosen the views and filters rest in place, and come 
       document.querySelector<HTMLElement>('[data-slot="head"] .k2-tabs')!.inert = true;
       document.querySelector<HTMLElement>('[data-k2-part="StatusRow"] > .k2-bar-end')!.inert = true;
     });
-    await act(page, "window.__sel.choose(2)");
+    await act(page, "window.__sel.busy(true)");
     await act(page, "window.__sel.choose(0)");
     expect(await state()).toEqual([
       [true, true],
@@ -174,6 +182,8 @@ test("1440: a list in a split inside a column rests the filters of that column t
       const outer = page.locator('[data-k2-part="StatusRow"]', { hasText: "Ablage" }).locator("xpath=./div[contains(@class,'k2-bar-end')]");
       expect(await outer.evaluate((end) => (end as HTMLElement).inert)).toBe(false);
       await act(page, "window.__sel.choose(2)");
+      expect(await outer.evaluate((end) => (end as HTMLElement).inert)).toBe(false);
+      await act(page, "window.__sel.busy(true)");
       expect(await outer.evaluate((end) => (end as HTMLElement).inert)).toBe(true);
       // the list does not scroll by itself: the bar stands 22 px above the bottom of what is in sight, and scrolled
       // to the end the last row stands above it

@@ -1,4 +1,4 @@
-import { navigateTo } from "@k2b/ssr/nav";
+import { swapPage } from "@k2b/ssr/nav";
 import { isComposingKey } from "@k2b/stdlib/browser";
 import { useLocale } from "@k2b/ui";
 import { Button, Dialog, Field, Input, Text } from "@k2b/ui/v2";
@@ -25,7 +25,7 @@ export default function AddApp(props: { known: ReadonlyArray<{ id: string; name:
   const go = () => {
     if (!value() || error()) return;
     setOpen(false);
-    void navigateTo(appsHref({ app: value(), view: known() ? null : "keys", list: props.list }));
+    void swapPage(appsHref({ app: value(), view: known() ? null : "keys", list: props.list }));
   };
   return (
     <>

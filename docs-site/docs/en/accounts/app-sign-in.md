@@ -48,7 +48,7 @@ method if directory-side changes must block access immediately.
 A configured status does not check whether the PWA is running or whether a
 device can complete sign-in. Enabling it does not remove other sign-in methods.
 
-Administrators can also find setup from **My account → Security** while the
+Administrators can also find setup from **My account → Sign-in and devices** while the
 feature is disabled. Other users see it when enabled or when they have device
 history. Existing device inspection and renaming remain available if the
 PWA address is missing; the Cloud's own address must still be valid.
@@ -83,9 +83,10 @@ requests; a pending browser request then expires.
 1. [Pair a device](/en/docs/accounts/devices#pair-a-device) with your account.
 2. On Cloud's login page, choose your account type if a selector is shown.
    Login starts with app sign-in unless this browser last used an email link.
-   FreeIPA starts with the password and Guest
-   with email: choose **Use the app instead** there. Enter your username or an
-   email that identifies one account.
+   Guest starts with email. FreeIPA starts with the password unless this
+   browser last used the app for FreeIPA. Choose **With the app** to switch
+   from email or a password. Enter your username or an email address that
+   identifies one account.
 3. Keep the login page open and open your authenticator, or tap its
    notification if you turned notifications on.
 4. Unlock the app, compare the request with the waiting login page, and approve

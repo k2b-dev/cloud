@@ -64,8 +64,6 @@ describe("duplicate a note", () => {
         backlinks: [],
         backlinksTotal: 0,
         relations: { outgoing: [], tags: [] },
-        accessVisible: false,
-        canManageAccess: false,
         namedBlocks: [],
         currentNotebookId: "book01",
         notebookId: "book01",
@@ -79,7 +77,6 @@ describe("duplicate a note", () => {
         isLocked: false,
         canWrite,
         currentUserId: "me",
-        initialCommentsPage: { items: [], page: 1, perPage: 30, total: 0, hasNext: false },
         dateConfig: { locale: "de", timeZone: "UTC", ...{ base: "2026-10-16T19:30:00.000Z" } },
         now: "2026-10-16T19:30:00.000Z",
       });

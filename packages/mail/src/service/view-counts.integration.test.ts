@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { beforeAll, expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import type { MailRequestContext } from "./auth";
@@ -175,8 +175,7 @@ suite("mail conversation view counts in a large mailbox", () => {
     "outbox_submissions",
   ];
   const suffix = crypto.randomUUID().slice(0, 8);
-  const userIds: string[] = [];
-  let mailboxId = "";
+  let mailboxId: string;
   let context: MailRequestContext;
   const folderIds = {} as Record<Folder, string>;
 
@@ -188,7 +187,6 @@ suite("mail conversation view counts in a large mailbox", () => {
         RETURNING id
       `;
       if (!row) throw new Error(`Failed to create the ${role} user`);
-      userIds.push(row.id);
       return row.id;
     };
     const readerId = await createUser("reader");
@@ -417,31 +415,6 @@ suite("mail conversation view counts in a large mailbox", () => {
       await sql.unsafe(`ANALYZE mail.${table}`);
     }
   }, 120_000);
-
-  afterAll(async () => {
-    if (mailboxId) {
-      const access = await sql<{ access_id: string }[]>`SELECT access_id FROM mail.mailbox_access WHERE mailbox_id = ${mailboxId}::uuid`;
-      // Only a partial index covers message_placements.message_id, so cascading from each deleted
-      // message would scan the whole table; at 100,000 messages that alone took minutes.
-      await sql`
-        DELETE FROM mail.message_placements placement
-        USING mail.message_contents message
-        WHERE placement.message_id = message.id AND message.mailbox_id = ${mailboxId}::uuid
-      `;
-      await sql`DELETE FROM mail.mailboxes WHERE id = ${mailboxId}::uuid`;
-      const accessIds = access.map((row) => row.access_id);
-      if (accessIds.length > 0) {
-        await sql`DELETE FROM auth.access WHERE id IN (SELECT value::uuid FROM jsonb_array_elements_text(${accessIds}::jsonb))`;
-      }
-    }
-    if (userIds.length > 0) {
-      await sql`DELETE FROM auth.users WHERE id IN (SELECT value::uuid FROM jsonb_array_elements_text(${userIds}::jsonb))`;
-    }
-    if (mailboxId) {
-      // Leave statistics that match the emptied tables; later files would otherwise plan with those of the bulk load.
-      for (const table of analyzedTables) await sql.unsafe(`ANALYZE mail.${table}`);
-    }
-  }, 600_000);
 
   test(`counts every view of ${MESSAGE_COUNT.toLocaleString("en-US")} messages within ${BUDGET_MS} ms`, async () => {
     const expected = expectedCounts();

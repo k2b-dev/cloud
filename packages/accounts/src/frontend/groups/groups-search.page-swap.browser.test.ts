@@ -15,7 +15,7 @@ import { launchBrowser, launchHookMs, pageErrors } from "../../../../ui/test/bro
 import { registerSsrTestPlugin } from "../../../../ui/test/ssr-test-plugin";
 
 // The group list's head search on a running page: the real page with the real `Layout`, its islands and the shell's
-// page swap (`installPageSwap()`), at 390 px on a touch phone, where the head's field folds into the phone bar, and at
+// page swap (`installPageSwap()`), at 390 px on a touch phone, where search stays above the filters, and at
 // 1280 px. Enter searches through a page swap; the person goes on typing while the list loads, and the field keeps
 // those words, the caret and the focus on the page that arrives, so a second Enter sends them.
 setDefaultTimeout(60_000);
@@ -66,11 +66,29 @@ const GROUPS = ["Vertrieb", "Verwaltung", "Versand", "Werkstatt", "Lager"].map((
   personalOwner: null,
 }));
 
+const teams = Array.from({ length: 203 }, (_, i) => ({
+  ...GROUPS[0]!,
+  id: `44444444-4444-4444-8444-${String(i + 1).padStart(12, "0")}`,
+  name: `team-${i + 1}`,
+  label: `Team ${i + 1}`,
+}));
+
 const spies = [
   stubRailSnapshot(),
   spyOn(coreSettings, "get").mockResolvedValue(false),
   spyOn(accountsAppService.group, "list").mockImplementation(async (config) => {
     const search = config?.filter?.search?.toLowerCase() ?? "";
+    if (search === "team") {
+      const page = config?.pagination?.page ?? 1;
+      const perPage = config?.pagination?.perPage ?? 100;
+      return {
+        items: teams.slice((page - 1) * perPage, page * perPage),
+        page,
+        perPage,
+        total: teams.length,
+        hasNext: page * perPage < teams.length,
+      };
+    }
     const items = GROUPS.filter((group) => group.name.toLowerCase().includes(search));
     return { items, page: 1, perPage: items.length, total: items.length, hasNext: false };
   }),
@@ -159,7 +177,7 @@ afterAll(async () => {
   }
 });
 
-const FIELD = 'main [data-slot="head"] input[type="search"][name="q"]';
+const FIELD = 'main [data-k2-part="FilterBar"] input[type="search"][name="q"]';
 
 /** The head's search field: words, caret, focus, and the list's rows the page shows. */
 const field = (page: Page) =>
@@ -174,7 +192,7 @@ const field = (page: Page) =>
   }, FIELD);
 
 /** The list's page with its islands mounted and the shell's page swap installed, and the errors it throws. */
-const open = async (width: number): Promise<{ page: Page; errors: string[] }> => {
+const open = async (width: number, address = ""): Promise<{ page: Page; errors: string[] }> => {
   const phone = width < 600;
   const page = await browser.newPage({
     viewport: { width, height: phone ? 844 : 900 },
@@ -187,14 +205,14 @@ const open = async (width: number): Promise<{ page: Page; errors: string[] }> =>
   const errors = pageErrors(page);
   // The browser's time zone is known, so the shell does not load the page a second time to render with it.
   await page.context().addCookies([{ name: "cloud.timezone", value: "UTC", url: origin }]);
-  await page.goto(`${origin}/app/accounts/groups`);
+  await page.goto(`${origin}/app/accounts/groups${address}`);
   await mounted(page);
   return { page, errors };
 };
 
 /**
  * Every island of the page mounted (the runtime takes each wrapper's props comment when it renders it), and the shell
- * installed the swap (nav's live region). The server's markup shows the field and the phone bar's button before that.
+ * installed the swap (nav's live region). The server's markup already shows the search field before that.
  */
 const mounted = (page: Page) =>
   page.waitForFunction(
@@ -205,9 +223,9 @@ const mounted = (page: Page) =>
       ),
   );
 
-/** Focuses the search as the person does: the phone bar's search unfolds the head's field; on a desk, a click. */
+/** Focuses the search as the person does: tap on a phone, click on a desk. */
 const focusSearch = async (page: Page, width: number) => {
-  if (width < 600) await page.locator(".layout-header").getByRole("button", { name: "Search", exact: true }).tap();
+  if (width < 600) await page.locator(FIELD).tap();
   else await page.locator(FIELD).click();
   await page.waitForFunction((selector) => document.activeElement === document.querySelector(selector), FIELD);
 };
@@ -247,3 +265,82 @@ for (const width of [390, 1280])
       await page.close();
     }
   });
+
+for (const width of [390, 1280])
+  test(`${width} px: scrolling from a saved group page retains labels, ownership and the original list link`, async () => {
+    const { page, errors } = await open(width, "?scope=all&provider=local&q=team&page=2");
+    try {
+      const calls: string[] = [];
+      await page.route("**/api/accounts/groups?**", (route) => {
+        calls.push(route.request().url());
+        return route.fulfill({
+          json: {
+            groups: teams.slice(200).map((group, i) => ({ ...group, managed: i === 2, gidnumber: i === 0 ? 1234 : null })),
+            pagination: { page: 3, per_page: 100, total: teams.length, total_pages: 3, has_next: false },
+          },
+        });
+      });
+      const viewport = page.locator(".k2-pane > .k2-scroll").last();
+      expect(await page.locator("[data-virtual-index]:visible").count()).toBeLessThan(100);
+      await viewport.evaluate((el) => {
+        el.scrollTop = el.scrollHeight;
+      });
+      const last = page.locator('[data-virtual-index="102"]:visible');
+      await last.waitFor();
+      expect(await last.textContent()).toContain("Team 203");
+      expect(await last.textContent()).toContain("Managed");
+      const link = await last.locator("a").first().getAttribute("href");
+      const detail = new URL(link!, origin);
+      expect(detail.pathname).toBe(`/app/accounts/groups/${teams.at(-1)!.id}`);
+      expect(Object.fromEntries(detail.searchParams)).toEqual({
+        list_page: "2",
+        list_scope: "all",
+        list_provider: "local",
+        list_search: "team",
+      });
+      expect(calls).toHaveLength(1);
+      expect(Object.fromEntries(new URL(calls[0]!).searchParams)).toEqual({
+        page: "3",
+        per_page: "100",
+        scope: "all",
+        provider: "local",
+        search: "team",
+      });
+      expect(await page.locator("[data-status-row]").textContent()).toContain("1 managed by me");
+      expect(await page.locator("[data-virtual-index]:visible").count()).toBeLessThan(100);
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  });
+
+test("when access to groups is lost a retry reads the list from the server again", async () => {
+  const { page, errors } = await open(1280, "?q=team");
+  try {
+    await page.route("**/api/accounts/groups?**", (route) => route.fulfill({ status: 403, json: { message: "Forbidden" } }), { times: 1 });
+    await page.locator(".k2-table-scroll:visible").evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+    });
+    const retry = page.getByRole("button", { name: /try again|retry/i });
+    await retry.waitFor();
+    expect(await page.locator("[data-virtual-index]").count()).toBe(0);
+    const retried: string[] = [];
+    await page.route("**/api/accounts/groups?**", (route) => {
+      retried.push(route.request().url());
+      return route.fulfill({
+        json: {
+          groups: [{ ...teams[0]!, label: "Team restored", managed: false }],
+          pagination: { page: 1, per_page: 100, total: 1, total_pages: 1, has_next: false },
+        },
+      });
+    });
+    await retry.click();
+    await page.getByText("Team restored", { exact: true }).first().waitFor();
+    expect(retried).toHaveLength(1);
+    expect(new URL(retried[0]!).searchParams.get("search")).toBe("team");
+    expect(new URL(retried[0]!).searchParams.get("page")).toBe("1");
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+});

@@ -47,3 +47,25 @@ export const untilLabel = (at: At, now: Date, dateConfig: DateContext): string =
   daysAgo(at, now, dateConfig) === 0
     ? `${chatMessages.resolve(dateConfig.locale ? [dateConfig.locale] : []).t.today.toLocaleLowerCase(dateConfig.locale)} ${messageTime(at, dateConfig)}`
     : format(at, dateConfig, { weekday: "short", day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" });
+
+type Conversation = z.infer<typeof ConversationSchema>;
+
+/** A channel's line under its name: what it is for and how many subscribe. */
+export const channelLine = (row: Pick<Conversation, "purpose" | "memberCount">, t: ReturnType<typeof chatMessages.resolve>["t"]) =>
+  [row.purpose, t.subscribers({ count: row.memberCount })].filter(Boolean).join(" · ");
+
+/**
+ * The row's marks by its notification level: "All messages" shows the unread count, "Mentions only" an "@" count for
+ * unread mentions and replies or else a quiet dot, and "Off" a crossed bell with a quiet "@" count. A hidden mark (the
+ * open chat being read) leaves only the bell.
+ */
+export const notificationMarks = (
+  row: Pick<Conversation, "notifications" | "mentionsUnread">,
+  unread: number | true | undefined,
+): { unread?: number | boolean; mention?: boolean; muted?: boolean } => {
+  const level = row.notifications?.level ?? "all";
+  const mentions = unread === undefined ? 0 : row.mentionsUnread;
+  if (level === "none") return { muted: true, ...(mentions > 0 ? { unread: mentions, mention: true } : {}) };
+  if (level === "mentions") return mentions > 0 ? { unread: mentions, mention: true } : unread === undefined ? {} : { unread: true };
+  return unread === undefined ? {} : { unread };
+};

@@ -138,6 +138,34 @@ describe(`k2b-quiet-scrollbar (${browserName})`, () => {
     }
   }
 
+  test("revealing the thumb and fading the edges change only the scroller's style", async () => {
+    const target = await browser.newPage();
+    try {
+      await target.setContent(page("light"));
+      await target.evaluate(() => {
+        const scroller = document.getElementById("vertical")!;
+        const card = document.getElementById("vertical-card")!;
+        scroller.dataset.scrollFade = "both";
+        scroller.style.setProperty("--scroll-fade-size", "12px");
+        card.focus();
+      });
+      await settled(target);
+      const styles = await target.evaluate(() => {
+        const scroller = document.getElementById("vertical")!;
+        const card = document.getElementById("vertical-card")!;
+        const read = (element: HTMLElement) => {
+          const style = getComputedStyle(element);
+          return ["--k2b-scrollbar-revealed", "--scroll-fade-top", "--scroll-fade-bottom"].map((key) => style.getPropertyValue(key).trim());
+        };
+        return { scroller: read(scroller), card: read(card), pointer: matchMedia("(hover: hover) and (pointer: fine)").matches };
+      });
+      expect(styles.scroller).toEqual([styles.pointer ? "1" : "", "12px", "12px"]);
+      expect(styles.card).toEqual(["", "", ""]);
+    } finally {
+      await target.close();
+    }
+  });
+
   test("forced colors keep the system scrollbar visible at rest", async () => {
     if (browserName !== "chromium") return;
     const target = await browser.newPage({ viewport: { width: 800, height: 600 } });

@@ -19,13 +19,14 @@ import {
   type FileViewContent,
   formatFileViewSize,
   getFileViewPreviewKind,
-  type LightboxItem,
   MarkdownView,
   prompts,
   ScrollArea,
 } from "@k2b/ui";
+import type { LightboxItem } from "@k2b/ui/v2";
 import { For, type JSX, Show } from "solid-js";
 import { z } from "zod";
+import { AssistantFilePreview } from "./AssistantFilePreview";
 import { assistantBrowserCopy, assistantBrowserText, useAssistantText } from "./ui-copy";
 
 export type AssistantContextScope = "chat" | "project";
@@ -381,6 +382,10 @@ export const openAssistantContextFiles = (files: readonly AssistantContextFile[]
       <div class="dialog-fixed-frame min-h-0 overflow-hidden">
         <FileBrowserPanel
           source={assistantContextFileSource(files)}
+          preview={(entry) => {
+            const file = files.find((candidate) => virtualPath(candidate) === entry.path);
+            return file ? <AssistantFilePreview item={assistantFileLightboxItem(file)} /> : null;
+          }}
           readOnly
           initialPath={selected ? virtualPath(selected) : undefined}
           class="h-full min-h-0"
@@ -411,12 +416,14 @@ export const assistantFileLightboxItem = (file: AssistantContextFile, options: {
       : `data:${content.mediaType};charset=utf-8,${encodeURIComponent(content.content)}`;
   };
   const media = kind === "video" || kind === "audio";
+  // Tables need the original bytes for workbook parsing and character set detection.
+  const table = kind === "delimited-text" || /\.xlsx$/i.test(file.path);
   return {
     name: options.name ?? file.displayName ?? file.path.replace(/^.*\//u, ""),
     meta: formatFileViewSize(file.size),
     file: { path: file.path, mediaType: file.mediaType, size: file.size },
-    src: kind === "image" ? picture : media ? href : undefined,
-    load: kind && kind !== "image" && !media ? read : undefined,
+    src: kind === "image" ? picture : media || table ? href : undefined,
+    load: (kind && kind !== "image" && !media) || table ? read : undefined,
     downloadUrl: href,
     onDownload: href ? undefined : () => void downloadAssistantContextFile(file),
     open: options.open ? { onOpen: options.open } : undefined,

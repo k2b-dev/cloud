@@ -3,9 +3,10 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, Page } from "playwright";
-import { browserName, launchBrowser } from "../../../../../ui/test/browser";
+import { browserName, launchBrowser, settled } from "../../../../../ui/test/browser";
 import { renderNotebookBook } from "../../../lib/book-renderer";
 import type { FullWidthHarness } from "./full-width.browser-harness";
+import { pinPageClock } from "./pin-page-clock.browser-fixture";
 
 // Each fixture types its browser window locally; other harnesses use the same property.
 declare const window: { harness: FullWidthHarness };
@@ -56,16 +57,19 @@ beforeAll(async () => {
   const v2Css = await Bun.file(fileURLToPath(import.meta.resolve("@k2b/ui/v2.css"))).text();
   const css = ["@layer properties, theme, base, components, utilities;", ...outputs, v2Css].join("\n");
   const { html } = renderNotebookBook({ markdown, notebookId: "book01", locale: "de" });
+  const uiDist = fileURLToPath(new URL("../../../../../ui/dist/", import.meta.url));
   server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
     fetch(request) {
-      if (new URL(request.url).pathname === "/harness.js")
-        return new Response(bundle, { headers: { "content-type": "application/javascript; charset=utf-8" } });
+      const { pathname } = new URL(request.url);
+      if (pathname === "/tabler.css" || pathname === "/onest.css" || pathname.endsWith(".woff2"))
+        return new Response(Bun.file(uiDist + pathname.slice(1)));
+      if (pathname === "/harness.js") return new Response(bundle, { headers: { "content-type": "application/javascript; charset=utf-8" } });
       const host = new URL(request.url).searchParams.get("host");
       const hostStyle = host ? `container:k2b-app-area / inline-size;width:${Number(host)}px;flex:none` : "width:100%";
       return new Response(
-        `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style></head><body class="k2b-ui k2-ui" style="margin:0;display:flex"><div id="app-host" style="${hostStyle}"><div id="root" style="height:100dvh;display:flex;flex-direction:column"></div></div>${host ? '<aside style="flex:1">Host panel</aside>' : ""}<script id="note-source" type="text/plain">${markdown}</script><script id="book-source" type="text/plain">${html}</script><script src="/harness.js"></script></body></html>`,
+        `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/onest.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style></head><body class="k2b-ui k2-ui" style="margin:0;display:flex"><div id="app-host" style="${hostStyle}"><div id="root" style="height:100dvh;display:flex;flex-direction:column"></div></div>${host ? '<aside style="flex:1">Host panel</aside>' : ""}<script id="note-source" type="text/plain">${markdown}</script><script id="book-source" type="text/plain">${html}</script><script src="/harness.js"></script></body></html>`,
         { headers: { "content-type": "text/html; charset=utf-8" } },
       );
     },
@@ -80,6 +84,7 @@ afterAll(async () => {
 const open = async (mode = "write", width = 2560, mobile = false, host?: number) => {
   const page = await browser.newPage({ viewport: { width, height: mobile ? 844 : 1440 }, isMobile: mobile, hasTouch: mobile });
   try {
+    await page.addInitScript(pinPageClock, Date.parse("2026-03-16T11:00:00Z"));
     await page.goto(`${server.url}?mode=${mode}${host ? `&host=${host}` : ""}`);
     await page.waitForFunction(() => Boolean(window.harness));
     await settle(page);
@@ -318,14 +323,14 @@ for (const mode of ["write", "book"]) {
         const narrowOpen = await lineWidth();
         expect(narrowOpen).toBeLessThan(704);
         await toggle(page).click();
-        expect(await toggle(page).isVisible()).toBe(true);
+        await toggle(page).waitFor({ state: "visible" });
         closeTo(await lineWidth(), narrowOpen);
         await setPanelOpen(false);
         const wideClosed = await lineWidth();
         await setPanelOpen(true);
         await openView(page);
         await toggle(page).click();
-        expect(await toggle(page).isVisible()).toBe(true);
+        await toggle(page).waitFor({ state: "visible" });
         await setPanelOpen(false);
         const narrowClosed = await lineWidth();
         closeTo(narrowClosed, 704);
@@ -339,7 +344,7 @@ for (const mode of ["write", "book"]) {
 
 // Pins the JS consumers to the nearest app host; matchMedia would offer them in the 952px host. The settings
 // switch mounts outside the host, as Cloud's dialogs do, so CSS there would follow the window.
-test("command, ViewMenu and the settings switch stay with a narrowed host and say when they apply", async () => {
+test("command, ViewMenu and the settings checkbox stay with a narrowed host and say when they apply", async () => {
   for (const [width, host] of [
     [1440, 952],
     [1680, 1192],
@@ -351,7 +356,7 @@ test("command, ViewMenu and the settings switch stay with a narrowed host and sa
       expect((await page.evaluate(() => window.harness.command()))?.description === narrow).toBe(!offered);
       expect(await toggle(page).count()).toBe(1);
       await page.evaluate(() => window.harness.preferences());
-      const option = page.locator(".k2b-ui-portal .notebooks-full-width-option");
+      const option = page.getByRole("dialog").getByRole("checkbox", { name: /Volle Breite/ });
       expect(await option.count()).toBe(1);
       for (const next of [1023, 1023.75, 1024]) {
         await page.locator("#app-host").evaluate((element, width) => (element.style.width = `${width}px`), next);
@@ -368,3 +373,94 @@ test("command, ViewMenu and the settings switch stay with a narrowed host and sa
     }
   }
 }, 30_000);
+
+for (const width of [390, 1440]) {
+  test(`notebook settings keep a private change and a notebook name in the same window at ${width}`, async () => {
+    const page = await open("book", width, width === 390);
+    try {
+      await page.keyboard.press("Escape");
+      await toggle(page).waitFor({ state: "hidden" });
+      await page.evaluate(() => window.harness.preferences());
+      const dialog = page.getByRole("dialog", { name: "Notizbucheinstellungen" });
+      const picker = dialog.getByRole("combobox", { name: "Bereiche von Notizbucheinstellungen" });
+      const section = async (label: string) => {
+        if (width < 1024) await picker.selectOption({ label });
+        else await dialog.getByRole("tab", { name: label, exact: true }).click();
+      };
+      await dialog.getByRole("button", { name: "Schließen", exact: true }).waitFor({ state: "visible" });
+      expect(await dialog.getByRole("button", { name: "Speichern", exact: true }).count()).toBe(0);
+      const widthOption = dialog.getByRole("checkbox", { name: /Volle Breite/ });
+      const stored = await widthOption.isChecked();
+      await widthOption.click();
+      await section("Allgemein");
+      const name = dialog.locator('input[name="name"]');
+      await name.fill("Werkstatt");
+      expect(await dialog.getByRole(width < 1024 ? "option" : "tab", { name: "Zugriff" }).count()).toBe(0);
+      expect(await dialog.getByRole("button", { name: "Speichern", exact: true }).isEnabled()).toBe(true);
+      expect(await dialog.count()).toBe(1);
+      expect(await dialog.locator("select:visible").count()).toBe(width < 1024 ? 1 : 0);
+      expect(await name.evaluate((el) => el.hasAttribute("required"))).toBe(true);
+      expect(await dialog.locator('textarea[name="template"][required]').count()).toBe(1);
+      await settled(page);
+      const edges = await dialog.evaluate((root) => {
+        const panel = root.querySelector(".k2-settings-panel:not([hidden])")!;
+        const heading = root.querySelector(".k2-settings-head :is(h3,select)")!;
+        const left = (selector: string) => panel.querySelector(selector)!.getBoundingClientRect().left;
+        const start = heading.getBoundingClientRect().left + parseFloat(getComputedStyle(heading).paddingLeft);
+        return [left("label") - start, left("section h4") - start];
+      });
+      expect(edges).toEqual([0, 0]);
+      const homepage = dialog.getByRole("combobox", { name: "Startseite" });
+      const size = (element: Element) => element.closest(".k2-input")!.getBoundingClientRect().height;
+      expect(await homepage.evaluate(size)).toBe(await name.evaluate(size));
+      const icon = dialog.getByRole("button", { name: /^Symbol / });
+      const before = await icon.textContent();
+      expect(await icon.evaluate(size)).toBe(await name.evaluate(size));
+      await icon.click();
+      await page.getByRole("searchbox", { name: "Suchen", exact: true }).fill("truck");
+      await page.getByRole("gridcell", { name: "Lastwagen", exact: true }).click();
+      await settled(page);
+      expect(await icon.textContent()).toBe("Lastwagen");
+      expect(await icon.evaluate((element) => element === document.activeElement)).toBe(true);
+      expect(await dialog.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+      if (width >= 1024) {
+        const offset = await name.evaluate((el) => {
+          const label = el.closest('[data-k2-part="Setting"]')!.querySelector("label")!.getBoundingClientRect();
+          const control = el.getBoundingClientRect();
+          return (label.top + label.bottom - control.top - control.bottom) / 2;
+        });
+        closeTo(offset, 0);
+      }
+      const variables = dialog.getByRole("button", { name: "Variablen" });
+      expect(await variables.getAttribute("aria-expanded")).toBe("false");
+      if (process.env.CLOUD_NOTEBOOK_SETTINGS_SHOTS) {
+        await settle(page);
+        await page.screenshot({ path: process.env.CLOUD_NOTEBOOK_SETTINGS_SHOTS + "/notebook-" + width + ".png" });
+      }
+      const description = dialog.locator('textarea[name="description"]');
+      await settled(page);
+      const line = await description.evaluate((el) => el.getBoundingClientRect().height);
+      expect(line).toBeLessThanOrEqual(24);
+      await description.fill("Messeplanung\nPressearbeit");
+      await settled(page);
+      expect(await description.evaluate((el) => el.getBoundingClientRect().height)).toBeGreaterThan(line);
+      await variables.waitFor({ state: "visible" });
+      await variables.click();
+      await dialog.getByText("parent.path", { exact: true }).waitFor({ state: "visible" });
+      await dialog.getByText("Pfad bis zur übergeordneten Notiz", { exact: false }).waitFor();
+      const template = dialog.locator('textarea[name="template"]');
+      await template.fill("{{ notebook.name }} · {{ date }}");
+      await dialog.getByText("Vorschau · Werkstatt · 2026-03-16", { exact: true }).waitFor();
+      expect(await dialog.locator(".k2-settings-panel:visible").evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+      await section("Ansicht");
+      expect(await widthOption.isChecked()).toBe(!stored);
+      await dialog.getByRole("button", { name: "Verwerfen", exact: true }).click();
+      expect(await widthOption.isChecked()).toBe(stored);
+      await section("Allgemein");
+      expect(await name.inputValue()).toBe("Notizbuch");
+      expect(await icon.textContent()).toBe(before);
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
+}

@@ -321,10 +321,13 @@ if (!isServer)
   });
 
 if (!isServer)
-  test("on UI v2 a mailbox without a verified sender says so with the way to its settings, and opens nothing", async () => {
+  test("a missing sender points a writer without Manage access to an administrator and opens no draft", async () => {
     const page = await renderIntentPage({ mailboxIds: ["mail01"], initialMailboxId: "mail01", directIdentityId: null }, { identities: [] });
     try {
-      await page.waitFor(() => Boolean(page.notice("warn")));
+      await page.waitFor(() => Boolean(page.button("Cancel")));
+      expect(page.dom.document.body.textContent).toContain("Sender missing");
+      expect(page.dom.document.body.textContent).toContain("Someone with Manage access");
+      expect(page.button("Set up sender")).toBeUndefined();
       expect(page.seedPosts()).toHaveLength(0);
       page.button("Cancel")!.click();
       expect(page.closed).toHaveBeenCalledTimes(1);

@@ -13,7 +13,8 @@ export const calendarDaysGroups = {
   undo: "undo",
   undoMore: "undo deadline and refusal",
   commands: "commands",
-  accessibility: "accessibility",
+  desktopAccessibility: "accessibility desktop",
+  phoneAccessibility: "accessibility phone",
   titleColors: "title colors",
   titleColorsMonth: "month title colors",
 } as const;

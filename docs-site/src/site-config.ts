@@ -25,11 +25,13 @@ export const siteLocales = [{ code: "en", label: "English" }] satisfies LocaleCo
 
 export const siteTheme = {
   defaultMode: "light",
+  accent: { light: "#1b5fd9", dark: "#74abff" },
   cookieName: "cloud_docs_theme",
 } satisfies FibelThemeConfig;
 
 export const siteHeader = {
   title: "Cloud",
+  logo: "/assets/logo.svg",
   homeHref: "/en",
   searchLabel: "Search",
   links: [

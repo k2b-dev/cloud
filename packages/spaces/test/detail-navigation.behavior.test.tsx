@@ -40,11 +40,11 @@ if (!isServer) {
 }
 /** The open item of a Space page as the v2 screen renders it: the route hook and one detail per open item. */
 let ItemDetailRoute: ((props: RouteProps) => JSX.Element) | undefined;
-type RouteProps = Omit<ItemDetailRouteProps, "accessVisible"> & { accessVisible?: boolean } & Record<string, unknown>;
+type RouteProps = ItemDetailRouteProps & Record<string, unknown>;
 const loadRoute = async () => {
   const { useItemDetailRoute } = await import("../src/frontend/[id]/_components/detail/item-detail-route");
   return (props: RouteProps) => {
-    const route = useItemDetailRoute({ ...props, accessVisible: props.accessVisible ?? false }, () => {});
+    const route = useItemDetailRoute(props, () => {});
     // Stands in for the detail: an editor whose mount and focus the tests follow, and the way back.
     const Panel = () => {
       panelMounts += 1;

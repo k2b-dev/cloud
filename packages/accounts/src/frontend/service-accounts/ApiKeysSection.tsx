@@ -1,7 +1,23 @@
 import { coreClient } from "@k2b/cloud/clients/core";
+import { replaceUrl } from "@k2b/ssr/nav";
 import { query } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
-import { Bar, Button, Chip, Empty, Failed, Loading, Menu, type MenuItem, Notice, Row, Section, Text, useToast } from "@k2b/ui/v2";
+import {
+  Bar,
+  Button,
+  Chip,
+  Empty,
+  Failed,
+  Illustration,
+  Loading,
+  Menu,
+  type MenuItem,
+  Notice,
+  Row,
+  Section,
+  Text,
+  useToast,
+} from "@k2b/ui/v2";
 import { createSignal, For, onMount, Show } from "solid-js";
 import { z } from "zod";
 import { apiClient } from "@/api/client";
@@ -52,7 +68,7 @@ const keepInAddress = (key: string | null) => {
   const url = new URL(location.href);
   if (key) url.searchParams.set("key", key);
   else url.searchParams.delete("key");
-  history.replaceState(history.state, "", `${url.pathname}${url.search}${url.hash}`);
+  replaceUrl(`${url.pathname}${url.search}${url.hash}`);
 };
 
 const SourceSchema = z.object({
@@ -216,6 +232,7 @@ export default function ApiKeysSection(props: ApiKeysSectionProps) {
           when={!keys.error() && !unread()}
           fallback={
             <Failed
+              illustration={<Illustration name="error" />}
               text={words().keysFailed}
               onRetry={() => {
                 if (unread()) setUnread(false);
@@ -228,7 +245,13 @@ export default function ApiKeysSection(props: ApiKeysSectionProps) {
             {(shown) => (
               <Show
                 when={shown().keys.length}
-                fallback={<Empty icon="key" text={words().keysEmpty} action={creatable() ? create : undefined} />}
+                fallback={
+                  <Empty
+                    illustration={<Illustration name="welcome" />}
+                    text={words().keysEmpty}
+                    inlineAction={creatable() ? create : undefined}
+                  />
+                }
               >
                 {/* k2b-ui gap: virtualized list (lane MW); until it lands the section shows one API page of keys at a time. */}
                 <For each={shown().keys}>

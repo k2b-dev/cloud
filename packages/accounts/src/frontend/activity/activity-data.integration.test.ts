@@ -58,6 +58,7 @@ const plan = async (query: string) =>
 
 suite("the activity page's data on its real path (integration)", () => {
   afterAll(async () => {
+    await sql`DELETE FROM auth.deleted_accounts WHERE uid LIKE ${`activity-data-${tag}-%`}`;
     await sql`DELETE FROM audit.events WHERE target_label LIKE ${`activity-data-${tag}%`}`;
     for (const id of created) await sql`DELETE FROM auth.users WHERE id = ${id}::uuid`;
   });
@@ -94,6 +95,20 @@ suite("the activity page's data on its real path (integration)", () => {
       "?kind=deleted": ["deleted count", "deleted page"],
     };
     try {
+      // The detail link of a row appended on scroll must reopen its own page, including its private metadata.
+      const deletionId = crypto.randomUUID();
+      const prefix = `activity-data-${tag}-`;
+      await sql`
+        INSERT INTO auth.deleted_accounts (id, deleted_user_id, uid, reason, deleted_at, meta)
+        SELECT CASE WHEN n = 1 THEN ${deletionId}::uuid ELSE gen_random_uuid() END, gen_random_uuid(),
+               ${prefix} || n, 'manual_delete', '2026-11-18'::timestamptz + n * interval '1 minute',
+               jsonb_build_object('reason', 'detail-for-record-' || n)
+        FROM generate_series(1, 101) AS n`;
+      const path = `?kind=deleted&q=${prefix}&reason=manual_delete`;
+      const detail = await page(`${path}&page=2&entry=${deletionId}`);
+      expect(detail.status).toBe(200);
+      expect(await detail.text()).toContain("detail-for-record-1");
+      expect(await (await page(path)).text()).not.toContain("detail-for-record-");
       for (const [address, own] of Object.entries(budget)) {
         // the session and the settings are warm, as on every running server
         expect((await page(address)).status).toBe(200);

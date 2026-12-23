@@ -51,7 +51,7 @@ links for it; it signs in with `ADMIN_LOGIN_TOKEN`. The stored setting is
 ## Allow FreeIPA account requests
 
 Under **Registration & requests**, turn on **Allow account requests** to let
-existing local users request FreeIPA access from **My account → Access**.
+existing local users request FreeIPA access from **My account → Profile**.
 The FreeIPA connection and FreeIPA account access must also be enabled.
 This is separate from Guest self-registration and login-page visibility.
 

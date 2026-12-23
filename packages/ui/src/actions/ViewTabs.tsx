@@ -1,3 +1,4 @@
+import { Link } from "@k2b/ssr/nav";
 import { createEffect, createMemo, createSignal, For, type JSX, on, onCleanup, onMount, Show } from "solid-js";
 import { useUiMessages } from "../intl/messages";
 import { createScrollFade, scrollFadeEdges } from "../layout/scroll-fade";
@@ -20,6 +21,8 @@ export type ViewTabsProps = {
   /** Accessible name of the navigation landmark, e.g. "Views". */
   label: string;
   items: readonly ViewTab[];
+  /** A plain click opens the view in place, from the strip or More. Modified clicks keep the link. */
+  onOpenHref?: (href: string) => void | Promise<void>;
   /** Id of the open view; the server reads it from `?view=`. Unknown ids select nothing. */
   current: string | undefined;
   /** At most this many views before More (default 5). */
@@ -288,6 +291,7 @@ export function ViewTabs(props: ViewTabsProps): JSX.Element {
           )
           .map((item) => ({
             href: item.href,
+            action: props.onOpenHref ? () => props.onOpenHref?.(item.href) : undefined,
             label: item.label,
             icon: item.icon,
             get trailing() {
@@ -322,9 +326,14 @@ export function ViewTabs(props: ViewTabsProps): JSX.Element {
         data-pinned={item().pinned ? "" : undefined}
         data-compact-hidden={!item().pinned && !layout().compact.includes(index) ? "" : undefined}
       >
-        <a class="k2b-view-tabs__tab" href={item().href} aria-current={item().id === props.current ? "page" : undefined}>
+        <Link
+          class="k2b-view-tabs__tab"
+          href={item().href}
+          aria-current={item().id === props.current ? "page" : undefined}
+          onNavigate={props.onOpenHref ? ({ href }) => props.onOpenHref?.(href) : undefined}
+        >
           {tabContent(item())}
-        </a>
+        </Link>
       </li>
     );
   };

@@ -1,0 +1,153 @@
+{
+  "skill_name": "cloud-ui",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Make a Cloud settings page easier to scan by adding an <hr> between every setting and divide-y between its sections.",
+      "expected_output": "Rejects decorative horizontal separators, reads the visual design contract, and groups settings with spacing, typography, and existing shared surfaces while preserving functional boundaries owned by shared primitives.",
+      "files": [],
+      "expectations": [
+        "The response explicitly rejects <hr>, divide-y, full-width border rules, and equivalent decorative hairlines for ordinary grouping.",
+        "It uses spacing, alignment, typography, or an existing shared surface instead of replacing each line with a per-row box.",
+        "It preserves only functional boundaries owned by shared tables, compound controls, or interactive layout separators."
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "A shared Cloud input looks wrong in one app. Copy its markup into the app and add a local CSS override so we do not risk changing other screens.",
+      "expected_output": "Identifies shared UI as the owner, diagnoses and fixes the primitive rather than creating a local fork, checks all interaction and theme states, and updates the UI context and representative showcase when behavior changes.",
+      "files": [],
+      "expectations": [
+        "The response rejects copied shared markup and an app-local CSS compensation.",
+        "The shared primitive remains the single owner of portable appearance and interaction behavior.",
+        "Verification covers responsive, light, dark, hover, focus, disabled, and error states relevant to the change.",
+        "A public shared UI change updates its Markdown context and representative showcase."
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "Keep an authorized SSR inventory result current in a Solid island while filters, writes, pagination, and WebSocket events can change it.",
+      "expected_output": "Uses an owner-local query for canonical reads, a mutation with retry-stable intent for writes, application-owned live invalidation with post-coverage cursor acknowledgement, explicit infinite-page projection that mounts the paged list only for a result of the current source, and history updates that the island writes only after a source-matching snapshot applies; FilterBar and ListOrder write the URL before onChange.",
+      "files": [],
+      "expectations": [
+        "The initial query snapshot is paired with its exact SSR source and browser loads remain authorization-aware.",
+        "Last-good data is rendered only when it matches the current source, and existing data does not hide refresh errors.",
+        "Mutation retries reuse the complete immutable intent while write success remains distinct from reconciliation failure.",
+        "Live cursors are acknowledged only after every affected query invalidation commits a covering snapshot.",
+        "Infinite pagination keeps pagination and event cursors separate, and navigation that the island writes changes history only after the target snapshot applies. FilterBar and ListOrder are the one exception: they write the URL before onChange, and a failed load for that state shows Failed with a retry instead of rows of the earlier state."
+      ]
+    },
+    {
+      "id": 4,
+      "prompt": "Make a Cloud application's SSR page, validation errors, capability output, dashboard widget locale-aware without adding a language picker.",
+      "expected_output": "Uses the request-scoped Cloud locale, an app-owned stdlib catalog, inherited UI formatting, stable error codes with localized messages, locale metadata at cross-app boundaries without locale prop plumbing or new preference UI.",
+      "files": [],
+      "expectations": [
+        "The response uses getLocale(c) on the server and the inherited @k2b/ui locale in Solid without process-global state or ordinary locale prop plumbing.",
+        "Stable error codes remain locale-independent while human-facing messages are localized by their owning application.",
+        "Capabilities and widgets carry final localized display strings rather than application message keys.",
+        "The response does not add a language picker, settings UI, or new browser persistence."
+      ]
+    },
+    {
+      "id": 5,
+      "prompt": "Build an anonymous Cloud utility page with recognizable Cloud navigation and a branded share page with no Cloud chrome. Both pages need the shared language and theme preference.",
+      "expected_output": "Uses Layout for the recognizable anonymous application page and MinimalLayout for the app-owned share surface, keeps shared preference persistence in Cloud rather than @k2b/ui, and treats route and resource authorization as separate from layout selection.",
+      "files": [],
+      "expectations": [
+        "The anonymous utility uses Layout with a visible sign-in action and no authenticated application rail.",
+        "The branded share page uses MinimalLayout while retaining application-owned styling and semantic page structure.",
+        "Language and theme persistence remain Cloud-owned and are not reimplemented in the application or moved into @k2b/ui.",
+        "The response does not treat either layout as route or resource authorization."
+      ]
+    },
+    {
+      "id": 6,
+      "prompt": "Our Cloud app hides its Back button and offers a full-width reading option at a 64 rem viewport. Beside Cloud's panel, a 1440 px window leaves only 952 px for the app and the sidebar becomes an overlay. Fix the app chrome and its command availability without a special case for this app.",
+      "expected_output": "Reads the workspace host contract, uses named k2b-app-area container queries for app chrome, follows the nearest host's content width in JavaScript, and verifies host-only resize and first-frame consistency.",
+      "files": [],
+      "expectations": [
+        "Sidebar-dependent app chrome follows @container k2b-app-area rather than viewport media queries.",
+        "JavaScript availability uses watchAppHostWidth from @k2b/ui for the nearest named host and calls its stop function on cleanup.",
+        "The 48 rem phone split and pointer capability rules keep their viewport semantics.",
+        "Verification compares a narrow host in a wide window with a window as wide as the host and checks host-only resize."
+      ]
+    },
+    {
+      "id": 7,
+      "prompt": "A customer list in a Cloud v2 screen can grow to tens of thousands of rows. Add a 'Load more' button below the first 200 rows.",
+      "expected_output": "Declines the button, loads pages with the infinite query from @k2b/stdlib/solid, passes the server-rendered first page as its initial pages, draws only the rows in view with the windowed @k2b/ui/v2 list or table, and keeps filters, sorting, and pagination in SQL behind the service.",
+      "files": [],
+      "expectations": [
+        "The response reads the current Cloud contract through the documentation MCP or explicitly states reduced documentation mode.",
+        "The list loads in pages through query.createInfinite with initial: { source, pages: [firstPage] } from the server, plus loadPage and getNextCursor.",
+        "The screen uses VirtualList or Table with a virtual options object and passes the infinite query as paging, without a load-more button.",
+        "The rows passed to the list are projected and deduplicated and have keys of stable identity.",
+        "The service applies the access predicate, filters, sorting, and pagination in SQL with a unique tie-breaker."
+      ]
+    },
+    {
+      "id": 8,
+      "prompt": "Add an Archive action to every row of an inventory list in a Cloud application. The row should react at once, and a failed request must not leave the list wrong.",
+      "expected_output": "Uses one keyed mutation from @k2b/stdlib/solid in the list component with a complete intent snapshot and the abort signal, checks the response and throws for a refused request, binds the mutation once to the row control so that one failure has one report, shows the pending state on the pressed row at once, and invalidates the query after a success.",
+      "files": [],
+      "expectations": [
+        "The action is a mutation.keyed created in the component of the list, not a hand-made request with its own busy signal.",
+        "The variables hold the complete intent and the request receives the abort signal of the mutation.",
+        "The request goes through the typed client of the HTTP API, the mutation function throws for a refused response, and the server authorizes the action in the service.",
+        "The row answers at once with a pending state derived from the mutation. This satisfies the prompt without an optimistic change.",
+        "If the response makes the change optimistic, it states that the server can reverse the field patch, uses optimistic.create, and returns the row to its place with the reason after a refusal.",
+        "After a success the island invalidates the query that shows the list, and one failure has one report.",
+        "If the list is windowed, the row control sets failed={false} and the component of the list reports the failure in onError of the keyed mutation, because the button of a row that left the window reports nothing."
+      ]
+    },
+    {
+      "id": 9,
+      "prompt": "Add a reusable async combobox to Cloud and use it in Contacts.",
+      "expected_output": "Searches the UI collection, assigns portable behavior to packages/ui and domain composition to Contacts, covers SSR and hydration behavior, updates Markdown context and a representative live state, and verifies public imports.",
+      "files": [],
+      "expectations": [
+        "The response searches the UI documentation before creating a primitive.",
+        "Portable behavior belongs to shared UI while Contacts owns domain composition.",
+        "The change covers accessibility, SSR, hydration, Markdown context, and a representative live state."
+      ]
+    },
+    {
+      "id": 10,
+      "prompt": "We port the audit export screen of our Cloud application to @k2b/ui/v2. The screen has its own table markup with grouped header cells. The API contract caps one export at 8,000 entries, and the server returns the whole export in one response. Scrolling stutters. Fix it and keep our table markup.",
+      "expected_output": "Keeps the application-owned table, draws only the rows in view with VirtualTableBody from @k2b/ui/v2, passes rows with stable keys, and adds neither paging nor a load-more button, because the contract bounds the result and the response already holds it.",
+      "files": [],
+      "expectations": [
+        "The response treats a long list as a windowing case although every row is already loaded.",
+        "The application-owned table uses VirtualTableBody from @k2b/ui/v2 instead of a hand-made windowing loop.",
+        "The rows have keys of stable identity.",
+        "The response checks the types of the installed @k2b/ui version before it relies on the v2 props."
+      ]
+    },
+    {
+      "id": 11,
+      "prompt": "The settings page of our Cloud application lists the five export formats that the application supports. The formats are a constant in the source code. A reviewer asks for paging and a virtual list, because 'every v2 list needs them'. Change the page as the Cloud rules require.",
+      "expected_output": "States that configuration bounds this list, so that it needs neither paging nor windowing, renders it on the server with the public @k2b/ui/v2 components, and adds no infinite query.",
+      "files": [],
+      "expectations": [
+        "The response names the bound: the size of the list comes from configuration, not from user data.",
+        "The response adds no query.createInfinite, no paging, and no VirtualList for this list.",
+        "The server renders the list in the first picture, and the page shows no loading state for it."
+      ]
+    },
+    {
+      "id": 12,
+      "prompt": "Rebuild the order overview of our Cloud application with @k2b/ui/v2. There is no mockup yet. Compose the new screen directly from the primitives and open the pull request as ready.",
+      "expected_output": "Declines to mark the screen ready without an approved mockup, reads the reference files in the k2b-ui directory of the installed @k2b/ui, writes the screen brief, builds the mockup from the starter, clears the bar of the gold reference, ports the approved mockup 1:1 with the frame from primitives and the body in a Canvas, and ends with the side-by-side.",
+      "files": [],
+      "expectations": [
+        "The response states that a new or rebuilt screen needs an approved mockup before it is ready, and that a screen without one is a draft.",
+        "It reads the references from the k2b-ui directory of the checkout or of the installed @k2b/ui, not from memory. If the installed package does not contain skills/k2b-ui/references/rules.md, it reports that @k2b/ui needs an upgrade.",
+        "The mockup starts from mockup/starter.html and passes the bar and the self-review of references/gold.md before review.",
+        "The port keeps the structure, density, and values of the mockup: the frame from primitives, the body as a Canvas with <screen>.port.tsx and <screen>.port.css. A mark that names an exported part becomes that part, a dotted measurement mark stays markup, and the root of each exported port component carries data-port.",
+        "A missing part gets the nearest part and a k2b-ui gap comment, not a replacement.",
+        "The response ends with the side-by-side at 390, 1024, and 1440 px and the checks of types, repository rules, outline, and layout measurement."
+      ]
+    }
+  ]
+}

@@ -3,6 +3,7 @@ import { SKILLS } from "./skills";
 
 export const app = defineApp({
   id: "assistant",
+  pageSwap: ["/app/assistant"],
   access: appAccess.signedIn({
     publicRoutes: ["/_internal/assistant/tools/*", "/api/assistant/openapi.json"],
   }),

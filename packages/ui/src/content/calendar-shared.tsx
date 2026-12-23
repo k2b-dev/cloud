@@ -1,3 +1,4 @@
+import { linkClick, swapPage } from "@k2b/ssr/nav";
 import { dates as calendar, type DateContext } from "@k2b/stdlib";
 import type { JSX } from "solid-js";
 import { createMemo, Show } from "solid-js";
@@ -79,7 +80,7 @@ export const placeCalendarPopover = (anchor: Element | DOMRect, popover: HTMLEle
 /** Follows a calendar link the way the calendar's own links do: through the host's navigation when it has one. */
 export const followCalendarHref = (owner: CalendarOwner, href: string): void => {
   if (owner.onNavigateHref) owner.onNavigateHref(href);
-  else window.location.assign(href);
+  else void swapPage(href);
 };
 
 export const EventChip = (props: {
@@ -297,7 +298,7 @@ export const EventChip = (props: {
     }
     if (!isInteractive() || props.owner.eventActivation === "double") return;
     // A link with a modifier or another button still opens where the reader asked, such as in a new tab.
-    if (props.href && (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)) return;
+    if (props.href && !linkClick(event)) return;
     event.preventDefault();
     event.stopPropagation();
     activate(event.currentTarget as HTMLElement);

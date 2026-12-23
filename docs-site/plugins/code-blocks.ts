@@ -80,7 +80,7 @@ function renderTerminal(body: string, caption?: string) {
   const copy = commands.length
     ? `<button class="code-copy" type="button" data-copy-code="${Buffer.from(commands.join("\n"), "utf8").toString("base64")}" aria-label="Copy commands">${copyIcon}</button>`
     : "";
-  return `<figure class="code-mock code-term"><figcaption class="code-mock-head"><span class="code-term-dots" aria-hidden="true"><i></i><i></i><i></i></span><span>${escape(caption || "Terminal")}</span>${copy}</figcaption><pre><code>${rendered}</code></pre></figure>`;
+  return `<figure class="code-mock code-term"><figcaption class="code-mock-head"><span class="code-term-dots" aria-hidden="true"><i></i><i></i><i></i></span><span>${escape(caption || "Terminal")}</span>${copy}</figcaption><pre tabindex="0"><code>${rendered}</code></pre></figure>`;
 }
 
 function escape(value: string) {

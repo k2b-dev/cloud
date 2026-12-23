@@ -5,7 +5,7 @@ section: Frontend
 order: 885
 description: Place an editor, a toolbar, a bubble menu, and a slash menu on one shared editor state with @k2b/editor.
 tags: [editor, markdown, toolbar, slash-menu]
-updated: 2026-12-03
+updated: 2026-12-17
 ---
 
 # Write with the editor package
@@ -90,7 +90,8 @@ place, such as a keymap.
 `{ kind: "menu" }` with sections of actions behind one icon, or a
 `{ kind: "custom", render }` control for things such as a style picker. `start`
 and `end` hold controls before and after the actions, such as navigation or a
-sync status. Pressing a control keeps focus and selection in the editor. With
+sync status. Each action in a menu has one row with its keyboard shortcut on
+the left. Pressing a control keeps focus and selection in the editor. With
 `liftAboveKeyboard`, the toolbar rises to the top edge of a phone keyboard while
 the editor has focus. With `mainClass`, `start`, the actions, and dictation share
 one wrapper with that class and `end` stands beside it, so a host can draw them
@@ -107,7 +108,8 @@ cover it. Children after the actions hold extra controls, such as **Comment**.
 
 `<SlashMenu>` opens when a person types `/` at the start of a line or after a
 space, outside fenced, indented and inline code. Exact names and aliases come
-first, then fuzzy matches. A slash action
+first, then fuzzy matches. If a command has no matches, pressing Backspace
+until the command matches again brings the suggestions back. A slash action
 adds `name`, optional `aliases`, `description`, and `params`: with
 `params: /^(\d+)x(\d+)$/`, typing `/table2x4` passes the match to `run`. A
 block action typed after text starts on a new line; set `inline: true` to
@@ -191,6 +193,29 @@ takes no more input. `placeholder` is what an empty field says, and `maxLength` 
 a comment, in the editor and in the textarea while the editor loads;
 <kbd>Enter</kbd> alone still starts a new line. The field reads its words in the locale of the surrounding
 `LocaleProvider`, in English and German.
+
+For short comments, `actions` replaces the formatting bar with a row of
+actions below the text. The function receives `insert(text)`, which replaces
+the selection and returns focus to the text. In a field that is still in
+reading mode it appends the text and starts editing. The same length limit
+and read-only state apply while the editor loads. A failed load still offers
+a retry. The application supplies the labels and decides what sending does.
+
+```tsx
+<MarkdownField
+  label="Comment"
+  value={draft()}
+  onChange={setDraft}
+  rows={2}
+  onSubmit={send}
+  actions={(insert) => (
+    <>
+      <Button variant="ghost" icon="at" label="Insert @" onClick={() => insert("@")} />
+      <Button variant="primary" icon="arrow-up" label="Send" disabled={!draft().trim()} onClick={send} />
+    </>
+  )}
+/>
+```
 
 The field needs the v2 stylesheet of `@k2b/ui` (`@k2b/ui/v2.css`), its text
 editor styles (`@k2b/ui/styles.css`), the Tabler icons
@@ -356,7 +381,7 @@ and draws selection handles. Other selections keep their editor highlights.
 | `imageExtension`, `linksExtension` | `resolveUrl(kind, ref)` resolves application schemes. `openImage(image, url, label)` and `openLink(url, ref, label)` keep previews and navigation in the host. Without callbacks, links use document navigation and images open their URL in a new tab. Unresolved custom schemes stay source. For an image, `resolveUrl` may return a `blob:` URL, such as one for an image stored in the browser; a `blob:` URL written into the text itself stays source. |
 | `imageExtension` | `foreignImagesAsLinks: true` renders images from other origins as links without fetching them. The default renders images as before. |
 | `mermaidExtension` | Required `configuration({ dark })` returns a Mermaid configuration. Optional `title(markdown)` names fullscreen views and exports; `locale` sets the detached preview's locale. Rendering is serialized, and cached SVGs are separated by configuration callback and theme. |
-| `infoBlocksExtension` | Pass the current locale for untitled notice labels. |
+| `infoBlocksExtension` | Pass the current locale for untitled notice labels. An optional second argument `(body, source, from) => void` can decorate the rendered body. The trimmed Markdown in `source` starts at offset `from` in the document. |
 | `namedBlocksExtension` | No options. The anchor line `@name` above a table, list, or other named block reads as a quiet label `name` until the caret enters that line. Data block anchors stay with `dataBlocksExtension` when the host adds it; without it they get the same label. |
 
 For application directive ranges, the subpath exports `extractDataBlocks` and
@@ -377,6 +402,34 @@ The preview helpers `inline-syntax`, `math-syntax`, `fade-scroll-margins`,
 `mermaid-render`, `mermaid-viewport`, and `urls` also have direct imports
 under `@k2b/editor/markdown/` to keep read-only previews and print independent
 of the full extension set.
+
+## Keep a note in context
+
+Notebooks offers Edit and Book. Book sends the article, navigation, and chapter
+links as HTML. A saved read-only preference opens Book. Locked documents,
+existing read-only links and links to comments can still open a protected
+editor. A presentation choice never changes access.
+
+In Edit, use Alt + Up or Down to move a paragraph, list item or section.
+Use Control + Shift + D (Command + Shift + D on a Mac) to duplicate it. A heading
+moves with its subsections. Collapsing a heading affects only this editor.
+Paste a web address over selected prose to keep the selection as its label.
+Paste as plain text to replace the words with the address instead.
+
+Type `[[` to look up a note. Arrow keys move the selection. Enter inserts
+the link and leaves the caret after it. Hover over the link, focus it in Book
+or press F2 inside the link in Edit to read an excerpt. Escape closes it.
+The active link alone requests a saved excerpt from
+`GET /api/notebooks/:id/notes/:noteId/excerpt`. An optional `anchor` names
+the Book heading, including the `heading-` prefix. The response contains
+`title`, a nullable `section` and plain `text`. The endpoint checks access
+to the notebook and membership of the note before returning content.
+
+For a custom host, `editListItem(-1 | 1 | "duplicate")` from
+`@k2b/editor/markdown` returns the CodeMirror command for a list item and
+its nested content. `tablesIn(state)` from `@k2b/ui/text-editor` shares a
+table parse across extensions for the same immutable document. Treat its
+result as read-only.
 
 ## Formulas and charts
 

@@ -34,6 +34,13 @@ const text = (html: string) =>
     .replace(/\s+/g, " ")
     .trim();
 
+const openEvents = (html: string) =>
+  html
+    .split('data-k2-part="Digest.Entry"')
+    .slice(1)
+    .filter((entry) => /<button[^>]*aria-expanded="true"[^>]*>/.test(entry))
+    .map(text);
+
 test("the shared head names the mailbox's Code and its place", () => {
   const html = render({ locale: "de", tab: "history" });
   expect(html).toMatch(/<h1[^>]*>Code von Kontakt<\/h1>/);
@@ -60,9 +67,9 @@ test("the platform's five tabs, then Mail's own; ?history=1 opens the retired ru
   expect(open?.[1]).toBe("/app/mail/Mb4kd2/code?history=1");
   expect(text(open?.[2] ?? "")).toBe("Frühere Regeln 5");
   expect(html).toContain('class="mail-cp cbody"');
-  // its count is the number of retired rules, on every tab
+  // its count is the number of retired rules, only on its direct link
   expect(tabs.at(-1)).toBe("Frühere Regeln 5");
-  expect(tabWords(render({ locale: "de", tab: "code" })).at(-1)).toBe("Frühere Regeln 5");
+  expect(tabWords(render({ locale: "de", tab: "code" }))).not.toContain("Frühere Regeln 5");
 });
 
 test("the retired rules stand above the day's history, each with when it last ran", () => {
@@ -91,11 +98,11 @@ test("more rules than shown are named as a count; none get a quiet sentence; ass
   expect(text(hidden)).toMatch(/Was die Regeln am .* getan haben/);
 });
 
-test("the plain address opens the overview; Mail's tab waits there without its content", () => {
+test("the plain address opens the overview; without the retired rules", () => {
   const html = render({ locale: "de", tab: "code" });
   expect(text(current(html)?.[2] ?? "")).toBe("Übersicht");
   expect(tabWords(html)).not.toContain("Bestehende Mails verarbeiten");
-  expect(html).toContain('href="/app/mail/Mb4kd2/code?history=1"');
+  expect(html).not.toContain('href="/app/mail/Mb4kd2/code?history=1"');
   expect(html).not.toContain("mail-cp cbody");
 });
 
@@ -118,13 +125,18 @@ test("the sidebar shows the mailboxes, the open one's folders and its automation
   const folder = html.indexOf('href="/app/mail/Mb4kd2?folder=Fold06"');
   expect(folder).toBeGreaterThan(-1);
   const after = html.slice(folder);
-  const automations = after.search(/<a\b(?=[^>]*href="\/app\/mail\/Mb4kd2\/code")(?=[^>]*aria-current="page")[^>]*>/);
+  const automations = after.indexOf('href="/app/mail/Mb4kd2/code"');
   expect(automations).toBeGreaterThan(-1);
-  expect(automations).toBeLessThan(after.indexOf('href="/app/mail/Mb7rch"'));
+  expect(automations).toBeLessThan(after.indexOf('href="/app/mail/Mb7rch?inbox=1"'));
 });
 
-test("the history shows each line as time, rule, conversation and outcome, and the earlier runs", () => {
-  const words = text(render({ locale: "de", tab: "history" }));
+test("the day and the earlier runs use the shared timeline, preserving the entry and run links", () => {
+  const html = render({ locale: "de", tab: "history" });
+  const words = text(html);
+  expect(html).toContain('data-k2-part="Digest.Entry"');
+  expect(html).toMatch(/<a [^>]*href="[^"]*[?&](?:amp;)?entry=/);
+  expect(html).toMatch(/<a [^>]*href="[^"]*[?&](?:amp;)?run=/);
+  expect(html).not.toContain('class="hrow"');
   expect(words).toContain("Tage in UTC · nur lesen");
   expect(words).toMatch(/Was die Regeln am .* getan haben/);
   expect(words).toContain("Frühere Läufe");
@@ -140,10 +152,10 @@ test("earlier runs stand newest first; a failed run says why in one red line, it
   );
   expect(order.every((at) => at >= 0)).toBe(true);
   expect(order).toEqual([...order].sort((a, b) => a - b));
-  expect(html).toMatch(/<p[^>]*class="hsub"[^>]*data-tone="bad"[^>]*>move: Den Ordner „Rechnungen 2025“ gibt es nicht mehr\.<\/p>/);
+  expect(html).toMatch(/<[^>]*data-tone="bad"[^>]*>move: Den Ordner „Rechnungen 2025“ gibt es nicht mehr\.<\//);
   // the step list belongs to an opened run only
   expect(words).not.toContain("2 Schritte");
-  expect(html).not.toMatch(/data-kind="run"[^>]*aria-expanded="true"/);
+  expect(openEvents(html)).toEqual([]);
 });
 
 test("an opened run lists its steps with their errors; an opened entry its reasons", () => {
@@ -182,17 +194,20 @@ for (const code of ["empty", "no-access", "error"] as const)
       expect(words).toMatch(/Was die Regeln am .* getan haben/);
       expect(words).toContain("Postfach Kontakt · kontakt@druckerei.example");
       // an opened entry and an opened run keep their place
-      expect(render({ locale: "de", tab: "history", code, history: "eintrag" })).toMatch(/data-kind="entry"[^>]*aria-expanded="true"/);
+      expect(openEvents(render({ locale: "de", tab: "history", code, history: "eintrag" }))).toEqual([
+        expect.stringContaining("Unterhaltung öffnen"),
+      ]);
       // the opened run: its row says so, and its step list stands only in the details
       const run = render({ locale: "de", tab: "history", code, history: "lauf" });
-      expect(run).toMatch(/data-kind="run"[^>]*aria-expanded="true"/);
+      expect(openEvents(run)).toEqual([expect.stringContaining("2 Schritte")]);
       expect(text(run)).toContain("2 Schritte");
     });
 
-    test("the plain address shows the Code's notice and keeps the tab to the retired rules", () => {
+    test("the plain address shows the Code's notice without the retired rules", () => {
       const html = render({ locale: "de", tab: "code", code });
-      expect(text(current(html)?.[2] ?? "")).toBe("Übersicht");
-      expect(html).toContain('href="/app/mail/Mb4kd2/code?history=1"');
+      expect(tabWords(html)).toEqual([]);
+      expect(text(html)).toContain(code === "error" ? "Die Code-Seite konnte nicht geladen werden." : "Code von Kontakt");
+      expect(html).not.toContain('href="/app/mail/Mb4kd2/code?history=1"');
       expect(html).not.toContain("mail-cp cbody");
     });
 

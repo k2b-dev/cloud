@@ -342,6 +342,51 @@ const venueRoutes = new Hono<AuthContext>()
     return respond(c, ok(await venueService.publicResources.projectDashboard(dashboard.data)));
   })
   .get(
+    "/:id/dashboard/feedback",
+    describeRoute({
+      tags: ["Venues"],
+      summary: "Read a page of visitor feedback",
+      description:
+        "Staff and administrators can list anonymous ratings, newest first. The dashboard filters apply. Pages start at 1. Pass the first response’s total as initialTotal to keep newer ratings out of later pages.",
+      responses: {
+        200: jsonResponse(
+          VenueDashboardSchema.pick({ feedbackEntries: true }).extend({
+            feedbackEntriesPage: VenueDashboardSchema.shape.feedbackEntriesPage.unwrap(),
+          }),
+          "One page of ratings",
+        ),
+        400: jsonResponse(ErrorResponseSchema, "Invalid feedback filters"),
+        403: jsonResponse(ErrorResponseSchema, "Write access required"),
+      },
+    }),
+    v("param", VenueIdParamSchema),
+    v(
+      "query",
+      VenueDashboardQuerySchema.pick({ feedbackDays: true, feedbackSearch: true, feedbackComments: true, feedbackPage: true }).extend({
+        initialTotal: z.coerce.number().int().nonnegative().optional(),
+      }),
+    ),
+    async (c) => {
+      const venue = await writeVenue(c, c.req.valid("param").id);
+      if (!venue.ok) return respond(c, venue);
+      const query = c.req.valid("query");
+      const result = await venueService.feedback.entries(venue.data.venue, venue.data.permissions, {
+        days: query.feedbackDays,
+        search: query.feedbackSearch,
+        withComment: query.feedbackComments,
+        page: query.feedbackPage,
+        initialTotal: query.initialTotal,
+      });
+      return respond(
+        c,
+        await projectResult(result, async ({ entries, entriesPage }) => ({
+          feedbackEntries: await venueService.publicResources.projectFeedbackEntries(entries),
+          feedbackEntriesPage: entriesPage,
+        })),
+      );
+    },
+  )
+  .get(
     "/:id/settings-context",
     describeRoute({
       tags: ["Venues"],

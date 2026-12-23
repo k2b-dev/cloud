@@ -1,13 +1,10 @@
-/* PORT (30.11., mockup-port standard): the open chat's side panel, from the approved mockup
-   cloud-dev/v2-assistant-panel-tabs v24, variant B (panel.css `.pnl`, `.ptabs`, `.pbody`, `.rz`, `.drop`, `.grid`,
-   `.tile`, `.feedgrp`, `.edgebtn`, `.sheet`; chat.css `.pnl.arrive`; taste.css `.rows`, `.r`, `.mark`, `.btn.sm`;
-   gustav.css `.chead`). Values map to @k2b/ui v2 tokens where one exists; the rest keep the mockup's number: the
-   44 px tab row, 20 px edges, 28 px marks, 44 px rows, the 8 px grip.
-   Scope: `.gv-pnl` (the column), `.gv-sheet` (the phone's sheet), `.gv-phead` and `.gv-edgebtn`, and the chat layout
-   around the panel only where it holds it. The timeline, its messages and cards keep main's look: nothing here names
-   them. */
-
-/* ── the chat beside its panel: the panel takes its own width (dragged, from Gustav's cookie), the timeline the rest ── */
+/* Gustav chat context V5. One floating panel or the same content in the phone sheet. */
+.k2b-ui .assistant-chat-layout .k2b-chat-timeline__viewport {
+  scrollbar-width: none;
+}
+.k2b-ui .assistant-chat-layout .k2b-chat-timeline__viewport::-webkit-scrollbar {
+  display: none;
+}
 @container assistant-chat (min-width: 56rem) {
   .k2b-ui .assistant-chat-layout:not([data-tabs="open"]):has(> .assistant-context-boxcol:not([data-empty]) > .gv-pnl) {
     grid-template-columns: minmax(0, 1fr) auto;
@@ -23,11 +20,12 @@
   }
   .k2b-ui .assistant-chat-layout:not([data-tabs="open"]) > .assistant-context-boxcol:not([data-empty]):has(> .gv-pnl) {
     display: flex;
-    padding: 0;
+    padding: 16px 16px 16px 0;
+    align-items: flex-start;
     pointer-events: auto;
     min-height: 0;
   }
-  /* The panel names the chat's alarms (Now · "Als Nächstes", the tab Wecker), so the alarm row or chip above the field
+  /* The panel names the chat's alarms (Code & Wecker, the tab Wecker), so the alarm row or chip above the field
      gives way while the panel stands beside the chat: said once, as the mockup has no alarm row there (QA 29). Folded
      away or on the phone the panel shows nothing, and the row stays. */
   .k2b-ui .assistant-chat-layout:not([data-tabs="open"]):has(> .assistant-context-boxcol:not([data-empty]) > .gv-pnl) .assistant-wakeups {
@@ -44,55 +42,39 @@
   }
 }
 
-/* ── the chat's row where the panel has no room beside it (gustav.css .chead, phone: 48 px, 16/12 px edges) ── */
-.k2b-ui .assistant-chat-layout:has(> .gv-phead) {
-  grid-template-rows: auto minmax(0, 1fr) auto;
+.k2b-ui .assistant-chat-layout > .gv-phead > button {
+  min-width: 44px;
+  min-height: 44px;
 }
-.k2b-ui .assistant-chat-layout:has(> .gv-phead) .assistant-chat-messages {
-  grid-row: 2;
-}
-.k2b-ui .assistant-chat-layout:has(> .gv-phead) .assistant-chat-composer {
-  grid-row: 3;
-}
-.k2b-ui .assistant-chat-layout > .gv-phead {
-  display: flex;
-  grid-column: 1 / -1;
-  grid-row: 1;
-  align-items: center;
-  gap: 12px;
-  height: 48px;
-  min-width: 0;
-  padding: 0 12px 0 16px;
-  border-bottom: 1px solid var(--k2-line);
-}
-.gv-phead__title {
-  flex: 1;
-  min-width: 0;
-  margin: 0;
-  overflow: hidden;
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--k2-n950);
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
+.k2b-ui .assistant-chat-layout > .gv-phead,
 .gv-edgebtn {
   position: absolute;
   top: 10px;
-  right: 10px;
+  right: 0;
   z-index: 4;
   pointer-events: auto;
 }
 
-/* ── the panel (.pnl): a column behind a line, its grip on the inner edge ── */
+/* Keep the floating touch target out of the text column, including when scrolled. */
+@container assistant-chat (width < 56rem) {
+  .k2b-ui .assistant-chat-layout:has(> .gv-phead) .k2b-chat-timeline__content {
+    padding-inline-end: 44px;
+  }
+}
 .gv-pnl {
   position: relative;
   display: flex;
   flex: none;
   min-height: 0;
-  height: 100%;
-  border-left: 1px solid var(--k2-line);
+  max-height: 100%;
+  border-radius: 15px;
+  border: 1px solid var(--k2-line);
   background: var(--k2-surface);
+  box-shadow: var(--k2b-shadow-raised);
+}
+.gv-pnl .gv-col {
+  overflow: hidden;
+  border-radius: inherit;
 }
 .gv-pnl .gv-col,
 .gv-sheet {
@@ -141,15 +123,16 @@
 :is(.gv-pnl, .gv-sheet) .gv-ptabs {
   display: flex;
   flex: none;
-  align-items: flex-end;
-  gap: 12px;
-  height: 44px;
-  padding: 0 8px 0 20px;
+  align-items: center;
+  gap: 1px;
+  height: 38px;
+  padding: 0 7px 0 14px;
   border-bottom: 1px solid var(--k2-line);
 }
-/* the tabs themselves are v2's `Tabs` (look, focus ring, the fold into "Mehr"); the row only places them */
 :is(.gv-pnl, .gv-sheet) .gv-ptabs > nav {
-  flex: 0 1 auto;
+  font: 400 12.5px/17px var(--k2-font);
+  flex: 1;
+  min-width: 0;
 }
 :is(.gv-pnl, .gv-sheet) .gv-working h3 em {
   font-style: normal;
@@ -186,20 +169,48 @@
 
 /* the open tab's body (.pbody) */
 :is(.gv-pnl, .gv-sheet) .gv-pbody {
-  flex: 1;
+  flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
-  padding: 0 20px 20px;
+  padding: 0 13px 10px;
+  overscroll-behavior: contain;
 }
 :is(.gv-pnl, .gv-sheet) .gv-feedgrp {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 16px 0 4px;
-  font-size: 12px;
+  padding: 8px 0 2px;
+  font-size: 12.5px;
   font-weight: 500;
   line-height: 16px;
-  color: var(--k2-n500);
+  color: var(--k2-n950);
+}
+:is(.gv-pnl, .gv-sheet) .gv-heading {
+  display:flex;
+  align-items:baseline;
+  justify-content:space-between;
+}
+:is(.gv-pnl, .gv-sheet) .gv-all {
+  display:inline-flex;
+  align-items:center;
+  gap:4px;
+  min-height:24px;
+  color:var(--k2-n500);
+  font-size:12px;
+}
+:is(.gv-pnl, .gv-sheet) .gv-all:hover {
+  color:var(--k2-n950);
+}
+:is(.gv-pnl, .gv-sheet) .gv-grp + .gv-grp {
+  border-top:1px solid var(--k2-line);
+  margin-top:7px;
+}
+:is(.gv-pnl, .gv-sheet) .gv-chevron {
+  color:var(--k2-n500);
+  font-size:14px;
+}
+:is(.gv-pnl, .gv-sheet) [aria-expanded="true"] ~ .gv-chevron {
+  transform:rotate(90deg);
 }
 :is(.gv-pnl, .gv-sheet) .gv-toolbar {
   display: flex;
@@ -224,13 +235,10 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 44px;
-  margin: 0 -20px;
-  padding: 0 20px;
-}
-/* rows of one group stand apart by a hairline (taste.css `.r`); the first has none */
-:is(.gv-pnl, .gv-sheet) .gv-rows > .gv-r + .gv-r {
-  border-top: 1px solid var(--k2-line-subtle);
+  min-height: 38px;
+  margin: 0 -7px;
+  padding: 0 7px;
+  border-radius: 8px;
 }
 :is(.gv-pnl, .gv-sheet) .gv-r:hover {
   background: var(--k2-n50);
@@ -238,11 +246,11 @@
 :is(.gv-pnl, .gv-sheet) .gv-r__main {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 7px;
   flex: 1;
   min-width: 0;
-  min-height: 44px;
-  padding: 6px 0;
+  min-height: 38px;
+  padding: 3px 0;
   text-align: start;
 }
 :is(.gv-pnl, .gv-sheet) .gv-r__main:disabled {
@@ -261,7 +269,7 @@
   display: block;
   max-width: 100%;
   overflow: hidden;
-  font-weight: 500;
+  font: 400 12.5px/17px var(--k2-font);
   color: var(--k2-n950);
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -270,8 +278,7 @@
   display: block;
   max-width: 100%;
   overflow: hidden;
-  font-size: 12px;
-  line-height: 16px;
+  font: 400 11.5px/15px var(--k2-font);
   color: var(--k2-n500);
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -297,13 +304,8 @@
 :is(.gv-pnl, .gv-sheet) .gv-rows > .gv-inline + .gv-r {
   border-top: 1px solid var(--k2-line-subtle);
 }
-:is(.gv-pnl, .gv-sheet) .gv-inline__img {
-  display: block;
-  width: 100%;
-  max-height: 320px;
-  object-fit: contain;
-  border-radius: 6px;
-  box-shadow: 0 0 0 1px var(--k2-line);
+:is(.gv-pnl, .gv-sheet) .gv-inline__file {
+  height: min(24rem, 55svh);
 }
 :is(.gv-pnl, .gv-sheet) .gv-inline__wait {
   display: block;
@@ -368,37 +370,30 @@
     opacity: 1;
   }
 }
-/* a row or a page that just came glows once (.fresh) */
-@keyframes gv-slide-in {
-  from {
-    opacity: 0;
-    transform: translateY(-8px);
-  }
+/* The timer belongs to the identity of the entry, never to a DOM animation. */
+:is(.gv-pnl, .gv-sheet) [data-fresh] :is(.gv-mark, .gv-pg) {
+  position: relative;
 }
-@keyframes gv-glow {
-  from {
-    background: color-mix(in srgb, var(--k2-app, var(--k2-ai)) 10%, var(--k2-surface));
-  }
-  to {
-    background: transparent;
-  }
+:is(.gv-pnl, .gv-sheet) [data-fresh] :is(.gv-mark, .gv-pg)::after {
+  content: "";
+  position: absolute;
+  top: -1px;
+  right: -1px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--k2-app, var(--k2-ai));
 }
-:is(.gv-pnl, .gv-sheet) :is(.gv-r, .gv-tile)[data-fresh] {
-  animation:
-    gv-slide-in 0.3s ease-out,
-    gv-glow 2.6s ease-out;
-}
-
 /* mark (taste.css .mark.m28): the thing's sign on its colour; a file takes its kind's, everything else Gustav's */
 :is(.gv-pnl, .gv-sheet) .gv-mark {
   --gv-tone: var(--gv-c, var(--k2-app, var(--k2-ai)));
   display: grid;
   place-items: center;
-  width: 28px;
-  height: 28px;
+  width: 22px;
+  height: 22px;
   flex: none;
-  border-radius: 8px;
-  font-size: 16px;
+  border-radius: 7px;
+  font-size: 14px;
   color: color-mix(in srgb, var(--gv-tone) 88%, var(--k2-ink-mix));
   background: color-mix(in srgb, var(--gv-tone) 13%, var(--k2-surface));
 }
@@ -537,28 +532,11 @@
   cursor: col-resize;
   touch-action: none;
 }
-.gv-pnl .gv-rz::after {
-  content: "";
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 3px;
-  width: 2px;
-  background: transparent;
-  transition: background 0.12s;
-}
-.gv-pnl .gv-rz:hover::after {
-  background: var(--k2-n300);
-}
 .gv-pnl .gv-rz:focus-visible {
-  outline: 0;
-}
-.gv-pnl .gv-rz:focus-visible::after,
-.gv-pnl .gv-rz[data-dragging]::after {
-  background: var(--k2-app, var(--k2-ai));
+  outline-offset: -2px;
 }
 
-/* the phone's sheet (.sheet): 86 % of the screen, the same tabs and bodies, 16 px edges; the tab row starts under the
+/* The phone sheet uses the same tabs and bodies with 16 px edges. The tab row starts under the
    handle, so the sheet's own body brings no padding of its own */
 .k2b-ui .k2b-bottom-sheet-viewport:has(.gv-sheet) .k2b-panel-dialog .k2b-panel-dialog__body {
   padding: 0;
@@ -566,12 +544,13 @@
 }
 .gv-sheet {
   flex: none;
-  height: calc(86dvh - 32px);
+  min-height: min(65dvh,580px);
+  max-height: calc(92dvh - 32px);
 }
-/* the phone has no room to grow: Close keeps to the row's end with no gap of its own, so the four tabs keep theirs */
+/* Leave room for the hit area of Close. */
 .gv-sheet .gv-ptabs {
   gap: 0;
-  padding: 0 4px 0 16px;
+  padding: 0 9px 0 16px;
 }
 .gv-sheet .gv-pbody {
   padding: 0 16px 24px;
@@ -582,8 +561,21 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .gv-pnl[data-arrive],
-  :is(.gv-pnl, .gv-sheet) :is(.gv-r, .gv-tile)[data-fresh] {
+  .gv-pnl[data-arrive] {
     animation: none;
   }
+}
+
+:is(.gv-pnl, .gv-sheet) .gv-mark:has(.ti-volume),
+:is(.gv-pnl, .gv-sheet) [data-group="context"] .gv-mark {
+  --gv-c: #0f766e;
+}
+:is(.gv-pnl, .gv-sheet) .gv-mark:has(.ti-alarm, .ti-repeat) {
+  --gv-c: #c2410c;
+}
+:is(.gv-pnl, .gv-sheet) .gv-mark:has(.ti-wand, .ti-file-code) {
+  --gv-c: #1d4ed8;
+}
+:is(.gv-pnl, .gv-sheet) .gv-mark:has(.ti-microphone, .ti-brain) {
+  --gv-c: var(--k2-ai);
 }

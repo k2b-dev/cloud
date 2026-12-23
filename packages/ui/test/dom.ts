@@ -73,6 +73,8 @@ const globalBindings = (window: Window): Record<string, unknown> => ({
   location: window.location,
   history: window.history,
   Node: window.Node,
+  // Toast announcements collect the visible text with a tree walker.
+  NodeFilter: window.NodeFilter,
   Element: window.Element,
   HTMLElement: window.HTMLElement,
   HTMLHeadElement: window.HTMLHeadElement,

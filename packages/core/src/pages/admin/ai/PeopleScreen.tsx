@@ -1,7 +1,7 @@
 import { coreClient } from "@k2b/cloud/clients/core";
 import { type AiQuotaBalance, type AiQuotaReportQuery, type AiQuotaReportRow, aiQuotaHref, formatDateTime } from "@k2b/cloud/shared";
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
-import { isComposingKey } from "@k2b/stdlib/browser";
+import { refreshCurrentPath, swapPage } from "@k2b/ssr/nav";
 import { mutation } from "@k2b/stdlib/solid";
 import {
   Avatar,
@@ -29,14 +29,14 @@ import {
   useToast,
 } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, Show } from "solid-js";
-import { leavePage } from "../../leave-page";
 import StateWord from "../_area/StateWord";
 import { quotaMessages } from "../settings/_components/ai-quota-messages";
+import AiStateScreen from "./AiStateScreen";
 import { AI_COLOR, aiAreaLink, aiSectionLabel } from "./frame";
 import { BarChart, hasPoints, TimeChart } from "./insight-chart";
 import type { AiPeopleData } from "./insight-data";
-import { PageBar } from "./insight-parts";
 import { type PeopleListState, peopleHref, peopleQuery, peopleState, quotaRangeLabel, quotaStatusLabel } from "./people-query";
+import { createAiTable } from "./table-pages";
 
 const api = coreClient.admin.core["ai-quotas"];
 const STEP = { "24h": 3_600_000, "7d": 86_400_000, "30d": 86_400_000, "90d": 86_400_000 } as const;
@@ -52,6 +52,19 @@ export default function PeopleScreen(props: { nav: NavProps; data: AiPeopleData 
   const toast = useToast();
   const report = () => props.data.report;
   const q = () => report().query;
+  const table = createAiTable(
+    props.data.report,
+    (row) => `${row.type}:${row.id}`,
+    async (page, signal) => {
+      const response = await api.report.$get(
+        { query: { ...q(), identity: undefined, until: report().until, page: String(page) } },
+        { init: { signal } },
+      );
+      if (!response.ok) return { status: response.status };
+      const { items, total, perPage, page: current } = await response.json();
+      return { items, total, perPage, page: current };
+    },
+  );
   const unit = () => props.data.config.unit ?? "EUR";
   const n = (value: number) => value.toLocaleString(locale(), { maximumFractionDigits: 6 });
   const amount = (value: number | null) => (value === null ? "—" : value.toLocaleString(locale(), { maximumSignificantDigits: 6 }));
@@ -63,9 +76,10 @@ export default function PeopleScreen(props: { nav: NavProps; data: AiPeopleData 
   const state = createMemo(() => peopleState(query(), q()));
   const change = (next: PeopleListState) => {
     const target = peopleHref(q(), next);
-    if (target !== href({ page: 1, identity: undefined })) window.location.replace(target);
+    if (target !== href({ page: 1, identity: undefined })) void swapPage(target, { replace: true });
   };
-  const search = (value: string) => window.location.assign(href({ search: value.trim(), page: 1, identity: undefined }));
+  const searchTarget = createMemo(() => new URL(href({ page: 1, identity: undefined }), "http://core.local"));
+  const search = (value: string) => void swapPage(href({ search: value.trim(), page: 1, identity: undefined }), { replace: true });
 
   const selected = () => (q().identity ? report().selected : null);
   const closed = () => href({ identity: undefined });
@@ -146,7 +160,7 @@ export default function PeopleScreen(props: { nav: NavProps; data: AiPeopleData 
           throw new Error(typeof message === "string" ? message : t().error);
         }
         toast(t().resetDone, { status: "ok" });
-        return leavePage(() => window.location.reload());
+        await refreshCurrentPath();
       } catch (error) {
         if (abortSignal.aborted) throw error;
         setFailure(error instanceof Error ? error.message : t().error);
@@ -182,7 +196,7 @@ export default function PeopleScreen(props: { nav: NavProps; data: AiPeopleData 
     ...(balance.estimated ? [{ label: t().estimated, value: n(balance.estimated) }] : []),
   ];
 
-  return (
+  const content = () => (
     <AdminWorkspace
       nav={props.nav}
       // a detail column only while a person is open: no empty half (identity rule 5)
@@ -200,44 +214,37 @@ export default function PeopleScreen(props: { nav: NavProps; data: AiPeopleData 
             />
           }
           end={
-            <>
-              <Input
-                type="search"
-                icon="search"
-                label={t().search}
-                placeholder={t().searchShort}
-                value={q().search}
-                onKeyDown={(event) => {
-                  if (isComposingKey(event)) return;
-                  const input = event.currentTarget as HTMLInputElement;
-                  if (event.key === "Enter") search(input.value);
-                  if (event.key === "Escape" && input.value) search("");
-                }}
-              />
-              {/* slot for #4208/#4223 (DP): FilterBar end, where this refresh stands at the end of the filter row; until then it stands in the head */}
-              <Button variant="ghost" icon="refresh" href={href({ until: undefined })}>
-                {t().refresh}
-              </Button>
-            </>
+            <Button variant="ghost" icon="refresh" href={href({ until: undefined })}>
+              {t().refresh}
+            </Button>
           }
+        />
+      }
+      top={
+        <FilterBar
+          history="manual"
+          statements="below"
+          search={
+            <Input
+              type="search"
+              icon="search"
+              label={t().search}
+              placeholder={t().searchShort}
+              value={q().search}
+              name="search"
+              send={{ action: searchTarget().pathname, params: searchTarget().searchParams, clearOnEscape: true, onSearch: search }}
+            />
+          }
+          query={query()}
+          state={state()}
+          onChange={change}
+          timeZone={props.data.timeZone}
+          results={t().accountsCount({ count: n(report().total) })}
         />
       }
     >
       <Pane.Split>
-        <Pane
-          label={t().perPerson}
-          scrollKey="admin-ai-people"
-          width={selected() ? { min: 480, default: 720 } : undefined}
-          status={
-            <FilterBar
-              query={query()}
-              state={state()}
-              onChange={change}
-              timeZone={props.data.timeZone}
-              results={t().accountsCount({ count: n(report().total) })}
-            />
-          }
-        >
+        <Pane label={t().perPerson} scrollKey="admin-ai-people" width={selected() ? { min: 480, default: 720 } : undefined}>
           {/* k2b-ui gap: Hero figure (#4360); the strip of key figures leads until the figure type 30 exists. */}
           <Cells>
             <Cells.Cell
@@ -281,12 +288,14 @@ export default function PeopleScreen(props: { nav: NavProps; data: AiPeopleData 
           </Section>
           <Section icon="users" title={t().users} count={n(report().total)}>
             <Table
+              virtual={{ lines: 1 }}
               label={t().users}
-              rows={report().items}
+              rows={table.rows()}
+              paging={table.paging}
               rowKey={(row) => `${row.type}:${row.id}`}
               current={selected() ? `${selected()!.type}:${selected()!.id}` : undefined}
               sort={{ column: sortColumn(), direction: q().direction === "asc" ? "ascending" : "descending" }}
-              open={(row) => ({ href: href({ identity: row.id, identityType: row.type }) })}
+              open={(row) => ({ href: href({ page: table.pageOf(row), identity: row.id, identityType: row.type }) })}
               empty={{ icon: "user-search", text: `${t().noResults}. ${t().noResultsHint}` }}
               phone={(row) => ({
                 avatar: { name: row.label },
@@ -324,7 +333,6 @@ export default function PeopleScreen(props: { nav: NavProps; data: AiPeopleData 
                 { title: t().tokens, drop: true, align: "end", cell: (row) => `${n(row.input)} / ${n(row.output)}` },
               ]}
             />
-            <PageBar page={report().page} perPage={report().perPage} total={report().total} href={(page) => href({ page })} />
           </Section>
           <Show when={byModel().length > 1}>
             <Section icon="chart-bar" title={t().byModel} summary={t().modelChartHint}>
@@ -379,7 +387,7 @@ export default function PeopleScreen(props: { nav: NavProps; data: AiPeopleData 
               <Show
                 when={props.data.balance}
                 fallback={
-                  <Notice tone="bad" title={t().error} primary={{ label: t().reload, onClick: () => window.location.reload() }}>
+                  <Notice tone="bad" title={t().error} primary={{ label: t().reload, onClick: () => void refreshCurrentPath() }}>
                     {t().balanceFailed}
                   </Notice>
                 }
@@ -424,5 +432,10 @@ export default function PeopleScreen(props: { nav: NavProps; data: AiPeopleData 
         </Show>
       </Pane.Split>
     </AdminWorkspace>
+  );
+  return (
+    <Show when={!table.denied()} fallback={<AiStateScreen nav={props.nav} section="budgets" kind="noPermission" />}>
+      {content()}
+    </Show>
   );
 }

@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
@@ -15,26 +16,35 @@ const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
 
 let browser: Browser;
 let client: string;
+let form: { html: string; script: string };
+const temp = mkdtempSync(resolve(tmpdir(), "k2-side-sheet-"));
 beforeAll(async () => {
+  const file = resolve(temp, "server.js");
+  await Bun.write(file, await bundleV2Entry("v2-side-sheet.server.tsx", "ssr"));
+  const { render }: typeof import("../../test/v2-side-sheet.server") = await import(file);
+  form = render();
   [client, browser] = await Promise.all([bundleV2Entry("v2-side-sheet.client.tsx", "dom"), launchBrowser()]);
 }, launchHookMs);
 afterAll(async () => {
   await browser?.close();
+  rmSync(temp, { recursive: true, force: true });
 });
 
-const withPage = async (width: number, rail: number, run: (page: Page) => Promise<void>) => {
-  const page = await browser.newPage({ viewport: { width, height: 900 } });
+const withPage = async (width: number, rail: number, run: (page: Page) => Promise<void>, server?: typeof form) => {
+  const page = await browser.newPage({ viewport: { width, height: 900 }, reducedMotion: "reduce", hasTouch: width < 1024 });
   page.setDefaultTimeout(3000);
   const errors = pageErrors(page);
   // the host's rail stands left of the page's root
   const testCss = `html, body { margin: 0; height: 100%; } #root { position: fixed; inset: 0 0 0 ${rail}px; display: flex; } .ti { display: inline-block; width: 1em; height: 1em; }`;
   try {
     await page.setContent(
-      `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
+      `<!doctype html><html lang="de"><head><meta charset="utf-8">${server?.script ?? ""}<style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root">${server?.html ?? ""}</div></body></html>`,
     );
+    const sent = server && (await page.locator(".k2-pane[data-side]").elementHandle());
     await page.addScriptTag({ content: client });
     await page.waitForFunction(() => window.__k2Mounted === true);
     await settled(page);
+    if (sent) expect(await sent.evaluate((element) => element.isConnected)).toBe(true);
     await run(page);
     expect(errors).toEqual([]);
   } finally {
@@ -132,12 +142,102 @@ test("390 px: the button opens the column as a sheet", async () => {
     expect(before.context).toBeUndefined();
     expect(before.button).toBe(true);
     expect(before.stacked).toBe("1");
+    await page.evaluate(() => (document.documentElement.lang = "en"));
     await page.getByRole("button", { name: "Auswertungen" }).click();
     const sheet = page.locator('.k2-drawer[data-k2-side][data-presentation="sheet"]');
     await sheet.waitFor();
     expect(await sheet.textContent()).toContain("Zuletzt bezahlt");
+    await sheet.getByRole("button", { name: "Close" }).waitFor({ state: "visible" });
     await page.keyboard.press("Escape");
     await sheet.waitFor({ state: "detached" });
     expect((await state(page)).contextHolds).toBe(true);
   });
 });
+
+const withForm = (width: number, run: (page: Page) => Promise<void>) => withPage(width, 0, run, form);
+
+for (const width of [390, 1200]) {
+  test(`the hydrated side keeps its head, fields and scroll until explicitly closed at ${width}px`, async () => {
+    await withForm(width, async (page) => {
+      const trigger = page.getByRole("button", { name: "Details" });
+      const drawer = page.getByRole("dialog", { name: "Details" });
+      const close = drawer.getByRole("button", { name: "Schließen" });
+      const note = drawer.getByRole("textbox", { name: "Notiz" });
+      const scroll = drawer.locator(".k2-pane > .k2-scroll");
+      await trigger.click();
+      await drawer.waitFor();
+      await settled(page);
+      expect(await drawer.locator('[data-slot="head"]').count()).toBe(1);
+      await drawer.getByRole("button", { name: "Bezahlt" }).click();
+      await drawer.getByText("Bezahlt im Dezember").waitFor({ state: "visible" });
+      await note.fill("Entwurf");
+      await drawer.getByRole("button", { name: "Vorschau" }).click();
+      const preview = page.getByRole("dialog", { name: "Vorschau" });
+      await preview.waitFor();
+      await page.keyboard.press("Escape");
+      await preview.waitFor({ state: "detached" });
+      const search = drawer.getByRole("searchbox", { name: "Belege suchen" });
+      await search.fill("Konto");
+      await settled(page);
+      const box = (await close.boundingBox())!;
+      const head = (await drawer.locator('[data-slot="head"] > .k2-bar').boundingBox())!;
+      const field = (await drawer.locator(".k2-input[data-search]").boundingBox())!;
+      expect(box.x).toBeGreaterThanOrEqual(field.x + field.width);
+      expect(Math.abs(box.y + box.height / 2 - (head.y + head.height / 2))).toBeLessThanOrEqual(1);
+      await scroll.evaluate((element) => (element.scrollTop = 320));
+      expect(await scroll.evaluate((element) => element.scrollTop)).toBe(320);
+      await close.click();
+      await drawer.waitFor({ state: "detached" });
+      expect(await trigger.evaluate((element) => element === document.activeElement)).toBe(true);
+      await trigger.click();
+      await drawer.waitFor();
+      await settled(page);
+      expect(await search.inputValue()).toBe("Konto");
+      expect(await note.inputValue()).toBe("Entwurf");
+      expect(await scroll.evaluate((element) => element.scrollTop)).toBe(320);
+      await drawer.getByRole("button", { name: "Übernehmen" }).click();
+      await drawer.waitFor({ state: "detached" });
+      expect(await trigger.evaluate((element) => element === document.activeElement)).toBe(true);
+      expect(
+        await page
+          .locator(".k2-split > .k2-pane[data-side] > *")
+          .evaluateAll((parts) => parts.map((part) => part.getAttribute("data-slot") ?? part.className)),
+      ).toEqual(["head", "status", "k2-scroll"]);
+    });
+  }, 20_000);
+}
+
+test("the open field returns to its pane when the split widens and closeSide only acts inside the drawer", async () => {
+  await withForm(390, async (page) => {
+    const trigger = page.getByRole("button", { name: "Details" });
+    const drawer = page.locator("[data-k2-side]");
+    const search = page.getByRole("searchbox", { name: "Belege suchen" });
+    const done = page.getByRole("button", { name: "Fertig" });
+    const scroll = page.locator(".k2-pane[data-side] > .k2-scroll");
+    await trigger.click();
+    await search.fill("Konto");
+    await scroll.evaluate((element) => (element.scrollTop = 175));
+    await settled(page);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await drawer.waitFor({ state: "detached" });
+    await settled(page);
+    expect(await search.evaluate((el) => el === document.activeElement)).toBe(true);
+    expect(await scroll.evaluate((el) => el.scrollTop)).toBe(175);
+    await done.click();
+    expect(await search.inputValue()).toBe("Konto");
+    await trigger.waitFor({ state: "hidden" });
+    await search.focus();
+    await scroll.evaluate((element) => (element.scrollTop = 215));
+    await settled(page);
+    await page.setViewportSize({ width: 1200, height: 900 });
+    await settled(page);
+    expect(await trigger.evaluate((el) => el === document.activeElement)).toBe(true);
+    await trigger.click();
+    await drawer.waitFor();
+    await settled(page);
+    expect(await scroll.evaluate((el) => el.scrollTop)).toBe(215);
+    await done.click();
+    await drawer.waitFor({ state: "detached" });
+    expect(await trigger.evaluate((el) => el === document.activeElement)).toBe(true);
+  });
+}, 20_000);

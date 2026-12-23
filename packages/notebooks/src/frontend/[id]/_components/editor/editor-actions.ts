@@ -16,6 +16,7 @@ import type { SyntaxNode, Tree } from "@lezer/common";
 import { notebookExcludedRanges } from "../../../lib/editor/notebook-options";
 import { notebookWorkspaceMessages } from "../../messages";
 import { openNoteLinkPrompt } from "../search/openNoteSearchPrompt";
+import { requestWebLink } from "./web-link";
 
 /**
  * Editor-level actions used by the toolbar AND the slash-command palette.
@@ -23,7 +24,7 @@ import { openNoteLinkPrompt } from "../search/openNoteSearchPrompt";
  * Pure DOM-aware operations on a `EditorView` — no SolidJS state. Some
  * actions open prompts (`openNoteLinkPrompt`) which are
  * async; the editor stays non-modal while a prompt is open, so callers
- * should treat the editor's selection as a snapshot from before the prompt.
+ * use the live selection mapped through intervening document changes.
  */
 
 // ==========================
@@ -530,56 +531,42 @@ export const insertTable = async (view: EditorView, dimensions: { rows: number; 
 // Links
 // ==========================
 
-/**
- * Insert a `[Text](url)` template at the cursor (or wrap the current
- * selection as link text). Selects the URL placeholder so the user can type
- * over it directly.
- */
-export const insertLink = (view: EditorView, locale?: string): void => {
+// CodeMirror maps the selection through edits from peers while either picker is open.
+function writeLink(view: EditorView, title: string, url: string) {
+  if (!view.dom.isConnected || view.state.readOnly) return;
   const { from, to } = view.state.selection.main;
-  const selected = view.state.sliceDoc(from, to);
-  const resolvedLocale = locale ?? (typeof document === "undefined" ? "en" : document.documentElement.lang);
-  const linkText = selected || notebookWorkspaceMessages.resolve([resolvedLocale]).t.linkText;
-  const insert = `[${linkText}](url)`;
-  view.dispatch({
-    changes: { from, to, insert },
-    selection: {
-      anchor: from + linkText.length + 2,
-      head: from + insert.length - 1,
-    },
-  });
-  view.focus();
+  const text = (view.state.sliceDoc(from, to) || title).replace(/[\\[\]]/g, "\\$&");
+  const space = to === view.state.doc.length || /\w/u.test(view.state.sliceDoc(to, to + 1)) ? " " : "";
+  const insert = `[${text}](${url})${space}`;
+  view.dispatch({ changes: { from, to, insert }, selection: { anchor: from + insert.length }, annotations: isolateHistory.of("full") });
+}
+
+export const insertLink = async (view: EditorView, locale?: string): Promise<void> => {
+  const url = await requestWebLink(locale);
+  if (url) writeLink(view, url, url);
+  if (view.dom.isConnected) view.focus();
 };
 
-/**
- * Open the note picker and insert a markdown link to the chosen note.
- * Selected text becomes the link text; otherwise the picked note's title is
- * used.
- *
- * Yjs collab note: while the picker is open the editor is non-modal — a
- * concurrent edit by another peer could shift the captured selection by
- * the time we dispatch. Accepted tradeoff for KISS (user can ctrl+z).
- */
 export const insertNoteLink = async (view: EditorView, notebookId: string, locale?: string): Promise<void> => {
-  const sel = view.state.selection.main;
-  const selectedText = view.state.sliceDoc(sel.from, sel.to);
-
   const picked = await openNoteLinkPrompt(notebookId, locale);
-  if (!picked || view.state.readOnly) return;
-
-  const linkText = selectedText.length > 0 ? selectedText : picked.title;
-  // `note://<shortId>` is our internal scheme — the read-mode HTML
-  // renderer (`renderNotebookBook`) turns it into a navigable
-  // `<a>`, and the page-handler resolves the short-id back to a UUID.
-  // Carrying short-ids in markdown bodies (instead of full URLs)
-  // means link references survive notebook renames / URL refactors
-  // and stay short + portable across copy-paste between notebooks.
-  const url = `note://${picked.id}`;
-  const insert = `[${linkText}](${url})`;
-
-  view.dispatch({
-    changes: { from: sel.from, to: sel.to, insert },
-    selection: { anchor: sel.from + insert.length },
-  });
-  view.focus();
+  if (picked) writeLink(view, picked.title, `note://${picked.id}`);
+  if (view.dom.isConnected) view.focus();
 };
+
+/** Toggle one Markdown quote level over whole lines, keeping the direction of the selection. */
+export function toggleQuote(view: EditorView) {
+  const { state } = view;
+  if (state.readOnly) return;
+  const { from, to } = state.selection.main;
+  const first = state.doc.lineAt(from);
+  const last = state.doc.lineAt(to);
+  const end = to > from && last.from === to ? last.number - 1 : last.number;
+  const lines = Array.from({ length: end - first.number + 1 }, (_, i) => state.doc.line(first.number + i));
+  const remove = lines.every((line) => line.text.startsWith(">"));
+  const changes = state.changes(
+    lines.map((line) =>
+      remove ? { from: line.from, to: line.from + (line.text.startsWith("> ") ? 2 : 1) } : { from: line.from, insert: "> " },
+    ),
+  );
+  view.dispatch({ changes, selection: state.selection.map(changes, 1), annotations: isolateHistory.of("full") });
+}

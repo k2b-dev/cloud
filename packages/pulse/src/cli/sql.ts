@@ -1,6 +1,7 @@
 import { arg, type CliInputFlagValue, type CloudCliContext, command, flag, readCliInput } from "@k2b/cloud/cli";
 import type { SqlResult } from "../service/sql-service";
 import { SqlInputError, validateSqlInput } from "../sql-params";
+import { sqlCsvLines } from "../sql-result-csv";
 import { requireDefaultBaseRef } from "./context";
 import { baseFlag } from "./flags";
 import { jsonRequest } from "./shared";
@@ -45,17 +46,11 @@ export const sqlExitCode = (code: string): number => {
   return 7;
 };
 
-const csvCell = (value: unknown): string => {
-  const text = value == null ? "" : typeof value === "object" ? JSON.stringify(value) : String(value);
-  return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
-};
-
 export const printSqlResult = (ctx: CloudCliContext, result: SqlResult, format?: "table" | "json" | "csv") => {
   if (format === "json" || (!format && ctx.options.output === "json")) ctx.json(result);
   else if (!format && ctx.options.output === "jsonl") for (const row of result.rows) ctx.jsonLine(row);
   else if (format === "csv") {
-    ctx.print(result.columns.map((column) => csvCell(column.name)).join(","));
-    for (const row of result.rows) ctx.print(row.map(csvCell).join(","));
+    for (const line of sqlCsvLines(result)) ctx.print(line);
   } else {
     // Index keys preserve duplicate SQL column names.
     ctx.table(

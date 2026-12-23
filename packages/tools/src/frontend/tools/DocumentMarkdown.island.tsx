@@ -1,7 +1,7 @@
 import { showFileDialog } from "@k2b/stdlib/browser";
 import { mutation } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
-import { Band, Button, Canvas, Empty, Icon, Notice, Pane, Prose, Text, useToast } from "@k2b/ui/v2";
+import { Button, Canvas, Empty, Icon, Illustration, Notice, Pane, Prose, useToast } from "@k2b/ui/v2";
 import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import { type DocumentMarkdownMessages, documentMarkdownMessages } from "@/api/document-markdown-messages";
@@ -103,11 +103,7 @@ const downloadMarkdown = (result: DocumentMarkdownResult): void => {
   window.setTimeout(() => URL.revokeObjectURL(url), 1_000);
 };
 
-/**
- * Document to Markdown on v2: one column. The status row says what happens (waiting for a document, converting it,
- * done, or why it failed); "Dokument wählen" is the one deed, and a document dropped anywhere on the page converts
- * as well. The result is a section with the file's name and sizes, its two deeds, and the plain Markdown to read.
- */
+/** Choose a document in the head or drop it anywhere. Show its source and rendered Markdown side by side. */
 export function DocumentMarkdownView(props: DocumentMarkdownViewProps = {}) {
   const locale = useLocale();
   const t = () => documentMarkdownMessages.resolve([locale()]).t;
@@ -115,7 +111,6 @@ export function DocumentMarkdownView(props: DocumentMarkdownViewProps = {}) {
   const [selectedFilename, setSelectedFilename] = createSignal(props.initialResult?.filename ?? "");
   const [result, setResult] = createSignal<DocumentMarkdownResult | null>(props.initialResult ?? null);
   const [error, setError] = createSignal(props.initialError ?? "");
-  const [phone, setPhone] = createSignal(false);
   const busy = () => conversion.loading();
   // a drop that is not converted says so: one while another runs, or the others of several at once
   const [refusal, setRefusal] = createSignal<{ title: string; text: string } | null>(null);
@@ -161,14 +156,9 @@ export function DocumentMarkdownView(props: DocumentMarkdownViewProps = {}) {
       (file) => convert([file]),
       () => undefined,
     );
-  // k2b-ui gap: v2 has no file drop target; the page takes a dropped document itself and the status row says so.
+  // k2b-ui gap: v2 has no file drop target; the page takes a dropped document itself and the placeholder says when to drop it.
   const [dragging, setDragging] = createSignal(false);
   onMount(() => {
-    const desktop = matchMedia("(min-width: 1024px)");
-    const updatePhone = () => setPhone(!desktop.matches);
-    updatePhone();
-    desktop.addEventListener("change", updatePhone);
-    onCleanup(() => desktop.removeEventListener("change", updatePhone));
     let depth = 0;
     const carriesFiles = (event: DragEvent) => Boolean(event.dataTransfer?.types.includes("Files"));
     const enter = (event: DragEvent) => {
@@ -225,15 +215,17 @@ export function DocumentMarkdownView(props: DocumentMarkdownViewProps = {}) {
 
   /** What the place of the result says while there is none: converting, a drop on its way, or how to start. */
   const waiting = () =>
-    busy() ? t().convertingFile({ filename: selectedFilename() }) : dragging() ? t().dropToConvert : t().previewDescription;
+    busy() ? t().convertingFile({ filename: selectedFilename() }) : dragging() ? t().dropToConvert : t().aboutDocuments;
 
   return (
     <ToolsScreen
       tool="document-markdown"
-      // head rule: no path row; the sidebar's current entry shows the place and its top holds "Dokument wählen"
-      headless
-      // k2b-ui gap: workspace primary is an Action and cannot bind a mutation; conversion failures stay in the Notice.
       primary={{ label: t().chooseDocument, icon: "file-upload", onClick: choose, disabled: busy() }}
+      end={
+        <Button variant="primary" floats icon="file-upload" onClick={choose} disabled={busy()}>
+          {t().chooseDocument}
+        </Button>
+      }
     >
       <Pane label={t().previewTitle} scrollKey="tools-document-markdown">
         <Show when={refusal()}>
@@ -245,11 +237,7 @@ export function DocumentMarkdownView(props: DocumentMarkdownViewProps = {}) {
         </Show>
         <Show when={error()}>
           {(message) => (
-            <Notice
-              tone="bad"
-              title={t().conversionFailedTitle}
-              actions={phone() ? undefined : [{ label: t().chooseDocument, icon: "file-upload", onClick: choose }]}
-            >
+            <Notice tone="bad" title={t().conversionFailedTitle}>
               {message()}
             </Notice>
           )}
@@ -257,10 +245,12 @@ export function DocumentMarkdownView(props: DocumentMarkdownViewProps = {}) {
         <Show
           when={result()}
           fallback={
-            <Show when={!error()}>
-              {/* while a document converts, its way out stands with the word that says so */}
-              <Empty icon="markdown" text={waiting()} action={busy() ? { label: t().cancel, icon: "x", onClick: cancel } : undefined} />
-            </Show>
+            <Empty
+              fill
+              illustration={<Illustration name={busy() ? "preview" : "upload"} />}
+              text={waiting()}
+              inlineAction={busy() ? { label: t().cancel, onClick: cancel } : undefined}
+            />
           }
         >
           {(resolved) => (
@@ -349,14 +339,6 @@ export function DocumentMarkdownView(props: DocumentMarkdownViewProps = {}) {
               </Canvas>
             </>
           )}
-        </Show>
-        {/* what the tool takes and keeps, said once before the first document */}
-        <Show when={!result()}>
-          <Band>
-            <Text type="meta" muted>
-              {t().aboutDocuments}
-            </Text>
-          </Band>
         </Show>
       </Pane>
     </ToolsScreen>

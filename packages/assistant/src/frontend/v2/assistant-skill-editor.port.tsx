@@ -1,8 +1,24 @@
-import { openAccessDialog } from "@k2b/cloud/access/v2";
+import { AccessEditor } from "@k2b/cloud/access/v2";
 import type { AiSkill, AiSkillAccess, AiSkillExtraFrontmatter, AiSkillReferenceInput } from "@k2b/cloud/ai";
 import { isAiSkillManualOnly } from "@k2b/cloud/ai/browser";
 import { LocaleProvider, MarkdownEditor, useLocale } from "@k2b/ui";
-import { Button, confirm, createDraft, Dialog, type Draft, Field, Input, Menu, Notice, overlayParent, Prose, useToast } from "@k2b/ui/v2";
+import {
+  Button,
+  confirm,
+  createDraft,
+  createSettings,
+  Dialog,
+  type Draft,
+  describeChanges,
+  Field,
+  Input,
+  Menu,
+  Notice,
+  overlayParent,
+  Prose,
+  type Settings,
+  useToast,
+} from "@k2b/ui/v2";
 import { createEffect, createResource, createSignal, For, type JSX, Show, untrack } from "solid-js";
 import { render } from "solid-js/web";
 import { assistantApi } from "../../api/client";
@@ -28,7 +44,22 @@ export type SkillEditorSeed = {
 };
 
 /** The editor's fields, saved together. */
+const symbolNames = {
+  sparkles: "Default symbol",
+  mail: "Mail",
+  book: "Book",
+  "file-text": "Document",
+  calendar: "Calendar",
+  checklist: "Checklist",
+  code: "Code",
+  "chart-bar": "Chart",
+  bulb: "Idea",
+  globe: "Globe",
+} as const;
+const iconOf = (value: unknown) => (typeof value === "string" && Object.hasOwn(symbolNames, value) ? value : "sparkles");
+
 export type SkillForm = {
+  icon: string;
   name: string;
   description: string;
   instructions: string;
@@ -43,6 +74,7 @@ const withManualOnly = (extraFrontmatter: AiSkillExtraFrontmatter, manualOnly: b
   return manualOnly ? { ...rest, [MANUAL_ONLY_FIELD]: true } : rest;
 };
 const formOf = (skill: Pick<AiSkill, "name" | "description" | "instructions" | "extraFrontmatter" | "references">): SkillForm => ({
+  icon: iconOf(skill.extraFrontmatter["cloud-icon"]),
   name: skill.name,
   description: skill.description,
   instructions: skill.instructions,
@@ -71,6 +103,8 @@ const REFERENCE_MAX_CHARS = 100_000;
  */
 export const createSkillEditor = (options: {
   skillId: string;
+  access?: boolean;
+  settings?: Settings;
   imported?: AiSkillImport;
   seed?: SkillEditorSeed;
   /**
@@ -113,7 +147,7 @@ export const createSkillEditor = (options: {
       base = value.skill.revision;
     }
   });
-  const blank: SkillForm = { name: "", description: "", instructions: "", manualOnly: false, references: [] };
+  const blank: SkillForm = { icon: "sparkles", name: "", description: "", instructions: "", manualOnly: false, references: [] };
   const [draft, setDraft] = createSignal<Draft<SkillForm> | undefined>(
     creating
       ? createDraft<SkillForm>(blank)
@@ -132,6 +166,7 @@ export const createSkillEditor = (options: {
   const fresh = draft();
   if (creating && options.imported && fresh) {
     const filled = formOf(options.imported);
+    fresh.set("icon", filled.icon);
     fresh.set("name", filled.name);
     fresh.set("description", filled.description);
     fresh.set("instructions", filled.instructions);
@@ -146,6 +181,8 @@ export const createSkillEditor = (options: {
     }
   });
   return {
+    settings: options.settings ?? createSettings(),
+    access: options.access,
     creating,
     imported: options.imported,
     current,
@@ -160,11 +197,16 @@ export const createSkillEditor = (options: {
     /** The UnsavedBar's save: create or update; resolves with what is stored now. */
     save: async (value: SkillForm): Promise<SkillForm> => {
       const existing = current()?.skill;
+      const extraFrontmatter = withManualOnly(existing?.extraFrontmatter ?? options.imported?.extraFrontmatter ?? {}, value.manualOnly);
+      if (value.icon !== iconOf(extraFrontmatter["cloud-icon"])) {
+        if (value.icon === "sparkles") delete extraFrontmatter["cloud-icon"];
+        else extraFrontmatter["cloud-icon"] = value.icon;
+      }
       const fields = {
         name: value.name.trim(),
         description: value.description.trim(),
         instructions: value.instructions,
-        extraFrontmatter: withManualOnly(existing?.extraFrontmatter ?? options.imported?.extraFrontmatter ?? {}, value.manualOnly),
+        extraFrontmatter,
         references: value.references,
       };
       const saved = existing
@@ -278,7 +320,7 @@ function ReferenceDialog(props: {
 }
 
 /** The editor's view: its line, then its sections. Placed by the settings page in its Canvas. */
-export function SkillEditorView(props: { editor: SkillEditor }) {
+export function SkillEditorView(props: { editor: SkillEditor; onBack?: () => void }) {
   const text = useAssistantText();
   const copy = useAssistantCopy();
   const locale = useLocale();
@@ -334,34 +376,33 @@ export function SkillEditorView(props: { editor: SkillEditor }) {
       setEnabling(false);
     }
   };
-  const access = async () => {
-    const s = skill();
-    const loaded = e.current();
-    if (!s || !loaded?.access) return;
-    // Changes are collected in the access dialog and saved together.
-    await openAccessDialog({
-      target: { type: "core.ai.skill", id: s.id },
-      resourceName: s.name,
-      subtitle: text("Skill · Assistant"),
-      initialEntries: loaded.access,
-      allowPublic: false,
-      grantAccess: (principal, permission) => assistantApi.grantSkillAccess(s.id, principal, permission),
-      updateAccess: (accessId, permission) => assistantApi.updateSkillAccess(s.id, accessId, permission),
-      revokeAccess: (accessId) => assistantApi.revokeSkillAccess(s.id, accessId),
-      get extraSections() {
-        return (
-          <Show when={loaded.projects?.length}>
-            <SkillProjectsSection
-              projects={loaded.projects!}
-              title={text("Access through projects")}
-              summary={text("Members of these projects can read and use this Skill. Editing permissions stay unchanged.")}
-              unnamed={text("Project without access to its details")}
-            />
-          </Show>
-        );
-      },
+  e.settings.add({
+    changes: () => {
+      const draft = e.draft();
+      if (!draft) return [];
+      // Keep the text of instructions and reference files out of the review.
+      const fields = describeChanges(draft, { name: text("Skill name"), icon: text("Skill icon") });
+      if (draft.changed("description")) fields.push(text("Description"));
+      if (draft.changed("instructions")) fields.push(text("Instructions"));
+      if (draft.changed("manualOnly")) fields.push(text("Start only when selected"));
+      if (draft.changed("references")) fields.push(text("Extra info"));
+      return fields;
+    },
+    discard: () => e.draft()?.discard(),
+    save: async () => {
+      const draft = e.draft();
+      if (!draft) return;
+      const sent = draft.value();
+      draft.saved(await e.save(sent), sent);
+    },
+  });
+  const [editingAccess, setEditingAccess] = createSignal(!!e.access);
+  const accessHeading = (heading: HTMLHeadingElement) => {
+    queueMicrotask(() => {
+      if (!heading.isConnected) return;
+      heading.focus({ preventScroll: true });
+      heading.scrollIntoView({ block: "start" });
     });
-    e.retry();
   };
   const editReference = async (reference?: AiSkillReferenceInput) => {
     const references = form()?.references ?? skill()?.references ?? [];
@@ -410,26 +451,47 @@ export function SkillEditorView(props: { editor: SkillEditor }) {
         }
       >
         <div class="gs-skill-line">
-          <span class="gs-mark" aria-hidden="true">
-            <i class="ti ti-sparkles" />
-          </span>
+          <Show when={props.onBack}>
+            {(back) => <Button variant="ghost" icon="chevron-left" label={text("Back to Skills")} onClick={() => back()()} />}
+          </Show>
+          <Show
+            when={!skill()?.source && !e.readOnly() && form()}
+            fallback={
+              <span class="gs-mark" aria-hidden="true">
+                <i class={skill()?.source?.appIcon ?? `ti ti-${skill()?.icon ?? "sparkles"}`} />
+              </span>
+            }
+          >
+            {(value) => (
+              <Menu
+                icon={value().icon}
+                label={text("Skill icon")}
+                items={[
+                  {
+                    title: text("Skill icon"),
+                    choice: value().icon,
+                    onChoose: (icon) => set("icon", iconOf(icon)),
+                    items: Object.entries(symbolNames).map(([icon, label]) => ({ value: icon, icon, label: text(label) })),
+                  },
+                ]}
+              />
+            )}
+          </Show>
           <span class="gs-main gs-main--line">
-            <span class="gs-nm gs-strong">{name() || text("New Skill")}</span>
-            <span class="gs-meta">{meta()}</span>
+            <span class="gs-nm gs-strong" title={name()}>
+              {name() || text("New Skill")}
+            </span>
+            <span class="gs-meta" title={meta()}>
+              {meta()}
+            </span>
           </span>
           <Show when={skill()}>
             {(s) => (
               <>
-                {/* A Skill the person only reads exports from its menu (approved mockup, screen 2). */}
-                <Show when={!e.readOnly()}>
-                  <Button icon="download" onClick={() => void exportZip()}>
-                    {text("Export")}
-                  </Button>
-                </Show>
                 <Menu
                   label={`${text("Actions for")} ${s().name}`}
                   items={[
-                    ...(e.readOnly() ? [{ label: text("Export ZIP"), icon: "download", onClick: () => void exportZip() }] : []),
+                    { label: text("Export ZIP"), icon: "download", onClick: () => void exportZip() },
                     ...(s().referenceCount === 0
                       ? [{ label: text("Download SKILL.md"), icon: "file-type-md", onClick: () => void downloadAiSkillMarkdown(s()) }]
                       : []),
@@ -613,32 +675,34 @@ export function SkillEditorView(props: { editor: SkillEditor }) {
                   </li>
                 )}
               </Show>
-              <For each={e.current()?.access ?? []}>
-                {(entry) => (
-                  <li class="gs-r">
-                    <span class="gs-mark" aria-hidden="true">
-                      <i class={entry.principal.type === "group" ? "ti ti-users" : "ti ti-user"} />
-                    </span>
-                    <span class="gs-main gs-main--line">
-                      <span class="gs-nm">{entry.displayName ?? text("Unknown")}</span>
-                      <span class="gs-meta">{permissionWord(entry)}</span>
-                    </span>
-                  </li>
-                )}
-              </For>
-              <For each={e.current()?.projects ?? []}>
-                {(project) => (
-                  <li class="gs-r">
-                    <span class="gs-mark" aria-hidden="true">
-                      <i class="ti ti-folder" />
-                    </span>
-                    <span class="gs-main gs-main--line">
-                      <span class="gs-nm">{project.name ?? text("Project without access to its details")}</span>
-                      <span class="gs-meta">{text("through the Project · can view and use")}</span>
-                    </span>
-                  </li>
-                )}
-              </For>
+              <Show when={!editingAccess()}>
+                <For each={e.current()?.access ?? []}>
+                  {(entry) => (
+                    <li class="gs-r">
+                      <span class="gs-mark" aria-hidden="true">
+                        <i class={entry.principal.type === "group" ? "ti ti-users" : "ti ti-user"} />
+                      </span>
+                      <span class="gs-main gs-main--line">
+                        <span class="gs-nm">{entry.displayName ?? text("Unknown")}</span>
+                        <span class="gs-meta">{permissionWord(entry)}</span>
+                      </span>
+                    </li>
+                  )}
+                </For>
+                <For each={e.current()?.projects ?? []}>
+                  {(project) => (
+                    <li class="gs-r">
+                      <span class="gs-mark" aria-hidden="true">
+                        <i class="ti ti-folder" />
+                      </span>
+                      <span class="gs-main gs-main--line">
+                        <span class="gs-nm">{project.name ?? text("Project without access to its details")}</span>
+                        <span class="gs-meta">{text("through the Project · can view and use")}</span>
+                      </span>
+                    </li>
+                  )}
+                </For>
+              </Show>
             </ul>
             {/* A Skill the person manages whose grants could not be read (again): says so beside what it shows, with a
                 retry that runs once at a time. */}
@@ -656,15 +720,56 @@ export function SkillEditorView(props: { editor: SkillEditor }) {
                 </button>
               </p>
             </Show>
-            <Show when={e.current()?.access}>
+            <Show when={e.current()?.access && !editingAccess()}>
               <div>
-                <Button icon="users" onClick={() => void access()}>
+                <Button
+                  icon="users"
+                  onClick={() => {
+                    setEditingAccess(true);
+                    e.retry();
+                  }}
+                >
                   {text("Manage access")}
                 </Button>
               </div>
             </Show>
           </div>
         </section>
+        <Show when={editingAccess() && e.current()?.access && skill()?.permission === "admin" && skill()?.id} keyed>
+          {(id) => (
+            <section aria-labelledby="gs-access" class="gs-sec">
+              <div class="gs-shead">
+                <h2 tabindex="-1" ref={accessHeading} id="gs-access">
+                  {text("Manage access")}
+                </h2>
+              </div>
+              <div class="gs-fields gs-wide">
+                <AccessEditor
+                  settings={e.settings}
+                  target={{ type: "core.ai.skill", id }}
+                  resourceName={name()}
+                  initialEntries={e.current()?.access ?? undefined}
+                  loadEntries={() => assistantApi.listSkillAccess(id)}
+                  allowPublic={false}
+                  grantAccess={(principal, permission) => assistantApi.grantSkillAccess(id, principal, permission)}
+                  updateAccess={(accessId, permission) => assistantApi.updateSkillAccess(id, accessId, permission)}
+                  revokeAccess={(accessId) => assistantApi.revokeSkillAccess(id, accessId)}
+                  afterSave={async () => e.retry()}
+                  extraSections={
+                    <Show when={e.current()?.projects?.length}>
+                      <SkillProjectsSection
+                        projects={e.current()?.projects ?? []}
+                        title={text("Access through projects")}
+                        summary={text("Members of these projects can read and use this Skill. Editing permissions stay unchanged.")}
+                        unnamed={text("Project without access to its details")}
+                      />
+                    </Show>
+                  }
+                />
+              </div>
+            </section>
+          )}
+        </Show>
       </Show>
     </div>
   );

@@ -8,11 +8,11 @@ import { useSelectionMessages } from "./selection-messages";
 
 /** One deed on what is chosen. */
 export type SelectionAction = {
-  /** The words, such as "Verschieben"; they stay its name where the bar shows only its symbol. */
+  /** The words, such as "Move"; they stay its name where the bar shows only its symbol. */
   label: string;
   /** A Tabler icon name without the `ti-` prefix: in a narrow column the action is its symbol. */
   icon: string;
-  /** The one filled action of the bar, if any. */
+  /** The main action, if any. In a touch workspace all actions have a quiet fill. */
   primary?: boolean;
   onClick: () => void;
   disabled?: boolean;
@@ -25,8 +25,7 @@ export type SelectionBarProps = {
   count: number;
   /**
    * The whole list, where the server knows its number and runs the deeds on all of it: while the loaded entries are
-   * all chosen (`selected` false) the bar offers "Alle 312 wählen"; once taken (`selected`) it says "Alle 312
-   * ausgewählt". Leave it out where the server cannot act on the whole list.
+   * all chosen (`selected` false) the bar offers "Select all 312"; once taken (`selected`) it says "All 312 selected". Leave it out where the server cannot act on the whole list.
    */
   all?: { total: number; selected: boolean; onSelect: () => void };
   /** The deeds on what is chosen, in their order; at most one `primary`. What has no room goes into "…" from the end. */
@@ -36,15 +35,15 @@ export type SelectionBarProps = {
    * and asks first (`Dialog.confirm`).
    */
   more?: readonly MenuEntry[];
-  /** Clears what is chosen: "Aufheben" and Escape. */
+  /** Clears what is chosen: "Clear" and Escape. */
   onClear: () => void;
-  /** A deed that failed: its title and reason stay in the bar with "Erneut versuchen", and what is chosen stays. */
+  /** A deed that failed: its title and reason stay in the bar with "Try again", and what is chosen stays. */
   failure?: { title: string; reason: string; onRetry: () => void };
 };
 
 /** What Escape belongs to before the selection: an open dialog, menu or list, or a control that holds something open. */
 const ownedEscape = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [aria-expanded="true"]';
-/** The views and filters of a list, which rest while entries are chosen: another view would change what is chosen. */
+/** The views and filters of a list, which rest only during the action itself. */
 const resting = '.k2-tabs, .k2-fbar, .k2-order, [data-k2-part="StatusRow"]:not([data-selecting]) > .k2-bar-end';
 
 /**
@@ -70,14 +69,14 @@ const wake = (part: HTMLElement) => {
 
 /**
  * The floating bar of what is chosen in a list or table (approved mockup cloud-dev/selection-bar): the count, the deeds
- * on it, "…" and "Aufheben" with Escape, at the bottom of its pane in the middle, in the shape of the `UnsavedBar`; on
+ * on it, "…" and "Clear" with Escape, at the bottom of its pane in the middle, in the shape of the `UnsavedBar`; on
  * the phone across the pane above the safe area and the keyboard, in place of the floating main action. Put it last
  * in the `Pane` of the list, also while nothing is chosen: the room of the bar stays at the end of the list, so the
  * last entry stands above it scrolled to the end and nothing moves when it comes.
  *
  * - The bar measures its pane: below 600 px the actions keep their symbols; what still has no room goes whole into
  *   "…" from the end, before the rare deeds (`more`). The count and the way out never go.
- * - While entries are chosen the views and filters of the list rest: in place, at their height, quiet and out of reach.
+ * - Views and filters stay available until an action starts. Its owner resets selection when the result changes.
  * - One floating bar at a time: while the pane's `UnsavedBar` shows, what is chosen stands in the pane's `StatusRow`.
  * - A toolbar with one Tab stop: the arrows, Home and End move in it. The count is said politely. Escape belongs to an
  *   open menu or question first, then it clears; the focus goes back to where it came from, such as a row's box.
@@ -148,9 +147,9 @@ export const SelectionBar = (props: SelectionBarProps) => {
     const own = bar;
     const pane = own.closest<HTMLElement>(".k2-pane") ?? own.parentElement ?? own;
 
-    // the views and filters of the list rest while entries are chosen
+    // keep an in-flight action on its original result
     createEffect(() => {
-      if (!on()) return;
+      if (!on() || !busy()) return;
       // The list's own pane, and outward the panes it stands in (a split in a column with its filters, as Files) up to
       // the workspace's head, as long as the column is no detail: a detail's views do not change what is chosen.
       const scopes: (Element | null)[] = [];
@@ -182,14 +181,16 @@ export const SelectionBar = (props: SelectionBarProps) => {
       if (!on() || failed()) return setShown(Number.POSITIVE_INFINITY);
       own.setAttribute("data-k2-measuring", "");
       const items = [...own.querySelectorAll<HTMLElement>(":scope > .k2-selbar-acts > .k2-selbar-item")];
-      const widths = items.map((item) => item.getBoundingClientRect().width + 2);
+      const style = getComputedStyle(own);
+      const gap = Number.parseFloat(style.columnGap);
+      const widths = items.map((item) => item.getBoundingClientRect().width + gap);
       const whole = own.getBoundingClientRect().width;
       const more = own.querySelector(":scope > .k2-selbar-more")
         ? 0
-        : Number.parseFloat(getComputedStyle(own).getPropertyValue("--k2-selbar-button")) + 2;
+        : Number.parseFloat(style.getPropertyValue("--k2-selbar-button")) + gap;
       own.removeAttribute("data-k2-measuring");
       // 12 px from the pane's edges, as the UnsavedBar
-      const room = pane.clientWidth - 24;
+      const room = pane.clientWidth - 24 - (Number.parseFloat(getComputedStyle(own).getPropertyValue("--k2-nav-room")) || 0);
       let fits = items.length;
       let need = whole;
       while (fits > 0 && need > room + 0.5) {

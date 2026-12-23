@@ -1,10 +1,12 @@
 import { join } from "node:path";
+import type { Template } from "../showcase/code/template";
 import { type PropsDoc, referenceFile, type UiV2Reference } from "./build-time";
 
 export type { PropRow, PropsDoc } from "./build-time";
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
-const isReference = (value: unknown): value is UiV2Reference => isRecord(value) && isRecord(value.recipes) && isRecord(value.props);
+const isReference = (value: unknown): value is UiV2Reference =>
+  isRecord(value) && isRecord(value.recipes) && isRecord(value.props) && isRecord(value.pwa) && isRecord(value.showcases);
 
 /**
  * The recipes of the skill `k2b-ui` and the props of `@k2b/ui/v2`. Development and tests read them from the
@@ -18,6 +20,11 @@ const load = async (): Promise<UiV2Reference> => {
 };
 
 const reference = await load();
+
+export const pwaSource: Readonly<Record<string, string>> = reference.pwa;
+
+/** The code of every example file under `showcase/components`, with its options left open. */
+export const showcaseTemplates: Readonly<Record<string, Template>> = reference.showcases;
 
 /** The text of every recipe file by its name without `.tsx`. */
 export const recipeSource: Readonly<Record<string, string>> = reference.recipes;

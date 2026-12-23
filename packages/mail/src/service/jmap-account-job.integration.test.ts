@@ -52,7 +52,7 @@ const password = "fixture-only-password";
 //   incremental sync pays the same 5 for each arriving message.
 // - newMail7: the same turn with seven arrivals: 8 + the commit's 140 + 7 x 5.
 // - busy: a turn that finds the lease held sends nothing (its own test holds it to 0 too).
-const JOB_STATEMENT_BUDGET: Record<"quiet" | "newMail" | "newMail7" | "busy", number> = { quiet: 4, newMail: 45, newMail7: 183, busy: 0 };
+const JOB_STATEMENT_BUDGET: Record<"quiet" | "newMail" | "newMail7" | "busy", number> = { quiet: 4, newMail: 44, newMail7: 182, busy: 0 };
 const noHeartbeat = async (): Promise<void> => undefined;
 const codeOf = (error: unknown): unknown => (error instanceof Error ? Reflect.get(error, "code") : undefined);
 // Fictional seconds of one minute.

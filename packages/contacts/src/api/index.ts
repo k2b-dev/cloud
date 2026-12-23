@@ -32,14 +32,17 @@ import { type Context, Hono, type MiddlewareHandler } from "hono";
 import { describeRoute } from "hono-openapi";
 import { z } from "zod";
 import { ResourceShortIdSchema } from "../capability-contracts";
+import { DirectoryCounts, DirectoryOptions, DirectoryPage } from "../directory";
 import { geoCaller } from "../geo-caller";
 import { type BookMinimum, contactBook, contactPermissionMiddleware, contactPermissions } from "../permissions";
 import { contactsService } from "../service";
 import { readableBookScope } from "../service/access";
 import { geocodeOutcome } from "../service/address-location";
+import { directoryContact } from "../service/directory";
 import { contactsLive } from "../service/live";
 import { contactsLiveChannels } from "../service/live-channels";
 import { contactsApiErrorMessage, contactsMessages, notFoundError } from "../service/messages";
+import { MAX_PHOTO_LENGTH } from "../service/photos";
 import {
   projectBooks,
   projectContactReferences,
@@ -250,6 +253,8 @@ const ContactTreeSchema = z.object({
 });
 
 const ContactSchema = z.object({
+  hasPhoto: z.boolean().optional(),
+  memo: z.string().nullable().optional(),
   id: ResourceShortIdSchema,
   bookId: ResourceShortIdSchema,
   label: z.string().nullable(),
@@ -450,6 +455,13 @@ const CreateContactSchema = z.object({
   addresses: z.array(ContactAddressInputSchema).optional(),
   websites: z.array(ContactWebsiteInputSchema).optional(),
   bankAccounts: z.array(ContactBankAccountInputSchema).optional(),
+  memo: z.string().max(4000).nullable().optional(),
+  photo: z
+    .string()
+    .max(MAX_PHOTO_LENGTH)
+    .nullable()
+    .optional()
+    .describe("JPEG, PNG or WebP data URL, up to 512 × 512 pixels. null removes the photo."),
 });
 
 const UpdateContactSchema = z.object({
@@ -472,6 +484,13 @@ const UpdateContactSchema = z.object({
   addresses: z.array(ContactAddressInputSchema).optional(),
   websites: z.array(ContactWebsiteInputSchema).optional(),
   bankAccounts: z.array(ContactBankAccountInputSchema).optional(),
+  memo: z.string().max(4000).nullable().optional(),
+  photo: z
+    .string()
+    .max(MAX_PHOTO_LENGTH)
+    .nullable()
+    .optional()
+    .describe("JPEG, PNG or WebP data URL, up to 512 × 512 pixels. null removes the photo."),
   expectedUpdatedAt: z.iso
     .datetime()
     .optional()
@@ -536,7 +555,7 @@ const resolveContactRelations = async <T extends { parentContactId?: string | nu
   return {
     ...data,
     parentContactId: data.parentContactId === null ? null : parentIds[0],
-    tagIds,
+    tagIds: data.tagIds === undefined ? undefined : tagIds,
   };
 };
 
@@ -819,8 +838,34 @@ const resolveApi = new Hono<AuthContext>()
     },
   );
 
+const getContact = async <T>(c: Context<AuthContext>, project: (contact: Contact) => Promise<T>) => {
+  const bookId = c.req.param("bookId") ?? "";
+  const contactId = c.req.param("contactId") ?? "";
+
+  const internalBookId = await resolvePublicId("books", bookId);
+  if (!internalBookId) return respond(c, fail(err.notFound("Book")));
+  const permissions = contactPermissions(c);
+  const ids = await resolveBookPublicIds("contacts", internalBookId!, [contactId]);
+  if (!ids) return failAfterBookAccess(c, permissions, [internalBookId], "read", err.notFound("Contact"));
+  const result = await contactsService.contact.get({
+    permissions,
+    actor: c.get("actor"),
+    accessSubject: c.get("accessSubject"),
+    id: ids[0]!,
+    bookId: internalBookId!,
+  });
+  if (!result.ok) return respond(c, result);
+  const contact = result.data;
+  if (!contact) {
+    return respond(c, fail(err.notFound("Contact")));
+  }
+
+  return respond(c, ok(await project(contact)));
+};
+
 /** Contacts API routes for authenticated users and scoped resource credentials. */
 const app = new Hono<AuthContext>()
+  .use("/directory*", middleware.noTransform())
   .use("/books", middleware.noTransform())
   // Access entries keep the live display names of people denied the book next to its private description.
   .use("/books/:bookId/settings-context", middleware.noTransform())
@@ -835,6 +880,73 @@ const app = new Hono<AuthContext>()
   .route("/admin", adminApi)
   .use(auth.requireRole("authenticated"))
   .use(contactPermissionMiddleware)
+
+  .get(
+    "/directory",
+    documentRoute({
+      tags: ["Contacts"],
+      summary: "Browse contact summaries without detail collections",
+      ...requiresAuth,
+      responses: {
+        ...authResponses,
+        403: jsonResponse(ErrorResponseSchema, "Access denied"),
+        200: jsonResponse(DirectoryPage, "Directory page"),
+      },
+    }),
+    v("query", DirectoryOptions),
+    async (c) =>
+      respond(
+        c,
+        await contactsService.directory.page({ actor: c.get("actor"), accessSubject: c.get("accessSubject") }, c.req.valid("query")),
+      ),
+  )
+  .get(
+    "/directory/:bookId/:contactId",
+    documentRoute({
+      tags: ["Contacts"],
+      summary: "Read a contact with only bank account endings",
+      ...requiresAuth,
+      responses: {
+        ...bookScopedResponses,
+        200: jsonResponse(ContactSchema.extend({ bankEndings: z.array(z.string()), favorite: z.boolean() }), "Directory contact"),
+      },
+    }),
+    (c) => getContact(c, (contact) => directoryContact(contact, c.get("actor"))),
+  )
+  .get(
+    "/directory/counts",
+    documentRoute({
+      tags: ["Contacts"],
+      summary: "Count contacts in readable books",
+      ...requiresAuth,
+      responses: {
+        ...authResponses,
+        403: jsonResponse(ErrorResponseSchema, "Access denied"),
+        200: jsonResponse(DirectoryCounts, "Navigation counts"),
+      },
+    }),
+    async (c) => respond(c, await contactsService.directory.counts({ actor: c.get("actor"), accessSubject: c.get("accessSubject") })),
+  )
+  .get(
+    "/directory/navigation",
+    documentRoute({
+      tags: ["Contacts"],
+      summary: "List readable address books and tags",
+      ...requiresAuth,
+      responses: {
+        ...authResponses,
+        403: jsonResponse(ErrorResponseSchema, "Access denied"),
+        200: jsonResponse(
+          z.object({
+            books: z.array(z.object({ id: ResourceShortIdSchema, name: z.string(), permission: z.string() })),
+            tags: z.array(ContactTagSchema),
+          }),
+          "Navigation",
+        ),
+      },
+    }),
+    async (c) => respond(c, await contactsService.directory.navigation({ actor: c.get("actor"), accessSubject: c.get("accessSubject") })),
+  )
 
   // ----------------------------------------------------------------
   // PERSONAL FAVORITES
@@ -1716,6 +1828,36 @@ const app = new Hono<AuthContext>()
   )
 
   .get(
+    "/books/:bookId/contacts/:contactId/photo",
+    documentRoute({
+      tags: ["Contacts"],
+      summary: "Read a private contact portrait",
+      ...requiresAuth,
+      responses: {
+        ...bookScopedResponses,
+        200: { description: "Contact photo", content: { "image/webp": { schema: { type: "string", format: "binary" } } } },
+      },
+    }),
+    v("param", z.object({ bookId: ResourceShortIdSchema, contactId: ResourceShortIdSchema })),
+    async (c) => {
+      const params = c.req.valid("param");
+      const bookId = await resolvePublicId("books", params.bookId);
+      if (!bookId) return respond(c, fail(err.notFound("Book")));
+      const result = await contactsService.contact.photo({
+        bookId,
+        contactId: params.contactId,
+        actor: c.get("actor"),
+        accessSubject: c.get("accessSubject"),
+        permissions: contactPermissions(c),
+      });
+      if (!result.ok) return respond(c, result);
+      return new Response(new Uint8Array(result.data), {
+        headers: { "Content-Type": "image/webp", "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" },
+      });
+    },
+  )
+
+  .get(
     "/books/:bookId/contacts/:contactId",
     documentRoute({
       tags: ["Contacts"],
@@ -1728,30 +1870,7 @@ const app = new Hono<AuthContext>()
         404: jsonResponse(ErrorResponseSchema, "Book or contact not found"),
       },
     }),
-    async (c) => {
-      const bookId = c.req.param("bookId") ?? "";
-      const contactId = c.req.param("contactId") ?? "";
-
-      const internalBookId = await resolvePublicId("books", bookId);
-      if (!internalBookId) return respond(c, fail(err.notFound("Book")));
-      const permissions = contactPermissions(c);
-      const ids = await resolveBookPublicIds("contacts", internalBookId!, [contactId]);
-      if (!ids) return failAfterBookAccess(c, permissions, [internalBookId], "read", err.notFound("Contact"));
-      const result = await contactsService.contact.get({
-        permissions,
-        actor: c.get("actor"),
-        accessSubject: c.get("accessSubject"),
-        id: ids[0]!,
-        bookId: internalBookId!,
-      });
-      if (!result.ok) return respond(c, result);
-      const contact = result.data;
-      if (!contact) {
-        return respond(c, fail(err.notFound("Contact")));
-      }
-
-      return respond(c, ok((await projectContacts([contact]))[0]!));
-    },
+    (c) => getContact(c, async (contact) => (await projectContacts([contact]))[0]!),
   )
 
   .post(
@@ -1901,6 +2020,33 @@ const app = new Hono<AuthContext>()
         id: ids[0]!,
         data: internalData,
         expectedUpdatedAt,
+      });
+      return respond(c, result.ok ? ok((await projectContacts([result.data]))[0]!) : result);
+    },
+  )
+
+  .post(
+    "/books/:bookId/contacts/:contactId/duplicate",
+    documentRoute({
+      tags: ["Contacts"],
+      summary: "Duplicate contact",
+      description: "Create an independent copy in the same writable book, without activity, notes or favorites.",
+      ...requiresAuth,
+      responses: {
+        ...bookScopedResponses,
+        200: jsonResponse(ContactSchema, "Created copy"),
+        404: jsonResponse(ErrorResponseSchema, "Book or contact not found"),
+      },
+    }),
+    async (c) => {
+      const bookId = await resolvePublicId("books", c.req.param("bookId") ?? "");
+      if (!bookId) return respond(c, fail(err.notFound("Book")));
+      const result = await contactsService.contact.duplicate({
+        permissions: contactPermissions(c),
+        actor: c.get("actor"),
+        accessSubject: c.get("accessSubject"),
+        bookId,
+        contactId: c.req.param("contactId") ?? "",
       });
       return respond(c, result.ok ? ok((await projectContacts([result.data]))[0]!) : result);
     },

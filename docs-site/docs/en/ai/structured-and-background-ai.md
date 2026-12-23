@@ -530,11 +530,12 @@ decisions there. Existing AI byte limits apply: at most 320 images
 40 MiB total.
 
 Each call has a 60-second deadline and honors `signal`. There is no automatic
-retry. Cloud records metadata-only runs and usage. Missing measurements become
-`usage.estimated: true`; refused calls are booked with zero usage. Admission
-reserves the configured context as the output bound because System One cannot
-accept a smaller output-token cap; insufficient allowance fails before dispatch.
-Images reserve the full context as input too.
+retry. Cloud records usage and operational metadata. When the provider omits
+measurements, the decision uses an input estimate marked `estimated: true`.
+A refusal before dispatch incurs no charge. A positive balance permits the
+whole request. In a bounded turn, images count against the full input context.
+System One cannot accept a smaller output cap, so a technical turn ceiling
+that cannot fit the call prevents dispatch.
 
 `AiDecisionError.code` distinguishes `decision_not_configured`,
 `decision_model_unavailable`, `decision_images_not_supported`,
@@ -568,8 +569,11 @@ the resolved variant when admitted, so a retry uses the same model.
 reference records the requested class, the class actually used, and the
 variant ID. Traces and inference accounting retain this resolution metadata.
 
-Without `model`, the public default is balanced. Built-in titles, conversation
-enrichment and memory learning request fast. Scheduled chat tasks use the project
+Without `model`, the public default is balanced. Titles, conversation
+enrichment and next-message suggestions request fast. Suggestions skip
+unassigned classes. Automatic memory learning uses the decision model
+to select candidates, then requests balanced for the review.
+Scheduled chat tasks use the project
 default, then the chat or person’s stored choice, then balanced.
 Workflow steps default to balanced. Interactive Assistant calculations inherit
 the person's chat selection.

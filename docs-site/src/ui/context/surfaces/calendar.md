@@ -189,6 +189,9 @@ beside them takes a second row; it never covers an arrow. The button opens its l
 switches views before any script runs. `getDateHref`, `getViewHref`, and
 `getEventHref` keep navigation functional in the server response.
 `onNavigate` progressively enhances those links after mount.
+For commands that follow a view or date URL, `onNavigateHref` takes precedence.
+Otherwise the calendar uses the installed `@k2b/ssr/nav` page swap in its scope
+and opens a document outside that scope or without a page swap.
 
 ### Add a view
 
@@ -369,19 +372,30 @@ and the visible hours.
   lists its entries as chips with their time; a to-do keeps its checkbox
   there, and in the week view the arrow keys reach the chips after the
   waking hours.
-- **The day view** is one scroll through the loaded days with each day's
-  heading on top while the day is in view; the calendar's head names the month
-  of the day on top, so the date stands once, in that heading. Each day keeps one line for its
-  all-day entries, also while it has none, so an entry that loads later moves
-  nothing; more entries add lines. Runs of empty days merge into one
-  row, "Nothing planned", that opens them; today, the day of `date`, and a day
-  that Go to finds inside such a run never fold. When loaded days join a run
-  at either end, it stays the same row, so its focused "Nothing planned"
-  button keeps focus. The wheel slows
-  down within 72 px of a day start, and a scroll that rests within 40 px (88 px
-  after a finger) glides onto it; a line at the top of the heading fills while
-  the start passes. The previous and next buttons glide to the day before or
-  after, Today to now in the upper third of the view.
+- **The day view** scrolls through the loaded days. The calendar header
+  names the month of the first visible day. Each open day keeps its heading
+  at the top and reserves one line for all-day entries, so the first entry
+  can load without moving the hours. More entries add lines.
+  Within each calendar week, consecutive empty days share one button.
+  The date or range, “Nothing planned” and a chevron fit on one line.
+  The hover and focus area extends a little beyond the text on both sides.
+  Tap anywhere on the row or press Enter or Space to open its days.
+  Keyboard focus moves to the first day's heading button. The up chevron
+  in any expanded day's header folds the empty days that opened together
+  and returns keyboard focus to the row. Today, the day opened through
+  `date` and days with entries or omitted counts stay open. Go to opens
+  its target on its own. A host writing the first visible date back into
+  `date` leaves the choice of folded rows alone.
+  Selecting a date heading marks it with a check and “Selected”. This sets
+  the day for the next new entry. Select it again to clear the selection.
+  Folding a row clears any day or time selection it would hide.
+  Each additional empty week adds a row to scroll to. Days that join a row
+  at either end leave focus on its button. Folded rows scroll freely.
+  The wheel slows within 72 px of an open day's start. A scroll that rests
+  within 40 px (88 px after a touch) glides onto it. A thin line under the
+  heading fills as the day reaches the top. Previous and Next glide to the
+  adjacent day or row. Today brings the current time into the upper third
+  of the view.
 - **The week view** is a strip of the loaded days, seven to a screen or three
   on a phone, with the hours in a column that stays on the left. A trackpad,
   Shift with the wheel, or a finger scroll it sideways; each gesture keeps the
@@ -477,7 +491,13 @@ cover the day or the week of `date`; the month view reads it as described
 above. Near the first or the last loaded day, scrolling toward it calls
 `onLoadEarlier` or `onLoadLater` once for each range; extend `range` and
 `events` there. Days that arrive above the view do not move what the reader
-sees. `onVisibleDateChange(date, last, focus)` reports the first and the last
+sees. In day view each callback also adds a button at its end of the list.
+The button names the boundary date and works even when all days fit on
+screen. Return a promise that settles after updating the range. If the
+range ends there, the button can open the adjacent day through
+`getDateHref` or `onDateChange`. A rejected load offers a retry.
+
+`onVisibleDateChange(date, last, focus)` reports the first and the last
 day on screen, with the first as `focus`, once the view opened and whenever
 scrolling changed them, for example to keep the first in the URL or to count
 what is in view; the header title, the view switcher, and the previous and
@@ -652,7 +672,7 @@ it, because `onEventDrop` starts the drag. When Alt (Option) is held as the
 entry is let go, the calendar calls `onEventCopy` instead of `onEventDrop`.
 Alt can be pressed or let go during the drag. While Alt is held, the entry
 keeps its place and look, the pointer shows a copy cursor, and the ghost of a
-timed entry in the day and week views starts with "Copy" ("Kopie"). The host
+timed entry in the day and week views starts with "Copy" (German "Kopie"). The host
 creates the copy. Some Linux desktops use Alt with a drag to move windows; there
 the browser does not see that drag.
 
@@ -872,7 +892,7 @@ events, and interaction handles have text or accessible labels. Color is
 supplementary to event title, time, and metadata.
 An event keeps its visible content as its accessible name. Its description adds
 the complete time or date range in the render locale, such as “Review, 09:00
-to 10:00” or “Review, 09:00 bis 10:00”, followed by done or overdue state,
+to 10:00” (German: “Review, 09:00 bis 10:00”), followed by done or overdue state,
 people and link counts, and `accessibleDetail`. Custom `renderEvent` output
 keeps its visible words in the name; state shown only through an icon or
 color belongs in `accessibleDetail`. Date cells and week headers likewise

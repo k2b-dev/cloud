@@ -1,5 +1,5 @@
 import { useLocale } from "@k2b/ui";
-import { Empty, Failed, Loading, Pane, Workspace } from "@k2b/ui/v2";
+import { Empty, Failed, Illustration, Loading, Pane, Workspace } from "@k2b/ui/v2";
 import { createSignal, Match, onMount, Switch } from "solid-js";
 import { apiClient } from "../../../api/client";
 import type { MailDraft, MailDraftSeed } from "../../../contracts";
@@ -96,13 +96,15 @@ export default function MailSeedComposePageV2(props: MailSeedComposeProps) {
         <Switch fallback={<Loading rows={3} />}>
           <Match when={state().kind === "gone"}>
             <Empty
-              icon="mail-off"
-              tone="warn"
-              text={`${t().temporaryMessageUnavailable}. ${t().temporaryMessageDescription}`}
-              action={{ label: t().backToMailbox, href: props.returnHref }}
+              illustration={<Illustration name="missing" />}
+              title={t().temporaryMessageUnavailable}
+              text={t().temporaryMessageDescription}
+              inlineAction={{ label: t().backToMailbox, href: props.returnHref }}
             />
           </Match>
-          <Match when={failure()}>{(message) => <Failed text={message()} onRetry={() => void save()} />}</Match>
+          <Match when={failure()}>
+            {(message) => <Failed illustration={<Illustration name="error" />} text={message()} onRetry={() => void save()} />}
+          </Match>
         </Switch>
       </Pane>
     </Workspace>

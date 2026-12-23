@@ -39,13 +39,13 @@ export const keepReadingPosition = (
   const before = visible ? selectedBox : lineBox(view, from);
   // Nothing above the port's top edge can move while the note starts below it.
   const moves = view.documentTop < portTop;
-  // The share of the line above the edge, or the distance of a line that
-  // starts just below it. In whole pixels, like the correction: a sub-pixel
-  // rest of the scroll offset is no reading position, and the share would
-  // scale it with the line's new height on every switch.
+  // The first visual line stays at the same offset when a paragraph rewraps.
+  // Scaling even this small distance by the paragraph height loses whole pixels
+  // on a round trip in WebKit. Scale only the part below that first line.
   const above = Math.round(portTop - before.top);
-  const within = Math.max(0, above / before.height);
-  const offset = Math.max(0, -above);
+  const first = Math.min(before.height, view.defaultLineHeight);
+  const within = above > first && before.height > first ? (above - first) / (before.height - first) : 0;
+  const offset = Math.min(above, first);
   return () => {
     // The editor takes in the new width now instead of a frame late. A
     // focused one, also one that just got focus from the navigation, scrolls
@@ -62,7 +62,7 @@ export const keepReadingPosition = (
       if (!moves) return;
       const after = lineBox(view, from);
       // WebKit drops a fraction of a pixel from the scroll offset.
-      const delta = Math.round(after.top + within * after.height - offset - scroller.getBoundingClientRect().top);
+      const delta = Math.round(after.top + offset + within * Math.max(0, after.height - first) - scroller.getBoundingClientRect().top);
       if (delta === 0) return;
       scroller.scrollTop += delta;
     }

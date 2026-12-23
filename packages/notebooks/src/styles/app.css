@@ -89,34 +89,16 @@
 .notebook-sidebar-head > .k2b-sidebar-switcher {
   flex: 1 1 auto;
 }
-/* The list a chosen filter shows is headed by its name in the selected edge and fill. */
-.notebook-sidebar-filter {
-  color: var(--k2b-app-workspace-active);
-  background: color-mix(in srgb, var(--k2b-app-workspace-active) var(--k2b-edge-selected-fill), var(--k2b-surface));
-  box-shadow: inset 0 0 0 var(--k2b-edge-width) color-mix(in srgb, var(--k2b-app-workspace-active) var(--k2b-edge-selected-share), var(--k2b-surface));
+/* A note title always occupies one line. Keep the tree's short end fade even for a long title. */
+.notebook-note-row {
+  --k2b-truncate-fade-lines: 1;
 }
-.notebook-sidebar-filter {
-  display: flex;
-  min-width: 0;
-  min-height: 2rem;
-  flex: none;
-  align-items: center;
-  gap: 0.375rem;
-  padding-inline: 0.5rem 0.25rem;
-  border-radius: var(--k2b-radius-control);
-  font-size: 0.75rem;
-  font-weight: 500;
-}
-.notebook-sidebar-filter__label {
-  min-width: 0;
-  flex: 1;
-  overflow: hidden;
-  white-space: nowrap;
-}
-.notebook-sidebar-filter__label > small {
+.notebook-note-date {
   color: var(--k2b-text-muted);
-  font-size: 0.6875rem;
-  font-weight: 400;
+}
+.k2b-ui .notebook-sidebar-frame .k2b-icon-button[aria-pressed="true"] {
+  color: var(--k2b-app-workspace-active);
+  background: color-mix(in srgb, currentColor var(--k2b-edge-selected-fill), var(--k2b-surface));
 }
 /* The rows that load more notes of a level read as quieter than notes, in the same row height. */
 .k2b-ui .notebook-tree-more {
@@ -169,34 +151,16 @@
   overflow-wrap: anywhere;
   tab-size: 2;
 }
-/* As in the editor, a heading's style reaches its text and inline code without
-   a box of its own. */
-[class^="notebook-note-preview__heading-"] {
-  display: contents;
-  font-size: 1em;
-  font-weight: 650;
-}
+/* The title can rise above the body line box, like the editor’s first heading. */
 .notebook-note-preview__heading-1 {
-  font-size: 1.875em;
-  line-height: 1.25;
-}
-.notebook-note-preview__heading-2 {
-  font-size: 1.5em;
-  line-height: 1.3;
-}
-.notebook-note-preview__heading-3 {
-  font-size: 1.25em;
-  line-height: 1.4;
-}
-.notebook-note-preview__heading-4 {
-  font-size: 1.125em;
+  display: contents;
 }
 .notebook-note-preview__strong {
   font-weight: 700;
 }
 /* The editor's heading weight wins over bold inside a heading. */
 [class^="notebook-note-preview__heading-"] .notebook-note-preview__strong {
-  font-weight: 650;
+  font-weight: 600;
 }
 .notebook-note-preview__emphasis {
   font-style: italic;
@@ -213,6 +177,9 @@
 .notebook-note-preview__code {
   font-family: var(--font-mono);
   font-size: 0.9em;
+}
+.notebook-note-preview__code span {
+  font-family: inherit;
 }
 .notebook-note-preview__code.notebook-note-preview__code-block {
   font-size: 0.85em;
@@ -284,27 +251,34 @@
   line-height: 1.6;
   overflow-wrap: anywhere;
 }
-/* The editor's heading scale (`headingStyles` in the editor theme). */
+/* Keep the server preview, CodeMirror and Book on the same heading scale. */
 .notebook-book-content :where(h1, h2, h3, h4, h5, h6) {
-  font-size: 1em;
-  font-weight: 650;
-  line-height: 1.4;
   margin-block: 1.6em 0.6em;
   scroll-margin-top: 1.5rem;
 }
-.notebook-book-content h1 {
+.notebook-book-content h1, .cm-line .nb-heading-1, .notebook-note-preview__heading-1 {
   font-size: 1.875em;
+  font-weight: 600;
   line-height: 1.25;
+  letter-spacing: -.045em;
 }
-.notebook-book-content h2 {
-  font-size: 1.5em;
-  line-height: 1.3;
-}
-.notebook-book-content h3 {
-  font-size: 1.25em;
-}
-.notebook-book-content h4 {
+/* A CodeMirror line always reserves the body line box. Top-align its smaller
+   headings so mixing two font sizes cannot add extra descent under the line. */
+.notebook-book-content h2, .cm-line .nb-heading-2, .notebook-note-preview__heading-2 {
   font-size: 1.125em;
+  font-weight: 600;
+  line-height: 1.6rem;
+  vertical-align: top;
+  letter-spacing: -.028em;
+}
+.notebook-book-content :is(h3, h4, h5, h6),
+.cm-line :is(.nb-heading-3, .nb-heading-4, .nb-heading-5, .nb-heading-6),
+:is(.notebook-note-preview__heading-3, .notebook-note-preview__heading-4, .notebook-note-preview__heading-5, .notebook-note-preview__heading-6) {
+  font-size: .875em;
+  font-weight: 600;
+  line-height: 1.6rem;
+  vertical-align: top;
+  letter-spacing: -.01em;
 }
 .notebook-book-content :is(p, ul, ol, pre, blockquote, table, .md-table-wrap, .md-data-block, .notebook-book-query, .notebook-book-toc) {
   margin-block: 1rem;
@@ -376,7 +350,7 @@
   padding-left: 1rem;
   border-left: 2px solid var(--ui-border-strong);
 }
-.notebook-book-content :is(img, svg) {
+.notebook-book-content :is(img, svg):not(:where(.nb-cover-img)) {
   max-width: 100%;
   height: auto;
 }
@@ -584,9 +558,10 @@
 .notebook-editor-frame[data-notebook-pills] {
   --notebook-pill-room: calc(var(--k2b-pill-control) + 2 * var(--k2b-pill-inset) + 2px + 0.25rem + 1rem + 2rem);
 }
-.notebook-editor-endgap {
-  flex: none;
-  height: var(--notebook-pill-room, 0px);
+/* CodeMirror subtracts scroll margins from its own scroller when placing completions. Reserve
+   the pill space inside that box so the final line of a short note remains a visible anchor. */
+.notebook-editor-frame[data-notebook-pills] .cm-editor > .cm-scroller {
+  padding-bottom: calc(1rem + var(--notebook-pill-room, 0px));
 }
 /* The row stays in the flow but pulls itself up over the note by its own height, so it takes no room, and the
    keyboard lift (a bottom margin from @k2b/editor) still shrinks the scroller and keeps the caret line visible. Its
@@ -625,20 +600,6 @@
     gap: 0.375rem;
   }
 }
-/* Touch screens have no undo keys, so Undo and Redo lead the toolbar there and stay out of it elsewhere. */
-.k2b-ui .notebooks-editor-toolbar .notebooks-editor-toolbar__history,
-.k2b-ui .notebooks-editor-toolbar .notebooks-editor-toolbar__history-separator {
-  display: none;
-}
-@media (pointer: coarse) {
-  .k2b-ui .notebooks-editor-toolbar .notebooks-editor-toolbar__history {
-    display: inline-flex;
-  }
-  .k2b-ui .notebooks-editor-toolbar .notebooks-editor-toolbar__history-separator {
-    display: block;
-  }
-}
-
 /* The areas' colours belong to the notebook, not to the drawing: rows and the list outside the graph mark a note with
    its area, as the graph colours it. */
 :root {
@@ -990,15 +951,6 @@
   font-weight: 600;
 }
 
-/* Without `display` in the address the server cannot know whether a phone asks, so it renders both defaults and this
-   breakpoint (the one of PHONE_GRAPH_QUERY) shows one; the island then renders only the resolved one. */
-.notebook-graph__desktop-default {
-  display: contents;
-}
-.notebook-graph__phone-default {
-  display: none;
-}
-
 /* Neighborhood: quiet rings, ring headings, the centre's links in the other note's area colour, the second step
    quieter, and links between first-ring notes only while one of them is highlighted. */
 .notebook-graph__orbit {
@@ -1210,12 +1162,6 @@
 }
 
 @media (max-width: 63.999rem) {
-  .notebook-graph__desktop-default {
-    display: none;
-  }
-  .notebook-graph__phone-default {
-    display: contents;
-  }
   /* The switcher gets its own row under the title row; both rows have a fixed height, so the head never changes. */
   :root {
     --notebook-graph-head: 6.5rem;
@@ -1965,4 +1911,62 @@
    of app area); narrower, the displays take the row and the drawing's own status line keeps the count. */
 @container k2b-app-area (max-width: 79.99rem) {
   [data-notebook-graph-count] { display: none; }
+}
+
+/* Keep the current note's excerpt in the completion list at every width. */
+.cm-tooltip.cm-tooltip-autocomplete > .cm-tooltip.cm-completionInfo:has(.notebook-link-preview) {
+  display: block !important;
+  position: static !important;
+  transform: none !important;
+  width: auto !important;
+  max-width: none !important;
+  min-height: 0;
+  flex: 0 1 auto;
+  padding: 0;
+  margin: 3px 4px 0;
+  background: transparent;
+  box-shadow: none;
+  border: 0;
+  border-top: 1px solid color-mix(in srgb, currentColor 12%, transparent);
+  overflow: hidden;
+}
+.notebook-link-preview {
+  box-sizing: border-box;
+  padding: 10px 9px;
+  color: var(--k2b-text-muted);
+  font: 400 13px/1.45 var(--k2b-font-sans, sans-serif);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.notebook-link-preview strong,
+.notebook-link-preview b {
+  display: block;
+  font-weight: 600;
+  color: var(--k2b-text);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  margin-block-end: 4px;
+}
+.notebook-link-preview strong { font-size: 14px; }
+.notebook-link-preview i { margin-inline-end: 7px; color: var(--k2b-text-muted); }
+.notebook-link-preview span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+.notebook-link-preview--floating {
+  position: fixed;
+  z-index: 80;
+  width: min(340px, 100vw - 16px);
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--k2b-surface);
+  box-shadow: var(--k2b-shadow-float);
+  animation: notebook-preview-in 120ms 240ms backwards;
+}
+@keyframes notebook-preview-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .notebook-link-preview--floating { animation-duration: 0s; }
 }

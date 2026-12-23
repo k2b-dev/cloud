@@ -1,11 +1,26 @@
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
-import { isComposingKey } from "@k2b/stdlib/browser";
+import { swapPage } from "@k2b/ssr/nav";
 import { useLocale } from "@k2b/ui";
-import { Bar, Button, Chip, FilterBar, Input, ListOrder, type NavProps, Notice, Pane, Section, StatusRow, Table, Text } from "@k2b/ui/v2";
+import {
+  Bar,
+  Button,
+  Chip,
+  FilterBar,
+  Illustration,
+  ListOrder,
+  type NavProps,
+  Notice,
+  Pane,
+  Section,
+  StatusRow,
+  Table,
+  Text,
+} from "@k2b/ui/v2";
 import { createMemo, For, Show } from "solid-js";
 import { gatewayOpsMessages } from "../../../messages";
 import { InfrastructureTabs } from "../../_components/InfrastructureTabs";
 import { type KeyCell, KeyCells } from "../../_components/KeyCells";
+import { ListSearch } from "../../_components/ListSearch";
 import { OpsChartSection } from "../../_components/OpsChartSection";
 import type { OpsChart } from "../../_components/ops-chart";
 import { POSTGRES_PATH, type PostgresState, postgresHref, postgresQuery } from "../query";
@@ -61,13 +76,9 @@ export default function PostgresScreen(props: PostgresScreenProps) {
   const locale = useLocale();
   const t = () => gatewayOpsMessages.resolve([locale()]).t;
   const query = createMemo(() => postgresQuery(locale(), props.schemas, props.state.filters.schema));
-  const go = (next: PostgresState, replace = false) => {
-    const href = postgresHref(query(), next);
-    if (replace) location.replace(href);
-    else location.assign(href);
-  };
+  const go = (next: PostgresState) => void swapPage(postgresHref(query(), next), { replace: true });
   const change = (next: Pick<PostgresState, "filters" | "search" | "sort">) =>
-    go({ ...props.state, filters: next.filters, search: next.search, sort: next.sort }, true);
+    go({ ...props.state, filters: next.filters, search: next.search, sort: next.sort });
   const search = (text: string) => go({ ...props.state, search: text.trim() || undefined });
   const filtered = () => Boolean(props.state.filters.schema || props.state.search);
   return (
@@ -76,24 +87,7 @@ export default function PostgresScreen(props: PostgresScreenProps) {
       head={
         <Bar
           start={<InfrastructureTabs current="postgres" />}
-          end={
-            <>
-              <Input
-                type="search"
-                icon="search"
-                label={t().searchTables}
-                placeholder={t().searchTables}
-                value={props.state.search ?? ""}
-                onKeyDown={(event) => {
-                  if (isComposingKey(event)) return;
-                  const input = event.currentTarget as HTMLInputElement;
-                  if (event.key === "Enter") search(input.value);
-                  if (event.key === "Escape" && input.value) search("");
-                }}
-              />
-              <Button variant="ghost" icon="refresh" label={t().refresh} title={t().refresh} href={postgresHref(query(), props.state)} />
-            </>
-          }
+          end={<Button variant="ghost" icon="refresh" label={t().refresh} title={t().refresh} href={postgresHref(query(), props.state)} />}
         />
       }
     >
@@ -102,10 +96,18 @@ export default function PostgresScreen(props: PostgresScreenProps) {
         scrollKey="gateway-ops-postgres"
         status={
           <>
-            <FilterBar query={query()} state={props.state} onChange={change} icons={{ schema: "folders" }} />
+            <FilterBar
+              history="manual"
+              statements="below"
+              search={<ListSearch label={t().searchTables} href={postgresHref(query(), props.state)} onSearch={search} />}
+              query={query()}
+              state={props.state}
+              onChange={change}
+              icons={{ schema: "folders" }}
+            />
             <StatusRow
               lead={t().tablesOf({ count: String(props.tables.length), total: props.tablesTotal })}
-              filters={<ListOrder query={query()} state={props.state} onChange={change} />}
+              filters={<ListOrder history="manual" query={query()} state={props.state} onChange={change} />}
             />
           </>
         }
@@ -128,6 +130,7 @@ export default function PostgresScreen(props: PostgresScreenProps) {
         </For>
         <Section icon="table" title={t().tables} count={props.tables.length}>
           <Table
+            virtual={{ lines: 2 }}
             label={t().tables}
             rows={props.tables}
             rowKey={(row) => row.key}
@@ -135,9 +138,9 @@ export default function PostgresScreen(props: PostgresScreenProps) {
             empty={
               filtered()
                 ? {
-                    icon: "filter-off",
+                    illustration: <Illustration name="filter" />,
                     text: t().noMatchingTables,
-                    action: { label: t().clear, icon: "filter-off", href: POSTGRES_PATH },
+                    inlineAction: { label: t().clear, href: POSTGRES_PATH, onNavigate: ({ href }) => swapPage(href, { replace: true }) },
                   }
                 : { icon: "table-off", text: t().noMatchingTables }
             }
@@ -177,6 +180,7 @@ export default function PostgresScreen(props: PostgresScreenProps) {
             }
           >
             <Table
+              virtual={{ lines: 2 }}
               label={t().sessions}
               rows={props.sessions.rows}
               rowKey={(row) => row.pid}
@@ -215,6 +219,7 @@ export default function PostgresScreen(props: PostgresScreenProps) {
             }
           >
             <Table
+              virtual={{ lines: 2 }}
               label={t().indexes}
               rows={props.indexes.rows}
               rowKey={(row) => row.key}
@@ -236,6 +241,7 @@ export default function PostgresScreen(props: PostgresScreenProps) {
         </Section>
         <Section icon="plug" title={t().extensions} count={props.extensions.rows.length} summary={props.extensions.summary}>
           <Table
+            virtual={{ lines: 1 }}
             label={t().extensions}
             rows={props.extensions.rows}
             rowKey={(row) => row.name}

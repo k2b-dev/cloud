@@ -5,8 +5,8 @@ import type { Context } from "hono";
 import type { BaseCode } from "../model";
 import { codeMessages } from "./messages";
 
-/** How long a page waits for Core's answers about the base's Code after its own data is ready (as Mail's mailbox). */
-export const BASE_CODE_GRACE_MS = 50;
+/** Only the optional attention dot may miss the first paint. Owner pages use Core’s bounded request. */
+const ATTENTION_GRACE_MS = 50;
 
 /** A base as the owner of its Code, in Core's terms. */
 export const baseCodeRef = (baseId: string): CloudResourceRef => ({ type: "grids.base", id: baseId });
@@ -15,8 +15,7 @@ export const baseCodeRef = (baseId: string): CloudResourceRef => ({ type: "grids
  * The sidebar's Code of a base from Core's two answers. Who manages the base always sees "Automationen" (an empty
  * page offers to create Code); anyone else once Core says they may see the Code, or once Core lists them pages of it:
  * Core gives every member of the base the titles and paths of the pages they may open, and "Automationen" then shows
- * them those pages without the Code. Pages that did not answer in time leave only "Automationen", which lists every
- * route of the Code; a page without a title reads "Startseite" at the root, else its path.
+ * them those pages without the Code. A page without a title reads "Startseite" at the root, else its path.
  */
 export const baseCodeOf = (
   manages: boolean,
@@ -33,10 +32,8 @@ export const baseCodeOf = (
 };
 
 /**
- * Starts asking Core about the base's Code before the page's own reads: whether it needs someone
- * (`core.code.attention`) and its pages (`core.code.owner.pages`), one read each per request. `settle` waits at most
- * `BASE_CODE_GRACE_MS` after that, so a slow or unavailable Core only leaves the dot and the pages out. The address's
- * base ID is enough to ask: Core checks the person's rights with their own credentials.
+ * Start both authorized Core reads alongside the page. A quick table must not lose destinations that a slower
+ * page shows. loadCodeOwnerPages already cancels on disconnect and enforces the platform timeout.
  */
 export const startBaseCode = (c: Context, baseId: string) => {
   const ref = baseCodeRef(baseId);
@@ -46,8 +43,8 @@ export const startBaseCode = (c: Context, baseId: string) => {
     /** Core's page links of this request, also for the Code page's view of Code the person may not see. */
     pages,
     settle: async (manages: boolean): Promise<BaseCode | undefined> => {
-      const late = Bun.sleep(BASE_CODE_GRACE_MS).then(() => null);
-      const [answer, listed] = await Promise.all([Promise.race([attention, late]), Promise.race([pages, late])]);
+      const late = Bun.sleep(ATTENTION_GRACE_MS).then(() => null);
+      const [answer, listed] = await Promise.all([Promise.race([attention, late]), pages]);
       return baseCodeOf(manages, answer, listed, getLocale(c));
     },
   };

@@ -17,6 +17,7 @@ const projectShortId = "pRk234";
 const authenticate: MiddlewareHandler<AuthContext> = async (c, next) => {
   const user = { id: userId, roles: ["user"] } as AuthContext["Variables"]["user"];
   c.set("actor", { kind: "user", user });
+  c.set("credentialKind", "session");
   c.set("accessSubject", { type: "user", userId });
   c.set("user", user);
   await next();
@@ -237,7 +238,7 @@ test("Project uploads preserve the typed malformed-image 422", async () => {
   expect(response.status).toBe(422);
   expect(await response.json()).toEqual({
     code: "MALFORMED_IMAGE",
-    message: "Dieses Bild konnte nicht gelesen werden. Exportiere es erneut oder wähle eine andere Datei.",
+    message: "Dieses Bild konnte nicht gelesen werden. Das Bild erneut exportieren oder eine andere Datei wählen.",
   });
 });
 

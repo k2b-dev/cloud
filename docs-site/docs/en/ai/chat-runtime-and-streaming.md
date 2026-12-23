@@ -645,6 +645,11 @@ snapshot is loading remains in the ordered tail. Attempt and sequence numbers
 make replay idempotent. Only `turn_finished` ends a turn; a low-level client
 ignores event types it does not know.
 
+After completion, the person who started the turn can receive a
+[`next_message` suggestion](/en/docs/ai/chat-interface#suggest-the-next-message)
+for the composer. This personal event has a message ID and no turn sequence.
+It leaves the finished turn and the conversation history in place.
+
 Each execution attempt starts with one atomic, server-ordered block baseline.
 Resuming after an approval or frontend-tool response therefore keeps every
 existing item in its persisted timeline position while new output is appended.
@@ -978,8 +983,8 @@ See [Conversation completion](/en/docs/ai/chat-turns-and-recovery#conversation-c
 
 Direct interactive Assistant submissions check optional cost allowances before
 consuming the draft or promoting a queued message. Each subsequent direct model
-round checks again. API rejection uses HTTP 429 with `quota_exhausted` or
-`quota_usage_unknown`; model access is still checked independently. A blocked
+round checks again. An exhausted balance returns HTTP 429 with
+`quota_exhausted`. Model access is checked independently. A blocked
 person queue head retains its content and attachments for later dispatch.
 Automation queue entries fail permanently on a quota refusal and release their
 place. Already
@@ -1070,7 +1075,7 @@ after current model resolution and access validation, before any model request.
 It receives `turnId`, `conversationId`, `leaseOwner`, the persisted `runConfig`
 and the executed `profile`, plus the execution `signal` for turn cancellation. The host must fence its transaction against the
 current running turn lease. A Code-attributed turn without this callback fails
-closed. Core uses it for policy and whole-turn daily cost reservations.
+closed. Core uses it to check policy, identity, and daily allowances.
 The callback may return `{ systemPrompt }`: host-owned instructions appended
 to this attempt’s prompt before its first model request. They are rebuilt on
 resumption and do not enter stored history. Core uses this for the current,
@@ -1088,30 +1093,27 @@ message. The exported `AUTOMATION_TURN_BUDGET` defines the shared 192,000-input,
 12-call and 12,000-output allocation, including retries and compaction; it grants
 no authority.
 
-The host installs `runConfig.inferenceBudget` in the same fenced transaction as
-its durable cost reservation. Provider admission rereads this snapshot under
-the existing accounting lock. It binds model identity, prices, context/output
-ceilings, total input and call allocation. All inference attributed to that turn
-shares it, including structured/vision tool attempts; output is clamped to the
-reserved ceiling and unreserved models fail before dispatch. Core preserves the
-framework's source-turn attribution on nested generation/decision capabilities.
-Callers must retain that attribution when starting related inference. The
-ordinary unbounded-person accounting path keeps its existing statement count;
-a bounded turn adds one aggregate per provider attempt, never per stream event.
+The host installs `runConfig.inferenceBudget` while it holds the worker lease.
+Provider admission rereads this snapshot under the accounting lock. It binds
+the model, context window, output ceiling, technical call limits and exact
+Code and owner identities. Each attempt checks prior charges before it starts.
+This includes structured output, vision calls and compaction. Permission
+checks and technical limits still apply with a positive balance. A request
+that needs another model or cannot honor the output ceiling stops before
+dispatch. Keep source-turn attribution on nested generation and decision
+capabilities.
 
-Code-attributed turns pin nested inference to the admitted model and output
-ceiling. A tool that needs another profile, or System One's uncapped output,
-is refused before inference rather than spending outside the reservation.
-Answering a choice starts a new person-triggered turn; its Query uses that new
-turn's invocation lease. Background memory learning skips turns with a bounded
-inference allocation, so it cannot reopen their ended reservation. Normal personal calls without a source
-turn keep the optional nested-invocation lease behavior.
+Answering a choice starts a new person-triggered turn. Its Query uses the
+new invocation lease. Background memory learning skips turns with bounded
+inference. Personal calls without a source turn keep their optional nested
+invocation lease.
 
 Host admission failures use general `host_budget_*` or `host_rejected` codes.
 The host supplies the final localized `AiTurnFailure.userMessage`; Cloud stores
 it as `AiTurnError.message` and renders it without interpreting host domains.
-A failed call without response bytes uses zero or its recorded estimate; other
-unknown usage stays fail-closed. Provider diagnostics remain log-only. Third-party hosts can supply their own
+A request refused before processing costs zero. Partial output can carry a
+measured or estimated charge. Unknown usage stays visible and does not
+itself block the next call. Third-party hosts can supply their own localized
 explanations through the same contract.
 
 ### Idempotent empty-chat creation

@@ -10,7 +10,6 @@ import {
   createPermissionContext,
   deleteAccess,
   ensureManagerRemains,
-  getEffectivePermission,
   getEffectivePermissions,
   grantRule,
   listAccessRecipientUserIds,
@@ -383,8 +382,8 @@ export async function listV2BaseManagers(input: { id: string; afterId?: string; 
       limit: input.limit - result.length,
     });
     if (!candidates.length) break;
-    for (const userId of candidates)
-      if ((await getEffectivePermission({ accessIds: ids, subject: { type: "user", userId } })) === "admin") result.push(userId);
+    const levels = await getEffectivePermissions({ accessIds: ids, subjects: candidates.map((userId) => ({ type: "user", userId })) });
+    result.push(...candidates.filter((_, index) => levels[index] === "admin"));
     afterId = candidates.at(-1)!;
   }
   return result;

@@ -10,7 +10,9 @@ import {
   type DropdownItem,
   FileView,
   formatFileViewSize,
+  getFileViewPreviewKind,
   IconButtonLink,
+  Illustration,
   Placeholder,
   prompts,
   toast,
@@ -33,6 +35,7 @@ import {
 import type { AssistantChatContextSnapshot, AssistantChatResult } from "../chat-context";
 import { AssistantChatContextContent, type ContextView } from "../frontend/AssistantChatContext";
 import type { ChatSidebarJump } from "../frontend/AssistantChatSidebar";
+import { AssistantFilePreview } from "../frontend/AssistantFilePreview";
 import { chatSidebarMessages } from "../frontend/chat-sidebar-messages";
 import { GENERIC_VIEW_ICON, viewKindMessages } from "../frontend/view-kind-messages";
 import { artifactMessages } from "./messages";
@@ -48,6 +51,15 @@ function ChatFile(props: { tab: Extract<WorkspaceTab, { kind: "file" }>; refresh
   const viewHref =
     isAiViewPath(props.tab.path) && props.tab.path.endsWith(CLOUD_AI_VIEW_SUFFIX) ? source.downloadHref?.(props.tab.path) : undefined;
   if (viewHref) return <CloudViewFile path={props.tab.path} url={viewHref} />;
+  const kind = getFileViewPreviewKind({ path: props.tab.path });
+  if (!source.write || source.isReadOnly?.(props.tab.path) || !(kind === "markdown" || kind === "text" || kind === "json")) {
+    const path = props.tab.path;
+    return (
+      <Show keyed when={props.refreshKey || path}>
+        {(_revision) => <AssistantFilePreview source={source} path={path} name={fileName(path)} />}
+      </Show>
+    );
+  }
   const [dirty, setDirty] = createSignal(false);
   const [revision, setRevision] = createSignal(props.refreshKey);
   createEffect(() => {
@@ -176,12 +188,12 @@ export function ChatWorkspace(props: {
   const closeOthers = async (key: string) => {
     for (const tab of state().tabs) if (tab.key !== key && !props.controller.isPinned(tab.key)) await close(tab.key);
   };
-  const copyLink = async (tab: WorkspaceTab) => {
+  const copyLink = async (tab: WorkspaceTab, url?: string) => {
     try {
-      await navigator.clipboard.writeText(new URL(workspaceSelectionHref(window.location.href, tab), window.location.href).href);
+      await navigator.clipboard.writeText(url ?? new URL(workspaceSelectionHref(window.location.href, tab), window.location.href).href);
       toast.success(w().linkCopied);
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : String(error), { title: w().linkCopyFailedTitle });
+    } catch {
+      toast.error(w().linkCopyFailedTitle);
     }
   };
   const resultOf = (path: string) => props.snapshot?.()?.results.find((result) => result.file?.path === path) ?? null;
@@ -232,7 +244,7 @@ export function ChatWorkspace(props: {
     if (tab.kind === "context") return w().metaContext({ category: tab.category });
     return null;
   };
-  const menu = (tab: WorkspaceTab): DropdownItem[] => {
+  const menu = (tab: WorkspaceTab, webUrl?: string): DropdownItem[] => {
     const copy = w();
     const items: DropdownAction[] = [];
     const result = tab.kind === "file" ? resultOf(tab.path) : null;
@@ -240,7 +252,7 @@ export function ChatWorkspace(props: {
     if (jump && props.onJump) items.push({ label: copy.showInChat, icon: "ti ti-corner-left-up", action: () => props.onJump!(jump) });
     if (props.onAsk && tab.kind !== "context")
       items.push({ label: copy.ask, icon: "ti ti-sparkles", action: () => props.onAsk!(title(tab)) });
-    if (tab.kind !== "view") items.push({ label: copy.copyLink, icon: "ti ti-link", action: () => void copyLink(tab) });
+    if (tab.kind !== "view") items.push({ label: copy.copyLink, icon: "ti ti-link", action: () => void copyLink(tab, webUrl) });
     if (tab.kind === "file") {
       const source = conversationFileSource("/api/ai", tab.conversationId);
       const href = source.downloadHref?.(tab.path) ?? null;
@@ -277,6 +289,7 @@ export function ChatWorkspace(props: {
             if (!confirmed) return;
             try {
               await source.remove!(tab.path);
+              toast.success(copy.fileDeleted);
               props.controller.close(tab.key);
             } catch (error) {
               toast.error(error instanceof Error ? error.message : String(error), { title: copy.fileDeleteFailedTitle });
@@ -309,26 +322,6 @@ export function ChatWorkspace(props: {
       },
     ];
   };
-  /** "…" of a web page: ask about it, copy its address, open it outside, pin, close. */
-  const webMenu = (tab: WorkspaceTab, url: string): DropdownItem[] =>
-    menu(tab).map((section) =>
-      "items" in section
-        ? {
-            ...section,
-            items: section.items.map((item) =>
-              item.label === w().copyLink
-                ? {
-                    ...item,
-                    action: async () => {
-                      await navigator.clipboard.writeText(url).catch(() => undefined);
-                      toast.success(w().linkCopied);
-                    },
-                  }
-                : item,
-            ),
-          }
-        : section,
-    );
   const actions = (tab: WorkspaceTab): JSX.Element => {
     if (tab.kind !== "file" || isAiViewPath(tab.path)) return undefined;
     const href = conversationFileSource("/api/ai", tab.conversationId).downloadHref?.(tab.path);
@@ -373,7 +366,7 @@ export function ChatWorkspace(props: {
         url={tab.url}
         onTitle={(title) => props.controller.rename(key, title)}
         onDismiss={() => props.controller.close(key)}
-        menu={(url) => webMenu(tab, url)}
+        menu={(url) => menu(tab, url)}
         menuLabel={w().moreNamed({ title: title(tab) })}
       />
     ) : (
@@ -419,12 +412,8 @@ export function ChatWorkspace(props: {
                     variant="panel"
                     title={t().loadFailed}
                     description={t().loadFailedDescription}
-                    action={
-                      <Button variant="secondary" onClick={reset}>
-                        <i class="ti ti-refresh" aria-hidden="true" />
-                        {t().retry}
-                      </Button>
-                    }
+                    illustration={<Illustration name="error" />}
+                    inlineAction={{ label: t().retry, onClick: reset }}
                   />
                 )}
               >

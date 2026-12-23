@@ -617,14 +617,16 @@ export const mailCapabilityPresentation: CapabilityPresentationCatalog = {
             mode: "Benutzer hinzufügen, entfernen oder alle Zuständigen ersetzen.",
           },
         },
-        "conversation.comment.create": {
-          title: "Internen Kommentar erstellen",
-          description: "Fügen Sie einer Konversation einen internen Teamkommentar hinzu.",
+        "conversation.note.create": {
+          title: "Interne Notiz erstellen",
+          description: "Schreibt eine interne Notiz oder speichert sie als Zusammenfassung. Manuelle Zusammenfassungen bleiben geschützt.",
           input: {
-            conversationId:
-              "Exaktes mail.conversation ID, das von einer Konversationsliste, einer Suche, einem Fokusergebnis oder einer eingegebenen Konversation ref zurückgegeben wird.",
-            body: "Interner Kommentartext.",
-            referencedMessageId: "Optionale referenzierte Nachricht ID.",
+            conversationId: "ID der Unterhaltung.",
+            text: "Text der internen Notiz.",
+            summary: "Als Zusammenfassung speichern. Dafür sind Bearbeitungsrechte und beide Revisionen erforderlich.",
+            referencedMessageId: "Optionaler Nachrichtenbezug für eine gewöhnliche Notiz.",
+            expectedRevision: "Revision der Unterhaltung vor dem Erstellen der Zusammenfassung.",
+            expectedSummaryRevision: "Revision der Zusammenfassung vor dem Erstellen des Textes.",
           },
         },
         "conversation.comment.delete": {
@@ -722,17 +724,6 @@ export const mailCapabilityPresentation: CapabilityPresentationCatalog = {
               "Exaktes mail.conversation ID, das von einer Konversationsliste, einer Suche, einem Fokusergebnis oder einer eingegebenen Konversation ref zurückgegeben wird.",
             expectedRevision: "Aktuelle Ressourcenrevision, die für optimistische Parallelität verwendet wird.",
             snoozedUntil: "Zeitpunkt für die erneute Anzeige oder null, um die Unterhaltung jetzt wieder anzuzeigen.",
-          },
-        },
-        "conversation.summary.write": {
-          title: "Automatische Zusammenfassung schreiben",
-          description:
-            "Speichert vorbereiteten Text mit Prüfung beider Revisionen. Von Personen bearbeiteter oder geleerter Text bleibt geschützt. Erzeugt selbst keinen Text.",
-          input: {
-            conversationId: "Unterhaltungs-ID.",
-            expectedRevision: "Revision der gelesenen Unterhaltung.",
-            expectedSummaryRevision: "Revision der gelesenen Zusammenfassung.",
-            summary: "Vorbereiteter Zusammenfassungstext.",
           },
         },
         "conversation.reference.ensure": {

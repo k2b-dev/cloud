@@ -1,6 +1,6 @@
 # camt.052 account reports
 
-Use `camt.parse(xml, limits?)` from `@k2b/stdlib/finance`. It returns
+Use `camt.parse(xml, options?)` from `@k2b/stdlib/finance`. It returns
 `FinanceResult<CamtDocument>` synchronously, without DOM/WASM. The finance peers
 are Zod 4, ibantools 4 and saxes 6. Root stdlib imports stay isolated.
 
@@ -22,6 +22,14 @@ and codes, transaction references, party/account data and remittance. Additional
 fields and structured remittance are available in plain namespace-aware XML
 element trees; the complete tree is `result.data.document`. Comments/PIs are
 omitted; entities/CDATA become text. No byte-exact XML roundtrip is promised.
+
+The default rejects the file for an unreadable balance. When the application
+accepts entries independently, `camt.parse(xml, { invalidBalances: "report" })`
+keeps valid balances and entries. Surface every `report.balanceIssues` item.
+Its `index` counts all original balances in this report from zero. The first
+issue for that balance includes the XML path, source location, and message.
+An invalid entry amount or document still rejects the file. Never infer a
+zero balance from a missing value. Check the installed version for this option.
 
 Input parsing is not full XSD validation. Import `validateCamtXml` and
 `camtSchemaSha256` from `@k2b/stdlib/finance/validate` for the optional ISO .08 XSD

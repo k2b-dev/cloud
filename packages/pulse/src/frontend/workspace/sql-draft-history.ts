@@ -41,7 +41,7 @@ export const readSqlDraftHistory = (historyState: unknown, baseId: string, href:
   // budget: a history draft never travels in an HTTP request or shared link.
   const route = new URL(href, "http://pulse.invalid");
   const prefix = `/app/pulse/${encodeURIComponent(baseId)}/sql`;
-  if (route.pathname !== prefix && !route.pathname.startsWith(`${prefix}/`)) return null;
+  if (route.pathname !== prefix) return null;
   if (typeof draft.sql === "string" && new TextEncoder().encode(draft.sql).length > SQL_MAX_BYTES) return null;
   const params = readConsoleParams(draft.params);
   if (!params) return null;

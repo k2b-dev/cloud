@@ -55,6 +55,18 @@
 }
 
 /* ── the table: one row per notebook ── */
+.nb-ad-tbl {
+  width: 100%;
+  table-layout: fixed;
+  border-spacing: 0;
+}
+.nb-ad-tbl > :is(thead, tbody) {
+  display: block;
+}
+.nb-ad-th > :where(th) {
+  text-align: start;
+  font-weight: inherit;
+}
 .nb-ad-th,
 .nb-ad-row {
   display: grid;
@@ -75,10 +87,12 @@
 .nb-ad-row > :last-child {
   padding-right: var(--k2-edge);
 }
-.nb-ad-th {
+.nb-ad-tbl > thead {
   position: sticky;
   top: 0;
   z-index: 1;
+}
+.nb-ad-th {
   height: 34px;
   background: var(--k2-n50);
   border-bottom: 1px solid var(--k2-line);
@@ -186,19 +200,7 @@
   font-weight: 500;
 }
 
-/* ── pages, empty ── */
-.nb-ad-pager {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 12px var(--k2-edge);
-  border-top: 1px solid var(--k2-line);
-  font-size: 12px;
-  color: var(--k2-n500);
-}
-.nb-ad-pager > span {
-  margin-right: auto;
-}
+/* ── empty ── */
 .nb-ad-empty {
   display: flex;
   flex-direction: column;
@@ -341,39 +343,6 @@
   white-space: nowrap;
 }
 .nb-ad-quiet {
-  color: var(--k2-n500);
-}
-.nb-ad-tl {
-  display: flex;
-  flex-direction: column;
-}
-.nb-ad-tli {
-  display: grid;
-  grid-template-columns: 28px 1fr;
-  gap: 10px;
-  padding: 8px 0;
-  position: relative;
-}
-.nb-ad-tli:not(:last-child)::before {
-  content: "";
-  position: absolute;
-  left: 13.5px;
-  top: 36px;
-  bottom: -6px;
-  width: 1px;
-  background: var(--k2-line);
-}
-.nb-ad-tli p {
-  color: var(--k2-n800);
-}
-.nb-ad-tli b {
-  font-weight: 600;
-  color: var(--k2-n950);
-}
-.nb-ad-tli small {
-  display: block;
-  margin-top: 1px;
-  font-size: 12px;
   color: var(--k2-n500);
 }
 

@@ -1,5 +1,5 @@
 import { readPanelContext } from "@k2b/cloud/ssr";
-import { type ResourceChat, resourceChatExists, resourceChatPath } from "./resource-chat";
+import { discussionTarget, type ResourceChat, resourceChatExists, resourceChatPath } from "./resource-chat";
 
 export type { ResourceChat } from "./resource-chat";
 
@@ -15,7 +15,7 @@ export async function panelResourceChat(
   c: Request,
   locate: (ref: ResourceChat["ref"]) => Promise<Omit<ResourceChat, "ref"> | null>,
 ): Promise<{ resourceChat: ResourceChat | null; redirect: string | null; scope: ResourceChat["ref"] | null }> {
-  const scope = readPanelContext(c)?.scope ?? null;
+  const scope = discussionTarget(readPanelContext(c));
   const found = scope ? await locate(scope).catch(() => null) : null;
   const resourceChat = scope && found ? { ...found, ref: scope } : null;
   const search = new URL(c.req.raw.url).search;

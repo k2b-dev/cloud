@@ -6,6 +6,7 @@ import {
   createHoverPreview,
   HoverPreview,
   IconButton,
+  Illustration,
   NoticeCard,
   Placeholder,
   ProgressRing,
@@ -75,7 +76,7 @@ export default function MailConversationList(props: {
   onOpenHealth: () => void;
   onOpenDeliverySettings: () => void;
   onNavigate: (event: LinkNavigateEvent) => void | Promise<void>;
-  onNavigateItem: (href: string, item: MailListItem, activation: "keyboard" | "pointer") => void | Promise<void>;
+  onNavigateItem: (href: string, item: MailListItem, activation: "keyboard" | "pointer", nav?: LinkNavigateEvent) => void | Promise<void>;
   onToggleSelection: (item: MailListItem, range: boolean) => void;
   onClearSelection: () => void;
   onAddTags?: () => void | Promise<void>;
@@ -99,7 +100,7 @@ export default function MailConversationList(props: {
   /** Who is responsible for a row, in a mailbox where more than one person can be. */
   assignees?: (userIds: readonly string[]) => MailRowAssignee[];
   /** Conversations done today and how many still need action; drives the done line and "All done." */
-  doneToday?: { done: number; automated: number; open: number | null; logHref: string } | null;
+  doneToday?: { done: number; automated: number; open: number | null } | null;
   /** The done conversations this work list leaves out, named at its end, and where "Show done" leads. */
   hiddenDone?: { count: number | null; more: boolean; href: string } | null;
   /** Assigned to me: "Your turn" above "Waiting for reply", each with its count for the whole view. */
@@ -448,33 +449,25 @@ export default function MailConversationList(props: {
                     ? messages().searchFailed
                     : messages().loadFailed
               }
-              action={
-                <ButtonLink
-                  href={props.error === "invalid_search" ? buildMailSearchClearHref(requestUrl()) : listHref()}
-                  variant="secondary"
-                  size="sm"
-                  navigation="enhanced"
-                  onNavigate={props.onNavigate}
-                  scroll="preserve"
-                >
-                  {props.error === "invalid_search" ? messages().clearSearch : messages().retry}
-                </ButtonLink>
-              }
+              illustration={<Illustration name="error" />}
+              inlineAction={{
+                href: props.error === "invalid_search" ? buildMailSearchClearHref(requestUrl()) : listHref(),
+                label: props.error === "invalid_search" ? messages().clearSearch : messages().retry,
+                replace: true,
+                scroll: "preserve",
+                onNavigate: props.onNavigate,
+              }}
             />
           ) : allDone() && props.doneToday ? (
-            <div class="mail-all-done" data-mail-all-done>
-              <span class="mail-all-done-mark" aria-hidden="true">
-                <i class="ti ti-check" />
-              </span>
-              <h2>{messages().allDoneTitle}</h2>
-              <p>{messages().allDoneText({ done: props.doneToday.done, automated: props.doneToday.automated })}</p>
-              <ButtonLink href={props.doneToday.logHref} variant="secondary" size="sm">
-                <i class="ti ti-history" aria-hidden="true" /> {messages().allDoneLog}
-              </ButtonLink>
-            </div>
+            <Placeholder
+              variant="panel"
+              illustration={<Illustration name="done" />}
+              title={messages().allDoneTitle}
+              titleLevel={2}
+              description={messages().allDoneText({ done: props.doneToday.done, automated: props.doneToday.automated })}
+            />
           ) : empty() ? (
             <Placeholder
-              icon={searchActive() ? "ti ti-search" : props.assignedGroups ? "ti ti-mood-smile" : "ti ti-mail-off"}
               variant="panel"
               title={
                 searchActive()
@@ -494,19 +487,17 @@ export default function MailConversationList(props: {
                       ? messages().appearsOnceAssigned
                       : messages().newMailAppears
               }
-              action={
-                searchActive() ? (
-                  <ButtonLink
-                    href={buildMailSearchClearHref(requestUrl())}
-                    variant="secondary"
-                    size="sm"
-                    navigation="enhanced"
-                    onNavigate={props.onNavigate}
-                    scroll="preserve"
-                  >
-                    {messages().clearSearch}
-                  </ButtonLink>
-                ) : undefined
+              illustration={<Illustration name={searchActive() ? "search" : props.assignedGroups ? "done" : "inbox"} />}
+              inlineAction={
+                searchActive()
+                  ? {
+                      href: buildMailSearchClearHref(requestUrl()),
+                      label: messages().clearSearchInline,
+                      replace: true,
+                      scroll: "preserve",
+                      onNavigate: props.onNavigate,
+                    }
+                  : undefined
               }
             />
           ) : (

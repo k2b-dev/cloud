@@ -7,6 +7,7 @@ import { useLocale } from "@k2b/ui";
 import {
   Band,
   Bar,
+  Button,
   Chip,
   confirm,
   Failed,
@@ -24,13 +25,15 @@ import {
   Text,
   useToast,
 } from "@k2b/ui/v2";
-import { createMemo, createSignal, type JSX, Match, Show, Switch } from "solid-js";
+import { createEffect, createMemo, createSignal, type JSX, Match, Show, Switch } from "solid-js";
 import { apiClient } from "../../../api/client";
 import type { MailProtectedIdentity, MailSecurityPolicy, MailSecurityReport } from "../../../security-contracts";
+import { ADMIN_PAGE_SIZE, reportRows, ruleRows, securityBatch } from "../../admin-rows";
 import { mailPageMessages } from "../../pages-messages";
 import { readApiError } from "../api-response";
 import { mailSettingsMessages } from "../mail-settings-messages";
 import MailAdminSecurityDetail, { type SecurityOpen } from "./MailAdminSecurityDetail";
+import { createAdminPages, MailAdminAccessLost } from "./mail-admin-pages";
 import {
   MailProtectedIdentityDialog,
   MailReportDecisionDialog,
@@ -55,6 +58,8 @@ export type MailAdminSecurityProps = {
   nav: NavProps;
   view: SecurityView;
   searches: SecuritySearches;
+  offset: number;
+  nextCursor: string | null;
   figures: { open: number; blocking: number; trusted: number; paused: number; identities: number };
   /** Reports received per day over the last 30 days, oldest first (`countReportsPerDay`); `null` when it could not load. */
   reportsPerDay: number[] | null;
@@ -69,11 +74,12 @@ export type MailAdminSecurityProps = {
 };
 
 /** The address of a view with every search; old links (`?reports=…&rules=…`) keep working, the view is `view`. */
-export const securityHref = (view: SecurityView, searches: SecuritySearches, open?: string): string => {
+export const securityHref = (view: SecurityView, searches: SecuritySearches, open?: string, offset = 0): string => {
   const params = new URLSearchParams();
   if (view !== "reports") params.set("view", view);
   for (const key of ["reports", "rules", "identities"] as const) if (searches[key]) params.set(key, searches[key]);
   if (open) params.set("open", open);
+  if (offset) params.set("offset", String(offset));
   return params.size ? `/admin/mail/security?${params}` : "/admin/mail/security";
 };
 
@@ -211,8 +217,9 @@ export default function MailAdminSecurity(props: MailAdminSecurityProps) {
   };
   const openDeeds = (open: SecurityOpen): MenuEntry[] =>
     open.kind === "report" ? reportDeeds(open.report) : open.kind === "rule" ? ruleDeeds(open.policy) : identityDeeds(open.identity);
-  const listHref = () => securityHref(props.view, props.searches);
-  const search = (text: string) => void swapPage(securityHref(props.view, { ...props.searches, [props.view]: text.trim() }));
+  const listHref = () => securityHref(props.view, props.searches, undefined, props.offset);
+  const search = (text: string) =>
+    void swapPage(securityHref(props.view, { ...props.searches, [props.view]: text.trim() }), { replace: true });
   const searchWords = () =>
     props.view === "rules"
       ? { label: t().searchRulesLabel, placeholder: t().searchRulesPlaceholder }
@@ -220,12 +227,27 @@ export default function MailAdminSecurity(props: MailAdminSecurityProps) {
         ? { label: t().searchIdentitiesLabel, placeholder: t().searchIdentitiesPlaceholder }
         : { label: t().searchReportsLabel, placeholder: t().searchReportsPlaceholder };
   const count = (list: { total: number } | { failed: string }) => ("total" in list ? number(list.total) : undefined);
-  const failedOr = <T,>(
+  const [denied, setDenied] = createSignal(false);
+  const paged = <T,>(
     list: { rows: T[]; total: number } | { failed: string },
-    view: (list: { rows: T[]; total: number }) => JSX.Element,
-  ) => ("failed" in list ? <Failed text={list.failed} onRetry={() => refreshCurrentPath()} /> : view(list));
+    key: (row: T) => string,
+    read: (query: { q: string | undefined; offset: string; limit: string }, signal: AbortSignal) => Promise<T[] | null>,
+    render: (list: ReturnType<typeof createAdminPages<T>>) => JSX.Element,
+  ) => {
+    if ("failed" in list) return <Failed text={list.failed} onRetry={() => refreshCurrentPath()} />;
+    const pages = createAdminPages(listHref(), { rows: list.rows, nextCursor: props.nextCursor }, key, async (cursor, signal) => {
+      const offset = cursor ?? String(props.offset);
+      const items = await read({ q: props.searches[props.view] || undefined, offset, limit: String(ADMIN_PAGE_SIZE + 1) }, signal);
+      return items && securityBatch(items, Number(offset));
+    });
+    // The detail and dialogs belong to the same permission as the list.
+    createEffect(() => {
+      if (pages.denied()) setDenied(true);
+    });
+    return render(pages);
+  };
 
-  return (
+  const content = () => (
     <AdminWorkspace nav={props.nav} detail>
       <Pane.Split>
         <Pane
@@ -342,156 +364,201 @@ export default function MailAdminSecurity(props: MailAdminSecurityProps) {
               </Text>
             </Show>
           </Band>
+          <Show when={props.offset > 0}>
+            <Bar
+              start={
+                <Button icon="arrow-up" href={securityHref(props.view, props.searches)}>
+                  {t().fromStart}
+                </Button>
+              }
+            />
+          </Show>
           <Switch>
             <Match when={props.view === "reports"}>
-              {failedOr(props.reports, (list) => (
-                <Table
-                  label={t().reportedMessages}
-                  rows={list.rows}
-                  rowKey={(row) => row.report.id}
-                  open={(row) => ({ href: securityHref(props.view, props.searches, row.report.id) })}
-                  current={props.open ?? undefined}
-                  empty={
-                    props.searches.reports
-                      ? { icon: "search-off", text: t().noMatchingReports({ query: props.searches.reports }) }
-                      : { icon: "shield-check", text: t().noReports }
-                  }
-                  phone={(row) => ({
-                    mark: { icon: "flag", color: SECURITY_COLOR },
-                    lines: [row.report.senderAddress ?? t().unknownSender, row.findings],
-                    // the row is the link to its detail, where its deeds stand
-                    marks: stateChip(row.state),
-                  })}
-                  // the findings give way first (whole in the detail, with the count of reports); sender, state and time stay
-                  columns={[
-                    {
-                      title: t().sender,
-                      width: { min: 180, default: 200 },
-                      cell: (row) => (
-                        <Inline>
-                          <Mark icon="flag" color={SECURITY_COLOR} />
-                          <Text>{row.report.senderAddress ?? t().unknownSender}</Text>
-                        </Inline>
-                      ),
-                    },
-                    {
-                      title: t().status,
-                      width: { min: 110, default: 120 },
-                      cell: (row) => stateChip(row.state),
-                    },
-                    { title: t().evidence, width: { min: 160, default: 180 }, cell: (row) => row.findings, drop: true },
-                    {
-                      title: t().updatedColumn,
-                      width: { min: 90, default: 100 },
-                      align: "end",
-                      cell: (row) => (
-                        <time dateTime={row.updated.iso} title={row.updated.title}>
-                          {row.updated.text}
-                        </time>
-                      ),
-                    },
-                  ]}
-                />
-              ))}
+              {paged(
+                props.reports,
+                (row) => row.report.id,
+                async (query, signal) => {
+                  const response = await apiClient.admin.security.reports.$get({ query }, { init: { signal } });
+                  if ([401, 403].includes(response.status)) return null;
+                  if (!response.ok) throw new Error(t().couldNotLoadReports);
+                  return reportRows(await response.json(), locale(), props.dateConfig);
+                },
+                (list) => (
+                  <Table
+                    virtual={{ restoreKey: listHref(), initialKey: props.open ?? undefined }}
+                    paging={list.paging}
+                    label={t().reportedMessages}
+                    rows={list.rows()}
+                    rowKey={(row) => row.report.id}
+                    open={(row) => ({ href: securityHref(props.view, props.searches, row.report.id) })}
+                    current={props.open ?? undefined}
+                    empty={
+                      props.searches.reports
+                        ? { icon: "search-off", text: t().noMatchingReports({ query: props.searches.reports }) }
+                        : { icon: "shield-check", text: t().noReports }
+                    }
+                    phone={(row) => ({
+                      mark: { icon: "flag", color: SECURITY_COLOR },
+                      lines: [row.report.senderAddress ?? t().unknownSender, row.findings],
+                      // the row is the link to its detail, where its deeds stand
+                      marks: stateChip(row.state),
+                    })}
+                    // the findings give way first (whole in the detail, with the count of reports); sender, state and time stay
+                    columns={[
+                      {
+                        title: t().sender,
+                        width: { min: 180, default: 200 },
+                        cell: (row) => (
+                          <Inline>
+                            <Mark icon="flag" color={SECURITY_COLOR} />
+                            <Text>{row.report.senderAddress ?? t().unknownSender}</Text>
+                          </Inline>
+                        ),
+                      },
+                      {
+                        title: t().status,
+                        width: { min: 110, default: 120 },
+                        cell: (row) => stateChip(row.state),
+                      },
+                      { title: t().evidence, width: { min: 160, default: 180 }, cell: (row) => row.findings, drop: true },
+                      {
+                        title: t().updatedColumn,
+                        width: { min: 90, default: 100 },
+                        align: "end",
+                        cell: (row) => (
+                          <time dateTime={row.updated.iso} title={row.updated.title}>
+                            {row.updated.text}
+                          </time>
+                        ),
+                      },
+                    ]}
+                  />
+                ),
+              )}
             </Match>
             <Match when={props.view === "rules"}>
-              {failedOr(props.rules, (list) => (
-                <Table
-                  label={t().organizationRules}
-                  rows={list.rows}
-                  rowKey={(row) => row.policy.id}
-                  open={(row) => ({ href: securityHref(props.view, props.searches, row.policy.id) })}
-                  current={props.open ?? undefined}
-                  empty={
-                    props.searches.rules
-                      ? { icon: "search-off", text: t().noMatchingRules({ query: props.searches.rules }) }
-                      : {
-                          icon: "shield",
-                          text: t().noRules,
-                          action: { label: words().addRule, icon: "shield-plus", onClick: () => setOpen({ kind: "rule" }) },
-                        }
-                  }
-                  phone={(row) => ({
-                    mark: { icon: row.policy.disposition === "deny" ? "ban" : "circle-check", color: SECURITY_COLOR },
-                    lines: [row.policy.value, `${row.rule} · ${row.target}`],
-                    marks: row.policy.enabled ? undefined : <Chip>{t().paused}</Chip>,
-                  })}
-                  // the note drops first, then what the rule matches; the value, the rule and its state stay
-                  columns={[
-                    {
-                      title: t().value,
-                      width: { min: 200, default: 280 },
-                      cell: (row) => (
-                        <Inline>
-                          <Mark icon={row.policy.disposition === "deny" ? "ban" : "circle-check"} color={SECURITY_COLOR} />
-                          <Text>{row.policy.value}</Text>
-                        </Inline>
-                      ),
-                    },
-                    {
-                      title: t().rule,
-                      width: { min: 100, default: 120 },
-                      // blocking is the rule working, not trouble: both kinds stay neutral, their mark tells them apart
-                      cell: (row) => <Chip>{row.rule}</Chip>,
-                    },
-                    { title: t().match, width: { min: 130, default: 160 }, cell: (row) => row.target, drop: true },
-                    {
-                      title: words().reason,
-                      width: { min: 160, default: 260 },
-                      cell: (row) => <Text muted>{row.policy.note ?? "–"}</Text>,
-                      drop: true,
-                    },
-                    {
-                      title: t().state,
-                      width: { min: 100, default: 110 },
-                      cell: (row) => <Chip>{row.policy.enabled ? t().healthActive : t().paused}</Chip>,
-                    },
-                  ]}
-                />
-              ))}
+              {paged(
+                props.rules,
+                (row) => row.policy.id,
+                async (query, signal) => {
+                  const response = await apiClient.admin.security.policies.$get({ query }, { init: { signal } });
+                  if ([401, 403].includes(response.status)) return null;
+                  if (!response.ok) throw new Error(t().couldNotLoadRules);
+                  return ruleRows(await response.json(), locale());
+                },
+                (list) => (
+                  <Table
+                    virtual={{ restoreKey: listHref(), initialKey: props.open ?? undefined }}
+                    paging={list.paging}
+                    label={t().organizationRules}
+                    rows={list.rows()}
+                    rowKey={(row) => row.policy.id}
+                    open={(row) => ({ href: securityHref(props.view, props.searches, row.policy.id) })}
+                    current={props.open ?? undefined}
+                    empty={
+                      props.searches.rules
+                        ? { icon: "search-off", text: t().noMatchingRules({ query: props.searches.rules }) }
+                        : {
+                            icon: "shield",
+                            text: t().noRules,
+                            action: { label: words().addRule, icon: "shield-plus", onClick: () => setOpen({ kind: "rule" }) },
+                          }
+                    }
+                    phone={(row) => ({
+                      mark: { icon: row.policy.disposition === "deny" ? "ban" : "circle-check", color: SECURITY_COLOR },
+                      lines: [row.policy.value, `${row.rule} · ${row.target}`],
+                      marks: row.policy.enabled ? undefined : <Chip>{t().paused}</Chip>,
+                    })}
+                    // the note drops first, then what the rule matches; the value, the rule and its state stay
+                    columns={[
+                      {
+                        title: t().value,
+                        width: { min: 200, default: 280 },
+                        cell: (row) => (
+                          <Inline>
+                            <Mark icon={row.policy.disposition === "deny" ? "ban" : "circle-check"} color={SECURITY_COLOR} />
+                            <Text>{row.policy.value}</Text>
+                          </Inline>
+                        ),
+                      },
+                      {
+                        title: t().rule,
+                        width: { min: 100, default: 120 },
+                        // blocking is the rule working, not trouble: both kinds stay neutral, their mark tells them apart
+                        cell: (row) => <Chip>{row.rule}</Chip>,
+                      },
+                      { title: t().match, width: { min: 130, default: 160 }, cell: (row) => row.target, drop: true },
+                      {
+                        title: words().reason,
+                        width: { min: 160, default: 260 },
+                        cell: (row) => <Text muted>{row.policy.note ?? "–"}</Text>,
+                        drop: true,
+                      },
+                      {
+                        title: t().state,
+                        width: { min: 100, default: 110 },
+                        cell: (row) => <Chip>{row.policy.enabled ? t().healthActive : t().paused}</Chip>,
+                      },
+                    ]}
+                  />
+                ),
+              )}
             </Match>
             <Match when={props.view === "identities"}>
-              {failedOr(props.identities, (list) => (
-                <Table
-                  label={t().protectedIdentities}
-                  rows={list.rows}
-                  rowKey={(row) => row.id}
-                  open={(row) => ({ href: securityHref(props.view, props.searches, row.id) })}
-                  current={props.open ?? undefined}
-                  empty={
-                    props.searches.identities
-                      ? { icon: "search-off", text: t().noMatchingIdentities({ query: props.searches.identities }) }
-                      : {
-                          icon: "user-shield",
-                          text: t().noIdentities,
-                          action: { label: words().protectIdentity, icon: "user-shield", onClick: () => setOpen({ kind: "identity" }) },
-                        }
-                  }
-                  phone={(row) => ({
-                    mark: { icon: "user-shield", color: SECURITY_COLOR },
-                    lines: [row.name, row.allowedDomains.join(", ")],
-                  })}
-                  columns={[
-                    {
-                      title: t().visibleName,
-                      width: { min: 180, default: 240 },
-                      cell: (row) => (
-                        <Inline>
-                          <Mark icon="user-shield" color={SECURITY_COLOR} />
-                          <Text>{row.name}</Text>
-                        </Inline>
-                      ),
-                    },
-                    { title: t().allowedDomains, width: { min: 200, default: 360 }, cell: (row) => row.allowedDomains.join(", ") },
-                    {
-                      title: words().reason,
-                      width: { min: 160, default: 240 },
-                      cell: (row) => <Text muted>{row.note ?? "–"}</Text>,
-                      drop: true,
-                    },
-                  ]}
-                />
-              ))}
+              {paged(
+                props.identities,
+                (row) => row.id,
+                async (query, signal) => {
+                  const response = await apiClient.admin.security["protected-identities"].$get({ query }, { init: { signal } });
+                  if ([401, 403].includes(response.status)) return null;
+                  if (!response.ok) throw new Error(t().couldNotLoadIdentities);
+                  return response.json();
+                },
+                (list) => (
+                  <Table
+                    virtual={{ restoreKey: listHref(), initialKey: props.open ?? undefined }}
+                    paging={list.paging}
+                    label={t().protectedIdentities}
+                    rows={list.rows()}
+                    rowKey={(row) => row.id}
+                    open={(row) => ({ href: securityHref(props.view, props.searches, row.id) })}
+                    current={props.open ?? undefined}
+                    empty={
+                      props.searches.identities
+                        ? { icon: "search-off", text: t().noMatchingIdentities({ query: props.searches.identities }) }
+                        : {
+                            icon: "user-shield",
+                            text: t().noIdentities,
+                            action: { label: words().protectIdentity, icon: "user-shield", onClick: () => setOpen({ kind: "identity" }) },
+                          }
+                    }
+                    phone={(row) => ({
+                      mark: { icon: "user-shield", color: SECURITY_COLOR },
+                      lines: [row.name, row.allowedDomains.join(", ")],
+                    })}
+                    columns={[
+                      {
+                        title: t().visibleName,
+                        width: { min: 180, default: 240 },
+                        cell: (row) => (
+                          <Inline>
+                            <Mark icon="user-shield" color={SECURITY_COLOR} />
+                            <Text>{row.name}</Text>
+                          </Inline>
+                        ),
+                      },
+                      { title: t().allowedDomains, width: { min: 200, default: 360 }, cell: (row) => row.allowedDomains.join(", ") },
+                      {
+                        title: words().reason,
+                        width: { min: 160, default: 240 },
+                        cell: (row) => <Text muted>{row.note ?? "–"}</Text>,
+                        drop: true,
+                      },
+                    ]}
+                  />
+                ),
+              )}
             </Match>
           </Switch>
         </Pane>
@@ -516,5 +583,10 @@ export default function MailAdminSecurity(props: MailAdminSecurityProps) {
         </Match>
       </Switch>
     </AdminWorkspace>
+  );
+  return (
+    <Show when={!denied()} fallback={<MailAdminAccessLost nav={props.nav} />}>
+      {content()}
+    </Show>
   );
 }

@@ -47,7 +47,7 @@ describe("remote changes teardown", () => {
     expect(await sql`SELECT id FROM mail.message_contents WHERE mailbox_id = ${hungMailboxId}::uuid`).toHaveLength(0);
     expect(
       await sql`
-        SELECT run.id FROM mail.sync_runs run
+        SELECT run.id FROM mail.sync_activity run
         JOIN mail.remote_resources resource ON resource.id = run.remote_resource_id
         WHERE resource.mailbox_id = ${hungMailboxId}::uuid AND run.state = 'running'
       `,

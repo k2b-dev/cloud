@@ -100,9 +100,6 @@ export type PresenceLocationsEventDetail = Record<string, { writing: boolean; he
 /** Panel → editor: center a remote cursor without moving the local selection. */
 export const JUMP_TO_PARTICIPANT_EVENT = "notebooks.editor.jumpToParticipant";
 export type JumpToParticipantEventDetail = { userId: string };
-/** Panel activity → comments: unfold the list if needed and bring this comment into view. */
-export const REVEAL_COMMENT_EVENT = "notebooks.comments.reveal";
-export type RevealCommentEventDetail = { commentId: string | null };
 /** Panel → note tree: duplicate this note with the same dialog as the tree's menu. */
 export const DUPLICATE_NOTE_EVENT = "notebooks.note.duplicate";
 export type DuplicateNoteEventDetail = { noteId: string };

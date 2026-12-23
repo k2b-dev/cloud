@@ -8,7 +8,7 @@ import type { MailV2Text } from "./mail-v2-messages";
 /**
  * A new message, or a draft in its own place, in the v2: the mockup's window ("Neue Nachricht") around Mail's own
  * draft. Three rows say from whom, to whom and about what (Cc and Bcc join as rows of their own); the text scrolls
- * between them and the bar, which holds Formatting, Attach, Signature, Calendar and "More", Discard, the status and
+ * between them and the bar, which holds Formatting, Attach, Signature and "More", Discard, the status and
  * Send with "Send later" in its menu. Every deed is the composer's own (`MailComposer`): the frame places it and decides nothing.
  *
  * k2b-ui gaps, until v2 has them: no recipient field and no text field without its box (Mail's chips and its subject
@@ -27,12 +27,13 @@ export function MailComposeFrameV2(props: { parts: MailComposeFrameParts; text: 
     value: (
       <Show when={parts().sender()}>
         {(sender) => (
-          <>
+          <Text>
             <Text weight="strong">{sender().name}</Text>
             <Show when={sender().address}>
+              {" "}
               <Text type="meta">{sender().address}</Text>
             </Show>
-          </>
+          </Text>
         )}
       </Show>
     ),
@@ -80,18 +81,7 @@ export function MailComposeFrameV2(props: { parts: MailComposeFrameParts; text: 
       fields={fields()}
       tools={
         <>
-          <Show when={parts().tools.formatting()}>
-            {(formatting) => (
-              <Button
-                variant="ghost"
-                icon="typography"
-                label={formatting().label}
-                pressed={formatting().pressed}
-                disabled={formatting().disabled}
-                onClick={() => formatting().toggle()}
-              />
-            )}
-          </Show>
+          {parts().tools.formatting()}
           <Button
             variant="ghost"
             icon="paperclip"
@@ -107,17 +97,6 @@ export function MailComposeFrameV2(props: { parts: MailComposeFrameParts; text: 
                 label={signature().label()}
                 disabled={signature().disabled?.()}
                 items={choice(props.text.signature, signature())}
-              />
-            )}
-          </Show>
-          <Show when={parts().tools.calendar()}>
-            {(calendar) => (
-              <Button
-                variant="ghost"
-                icon="calendar-plus"
-                label={calendar().label}
-                disabled={calendar().disabled}
-                onClick={() => calendar().run()}
               />
             )}
           </Show>
@@ -160,7 +139,7 @@ export function MailComposeFrameV2(props: { parts: MailComposeFrameParts; text: 
  * With `later` it is one Send with a chevron (cloud-dev/mail-v3-study v3, V8): the times of "Später senden" wait in its
  * menu, under their heading.
  */
-export function MailComposeSendV2(props: { send: MailComposeFrameSend; later?: MailReplyFrameMenu; text?: MailV2Text }) {
+export function MailComposeSendV2(props: { send: Omit<MailComposeFrameSend, "inBar">; later?: MailReplyFrameMenu; text?: MailV2Text }) {
   // the times under their heading; each time already waits while Send waits
   const later = (): MenuEntry[] =>
     props.later
@@ -189,7 +168,7 @@ export function MailComposeSendV2(props: { send: MailComposeFrameSend; later?: M
   );
 }
 
-function SendButton(props: { send: MailComposeFrameSend }) {
+function SendButton(props: { send: Omit<MailComposeFrameSend, "inBar"> }) {
   return (
     <Button
       variant="primary"

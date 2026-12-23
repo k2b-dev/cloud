@@ -1,6 +1,6 @@
 import type { CodeVersionReadModel } from "@k2b/cloud/contracts";
 import { formatRelative } from "@k2b/cloud/shared";
-import type { LinkNavigateEvent } from "@k2b/ssr/nav";
+import { documentNavigate, type LinkNavigateEvent, listenPopState, navigate, replaceUrl } from "@k2b/ssr/nav";
 import type { DateContext } from "@k2b/stdlib";
 import type { CodeDiffLocation } from "@k2b/ui/code-diff";
 import {
@@ -11,7 +11,6 @@ import {
   Dialog,
   Field,
   Input,
-  type MenuEntry,
   Notice,
   Row,
   Section,
@@ -21,9 +20,9 @@ import {
   useToast,
   VirtualList,
 } from "@k2b/ui/v2";
-import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { z } from "zod";
-import type { CodeAdminWhyRow } from "../../../code/admin";
+import type { CodeAdminApprovalDetail, CodeAdminWhyRow } from "../../../code/admin";
 import {
   CODE_REVIEW_COMMENT_LENGTH,
   type CodeReviewComment,
@@ -32,7 +31,7 @@ import {
 } from "../../../code/review-contracts";
 import { type CodeVersionBinding, type CodeVersionDiffFile, codeVersionContracts } from "../../../code/version-contracts";
 import StateWord from "../_area/StateWord";
-import { codeAreaHref } from "./area";
+import { type CodeAreaQuery, codeAreaHref, reviewAddress } from "./area";
 import { CodeAdminRequestError, postCodeAdmin, reloadCodeArea } from "./client";
 import { codeAdminMessages } from "./messages";
 import { ReviewCode, type ReviewThread } from "./review-code";
@@ -55,19 +54,28 @@ export type CodeReviewProps = {
   authorUserId: string | null;
   /** Who submitted the version; they get the notification. */
   recipient: string;
-  /** Who submitted it, when, how, and whose it is, in one quiet line. */
-  byline: string;
+  scope: string;
+  summary?: string | null;
+  submittedAt: string;
+  database?: boolean;
+  secrets: Pick<CodeAdminApprovalDetail["secrets"][number], "name" | "origin" | "pathPrefix">[];
   /** How the person continues after "Request changes". */
   next: "chat" | "button" | "cli";
   binding: CodeVersionBinding;
   status: import("../../../code/version-contracts").CodeVersionSubmission["status"];
   canApprove: boolean;
+  replaceVersionId?: string;
+  activationState: CodeAdminApprovalDetail["activationState"];
+  state: CodeAdminApprovalDetail["code"]["state"];
+  access: NonNullable<CodeAdminApprovalDetail["access"]>;
+  pages: NonNullable<CodeAdminApprovalDetail["pages"]>;
+  internet: string[];
+  personal: boolean;
+  query: CodeAreaQuery;
   own: boolean;
   soleAdminNotice: string | null;
   staleComparison: boolean;
   newer: { number: number; author: string; href: string } | null;
-  /** The reason in words, from the policy rows that need an admin. */
-  reason: string;
   /** Which rule asks for an admin: the default or named groups, in one sentence. */
   reasonPolicy: string;
   /** The policy rows of this version that need an admin, each with where the rule comes from. */
@@ -77,7 +85,7 @@ export type CodeReviewProps = {
   /** The version asks Gustav. */
   ai: boolean;
   readModel: CodeVersionReadModel | null;
-  /** The stored explanation; null asks once by itself while the approval is open. */
+  /** A stored explanation. Only an explicit request can generate one. */
   explanation: string | null;
   activeVersion: number | null;
   comparison: number | null;
@@ -90,14 +98,18 @@ export type CodeReviewProps = {
   commentsNext: string | null;
   commentsTotal: number;
   listHref: string;
-  nextHref: string | null;
   /** The page of the open list the review was opened from. */
-  after?: string;
 };
 
 /** Survives the reload after a decision: what the page tells about it once (the decision, a conflict, a withdrawal). */
 const DECIDED_KEY = "k2b-code-decided";
-type Arrival = { versionId: string; kind: "decided" | "conflict" | "withdrawn" | "unknown"; outcome?: CodeReviewOutcome; text?: string };
+type Arrival = {
+  versionId: string;
+  kind: "decided" | "conflict" | "withdrawn" | "unknown";
+  outcome?: CodeReviewOutcome;
+  text?: string;
+  updateFailed?: boolean;
+};
 const readArrival = (versionId: string): Arrival | null => {
   try {
     const raw = sessionStorage.getItem(DECIDED_KEY);
@@ -136,7 +148,7 @@ const threadsOf = (comments: readonly CodeReviewComment[]): ReviewThread[] => {
 };
 
 /**
- * The state of one review: the tab in the address, the decision with its recovery, the explanation, and the comments.
+ * The state of one review: the tab in the address, the decision with its recovery, and the comments.
  * The review decides through Cloud's one approval card in its pane; deciding sends the unchanged binding and the server
  * rechecks everything.
  */
@@ -150,7 +162,7 @@ export function createCodeReview(props: CodeReviewProps) {
   const [tab, setTab] = createSignal<CodeReviewTab>(first() && props.tab === "diff" ? "code" : props.tab);
   // The tab is part of the address, so reload and back return to it; the views are already on the page.
   const tabHref = (next: CodeReviewTab) =>
-    codeAreaHref({ sec: "approvals", id: props.versionId, tab: next === "overview" ? undefined : next, after: props.after });
+    codeAreaHref(reviewAddress(props.query, props.versionId, next === "overview" ? undefined : next));
 
   // ---------- Decision ----------
   const [arrival, setArrival] = createSignal<Arrival | null>(null);
@@ -159,6 +171,9 @@ export function createCodeReview(props: CodeReviewProps) {
   const [failure, setFailure] = createSignal<{ code?: string; text: string } | null>(null);
   const [signingOut, setSigningOut] = createSignal(false);
   const [signOutFailed, setSignOutFailed] = createSignal(false);
+  const [replace, setReplace] = createSignal(!!props.replaceVersionId);
+
+  const [dialogKind, setDialogKind] = createSignal<"changes" | "reject">("changes");
   const [dialog, showDialog] = createSignal(false);
   const drafts: Record<"changes" | "reject", string> = { changes: "", reject: "" };
   // The approval waits for the dialog it opened, as for any answer: its approve stays off until the dialog closes.
@@ -169,9 +184,10 @@ export function createCodeReview(props: CodeReviewProps) {
     asked?.();
     asked = undefined;
   };
-  const ask = () => {
+  const ask = (kind: "reject" | "changes" = "changes") => {
     if (busy() || unknown()) return Promise.resolve();
     setFailure(null);
+    setDialogKind(kind);
     setDialog(true);
     return new Promise<void>((resolve) => {
       asked = resolve;
@@ -180,7 +196,7 @@ export function createCodeReview(props: CodeReviewProps) {
 
   const pending = () => props.status === "pending";
   const closed = () => !pending() || unknown() !== null;
-  const blocked = () => (props.newer ? ta().outdated({ n: props.number }) : props.files ? null : ta().notLoaded);
+  const blocked = () => (props.newer ? ta().outdated({ n: props.number }) : props.files && props.readModel ? null : ta().notLoaded);
   const mayDecide = () => pending() && props.canApprove && !props.staleComparison && !unknown() && !blocked();
   /** Why approving is not possible now, in one sentence; null when it is. */
   const unavailable = () =>
@@ -202,7 +218,7 @@ export function createCodeReview(props: CodeReviewProps) {
     try {
       const { signOutBrowserSession } = await import("@k2b/cloud/browser/session");
       await signOutBrowserSession(props.authorUserId, ta().signOutFailed);
-      window.location.assign(signInHref(true));
+      documentNavigate(signInHref(true));
     } catch {
       setSignOutFailed(true);
       setSigningOut(false);
@@ -238,12 +254,21 @@ export function createCodeReview(props: CodeReviewProps) {
     if (busy() || unknown()) return;
     setBusy(true);
     try {
-      await postCodeAdmin(
-        "decide",
-        { binding: props.binding, approved: outcome === "approved", outcome, ...(comment ? { comment } : {}) },
-        codeVersionContracts.decide.data,
-      );
-      writeArrival({ versionId: props.versionId, kind: "decided", outcome });
+      const updating = outcome === "approved" && props.replaceVersionId && replace();
+      const updated = updating
+        ? await postCodeAdmin(
+            "approve-and-update",
+            { binding: props.binding, replaceVersionId: props.replaceVersionId },
+            z.object({ submission: codeVersionContracts.decide.data, started: z.boolean() }),
+          )
+        : null;
+      if (!updating)
+        await postCodeAdmin(
+          "decide",
+          { binding: props.binding, approved: outcome === "approved", outcome, ...(comment ? { comment } : {}) },
+          codeVersionContracts.decide.data,
+        );
+      writeArrival({ versionId: props.versionId, kind: "decided", outcome, updateFailed: updated?.started === false });
       reloadCodeArea();
     } catch (error) {
       const refused = refusal(error);
@@ -305,36 +330,17 @@ export function createCodeReview(props: CodeReviewProps) {
     }
   };
 
-  // ---------- Explanation ----------
-  const [explanation, setExplanation] = createSignal(props.readModel?.description.text ?? props.explanation);
-  // The first picture never waits: the explanation is asked for once the page runs, with the button busy meanwhile.
-  const [explaining, setExplaining] = createSignal(false);
-  const [explainFailed, setExplainFailed] = createSignal(false);
-  const explainAbort = new AbortController();
-  onCleanup(() => explainAbort.abort());
-  const explain = async () => {
-    setExplaining(true);
-    setExplainFailed(false);
-    try {
-      const result = await postCodeAdmin("explain", { versionId: props.versionId }, z.object({ text: z.string() }), explainAbort.signal);
-      setExplanation(result.text);
-    } catch {
-      if (!explainAbort.signal.aborted) setExplainFailed(true);
-    } finally {
-      setExplaining(false);
-    }
-  };
-
   onMount(() => {
     const url = new URL(window.location.href);
     if (url.searchParams.has("reauthenticate")) {
       url.searchParams.delete("reauthenticate");
-      window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
+      replaceUrl(`${url.pathname}${url.search}${url.hash}`);
     }
-    if (props.readModel?.description.state !== "restricted" && explanation() === null && pending()) void explain();
+
     const arrived = readArrival(props.versionId);
     if (!arrived) return;
-    if (arrived.kind === "unknown" && pending()) setUnknown({ outcome: arrived.outcome ?? "approved", text: arrived.text ?? null });
+    if (arrived.updateFailed) setArrival(arrived);
+    else if (arrived.kind === "unknown" && pending()) setUnknown({ outcome: arrived.outcome ?? "approved", text: arrived.text ?? null });
     else if (arrived.kind === "decided" && props.decision)
       toast(
         props.decision.outcome === "approved"
@@ -357,6 +363,21 @@ export function createCodeReview(props: CodeReviewProps) {
   const [olderFailed, setOlderFailed] = createSignal<Error | null>(null);
   const threads = createMemo(() => threadsOf(comments()));
   const [file, setFile] = createSignal<string>();
+  const [mark, setMark] = createSignal<CodeDiffLocation>();
+  const jump = (path: string, line: number) => {
+    setFile(path);
+    setMark({ path, line, side: "new" });
+    setTab("code");
+    navigate(tabHref("code"), { scroll: "manual" });
+  };
+  onMount(() => {
+    const back = () => {
+      const next = new URLSearchParams(location.search).get("tab");
+      setTab(next === "diff" && !first() ? "diff" : next === "code" ? "code" : "overview");
+    };
+    const stopFollowing = listenPopState(back);
+    onCleanup(() => stopFollowing());
+  });
 
   const loadOlder = async () => {
     const before = olderCursor();
@@ -444,7 +465,7 @@ export function createCodeReview(props: CodeReviewProps) {
     },
     {
       label: t().tabCode,
-      count: total() || undefined,
+      count: props.files?.filter((f) => f.lines.some((l) => l.kind !== "del")).length || undefined,
       href: tabHref("code"),
       current: tab() === "code",
       onNavigate: (event) => {
@@ -470,6 +491,14 @@ export function createCodeReview(props: CodeReviewProps) {
 
   return {
     props,
+    replace,
+    setReplace,
+    dialogKind,
+    setDialogKind,
+
+    mark,
+    setMark,
+    jump,
     locale,
     t,
     ta,
@@ -497,10 +526,7 @@ export function createCodeReview(props: CodeReviewProps) {
     dialog,
     setDialog,
     drafts,
-    explanation,
-    explaining,
-    explainFailed,
-    explain,
+
     comments,
     olderPages,
     total,
@@ -515,24 +541,6 @@ export function createCodeReview(props: CodeReviewProps) {
   };
 }
 export type CodeReview = ReturnType<typeof createCodeReview>;
-
-/** The way to the other waiting approvals, behind "…" in the head. */
-export const reviewMenu = (
-  t: CodeReviewMessages,
-  position: { index: number; total: number; previous: string | null; next: string | null } | null,
-): MenuEntry[] =>
-  position
-    ? [
-        { label: t.previous, icon: "chevron-up", href: position.previous ?? undefined, disabled: !position.previous },
-        {
-          label: t.next,
-          icon: "chevron-down",
-          href: position.next ?? undefined,
-          disabled: !position.next,
-          meta: t.position({ i: position.index + 1, n: position.total }),
-        },
-      ]
-    : [];
 
 /** What the page tells about the review: an arrival after a reload, a newer version, why deciding is locked, a refusal. */
 export function ReviewNotices(props: { review: CodeReview }) {
@@ -764,7 +772,11 @@ export function ReviewCodeSection(props: { review: CodeReview }) {
           remove={(comment) => void review.remove(comment)}
           deleteFailed={review.deleteFailed}
           file={review.file}
-          setFile={review.setFile}
+          mark={review.mark}
+          setFile={(file) => {
+            review.setMark(undefined);
+            review.setFile(file);
+          }}
           viewerId={p.viewerId}
           dateConfig={p.dateConfig}
           t={t}
@@ -782,11 +794,18 @@ export function ReviewDialog(props: { review: CodeReview }) {
   const review = props.review;
   const t = review.t;
   const p = review.props;
-  const [kind, setKind] = createSignal<"changes" | "reject">("changes");
+  const kind = review.dialogKind,
+    setKind = review.setDialogKind;
   const [text, setText] = createSignal("");
   const [error, setError] = createSignal<string | null>(null);
   const [sending, setSending] = createSignal(false);
   const changes = () => kind() === "changes";
+  createEffect(() => {
+    if (review.dialog()) {
+      setText(review.drafts[kind()]);
+      setError(null);
+    }
+  });
   const lead = () => {
     const values = { who: p.recipient, keep: review.keep() };
     if (!changes()) return t().rejectText(values);

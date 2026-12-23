@@ -19,10 +19,13 @@ import { authorizedDomain } from "./authorized-domain";
 import * as books from "./books";
 import * as contactLookup from "./contact-lookup";
 import * as contacts from "./contacts";
+import { counts, navigation, page } from "./directory";
 import * as favorites from "./favorites";
 import * as imports from "./imports";
 import { contactsLive } from "./live";
 import type * as notes from "./notes";
+import { readPhoto } from "./photos";
+import { resolveBookPublicIds } from "./public-resources";
 import { isUuid } from "./shared";
 import * as tags from "./tags";
 import type {
@@ -58,6 +61,7 @@ const wake = async <T>(operation: Promise<T>): Promise<T> => {
  * The service is stateless and grouped by domain (`book`, `contact`).
  */
 export const contactsService = {
+  directory: { counts, navigation, page },
   lookup: {
     resolveContactsByEmail: async (config: BookCaller & { input: Parameters<typeof contactLookup.resolveContactsByEmail>[0]["input"] }) => {
       const scope = readableBookScope(config);
@@ -364,6 +368,54 @@ export const contactsService = {
     },
   },
   contact: {
+    photo: async (config: BookAccess & { bookId: string; contactId: string }) => {
+      const access = await config.permissions.require(contactBook, config.bookId, "read", err.forbidden("Access denied"));
+      if (!access.ok) return access;
+      return readPhoto(access.data, config.contactId);
+    },
+    duplicate: async (config: BookAccess & { bookId: string; contactId: string }) => {
+      // A duplicate always stays in the same book. The original, its links and its activity remain untouched.
+      const access = await config.permissions.require(contactBook, config.bookId, "write", err.forbidden("Access denied"));
+      if (!access.ok) return access;
+      const ids = await resolveBookPublicIds("contacts", config.bookId, [config.contactId]);
+      const source = ids?.[0] && (await authorizedDomain.contactsGet(access.data, { id: ids[0] }));
+      if (!source) return fail(err.notFound("Contact"));
+      let photo: string | undefined;
+      if (source.hasPhoto) {
+        const image = await readPhoto(access.data, config.contactId);
+        if (!image.ok) return image;
+        photo = "data:image/webp;base64," + Buffer.from(image.data).toString("base64");
+      }
+      return wake(
+        authorizedDomain.contactsCreate(access.data, {
+          data: {
+            label: source.label,
+            firstName: source.firstName,
+            lastName: source.lastName,
+            companyName: source.companyName,
+            department: source.department,
+            jobTitle: source.jobTitle,
+            vatId: source.vatId,
+            birthday: source.birthday,
+            salutation: source.salutation,
+            pronouns: source.pronouns,
+            preferredLanguage: source.preferredLanguage,
+            parentContactId: source.parentContactId,
+            memo: source.memo,
+            tagIds: source.tags.map((tag) => tag.id),
+            emails: source.emails,
+            phones: source.phones,
+            websites: source.websites,
+            bankAccounts: source.bankAccounts,
+            addresses: source.addresses.map(({ location, ...address }) => ({
+              ...address,
+              location: location?.status === "found" ? location : null,
+            })),
+            photo,
+          },
+        }),
+      );
+    },
     MAX_BULK_CONTACTS: contacts.MAX_BULK_CONTACTS,
     moveContext: async (config: BookCaller & { permissions: PermissionContext; bookId: string; targetBookId: string; id: string }) => {
       const pair = await config.permissions.requireMany(
@@ -500,6 +552,11 @@ export const contactsService = {
         if (!access.ok) return access;
         return wake(authorizedDomain.contactsMergeDuplicate(access.data, config));
       },
+    },
+    searchPreview: async (config: BookCaller & Omit<Parameters<typeof contacts.searchPreview>[0], "subject" | "boundBookId">) => {
+      const scope = readableBookScope(config);
+      if (!scope.ok) return scope;
+      return ok(await contacts.searchPreview({ ...config, subject: config.accessSubject, ...scope.data }));
     },
     search: async (config: BookCaller & Omit<Parameters<typeof contacts.search>[0], "subject" | "boundBookId">) => {
       const scope = readableBookScope(config);

@@ -5,19 +5,21 @@ section: Operations
 order: 1191
 description: Move complete application paths to permission contexts and typed resource proofs without changing stored grants.
 tags: [operations, upgrades, identity]
-updated: 2026-12-12
+updated: 2026-12-16
 ---
 
 # Adopt permission contexts
 
-This release adds request-scoped permission contexts and resource-specific
-authorization proofs to `@k2b/cloud/server`. Contacts uses them across HTTP,
-SSR, capabilities and CLI-over-HTTP. The existing `PermissionSet`,
-`resolvePermissionSet` and `requirePermission` exports remain supported while
-other application paths migrate.
+This release removes `PermissionSet`, `resolvePermissionSet` and `requirePermission`
+from `@k2b/cloud/server`. Search application source and re-exports for all three
+names. Migrate on a Cloud version that exports both contracts before upgrading
+the dependency. Rebuild and typecheck each application, including jobs and
+capability handlers. Stored grants, junction tables and operator settings need
+no migration.
 
-Deploy the supporting Cloud package before application code uses the new
-exports. Stored grants, junction tables and operator settings need no migration.
+Anonymous readers have no request authority. For those paths, check the
+operation's minimum against `getEffectivePermission({ subject: null, accessIds })`
+or validate the domain share token. Never fabricate an actor.
 
 ## Replace one complete path
 
@@ -69,5 +71,4 @@ across waits, resumes or live messages. Revocation is best effort for already
 admitted work; the next entry resolves current access.
 
 See [Resolve resource permissions](/en/docs/identity/permission-context) for
-the API and lifecycle rules. The supported snapshot API remains documented in
-[Resource authorization](/en/docs/identity/authorization).
+the API and lifecycle rules.

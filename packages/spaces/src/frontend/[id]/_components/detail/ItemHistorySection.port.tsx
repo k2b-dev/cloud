@@ -1,9 +1,10 @@
 import { type DateContext, dates } from "@k2b/stdlib";
 import { query } from "@k2b/stdlib/solid";
-import { Button, Failed, Loading, Notice } from "@k2b/ui/v2";
-import { createMemo, createSignal, For, Show } from "solid-js";
+import { Button, Digest, Disclosure, Failed, Loading, Notice } from "@k2b/ui/v2";
+import { createMemo, createSignal, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import { readResponseError } from "../../../lib/response";
+import { avatarOf } from "../../../overview-rows";
 import { useSpaceMessages } from "../../messages";
 import { shouldInvalidateSpacesDetail, subscribeToSpacesDataInvalidation } from "../workspace/workspace-events";
 
@@ -21,7 +22,10 @@ type Row = {
   id: string;
   at: string;
   icon: string;
-  sentence: string;
+  summary: string;
+  by: string;
+  count: number;
+  person?: { name: string; image?: string };
   origin?: { name: string; href: string | null; runHref: string | null };
 };
 type Page = { rows: Row[]; nextCursor: string | null };
@@ -42,7 +46,13 @@ export default function ItemHistorySection(props: Props) {
       );
       if (!response.ok) throw new Error(await readResponseError(response, t.historyFailed));
       const page = await response.json();
-      return { rows: page.data.map((entry) => entry.row), nextCursor: page.nextCursor };
+      return {
+        rows: page.data.map(({ row, actor }) => ({
+          ...row,
+          person: !row.origin && actor.kind === "user" ? { name: actor.displayName, image: avatarOf(actor) } : undefined,
+        })),
+        nextCursor: page.nextCursor,
+      };
     },
     getNextCursor: (page) => page.nextCursor,
     subscribe: ({ invalidate }) =>
@@ -65,66 +75,48 @@ export default function ItemHistorySection(props: Props) {
     setExpanded(true);
   };
 
-  // Ported from the approved mockup v6 (frame "task", styles in item.port.css): the section shows its history on request;
-  // each entry its symbol, its sentence and its time, and the way to older ones is its own link under them.
   return (
-    <section class="it-sec" data-port="" aria-label={t.history}>
-      <h3 class="it-sh">
-        {t.history}
-        <Show when={!shown()}>
-          <span class="it-sh-act">
-            <Button variant="text" icon="history" onClick={() => setShown(true)}>
-              {t.historyShow}
-            </Button>
-          </span>
-        </Show>
-      </h3>
-      <Show when={shown()}>
-        <Show when={history.pages().length || !history.loading()} fallback={<Loading rows={2} lines={2} />}>
-          <For each={visible()}>
-            {(row) => (
-              <div class="it-drow it-hist">
-                <i class={`${row.icon} it-lead`} aria-hidden="true" />
-                <span class="it-hs">
-                  <Show when={row.origin?.href} fallback={row.sentence}>
-                    {(href) => (
-                      <a class="it-nm" href={href()}>
-                        {row.sentence}
-                      </a>
-                    )}
-                  </Show>
-                  <small>{dates.formatDateTime(row.at, props.dateConfig)}</small>
-                </span>
-                <Show when={row.origin?.runHref}>
-                  {(runHref) => (
-                    <span class="it-end">
-                      <Button variant="text" href={runHref()}>
-                        {t.historyOpenRun}
-                      </Button>
-                    </span>
-                  )}
-                </Show>
-              </div>
-            )}
-          </For>
+    <section class="it-sec it-fold" data-port="" aria-label={t.history}>
+      <Disclosure title={t.history} inline open={shown()} onOpenChange={setShown}>
+        <Show when={history.pages().length || !history.loading()} fallback={<Loading rows={2} lines={2} lead="timeline" />}>
+          <Digest
+            label={t.history}
+            timeline
+            activity={visible().map((row) => ({
+              id: row.id,
+              icon: row.origin ? "code" : row.icon.replace(/^ti ti-/, ""),
+              person: row.person,
+              actor: row.by,
+              text: row.summary,
+              tag: row.count > 1 ? `×${row.count}` : undefined,
+              at: row.at,
+              time: dates.formatDateTime(row.at, props.dateConfig),
+              href: row.origin?.href ?? undefined,
+              end: row.origin?.runHref ? (
+                <Button variant="text" href={row.origin.runHref}>
+                  {t.historyOpenRun}
+                </Button>
+              ) : undefined,
+            }))}
+          />
           <Show when={history.pages().length > 0 && readFailed()}>
             <Notice tone="bad" actions={[{ label: t.retry, icon: "refresh", onClick: () => void retry() }]}>
               {t.historyFailed}
             </Notice>
           </Show>
           <Show when={history.loadingMore()}>
-            <Loading rows={Math.max(1, history.pages().at(-1)?.rows.length ?? 1)} lines={2} />
+            <Loading rows={Math.max(1, history.pages().at(-1)?.rows.length ?? 1)} lines={2} lead="timeline" />
           </Show>
           <Show when={history.pages().length === 0 && !history.loading() && history.error()}>
             <Failed text={t.historyFailed} onRetry={() => void history.refresh()} />
           </Show>
           <Show when={(history.pages().length || !history.loading()) && more()}>
-            <button type="button" class="it-more" disabled={history.loadingMore() || history.refreshing()} onClick={showOlder}>
+            <Button variant="text" disabled={history.loadingMore() || history.refreshing()} onClick={showOlder}>
               {t.historyOlder}
-            </button>
+            </Button>
           </Show>
         </Show>
-      </Show>
+      </Disclosure>
     </section>
   );
 }

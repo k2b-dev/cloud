@@ -1,5 +1,6 @@
 import { beforeAll, expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
+import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { databaseSuite } from "../../../../scripts/fixtures/test-infra";
 import { migrate } from "../migrate";
 import { proxyAuthService } from "./index";
@@ -30,6 +31,51 @@ const insertGroup = async () => {
 suite("Proxy Auth service", () => {
   beforeAll(async () => {
     await migrate();
+  });
+  test("search and paging keep all groups, global figures and a bounded statement count", async () => {
+    const prefix = "directory-" + crypto.randomUUID();
+    const first = await insertGroup();
+    const second = await insertGroup();
+    const before = await proxyAuthService.client.summary();
+    const meter = await meterSql();
+    try {
+      await sql`INSERT INTO proxy_auth.clients (name,client_id,description)
+        SELECT ${prefix} || '-' || lpad(i::text,3,'0'), ${prefix} || '-cid-' || i, CASE WHEN i=52 THEN '100%_off' ELSE '100ZZoff' END
+        FROM generate_series(1,52) AS i`;
+      await sql`INSERT INTO proxy_auth.client_groups (client_id,group_id)
+        SELECT id, ${first}::uuid FROM proxy_auth.clients WHERE starts_with(name,${prefix}) AND name<>${prefix + "-051"}`;
+      await sql`INSERT INTO proxy_auth.client_groups (client_id,group_id)
+        SELECT id, ${second}::uuid FROM proxy_auth.clients WHERE name=${prefix + "-052"}`;
+      const read = (query: string, page = 1) => proxyAuthService.client.list({ pagination: { page, perPage: 50 }, filter: { query } });
+      const statements = await meter.during(async () => {
+        const a = await read(prefix.toUpperCase());
+        const b = await read(prefix, 2);
+        expect(a.items).toHaveLength(50);
+        expect(a.items[0]?.name).toBe(prefix + "-051");
+        expect(a.hasNext).toBe(true);
+        expect(b.items.map((c) => c.name)).toEqual([prefix + "-050", prefix + "-052"]);
+        expect(b.hasNext).toBe(false);
+        expect(b.total).toBe(52);
+        expect(new Set([...a.items, ...b.items].map((c) => c.id)).size).toBe(52);
+      });
+      expect(statements).toHaveLength(2);
+      expect(await read(prefix, 3)).toMatchObject({ items: [], total: 52, hasNext: false });
+      expect((await read(prefix + "-cid-52")).items[0]?.name).toBe(prefix + "-052");
+      expect((await read("100%_off")).items.map((c) => c.name)).toEqual([prefix + "-052"]);
+      const [group] = await sql<{ name: string }[]>`SELECT name FROM auth.groups WHERE id=${second}::uuid`;
+      const byGroup = await read(group!.name.toUpperCase());
+      expect(byGroup.items).toHaveLength(1);
+      expect(byGroup.items[0]?.allowedGroups.map((g) => g.id).sort()).toEqual([first, second].sort());
+      expect(await proxyAuthService.client.summary()).toMatchObject({
+        total: before.total + 52,
+        withoutGroups: before.withoutGroups + 1,
+        groupsInUse: before.groupsInUse + 2,
+      });
+    } finally {
+      await meter.close();
+      await sql`DELETE FROM proxy_auth.clients WHERE starts_with(name,${prefix})`;
+      await sql`DELETE FROM auth.groups WHERE id IN (${first}::uuid,${second}::uuid)`;
+    }
   });
   test("does not persist a new client when allowed groups are invalid", async () => {
     const userId = await insertUser();

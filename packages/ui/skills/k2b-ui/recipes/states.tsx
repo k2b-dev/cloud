@@ -1,20 +1,20 @@
 // Recipe: the states of a list, each in the place where the rows stand, so the head and the status row never move.
 // SSR supplies the initial rows: this recipe offers no first-paint loading scene. Nothing yet and nothing behind a
-// filter are two different sentences with their own way out; data that failed to load offers "Erneut versuchen" there.
+// filter are two different sentences with their own way out; data that failed to load offers "Try again" there.
 // For later-load shapes and marks, see mockup/starter.html and references/look.md. A problem
 // a person must fix is a Notice that names the deed; a connection that retries on its own says so in the status row; a
 // fact about the place that is no warning is a neutral Notice.
-import { Bar, Button, Chip, Done, Empty, Failed, List, Nav, Notice, Pane, Row, StatusRow, Tabs, Workspace } from "@k2b/ui/v2";
+import { Bar, Button, Chip, Done, Empty, Failed, Illustration, List, Nav, Notice, Pane, Row, StatusRow, Tabs, Workspace } from "@k2b/ui/v2";
 
 type Delivery = { id: string; supplier: string; place: string; time: string; state: "ok" | "warn" | "bad" };
 
 const deliveries: Delivery[] = [
-  { id: "WE-2611-081", supplier: "Lackfabrik Nordhaus", place: "Tor 1 · 6 Gebinde", time: "07:50", state: "ok" },
-  { id: "WE-2611-082", supplier: "Holzwerk Brandt", place: "Tor 2 · 14 Platten", time: "09:40", state: "warn" },
-  { id: "WE-2611-083", supplier: "Beschläge Krüger", place: "Tor 1 · 3 Pakete", time: "10:15", state: "ok" },
-  { id: "WE-2611-084", supplier: "Spedition Kraus", place: "Tor 2 · 1 Palette, beschädigt", time: "11:05", state: "bad" },
+  { id: "GR-2611-081", supplier: "Northgate Paints", place: "Gate 1 · 6 drums", time: "07:50", state: "ok" },
+  { id: "GR-2611-082", supplier: "Brandt Timber", place: "Gate 2 · 14 boards", time: "09:40", state: "warn" },
+  { id: "GR-2611-083", supplier: "Kruger Fittings", place: "Gate 1 · 3 parcels", time: "10:15", state: "ok" },
+  { id: "GR-2611-084", supplier: "Kraus Haulage", place: "Gate 2 · 1 pallet, damaged", time: "11:05", state: "bad" },
 ];
-const stateLabel = { ok: "Geprüft", warn: "Wartet", bad: "Beschädigt" } as const;
+const stateLabel = { ok: "Checked", warn: "Waiting", bad: "Damaged" } as const;
 
 type Props = {
   rows?: Delivery[];
@@ -32,20 +32,20 @@ type Props = {
 };
 
 export default function IncomingGoods(props: Props) {
-  const rows = () => (props.rows ?? deliveries).filter((row) => !props.filtered || row.place.startsWith("Tor 2"));
+  const rows = () => (props.rows ?? deliveries).filter((row) => !props.filtered || row.place.startsWith("Gate 2"));
   return (
     <Workspace
-      primary={{ label: "Einlieferung erfassen", icon: "plus", href: "#neu" }}
+      primary={{ label: "Record delivery", icon: "plus", href: "#new" }}
       sidebar={
         <Nav
-          title="Lager"
+          title="Warehouse"
           icon="building-warehouse"
-          primary={{ label: "Einlieferung erfassen", icon: "plus", href: "#neu" }}
+          primary={{ label: "Record delivery", icon: "plus", href: "#new" }}
           groups={[
             {
               items: [
-                { label: "Wareneingang", icon: "truck-delivery", current: true },
-                { label: "Einlagerung", icon: "stack-2" },
+                { label: "Goods in", icon: "truck-delivery", current: true },
+                { label: "Put-away", icon: "stack-2" },
               ],
             },
           ]}
@@ -55,11 +55,11 @@ export default function IncomingGoods(props: Props) {
         <Bar
           start={
             <Tabs
-              label="Zeitraum"
+              label="Period"
               items={[
-                { label: "Heute", current: !props.done, href: "#heute" },
-                { label: "Zu prüfen", current: props.done, href: "#pruefen" },
-                { label: "Diese Woche", href: "#woche" },
+                { label: "Today", current: !props.done, href: "#today" },
+                { label: "To check", current: props.done, href: "#check" },
+                { label: "This week", href: "#week" },
               ]}
             />
           }
@@ -67,25 +67,25 @@ export default function IncomingGoods(props: Props) {
       }
     >
       <Pane
-        label="Wareneingang"
+        label="Goods in"
         status={
           <StatusRow
-            lead={props.failed ? "Heute" : props.done ? "0 zu prüfen" : `${rows().length} angekommen`}
+            lead={props.failed ? "Today" : props.done ? "0 to check" : `${rows().length} arrived`}
             facts={
               props.done
                 ? []
                 : props.reconnecting
-                  ? [{ value: "Verbindung unterbrochen", after: "· verbindet neu …" }]
-                  : [{ value: 1, after: "beschädigt" }]
+                  ? [{ value: "Connection lost", after: "· reconnecting …" }]
+                  : [{ value: 1, after: "damaged" }]
             }
             filters={
               props.filtered ? (
-                <Chip icon="filter" pressed href="#heute">
-                  Nur Tor 2
+                <Chip icon="filter" pressed href="#today">
+                  Gate 2 only
                 </Chip>
               ) : (
                 <Button variant="ghost" icon="filter" menu>
-                  Alle Tore
+                  All gates
                 </Button>
               )
             }
@@ -97,37 +97,46 @@ export default function IncomingGoods(props: Props) {
           <Notice
             tone="bad"
             announce={false}
-            title="Waage an Tor 2 antwortet nicht"
-            actions={[{ label: "Schlüssel prüfen", forward: true, href: "#waage" }]}
+            title="Scale at Gate 2 is not responding"
+            actions={[{ label: "Check key", forward: true, href: "#scale" }]}
           >
-            Seit 10:20 kommen keine Gewichte an. Einlieferungen an Tor 2 brauchen bis dahin ein Gewicht von Hand.
+            No weights have arrived since 10:20. Until it works again, enter weights for Gate 2 by hand.
           </Notice>
         )}
         {props.notice && (
-          <Notice tone="neutral" title="Inventur am Freitag">
-            Am 12.12. nimmt das Lager ab 14 Uhr nichts an. Was danach kommt, nimmt Tor 1 am Montag an.
+          <Notice tone="neutral" title="Stocktake on Friday">
+            The warehouse accepts no deliveries after 14:00 on 12 Dec. Gate 1 takes later arrivals on Monday.
           </Notice>
         )}
         {props.done ? (
           // nothing left to check: the check alone, in the middle of the free place; the last check led straight here
-          <Done label="Alle Einlieferungen sind geprüft." />
+          <Done label="All deliveries are checked." />
         ) : props.failed ? (
           <Failed
-            text="Die Einlieferungen von heute konnten nicht geladen werden. Erfasste Einlieferungen bleiben gespeichert."
+            illustration={<Illustration name="error" />}
+            title="The deliveries could not be loaded"
+            text="Recorded deliveries stay saved. {action}?"
+            retryLabel="Try again"
             onRetry={() => location.reload()}
           />
         ) : rows().length === 0 ? (
           props.filtered ? (
-            <Empty icon="filter-off" text="Keine Einlieferung an Tor 2." action={{ label: "Filter zurücksetzen", href: "#heute" }} />
+            <Empty
+              illustration={<Illustration name="filter" />}
+              title="No deliveries at Gate 2"
+              text="You can {action}."
+              inlineAction={{ label: "show all gates", href: "#today" }}
+            />
           ) : (
             <Empty
-              icon="truck"
-              text="Heute ist noch nichts angekommen."
-              action={{ label: "Einlieferung erfassen", icon: "plus", href: "#neu" }}
+              illustration={<Illustration name="welcome" />}
+              title="Nothing has arrived today"
+              text="You can {action} here."
+              inlineAction={{ label: "record the first delivery", href: "#new" }}
             />
           )
         ) : (
-          <List label="Einlieferungen von heute">
+          <List label="Today's deliveries">
             {rows().map((row) => (
               <Row
                 icon="truck"
@@ -147,7 +156,7 @@ export default function IncomingGoods(props: Props) {
 // The states that Fibel's Example offers beside the default; the recipe test renders each one as well.
 export const states = {
   empty: () => <IncomingGoods rows={[]} />,
-  filtered: () => <IncomingGoods rows={deliveries.filter((row) => row.place.startsWith("Tor 1"))} filtered />,
+  filtered: () => <IncomingGoods rows={deliveries.filter((row) => row.place.startsWith("Gate 1"))} filtered />,
   failed: () => <IncomingGoods failed />,
   problem: () => <IncomingGoods problem />,
   reconnecting: () => <IncomingGoods reconnecting />,

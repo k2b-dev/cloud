@@ -14,7 +14,7 @@ const qrMessages = i18n.define({
     de: {
       qrCameraPreview: "Kameravorschau zum Scannen eines QR-Codes",
       qrCameraStarting: "Kamera wird gestartet…",
-      qrCameraInstructions: "Richte die Kamera auf einen QR-Code.",
+      qrCameraInstructions: "Die Kamera auf einen QR-Code richten.",
       qrCameraStalled: "Die Kamera ist an, aber ihr Bild ist nicht gestartet.",
       qrCameraPrivacy: "Kamerabilder bleiben auf diesem Gerät.",
     },

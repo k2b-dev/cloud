@@ -12,7 +12,7 @@ import { createDomTestHarness } from "../../../../../../ui/test/dom";
 
 const loading = createDomTestHarness();
 const { basicExtensions, markdownExtension } = await import("@k2b/editor/markdown");
-const { toggleInlineMark, caretFormat, setHeadingLevel, toggleHeadingLevel, insertTable, insertNoteLink } = await import(
+const { toggleInlineMark, caretFormat, setHeadingLevel, toggleHeadingLevel, insertTable, toggleQuote, insertNoteLink } = await import(
   "./editor-actions"
 );
 const noteSearch = await import("../search/openNoteSearchPrompt");
@@ -536,6 +536,31 @@ describe("insert dialogs after the note became read-only", () => {
     test.skip("insert dialogs need browser export conditions", () => {});
     return;
   }
+
+  test("a reverse selection quotes exactly the selected lines, toggles back and undoes in one step", () => {
+    using editor = mount("One\nTwo\nThree", 8, 0, [history()]);
+    toggleQuote(editor.view);
+    expect(editor.text()).toBe("> One\n> Two\nThree");
+    expect(editor.view.state.selection.main.anchor).toBeGreaterThan(editor.view.state.selection.main.head);
+    toggleQuote(editor.view);
+    expect(editor.text()).toBe("One\nTwo\nThree");
+    undo(editor.view);
+    expect(editor.text()).toBe("> One\n> Two\nThree");
+  });
+  test("a note link follows remote changes and leaves the caret after the link", async () => {
+    using editor = mount("One Two", 4, 7);
+    const picker = spyOn(noteSearch, "openNoteLinkPrompt").mockResolvedValue({ id: "Other1", title: "Other" });
+    try {
+      const inserting = insertNoteLink(editor.view, "Book01", "en");
+      editor.view.dispatch({ changes: { from: 0, insert: "New " } });
+      await inserting;
+      editor.view.dispatch(editor.view.state.replaceSelection("Next"));
+      expect(editor.text()).toBe("New One [Two](note://Other1) Next");
+      expect(editor.view.hasFocus).toBe(true);
+    } finally {
+      picker.mockRestore();
+    }
+  });
 
   test("a table picker answered after the note became read-only inserts nothing", async () => {
     using editor = mount("Keep", 4);

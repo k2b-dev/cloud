@@ -71,7 +71,7 @@ suiteFor("database")("Code route reads for the visitor check (G1)", () => {
     await call(runId, "query", "pulse.sql.run", null, { baseId: "Base02", sql: "SELECT 1", note: "y".repeat(600) }, "succeeded");
     await call(runId, "query", "pulse.base.sql.run", { type: "pulse.base", id: "Failed" }, { sql: "x" }, "failed");
     await call(runId, "query", "pulse.base.sql.run", { type: "pulse.base", id: "Pending" }, { sql: "x" }, "running");
-    await call(runId, "action", "pulse.saved_query.save", { type: "pulse.base", id: "Write1" }, { name: "n", sql: "x" }, "succeeded");
+    await call(runId, "action", "pulse.alert.save", { type: "pulse.base", id: "Write1" }, { name: "n", sql: "x" }, "succeeded");
     await call(otherRunId, "query", "pulse.base.sql.run", { type: "pulse.base", id: "Other1" }, { sql: "x" }, "succeeded");
     await call(runId, "query", "db.query", null, { sql: "SELECT * FROM copied" }, "succeeded");
     await call(runId, "action", "db.exec", null, { sql: "INSERT INTO tmp VALUES (1)" }, "succeeded");

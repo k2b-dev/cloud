@@ -20,11 +20,12 @@ thresholds for the cost of a mistake.
   when quotas are on, its own allowance.
 - A version that uses AI is classified **AI**: by default a Cloud
   administrator approves the version before it can run.
-- Each attempt has an AI reference budget (default USD 1), and each Code and
-  each owner has a daily budget (default USD 1 each). Only one AI call runs
-  at a time within an attempt. Refusals: `code_ai_budget_limit`,
-  `code_ai_budget_reserved`, `code_ai_daily_budget_limit`,
-  `code_ai_owner_daily_budget_limit`. A rerun does not reset the daily budget.
+- A generation or decision checks the attempt, Code, and owner balances.
+  Each defaults to one installation accounting unit. The Code and owner
+  limits reset daily. An admitted request can use more than the remaining
+  balance. Parallel requests can finish. At the limit the next request
+  returns `code_ai_budget_limit`, `code_ai_daily_budget_limit` or
+  `code_ai_owner_daily_budget_limit`. A rerun cannot reset daily spend.
 - Mail catch-up refuses versions that use AI.
 
 `decide` accepts `input` as an alias for `state` (`state` wins when both
@@ -53,6 +54,9 @@ app.on("mail.message.received", async event => {
     ({ data: message } = await mail.message.read({ id: event.subject.id, waitForHydration: true }));
   }
   if (!message.conversationId || !message.text) return;
+  const { data: conversation } = await mail.conversation.read({ id: message.conversationId });
+  // A rerun generates other text; an existing summary means this step is done.
+  if (conversation.summary) return;
   const { data: summary } = await core.ai.generate({
     task: "mail.summary",
     prompt: "Summarise the request in at most two sentences. Name what the sender wants and by when.",
@@ -61,22 +65,22 @@ app.on("mail.message.received", async event => {
     output: { type: "text", maxChars: 400 },
   });
   if (typeof summary.output !== "string" || !summary.output.trim()) return;
-  const { data: conversation } = await mail.conversation.read({ id: message.conversationId });
-  // A rerun generates other text; an existing summary means this step is done.
-  if (conversation.summary) return;
-  await owner.conversation.summary.write({
+  await owner.conversation.note.create({
     conversationId: message.conversationId,
     expectedRevision: conversation.collaboration.revision,
     expectedSummaryRevision: conversation.summaryRevision,
-    summary: summary.output.trim(),
+    text: summary.output.trim(),
+    summary: true,
     idempotencyKey: `summary:${event.subject.id}`,
   });
 });
 export default app;
 ```
 
-`summary.write` returns `skipped: "edited_by_person"` when a person wrote the
-summary; respect that. AI text differs between runs: an Action keyed by the
+Use `owner.conversation.note.create` with `conversationId`, `text`, and an
+`idempotencyKey` for a regular internal note. For a summary, add `summary: true`
+and both revisions as read **before** calling the model. The action returns
+`skipped: "edited_by_person"` if a person wrote or cleared the summary. AI text differs between runs: an Action keyed by the
 message but called with new text conflicts on a rerun instead of repeating
 the effect. Check whether a step is already done before generating it. Text output is at most 20,000 characters (default
 4,000). The whole request must fit 100,000 bytes; larger input fails with
@@ -237,13 +241,10 @@ again (`chat_chain_forbidden`). Retry, resume and queue promotion preserve the
 original initiator; missing origin never grants chaining authority.
 
 Only `ai.generate`, `ai.decide` and `ai.chat.send` count as Code AI operations.
-Chat reads use `read`. A priced Code-started turn uses `ai_chat_you` and
-reserves its whole maximum against the Code and owner daily limits at execution.
-The maximum includes 192,000 input tokens, one 32,000-token call for the last
-round's estimation margin, and 12,000 output tokens. Compaction shares the
-allowance. A missing context window refuses a priced turn. Unpriced or
-zero-priced models require the ordinary `ai` rule and approval coverage; a pure
-`send` version under the default policy should use a priced model. The Code
+Chat reads use `read`. A personal Code chat needs `ai_chat_you`, a positive
+reference rate and a known context window. Each model call checks spending
+for the Code and the owner. The technical limits per turn are 192,000 input
+tokens, 12 calls and 12,000 output tokens, including compaction. The Code
 mandate never passes to the target chat's tools.
 
 ## A model loop with SDK tools and files

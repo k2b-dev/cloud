@@ -43,6 +43,7 @@ import {
 import { createDraftDocument, readDraftDocument as draftDocumentContent } from "../lib/draft-document";
 import { withShortIdDb } from "../lib/short-id";
 import { deriveReplyAddressObjects } from "../reply-recipients";
+import type { MailQuickSearchField } from "../search-url";
 import {
   conversationVisibleTo,
   draftVisibleTo,
@@ -54,6 +55,7 @@ import {
 } from "./access";
 import { attachmentMimeOrder } from "./attachment-order";
 import { actorRefFromRequest, type MailRequestContext } from "./auth";
+import { readableMailObject } from "./blob-objects";
 import { sha256Json } from "./canonical";
 import { codeAuthorLabels } from "./code-author-labels";
 import { composeFormattingWarnings, removeOrphanComposeSegmentMarks } from "./compose-renderer";
@@ -148,8 +150,11 @@ const log = logger("mail:drafts");
 const withFormattingWarnings = (result: Result<MailDraft>): Result<MailDraft> =>
   result.ok ? ok({ ...result.data, formattingWarnings: composeFormattingWarnings(result.data.body, result.data.format) }) : result;
 
-export const wakeDraftProjection = async <T extends { id: string }>(result: Result<T>): Promise<Result<T>> => {
+export const wakeDraftProjection = async <T extends Pick<MailDraft, "id" | "creationOutcome">>(result: Result<T>): Promise<Result<T>> => {
   if (!result.ok) return result;
+  // The committed activity already queued the mailbox event. Readers of Drafts
+  // should see it even while the provider projection is still pending.
+  if (result.data.creationOutcome === "created") mailLive.wake();
   try {
     await enqueueDraftProjection(result.data.id);
   } catch (error) {
@@ -2559,6 +2564,45 @@ export const listConversationDrafts = async (params: {
   );
 };
 
+type DraftSearch = { query: string; fields: MailQuickSearchField[] };
+
+/** Unsent drafts have no message index. Search the current content, including
+ * recipients and live attachment names, within the same visibility predicate
+ * as the page and its count. A substring is literal, including % and _. */
+const draftSearchPredicate = (search?: DraftSearch) => {
+  if (!search?.query) return sql`TRUE`;
+  const includes = (field: MailQuickSearchField) => !search.fields.length || search.fields.includes("any") || search.fields.includes(field);
+  const matches = (value: Bun.SQL.Query<unknown>) => sql`strpos(lower(${value}), lower(${search.query})) > 0`;
+  return sql`(
+    ${includes("subject") ? matches(sql`d.subject`) : sql`FALSE`}
+    OR ${includes("body") ? matches(sql`d.body_markdown`) : sql`FALSE`}
+    OR ${
+      includes("from")
+        ? sql`EXISTS (
+      SELECT 1 FROM mail.sender_identities identity
+      WHERE identity.id = d.sender_identity_id AND ${matches(sql`concat_ws(' ', identity.display_name, identity.from_address)`)}
+    )`
+        : sql`FALSE`
+    }
+    OR ${
+      includes("recipients")
+        ? sql`EXISTS (
+      SELECT 1 FROM jsonb_array_elements(d.to_addresses || d.cc_addresses || d.bcc_addresses) address
+      WHERE ${matches(sql`concat_ws(' ', address->>'name', address->>'address')`)}
+    )`
+        : sql`FALSE`
+    }
+    OR ${
+      includes("attachment_name")
+        ? sql`EXISTS (
+      SELECT 1 FROM mail.draft_attachments attachment
+      WHERE attachment.draft_id = d.id AND attachment.removed_at IS NULL AND ${matches(sql`attachment.filename`)}
+    )`
+        : sql`FALSE`
+    }
+  )`;
+};
+
 const draftFolderCursorSchema = z.object({ updatedAt: z.string().datetime(), id: z.string().uuid() }).strict();
 
 /**
@@ -2569,6 +2613,7 @@ const draftFolderCursorSchema = z.object({ updatedAt: z.string().datetime(), id:
 export const listDraftFolder = async (params: {
   context: MailRequestContext;
   mailboxId: string;
+  search?: DraftSearch;
   cursor?: string;
   limit?: number;
 }): Promise<Result<DraftFolderPage>> => {
@@ -2632,6 +2677,7 @@ export const listDraftFolder = async (params: {
       AND d.mailbox_id = ${params.mailboxId}::uuid
       AND d.origin = 'user'
       AND d.state = 'draft'
+      AND ${draftSearchPredicate(params.search)}
       AND (
         ${cursor === null}
         OR (d.updated_at, d.id) < (${cursor?.updatedAt ?? null}::timestamptz, ${cursor?.id ?? null}::uuid)
@@ -2644,6 +2690,7 @@ export const listDraftFolder = async (params: {
     FROM mail.drafts d
     WHERE d.mailbox_id = ${params.mailboxId}::uuid AND d.origin = 'user' AND d.state = 'draft'
       AND ${draftVisibleTo(allowed.data, sql`d`)}
+      AND ${draftSearchPredicate(params.search)}
   `;
   const page = rows.slice(0, limit);
   const last = page.at(-1);
@@ -3174,6 +3221,9 @@ export const openDraftAttachment = async (params: {
       byte_length: string | number;
       chunk_size: number;
       chunk_count: number;
+      object_id: string | null;
+      object_bucket: string | null;
+      copy_error: string | null;
     }[]
   >`
     SELECT
@@ -3183,7 +3233,7 @@ export const openDraftAttachment = async (params: {
       blob.content_hash,
       blob.byte_length,
       blob.chunk_size,
-      blob.chunk_count
+      blob.chunk_count, blob.object_id, blob.object_bucket, blob.copy_error
     FROM mail.draft_attachments attachment
     JOIN mail.drafts draft ON draft.id = attachment.draft_id
     JOIN mail.message_part_blobs blob ON blob.id = attachment.blob_id AND blob.complete = true
@@ -3203,6 +3253,7 @@ export const openDraftAttachment = async (params: {
     total,
     chunkSize: attachment.chunk_size,
     chunkCount: attachment.chunk_count,
+    object: readableMailObject(attachment),
     contentHash: attachment.content_hash,
     contentType: attachment.content_type,
     filename: attachment.filename,

@@ -1,5 +1,7 @@
 import { resolve } from "node:path";
 import type { BunPlugin } from "bun";
+import { dropVendorAnyCopies } from "../../packages/cloud/scripts/css-vendor-any";
+import { wrapTailwindPlugin } from "../../packages/cloud/scripts/tailwind";
 
 /**
  * The stylesheets a Cloud app page links, built from this checkout for browser tests and design pictures: Cloud's
@@ -13,16 +15,17 @@ export const cloudShellSheets = async (
   app: { id: string; css: string; v2Page?: boolean },
   from: string,
 ): Promise<Record<string, string>> => {
-  const tailwind: BunPlugin = (await import(Bun.resolveSync("bun-plugin-tailwind", from))).default;
-  const build = async (entry: string, plugins: BunPlugin[]) => {
-    const result = await Bun.build({ entrypoints: [entry], plugins });
+  const tailwind = wrapTailwindPlugin((await import(Bun.resolveSync("bun-plugin-tailwind", from))).default);
+  // Match Core’s two minified sheets and the per-app build, including the final selector pass.
+  const build = async (entry: string, plugins: BunPlugin[], minify: boolean) => {
+    const result = await Bun.build({ entrypoints: [entry], plugins, minify });
     if (!result.success) throw new AggregateError(result.logs, `Could not build ${entry}`);
-    return result.outputs[0]!.text();
+    return dropVendorAnyCopies(await result.outputs[0]!.text());
   };
   const root = resolve(import.meta.dir, "../..");
   return {
-    "/public/global.css": await build(resolve(root, "styles.css"), [tailwind]),
-    [`/public/${app.id}/app.css`]: await build(app.css, [tailwind]),
-    ...(app.v2Page ? { "/public/v2.css": await build(resolve(root, "packages/cloud/src/styles/v2-page.css"), []) } : {}),
+    "/public/global.css": await build(resolve(root, "styles.css"), [tailwind], true),
+    [`/public/${app.id}/app.css`]: await build(app.css, [tailwind], false),
+    ...(app.v2Page ? { "/public/v2.css": await build(resolve(root, "packages/cloud/src/styles/v2-page.css"), [], true) } : {}),
   };
 };

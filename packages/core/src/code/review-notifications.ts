@@ -1,6 +1,6 @@
 import { sql } from "@k2b/cloud";
 import { listResourceManagers } from "@k2b/cloud/capabilities/server";
-import { getEffectivePermission, listAccessRecipientUserIds } from "@k2b/cloud/server";
+import { getEffectivePermissions, listAccessRecipientUserIds } from "@k2b/cloud/server";
 import { accounts, coreSettings, isAccountAllowed } from "@k2b/cloud/services";
 import { listApprovalAdminRecipients } from "@k2b/cloud/services/approvals";
 import { createPgOutbox, type OutboxRow } from "@k2b/cloud/services/outbox";
@@ -137,7 +137,13 @@ async function isDecisionRecipient(code: Code, userId: string, signal: AbortSign
   if (code.owner.kind === "person" && code.owner.userId === userId) return true;
   const grants = await recipientGrants(code),
     subject = { type: "user" as const, userId };
-  if (["write", "admin"].includes(await getEffectivePermission({ accessIds: grants.shares, subject }))) return true;
-  if (code.owner.kind === "app") return (await getEffectivePermission({ accessIds: grants.app, subject })) === "admin";
+  const [share, app] = await getEffectivePermissions({
+    resources: [
+      { subject, accessIds: grants.shares },
+      { subject, accessIds: grants.app },
+    ],
+  });
+  if (share === "write" || share === "admin") return true;
+  if (code.owner.kind === "app") return app === "admin";
   return code.owner.kind === "resource" && (await listResourceManagers({ ref: code.owner.ref, userId, limit: 1, signal })).includes(userId);
 }

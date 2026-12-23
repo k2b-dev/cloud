@@ -5,6 +5,7 @@ import { accounts, coreSettings } from "@k2b/cloud/services";
 import { unwrap } from "@k2b/stdlib";
 import { Hono } from "hono";
 import { generateSpecs } from "hono-openapi";
+import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import viewRoutes from "../api/mailbox-preferences";
 import type { MailApiContext } from "../api/public-resource-boundary";
@@ -195,7 +196,17 @@ suite("personal inbox views and today's completed conversations", () => {
       }),
     );
     unwrap(await setMailboxViewPreference(reader, isolated.id, { phone: "detailed" }));
-    unwrap(await revokeMailboxAccess({ context: owner, mailboxId: isolated.id, accessId: groupGrant.id }));
+    unwrap(await setMailboxViewPreference(owner, isolated.id, { phone: "detailed" }));
+    const meter = await meterSql();
+    try {
+      const statements = await meter.during(async () => {
+        unwrap(await revokeMailboxAccess({ context: owner, mailboxId: isolated.id, accessId: groupGrant.id }));
+      });
+      expect(statements.filter((query) => query.includes("COALESCE(user_id::text, 'service:'"))).toHaveLength(1);
+    } finally {
+      await meter.close();
+    }
+    expect(unwrap(await getMailboxViewPreference(owner, isolated.id))).toEqual({ large: "auto", phone: "detailed" });
     expect(unwrap(await getMailboxViewPreference(reader, isolated.id))).toEqual({ large: "auto", phone: "detailed" });
     unwrap(
       await grantMailboxAccess({

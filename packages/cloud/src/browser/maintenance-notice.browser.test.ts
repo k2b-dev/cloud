@@ -43,8 +43,8 @@ const expected: Record<MaintenanceNoticeScenario, string[]> = {
   vorher: [],
   "app-updating": ["Mail wird gerade aktualisiert", "Speichern ist nach der Aktualisierung möglich."],
   maintenance: ["Wartungsmodus aktiv", "Speichern ist nach der Wartung möglich."],
-  done: ["Aktualisierung abgeschlossen", "Du kannst jetzt wieder speichern."],
-  "bypass-admin": ["Wartungsmodus aktiv", "Nur du siehst die Cloud.", "Wartung beenden"],
+  done: ["Aktualisierung abgeschlossen", "Speichern ist wieder möglich."],
+  "bypass-admin": ["Wartungsmodus aktiv", "Die Cloud ist nur in diesem Browser sichtbar.", "Wartung beenden"],
 };
 
 test("each state shows its notice over the reply without moving the form, on a desktop and a phone", async () => {
@@ -108,6 +108,43 @@ test("an administrator past the wall ends the maintenance from the notice", asyn
     await notice(page).filter({ hasText: "Wartung beendet" }).waitFor();
     expect((await notice(page).innerText()).replace(/\s+/g, " ")).toContain("Alle sehen die Cloud wieder.");
     expect(fixture.control.requests).toContain("POST /api/admin/maintenance/off");
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 60_000);
+
+test("repeated outages, dismissal and recovery leave one result with no stale spinner", async () => {
+  const { page, errors } = await open(views[0], "vorher");
+  try {
+    await page.locator('#maintenance-notice-fixture[data-thread-loaded="true"]').waitFor();
+    let writes = 0;
+    let available = false;
+    await page.route("**/_cloud/gateway/status?app=mail", (route) => route.fulfill({ json: { maintenance: null, app: { available } } }));
+    await page.route("**/app/mail/api/recovery", (route) => {
+      writes++;
+      return route.fulfill({
+        status: 503,
+        contentType: "application/problem+json",
+        body: JSON.stringify({ code: "app_unavailable", appId: "mail", reason: "unavailable" }),
+      });
+    });
+    for (const dismiss of [false, true]) {
+      available = false;
+      await page.evaluate(async () => {
+        await Promise.all([1, 2].map(() => fetch("/app/mail/api/recovery", { method: "POST" })));
+      });
+      const down = notice(page).filter({ hasText: "Mail ist gerade nicht erreichbar" });
+      await down.waitFor();
+      expect(await notice(page).count()).toBe(1);
+      if (dismiss) await down.getByRole("button").click();
+      available = true;
+      await page.evaluate(() => window.dispatchEvent(new Event("online")));
+      await notice(page).filter({ hasText: "Mail ist verfügbar" }).waitFor();
+      expect(await notice(page).count()).toBe(1);
+      expect(await notice(page).getAttribute("data-progress")).toBe("false");
+    }
+    expect(writes).toBe(4);
     expect(errors).toEqual([]);
   } finally {
     await page.close();

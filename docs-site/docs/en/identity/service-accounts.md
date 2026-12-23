@@ -243,9 +243,8 @@ work all use the lower of its grant and its token's scopes, so a `write` grant
 with a `read`-only token only reads. In Pulse it lists its bases, checks source
 health, and runs read-only SQL through `sql.run` with a `read` grant. The API,
 CLI, and capability use the same base access check. A query sees only its own
-base; querying two bases requires two calls. Listing saved queries needs read
-access; saving and deleting them needs write access. Changing base settings
-needs base admin access. By default, agents
+base. Querying two bases requires two calls. Changing base settings needs
+base admin access. By default, agents
 with write or admin credential scope can also create a Pulse base and receive
 its admin grant. A delegated account can create a base for its person, who
 receives the admin grant. Cloud admins can restrict creation under

@@ -4,7 +4,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import tailwind from "bun-plugin-tailwind";
-import type { Browser, BrowserContext, Route } from "playwright";
+import type { Browser, BrowserContext, Page, Route } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../ui/test/browser";
 import { paneStartsAtTop } from "./head-rule.test-fixture";
 
@@ -110,6 +110,402 @@ const open = async (view: View, screen: string, address: string, options: { wors
   return { context, tab, errors };
 };
 
+for (const view of [desktop, phone]) {
+  test(`NATS history loads streams with their filters and links at ${view.width}px`, async () => {
+    const calls: URL[] = [];
+    const { tab, context, errors } = await open(
+      view,
+      "nats",
+      "/admin/observability/infrastructure/nats?many&app=mail&namespace=cloud&q=MAIL&state=problems",
+      {
+        api: (route, url) => {
+          calls.push(url);
+          return route.fulfill({
+            json: {
+              inventory: {
+                status: "available",
+                offset: 50,
+                nextOffset: null,
+                streams: [
+                  {
+                    name: "MAIL_50",
+                    kind: "stream",
+                    messages: 1,
+                    bytes: 1024,
+                    consumers: 1,
+                    replicas: 1,
+                    maxBytes: 4096,
+                    deadLetter: true,
+                    maxAgeMs: 0,
+                    cluster: null,
+                    sync: null,
+                  },
+                ],
+              },
+            },
+          });
+        },
+      },
+    );
+    try {
+      const table = tab.locator(view.touch ? ".k2-table-phone:visible" : ".k2-table-scroll:visible").last();
+      await table.evaluate((element) => {
+        element.scrollIntoView({ block: "end" });
+        element.scrollTop = element.scrollHeight;
+      });
+      const row = table.locator('a[href*="stream=MAIL_50"]').first();
+      await row.waitFor({ timeout: 5000 });
+      expect(calls.map((url) => Object.fromEntries(url.searchParams))).toMatchObject([
+        { offset: "50", app: "mail", namespace: "cloud", resource: "MAIL", problems: "true" },
+      ]);
+      const link = new URL((await row.getAttribute("href"))!, origin);
+      expect(Object.fromEntries(link.searchParams)).toMatchObject({
+        offset: "50",
+        app: "mail",
+        namespace: "cloud",
+        q: "MAIL",
+        state: "problems",
+        stream: "MAIL_50",
+      });
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+}
+for (const view of [desktop, phone])
+  test(`NATS history loads only the open stream's consumers and clears diagnostics on access loss at ${view.width}px`, async () => {
+    for (const denied of [false, true]) {
+      const calls: URL[] = [];
+      const { tab, context, errors } = await open(view, "nats", "/admin/observability/infrastructure/nats?consumers&stream=MAIL_DLQ", {
+        api: (route, url) => {
+          calls.push(url);
+          if (denied) return route.fulfill({ status: 403, json: { code: "admin_required" } });
+          return route.fulfill({
+            json: {
+              inventory: {
+                status: "available",
+                consumerStream: "MAIL_DLQ",
+                consumerOffset: 50,
+                consumerNextOffset: null,
+                consumers: [{ name: "mail-consumer-50", pending: 5, ackPending: 2, redelivered: 1, cluster: null }],
+              },
+            },
+          });
+        },
+      });
+      try {
+        const list = tab.locator('[aria-label="Consumer"]').last();
+        await list.evaluate((element) => {
+          element.scrollIntoView({ block: "end" });
+          element.scrollTop = element.scrollHeight;
+        });
+        if (denied) {
+          await tab.getByText(/keine Berechtigung/).waitFor({ timeout: 5000 });
+          expect(await tab.getByText("MAIL_DLQ", { exact: true }).count()).toBe(0);
+        } else {
+          await tab.getByText("mail-consumer-50", { exact: true }).first().waitFor({ timeout: 5000 });
+        }
+        expect(calls.map((url) => Object.fromEntries(url.searchParams))).toMatchObject([{ stream: "MAIL_DLQ", consumerOffset: "50" }]);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 60_000);
+
+test("NATS history offers retry at the same offset when a partial snapshot has no rows", async () => {
+  const offsets: string[] = [];
+  const { tab, context, errors } = await open(desktop, "nats", "/admin/observability/infrastructure/nats?many", {
+    api: (route, url) => {
+      offsets.push(url.searchParams.get("offset") ?? "");
+      return route.fulfill({
+        json: { inventory: { status: offsets.length === 1 ? "partial" : "available", offset: 50, nextOffset: null, streams: [] } },
+      });
+    },
+  });
+  try {
+    const table = tab.locator(".k2-table-scroll:visible").last();
+    await table.evaluate((element) => {
+      element.scrollIntoView({ block: "end" });
+      element.scrollTop = element.scrollHeight;
+    });
+    const retry = tab.getByRole("button", { name: /Erneut versuchen|Wiederholen/ });
+    await retry.click();
+    await retry.waitFor({ state: "hidden" });
+    await table.locator('a[href*="stream=MAIL_49"]').first().waitFor();
+    expect(offsets).toEqual(["50", "50"]);
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+}, 60_000);
+
+for (const view of [desktop, phone])
+  test(`sync history keeps the broker cursor and opens the retained entry in its batch at ${view.width}px`, async () => {
+    const calls: URL[] = [];
+    const { tab, context, errors } = await open(
+      view,
+      "sync",
+      "/admin/observability/nats/sync?many&storeApp=mail&kind=queue&store=outbox&app=mail",
+      {
+        api: (route, url) => {
+          calls.push(url);
+          return route.fulfill({
+            json: {
+              store: {
+                name: "outbox",
+                kind: "queue",
+                description: null,
+                truncated: false,
+                entries: [
+                  {
+                    messageId: "m-21",
+                    attempts: 5,
+                    failedAt: "2026-11-25T08:12:00Z",
+                    tenantId: "t-1",
+                    reason: "handler_failed",
+                    error: "SMTP 451",
+                    dataPreview: "{}",
+                    streamSequence: 55,
+                  },
+                ],
+              },
+              nextCursor: null,
+              sampledAt: "2026-11-25T08:13:00Z",
+            },
+          });
+        },
+      },
+    );
+    try {
+      const table = tab.locator(view.touch ? ".k2-table-phone:visible" : ".k2-table-scroll:visible").first();
+      await table.evaluate((element) => {
+        element.scrollIntoView({ block: "end" });
+        element.scrollTop = element.scrollHeight;
+      });
+      const link = table.locator('a[href*="message=m-21"]').first();
+      await link.waitFor({ timeout: 6000 });
+      expect(calls.map((url) => url.pathname)).toEqual(["/api/gateway/sync/dead-letters/mail/queue/outbox"]);
+      expect(Object.fromEntries(calls[0]!.searchParams)).toEqual({ limit: "20", cursor: "47" });
+      const href = new URL((await link.getAttribute("href"))!, origin);
+      expect(Object.fromEntries(href.searchParams)).toMatchObject({
+        app: "mail",
+        storeApp: "mail",
+        kind: "queue",
+        store: "outbox",
+        cursor: "47",
+        message: "m-21",
+        sequence: "55",
+      });
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+test("sync history clears the open entry on access loss", async () => {
+  const held = Promise.withResolvers<void>();
+  const { tab, context, errors } = await open(
+    desktop,
+    "sync",
+    "/admin/observability/nats/sync?many&storeApp=mail&kind=queue&store=outbox&message=m-1",
+    {
+      api: async (route) => {
+        await held.promise;
+        return route.fulfill({ status: 403, json: { message: "Forbidden" } });
+      },
+    },
+  );
+  try {
+    const detail = tab.getByText("t-1", { exact: true }).first();
+    await detail.waitFor();
+    const table = tab.locator(".k2-table-scroll:visible,.k2-table-phone:visible").first();
+    await table.evaluate((element) => {
+      element.scrollIntoView({ block: "end" });
+      element.scrollTop = element.scrollHeight;
+    });
+    held.resolve();
+    await tab.getByText(/keine Berechtigung/).waitFor({ timeout: 6000 });
+    expect(await tab.locator('[data-k2-part="Table"]').count()).toBe(0);
+    expect(await tab.locator('a[href*="message=m-"]').count()).toBe(0);
+    expect(await detail.count()).toBe(0);
+    expect(errors).toEqual([]);
+  } finally {
+    held.resolve();
+    await context.close();
+  }
+}, 60_000);
+
+test("the workflow queue loads earlier effects at a deep link and clears run details on access loss", async () => {
+  for (const denied of [false, true]) {
+    const calls: URL[] = [];
+    const { context, tab, errors } = await open(desktop, "workflows", "/admin/observability/workflows?view=effects&app=mail&page=2&run=1", {
+      api: (route, url) => {
+        calls.push(url);
+        if (denied) return route.fulfill({ status: 403, json: { message: "Forbidden" } });
+        return route.fulfill({
+          json: {
+            view: "effects",
+            page: 1,
+            hasMore: true,
+            items: [
+              {
+                key: "first",
+                workflow: "Erste Rechnung",
+                app: "mail",
+                step: "send",
+                action: "send_invoice",
+                state: { label: "Unklar", status: "warn" },
+                age: "2 h",
+                href: "/admin/observability/workflows?view=effects&run=2",
+              },
+            ],
+          },
+        });
+      },
+    });
+    try {
+      if (denied) {
+        await tab
+          .getByText(/Du hast keine Berechtigung/)
+          .first()
+          .waitFor();
+        expect(await tab.getByText(/Rechnung versenden/).count()).toBe(0);
+        await tab.getByRole("button", { name: /Erneut versuchen/ }).waitFor();
+      } else {
+        await tab.getByText("Erste Rechnung", { exact: true }).first().waitFor();
+        await tab
+          .getByText(/Rechnung versenden · Revision 4/)
+          .first()
+          .waitFor();
+      }
+      expect(calls.map((url) => url.searchParams.get("page"))).toEqual(["1"]);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }
+}, 60_000);
+
+for (const view of [desktop, phone]) {
+  test(`browser telemetry at ${view.width}px retries the same route page and combines metrics by route`, async () => {
+    const calls: URL[] = [];
+    const { context, tab, errors } = await open(view, "browser", "/admin/observability/telemetry?view=browser&app=mail&many", {
+      api: (route, url) => {
+        calls.push(url);
+        if (calls.length === 1) return route.fulfill({ status: 503, json: { message: "unavailable" } });
+        return route.fulfill({
+          json: {
+            summary: [],
+            series: [],
+            routes: [
+              { appId: "mail", route: "/app/mail/50", name: "INP", p75: 18, count: 3 },
+              { appId: "mail", route: "/app/mail/50", name: "LCP", p75: 0, count: 1 },
+            ],
+            page: 2,
+            totalRoutes: 51,
+            perPage: 50,
+          },
+        });
+      },
+    });
+    try {
+      const inventory = tab.locator(view.touch ? ".k2-table-phone:visible" : ".k2-table-scroll:visible").last();
+      await inventory.evaluate((element) => {
+        element.scrollIntoView({ block: "end" });
+        element.scrollTop = element.scrollHeight;
+      });
+      await inventory.getByText("/app/mail/49", { exact: true }).first().waitFor();
+      const retry = tab.getByRole("button", { name: /Erneut versuchen|Wiederholen/ });
+      await retry.waitFor({ timeout: 4000 });
+      expect(calls).toHaveLength(1);
+      await retry.click();
+      const last = inventory.getByText("/app/mail/50", { exact: true });
+      await last.waitFor();
+      expect(await last.count()).toBe(1);
+      expect(calls.map((url) => [url.pathname, url.searchParams.get("page"), url.searchParams.get("app")])).toEqual(
+        Array(2).fill(["/api/gateway/telemetry/browser", "2", "mail"]),
+      );
+      expect(await inventory.innerText()).toContain("18 ms / 3");
+      expect(await inventory.innerText()).toContain("0 ms / 1");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test(`the workflow queue at ${view.width}px continues in place and keeps the selected app`, async () => {
+    const calls: URL[] = [];
+    const { context, tab, errors } = await open(view, "workflows", "/admin/observability/workflows?view=effects&app=mail&many", {
+      api: (route, url) => {
+        calls.push(url);
+        return route.fulfill({
+          json: {
+            view: "effects",
+            page: 2,
+            hasMore: false,
+            items: ["49", "50"].map((key) => ({
+              key,
+              workflow: `Rechnung ${key}`,
+              app: "mail",
+              step: "send",
+              action: "send_invoice",
+              state: { label: "Unklar", status: "warn" },
+              age: "3 min",
+              href: `/admin/observability/workflows?view=effects&app=mail&page=2&run=${key}`,
+            })),
+          },
+        });
+      },
+    });
+    try {
+      const inventory = tab.locator(view.touch ? ".k2-table-phone:visible" : ".k2-table-scroll:visible").first();
+      await inventory.evaluate((element) => {
+        element.scrollIntoView({ block: "end" });
+        element.scrollTop = element.scrollHeight;
+      });
+      await inventory.getByText("Rechnung 49", { exact: true }).first().waitFor({ timeout: 4000 });
+      await inventory.getByText("Rechnung 50", { exact: true }).first().waitFor();
+      await settled(tab);
+      expect(calls.map((url) => url.pathname)).toEqual(["/api/gateway/workflows/queue"]);
+      expect(calls[0]?.searchParams.get("app")).toBe("mail");
+      expect(calls[0]?.searchParams.get("view")).toBe("effects");
+      expect(calls[0]?.searchParams.get("page")).toBe("2");
+      expect(await inventory.getByText("Rechnung 49", { exact: true }).count()).toBe(1);
+      expect(await inventory.locator('a[href*="page=2"][href*="run=50"]').count()).toBeGreaterThan(0);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test(`Postgres at ${view.width}px windows the inventory through the last table and back`, async () => {
+    const { context, tab, errors } = await open(view, "postgres", "/admin/observability/postgres?many");
+    try {
+      const inventory = tab.locator(view.touch ? ".k2-table-phone:visible" : ".k2-table-scroll:visible").first();
+      const rows = inventory.locator(view.touch ? '[data-k2-part="Row"]' : "tbody tr");
+      await inventory.evaluate((element) => element.scrollIntoView({ block: "start" }));
+      await inventory.getByText("messages", { exact: false }).first().waitFor();
+      expect(await rows.count()).toBeLessThan(107);
+      await inventory.evaluate((element) => {
+        element.scrollIntoView({ block: "end" });
+        element.scrollTop = element.scrollHeight;
+      });
+      await inventory.getByText("events_213", { exact: false }).first().waitFor();
+      expect(await rows.count()).toBeLessThan(107);
+      await inventory.evaluate((element) => {
+        element.scrollIntoView({ block: "start" });
+        element.scrollTop = 0;
+      });
+      await inventory.getByText("messages", { exact: false }).first().waitFor();
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+}
+
 const SCREENS = [
   ["alerts", "/admin/observability/settings?webhook=hw_bereitschaft"],
   ["alerts", "/admin/observability/settings?webhook=new"],
@@ -203,7 +599,10 @@ describe("the service pages of Observability on v2", () => {
             const where = `${screen}${worst ? " worst" : ""} @${view.name}`;
             if (problems) findings.push(`${where}: ${problems}`);
             for (const problem of layout.problems) findings.push(`${where}: ${problem}`);
-            // head rule: Metrics keeps its search and "Neues Token" at the end of its status row, with no head
+            if (["metrics", "postgres", "valkey", "nats", "sync"].includes(screen)) {
+              expect(await tab.locator('.k2-fbar-search input[type="search"]').count(), where).toBe(1);
+            }
+            // Metrics has no extra head. Its search belongs to the filter bar and the token action to the status row.
             if (screen === "metrics") {
               const top = await paneStartsAtTop(tab);
               if (top !== true) findings.push(`${where}: ${top}`);
@@ -528,6 +927,44 @@ describe("the service pages of Observability on v2", () => {
     } finally {
       await context.close();
     }
+  }, 60_000);
+
+  test("a created alert opens as itself, and deleting an edited one leaves its form, both without a question", async () => {
+    const questions: string[] = [];
+    const watch = (tab: Page) =>
+      tab.on("dialog", (dialog) => {
+        questions.push(dialog.type());
+        void dialog.accept();
+      });
+    const answer = { id: "hw_status", lastStatus: "ok", lastSentAt: null, lastError: null };
+    const created = await open(desktop, "alerts", "/admin/observability/settings?webhook=new", {
+      api: (route) => route.fulfill({ json: { ...(route.request().postDataJSON() as object), ...answer } }),
+    });
+    try {
+      watch(created.tab);
+      await created.tab.getByRole("textbox", { name: /^Name/ }).fill("Statusseite");
+      await created.tab.getByRole("textbox", { name: /^URL/ }).fill("https://alerts.internal/hooks/status");
+      await created.tab.getByRole("button", { name: "Speichern" }).click();
+      await created.tab.waitForURL("**/admin/observability/settings?webhook=hw_status");
+      expect(created.errors).toEqual([]);
+    } finally {
+      await created.context.close();
+    }
+    const edited = await open(desktop, "alerts", "/admin/observability/settings?webhook=hw_bereitschaft", {
+      api: (route) => route.fulfill({ json: { success: true } }),
+    });
+    try {
+      watch(edited.tab);
+      await edited.tab.getByRole("textbox", { name: /^Name/ }).fill("Bereitschaft Nacht");
+      await edited.tab.locator(".k2-ohead").getByRole("button", { name: "Aktionen", exact: true }).click();
+      await edited.tab.getByRole("menuitem", { name: "Alarm löschen" }).click();
+      await edited.tab.getByRole("alertdialog").getByRole("button", { name: "Alarm löschen" }).click();
+      await edited.tab.waitForURL("**/admin/observability/settings");
+      expect(edited.errors).toEqual([]);
+    } finally {
+      await edited.context.close();
+    }
+    expect(questions).toEqual([]);
   }, 60_000);
 
   test("an empty schedule blocks Save; an unreadable value is replaced only after the box", async () => {

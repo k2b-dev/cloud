@@ -15,4 +15,4 @@ render(
   ),
   root,
 );
-root.dataset.parity = String(before === root.querySelector(".cp-rx")!.textContent);
+root.dataset.parity = String(before === root.querySelector(".cp-rx")?.textContent);

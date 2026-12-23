@@ -18,10 +18,10 @@ const notebook: Notebook = {
   updatedAt: "2026-08-10T10:00:00.000Z",
 };
 
-const switchByLabel = (root: HTMLElement, label: string) =>
+const preferenceByLabel = (root: HTMLElement, label: string) =>
   Array.from(root.querySelectorAll("label"))
-    .find((element) => element.textContent?.trim() === label)
-    ?.querySelector<HTMLInputElement>('input[role="switch"]');
+    .find((element) => element.textContent?.trim().startsWith(label))
+    ?.querySelector<HTMLInputElement>('input[type="checkbox"]');
 
 // The settings dialog mounts outside the app, as Cloud's dialogs do: an element inside an app host of `width`
 // decides. happy-dom reflects inline dimensions in computed styles.
@@ -42,28 +42,36 @@ describe("personal view preferences", () => {
     return;
   }
 
-  test("full width persists and notifies the open reading surface once per click", async () => {
+  test("full width persists and notifies the open reading surface once per save", async () => {
     const dom = createDomTestHarness();
     const { FeaturesSection } = await import("./FeaturesSection");
+    const { createSettings } = await import("@k2b/ui/v2");
+    const settings = createSettings();
     const { readFullWidth } = await import("./NotebookSettingsStore");
     let notified = 0;
     const onPreference = () => notified++;
     window.addEventListener(FULL_WIDTH_PREFERENCE_EVENT, onPreference);
     const dispose = render(
-      () => <FeaturesSection notebook={notebook} isAdmin={false} onNotebookChange={() => undefined} host={appHost(1192)} />,
+      () => (
+        <FeaturesSection settings={settings} notebook={notebook} isAdmin={false} onNotebookChange={() => undefined} host={appHost(1192)} />
+      ),
       dom.root,
     );
     try {
-      const toggle = switchByLabel(dom.root, "Full width");
+      const toggle = preferenceByLabel(dom.root, "Full width");
       expect(toggle).toBeDefined();
       expect(toggle?.checked).toBe(false);
       expect(readFullWidth()).toBe(false);
       toggle?.click();
       expect(toggle?.checked).toBe(true);
+      expect(readFullWidth()).toBe(false);
+      expect(notified).toBe(0);
+      expect(await settings.save()).toBe(true);
       expect(readFullWidth()).toBe(true);
       expect(notified).toBe(1);
       toggle?.click();
       expect(toggle?.checked).toBe(false);
+      expect(await settings.save()).toBe(true);
       expect(readFullWidth()).toBe(false);
       expect(notified).toBe(2);
     } finally {
@@ -83,14 +91,24 @@ describe("personal view preferences", () => {
       const dom = createDomTestHarness();
       dom.window.happyDOM.setWindowSize({ width: 1440, height: 900 });
       const { FeaturesSection } = await import("./FeaturesSection");
+      const { createSettings } = await import("@k2b/ui/v2");
+      const settings = createSettings();
       const dispose = render(
-        () => <FeaturesSection notebook={notebook} isAdmin={false} onNotebookChange={() => undefined} host={appHost(width)} />,
+        () => (
+          <FeaturesSection
+            settings={settings}
+            notebook={notebook}
+            isAdmin={false}
+            onNotebookChange={() => undefined}
+            host={appHost(width)}
+          />
+        ),
         dom.root,
       );
       try {
-        expect(switchByLabel(dom.root, "Full width"), `${width}px host`).toBeDefined();
+        expect(preferenceByLabel(dom.root, "Full width"), `${width}px host`).toBeDefined();
         expect(dom.root.textContent?.includes("Takes effect in a wider window"), `${width}px host`).toBe(!wide);
-        expect(switchByLabel(dom.root, "Tab moves focus instead of indenting")).toBeDefined();
+        expect(preferenceByLabel(dom.root, "Tab moves focus instead of indenting")).toBeDefined();
       } finally {
         dispose();
         dom.cleanup();
@@ -101,26 +119,33 @@ describe("personal view preferences", () => {
   test("saves in this browser and tells an open editor to apply it", async () => {
     const dom = createDomTestHarness();
     const { FeaturesSection } = await import("./FeaturesSection");
+    const { createSettings } = await import("@k2b/ui/v2");
+    const settings = createSettings();
     const { readTabMovesFocus } = await import("./NotebookSettingsStore");
     let notified = 0;
     const onPreference = () => notified++;
     window.addEventListener(TAB_KEY_PREFERENCE_EVENT, onPreference);
     const dispose = render(
-      () => <FeaturesSection notebook={notebook} isAdmin={false} onNotebookChange={() => undefined} host={appHost(1192)} />,
+      () => (
+        <FeaturesSection settings={settings} notebook={notebook} isAdmin={false} onNotebookChange={() => undefined} host={appHost(1192)} />
+      ),
       dom.root,
     );
 
     try {
-      const toggle = switchByLabel(dom.root, "Tab moves focus instead of indenting");
+      const toggle = preferenceByLabel(dom.root, "Tab moves focus instead of indenting");
       expect(toggle?.checked).toBe(false);
       expect(readTabMovesFocus()).toBe(false);
 
       toggle?.click();
       expect(toggle?.checked).toBe(true);
+      expect(readTabMovesFocus()).toBe(false);
+      expect(await settings.save()).toBe(true);
       expect(readTabMovesFocus()).toBe(true);
       expect(notified).toBe(1);
 
       toggle?.click();
+      expect(await settings.save()).toBe(true);
       expect(readTabMovesFocus()).toBe(false);
       expect(notified).toBe(2);
     } finally {

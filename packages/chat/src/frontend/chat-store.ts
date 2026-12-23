@@ -319,7 +319,8 @@ const MAX_CATCHUP_ROWS = 1_000;
 export const createChatStore = (snapshot: ChatStoreSnapshot, dependencies: { api?: ChatStoreApi; connection?: LiveConnection } = {}) => {
   const api = dependencies.api ?? createChatStoreApi();
   const connection = dependencies.connection ?? liveConnection("/api/chat/live");
-  const listeners = new Set<() => void>();
+  type Change = "update" | "sidebar-read";
+  const listeners = new Set<(change: Change) => void>();
   // Rows stay in server order: a contiguous prefix of the sidebar, the whole list when `complete`.
   let collapsed = snapshot.collapsed ?? [];
   // "For you": how many mentions of and replies to the reader are unread, and a revision its page reloads on.
@@ -362,8 +363,8 @@ export const createChatStore = (snapshot: ChatStoreSnapshot, dependencies: { api
   let current: Current | null = null;
   // One sequence for every opened or replaced history, so reopening a chat never repeats an earlier value.
   let historyGeneration = 0;
-  const notify = () => {
-    if (!disposed) for (const listener of listeners) listener();
+  const notify = (change: Change = "update") => {
+    if (!disposed) for (const listener of listeners) listener(change);
   };
   const active = (chat: Current) => !disposed && current === chat && chat.view.status === "live";
   const noAccess = (chat: Current) => {
@@ -905,7 +906,7 @@ export const createChatStore = (snapshot: ChatStoreSnapshot, dependencies: { api
     }
     // Reading may have read mentions too; the row's "@" count comes from the server.
     if (known.mentionsUnread > 0) return refetchRow(known.id);
-    notify();
+    notify(chat?.view.id === id ? "update" : "sidebar-read");
   };
   const applySummary = async (summary: Summary) => {
     // Collection events span both personal list modes; an excluded chat needs no read for each text message.
@@ -1344,7 +1345,7 @@ export const createChatStore = (snapshot: ChatStoreSnapshot, dependencies: { api
     get liveStatus() {
       return liveStatus;
     },
-    subscribe: (listener: () => void) => {
+    subscribe: (listener: (change: Change) => void) => {
       listeners.add(listener);
       return () => {
         listeners.delete(listener);

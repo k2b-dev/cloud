@@ -1,8 +1,11 @@
-import { LocaleProvider, SettingsModal } from "@k2b/ui";
+import { LocaleProvider } from "@k2b/ui";
+import { createSettings, SettingsDialog } from "@k2b/ui/v2";
 import { createSignal } from "solid-js";
 import { createStore } from "solid-js/store";
 import { render } from "solid-js/web";
+import { DEFAULT_MAIL_CONTACT_DIRECTORY } from "../../contact-directory-settings";
 import type { MailAdminFolderView } from "../../service/folders";
+import { openMailboxSettingsDialog } from "./MailboxSettingsDialog";
 import MailFolderSettings from "./MailFolderSettings";
 import { mailSettingsMessages } from "./mail-settings-messages";
 
@@ -15,6 +18,7 @@ export type FolderSettingsHarnessOptions = {
 
 declare global {
   interface Window {
+    openMailboxSettings: (id: string) => void;
     mountFolderSettings: (options: FolderSettingsHarnessOptions) => void;
   }
 }
@@ -29,30 +33,42 @@ window.mountFolderSettings = (options) => {
   render(
     () => (
       <LocaleProvider locale={options.locale}>
-        <SettingsModal title={messages.mailboxSettings} defaultTab="folders">
-          <SettingsModal.Group title={messages.delivery}>
-            <SettingsModal.Tab id="folders" title={messages.folders} icon="ti ti-folders" description={messages.foldersDescription}>
-              <MailFolderSettings
-                mailboxId="Box001"
-                folders={state.folders}
-                reloading={reloading()}
-                onReload={async () => {
-                  setReloading(true);
-                  await new Promise((done) => setTimeout(done, options.reloadMs ?? 0));
-                  setReloading(false);
-                }}
-                onWorkspaceChange={() => {}}
-                onFolderVisibilityChange={(folderId, display) =>
-                  setState("folders", (folder) => folder.id === folderId, "display", display)
-                }
-                onFolderRoleChange={() => {}}
-                folderRolePending={false}
-              />
-            </SettingsModal.Tab>
-          </SettingsModal.Group>
-        </SettingsModal>
+        <SettingsDialog
+          settings={createSettings()}
+          title={messages.mailboxSettings}
+          onClose={() => {}}
+          tabs={[
+            {
+              id: "folders",
+              label: messages.folders,
+              icon: "folders",
+              content: () => (
+                <MailFolderSettings
+                  mailboxId="Box001"
+                  folders={state.folders}
+                  reloading={reloading()}
+                  onReload={async () => {
+                    setReloading(true);
+                    await new Promise((done) => setTimeout(done, options.reloadMs ?? 0));
+                    setReloading(false);
+                  }}
+                  onWorkspaceChange={() => {}}
+                  onFolderVisibilityChange={(folderId, display) =>
+                    setState("folders", (folder) => folder.id === folderId, "display", display)
+                  }
+                  onFolderRoleChange={async () => {}}
+                  folderRolePending={false}
+                />
+              ),
+            },
+          ]}
+        />
       </LocaleProvider>
     ),
     host,
   );
+};
+
+window.openMailboxSettings = (mailboxId) => {
+  void openMailboxSettingsDialog({ mailboxId, currentUserEmail: "mia@example.test", contactDirectory: DEFAULT_MAIL_CONTACT_DIRECTORY });
 };

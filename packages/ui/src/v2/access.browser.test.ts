@@ -95,7 +95,7 @@ test("a head that sorts is pressed, with the mouse and the keyboard; the cell sa
     const first = () => page.locator(".k2-table tbody tr:first-child td:first-child .k2-cell-line").first().textContent();
     expect(await heads()).toEqual([
       { title: "Name", sort: "ascending", button: true, arrow: "arrow-up" },
-      { title: "Zuletzt genutzt", sort: null, button: true, arrow: null },
+      { title: "Zuletzt genutzt", sort: null, button: true, arrow: "arrows-sort" },
       { title: "Status", sort: null, button: false, arrow: null },
     ]);
     expect(await first()).toBe("Laptop Jana");
@@ -109,7 +109,11 @@ test("a head that sorts is pressed, with the mouse and the keyboard; the cell sa
     await used.focus();
     await page.keyboard.press("Enter");
     await settled(page);
-    expect((await heads()).map((head) => head.sort)).toEqual([null, "ascending", null]);
+    expect((await heads()).map(({ sort, arrow }) => [sort, arrow])).toEqual([
+      [null, "arrows-sort"],
+      ["ascending", "arrow-up"],
+      [null, null],
+    ]);
     expect(await first()).toBe("Nachtlauf");
     // the head keeps the focus, with the ring of a link
     expect(await used.evaluate((element) => document.activeElement === element && getComputedStyle(element).outlineStyle)).toBe("solid");

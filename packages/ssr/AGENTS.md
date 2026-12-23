@@ -242,6 +242,19 @@ code SSR-safe, keep `Link` rendering a real `<a href>`, preserve native
 behavior for modifier keys, non-left clicks, downloads, and external targets,
 and keep island state reconciliation explicit through `listenPopState()`.
 
+Keep native link and form decisions in `src/nav-target.ts`. A press, a click,
+and an island listening to server-rendered controls must agree on the target.
+An explicit empty target overrides `<base target>`. A document load in this
+frame can need a leave guard even when it cannot swap. Check a form's action
+against the shell scope before collecting fields, since constructing
+`FormData` can dispatch a `formdata` event.
+
+`src/nav-intent.ts` coordinates pending navigation across island bundles.
+`createNavigation()` in `src/nav-query.ts` tracks the source of the visible
+result while the island's query loads. Back and Forward move history first.
+An interrupted read can restore its own entry only. The next traversal owns
+a different entry even if the addresses are identical.
+
 The page swap is opt-in. Without `installPageSwap()` nothing changes. The host
 declares the contract in server HTML, and nav knows nothing else about it:
 
@@ -251,6 +264,9 @@ declares the contract in server HTML, and nav knows nothing else about it:
 - optional `data-nav-attributes` on the shell, the attributes copied from the
   fetched shell;
 - one `data-nav-root` inside the shell, the column that is replaced;
+- `data-nav-replace` on a link or a plain GET search form to update the
+  current history entry. Form handling is opt-in and respects prevented
+  events, submit overrides and native targets.
 - `data-nav-document` on a link to keep its document navigation. A rejected
   swap response (status, type, scope) has its body cancelled before the
   document load requests the URL again.
@@ -310,9 +326,29 @@ phase, so island and delegated Solid handlers can prevent a swap first.
 
 `protectUnsavedInput()` in `src/nav-unsaved.ts` registers one leave check and
 one `beforeunload` listener for the same `dirty()`. A swap check vetoes, waits
-for `restored`, awaits `confirm`, then repeats Back with `history.go(delta)`
-and every other navigation with `swapPage(url)`. After a confirmation it stays
-released, so a swap that falls back to a document load does not ask twice.
+for `restored`, awaits `confirm`, then repeats Back and Forward with
+`history.go(delta)` and every other navigation with `swapPage(url)`. A Forward
+whose entry is gone, because the question was a history-backed dialog, also
+uses `swapPage(url)`.
+
+All unsaved inputs share one question and one pass, next to the checks in the
+`nav-veto` registry; an input never keeps its own confirmation. `question`
+holds the newest vetoed navigation and every dirty input that holds it. They
+are asked one after the other, each only while it is still dirty, and only when
+all agreed the navigation is repeated, once. `pass` names that navigation and
+the inputs that agreed; only those let it through, also when it falls back to a
+document load. The pass ends when any check vetoes, whatever the registration
+order, when another navigation asks the checks, when history moved within the
+page, or when a newer navigation replaced the swap that carries it
+(`carriedPass()`). A failed swap keeps it for its document load.
+
+Its optional `leaves(url)` adds Back and Forward within the page. The leave
+checks hear those traversals too, marked `inPage`; `onBeforeLeave()` ignores
+them, and `protectUnsavedInput()` asks only when `leaves` returns true. The veto
+runs in the same memoized popstate decision, before any island handler, so a
+declined traversal returns to its entry instead of being undone by a push
+(Forward lost) or a replace (target entry overwritten). It needs an installed
+page swap; without one, `listenPopState()` handlers run unasked.
 
 History has one owner while the swap is installed. The reserved state key
 `"@k2b/ssr/nav"` holds `{ page: string, position: number, scroll?: ScrollSnapshot }`.
@@ -440,8 +476,9 @@ the island across runtime copies. The ordered checks share the global
 the current column, plus element-less checks. Shell islands are not asked.
 Without an owner or outside an island, a check is global; on the server it is
 a no-op. Each check gets its own event with an absolute URL and an optional
-signed traversal delta. First veto wins. Throw means allow plus
-`globalThis.reportError(error)`, even after prevention; promises and return
+signed traversal delta. First veto wins; after the veto of an unsaved input only
+the other unsaved inputs are still heard, for the shared question. Throw means
+allow plus `globalThis.reportError(error)`, even after prevention; promises and return
 values are ignored. Each `allowsLeave` call shares one deferred `restored`
 promise across its events and returns its resolver on veto, otherwise
 `undefined`. `event.restored` never rejects and stays pending if nobody
@@ -449,7 +486,7 @@ vetoes. A click or `swapPage()` veto resolves it immediately; Back/Forward
 resolves only when rollback restores the entry. A failed rollback never
 resolves it.
 Async dialogs veto first, wait for `event.restored`, then open; after
-confirmation they clear dirty state and retry a Back with
+confirmation they clear dirty state and can retry a Back with
 `history.go(event.delta)`, a Forward or click with `swapPage(event.url.href)`:
 a history-backed dialog pushes onto the restored entry and so removes the
 forward entries.

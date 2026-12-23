@@ -122,7 +122,7 @@ else {
     // The same toast now says that it is over; the page did not reload.
     expect(notices()).toHaveLength(1);
     expect(notices()[0]).toContain("Wartung beendet");
-    expect(notices()[0]).toContain("Du kannst jetzt wieder speichern.");
+    expect(notices()[0]).toContain("Speichern ist wieder möglich.");
   });
 
   test("an action is blocked with its reason and never sent again on its own", async () => {
@@ -216,14 +216,14 @@ else {
     );
     state.status = { maintenance: { active: true, until: null, bypass: true } };
     expect(notices()[0]).toContain("Wartungsmodus aktiv");
-    expect(notices()[0]).toContain("Nur du siehst die Cloud.");
+    expect(notices()[0]).toContain("Die Cloud ist nur in diesem Browser sichtbar.");
     expect((await window.fetch("/api/mail/threads")).status).toBe(200);
 
     const end = () => document.querySelector<HTMLButtonElement>("[data-k2b-toast] .k2b-toast__action");
     expect(end()?.textContent).toBe("Wartung beenden");
     end()?.click();
     await Bun.sleep(5);
-    expect(notices()[0]).toContain("Die Wartung läuft noch. Versuch es noch einmal.");
+    expect(notices()[0]).toContain("Die Wartung läuft noch. Bitte erneut versuchen.");
     end()?.click();
     await Bun.sleep(5);
     expect(notices()[0]).toContain("Wartung beendet");
@@ -233,7 +233,7 @@ else {
 
   test("a bypass without the admin role offers no way to end it; the end of maintenance shows", async () => {
     const { state, check } = page({}, { bypass: true });
-    expect(notices()[0]).toContain("Nur du siehst die Cloud.");
+    expect(notices()[0]).toContain("Die Cloud ist nur in diesem Browser sichtbar.");
     expect(document.querySelector("[data-k2b-toast] .k2b-toast__action")).toBeNull();
     state.status = { maintenance: null };
     await check();
@@ -346,6 +346,32 @@ else {
     await Bun.sleep(5);
     expect(notices()).toHaveLength(1);
     expect(notices()[0]).toContain("Wartung beendet");
+  });
+
+  test("a 503 whose body finishes after shell disposal cannot leave a permanent spinner over the next shell", async () => {
+    const late = restarting("unavailable")();
+    const body = later();
+    const reading = Promise.withResolvers<void>();
+    late.clone = () => {
+      reading.resolve();
+      const copy = restarting("unavailable")();
+      copy.json = async () => (await body.send()).json();
+      return copy;
+    };
+    const { state, check } = page({ "POST /api/mail": [() => late, restarting("unavailable")] });
+    const first = window.fetch("/api/mail", { method: "POST" });
+    await reading.promise;
+    dispose?.();
+    dispose = installMaintenanceNotice({ locale: () => "de", appName: () => "Mail", delay: () => 3_600_000 });
+    body.answer(restarting("unavailable")());
+    expect((await first).status).toBe(503);
+    expect(notices()).toEqual([]);
+    await window.fetch("/api/mail", { method: "POST" });
+    expect(notices()).toHaveLength(1);
+    state.status = { maintenance: null, app: { available: true } };
+    await check();
+    expect(notices()).toHaveLength(1);
+    expect(notices()[0]).toContain("Mail ist verfügbar");
   });
 
   test("dispose while it holds answers every waiting read with its 503 and sends nothing again", async () => {

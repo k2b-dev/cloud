@@ -11,7 +11,7 @@ import { registerSsrTestPlugin } from "../../test/ssr-test-plugin";
 const root = mkdtempSync(resolve(tmpdir(), "k2-v2-identity-"));
 registerSsrTestPlugin({ dev: true, rootDir: root });
 process.once("exit", () => rmSync(root, { recursive: true, force: true }));
-const { Avatar, Mark, Spark } = await import("./marks");
+const { Avatar, Mark, RecordMark, Spark } = await import("./marks");
 const { Cells, Tiles } = await import("./layout");
 const { Digest } = await import("./components");
 const { Row } = await import("./content");
@@ -31,9 +31,28 @@ test("a mark is decoration beside its name, names itself with a label, and sends
   expect(picture.slice(0, picture.indexOf(">"))).not.toContain("aria-hidden");
   // the symbol stays under the picture, so a picture that fails leaves it; the picture adds no name
   expect(picture).toContain("ti-photo");
-  expect(picture).toMatch(/<img src="\/thumbs\/eiche.jpg" alt(="")? /);
+  expect(picture).toContain('loading="lazy"');
+  expect(html(RecordMark, { icon: "photo", image: "/thumbs/cover.jpg" })).not.toContain('loading="lazy"');
+  expect(picture).toMatch(/<img [^>]*src="\/thumbs\/eiche.jpg" alt(="")? /);
   expect(picture).toContain('data-image=""');
   expect(picture).toMatch(/class="k2-mk-kind" data-k2-glyph(="")?>JPG</);
+});
+
+test("the server reserves a mark's video frame without its URL and sends only the image when both are given", () => {
+  const clip = { icon: "player-play", video: "/clips/tour.webm", kind: "2:14", label: "Rundgang" };
+  const frame = html(Mark, clip);
+  expect(frame).toContain('aria-label="Rundgang"');
+  expect(frame).toContain("ti-player-play");
+  expect(frame).toContain(">2:14<");
+  expect(frame).toContain("<video");
+  expect(frame).not.toContain(clip.video);
+  const row = html(Row, { lines: ["Rundgang"], mark: { icon: clip.icon, video: clip.video }, href: "/tour" });
+  expect(row).toMatch(/class="k2-mk"[^>]*data-preview[^>]*aria-hidden="true"/);
+  expect(row).not.toContain(clip.video);
+  const poster = html(Mark, { ...clip, image: "/tour.jpg" });
+  expect(poster).toContain('src="/tour.jpg"');
+  expect(poster).not.toContain("<video");
+  expect(poster).not.toContain(clip.video);
 });
 
 test("a stack shows three people and '+n', named once with every name", () => {
@@ -133,6 +152,21 @@ test("an activity sends the person, the sentence as the link of the thing, and w
   expect(activity).toContain('href="/t/auftraege"');
   expect(activity).toContain("09:42 · Werkstatt");
   expect(activity.match(/data-activity/g)?.length).toBe(2);
+});
+
+test("the server describes timeline actions with the actor and time and keeps a plain activity's prefix", () => {
+  const entry = { icon: "code", actor: null, text: "Created the report", time: "09:52", at: "2026-03-02T09:52:00Z", href: "/report" };
+  const timeline = html(Digest, { activity: [entry, { text: "Uploaded", time: "09:12", detail: () => "Report" }], timeline: true });
+  expect(timeline.match(/aria-describedby=/g)).toHaveLength(2);
+  expect(timeline.match(/data-connected=/g)).toHaveLength(1);
+  expect(timeline.match(/Automatic/g)).toHaveLength(1);
+  expect(timeline.indexOf("Automatic")).toBeGreaterThan(timeline.indexOf("Created the report"));
+  expect(timeline).toContain('datetime="2026-03-02T09:52:00Z"');
+  expect(timeline).toContain('aria-expanded="false"');
+  const plain = html(Digest, { activity: [entry] });
+  expect(plain).toContain("Automatic");
+  expect(plain.indexOf("Automatic")).toBeLessThan(plain.indexOf("Created the report"));
+  expect(plain).not.toContain("data-timeline");
 });
 
 test("initials come from the first and the last word of a name, skip suffixes, and never split a character", async () => {

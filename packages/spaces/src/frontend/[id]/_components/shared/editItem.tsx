@@ -1,12 +1,6 @@
 import type { DateContext } from "@k2b/stdlib";
 import { apiClient } from "@/api/client";
-import {
-  type EstimateSuggestionResult,
-  EstimateSuggestionResultSchema,
-  type SpaceColumn,
-  type SpaceItem,
-  type SpaceTag,
-} from "@/contracts";
+import type { SpaceColumn, SpaceItem, SpaceTag } from "@/contracts";
 import { openDialog } from "../../../lib/open-dialog";
 import { readResponseError } from "../../../lib/response";
 import { spaceMessages } from "../../messages";
@@ -21,8 +15,6 @@ type EditItemParams = {
   dateConfig?: DateContext;
   /** The signed-in person, who may remove the person working on the task; see `resolveAssigneeClaim`. */
   currentUserId: string;
-  /** Offers the assistant's estimate in the form; only for tasks of people who may use the assistant. */
-  estimateSuggestion?: boolean;
   /**
    * One generated event of a series, edited on its own: the form saves it as a stored override of that event (the
    * series and the start it replaces), as the calendar's "This occurrence" does; the series stays as it is.
@@ -48,16 +40,6 @@ export const createSpaceItem = async (spaceId: string, data: ItemFormData, failu
   );
   if (!res.ok) throw new Error(await readResponseError(res, failure));
   return res.json();
-};
-
-/** The assistant's estimate for a task; the server checks write access and charges the person's allowance once per task text. */
-export const loadEstimateSuggestion = async (spaceId: string, itemId: string, signal: AbortSignal): Promise<EstimateSuggestionResult> => {
-  const res = await apiClient[":id"].items[":itemId"]["estimate-suggestion"].$post(
-    { param: { id: spaceId, itemId } },
-    { init: { signal } },
-  );
-  if (!res.ok) throw new Error(`Estimate suggestion failed with ${res.status}`);
-  return EstimateSuggestionResultSchema.parse(await res.json());
 };
 
 export const saveItemFormData = async (params: {
@@ -163,9 +145,6 @@ export const openEditItemDialog = async (params: EditItemParams): Promise<ItemFo
         submitLabel={t.saveItem}
         title={t.editItem}
         dateConfig={params.dateConfig}
-        loadEstimateSuggestion={
-          params.estimateSuggestion ? (signal) => loadEstimateSuggestion(params.spaceId, params.item.id, signal) : undefined
-        }
       />
     ))) ?? null
   );

@@ -137,9 +137,9 @@ const move = (id: string, index: number, move: SortableMove) => {
 
 ## Status line and announcements
 
-The shared polite live region says "Impressum lifted. Position 1 of 8 in
+The shared polite live region says "Legal notice lifted. Position 1 of 8 in
 “Open”.", then each place, such as "Position 3 of 7 in “Done”.", then the
-drop or "Cancelled. Impressum stays where it was." in the inherited locale
+drop or "Cancelled. Legal notice stays where it was." in the inherited locale
 (English or German). The same words reach a visible status line through the
 reactive `dragStatus()` of [drag and drop](./drag-and-drop): `lead` names
 what moves, `detail` says where it goes and how to cancel, such as

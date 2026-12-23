@@ -201,6 +201,27 @@ call itself grants no consent. An allowed answer arrives through
 `onContextChange`, after which the panel loads the place again. Missing consent
 does not mean the place is gone. See [Panel consent](/en/docs/platform/panels#consent-belongs-to-the-shell).
 
+## Refer to the open item
+
+The chat's place stays fixed as the person moves between details. When
+they start typing in the panel, Gustav keeps the open references with
+that draft. The panel asks Core for the title of the first reference
+once when the target changes. Typing more text makes no further title
+requests. A line above the conversation lets the person remove the target
+or switch to the newly opened item. Withdrawing sharing
+clears the target. An old draft restored without a target never acquires
+one just because a different page is open.
+
+A signed-in web submission can include `currentView` with the app, its
+open references and an optional place. The server checks consent and
+binds its revision to the turn, including a queued turn. `current_view()`
+returns only those references when their readers are in scope. It checks
+the person's consent again, so a later grant cannot revive a revoked
+binding. The references add no page text or changing IDs to the system
+prompt. A separate `read_cloud_resource` call asks the owning app to
+authorize a read. If the target is missing or ambiguous, ask for
+clarification. A request to draft a reply authorizes no send.
+
 ## Keep one personal chat per place
 
 The first message creates a chat bound to the person and the exact place ref.

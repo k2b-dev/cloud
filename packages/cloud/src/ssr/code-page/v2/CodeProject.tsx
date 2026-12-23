@@ -270,10 +270,13 @@ function Frame(props: {
         <nav class="cp-tabs" aria-label={props.text.v().tabsLabel} ref={tabBar} data-more={more() ? "" : undefined} onScroll={measureMore}>
           {props.tabs.map((tab) => (
             <a href={tab.href} aria-current={props.current === tab.id ? "page" : undefined}>
-              {tab.label}
-              <Show when={tab.count !== undefined}>
-                <span class="cp-c">{tab.count}</span>
-              </Show>
+              <span class="cp-tab-label">
+                {tab.label}
+                <Show when={tab.count !== undefined}>
+                  {" "}
+                  <span class="cp-c">{tab.count}</span>
+                </Show>
+              </span>
               <Show when={tab.dot}>{(tone) => <span class="cp-dot" data-tone={tone()} aria-hidden="true" />}</Show>
             </a>
           ))}

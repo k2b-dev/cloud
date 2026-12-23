@@ -263,7 +263,7 @@ export const budgetsFixture = (input: AiFixtureInput): AiBudgetsData => {
     brake:
       input.state === "brake-unavailable"
         ? null
-        : { used: 12.4, reserved: 0, unknown: 0, stoppedAt: input.state === "worst" ? "2026-10-27T16:00:00.000Z" : null },
+        : { used: 12.4, unknown: 0, stoppedAt: input.state === "worst" ? "2026-10-27T16:00:00.000Z" : null },
     spend:
       input.state === "empty"
         ? { cost: 0, accounts: 0, unknown: 0, days: [] }
@@ -297,8 +297,8 @@ export const createCatalogApi = () => {
     );
   const api: AiFixtureApi = async (request, url, state) => {
     if (url.pathname === "/api/admin/core/ai-quotas/background")
-      return Response.json({ used: 12.4, reserved: 0, unknown: 0, stoppedAt: state === "worst" ? "2026-10-27T16:00:00.000Z" : null });
-    if (url.pathname.startsWith("/api/admin/core/ai-quotas") && request.method === "GET")
+      return Response.json({ used: 12.4, unknown: 0, stoppedAt: state === "worst" ? "2026-10-27T16:00:00.000Z" : null });
+    if (url.pathname === "/api/admin/core/ai-quotas" && request.method === "GET")
       return Response.json({ enabled: true, revision: 5, rules: [] });
     if (!url.pathname.startsWith("/api/admin/core/ai/")) return undefined;
     const path = url.pathname.replace("/api/admin/core/ai", "");

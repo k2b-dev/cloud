@@ -8,73 +8,73 @@ type Article = { number: string; name: string; stock: Record<string, number>; re
 
 // real, dense data: what a warehouse really holds, with places of their own per article
 const articles: Article[] = [
-  { number: "A-1031", name: "Eichenbohle 40 mm", stock: { Nord: 120, Süd: 48, Unterwegs: 12 }, reserved: 30, low: false },
-  { number: "A-1034", name: "Leimholzplatte Buche", stock: { Nord: 36, Süd: 4 }, reserved: 20, low: false },
-  { number: "A-1038", name: "Schrauben 4×40 (500)", stock: { Nord: 8 }, reserved: 6, low: true },
-  { number: "A-1040", name: "Hartwachsöl farblos", stock: { Nord: 64, Süd: 22, Werkstatt: 3 }, reserved: 0, low: false },
-  { number: "A-1042", name: "Möbelgriff Messing", stock: { Nord: 210, Süd: 95, Unterwegs: 40 }, reserved: 60, low: false },
-  { number: "A-1045", name: "Topfscharnier 110°", stock: { Süd: 14 }, reserved: 12, low: true },
-  { number: "A-1047", name: "Schleifpapier K120", stock: { Nord: 300, Werkstatt: 45 }, reserved: 0, low: false },
-  { number: "A-1050", name: "Furnier Nussbaum", stock: { Nord: 18, Süd: 9 }, reserved: 4, low: false },
-  { number: "A-1052", name: "Holzleim D3", stock: { Nord: 2 }, reserved: 2, low: true },
-  { number: "A-1055", name: "Kantenband Eiche", stock: { Nord: 75, Süd: 60 }, reserved: 15, low: false },
-  { number: "A-1058", name: "Dübel 8×40 (1000)", stock: { Nord: 12, Süd: 7, Werkstatt: 1 }, reserved: 0, low: false },
-  { number: "A-1061", name: "Beschlag Schublade", stock: { Süd: 52 }, reserved: 26, low: false },
-  { number: "A-1063", name: "Lasur Teak", stock: { Nord: 5, Süd: 1 }, reserved: 5, low: true },
-  { number: "A-1066", name: "Tischlerplatte 19 mm", stock: { Nord: 22, Süd: 16, Unterwegs: 8 }, reserved: 10, low: false },
+  { number: "A-1031", name: "Oak plank 40 mm", stock: { North: 120, South: 48, "In transit": 12 }, reserved: 30, low: false },
+  { number: "A-1034", name: "Beech laminated board", stock: { North: 36, South: 4 }, reserved: 20, low: false },
+  { number: "A-1038", name: "Screws 4×40 (500)", stock: { North: 8 }, reserved: 6, low: true },
+  { number: "A-1040", name: "Hardwax oil, clear", stock: { North: 64, South: 22, Workshop: 3 }, reserved: 0, low: false },
+  { number: "A-1042", name: "Furniture handle, brass", stock: { North: 210, South: 95, "In transit": 40 }, reserved: 60, low: false },
+  { number: "A-1045", name: "Concealed hinge 110°", stock: { South: 14 }, reserved: 12, low: true },
+  { number: "A-1047", name: "Sandpaper P120", stock: { North: 300, Workshop: 45 }, reserved: 0, low: false },
+  { number: "A-1050", name: "Walnut veneer", stock: { North: 18, South: 9 }, reserved: 4, low: false },
+  { number: "A-1052", name: "Wood glue D3", stock: { North: 2 }, reserved: 2, low: true },
+  { number: "A-1055", name: "Oak edging tape", stock: { North: 75, South: 60 }, reserved: 15, low: false },
+  { number: "A-1058", name: "Dowels 8×40 (1000)", stock: { North: 12, South: 7, Workshop: 1 }, reserved: 0, low: false },
+  { number: "A-1061", name: "Drawer runner", stock: { South: 52 }, reserved: 26, low: false },
+  { number: "A-1063", name: "Teak stain", stock: { North: 5, South: 1 }, reserved: 5, low: true },
+  { number: "A-1066", name: "Blockboard 19 mm", stock: { North: 22, South: 16, "In transit": 8 }, reserved: 10, low: false },
 ];
 
 const total = (article: Article) => Object.values(article.stock).reduce((sum, count) => sum + count, 0);
-const pieces = (count: number) => `${count.toLocaleString("de-DE")} Stück`;
+const pieces = (count: number) => `${count.toLocaleString("en-GB")} pcs`;
 
 type Props = { open?: string };
 
 export default function ArticleStock(props: Props) {
-  // the open row; an app keeps it in the address (`?artikel=A-1042`)
+  // the open row; an app keeps it in the address (`?item=A-1042`)
   const [open, setOpen] = createSignal(props.open === undefined ? "A-1042" : props.open || undefined);
   return (
-    <Workspace head={<Bar start={<Text type="body">Artikel</Text>} />}>
+    <Workspace head={<Bar start={<Text type="body">Items</Text>} />}>
       <Pane
-        label="Artikel"
+        label="Items"
         status={
           <StatusRow
-            lead={`${articles.length} Artikel`}
-            facts={[{ value: articles.filter((article) => article.low).length, after: "nachzubestellen" }]}
+            lead={`${articles.length} items`}
+            facts={[{ value: articles.filter((article) => article.low).length, after: "to reorder" }]}
           />
         }
       >
         <Table
-          label="Artikel"
+          label="Items"
           rows={articles}
           rowKey={(row) => row.number}
           // a long article list is virtual; the open row's place is measured as it stands
-          virtual={{ restoreKey: "artikel" }}
+          virtual={{ restoreKey: "items" }}
           expand={{
             open: open(),
             onOpenChange: setOpen,
             content: (row) => (
               <>
                 <Facts
-                  items={Object.entries(row.stock).map(([place, count]) => ({ label: `Lager ${place}`, value: pieces(count) }))}
-                  total={{ label: "Gesamt", value: pieces(total(row)) }}
+                  items={Object.entries(row.stock).map(([place, count]) => ({ label: `Warehouse ${place}`, value: pieces(count) }))}
+                  total={{ label: "Total", value: pieces(total(row)) }}
                 />
                 <Button variant="text" icon="arrows-exchange">
-                  Umbuchen
+                  Transfer
                 </Button>
               </>
             ),
           }}
           phone={(row) => ({ lines: [row.name, `${row.number} · ${pieces(total(row))}`] })}
           columns={[
-            { title: "Artikel", width: { min: 180, default: 260 }, cell: (row) => row.name },
-            { title: "Nummer", width: { min: 100, default: 120 }, cell: (row) => row.number, drop: true },
-            { title: "Bestand", width: { min: 100, default: 120 }, align: "end", cell: (row) => pieces(total(row)) },
-            { title: "Reserviert", width: { min: 100, default: 120 }, align: "end", cell: (row) => pieces(row.reserved), drop: true },
+            { title: "Items", width: { min: 180, default: 260 }, cell: (row) => row.name },
+            { title: "Number", width: { min: 100, default: 120 }, cell: (row) => row.number, drop: true },
+            { title: "Stock", width: { min: 100, default: 120 }, align: "end", cell: (row) => pieces(total(row)) },
+            { title: "Reserved", width: { min: 100, default: 120 }, align: "end", cell: (row) => pieces(row.reserved), drop: true },
             {
               title: "Status",
               cell: (row) => (
                 <Chip status={row.low ? "warn" : "neutral"} quiet>
-                  {row.low ? "Nachbestellen" : "Auf Lager"}
+                  {row.low ? "Reorder" : "In stock"}
                 </Chip>
               ),
             },

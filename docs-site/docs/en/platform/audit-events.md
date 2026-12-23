@@ -140,6 +140,13 @@ events in the whole range). `audit.selfServiceActions` is the frozen list of the
 actions it returns. An app that shows these events in its own words checks in a
 test that it has words for every action in that list.
 
+Core uses the same event rows in the security preview and the sign-in
+history under **My account → Activity**. Each row keeps the original
+timestamp alongside the localized time. A denied or failed attempt shows
+its outcome once. The delivery history keeps the reason for a failure
+visible with its source and links the title to the destination when one
+is available.
+
 ## Accounts notification batches
 
 The batch mutation methods on `notificationBatches` require an `actor` with

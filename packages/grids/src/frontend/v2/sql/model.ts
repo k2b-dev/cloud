@@ -46,9 +46,6 @@ export const listOf = <T>(items: T[]): SqlList<T> => ({ items, total: items.leng
 export const firstText = (tables: readonly SqlTableInfo[], saved: SavedSql | undefined, runs: readonly SqlRun[]): string =>
   saved?.sql ?? runs[0]?.sql ?? (tables[0] ? `SELECT * FROM ${tables[0].name} LIMIT 100` : "SELECT 1");
 
-/** Rows the result table draws; the rest stay loaded for the CSV (mockup: "6.204 weitere geladene Zeilen"). */
-export const ROWS_SHOWN = 1_000;
-
 /**
  * A value as the CSV writes it: text quoted when it needs to be, JSON for anything else that is not a number. A text a
  * spreadsheet would read as a formula gets a `'` first, by the rule of Grids' other CSV exports; a number stays as it

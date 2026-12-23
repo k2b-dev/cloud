@@ -12,7 +12,6 @@ import {
   NoticeCard,
   NoticeRow,
   PanelDialog,
-  ProgressPath,
   panelDialogOptions,
   prompts,
   SplitButton,
@@ -391,7 +390,7 @@ const ToastDemo = () => {
     <DemoCard
       id="toast"
       chip={{ kind: "component", name: "toast", from: "@k2b/ui" }}
-      description="A stack: the newest toast in front, up to two older edges behind it. It fans out under the pointer or with focus (Alt+T), and every timer waits meanwhile. Icon tile, title and message, one action beside them or two below, a link, and loading that turns into its result in place."
+      description="Up to three messages stay visible when space allows. Hover or focus (Alt+T) to pause their timers. Short confirmations show just an icon and text. Try an action, a link or progress that turns into a result in place."
       code={`toast.success("Contact created");
 toast("1.2 GB of 50 GB free.", { title: "Storage almost full", variant: "warning" });
 toast.error("The server is not reachable.", { title: "Draft not saved" });
@@ -525,7 +524,7 @@ const SuccessCheckDemo = () => {
     dialogCore.open<void>(
       (close) => (
         <PanelDialog tone="success" celebrate>
-          <PanelDialog.Header title="Customer K-1042 created" subtitle="Mueller Antik GmbH" close={() => close()} />
+          <PanelDialog.Header title="Customer K-1042 created" subtitle="Atlas Studio GmbH" close={() => close()} />
           <PanelDialog.Body>The customer can now receive offers and invoices.</PanelDialog.Body>
           <PanelDialog.Footer>
             <Button onClick={() => close()}>Done</Button>
@@ -688,57 +687,57 @@ const TooltipDemo = () => (
 
 const pathStages = [
   { label: "Received", icon: "ti ti-flag" },
-  { label: "Brought to returns", icon: "ti ti-truck" },
-  { label: "Booked in", icon: "ti ti-package-import" },
-  { label: "Owner told", icon: "ti ti-mail" },
-  { label: "Back or gone", icon: "ti ti-circle-check" },
+  { label: "Assigned to IT", icon: "ti ti-truck" },
+  { label: "Configured", icon: "ti ti-package-import" },
+  { label: "Team notified", icon: "ti ti-mail" },
+  { label: "Installed", icon: "ti ti-circle-check" },
 ];
 
-const returnItems = [
+const devices = [
   {
     number: "B7A01",
-    title: "Cherry chest of drawers",
+    title: "Studio workstation",
     days: ["Nov 7", "Nov 9", "Nov 9", "Nov 10"],
-    next: "Dispose · owner agreed on Nov 11.",
-    detail: "You can dispose of the item or pass it on.",
-    place: "R4 › Bin 7",
+    next: "Install the workstation.",
+    detail: "The design team is ready for setup.",
+    place: "Lab 4",
   },
   {
     number: "B7A02",
-    title: "Pewter jug with lid",
+    title: "Conference camera",
     days: ["Nov 7", "Nov 9", "Nov 9"],
-    next: "Tell the owner.",
-    detail: "The item is booked in. Send the owner a note so they can collect it.",
-    place: "R4 › Bin 7",
+    next: "Notify the team.",
+    detail: "The camera is configured. Arrange a time for installation.",
+    place: "Lab 4",
   },
   {
     number: "B7A05",
-    title: "Delft wall plate",
+    title: "Network printer",
     days: ["Nov 12"],
-    next: "Bring it to returns.",
-    detail: "The item still waits at the intake shelf.",
-    place: "Intake shelf",
+    next: "Assign to IT.",
+    detail: "The printer is ready for configuration.",
+    place: "Service desk",
   },
 ];
 
 const placeFacts: Record<string, { detail: string; items: { term: string; description: string }[] }> = {
-  "R4 › Bin 7": {
-    detail: "Return stack 1 of Lea Lorem",
+  "Lab 4": {
+    detail: "Device setup for the design team",
     items: [
-      { term: "From Lea Lorem", description: "22 items, the first since Nov 9" },
-      { term: "At this place", description: "22 items from 1 person" },
+      { term: "Design team", description: "22 devices since Nov 9" },
+      { term: "At this location", description: "22 devices for one team" },
     ],
   },
-  "Intake shelf": {
-    detail: "Not in returns yet",
+  "Service desk": {
+    detail: "Awaiting assignment",
     items: [
-      { term: "From Paul Probe", description: "1 item since Nov 12" },
-      { term: "At this place", description: "4 items from 3 people" },
+      { term: "Operations", description: "1 device since Nov 12" },
+      { term: "At this location", description: "4 devices for 3 teams" },
     ],
   },
 };
 
-/** The small path in a row: one icon per stage and a bar for how far the item got. App-owned; the card shows it large. */
+/** The app supplies the small progress glyph. The hover card lists the dates behind it. */
 const PathGlyph = (props: { done: number }) => (
   <span class="ui-hover-card-demo__glyph" aria-hidden="true">
     <span>
@@ -756,34 +755,34 @@ const HoverCardDemo = () => {
       chip={[
         { kind: "component", name: "HoverCard", from: "@k2b/ui" },
         { kind: "component", name: "HoverCard.Trigger", from: "@k2b/ui" },
-        { kind: "component", name: "ProgressPath", from: "@k2b/ui" },
+        { kind: "component", name: "DescriptionList", from: "@k2b/ui" },
       ]}
-      description="Rest the mouse on a small path or a place, or move the keyboard focus there. The path opens large with a word and a day per stage; the place lists what lies there. A tap on a path opens it on a phone as a sheet; a click on a place filters."
+      description="Hover over the progress indicator or focus it to see the date of each stage. On a phone, tap it to open the dates in a sheet. A place lists the equipment there and filters the list on click."
       code={`<HoverCard.Trigger
   aria-label="Path of B7A02"
-  title="B7A02 Pewter jug with lid"
+  title="B7A02 Conference camera"
   width="34rem"
-  content={<ProgressPath label="Path" steps={steps} />}
+  content={<DescriptionList layout="compact" size="sm" items={dates} />}
 >
   <PathGlyph done={3} />
 </HoverCard.Trigger>
 
 <HoverCard
-  title="R4 › Bin 7"
-  detail="Return stack 1 of Lea Lorem"
+  title="Lab 4"
+  detail="Device setup for the design team"
   content={<DescriptionList layout="compact" size="sm" items={facts} />}
   hint="A click filters by this place."
 >
-  <Button size="xs" variant="secondary" onClick={() => filterBy("R4 › Bin 7")}>R4 › Bin 7</Button>
+  <Button size="xs" variant="secondary" onClick={() => filterBy("Lab 4")}>Lab 4</Button>
 </HoverCard>`}
     >
-      <div class="ui-hover-card-demo" role="table" aria-label="Returns">
+      <div class="ui-hover-card-demo" role="table" aria-label="Device setup">
         <div role="row" class="ui-hover-card-demo__head">
           <span role="columnheader">Item</span>
           <span role="columnheader">Path</span>
           <span role="columnheader">Place</span>
         </div>
-        <For each={returnItems}>
+        <For each={devices}>
           {(item) => {
             const facts = placeFacts[item.place]!;
             return (
@@ -798,13 +797,12 @@ const HoverCardDemo = () => {
                     width="34rem"
                     content={
                       <>
-                        <ProgressPath
-                          label={`Path of ${item.number}`}
-                          steps={pathStages.map((stage, index) => ({
-                            label: stage.label,
-                            icon: stage.icon,
-                            done: index < item.days.length,
-                            detail: item.days[index] ?? "not yet",
+                        <DescriptionList
+                          layout="compact"
+                          size="sm"
+                          items={pathStages.map((stage, index) => ({
+                            term: stage.label,
+                            description: item.days[index] ?? "Not yet",
                           }))}
                         />
                         <p class="ui-hover-card-demo__next">

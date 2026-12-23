@@ -103,6 +103,8 @@ export type AiModelProfile = {
   /** Tool-using model rounds per chat turn. Missing or <= 0 is unlimited. */
   maxToolRounds?: number;
   pricing?: import("../shared/ai-costs").AiModelPricing;
+  /** The accounting unit of the catalog prices, independent of any gateway charge. */
+  priceUnit?: string;
 };
 
 export type AiUserContentPart = ContentPart;
@@ -391,6 +393,11 @@ export type AiStoredMessage = {
     modelResolved?: AiResolvedModelRef;
     modelReplacement?: { kind: "model_replaced"; previousLabel: string; nextLabel: string };
     compactedCount?: number;
+    /** Original user rows behind an intra-task summary. File bodies and turn-only model input stay out of metadata. */
+    retainedSeqs?: number[];
+    /** Session-local tool result handle. Provider call IDs can repeat in subsequent turns. */
+    resultRef?: string;
+    resultHidden?: boolean;
     todoPlan?: import("./todo-contracts").AiTodoPlan;
     steerId?: string;
     agentMessage?: {
@@ -740,6 +747,8 @@ type RetiredRoutineContext = {
 };
 
 export type AiChatTurnRunConfig = {
+  /** The panel may bind a detail to this submission. Never rebind it from the next page. */
+  currentView?: import("./current-view").AiBoundView;
   wakeup?: import("./wakeup-contracts").AiWakeupOccurrence;
   /** Platform-authorized subject, separate from an automation's actor identity. */
   accessSubject?: AccessSubject;
@@ -751,11 +760,11 @@ export type AiChatTurnRunConfig = {
   sourceRestricted?: true;
   /** Account-scoped send receipt on the existing queue, independent of personal authorship. */
   send?: { id: string; accountId: string; keyHash: string; requestHash: string };
-  /** Server-owned provider admission, installed with the host's cost reservation.
+  /** Server-owned technical limits and, for automation, the applicable spending accounts.
    * All attributed model attempts share it, including tool/vision requests. */
   inferenceBudget?: {
     modelProfileId?: string;
-    pricing?: import("../shared/ai-costs").AiModelPricing;
+    automation?: import("./automation-budget").AiAutomationBudget;
     contextWindow?: number;
     maxOutputTokens?: number;
     /** All calls of the turn together; unknown output counts as the per-call ceiling. */
@@ -1085,6 +1094,8 @@ export type AiConversationService = {
     conversationId: string;
     turnId?: string;
     checkpointSeq: number;
+    leaseOwner?: string;
+    retainedSeqs?: number[];
     summary: Message;
     modelId?: string | null;
   }): Promise<void>;

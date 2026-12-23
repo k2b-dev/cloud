@@ -12,6 +12,7 @@ import { storeReadableBlob } from "./message-blobs";
 import { openMessageSource, previewMessageSource } from "./message-inspector";
 import { createAttachmentStream, openAttachment } from "./messages";
 import {
+  adminOverview,
   assessMessage,
   countReportsPerDay,
   createPolicy,
@@ -19,6 +20,8 @@ import {
   deletePolicy,
   deleteProtectedIdentity,
   listPolicies,
+  listProtectedIdentities,
+  listReports,
   reportMessage,
   resolveReport,
   updateSettings,
@@ -155,6 +158,19 @@ suite("Mail security operations", () => {
     expect(protectedIdentity.ok && protectedIdentity.data.allowedDomains).toEqual(["billing.example", "support.billing.example"]);
     if (protectedIdentity.ok) identityIds.push(protectedIdentity.data.id);
 
+    expect(await listPolicies(adminContext, { q: `BLOCKED-${suffix}`, limit: 1 })).toMatchObject({
+      ok: true,
+      data: [{ id: created.data.id }],
+    });
+    expect(await listPolicies(adminContext, { q: `blocked-${suffix}`, limit: 1, offset: 1 })).toMatchObject({ ok: true, data: [] });
+    expect(await listProtectedIdentities(adminContext, { q: `billing ${suffix}`, limit: 1 })).toMatchObject({
+      ok: true,
+      data: [{ name: `Security Billing ${suffix}` }],
+    });
+    expect(await listProtectedIdentities(adminContext, { q: `billing ${suffix}`, limit: 1, offset: 1 })).toMatchObject({
+      ok: true,
+      data: [],
+    });
     const auditRows = await sql<{ action: string }[]>`
       SELECT action FROM audit.events
       WHERE actor_user_id = ${adminContext.accessSubject.type === "user" ? adminContext.accessSubject.userId : null}::uuid
@@ -240,6 +256,57 @@ suite("Mail security operations", () => {
     expect(reopened.ok && reopened.data.reportCount).toBe(1);
     expect(await countEvents()).toBe(before);
   });
+
+  test("the administrator can search and open a report beyond the newest hundred with one read per batch", async () => {
+    const mailbox = await createMailbox(adminContext, { name: `Mail security paging ${suffix}` });
+    if (!mailbox.ok) throw new Error(mailbox.error.message);
+    const mailboxId = mailbox.data.id;
+    mailboxIds.push(mailboxId);
+    const q = `north-${suffix}`;
+    const shortIds = Array.from({ length: 105 }, () => newShortId());
+    const [oldest] = await sql<{ id: string }[]>`
+      WITH messages AS (
+        INSERT INTO mail.message_contents (short_id, mailbox_id, message_id, subject, normalized_subject, internal_date, size_bytes, content_hash, hydration_status)
+        SELECT short_id, ${mailboxId}::uuid, '<' || n || '@example.test>', 'Test', 'test',
+               '2026-01-01'::timestamptz + n * interval '1 minute', 64, repeat(md5(n::text),2), 'complete'
+        FROM unnest(${toPgTextArray(shortIds)}::text[]) WITH ORDINALITY AS fixture(short_id,n) RETURNING id, short_id, internal_date
+      ), reports AS (
+        INSERT INTO mail.security_reports (mailbox_id, message_id, sender_address, assessment, created_at, updated_at)
+        SELECT ${mailboxId}::uuid, id, short_id || '@' || ${q} || '.example',
+               jsonb_build_object('risk','warning','verdict','suspicious','linksDisabled',false,'evaluatedAt','2026-01-01T00:00:00Z',
+                 'findings',jsonb_build_array(jsonb_build_object('code','test','title','Test','explanation',short_id || ' 100%_' || ${suffix}))),
+               '2026-01-01'::timestamptz, internal_date
+        FROM messages RETURNING id,updated_at
+      ) SELECT id FROM reports ORDER BY updated_at LIMIT 1`;
+    if (!oldest) throw new Error("Missing first report");
+    const selection = { view: "reports", q, open: oldest.id } as const;
+    expect(await adminOverview(userContext, selection)).toMatchObject({ ok: false, error: { code: "FORBIDDEN" } });
+    expect(await listReports(userContext, { q, limit: 51, offset: 100 })).toMatchObject({ ok: false, error: { code: "FORBIDDEN" } });
+    const overview = await adminOverview(adminContext, selection);
+    if (!overview.ok) throw new Error(overview.error.message);
+    expect(overview.data.position).toBe(104);
+    expect(overview.data.open).toBeGreaterThanOrEqual(105);
+    expect(overview.data.reports).toBeGreaterThanOrEqual(105);
+    const meter = await meterSql();
+    try {
+      const statements = await meter.during(async () => {
+        const last = await listReports(adminContext, { q: q.toUpperCase(), limit: 51, offset: 100 });
+        if (!last.ok) throw new Error(last.error.message);
+        expect(last.data).toHaveLength(5);
+        expect(last.data.at(-1)?.id).toBe(oldest.id);
+      });
+      // The meter keeps 120 characters. Identify the report read by its projection before the FROM clause.
+      expect(statements.filter((statement) => statement.includes("sender_address, sender_domain, status, report_count"))).toHaveLength(1);
+      expect(statements).toHaveLength(2);
+    } finally {
+      await meter.close();
+    }
+    expect(await listReports(adminContext, { q: `${shortIds[0]} 100%_${suffix}`, limit: 51 })).toMatchObject({
+      ok: true,
+      data: [{ id: oldest.id }],
+    });
+    expect(await listReports(adminContext, { q: `${shortIds[0]}%_${suffix}`, limit: 51 })).toMatchObject({ ok: true, data: [] });
+  }, 15_000);
 
   test("reports per day: one bounded statement, days in the request's time zone, empty days zero", async () => {
     const mailbox = await createMailbox(adminContext, { name: `Mail security days ${suffix}` });

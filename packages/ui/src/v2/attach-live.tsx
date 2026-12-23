@@ -3,10 +3,13 @@ import { render } from "solid-js/web";
 import { useUiMessages } from "../intl/messages";
 import { useDialog, useDrawer } from "./behavior/overlays";
 import { type GripOptions, useGrip } from "./behavior/resize";
-import { custom } from "./marks";
+import { measureColumnGrip } from "./behavior/table-grip";
+import { custom, Icon } from "./marks";
 import { ConfirmDialog, type ConfirmOptions, usePhone } from "./overlays";
 import { resolveRailWords } from "./rail-messages";
 import { pairable, seamPane } from "./seam-pane";
+import { attachedPair } from "./table-attach";
+import { pairOptions } from "./table-columns";
 import { type ToastOptions, Toasts } from "./toast";
 import { writeWidthCookie } from "./width-cookie";
 
@@ -59,6 +62,41 @@ const Parts = (props: {
     setSide({ pane, trigger });
     setSideOpen(true);
   });
+  let sideFocus: Element | null = null;
+  const closeForResize = () => {
+    if (!sideOpen()) return;
+    sideFocus = document.activeElement;
+    setSideOpen(false);
+  };
+  // The split can grow without resizing the workspace. Its button disappears then. A hidden column has no scroll
+  // range, so keep its last visible position across moves, even when crossing from a sheet to a drawer.
+  createRenderEffect(() => {
+    const current = side();
+    if (!current) return;
+    const { pane, trigger } = current;
+    const scroll = pane.querySelector<HTMLElement>(":scope > .k2-scroll");
+    let top = 0;
+    const remember = () => {
+      // WebKit can already scroll the outgoing sheet when the split has gained room for the pane.
+      if (scroll?.clientHeight && (!sideOpen() || !pane.clientHeight)) top = scroll.scrollTop;
+    };
+    const leave = (event: FocusEvent) => {
+      if (!event.relatedTarget && !pane.getClientRects().length) trigger.focus({ preventScroll: true });
+    };
+    const sizes = new ResizeObserver(() => {
+      if (!trigger.getClientRects().length) closeForResize();
+      if (top && scroll?.clientHeight && !scroll.scrollTop) scroll.scrollTop = top;
+    });
+    sizes.observe(trigger);
+    if (scroll) sizes.observe(scroll);
+    scroll?.addEventListener("scroll", remember);
+    pane.addEventListener("focusout", leave);
+    onCleanup(() => {
+      sizes.disconnect();
+      scroll?.removeEventListener("scroll", remember);
+      pane.removeEventListener("focusout", leave);
+    });
+  });
 
   // The drawer holds the sidebar's one stable box while it is open (the column is hidden then) and gives it back when it
   // closes: what Solid renders in it keeps rendering there, islands in it stay alive, and its scroll position and open
@@ -76,7 +114,7 @@ const Parts = (props: {
           refocus = (panel?.contains(document.activeElement) ?? false) || document.activeElement === toggle;
           setOpen(false);
         }
-        setSideOpen(false);
+        closeForResize();
         setSheet(next);
       },
       { defer: true },
@@ -113,11 +151,7 @@ const Parts = (props: {
   // When the window grows while the drawer is open, the sidebar is a column again and the drawer closes. Its button is
   // gone then, so a focus inside the drawer goes to the column's current entry once the entries are back there. Where a
   // host's bar takes the navigation instead (a hosted workspace under 64rem), it goes to the host's button for it.
-  // The same holds for a context column's drawer: where its split no longer stacks it, its button is gone, and the
-  // column stands beside again.
   const sizes = new ResizeObserver(() => {
-    const trigger = side()?.trigger;
-    if (sideOpen() && trigger && trigger.getClientRects().length === 0) setSideOpen(false);
     if (!open() || !toggle || toggle.getClientRects().length > 0) return;
     refocus = (panel?.contains(document.activeElement) ?? false) || document.activeElement === toggle;
     setOpen(false);
@@ -156,8 +190,8 @@ const Parts = (props: {
     );
   };
 
-  // The drawer holds the column's scroller while it is open and gives it back when it closes, as it does the sidebar's
-  // body: what Solid renders in it keeps rendering there. A pane of its own around it keeps the column's look.
+  // Move the whole content, including Solid's markers between the head, status and scroller. The split keeps its
+  // pane and gets the live nodes back in their current order, including anything that changed while open.
   const Side = (props: { pane: HTMLElement; trigger: HTMLElement; sheet?: boolean }) => {
     const overlay = props.sheet
       ? useDialog(() => ({ open: sideOpen(), onOpenChange: setSideOpen, presentation: "sheet" }))
@@ -165,12 +199,13 @@ const Parts = (props: {
     onCleanup(overlay.bindTrigger(props.trigger));
     const pane = props.pane;
     const hold = (column: HTMLElement) => {
-      const scroll = pane.querySelector<HTMLElement>(":scope > .k2-scroll");
-      if (!scroll) return;
-      const next = scroll.nextSibling;
-      column.append(scroll);
+      column.append(...pane.childNodes);
       onCleanup(() => {
-        if (pane.isConnected) pane.insertBefore(scroll, next?.parentNode === pane ? next : null);
+        const held = sideFocus;
+        sideFocus = null;
+        if (!pane.isConnected) return;
+        pane.append(...column.childNodes);
+        if (held instanceof HTMLElement && pane.contains(held)) requestAnimationFrame(() => held.focus({ preventScroll: true }));
       });
     };
     return (
@@ -185,6 +220,9 @@ const Parts = (props: {
         <Show when={props.sheet}>
           <div class="k2-dialog-grip" aria-hidden="true" />
         </Show>
+        <overlay.Close class="k2-btn" data-variant="ghost" data-icon-only="" data-k2-side-close="" aria-label={t().close} title={t().close}>
+          <Icon name="x" />
+        </overlay.Close>
         <section ref={hold} class="k2-pane" data-side="" />
       </overlay.Popup>
     );
@@ -297,26 +335,22 @@ const pairPlace = (left: HTMLElement, right: HTMLElement, observe: () => Element
 };
 
 const placeOf = (grip: HTMLElement): GripPlace | undefined => {
-  // a table's column grip, at the start of a column head: it moves the column before it, whose <col> holds its width
+  // The same edge as ColumnGrip. A basic table keeps ephemeral widths in its <col> elements.
   if (grip.classList.contains("k2-cgrip")) {
     const cell = grip.parentElement;
-    const head = cell?.previousElementSibling;
+    const start = grip.hasAttribute("data-start");
+    const head = start ? cell : cell?.previousElementSibling;
     const index = head && cell?.parentElement ? [...cell.parentElement.children].indexOf(head) : -1;
     const col = grip.closest("table")?.querySelector(":scope > colgroup")?.children[index];
     const scroller = grip.closest(".k2-table-scroll");
     if (!(col instanceof HTMLElement) || !head || !scroller) return undefined;
     return {
       value: () => pixels(col.style.width),
-      retained: col,
       write: (px) => {
         col.style.width = `${px}px`;
       },
-      direction: 1,
-      // at most the table's visible width; the table scrolls sideways when its columns need more
-      measure: () => {
-        const now = head.getBoundingClientRect().width;
-        return now ? { now, max: scroller.clientWidth } : undefined;
-      },
+      direction: start ? -1 : 1,
+      measure: () => measureColumnGrip(head, scroller),
       observe: () => [scroller, ...(cell?.parentElement?.children ?? [])],
     };
   }
@@ -378,87 +412,10 @@ const placeOf = (grip: HTMLElement): GripPlace | undefined => {
 
 /** A grip of the server's markup with the behaviour of an island's (`useGrip`): its values follow on the element. */
 const bindGrip = (grip: HTMLElement): GripHandle | undefined => {
-  const place = placeOf(grip);
-  if (!place) return undefined;
+  const source = grip.hasAttribute("data-pair") ? attachedPair(grip) : placeOf(grip);
+  if (!source) return undefined;
   return createRoot((dispose) => {
-    const [value, setValue] = createSignal(place.value());
-    const workspace = place.collapses;
-    const words = resolveRailWords();
-    // whether the sidebar is shut now, following every change (the seam, Mod+Alt+S)
-    const [shut, setShut] = createSignal(workspace?.hasAttribute("data-collapsed") ?? false);
-    if (workspace) {
-      const follow = new MutationObserver(() => setShut(workspace.hasAttribute("data-collapsed")));
-      follow.observe(workspace, { attributes: true, attributeFilter: ["data-collapsed"] });
-      onCleanup(() => follow.disconnect());
-    }
-    const named = grip.getAttribute("aria-label") ?? "";
-    const handle = useGrip({
-      label: () => (workspace ? (shut() ? words.sidebarSeamCollapsed : words.sidebarSeam) : named),
-      // the width as it stands at each use: the grip beside it may have moved the same pane (a pair, #5387)
-      value: () => {
-        value();
-        return place.value();
-      },
-      onChange: (px) => {
-        const retained = place.retained;
-        const key = retained?.dataset.k2WidthKey;
-        const max = Number(retained?.dataset.k2WidthMax);
-        const next = key && Number.isFinite(max) ? Math.max(pixels(grip.getAttribute("aria-valuemin")), Math.min(max, px)) : px;
-        const got = place.write(next) ?? next;
-        setValue(got);
-        if (key) writeWidthCookie(key, Number(retained?.dataset.k2WidthIndex), got);
-      },
-      // where the width is kept: back to the default, and the kept width is forgotten; elsewhere Enter puts the default
-      // back within the room there is
-      onReset: place.reset
-        ? () => {
-            const px = place.reset?.() ?? 0;
-            setValue(px);
-            const key = place.retained?.dataset.k2WidthKey;
-            if (key) writeWidthCookie(key, Number(place.retained?.dataset.k2WidthIndex), null);
-          }
-        : place.retained?.dataset.k2WidthKey
-          ? () => {
-              const px = pixels(grip.dataset.reset);
-              setValue(px);
-              place.write(px);
-              const key = place.retained?.dataset.k2WidthKey;
-              if (key) writeWidthCookie(key, Number(place.retained?.dataset.k2WidthIndex), null);
-            }
-          : undefined,
-      // a seam that narrows its column to a rail says the rail as its minimum and keeps the column's own in data-min
-      min: place.min ?? (() => pixels(grip.dataset.min ?? grip.getAttribute("aria-valuemin"))),
-      reset: () => pixels(grip.dataset.reset),
-      rest: place.rest && {
-        on: place.rest.on,
-        back: () => {
-          place.rest?.back();
-          setValue(place.value());
-          const key = place.retained?.dataset.k2WidthKey;
-          if (key) writeWidthCookie(key, Number(place.retained?.dataset.k2WidthIndex), null);
-        },
-      },
-      direction: () => place.direction,
-      measure: (element) => {
-        const measured = place.measure(element);
-        const max = Number(place.retained?.dataset.k2WidthMax);
-        return measured && place.retained?.dataset.k2WidthKey && Number.isFinite(max)
-          ? { ...measured, max: Math.min(measured.max, max) }
-          : measured;
-      },
-      observe: place.observe,
-      collapse: workspace
-        ? {
-            collapsed: shut,
-            onCollapse: (next) => {
-              // `attachWorkspace` shuts and opens it, keeps the focus and tells the page
-              const set: unknown = Reflect.get(workspace, collapseKey);
-              if (typeof set === "function") set(next);
-            },
-            text: () => words.sidebarCollapsed,
-          }
-        : undefined,
-    });
+    const handle = useGrip("left" in source ? pairOptions(() => source) : placeOptions(grip, source));
     handle.ref(grip);
     const attribute = (name: string, read: () => string | number | undefined) =>
       createRenderEffect(() => {
@@ -482,6 +439,87 @@ const bindGrip = (grip: HTMLElement): GripHandle | undefined => {
     });
     return { press: handle.onPointerDown, key: handle.onKeyDown, stop: dispose };
   });
+};
+
+const placeOptions = (grip: HTMLElement, place: GripPlace): GripOptions => {
+  const [value, setValue] = createSignal(place.value());
+  const workspace = place.collapses;
+  const words = resolveRailWords();
+  // whether the sidebar is shut now, following every change (the seam, Mod+Alt+S)
+  const [shut, setShut] = createSignal(workspace?.hasAttribute("data-collapsed") ?? false);
+  if (workspace) {
+    const follow = new MutationObserver(() => setShut(workspace.hasAttribute("data-collapsed")));
+    follow.observe(workspace, { attributes: true, attributeFilter: ["data-collapsed"] });
+    onCleanup(() => follow.disconnect());
+  }
+  const named = grip.getAttribute("aria-label") ?? "";
+  return {
+    label: () => (workspace ? (shut() ? words.sidebarSeamCollapsed : words.sidebarSeam) : named),
+    // the width as it stands at each use: the grip beside it may have moved the same pane (a pair, #5387)
+    value: () => {
+      value();
+      return place.value();
+    },
+    onChange: (px) => {
+      const retained = place.retained;
+      const key = retained?.dataset.k2WidthKey;
+      const max = Number(retained?.dataset.k2WidthMax);
+      const next = key && Number.isFinite(max) ? Math.max(pixels(grip.getAttribute("aria-valuemin")), Math.min(max, px)) : px;
+      const got = place.write(next) ?? next;
+      setValue(got);
+      if (key) writeWidthCookie(key, Number(retained?.dataset.k2WidthIndex), got);
+    },
+    // where the width is kept: back to the default, and the kept width is forgotten; elsewhere Enter puts the default
+    // back within the room there is
+    onReset: place.reset
+      ? () => {
+          const px = place.reset?.() ?? 0;
+          setValue(px);
+          const key = place.retained?.dataset.k2WidthKey;
+          if (key) writeWidthCookie(key, Number(place.retained?.dataset.k2WidthIndex), null);
+        }
+      : place.retained?.dataset.k2WidthKey
+        ? () => {
+            const px = pixels(grip.dataset.reset);
+            setValue(px);
+            place.write(px);
+            const key = place.retained?.dataset.k2WidthKey;
+            if (key) writeWidthCookie(key, Number(place.retained?.dataset.k2WidthIndex), null);
+          }
+        : undefined,
+    // a seam that narrows its column to a rail says the rail as its minimum and keeps the column's own in data-min
+    min: place.min ?? (() => pixels(grip.dataset.min ?? grip.getAttribute("aria-valuemin"))),
+    reset: () => pixels(grip.dataset.reset),
+    rest: place.rest && {
+      on: place.rest.on,
+      back: () => {
+        place.rest?.back();
+        setValue(place.value());
+        const key = place.retained?.dataset.k2WidthKey;
+        if (key) writeWidthCookie(key, Number(place.retained?.dataset.k2WidthIndex), null);
+      },
+    },
+    direction: () => place.direction,
+    measure: (element) => {
+      const measured = place.measure(element);
+      const max = Number(place.retained?.dataset.k2WidthMax);
+      return measured && place.retained?.dataset.k2WidthKey && Number.isFinite(max)
+        ? { ...measured, max: Math.min(measured.max, max) }
+        : measured;
+    },
+    observe: place.observe,
+    collapse: workspace
+      ? {
+          collapsed: shut,
+          onCollapse: (next) => {
+            // `attachWorkspace` shuts and opens it, keeps the focus and tells the page
+            const set: unknown = Reflect.get(workspace, collapseKey);
+            if (typeof set === "function") set(next);
+          },
+          text: () => words.sidebarCollapsed,
+        }
+      : undefined,
+  };
 };
 
 /** Renders the live parts of one workspace into `host`, at the workspace's end (internal; see `attachWorkspace`). */

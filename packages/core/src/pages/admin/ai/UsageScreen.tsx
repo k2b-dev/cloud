@@ -1,4 +1,4 @@
-import type { AiUsageFeedback, AiUsageGroup, AiUsagePage, AiUsagePoint, AiUsageRun, AiUsageStats } from "@k2b/cloud/ai/admin";
+import type { AiUsageFeedback, AiUsageGroup, AiUsagePoint, AiUsageStats } from "@k2b/cloud/ai/admin";
 import {
   type AiUsageQuery,
   aiQuotaHref,
@@ -10,6 +10,7 @@ import {
   principalLabel,
 } from "@k2b/cloud/shared";
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
+import { listenPopState, swapPage } from "@k2b/ssr/nav";
 import {
   Avatar,
   Bar,
@@ -38,10 +39,11 @@ import {
 import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import StateWord from "../_area/StateWord";
 import { aiUsageMessages } from "../settings/_components/ai-usage-messages";
+import AiStateScreen from "./AiStateScreen";
 import { AI_COLOR } from "./frame";
 import { hasPoints, TimeChart } from "./insight-chart";
-import type { AiUsageData } from "./insight-data";
-import { PageBar } from "./insight-parts";
+import type { AiUsageData, ShownRun } from "./insight-data";
+import { createUsageView, type GroupTable, groupKey, type UsageGroups } from "./usage-pages";
 import {
   type UsageListState,
   usageFromState,
@@ -53,7 +55,6 @@ import {
 } from "./usage-query";
 
 type Compare = "users" | "models";
-type Dimension = "users" | "models" | "tasks" | "apps" | "workflows";
 /** The open entry beside a table: a run (`run=<kind>:<id>`) or a rating (`feedback=<id>`). */
 type Open = { run: string | null; feedback: string | null };
 
@@ -102,10 +103,11 @@ export default function UsageScreen(props: { nav: NavProps; data: AiUsageData })
     return id;
   };
   // The open view's parts of the report; every other view is a link to its own address.
-  const overviewView = () => (props.data.view.kind === "overview" ? props.data.view : undefined);
-  const comparisonView = () => (props.data.view.kind === "comparisons" ? props.data.view : undefined);
-  const feedbackView = () => (props.data.view.kind === "feedback" ? props.data.view : undefined);
-  const runsView = () => (props.data.view.kind === "runs" ? props.data.view : undefined);
+  const usage = createUsageView(props.data);
+  const overviewView = () => (usage.kind === "overview" ? usage : undefined);
+  const comparisonView = () => (usage.kind === "comparisons" ? usage : undefined);
+  const feedbackView = () => (usage.kind === "feedback" ? usage : undefined);
+  const runsView = () => (usage.kind === "runs" ? usage : undefined);
   const query = createMemo(() => usageQuery(locale(), q().view, q().range, nameOf));
   const state = createMemo(() => usageState(query(), q()));
   const names = createMemo(() => {
@@ -121,7 +123,7 @@ export default function UsageScreen(props: { nav: NavProps; data: AiUsageData })
     if (target === aiUsageHref({ ...q(), page: q().page })) return;
     const params = new URLSearchParams(target.split("?")[1]);
     if (q().view === "comparisons" && props.data.compare === "models") params.set("compare", "models");
-    window.location.replace(`/admin/ai?${params}`);
+    void swapPage(`/admin/ai?${params}`, { replace: true });
   };
 
   // The open run or rating, in the address; it opens and closes in place, and back and forward follow it.
@@ -131,8 +133,8 @@ export default function UsageScreen(props: { nav: NavProps; data: AiUsageData })
     setOpen({ run: params.get("run"), feedback: params.get("feedback") });
   };
   onMount(() => {
-    window.addEventListener("popstate", readOpen);
-    onCleanup(() => window.removeEventListener("popstate", readOpen));
+    const stopFollowing = listenPopState(readOpen);
+    onCleanup(() => stopFollowing());
   });
   const inPlace =
     (next: Open): OnNavigate =>
@@ -140,9 +142,24 @@ export default function UsageScreen(props: { nav: NavProps; data: AiUsageData })
       setOpen(next);
       event.push(undefined, { scroll: "manual" });
     };
-  const openRun = () => (open().run ? (runsView()?.runs.items.find((row) => `${row.kind}:${row.id}` === open().run) ?? null) : null);
-  const openFeedback = () => (open().feedback ? (feedbackView()?.feedback.items.find((row) => row.id === open().feedback) ?? null) : null);
-  const closed = () => link({});
+  const openRun = () =>
+    open().run
+      ? (runsView()
+          ?.runs.rows()
+          .find((row) => `${row.kind}:${row.id}` === open().run) ?? null)
+      : null;
+  const openFeedback = () =>
+    open().feedback
+      ? (feedbackView()
+          ?.feedback.rows()
+          .find((row) => row.id === open().feedback) ?? null)
+      : null;
+  const closed = () => {
+    const run = openRun();
+    const feedback = openFeedback();
+    const page = run ? runsView()?.runs.pageOf(run) : feedback ? feedbackView()?.feedback.pageOf(feedback) : undefined;
+    return link({ page });
+  };
 
   const statusText = (value: string) =>
     (
@@ -206,12 +223,7 @@ export default function UsageScreen(props: { nav: NavProps; data: AiUsageData })
     </Cells>
   );
 
-  const pager = <T,>(page: AiUsagePage<T>) => (
-    <PageBar page={page.page} perPage={page.perPage} total={page.total} href={(next) => link({ page: next })} />
-  );
-
-  /** People, models, apps, workflows or tasks, one row each, with the drill-down into runs and ratings. */
-  const groupTable = (dimension: Dimension, title: string, page: AiUsagePage<AiUsageGroup>) => {
+  const groupTable = (dimension: GroupTable, title: string, page: UsageGroups) => {
     const label = (row: AiUsageGroup) =>
       dimension === "users" ? (row.id ? person(row.id, row.label) : t().unassigned) : (row.label ?? row.id ?? t().unassigned);
     const patch = (row: AiUsageGroup): Partial<AiUsageQuery> =>
@@ -219,24 +231,24 @@ export default function UsageScreen(props: { nav: NavProps; data: AiUsageData })
         ? { userId: row.id ?? "unassigned" }
         : dimension === "models"
           ? { modelId: row.id ?? undefined, providerModel: row.providerModel ?? undefined }
-          : dimension === "tasks"
-            ? { task: row.id ?? undefined, view: "runs" }
-            : { appId: row.id ?? undefined };
+          : { appId: row.id ?? undefined };
     const target = (row: AiUsageGroup) =>
       dimension === "workflows" ? `/admin/observability/workflows?workflow=${encodeURIComponent(row.id ?? "")}` : link(patch(row));
     const sortable = dimension === "users" || dimension === "models";
     const sortBy = (sort: AiUsageQuery["sort"]) =>
       sortable ? { href: link({ sort, direction: q().sort === sort && q().direction === "desc" ? "asc" : "desc" }) } : undefined;
     const SORTED = ["runs", "tokens", "cost", "errors", "negative", "negativeRate"] as const;
-    const rows = () => page.items;
+    const rows = page.rows;
     const position = SORTED.findIndex((sort) => sort === q().sort);
     const column = position < 0 ? undefined : position + 1;
     return (
       <Section title={title} count={n(page.total)}>
         <Table
+          virtual={{ lines: rows().some((row) => row.providerModel || (dimension === "workflows" && row.appId)) ? 2 : 1 }}
           label={title}
           rows={rows()}
-          rowKey={(row) => `${row.id}:${row.providerModel ?? ""}`}
+          paging={page.paging}
+          rowKey={groupKey}
           sort={sortable && column !== undefined ? { column, direction: q().direction === "asc" ? "ascending" : "descending" } : undefined}
           open={(row) => ({ href: target(row) })}
           empty={{ icon: "chart-bar-off", text: t().noResults }}
@@ -333,12 +345,11 @@ export default function UsageScreen(props: { nav: NavProps; data: AiUsageData })
             },
           ]}
         />
-        {pager(page)}
       </Section>
     );
   };
 
-  const runFacts = (row: AiUsageRun): Fact[] => [
+  const runFacts = (row: ShownRun): Fact[] => [
     {
       label: t().backgroundTask,
       value: <Text href={link({ view: "runs", task: row.task, kind: row.kind, page: undefined }, {})}>{row.task}</Text>,
@@ -361,7 +372,11 @@ export default function UsageScreen(props: { nav: NavProps; data: AiUsageData })
     ...(row.providerModel ? [{ label: t().providerModel, value: row.providerModel, mono: true, copy: row.providerModel }] : []),
     ...(row.appId ? [{ label: t().application, value: row.appId }] : []),
     { label: t().tokens, value: n(row.tokens) },
-    { label: `${t().cost} (${unit()})`, value: `${cost(row.cost)}${row.estimated ? ` · ${t().estimated}` : ""}` },
+    ...(row.cacheRead === null ? [] : [{ label: t().cachedInput, value: n(row.cacheRead) }]),
+    ...(row.cacheWrite === null ? [] : [{ label: t().cacheWrite, value: n(row.cacheWrite) }]),
+    ...(row.audioMs === null ? [] : [{ label: t().audioDuration, value: cost(row.audioMs / 1000) + " s" }]),
+    { label: `${t().referenceCost} (${unit()})`, value: `${cost(row.cost)}${row.estimated ? ` · ${t().estimated}` : ""}` },
+    ...(row.reportedCost ? [{ label: t().providerCharge, value: cost(row.reportedCost.amount) + " " + row.reportedCost.currency }] : []),
     { label: t().averageDuration, value: duration(row.durationMs) },
     ...(row.attempts === null ? [] : [{ label: t().attempts, value: n(row.attempts) }]),
     ...(row.errorCode ? [{ label: t().errorCode, value: row.errorCode, mono: true, copy: row.errorCode }] : []),
@@ -441,7 +456,7 @@ export default function UsageScreen(props: { nav: NavProps; data: AiUsageData })
   };
   const kinds = ["chat", "background"] as const;
 
-  return (
+  const content = () => (
     <AdminWorkspace
       nav={props.nav}
       // a detail column only while a run or rating is open: no empty half (identity rule 5)
@@ -483,6 +498,7 @@ export default function UsageScreen(props: { nav: NavProps; data: AiUsageData })
           width={openRun() || openFeedback() ? { min: 440, default: 720 } : undefined}
           status={
             <FilterBar
+              history="manual"
               query={query()}
               state={state()}
               onChange={change}
@@ -552,8 +568,11 @@ export default function UsageScreen(props: { nav: NavProps; data: AiUsageData })
                   {groupTable("workflows", t().workflows, view().workflows)}
                   <Section title={t().launchedByApps} count={n(view().launches.total)}>
                     <Table
+                      virtual={{ lines: 1 }}
                       label={t().launchedByApps}
-                      rows={view().launches.items}
+                      rows={view().launches.rows()}
+                      paging={view().launches.paging}
+                      rowKey={(row) => row.appId}
                       empty={{ icon: "apps", text: t().noLaunches }}
                       columns={[
                         { title: t().application, cell: (row) => row.appId },
@@ -561,7 +580,6 @@ export default function UsageScreen(props: { nav: NavProps; data: AiUsageData })
                         { title: t().users, width: { min: 80, default: 100 }, align: "end", cell: (row) => n(row.users) },
                       ]}
                     />
-                    {pager(view().launches)}
                   </Section>
                   <Text muted>
                     {t().capabilitiesMoved} <Text href="/admin/observability/capabilities">{t().capabilities}</Text>
@@ -600,13 +618,15 @@ export default function UsageScreen(props: { nav: NavProps; data: AiUsageData })
                 {figures(view().chat)}
                 <Section title={t().feedback} count={n(view().feedback.total)} summary={t().feedbackHelp}>
                   <Table
+                    virtual={{ lines: 1 }}
                     label={t().feedback}
-                    rows={view().feedback.items}
+                    rows={view().feedback.rows()}
+                    paging={view().feedback.paging}
                     rowKey={(row) => row.id}
                     current={openFeedback()?.id}
                     open={(row) => {
                       const target = { run: null, feedback: row.id };
-                      return { href: link({}, { open: target }), onNavigate: inPlace(target) };
+                      return { href: link({ page: view().feedback.pageOf(row) }, { open: target }), onNavigate: inPlace(target) };
                     }}
                     empty={{ icon: "message-off", text: t().noMessageFeedback }}
                     phone={(row) => ({
@@ -655,7 +675,6 @@ export default function UsageScreen(props: { nav: NavProps; data: AiUsageData })
                           ]),
                     ]}
                   />
-                  {pager(view().feedback)}
                 </Section>
               </>
             )}
@@ -664,13 +683,15 @@ export default function UsageScreen(props: { nav: NavProps; data: AiUsageData })
             {(view) => (
               <Section title={t().runsTab} count={n(view().runs.total)} summary={t().runsHelp}>
                 <Table
+                  virtual={{ lines: 1 }}
                   label={t().runsTab}
-                  rows={view().runs.items}
+                  rows={view().runs.rows()}
+                  paging={view().runs.paging}
                   rowKey={(row) => `${row.kind}:${row.id}`}
                   current={openRun() ? `${openRun()!.kind}:${openRun()!.id}` : undefined}
                   open={(row) => {
                     const target = { run: `${row.kind}:${row.id}`, feedback: null };
-                    return { href: link({}, { open: target }), onNavigate: inPlace(target) };
+                    return { href: link({ page: view().runs.pageOf(row) }, { open: target }), onNavigate: inPlace(target) };
                   }}
                   empty={{ icon: "list-search", text: t().noResults }}
                   phone={(row) => ({
@@ -692,10 +713,9 @@ export default function UsageScreen(props: { nav: NavProps; data: AiUsageData })
                       cell: (row) => person(row.userId, row.userLabel),
                     },
                     // beside an open run its time stands in the detail; the column only fits without one
-                    ...(openRun() ? [] : [{ title: t().received, drop: true, cell: (row: AiUsageRun) => date(row.createdAt) }]),
+                    ...(openRun() ? [] : [{ title: t().received, drop: true, cell: (row: ShownRun) => date(row.createdAt) }]),
                   ]}
                 />
-                {pager(view().runs)}
               </Section>
             )}
           </Show>
@@ -785,5 +805,10 @@ export default function UsageScreen(props: { nav: NavProps; data: AiUsageData })
         </Show>
       </Pane.Split>
     </AdminWorkspace>
+  );
+  return (
+    <Show when={!usage.denied()} fallback={<AiStateScreen nav={props.nav} section="usage" kind="noPermission" />}>
+      {content()}
+    </Show>
   );
 }

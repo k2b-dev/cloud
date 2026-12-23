@@ -22,6 +22,15 @@ a path served by your application. For a small map inside other content that
 opens the full map with a list and navigation, use
 [MapTile and MapDialog](/en/ui/content/map-dialog).
 
+A short caption can include a link. The provider attribution remains visible
+above it. For the 3:2 media slot in `Facts`, set the map height to 307 px.
+The frame limits the height as the record narrows.
+
+```tsx
+<MapView height={307} markers={markers} style={style} attribution={credit}
+  footer={<><span>14 km · 22 min</span><a href={directions}>Open map</a></>} />
+```
+
 ## Style
 
 `mapStyle({ theme, locale, tiles, glyphs, maxzoom })` builds a flat light or
@@ -178,6 +187,7 @@ style declares its own attribution.
 | `onSelect` | Receives a marker ID from a pin click or keyboard selection. |
 | `infoTile` | Renders the selected marker at the bottom left above the scale bar. The tile is kept while the selected id stays the same; marker fields read in JSX follow marker refreshes. It lies over the map, so keep it short; a host with its own list can show details there instead. When the tile would cover the selected pin, also after its content grows, the live map moves the pin into the free space above it. |
 | `notice` | Host message above the map at the top left. |
+| `footer` | Short caption inside the bottom edge of the map, below the scale and attribution. A final link or button sits at the end of the row. |
 | `empty` | Host sentence centered when there is no geometry. |
 | `onLocate` | Shows the location button. The host obtains and supplies the location. |
 | `still` | A calm picture: the map image loads, but there are no controls, gestures, pin selection, or info tile, and pins are images. Use it inside a [MapTile](/en/ui/content/map-dialog), which opens the full map. |
@@ -272,7 +282,7 @@ attribution without effects, browser APIs, or map loading:
 <MapViewFrame height={360} markers={markers} selectedId="museum" attribution="Demo data" />
 ```
 
-It accepts the geometry, fitting, selection, height, class, and attribution
+It accepts the geometry, fitting, selection, height, class, footer, and attribution
 props above. Its pins are labelled images, not buttons, because nothing can be
 selected. It has no basemap, controls, status, or info tile. Use a complete
 browser snapshot when PDF or print needs the geographic map image.
@@ -324,7 +334,7 @@ dimensions, independent of device pixel ratio. `MapViewHandle`,
 Capture waits for the existing map's style, tiles, glyphs, symbol placement,
 fonts and a fresh GPU frame. It composites the map canvas with route/area
 geometry, numbered pins, lettered stops, drop pins and attribution. Controls,
-notices, location indicator, scale bar and the selected place's info tile are
+notices, footer, location indicator, scale bar and the selected place's info tile are
 excluded. Keep a linked attribution and accessible source list beside the image.
 The snapshot retains the current theme and camera. For a saved-document export,
 use a fitted map for that document, without transient selection or panning.

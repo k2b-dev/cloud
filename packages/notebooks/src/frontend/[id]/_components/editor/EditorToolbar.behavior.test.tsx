@@ -136,18 +136,22 @@ describe("editor toolbar phone viewport and menus", () => {
       expect(app.view.hasFocus).toBe(false);
       expect(app.toolbar.style.marginBottom).toBe("336px");
 
-      const trigger = app.toolbar.querySelector<HTMLButtonElement>('button[aria-label="More"]')!;
-      trigger.focus();
-      await Promise.resolve();
-      expect(app.toolbar.style.marginBottom).toBe("336px");
-      trigger.click();
+      const trigger = app.toolbar.querySelector<HTMLButtonElement>('button[aria-label="Insert"]')!;
+      trigger.dispatchEvent(
+        new app.dom.window.PointerEvent("pointerdown", {
+          bubbles: true,
+          cancelable: true,
+          button: 0,
+          pointerType: "touch",
+        }) as unknown as Event,
+      );
+      trigger.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+      trigger.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
       await Promise.resolve();
       const menu = app.dom.document.getElementById(trigger.getAttribute("aria-controls")!);
-      const item = menu?.querySelector<HTMLButtonElement>("button");
+      const item = menu?.querySelector<HTMLElement>('[role^="menuitem"]');
       if (!item) throw new Error("Missing toolbar menu item");
-      item.focus();
-      await Promise.resolve();
-      expect(app.dom.document.activeElement).toBe(item);
+      expect(app.dom.document.activeElement).toBe(cell);
       expect(app.toolbar.style.marginBottom).toBe("336px");
 
       const outside = app.dom.document.createElement("button");
@@ -206,17 +210,16 @@ describe("editor toolbar phone viewport and menus", () => {
     }
   });
 
-  // the text style (a v2 menu with keepFocus) keeps the focus in the note on every pointer; More (v1) on a coarse one
-  test.each([true, false])("menu taps preserve editor focus: the text style always, More only on coarse pointers (%s)", async (coarse) => {
+  test.each([true, false])("both menus preserve the selection and editor focus (coarse: %s)", async (coarse) => {
     const app = await mount(coarse);
     try {
       for (const [label, itemLabel, expectedDoc] of [
-        ["Text style: Normal", "Heading 2", "## word here"],
-        ["More", "Info", "## word here\n\n:::info\n\n:::\n"],
+        ["Text style: Text", "Heading 2", "## word here"],
+        ["Insert", "Info", "## word here\n\n:::info\n\n:::\n"],
       ] as const) {
         const trigger = namedButton(app.toolbar, label);
         if (!trigger) throw new Error(`Missing ${label}`);
-        const keeps = coarse || label !== "More";
+
         // a press as a pointer makes it: pointerdown, mousedown, then a click of one press (detail 1, not a key's 0)
         trigger.dispatchEvent(
           new app.dom.window.PointerEvent("pointerdown", {
@@ -235,10 +238,10 @@ describe("editor toolbar phone viewport and menus", () => {
           entry.textContent?.includes(itemLabel),
         );
         if (!item) throw new Error(`Missing ${itemLabel}`);
-        expect(app.view.hasFocus).toBe(keeps);
-        expect(app.view.state.selection.main.anchor).toBe(label === "More" ? 4 : 1);
-        expect(app.view.state.selection.main.head).toBe(label === "More" ? 7 : 4);
-        if (!keeps) expect(menu?.contains(app.dom.document.activeElement)).toBe(true);
+        expect(app.view.hasFocus).toBe(true);
+        expect(app.view.state.selection.main.anchor).toBe(label === "Insert" ? 4 : 1);
+        expect(app.view.state.selection.main.head).toBe(label === "Insert" ? 7 : 4);
+
         item.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
         item.click();
         await Promise.resolve();

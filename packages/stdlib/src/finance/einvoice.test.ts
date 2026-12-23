@@ -592,6 +592,74 @@ for (const period of [
   });
 }
 
+test("BG-26 keeps the days of separate sales distinct from the header through CII and PDF", async () => {
+  const first = { startDate: "2026-08-03", endDate: "2026-08-03" };
+  const second = { startDate: "2026-08-08", endDate: "2026-08-11" };
+  const input: Invoice = {
+    ...sample,
+    period: { startDate: "2026-08-01", endDate: "2026-08-15" },
+    lines: [
+      { ...sample.lines[0]!, period: first },
+      { ...sample.lines[1]!, period: second },
+    ],
+  };
+  const source = xml(input);
+  expect((await validateInvoiceXml(source, { format })).ok).toBe(true);
+  const parsed = unwrap(einvoice.parseXml(source)).invoice;
+  expect(parsed.period).toEqual(input.period);
+  expect(parsed.serviceDate).toBe(sample.serviceDate);
+  expect(parsed.lines.map((line) => line.period)).toEqual([first, second]);
+  expect(parsed.totals).toEqual(unwrap(einvoice.parseXml(xml())).invoice.totals);
+  expect(xml(parsed)).toBe(source);
+  const pdf = await pdfWithInvoice(source);
+  expect(unwrap(await einvoice.parsePdf(await pdf.save())).invoice).toEqual(parsed);
+});
+
+test("BT-134 and BT-135 can each stand alone and do not supply a header period", async () => {
+  const periods = [{ startDate: "2024-02-29" }, { endDate: "2026-08-08" }];
+  const source = xml({
+    ...sample,
+    serviceDate: undefined,
+    lines: [...sample.lines.map((line, i) => ({ ...line, period: periods[i] })), { ...sample.lines[0]!, id: "3" }],
+  });
+  expect((await validateInvoiceXml(source, { format })).ok).toBe(true);
+  const parsed = unwrap(einvoice.parseXml(source)).invoice;
+  expect(parsed).not.toHaveProperty("period");
+  expect(parsed.lines[2]).not.toHaveProperty("period");
+  expect(parsed.lines.map((line) => line.period)).toEqual([...periods, undefined]);
+  expect(xml(parsed)).toBe(source);
+});
+
+test("line period validation reports the affected line, field and business rule", () => {
+  for (const [period, field, reason] of [
+    [{}, [], "BR-CO-20"],
+    [{ startDate: "2026-08-08", endDate: "2026-08-07" }, ["endDate"], "BR-30"],
+    [{ startDate: "2026-02-29" }, ["startDate"], "Invalid calendar date"],
+    [{ endDate: "0000-01-01" }, ["endDate"], "Invalid calendar date"],
+  ] as const) {
+    const input = { ...sample, lines: [sample.lines[0]!, { ...sample.lines[1]!, period }] };
+    const checked = einvoice.validate(input);
+    if (checked.ok) throw new Error("Accepted an invalid line period");
+    expect(checked.error.issues[0]?.path).toEqual(["lines", 1, "period", ...field]);
+    expect(checked.error.issues[0]?.message).toContain(reason);
+    expect(einvoice.serialize(input, { format })).toEqual(checked);
+  }
+});
+
+test("strict CII reading rejects empty, reversed and duplicate line periods and dates", () => {
+  const source = xml({ ...sample, lines: [{ ...sample.lines[0]!, period: { startDate: "2026-08-03", endDate: "2026-08-05" } }] });
+  for (const bad of [
+    source.replace(/<ram:BillingSpecifiedPeriod>.*?<\/ram:BillingSpecifiedPeriod>/, "<ram:BillingSpecifiedPeriod/>"),
+    source.replace("20260803", "20260806"),
+    source.replace("20260805", "20260229"),
+    source.replace(/<ram:BillingSpecifiedPeriod>.*?<\/ram:BillingSpecifiedPeriod>/, "$&$&"),
+    source.replace(/<ram:StartDateTime>.*?<\/ram:StartDateTime>/, "$&$&"),
+  ]) {
+    expect(bad).not.toBe(source);
+    expect(einvoice.parseXml(bad).ok).toBe(false);
+  }
+});
+
 test("legacy invoice output remains byte-identical; omitted payment code still means 58", () => {
   // Captured from the 0.26.0 writer, before changing generation.
   expect(new Bun.CryptoHasher("sha256").update(xml()).digest("hex")).toBe(
@@ -666,6 +734,7 @@ test("K requires a delivery date or nonempty header period", async () => {
   };
   expect(einvoice.validate(input).ok).toBe(false);
   expect(einvoice.validate({ ...input, period: {} }).ok).toBe(false);
+  expect(einvoice.validate({ ...input, lines: [{ ...input.lines[0]!, period: { startDate: "2026-08-01" } }] }).ok).toBe(false);
   for (const period of [{ startDate: "2026-08-01" }, { endDate: "2026-08-15" }]) {
     const source = xml({ ...input, period });
     expect((await validateInvoiceXml(source, { format })).ok).toBe(true);

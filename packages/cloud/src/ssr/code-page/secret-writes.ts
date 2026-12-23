@@ -1,4 +1,4 @@
-import { documentNavigate } from "@k2b/ssr/nav";
+import { swapPage } from "@k2b/ssr/nav";
 import { z } from "zod";
 import { invokeCapabilityWithDataSchema } from "../../capabilities/client";
 import { CodeSecretBindingSchema } from "../../contracts/code-secrets";
@@ -77,9 +77,9 @@ export const writeFailure = (status: number, t: CodePageMessages) =>
 /** A changed destination reaches a version only by submitting one; the outcome shows on the reloaded page. */
 export const submitAndShow = async (data: CodePageData, state: CodePageReady, name: string) => {
   const latest = state.secrets?.latest;
-  if (!latest) return documentNavigate(secretPageUrl(data, { secret: name, notice: "saved" }));
+  if (!latest) return void swapPage(secretPageUrl(data, { secret: name, notice: "saved" }));
   const submitted = await authoring("resubmit", { codeId: state.code.id, baseVersionId: latest.id }, SubmittedSchema);
-  documentNavigate(secretPageUrl(data, { secret: name, notice: submitted.ok ? "submitted" : "submit-failed" }));
+  void swapPage(secretPageUrl(data, { secret: name, notice: submitted.ok ? "submitted" : "submit-failed" }));
 };
 
 /**

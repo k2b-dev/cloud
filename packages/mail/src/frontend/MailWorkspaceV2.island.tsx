@@ -1,4 +1,5 @@
 import { importOnDemand } from "@k2b/cloud/browser/reload";
+import { swapPage } from "@k2b/ssr/nav";
 import { createEffect, createSignal, mergeProps, on, onMount, Show } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import type { MailDraft } from "../contracts";
@@ -23,9 +24,8 @@ export default function MailWorkspacePageV2(props: MailWorkspaceProps) {
     switching,
     onReady: setControls,
     onNavigationStart: cancelSwitch,
-    onOpenMailboxHistory: (url: URL, completeScrollRestore: () => void) => {
-      void switchMailbox(url, undefined, completeScrollRestore);
-    },
+    onOpenMailboxHistory: (url: URL, completeScrollRestore: () => void, signal: AbortSignal) =>
+      switchMailbox(url, undefined, completeScrollRestore, signal),
     dom: v2.dom,
   };
   // mergeProps keeps the session a getter, so a mailbox switch reaches the controller.
@@ -54,7 +54,7 @@ export default function MailWorkspacePageV2(props: MailWorkspaceProps) {
     on(
       viewedDraftId,
       (id) => {
-        if (id && id !== props.openDraft?.draftId) window.location.reload();
+        if (id && id !== props.openDraft?.draftId) void swapPage(location.href, { replace: true, scroll: "preserve" });
       },
       { defer: true },
     ),
@@ -75,7 +75,7 @@ export default function MailWorkspacePageV2(props: MailWorkspaceProps) {
           shell={{
             mailboxes: props.sidebar.mailboxes,
             preferences: mailboxPreferences,
-            rows: v2.rows,
+            bindList: v2.bindList,
             openMailbox: (nav) => switchMailbox(nav.url, nav),
           }}
           session={{

@@ -5,7 +5,7 @@ section: Operations
 order: 947
 description: Understand Mail's calendar-day AI reservations, mailbox cap, and upgrade behavior.
 tags: [mail, ai, limits, upgrades]
-updated: 2026-10-27
+updated: 2026-12-18
 ---
 
 # Mail AI daily limits
@@ -88,8 +88,7 @@ key remains completed across midnight; a new operation needs a new key.
 Startup adds the nullable mailbox `ai_calls_per_day` setting, mailbox and source
 daily counter tables, and the idempotent reservation table in one transaction.
 Existing mailboxes retain no extra daily cap and start with no usage history.
-The addition is independent of summary provenance and pending-summary storage;
-it follows Mail's idempotent baseline-additions migration contract and can
+This addition follows Mail's idempotent baseline-additions migration contract and can
 run again without clearing settings, reservations, or counters.
 
 Counters and reservation keys are durable Postgres data and are deleted with
@@ -99,23 +98,9 @@ charges. Include this state in the existing Mail database backup policy.
 
 ## Conversation summaries
 
-The reader's `summary.generate` route and `conversation summary generate` CLI
-request a durable job using the person's Assistant allowance. The HTTP route
-returns 202 with the current summary state. Concurrent requests share the same
-writing request. An explicit personal request has its own operator admission
-source; automatic requests share the captured conversation message boundary.
-Both use the platform AI task runtime, cache, deadline and central accounting.
-
-Automatic service requests wait for a 60-second quiet period. Postgres stores
-one request per conversation; a scheduler recovers interrupted work. Retries
-keep their captured input boundary and task key. New replies during inference
-can cause one automatic follow-up. A successful call remains counted if its
-result cannot subsequently be applied.
-
-Startup also adds summary provenance and pending-job storage. Existing summary
-writers are recovered from the latest matching summary activity: a person's
-edit remains protected, and an existing workflow can continue its own text.
-Without that evidence the writer and historical coverage remain unknown;
-Mail does not label such text as AI. New AI summaries record coverage, omissions,
-writer, generation time and an optional next step. Editing clears that suggestion.
-These additions leave the published workflow manifest unchanged.
+Mail no longer starts AI jobs from the reader, API or CLI. Code automations
+can prepare text with `core.ai.generate` and save an internal note with
+`summary: true`. The model call follows Code's AI policy and accounting.
+Saving the note uses no AI allowance. See
+[Mail collaboration actions](/en/docs/operations/mail-collaboration-actions)
+for the upgrade procedure and how Mail handles pending requests.

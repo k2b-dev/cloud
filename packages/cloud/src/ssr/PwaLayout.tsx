@@ -5,6 +5,7 @@ import { registeredPwaBuilds } from "../_internal/runtime-watcher";
 import { PWA_COOKIES, PWA_LIMITS, PWA_SCOPE } from "../contracts/pwa";
 import { pwaBuild } from "../contracts/pwa-builds";
 import { getLocale } from "../server/locale";
+import { getTimeZone } from "../server/time";
 import { visiblePwaParts } from "./app-navigation";
 import type { LayoutContext } from "./layout-context";
 import PwaPartCount from "./PwaPartCount.island";
@@ -120,7 +121,7 @@ export default function PwaLayout(props: PwaLayoutProps) {
   return (
     <LocaleProvider locale={locale}>
       {/* Pages without a person show no times. Their pairing link lives only in memory, and a reload would lose it. */}
-      <TimezoneCookie reload={!!user} />
+      <TimezoneCookie reload={!!user} renderedTimeZone={getTimeZone(c)} />
       <MobileShell
         header={<MobileShell.Header title={props.title} sidebarTitle={props.sidebarTitle} back={props.back} actions={props.actions} />}
         scroll={!props.bare}

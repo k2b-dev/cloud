@@ -16,9 +16,7 @@ export const aiContentMessages = i18n.define({
       matches: ({ count, search }: { count: number; search: string }) =>
         i18n.plural(count, "en", { one: `${en(count)} match for “${search}”`, other: `${en(count)} matches for “${search}”` }),
       accessAfter: "access entries",
-      pageOf: ({ page, pages }: { page: number; pages: number }) => `page ${en(page)} of ${en(pages)}`,
-      previousPage: "Previous page",
-      nextPage: "Next page",
+      firstPage: "First page",
       skillsUnmanaged: ({ count }: { count: number }) =>
         i18n.plural(count, "en", { one: "1 Skill without an admin", other: `${en(count)} Skills without an admin` }),
       projectsUnmanaged: ({ count }: { count: number }) =>
@@ -50,9 +48,7 @@ export const aiContentMessages = i18n.define({
       matches: ({ count, search }) =>
         i18n.plural(count, "de", { one: `${de(count)} Treffer für „${search}“`, other: `${de(count)} Treffer für „${search}“` }),
       accessAfter: "Freigaben",
-      pageOf: ({ page, pages }) => `Seite ${de(page)} von ${de(pages)}`,
-      previousPage: "Vorige Seite",
-      nextPage: "Nächste Seite",
+      firstPage: "Erste Seite",
       skillsUnmanaged: ({ count }) =>
         i18n.plural(count, "de", { one: "1 Skill ohne Administration", other: `${de(count)} Skills ohne Administration` }),
       projectsUnmanaged: ({ count }) =>

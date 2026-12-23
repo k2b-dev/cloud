@@ -7,6 +7,7 @@
 import { bindDrag } from "@ui-sdk/core";
 import { type Accessor, createSignal, onCleanup, onMount } from "solid-js";
 import { isServer } from "solid-js/web";
+import { resizeKey } from "../../internal/resize-key";
 import { useCoreBehaviorMessages } from "./core-messages";
 
 const STEP_PX = 8;
@@ -20,6 +21,8 @@ export type GripOptions = {
   /** The column's width in px: what the grip says and moves. */
   value: Accessor<number>;
   onChange: (px: number) => void;
+  /** Show a drag without committing it. Clear the preview on release or cancellation. Keys still commit directly. */
+  onPreview?: (px: number | undefined) => void;
   /** The narrowest the column gets. */
   min: Accessor<number>;
   /** The width Enter puts the column back to: its default. */
@@ -111,14 +114,14 @@ export function useGrip(options: GripOptions) {
     options.rest ? options.rest.back() : options.onReset ? options.onReset() : options.onChange(clamp(options.reset(), most));
 
   const keydown = (event: KeyboardEvent) => {
-    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    const key = resizeKey(event, true);
+    if (key === undefined || key === "Escape" || dragging()) return;
+    grip?.removeAttribute("data-pointer-focus");
     const now = read();
     if (!now) return;
-    const step = (event.shiftKey ? LARGE_STEP_PX : STEP_PX) * sign();
+    const step = typeof key === "number" ? key * sign() * (event.shiftKey ? LARGE_STEP_PX : STEP_PX) : 0;
     if (options.collapse) {
-      const grow = (event.key === "ArrowRight" && step > 0) || (event.key === "ArrowLeft" && step < 0) || event.key === "End";
-      const shrink = (event.key === "ArrowLeft" && step > 0) || (event.key === "ArrowRight" && step < 0);
-      if (event.key === "Enter" || (shut() && grow) || (!shut() && shrink && start(now.now) <= options.min())) {
+      if (key === "Enter" || (shut() && (step > 0 || key === "End")) || (!shut() && step < 0 && start(now.now) <= options.min())) {
         event.preventDefault();
         collapse(!shut());
         return;
@@ -126,17 +129,14 @@ export function useGrip(options: GripOptions) {
       // a shut column moves only by opening
       if (shut()) return;
     }
-    let next: number;
-    if (event.key === "ArrowLeft") next = start(now.now) - step;
-    else if (event.key === "ArrowRight") next = start(now.now) + step;
-    else if (event.key === "Home") next = options.min();
-    else if (event.key === "End") next = now.max;
-    else if (event.key === "Enter") {
-      event.preventDefault();
-      return reset(now.max);
-    } else return;
     event.preventDefault();
-    options.onChange(clamp(next, now.max));
+    if (key === "Enter") return reset(now.max);
+    const next = key === "Home" ? options.min() : key === "End" ? now.max : start(now.now) + step;
+    const width = clamp(next, now.max);
+    // Flex may already have reduced this column to make room for its neighbours. Writing the
+    // rendered maximum back as a new basis would shrink it a second time on a blocked grow.
+    if (width === Math.round(now.now) && options.value() > now.now) return;
+    options.onChange(width);
   };
 
   // a double click puts the column back to its default, as Enter does
@@ -148,14 +148,19 @@ export function useGrip(options: GripOptions) {
     collapse(false);
   };
 
+  const clearPointerFocus = () => grip?.removeAttribute("data-pointer-focus");
   const pointerdown = (event: PointerEvent) => {
     if (event.button !== 0 || !event.isPrimary || !grip || stop) return;
     const now = read();
     if (!now) return;
     // no text selection while dragging; the focus still comes to the grip, so the keys go on from here
     event.preventDefault();
-    grip.focus({ preventScroll: true });
     const element = grip;
+    // Programmatic focus can inherit :focus-visible from the last keyboard interaction.
+    // Keep arrow keys working after release, but leave the highlight to hover or keyboard input.
+    element.setAttribute("data-pointer-focus", "");
+    element.addEventListener("blur", clearPointerFocus, { once: true });
+    element.focus({ preventScroll: true });
     const before = options.value();
     // a column at its own width (a pane's `narrow`) goes back to it on Escape, not to a number
     const rest = options.rest?.on() ? options.rest : undefined;
@@ -164,19 +169,22 @@ export function useGrip(options: GripOptions) {
     const from = wasShut ? RAIL_PX : start(now.now);
     const x = event.clientX;
     const way = sign();
+    let preview: number | undefined;
     const done = () => {
+      if (preview !== undefined) options.onPreview?.(undefined);
       stop = undefined;
       setDragging(false);
       element.removeEventListener("lostpointercapture", lost);
+      window.removeEventListener("blur", interrupt);
     };
     // the capture went elsewhere (the grip left the page, another element took the pointer): the drag ends here
     const lost = (lostEvent: PointerEvent) => {
       if (lostEvent.pointerId !== event.pointerId || !stop) return;
-      stop();
-      done();
+      interrupt();
     };
+    const interrupt = () => stop?.();
     setDragging(true);
-    stop = bindDrag(element, event, {
+    const unbind = bindDrag(element, event, {
       cancelOnEscape: true,
       onMove: (sample) => {
         const px = from + (sample.x - x) * way;
@@ -187,16 +195,31 @@ export function useGrip(options: GripOptions) {
           return;
         }
         collapse(false);
-        options.onChange(clamp(px, now.max));
+        const width = clamp(px, now.max);
+        if (options.onPreview) {
+          preview = width;
+          options.onPreview(width);
+          return;
+        }
+        options.onChange(width === Math.round(now.now) && before > now.now ? before : width);
       },
       onEnd: (_, canceled) => {
         done();
+        if (options.onPreview) {
+          if (!canceled && preview !== undefined && preview !== Math.round(now.now)) options.onChange(preview);
+          return;
+        }
         if (!canceled) return;
         if (rest) rest.back();
         else options.onChange(before);
         collapse(wasShut);
       },
     });
+    stop = () => {
+      done();
+      unbind();
+    };
+    window.addEventListener("blur", interrupt);
     element.addEventListener("lostpointercapture", lost);
   };
 

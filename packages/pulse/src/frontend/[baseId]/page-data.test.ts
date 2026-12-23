@@ -1,5 +1,5 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
-import { type AuthContext, err, fail, ok } from "@k2b/cloud/server";
+import { type AuthContext, ok } from "@k2b/cloud/server";
 import * as services from "@k2b/cloud/services";
 import { type Context, Hono } from "hono";
 import { pulseService } from "../../service";
@@ -7,7 +7,6 @@ import * as access from "../../service/access-control";
 import * as attention from "../../service/base-attention";
 import * as baseNavModule from "../../service/base-nav";
 import * as resources from "../../service/public-resources";
-import { savedQueries } from "../../service/saved-queries";
 import * as sqlService from "../../service/sql-service";
 import { adminFixtureIdentity } from "../../store/admin-identity.test-fixture";
 import { figuresOf, fixtureBase, fixtureNav } from "../screens/fixtures";
@@ -27,9 +26,8 @@ const stubBase = () => {
   const list = spyOn(pulseService.source, "list").mockResolvedValue(ok([]));
   const count = spyOn(pulseService.source, "count").mockResolvedValue(ok(4));
   const get = spyOn(pulseService.base, "get").mockResolvedValue(ok(fixtureBase({ id: baseId, name: "Werkstatt" })));
-  const grant = spyOn(access, "requireBaseAccess").mockResolvedValue(ok("admin"));
-  const saved = spyOn(savedQueries, "list").mockResolvedValue(ok({ items: [], total: 0, nextOffset: null }));
-  spies.push(saved);
+  const grant = spyOn(access, "mayAdministerBase").mockResolvedValue(true);
+  spies.push(spyOn(access, "baseLevel").mockResolvedValue("admin"));
   spies.push(spyOn(pulseService.source, "figures").mockResolvedValue(ok(figuresOf([]))));
   spies.push(
     list,
@@ -44,7 +42,7 @@ const stubBase = () => {
     ),
     spyOn(services, "get").mockResolvedValue("https://cloud.example.test"),
   );
-  return { list, count, saved, get, grant };
+  return { list, count, get, grant };
 };
 
 /** Runs one loader inside a request for `path`, as the page does. */
@@ -54,6 +52,7 @@ const load = async <T>(pattern: string, path: string, loader: (c: Context<AuthCo
     .use("*", async (c, next) => {
       c.set("actor", identity.actor);
       c.set("accessSubject", identity.accessSubject);
+      c.set("credentialKind", "session");
       await next();
     })
     .get(pattern, async (c) => {
@@ -65,15 +64,12 @@ const load = async <T>(pattern: string, path: string, loader: (c: Context<AuthCo
 };
 
 test("SQL and settings count the sources for their tab and never read the list with its store figures", async () => {
-  const { list, count, saved } = stubBase();
-  const sql = await load("/app/pulse/:baseId/sql", "/app/pulse/Base01/sql?queries=50", (c) => loadPulseWorkspacePageData(c));
+  const { list, count } = stubBase();
+  const sql = await load("/app/pulse/:baseId/sql", "/app/pulse/Base01/sql", (c) => loadPulseWorkspacePageData(c));
   await load("/app/pulse/:baseId/settings", "/app/pulse/Base01/settings", (c) => loadPulseSettingsPageData(c, "general"));
   expect(list).not.toHaveBeenCalled();
   expect(count).toHaveBeenCalledTimes(2);
-  // the saved queries beside the console: the page the address names
-  expect(saved).toHaveBeenCalledTimes(1);
-  expect(saved.mock.calls[0]?.[0]).toMatchObject({ limit: 50, offset: 50 });
-  expect(sql).toMatchObject({ kind: "ok", workspaceProps: { initialSaved: { offset: 50 } } });
+  expect(sql).toMatchObject({ kind: "ok", workspaceProps: { initialSql: { limits: sqlTestLimits } } });
 });
 
 test("the sources view reads one page of sources, and its tab still counts them all", async () => {
@@ -99,6 +95,6 @@ test("every page of a base in deletion is its admin's deletion page, reads no so
     expect(await page()).toMatchObject({ kind: "deleting", base: { id: "Base01", name: "Altes Lager", state: "deleting" } });
   expect(list).not.toHaveBeenCalled();
   // someone who only reads the base: no page
-  grant.mockImplementation(async (_base, _scope, required) => (required === "admin" ? fail(err.forbidden("Access denied")) : ok("read")));
+  grant.mockResolvedValue(false);
   for (const page of pages) expect(await page()).toEqual({ kind: "error", status: 404 });
 });

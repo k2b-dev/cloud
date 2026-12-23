@@ -1,5 +1,5 @@
-import type { ActivityChain, ActivityEntry, ActivityPage, ActivitySide } from "../activity-contracts";
-import type { BaseSummary, DirectoryResult, FileEntry, FileVersion } from "../contracts";
+import type { ActivityChain, ActivityEntry, ActivityPage, ActivitySide, ShareAccessCounts } from "../activity-contracts";
+import type { BaseSummary, DirectoryResult, FileEntry, FileVersion, ShareView } from "../contracts";
 import { filesUrl, parseActivityFilters } from "./urls";
 import type { WorkspaceSnapshot } from "./workspace-state";
 
@@ -24,6 +24,56 @@ export const historyFile: FileEntry = {
   modified: historyNow,
   revision: "notes-current",
 };
+export const networkShare: ShareView = {
+  id: "10000000-0000-4000-8000-000000000075",
+  title: "Shared notes",
+  kind: "download",
+  managementMode: "creator",
+  passwordProtected: false,
+  url: null,
+  note: null,
+  publicNote: null,
+  base: { id: historyBase.id, name: historyBase.name },
+  scope: "",
+  items: [historyFile.path],
+  createdBy: "Mia Weber",
+  createdAt: historyNow,
+  expiresAt: null,
+  state: "active",
+  accessCount: 123,
+  lastAccessedAt: historyNow,
+  maxFileSize: 1,
+  maxTotalSize: 1,
+  showUploadNames: false,
+};
+
+export function networkCounts(start: number, size: number, next: string | null): ShareAccessCounts {
+  return {
+    from: "2026-09-21",
+    to: "2026-10-20",
+    pages: 123,
+    pageNetworks: 94,
+    downloads: 0,
+    passwordFailed: 0,
+    timeline: { items: [], next: null },
+    networks: {
+      known: 94,
+      incomplete: false,
+      overflow: false,
+      rolledUp: false,
+      next,
+      items: Array.from({ length: size }, (_, i) => ({
+        network: "198.18." + (i + start) + ".0/24",
+        pages: i + start < 29 ? 2 : 1,
+        downloads: 0,
+        passwordFailed: 0,
+        firstSeen: historyNow,
+        lastSeen: historyNow,
+      })),
+    },
+  };
+}
+
 export const historyVersions: FileVersion[] = [
   { id: "notes-original", created: "2026-10-19T09:00:00.000Z", size: 12, pinned: false, comment: "Initial draft", author: "Mia Weber" },
 ];
@@ -219,19 +269,48 @@ export const historyBulk = historyPage([
   },
 ]);
 
+export type VersionAccess = "both" | "write" | "create" | "read";
+
+export function versionContext(access: string | null) {
+  const write = access !== "create" && access !== "read";
+  const create = access !== "write" && access !== "read";
+  const file: FileEntry = { ...historyFile, actions: { write, move: write, share: true } };
+  const directory: DirectoryResult = { ...historyDirectory, actions: { create }, items: [file] };
+  return { file, directory };
+}
+const firstActivityPage = { ...historyPage(historyBulk.items.slice(0, 13)), next: "older-activity", exhausted: false };
+export function olderActivityPage() {
+  return historyPage([
+    ...historyBulk.items.slice(13),
+    ...Array.from({ length: 180 }, (_, index): ActivityEntry => {
+      const time = new Date(Date.parse("2026-10-19T15:00:00Z") - index * 120_000).toISOString();
+      return {
+        ...historyMove,
+        id: "30000000-0000-4000-8000-" + String(index + 1).padStart(12, "0"),
+        action: "file.upload",
+        before: { visibility: "hidden" },
+        after: fileSide("groups/vertrieb/Archiv/Scan-" + (index + 1) + ".pdf", "snapshot", index),
+        time,
+        startedAt: time,
+        finishedAt: time,
+      };
+    }),
+  ]);
+}
 export function historySnapshot(source: string): WorkspaceSnapshot {
   const params = new URL(source, "https://files-history.test").searchParams;
   const query = params.get("q");
   const bases = params.has("mixed")
     ? [historyBase, { ...historyBase, id: historyBase.id.replace("cloud:", "freeipa:"), area: "freeipa" as const, name: "POSIX" }]
     : [historyBase];
+  const { file, directory } = versionContext(params.get("access"));
   if (params.get("file") === historyFile.path)
     return {
       source,
       bases: { items: bases, issues: [], editor: null },
       selectedId: historyBase.id,
-      directory: historyDirectory,
-      detail: { base: historyBase, entry: historyFile },
+      directory,
+      detail: { base: historyBase, entry: file },
       errorCode: null,
       now: historyNow,
     };
@@ -244,7 +323,7 @@ export function historySnapshot(source: string): WorkspaceSnapshot {
     now: historyNow,
     activity: {
       filters: parseActivityFilters(params) ?? {},
-      page: query ? historySearch : params.has("bulk") ? historyBulk : historyActivity,
+      page: query ? historySearch : params.has("pages") ? firstActivityPage : params.has("bulk") ? historyBulk : historyActivity,
     },
   };
 }

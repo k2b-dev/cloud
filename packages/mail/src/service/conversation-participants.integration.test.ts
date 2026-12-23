@@ -8,6 +8,7 @@ import { grantMailboxAccess } from "./access";
 import type { MailRequestContext } from "./auth";
 import { listConversationParticipants, MAIL_ROW_PARTICIPANT_LIMIT } from "./conversation-participants";
 import * as mailboxes from "./mailboxes";
+import { listConversationMessageDetails } from "./messages";
 import { loadMailboxListView, resolveWorkspaceRequest } from "./workspace";
 
 const suite = suiteFor("database", "nats", "valkey");
@@ -229,6 +230,21 @@ suite("Mail conversation participants", () => {
     expect(crowd.people.slice(1).map((person) => person.name)).toEqual(Array.from({ length: 9 }, (_, i) => `Guest ${i + 1}`));
   });
 
+  test("the reader identifies the writer by the sending user even for one shared address", async () => {
+    const messages = unwrap(
+      await listConversationMessageDetails({ context: contextFor(owner), mailboxId, conversationId: conversations.team }),
+    );
+    expect(messages.map((message) => message.writer)).toEqual([
+      undefined,
+      { name: "Lea Brandt", mine: true },
+      { name: "Tom Keller", mine: false },
+      undefined,
+      { name: "Lea Brandt", mine: true },
+      undefined,
+      { name: "Rita Reader", mine: false },
+    ]);
+  });
+
   test("names team members and agents by the command that sent their reply, and an imported reply by its address", async () => {
     const result = unwrap(
       await listConversationParticipants({ context: contextFor(owner), mailboxId, conversationIds: [conversations.team] }),
@@ -273,11 +289,12 @@ suite("Mail conversation participants", () => {
     expect(names).not.toContain("Lea Brandt");
   });
 
+  const listFor = async (user: User, query = "", listMode: "conversations" | "messages" = "conversations") => {
+    const resolved = await resolveWorkspaceRequest(new URL(`/app/mail/${mailboxShortId}${query}`, "https://cloud.test"), mailboxId);
+    return unwrap(await loadMailboxListView({ context: contextFor(user), mailboxId, ...resolved!, listMode }));
+  };
+
   test("the list carries participants only where more than the named sender wrote", async () => {
-    const listFor = async (user: User) => {
-      const resolved = await resolveWorkspaceRequest(new URL(`/app/mail/${mailboxShortId}`, "https://cloud.test"), mailboxId);
-      return unwrap(await loadMailboxListView({ context: contextFor(user), mailboxId, ...resolved! }));
-    };
     const view = await listFor(owner);
     const rows = new Map(view.listItems.map((item) => [item.conversationId, item]));
     expect(rows.get(conversations.crowd)?.participants).toHaveLength(MAIL_ROW_PARTICIPANT_LIMIT);
@@ -285,10 +302,56 @@ suite("Mail conversation participants", () => {
     expect(rows.get(conversations.team)?.participants).toHaveLength(5);
     expect(rows.get(conversations.team)).not.toHaveProperty("participantCount");
     expect(rows.get(conversations.single)).not.toHaveProperty("participants");
+    expect(rows.get(conversations.single)).toMatchObject({ participantLabels: ["Ute Krämer"], participantAddress: "ute@example.test" });
 
     const readerView = await listFor(reader);
     expect(readerView.listItems.map((item) => item.conversationId)).toEqual([conversations.assigned]);
     expect(readerView.listItems[0]?.participants).toEqual([{ name: "Anna Roth" }, { name: "Tom Keller", kind: "user" }]);
+    expect(readerView.listItems[0]).not.toHaveProperty("participantAddress");
+    const messages = await listFor(reader, "", "messages");
+    expect(messages.listItems.map((row) => row.participantAddress)).toEqual([undefined, "anna@example.test"]);
+  });
+
+  test("the first label and its address follow the same message in lists, grouped search and individual hits", async () => {
+    const id = await createConversation("Different correspondents", 8);
+    await addMessage(id, { email: "original@example.test", name: "Original" });
+    await addMessage(id, { email: "team@example.test", name: "Team" });
+    const [reply] = await sql<{ message_id: string }[]>`SELECT message_id FROM mail.conversation_messages
+      WHERE conversation_id = ${id}::uuid ORDER BY position DESC LIMIT 1`;
+    await sql`INSERT INTO mail.message_addresses (message_id, role, position, display_name, email, normalized_email) VALUES
+      (${reply!.message_id}::uuid, 'to', 0, 'Alex', 'Zoe@example.test', 'zoe@example.test'),
+      (${reply!.message_id}::uuid, 'to', 1, 'Alex', 'alex@example.test', 'alex@example.test'),
+      (${reply!.message_id}::uuid, 'bcc', 0, 'Hidden', 'blind@example.test', 'blind@example.test')`;
+    const query = "?q=original&qFields=from";
+    const hit = await listFor(owner, query, "messages");
+    expect(hit.listItems).toHaveLength(1);
+    expect(hit.listItems[0]).toMatchObject({ participantLabels: ["Original"], participantAddress: "original@example.test" });
+    const saved = newShortId();
+    const filter = { expression: { type: "text", field: "from", query: "original@example.test", match: "exact" }, sort: "newest" };
+    await sql`INSERT INTO mail.saved_conversation_views (short_id, mailbox_id, scope, name, filter, created_by_kind, created_by_id)
+      VALUES (${saved}, ${mailboxId}::uuid, 'mailbox', 'Original sender', ${filter}::jsonb, 'user', ${owner.id}::uuid)`;
+    for (const view of [await listFor(owner), await listFor(owner, query), await listFor(owner, `?savedView=${saved}`)]) {
+      const row = view.listItems.find((item) => item.conversationId === id);
+      expect(row?.participantLabels[0]).toBe("Alex");
+      expect(row?.participantAddress).toBe("Zoe@example.test");
+      expect(JSON.stringify(row)).not.toContain("blind@example.test");
+    }
+
+    await sql`DELETE FROM mail.message_addresses WHERE message_id = ${reply!.message_id}::uuid AND role = 'to'`;
+    const hidden = (await listFor(owner, query)).listItems[0];
+    expect(hidden?.conversationId).toBe(id);
+    expect(hidden).not.toHaveProperty("participantAddress");
+  });
+
+  test("a malformed first address leaves its name alone even when a later address is valid", async () => {
+    const id = await createConversation("Broken header", 9);
+    await addMessage(id, [
+      { email: "invalid", name: "First" },
+      { email: "valid@example.test", name: "Second" },
+    ]);
+    const row = (await listFor(owner)).listItems.find((item) => item.conversationId === id);
+    expect(row?.participantLabels).toEqual(["First", "Second"]);
+    expect(row).not.toHaveProperty("participantAddress");
   });
   test("frozen rule names survive later renames and definition deletion", async () => {
     const [workflow] = await sql<{ id: string }[]>`INSERT INTO workflows.workflow (app_id, scope_id, key, name, created_by_kind)

@@ -3,6 +3,8 @@ import { ok } from "../result";
 import type {
   CamtAccount,
   CamtAmount,
+  CamtBalance,
+  CamtBalanceIssue,
   CamtBankTransactionCode,
   CamtCode,
   CamtDate,
@@ -24,7 +26,10 @@ const trimXmlWhitespace = (value: string) => value.replace(/^[ \t\r\n]+|[ \t\r\n
 
 function parse(xml: string, options?: CamtParseOptions): FinanceResult<CamtDocument> {
   try {
-    const { document, locations } = readCamtXml(xml, options);
+    const { invalidBalances = "reject", ...limits } = options ?? {};
+    if (invalidBalances !== "reject" && invalidBalances !== "report")
+      return invalid([{ code: "invalid_input", path: ["options", "invalidBalances"], message: "Expected reject or report." }]);
+    const { document, locations } = readCamtXml(xml, limits);
     const fail = (node: Element, message: string): never => {
       throw new CamtReadError({ code: "invalid_input", path: ["xml"], ...locations.get(node), message });
     };
@@ -215,6 +220,31 @@ function parse(xml: string, options?: CamtParseOptions): FinanceResult<CamtDocum
       details: children(node, "NtryDtls").map(detail),
       additionalInformation: text(node, "AddtlNtryInf"),
     });
+    const balance = (node: Element): CamtBalance => {
+      const type = required(node, "Tp");
+      return {
+        type: code(required(type, "CdOrPrtry")),
+        subtype: optional(type, "SubTp", code),
+        amount: amount(required(node, "Amt")),
+        direction: direction(required(node, "CdtDbtInd")),
+        date: date(required(node, "Dt")),
+      };
+    };
+    const readBalances = (node: Element) => {
+      const items = children(node, "Bal");
+      if (invalidBalances === "reject") return { balances: items.map(balance) };
+      const balances: CamtBalance[] = [];
+      const balanceIssues: CamtBalanceIssue[] = [];
+      for (const [index, item] of items.entries()) {
+        try {
+          balances.push(balance(item));
+        } catch (error) {
+          if (!(error instanceof CamtReadError) || error.issue.code !== "invalid_input") throw error;
+          balanceIssues.push({ ...error.issue, index });
+        }
+      }
+      return { balances, balanceIssues };
+    };
     const report = (node: Element): CamtReport => ({
       id: reqText(node, "Id"),
       createdAt: optional(node, "CreDtTm", (n) => dateValue(n, true)),
@@ -230,16 +260,7 @@ function parse(xml: string, options?: CamtParseOptions): FinanceResult<CamtDocum
       })),
       copyDuplicate: optional(node, "CpyDplctInd", (n) => enumValue(n, ["COPY", "DUPL", "CODU"])),
       account: account(required(node, "Acct")),
-      balances: children(node, "Bal").map((n) => {
-        const type = required(n, "Tp");
-        return {
-          type: code(required(type, "CdOrPrtry")),
-          subtype: optional(type, "SubTp", code),
-          amount: amount(required(n, "Amt")),
-          direction: direction(required(n, "CdtDbtInd")),
-          date: date(required(n, "Dt")),
-        };
-      }),
+      ...readBalances(node),
       entries: children(node, "Ntry").map(entry),
       additionalInformation: text(node, "AddtlRptInf"),
     });

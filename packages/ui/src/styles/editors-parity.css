@@ -364,7 +364,6 @@
 
 .k2b-ui .k2b-markdown-editor:where(:not([data-variant="embedded"], [data-disabled="true"])):hover {
   --k2b-edge-color: var(--k2b-edge-hover);
-  background: var(--k2b-edge-hover-bg);
 }
 
 .k2b-ui .k2b-markdown-editor:focus-within {
@@ -421,59 +420,102 @@
   --k2b-edge-color: var(--k2b-edge-focus);
 }
 
+/* Keep document actions in view while the formatting tools scroll on narrow fields. */
 .k2b-ui .k2b-markdown-editor__toolbar {
   display: flex;
+  flex: none;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 0.125rem;
-  padding: 0.25rem 0.375rem;
+  min-height: 26px;
+  padding-inline: 3px 6px;
+  gap: 4px;
+  border-block-end: 1px solid var(--k2b-border);
 }
 
-/* the row of tools is no box of its own here; inside a v2 screen it scrolls (below) */
 .k2b-ui .k2b-markdown-editor__tools {
-  display: contents;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+  gap: 1px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+
+.k2b-ui .k2b-markdown-editor__tools::-webkit-scrollbar {
+  display: none;
 }
 
 .k2b-ui .k2b-markdown-editor__tool {
   display: inline-flex;
-  width: 1.75rem;
-  height: 1.75rem;
+  flex: none;
+  width: 26px;
+  height: 24px;
+  padding: 0;
   align-items: center;
   justify-content: center;
   border: 0;
   border-radius: 0.25rem;
   color: var(--k2b-text-muted);
   background: transparent;
-  /* Hover and aria-pressed both swap colour + background; easing them keeps
-     the active-format state from flickering as the caret moves through the
-     document. Disabled again in the reduced-motion block below. */
-  transition-property: color, background-color, border-color;
-  transition-duration: 150ms;
-  transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+  transition: color var(--k2b-motion-fast) var(--k2b-ease-out);
 }
 
-.k2b-ui .k2b-markdown-editor__tool:hover:not(:disabled) {
-  color: var(--k2b-text);
-  background: var(--k2b-hover);
+.k2b-ui .k2b-markdown-editor__tool > .ti {
+  font-size: 14px;
+  line-height: 1;
+}
+
+@media (hover: hover) {
+  .k2b-ui .k2b-markdown-editor__tool:hover:not(:disabled, [aria-pressed="true"]) {
+    color: var(--k2b-text);
+  }
 }
 
 .k2b-ui .k2b-markdown-editor__tool[aria-pressed="true"] {
   color: var(--k2b-action);
-  background: var(--k2b-selected);
 }
 
-/* Space between tool groups, not a line. */
 .k2b-ui .k2b-markdown-editor__separator {
-  width: 0.25rem;
-  height: 1rem;
-  margin: 0 0.25rem;
+  flex: none;
+  width: 1px;
+  height: 12px;
+  margin-inline: 5px;
+  background: var(--k2b-border);
 }
 
 .k2b-ui .k2b-markdown-editor__trailing {
   display: inline-flex;
+  flex: none;
   align-items: center;
-  gap: 0.125rem;
-  margin-left: auto;
+  gap: 1px;
+}
+
+@media (any-pointer: coarse) {
+  .k2b-ui .k2b-markdown-editor__toolbar {
+    min-height: 45px;
+  }
+  .k2b-ui .k2b-markdown-editor__tools,
+  .k2b-ui .k2b-markdown-editor__trailing {
+    gap: 0;
+  }
+  .k2b-ui .k2b-markdown-editor__tool {
+    width: 44px;
+    height: 44px;
+  }
+  .k2b-ui .k2b-markdown-editor__tool > .ti {
+    font-size: 17px;
+  }
+  .k2b-ui .k2b-markdown-editor__separator {
+    height: 17px;
+    margin-inline: 3px;
+  }
+}
+
+@media (forced-colors: active) {
+  .k2b-ui .k2b-markdown-editor__tool[aria-pressed="true"] {
+    border-block-end: 2px solid Highlight;
+  }
 }
 
 .k2b-ui .k2b-markdown-editor__surface {
@@ -775,66 +817,36 @@
   }
 }
 
-/* ── The Markdown editor inside a v2 screen ──────────────────────────────────────────────────────────────────────
-   Below `.k2-ui` the editor's chrome speaks v2, its behaviour unchanged: a toolbar of the v2 bar height (40 px) with
-   icon buttons of the v2 hit area (28 px) and icon size (16 px), the first glyph on the v2 text edge (the button's
-   6 px inset pulled out), the text on the same edge, and the count line in the meta role. A v1 page renders as before. */
-/* One line at every width: the row of tools scrolls sideways where the line is too short (a phone), and save and close
-   stand beside it at the end, never over a tool. The row's box grows by the room of the focus ring on every side, its
-   place stays, so a focused tool shows its whole ring. */
+/* Inside a v2 screen the first glyph sits just before the text edge. */
 .k2-ui .k2b-markdown-editor .k2b-markdown-editor__toolbar {
-  min-height: var(--k2-h-bar);
-  flex-wrap: nowrap;
-  gap: 2px;
-  padding: 6px calc(var(--k2-edge) - 6px);
+  border-color: var(--k2-line);
 }
-.k2-ui .k2b-markdown-editor .k2b-markdown-editor__tools {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  gap: 2px;
-  min-width: 0;
-  margin: -4px;
-  padding: 4px;
-  overflow-x: auto;
-  scrollbar-width: none;
-  scroll-padding-inline: 4px;
+@media (pointer: fine) and (not (any-pointer: coarse)) {
+  .k2-ui .k2b-markdown-editor .k2b-markdown-editor__toolbar {
+    padding-inline: max(3px, calc(var(--k2-edge) - 9px)) max(6px, calc(var(--k2-edge) - 6px));
+  }
 }
-.k2-ui .k2b-markdown-editor .k2b-markdown-editor__tools::-webkit-scrollbar {
-  display: none;
-}
-.k2-ui .k2b-markdown-editor .k2b-markdown-editor__trailing {
-  flex: none;
-  gap: 2px;
-  margin-inline-start: 4px;
+.k2-ui .k2b-markdown-editor .k2b-markdown-editor__separator {
+  background: var(--k2-line);
 }
 .k2-ui .k2b-markdown-editor .k2b-markdown-editor__tool {
-  flex: none;
-  width: var(--k2-h-control-small);
-  height: var(--k2-h-control-small);
   border-radius: var(--k2-r-control);
   color: var(--k2-muted);
 }
-.k2-ui .k2b-markdown-editor .k2b-markdown-editor__tool > .ti {
-  font-size: 16px;
-  line-height: 1;
-}
-/* the same states as the toolbar of `@k2b/editor` in v2: a neutral tint under the pointer, the tint of selection for a
-   format that is on */
-.k2-ui .k2b-markdown-editor .k2b-markdown-editor__tool:hover:not(:disabled, [aria-pressed="true"]) {
-  color: var(--k2-text);
-  background: var(--k2-n100);
+@media (hover: hover) {
+  .k2-ui .k2b-markdown-editor .k2b-markdown-editor__tool:hover:not(:disabled, [aria-pressed="true"]) {
+    color: var(--k2-text);
+  }
 }
 .k2-ui .k2b-markdown-editor .k2b-markdown-editor__tool[aria-pressed="true"] {
   color: var(--k2-blue-ink);
-  background: var(--k2-blue-tint);
 }
 /* the focus ring of the shared tokens (the editor draws its rings inside), in the blue of v2 */
 .k2-ui .k2b-markdown-editor .k2b-markdown-editor__tool:focus-visible {
   outline: var(--k2b-focus-width) solid var(--k2-blue);
   outline-offset: var(--k2b-focus-offset);
 }
-.k2-ui .k2b-markdown-editor :is(.k2b-markdown-editor__input, .k2b-markdown-editor__preview) {
+.k2-ui .k2b-markdown-editor :is(.k2b-markdown-editor__input, .k2b-markdown-editor__preview, .k2b-markdown-editor__placeholder) {
   padding: 10px var(--k2-edge) !important;
 }
 .k2-ui .k2b-markdown-editor .k2b-markdown-editor__stats {
@@ -842,4 +854,94 @@
   font: var(--k2-t-meta);
   letter-spacing: normal;
   color: var(--k2-subtle);
+}
+
+/* A note in a form takes only its content's height until editing starts. */
+.k2b-ui .k2b-markdown-editor[data-variant="subtle"] {
+  display: flex;
+  flex-direction: column;
+  height: var(--k2b-markdown-height, 10rem);
+}
+.k2b-ui .k2b-markdown-editor[data-reading] {
+  height: auto;
+  background: transparent;
+}
+.k2b-ui .k2b-markdown-editor[data-reading]:not([data-invalid]) {
+  --k2b-edge-color: transparent;
+}
+.k2b-ui .k2b-markdown-editor[data-variant="subtle"] .k2b-markdown-editor__surface {
+  height: auto;
+  flex: 1;
+  min-height: 0;
+}
+.k2b-ui .k2b-markdown-editor[data-variant="subtle"] :is(.k2b-markdown-editor__input, .k2b-markdown-editor__preview, .k2b-markdown-editor__placeholder) {
+  padding: 5px 12px !important;
+}
+.k2b-ui .k2b-markdown-editor[data-variant="subtle"] .k2b-markdown-editor__toolbar {
+  padding-inline: 3px 6px;
+}
+.k2b-ui .k2b-markdown-editor[data-reading] :is(.k2b-markdown-editor__input, .k2b-markdown-editor__preview) {
+  opacity: 0;
+  pointer-events: none;
+}
+.k2b-ui .k2b-markdown-editor__read {
+  padding: 7px 36px 7px 12px;
+  min-height: 34px;
+  max-height: calc(var(--k2b-markdown-height, 10rem) - 2px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  cursor: text;
+  font: inherit;
+  color: var(--k2b-text);
+}
+.k2b-ui .k2b-markdown-editor__read:empty::before {
+  content: attr(data-placeholder);
+  color: var(--k2b-text-muted);
+}
+.k2b-ui .k2b-markdown-editor__read :is(p, h1, h2, h3, h4, h5, h6, ul, ol, blockquote, pre) {
+  margin: 0;
+  white-space: pre-wrap;
+}
+.k2b-ui .k2b-markdown-editor__read > * + * {
+  margin-block-start: 5px;
+}
+.k2b-ui .k2b-markdown-editor__read :is(ul, ol) {
+  padding-inline-start: 20px;
+  list-style: revert;
+  white-space: normal;
+}
+.k2b-ui .k2b-markdown-editor__read :is(h1, h2, h3, h4, h5, h6, strong) {
+  font-size: inherit;
+  font-weight: 600;
+}
+.k2b-ui .k2b-markdown-editor__read blockquote {
+  color: var(--k2b-text-muted);
+}
+.k2b-ui .k2b-markdown-editor__pencil {
+  position: absolute;
+  inset-block-start: 10px;
+  inset-inline-end: 13px;
+  color: var(--k2b-text-muted);
+  font-size: 15px;
+  pointer-events: none;
+}
+@media (hover: hover) and (pointer: fine) {
+  .k2b-ui .k2b-markdown-editor[data-reading]:not(:hover) .k2b-markdown-editor__pencil {
+    opacity: 0;
+  }
+  .k2b-ui .k2b-markdown-editor[data-reading]:not([data-disabled]):hover {
+    background: var(--k2b-surface-muted);
+  }
+}
+@media (pointer: coarse) {
+  .k2b-ui .k2b-markdown-editor__read {
+    padding-block: 10px;
+    min-height: 42px;
+    font-size: 1rem;
+  }
+  .k2b-ui .k2b-markdown-editor__pencil {
+    inset-block-start: 14px;
+    inset-inline-end: 15px;
+  }
 }

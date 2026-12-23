@@ -34,11 +34,14 @@ Generated passwords are printed to stdout. Do not place real passwords in shell 
 printf %s "hello" | cld tools encode base64 --stdin
 cld tools decode base64 aGVsbG8=
 printf %s "message" | cld tools hash sha256 --stdin
+printf %s "message" | cld tools hash git-blob --stdin
 cld tools lorem --paragraphs 2
 cld tools mailto --to team@example.org --subject "Update" --body "Ready"
 ```
 
 Text commands accept positional text or `--stdin`, but not both. `lorem` requires exactly one of `--paragraphs`, `--sentences`, or `--words`.
+
+Use `hash git-blob` for a Git repository with SHA-1 object IDs or `hash git-blob-sha256` for one with SHA-256 object IDs. For UTF-8 text, both commands match `git hash-object --stdin` in the corresponding repository. A trailing newline changes the result.
 
 ## QR codes and encryption
 
@@ -102,7 +105,7 @@ Run `cld tools <command> --help` for the accepted input and flags.
 | Passwords | `password random`, `password memorable`, `password pin`, `password strength` |
 | IDs | `uuid` |
 | Encoding | `encode base32`, `encode base64`, `encode hex`, `decode base32`, `decode base64`, `decode hex` |
-| Hashes | `hash sha256`, `hash fnv1a` |
+| Hashes | `hash sha256`, `hash sha384`, `hash sha512`, `hash git-blob`, `hash git-blob-sha256`, `hash fnv1a` |
 | Text and color | `lorem`, `color`, `mailto` |
 | QR codes | `qr text`, `qr wifi` |
 | Encryption | `encrypt symmetric`, `decrypt symmetric`, `encrypt keypair`, `encrypt asymmetric`, `decrypt asymmetric` |

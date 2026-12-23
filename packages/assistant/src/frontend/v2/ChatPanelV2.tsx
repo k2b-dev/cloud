@@ -5,6 +5,7 @@ import {
   type Accessor,
   createEffect,
   createMemo,
+  createRenderEffect,
   createSignal,
   For,
   type JSX,
@@ -15,8 +16,9 @@ import {
   Show,
   Suspense,
 } from "solid-js";
+import { createStore, reconcile } from "solid-js/store";
 import { type ContextBoxActions, createHeldContextSnapshot } from "../AssistantChatContextBox";
-import { type ChatSidebarState, createReadingFreeze } from "../AssistantChatSidebar";
+import { type ChatSidebarActions, type ChatSidebarState, createReadingFreeze } from "../AssistantChatSidebar";
 import { chatSidebarMessages } from "../chat-sidebar-messages";
 import { iconName } from "./assistant-nav";
 import { assistantV2Messages } from "./assistant-v2-messages";
@@ -27,13 +29,14 @@ import { buildChatPanel, type ChatPanelModel, type ChatPanelRow, type ChatPanelT
 import { CHAT_PANEL_WIDTH, type ChatPanelLayout, clampChatPanelWidth, writeChatPanelCookie } from "./chat-panel-state";
 
 /** An unfolded row's preview loads only once a row unfolds, so the island's first load stays small. */
+const ContextDetails = lazy(() => import("./ChatContextDetailsV2"));
 const ChatPanelPreview = lazy(() => import("./ChatPanelPreview"));
 
 /** What the panel's rows do; the same as the chat's other places, plus catching up a missed alarm. */
-export type ChatPanelActions = ContextBoxActions & { onCatchUp: (wakeupId: string) => void };
+export type ChatPanelActions = ContextBoxActions & { sidebar: ChatSidebarActions; onCatchUp: (wakeupId: string) => void };
 
 /** How long a new row glows, as in the mockup. */
-const FRESH_MS = 2700;
+const FRESH_MS = 2250;
 
 /**
  * The chat's panel model from its snapshot, held while the person reads it (news wait behind "New · n" while the
@@ -43,8 +46,7 @@ export const createChatPanel = (props: {
   state: ChatSidebarState;
   project: Accessor<AiProject | null | undefined>;
   frozen: Accessor<boolean>;
-  /** What a turn did, in the words of its work line, for the heads under Now. */
-  turnLabel?: (turnId: string) => string | null;
+  onFirstFile?: () => void;
 }) => {
   const locale = useLocale();
   const t = () => chatPanelMessages.resolve([locale()]).t;
@@ -68,41 +70,65 @@ export const createChatPanel = (props: {
       fromGustav: v2().fromGustav,
       project: project ? { name: project.name, icon: `ti ti-${iconName(project.icon, "folder")}`, meta } : null,
       context: project ? null : { meta },
-      turnLabel: props.turnLabel,
     });
   });
+  const chatId = createMemo(() => held.shown()?.chatId);
   const fileSource = createMemo(() => {
-    const chatId = held.shown()?.chatId;
-    return chatId ? conversationFileSource("/api/ai", chatId) : null;
+    const id = chatId();
+    return id ? conversationFileSource("/api/ai", id) : null;
   });
-  // Rows that came while the panel shows this chat glow once; a new chat starts without any.
+  // A refresh may replace every row object. Indicate only new identities, once per batch.
   const [fresh, setFresh] = createSignal<ReadonlySet<string>>(new Set());
-  let seen: { chatId: string; rows: Set<string> } | null = null;
-  const keysOf = (shown: ChatPanelModel) =>
+  const timers = new Set<ReturnType<typeof setTimeout>>();
+  const clearTimers = () => {
+    for (const timer of timers) clearTimeout(timer);
+    timers.clear();
+  };
+  onCleanup(clearTimers);
+  const keys = (snapshot: NonNullable<ReturnType<typeof held.shown>>) =>
     new Set([
-      ...shown.live.groups.flatMap((group) => group.rows.map((row) => row.key)),
-      ...shown.files.tiles.map((tile) => tile.key),
-      ...shown.alarms.map((row) => row.key),
+      ...snapshot.files.map((file) => "file:" + file.path),
+      ...snapshot.results.map((result) => "result:" + result.key),
+      ...snapshot.sources.map((source) => "source:" + source.kind + ":" + source.key),
+      ...(snapshot.wakeups?.items ?? []).map((item) => "wakeup:" + item.id),
     ]);
+  const pending = createMemo(() => {
+    const current = props.state.snapshot();
+    const shown = held.shown();
+    if (!current || !shown || current === shown || current.chatId !== shown.chatId) return 0;
+    const before = keys(shown);
+    return [...keys(current)].filter((key) => !before.has(key)).length;
+  });
+  let seen: { chatId: string; rows: Set<string>; hadFiles: boolean } | undefined;
   createEffect(
-    on(model, (shown) => {
-      const chatId = held.shown()?.chatId;
-      if (!shown || !chatId) return;
-      const rows = keysOf(shown);
-      if (seen && seen.chatId === chatId) {
-        const before = seen;
-        const added = [...rows].filter((key) => !before.rows.has(key));
-        if (added.length) {
-          setFresh(new Set([...fresh(), ...added]));
-          const timer = setTimeout(() => setFresh((now) => new Set([...now].filter((key) => !added.includes(key)))), FRESH_MS);
-          onCleanup(() => clearTimeout(timer));
-        }
-      } else setFresh(new Set<string>());
-      seen = { chatId, rows };
+    on(held.shown, (snapshot) => {
+      if (!snapshot) return;
+      const rows = keys(snapshot);
+      const before = seen;
+      const hasFiles = snapshot.fileCount > 0 || snapshot.files.length > 0;
+      seen = { chatId: snapshot.chatId, rows, hadFiles: hasFiles || (before?.chatId === snapshot.chatId && before.hadFiles) };
+      if (!before || before.chatId !== snapshot.chatId) {
+        clearTimers();
+        setFresh(new Set<string>());
+        return;
+      }
+      if (hasFiles && !before.hadFiles) props.onFirstFile?.();
+      const added = [...rows].filter((key) => !before.rows.has(key));
+      if (!added.length) return;
+      setFresh((now) => new Set([...now, ...added]));
+      const timer = setTimeout(() => {
+        timers.delete(timer);
+        setFresh((now) => new Set([...now].filter((key) => !added.includes(key))));
+      }, FRESH_MS);
+      timers.add(timer);
     }),
   );
   return {
+    chatId,
     model,
+    state: props.state,
+    project: props.project,
+    pending,
     held,
     fresh,
     downloadHref: (path: string) => fileSource()?.downloadHref?.(path) ?? undefined,
@@ -118,6 +144,7 @@ export type ChatPanelHandle = ReturnType<typeof createChatPanel>;
  */
 export function ChatPanelContent(props: {
   panel: ChatPanelHandle;
+  request?: { chatId: string };
   actions: ChatPanelActions;
   /** "desk" or "sheet": the ids of the tabs, so a column and a sheet never share one. */
   place: "desk" | "sheet";
@@ -128,15 +155,44 @@ export function ChatPanelContent(props: {
   const locale = useLocale();
   const t = () => chatPanelMessages.resolve([locale()]).t;
   const box = () => chatSidebarMessages.resolve([locale()]).t;
-  const [chosen, setChosen] = createSignal<ChatPanelTabId | null>(null);
-  const tabs = () => props.panel.model()?.tabs ?? [];
-  const current = () => {
-    const pick = chosen();
-    return tabs().some((tab) => tab.id === pick) ? pick! : (tabs()[0]?.id ?? null);
+  const [chosen, setChosen] = createSignal<ChatPanelTabId>("live");
+  const [detail, setDetail] = createSignal<ChatPanelTabId | null>(null);
+  const tabs = createMemo(() => {
+    const available = props.panel.model()?.tabs ?? [];
+    return [
+      ...(available.length ? available : [{ id: "live" as const, label: t().tabLive }]),
+      { id: "context" as const, label: t().context },
+    ];
+  });
+  const current = () => (tabs().some((tab) => tab.id === chosen()) ? chosen() : "live");
+  const choose = (id: ChatPanelTabId) => {
+    if (id !== "live") setDetail(id);
+    setChosen(id);
   };
+  const closeDetail = () => {
+    setDetail(null);
+    setChosen("live");
+  };
+  createEffect(
+    on(
+      () => props.request,
+      () => setChosen("live"),
+      { defer: true },
+    ),
+  );
 
   // Rows of Now that show their file unfolded under them (mockup: "Einträge aufklappen"); a click folds them again.
   const [unfolded, setUnfolded] = createSignal<ReadonlySet<string>>(new Set());
+  createRenderEffect(
+    on(
+      props.panel.chatId,
+      () => {
+        closeDetail();
+        setUnfolded(new Set<string>());
+      },
+      { defer: true },
+    ),
+  );
   const toggleUnfold = (key: string) =>
     setUnfolded((now) => {
       const next = new Set(now);
@@ -211,6 +267,9 @@ export function ChatPanelContent(props: {
           </span>
         </button>
         {act()}
+        <Show when={unfolds() || row.onActivate}>
+          <i class="ti ti-chevron-right gv-chevron" aria-hidden="true" />
+        </Show>
         <Show when={row.row.end}>
           {(end) => {
             const value = end();
@@ -264,30 +323,61 @@ export function ChatPanelContent(props: {
     </Show>
   );
 
-  const Live = (live: { shown: ChatPanelModel }) => (
-    <>
-      <For each={live.shown.live.groups}>
-        {(group) => (
-          <section class="gv-grp" aria-label={group.label} data-group={group.key}>
-            <h3 class="gv-feedgrp">{group.label}</h3>
-            <ul class="gv-rows">
-              <For each={group.rows}>
-                {(row) => (
-                  <>
-                    <Row row={row} unfolds onActivate={row.key === "context" ? () => props.actions.onOpenContext() : undefined} />
-                    <Show when={row.unfold && unfolded().has(row.key) ? row.unfold : null}>
-                      {(file) => <Unfolded row={row} file={file()} />}
-                    </Show>
-                  </>
-                )}
-              </For>
-            </ul>
-          </section>
-        )}
-      </For>
-      <More label={t().allResults} show={live.shown.live.more} onClick={() => props.actions.onOpenAll()} />
-    </>
-  );
+  const groupAction = (key: string, model: ChatPanelModel) => {
+    if (key === "recent" && model.files.tiles.length) return { label: t().allFiles, run: () => choose("files") };
+    if (key === "context") {
+      if (model.sources.web.length || model.sources.cloud.length) return { label: t().allSources, run: () => choose("sources") };
+      return { label: t().context, run: () => choose("context") };
+    }
+    if (key === "next" && model.alarms.length > 2) return { label: t().tabAlarms, run: () => choose("alarms") };
+  };
+  const Live = (live: { shown: ChatPanelModel }) => {
+    // Keep an open viewer mounted while a refresh changes other rows or moves this one.
+    const [groups, setGroups] = createStore<ChatPanelModel["live"]["groups"]>([]);
+    createRenderEffect(() => setGroups(reconcile(live.shown.live.groups, { key: "key" })));
+    return (
+      <>
+        <For each={groups}>
+          {(group) => (
+            <section class="gv-grp" aria-label={group.label} data-group={group.key}>
+              <div class="gv-heading">
+                <h3 class="gv-feedgrp">{group.label}</h3>
+                <Show when={groupAction(group.key, live.shown)}>
+                  {(action) => (
+                    <button class="gv-all" type="button" aria-label={action().label} onClick={() => action().run()}>
+                      {t().all}
+                      <i class="ti ti-chevron-right" aria-hidden="true" />
+                    </button>
+                  )}
+                </Show>
+              </div>
+              <ul class="gv-rows">
+                <For each={group.rows}>
+                  {(row) => (
+                    <>
+                      <Row row={row} unfolds onActivate={row.detail ? () => choose("context") : undefined} />
+                      <Show keyed when={unfolded().has(row.key) && row.unfold}>
+                        {(file) => <Unfolded row={row} file={file} />}
+                      </Show>
+                    </>
+                  )}
+                </For>
+                <Show when={group.key === "context" && props.actions.sidebar.onOpenSecrets}>
+                  {(open) => (
+                    <Row
+                      row={{ key: "secrets", title: box().secrets, meta: "", icon: "ti ti-key", open: { kind: "none" } }}
+                      onActivate={open()}
+                    />
+                  )}
+                </Show>
+              </ul>
+            </section>
+          )}
+        </For>
+        <More label={t().allResults} show={live.shown.live.more} onClick={() => props.actions.onOpenAll()} />
+      </>
+    );
+  };
 
   const Files = (files: { shown: ChatPanelModel }) => (
     <>
@@ -317,7 +407,7 @@ export function ChatPanelContent(props: {
               >
                 <span class="gv-pg" data-kind={tile.kind}>
                   <Show
-                    when={tile.kind === "image" || tile.kind === "table" || tile.kind === "script"}
+                    when={tile.audioIcon || tile.kind === "image" || tile.kind === "table" || tile.kind === "script"}
                     fallback={
                       <>
                         <i />
@@ -333,7 +423,10 @@ export function ChatPanelContent(props: {
                     }
                   >
                     <i
-                      class={`ti ${tile.kind === "image" ? "ti-photo" : tile.kind === "table" ? "ti-file-spreadsheet" : "ti-file-code"}`}
+                      class={
+                        tile.audioIcon ??
+                        `ti ${tile.kind === "image" ? "ti-photo" : tile.kind === "table" ? "ti-file-spreadsheet" : "ti-file-code"}`
+                      }
                       aria-hidden="true"
                     />
                   </Show>
@@ -400,13 +493,21 @@ export function ChatPanelContent(props: {
     </>
   );
 
-  const pending = () => props.panel.held.pending() > 0 || props.panel.held.changed();
+  const pending = () => props.panel.pending() > 0;
   return (
     <Show when={props.panel.model()}>
       {(shown) => (
         <>
           <div class="gv-ptabs">
-            <ChatPanelTabs label={t().tabs} tabs={shown().tabs} current={current()} onChoose={setChosen} />
+            <ChatPanelTabs
+              closeLabel={t().closeTab}
+              label={t().tabs}
+              tabs={tabs()}
+              current={current()}
+              detail={detail()}
+              onClose={closeDetail}
+              onChoose={choose}
+            />
             {props.end}
           </div>
           {/* "New · n" while the person reads: over the body's top end, always there, so nothing moves and the tabs
@@ -420,10 +521,22 @@ export function ChatPanelContent(props: {
             aria-label={box().boxShowNew}
             onClick={props.panel.held.apply}
           >
-            {box().boxNew({ count: props.panel.held.pending() })}
+            {box().boxNew({ count: props.panel.pending() })}
           </button>
-          <div class="gv-pbody" role="region" aria-label={shown().tabs.find((tab) => tab.id === current())?.label}>
-            <Show when={current() === "live"}>
+          <div class="gv-pbody" role="region" aria-label={tabs().find((tab) => tab.id === current())?.label}>
+            <Show when={current() === "context" || !shown().tabs.length ? props.panel.held.shown() : null}>
+              {(snapshot) => (
+                <Suspense fallback={<span class="gv-inline__wait" aria-hidden="true" />}>
+                  <ContextDetails
+                    snapshot={snapshot()}
+                    project={props.panel.project() ?? null}
+                    state={props.panel.state}
+                    actions={props.actions.sidebar}
+                  />
+                </Suspense>
+              )}
+            </Show>
+            <Show when={current() === "live" && shown().tabs.length}>
               <Live shown={shown()} />
             </Show>
             <Show when={current() === "files"}>
@@ -445,38 +558,35 @@ export function ChatPanelContent(props: {
 /** Whether the snapshot gives the panel anything to show; without, the chat keeps the whole width. */
 export const chatPanelHasContent = (model: ChatPanelModel | null | undefined) => Boolean(model?.tabs.length);
 
-/**
- * The chat's side panel on a wide screen, beside the timeline (approved mockup cloud-dev/v2-assistant-panel-tabs,
- * variant B): tabs as its one head, a grip on its inner edge (280–560 px, Enter or a double click back to 384), Hide
- * at the tab row's end and Ctrl/⌘+Alt+B, and a drop area for files. Folded away, a button at the chat's top end brings
- * it back. It slides in when a chat that had nothing to show gets its first thing. Width and fold stay in Gustav's
- * cookie, so the server draws them. Styles: `styles/chat.port.css`.
- */
+/** One floating panel, restored at the saved width. A deliberate close survives refreshes and later uploads. */
 export function ChatPanelV2(props: {
   state: ChatSidebarState;
   actions: ChatPanelActions;
   project?: AiProject | null;
   initial: ChatPanelLayout;
+  request?: { chatId: string };
   /** Gustav's path, which the cookie is kept below. */
   cookiePath: string;
   /** "Add" in Files: the composer's own file choice, so the files go with the next message. */
   onAddFiles?: () => void;
-  /** What a turn did, in the words of its work line, for the heads under Now. */
-  turnLabel?: (turnId: string) => string | null;
   /** Files dropped on the panel go with the next message, as a drop on the composer does. */
   onDropFiles?: (files: File[]) => void;
 }) {
   const locale = useLocale();
   const t = () => chatPanelMessages.resolve([locale()]).t;
   const freeze = createReadingFreeze();
+  const [width, setWidth] = createSignal(props.initial.width);
+  const [collapsed, setCollapsed] = createSignal(props.initial.collapsed);
+  const [arrive, setArrive] = createSignal(false);
   const panel = createChatPanel({
     state: props.state,
     project: () => props.project,
     frozen: freeze.frozen,
-    turnLabel: (turnId) => props.turnLabel?.(turnId) ?? null,
+    onFirstFile: () => {
+      setArrive(true);
+      setCollapsed(false);
+    },
   });
-  const [width, setWidth] = createSignal(props.initial.width);
-  const [collapsed, setCollapsed] = createSignal(props.initial.collapsed);
   const keep = () => writeChatPanelCookie({ width: width(), collapsed: collapsed() }, props.cookiePath);
   const toggle = () => {
     // A panel that goes away holds nothing back for a reader any more.
@@ -484,66 +594,24 @@ export function ChatPanelV2(props: {
     setCollapsed(!collapsed());
     keep();
   };
-  const has = () => chatPanelHasContent(panel.model());
-  // The panel slides in only when a chat that showed nothing gets its first thing while the person looks at it.
-  const [arrive, setArrive] = createSignal(false);
-  let shownFor: { chatId: string; has: boolean } | null = null;
-  createEffect(() => {
-    const chatId = props.state.snapshot()?.chatId ?? null;
-    const now = has();
-    if (chatId && shownFor?.chatId === chatId && !shownFor.has && now) setArrive(true);
-    if (chatId) shownFor = { chatId, has: now };
-  });
-  let aside: HTMLElement | undefined;
-  // Every tab's name fits: the panel grows to its tab row's natural width (mockup v24, review #3 of v12), up to its
-  // most. Measured in the browser once the tabs are drawn, whenever they change; the person's own width stays kept.
-  const [need, setNeed] = createSignal(0);
-  const measureTabs = () => {
-    const row = aside?.querySelector<HTMLElement>(".gv-ptabs");
-    const nav = row?.querySelector<HTMLElement>(":scope > nav");
-    const tabs = nav?.firstElementChild;
-    if (!row || !nav || !(tabs instanceof HTMLElement)) return;
-    const named = [...tabs.children].filter((child): child is HTMLElement => child instanceof HTMLElement);
-    const gap = Number.parseFloat(getComputedStyle(tabs).columnGap) || 0;
-    const natural = named.reduce((sum, each) => sum + each.getBoundingClientRect().width, 0) + gap * Math.max(0, named.length - 1);
-    const style = getComputedStyle(row);
-    const others = [...row.children].filter((child) => child !== nav);
-    const chrome =
-      Number.parseFloat(style.paddingLeft) +
-      Number.parseFloat(style.paddingRight) +
-      others.reduce((sum, each) => sum + each.getBoundingClientRect().width, 0) +
-      (Number.parseFloat(style.columnGap) || 0) * others.length +
-      // the panel's line on its inner edge
-      1;
-    setNeed(Math.ceil(natural + chrome));
-  };
+  const has = () => chatPanelHasContent(panel.model()) || !!props.request;
   createEffect(
     on(
-      () =>
-        [
-          panel
-            .model()
-            ?.tabs.map((tab) => `${tab.label}${tab.count ?? ""}`)
-            .join("\0"),
-          collapsed(),
-        ] as const,
-      () => {
-        if (typeof requestAnimationFrame === "undefined") return;
-        const frame = requestAnimationFrame(measureTabs);
-        onCleanup(() => cancelAnimationFrame(frame));
+      () => props.request,
+      (request) => {
+        if (request) setCollapsed(false);
       },
     ),
   );
-  onMount(() => void document.fonts?.ready.then(measureTabs));
-  const shownWidth = () => Math.min(CHAT_PANEL_WIDTH.max, Math.max(width(), need()));
+  let aside: HTMLElement | undefined;
   const grip = useChatPanelGrip({
     label: () => t().width,
-    value: shownWidth,
+    value: width,
     onChange: (px) => {
       setWidth(clampChatPanelWidth(px));
       keep();
     },
-    min: () => Math.min(CHAT_PANEL_WIDTH.max, Math.max(CHAT_PANEL_WIDTH.min, need())),
+    min: () => CHAT_PANEL_WIDTH.min,
     reset: () => CHAT_PANEL_WIDTH.default,
     direction: () => -1,
     measure: () => {
@@ -571,8 +639,8 @@ export function ChatPanelV2(props: {
         when={!collapsed()}
         fallback={
           <div class="gv-edgebtn">
-            <IconButton size="sm" variant="secondary" label={t().show} onClick={toggle}>
-              <i class="ti ti-layout-sidebar-right-expand" aria-hidden="true" />
+            <IconButton size="sm" variant="ghost" title={t().tabLive} label={t().tabLive} onClick={toggle}>
+              <i class="ti ti-info-circle" aria-hidden="true" />
             </IconButton>
           </div>
         }
@@ -583,7 +651,7 @@ export function ChatPanelV2(props: {
           data-k2b-primary="ai"
           data-arrive={arrive() ? "" : undefined}
           aria-label={t().panel}
-          style={{ width: `${shownWidth()}px` }}
+          style={{ width: `${width()}px` }}
           onAnimationEnd={() => setArrive(false)}
           {...freeze.handlers}
         >
@@ -602,10 +670,11 @@ export function ChatPanelV2(props: {
               panel={panel}
               actions={props.actions}
               place="desk"
+              request={props.request}
               onAddFiles={props.onAddFiles}
               end={
                 <IconButton class="gv-end" size="sm" label={t().hide} onClick={toggle}>
-                  <i class="ti ti-layout-sidebar-right-collapse" aria-hidden="true" />
+                  <i class="ti ti-x" aria-hidden="true" />
                 </IconButton>
               }
             />

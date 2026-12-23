@@ -1,4 +1,3 @@
-import { Readable } from "node:stream";
 import { sql } from "@k2b/cloud";
 import { toPgTextArray } from "@k2b/cloud/services";
 import { bodyReferencedContentIds } from "../content-ids";
@@ -7,10 +6,8 @@ import { normalizeEmailAddress } from "./address-normalization";
 import { indexMessageAttachments } from "./attachment-file-index";
 import { sha256Json } from "./canonical";
 import { isKeptConversation } from "./conversation-keep-rules";
-import { discardConversationSummaries } from "./conversation-summary-lifecycle";
 import { refreshConversationTimeline } from "./conversation-timeline";
 import { enqueueMailInvalidation } from "./live";
-import { storeReadableBlob } from "./message-blobs";
 import { normalizeMailSubject } from "./message-threading";
 import type { OutboundDraftSnapshot } from "./outbound-mime";
 import { splitSearchText } from "./search-chunks";
@@ -110,7 +107,7 @@ const insertAttachments = async (params: {
   db: SqlClient;
   messageId: string;
   snapshot: OutboundDraftSnapshot;
-  inlineLogoContent: Buffer | null;
+  inlineLogoBlobId: string | null;
 }): Promise<void> => {
   const attachments: (Omit<OutboundDraftSnapshot["attachments"][number], "id"> & {
     partPath: string;
@@ -123,9 +120,8 @@ const insertAttachments = async (params: {
     contentId: null,
   }));
   if (params.snapshot.format === "markdown" && params.snapshot.inlineLogo) {
-    if (!params.inlineLogoContent) throw Object.assign(new Error("Inline logo content is required"), { code: "INLINE_LOGO_UNAVAILABLE" });
+    if (!params.inlineLogoBlobId) throw Object.assign(new Error("Inline logo content is required"), { code: "INLINE_LOGO_UNAVAILABLE" });
     const logo = params.snapshot.inlineLogo;
-    const blob = await storeReadableBlob(Readable.from([params.inlineLogoContent]), logo.byteLength);
     // Both rows reference the blob, keeping the sender's image available after logo-version cleanup.
     attachments.push({
       partPath: "outbound-logo",
@@ -133,9 +129,9 @@ const insertAttachments = async (params: {
       contentType: logo.contentType,
       disposition: "inline",
       contentId: `<${logo.contentId}>`,
-      contentHash: blob.contentHash,
-      byteLength: blob.byteLength,
-      blobId: blob.id,
+      contentHash: logo.sha256,
+      byteLength: logo.byteLength,
+      blobId: params.inlineLogoBlobId,
     });
   }
   for (const attachment of attachments) {
@@ -230,7 +226,7 @@ export const materializeOutboundMessage = async (params: {
   stableMessageId: string;
   conversationId: string | null;
   snapshot: OutboundDraftSnapshot;
-  inlineLogoContent: Buffer | null;
+  inlineLogoBlobId: string | null;
   internalDate: Date;
   byteLength: number;
 }): Promise<OutboundMessageProjection> => {
@@ -281,7 +277,7 @@ export const materializeOutboundMessage = async (params: {
       INSERT INTO mail.message_addresses ${sql(addresses, "message_id", "role", "position", "display_name", "email", "normalized_email")}
     `;
   }
-  await insertAttachments({ db: params.db, messageId: message.id, snapshot: params.snapshot, inlineLogoContent: params.inlineLogoContent });
+  await insertAttachments({ db: params.db, messageId: message.id, snapshot: params.snapshot, inlineLogoBlobId: params.inlineLogoBlobId });
   await insertSearchChunks({ db: params.db, mailboxId: params.mailboxId, messageId: message.id, plainText });
 
   const conversationId = await ensureConversation({
@@ -405,11 +401,6 @@ export const removeUnsentOutboundMessage = async (db: SqlClient, outboxId: strin
     WHERE conversation_id = ${projection.conversation_id}::uuid
   `;
     if ((remaining?.count ?? 0) === 0) {
-      const [conversation] = await db<
-        { mailbox_id: string }[]
-      >`SELECT mailbox_id FROM mail.conversations WHERE id = ${projection.conversation_id}::uuid`;
-      if (conversation)
-        await discardConversationSummaries(db, { mailboxId: conversation.mailbox_id, conversationId: projection.conversation_id });
       await db`DELETE FROM mail.conversations WHERE id = ${projection.conversation_id}::uuid`;
       return;
     }

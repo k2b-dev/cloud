@@ -4,7 +4,7 @@ import { type AuthContext, type Authorized, authorizedId, expectUserBackedActor,
 import { get } from "@k2b/cloud/services";
 import { extractNamedBlockSummaries } from "@k2b/editor/markdown/lib/named-blocks";
 import type { Context } from "hono";
-import { toPublicNotebook, toPublicNoteComment } from "@/api/public-resources";
+import { toPublicNotebook } from "@/api/public-resources";
 import { isPresentationMode, type PresentationMode, resolvePresentationMode } from "@/lib/presentation-mode";
 import { requestedPresentationMode } from "@/lib/presentation-url";
 import { parseQueryPages, QUERY_PAGES_PARAM } from "@/lib/query-blocks";
@@ -141,13 +141,11 @@ export async function loadNotebookPageData(c: NotebookPageContext) {
     attachmentCount,
     tags,
     favoriteRows,
-    commentsPage,
     pageTemplates,
     initialAnnotations,
     bookNavigation,
     sidebarTree,
     sidebarList,
-    memberPermission,
     appUrl,
     bookOpenComments,
     bookAuthors,
@@ -158,18 +156,11 @@ export async function loadNotebookPageData(c: NotebookPageContext) {
           .list({ noteId: selected.internalNoteId, pagination: { page: 1, perPage: 20, offset: 0 } })
           .catch(() => null)
       : null,
-    notebooksService.attachment.count({ notebookId }),
+    // Book and its graph have their own navigation. Only tags are shared with the workspace sidebar.
+    readsBook ? 0 : notebooksService.attachment.count({ notebookId }),
     notebooksService.tag.listForNotebook({ notebookId }),
-    notebooksService.note.favorites.listIds({ notebookId, userId: user.id }),
-    selectedCommentNote
-      ? notebooksService.note.comments.listPage({
-          notebookId,
-          noteId: selectedCommentNote.id,
-          viewerUserId: user.id,
-          pagination: { page: 1, perPage: 30 },
-        })
-      : null,
-    notebooksService.pageTemplate.list({ notebookId, permissions, locale }),
+    readsBook ? [] : notebooksService.note.favorites.listIds({ notebookId, userId: user.id }),
+    readsBook ? null : notebooksService.pageTemplate.list({ notebookId, permissions, locale }),
     // The margin's comments arrive with the page, so its first render already shows them where they belong.
     selectedCommentNote && selected.note
       ? annotations
@@ -189,11 +180,8 @@ export async function loadNotebookPageData(c: NotebookPageContext) {
           .catch(() => null)
       : null,
     readsBook ? loadBookNavigation(notebook, selectedInternalId, locale) : EMPTY_NAVIGATION,
-    notebooksService.note.sidebar.tree({ ...sidebarScope, selectedNoteId: selectedInternalId }),
-    loadFirstListPage(notebookId, user.id, sidebarFilter),
-    // Everyone with access of their own, a group's, or all signed-in people's may see who else has access; public
-    // access alone may not. `GET /:id/access/members` decides the same way.
-    showDetailPanel && !hasRole(user, "admin") ? notebooksService.notebook.access.memberPermission({ notebookId, permissions }) : null,
+    readsBook ? EMPTY_NAVIGATION : notebooksService.note.sidebar.tree({ ...sidebarScope, selectedNoteId: selectedInternalId }),
+    readsBook ? null : loadFirstListPage(notebookId, user.id, sidebarFilter),
     get<string>("app.url"),
     // Without the count Book just leaves out its comments entry; the note itself still opens.
     isBookMode && selected.internalNoteId ? countOpenAnnotations(selected.internalNoteId).catch(() => 0) : 0,
@@ -204,14 +192,6 @@ export async function loadNotebookPageData(c: NotebookPageContext) {
   const publicVersionHistory = versionHistory
     ? { ...versionHistory, versions: versionHistory.versions.map((version) => ({ ...version, noteId: selected.note!.id })) }
     : null;
-  const initialCommentsPage =
-    commentsPage && selected.note
-      ? {
-          ...commentsPage,
-          items: commentsPage.items.map((comment) => toPublicNoteComment(comment, notebook.shortId, selected.note!.id)),
-        }
-      : null;
-
   const ctx: NotebookContext = {
     notebook: publicNotebook,
     sidebarTree,
@@ -225,14 +205,13 @@ export async function loadNotebookPageData(c: NotebookPageContext) {
     attachmentCount,
     favoriteNoteIds: favoriteRows.map((row) => row.noteId),
     tags,
-    pageTemplates: pageTemplates.ok ? pageTemplates.data : [],
+    pageTemplates: pageTemplates?.ok ? pageTemplates.data : [],
     workspaceCursor,
     dateConfig: getDateConfig(c),
     sidebarFilter,
     presentationMode: isGraphMode ? graphFrom : requestedPresentationMode(new URL(c.req.url).searchParams),
   };
 
-  const accessVisible = showDetailPanel && (hasRole(user, "admin") || (memberPermission ?? "none") !== "none");
   const requestUrl = new URL(c.req.url);
 
   return {
@@ -266,12 +245,10 @@ export async function loadNotebookPageData(c: NotebookPageContext) {
     currentHref: `${requestUrl.pathname}${requestUrl.search}`,
     detailPanelOpen,
     showDetailPanel,
-    accessVisible,
     panelAttachments: selected.routeState?.panelAttachments ?? [],
     backlinks: selected.routeState?.backlinks ?? [],
     backlinksTotal: selected.routeState?.backlinksTotal ?? 0,
     relations: selected.routeState?.relations ?? { outgoing: [], tags: [] },
-    initialCommentsPage,
     initialAnnotations,
     // Without the count Book just leaves out its comments entry; the note itself still opens.
     bookOpenComments,
@@ -508,7 +485,25 @@ export const loadSidebarWithoutNote = async (params: {
     loadFirstListPage(params.notebook.id, params.userId, params.filter),
     notebooksService.pageTemplate.list({ notebookId: params.notebook.id, permissions: params.permissions, locale: params.locale }),
   ]);
-  return { sidebarTree, sidebarList, pageTemplates: pageTemplates.ok ? pageTemplates.data : [] };
+  return {
+    sidebarTree,
+    sidebarList,
+    pageTemplates: pageTemplates.ok ? pageTemplates.data : [],
+  };
+};
+
+/** The two listings need stars only for their own rows and the first windows of the sidebar. */
+export const listingFavorites = async (
+  notebookId: string,
+  userId: string,
+  sidebar: Awaited<ReturnType<typeof loadSidebarWithoutNote>>,
+  rows: { shortId: string }[] = [],
+) => {
+  const ids = new Set(rows.map((row) => row.shortId));
+  for (const level of sidebar.sidebarTree.levels) for (const note of level.items) ids.add(note.id);
+  for (const note of sidebar.sidebarList?.items ?? []) ids.add(note.id);
+  const favorites = await notebooksService.note.favorites.listIds({ notebookId, userId, shortIds: [...ids] });
+  return favorites.map((row) => row.noteId);
 };
 
 /** The first page of the sidebar filter in the address, so the server and the first render show the same list. */

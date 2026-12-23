@@ -1,5 +1,5 @@
 import { useLocale } from "@k2b/ui";
-import { type Action, Button, Canvas, Failed, Loading, Mark, Pane, VirtualTableBody } from "@k2b/ui/v2";
+import { type Action, Button, Canvas, Failed, Illustration, Loading, Mark, Pane, VirtualTableBody } from "@k2b/ui/v2";
 import { createEffect, createMemo, createSignal, For, type JSX, onMount, Show } from "solid-js";
 import {
   type CodeListDay,
@@ -201,7 +201,13 @@ export default function AssistantAppsV2(
         <div class="cp">
           <Show
             when={o.page() !== null}
-            fallback={<Failed text={`${t().codeLoadFailed} ${t().codeLoadFailedHint}`} onRetry={() => void o.load()} />}
+            fallback={
+              <Failed
+                illustration={<Illustration name="error" />}
+                text={`${t().codeLoadFailed} ${t().codeLoadFailedHint}`}
+                onRetry={() => void o.load()}
+              />
+            }
           >
             <Show
               when={!(o.empty() && managedComplete() && managedRows().length === 0 && !managedLast()?.nextCursor)}
@@ -324,8 +330,9 @@ export default function AssistantAppsV2(
                                     {(page, index) => (
                                       <>
                                         <Show when={index() > 0}>, </Show>
-                                        <a href={page.href} title={page.title ?? undefined}>
+                                        <a href={page.href} target="_blank" rel="noopener" title={page.title ?? undefined}>
                                           {page.title}
+                                          <i class="ti ti-external-link" aria-hidden="true" />
                                         </a>
                                       </>
                                     )}

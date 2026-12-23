@@ -28,16 +28,21 @@ export function useTip(
     onPayloadChange?: (payload: unknown) => void;
     open?: boolean;
     onOpenChange?: (open: boolean) => void;
+    /** Allow the pointer to cross the gap to a hoverable preview. */
+    closeDelay?: number;
     /** `false`: a press on the trigger leaves the tip as it is. */
     closeOnPress?: boolean;
   } = () => ({}),
   mode?: "visual",
 ): TipParts {
   const handle = usePrimitive(tooltipPrimitive, options);
-  const omit = mode === "visual" ? ["aria-describedby", "aria-labelledby", "type"] : [];
   return {
     bindTrigger: (element, payload) => {
       triggers += 1;
+      // The host owns its layout slot. Attaching a tooltip must not turn a button into a new slot after hydration.
+      const omit = ["data-slot"];
+      if (mode === "visual") omit.push("aria-describedby", "aria-labelledby", "type");
+      else if (element.localName !== "button") omit.push("type");
       return bindSlot(handle, "trigger", { id: `k2-tip-${triggers}`, ...(payload === undefined ? {} : { payload }) }, element, omit);
     },
     Popup: popupComponent(handle, "content"),

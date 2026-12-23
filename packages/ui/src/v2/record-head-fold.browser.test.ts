@@ -56,10 +56,12 @@ const withPage = async (
   options: {
     back?: boolean;
     fitted?: boolean;
+    meta?: string;
     menu?: boolean;
     /** The server's page carries the page's script (`foldScript`), which folds the head before the first paint. */
     prepaint?: boolean;
     drawn?: (page: Page) => Promise<void>;
+    beforeMount?: (page: Page) => Promise<void>;
   } = {},
 ) => {
   const { back = false, fitted = true, menu = true, prepaint = false, drawn } = options;
@@ -67,18 +69,20 @@ const withPage = async (
   page.setDefaultTimeout(3000);
   const errors = pageErrors(page);
   try {
-    const sent = drawn ? server({ name, back, noMenu: !menu }) : { html: "", script: "" };
+    const sent = drawn ? server({ name, back, noMenu: !menu, meta: options.meta }) : { html: "", script: "" };
     await page.setContent(
       `<!doctype html><html lang="de"><head><meta charset="utf-8">${sent.script}${prepaint ? `<script>${foldScript}</script>` : ""}<style>${css}</style><style>html,body{margin:0;height:100%}#root{position:fixed;inset:0;display:flex}.ti{display:inline-block;width:1em;height:1em}${icons()}</style></head><body class="k2-ui"><div id="root">${sent.html}</div></body></html>`,
     );
     if (drawn) await drawn(page);
+    await options.beforeMount?.(page);
     await page.evaluate(
-      ({ name, back, menu }) => {
+      ({ name, back, menu, meta }) => {
+        window.__foldMeta = meta;
         window.__foldName = name;
         window.__foldBack = back;
         window.__foldNoMenu = !menu;
       },
-      { name, back, menu },
+      { name, back, menu, meta: options.meta },
     );
     await page.addScriptTag({ content: client });
     await page.waitForFunction(() => window.__k2Mounted === true);
@@ -106,6 +110,61 @@ const row = (page: Page, selector: ".k2-ohead-top" | ".k2-ohead-line") =>
       folded: deeds.filter((deed) => deed.hasAttribute("data-k2-folded")).map(named),
     };
   }, selector);
+
+test("a client-only head reads its width only in the measuring layout", async () => {
+  await withPage(
+    780,
+    long,
+    async (page) => {
+      const reads = await page.evaluate(() =>
+        performance.getEntriesByName("head-width").map((entry) => entry instanceof PerformanceMark && entry.detail),
+      );
+      expect(reads.length).toBeGreaterThan(0);
+      expect(reads).not.toContain(false);
+    },
+    {
+      beforeMount: async (page) => {
+        await page.evaluate(() => {
+          // measureBar uses the fractional width. Watch the rounded read too to catch an extra layout before measuring.
+          const record = (node: Element) => {
+            if (node.matches(".k2-ohead-top")) performance.mark("head-width", { detail: node.hasAttribute("data-k2-measuring") });
+          };
+          const bounds = Element.prototype.getBoundingClientRect;
+          Element.prototype.getBoundingClientRect = function () {
+            record(this);
+            return bounds.call(this);
+          };
+          const width = Object.getOwnPropertyDescriptor(Element.prototype, "clientWidth")!;
+          Object.defineProperty(Element.prototype, "clientWidth", {
+            ...width,
+            get(this: Element) {
+              record(this);
+              return width.get!.call(this);
+            },
+          });
+        });
+      },
+    },
+  );
+});
+
+test("1440: a wrapped timestamp keeps the facts in place while actions fold", async () => {
+  let before = { height: 0, facts: 0 };
+  await withPage(
+    1440,
+    long.repeat(3),
+    async (page) => {
+      expect((await row(page, ".k2-ohead-top")).folded.length).toBeGreaterThan(0);
+      expect(await place(page)).toEqual(before);
+    },
+    {
+      meta: "Gateway · seit 09:12 · Zuletzt geprüft am 3. Dezember um 10:30 Uhr · Benachrichtigungen für das Betriebsteam · Nächste Prüfung am 4. Dezember um 09:00 Uhr",
+      drawn: async (page) => {
+        before = await place(page);
+      },
+    },
+  );
+});
 
 test("1440: a short name leaves every deed standing", async () => {
   await withPage(1440, "Gateway antwortet nicht", async (page) => {
@@ -409,7 +468,7 @@ test(`a hosted "…" that leaves the head with the focus hands it to the host's 
 }, 30_000);
 
 // A record's name takes a second line before a deed folds; its deeds fold only for a name that two lines cannot hold
-// (bar-fold.ts tries the width a fold leaves it), and then it takes more lines, never cut. The head keeps the height
+// (bar-fold.ts tries the width a fold leaves it), and then it takes more lines. Only an overlong word is elided. The head keeps the height
 // the server's page drew it in. A word of about 200 px wraps beside four deeds there and would take one line once they fold; a surname
 // with a hyphen breaks after it.
 const hyphen = "Aleksandra Wiśniewska-Kowalczyk";
@@ -427,6 +486,20 @@ const place = (page: Page) =>
     const head = document.querySelector(".k2-ohead")!.getBoundingClientRect();
     return { height: head.height, facts: document.querySelector(".k2-ohead-facts")!.getBoundingClientRect().top - head.top };
   });
+/** Only a word too wide for the entire line may be elided. Measure the actual face in this browser. */
+const overlong = (page: Page) =>
+  page.evaluate(() => {
+    const title = document.querySelector<HTMLElement>(".k2-ohead-top .k2-record-title")!;
+    const probe = document.createElement("span");
+    probe.style.cssText = "position:absolute;visibility:hidden;white-space:nowrap";
+    title.append(probe);
+    const clips = (title.textContent ?? "").split(/[\s-]+/).some((word) => {
+      probe.textContent = word;
+      return probe.getBoundingClientRect().width > title.clientWidth + 0.5;
+    });
+    probe.remove();
+    return clips;
+  });
 const lines = (page: Page) =>
   page.evaluate(() => {
     const title = document.querySelector<HTMLElement>(".k2-ohead-top .k2-record-title")!;
@@ -438,7 +511,7 @@ const lines = (page: Page) =>
   });
 
 for (const width of [320, 390])
-  test(`${width}: a long name takes two lines, then its deeds fold, then more lines; it is never cut`, async () => {
+  test(`${width}: a long name wraps and folds actions before eliding an overlong word`, async () => {
     const found: Record<string, { lines: number; cut: boolean; shown: number }> = {};
     for (const name of names) {
       let before = { height: 0, facts: 0 };
@@ -451,7 +524,7 @@ for (const width of [320, 390])
           found[name] = { lines: told.lines, cut: head.cut, shown: head.shown.length };
           // nothing moves from the server's page to the hydrated and measured one
           expect({ title: told.title, place: await place(page) }).toEqual({ title: name, place: before });
-          expect(head.cut).toBe(false);
+          expect(head.cut).toBe(await overlong(page));
         },
         {
           drawn: async (page) => {
@@ -466,17 +539,17 @@ for (const width of [320, 390])
     // its "…" beside it
     expect({
       short: [found.Gateway!.lines, found.Gateway!.cut, found.Gateway!.shown >= 3],
-      // (at 320 px no fold leaves the word its 200 px: it breaks inside itself only then, and is not cut)
-      word: width < 390 ? [found.Ersatzteilversorgung!.cut] : [found.Ersatzteilversorgung!.lines, found.Ersatzteilversorgung!.cut],
+      // At 320 px the typeface determines whether this word fits. The measured check above covers both outcomes.
+      word: [found.Ersatzteilversorgung!.lines, width < 390 || !found.Ersatzteilversorgung!.cut],
       invoice: [invoice.lines, invoice.cut, width < 390 || invoice.shown > 1],
       hyphen: width < 390 || !found[hyphen]!.cut,
       longest: found[names.at(-1)!],
     }).toEqual({
       short: [1, false, true],
-      word: width < 390 ? [false] : [1, false],
+      word: [1, true],
       invoice: [2, false, true],
       hyphen: true,
-      longest: { lines: 2, cut: false, shown: 1 },
+      longest: { lines: 2, cut: true, shown: 1 },
     });
   }, 30_000);
 
@@ -497,9 +570,9 @@ test("390: a head made in the browser is measured before it is painted and keeps
 test("390: a name renamed while the page is open lets the height it kept from the server go", async () => {
   await withPage(
     390,
-    "Ersatzteilversorgung",
+    "Ersatzteile für die Werkstatt",
     async (page) => {
-      // the word broke over lines on the server's page beside four deeds: its name keeps that height after the fold
+      // A multi-word name keeps the height the server drew beside four deeds.
       const kept = await height(page);
       expect(kept.height).toBeGreaterThan(kept.line);
       await page.evaluate(() => window.__foldRename!("Gateway"));
@@ -561,7 +634,7 @@ const seen = async (page: Page) => ({
 });
 
 for (const width of [1440, 390])
-  test(`${width}: the longest name stands whole on its lines, and nothing moves from the server's page`, async () => {
+  test(`${width}: the longest name keeps all its words accessible, and nothing moves from the server's page`, async () => {
     let before: Awaited<ReturnType<typeof seen>> | undefined;
     await withPage(
       width,
@@ -569,7 +642,7 @@ for (const width of [1440, 390])
       async (page) => {
         if (shots) await page.screenshot({ path: resolve(shots, `wrap-${width}.png`) });
         const name = await wrapped(page);
-        expect({ text: name.text, cut: name.cut, seen: await seen(page) }).toEqual({ text: longest, cut: false, seen: before! });
+        expect({ text: name.text, cut: name.cut, seen: await seen(page) }).toEqual({ text: longest, cut: width === 390, seen: before! });
         // more lines than it kept before it wrapped: one on desktop, two on the phone
         expect(name.lines).toBeGreaterThan(width < 1024 ? 2 : 1);
       },
@@ -621,14 +694,14 @@ test("1024: a long name takes a second line before a deed folds", async () => {
   });
 });
 
-test("320 to 1500: the head never cuts the name, at every width", async () => {
+test("320 to 1500: only a word wider than the full line may be clipped", async () => {
   await withPage(1440, longest, async (page) => {
     const cut: number[] = [];
     for (let width = 320; width <= 1500; width += 20) {
       await page.setViewportSize({ width, height: 800 });
       await settled(page);
       const name = await wrapped(page);
-      if (name.cut || name.text !== longest) cut.push(width);
+      if (name.cut !== (await overlong(page)) || name.text !== longest) cut.push(width);
     }
     expect(cut).toEqual([]);
   });

@@ -6,10 +6,7 @@ import { createDomTestHarness, type DomTestHarness } from "../../ui/test/dom";
 import type { SpaceItemDetail } from "../src/frontend/[id]/_components/workspace/workspace-types";
 import { installV2Globals } from "./v2-dom";
 
-// The open item on v2 for people who may only read it, for a generated occurrence of a series, and for who has access,
-// as main's detail render tests asked (v1's ItemDetailPanel tests): a reader sees the values and none of the controls
-// that change them; an occurrence the series generated has no item-level controls even for a writer, only its own
-// comments; who has access shows only to people with access of their own; Markdown info blocks render everywhere.
+// Reader access and generated occurrences preserve the underlying editing restrictions.
 
 const now = "2026-08-09T10:00:00.000Z";
 const userId = "33333333-3333-4333-8333-333333333333";
@@ -84,7 +81,6 @@ const detailOf = (item: Partial<SpaceItem> = {}, extra: Partial<SpaceItemDetail>
 type Mount = {
   canWrite: boolean;
   detail?: SpaceItemDetail;
-  access?: Parameters<typeof import("./detail-pane").DetailPaneFixture>[0]["access"];
 };
 const mount = async (dom: DomTestHarness, options: Mount) => {
   const { DetailPaneFixture } = await import("./detail-pane");
@@ -96,7 +92,6 @@ const mount = async (dom: DomTestHarness, options: Mount) => {
         canWrite: options.canWrite,
         currentUserId: userId,
         tags: task.tags,
-        access: options.access,
       }),
     dom.root,
   );
@@ -108,18 +103,19 @@ const controls = (dom: DomTestHarness) =>
       (button) => button.getAttribute("aria-label") ?? button.textContent?.trim() ?? "",
     ),
     ...[...dom.root.querySelectorAll<HTMLElement>("input, textarea, [role=textbox]")].map(
-      (field) => field.getAttribute("aria-label") ?? field.closest('[data-k2-part="Field"]')?.querySelector("label")?.textContent ?? "",
+      (field) =>
+        field.getAttribute("aria-label") ??
+        field.closest("label")?.textContent?.trim() ??
+        field.closest('[data-k2-part="Field"]')?.querySelector("label")?.textContent ??
+        "",
     ),
   ].filter(Boolean);
 /** The controls that change the item, its parts, or its discussion: a writer has every one of them. */
 const writes = [
   "Mark complete",
-  "I'm on it",
-  "Edit item",
   // The facts a writer changes in place: the due day, the people, the tags, the priority and the estimate.
   "Wed, Aug 12 in 3 days",
-  // the people by their first names, as the frame writes them
-  "Robin",
+  "Robin Example",
   "Release",
   "High",
   "1 h 30 min",
@@ -130,7 +126,7 @@ const writes = [
   "Add subtask…",
   "Add link",
   "Link Cloud resource",
-  "More actions for Release notes",
+  "Remove link “Release notes”",
   "Add image or video",
   // deleting an attachment is in the Lightbox's pill (task-attachments.behavior.test.tsx), not on its tile
   "More actions for Robin Example",
@@ -165,10 +161,10 @@ describe("Spaces detail for readers and occurrences", () => {
     const text = reader.root.textContent ?? "";
     for (const value of ["Planning review", "Read only", "Release", "High", "Write the notes", "Freeze the branch", "Release notes"])
       expect(text).toContain(value);
-    // the checklist's head says done of all, with a bar of its progress (the frame's "Checklist 2/4")
+    // The total stays available without a second progress display.
     const checklist = reader.root.querySelector('.it-sec[aria-label="Checklist"]');
-    expect(checklist?.querySelector("h3 em")?.textContent).toBe("0/1");
-    expect(checklist?.querySelector(".it-kmeter")?.getAttribute("aria-hidden")).toBe("true");
+    expect(checklist?.querySelector("h3 em")?.textContent).toBe("0 of 1");
+    expect(checklist?.querySelector("meter")).toBeNull();
     disposeReader();
     reader.cleanup();
   });
@@ -189,8 +185,8 @@ describe("Spaces detail for readers and occurrences", () => {
       allDay: false,
       isOverride: false,
     };
-    const itemControls = ["Edit item", "Edit description", "Add reaction", "Add link", "Link Cloud resource"];
-    const itemWrites = ["Edit item", "Duplicate item", "Save as template", "Delete item"];
+    const itemControls = ["Edit description", "Add reaction", "Add link", "Link Cloud resource"];
+    const itemWrites = ["Mark complete", "Edit item", "Duplicate item", "Save as template", "Delete item"];
     const itemMenu = async (dom: DomTestHarness) => {
       dom.root.querySelector<HTMLButtonElement>('button[aria-label="More item actions"]')?.click();
       await Bun.sleep(10);
@@ -203,7 +199,7 @@ describe("Spaces detail for readers and occurrences", () => {
     // The series itself is the writer's to change, and an event is marked done as a task is, as on main.
     const series = fresh();
     const disposeSeries = await mount(series, { canWrite: true, detail: detailOf(event) });
-    expect(controls(series)).toEqual(expect.arrayContaining([...itemControls, "Mark complete"]));
+    expect(controls(series)).toEqual(expect.arrayContaining(itemControls));
     expect(await itemMenu(series)).toEqual(itemWrites);
     disposeSeries();
     series.cleanup();
@@ -254,73 +250,38 @@ describe("Spaces detail for readers and occurrences", () => {
     override.cleanup();
   });
 
-  test("who has access shows only to people with access of their own; while it loads or fails it keeps its place", async () => {
-    const section = (dom: DomTestHarness) =>
-      [...dom.root.querySelectorAll<HTMLElement>("section.it-sec")].find((entry) => entry.textContent?.includes("Who has access"));
-    // A public link or public access alone reads the item, never who else may.
-    const publicReader = fresh();
-    const disposePublic = await mount(publicReader, { canWrite: false, access: null });
-    expect(section(publicReader)).toBeUndefined();
-    expect(publicReader.root.textContent).not.toContain("Who has access");
-    disposePublic();
-    publicReader.cleanup();
-
-    const members = [
-      { principal: { type: "user" as const, userId }, permission: "admin" as const, displayName: "Robin Example" },
-      {
-        principal: { type: "group" as const, groupId: "44444444-4444-4444-8444-444444444444" },
-        permission: "write" as const,
-        displayName: "Ops",
-      },
-    ];
-    const member = fresh();
-    const disposeMember = await mount(member, { canWrite: false, access: { members, state: "ready", retry: () => undefined } });
-    expect(section(member)?.textContent).toContain("Applies to the whole space.");
-    expect(section(member)?.textContent).toContain("Ops");
-    disposeMember();
-    member.cleanup();
-
-    const loading = fresh();
-    const disposeLoading = await mount(loading, { canWrite: false, access: { members: [], state: "loading", retry: () => undefined } });
-    expect(section(loading)?.querySelector('[data-k2-part="Loading"]')).not.toBeNull();
-    disposeLoading();
-    loading.cleanup();
-
-    let retried = 0;
-    const failed = fresh();
-    const disposeFailed = await mount(failed, { canWrite: false, access: { members: [], state: "error", retry: () => void retried++ } });
-    expect(section(failed)?.textContent).toContain("Could not load who has access");
-    [...(section(failed)?.querySelectorAll<HTMLButtonElement>("button") ?? [])]
-      .find((button) => button.textContent?.trim() === "Retry")
-      ?.click();
-    expect(retried).toBe(1);
-    disposeFailed();
-    failed.cleanup();
+  test("opening a task never adds a Space access panel", async () => {
+    for (const canWrite of [false, true]) {
+      const dom = fresh();
+      const dispose = await mount(dom, { canWrite });
+      try {
+        expect(dom.root.querySelector("h2.it-h1")).not.toBeNull();
+        expect(dom.root.textContent).not.toContain("Who has access");
+      } finally {
+        dispose();
+        dom.cleanup();
+      }
+    }
   });
 
-  // The frame "event" (coordinator, port-gate v2): who has access is the whole Space's, not the event's own; the event's
-  // default view leaves it out, and "…" shows it with the record and the history. A task keeps it in place (above).
-  test("an open event shows who has access only once asked for in its menu", async () => {
+  test("event metadata and history open without fetching or rendering Space access", async () => {
     setSystemTime(new Date(now));
-    const section = (dom: DomTestHarness) =>
-      [...dom.root.querySelectorAll<HTMLElement>("section.it-sec")].find((entry) => entry.textContent?.includes("Who has access"));
-    const members = [{ principal: { type: "user" as const, userId }, permission: "admin" as const, displayName: "Robin Example" }];
     const dom = fresh();
     const dispose = await mount(dom, {
       canWrite: true,
-      access: { members, state: "ready", retry: () => undefined },
       detail: detailOf({ startsAt: "2026-08-10T10:00:00.000Z", endsAt: "2026-08-10T11:00:00.000Z", deadline: null }),
     });
     try {
-      expect(section(dom)).toBeUndefined();
+      expect(dom.root.textContent).not.toContain("More about this event");
       dom.root.querySelector<HTMLButtonElement>('button[aria-label="More item actions"]')?.click();
       await Bun.sleep(10);
       const menu = [...dom.document.querySelectorAll('[role="menu"][data-open]')].at(-1);
       [...(menu?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])]
-        .find((entry) => entry.textContent?.trim() === "Show details, access and history")
+        .find((entry) => entry.textContent?.trim() === "Show details and history")
         ?.click();
       await Bun.sleep(10);
-      expect(section(dom)?.textContent).toContain("Robin Example");
+      expect(dom.root.textContent).toContain("More about this event");
+      expect(dom.root.textContent).not.toContain("Who has access");
     } finally {
       dispose();
       dom.cleanup();
@@ -354,6 +315,9 @@ describe("Spaces detail for readers and occurrences", () => {
     const more = [...dom.root.querySelectorAll<HTMLElement>("section.it-sec")].find((entry) =>
       entry.textContent?.startsWith("More about this task"),
     );
+    expect(more?.querySelector(".k2-fact-pair")).toBeNull();
+    more?.querySelector("button")?.click();
+    await Bun.sleep(0);
     const facts = [...(more?.querySelectorAll(".k2-fact-pair") ?? [])].map((pair) => [
       pair.querySelector("dt")?.textContent,
       pair.querySelector("dd")?.textContent,

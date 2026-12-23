@@ -10,7 +10,10 @@ const rows = [
 
 const Fixture = () => {
   const plain = new URLSearchParams(location.search).has("plain");
-  const [items, setItems] = createSignal(rows);
+  const many = new URLSearchParams(location.search).has("many");
+  const [items, setItems] = createSignal(
+    many ? Array.from({ length: 120 }, (_, i) => ({ ...rows[i % rows.length]!, id: String(i) })) : rows,
+  );
   const [loading, setLoading] = createSignal(false);
   return (
     <Workspace>
@@ -34,7 +37,7 @@ const Fixture = () => {
           rowKey={(row) => row.id}
           virtual={new URLSearchParams(location.search).has("virtual") ? { restoreKey: "loading-groups" } : undefined}
           sticky={!new URLSearchParams(location.search).has("nosticky")}
-          loading={loading()}
+          loading={loading() && (many && items().length ? { rows: items().length } : true)}
           group={
             plain
               ? undefined

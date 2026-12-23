@@ -22,6 +22,7 @@ import {
   expectUserBackedActor,
   getDateConfig,
   getLocale,
+  getTimeZone,
   hasPermission,
   jsonResponse,
   middleware,
@@ -52,14 +53,16 @@ import { bodyLimit } from "hono/body-limit";
 import { describeRoute } from "hono-openapi";
 import { z } from "zod";
 import { noteDocumentSessionSchema, noteGenerationSchema } from "@/lib/document-session";
+import { linkExcerpt } from "@/lib/link-excerpt";
 import { isNoteCover, isSingleEmoji, NOTE_ICON_MAX_LENGTH, parseNoteIcon } from "@/lib/note-appearance";
 import { NOTE_DELETE_ADMIN_ONLY, NOTE_DELETE_PERMISSIONS, NOTE_LOCK_ADMIN_ONLY } from "@/lib/note-delete-permission";
 import { NOTE_PATH_MAX_LENGTH, NOTE_PATH_MAX_SEGMENTS } from "@/lib/note-path";
+import { NOTES_PAGE_MAX, NOTES_PER_PAGE, NOTES_SEARCH_MAX } from "@/lib/notes-list";
 import { PAGE_TEMPLATE_LIMIT, PAGE_TEMPLATE_NAME_MAX_LENGTH } from "@/lib/page-templates";
 import { encodeNotePdfOmissions, NOTE_PDF_OMISSIONS_HEADER, NOTE_PDF_OMISSIONS_HEADER_MAX_BYTES } from "@/lib/pdf-omissions";
 import { PRESENTATION_MODES } from "@/lib/presentation-mode";
 import { QUERY_MAX_BLOCKS } from "@/lib/query-blocks";
-import { SIDEBAR_MAX_LEVELS, SIDEBAR_MAX_WINDOW, SIDEBAR_PAGE_SIZE } from "@/lib/sidebar-tree";
+import { SIDEBAR_MAX_LEVELS, SIDEBAR_MAX_WINDOW, SIDEBAR_PAGE_SIZE, type SidebarNote } from "@/lib/sidebar-tree";
 import {
   decodeTableActionIntent,
   decodeTableFocus,
@@ -68,6 +71,7 @@ import {
   NoteTableActionResponseSchema,
 } from "@/lib/table-actions";
 import { isTablerName } from "@/lib/tabler-signs";
+import { readAdminActivity } from "../admin-activity";
 import { type NotebookMinimum, notebookPermissionMiddleware } from "../permissions";
 import { notebooksService, reindexRuntime } from "../service";
 import { NOTEBOOK_RESOURCE_TYPE, NOTEBOOKS_APP_ID } from "../service/access";
@@ -322,6 +326,7 @@ const SidebarNoteSchema = z
     title: z.string(),
     position: z.number().int(),
     hasChildren: z.boolean(),
+    favorite: z.boolean().optional().describe("Present when this is a favorite of the requesting user"),
     createdAt: z.string(),
     updatedAt: z.string(),
     lockedAt: z.string().nullable(),
@@ -345,6 +350,23 @@ const SidebarLevelsQuerySchema = z.object({
   book: z.literal("1").optional().describe("Book's reading order: the start page leads the top level wherever it lives"),
 });
 
+const NoteListQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).max(NOTES_PAGE_MAX),
+  favorite: z.enum(["yes", "no"]).optional(),
+  tag: z.string().min(1).max(200).optional(),
+  q: z.string().max(NOTES_SEARCH_MAX).optional(),
+  sort: z.enum(["updated", "created", "title", "attachments", "editor"]),
+  direction: z.enum(["asc", "desc"]),
+});
+const NoteListItemSchema = SidebarNoteSchema.omit({ position: true }).extend({
+  favorite: z.boolean(),
+  preview: z.string().nullable(),
+  tags: z.array(z.string()),
+  attachmentCount: z.number().int().nonnegative(),
+  editors: z.array(
+    z.object({ kind: z.enum(["user", "service_account"]), id: z.string(), name: z.string(), avatarHash: z.string().nullable() }),
+  ),
+});
 const SidebarListQuerySchema = z.object({
   view: z.enum(["favorites", "recents", "tag"]),
   tag: z.string().min(1).max(200).optional(),
@@ -810,6 +832,13 @@ const parseSearchFilters = (query: z.infer<typeof NoteSearchQuerySchema>) => ({
 // ==========================
 // Helpers
 // ==========================
+
+/** Decorate only the returned windows, in one query even when several branches open at once. */
+const markFavorites = async (notebookId: string, userId: string, notes: Pick<SidebarNote, "id" | "favorite">[]) => {
+  const rows = await notebooksService.note.favorites.listIds({ notebookId, userId, shortIds: notes.map((note) => note.id) });
+  const favorites = new Set(rows.map((row) => row.noteId));
+  for (const note of notes) if (favorites.has(note.id)) note.favorite = true;
+};
 
 const getUserBackedActor = (c: Context<AuthContext>): User | null => {
   const actor = c.get("actor");
@@ -1676,10 +1705,61 @@ const app = new Hono<AuthContext>()
       const gone = requested
         .filter((match) => match![1] && !parents.has(match![1]))
         .map((match) => ({ parentId: match![1]!, total: 0, offset: 0, items: [] }));
-      return respond(c, ok({ levels: [...levels, ...gone, ...(revealed?.levels ?? [])], expandedIds: revealed?.expandedIds ?? [] }));
+      const windows = [...levels, ...gone, ...(revealed?.levels ?? [])];
+      const user = getUserBackedActor(c);
+      if (user && !scope.book)
+        await markFavorites(
+          notebook!.id,
+          user.id,
+          windows.flatMap((level) => level.items),
+        );
+      return respond(c, ok({ levels: windows, expandedIds: revealed?.expandedIds ?? [] }));
     },
   )
 
+  // Same rows and ordering as the notes table. The first page already supplied the total.
+  .get(
+    "/:id/note-list",
+    describeRoute({
+      tags: ["Notebooks"],
+      summary: "Read a page of the notes table",
+      description: "Returns up to 50 notes with previews and favorite status, filtered and sorted across this notebook.",
+      ...requiresAuth,
+      responses: {
+        200: jsonResponse(
+          z.object({ page: z.number().int().positive(), items: z.array(NoteListItemSchema), hasMore: z.boolean() }),
+          "Notes table rows",
+        ),
+        400: jsonResponse(ErrorResponseSchema, "Invalid query"),
+        403: jsonResponse(ErrorResponseSchema, "Access denied"),
+        404: jsonResponse(ErrorResponseSchema, "Notebook not found"),
+      },
+    }),
+    v("query", NoteListQuerySchema),
+    async (c) => {
+      const actor = requireUserBackedActor(c);
+      if (!actor.ok) return respond(c, actor);
+      const { notebook, error } = await checkNotebookAccess(c, c.req.param("id")!);
+      if (error) return error;
+      const { page, favorite, q, tag, sort, direction } = c.req.valid("query");
+      const notebookId = notebook!.id;
+      const result = await notebooksService.pages.next({
+        notebookId,
+        userId: actor.data.id,
+        offset: (page - 1) * NOTES_PER_PAGE,
+        limit: NOTES_PER_PAGE,
+        favorite: favorite === undefined ? undefined : favorite === "yes",
+        search: q ?? null,
+        tag: tag ?? null,
+        sort,
+        direction,
+      });
+      const items = result.items.map(({ shortId, ...row }) => ({ id: shortId, ...row, favorite: favorite === "yes" }));
+      if (favorite === undefined) await markFavorites(notebookId, actor.data.id, items);
+      c.header("Cache-Control", "private, no-store");
+      return respond(c, ok({ page, items, hasMore: page < NOTES_PAGE_MAX && result.hasMore }));
+    },
+  )
   // The notes of a sidebar filter, newest first
   .get(
     "/:id/tree/list",
@@ -1710,7 +1790,9 @@ const app = new Hono<AuthContext>()
       if (error) return error;
       const query = c.req.valid("query");
       if (query.view === "tag" && !query.tag) return respond(c, fail(err.badInput(messages(c).requestInvalid)));
-      return respond(c, ok(await notebooksService.note.sidebar.list({ notebookId: notebook!.id, userId: userResult.data.id, ...query })));
+      const list = await notebooksService.note.sidebar.list({ notebookId: notebook!.id, userId: userResult.data.id, ...query });
+      await markFavorites(notebook!.id, userResult.data.id, list.items);
+      return respond(c, ok(list));
     },
   )
 
@@ -2533,7 +2615,33 @@ const app = new Hono<AuthContext>()
     },
   )
 
-  // Get Note with Content
+  // A saved excerpt for the current link only
+  .get(
+    "/:id/notes/:noteId/excerpt",
+    describeRoute({
+      tags: ["Notebooks"],
+      summary: "Preview a saved note or heading",
+      description: "Returns a short plain text excerpt without loading the collaboration state or executing blocks.",
+      ...requiresAuth,
+      responses: {
+        200: jsonResponse(z.object({ title: z.string(), section: z.string().nullable(), text: z.string() }), "Note excerpt"),
+        403: jsonResponse(ErrorResponseSchema, "Access denied"),
+        404: jsonResponse(ErrorResponseSchema, "Note or heading not found"),
+      },
+    }),
+    v("query", z.object({ anchor: z.string().optional() })),
+    async (c) => {
+      const { notebook, error } = await checkNotebookAccess(c, c.req.param("id")!);
+      if (error) return error;
+      const note = await requireNoteInNotebook(notebook!.id, c.req.param("noteId")!, getLocale(c));
+      if (!note.ok) return respond(c, note);
+      const excerpt = linkExcerpt(note.data.title, note.data.contentMd, c.req.valid("query").anchor);
+      if (!excerpt) return respond(c, fail(notFoundMessage(messages(c).noteNotFound)));
+      c.header("Cache-Control", "private, no-store");
+      return respond(c, ok(excerpt));
+    },
+  )
+
   .get(
     "/:id/notes/:noteId/content",
     describeRoute({
@@ -4241,6 +4349,59 @@ const requireAdmin = (c: Context<AuthContext>) => {
 
 const appWithAdmin = appWithLimits
   .use("/admin/*", auth.requireRole("admin"))
+  .get(
+    "/admin/activity",
+    auth.requireOAuthScope("read", "admin"),
+    describeRoute({
+      tags: ["Notebooks", "Admin"],
+      summary: "Read notebooks administration activity",
+      description: "Returns up to 100 notebook records with access previews and activity counts, without content. Requires Cloud admin.",
+      ...requiresAuth,
+      responses: {
+        200: jsonResponse(
+          z.object({
+            page: z.number(),
+            total: z.number(),
+            hasMore: z.boolean(),
+            items: z.array(
+              z.object({
+                id: z.string(),
+                name: z.string(),
+                icon: z.string().nullable(),
+                noteCount: z.number(),
+                lastActivityAt: z.string().nullable(),
+                permissionCount: z.number(),
+                changes: z.number(),
+                access: z.array(
+                  z.object({
+                    kind: z.enum(["user", "group", "service_account", "authenticated"]),
+                    id: z.string().nullable(),
+                    name: z.string(),
+                    avatarHash: z.string().nullable(),
+                  }),
+                ),
+              }),
+            ),
+          }),
+          "Administration rows",
+        ),
+        400: jsonResponse(ErrorResponseSchema, "Invalid query"),
+        403: jsonResponse(ErrorResponseSchema, "Cloud admin required"),
+      },
+    }),
+    v(
+      "query",
+      z.object({
+        page: PaginationQuerySchema.shape.page,
+        search: z.string().trim().optional(),
+        view: z.enum(["noaccess", "quiet"]).optional(),
+      }),
+    ),
+    async (c) => {
+      c.header("Cache-Control", "private, no-store");
+      return respond(c, ok(await readAdminActivity({ ...c.req.valid("query"), now: new Date(), timeZone: getTimeZone(c) })));
+    },
+  )
   // List all notebooks-namespaced settings
   .get(
     "/admin/settings",

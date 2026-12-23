@@ -134,9 +134,13 @@ suite("Mail workspace conversation detail", () => {
   ): Promise<Conversation> => {
     const shortId = newShortId();
     const [conversation] = await sql<{ id: string }[]>`INSERT INTO mail.conversations
-      (short_id, mailbox_id, subject, participant_summary, latest_message_at, summary, created_at, updated_at)
-      VALUES (${shortId}, ${mailboxId}::uuid, ${label}, 'Customer', ${anchor}, 'Fixture summary', ${anchor}, ${anchor}) RETURNING id`;
+      (short_id, mailbox_id, subject, participant_summary, latest_message_at, created_at, updated_at)
+      VALUES (${shortId}, ${mailboxId}::uuid, ${label}, 'Customer', ${anchor}, ${anchor}, ${anchor}) RETURNING id`;
     if (!conversation) throw new Error("Conversation fixture was not created");
+    await sql`WITH entry AS (
+      INSERT INTO mail.conversation_comments (short_id, conversation_id, body_markdown, summary_metadata, created_at, updated_at)
+      VALUES (${newShortId()},${conversation.id}::uuid,'Fixture summary','{}',${anchor},${anchor}) RETURNING id
+    ) UPDATE mail.conversations SET summary_entry_id=entry.id FROM entry WHERE conversations.id= ${conversation.id}::uuid`;
     const messageShortIds: string[] = [];
     for (let i = 0; i < messageCount; i++) {
       const date = new Date(anchor.getTime() - (messageCount - i) * 60_000);
@@ -338,6 +342,30 @@ suite("Mail workspace conversation detail", () => {
     }
   });
 
+  test("the reader opts into historical summaries with public IDs and only for visible conversations", async () => {
+    const shortId = newShortId();
+    await sql`INSERT INTO mail.conversation_comments (short_id,conversation_id,body_markdown,summary_metadata)
+      VALUES (${shortId},${visible.id}::uuid,'Previous text','{}')`;
+    try {
+      const current: MailConversationDetailData = await (await detailRequest(visible, folderA, "reader")).json();
+      expect(current.comments.map((entry) => entry.body)).toEqual(["Fixture comment"]);
+      expect(current.conversationSummary?.summary).toBe("Fixture summary");
+      const history = (id: string) => request(`workspace-detail/${id}?includeSummaries=true`, "reader");
+      const detail: MailConversationDetailData = await (await history(visible.shortId)).json();
+      expect(detail.comments).toHaveLength(2);
+      expect(detail.comments.find((entry) => entry.summary)).toMatchObject({
+        id: shortId,
+        body: "Previous text",
+        author: { kind: "unknown", id: null },
+        canEdit: false,
+        canDelete: false,
+      });
+      expect((await history(hidden.shortId)).status).toBe(404);
+    } finally {
+      await sql`DELETE FROM mail.conversation_comments WHERE short_id=${shortId}`;
+    }
+  });
+
   test("internal notes reload in the reader with permissions, tombstones, cursors, and live invalidations, without outgoing mail", async () => {
     const readerContext = contextFor(reader);
     const base = { mailboxId, conversationId: visible.id };
@@ -487,6 +515,10 @@ suite("Mail workspace conversation detail", () => {
 
   test("complete row state includes older messages and all live placements beyond the 100-body page", async () => {
     const long = await createConversation("Long thread", 101, 1000);
+    // A branch, a References-only reply, and a parent beyond the visible page.
+    await sql`UPDATE mail.message_contents SET in_reply_to = ${`<${long.shortId}-5@example.test>`} WHERE short_id = ${long.messageShortIds[100]}`;
+    await sql`UPDATE mail.message_contents SET reference_ids = ARRAY['absent', ${`<${long.shortId}-5@example.test>`}] WHERE short_id = ${long.messageShortIds[99]}`;
+    await sql`UPDATE mail.message_contents SET in_reply_to = ${`<${long.shortId}-0@example.test>`} WHERE short_id = ${long.messageShortIds[98]}`;
     await sql`INSERT INTO mail.conversation_assignees (conversation_id, user_id, assigned_at)
       VALUES (${long.id}::uuid, ${reader.id}::uuid, ${anchor})`;
     await sql`UPDATE mail.message_placements mp SET flags = ARRAY['\\Seen']::text[]
@@ -503,6 +535,11 @@ suite("Mail workspace conversation detail", () => {
     expect(response.status).toBe(200);
     const detail: MailConversationDetailData = await response.json();
     expect(detail.detailMessages).toHaveLength(100);
+    expect(detail.detailMessages.slice(-3).map((message) => message.parentMessageId)).toEqual([
+      undefined,
+      detail.detailMessages[4]!.messageId!,
+      detail.detailMessages[4]!.messageId!,
+    ]);
     expect(detail.detailMessages.some((message) => message.id === long.messageShortIds[0])).toBe(false);
     expect(detail.detailMessages.every((message) => message.flags.includes("\\Seen"))).toBe(true);
     expect(detail.conversationRowState).toMatchObject({

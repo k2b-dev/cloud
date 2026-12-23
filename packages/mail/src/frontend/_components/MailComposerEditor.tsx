@@ -67,6 +67,15 @@ export default function MailComposerEditor(props: {
   onMount(() => {
     if (!editorModule()) void loadEditor();
   });
+  // Binding the first saved seed to Yjs replaces the local CodeMirror view. Only
+  // hand off a selection if the writer was still in that view when it left.
+  let current: TextEditorController | undefined;
+  let handoff: { anchor: number; head: number } | undefined;
+  const binding = createMemo(() => {
+    const next = props.shared?.() ?? null;
+    handoff = next && current?.view.hasFocus ? current.view.state.selection.main : undefined;
+    return next;
+  });
   const writeSurface = () => (
     <Show
       when={editorModule()}
@@ -89,7 +98,7 @@ export default function MailComposerEditor(props: {
       {(module) => {
         const Editor = module().default;
         return (
-          <For each={[props.shared?.() ?? null]}>
+          <For each={[binding()]}>
             {(binding) => (
               <Editor
                 shared={binding ?? undefined}
@@ -106,7 +115,23 @@ export default function MailComposerEditor(props: {
                 toolbar={props.inline ? props.inline.formatting : undefined}
                 inline={Boolean(props.inline)}
                 placeholder={props.inline?.placeholder?.()}
-                onEditorReady={props.onEditorReady}
+                onEditorReady={(editor, actions) => {
+                  current = editor;
+                  props.onEditorReady(editor, actions);
+                  const selection = handoff;
+                  handoff = undefined;
+                  if (!selection) return;
+                  queueMicrotask(() => {
+                    const view = editor.view;
+                    if (!view.dom.isConnected || (document.activeElement !== document.body && !view.hasFocus)) return;
+                    const length = view.state.doc.length;
+                    view.dispatch({
+                      selection: { anchor: Math.min(length, selection.anchor), head: Math.min(length, selection.head) },
+                      scrollIntoView: true,
+                    });
+                    view.focus();
+                  });
+                }}
                 onAttachImages={props.onAttachImages}
                 onDroppedImages={props.onDroppedImages}
               />

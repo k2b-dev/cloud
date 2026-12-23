@@ -8,7 +8,6 @@ import {
   createAccess,
   deleteAccess,
   ensureManagerRemains,
-  hasPermission,
   lockAccessMutationAuthority,
   type PermissionLevel,
   type Principal,
@@ -16,15 +15,18 @@ import {
 } from "../server/services/access";
 import { resolveDisplayNames } from "../server/services/access-display";
 import { accessRevision } from "../server/services/access-revision";
+import { authorizedId, createPermissionContext, defineFactLoader, defineRule } from "../server/services/permission-context";
 import { evaluateAppAccess, usableAppIds } from "../services/app-access";
 import { logger } from "../services/logging";
 import { toPgTextArray, toPgUuidArray } from "../services/postgres";
 import { mountAiSkillFilePath } from "./file-mount";
-import { aiProjects } from "./projects";
+import { authorizeProject, lockProject, projectAccessMatch, projectIdFor } from "./projects";
 import {
   type AiResourceContext,
   aiResourceAccessSubject,
+  aiResourceApp,
   aiResourcePermissionCap,
+  authorityFor,
   requireAiResourceCreation,
 } from "./projects-authorization";
 import { AI_SHORT_ID_PATTERN, withAiShortIdForDb } from "./short-id";
@@ -51,7 +53,9 @@ export type AiSkillPermission = Exclude<PermissionLevel, "none">;
 export type AiSkillReference = AiSkillReferenceInput;
 
 export type AiSkillSummary = {
-  source: { appId: string; appName: string } | null;
+  source: { appId: string; appName: string; appIcon?: string } | null;
+  /** Optional Tabler icon name from the Skill's cloud-icon frontmatter. */
+  icon?: string;
   id: string;
   shortId: string;
   name: string;
@@ -154,6 +158,7 @@ type SkillSummaryRow = Pick<SkillRow, "id" | "short_id" | "name" | "description"
   reference_count: number;
   enabled: boolean;
   manual_only: boolean;
+  icon: string | null;
 };
 
 type AdminSkillRow = SkillRow & {
@@ -329,32 +334,44 @@ const effectivePermission = (skillId: SQLQuery, subject: AiResourceContext | nul
   ) ORDER BY CASE permission WHEN 'admin' THEN 3 WHEN 'write' THEN 2 WHEN 'read' THEN 1 ELSE 0 END DESC LIMIT 1
 `;
 
-const permissionFor = async (
-  skillId: string,
-  subject: AiResourceContext | null,
-  db: SQL,
-  roles: SkillAudience,
-): Promise<AiSkillPermission | "none"> => {
-  const [row] = await db<
-    { permission: AiSkillPermission | null }[]
-  >`SELECT (${effectivePermission(sql`${skillId}::uuid`, subject, roles)}) AS permission`;
-  return row?.permission ?? "none";
-};
+// Keep the app audience, direct grants and project inheritance identical to the list predicate.
+const skillGrants = defineFactLoader<string, PermissionLevel, SkillAudience>({
+  name: "ai.skill",
+  canonicalize: (id) => (/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(id) ? id.toLowerCase() : null),
+  load: async (authority, ids, db, roles) => {
+    const rows = await db<{ id: string; permission: PermissionLevel }[]>`
+      SELECT requested.id, access.permission
+      FROM unnest(${toPgUuidArray([...ids])}::uuid[]) requested(id)
+      JOIN LATERAL (${effectivePermission(sql`requested.id`, authority, roles)}) access ON true`;
+    return new Map(rows.map((row) => [row.id, row.permission]));
+  },
+});
+const skillRule = defineRule({ name: "ai.skill", loader: skillGrants, decide: (level) => level });
 
-const canMutate = async (
+const authorizeSkill = async (
   skillId: string,
   subject: AiResourceContext | null,
   required: AiSkillPermission,
   db: SQL,
   roles: SkillAudience,
-): Promise<boolean> => {
-  const permission = await permissionFor(skillId, subject, db, roles);
-  if (hasPermission(permission, required)) return true;
-  if (hasPermission(permission, "read")) {
-    const [app] = await db<{ app_name: string }[]>`SELECT app_name FROM ai.app_skills WHERE skill_id=${skillId}::uuid`;
-    if (app) throw new AiSkillAppForbiddenError(app.app_name);
+) => {
+  if (!subject) return null;
+  let app: string | undefined = aiResourceApp(subject);
+  // Broker credentials may read an installed Skill only within the owning app's verified audience.
+  if (aiResourcePermissionCap(subject) === "none") {
+    if (!roles.brokerReadAppIds.length) return null;
+    const [owner] = await db<{ app_id: string }[]>`SELECT app_id FROM ai.app_skills WHERE skill_id=${skillId}::uuid`;
+    if (!owner || !roles.brokerReadAppIds.includes(owner.app_id)) return null;
+    app = owner.app_id;
   }
-  return false;
+  const permissions = createPermissionContext(authorityFor(subject), { db, entry: roles, app });
+  const result = await permissions.require(skillRule, skillId, required);
+  if (result.ok) return { id: authorizedId(result.data, skillRule, required), permissions };
+  if (required !== "read" && (await permissions.require(skillRule, skillId, "read")).ok) {
+    const [source] = await db<{ app_name: string }[]>`SELECT app_name FROM ai.app_skills WHERE skill_id=${skillId}::uuid`;
+    if (source) throw new AiSkillAppForbiddenError(source.app_name);
+  }
+  return null;
 };
 
 const enabledFor = async (skillId: string, subject: AiResourceContext | null, db: SQL = sql): Promise<boolean> => {
@@ -375,27 +392,39 @@ export const listReferences = async (skillId: string, db: SQL = sql): Promise<Ai
     ORDER BY path
   `;
 
-const toSkill = async (row: SkillRow, subject: AiResourceContext | null, db: SQL, roles: SkillAudience): Promise<AiSkill | null> => {
-  const permission = await permissionFor(row.id, subject, db, roles);
+const skillIcon = (value: unknown) => (typeof value === "string" && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(value) ? { icon: value } : {});
+
+const toSkill = async (
+  row: SkillRow,
+  subject: AiResourceContext | null,
+  db: SQL,
+  roles: SkillAudience,
+  required: AiSkillPermission = "read",
+): Promise<AiSkill | null> => {
+  const access = await authorizeSkill(row.id, subject, required, db, roles);
+  if (!access) return null;
+  const { id, permissions } = access;
+  const permission = await permissions.level(skillRule, id);
   if (permission === "none") return null;
-  const references = await listReferences(row.id, db);
+  const references = await listReferences(id, db);
   const extraFrontmatter = jsonObject(row.extra_frontmatter);
   const [source] = await db<
     { appId: string; appName: string }[]
-  >`SELECT app_id AS "appId", app_name AS "appName" FROM ai.app_skills WHERE skill_id=${row.id}::uuid`;
+  >`SELECT app_id AS "appId", app_name AS "appName" FROM ai.app_skills WHERE skill_id=${id}::uuid`;
   return {
     source: source ?? null,
-    id: row.id,
+    id,
     shortId: row.short_id,
     name: row.name,
     description: row.description,
     instructions: row.instructions,
     extraFrontmatter,
+    ...skillIcon(extraFrontmatter["cloud-icon"]),
     manualOnly: isAiSkillManualOnly(extraFrontmatter),
     references,
     referenceCount: references.length,
     permission,
-    enabled: await enabledFor(row.id, subject, db),
+    enabled: await enabledFor(id, subject, db),
     revision: Number(row.revision),
     createdAt: iso(row.created_at),
     updatedAt: iso(row.updated_at),
@@ -409,11 +438,7 @@ const requireSkill = async (
   db: SQL,
   roles: SkillAudience,
 ): Promise<AiSkill | null> => {
-  if (!row) return null;
-  const skill = await toSkill(row, subject, db, roles);
-  if (skill && !hasPermission(skill.permission, required) && skill.source && required !== "read")
-    throw new AiSkillAppForbiddenError(skill.source.appName);
-  return skill && hasPermission(skill.permission, required) ? skill : null;
+  return row ? toSkill(row, subject, db, roles, required) : null;
 };
 
 // Transaction callers need grant state only; presentation may use other connections and registry I/O.
@@ -626,7 +651,8 @@ async function listSkillSummaries(
     SELECT skill.id, skill.short_id, skill.name, skill.description, skill.revision, skill.created_at, skill.updated_at,
            app_skill.app_id, app_skill.app_name, access.permission,
            count(DISTINCT reference.path)::int AS reference_count,
-           (disabled.user_id IS NULL) AS enabled, manual_only
+           (disabled.user_id IS NULL) AS enabled, manual_only,
+           CASE WHEN jsonb_typeof(skill.extra_frontmatter -> 'cloud-icon') = 'string' THEN skill.extra_frontmatter ->> 'cloud-icon' END AS icon
     FROM ai.skills skill
     CROSS JOIN LATERAL (SELECT COALESCE(skill.extra_frontmatter -> 'disable-model-invocation' = 'true'::jsonb, false) AS manual_only) invocation
     LEFT JOIN ai.app_skills app_skill ON app_skill.skill_id=skill.id
@@ -657,6 +683,7 @@ async function listSkillSummaries(
     revision: Number(row.revision),
     referenceCount: Number(row.reference_count),
     enabled: row.enabled,
+    ...skillIcon(row.icon),
     manualOnly: row.manual_only,
     createdAt: iso(row.created_at),
     updatedAt: iso(row.updated_at),
@@ -664,15 +691,15 @@ async function listSkillSummaries(
 }
 
 async function linkedSkillProjects(skillId: string, subject: AiResourceContext | null) {
-  const links = await sql<
-    { projectId: string }[]
-  >`SELECT project_id AS "projectId" FROM ai.project_skills WHERE skill_id=${skillId}::uuid ORDER BY project_id`;
-  const result: Array<{ projectId: string; shortId: string | null; name: string | null }> = [];
-  for (const link of links) {
-    const project = await aiProjects.get(link.projectId, subject);
-    result.push({ ...link, shortId: project?.shortId ?? null, name: project?.name ?? null });
-  }
-  return result;
+  const match = projectAccessMatch(subject);
+  return sql<{ projectId: string; shortId: string | null; name: string | null }[]>`
+    SELECT link.project_id AS "projectId", project.short_id AS "shortId",project.name
+    FROM ai.project_skills link
+    LEFT JOIN ai.projects project ON project.id=link.project_id AND EXISTS (
+      SELECT 1 FROM ai.project_access grants JOIN auth.access access ON access.id=grants.access_id
+      WHERE grants.project_id=project.id AND access.permission <> 'none' AND ${match}
+    )
+    WHERE link.skill_id=${skillId}::uuid ORDER BY link.project_id`;
 }
 
 export type AiConversationSkillUse = { name: string; description: string; turns: number; lastLoadedAt: string };
@@ -776,14 +803,16 @@ export const aiSkills = {
     subject: AiResourceContext | null,
     options: { query?: string; page?: number; available?: boolean; authority?: RequestAuthority | null } = {},
   ) {
-    if (!(await aiProjects.get(projectId, subject, options.available ? "admin" : "read"))) return null;
+    const minimum = options.available ? "admin" : "read";
+    const access = await authorizeProject(projectId, subject, minimum);
+    if (!access) return null;
     const page = Math.max(1, Math.min(100000, Math.trunc(options.page ?? 1)));
     const skills = await listSkillSummaries(subject, {
       query: options.query,
       authority: options.authority,
       limit: 31,
       offset: (page - 1) * 30,
-      project: { id: projectId, linked: !options.available },
+      project: { id: projectIdFor(access.proof, minimum), linked: !options.available },
       manageOnly: options.available,
     });
     return { items: skills.slice(0, 30), hasNext: skills.length > 30, page };
@@ -796,21 +825,25 @@ export const aiSkills = {
     subject: AiResourceContext | null,
     authority: RequestAuthority | null = null,
   ): Promise<boolean> {
-    if (!(await aiProjects.get(projectId, subject, "admin"))) return false;
+    if (!(await authorizeProject(projectId, subject, "admin"))) return false;
     const roles = await subjectRoles(subject, authority);
     return sql.begin(async (tx) => {
+      const access = await lockProject(tx, projectId, subject, "admin");
+      if (!access) return false;
+      const target = projectIdFor(access.proof, "admin");
       const [row] = await tx`SELECT id FROM ai.skills WHERE id=${skillId}::uuid FOR UPDATE`;
-      if (!row || !(await canMutate(skillId, subject, "admin", tx, roles))) return false;
+      const skill = row && (await authorizeSkill(skillId, subject, "admin", tx, roles));
+      if (!row || !skill) return false;
       if (linked)
-        await tx`INSERT INTO ai.project_skills(project_id,skill_id) VALUES(${projectId}::uuid,${skillId}::uuid) ON CONFLICT DO NOTHING`;
-      else await tx`DELETE FROM ai.project_skills WHERE project_id=${projectId}::uuid AND skill_id=${skillId}::uuid`;
+        await tx`INSERT INTO ai.project_skills(project_id,skill_id) VALUES(${target}::uuid,${skill.id}::uuid) ON CONFLICT DO NOTHING`;
+      else await tx`DELETE FROM ai.project_skills WHERE project_id=${target}::uuid AND skill_id=${skill.id}::uuid`;
       return true;
     });
   },
 
   async linkedProjects(skillId: string, subject: AiResourceContext | null, authority: RequestAuthority | null = null) {
-    if (!(await this.get(skillId, subject, "admin", authority))) return null;
-    return linkedSkillProjects(skillId, subject);
+    const skill = await authorizeSkill(skillId, subject, "admin", sql, await subjectRoles(subject, authority));
+    return skill ? linkedSkillProjects(skill.id, subject) : null;
   },
 
   async search(
@@ -868,21 +901,22 @@ export const aiSkills = {
     const roles = await subjectRoles(subject, authority);
     return sql.begin(async (tx) => {
       const [row] = await tx<SkillRow[]>`SELECT * FROM ai.skills WHERE id = ${skillId}::uuid FOR UPDATE`;
-      if (!row || !(await canMutate(row.id, subject, "write", tx, roles))) return null;
+      const skill = row && (await authorizeSkill(row.id, subject, "write", tx, roles));
+      if (!row || !skill) return null;
       if (Number(row.revision) !== input.expectedRevision) throw new AiSkillRevisionConflictError();
       const [updated] = await tx<SkillRow[]>`
         UPDATE ai.skills
         SET name = ${fields.name}, description = ${fields.description}, instructions = ${fields.instructions},
             extra_frontmatter = (${JSON.stringify(fields.extraFrontmatter)}::text)::jsonb,
             revision = revision + 1, updated_at = now()
-        WHERE id = ${skillId}::uuid
+        WHERE id = ${skill.id}::uuid
         RETURNING *
       `;
-      await tx`DELETE FROM ai.skill_references WHERE skill_id = ${skillId}::uuid`;
+      await tx`DELETE FROM ai.skill_references WHERE skill_id = ${skill.id}::uuid`;
       for (const reference of fields.references) {
         await tx`
           INSERT INTO ai.skill_references (skill_id, path, content)
-          VALUES (${skillId}::uuid, ${reference.path}, ${reference.content})
+          VALUES (${skill.id}::uuid, ${reference.path}, ${reference.content})
         `;
       }
       return toSkill(updated!, subject, tx, roles);
@@ -893,11 +927,12 @@ export const aiSkills = {
     const roles = await subjectRoles(subject, authority);
     return sql.begin(async (tx) => {
       const [row] = await tx<SkillRow[]>`SELECT * FROM ai.skills WHERE id = ${skillId}::uuid FOR UPDATE`;
-      if (!row || !(await canMutate(row.id, subject, "admin", tx, roles))) return false;
-      const accessIds = (await tx<{ access_id: string }[]>`SELECT access_id FROM ai.skill_access WHERE skill_id = ${skillId}::uuid`).map(
+      const skill = row && (await authorizeSkill(row.id, subject, "admin", tx, roles));
+      if (!row || !skill) return false;
+      const accessIds = (await tx<{ access_id: string }[]>`SELECT access_id FROM ai.skill_access WHERE skill_id = ${skill.id}::uuid`).map(
         (entry) => entry.access_id,
       );
-      await tx`DELETE FROM ai.skills WHERE id = ${skillId}::uuid`;
+      await tx`DELETE FROM ai.skills WHERE id = ${skill.id}::uuid`;
       if (accessIds.length) await tx`DELETE FROM auth.access WHERE id = ANY(${toPgUuidArray(accessIds)}::uuid[])`;
       return true;
     });
@@ -912,8 +947,9 @@ export const aiSkills = {
     const roles = await subjectRoles(subject, authority);
     const entries = await sql.begin(async (tx) => {
       const [row] = await tx<SkillRow[]>`SELECT * FROM ai.skills WHERE id=${skillId}::uuid FOR UPDATE`;
-      if (!row || !(await canMutate(row.id, subject, "admin", tx, roles))) return null;
-      return listSkillAccess(skillId, tx);
+      const skill = row && (await authorizeSkill(row.id, subject, "admin", tx, roles));
+      if (!row || !skill) return null;
+      return listSkillAccess(skill.id, tx);
     });
     return entries === null ? null : resolveDisplayNames(entries, { canManageTarget: true, locale });
   },
@@ -930,9 +966,10 @@ export const aiSkills = {
     const entry = await sql.begin(async (tx) => {
       if (!subject || !(await lockAccessMutationAuthority({ subject: subject.accessSubject, principal: input.principal }, tx))) return null;
       const [row] = await tx<SkillRow[]>`SELECT * FROM ai.skills WHERE id = ${skillId}::uuid FOR UPDATE`;
-      if (!row || !(await canMutate(row.id, subject, "admin", tx, roles))) return null;
-      await checkAccessRevision(skillId, expectedAccessRevision, tx);
-      return createSkillAccess(skillId, input, tx);
+      const skill = row && (await authorizeSkill(row.id, subject, "admin", tx, roles));
+      if (!row || !skill) return null;
+      await checkAccessRevision(skill.id, expectedAccessRevision, tx);
+      return createSkillAccess(skill.id, input, tx);
     });
     return entry ? (await resolveDisplayNames([entry], { canManageTarget: true, locale }))[0]! : null;
   },
@@ -959,9 +996,10 @@ export const aiSkills = {
       )
         return false;
       const [row] = await tx<SkillRow[]>`SELECT * FROM ai.skills WHERE id = ${skillId}::uuid FOR UPDATE`;
-      if (!row || !(await canMutate(row.id, subject, "admin", tx, roles))) return false;
-      await checkAccessRevision(skillId, expectedAccessRevision, tx);
-      return updateSkillAccess(skillId, accessId, permission, tx);
+      const skill = row && (await authorizeSkill(row.id, subject, "admin", tx, roles));
+      if (!row || !skill) return false;
+      await checkAccessRevision(skill.id, expectedAccessRevision, tx);
+      return updateSkillAccess(skill.id, accessId, permission, tx);
     });
   },
 
@@ -986,9 +1024,10 @@ export const aiSkills = {
       )
         return false;
       const [row] = await tx<SkillRow[]>`SELECT * FROM ai.skills WHERE id = ${skillId}::uuid FOR UPDATE`;
-      if (!row || !(await canMutate(row.id, subject, "admin", tx, roles))) return false;
-      await checkAccessRevision(skillId, expectedAccessRevision, tx);
-      return revokeSkillAccess(skillId, accessId, tx);
+      const skill = row && (await authorizeSkill(row.id, subject, "admin", tx, roles));
+      if (!row || !skill) return false;
+      await checkAccessRevision(skill.id, expectedAccessRevision, tx);
+      return revokeSkillAccess(skill.id, accessId, tx);
     });
   },
 
@@ -1133,16 +1172,17 @@ export const aiSkills = {
     if (!aiResourceUserId(subject)) return null;
     const roles = await subjectRoles(subject, authority);
     return sql.begin(async (tx) => {
-      if (!(await requireSkill(await getRow(skillId, tx), subject, "read", tx, roles))) return null;
+      const skill = await authorizeSkill(skillId, subject, "read", tx, roles);
+      if (!skill) return null;
       if (enabled) {
         await tx`
           DELETE FROM ai.skill_user_disabled
-          WHERE skill_id = ${skillId}::uuid AND user_id = ${aiResourceUserId(subject)}::uuid
+          WHERE skill_id = ${skill.id}::uuid AND user_id = ${aiResourceUserId(subject)}::uuid
         `;
       } else {
         await tx`
           INSERT INTO ai.skill_user_disabled (skill_id, user_id)
-          VALUES (${skillId}::uuid, ${aiResourceUserId(subject)}::uuid)
+          VALUES (${skill.id}::uuid, ${aiResourceUserId(subject)}::uuid)
           ON CONFLICT (skill_id, user_id) DO NOTHING
         `;
       }
@@ -1178,10 +1218,11 @@ export const aiSkills = {
     const roles = await subjectRoles(subject, authority);
     return sql.begin(async (tx) => {
       const [row] = await tx<SkillRow[]>`SELECT * FROM ai.skills WHERE id = ${skillId}::uuid FOR UPDATE`;
-      if (!row || !(await canMutate(row.id, subject, "write", tx, roles))) return null;
+      const skill = row && (await authorizeSkill(row.id, subject, "write", tx, roles));
+      if (!row || !skill) return null;
       if (Number(row.revision) !== input.expectedRevision) throw new AiSkillRevisionConflictError();
       const existing = await tx<AiSkillReferenceInput[]>`
-        SELECT path, content FROM ai.skill_references WHERE skill_id = ${skillId}::uuid
+        SELECT path, content FROM ai.skill_references WHERE skill_id = ${skill.id}::uuid
       `;
       const merged = new Map(existing.map((reference) => [reference.path, reference]));
       for (const reference of references) merged.set(reference.path, reference);
@@ -1189,13 +1230,13 @@ export const aiSkills = {
       for (const reference of references) {
         await tx`
           INSERT INTO ai.skill_references (skill_id, path, content)
-          VALUES (${skillId}::uuid, ${reference.path}, ${reference.content})
+          VALUES (${skill.id}::uuid, ${reference.path}, ${reference.content})
           ON CONFLICT (skill_id, path) DO UPDATE SET content = EXCLUDED.content
         `;
       }
       const [updated] = await tx<SkillRow[]>`
         UPDATE ai.skills SET revision = revision + 1, updated_at = now()
-        WHERE id = ${skillId}::uuid RETURNING *
+        WHERE id = ${skill.id}::uuid RETURNING *
       `;
       return toSkill(updated!, subject, tx, roles);
     });
@@ -1211,16 +1252,17 @@ export const aiSkills = {
     const roles = await subjectRoles(subject, authority);
     return sql.begin(async (tx) => {
       const [row] = await tx<SkillRow[]>`SELECT * FROM ai.skills WHERE id = ${skillId}::uuid FOR UPDATE`;
-      if (!row || !(await canMutate(row.id, subject, "write", tx, roles))) return null;
+      const skill = row && (await authorizeSkill(row.id, subject, "write", tx, roles));
+      if (!row || !skill) return null;
       if (Number(row.revision) !== input.expectedRevision) throw new AiSkillRevisionConflictError();
       const deleted = await tx`
         DELETE FROM ai.skill_references
-        WHERE skill_id = ${skillId}::uuid AND path = ${reference!.path}
+        WHERE skill_id = ${skill.id}::uuid AND path = ${reference!.path}
       `;
       if (deleted.count === 0) return null;
       const [updated] = await tx<SkillRow[]>`
         UPDATE ai.skills SET revision = revision + 1, updated_at = now()
-        WHERE id = ${skillId}::uuid RETURNING *
+        WHERE id = ${skill.id}::uuid RETURNING *
       `;
       return toSkill(updated!, subject, tx, roles);
     });

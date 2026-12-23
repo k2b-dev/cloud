@@ -1510,20 +1510,22 @@ suite("mail lifecycle control plane", () => {
       WHERE remote_resource_id = ${resource!.id}::uuid AND selected_for_sync = true
       RETURNING id
     `;
+    // This attempt must fail at the resource fence, even before a folder is synced.
+    const staleFolderId = crypto.randomUUID();
     const first = await claimFence(resource!.id, bindingId, "incremental");
     const second = await claimFence(resource!.id, bindingId, "incremental");
     try {
       await expect(
         commitSyncBatch({
           folder: {
-            folder_id: inboxFolderId,
+            folder_id: staleFolderId,
             mailbox_id: mailboxId,
             remote_resource_id: resource!.id,
             sync_generation: first.generation,
             envelope_cursor: {},
             role: "inbox",
           },
-          folderId: inboxFolderId,
+          folderId: staleFolderId,
           bindingId,
           secretRevision: 1,
           fence: first,
@@ -1543,7 +1545,7 @@ suite("mail lifecycle control plane", () => {
         } as never),
       ).rejects.toMatchObject({ code: "STALE_SYNC_FENCE" });
       const runs = await sql<{ id: string; state: string }[]>`
-        SELECT id, state FROM mail.sync_runs WHERE id IN (${first.runId}::uuid, ${second.runId}::uuid) ORDER BY id
+        SELECT id, state FROM mail.sync_activity WHERE id IN (${first.runId}::uuid, ${second.runId}::uuid) ORDER BY id
       `;
       expect(runs.find((run) => run.id === first.runId)?.state).toBe("stale_fence");
       expect(runs.find((run) => run.id === second.runId)?.state).toBe("running");
@@ -1552,7 +1554,8 @@ suite("mail lifecycle control plane", () => {
     } finally {
       await sql`UPDATE mail.mailboxes SET sync_enabled = true WHERE id = ${mailboxId}::uuid`;
       await sql`
-        UPDATE mail.sync_runs SET state = 'completed', finished_at = now() WHERE id = ${second.runId}::uuid AND state = 'running'
+        UPDATE mail.remote_resources SET sync_run_id = NULL, sync_run_binding_id = NULL, sync_run_folder_id = NULL,
+          sync_run_started_at = NULL, sync_run_kind = NULL WHERE id = ${resource!.id}::uuid AND sync_run_id = ${second.runId}::uuid
       `;
       if (selectedFolders.length > 0) {
         await sql`

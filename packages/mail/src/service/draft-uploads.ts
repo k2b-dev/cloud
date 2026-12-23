@@ -11,6 +11,7 @@ import {
 import { withShortIdDb } from "../lib/short-id";
 import { requireDraftAccess } from "./access";
 import { actorRefFromRequest, type MailRequestContext } from "./auth";
+import { DRAFT_OBJECT_PART_BYTES, type MailObject, mailObject, mailWriteBucket, publishMailObject, reserveObject } from "./blob-objects";
 import { sha256Text } from "./canonical";
 import { humanDraftEditor, requireDraftContentWrite } from "./draft-adoption";
 import { withDraftDocumentCommit } from "./draft-document-log";
@@ -18,10 +19,12 @@ import { recordDraftDocumentRevision } from "./draft-document-revision";
 import { requireDraftLeaseAvailable } from "./draft-leases";
 import { MAX_DRAFT_ATTACHMENTS } from "./draft-provider-mime";
 import { queueDraftProjectionInTransaction } from "./draft-provider-projection";
+import { type DraftPart, finishDraftObject, partHash, writeDraftPart } from "./draft-upload-objects";
 import { draftAttachmentCapacity, getDraft, sanitizeContentType, sanitizeFilename, wakeDraftProjection } from "./drafts";
 import { mailLimitFailure } from "./limit-errors";
 
 export const DRAFT_UPLOAD_CHUNK_BYTES = 1024 * 1024;
+export const MAX_DRAFT_UPLOAD_PART_BYTES = DRAFT_OBJECT_PART_BYTES;
 const DRAFT_UPLOAD_TTL_HOURS = 24;
 const CANCELLED_UPLOAD_RETENTION_DAYS = 7;
 
@@ -36,6 +39,11 @@ type DbUpload = {
   byte_length: string | number;
   received_bytes: string | number;
   next_position: number;
+  part_bytes: number;
+  object_id: string | null;
+  object_bucket: string | null;
+  parts: DraftPart[];
+  pending_hash: string | null;
   state: DraftAttachmentUpload["state"];
   attachment_id: string | null;
   created_at: Date | string;
@@ -50,7 +58,7 @@ const uploadColumns = () => sql`
   upload.content_type,
   upload.byte_length,
   upload.received_bytes,
-  upload.next_position,
+  upload.next_position, upload.object_id,upload.object_bucket,upload.part_bytes,upload.parts,upload.pending_hash,
   upload.state,
   upload.attachment_id,
   upload.created_at,
@@ -67,7 +75,7 @@ const mapUploads = (rows: DbUpload[]): DraftAttachmentUpload[] =>
     contentType: row.content_type,
     byteLength: Number(row.byte_length),
     receivedBytes: Number(row.received_bytes),
-    chunkSize: DRAFT_UPLOAD_CHUNK_BYTES,
+    chunkSize: row.part_bytes,
     state: row.state,
     attachmentId: row.attachment_id,
     createdAt: toIso(row.created_at),
@@ -165,16 +173,18 @@ export const createDraftAttachmentUpload = async (params: {
       }
       if (draft.state !== "draft") return fail(err.badInput("Draft can no longer accept attachments"));
 
+      const bucket = mailWriteBucket();
+      const object = bucket ? await reserveObject(tx, bucket) : null;
       const temporaryHash = sha256Text(`pending-upload:${crypto.randomUUID()}`);
       const [blob] = await tx<{ id: string }[]>`
-        INSERT INTO mail.message_part_blobs (content_hash, byte_length, chunk_size, chunk_count, complete)
-        VALUES (${temporaryHash}, 0, ${DRAFT_UPLOAD_CHUNK_BYTES}, 0, false)
+        INSERT INTO mail.message_part_blobs (content_hash, byte_length, chunk_size, chunk_count, complete,database_copy)
+        VALUES (${temporaryHash}, 0, ${DRAFT_UPLOAD_CHUNK_BYTES}, 0, false,${!object})
         RETURNING id
       `;
       if (!blob) return fail(err.internal("Attachment upload allocation failed"));
       const [upload] = await tx<DbUpload[]>`
         INSERT INTO mail.draft_attachment_uploads AS upload (
-          id, capability_revision, draft_id, blob_id, filename, content_type, byte_length, state, creator_kind, creator_id
+          id, capability_revision, draft_id, blob_id, filename, content_type, byte_length, state, creator_kind, creator_id,object_id,object_bucket,part_bytes
         ) VALUES (
           ${params.capability?.uploadId ?? crypto.randomUUID()}::uuid,
           ${params.capability?.expectedRevision ?? null},
@@ -185,7 +195,8 @@ export const createDraftAttachmentUpload = async (params: {
           ${parsed.data.byteLength},
           ${parsed.data.byteLength === 0 ? "uploaded" : "uploading"},
           ${actor.kind},
-          ${actor.id}::uuid
+          ${actor.id}::uuid,
+          ${object?.id ?? null}::uuid,${object?.bucket ?? null},${object ? DRAFT_OBJECT_PART_BYTES : DRAFT_UPLOAD_CHUNK_BYTES}
         )
         RETURNING ${uploadColumns()}
       `;
@@ -272,11 +283,12 @@ export const appendDraftAttachmentUpload = async (params: {
   bytes: Uint8Array;
 }): Promise<Result<DraftAttachmentUpload>> => {
   if (!Number.isSafeInteger(params.offset) || params.offset < 0) return fail(err.badInput("Attachment upload offset is invalid"));
-  if (params.bytes.byteLength < 1 || params.bytes.byteLength > DRAFT_UPLOAD_CHUNK_BYTES) {
-    return fail(err.badInput("Attachment upload chunks must contain between 1 byte and 1 MiB"));
+  if (params.bytes.byteLength < 1 || params.bytes.byteLength > MAX_DRAFT_UPLOAD_PART_BYTES) {
+    return fail(err.badInput("Invalid attachment upload part size"));
   }
-  try {
-    return await sql.begin(async (tx) => {
+  type Pending = { object: MailObject; partNumber: number; hash: string; multipart: boolean };
+  const step = (written?: { object: MailObject; part: DraftPart }): Promise<Result<DraftAttachmentUpload> | Pending> =>
+    sql.begin(async (tx): Promise<Result<DraftAttachmentUpload> | Pending> => {
       const allowed = await requireDraftAccess(params.context, params.mailboxId, params.draftId, "write", tx);
       if (!allowed.ok) return allowed;
       const draftId = params.draftId;
@@ -292,17 +304,39 @@ export const appendDraftAttachmentUpload = async (params: {
       `;
       if (!upload) return fail(err.notFound("Draft attachment upload"));
       if (upload.draft_state !== "draft") return fail(err.badInput("Draft can no longer accept attachments"));
-      if (upload.state !== "uploading") return conflict("Attachment upload is not accepting more chunks");
-      if (!upload.blob_id) return fail(err.internal("Attachment upload has no writable blob"));
       const received = Number(upload.received_bytes);
       const expected = Number(upload.byte_length);
+      const object = mailObject(upload);
+      if (
+        object &&
+        params.offset < received &&
+        params.offset % upload.part_bytes === 0 &&
+        (upload.state === "uploading" || upload.state === "uploaded")
+      ) {
+        const previous = upload.parts[params.offset / upload.part_bytes];
+        if (previous && previous.size === params.bytes.byteLength && previous.hash === partHash(params.bytes)) return ok(mapUpload(upload));
+        return conflict("A different attachment part was already accepted");
+      }
+      if (upload.state !== "uploading") return conflict("Attachment upload is not accepting more chunks");
+      if (!upload.blob_id) return fail(err.internal("Attachment upload has no writable blob"));
+      if (params.bytes.byteLength > upload.part_bytes) return fail(err.badInput("Attachment part exceeds this session's chunk size"));
       if (params.offset !== received) return conflict(`Attachment upload expects offset ${received}`);
       if (received + params.bytes.byteLength > expected) return fail(err.badInput("Attachment chunk exceeds the declared byte length"));
-      if (received + params.bytes.byteLength < expected && params.bytes.byteLength !== DRAFT_UPLOAD_CHUNK_BYTES) {
-        return fail(err.badInput("Non-final attachment chunks must contain exactly 1 MiB"));
+      if (received + params.bytes.byteLength < expected && params.bytes.byteLength !== upload.part_bytes) {
+        return fail(err.badInput(`Non-final attachment chunks must contain exactly ${upload.part_bytes} bytes`));
       }
-
-      await tx`
+      if (object) {
+        const hash = written?.part.hash ?? partHash(params.bytes);
+        if (upload.pending_hash && upload.pending_hash !== hash) return conflict("Retry the same attachment part or cancel the upload");
+        if (!written) {
+          await tx`UPDATE mail.draft_attachment_uploads SET pending_hash=${hash} WHERE id=${upload.id}::uuid`;
+          return { object, hash, partNumber: upload.next_position + 1, multipart: expected > upload.part_bytes };
+        }
+        if (written.object.id !== object.id || written.part.partNumber !== upload.next_position + 1 || upload.pending_hash !== hash)
+          return conflict("Attachment upload changed");
+        await tx`UPDATE mail.object_cleanup SET due_at=now()+interval '24 hours' WHERE object_id=${object.id}::uuid AND attempts=0`;
+      } else
+        await tx`
         INSERT INTO mail.message_part_chunks (blob_id, position, bytes)
         VALUES (${upload.blob_id}::uuid, ${upload.next_position}, ${Buffer.from(params.bytes)})
       `;
@@ -310,19 +344,28 @@ export const appendDraftAttachmentUpload = async (params: {
       const [updated] = await tx<DbUpload[]>`
         UPDATE mail.draft_attachment_uploads upload
         SET
-          received_bytes = ${nextReceived},
+          received_bytes = ${nextReceived},pending_hash=NULL,parts=parts || ${written ? [written.part] : []}::jsonb,
           next_position = next_position + 1,
           state = CASE WHEN ${nextReceived} = byte_length THEN 'uploaded' ELSE 'uploading' END
         WHERE upload.id = ${params.uploadId}::uuid
         RETURNING ${uploadColumns()}
       `;
-      await tx`
+      if (!object)
+        await tx`
         UPDATE mail.message_part_blobs
         SET byte_length = ${nextReceived}, chunk_count = ${upload.next_position + 1}
         WHERE id = ${upload.blob_id}::uuid AND complete = false
       `;
       return updated ? ok(mapUpload(updated)) : fail(err.internal("Attachment upload update returned no row"));
     });
+  try {
+    const prepared = await step();
+    if ("ok" in prepared) return prepared;
+    const part = await writeDraftPart(prepared.object, { ...prepared, bytes: params.bytes }, params.context.signal);
+    params.context.signal?.throwIfAborted();
+    const recorded = await step({ object: prepared.object, part });
+    if ("ok" in recorded) return recorded;
+    throw new Error("Uncommitted draft part");
   } catch (error) {
     if ((error as { code?: string } | null)?.code === "23505") return conflict("Attachment upload chunk was already accepted");
     return fail(err.internal("Failed to append attachment upload"));
@@ -378,10 +421,13 @@ export const finalizeDraftAttachmentUpload = async (params: {
   if (candidate.state === "attached") return getDraft(params.context, params.mailboxId, params.draftId);
   if (candidate.state !== "uploaded") return conflict("Attachment upload is not complete");
   if (!candidate.blob_id) return fail(err.internal("Attachment upload has no blob to finalize"));
-  const contentHash = await hashUpload(candidate.blob_id, candidate.next_position, Number(candidate.byte_length));
-  if (!contentHash.ok) return contentHash;
-
   try {
+    const object = mailObject(candidate);
+    const contentHash = object
+      ? ok(await finishDraftObject(object, candidate.parts, Number(candidate.byte_length), candidate.part_bytes, params.context.signal))
+      : await hashUpload(candidate.blob_id, candidate.next_position, Number(candidate.byte_length));
+    if (!contentHash.ok) return contentHash;
+    params.context.signal?.throwIfAborted();
     const result = await withDraftDocumentCommit(async (tx): Promise<Result<void>> => {
       const allowed = await requireDraftAccess(params.context, params.mailboxId, params.draftId, "write", tx);
       if (!allowed.ok) return allowed;
@@ -417,17 +463,30 @@ export const finalizeDraftAttachmentUpload = async (params: {
       if (!capacity.ok) return capacity;
 
       await tx`SELECT pg_advisory_xact_lock(hashtextextended(${contentHash.data}, 0))`;
-      const [existing] = await tx<{ id: string; byte_length: string | number }[]>`
-        SELECT id, byte_length
-        FROM mail.message_part_blobs
-        WHERE content_hash = ${contentHash.data} AND complete = true
-        LIMIT 1
-      `;
+      if (
+        candidate.object_id !== upload.object_id ||
+        candidate.blob_id !== upload.blob_id ||
+        candidate.next_position !== upload.next_position ||
+        Number(candidate.byte_length) !== Number(upload.byte_length)
+      )
+        return conflict("Attachment upload changed");
       let blobId = upload.blob_id;
-      if (existing) {
-        if (Number(existing.byte_length) !== Number(upload.byte_length))
-          return fail(err.internal("Attachment hash metadata is inconsistent"));
-        blobId = existing.id;
+      if (object) {
+        const published = await publishMailObject(tx, object, { contentHash: contentHash.data, byteLength: Number(upload.byte_length) });
+        blobId = published.id;
+      } else {
+        const [existing] = await tx<{ id: string; byte_length: string | number; copy_error: string | null }[]>`
+          SELECT id, byte_length, copy_error FROM mail.message_part_blobs
+          WHERE content_hash = ${contentHash.data} AND complete = true
+          LIMIT 1
+        `;
+        if (existing) {
+          if (Number(existing.byte_length) !== Number(upload.byte_length) || existing.copy_error === "integrity")
+            return fail(err.internal("Attachment hash metadata is inconsistent"));
+          blobId = existing.id;
+        }
+      }
+      if (blobId !== upload.blob_id) {
         await tx`UPDATE mail.draft_attachment_uploads SET blob_id = ${blobId}::uuid WHERE id = ${upload.id}::uuid`;
         await tx`DELETE FROM mail.message_part_blobs WHERE id = ${upload.blob_id}::uuid AND complete = false`;
       } else {
@@ -481,7 +540,7 @@ export const finalizeDraftAttachmentUpload = async (params: {
       await recordDraftDocumentRevision({ db: tx, context: params.context, mailboxId: params.mailboxId, draftId });
       await tx`
         UPDATE mail.draft_attachment_uploads
-        SET state = 'attached', attachment_id = ${attachment.id}::uuid, finalized_revision = ${Number(updated.revision)}, blob_id = ${blobId}::uuid
+        SET state = 'attached',object_id=NULL,object_bucket=NULL,parts='[]',pending_hash=NULL, attachment_id = ${attachment.id}::uuid, finalized_revision = ${Number(updated.revision)}, blob_id = ${blobId}::uuid
         WHERE id = ${upload.id}::uuid
       `;
       await tx`
@@ -638,69 +697,41 @@ export const uploadDraftAttachmentStream = async (params: {
       uploadId: upload.id,
     });
   try {
-    let pending: Buffer<ArrayBufferLike> = Buffer.alloc(0);
+    // Buffer each input byte at most once. The bridge can supply fragments much
+    // smaller than an S3 part, or a single buffer spanning several parts.
+    const pending = Buffer.alloc(Math.min(upload.chunkSize, upload.byteLength - upload.receivedBytes));
+    let filled = 0;
     for await (const value of params.stream) {
       params.signal?.throwIfAborted();
-      const bytes = Buffer.isBuffer(value) ? value : Buffer.from(value as Uint8Array);
-      let offset = 0;
-      if (pending.byteLength > 0) {
-        const required = DRAFT_UPLOAD_CHUNK_BYTES - pending.byteLength;
-        if (bytes.byteLength < required) {
-          pending = Buffer.concat([pending, bytes]);
-          continue;
-        }
-        const appended = await appendDraftAttachmentUpload({
-          context: params.context,
-          mailboxId: params.mailboxId,
-          draftId: params.draftId,
-          uploadId: upload.id,
-          offset: upload.receivedBytes,
-          bytes: Buffer.concat([pending, bytes.subarray(0, required)]),
-        });
-        if (!appended.ok) {
-          await cancel();
-          return fail(appended.error);
-        }
-        upload = appended.data;
-        pending = Buffer.alloc(0);
-        offset = required;
-      }
-      while (bytes.byteLength - offset >= DRAFT_UPLOAD_CHUNK_BYTES) {
-        const appended = await appendDraftAttachmentUpload({
-          context: params.context,
-          mailboxId: params.mailboxId,
-          draftId: params.draftId,
-          uploadId: upload.id,
-          offset: upload.receivedBytes,
-          bytes: bytes.subarray(offset, offset + DRAFT_UPLOAD_CHUNK_BYTES),
-        });
-        if (!appended.ok) {
-          await cancel();
-          return fail(appended.error);
-        }
-        upload = appended.data;
-        offset += DRAFT_UPLOAD_CHUNK_BYTES;
-      }
-      if (offset < bytes.byteLength) pending = Buffer.from(bytes.subarray(offset));
-    }
-    if (pending.byteLength > 0) {
-      if (upload.receivedBytes + pending.byteLength !== upload.byteLength) {
+      if (typeof value !== "string" && !(value instanceof Uint8Array)) throw new TypeError("Expected attachment bytes");
+      const bytes = typeof value === "string" ? Buffer.from(value) : value;
+      if (upload.receivedBytes + filled + bytes.byteLength > upload.byteLength) {
         await cancel();
         return fail(err.badInput("Attachment byte count did not match Content-Length"));
       }
-      const appended = await appendDraftAttachmentUpload({
-        context: params.context,
-        mailboxId: params.mailboxId,
-        draftId: params.draftId,
-        uploadId: upload.id,
-        offset: upload.receivedBytes,
-        bytes: pending,
-      });
-      if (!appended.ok) {
-        await cancel();
-        return fail(appended.error);
+      let offset = 0;
+      while (offset < bytes.byteLength) {
+        const target = Math.min(upload.chunkSize, upload.byteLength - upload.receivedBytes);
+        const length = Math.min(target - filled, bytes.byteLength - offset);
+        pending.set(bytes.subarray(offset, offset + length), filled);
+        filled += length;
+        offset += length;
+        if (filled < target) continue;
+        const appended = await appendDraftAttachmentUpload({
+          context: params.context,
+          mailboxId: params.mailboxId,
+          draftId: params.draftId,
+          uploadId: upload.id,
+          offset: upload.receivedBytes,
+          bytes: pending.subarray(0, filled),
+        });
+        if (!appended.ok) {
+          await cancel();
+          return fail(appended.error);
+        }
+        upload = appended.data;
+        filled = 0;
       }
-      upload = appended.data;
     }
     if (upload.receivedBytes !== upload.byteLength) {
       await cancel();

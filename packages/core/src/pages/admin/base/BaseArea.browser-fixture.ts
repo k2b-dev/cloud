@@ -180,7 +180,7 @@ export async function baseAreaBrowserFixture(options: { port?: number } = {}) {
   const { adminNavFixture } = await import("../admin-v2.fixture");
   const { cliSections, generalSections, pdfSections } = await import("./sections");
   const { SigninFormScreen, LinuxScreen } = await import("../signin/SigninScreen");
-  const { linuxQuery } = await import("../signin/linux-query");
+  const { linuxQuery, parseLinuxAddress } = await import("../signin/linux-query");
   const { freeipaSections, signinSections } = await import("../signin/sections");
   const { recentChanges } = await import("../_area/RecentChanges");
   const { formatDateTime } = await import("@k2b/cloud/shared");
@@ -376,10 +376,16 @@ export async function baseAreaBrowserFixture(options: { port?: number } = {}) {
     c.set("page", { title: "Linux", theme: "light" });
     if (url.searchParams.get("state") === "off") linux.config = { ...linux.config, enabled: false };
     if (url.searchParams.get("state") === "empty") linux.items = [];
-    if (url.searchParams.get("state") === "pages") linux.nextCursor = "next-page";
+    if (url.searchParams.get("state") === "pages") {
+      linux.items = Array.from({ length: 50 }, (_, i) =>
+        linuxUser("aaaaaaaa-1111-4111-8111-" + String(i + 1).padStart(12, "0"), "account" + (i + 1)),
+      );
+      linux.nextCursor = linux.items.at(-1)!.id;
+    }
+    const { state, after } = parseLinuxAddress(linuxQuery(locale), url.searchParams);
     const screen = {
       nav: adminNavFixture("/admin/signin"),
-      linux: { initial: structuredClone(linux), state: linuxQuery(locale).parse("").state, after: null },
+      linux: { initial: structuredClone(linux), state, after },
     };
     const body = renderToString(() =>
       createComponent(AdminLayout, {
@@ -465,6 +471,12 @@ export async function baseAreaBrowserFixture(options: { port?: number } = {}) {
     if (url.pathname === "/api/admin/core/settings/cache") return Response.json({ success: true });
     if (url.pathname === "/api/admin/core/linux-identities") {
       linuxRequests.push(`GET ${url.search}`);
+      if (linux.nextCursor && url.searchParams.get("after") === linux.nextCursor)
+        return Response.json({
+          config: linux.config,
+          items: [linuxUser("bbbbbbbb-1111-4111-8111-000000000051", "account51")],
+          nextCursor: null,
+        });
       return Response.json(linux);
     }
     if (url.pathname === "/api/admin/core/linux-identities/configuration" && request.method === "PUT") {

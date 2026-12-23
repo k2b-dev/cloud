@@ -342,7 +342,7 @@ export const listAdmin = async (
       AND ${inView}
     GROUP BY n.id, n.short_id, n.name, n.description, n.icon, n.homepage_note_id, h.short_id,
              n.default_presentation_mode, n.default_note_title_template, n.note_delete_permission, n.created_by, n.created_at, n.updated_at
-    ORDER BY LOWER(n.name) ASC, n.created_at ASC
+    ORDER BY LOWER(n.name) ASC, n.created_at ASC, n.id ASC
     LIMIT ${params.pagination.limit}
     OFFSET ${params.pagination.offset}
   `;

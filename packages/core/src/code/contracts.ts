@@ -7,7 +7,7 @@ import {
   CodePageLinksSchema,
   CodeSourceFilesSchema,
 } from "@k2b/cloud/contracts";
-import { CodeRunEntriesInputSchema, CodeRunEntriesSchema } from "@k2b/cloud/contracts/code-runs";
+import { CODE_RUN_CALL_PAGE_LIMIT, CodeRunEntriesInputSchema, CodeRunEntriesSchema } from "@k2b/cloud/contracts/code-runs";
 import { z } from "zod";
 
 export const CodeEventDeliverySchema = z
@@ -109,7 +109,7 @@ export const CodeSchema = z
       .optional(),
     // One definition: CodeSchema repeats across Core's capability manifest, which sits near the registry limit.
     ai: z
-      .object({ spentUsd: z.number().nonnegative().nullable(), limitUsd: z.number().nonnegative() })
+      .object({ unit: z.string(), spent: z.number().nonnegative().nullable(), limit: z.number().nonnegative() })
       .strict()
       .meta({ id: "CodeAiDay", description: "AI reference cost of today (installation time zone); null spent is unmeasurable." })
       .optional(),
@@ -288,6 +288,7 @@ export const codeQueryContracts = {
         codeId: CodeIdSchema,
         runId: z.uuid().describe("Run UUID."),
         cursor: z.number().int().min(0).default(0).describe("nextCursor, or 0 initially."),
+        limit: z.number().int().min(1).max(CODE_RUN_CALL_PAGE_LIMIT).optional().describe("Calls per page. Defaults to one."),
         content: z
           .discriminatedUnion("kind", [
             z.object({ kind: z.literal("input").describe("Input JSON.") }).strict(),
@@ -323,7 +324,7 @@ export const codeQueryContracts = {
             content: textChunk.nullable(),
             /** Directly selected by run.firstRefusedCallOrdinal, independent of call pagination. Editors only. */
             firstRefusedCall: CodeRefusedCallSchema.nullable(),
-            calls: z.array(CodeCallSchema).max(1),
+            calls: z.array(CodeCallSchema).max(CODE_RUN_CALL_PAGE_LIMIT),
             nextCursor: z.number().int().nullable(),
           })
           .nullable(),

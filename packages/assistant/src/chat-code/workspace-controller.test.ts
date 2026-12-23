@@ -1,18 +1,37 @@
-import { afterEach, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, expect, mock, test } from "bun:test";
+import { beginNavigation } from "@k2b/ssr/nav";
+import { createDomTestHarness } from "../../../ui/test/dom";
 import { createChatWorkspace } from "./workspace-controller";
 import { resourceTab, type WorkspaceTab, webTab } from "./workspace-state";
 
-const descriptor = Object.getOwnPropertyDescriptor(globalThis, "window");
-afterEach(() => {
-  if (descriptor) Object.defineProperty(globalThis, "window", descriptor);
-  else Reflect.deleteProperty(globalThis, "window");
+let dom: ReturnType<typeof createDomTestHarness>;
+beforeEach(() => {
+  dom = createDomTestHarness();
+  dom.window.history.replaceState(null, "", "/app/assistant");
+});
+afterEach(() => dom.cleanup());
+
+test("binding a chat preserves the pending link and the previous history entry", async () => {
+  const previous = "/app/assistant/panel?conversation=old&workspace=old-tab";
+  dom.window.history.replaceState(null, "", previous);
+  const controller = createChatWorkspace(undefined, {
+    store: {
+      load: async () => ({ revision: 1, state: { tabs: [], layout: null, front: null } }),
+      save: async () => ({ conflict: false, revision: 2 }),
+    },
+  });
+  const intent = beginNavigation();
+  try {
+    controller.bindChat("next");
+    await Promise.resolve();
+    expect(intent.signal.aborted).toBe(false);
+    expect(dom.window.location.pathname + dom.window.location.search).toBe(previous);
+  } finally {
+    intent.finish();
+  }
 });
 
 test("resource guards protect close, chat switch and a remote removal; stored tabs keep identity without cached titles", async () => {
-  Object.defineProperty(globalThis, "window", {
-    configurable: true,
-    value: { history: { state: null, replaceState() {} }, location: { href: "https://cloud.example/app/assistant" } },
-  });
   let allowed = false;
   const notifications: (boolean | undefined)[] = [];
   let calls = 0;
@@ -53,14 +72,7 @@ test("resource guards protect close, chat switch and a remote removal; stored ta
 test("the controller refuses unsupported web addresses before opening or saving", async () => {
   const open = mock(() => null);
   const save = mock(async () => ({ conflict: false as const, revision: 1 }));
-  Object.defineProperty(globalThis, "window", {
-    configurable: true,
-    value: {
-      open,
-      history: { state: null, replaceState() {} },
-      location: { href: "https://cloud.example/app/assistant" },
-    },
-  });
+  dom.window.open = open;
   const controller = createChatWorkspace(undefined, {
     initial: { chatId: "chat", snapshot: { revision: 0, state: { tabs: [], layout: null, front: null } } },
     store: {

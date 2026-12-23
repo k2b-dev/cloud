@@ -5,7 +5,7 @@ section: Frontend
 order: 880
 description: Collect input and show mutation progress, cancellation, success, and errors.
 tags: [forms, prompts, feedback]
-updated: 2026-10-15
+updated: 2026-12-21
 ---
 
 # Forms, prompts, and feedback
@@ -23,7 +23,7 @@ for control labels, validation, confirmations, and recovery messages.
 | Blocking message | `prompts.alert()` or `prompts.error()` |
 | Async picker | `prompts.search()` |
 | Custom compact content | `prompts.dialog()` |
-| Tabbed resource settings | `SettingsModal` in a bare dialog |
+| Settings for one resource | [`SettingsDialog`](/en/ui/v2/dialogs-and-overlays#settings-in-one-window) from `@k2b/ui/v2` with `createSettings()` |
 | Multi-section editor | `PanelDialog` |
 
 The shared dialog core owns focus, Escape, backdrop, and layering.

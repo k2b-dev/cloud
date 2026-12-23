@@ -55,7 +55,7 @@ const islands = {
       onMount(() => window.addEventListener("ssr:nav-refresh-deferred", () => (document.documentElement.dataset.deferred = "yes")));
       return <button id="refresh" onClick={() => void refreshCurrentPath().then((outcome) => { document.documentElement.dataset.outcome = outcome; document.documentElement.dataset.refreshed = String(++count); })}>refresh</button>;
     }`,
-  Changing: `export default (props) => <section><p id="changing">r{props.revision}</p>{props.field ? <input id="changing-field" aria-label="Changing note" /> : null}</section>;`,
+  Changing: `export default (props) => <section><h2 id="changing">r{props.revision}</h2>{props.field ? <input id="changing-field" aria-label="Changing note" /> : null}</section>;`,
   Stable: `import { createSignal } from "solid-js";
     export default function Stable(props) {
       const [count, setCount] = createSignal(0);
@@ -172,6 +172,23 @@ test(`${browserName}: a soft refresh shows the server's new data in place, witho
     expect(requests).toEqual(["fetch /app/list"]);
   } finally {
     await context.close();
+  }
+});
+
+test(`${browserName}: a live refresh keeps focus on a heading reached by navigation`, async () => {
+  const page = await browser.newPage();
+  try {
+    await open(page);
+    await page.locator("#changing").evaluate((heading) => {
+      heading.tabIndex = -1;
+      heading.focus();
+    });
+    revision = 1;
+    await refresh(page);
+    expect(await page.locator("#changing").textContent()).toBe("r1");
+    expect(await page.evaluate(() => document.activeElement?.id)).toBe("changing");
+  } finally {
+    await page.close();
   }
 });
 

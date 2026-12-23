@@ -21,7 +21,7 @@ import {
 import { securityProps, securityWorstProps } from "../../../../test/fixtures/mail-admin-security";
 import type { KeptHarnessOptions } from "./mail-admin.browser-harness";
 
-// Cloud administration › Mail › Kept on v2: the list selects and downloads, searches and pages through addresses, and
+// Cloud administration › Mail › Kept on v2: the list selects and downloads, keeps the search in the address, and
 // keeps its shape with the worst data and a full page; the record shows kept mail without loading anything from the
 // network, and stops keeping with a reason, a refusal staying visible in the dialog.
 const ui = resolve(import.meta.dir, "../../../../../ui");
@@ -171,13 +171,14 @@ const list = (overrides: Partial<NonNullable<KeptHarnessOptions["list"]>> = {}):
   locale: "de",
   list: {
     nav: keptAdminNav(),
+    dateConfig: keptDateConfig,
     rows: keptRows(),
     total: 214,
     perDay: keptPerDay(),
     failure: null,
     query: "",
     cursor: null,
-    nextCursor: "c2",
+    nextCursor: null,
     ...overrides,
   },
 });
@@ -188,6 +189,152 @@ const record = (overrides: Partial<NonNullable<KeptHarnessOptions["record"]>> = 
 
 /** How far the page reaches beyond its window sideways; 0 when nothing scrolls the page itself. */
 const overflow = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+
+const scrollToEnd = (page: Page) =>
+  page
+    .locator("[data-virtual-index]:visible")
+    .first()
+    .evaluate((row) => {
+      for (let parent = row.parentElement; parent; parent = parent.parentElement) {
+        if (parent.scrollHeight > parent.clientHeight && /^(auto|scroll)$/.test(getComputedStyle(parent).overflowY)) {
+          parent.scrollTop = parent.scrollHeight;
+          return;
+        }
+      }
+      throw new Error("Missing scroll container");
+    });
+
+describe("Mail admin continuation", () => {
+  for (const view of [desktop, phone]) {
+    test(`kept at ${view.viewport?.width}px keeps a selection through a failed read and exports across batches`, async () => {
+      const reads: URL[] = [];
+      const page = await open(view, list({ nextCursor: "c2", rows: keptRows(50), query: "Nord", total: 51 }), async (tab) => {
+        await tab.route("**/api/mail/admin/kept?*", (route) => {
+          reads.push(new URL(route.request().url()));
+          if (reads.length === 1) return route.fulfill({ status: 503, json: {} });
+          return route.fulfill({
+            json: {
+              total: 51,
+              nextCursor: null,
+              items: [
+                {
+                  mailboxId: "Box051",
+                  conversationId: "Con0051",
+                  mailboxDeleted: false,
+                  mailboxName: "Nord",
+                  subject: "Nachgeladener Vertrag",
+                  sender: null,
+                  lastMessageAt: null,
+                  keptAt: KEPT_NOW,
+                  keptBy: { kind: "user", id: "User01", displayName: "Ada" },
+                  messageCount: 1,
+                },
+              ],
+            },
+          });
+        });
+      });
+      try {
+        expect(await page.locator("[data-virtual-index]").count()).toBeGreaterThan(0);
+        await page
+          .getByRole("checkbox", { name: /Gewährleistung Lastenrad LR-2207/ })
+          .first()
+          .check();
+        await page.getByRole("button", { name: "Auswahl als JSON herunterladen" }).first().waitFor();
+        await settled(page);
+        await scrollToEnd(page);
+        await page.getByRole("button", { name: "Erneut versuchen" }).click();
+        const last = page.getByRole("checkbox", { name: /Nachgeladener Vertrag/ });
+        await last.first().check();
+        expect(reads.map((url) => [url.searchParams.get("cursor"), url.searchParams.get("q")])).toEqual([
+          ["c2", "Nord"],
+          ["c2", "Nord"],
+        ]);
+        await page.getByText("2 ausgewählt").first().waitFor();
+        await Promise.all([
+          page.waitForEvent("download"),
+          page.getByRole("button", { name: "Auswahl als JSON herunterladen" }).first().click(),
+        ]);
+        expect(requests[0]?.body).toEqual({
+          items: [
+            { mailboxId: "Box002", conversationId: "Con0002" },
+            { mailboxId: "Box051", conversationId: "Con0051" },
+          ],
+        });
+        if (view === desktop) {
+          await page.getByRole("checkbox", { name: "Alle geladenen Unterhaltungen auswählen" }).first().click();
+          await page
+            .getByText(/Höchstens 50 pro Download/)
+            .first()
+            .waitFor();
+          expect(await page.getByRole("button", { name: "Auswahl als JSON herunterladen" }).first().isDisabled()).toBe(true);
+        }
+        await page.getByRole("button", { name: "Auswahl aufheben" }).first().click();
+        expect(await page.getByRole("searchbox", { name: "Aufbewahrte Unterhaltungen durchsuchen" }).inputValue()).toBe("Nord");
+        expect(page.errors).toEqual([]);
+      } finally {
+        await page.context().close();
+      }
+    }, 60_000);
+
+    test(`mailboxes at ${view.viewport?.width}px keep the query and reach the last mailbox`, async () => {
+      const reads: URL[] = [];
+      const page = await open(view, { locale: "de", mailboxes: { ...mailboxesHugeProps(), query: "Nord" } }, async (tab) => {
+        await tab.route("**/api/mail/admin/operations?*", (route) => {
+          reads.push(new URL(route.request().url()));
+          return route.fulfill({
+            json: {
+              mailboxes: [
+                {
+                  mailboxId: "Box051",
+                  mailboxName: "Nachgeladene Verwaltung",
+                  health: "active",
+                  sync: { lastAt: KEPT_NOW },
+                  access: { administrators: 1, total: 2 },
+                  storage: null,
+                  attentionCount: 0,
+                },
+              ],
+              nextCursor: null,
+            },
+          });
+        });
+      });
+      try {
+        expect(await page.locator("[data-virtual-index]").count()).toBeGreaterThan(0);
+        await scrollToEnd(page);
+        await page.getByText("Nachgeladene Verwaltung", { exact: true }).filter({ visible: true }).first().waitFor();
+        expect(reads.map((url) => [url.searchParams.get("cursor"), url.searchParams.get("q"), url.searchParams.get("limit")])).toEqual([
+          ["next", "Nord", "50"],
+        ]);
+        expect(await page.locator("[data-virtual-index]:visible").count()).toBeLessThan(50);
+        expect(page.errors).toEqual([]);
+      } finally {
+        await page.context().close();
+      }
+    }, 60_000);
+  }
+
+  test("a denied continuation closes the kept list and clears the selection", async () => {
+    const page = await open(desktop, list({ nextCursor: "c2", rows: keptRows(50) }), async (tab) => {
+      await tab.route("**/api/mail/admin/kept?*", (route) => route.fulfill({ status: 403, json: {} }));
+    });
+    try {
+      expect(await page.locator("[data-virtual-index]").count()).toBeGreaterThan(0);
+      await page
+        .getByRole("checkbox", { name: /Gewährleistung Lastenrad LR-2207/ })
+        .first()
+        .check();
+      await settled(page);
+      await scrollToEnd(page);
+      await page.getByText("Kein Zugriff auf die Mail-Verwaltung.").first().waitFor();
+      expect(await page.locator("[data-virtual-index]").count()).toBe(0);
+      expect(await page.getByRole("button", { name: "Auswahl als JSON herunterladen" }).count()).toBe(0);
+    } finally {
+      await page.context().close();
+    }
+  }, 60_000);
+});
 
 describe("Admin › Mail › Kept on v2", () => {
   test("downloads a selection as one JSON file, and a failed download stays visible with a retry", async () => {
@@ -221,7 +368,7 @@ describe("Admin › Mail › Kept on v2", () => {
       ]);
 
       // all of the page, then a refusal: the server's reason stays in a toast that offers to try again
-      await page.getByRole("checkbox", { name: "Alle Unterhaltungen dieser Seite auswählen" }).first().check();
+      await page.getByRole("checkbox", { name: "Alle geladenen Unterhaltungen auswählen" }).first().check();
       await page.getByText("18 ausgewählt").waitFor();
       refuseNext = true;
       await page.getByRole("button", { name: "Auswahl als JSON herunterladen" }).click();
@@ -233,12 +380,12 @@ describe("Admin › Mail › Kept on v2", () => {
     }
   }, 30_000);
 
-  test("searches and pages through addresses, and every row opens its record", async () => {
+  test("keeps the search in the address, and every row opens its record", async () => {
     const page = await open(desktop, list({ query: "", cursor: null }));
     try {
       const row = page.getByRole("link", { name: "Kündigung Mietvertrag Lindenstraße 14" }).first();
       expect(await row.getAttribute("href")).toBe("/admin/mail/kept/Box001/Con0001");
-      expect(await page.getByRole("link", { name: "Nächste Seite" }).getAttribute("href")).toBe("/admin/mail/kept?cursor=c2");
+      expect(await page.getByRole("link", { name: "Nächste Seite" }).count()).toBe(0);
 
       const searched = page.waitForURL("**/admin/mail/kept?q=Lindenstra%C3%9Fe");
       const search = page.getByRole("searchbox", { name: "Aufbewahrte Unterhaltungen durchsuchen" });
@@ -256,16 +403,17 @@ describe("Admin › Mail › Kept on v2", () => {
   test("says when nothing is kept, when nothing matches, and when the list failed", async () => {
     const empty = await open(desktop, list({ rows: [], total: 0, nextCursor: null }));
     try {
-      await empty
-        .getByText("Keine Unterhaltung wird aufbewahrt. Wenn jemand in Mail eine Unterhaltung aufbewahrt, erscheint sie hier.")
-        .waitFor();
-      expect(await empty.getByRole("checkbox", { name: "Alle Unterhaltungen dieser Seite auswählen" }).count()).toBe(0);
+      await empty.getByRole("heading", { name: "Keine Unterhaltung wird aufbewahrt." }).waitFor();
+      await empty.getByText("Wenn jemand in Mail eine Unterhaltung aufbewahrt, erscheint sie hier.").waitFor();
+      await empty.locator('[data-k2-part="Illustration"][data-name="folder"]').waitFor();
+      expect(await empty.getByRole("checkbox", { name: "Alle geladenen Unterhaltungen auswählen" }).count()).toBe(0);
     } finally {
       await empty.context().close();
     }
     const none = await open(desktop, list({ rows: [], total: 214, query: "Nordpol", nextCursor: null }));
     try {
       await none.getByText("Keine aufbewahrte Unterhaltung passt zu „Nordpol“.").waitFor();
+      await none.locator('[data-k2-part="Illustration"][data-name="search"]').waitFor();
       expect(await none.getByRole("link", { name: "Suche leeren" }).getAttribute("href")).toBe("/admin/mail/kept");
     } finally {
       await none.context().close();
@@ -281,6 +429,7 @@ describe("Admin › Mail › Kept on v2", () => {
     );
     try {
       await failed.getByText("Aufbewahrte Unterhaltungen konnten nicht geladen werden: Zeitüberschreitung").waitFor();
+      await failed.locator('[data-k2-part="Illustration"][data-name="error"]').waitFor();
       await failed.getByRole("button", { name: "Erneut versuchen" }).waitFor();
       expect(failed.errors).toEqual([]);
     } finally {
@@ -344,7 +493,7 @@ describe("Admin › Mail › Kept on v2", () => {
       // a cancelled outgoing copy never reads as sent; a refusal in the history is marked
       await page.getByText("Nicht gesendet (abgebrochen)").waitFor();
       await page.getByText("Gesendet", { exact: true }).waitFor();
-      await page.getByText("wollte die Aufbewahrung aufheben (abgelehnt)").waitFor();
+      await page.getByText("Aufhebung der Aufbewahrung abgelehnt").waitFor();
       // nothing needs attention: no band above the figures
       expect(await page.getByRole("note").count()).toBe(0);
       expect(tracker).toEqual([]);
@@ -472,6 +621,68 @@ describe("Admin › Mail › Mailboxes on v2", () => {
       await partial.context().close();
     }
   }, 30_000);
+});
+
+describe("Mail security continuation", () => {
+  for (const view of ["reports", "rules", "identities"] as const) {
+    test(`${view} load a filtered second batch, link to the detail and drop all rows on denial`, async () => {
+      const fixture = securityProps(view);
+      const { reports, rules, identities } = fixture;
+      if (!("rows" in reports && "rows" in rules && "rows" in identities)) throw new Error("Missing security fixtures");
+      const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+      const batch = <T>(row: (n: number) => T) => Array.from({ length: 50 }, (_, index) => row(index + 1));
+      const report = reports.rows[0]!;
+      const rule = rules.rows[0]!;
+      const identity = identities.rows[0]!;
+      const next = (n: number) =>
+        view === "reports"
+          ? { ...report.report, id: id(n), senderAddress: `nord-${n}@example.org` }
+          : view === "rules"
+            ? { ...rule.policy, id: id(n), value: `nord-${n}.example.org` }
+            : { ...identity, id: id(n), name: `Nord-${n}` };
+      const path = view === "reports" ? "reports" : view === "rules" ? "policies" : "protected-identities";
+      const reads: URL[] = [];
+      const page = await open(
+        view === "identities" ? phone : desktop,
+        {
+          locale: "de",
+          security: {
+            ...fixture,
+            searches: { ...fixture.searches, [view]: "Nord" },
+            nextCursor: "50",
+            reports: { total: 130, rows: batch((n) => ({ ...report, report: { ...report.report, id: id(n) } })) },
+            rules: { total: 130, rows: batch((n) => ({ ...rule, policy: { ...rule.policy, id: id(n) } })) },
+            identities: { total: 130, rows: batch((n) => ({ ...identity, id: id(n) })) },
+          },
+        },
+        async (tab) => {
+          await tab.route(`**/api/mail/admin/security/${path}?*`, (route) => {
+            reads.push(new URL(route.request().url()));
+            if (reads.length > 1) return route.fulfill({ status: 403, json: {} });
+            return route.fulfill({ json: Array.from({ length: 51 }, (_, n) => next(n + 51)) });
+          });
+        },
+      );
+      try {
+        expect(await page.locator("[data-virtual-index]:visible").count()).toBeGreaterThan(0);
+        await scrollToEnd(page);
+        const link = page.locator(`a[href*="open=${id(51)}"]:visible`).first();
+        await link.waitFor();
+        expect(await link.getAttribute("href")).toContain(`${view}=Nord`);
+        expect(await page.locator("[data-virtual-index]:visible").count()).toBeLessThan(50);
+        await scrollToEnd(page);
+        await page.getByText("Kein Zugriff auf die Mail-Verwaltung.").first().waitFor();
+        expect(reads.map((url) => ["q", "offset", "limit"].map((key) => url.searchParams.get(key)))).toEqual([
+          ["Nord", "50", "51"],
+          ["Nord", "100", "51"],
+        ]);
+        expect(await page.locator("[data-virtual-index]").count()).toBe(0);
+        expect(page.errors).toEqual([]);
+      } finally {
+        await page.context().close();
+      }
+    }, 60_000);
+  }
 });
 
 describe("Admin › Mail › Security on v2", () => {

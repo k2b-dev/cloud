@@ -1,0 +1,425 @@
+/* Mail · Posteingang V2 #lesen, with the V23 composer. The sender warning has its own peach
+   palette and the notes use yellow paper. In chat the outer gutter matches the avatar gap. */
+.mail-start, .mail-rp .mail-history :is(summary,button), .mail-rp .mail-reference, .mail-rp .by {
+  display:flex;
+  align-items:center;
+  gap:6px;
+  min-width:0;
+}
+.mail-rp.thread[data-port] {
+  --mail-edge:16px;
+  --mail-inset:12px;
+  --mail-note-paper:#fffde9;
+  --mail-note-ink:#776516;
+  --mail-note-control:#f6f2cf;
+  --mail-sender-paper:#fff4ec;
+  --mail-sender-line:#f5decb;
+  --mail-sender-icon:#b8500b;
+  --mail-sender-action:#ffead9;
+  --mail-sender-ink:#964000;
+  --mail-sender-hover:#ffe3cb;
+  --mail-reply-paper:color-mix(in srgb,var(--k2-app) 4%,var(--k2-surface));
+  container:conversation / inline-size;
+  padding:0;
+  color:var(--k2-text);
+}
+@media screen {
+  :is(.dark,[data-theme="dark"]) .mail-rp.thread[data-port] {
+    --mail-note-paper:#302e20;
+    --mail-note-ink:#ebd985;
+    --mail-note-control:#48442c;
+    --mail-sender-paper:#38291f;
+    --mail-sender-line:#5e4530;
+    --mail-sender-icon:#ffae73;
+    --mail-sender-action:#503523;
+    --mail-sender-ink:#ffc897;
+    --mail-sender-hover:#5b402c;
+    --mail-reply-paper:color-mix(in srgb,#39cbb1 7%,var(--k2-surface));
+  }
+  :is(.dark,[data-theme="dark"]) .mail-rp.thread .note :is(.nh,.bm,.by) {color:#b4b3ad}
+}
+.mail-rp.thread .mail-sender-notice {order:-2;flex:none}
+.mail-rp.thread .mail-sender-notice > [data-tone="warn"] {
+  background:var(--mail-sender-paper);border-bottom:1px solid var(--mail-sender-line);
+  grid-template-columns:17px minmax(0,1fr);padding:10px var(--mail-edge);gap:2px 10px;line-height:19px;overflow-wrap:anywhere;
+}
+.mail-rp.thread .mail-sender-notice > [data-tone="warn"] > i {color:var(--mail-sender-icon);font-size:17px;margin-top:1px}
+.mail-rp.thread .mail-sender-notice > [data-tone="warn"] > i + span {font-weight:550}
+.mail-rp.thread .mail-sender-notice > [data-tone="warn"] > span:not(:has(> button)) {grid-column:2;line-height:19px}
+.mail-rp.thread .mail-sender-notice > [data-tone="warn"] > span:has(> button) {grid-column:3;grid-row:1/3;align-self:center;margin:0;padding:0}
+.mail-rp.thread .mail-sender-notice [data-tone="warn"] button:not(:hover,:active,:focus-visible) {
+  background:var(--mail-sender-action);color:var(--mail-sender-ink)
+}
+.mail-rp.thread .mail-sender-notice [data-tone="warn"] button:hover {background:var(--mail-sender-hover);color:var(--k2-text)}
+@media (pointer:fine) {
+  .mail-rp.thread .mail-sender-notice button {height:30px;padding-inline:9px}
+}
+@container conversation (max-width:560px) {
+  .mail-rp.thread .mail-sender-notice > [data-tone="warn"] {grid-template-columns:18px minmax(0,1fr);padding:10px 16px;gap:6px}
+  .mail-rp.thread .mail-sender-notice > [data-tone="warn"] > span:has(> button) {grid-column:2;grid-row:auto}
+  .mail-rp.thread[data-chat] .mail-sender-notice span:has(> [data-note-hint]) {display:none}
+}
+@media (max-height:570px) {
+  .mail-rp.thread .mail-sender-notice span:has(> [data-note-hint]) {display:none}
+  .mail-rp.thread[data-chat] .mail-sender-notice > [data-tone="warn"] {padding-block:4px;min-height:0;font-size:12px}
+}
+.mail-rp.thread .mail-entries { padding:0 var(--mail-edge) var(--mail-edge); }
+.mail-rp.thread .reply { margin:0;padding:16px var(--mail-edge); }
+.mail-rp.thread:not([data-chat]) .reply:has(.open:not([hidden])) {padding-block:var(--mail-edge)}
+.mail-start {gap:6px;flex-wrap:wrap}
+.mail-rp.thread .mail-start > button {gap:8px;min-height:40px}
+.mail-rp.thread .mail-start > button:first-child {height:42px;font-size:14px;padding-inline:18px}
+.mail-rp.thread .mail-start > button:first-child > i {font-size:18px}
+.mail-rp.thread .mail-start > button:not(:first-child) {color:var(--k2-text-2)}
+.mail-rp.thread .mail-start > button:not(:first-child,:last-child) {padding-inline:8px}
+.mail-rp.thread[data-chat] .mail-start {padding:8px var(--mail-inset);background:var(--k2-surface)}
+.mail-rp.thread:not([data-chat]) .reply:has(.mail-start) {padding-block:12px}
+.mail-start > :last-child {margin-inline-start:auto}
+.mail-rp.thread :is(.brief,.note) {
+  display:block;
+  margin:0;
+  border:0;
+  background:var(--k2-n50);
+  border-radius:10px;
+  font-size:13px;
+  line-height:20px;
+  padding:10px 12px;
+  white-space:normal;
+}
+.mail-rp.thread .note:not(.gone) {background:var(--mail-note-paper);margin-block:12px}
+.mail-rp.thread .note .nh {color:var(--k2-subtle);font-size:12px}
+.mail-rp.thread .note .nh b {font-weight:600;font-size:13px;color:var(--mail-note-ink)}
+.mail-rp.thread .note.gone .nh b {color:var(--k2-muted);font:var(--k2-t-meta)}
+.mail-rp.thread .note .bt {grid-column:1/-1;min-width:0}
+.mail-rp.thread .note .by {overflow-wrap:anywhere}
+.mail-rp.thread .note .deeds {display:flex;margin:-8px -6px -8px 0}
+.mail-rp.thread .mail-team {margin-left:5px;font:500 11px/17px var(--k2-font);color:var(--k2-muted)}
+.mail-rp.thread .mail-dest {min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px;color:var(--k2-muted)}
+.mail-rp.thread .mail-day {display:flex;align-items:center;gap:12px;align-self:center;color:var(--k2-muted);font:var(--k2-t-meta)}
+.mail-day::before,.mail-day::after {content:"";width:38px;border-top:1px solid var(--k2-line)}
+
+.mail-rp.thread :is(details.brief,.note:not(.gone)) {padding:0;color:var(--k2-text-2)}
+.mail-rp.thread .bh,.mail-rp.thread .bh b {display:flex;align-items:center;gap:9px;margin:0}
+.mail-rp.thread summary.bh {padding:8px 12px;cursor:pointer}
+.mail-rp.thread details[open] > .bh {padding-bottom:4px}
+.mail-rp.thread .bh::-webkit-details-marker,.mail-history summary::-webkit-details-marker{display:none}
+.mail-rp.thread .bh b {font-weight:520;font-size:13px;color:inherit}
+.mail-rp.thread .note .bh {color:var(--mail-note-ink)}
+.mail-rp.thread .brief .bh b i {color:var(--k2-blue-ink)}
+.mail-rp.thread[data-chat] .brief .bh b i {color:var(--k2-subtle)}
+.mail-rp.thread .bh b i {font-size:16px}
+.mail-rp.thread .bh > i {margin-inline-start:auto;font-size:14px}
+.mail-rp.thread details:not([open]) > .bh > i,.mail-history[open] summary > i:last-child{transform:rotate(180deg)}
+.mail-rp.thread :is(.brief,.note) :is(.bm,.by) {font:var(--k2-t-meta);color:var(--k2-subtle)}
+.mail-rp.thread .bh .bm {min-width:0}
+.mail-rp.thread details > .bt {padding-inline:12px}
+.mail-rp.thread .bt {font:400 14px/1.55 var(--k2-font);color:var(--k2-text-2)}
+.mail-rp.thread details.brief > .bt:last-child {padding-bottom:12px}
+.mail-rp.thread .bt > div {max-width:none;color:inherit;font:inherit}
+.mail-rp.thread .by {min-height:32px;padding:2px 6px 4px 12px}
+.mail-rp.thread .by .more {display:flex;flex:none;margin:0 0 0 auto;gap:3px}
+.mail-rp.thread .by .more button {color:var(--k2-text-2)}
+.mail-rp.thread .by .more button:has(.ti-trash):hover {color:var(--k2-bad)}
+.mail-history {border-bottom:1px solid color-mix(in srgb,var(--k2-line) 59%,transparent);padding-block:4px}
+.mail-history :is(summary,button) {width:100%; min-height:37px;font-size:13px;font-weight:500;cursor:pointer}
+.mail-rp .mail-history summary {gap:8px}
+.mail-history summary i {color:var(--k2-subtle);font-size:16px}
+.mail-history summary span,.mail-history time {margin-left:auto;color:var(--k2-subtle);font:var(--k2-t-meta);white-space:nowrap}
+.mail-history button {padding-inline-start:calc(var(--mail-level)*12px);text-align:left}
+.mail-history button strong {max-width:38%;font-weight:500}
+.mail-history button :is(span,strong), .mail-reference > span,.mail-address small {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mail-reference > span:first-of-type {flex:none;max-width:45%;font-weight:500}
+.mail-history button:hover,.mail-rp .mail-reference:hover {background:var(--k2-app-tint);color:var(--k2-app-text)}
+.mail-rp .mail-reference {max-width:calc(100% - 42px);min-height:27px;padding:4px 8px;margin:13px 0 0 42px;background:color-mix(in srgb,var(--k2-text) 3%,transparent);color:var(--k2-subtle);font:var(--k2-t-meta);border-radius:7px;cursor:pointer}
+.mail-rp .mail-reference i {font-size:14px}
+.mail-rp.thread .msg {padding:16px 0;scroll-margin-block:60px}
+.mail-rp.thread .msg[data-highlight] {outline:2px solid var(--k2-app-text);outline-offset:2px;border-radius:8px}
+.mail-rp.thread .mh {display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:0 10px}
+.mail-rp.thread .mh > :is(:first-child,.t,.end) {grid-row:1/3;}
+.mail-rp.thread .mh .addr {grid-row:2;grid-column:2;font-size:12px}
+.mail-rp.thread .mh .addr > button {height:20px;max-width:100%;padding:0;gap:4px;color:var(--k2-subtle);font:var(--k2-t-meta)}
+.mail-rp.thread .mh .addr > button:hover {color:var(--k2-app-text)}
+.mail-rp.thread:not([data-chat]) .mh .nm {font:520 14px/20px var(--k2-font)}
+.mail-rp.thread:not([data-chat]) .msg :is(.body,.att,.mnotes) {margin-inline-start:42px}
+.mail-rp.thread .mh .t {grid-column:3;color:var(--k2-subtle)}
+.mail-rp.thread .mh .end {grid-column:4}
+.mail-rp.thread .mh .end button {color:var(--k2-text-2)}
+.mail-rp.thread .body {margin-block-start:8px;font:400 14px/1.65 var(--k2-font)}
+.mail-rp.thread .body > div > pre {font:inherit}
+.mail-rp.thread .att {margin-top:10px}
+.mail-rp.thread .att .file {height:36px;font-size:13px;gap:6px;padding-inline:8px}
+.mail-rp.thread .att .file:hover {background:var(--k2-app-tint)}
+.mail-rp.thread .att .file small {display:inline;margin-left:6px;color:var(--k2-muted)}
+.mail-rp.thread[data-chat] {
+  display:flex;flex-direction:column;min-height:0;height:100%;background:var(--k2-n50);
+}
+.mail-rp[data-chat] .mail-stream {order:-1;min-height:0;flex:1;overflow:auto;overscroll-behavior:contain}
+.mail-rp.thread[data-chat]:has(.mail-sender-notice) {overflow:auto}
+.mail-rp.thread[data-chat] .mail-sender-notice ~ .mail-stream {min-height:64px}
+.mail-rp[data-chat] .mail-entries,.mail-rp[data-chat] .mail-letters {display:flex;flex-direction:column;gap:12px}
+.mail-rp.thread[data-chat] .mail-entries {padding:8px}
+.mail-rp[data-chat] .mail-history {order:-2}
+.mail-rp[data-chat] .mail-letters {order:-1}
+.mail-rp[data-chat] .brief {text-align:center;background:transparent;padding:0}
+.mail-rp[data-chat] .brief :is(.bh,.by) {justify-content:center}
+.mail-rp.thread[data-chat] .brief .bh > i,.mail-rp.thread[data-chat] .brief .more {margin-inline-start:0}
+.mail-rp.thread[data-chat] .brief .bh {padding:0 5px 5px;gap:6px}
+.mail-rp.thread[data-chat] .brief .bt {color:var(--k2-subtle);padding:0}
+.mail-rp.thread[data-chat] .brief .by {padding:0;min-height:27px}
+.mail-rp.thread[data-chat] .msg,.mail-rp.thread[data-chat] .note {
+  position:relative;align-self:start;margin:0 0 0 36px;
+  width:fit-content;max-width:min(calc(79% + 2px),642px);padding:8px 14px 12px;
+  border:1px solid var(--k2-line);border-radius:16px 16px 16px 4px;
+}
+.mail-rp.thread[data-chat] .msg {background:var(--k2-surface);width:min(calc(79% + 2px),642px)}
+.mail-rp.thread[data-chat] .mail-letters > [data-mine] {align-self:end;margin:0;border-radius:16px 16px 4px 16px}
+.mail-rp.thread[data-chat] .msg[data-mine] {background:var(--k2-app-tint)}
+.mail-rp.thread[data-chat] .note:not(.gone) {display:grid;align-items:center;grid-template-columns:auto minmax(0,1fr) auto auto;gap:6px;max-width:min(79%,640px);border-color:transparent}
+.mail-rp.thread[data-chat] .note:not(.gone) .nh {display:contents}
+.mail-rp.thread[data-chat] .note .nh b {grid-column:1;grid-row:1}
+.mail-rp.thread[data-chat] .note .nh span {grid-column:3;grid-row:1}
+.mail-rp.thread[data-chat] .note .by {grid-column:2;grid-row:1;display:block;padding:0;min-height:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mail-rp.thread[data-chat] .note .deeds {grid-column:4;grid-row:1}
+.mail-rp.thread[data-chat] .note.gone {border:0;width:auto;max-width:100%;margin:0;align-self:center;text-align:center}
+.mail-rp.thread[data-chat] .note:not([data-mine],.gone) > :first-child {position:absolute;bottom:0;inset-inline-start:-37px;width:28px;height:28px}
+.mail-rp.thread[data-chat] .msg .mh .nm {font-size:13px}
+.mail-rp.thread[data-chat] .msg .mh .t {font-size:11px}
+.mail-rp.thread[data-chat] .msg .mh .nm:has(.mail-team) {color:var(--k2-text)}
+
+.mail-rp[data-chat] .msg .mh {display:flex;gap:6px;min-height:22px}
+.mail-rp[data-chat] .msg .mh > :first-child {width:28px;height:28px;font-size:11px;position:absolute;bottom:0;inset-inline-start:-37px}
+.mail-rp[data-chat] .msg[data-mine] .mh > :first-child {display:none}
+.mail-rp[data-chat] .mh .addr {display:none}
+.mail-rp[data-chat] .mh .end {margin:-7px -8px -7px 0}
+.mail-rp[data-chat] .mh .nm {color:var(--k2-app-text)}
+.mail-rp[data-chat] .msg :is(.body,.att,.mnotes,.mail-reference) {margin-inline:0;max-width:100%}
+.mail-rp[data-chat] .msg .body {margin-top:6px}
+.mail-rp.thread[data-chat] .reply {flex:none;padding:0;order:2;max-height:calc(100% - 64px);overflow:auto}
+.mail-rp .reply .mail-reply-box-frame[data-presentation] {
+  --mail-write-bg:var(--mail-reply-paper);
+  position:relative;
+  margin:0;
+  padding:var(--mail-inset);
+  border-radius:10px;
+  background:var(--mail-write-bg);
+}
+.mail-rp[data-chat] .reply .mail-reply-box-frame[data-presentation] {border-radius:0}
+.mail-rp .reply .mail-reply-box-frame[data-mode="note"] {
+  --mail-write-bg:var(--mail-note-paper);
+  --mail-note-action:var(--mail-note-ink);
+  --mail-note-label:var(--mail-note-action);
+}
+.mail-rp .reply .mail-reply-box-frame[data-summary] {
+  --mail-write-bg:var(--k2-n50);
+  --mail-note-action:var(--k2-blue-ink);
+  --mail-note-label:var(--k2-muted);
+}
+.mail-rp.thread [data-mode="note"] .mail-method [role="radiogroup"] {
+  background:color-mix(in srgb,var(--mail-note-label) 9%,transparent)
+}
+.mail-rp.thread [data-mode="note"]:not([data-summary]) .mail-method [role="radiogroup"] {background:var(--mail-note-control)}
+.mail-rp.thread .mail-reply-box-frame[data-mode="note"] .mail-method [role="radiogroup"] [role="radio"][aria-checked="true"] {color:var(--mail-note-label)}
+.mail-rp.thread .mail-reply-box-note-foot button[data-variant="primary"]:not(:hover,:active,:focus-visible) {
+  color:var(--mail-note-action);
+  background:color-mix(in srgb,var(--mail-note-action) 8%,var(--k2-surface));
+  border-color:color-mix(in srgb,var(--mail-note-action) 23%,var(--k2-surface))
+}
+.mail-rp.thread .mail-reply-modes {padding:0 38px 0 0;align-items:center;justify-content:space-between;border:0;gap:4px}
+.mail-rp.thread:not([data-chat]) .mail-reply-modes {min-height:32px;padding-bottom:2px}
+.mail-rp.thread .mail-method {display:flex;max-width:100%}
+.mail-chat-method {display:flex;align-items:center;gap:1px;border-radius:9px;padding:2px;height:32px;background:color-mix(in srgb,var(--k2-app-text) 7%,var(--k2-app-tint))}
+.mail-rp.thread .mail-chat-method > button {height:28px;min-height:0;padding-inline:9px;font-size:13px;font-weight:450;gap:6px;border-radius:7px;white-space:nowrap;color:var(--k2-muted)}
+.mail-rp.thread .mail-chat-method > button:first-child {min-width:0;padding-inline:8px;gap:4px;color:var(--k2-app-text);background:var(--k2-surface);box-shadow:0 0 0 1px var(--k2-line-control);font-weight:550}
+.mail-write .mail-addresses .mail-copy {grid-template-columns:max-content minmax(0,1fr) auto}
+.mail-write .mail-addresses .mail-copy button {max-height:34px}
+.mail-write .mail-addresses .mail-inline-draft-subject input:not(:focus) {text-overflow:ellipsis}
+@container conversation (max-width:740px) {
+  .mail-rp.thread .mail-chat-method > button:not(:first-child) {width:32px}
+}
+@container conversation (max-width:510px) {
+  .mail-rp.thread .mail-chat-method > button:first-child {min-width:0;width:auto;padding-inline:6px;gap:3px;font-size:12px}
+  .mail-rp.thread .mail-chat-method > button:first-child > :last-child {width:12px;font-size:12px;margin:0}
+}
+.mail-rp.thread .reply .mail-reply-box-note[data-mail-reply-box] {min-height:0;padding:10px 0 0;background:transparent;box-shadow:none}
+.mail-rp.thread .reply .mail-reply-box-note-badge {display:none}
+.mail-rp.thread .mail-reply-box-frame[data-presentation] .mail-reply-box {min-height:0}
+.mail-rp .mail-write {font:400 14px/23px var(--k2-font);color:var(--k2-muted);min-width:0}
+.mail-write :is(.mail-destination,.mail-address,.mail-foot,.mail-tools,.mail-post) {display:flex;align-items:center;min-width:0;gap:4px}
+.mail-write .mail-destination {min-height:36px;border-bottom:1px solid color-mix(in srgb,var(--k2-line) 65%,transparent);padding-block:4px}
+.mail-write[data-fields] .mail-destination {border:0}
+.mail-rp.thread:not([data-chat]) .mail-write[data-fields] .mail-destination {min-height:0;padding:0}
+.mail-rp.thread:not([data-chat]) .mail-write[data-fields] .mail-address-toggle {position:absolute;inset-block-start:var(--mail-inset);inset-inline-end:calc(var(--mail-inset) + 64px)}
+.mail-write .mail-address-toggle {display:flex;min-width:0;overflow:hidden;flex:1}
+.mail-write .mail-address-toggle > button {min-width:0;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
+.mail-write .mail-pop {display:flex;position:absolute;inset-block-start:var(--mail-inset);inset-inline-end:var(--mail-inset)}
+.mail-rp.thread:not([data-chat]) .mail-write :is(.mail-pop,.mail-address-toggle) > button[data-icon-only] {width:32px;height:36px}
+.mail-rp.thread:not([data-chat]) .mail-write .mail-destination > button:first-child {width:44px;gap:4px;color:var(--k2-muted)}
+.mail-rp.thread:not([data-chat]) .mail-write .mail-destination > button:first-child::after {content:"";width:5px;height:5px;flex:none;border:solid currentColor;border-width:0 1px 1px 0;transform:translateY(-1px) rotate(45deg)}
+.mail-write .mail-addresses:not([hidden]) {display:grid;gap:4px;margin-top:10px;min-width:0}
+.mail-write .mail-addresses :is(.mail-address,.mail-inline-draft-meta,.mail-inline-draft-rows) {
+  min-height:38px;min-width:0;gap:8px;margin:0;border:1px solid var(--k2-line);border-radius:8px;
+  padding-inline:10px 4px;background:color-mix(in srgb,var(--k2-surface) 84%,transparent);font-size:13px
+}
+.mail-write .mail-addresses :is(.mail-address,.mail-inline-draft-meta,.mail-inline-draft-rows):focus-within {border-color:var(--k2-app-text)}
+.mail-write .mail-addresses :is(.mail-address,.mail-inline-draft-meta,.mail-inline-draft-rows):hover {background:var(--k2-surface)}
+.mail-write .mail-reply-fields {display:contents}
+.mail-write .mail-address>span:first-child,.mail-write .mail-inline-draft-field-label {width:56px;flex:none;font:inherit;color:var(--k2-muted)}
+.mail-write .mail-address small {flex:1;min-width:0;font-size:12px}
+.mail-write .mail-addresses .mail-recipient-control {border:0;background:transparent;box-shadow:none;padding-block:3px}
+.mail-rp[data-chat] .mail-write .mail-addresses .mail-recipient-control {padding-block:0}
+.mail-rp .mail-write .mail-reply-frame-top {margin:0;padding:0;border:0}
+/* Keep the gap inside the scroller so a collaborator's name fits above the first line. */
+.mail-rp.thread .mail-write .mail-compose-body.mail-reply-frame-body {--mail-caret-room:14px;box-sizing:border-box;padding-block-start:var(--mail-caret-room);margin:0 0 8px;cursor:text}
+/* The thread scrolls the whole reply. Only the chat editor needs room for its own scrollbar. */
+.mail-rp.thread:not([data-chat]) .mail-write .mail-reply-frame-body {scrollbar-gutter:auto}
+.mail-rp.thread .mail-write .mail-quote-card[data-compact] .mail-quote-card-head {gap:4px}
+.mail-rp.thread .mail-write .mail-quote-toggle {font-size:12px}
+.mail-rp.thread .mail-write .mail-quote-toggle:not(:hover,:focus-visible) {color:var(--k2-muted)}
+.mail-rp.thread .mail-write .mail-reply-frame-body .mail-inline-draft-text {min-height:1lh;padding-bottom:23px}
+.mail-rp .mail-write .mail-foot {position:sticky;bottom:var(--composer-keyboard,0px);background:var(--mail-write-bg);z-index:1;justify-content:space-between;padding-top:12px;border-top:1px solid color-mix(in srgb,var(--k2-line) 65%,transparent)}
+.mail-tools .mail-divider {width:1px;height:16px;background:var(--k2-line-control);margin:0 6px}
+.mail-write .mail-tools,.mail-write .mail-post {gap:0;flex:none}
+.mail-rp[data-chat] .mail-write .mail-address-toggle {flex:1}
+.mail-rp.thread .mail-write .mail-reply-frame-body .mail-inline-draft-signature {margin-top:0;font:400 13px/20px var(--k2-font)}
+.mail-rp.thread[data-chat] .mail-write:not([data-writing]) .mail-reply-frame-body .mail-inline-draft-text {padding-bottom:0;min-height:1lh}
+.mail-rp .mail-write [data-mail-save-status="saved"]:has([role=alert]) {display:flex}
+.mail-write .mail-post [data-mail-save-status="saved"]:not(:has(.animate-spin)) {display:none}
+.mail-rp[data-chat] .mail-write .mail-foot {padding:0;border:none}
+.mail-rp[data-chat] .mail-write .mail-destination {border:0}
+/* The unfocused editor follows the window height. Its margins leave 3px of the vertical inset inside the field. */
+.mail-rp.thread[data-chat] .mail-write .mail-reply-frame-body {height:calc(var(--mail-caret-room) + 3px + clamp(26px, 3.8dvh, 42px));margin-bottom:6px;overflow:auto}
+/* The mode switch, toolbar, gaps and 5px breathing room take 93px.
+   Opening the addresses adds the rows and their gap above the same editor. */
+.mail-rp.thread[data-chat] .mail-write[data-fields] .mail-addresses:not([hidden]) {margin-top:6px}
+.mail-rp.thread[data-chat] .mail-write[data-writing] .mail-reply-frame-body {
+  --mail-writing-height:clamp(74px,calc(var(--mail-chat-limit,33.333dvh) - 93px - 2 * var(--mail-inset)),182px);
+  height:calc(var(--mail-caret-room) + var(--mail-writing-height))
+}
+.mail-rp[data-chat] .mail-write:not([data-writing]) :is(.mail-inline-draft-signature,.mail-quote-card) {display:none}
+.mail-rp[data-chat] .mail-write[data-writing] .mail-compose-content {flex:1 0 auto}
+.mail-rp[data-chat] .mail-write[data-writing] .mail-inline-draft-text {flex-grow:1}
+.mail-write .mail-target {display:flex;align-items:center;gap:6px;max-width:100%;padding-inline:6px;height:32px;font:400 13px/20px var(--k2-font);color:var(--k2-muted);border-radius:7px;cursor:pointer}
+.mail-rp.thread .mail-destination .mail-from + button,.mail-rp.thread .mail-from button {color:var(--k2-muted);font-weight:400}
+@media (pointer:fine) {
+  .mail-rp.thread .mail-write .mail-addresses .mail-inline-draft-subject input {font-size:13px}
+  .mail-rp.thread .by .more > button {width:28px;height:26px}
+  .mail-rp.thread .by .more > button i {font-size:15px}
+}
+.mail-write .mail-target:hover {background:var(--k2-app-tint)}
+.mail-write .mail-target strong {min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:500;color:var(--k2-text)}
+.mail-write .mail-target .ti {font-size:12px}
+.mail-rp.thread[data-chat] .mail-write .mail-destination {
+  position:absolute;inset-block-start:var(--mail-inset);inset-inline-start:calc(var(--mail-inset) + var(--mail-modes, 400px) + 6px);inset-inline-end:var(--mail-inset);padding:0;height:32px;min-height:0;
+}
+.mail-rp.thread[data-chat] .mail-write .mail-pop {position:static}
+.mail-rp.thread[data-chat] .mail-write .mail-addresses:not([hidden]) {max-height: min(212px, 26dvh);overflow-y:auto}
+.mail-rp.thread[data-chat] .mail-write[data-writing] .mail-reply-frame-body .mail-inline-draft-text {min-height:max(46px,calc(var(--mail-writing-height) - 86px))}
+.mail-rp.thread[data-chat] .mail-write .mail-reply-frame-body .mail-inline-draft-signature {font:400 13px/1.35 var(--k2-font)}
+@container conversation (max-width:440px) {
+ .mail-rp.thread .mail-start > button:first-child {padding-inline:10px;font-size:13px}
+ .mail-rp.thread .bh,.mail-rp.thread .bh b {gap:6px}
+ .mail-rp.thread .bh .bm {font-size:11px}
+ .mail-rp.thread .mail-method [role="radio"] {padding-inline:6px;font-size:12px}
+ .mail-write .mail-address small {display:none}
+ .mail-write .mail-target {font-size:12px;gap:4px;padding-inline:0}
+}
+@container conversation (max-width:610px) {
+  .mail-start {gap:4px}
+  .mail-rp.thread .mail-start > button:not(:first-child,:last-child) {padding-inline:6px;gap:5px}
+  .mail-rp.thread:not([data-chat]) .msg :is(.body,.att,.mnotes) {margin-inline-start:0}
+  .mail-rp.thread .mail-write .mail-addresses .mail-recipient-pill-shell {min-height:36px}
+  .mail-rp.thread .mail-write .mail-addresses :is(.mail-address,.mail-inline-draft-meta,.mail-inline-draft-rows) {padding-inline:8px 4px;gap:5px}
+  .mail-rp.thread .mail-write .mail-addresses .mail-inline-draft-meta-subject {gap:5px}
+
+  .mail-rp.thread[data-chat] .mail-letters > :is(.msg,.note) {
+    max-width:calc(92% + 2px);margin-inline:0;padding:8px 11px 10px
+  }
+  .mail-rp.thread[data-chat] .mail-letters > .msg {width:calc(92% + 2px)}
+  .mail-rp.thread[data-chat] .mail-letters > .note:not(.gone) {max-width:calc(92% + 2px)}
+  .mail-rp.thread[data-chat] .mail-dest {display:none}
+  .mail-rp.thread[data-chat] .note:not([data-mine],.gone) > :first-child,
+  .mail-rp.thread[data-chat] .msg .mh > :first-child,
+  .mail-rp.thread .att .file small {display:none}
+  .mail-rp.thread .mail-reply-modes {padding:0;flex-wrap:wrap;}
+  .mail-rp.thread .mail-write .mail-address > button:last-child {margin-left:auto}
+  .mail-rp.thread .mail-write .mail-sender-row > button {padding-inline:3px}
+  .mail-rp.thread .mail-write .mail-address small {font-size:11px}
+  .mail-rp.thread .mail-foot .mail-tools button {width:31px}
+  .mail-rp.thread:not([data-chat]) .mail-foot .mail-post > button {width:34px}
+  .mail-rp.thread:not([data-chat]) .mail-foot .mail-post > button:has(+button) {border-start-end-radius:0;border-end-end-radius:0}
+  .mail-rp.thread:not([data-chat]) .mail-foot .mail-post > button+button {border-start-start-radius:0;border-end-start-radius:0}
+  .mail-rp.thread:not([data-chat]) .mail-write .mail-from {min-width:0;max-width:38%}
+  .mail-rp.thread .mail-from button {padding-inline:6px;max-width:100%;font-size:12px}
+  .mail-rp.thread .mail-write .mail-destination .mail-from + button {display:none}
+  .mail-write .mail-address-toggle {flex-grow:1}
+  .mail-rp.thread:not([data-chat]) .mail-write .mail-destination {flex-wrap:wrap}
+  .mail-write .mail-divider {margin:0 2px}
+  .mail-write .mail-tools,.mail-write .mail-post {flex:0 1 auto;flex-wrap:wrap}
+  .mail-write .mail-foot {flex-wrap:wrap;}
+  .mail-write .mail-post {margin-inline-start:auto}
+  .mail-rp.thread .msg :is(.body,.att,.mnotes,.mail-reference) {margin-inline-start:0;max-width:100%}
+  .mail-rp.thread .mh .addr {max-width:100%}
+  .mail-write .mail-address>span:first-child,.mail-write .mail-inline-draft-field-label {width:47px}
+}
+@container conversation (width > 370px) {
+  .mail-rp.thread .mail-write .mail-reply-frame-to ~ button[data-icon-only] {display:none}
+}
+@container conversation (max-width:370px) {
+  .mail-rp.thread .mail-write .mail-reply-frame-to ~ button:not([data-icon-only]) {display:none}
+  .mail-rp.thread .mail-write .mail-address .mail-recipient-control[data-filled]:not(:focus-within) {padding-inline-end:0}
+  .mail-rp.thread .mail-write .mail-address .mail-recipient-control[data-filled] > input:placeholder-shown:not(:focus) {flex-basis:10px}
+}
+@container conversation (max-width:355px) {
+  .mail-rp.thread .mail-foot .mail-tools button {width:29px}
+  .mail-rp.thread:not([data-chat]) .mail-foot .mail-post > button {width:32px}
+  .mail-rp.thread:not([data-chat]) .mail-write :is(.mail-pop,.mail-address-toggle) > button[data-icon-only] {width:30px}
+  .mail-rp.thread:not([data-chat]) .mail-write[data-fields] .mail-address-toggle {inset-inline-end:calc(var(--mail-inset) + 60px)}
+  .mail-rp.thread:not([data-chat]) .mail-write .mail-destination > button:first-child {display:none}
+}
+@media not all and (min-width:1024px) {
+  .mail-rp.thread .mail-write .mail-reply-frame-body {font-size:16px;line-height:26px}
+  .mail-rp.thread:not([data-chat]) .mail-write .mail-reply-frame-body {--mail-caret-room:15px}
+}
+@media (min-width:1800px){
+  .mail-rp.thread[data-port][data-chat]{--mail-inset:15px}
+}
+@media (max-height:720px){.mail-rp.thread[data-port][data-chat]{--mail-inset:10px}}
+
+.mail-rp.thread .mail-reply-box-frame[data-presentation] .mail-reply-box-note-foot:not([data-tone]) {display:flex;justify-content:space-between;align-items:center;gap:4px;flex-wrap:wrap;padding:6px 0 0}
+.mail-rp.thread .mail-reply-box-note-foot:not([data-tone]) > :first-child {column-gap:0}
+.mail-rp.thread .mail-reply-box-note-foot:not([data-tone]) > :first-child button {width:32px}
+.mail-rp.thread .mail-reply-box-note-foot:not([data-tone]) > :first-child button[aria-haspopup="menu"] {margin-inline-start:10px}
+.mail-rp.thread .mail-reply-box-note-foot > :last-child {margin-inline-start:auto}
+.mail-rp.thread .mail-reply-box-note .mail-reply-box-note-audience {color:var(--mail-note-label);font:var(--k2-t-meta)}
+.mail-rp.thread .mail-reply-box-note-text textarea::placeholder {color:var(--k2-muted)}
+.mail-rp.thread[data-chat] .mail-reply-box-note-text {padding-block:7px;min-height:clamp(3lh,calc(var(--mail-chat-limit,33.333dvh) - 157px - 2 * var(--mail-inset)),120px)}
+.mail-rp.thread .mail-reply-box-note-text textarea {padding-inline:0;color:var(--k2-text)}
+.mail-rp.thread[data-chat] .mail-reply-box-frame[data-presentation] .mail-reply-box-note-text textarea {max-height: max(3lh,calc(var(--mail-chat-limit,33.333dvh) - 146px));overflow:auto}
+.mail-rp.thread .msg .mh .nm {min-width:0;overflow:hidden;text-overflow:ellipsis}
+
+.mail-rp.thread .att a.file:has(img:not([hidden])) {
+ display:grid;grid-template-columns: auto minmax(0,1fr);gap:8px;
+ height:auto;width:220px;padding:4px 4px 8px;overflow:hidden;
+}
+.mail-rp.thread .att .file img:not([hidden]) {
+ grid-column:1/-1;width:100%;height:124px;object-fit:cover;border-radius:4px;
+}
+.mail-rp.thread .att .file > img:not([hidden]) + i {margin-inline-start:4px}
+.mail-history summary span {min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+.mail-rp.thread .mail-write .mail-address .mail-reply-frame-to {margin-inline-start:0}
+.mail-rp.thread .mail-write .mail-addresses .mail-recipient-control {height:auto;padding-inline-start:2px}
+.mail-rp.thread .mail-write .mail-addresses .mail-recipient-control > .ti-at {display:none}
+.mail-rp.thread .mail-write .mail-addresses .mail-recipient-control > .ti-at + :is(.mail-recipient-pill-shell,.mail-recipient-edit) {margin-left:0}
+.mail-rp.thread .mail-write .mail-addresses .mail-recipient-pill-shell {background:var(--k2-n50);border:1px solid var(--k2-line);max-width:100%}
+.mail-rp.thread .mail-write .mail-addresses .mail-address > button {font:400 13px/18px var(--k2-font)}
+.mail-rp.thread .mail-write .mail-addresses .mail-address:not(.mail-sender-row) > button {color:var(--k2-muted);padding-inline:4px}
+.mail-rp.thread .mail-write .mail-addresses .mail-inline-draft-subject .k2b-input {padding-inline:0}
+.mail-rp.thread .mail-write .mail-inline-draft-subject .k2b-input-shell {padding-inline:2px}
+.mail-rp.thread .mail-write .mail-inline-draft-meta-subject {gap:8px}
+.mail-rp.thread .mail-write .mail-addresses .mail-sender-row > button:first-of-type {padding-inline-start:2px}
+.mail-rp.thread .reply .mail-reply-box-frame:has([data-mail-reply-box="blocked"]) {padding:0;background:transparent}
+.mail-rp.thread .mail-write .mail-reply-frame-body .cm-placeholder {color:var(--k2-n500)}
+@container conversation (min-width:611px) {
+  .mail-rp.thread .mail-foot .mail-tools button {width:32px}
+}

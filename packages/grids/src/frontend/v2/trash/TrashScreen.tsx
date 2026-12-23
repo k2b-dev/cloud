@@ -1,3 +1,4 @@
+import { V2WorkspaceNavigation } from "@k2b/cloud/ssr/islands";
 import { mutation, query } from "@k2b/stdlib/solid";
 import {
   Bar,
@@ -5,11 +6,13 @@ import {
   Dialog,
   Empty,
   Failed,
+  Illustration,
   Inline,
   List,
   Loading,
   Menu,
   Nav,
+  type NavGroup,
   Notice,
   Pane,
   Prose,
@@ -264,7 +267,7 @@ export default function TrashScreen(props: TrashScreenProps) {
               items.loading() || items.refreshing() ? (
                 <Loading rows={3} lines={2} lead="mark" />
               ) : (
-                <Failed text={t().failed} onRetry={retryRead} />
+                <Failed illustration={<Illustration name="error" />} text={t().failed} onRetry={retryRead} />
               )
             }
           >
@@ -340,7 +343,7 @@ export default function TrashScreen(props: TrashScreenProps) {
                   </For>
                 </List>
                 <Show when={!page().entries.length}>
-                  <Empty icon="trash" text={t().empty} />
+                  <Empty illustration={<Illustration name="done" />} text={t().empty} />
                 </Show>
                 <Show when={props.after || page().next}>
                   <Bar
@@ -365,32 +368,26 @@ export default function TrashScreen(props: TrashScreenProps) {
           </Show>
         }
       >
-        <Empty icon="table" text={t().noTables} />
+        <Empty illustration={<Illustration name="folder" />} text={t().noTables} />
       </Show>
     </Pane>
   );
+  const groups = (): NavGroup[] => [
+    {
+      items: [
+        { label: t().overview, icon: "arrow-left", href: GRIDS_BASE },
+        { label: t().bases, icon: "trash", current: true, href: v2Paths.trashBases() },
+      ],
+    },
+  ];
   return props.base ? (
     <GridsV2Frame base={frameBase(props.base, basesMessages.resolve([locale()]).t.tables, props.code)} bases={props.bases} current={TRASH}>
       {body()}
     </GridsV2Frame>
   ) : (
-    <Workspace
-      sidebar={
-        <Nav
-          title="Grids"
-          icon="table"
-          groups={[
-            {
-              items: [
-                { label: t().overview, icon: "arrow-left", href: GRIDS_BASE },
-                { label: t().bases, icon: "trash", current: true, href: v2Paths.trashBases() },
-              ],
-            },
-          ]}
-        />
-      }
-    >
-      {body()}
-    </Workspace>
+    <>
+      <V2WorkspaceNavigation label="Grids" groups={groups()} />
+      <Workspace sidebar={<Nav title="Grids" icon="table" groups={groups()} />}>{body()}</Workspace>
+    </>
   );
 }

@@ -23,6 +23,7 @@ const charts = [
   { name: "line", height: 160 },
   { name: "line", height: 240 },
   { name: "time", height: 120 },
+  { name: "bids", height: 160 },
   { name: "area", height: 120 },
   { name: "bar", height: 120 },
 ] as const;
@@ -37,7 +38,18 @@ render(
           {(chart) => (
             <Section icon="chart-line" title={`Anfragen je Stunde (${chart.name}, ${chart.height} px)`}>
               <Canvas label={`Anfragen je Stunde, ${chart.name}`} height={chart.height}>
-                {chart.name === "time" ? (
+                {chart.name === "bids" ? (
+                  <Chart
+                    kind="line"
+                    style={{ height: "100%" }}
+                    step="after"
+                    zero
+                    timeAxis={{ timeZone: "UTC", locale: "de" }}
+                    series={[{ label: "Bids", data: hours.map((p, i) => ({ x: start + i * 86400000, y: 120 + i * 10 })) }]}
+                    yAxis={{ format: (n) => n + " €" }}
+                    references={[{ axis: "x", value: start + 11 * 86400000, label: "Ende" }]}
+                  />
+                ) : chart.name === "time" ? (
                   <Chart
                     kind="line"
                     style={{ height: "100%" }}

@@ -37,20 +37,20 @@ describe("Contact book settings", () => {
       />
     ));
 
-    expect(html).toContain('aria-label="Contact book settings sections"');
-    expect(html).toContain("Book");
+    expect(html).toContain('aria-label="Address book settings sections"');
+    expect(html).toContain("Address book");
     expect(html).toContain("Sharing");
     expect(html).toContain("Data");
-    expect(html).toContain("Lifecycle");
+    expect(html).not.toContain("Lifecycle");
     expect(html).toContain("General");
     expect(html).toContain("Tags");
     expect(html).toContain("Access");
     expect(html).toContain("API keys");
     expect(html).toContain("Import &amp; export");
-    expect(html).toContain("Danger zone");
-    expect(html).toContain('class="k2b-settings-group"');
-    expect(html).toContain('class="k2b-settings__footer"');
-    expect(html).toContain("No unsaved changes");
+    expect(html).toContain(">Delete</button>");
+    expect(html).toContain('data-k2-part="Section"');
+    expect(html).toContain('class="k2-settings-actions"');
+    expect(html).not.toContain("Discard");
     expect(html).not.toContain("Mailbox admins");
   });
 
@@ -143,15 +143,15 @@ describe("Contact book settings: Access", () => {
         onReconcile={async () => undefined}
       />
     ));
-  test("sums up who may use the book, agents included, and edits it in the access dialog", () => {
+  test("edits access to the book directly, agents included", () => {
     const html = renderAccess([person, agent, apiKey]);
 
     expect(html).toContain("Ada Lovelace");
     expect(html).toContain("CRM sync agent");
-    // The summary counts the agent with the people; API keys keep their own section.
-    expect(html).toContain("2 people, groups and agents · All signed-in people: off");
-    expect(html).toContain("Edit access");
-    // The list only shows what is stored; changing it happens in the dialog.
+    // The editor includes the general signed-in audience.
+    expect(html).toContain("All signed-in people");
+    expect(html).not.toContain("Edit access");
+    // Removal is a role menu action.
     expect(html).not.toContain("Remove Ada Lovelace");
   });
 

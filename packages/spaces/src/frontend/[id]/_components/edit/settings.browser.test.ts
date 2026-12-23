@@ -46,6 +46,55 @@ const open = (view: View, state = "", address = "/app/spaces/Space1/settings", a
     api: async (url, route) => (await api?.(url, route)) ?? (url.pathname.endsWith("/wormholes") ? [] : undefined),
   });
 
+test("an open status editor asks before Back, Forward or a link closes it, and a declined one keeps the entries around it", async () => {
+  const { context, tab, visited } = await open(wide);
+  try {
+    for (const name of ["Workflow", "Integrations"]) await tab.getByRole("link", { name, exact: true }).click();
+    await tab.waitForURL(/tab=integrations/);
+    const length = await tab.evaluate(() => {
+      history.back();
+      return history.length;
+    });
+    await tab.waitForURL(/tab=workflow/);
+    await tab.getByRole("button", { name: "New status", exact: true }).click();
+    const name = tab.getByRole("dialog").getByRole("textbox", { name: "Name", exact: true });
+    await name.fill("Waiting");
+    const question = tab.getByRole("alertdialog", { name: "Discard changes?" });
+    const kept = async () => {
+      await question.waitFor();
+      expect(await question.count()).toBe(1);
+      await question.getByRole("button", { name: "Cancel", exact: true }).click();
+      await question.waitFor({ state: "detached" });
+      await tab.waitForURL(/tab=workflow/);
+      expect(await name.inputValue()).toBe("Waiting");
+      expect(await tab.evaluate(() => history.length)).toBe(length);
+    };
+    await tab.evaluate(() => history.back());
+    await question.waitFor();
+    // A second Back while the question is open changes nothing more.
+    await tab.evaluate(() => history.back());
+    await kept();
+    const pages = visited.length;
+    await tab.evaluate(() => {
+      const link = document.createElement("a");
+      link.href = "/app/spaces";
+      document.getElementById("root")!.append(link);
+      link.click();
+      link.remove();
+    });
+    await kept();
+    expect(visited).toHaveLength(pages);
+    await tab.evaluate(() => history.forward());
+    await question.getByRole("button", { name: "Discard", exact: true }).click();
+    await tab.waitForURL(/tab=integrations/);
+    await tab.locator("#wormholes").waitFor();
+    expect(await tab.getByRole("dialog").count()).toBe(0);
+    expect(await tab.evaluate(() => history.length)).toBe(length);
+  } finally {
+    await context.close();
+  }
+}, 60_000);
+
 for (const view of [wide, phone])
   test(`${view.name}: the Wormholes notice stands as a band across its column, its sign on the band's text edge`, async () => {
     const { context, tab } = await open(view, "", "/app/spaces/Space1/settings?tab=integrations", (url) =>
@@ -220,7 +269,7 @@ describe("a Space's settings on v2", () => {
 
   // Unsaved changes of General float in the settings' one UnsavedBar (#4654, the frame's "1 change not saved"): it
   // comes with the first change, Discard brings the stored values back, Save stores them and the bar goes. Leaving the
-  // page asks once; a tab change asks the settings' own question once, never a second one on top.
+  // page asks once. A tab change preserves the draft.
   for (const view of [wide, phone])
     test(`${view.name}: the unsaved bar counts General's changes, discards and saves them, and asks once before they go`, async () => {
       const sent: unknown[] = [];
@@ -245,13 +294,12 @@ describe("a Space's settings on v2", () => {
             return event.defaultPrevented;
           });
         expect(await leaving()).toBe(true);
-        // another tab asks the settings' question, once
         await tab.getByRole("link", { name: "Workflow" }).click();
-        const questions = tab.locator('[role="dialog"], [role="alertdialog"]');
-        await questions.first().waitFor();
-        expect(await questions.count()).toBe(1);
-        await questions.getByRole("button", { name: "Cancel" }).click();
-        await questions.first().waitFor({ state: "detached" });
+        await tab.getByRole("link", { name: "Access" }).click();
+        await tab.locator("section#access").waitFor();
+        await tab.getByRole("link", { name: "General" }).click();
+        expect(await name.inputValue()).toBe("Planning 2027");
+        expect(await tab.getByRole("alertdialog").count()).toBe(0);
         // Discard: the stored name again, no bar, nothing to protect
         await bar.getByRole("button", { name: "Discard" }).click();
         await bar.waitFor({ state: "detached" });
@@ -293,6 +341,36 @@ describe("a Space's settings on v2", () => {
           .waitFor();
         await question.getByRole("button", { name: "Cancel" }).click();
         await question.waitFor({ state: "detached" });
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+
+  for (const view of [wide, phone])
+    test(`${view.name}: a linked access page lines up its groups and people with the search`, async () => {
+      const { context, tab } = await open(view, "sharing", "/app/spaces/Space1/settings?tab=access", (url) =>
+        url.pathname.endsWith("/entities") ? { items: [], pagination: { total: 0 } } : undefined,
+      );
+      try {
+        const panel = tab.locator("#access");
+        await panel.getByText("Team Messe", { exact: true }).waitFor();
+        await settled(tab);
+        const geometry = await panel.evaluate((root) => {
+          const field = root.querySelector(".k2-input")!;
+          const left = (el: Element) => el.getBoundingClientRect().left;
+          return Array.from(root.querySelectorAll(".k2-sh > :first-child"), (heading) => [
+            heading.tagName,
+            getComputedStyle(heading).fontSize,
+            left(heading) - left(field),
+          ]).slice(0, 2);
+        });
+        expect(geometry).toEqual([
+          ["H3", "12px", 0],
+          ["H3", "12px", 0],
+        ]);
+        expect(await panel.getByText("Person", { exact: true }).count()).toBe(0);
+        expect(await panel.getByText("Group", { exact: true }).count()).toBe(0);
+        expect(await layoutProblems(tab)).toEqual([]);
       } finally {
         await context.close();
       }

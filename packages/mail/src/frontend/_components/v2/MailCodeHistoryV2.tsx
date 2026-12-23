@@ -1,23 +1,14 @@
-import { navigateTo } from "@k2b/ssr/nav";
+import { swapPage } from "@k2b/ssr/nav";
 import { dates } from "@k2b/stdlib";
 import { useLocale } from "@k2b/ui";
-import { DateInput, Notice } from "@k2b/ui/v2";
-import { For, type JSX, Show } from "solid-js";
+import { DateInput, Digest, Notice, Text } from "@k2b/ui/v2";
+import { type JSX, Show } from "solid-js";
 import type { AutomationLogItem } from "../../../contracts";
-import { type MailCodeHistoryData, mailCodeHistoryHref } from "../../MailCodeHistory";
+import { type HistoryState, type MailCodeHistoryData, mailCodeHistoryHref } from "../../MailCodeHistory";
 import { mailCodeHistoryMessages } from "../../mail-code-history-messages";
 import { historyEffects, historyOutcome, historyReason, historyStateLabel } from "../../mail-code-history-words";
 import { mailCodeV2Messages } from "../../mail-code-v2-messages";
-import {
-  DayPickPort,
-  DetailLinkPort,
-  DetailPort,
-  HistoryEntryPort,
-  HistoryListPort,
-  type PortTone,
-  QuietPort,
-  SectionPort,
-} from "./mail-code.port";
+import { DayPickPort, DetailLinkPort, DetailPort, type PortTone, QuietPort, SectionPort } from "./mail-code.port";
 
 /** Good states stay neutral; colour only for a problem (look rule 7). */
 const outcomeTones: Record<AutomationLogItem["outcome"], PortTone> = {
@@ -31,8 +22,6 @@ const outcomeTones: Record<AutomationLogItem["outcome"], PortTone> = {
 };
 const stateTone = (state: string): PortTone =>
   state === "failed" ? "bad" : state === "needs_attention" || state === "unsupported" || state === "indeterminate" ? "warn" : "neutral";
-
-type HistoryState = { day: string; before?: string | null; entry?: string | null; runAfter?: string | null; run?: string | null };
 
 /**
  * The retired rules' history as a tab of the mailbox's Code page on UI v2 (mockup cloud-dev/m-mail-v2 v2, "06-code"):
@@ -65,7 +54,7 @@ export default function MailCodeHistoryV2(props: { data: MailCodeHistoryData }):
     return run && !("failed" in run) ? run : null;
   };
   const retry = (title: string) => (
-    <Notice tone="bad" actions={[{ label: t().tryAgain, icon: "refresh", onClick: () => navigateTo(href(current())) }]}>
+    <Notice tone="bad" actions={[{ label: t().tryAgain, icon: "refresh", onClick: () => swapPage(href(current())) }]}>
       {title}
     </Notice>
   );
@@ -78,7 +67,7 @@ export default function MailCodeHistoryV2(props: { data: MailCodeHistoryData }):
             label={v().day}
             value={props.data.dayInvalid ? undefined : props.data.day}
             onInput={(value) => {
-              if (value && value !== props.data.day) navigateTo(href({ day: value }));
+              if (value && value !== props.data.day) swapPage(href({ day: value }));
             }}
           />
         }
@@ -99,34 +88,42 @@ export default function MailCodeHistoryV2(props: { data: MailCodeHistoryData }):
         }
       >
         <Show when={props.data.items.length} fallback={<QuietPort>{t().empty}</QuietPort>}>
-          <HistoryListPort>
-            <For each={props.data.items}>
-              {(item) => {
-                const open = () => props.data.entry === item.id;
-                return (
-                  <HistoryEntryPort
-                    kind="entry"
-                    href={href({ ...current(), entry: open() ? null : item.id })}
-                    open={open()}
-                    time={time(item.at)}
-                    who={{ kind: item.by.kind, name: item.by.name }}
-                    subject={item.conversation.subject}
-                    state={{ word: historyOutcome(t(), item.outcome), tone: outcomeTones[item.outcome] }}
-                    sub={item.effects.length ? historyEffects(t(), item) : undefined}
-                    detail={
-                      <>
-                        <Show when={item.reasons.length}>
-                          <DetailPort label={t().why} lines={item.reasons.map((reason) => ({ text: historyReason(t(), reason) }))} />
-                        </Show>
-                        <Show when={item.undo.by}>{(by) => <QuietPort>{t().undone({ name: by().name })}</QuietPort>}</Show>
-                        <DetailLinkPort href={item.conversation.href}>{t().openConversation}</DetailLinkPort>
-                      </>
-                    }
-                  />
-                );
-              }}
-            </For>
-          </HistoryListPort>
+          <Digest
+            timeline
+            label={t().log({ day: heading() })}
+            activity={props.data.items.map((item) => {
+              const open = props.data.entry === item.id;
+              const target = href({ ...current(), entry: open ? null : item.id });
+              const tone = outcomeTones[item.outcome];
+              return {
+                id: item.id,
+                actor: item.by.name,
+                person: item.by.kind === "person" ? { name: item.by.name } : undefined,
+                icon: "code",
+                text: (
+                  <>
+                    <strong>{item.conversation.subject}</strong>{" "}
+                    <Text tone={tone === "neutral" ? undefined : tone}>{historyOutcome(t(), item.outcome)}</Text>
+                  </>
+                ),
+                at: item.at,
+                time: time(item.at),
+                description: item.effects.length ? historyEffects(t(), item) : undefined,
+                href: target,
+                open,
+                onOpenChange: () => void swapPage(target),
+                detail: () => (
+                  <>
+                    <Show when={item.reasons.length}>
+                      <DetailPort label={t().why} lines={item.reasons.map((reason) => ({ text: historyReason(t(), reason) }))} />
+                    </Show>
+                    <Show when={item.undo.by}>{(by) => <QuietPort>{t().undone({ name: by().name })}</QuietPort>}</Show>
+                    <DetailLinkPort href={item.conversation.href}>{t().openConversation}</DetailLinkPort>
+                  </>
+                ),
+              };
+            })}
+          />
         </Show>
       </SectionPort>
       <Show when={!props.data.runsForbidden}>
@@ -143,44 +140,51 @@ export default function MailCodeHistoryV2(props: { data: MailCodeHistoryData }):
           <Show when={props.data.runs} fallback={retry(t().runsFailed)}>
             {(runs) => (
               <Show when={runs().items.length} fallback={<QuietPort>{t().noRuns}</QuietPort>}>
-                <HistoryListPort>
-                  <For each={runs().items}>
-                    {(run) => {
-                      const open = () => openRun()?.id === run.id;
-                      return (
-                        <HistoryEntryPort
-                          kind="run"
-                          href={href({ ...current(), run: open() ? null : run.id })}
-                          open={open()}
-                          time={moment(run.createdAt)}
-                          who={{ kind: "rule", name: run.name }}
-                          state={{ word: historyStateLabel(t(), run.state), tone: stateTone(run.state) }}
-                          // a failed run says why in one line; its steps open only on a click
-                          sub={run.failure ? (run.failure.error ? `${run.failure.key}: ${run.failure.error}` : run.failure.key) : undefined}
-                          subTone="bad"
-                          detail={
-                            <Show when={open() && openRun()}>
-                              {(opened) => (
-                                <>
-                                  <DetailPort
-                                    label={t().steps({ count: opened().stepCount })}
-                                    lines={opened().steps.map((step) => ({
-                                      text: step.error ? `${step.key}: ${step.error}` : step.key,
-                                      state: { word: historyStateLabel(t(), step.state), tone: stateTone(step.state) },
-                                    }))}
-                                  />
-                                  <Show when={opened().stepCount > opened().steps.length}>
-                                    <QuietPort>{t().moreSteps({ count: opened().stepCount - opened().steps.length })}</QuietPort>
-                                  </Show>
-                                </>
-                              )}
-                            </Show>
-                          }
-                        />
-                      );
-                    }}
-                  </For>
-                </HistoryListPort>
+                <Digest
+                  timeline
+                  label={t().runs}
+                  activity={runs().items.map((run) => {
+                    const open = openRun()?.id === run.id;
+                    const target = href({ ...current(), run: open ? null : run.id });
+                    const tone = stateTone(run.state);
+                    return {
+                      id: run.id,
+                      icon: "code",
+                      text: (
+                        <>
+                          <strong>{run.name}</strong>{" "}
+                          <Text tone={tone === "neutral" ? undefined : tone}>{historyStateLabel(t(), run.state)}</Text>
+                        </>
+                      ),
+                      at: run.createdAt,
+                      time: moment(run.createdAt),
+                      description: run.failure ? (
+                        <Text tone="bad">{run.failure.error ? `${run.failure.key}: ${run.failure.error}` : run.failure.key}</Text>
+                      ) : undefined,
+                      href: target,
+                      open,
+                      onOpenChange: () => void swapPage(target),
+                      detail: () => (
+                        <Show when={open && openRun()}>
+                          {(opened) => (
+                            <>
+                              <DetailPort
+                                label={t().steps({ count: opened().stepCount })}
+                                lines={opened().steps.map((step) => ({
+                                  text: step.error ? `${step.key}: ${step.error}` : step.key,
+                                  state: { word: historyStateLabel(t(), step.state), tone: stateTone(step.state) },
+                                }))}
+                              />
+                              <Show when={opened().stepCount > opened().steps.length}>
+                                <QuietPort>{t().moreSteps({ count: opened().stepCount - opened().steps.length })}</QuietPort>
+                              </Show>
+                            </>
+                          )}
+                        </Show>
+                      ),
+                    };
+                  })}
+                />
               </Show>
             )}
           </Show>

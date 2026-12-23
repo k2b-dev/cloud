@@ -25,8 +25,8 @@ import {
 type Settlement = { day: string; items: string; when: string; workday: number; amount: string; estimate: boolean };
 
 const settlements: Settlement[] = [
-  { day: "15. Nov.", items: "10 Artikel", when: "15. Dez.", workday: 5, amount: "180,00 €", estimate: true },
-  { day: "24. Nov.", items: "8 Artikel", when: "15. Jan.", workday: 0, amount: "offen", estimate: false },
+  { day: "15 Nov", items: "10 devices", when: "15 Dec", workday: 5, amount: "€180.00", estimate: true },
+  { day: "24 Nov", items: "8 devices", when: "15 Jan", workday: 0, amount: "open", estimate: false },
 ];
 
 // `empty`: a customer without a delivery yet; `loading` and `failed`: the deliveries of this tab. `ways`: the older
@@ -41,28 +41,28 @@ export default function CustomerDeliveries(props: Props) {
         <Bar
           start={
             <RecordHead
-              name="Ottilie Brandner"
-              avatar={{ name: "Ottilie Brandner", color: "#1d4ed8" }}
-              ids={[{ label: "Kunde", value: "7K4QX" }]}
+              name="Leonie Sommer"
+              avatar={{ name: "Leonie Sommer", color: "#1d4ed8" }}
+              ids={[{ label: "Customer", value: "C1042" }]}
             />
           }
           end={
             <Button variant="primary" floats icon="plus">
-              Einlieferung
+              Service request
             </Button>
           }
         />
       }
-      primary={{ label: "Einlieferung", icon: "plus" }}
+      primary={{ label: "Service request", icon: "plus" }}
     >
       <Pane
-        label="Kundenakte"
+        label="Customer record"
         head={
           <Tabs
-            label="Bereiche"
+            label="Sections"
             items={[
-              { label: "Überblick", icon: "layout-grid", href: "#" },
-              { label: "Einlieferungen", icon: "package", count: ready ? 3 : undefined, current: true },
+              { label: "Overview", icon: "layout-grid", href: "#" },
+              { label: "Service requests", icon: "package", count: ready ? 3 : undefined, current: true },
             ]}
           />
         }
@@ -71,93 +71,93 @@ export default function CustomerDeliveries(props: Props) {
         {ready && (
           <Band tone="note">
             <Text type="body" weight="strong">
-              Die nächste Abrechnung kommt am 15. Dez.
+              The next bill is due on 15 Dec.
             </Text>
-            <Text>Geschätzt 180,00 € für 10 Artikel.</Text>
+            <Text>Estimated €180.00 for 10 devices.</Text>
           </Band>
         )}
         <Section
-          title="Einlieferungen"
+          title="Service requests"
           count={ready ? 3 : undefined}
-          actions={[{ label: "Herausgabe", icon: "package-export" }]}
-          summary={ready ? "18 Artikel laufen, 10 sind ausgelaufen." : undefined}
+          actions={[{ label: "Date", icon: "package-export" }]}
+          summary={ready ? "18 devices in use, 10 set up." : undefined}
         >
           {props.failed ? (
-            <Failed text="Die Einlieferungen konnten nicht geladen werden. Die Akte bleibt offen." onRetry={() => location.reload()} />
+            <Failed text="The service requests could not be loaded. The record stays open." onRetry={() => location.reload()} />
           ) : props.loading ? (
             <Loading rows={3} lines={2} />
           ) : props.empty ? (
-            <Empty icon="package" text="Noch keine Einlieferung." action={{ label: "Einlieferung erfassen", icon: "plus" }} />
+            <Empty icon="package" text="No service requests yet." action={{ label: "Add service request", icon: "plus" }} />
           ) : (
             <>
               <Group
                 icon="package"
-                title="EL-2611-00009"
+                title="SR-2611-00009"
                 count={18}
-                meta="angekommen 3. Nov. · Post"
-                state={<Chip yours>Du bist dran</Chip>}
-                actions={[{ label: "Öffnen" }]}
+                meta="created on 3 Nov · portal"
+                state={<Chip yours>Your turn</Chip>}
+                actions={[{ label: "Open" }]}
               >
                 <Text type="body" weight="strong">
-                  10 Artikel sind ausgelaufen.
+                  10 devices are set up.
                 </Text>
                 <Steps
-                  label="Weg der Einlieferung"
+                  label="Service request progress"
                   items={[
-                    { label: "Angekommen", meta: "3. Nov.", state: "done" },
-                    { label: "Läuft", meta: "10 von 18 ausgelaufen", state: "now" },
-                    { label: "Abgerechnet", state: "next" },
-                    { label: "Ausgezahlt", state: "next" },
+                    { label: "Recorded", meta: "3 Nov", state: "done" },
+                    { label: "Active", meta: "10 of 18 set up", state: "now" },
+                    { label: "Billed", state: "next" },
+                    { label: "Paid", state: "next" },
                   ]}
                 />
                 <Table
-                  label="Abrechnung"
+                  label="Billing"
                   rows={settlements}
                   columns={[
-                    { title: "Auslauftag", cell: (row) => ({ lines: [row.day, row.items] }) },
+                    { title: "Service day", cell: (row) => ({ lines: [row.day, row.items] }) },
                     {
-                      title: "Abrechnung",
+                      title: "Billing",
                       cell: (row) => ({
-                        lines: [row.when, <Progress value={row.workday} of={22} label={`Arbeitstag ${row.workday} von 22`} />],
+                        lines: [row.when, <Progress value={row.workday} of={22} label={`Working day ${row.workday} of 22`} />],
                       }),
                     },
-                    { title: "Auszahlung", align: "end", cell: (row) => ({ lines: [row.amount, row.estimate ? "geschätzt" : ""] }) },
+                    { title: "Cost", align: "end", cell: (row) => ({ lines: [row.amount, row.estimate ? "estimated" : ""] }) },
                   ]}
                 />
                 <Facts
                   inline
                   items={[
-                    { label: "Quittung", value: <Text href="/receipts/q-2611-00009">Q-2611-00009</Text> },
-                    { label: "Vertrag", value: <Text href="/contracts/vt-2610-00031">VT-2610-00031</Text> },
+                    { label: "Sharing", value: <Text href="/receipts/ap-2611-00009">AP-2611-00009</Text> },
+                    { label: "Contract", value: <Text href="/contracts/ct-2610-00031">CT-2610-00031</Text> },
                   ]}
                   end={
                     <Button variant="text" icon="printer">
-                      Drucken
+                      Print
                     </Button>
                   }
                 />
               </Group>
               <Group
                 icon="package"
-                title="EL-2610-00031"
+                title="SR-2610-00031"
                 count={6}
-                meta="angekommen 14. Okt."
+                meta="created on 14 Oct"
                 state={
                   <Chip status="warn" quiet>
-                    Wartet auf Abholung
+                    Waiting for update
                   </Chip>
                 }
               >
-                <Text>2 Artikel sind nicht verkauft und warten auf Abholung bis 12. Dez.</Text>
+                <Text>2 devices need an update by 12 Dec.</Text>
                 {props.ways && (
                   <Steps
-                    label="Weg der Einlieferung"
+                    label="Service request progress"
                     items={[
-                      { label: "Angekommen", meta: "14. Okt.", state: "done" },
+                      { label: "Recorded", meta: "14 Oct", state: "done" },
                       // the settlement is a document of its own: its number opens it
-                      { label: "Abgerechnet", meta: "AB-2611-00004", href: "/settlements/ab-2611-00004", state: "done" },
-                      { label: "Ausgezahlt", meta: "312,00 von 412,00 €", state: "partial" },
-                      { label: "Abgeholt", state: "next" },
+                      { label: "Billed", meta: "BI-2611-00004", href: "/settlements/bi-2611-00004", state: "done" },
+                      { label: "Paid", meta: "312.00 of €412.00", state: "partial" },
+                      { label: "Updated", state: "next" },
                     ]}
                   />
                 )}
@@ -165,33 +165,33 @@ export default function CustomerDeliveries(props: Props) {
               {props.ways && (
                 <Group
                   icon="package"
-                  title="EL-2608-00012"
+                  title="SR-2608-00012"
                   count={3}
-                  meta="angekommen 28. Aug."
+                  meta="created on 28 Aug"
                   state={
                     <Chip status="neutral" quiet>
-                      Storniert
+                      Cancelled
                     </Chip>
                   }
                 >
                   {/* the way ends where it stopped: the steps it never reaches are left out */}
                   <Steps
-                    label="Weg der Einlieferung"
+                    label="Service request progress"
                     items={[
-                      { label: "Angekommen", meta: "28. Aug.", state: "done" },
-                      { label: "Verkauf", state: "ended", reason: "Storniert von der Kundin am 2. Sep." },
+                      { label: "Recorded", meta: "28 Aug", state: "done" },
+                      { label: "Installation", state: "ended", reason: "Cancelled by the customer on 2 Sep" },
                     ]}
                   />
                 </Group>
               )}
               <Group
                 icon="package"
-                title="EL-2609-00017"
+                title="SR-2609-00017"
                 folded
                 state={
                   // done is quiet: a grey dot and its word, no green
                   <Chip status="neutral" quiet>
-                    Ausgezahlt
+                    Paid
                   </Chip>
                 }
               />

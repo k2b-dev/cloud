@@ -11,7 +11,7 @@ import type { MailWorkspaceMessage } from "../../service/workspace";
 import { readApiError } from "./api-response";
 import type { MailComposerHost, MailInlineDraftControls } from "./MailComposer";
 import type { MailQuoteOriginal } from "./MailQuoteCard";
-import { deriveReplyIdentityId, forwardMessageBody, forwardSubject, replySubject } from "./mail-compose-derivation";
+import { deriveReplyIdentityId, deriveReplyRecipients, forwardMessageBody, forwardSubject, replySubject } from "./mail-compose-derivation";
 import { mailComposeWindowMessages } from "./mail-compose-window-messages";
 import {
   type DraftTextSelection,
@@ -37,7 +37,7 @@ import {
   writeMailReplyNote,
 } from "./mail-reply-box";
 import { mailReplyBoxMessages } from "./mail-reply-box-messages";
-import type { MailReplyFrame } from "./mail-reply-frame";
+import type { MailReplyFrame, MailReplyFrameChoice } from "./mail-reply-frame";
 import { forwardLeavesAttachmentsOut } from "./mail-security-finding";
 
 type ComposerModule = typeof import("./MailComposer");
@@ -99,7 +99,7 @@ const frameModes = ["reply", "reply_all", "forward", "note"] as const satisfies 
 
 /** What the reader asks of the box: Reply, Reply all, Forward, a quote, or a draft that must stand in it. */
 export type MailReplyBoxApi = {
-  open: (mode: MailReplyMode, options?: { message?: MailWorkspaceMessage; quote?: string }) => void;
+  open: (mode: MailReplyMode, options?: { message?: MailWorkspaceMessage; quote?: string; window?: boolean }) => void;
   openDraft: (draftId: string) => void;
 };
 
@@ -230,6 +230,15 @@ export default function MailReplyBox(props: {
     props.messages.at(-1) ??
     null;
 
+  const mountedSourceId = () => {
+    const current = mount();
+    return current?.kind === "draft" ? current.draft.sourceMessageId : current?.seed.sourceMessageId;
+  };
+  const mountedSource = () => props.messages.find((message) => message.id === mountedSourceId());
+  const canReplyAll = (source = mountedSource()) =>
+    source && source.id !== sourceMessage()?.id
+      ? deriveReplyRecipients(source, "reply_all", props.identities).cc.length > 0
+      : props.canReplyAll;
   const verifiedIdentity = (message: MailWorkspaceMessage): string | null => {
     const derived = deriveReplyIdentityId(message, props.identities);
     if (derived) return derived;
@@ -256,7 +265,8 @@ export default function MailReplyBox(props: {
             to: [],
             cc: [],
             bcc: [],
-            subject: intent === "forward" ? forwardSubject(props.subject) : replySubject(props.subject),
+            subject:
+              intent === "forward" ? forwardSubject(message.subject || props.subject) : replySubject(message.subject || props.subject),
             // A fresh forward carries the forwarded text; text typed before the switch stays the only text.
             body: intent === "forward" && !withText ? forwardMessageBody(message, props.dateConfig, locale()) : "",
             conversationId: props.conversationId,
@@ -309,9 +319,10 @@ export default function MailReplyBox(props: {
       setNoSender(false);
     });
     try {
-      const parts = await loadComposerParts(props.mailboxId);
+      // Draft data is independent of the editor bundle and mailbox signature choices.
+      const editor = loadComposerParts(props.mailboxId);
       if (target.kind === "draft") {
-        const loaded = await loadDraft(target.id, target.known);
+        const [parts, loaded] = await Promise.all([editor, loadDraft(target.id, target.known)]);
         if (disposed || generation !== loadGeneration) return false;
         // A window of this tab took the draft meanwhile, such as after a reload: the box offers it back instead.
         if (draftWindowOpen(loaded.draft.id)) {
@@ -340,7 +351,10 @@ export default function MailReplyBox(props: {
         }
         return true;
       }
-      const seed = target.prepared ?? (await prepareSeed(target.intent, target.message, target.withText, target.quoted));
+      const [parts, seed] = await Promise.all([
+        editor,
+        target.prepared ?? prepareSeed(target.intent, target.message, target.withText, target.quoted),
+      ]);
       if (disposed || generation !== loadGeneration) return false;
       // Read before the composer mounts: text typed while an earlier send held the place.
       const buffered = storedText("pending");
@@ -375,7 +389,11 @@ export default function MailReplyBox(props: {
   };
 
   // The browser loads the box after hydration; the server renders its placeholder at the same height.
-  onMount(() => settle());
+  onMount(() => {
+    if (storedNote) writeSummary = props.frame?.summaryWriter?.();
+    if (storedNote || storedText("pending") || meanwhile().length) props.frame?.reveal?.();
+    settle();
+  });
   // A colleague's new reply draft replaces an untouched seed; a scheduled send ends and the box fills again.
   createEffect(
     on(
@@ -466,7 +484,7 @@ export default function MailReplyBox(props: {
       if (current.kind === "seed" && !(await settled())) return;
       // A seed whose first save created the draft is that draft now: it switches on the server like any draft.
       if (current.kind === "seed" && !draftId()) {
-        const message = sourceMessage();
+        const message = mountedSource() ?? sourceMessage();
         if (!message) return;
         // The seed and its text stay until the new mode's seed exists; a failure leaves both as they were.
         const typedNow = controls()?.changed() ? (controls()?.text().trim() ?? "") : "";
@@ -525,12 +543,17 @@ export default function MailReplyBox(props: {
     }
   };
 
+  let writeSummary: ((body: string) => Promise<void>) | undefined;
+  let retrySummary = false;
   const enterNote = () => {
-    if (mode() === "note") return;
-    // The note keeps the box's height, so nothing below or above moves.
+    setWindowIntent(undefined);
+    if (mode() === "note") return noteField?.focus();
+    writeSummary = props.frame?.summaryWriter?.();
+    retrySummary = false;
+    // The classic box reserves its height. In the thread a note only needs room for its own text.
     const composer = frame?.querySelector<HTMLElement>("[data-mail-reply-box='mail']");
     batch(() => {
-      setNoteMinHeight(composer?.offsetHeight ?? null);
+      setNoteMinHeight(props.frame ? null : (composer?.offsetHeight ?? null));
       setMode("note");
       setNoteError(null);
     });
@@ -540,6 +563,7 @@ export default function MailReplyBox(props: {
   };
 
   const chooseMode = (next: MailReplyMode) => {
+    setWindowIntent(undefined);
     if (next === "note") return enterNote();
     const wasNote = mode() === "note";
     setMode(next);
@@ -547,8 +571,8 @@ export default function MailReplyBox(props: {
     void switchMailMode(next);
   };
 
-  /** Saves the note through the comments API only; then the box returns to the reply, its draft unchanged. */
-  const saveNote = async () => {
+  /** Both internal actions leave the reply draft intact and never send a message. */
+  const saveNote = async (asSummary = false) => {
     // A note is only ever saved from note mode; mail modes never create a comment.
     if (mode() !== "note" || noteSaving()) return;
     const body = noteText().trim();
@@ -556,7 +580,11 @@ export default function MailReplyBox(props: {
     setNoteSaving(true);
     setNoteError(null);
     try {
-      await props.createNote(body, t().noteSaveFailed);
+      retrySummary = asSummary;
+      if (asSummary) {
+        if (!writeSummary) throw new Error(t().noteSaveFailed);
+        await writeSummary(body);
+      } else await props.createNote(body, t().noteSaveFailed);
       if (disposed) return;
       storeText("note", "");
       batch(() => {
@@ -564,7 +592,7 @@ export default function MailReplyBox(props: {
         setNoteMinHeight(null);
         setMode(mailMode());
       });
-      announce(t().noteSaved);
+      if (!asSummary) announce(t().noteSaved);
       setPending({ kind: "focus" });
     } catch (error) {
       if (disposed) return;
@@ -586,38 +614,88 @@ export default function MailReplyBox(props: {
 
   const updateNote = (value: string) => {
     setNoteText(value);
+    setNoteError(null);
     storeText("note", value);
   };
 
+  // Notes are local Markdown. They never enter the mail editor, its undo stack or its Yjs document.
+  const formatNote = (command: "bold" | "italic" | "bulletList" | "link") => {
+    const field = noteField;
+    if (!field || noteSaving()) return;
+    const { selectionStart: start, selectionEnd: end } = field;
+    const selected = field.value.slice(start, end);
+    const prefix = command === "bold" ? "**" : command === "italic" ? "*" : command === "link" ? "[" : "- ";
+    const suffix = command === "link" ? "]()" : command === "bulletList" ? "" : prefix;
+    const replacement = prefix + (command === "bulletList" ? selected.replaceAll("\n", "\n- ") : selected) + suffix;
+    if (field.value.length - (end - start) + replacement.length > field.maxLength) return;
+    field.setRangeText(replacement, start, end);
+    updateNote(field.value);
+    field.focus();
+    if (command === "link" && selected) field.setSelectionRange(end + 3, end + 3);
+    else field.setSelectionRange(start + prefix.length, start + replacement.length - suffix.length);
+  };
+
+  // Wait for this intent's seed and editor before handing it to the existing window manager.
+  const [windowIntent, setWindowIntent] = createSignal<MailReplyMailMode>();
+  createEffect(() => {
+    const requested = windowIntent();
+    if (!requested) return;
+    if (loadError() || noSender() || switchError() || mode() === "note" || detachedId() || scheduled())
+      return void setWindowIntent(undefined);
+    const current = controls();
+    if (switching() || !current?.ready()) return;
+    if (mailMode() !== requested) return void setWindowIntent(undefined);
+    setWindowIntent(undefined);
+    untrack(() => current.detach?.());
+  });
   props.register({
     open: (requested, options = {}) => {
       // Without a verified sender, Reply says why and leads an administrator to the setting that fixes it.
       if (requested !== "note" && !props.identities.some((identity) => identity.status === "verified"))
         return props.onExplainSenderUnavailable();
+      if (detachedId())
+        return void bringBack().then(() => {
+          if (!disposed && !detachedId() && requested === "note") enterNote();
+        });
       if (requested === "note") return enterNote();
-      const intent = requested === "reply_all" && !props.canReplyAll ? "reply" : requested;
+      const intent = requested === "reply_all" && !canReplyAll(options.message) ? "reply" : requested;
       // A quote goes into the reply as typed text; a forward brings its own forwarded text.
       const quote = intent !== "forward" ? options.quote : undefined;
-      batch(() => setMode(intent));
+      setWindowIntent(undefined);
       const current = mount();
       const message = options.message;
-      // An untouched seed answers the message the person picked; a draft keeps its own source.
-      if (current?.kind === "seed" && !draftId() && message && message.id !== current.seed.sourceMessageId && !controls()?.changed()) {
-        void load({ kind: "seed", intent, message, withText: Boolean(quote), quoted: Boolean(quote) }, { autofocus: true }).then(
-          (loaded) => {
-            if (loaded && quote) setPending({ kind: "quote", text: quote });
-          },
-        );
+      // Resolve the source before opening the window. An existing draft keeps its recipients.
+      const source = message ?? sourceMessage();
+      const replaceSeed =
+        current?.kind === "seed" && !draftId() && message && message.id !== current.seed.sourceMessageId && !controls()?.changed();
+      if (message && current && !replaceSeed && message.id !== mountedSourceId()) {
+        setMode(mailMode());
+        setSwitchError(t().differentSource);
+        return;
+      }
+      setSwitchError(null);
+      setMode(intent);
+      const changeWhileLoading = !current && !replyDraft() && !scheduled() && !justSent() && (message || intent !== mailMode());
+      if (source && (replaceSeed || changeWhileLoading)) {
+        void load(
+          { kind: "seed", intent, message: source, withText: Boolean(quote), quoted: Boolean(quote) },
+          { autofocus: !options.window },
+        ).then((loaded) => {
+          if (loaded && quote) setPending({ kind: "quote", text: quote });
+        });
+        if (options.window) setWindowIntent(intent);
         return;
       }
       if (intent !== mailMode()) {
-        void switchMailMode(intent).then(() => {
+        void switchMailMode(intent, !options.window).then(() => {
           if (quote) setPending({ kind: "quote", text: quote });
         });
+        if (options.window) setWindowIntent(intent);
         return;
       }
+      if (options.window) setWindowIntent(intent);
       setPending(quote ? { kind: "quote", text: quote } : { kind: "focus" });
-      if (!current) settle({ autofocus: true });
+      if (!current && !loading) settle({ autofocus: true });
     },
     openDraft,
   });
@@ -635,6 +713,7 @@ export default function MailReplyBox(props: {
       if (disposed || (!recalled && draftWindowOpen(id))) return;
       withdrawReturn?.();
       withdrawReturn = undefined;
+      props.frame?.reveal?.();
       openDraft(id, selection);
     } finally {
       bringingBack = false;
@@ -751,7 +830,7 @@ export default function MailReplyBox(props: {
   const modeItems = (): DropdownItem[] => [
     {
       items: (["reply", "reply_all", "forward"] as const)
-        .filter((value) => value !== "reply_all" || props.canReplyAll)
+        .filter((value) => value !== "reply_all" || canReplyAll())
         .map((value) => ({
           label: modeLabel(value),
           icon: `ti ${modeIcon(value)}`,
@@ -794,7 +873,7 @@ export default function MailReplyBox(props: {
   );
 
   // A forward of a message whose links a policy turns off goes without its attachments: one line in the box says so.
-  const attachmentsLeftOut = () => forwardLeavesAttachmentsOut(mailMode(), sourceMessage());
+  const attachmentsLeftOut = () => forwardLeavesAttachmentsOut(mailMode(), mountedSource() ?? sourceMessage());
   const Banner = () => (
     <>
       <Show when={attachmentsLeftOut()}>
@@ -853,6 +932,26 @@ export default function MailReplyBox(props: {
     </>
   );
 
+  const method: MailReplyFrameChoice & { icon: () => string } = {
+    icon: () => modeIcon(mode()).replace(/^ti-/, ""),
+    label: () => t().changeMode({ mode: modeLabel(mode()) }),
+    value: mode,
+    // The same modes as the v1 menu: Reply all only when someone else was addressed, the note with its hint.
+    options: () =>
+      frameModes
+        .filter((value) => value !== "reply_all" || canReplyAll())
+        .map((value) => ({
+          label: modeLabel(value),
+          value,
+          icon: modeIcon(value).replace(/^ti-/, ""),
+          ...(value === "note" ? { meta: t().modeNoteHint } : {}),
+        })),
+    choose: (value) => {
+      const next = frameModes.find((candidate) => candidate === value);
+      if (next) chooseMode(next);
+    },
+    disabled: switching,
+  };
   const host = (current: Mount): MailComposerHost => ({
     fresh: false,
     fullscreen: () => false,
@@ -906,26 +1005,7 @@ export default function MailReplyBox(props: {
       banner: () => <Banner />,
       frame: props.frame && {
         ...props.frame,
-        mode: {
-          icon: () => modeIcon(mode()).replace(/^ti-/, ""),
-          label: () => t().changeMode({ mode: modeLabel(mode()) }),
-          value: mode,
-          // The same modes as the v1 menu: Reply all only when someone else was addressed, the note with its hint.
-          options: () =>
-            frameModes
-              .filter((value) => value !== "reply_all" || props.canReplyAll)
-              .map((value) => ({
-                label: modeLabel(value),
-                value,
-                icon: modeIcon(value).replace(/^ti-/, ""),
-                ...(value === "note" ? { meta: t().modeNoteHint } : {}),
-              })),
-          choose: (value) => {
-            const next = frameModes.find((candidate) => candidate === value);
-            if (next) chooseMode(next);
-          },
-          disabled: switching,
-        },
+        mode: method,
       },
       suspended: () => mode() === "note",
       holdCreate: hold,
@@ -939,6 +1019,7 @@ export default function MailReplyBox(props: {
       detach: (id, options) => {
         if (current.key !== untrack(mount)?.key) return;
         holdForWindow(id);
+        if (!options?.large) props.frame?.fold?.();
         openDraftWindow(
           id,
           options?.large
@@ -957,7 +1038,7 @@ export default function MailReplyBox(props: {
     if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
     event.preventDefault();
     event.stopPropagation();
-    if (!event.repeat) void saveNote();
+    if (!event.repeat) void saveNote(props.frame?.summary?.() ?? false);
   };
 
   return (
@@ -966,6 +1047,7 @@ export default function MailReplyBox(props: {
       class="mail-reply-box-frame"
       data-mail-reply-box-frame
       data-mode={mode()}
+      data-summary={mode() === "note" && props.frame?.summary?.() ? "" : undefined}
       data-presentation={props.frame ? "frame" : undefined}
     >
       <Show when={scheduled() && detachedId() === null}>
@@ -994,13 +1076,24 @@ export default function MailReplyBox(props: {
         </section>
       </Show>
       <Show when={!scheduled() && detachedId() === null}>
+        <Show when={props.frame?.modes && !noSender() && !loadError()}>
+          <div class="mail-reply-modes">
+            {props.frame?.modes?.({
+              method,
+              mailLabel: () => modeLabel(mailMode()),
+              mailIcon: () => modeIcon(mailMode()).replace(/^ti-/, ""),
+              note: () => mode() === "note",
+              write: () => chooseMode(mailMode()),
+              annotate: enterNote,
+            })}
+          </div>
+        </Show>
         <Show
           when={mount()}
           keyed
           fallback={
             <Show when={mode() !== "note"}>
               <Show
-                // A frame keeps its resting composer while the draft loads, so the thread below never moves.
                 when={!props.frame?.pending || loadError() || noSender()}
                 fallback={
                   <div data-mail-reply-box="pending" aria-busy="true">
@@ -1078,10 +1171,12 @@ export default function MailReplyBox(props: {
             onKeyDown={noteKeyDown}
           >
             <header class="mail-reply-box-head mail-reply-box-note-head">
-              <ModeMenu />
-              <span class="mail-reply-box-note-audience">{audience()}</span>
+              <Show when={!props.frame?.modes || noSender() || loadError()}>
+                <ModeMenu />
+              </Show>
+              <span class="mail-reply-box-note-audience">{props.frame?.teamOnly?.() ?? audience()}</span>
               <span class="mail-note-badge mail-reply-box-note-badge">
-                <i class="ti ti-lock" aria-hidden="true" />
+                <i class="ti ti-note" aria-hidden="true" />
                 {t().noteBadge}
               </span>
             </header>
@@ -1092,33 +1187,58 @@ export default function MailReplyBox(props: {
               ref={(element: HTMLInputElement | HTMLTextAreaElement) => {
                 if (element.tagName === "TEXTAREA") noteField = element as HTMLTextAreaElement;
               }}
-              aria-label={t().modeNote}
-              placeholder={t().notePlaceholder}
+              aria-label={props.frame?.summary?.() ? props.frame?.summaryLabel?.() : t().modeNote}
+              placeholder={props.frame?.summary?.() ? props.frame?.summaryPlaceholder?.() : t().notePlaceholder}
               maxLength={50_000}
               value={noteText}
               onValueChange={updateNote}
               disabled={noteSaving()}
             />
-            <div class="mail-reply-box-space" aria-hidden="true" onClick={() => noteField?.focus()} />
+            <Show when={!props.frame}>
+              <div class="mail-reply-box-space" aria-hidden="true" onClick={() => noteField?.focus()} />
+            </Show>
             <Show
               when={noteError()}
               fallback={
                 <footer class="mail-reply-box-foot mail-reply-box-note-foot">
-                  <Button
-                    type="button"
-                    size="sm"
-                    class="mail-reply-box-note-save"
-                    data-mail-note-save
-                    loading={noteSaving()}
-                    disabled={!noteText().trim()}
-                    onClick={() => void saveNote()}
+                  <Show
+                    when={props.frame?.noteActions}
+                    fallback={
+                      <>
+                        <Button
+                          type="button"
+                          size="sm"
+                          class="mail-reply-box-note-save"
+                          data-mail-note-save
+                          loading={noteSaving()}
+                          disabled={!noteText().trim()}
+                          onClick={() => void saveNote()}
+                        >
+                          <i class="ti ti-lock" aria-hidden="true" />
+                          {t().noteSave}
+                        </Button>
+                        <span class="mail-reply-box-status" role="status">
+                          {t().noteDraftKept}
+                        </span>
+                      </>
+                    }
                   >
-                    <i class="ti ti-lock" aria-hidden="true" />
-                    {t().noteSave}
-                  </Button>
-                  <span class="mail-reply-box-status" role="status">
-                    {t().noteDraftKept}
-                  </span>
+                    {(actions) =>
+                      actions()({
+                        disabled: () => !noteText().trim(),
+                        busy: noteSaving,
+                        save: () => void saveNote(),
+                        summarize: () => void saveNote(true),
+                        format: formatNote,
+                        discard: () => {
+                          if (!disposed && !noteSaving()) {
+                            updateNote("");
+                            chooseMode(mailMode());
+                          }
+                        },
+                      })
+                    }
+                  </Show>
                 </footer>
               }
             >
@@ -1128,7 +1248,7 @@ export default function MailReplyBox(props: {
                   <span class="mail-reply-box-failure">
                     <strong>{t().noteNotSavedLead}</strong> {reason()}
                   </span>
-                  <Button type="button" size="sm" data-mail-note-retry loading={noteSaving()} onClick={() => void saveNote()}>
+                  <Button type="button" size="sm" data-mail-note-retry loading={noteSaving()} onClick={() => void saveNote(retrySummary)}>
                     {t().noteRetry}
                   </Button>
                 </footer>

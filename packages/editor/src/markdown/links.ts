@@ -43,7 +43,8 @@ class LinkWidget extends WidgetType {
       const el = document.createElement("span");
       el.className = "k2b-reference";
       el.dataset.reference = type;
-      el.title = attachmentId ? label : url;
+      if (parseNoteLink(url)) el.dataset.noteHref = this.linkData.resolvedUrl;
+      else el.title = attachmentId ? label : url;
       el.setAttribute("aria-label", `${markdownReferenceTypeLabel(type)}: ${label}`);
 
       const icon = document.createElement("i");
@@ -102,7 +103,7 @@ class LinkWidget extends WidgetType {
 }
 
 const parseLinkSyntax = (text: string, options: MarkdownUrlOptions): LinkData | null => {
-  const match = text.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
+  const match = text.match(/^\[((?:\\.|[^\]\\])+)\]\(([^)]+)\)$/);
   if (!match || !match[1] || !match[2]) return null;
   const url = match[2];
   const attachmentId = extractAttachmentId(url);
@@ -116,7 +117,7 @@ const parseLinkSyntax = (text: string, options: MarkdownUrlOptions): LinkData | 
     : note
       ? { kind: note.anchor ? "heading" : "note" }
       : markdownLinkReference(resolvedUrl);
-  return { label: match[1], url, resolvedUrl, reference, attachmentId, options };
+  return { label: match[1].replace(/\\([\\[\]])/g, "$1"), url, resolvedUrl, reference, attachmentId, options };
 };
 
 const findLinks = (state: EditorState, options: MarkdownUrlOptions): CursorZoneState => {

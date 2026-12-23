@@ -109,7 +109,7 @@ for (const locale of ["en", "de"]) {
         expect(html).toContain(title);
         expect(html).toContain(hint);
         if (scope === "noBooks") {
-          expect(html).toContain(locale === "de" ? "Neues Kontaktbuch" : "New book");
+          expect(html).toContain(locale === "de" ? "Neues Adressbuch" : "New book");
           expect(html).toContain("ti-cube-plus");
           expect(html).toContain("<button");
         } else {
@@ -123,6 +123,7 @@ for (const locale of ["en", "de"]) {
       const html = renderEmpty(locale, "all", "/app/contacts?tag_id=vip");
       expect(html).toContain(t.noMatchingContacts);
       expect(html).toContain(t.noMatchingFiltersHint);
+      expect(html).toContain('data-name="filter"');
       expect(html).not.toContain(t.emptyAllTitle);
       expect(html).not.toContain("No contacts yet");
     });

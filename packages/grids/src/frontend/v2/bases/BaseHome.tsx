@@ -1,13 +1,14 @@
 import { openPanel } from "@k2b/cloud/browser/panel";
+import { replaceUrl, swapPage } from "@k2b/ssr/nav";
 import { mutation } from "@k2b/stdlib/solid";
-import { Canvas, Dialog, type MenuEntry, Pane, useLocale, useToast } from "@k2b/ui/v2";
+import { Dialog, type MenuEntry, useLocale, useToast } from "@k2b/ui/v2";
 import { createSignal } from "solid-js";
 import GridsV2Frame, { OVERVIEW } from "../_frame/GridsV2Frame";
 import type { BaseCode } from "../model";
 import { GRIDS_BASE, v2Paths } from "../paths";
 import type { ImportAsked } from "../transfer/ImportFlow";
 import { type BaseLink, type BaseView, basesApi } from "./api";
-import BaseHomeDrawing from "./BaseHome.port";
+import BaseHomePane from "./BaseHomePane";
 import type { NewBaseAsked } from "./CreateBaseDialog";
 import CreateTableDialog from "./CreateTableDialog";
 import { frameBase } from "./frame-base";
@@ -37,8 +38,8 @@ export type BaseHomeProps = {
 };
 
 /**
- * A base's home in Grids v2: the base's frame with the home's drawing in its Canvas (`BaseHome.port.tsx`), kept
- * current while the base changes. "Neu" makes a table, or asks the assistant for a page or an automation.
+ * The base frame keeps its overview current while the base changes.
+ * "Neu" makes a table, or asks the assistant for a page or an automation.
  */
 export default function BaseHome(props: BaseHomeProps) {
   const [base, setBase] = createSignal(props.base);
@@ -52,7 +53,7 @@ export default function BaseHome(props: BaseHomeProps) {
     const url = new URL(location.href);
     if (open || url.searchParams.get("new") !== "table") return;
     url.searchParams.delete("new");
-    history.replaceState(history.state, "", `${url.pathname}${url.search}${url.hash}`);
+    replaceUrl(`${url.pathname}${url.search}${url.hash}`);
   };
 
   const ask = () => {
@@ -91,7 +92,7 @@ export default function BaseHome(props: BaseHomeProps) {
       await basesApi.remove(base().id, { failed: t().deleteFailed, needsManage: t().needsManage });
     },
     onSuccess: () => {
-      location.assign(GRIDS_BASE);
+      void swapPage(GRIDS_BASE);
     },
     onError: (failure) => toast(failure.message, { status: "bad" }),
   });
@@ -141,20 +142,16 @@ export default function BaseHome(props: BaseHomeProps) {
       // on the phone "Neu" floats with the same entries as in the head
       primary={creates() ? { label: t().newAction, icon: "plus", items: create() } : undefined}
     >
-      <Pane label={base().name} scrollKey={`grids-v2-home-${base().id}`}>
-        <Canvas label={base().name} height="fill">
-          <BaseHomeDrawing
-            base={base()}
-            members={props.members}
-            now={props.now}
-            timeZone={props.timeZone}
-            create={creates() ? create() : undefined}
-            menu={baseMenu()}
-            removing={remove.loading()}
-            onFirstTable={() => setCreating(true)}
-          />
-        </Canvas>
-      </Pane>
+      <BaseHomePane
+        base={base()}
+        members={props.members}
+        now={props.now}
+        timeZone={props.timeZone}
+        create={creates() ? create() : undefined}
+        menu={baseMenu()}
+        removing={remove.loading()}
+        onFirstTable={() => setCreating(true)}
+      />
       <CreateTableDialog base={base()} open={creating()} onOpenChange={keepCreating} />
     </GridsV2Frame>
   );

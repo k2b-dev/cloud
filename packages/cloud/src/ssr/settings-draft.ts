@@ -1,5 +1,22 @@
+import { protectUnsavedInput } from "@k2b/ssr/nav";
+import { i18n } from "@k2b/stdlib";
 import type { SaveStatusState } from "@k2b/ui";
+import { confirm } from "@k2b/ui/v2";
 import { createEffect, createMemo, createSignal, onCleanup } from "solid-js";
+
+const messages = i18n.define({
+  baseLocale: "en",
+  messages: {
+    en: { leaveQuestion: "Leave without saving?", lost: "Unsaved changes will be lost.", leave: "Leave" },
+    de: {
+      leaveQuestion: "Seite ohne Speichern verlassen?",
+      lost: "Nicht gespeicherte Änderungen gehen verloren.",
+      leave: "Verlassen",
+    },
+  },
+});
+
+export const checkSettingsDraftMessages = () => messages.check();
 
 /**
  * A settings form saves with the button in its level head, outside the form island. Both islands read this store: the
@@ -121,15 +138,14 @@ export const createSettingsDraft = <T>(options: Options<T>) => {
     setDraft(() => merged as T);
   };
 
-  // Leaving the page with unsaved changes asks first, as the settings pages did before.
-  if (typeof window !== "undefined") {
-    const guard = (event: BeforeUnloadEvent) => {
-      if (state() === "saved") return;
-      event.preventDefault();
-    };
-    window.addEventListener("beforeunload", guard);
-    onCleanup(() => window.removeEventListener("beforeunload", guard));
-  }
+  // Leaving with unsaved changes asks first, also when the next page replaces this one in place.
+  protectUnsavedInput({
+    dirty,
+    confirm: () => {
+      const { t } = messages.resolve([options.locale()]);
+      return confirm({ title: t.leaveQuestion, description: t.lost, confirm: t.leave });
+    },
+  });
 
   createEffect(() =>
     setControls({

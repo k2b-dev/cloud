@@ -1,5 +1,5 @@
 import { refreshCurrentPath } from "@k2b/ssr/nav";
-import { Button, Dropdown, type DropdownItem, Placeholder, prompts, Skeleton, toast, ViewTabs } from "@k2b/ui";
+import { Button, Dropdown, type DropdownItem, Illustration, Placeholder, prompts, Skeleton, toast, ViewTabs } from "@k2b/ui";
 import { batch, createSignal, type JSX, Match, onCleanup, onMount, Show, Switch } from "solid-js";
 import { z } from "zod";
 import { openPanel } from "../../browser/panel";
@@ -111,6 +111,10 @@ export default function CodePage(props: CodePageProps) {
 function CodePageView(props: CodePageProps) {
   const text = usePageText(() => props.data);
   const t = text.t;
+  const createAction = () => {
+    const editor = props.data.canManageOwner && props.data.editor;
+    if (editor) return { label: t().createWith({ name: editor.label }), onClick: () => openPanel(editor.provider) };
+  };
   return (
     <div class="cloud-code" data-tab={props.data.tab}>
       <Switch>
@@ -126,28 +130,19 @@ function CodePageView(props: CodePageProps) {
           <Placeholder
             state="no-access"
             variant="panel"
-            icon="ti ti-lock"
             title={t().noAccessTitle}
             description={personal(props.data) ? t().personalNoAccessDescription : t().noAccessDescription({ name: props.data.owner.title })}
+            illustration={<Illustration name="lock" />}
           />
         </Match>
         <Match when={props.data.state.kind === "none"}>
           <PlainHead data={props.data} text={text} />
           <Placeholder
             variant="panel"
-            icon="ti ti-code"
             title={t().emptyCodeTitle({ name: props.data.owner.title })}
             description={t().emptyCodeText({ editor: props.data.canManageOwner ? (props.data.editor?.label ?? null) : null })}
-            action={
-              <Show when={props.data.canManageOwner && props.data.editor}>
-                {(editor) => (
-                  <Button type="button" variant="primary" onClick={() => openPanel(editor().provider)}>
-                    <i class={editor().icon} aria-hidden="true" />
-                    {t().createWith({ name: editor().label })}
-                  </Button>
-                )}
-              </Show>
-            }
+            illustration={<Illustration name="welcome" />}
+            inlineAction={createAction()}
           />
         </Match>
         <Match when={props.data.state.kind === "ready" && (props.data.state as CodePageReady)}>

@@ -35,7 +35,10 @@ suite("decision catalog and durable accounting", () => {
         expect(new URL(request.url).pathname).toBe("/v1/systemone");
         expect(request.headers.get("authorization")).toBe("Bearer fixture-key");
         expect(await request.json()).toMatchObject({ model: "clef", questions: { urgent: { type: "noul" } } });
-        return Response.json({ answers: { urgent: { type: "noul", noul: 0.75 } }, usage: { input_tokens: 40, output_tokens: 2 } });
+        return Response.json({
+          answers: { urgent: { type: "noul", noul: 0.75 } },
+          usage: { input_tokens: 40, output_tokens: 2, cost: { amount: 0.003, currency: "USD" } },
+        });
       },
     });
     try {
@@ -84,11 +87,23 @@ suite("decision catalog and durable accounting", () => {
       });
       expect(result.answers.urgent).toMatchObject({ probability: 0.75, value: true });
       const [call] = await sql<
-        { status: string; input: number; output: number; cost: string; reserved: string }[]
-      >`SELECT status,input::int,output::int,cost::text,reserved::text FROM ai.inference_calls WHERE task=${id}`;
+        {
+          status: string;
+          input: number;
+          output: number;
+          cost: string;
+          id: string;
+          request_id: string;
+          reported_cost: string;
+          reported_currency: string;
+        }[]
+      >`SELECT status,input::int,output::int,cost::text,id,request_id,reported_cost::text,reported_currency FROM ai.inference_calls WHERE task=${id}`;
       expect(call).toMatchObject({ status: "ok", input: 40, output: 2 });
       expect(Number(call!.cost)).toBeCloseTo(0.000044, 9);
-      expect(Number(call!.reserved)).toBe(0);
+      expect(call!.request_id).toBeTruthy();
+      expect(call!.request_id).not.toEqual(call!.id);
+      expect(Number(call!.reported_cost)).toBe(0.003);
+      expect(call!.reported_currency).toBe("USD");
       const [run] = await sql<
         { mode: string; status: string; input_tokens: number }[]
       >`SELECT mode,status,input_tokens FROM ai.structured_runs WHERE task=${id}`;

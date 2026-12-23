@@ -10,6 +10,7 @@ import type { MailRequestContext } from "../service/auth";
 import { writeConversationAssignees } from "../service/collaboration";
 import { MAIL_CONVERSATION_PREVIEW_EXCERPT_MAX_LENGTH, MAIL_CONVERSATION_PREVIEW_NAME_MAX_LENGTH } from "../service/conversation-preview";
 import { createMailbox } from "../service/mailboxes";
+import { seedSummary } from "../service/summary-fixture";
 import app from ".";
 
 // The production API stack includes the Valkey-backed rate limit, so these requests need all three services.
@@ -123,10 +124,11 @@ suite("Mail conversation quick look", () => {
 
   const insertConversation = async (params: { summary?: string | null; assigneeUserIds?: string[] } = {}) => {
     const [conversation] = await sql<{ id: string; short_id: string }[]>`
-      INSERT INTO mail.conversations (short_id, mailbox_id, subject, participant_summary, latest_message_at, summary)
-      VALUES (${newShortId()}, ${mailboxId}::uuid, 'Offer', 'Mara Beispiel', now(), ${params.summary ?? null})
+      INSERT INTO mail.conversations (short_id, mailbox_id, subject, participant_summary, latest_message_at)
+      VALUES (${newShortId()}, ${mailboxId}::uuid, 'Offer', 'Mara Beispiel', now())
       RETURNING id, short_id
     `;
+    if (params.summary) await seedSummary(sql, mailboxId, conversation!.id, params.summary);
     await sql.begin((tx) =>
       writeConversationAssignees(tx, { mailboxId, conversationId: conversation!.id, userIds: params.assigneeUserIds ?? [] }),
     );

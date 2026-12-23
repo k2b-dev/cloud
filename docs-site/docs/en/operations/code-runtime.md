@@ -17,7 +17,17 @@ eight-second deadline including queueing, capped further by
 per-run capability call limits apply. Admission refuses excess work with 503;
 there is no unbounded HTTP queue and no automatic request replay after failure.
 
-The HTTP contract limits bodies to 8 KiB, public bodies to 4 KiB and responses
+Private scripted POST routes also accept a single binary upload. Deploy
+Core, the Code checker and runners together before activating versions that use
+[page uploads](/en/docs/platform/code-files-and-pages#send-a-file-to-a-processing-service).
+Core transfers the body through the existing run file channel and buffers up to
+8 MiB per active upload, also bounded by `core.code.file_bytes`. The usual
+interactive deadline, admission, network approvals and call budgets apply.
+No new storage or migration is required. Before rolling back, switch affected
+pages to a version without uploads and drain active requests. Deleting a Code
+does not remove data already sent to a processor.
+
+The HTTP contract limits text bodies to 8 KiB, public bodies to 4 KiB and responses
 to 128 KiB. Public routes share 20 requests per minute per client network and
 per Code across Core replicas, enforced through Valkey. A 429 response carries
 `Retry-After`. Unsupported body content types return 415; oversized bodies
@@ -66,7 +76,12 @@ document whose only policy is `frame-src 'none'`, so the frame cannot navigate
 anywhere, and a blocked navigation sends no request. The Cloud page's own
 frames, such as the side panel, stay outside that wrapper. A reverse proxy that adds its own `Content-Security-Policy` to Cloud
 pages also applies it inside the frame; keep `script-src 'unsafe-inline'`
-possible there, or Code pages lose their scripts. Page HTML and visitor
+possible there, or Code pages lose their scripts. Core builds the native
+HTML stylesheet and optional Web Components with its page kit. Serve the
+content-hashed CSS and JavaScript files under `/public/code-kit/` with their
+original MIME types and public CORS headers. A page using the components
+also needs the specific script URL in its frame policy. Keep the manifest
+and assets from the same Core build together. Page HTML and visitor
 identities are transient; the retained run records the outcome and timings.
 
 ## Mail capability compatibility
@@ -129,14 +144,12 @@ review the new Code, then enable its schedule. See
 
 The replacement starts a normal turn in the owner's chat. Required approvals
 wait there and the Code run ends promptly; this differs from routines that
-refuse approval-needed tools. Each provider call uses the owner's normal
-interactive AI budget and settles to actual usage. The existing Assistant USD
-budget rules, when enabled, supply the bound and reset window; no new count
-setting is added. Disabled Assistant budgets retain normal unlimited owner usage.
-The existing Code and Code-owner daily USD limits also count these actual
-costs. A turn never allocates the full Code attempt allowance, so several cheap
-turns can run without consuming the full allowance for `core.ai.generate` and
-`core.ai.decide`. The normal loop and step limits still bound each turn. See the
+refuse tools that require approval. Each provider call uses the owner's
+normal Assistant allowance and the daily limits for the Code and its owner.
+All amounts use the installation's accounting unit. A request can start with
+any positive balance. Calls in progress can exceed it. The next request
+checks the new total. The attempt limit for `core.ai.generate` and
+`core.ai.decide` is separate. Loop and step limits still apply. See the
 [capability contract](/en/docs/platform/capabilities#write-to-a-gustav-chat)
 for states, budget codes and a cost example. Bounded text tasks can keep
 `core.ai.generate` instead of starting a tool-using turn.

@@ -17,9 +17,11 @@ import NotificationScreen from "../notifications/NotificationScreen";
 import NotificationsScreen from "../notifications/NotificationsScreen";
 import { batchesQuery, parseListAddress, recipientsQuery } from "../notifications/query";
 import { BATCH_ID, batch, recipient } from "../notifications/render-fixture";
+import { batchRow, recipientRow } from "../notifications/rows";
 import { parseRemindersAddress, remindersQuery } from "../reminders/query";
 import RemindersScreen from "../reminders/RemindersScreen";
 import { activityKindOf, BATCH_PATH } from "./kind";
+import { deletedRow, reminderRow } from "./lifecycle-rows";
 import { DELETED, REMINDERS } from "./render-fixture";
 
 const locale = "de";
@@ -69,31 +71,19 @@ const batchRows = (worst: boolean, length = 18) =>
   (worst
     ? Array.from({ length }, (_, index) => batch(index, { subject: `${LONG} ${index + 1}`, lastError: index % 2 ? UNBROKEN : null }))
     : Array.from({ length: 12 }, (_, index) => batch(index))
-  ).map((entry) => ({
-    id: entry.id,
-    subject: entry.subject,
-    note: entry.lastError ?? t.emailBatch,
-    status: entry.status,
-    recipients: t.deliverableRatio({ deliverable: number(entry.deliverableCount), total: number(entry.targetCount) }),
-    sent: number(entry.sentCount),
-    sentCount: entry.sentCount,
-    deliverableCount: entry.deliverableCount,
-    deliverable: number(entry.deliverableCount),
-    errors: number(entry.errorCount),
-    hasErrors: entry.errorCount > 0,
-    created: when(entry.createdAt),
-  }));
+  ).map((entry) => batchRow(entry, { locale, timeZone, t }));
 
 export const NotificationsFixture = (props: { worst?: boolean; huge?: boolean }) => {
   const params = new URLSearchParams(location.search);
   const address = parseListAddress(batchesQuery(locale), params);
   const status = address.state.filters.status;
-  const rows = batchRows(Boolean(props.worst || props.huge), props.huge ? 50 : 18).filter((row) => !status || row.status === status);
+  const sample = batchRows(Boolean(props.worst || props.huge), props.huge ? 50 : 18);
+  const rows = props.huge && status ? sample.map((row) => ({ ...row, status })) : sample.filter((row) => !status || row.status === status);
   return (
     <NotificationsScreen
       state={address.state}
-      page={1}
-      pages={props.huge ? 40 : 1}
+      page={address.page}
+      timeZone={timeZone}
       total={props.huge ? 2_000 : rows.length}
       rows={rows}
       creating={params.get("new") === "1"}
@@ -110,7 +100,7 @@ export const NotificationFixture = (props: { status?: "draft" | "running" | "com
   const source =
     props.worst || props.huge
       ? Array.from({ length: props.huge ? 100 : 30 }, (_, index) =>
-          recipient(index, index % 4 === 0 ? "error" : "sent", index % 4 === 0 ? "failed" : "sent", {
+          recipient(index, filter ?? (index % 4 === 0 ? "error" : "sent"), filter === "error" || index % 4 === 0 ? "failed" : "sent", {
             displayName: `${LONG} ${index}`,
             recipient: UNBROKEN,
             error: `${UNBROKEN} ${LONG}`,
@@ -154,79 +144,58 @@ export const NotificationFixture = (props: { status?: "draft" | "running" | "com
         rules: [],
       }}
       state={address.state}
-      page={1}
-      pages={props.huge ? 50 : props.worst ? 4 : 1}
+      page={address.page}
+      timeZone={timeZone}
       total={props.huge ? 5_000 : recipients.length}
-      recipients={
-        status === "draft"
-          ? []
-          : recipients.map((entry) => ({
-              userId: entry.userId,
-              name: entry.displayName,
-              uid: entry.uid,
-              email: entry.recipient ?? "–",
-              source: `${entry.provider === "ipa" ? "FreeIPA" : t.local} · ${t.user}`,
-              status: entry.status,
-              mail:
-                entry.outgoingMailStatus && entry.outgoingMailStatus !== "sent"
-                  ? {
-                      label: t.outgoingMailStatus({ status: entry.outgoingMailStatus === "bounced" ? t.bounced : t.queued }),
-                      bad: entry.outgoingMailStatus !== "queued",
-                    }
-                  : null,
-              attempts: entry.attemptCount,
-              sent: entry.sentAt ? when(entry.sentAt) : "–",
-              error: entry.error,
-            }))
-      }
+      recipients={status === "draft" ? [] : recipients.map((entry) => recipientRow(entry, { locale, timeZone, t }))}
       blocked={null}
       pendingRequests={2}
     />
   );
 };
 
-export const RemindersFixture = () => {
+export const RemindersFixture = (props: { huge?: boolean }) => {
   const address = parseRemindersAddress(remindersQuery(locale), new URLSearchParams(location.search));
   const status = address.state.filters.status;
-  const rows = REMINDERS.filter((entry) => !status || entry.status === status).map((entry) => ({
-    id: entry.id,
-    name: entry.displayName || entry.uid || null,
-    status: entry.status,
-    target: when(entry.targetExpiryAt),
-    days: entry.thresholdDays,
-    attempts: entry.attemptCount,
-    lastAttempt: entry.lastAttemptAt ? when(entry.lastAttemptAt) : null,
-    error: entry.lastError || null,
-  }));
-  return <RemindersScreen state={address.state} page={1} pages={1} total={rows.length} rows={rows} ignored={null} pendingRequests={2} />;
+  const sample = props.huge
+    ? Array.from({ length: 100 }, (_, index) => ({ ...REMINDERS[2]!, id: `test-reminder-${index}`, displayName: `Team ${index}` }))
+    : REMINDERS;
+  const rows = sample.filter((entry) => !status || entry.status === status).map((entry) => reminderRow(entry, { locale, timeZone }));
+  return (
+    <RemindersScreen
+      state={address.state}
+      page={address.page}
+      timeZone={timeZone}
+      total={props.huge ? 101 : rows.length}
+      rows={rows}
+      ignored={null}
+      pendingRequests={2}
+    />
+  );
 };
 
-export const DeletedFixture = () => {
+export const DeletedFixture = (props: { huge?: boolean }) => {
   const address = parseDeletedAddress(deletedQuery(locale), new URLSearchParams(location.search));
-  const rows = DELETED.map((entry) => ({
-    id: entry.id,
-    name: entry.displayName,
-    uid: entry.uid,
-    mail: entry.mail,
-    provider: entry.previousProvider,
-    profile: entry.previousProfile,
-    reason: entry.reason,
-    deleted: when(entry.deletedAt),
-  }));
+  const sample = props.huge
+    ? address.page === 1
+      ? Array.from({ length: 100 }, (_, index) => ({ ...DELETED[1]!, id: `test-deletion-${index}`, displayName: `Team ${index}` }))
+      : [{ ...DELETED[1]!, displayName: "Team Nord" }]
+    : DELETED;
+  const rows = sample.map((entry) => deletedRow(entry, address.page, { locale, timeZone }));
   const index = rows.findIndex((row) => row.id === address.entry);
   const open =
     index >= 0
       ? {
           ...rows[index]!,
-          meta: Object.entries(DELETED[index]!.meta).map(([key, value]) => ({ key, value: value === null ? "–" : String(value) })),
+          meta: Object.entries(sample[index]!.meta).map(([key, value]) => ({ key, value: value === null ? "–" : String(value) })),
         }
       : null;
   return (
     <DeletedAccountsScreen
       state={address.state}
-      page={1}
-      pages={1}
-      total={rows.length}
+      page={address.page}
+      timeZone={timeZone}
+      total={props.huge ? 101 : rows.length}
       rows={rows}
       entry={address.entry}
       open={open}
@@ -246,8 +215,8 @@ export const ActivityFixture = (props: { worst?: boolean; huge?: boolean; status
   ) : kind === "notifications" ? (
     <NotificationsFixture worst={props.worst} huge={props.huge} />
   ) : kind === "reminders" ? (
-    <RemindersFixture />
+    <RemindersFixture huge={props.huge} />
   ) : (
-    <DeletedFixture />
+    <DeletedFixture huge={props.huge} />
   );
 };

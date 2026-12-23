@@ -3,20 +3,13 @@ import { Hono } from "hono";
 import { mailAutomationExportPageSchema, mailAutomationExportQuerySchema } from "../automation-export-contracts";
 import { exportMailAutomation } from "../service/automation-export";
 import { historyOperation } from "./history-openapi";
-import {
-  internalMailboxId,
-  type MailApiContext,
-  mailboxParamSchema,
-  requestContext,
-  resolveMailboxParam,
-} from "./public-resource-boundary";
+import { internalMailboxId, type MailApiContext, mailboxParamSchema, requestContext } from "./public-resource-boundary";
 
 // The service already returns public IDs. Do not rewrite IDs inside source, bindings or guided definitions.
 export default new Hono<MailApiContext>()
   .get(
     "/mailboxes/:mailboxId/automation-export",
     auth.requireOAuthScope("read", "admin"),
-    resolveMailboxParam,
     historyOperation("Export Mail automation definitions", mailAutomationExportPageSchema, "Versioned definition export", [404]),
     v("param", mailboxParamSchema),
     v("query", mailAutomationExportQuerySchema),

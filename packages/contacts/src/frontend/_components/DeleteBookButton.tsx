@@ -1,11 +1,12 @@
 import { mutation as mutations } from "@k2b/stdlib/solid";
-import { Button, prompts, toast, useLocale } from "@k2b/ui";
+import { Button, toast, useLocale } from "@k2b/ui";
 import { createEffect, createSignal, onCleanup } from "solid-js";
 import { apiClient } from "@/api/client";
 import { readErrorMessage } from "./api";
 import { bookMessages } from "./book-messages";
 
 type Props = {
+  settings: import("@k2b/ui/v2").Settings;
   bookId: string;
   bookName: string;
   onDeleted: () => void;
@@ -35,7 +36,7 @@ export default function DeleteBookButton(props: Props) {
       props.onDeleted();
     },
     onError: (error) => {
-      prompts.error(error.message);
+      toast.error(error.message, { title: t().deleteBook });
     },
   });
 
@@ -55,16 +56,15 @@ export default function DeleteBookButton(props: Props) {
     const bookName = props.bookName;
     setConfirming(true);
     try {
-      const confirmed = await prompts.confirm(t().deleteBookConfirm({ name: bookName }), {
+      const confirmed = await props.settings.ask({
         title: t().deleteBook,
-        icon: "ti ti-trash",
-        variant: "danger",
-        confirmText: t().delete,
-        cancelText: t().cancel,
+        body: t().deleteBookConfirm({ name: bookName }),
+        confirm: t().delete,
+        cancel: t().cancel,
       });
       if (confirmed && !disposed) void mutation.mutate({ bookId });
     } catch (error) {
-      if (!disposed) void prompts.error(error instanceof Error ? error.message : t().confirmDeleteFailed);
+      if (!disposed) void toast.error(error instanceof Error ? error.message : t().confirmDeleteFailed, { title: t().deleteBook });
     } finally {
       if (!disposed) setConfirming(false);
     }

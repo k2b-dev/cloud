@@ -1,7 +1,7 @@
 import type { AiOpenQuestion } from "@k2b/cloud/ai";
 import Approvals from "@k2b/cloud/approvals/list";
 import { useLocale } from "@k2b/ui";
-import { type Action, Band, Button, Canvas, Done, Failed, List, Loading, Pane, Row, Section, useToast } from "@k2b/ui/v2";
+import { type Action, Band, Button, Canvas, Done, Failed, Illustration, List, Loading, Pane, Row, Section, useToast } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, type JSX, Show } from "solid-js";
 import type { WaitingAutomation } from "../../waiting-automations";
 import { type AssistantApprovalsViewProps, createWaitingPage } from "../AssistantApprovalsView";
@@ -99,7 +99,16 @@ export default function AssistantWaitingV2(
   return (
     <Pane label={t().waitingForYou} detail={props.detail} back={props.back} wideBack={Boolean(props.back)}>
       <Show when={!page.loading()} fallback={<Loading rows={3} lines={2} />}>
-        <Show when={page.approvals()} fallback={<Failed text={`${t().waitingFailed} ${t().waitingFailedHint}`} onRetry={page.retry} />}>
+        <Show
+          when={page.approvals()}
+          fallback={
+            <Failed
+              illustration={<Illustration name="error" />}
+              text={`${t().waitingFailed} ${t().waitingFailedHint}`}
+              onRetry={page.retry}
+            />
+          }
+        >
           {(approvals) => (
             <Show when={!page.empty()} fallback={<Done />}>
               <Show when={approvals().count > 0}>
@@ -121,7 +130,10 @@ export default function AssistantWaitingV2(
               <Questions icon="power" title={t().waitingVersions} questions={page.versions()} />
               <Show when={page.automationsShow()}>
                 <Section icon="stack-2" title={a().heading} count={page.shownAutomations()?.length}>
-                  <Show when={page.shownAutomations()} fallback={<Failed text={a().failed} onRetry={page.loadAutomations} />}>
+                  <Show
+                    when={page.shownAutomations()}
+                    fallback={<Failed illustration={<Illustration name="error" />} text={a().failed} onRetry={page.loadAutomations} />}
+                  >
                     {(entries) => (
                       <Entries
                         label={a().heading}

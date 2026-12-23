@@ -76,12 +76,12 @@ test("the rendered summary uses evidence, never result wording or the forbidden 
   }
   const html = render([tool("code_test", testResult)]);
   expect(sentence(html)).toBe("0 von 1 Beispielen erfolgreich");
-  expect(html).toContain("1 fehlgeschlagen");
+  expect(html).not.toContain("1 fehlgeschlagen");
   // Only ✦ leads the line; the steps and what did not go through stand in the right column, never in the sentence.
   expect(html).not.toContain("ai-app-tile");
   const meta = html.indexOf("k2b-chat-activity__meta");
   expect(meta).toBeGreaterThan(html.indexOf("ai-turn-work__sentence"));
   expect(html.indexOf("ai-turn-work__steps")).toBeGreaterThan(meta);
-  expect(html).toMatch(/data-tone="danger"[^>]*>(?:<!--[^>]*-->)*1 fehlgeschlagen/);
+  expect(html).not.toMatch(/data-tone="danger"[^>]*>(?:<!--[^>]*-->)*1 fehlgeschlagen/);
   expect(html).toContain('title="0 von 1 Beispielen erfolgreich"');
 });

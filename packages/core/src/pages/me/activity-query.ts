@@ -56,34 +56,23 @@ const common = (t: AccountMessages) =>
     // The services answer newest first; there is no other order.
     sort: { fixed: { field: "time", direction: "desc", label: t.newestFirst } },
     // `page` pages the entries, `app` narrows the open approvals to one app (a link from that app).
-    pageParams: ["page", "app"],
+    pageParams: ["page", "app", "entry", "find", "list"],
   }) as const;
 
 /** Every field of every kind: the server reads the whole address with it. */
 export const activityQuery = (t: AccountMessages) => defineListQuery({ ...common(t), fields: activityFields(t) });
 
-/**
- * The fields a kind offers: the state only for the deliveries, the range only for the sign-in activity, nothing
- * beside the kind for the open approvals. The filter bar shows this one, so it never offers a filter that does nothing.
- */
+/** Navigation switches between the three sources. Only the chosen source owns the filter bar. */
 export const activityQueryFor = (t: AccountMessages, kind: ActivityKind): ListQuery => {
-  const { kind: kindField, status, activityDays } = activityFields(t);
+  const { status, activityDays } = activityFields(t);
+  const base = { ...common(t), pageParams: [...common(t).pageParams, "kind"] };
   return kind === "deliveries"
-    ? defineListQuery({ ...common(t), fields: { kind: kindField, status } })
-    : kind === "sign-ins"
-      ? defineListQuery({ ...common(t), fields: { kind: kindField, activityDays } })
-      : defineListQuery({ ...common(t), fields: { kind: kindField } });
+    ? defineListQuery({ ...base, fields: { status } })
+    : defineListQuery({ ...base, fields: kind === "sign-ins" ? { activityDays } : {} });
 };
 
-/** The state of a kind's own fields, read from the address, as the filter bar of that kind takes it. */
 export const activityStateFor = (t: AccountMessages, kind: ActivityKind, params: URLSearchParams): ListQueryState =>
   activityQueryFor(t, kind).parse(params).state;
-
-/** The kind a state of any kind's query names. */
-export const kindOfState = (state: ListQueryState): ActivityKind => {
-  const value = state.filters.kind;
-  return value === "deliveries" || value === "sign-ins" ? value : "open";
-};
 
 export type ActivityState = ListQueryStateOf<ReturnType<typeof activityQuery>>;
 
@@ -102,9 +91,11 @@ export const activityHref = (kind: ActivityKind, params: URLSearchParams) => {
   return next.size > 0 ? `${ACCOUNT_ACTIVITY_PATH}?${next}` : ACCOUNT_ACTIVITY_PATH;
 };
 
-/** One page of a kind's entries with the filter of `state`; filters of another kind are left out. */
-export const activityPageHref = (t: AccountMessages, state: ListQueryState, page: number) => {
-  const params = activityQueryFor(t, kindOfState(state)).serialize(state);
+/** Retain only the selected source's filters, never a selection from another page. */
+export const activityParams = (t: AccountMessages, kind: ActivityKind, state: ListQueryState, page: number, app?: string) => {
+  const params = activityQueryFor(t, kind).serialize(state);
+  if (kind !== "open") params.set("kind", kind);
+  if (kind === "open" && app) params.set("app", app);
   if (page > 1) params.set("page", String(page));
-  return params.size > 0 ? `${ACCOUNT_ACTIVITY_PATH}?${params}` : ACCOUNT_ACTIVITY_PATH;
+  return params;
 };

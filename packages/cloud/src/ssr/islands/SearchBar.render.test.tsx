@@ -64,6 +64,8 @@ describe("SearchBar native HTML contract", () => {
     expect(result.clear).toBe("/admin/oauth");
     expect(result.label).toBe("Search clients");
     expect(result.html).not.toContain("<solid-island");
+    expect(result.html).toMatch(/<form\b[^>]*data-nav-replace\b/);
+    expect(result.html).toMatch(/<a\b[^>]*data-nav-replace\b/);
   });
 
   test("retains repeated filters and replaces only its own search and page", async () => {

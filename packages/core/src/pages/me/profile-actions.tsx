@@ -1,13 +1,11 @@
-import { openProfilePictureDialog } from "@k2b/cloud/account/ui";
 import { apiClient } from "@k2b/cloud/clients/core";
 import type { UserProvider } from "@k2b/cloud/contracts";
-import { AvatarStateSchema, SaveAvatarSchema } from "@k2b/cloud/contracts/profile";
+import { refreshCurrentPath } from "@k2b/ssr/nav";
 import { dates } from "@k2b/stdlib";
 import { mutation } from "@k2b/stdlib/solid";
 import { Bar, Button, Dialog, Field, Input, List, Notice, Row, Text, useLocale, useToast } from "@k2b/ui/v2";
 import { createSignal, For, type JSX, onMount, Show } from "solid-js";
 import { z } from "zod";
-import { leavePage } from "../leave-page";
 import { useAccountMessages } from "./AccountWorkspace";
 import { confirmIdentity, SignInNeededError, takeReturnIntent, throwIfSignInNeeded } from "./confirm-identity";
 
@@ -46,7 +44,7 @@ const keyLabel = (key: string): { type: string; comment: string; suffix: string 
 };
 
 /**
- * The deeds on a person's own profile: change the picture, edit the name, edit contact and SSH details, extend the
+ * The deeds on a person's own profile: edit the name, edit contact and SSH details, extend the
  * account. Each deed calls the same endpoint as before; the dialogs are v2 and stay open with the error in place when
  * saving fails. `dialogs` must stand once in the screen.
  */
@@ -57,27 +55,6 @@ export const useProfileActions = (props: { user: ProfileActionsUser; appName: st
   const isIpa = props.user.provider === "ipa" && props.freeIpaEnabled;
   const canMutateAccount = props.user.provider !== "ipa" || props.freeIpaEnabled;
   const holders = () => (props.appName ? t().holdersNamed({ appName: props.appName }) : t().holdersAll);
-
-  // ── Picture ──
-  const readAvatar = async (response: { ok: boolean; json: () => Promise<unknown> }) => {
-    if (!response.ok) throw new Error(t().avatarSaveFailed);
-    return AvatarStateSchema.parse(await response.json());
-  };
-  const changeAvatar = async () => {
-    const changed = await openProfilePictureDialog({
-      subject: "person",
-      name: props.user.displayName || props.user.uid,
-      load: async () => readAvatar(await apiClient.me.avatar.$get()),
-      save: async (change) => readAvatar(await apiClient.me.avatar.$put({ json: SaveAvatarSchema.parse(change) })),
-      deletePhoto: async () => {
-        const deleted = await apiClient.me.avatar.$delete();
-        if (!deleted.ok) throw new Error(t().avatarRemoveFailed);
-        return readAvatar(await apiClient.me.avatar.$get());
-      },
-    });
-    // The header, rail, and every list read the avatar hash from the page; a reload shows the new picture everywhere.
-    if (changed) window.location.reload();
-  };
 
   // ── Name ──
   const [profileOpen, setProfileOpen] = createSignal(false);
@@ -111,7 +88,7 @@ export const useProfileActions = (props: { user: ProfileActionsUser; appName: st
           )
           .catch(() => null);
         if (!res?.ok) throw new Error(t().failedToUpdateProfile);
-        return leavePage(() => window.location.reload());
+        await refreshCurrentPath();
       } catch (error) {
         if (abortSignal.aborted) throw error;
         setProfileError(error instanceof Error ? error.message : t().failedToUpdateProfile);
@@ -202,7 +179,7 @@ export const useProfileActions = (props: { user: ProfileActionsUser; appName: st
         );
         await throwIfSignInNeeded(res.clone());
         if (!res.ok) throw new Error(t().failedToUpdateDetails);
-        return leavePage(() => window.location.reload());
+        await refreshCurrentPath();
       } catch (error) {
         if (abortSignal.aborted) throw error;
 
@@ -372,10 +349,10 @@ export const useProfileActions = (props: { user: ProfileActionsUser; appName: st
         title={t().extendAccount}
         open={extended() !== null}
         onOpenChange={(open) => {
-          if (!open) window.location.reload();
+          if (!open) void refreshCurrentPath();
         }}
         foot={
-          <Button variant="primary" onClick={() => window.location.reload()}>
+          <Button variant="primary" onClick={() => void refreshCurrentPath()}>
             {t().close}
           </Button>
         }
@@ -386,7 +363,6 @@ export const useProfileActions = (props: { user: ProfileActionsUser; appName: st
   );
 
   return {
-    changeAvatar: () => void changeAvatar(),
     editProfile: canMutateAccount ? editProfile : undefined,
     editDetails: isIpa ? () => editDetails() : undefined,
     extend: canMutateAccount ? () => void extend() : undefined,

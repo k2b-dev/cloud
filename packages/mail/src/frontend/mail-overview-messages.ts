@@ -45,7 +45,8 @@ export const mailOverviewMessages = i18n.define({
       restoringMailbox: ({ name }: { name: string }) => `Restoring ${name}`,
       restoreNamedMailbox: ({ name }: { name: string }) => `Restore ${name}`,
       noMailboxYet: "No mailbox yet",
-      noMailboxYetDescription: "Create a mailbox to read and send mail, or ask someone with access to a mailbox to share it with you.",
+      noMailboxYetDescription: "You can {action} or ask someone to share theirs with you.",
+      createFirstMailbox: "create a mailbox",
       couldNotOpenMail: "Mail could not open your mailboxes",
       focusNoticeTitle: "Focus is gone.",
       focusNoticeDetail: "What is assigned to you is in every mailbox under “Assigned to me”. Mail now opens the mailbox you used last.",
@@ -94,8 +95,8 @@ export const mailOverviewMessages = i18n.define({
       restoringMailbox: ({ name }) => `${name} wird wiederhergestellt`,
       restoreNamedMailbox: ({ name }) => `${name} wiederherstellen`,
       noMailboxYet: "Noch kein Postfach",
-      noMailboxYetDescription:
-        "Erstelle ein Postfach, um E-Mails zu lesen und zu senden, oder bitte eine Person mit Zugriff auf ein Postfach, es mit dir zu teilen.",
+      noMailboxYetDescription: "Du kannst {action} oder dir ein Postfach freigeben lassen.",
+      createFirstMailbox: "ein Postfach erstellen",
       couldNotOpenMail: "Mail konnte deine Postfächer nicht öffnen",
       focusNoticeTitle: "„Fokus“ gibt es nicht mehr.",
       focusNoticeDetail:

@@ -11,6 +11,7 @@ import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
 import { securityIdentities, securityPolicies, securityReports } from "../../test/fixtures/mail-admin-security";
 import { app as mailApp } from "../config";
 import { security } from "../service";
+import * as resources from "../service/public-resources";
 
 // Cloud administration › Mail › Security renders on v2 from the server: the figures, the tab of the address with its
 // own search, the other tabs keeping theirs, and a list that cannot load as a failure in its place.
@@ -44,13 +45,21 @@ afterEach(() => {
   for (const spy of spies.splice(0)) spy.mockRestore();
 });
 
-const server = (policiesOk = true) => {
+const server = (policiesOk = true, position: number | null = null) => {
   spies.push(
     stubRailSnapshot(),
     spyOn(security, "countReportsPerDay").mockResolvedValue(
       ok(Array.from({ length: 30 }, (_, index) => ({ day: `2026-11-${index}`, count: index % 5 === 0 ? 2 : 0 }))),
     ),
-    spyOn(security, "listReports").mockResolvedValue(ok(securityReports)),
+    spyOn(security, "adminOverview").mockResolvedValue(
+      ok({ reports: 143, open: 110, rules: 4, identities: 2, trusted: 1, blocking: 2, paused: 1, protected: 2, position }),
+    ),
+    spyOn(resources, "publicIds").mockImplementation(
+      async (_table, ids) => new Map(ids.flatMap((id) => (id ? [[id, "Box001"] as const] : []))),
+    ),
+    spyOn(security, "listReports").mockImplementation(async (_context, query) =>
+      ok(securityReports.filter((row) => !query.q || row.senderAddress?.includes(query.q))),
+    ),
     spyOn(security, "listPolicies").mockResolvedValue(policiesOk ? ok(securityPolicies) : fail(err.internal("offline"))),
     spyOn(security, "listProtectedIdentities").mockResolvedValue(ok(securityIdentities)),
     spyOn(security, "getSettings").mockResolvedValue(
@@ -79,6 +88,9 @@ const html = async (hono: Hono<AuthContext & { Variables: { runtime: CloudRuntim
 
 test("the reports tab renders with the figures, filtered by its own search, and nothing loading", async () => {
   const page = await html(server(), "/admin/mail/security?reports=paypal&rules=kern");
+  expect(security.listReports).toHaveBeenCalledWith(expect.anything(), { q: "paypal", offset: 0, limit: 51 });
+  expect(security.listPolicies).not.toHaveBeenCalled();
+  expect(security.listProtectedIdentities).not.toHaveBeenCalled();
   expect(page).toContain('data-k2-part="Band"');
   // the open reports carry their real trend: reports received per day
   expect(page).toContain('data-k2-part="Spark"');
@@ -96,4 +108,14 @@ test("the rules tab shows its rules, and a list that cannot load fails in its pl
   for (const spy of spies.splice(0)) spy.mockRestore();
   const failed = await html(server(false), "/admin/mail/security?view=rules");
   expect(failed).toContain('data-k2-part="Failed"');
+});
+
+test("opening a filtered report past the hundredth result restores its batch and leaves the search in the back link", async () => {
+  const id = securityReports[0]!.id;
+  const page = await html(server(true, 104), `/admin/mail/security?reports=paypal&open=${id}`);
+  expect(security.adminOverview).toHaveBeenCalledWith(expect.anything(), { view: "reports", q: "paypal", open: id });
+  expect(security.listReports).toHaveBeenCalledWith(expect.anything(), { q: "paypal", limit: 51, offset: 100 });
+  expect(page).toContain('href="/admin/mail/security?reports=paypal&amp;offset=100"');
+  expect(page).toContain('href="/admin/mail/security?reports=paypal"');
+  expect(page).toContain("Box001");
 });

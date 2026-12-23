@@ -106,7 +106,9 @@ for (const viewport of [wide, phone])
       try {
         const records =
           kind === "table"
-            ? tab.locator("tbody tr:not(.gv-grp, .gv-more)")
+            ? tab.locator(
+                ".k2-table:visible tbody tr[data-virtual-index]:not([data-group],[aria-hidden=true]), .k2-table-phone:visible .k2-row",
+              )
             : viewport === wide
               ? tab.locator(".gc-week a[href^='/app/grids/termine/buchungen/']")
               : tab.locator(".gc-agenda .gc-row");

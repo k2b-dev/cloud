@@ -1,6 +1,7 @@
 import type { DropdownItem } from "@k2b/ui";
 import type { MenuChoiceItem, MenuEntry, MenuItem } from "@k2b/ui/v2";
 import type { Accessor, JSX } from "solid-js";
+import type { MailTextEditorActions } from "./MailTextEditor";
 
 /**
  * Another presentation of the reply box's open draft, chosen by its host (the Mail v2). The composer keeps every
@@ -9,10 +10,34 @@ import type { Accessor, JSX } from "solid-js";
  * places them; it never sends, saves or decides on its own. Without a frame the box draws v1, unchanged.
  */
 export type MailReplyFrame = {
+  /** Capture the conversation and revision when entering note mode, before someone else edits it. */
+  summaryWriter?: () => ((body: string) => Promise<void>) | undefined;
+  summary?: Accessor<boolean>;
+  teamOnly?: Accessor<string>;
+  summaryLabel?: Accessor<string>;
+  summaryPlaceholder?: Accessor<string>;
+  reveal?: () => void;
+  fold?: () => void;
+  noteActions?: (actions: {
+    disabled: Accessor<boolean>;
+    busy: Accessor<boolean>;
+    format: MailTextEditorActions["format"];
+    discard: () => void;
+    save: () => void;
+    summarize: () => void;
+  }) => JSX.Element;
   render: (parts: MailReplyFrameParts) => JSX.Element;
-  /** The words in the empty text, the same as the resting composer's, so opening changes nothing but the caret. */
+  modes?: (state: {
+    method: MailReplyFrameChoice;
+    mailLabel: Accessor<string>;
+    mailIcon: Accessor<string>;
+    note: Accessor<boolean>;
+    write: () => void;
+    annotate: () => void;
+  }) => JSX.Element;
+  /** The words in the empty editor. */
   placeholder: () => string;
-  /** Stands in the box's place while its draft loads: the resting composer, so the thread below never moves. */
+  /** Reserves the editor's place during hydration and loading. */
   pending?: () => JSX.Element;
   /** Stands in the box's place when no verified sender can send: why, and who can change it. */
   blocked?: () => JSX.Element;
@@ -66,11 +91,19 @@ export type MailReplyFrameParts = {
   mode: MailReplyFrameChoice & { icon: () => string };
   /** The To field: the recipients as removable chips, typed addresses and suggestions. */
   to: JSX.Element;
+  recipients: Accessor<string>;
+  copies: Accessor<number>;
+  resume: () => void;
+  preview: () => void;
+  previewLabel: () => string;
+  fields: (hide: (field: string, run: () => void) => JSX.Element) => JSX.Element;
   /** The sender the reply goes out from; its menu when more than one verified sender can send. */
-  sender: () => { text: string; choice: MailReplyFrameChoice | null } | null;
+  sender: () => { text: string; address: string; choice: MailReplyFrameChoice | null } | null;
   /** Someone else writing along in a shared draft. */
   peers: JSX.Element;
   ccShown: Accessor<boolean>;
+  bccShown: Accessor<boolean>;
+  showBcc: () => void;
   showCc: () => void;
   /** The lines above the text: a suggestion, one-time lines, Cc and Bcc, the subject, and why the draft waits. */
   top: JSX.Element;
@@ -82,7 +115,7 @@ export type MailReplyFrameParts = {
   hint: JSX.Element;
   tools: {
     /** Formatting is offered for Markdown text only. */
-    formatting: () => { pressed: boolean; disabled: boolean; toggle: () => void; label: string } | null;
+    formatting: Accessor<JSX.Element>;
     attach: { label: () => string; disabled: () => boolean; run: () => void };
     signature: () => MailReplyFrameChoice | null;
     assistant: { label: () => string; disabled: () => boolean; run: () => void };
@@ -93,10 +126,12 @@ export type MailReplyFrameParts = {
    * "Write large": the same draft moves into a maximized window with the conversation and preview beside it; making it
    * smaller brings it back here with the caret where it stood. The frame shows it at the end of its head.
    */
+  detach: () => void;
   writeLarge: { label: () => string; disabled: () => boolean; run: () => void };
   /** What happens to the text right now (saving, saved, offline, uploading), at its fixed place; a phone shows the symbol. */
   status: JSX.Element;
   discard: { label: () => string; disabled: () => boolean; run: () => void };
+  sendLater: MailReplyFrameMenu;
   send: {
     label: () => string;
     /** The same Send as v1's, with every review and guard; after a failure it repeats the failed delivery. */

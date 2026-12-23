@@ -13,11 +13,10 @@ import {
   fileKindLabel,
   formatFileViewSize,
   getFileViewPreviewKind,
-  Lightbox,
-  type LightboxAction,
-  type LightboxItem,
+  lightboxRenderers,
   toast,
 } from "@k2b/ui";
+import { Lightbox, type LightboxAction, type LightboxItem } from "@k2b/ui/v2";
 import { createSignal } from "solid-js";
 import { render } from "solid-js/web";
 import { apiClient } from "@/api/client";
@@ -49,8 +48,8 @@ const lightboxItem = (notebookId: string, attachment: PreviewAttachment): Lightb
   const locale = document.documentElement.lang || "en";
   const t = messages();
   let text: string | undefined;
-  const load = async (): Promise<FileViewContent> => {
-    const response = await fetch(contentUrl, { credentials: "same-origin" });
+  const load = async (signal: AbortSignal): Promise<FileViewContent> => {
+    const response = await fetch(contentUrl, { credentials: "same-origin", signal });
     if (!response.ok) throw new Error(t.previewAttachmentFailed);
     const bytes = new Uint8Array(await response.arrayBuffer());
     text = new TextDecoder().decode(bytes);
@@ -91,7 +90,7 @@ const lightboxItem = (notebookId: string, attachment: PreviewAttachment): Lightb
     meta: `${fileKindLabel({ name: attachment.filename, mediaType: attachment.mimeType }, locale)} · ${formatFileViewSize(attachment.sizeBytes, locale)}`,
     file: { path: attachment.filename, mediaType: attachment.mimeType, size: attachment.sizeBytes },
     // The content endpoint serves a PDF inline only on request.
-    src: kind === "image" ? contentUrl : kind === "pdf" ? `${contentUrl}&inline=true` : undefined,
+    src: /\.xlsx$/i.test(attachment.filename) || kind === "image" ? contentUrl : kind === "pdf" ? `${contentUrl}&inline=true` : undefined,
     load: kind && kind !== "image" && kind !== "pdf" ? load : undefined,
     thumbnail: kind === "image" ? contentUrl : undefined,
     downloadUrl: contentUrl,
@@ -108,6 +107,7 @@ const showLightbox = (notebookId: string, attachments: readonly PreviewAttachmen
     const [shown, setShown] = createSignal(index);
     return (
       <Lightbox
+        renderers={lightboxRenderers}
         items={items}
         index={shown()}
         onIndexChange={setShown}

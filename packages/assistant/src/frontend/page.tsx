@@ -23,7 +23,7 @@ import { loadAssistantChatContextSnapshot } from "../chat-context";
 import { loadAssistantChatWorkspace } from "../chat-workspace-service";
 import { CODE_STATS_FIRST, loadCodeStats, loadManagedCodeRows } from "../code-list";
 import { catalogPerApp, loadCodePlace } from "../code-place";
-import { type CodeQueryInvoke, hasPersonalCode, loadCodeSummaries } from "../code-summary";
+import { type CodeQueryInvoke, hasPersonalCode, loadCodeItems, loadCodeSchedule, loadCodeSummaries } from "../code-summary";
 import { chatCodeVersionRefs, loadCodeVersionCards } from "../code-version-cards";
 import { ssr } from "../config";
 import { loadAssistantProjectContextSnapshot } from "../project-context";
@@ -34,7 +34,7 @@ import AssistantPanel from "./AssistantPanel.island";
 import AssistantWorkspace from "./AssistantWorkspace.island";
 import { assistantPrefsSkillFromHref, assistantPrefsTabFromHref } from "./assistant-navigation";
 import { readAssistantPlace } from "./assistant-place";
-import { loadCodeOverview } from "./code-overview";
+import { loadCodeCardExtras, localDay } from "./code-overview";
 import { assistantMessages } from "./messages";
 import { readChatPanelCookie } from "./v2/chat-panel-state";
 import { describeWakeupLine } from "./wakeup-line";
@@ -83,16 +83,24 @@ export default ssr<AuthContext>(async (c) => {
   // Gustav › Code: the person's own Code and the Code of places they manage side by side, then the runs and failures of
   // every listed Code in one read each (Core's overview: managed, days, failures once per picture). Null: unreadable.
   const loadCodeList = async () => {
-    const [own, managed] = await Promise.all([
-      loadCodeOverview(invokeCode, owner, { timeZone, now: new Date() }).catch(() => null),
-      loadManagedCodeRows(codeCaller, catalog, getLocalizedRuntimeContext(c).apps).catch(() => null),
-    ]);
-    const ownIds = (own?.items ?? []).map((item) => item.id);
+    const day = { day: localDay(timeZone, new Date()), timeZone };
+    const managedRead = loadManagedCodeRows(codeCaller, catalog, getLocalizedRuntimeContext(c).apps).catch(() => null);
+    const listed = await loadCodeItems(invokeCode, owner).catch(() => null);
+    // One history supplies both the last run and the card. Start the rows as soon as their IDs are authorized.
+    const rows = Promise.all(
+      (listed?.items ?? []).map(async (code) => {
+        const [schedule, extras] = await Promise.all([loadCodeSchedule(invokeCode, code), loadCodeCardExtras(invokeCode, code.id, day)]);
+        return { ...code, ...schedule, extras, lastRun: extras.runs ? (extras.runs[0] ?? null) : undefined };
+      }),
+    );
+    const managed = await managedRead;
+    const ownIds = (listed?.items ?? []).map((item) => item.id);
     const managedIds = (managed?.items ?? []).map((item) => item.id);
     // One batch only, so a picture costs Core's overview three reads (managed, days, failures), the budget its limiter
     // gives one render; own Code first. The browser reads the rest of a long first page after it shows.
     const first = [...ownIds, ...managedIds].slice(0, CODE_STATS_FIRST);
-    const stats = first.length ? await loadCodeStats(codeCaller, first, timeZone) : {};
+    const [items, stats] = await Promise.all([rows, loadCodeStats(codeCaller, first, timeZone)]);
+    const own = listed ? { ...listed, items } : null;
     const only = (ids: string[]) => Object.fromEntries(ids.flatMap((id) => (stats[id] ? [[id, stats[id]] as const] : [])));
     return { own, managed: managed ? { ...managed, stats: only(managedIds) } : null, stats: only(ownIds) };
   };
@@ -100,15 +108,18 @@ export default ssr<AuthContext>(async (c) => {
   // settings page, its models and access. It depends only on the address, so it loads beside everything else.
   const projectSettingsRequested = !embedded && url.searchParams.get("settings") === "1";
   const loadProject = async () => {
-    const record = requestedProjectId ? await aiProjects.getByShortId(requestedProjectId, identity) : null;
+    if (!requestedProjectId) return null;
+    const authority = auth.getAuthority(c);
+    const entry = aiProjects.context(authority, c.req.raw.signal);
+    const record = await aiProjects.getByShortId(requestedProjectId, entry);
     if (!record) return null;
     const view = { ...record, id: record.shortId };
     const settingsOpen = projectSettingsRequested && view.permission === "admin";
     const [chats, context, settingsSeed] = await Promise.all([
       aiConversations.listConversationsPage({ ownerUserId: user.id, projectId: record.id, page: 1, perPage: 20 }),
-      loadAssistantProjectContextSnapshot(auth.getAuthority(c), view.id),
+      loadAssistantProjectContextSnapshot(authority, { entry, record }),
       settingsOpen
-        ? Promise.all([peopleAiModels(c.get("accessSubject")), aiProjects.listAccess(record.id, identity, locale)])
+        ? Promise.all([peopleAiModels(c.get("accessSubject")), aiProjects.listAccess(record.id, entry, locale)])
             .then(([models, access]) => (access ? { models, access } : null))
             .catch(() => null)
         : null,
@@ -179,8 +190,8 @@ export default ssr<AuthContext>(async (c) => {
       // and whether the OpenAI-compatible API is on; its models are the page's own read above (`settings`). Null:
       // unreadable now, so the page reads them itself and says so.
       prefsTab ? Promise.all([aiUserPrefs.get(user.id), coreSettings.get<boolean>("ai.openai_api_enabled")]).catch(() => null) : null,
-      // The Skills tab's first picture: the list its browser read would answer. Null: unreadable now, the tab reads it.
-      prefsTab === "skills" && !prefsSkill ? listPublicAiSkills(c).catch(() => null) : null,
+      // Every settings tab shows the Skills count. The list and the head share this first read.
+      prefsTab ? listPublicAiSkills(c).catch(() => null) : null,
       // A Skill's editor: the Skill, its grants and Projects. Null: unreadable now, the editor reads it and says so.
       prefsSkill && prefsSkill !== "new" ? loadPublicAiSkill(c, prefsSkill).catch(() => null) : null,
     ]),

@@ -1,0 +1,425 @@
+@container (min-width: 51rem) {
+  #trend + p + .ui-component-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+
+.ui-component-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 13rem), 1fr));
+  gap: 22px 16px;
+}
+.ui-component-card {
+  position: relative;
+  min-width: 0;
+  color: var(--c-ink);
+  text-decoration: none;
+  border-radius: .6rem;
+}
+.ui-component-sample {
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  place-items: center;
+  overflow: hidden;
+  padding: 1rem;
+  height: 8.5rem;
+  background: var(--ui-thumb);
+  border-radius: .6rem;
+  color: var(--ui-chart-1);
+}
+/* A component's first example, drawn like the variants on its page. */
+.ui-component-sample > .ui-demo__picture {
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  color: var(--c-ink);
+}
+.ui-component-sample > .ui-demo__picture:is([data-window], :has(> .k2-ws)) {
+  margin: 0;
+}
+.ui-component-sample:has(> .ui-demo__picture:is([data-window], :has(> .k2-ws))) {
+  padding: .75rem;
+}
+.ui-component-sample > .ui-demo__picture[data-window="whole"] > iframe {
+  --window: .25;
+}
+/* Wide enough for the lines of a list, large enough to read them. */
+.ui-component-sample > .ui-demo__picture:not([data-place="screen"]) > .k2-ws {
+  zoom: .4;
+}
+.ui-component-sample > .ui-demo__picture[data-place="screen"] > .k2-ws {
+  zoom: .22;
+}
+.ui-chart-question {
+  margin: -.35rem 0 1rem;
+  color: var(--c-muted);
+}
+/* A chart kind's first example, drawn at its own size and shrunk as a whole. Its small print would be unreadable. */
+.ui-chart-thumb > .k2b-ui {
+  width: 30rem;
+  zoom: .36;
+  background: none;
+}
+.ui-chart-thumb:is([data-kind="flow"], [data-kind="balance"], [data-kind="stats"]) > .k2b-ui {
+  width: 17rem;
+  zoom: .7;
+}
+.ui-chart-thumb :is(.stdlib-chart-legend, .k2b-chart__legend, .k2b-chart__controls),
+.ui-chart-thumb svg rect[height="8"],
+.ui-chart-thumb [data-calendar-weekdays] > rect,
+.ui-chart-thumb :is(.k2b-balance-flow__header, .k2b-balance-flow__nav, .k2b-balance-flow__months, .k2b-balance-flow__amounts),
+.ui-chart-thumb:not([data-kind="gauge"], [data-kind="stat"]) svg text {
+  display: none;
+}
+.ui-component-card .ui-show__caption {
+  gap: .5rem;
+  padding: .65rem .125rem 0;
+  font-size: .9375rem;
+  line-height: 1.35;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+  color: inherit;
+}
+.ui-component-card .ui-show__caption svg {
+  flex: none;
+}
+.ui-component-card a::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.ui-component-card:is(:hover, :focus-within) :is(.ui-show__caption, .ui-show__caption svg) {
+  color: var(--ui-link);
+}
+.ui-component-card:is(:hover, :focus-within) .ui-component-sample {
+  box-shadow: inset 0 0 0 1px var(--ui-hover-line);
+}
+.ui-part-index {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .125rem 1.1rem;
+  margin-top: 1.1rem;
+}
+.ui-part-index a {
+  display: inline-flex;
+  gap: .4rem;
+  align-items: center;
+  min-height: 2.2rem;
+  font-size: .92rem;
+}
+.ui-part-index a svg {
+  width: 1rem;
+}
+.ui-search-results {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: .25rem 1rem;
+  margin-top: 1rem;
+}
+.ui-search-results a {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: .25rem .75rem;
+  padding-block: .5rem;
+  overflow-wrap: anywhere;
+}
+.ui-search-results small { color: var(--ui-muted); }
+@container (width < 30rem) {
+  .ui-component-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .ui-component-grid .ui-component-sample {
+    height: 6rem;
+    padding: .65rem;
+  }
+  .ui-chart-thumb > .k2b-ui {
+    zoom: .29;
+  }
+  .ui-chart-thumb:is([data-kind="flow"], [data-kind="balance"], [data-kind="stats"]) > .k2b-ui {
+    zoom: .5;
+  }
+  .ui-component-card .ui-show__caption {
+    font-size: .86rem;
+  }
+}
+
+/* Touch examples use the same article and preview as the component reference. */
+.ui-show--overview:has(section[hidden] > #pwa) a[href="#pwa"] { display: none; }
+.ui-pwa-flows {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1rem;
+}
+.ui-pwa-flows a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-size: .875rem;
+}
+.ui-pwa-flows a[aria-current] {
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: .3em;
+}
+.ui-pwa-index h2 {
+  margin: 2rem 0 .75rem;
+  font-size: 1.3rem;
+  font-weight: 600;
+  letter-spacing: -.03em;
+}
+.ui-pwa-links {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: .5rem 1.5rem;
+}
+.ui-pwa-links a {
+  display: grid;
+  align-content: start;
+  gap: .25rem;
+  padding-block: .625rem;
+}
+.ui-pwa-links span {
+  color: var(--c-muted);
+  font-size: .91rem;
+  line-height: 1.45;
+}
+
+/* Fibel owns the preview surface. The sample inside it keeps its own component styling. */
+.ui-preview {
+  min-width: 0;
+  container: preview / inline-size;
+  border: 1px solid color-mix(in srgb, var(--fibel-accent) 40%, var(--c-surface));
+  border-radius: .75rem;
+  color: var(--c-ink);
+}
+.ui-preview__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 1.5rem;
+  min-height: 2.75rem;
+  padding-inline: .875rem .5rem;
+  border-bottom: 1px solid var(--c-line);
+}
+.ui-preview__bar :is(.k2b-ui, .k2-ui) {
+  background: transparent;
+}
+.ui-preview__tabs {
+  display: flex;
+  align-self: stretch;
+  min-height: 2.75rem;
+  min-width: 0;
+}
+.ui-preview__tabs .k2-tab {
+  align-items: center;
+  padding-bottom: 0;
+}
+.ui-preview__tabs .k2-tab > .k2-icon {
+  align-self: center;
+  margin-bottom: 0;
+}
+.ui-preview__tabs .k2-tab[aria-current] {
+  color: var(--fibel-accent);
+  border-bottom-color: currentColor;
+}
+.ui-preview__tabs .k2-tab[aria-current] > .k2-icon { color: inherit; }
+.ui-preview__tools {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+  flex: 1 1 0%;
+  justify-content: flex-end;
+}
+.ui-preview__tools > * {
+  min-width: 0;
+  max-width: 100%;
+}
+.ui-preview__tools:empty { display: none; }
+.ui-preview__choice {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+  padding-block: .25rem;
+  font-size: .8125rem;
+}
+.ui-preview__choice .k2b-select-chip {
+  min-width: 0;
+  max-width: 100%;
+  padding: .25rem .5rem;
+  font-size: inherit;
+  color: var(--c-ink);
+  background: transparent;
+  border-color: var(--c-line);
+}
+.ui-preview__choice .k2b-select-chip:is(:hover, [aria-expanded="true"]) {
+  border-color: var(--fibel-accent);
+}
+.ui-preview__label {
+  font-size: .875rem;
+  font-weight: 500;
+}
+.ui-preview__actions {
+  display: flex;
+  align-items: center;
+  gap: .25rem;
+  margin-left: auto;
+}
+/* Device buttons change the viewport. Keep the underline for Preview and Code. */
+.ui-preview__devices .k2b-segmented-control[data-size] {
+  gap: 0;
+  padding: 0;
+  background: transparent;
+}
+.ui-preview__devices .k2b-segmented-control[data-size] > [role="radio"] {
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.ui-preview__devices .k2b-segmented-control[data-size] > [role="radio"]:is(:hover, [aria-checked="true"]) {
+  background: transparent;
+  color: var(--fibel-accent);
+  box-shadow: none;
+}
+.ui-preview__devices [aria-checked="true"] > i {
+  -webkit-text-stroke: .45px currentColor;
+}
+.ui-preview__devices [role="radio"]:focus-visible,
+.ui-preview__open:focus-visible {
+  outline: 2px solid var(--fibel-accent);
+  outline-offset: -2px;
+}
+@media (forced-colors: active) {
+  .ui-preview__devices [aria-checked="true"] {
+    outline: 1px solid Highlight;
+    outline-offset: -4px;
+  }
+}
+.ui-preview__devices .k2b-segmented-control[data-size] > [role="radio"],
+.ui-preview__open {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.25rem;
+  height: 2.5rem;
+  color: var(--c-muted);
+  font-size: 1.1rem;
+  text-decoration: none;
+}
+.ui-preview__open span,
+.ui-preview__devices [role="radio"] > span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  overflow: hidden;
+  white-space: nowrap;
+}
+.ui-preview__open:hover { color: var(--fibel-accent); }
+.ui-preview__devices [disabled] { opacity: .48; }
+.ui-preview__stage {
+  container-type: inline-size;
+  min-width: 0;
+  margin-inline: auto;
+}
+.ui-preview__stage[hidden] { display: none; }
+/* Clip only the outer corners. Menus and focus rings in live examples can extend past the stage. */
+.ui-example__stage,
+.ui-preview__code {
+  border-end-start-radius: calc(.75rem - 1px);
+  border-end-end-radius: calc(.75rem - 1px);
+}
+.ui-preview__code { overflow: clip; }
+.ui-preview__code {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  max-width: 100%;
+  background: transparent;
+}
+.ui-preview__code .k2b-content-doc-code {
+  display: flex;
+  flex-direction: row-reverse;
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+.ui-preview__code .k2b-content-doc-code__header {
+  align-self: flex-start;
+  padding: .5rem;
+}
+.ui-preview__code .k2b-content-doc-code__body[data-header="true"] {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  max-height: 32rem;
+  padding-block: 1rem;
+  overflow: auto;
+  font: .8125rem/1.65 var(--c-mono);
+}
+.ui-example .ui-preview__code .k2b-content-doc-code__body[data-header="true"] {
+  max-height: none;
+}
+.ui-example__stage iframe { display: block; }
+.ui-example__stage, .ui-preview__code { min-width: 0; }
+.ui-preview[data-device="phone"] > .ui-preview__stage { max-width: 390px; }
+.ui-preview[data-device="tablet"] > .ui-preview__stage { max-width: min(768px, max(90%, 32rem)); }
+.ui-example .ui-preview[data-device="tablet"] > .ui-preview__stage { max-width: 1024px; }
+.ui-preview:not([data-device="browser"]) > .ui-preview__stage {
+  outline: 1px solid var(--c-line);
+}
+/* Allow room for the second line of workflow links on a narrow phone. */
+@container (width < 22rem) {
+  .ui-pwa-flows + .ui-preview { --screen-offset: 28rem; }
+}
+/* Give a complete touch screen a bezel. Its document remains the same when the device changes. */
+.ui-pwa .ui-preview__stage {
+  --screen-height: clamp(22rem, 100svh - var(--screen-offset, 25rem), 48rem);
+  margin-block: 1rem;
+}
+.ui-pwa .ui-preview[data-device="tablet"] > .ui-preview__stage {
+  max-width: min(1024px, var(--screen-height) * 1.45);
+}
+.ui-pwa .ui-preview:not([data-device="browser"]) > .ui-preview__stage {
+  border: .5rem solid #30343b;
+  border-radius: 1.6rem;
+  overflow: hidden;
+}
+.ui-pwa iframe {
+  display: block;
+  width: 100%;
+  height: var(--screen-height);
+  border: 0;
+}
+@media (pointer: coarse) {
+  .ui-preview__tools .k2b-select-chip { min-height: 44px; }
+  .ui-preview__devices .k2b-segmented-control[data-size] > [role="radio"],
+  .ui-preview__open {
+    width: 44px;
+    height: 44px;
+  }
+}
+@container preview (width < 38rem) {
+  .ui-preview__bar { gap: 0 .5rem; padding-inline: .625rem .25rem; }
+  .ui-preview__tools:not(:empty) {
+    order: 1;
+    flex-basis: 100%;
+    padding-inline-end: .375rem;
+  }
+}
+
+@container preview (width < 25rem) {
+  .ui-preview__tabs .k2-tab > .k2-icon { display: none; }
+  .ui-preview__tabs .k2-tabs { --k2-tabs-gap: .875rem; }
+}
+@container preview (width < 20rem) {
+  .ui-preview__bar { column-gap: .125rem; padding-inline: .25rem 0; }
+  .ui-preview__actions { gap: 0; }
+  .ui-preview__tabs .k2-tabs { --k2-tabs-gap: .5rem; }
+}

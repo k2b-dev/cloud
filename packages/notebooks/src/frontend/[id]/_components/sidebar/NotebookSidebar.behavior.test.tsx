@@ -1,5 +1,4 @@
 import { describe, expect, mock, test } from "bun:test";
-import type { NavigationItem } from "@k2b/ui";
 import { createComponent } from "solid-js";
 import { delegateEvents, isServer, render } from "solid-js/web";
 import { createDomTestHarness } from "../../../../../../ui/test/dom";
@@ -126,11 +125,7 @@ describe("notebook sidebar", () => {
             name: icon?.getAttribute("aria-label") ?? null,
           };
         });
-    // The phone menu receives the same items through the workspace navigation script.
-    const phoneItems = () => {
-      const script = dom.root.querySelector<HTMLScriptElement>("script[data-cloud-workspace-navigation]");
-      return (JSON.parse(script?.textContent ?? "{}") as { items: NavigationItem[] }).items;
-    };
+    const phoneItems = () => window.__cloudWorkspaceNavigation!.navigation.items();
     const phoneNotes = () =>
       phoneItems()
         .flatMap((item) => (item.section ? (item.children ?? []) : [item]))
@@ -175,22 +170,16 @@ describe("notebook sidebar", () => {
 
   test("choosing Settings in the footer opens the notebook settings dialog", async () => {
     const view = await mount(ctx(null, { permission: "write" }));
-    const { dialogCore } = await import("@k2b/ui");
+    const dialog = () => view.dom.document.querySelector<HTMLElement>('[data-k2-part="Dialog"]');
     try {
-      expect(view.dom.document.querySelector("dialog[open]")).toBeNull();
+      expect(Boolean(dialog())).toBe(false);
       view.dom.root.querySelector<HTMLButtonElement>(".notebook-sidebar-foot button")!.click();
-      // The shared dialog mounts after the action, without an API preflight; wait for it rather than for a fixed time.
-      let dialog: Element | null = null;
-      for (let tick = 0; tick < 200 && !dialog; tick++) {
-        await Promise.resolve();
-        await new Promise((resolve) => setTimeout(resolve, 0));
-        dialog = view.dom.document.querySelector("dialog[open]");
-      }
-      expect(dialog).not.toBeNull();
-      expect(dialog?.querySelector('[role="region"]')?.getAttribute("aria-label")).toBe("Notebook settings");
-      expect(dialog?.querySelector<HTMLInputElement>('input[aria-label="Name"]')?.value).toBe("Journal");
+      await settle();
+      expect(dialog()?.textContent).toContain("Notebook settings");
+      expect(dialog()?.querySelector<HTMLInputElement>('input[name="name"]')?.value).toBe("Journal");
     } finally {
-      while (dialogCore.isOpen()) dialogCore.close();
+      dialog()?.querySelector<HTMLButtonElement>('button[aria-label="Close"]')?.click();
+      await settle();
       view.cleanup();
     }
   });
@@ -230,12 +219,10 @@ describe("notebook sidebar", () => {
     const view = await mount(ctx("Home01", { favoriteNoteIds: ["Alpha1", "Zeta01"] }), "/app/notebooks/Book01/notes/Alpha1?mode=write");
     try {
       const favorites = view.button("Favorites")!;
-      expect(favorites.classList.contains("is-active")).toBe(false);
       expect(favorites.getAttribute("aria-pressed")).toBe("false");
       favorites.click();
       await settle();
 
-      expect(favorites.classList.contains("is-active")).toBe(true);
       expect(favorites.getAttribute("aria-pressed")).toBe("true");
       expect(window.location.search).toBe("?mode=write&view=favorites");
       expect(view.rows(null).map((row) => row.id)).toEqual(["Zeta01", "Alpha1"]);
@@ -245,7 +232,7 @@ describe("notebook sidebar", () => {
       expect(descriptions).toHaveLength(2);
       // At most two tags follow the date.
       expect(descriptions[0]).toMatch(/ · #garden #roses$/);
-      expect(view.dom.root.querySelector(".notebook-sidebar-filter__label")?.textContent).toBe("Favorites 2 notes");
+      expect(view.dom.root.querySelector('[role="tree"]')?.getAttribute("aria-label")).toBe("Favorites");
       // A listed note keeps the filter in its address, so the list stays when it opens.
       expect(view.dom.root.querySelector('[data-k2b-nav-tree-id="Zeta01"] a')?.getAttribute("href")).toBe(
         "/app/notebooks/Book01/notes/Zeta01?view=favorites",
@@ -268,7 +255,7 @@ describe("notebook sidebar", () => {
     try {
       expect(view.rows(null).map((row) => row.id)).toEqual(["Nest01", "Zeta01"]);
       expect(view.button("Tags: garden")?.classList.contains("is-active")).toBe(true);
-      expect(view.dom.root.querySelector(".notebook-sidebar-filter__label")?.textContent).toBe("#garden 2 notes");
+      expect(view.dom.root.querySelector('[role="tree"]')?.getAttribute("aria-label")).toBe("#garden");
 
       view.button("Clear filter")!.click();
       expect(window.location.search).toBe("");
@@ -349,7 +336,7 @@ describe("notebook sidebar", () => {
     );
     try {
       const section = view.phoneItems().find((item) => item.id === "filtered");
-      expect(section?.label).toBe("Recently changed · 6 notes");
+      expect(section?.label).toBe("Recently changed");
       expect(section?.children?.[0]).toMatchObject({ id: "filter:clear", label: "Clear filter", action: "filter:clear" });
       expect(view.phoneNotes()[0]).toMatchObject({
         id: "note:Nest01",
@@ -435,7 +422,9 @@ describe("notebook sidebar", () => {
   test("a long level shows a page of notes and loads the next page on request", async () => {
     requests.length = 0;
     const many = Array.from({ length: 250 }, (_, index) => note(`N${String(index).padStart(5, "0")}`, `Note ${index}`));
-    levels = { "": { parentId: null, total: 250, offset: 0, items: many.map(sidebarNote) } };
+    levels = {
+      "": { parentId: null, total: 250, offset: 0, items: many.map((note, i) => ({ ...sidebarNote(note), favorite: i === 100 })) },
+    };
     const value = ctx(null, {
       sidebarTree: {
         total: 250,
@@ -456,6 +445,8 @@ describe("notebook sidebar", () => {
       expect(view.dom.document.activeElement?.getAttribute("data-k2b-nav-tree-id")).toBe("N00100");
       expect(view.dom.root.querySelector('[data-k2b-nav-tree-id="more:"]')?.textContent).toContain("50 more notes");
       expect(view.phoneNotes()).toHaveLength(200);
+      expect(view.phoneNotes()[100]?.actions?.map((action) => action.label)).toEqual(["Remove favorite"]);
+      expect(view.phoneNotes()[101]?.actions?.map((action) => action.label)).toEqual(["Add favorite"]);
       expect(
         view
           .phoneItems()

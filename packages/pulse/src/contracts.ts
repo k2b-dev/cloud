@@ -73,6 +73,8 @@ export type PulseSourceRejections = { last24h: number; lastReason: string | null
 
 /** The most sources one list request returns; a base with more is read page by page with `offset`. */
 export const SOURCE_PAGE_MAX = 500;
+/** The most sources whose hourly input one list read draws: a page of the list, never a whole large base. */
+export const SOURCE_HOURS_MAX_SOURCES = 100;
 /** Bases per page of the base list (API and CLI), at most and by default. */
 export const BASE_PAGE_MAX = 100;
 

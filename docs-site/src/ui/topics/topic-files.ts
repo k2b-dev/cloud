@@ -16,15 +16,15 @@ import statesAndNotices from "./states-and-notices.md" with { type: "text" };
  * Markdown file beside this one, owned by whoever writes it; its URL is `/en/ui/v2/<slug>`.
  */
 export const topicFiles = [
-  ["frame", frame],
+  ["forms-and-input", formsAndInput],
   ["lists-and-tables", listsAndTables],
+  ["actions-and-menus", actionsAndMenus],
   ["identity", identity],
   ["filter-sort-group", filterSortGroup],
-  ["record-and-detail", recordAndDetail],
-  ["forms-and-input", formsAndInput],
-  ["actions-and-menus", actionsAndMenus],
-  ["dialogs-and-overlays", dialogsAndOverlays],
   ["states-and-notices", statesAndNotices],
+  ["frame", frame],
+  ["dialogs-and-overlays", dialogsAndOverlays],
+  ["record-and-detail", recordAndDetail],
   ["content", content],
 ] as const;
 

@@ -100,3 +100,8 @@ test("the words are in the accessibility tree, not on screen, and take no room",
     await page.close();
   }
 });
+
+test("a page named by its navigation can provide a heading for keyboard navigation", () => {
+  const title = renderToString(() => createComponent(VisuallyHidden, { as: "h1", children: "Freigaben" }));
+  expect(title).toMatch(/<h1 [^>]*class="k2-hidden-text"[^>]*>Freigaben<\/h1>/);
+});

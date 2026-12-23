@@ -1,6 +1,5 @@
-import { listApps } from "@k2b/cloud";
 import { hasRole } from "@k2b/cloud/contracts";
-import { type AuthContext, expectUserBackedActor, getDateConfig, getLocale } from "@k2b/cloud/server";
+import { type AuthContext, auth, expectUserBackedActor, getDateConfig, getLocale } from "@k2b/cloud/server";
 import { formatDateTime } from "@k2b/cloud/shared";
 import { AdminLayout } from "@k2b/cloud/ssr";
 import { ssr } from "../../config";
@@ -9,7 +8,8 @@ import { observabilityAdminNav } from "../_components/admin-nav";
 import type { KeyCell } from "../_components/KeyCells";
 import { areaText, readAttention } from "../_components/ObservabilityArea";
 import NotificationsScreen from "./_components/NotificationsScreen.island";
-import { legacyQuery, NOTIFICATIONS_PAGE_MAX, NOTIFICATIONS_PER_PAGE, NOTIFICATIONS_SEARCH_MAX, registryQuery } from "./query";
+import { legacyQuery, NOTIFICATIONS_PAGE_MAX, NOTIFICATIONS_SEARCH_MAX, notificationsHref, registryQuery } from "./query";
+import { definitionRows, legacyRows, notificationApps } from "./rows";
 import { notificationsService } from "./service";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -27,29 +27,18 @@ export default ssr<AuthContext>(async (c) => {
   const view = params.get("tab") === "legacy" ? "legacy" : "registry";
   const rawPage = Number(params.get("page") ?? 1);
   const page = Number.isSafeInteger(rawPage) && rawPage >= 1 && rawPage <= NOTIFICATIONS_PAGE_MAX ? rawPage : 1;
-  const paging = { page, perPage: NOTIFICATIONS_PER_PAGE, offset: (page - 1) * NOTIFICATIONS_PER_PAGE };
   const number = (value: number) => value.toLocaleString(locale);
   const bounded = <S extends { search?: string }>(state: S): S =>
     state.search && state.search.length > NOTIFICATIONS_SEARCH_MAX ? { ...state, search: undefined } : state;
 
-  const [registered, attention] = await Promise.all([listApps().catch(() => []), readAttention()]);
-  const apps = registered.map((app) => ({ id: app.id, label: app.name || app.id, icon: app.icon?.replace(/^ti\s+(ti-)?/, "") || "apps" }));
-  const appOf = (id: string) => apps.find((app) => app.id === id) ?? { id, label: id, icon: "apps" };
+  const [apps, attention] = await Promise.all([notificationApps(), readAttention()]);
 
   const registry =
     view === "registry"
       ? await (async () => {
           const state = bounded(registryQuery(locale, apps).parse(params).state);
           const [result, summary] = await Promise.all([
-            notificationsService.registry.list({
-              page,
-              perPage: NOTIFICATIONS_PER_PAGE,
-              filter: {
-                search: state.search,
-                appIds: state.filters.app ?? [],
-                active: state.filters.status ? state.filters.status === "active" : undefined,
-              },
-            }),
+            definitionRows(page, state, apps, dateConfig),
             notificationsService.registry.summary(),
           ]);
           const cells: KeyCell[] = [
@@ -62,20 +51,7 @@ export default ssr<AuthContext>(async (c) => {
             state,
             total: result.total,
             cells,
-            rows: result.items.map((item) => ({
-              id: item.id,
-              label: item.label,
-              description: item.description,
-              kind: item.kind,
-              app: appOf(item.appId),
-              recipientKind: item.recipientKind,
-              recommended: item.recommendedChannels,
-              required: item.requiredChannels,
-              events: number(item.eventCount7d),
-              failures: item.failedDeliveryCount7d,
-              lastSeen: item.lastSeenAt ? formatDateTime(item.lastSeenAt, dateConfig) : "—",
-              active: item.active,
-            })),
+            rows: result.items,
           };
         })()
       : null;
@@ -87,16 +63,16 @@ export default ssr<AuthContext>(async (c) => {
           const access = { isAdmin: hasRole(user, "admin"), sentBy: user.id };
           // the open notification is read on its own, so it stays open when it no longer matches the list's filter or page
           const id = params.get("notification");
-          const [result, summary, pendingSystem, searchSummary, opened] = await Promise.all([
-            notificationsService.notification.list({
-              pagination: paging,
-              access: { ...access, search: state.search, status: state.filters.status },
-            }),
+          const [result, summary, pendingSystem, searchSummary, detail] = await Promise.all([
+            legacyRows(page, state, access, dateConfig),
             notificationsService.notification.summary({ access, days: 7 }),
             notificationsService.system.pendingCount(),
             state.search ? notificationsService.notification.searchSummary({ access, search: state.search }) : null,
-            id && UUID.test(id) ? notificationsService.notification.get({ id }) : null,
+            id && UUID.test(id)
+              ? notificationsService.notification.get({ id, authority: auth.getAuthority(c), signal: c.req.raw.signal })
+              : null,
           ]);
+          const opened = detail?.ok ? detail.data : null;
           const cells: KeyCell[] = [
             {
               icon: "alert-circle",
@@ -127,32 +103,26 @@ export default ssr<AuthContext>(async (c) => {
                   t.pendingCountLabel({ count: number(searchSummary.pending) }),
                 ]
               : [],
-            rows: result.items.map((item) => ({
-              id: item.id,
-              status: item.status,
-              recipient: item.recipient,
-              subject: item.subject,
-              sentBy: item.sentByName ?? null,
-              created: formatDateTime(item.createdAt, dateConfig),
-              error: item.error ?? null,
-            })),
-            opened:
-              opened && (access.isAdmin || opened.sentBy === user.id)
-                ? {
-                    id: opened.id,
-                    status: opened.status,
-                    recipient: opened.recipient,
-                    subject: opened.subject,
-                    content: opened.content,
-                    sentBy: opened.sentByName ?? null,
-                    created: formatDateTime(opened.createdAt, dateConfig),
-                    error: opened.error ?? null,
-                  }
-                : null,
+            rows: result.items,
+            opened: opened
+              ? {
+                  id: opened.id,
+                  status: opened.status,
+                  recipient: opened.recipient,
+                  subject: opened.subject,
+                  content: opened.content,
+                  sentBy: opened.sentByName ?? null,
+                  created: formatDateTime(opened.createdAt, dateConfig),
+                  error: opened.error ?? null,
+                }
+              : null,
           };
         })()
       : null;
 
+  if (page > 1 && !(registry?.rows.length || legacy?.rows.length)) {
+    return c.redirect(notificationsHref(view, params));
+  }
   return () => (
     <AdminLayout c={c} ui="v2" title={areaText(locale).deliveries}>
       <NotificationsScreen

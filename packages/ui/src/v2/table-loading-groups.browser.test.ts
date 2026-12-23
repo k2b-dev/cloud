@@ -50,6 +50,7 @@ for (const width of [1440, 390])
             });
           });
           const query = new URLSearchParams({ ...(plain ? { plain: "" } : {}), ...(virtual ? { virtual: "" } : {}) });
+          if (plain && virtual && sticky) query.set("many", "");
           if (!sticky) query.set("nosticky", "");
           await page.goto(`http://table-loading-groups.test/?${query}`);
           await page.addScriptTag({ content: client });
@@ -59,6 +60,7 @@ for (const width of [1440, 390])
           });
           const loadingRows = page.locator(width === 1440 ? ".k2-table-scroll tr[data-loading]" : ".k2-table-phone .k2-skel");
           const loaded = await read(page);
+          if (query.has("many")) expect(loaded.rows.length).toBeLessThan(120);
           const picture =
             shots && !plain && !virtual ? (state: string) => join(shots, `table-loading-groups-${state}-light-${width}.png`) : undefined;
           if (picture) {

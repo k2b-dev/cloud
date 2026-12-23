@@ -1,17 +1,14 @@
 import type { AiMemoryLearningChange, AiMemoryLearningRun } from "@k2b/cloud/ai";
+import { query } from "@k2b/stdlib/solid";
 import { LocaleProvider, useLocale } from "@k2b/ui";
-import { Button, Dialog, Empty, Facts, Failed, List, Loading, Notice, overlayParent, Row, Text } from "@k2b/ui/v2";
-import { createMemo, createResource, createSignal, For, type JSX, Show } from "solid-js";
+import { Button, Dialog, Digest, Empty, Facts, Failed, List, Loading, Notice, overlayParent, Row, Text } from "@k2b/ui/v2";
+import { createMemo, createSignal, For, type JSX, Show } from "solid-js";
 import { render } from "solid-js/web";
 import { assistantApi } from "../../api/client";
 import { assistantConversationHref } from "../assistant-navigation";
 import { useAssistantCopy, useAssistantText } from "../ui-copy";
 
-/**
- * What Gustav learned for Personalization, run by run, as a v2 dialog: each run a row with its chat, what changed and
- * its state; its details one press away. Lists, not tables: the dialog loads with its first press, and a table would
- * load the table's code with the chat. Pages of twenty runs, newest first, by cursor.
- */
+/** The private learning history opens on demand, newest first. Expanding one run keeps its chat link and cursor. */
 const PAGE_SIZE = 20;
 
 const formatTime = (iso: string, locale: string): string =>
@@ -72,19 +69,13 @@ const useRunWords = () => {
   };
 };
 
-function RunDetails(props: { run: AiMemoryLearningRun; close: () => void }) {
+function RunDetails(props: { run: AiMemoryLearningRun }) {
   const words = useRunWords();
   const { text } = words;
   const locale = useLocale();
   return (
-    <Dialog
-      title={text("Learning run details")}
-      meta={formatTime(props.run.createdAt, locale())}
-      wide
-      open
-      onOpenChange={(open) => !open && props.close()}
-      foot={<Button onClick={() => props.close()}>{text("Close")}</Button>}
-    >
+    <>
+      <Text weight="strong">{text("Learning run details")}</Text>
       <Show when={props.run.error}>{(error) => <Notice tone="bad">{error()}</Notice>}</Show>
       <Facts
         items={[
@@ -123,7 +114,7 @@ function RunDetails(props: { run: AiMemoryLearningRun; close: () => void }) {
           </For>
         </List>
       </Show>
-    </Dialog>
+    </>
   );
 }
 
@@ -136,12 +127,12 @@ function LearningActivity(props: { close: () => void }) {
   // that arrive meanwhile never shift the pages behind.
   const [cursors, setCursors] = createSignal<(string | undefined)[]>([undefined]);
   const page = () => cursors().length;
-  const [activity, { refetch }] = createResource(
-    () => ({ before: cursors().at(-1) }),
-    ({ before }) => assistantApi.listMemoryLearningRuns({ before, perPage: PAGE_SIZE }),
-  );
-  // A resource in error throws when read: every read asks for the error first.
-  const runs = () => (activity.error ? undefined : activity());
+  const activity = query.create({
+    source: () => cursors().at(-1),
+    load: (before, { abortSignal }) => assistantApi.listMemoryLearningRuns({ before, perPage: PAGE_SIZE, signal: abortSignal }),
+  });
+  // While a cursor changes, neither the old entries nor their Next button belong to the requested page.
+  const runs = () => (activity.error() || activity.stale() ? undefined : activity.data());
   // The count as the first page found it: runs that arrive later stand before that page, never in the pages after it.
   // The last page (no `nextCursor`) is the last of the count.
   const total = createMemo<number>((previous) => {
@@ -149,6 +140,8 @@ function LearningActivity(props: { close: () => void }) {
     return loaded && page() === 1 ? loaded.total : previous;
   }, 0);
   const pages = createMemo(() => (runs()?.nextCursor ? Math.max(page() + 1, Math.ceil(total() / PAGE_SIZE)) : page()));
+  const paged = () => page() > 1 || !!runs()?.nextCursor;
+  const busy = () => activity.loading() || activity.refreshing();
   return (
     <Dialog
       title={text("Personalization learning activity")}
@@ -157,27 +150,29 @@ function LearningActivity(props: { close: () => void }) {
       open
       onOpenChange={(open) => !open && props.close()}
       foot={
-        <>
-          <Button disabled={page() <= 1 || activity.loading} onClick={() => setCursors((list) => list.slice(0, -1))}>
-            {text("Previous")}
-          </Button>
-          <Button
-            disabled={!runs()?.nextCursor || activity.loading}
-            onClick={() => {
-              const next = runs()?.nextCursor;
-              if (next) setCursors((list) => [...list, next]);
-            }}
-          >
-            {text("Next")}
-          </Button>
-        </>
+        paged() && (
+          <>
+            <Button disabled={page() <= 1 || busy()} onClick={() => setCursors((list) => list.slice(0, -1))}>
+              {text("Previous")}
+            </Button>
+            <Button
+              disabled={!runs()?.nextCursor || busy()}
+              onClick={() => {
+                const next = runs()?.nextCursor;
+                if (next) setCursors((list) => [...list, next]);
+              }}
+            >
+              {text("Next")}
+            </Button>
+          </>
+        )
       }
     >
       <Show
         when={runs()}
         fallback={
-          <Show when={activity.error} fallback={<Loading rows={4} lines={2} />}>
-            <Failed text={text("Could not load learning activity")} onRetry={() => void refetch()} />
+          <Show when={activity.error()} fallback={<Loading rows={4} lines={2} lead="timeline" />}>
+            <Failed text={text("Could not load learning activity")} onRetry={() => void activity.refresh()} />
           </Show>
         }
       >
@@ -191,32 +186,31 @@ function LearningActivity(props: { close: () => void }) {
               />
             }
           >
-            <List label={text("Personalization learning runs")}>
-              <For each={loaded().runs}>
-                {(run) => (
-                  <Row
-                    // Its state in words, all four: the dot alone would tell learned from failed only by colour.
-                    lines={[run.conversationTitle, words.line(run)]}
-                    time={formatTime(run.createdAt, locale())}
-                    state={words.state(run) ? { status: words.state(run)!, label: words.status(run) } : undefined}
-                    href={
-                      run.conversationId
-                        ? assistantConversationHref(globalThis.location?.href ?? "/app/assistant", run.conversationId)
-                        : undefined
-                    }
-                    action={{ label: text("Details"), onClick: () => void openRunDetails(run, locale()) }}
-                  />
-                )}
-              </For>
-            </List>
-            <Text muted>{copy().learningRunsPage({ count: total(), page: page(), pages: pages() })}</Text>
+            <Digest
+              timeline
+              label={text("Personalization learning runs")}
+              activity={loaded().runs.map((run) => ({
+                id: run.id,
+                icon: run.status === "failed" ? "alert-circle" : run.kind === "workflow" ? "repeat" : "message",
+                tone: words.state(run),
+                text: run.conversationTitle,
+                description: words.line(run),
+                time: formatTime(run.createdAt, locale()),
+                at: run.createdAt,
+                href: run.conversationId
+                  ? assistantConversationHref(globalThis.location?.href ?? "/app/assistant", run.conversationId)
+                  : undefined,
+                detail: () => <RunDetails run={run} />,
+              }))}
+            />
+            <Show when={paged()}>
+              <Text muted>{copy().learningRunsPage({ count: total(), page: page(), pages: pages() })}</Text>
+            </Show>
           </Show>
         )}
       </Show>
     </Dialog>
   );
 }
-
-const openRunDetails = (run: AiMemoryLearningRun, locale: string) => mount(locale, (close) => <RunDetails run={run} close={close} />);
 
 export const openLearningActivityV2 = (locale: string) => mount(locale, (close) => <LearningActivity close={close} />);

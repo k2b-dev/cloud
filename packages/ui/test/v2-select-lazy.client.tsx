@@ -78,6 +78,11 @@ render(
           ]}
         />
       </Field>
+      <Select
+        label="Account"
+        value="Operating account for customer service · ending in 4821"
+        options={["Operating account for customer service · ending in 4821"]}
+      />
     </div>
   ),
   root,

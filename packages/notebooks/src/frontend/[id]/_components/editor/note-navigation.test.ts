@@ -51,9 +51,9 @@ const setup = (initialHref = target("note-a").canonicalHref) => {
     currentNoteShortId: () => currentNote,
     currentHref: () => currentHref,
     setSource: (source) => sources.push(source),
-    pushHistory: (href) => {
+    writeHistory: (href, write) => {
       currentHref = href;
-      order.push(`history:${href}`);
+      order.push(`${write}:${href}`);
     },
     showHeading: (noteShortId, heading) => {
       if (heading) order.push(`heading:${noteShortId}#${heading}`);
@@ -70,21 +70,21 @@ const setup = (initialHref = target("note-a").canonicalHref) => {
 describe("note navigation coordinator", () => {
   test("supersedes an older request and commits history only after the winning state applies", async () => {
     const state = setup();
-    const first = state.coordinator.navigate(target("note-b"), true);
-    const second = state.coordinator.navigate(target("note-c"), true);
+    const first = state.coordinator.navigate(target("note-b"), "push");
+    const second = state.coordinator.navigate(target("note-c"), "push");
 
     expect(await first).toEqual({ kind: "superseded" });
     expect(state.apply("note-b")).toBe(false);
     expect(state.order).toEqual([]);
     expect(state.apply("note-c")).toBe(true);
     expect(await second).toEqual({ kind: "applied", href: target("note-c").canonicalHref });
-    expect(state.order).toEqual([`apply:${target("note-c").canonicalHref}`, `history:${target("note-c").canonicalHref}`]);
+    expect(state.order).toEqual([`apply:${target("note-c").canonicalHref}`, `push:${target("note-c").canonicalHref}`]);
   });
 
   test("cancels an in-flight target when navigation returns to the committed note", async () => {
     const state = setup();
-    const pending = state.coordinator.navigate(target("note-b"), true);
-    const returned = state.coordinator.navigate(target("note-a"), false);
+    const pending = state.coordinator.navigate(target("note-b"), "push");
+    const returned = state.coordinator.navigate(target("note-a"));
 
     expect(await pending).toEqual({ kind: "superseded" });
     expect(await returned).toEqual({ kind: "applied", href: target("note-a").canonicalHref });
@@ -95,7 +95,7 @@ describe("note navigation coordinator", () => {
 
   test("cancel drops a note still loading and keeps the committed note, without history or a heading jump", async () => {
     const state = setup();
-    const back = state.coordinator.navigate(target("note-b"), false);
+    const back = state.coordinator.navigate(target("note-b"));
     state.coordinator.cancel();
     expect(await back).toEqual({ kind: "superseded" });
     expect(state.apply("note-b")).toBe(false);
@@ -108,7 +108,7 @@ describe("note navigation coordinator", () => {
 
   test("rolls a failed request back without writing history", async () => {
     const state = setup();
-    const pending = state.coordinator.navigate(target("note-b"), true);
+    const pending = state.coordinator.navigate(target("note-b"), "push");
 
     expect(state.coordinator.fail(target("note-b").canonicalHref)).toBe(true);
     expect(await pending).toEqual({ kind: "fallback" });
@@ -118,25 +118,25 @@ describe("note navigation coordinator", () => {
 
   test("lets only the latest repeated target request observe the commit", async () => {
     const state = setup();
-    const first = state.coordinator.navigate(target("note-b"), true);
-    const second = state.coordinator.navigate(target("note-b"), true);
+    const first = state.coordinator.navigate(target("note-b"), "push");
+    const second = state.coordinator.navigate(target("note-b"), "push");
 
     expect(await first).toEqual({ kind: "superseded" });
     expect(state.apply("note-b")).toBe(true);
     expect(await second).toEqual({ kind: "applied", href: target("note-b").canonicalHref });
-    expect(state.order).toEqual([`apply:${target("note-b").canonicalHref}`, `history:${target("note-b").canonicalHref}`]);
+    expect(state.order).toEqual([`apply:${target("note-b").canonicalHref}`, `push:${target("note-b").canonicalHref}`]);
   });
 
   test("opens a heading of the open note in place on every click, without a second history entry", async () => {
     const state = setup();
     const href = `${target("note-a").canonicalHref}#heading-restore`;
 
-    expect(await state.coordinator.navigate(target("note-a", "#heading-restore"), true)).toEqual({ kind: "applied", href });
-    expect(await state.coordinator.navigate(target("note-a", "#heading-restore"), true)).toEqual({ kind: "applied", href });
+    expect(await state.coordinator.navigate(target("note-a", "#heading-restore"), "push")).toEqual({ kind: "applied", href });
+    expect(await state.coordinator.navigate(target("note-a", "#heading-restore"), "push")).toEqual({ kind: "applied", href });
     // Back to the note's own entry: nothing to open.
-    expect(await state.coordinator.navigate(target("note-a"), false)).toEqual({ kind: "applied", href: target("note-a").canonicalHref });
+    expect(await state.coordinator.navigate(target("note-a"))).toEqual({ kind: "applied", href: target("note-a").canonicalHref });
     expect(state.sources).toEqual([]);
-    expect(state.order).toEqual([`history:${href}`, "heading:note-a#heading-restore", "heading:note-a#heading-restore"]);
+    expect(state.order).toEqual([`push:${href}`, "heading:note-a#heading-restore", "heading:note-a#heading-restore"]);
   });
 
   test("a link to a heading of the open note keeps the sidebar filter of the address", async () => {
@@ -144,24 +144,33 @@ describe("note navigation coordinator", () => {
     const href = `${target("note-a").canonicalHref}?view=favorites#heading-restore`;
 
     // A note link, unlike `#heading-…`, names no filter; the list on screen stays all the same.
-    expect(await state.coordinator.navigate(target("note-a", "#heading-restore"), true)).toEqual({ kind: "applied", href });
-    expect(state.order).toEqual([`history:${href}`, "heading:note-a#heading-restore"]);
+    expect(await state.coordinator.navigate(target("note-a", "#heading-restore"), "push")).toEqual({ kind: "applied", href });
+    expect(state.order).toEqual([`push:${href}`, "heading:note-a#heading-restore"]);
   });
 
   test("switches to another note in place and opens its heading after the note applies", async () => {
     const state = setup();
-    const pending = state.coordinator.navigate(target("note-b", "#heading-restore"), true);
+    const pending = state.coordinator.navigate(target("note-b", "#heading-restore"), "push");
 
     expect(state.sources).toEqual([target("note-b").canonicalHref]);
     expect(state.apply("note-b")).toBe(true);
     const href = `${target("note-b").canonicalHref}#heading-restore`;
     expect(await pending).toEqual({ kind: "applied", href });
-    expect(state.order).toEqual([`apply:${target("note-b").canonicalHref}`, `history:${href}`, "heading:note-b#heading-restore"]);
+    expect(state.order).toEqual([`apply:${target("note-b").canonicalHref}`, `push:${href}`, "heading:note-b#heading-restore"]);
   });
 
-  test("applies popstate-style navigation without pushing history", async () => {
+  test("a retried Back or Forward replaces the entry it arrived on", async () => {
     const state = setup();
-    const pending = state.coordinator.navigate(target("note-b"), false);
+    const pending = state.coordinator.navigate(target("note-b"), "replace");
+
+    expect(state.apply("note-b")).toBe(true);
+    expect(await pending).toEqual({ kind: "applied", href: target("note-b").canonicalHref });
+    expect(state.order).toEqual([`apply:${target("note-b").canonicalHref}`, `replace:${target("note-b").canonicalHref}`]);
+  });
+
+  test("applies popstate-style navigation without writing history", async () => {
+    const state = setup();
+    const pending = state.coordinator.navigate(target("note-b"));
 
     expect(state.apply("note-b")).toBe(true);
     expect(await pending).toEqual({ kind: "applied", href: target("note-b").canonicalHref });

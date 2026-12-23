@@ -1,7 +1,7 @@
 /* MOCKUP PORT: cloud-dev/v2-gwops-rest v7, screens 02-runs and 03-run-open (source: the mockup's v3 HTML, which the
    v7 images show unchanged). The mockup's CSS (taste.css and the runs' parts) ported nearly 1:1. Values map to @k2b/ui
    v2 tokens where one exists; numbers without a token keep the mockup's value. It reads tokens only and never names a
-   v2 class. Scopes: `.gw-rn` (the runs list, in its Canvas) and `.gw-rr` (the open run, in the record's Canvas).
+   v2 class. Scopes: `.gw-rn` (the figures and timeline in a Canvas) and `.gw-rr` (the open run, in the record's Canvas).
 
    Token map: n950/n900 → --k2-text, n800 → --k2-n800, n700 → --k2-muted, n600 → --k2-n600, n500 → --k2-n500,
    n400 → --k2-n400, n150/n200 → --k2-n100/--k2-n200, n50 → --k2-n50, hair → --k2-line-subtle, line → --k2-line,
@@ -333,217 +333,10 @@ a.gw-rn-ln:hover > span:last-child {
 .gw-rn-listhead[aria-busy] > span:first-child {
   opacity: 0.6;
 }
-.gw-rn-tbl {
-  width: 100%;
-  table-layout: fixed;
-  border-collapse: separate;
-  border-spacing: 0;
-  font-size: 13px;
-}
-.gw-rn-tbl th {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  background: var(--k2-n50);
-  text-align: left;
-  font-weight: 500;
-  font-size: 12px;
-  color: var(--k2-n500);
-  height: 34px;
-  padding: 0 12px;
-  border-top: 1px solid var(--k2-line);
-  border-bottom: 1px solid var(--k2-line);
-  white-space: nowrap;
-}
-.gw-rn-tbl td {
-  height: 44px;
-  padding: 0 12px;
-  border-bottom: 1px solid var(--k2-line-subtle);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  color: var(--k2-n800);
-}
-.gw-rn-tbl td + td,
-.gw-rn-tbl th + th {
-  box-shadow: inset 1px 0 0 var(--k2-line-subtle);
-}
-.gw-rn-tbl tbody tr:last-child td {
-  border-bottom: 0;
-}
-.gw-rn-tbl td:first-child,
-.gw-rn-tbl th:first-child {
-  padding-left: 24px;
-}
-.gw-rn-tbl td:last-child,
-.gw-rn-tbl th:last-child {
-  padding-right: 24px;
-}
-.gw-rn-tbl .gw-rn-num {
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-}
-.gw-rn-tbl .gw-rn-at {
-  color: var(--k2-n500);
-}
-.gw-rn-tbl tbody tr:not(.gw-rn-grp):hover td {
-  background: var(--k2-n50);
-}
-/* the open run is set off by its tint and its name in the app's ink, no stripe at its start (accent-stripes) */
-.gw-rn-tbl tr[aria-current] td {
-  background: var(--k2-app-tint);
-}
-.gw-rn-tbl tr[aria-current] .gw-rn-cellnm b {
-  color: var(--k2-app-text);
-}
-.gw-rn-tbl tr.gw-rn-grp td {
-  height: 34px;
-  background: var(--k2-surface);
-  font-size: 12px;
-  color: var(--k2-n600);
-  font-weight: 500;
-  border-bottom: 1px solid var(--k2-line);
-}
-.gw-rn-tbl tr.gw-rn-grp + tr td,
-.gw-rn-tbl tbody tr:not(:first-child).gw-rn-grp td {
-  border-top: 0;
-}
-.gw-rn-tbl tr.gw-rn-grp b {
-  color: var(--k2-text);
-  font-weight: 600;
-  font-size: 12.5px;
-  margin-right: 6px;
-}
-.gw-rn-tbl tr.gw-rn-grp a {
-  float: right;
-  color: var(--k2-muted);
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-.gw-rn-tbl tr.gw-rn-grp a:hover {
-  color: var(--k2-text);
-}
-.gw-rn-cellnm {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-}
-.gw-rn-cellnm b {
-  font-weight: 500;
-  color: var(--k2-text);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  flex: none;
-  max-width: 60%;
-}
-.gw-rn-cellnm .gw-rn-meta {
-  color: var(--k2-n500);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  min-width: 0;
-}
-a.gw-rn-cellnm:hover b {
-  text-decoration: underline;
-}
-.gw-rn-rows {
-  display: none;
-  flex-direction: column;
-  padding: 0 16px;
-}
-.gw-rn-r {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-height: 60px;
-  border-top: 1px solid var(--k2-line-subtle);
-  padding: 8px 0;
-}
-.gw-rn-rows > li:first-child > .gw-rn-r,
-.gw-rn-rgrp + li > .gw-rn-r {
-  border-top: 0;
-}
-.gw-rn-rgrp {
-  padding: 12px 0 4px;
-  font-size: 12px;
-  color: var(--k2-n600);
-  font-weight: 500;
-  border-top: 1px solid var(--k2-line);
-}
-.gw-rn-rows > .gw-rn-rgrp:first-child {
-  border-top: 0;
-}
-.gw-rn-rgrp b {
-  color: var(--k2-text);
-  font-weight: 600;
-  font-size: 12.5px;
-  margin-right: 6px;
-}
-.gw-rn-r-main {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-  flex: 1;
-}
-.gw-rn-r-main b {
-  font-weight: 500;
-  color: var(--k2-text);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.gw-rn-r-meta {
-  color: var(--k2-n500);
-  font-size: 12px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.gw-rn-r .gw-state {
-  font-size: 12px;
-  flex: none;
-}
-
-/* Blank cells use the port's own column, group and phone-row geometry. */
-.gw-rn-skel {
-  display: inline-block;
-  width: 65%;
-  height: 0.75em;
-  background: var(--k2-n100);
-  vertical-align: baseline;
-}
-.gw-rn-cellnm > .gw-rn-skel {
-  width: 55%;
-}
-.gw-rn-grp .gw-rn-skel,
-.gw-rn-rgrp .gw-rn-skel {
-  width: 112px;
-}
-.gw-rn-blank-mark {
-  background: var(--k2-n100);
-}
-.gw-rn-rows > li[data-loading] .gw-rn-r-main > b,
-.gw-rn-rows > li[data-loading] .gw-rn-r-main > .gw-rn-r-meta {
-  min-height: 1lh;
-}
-.gw-rn-r > .gw-state > .gw-rn-skel {
-  width: 60px;
-}
-
-/* the open run beside the list keeps three columns */
-.gw-rn[data-open] .gw-rn-wide {
-  display: none;
-}
 
 @container gw-rn (max-width: 1180px) {
   .gw-rn-kfig > div {
     padding: 0 16px;
-  }
-  .gw-rn-hide-m {
-    display: none !important;
   }
 }
 @container gw-rn (max-width: 600px) {
@@ -591,15 +384,6 @@ a.gw-rn-cellnm:hover b {
   }
 }
 /* the list turns to rows only where a table no longer fits; beside an open run it keeps three columns */
-@container gw-rn (max-width: 480px) {
-  .gw-rn-hide-p {
-    display: none !important;
-  }
-  .gw-rn-rows {
-    display: flex;
-  }
-}
-
 /* ── the open run: a tinted head with its sign, its problem and three facts, then its parts ── */
 .gw-rr {
   container: gw-rr / inline-size;

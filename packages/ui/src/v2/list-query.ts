@@ -29,6 +29,10 @@
  * const { state, issues } = articleQuery.parse(new URL(c.req.url).searchParams);
  * ```
  */
+import { isPeriodDay } from "../inputs/period";
+import { checkPeriod, checkPeriodOptions, type PeriodDays, type PeriodOptions } from "./period";
+
+export { type PeriodDays, stepPeriod } from "./period";
 
 // ---------------------------------------------------------------------------------------------------------------
 // Values
@@ -97,6 +101,13 @@ export type PeriodValue<P extends string = string> =
   | { readonly kind: "preset"; readonly preset: P }
   | { readonly kind: "range"; readonly from?: string; readonly to?: string };
 
+/** A named choice of days, shared by a dateRange field, PeriodPicker and PeriodPanel. */
+export type PeriodPreset<P extends string = string> = ListQueryOption<P> & {
+  /** Inclusive dates for an application preset. Receives YYYY-MM-DD in the period's time zone.
+   * Built-in keys such as "this-month" already resolve. A code like "never" can have no calendar dates. */
+  readonly resolve?: (today: string) => PeriodDays;
+};
+
 // ---------------------------------------------------------------------------------------------------------------
 // Fields
 // ---------------------------------------------------------------------------------------------------------------
@@ -116,10 +127,14 @@ type FieldCommon = {
   readonly quiet?: boolean;
 };
 
+/** A parent makes this a branch of a multi-select choice. Selecting it includes its descendants. */
+export type ChoiceOption<V extends string = string> = ListQueryOption<V> & { readonly parent?: string };
+
 /** Fixed values declared in code; one or many may be chosen. URL: `status=open,closed`. */
 export type ChoiceField<V extends string = string, M extends boolean = boolean, R = unknown> = FieldCommon & {
   readonly kind: "choice";
-  readonly options: readonly ListQueryOption<V>[];
+  readonly options: readonly ChoiceOption<V>[];
+  readonly tree?: ReturnType<typeof choiceTree<V>>;
   /** `true`: any number of values (the default); `false`: exactly one. */
   readonly multiple: M;
   /** The application supplies a count per value; the UI shows it next to the value. */
@@ -158,11 +173,27 @@ export type NumberRangeField<R = unknown> = FieldCommon & {
  * Calendar days from–to, or a declared preset. URL: `received=last-30d`, `received=2026-11-01..2026-11-30`,
  * `received=2026-11-01..`.
  */
-export type DateRangeField<P extends string = string, R = unknown> = FieldCommon & {
-  readonly kind: "dateRange";
-  readonly presets: readonly ListQueryOption<P>[];
-  readonly required: R;
-};
+export type DateRangeField<P extends string = string, R = unknown> = FieldCommon &
+  PeriodOptions & {
+    readonly kind: "dateRange";
+    readonly presets: readonly PeriodPreset<P>[];
+    readonly required: R;
+  };
+
+/**
+ * Inclusive calendar dates of a list filter, using the same presets, time zone and limits as its editor.
+ * Returns undefined for an absent filter or a domain code without dates (handle that code in the application).
+ * A value outside this field's declaration throws instead of quietly dropping a restriction.
+ */
+export function resolvePeriod<P extends string>(
+  value: PeriodValue<NoInfer<P>> | undefined,
+  field: DateRangeField<P>,
+): PeriodDays | undefined {
+  if (!value) return;
+  const checked = checkPeriod(value, field);
+  if (!checked) throw new RangeError("The period is outside the dateRange field's declaration.");
+  return checked.days;
+}
 
 /**
  * Points in time from–to (UTC minutes), or a declared preset such as "last 15 minutes".
@@ -241,14 +272,55 @@ type MultipleSpec<M extends boolean> = [M] extends [false] ? { readonly multiple
 
 type ChoiceValue<V extends string, M extends boolean> = M extends false ? V : readonly V[];
 
+/**
+ * A choice tree is kept in declaration order among siblings. A branch occupies just its own code in the URL.
+ * Use included on the server to match rows against the entire branch, including the parent itself.
+ */
+export function choiceTree<V extends string>(options: readonly ChoiceOption<V>[]) {
+  const children = new Map<string | undefined, ChoiceOption<V>[]>();
+  const values = new Set<string>();
+  for (const option of options) {
+    if (values.has(option.value)) throw new Error("Duplicate choice in tree: " + option.value);
+    values.add(option.value);
+    const siblings = children.get(option.parent) ?? [];
+    siblings.push(option);
+    children.set(option.parent, siblings);
+  }
+  const pending = [...(children.get(undefined) ?? [])].reverse().map((option) => ({ option, depth: 0 }));
+  const rows: { option: ChoiceOption<V>; depth: number }[] = [];
+  for (let row = pending.pop(); row; row = pending.pop()) {
+    rows.push(row);
+    const branch = children.get(row.option.value);
+    if (branch) for (let i = branch.length - 1; i >= 0; i--) pending.push({ option: branch[i]!, depth: row.depth + 1 });
+  }
+  if (rows.length !== options.length) throw new Error("Choice tree has a missing parent or a cycle");
+  const selection = (codes: readonly string[]) => {
+    const picked = new Set(codes);
+    const roots: V[] = [];
+    const included = new Set<string>();
+    for (const {
+      option: { value, parent },
+    } of rows) {
+      if (parent !== undefined && included.has(parent)) included.add(value);
+      else if (picked.has(value)) {
+        roots.push(value);
+        included.add(value);
+      }
+    }
+    return { roots, included };
+  };
+  return { rows, selection };
+}
+
 /** Builders for the filter fields of {@link defineListQuery}. */
 export const field = {
   /** Fixed values declared in code. `multiple: false` allows exactly one value. */
   choice<const V extends string, M extends boolean = true, const R extends ChoiceValue<NoInfer<V>, NoInfer<M>> | undefined = undefined>(
-    spec: FieldSpec<R> & MultipleSpec<M> & { readonly options: readonly ListQueryOption<V>[]; readonly counts?: boolean },
+    spec: FieldSpec<R> & MultipleSpec<M> & { readonly options: readonly ChoiceOption<V>[]; readonly counts?: boolean },
   ): NoInfer<ChoiceField<V, M, R>> {
     return {
       kind: "choice",
+      ...(spec.options.some((option) => option.parent !== undefined) ? { tree: choiceTree(spec.options) } : {}),
       ...common(spec),
       options: spec.options,
       multiple: (spec.multiple ?? true) as M,
@@ -283,11 +355,21 @@ export const field = {
   ): NoInfer<NumberRangeField<R>> {
     return { kind: "numberRange", ...common(spec), unit: spec.unit, presets: spec.presets ?? [], required: spec.required as R };
   },
-  /** Calendar days from–to, or a declared preset. */
+  /** Calendar days from–to, or a declared preset. Open ends are allowed by default unless maxDays is set. */
   dateRange<const P extends string = never, const R extends PeriodValue<NoInfer<P>> | undefined = undefined>(
-    spec: FieldSpec<R> & { readonly presets?: readonly ListQueryOption<P>[] },
+    spec: FieldSpec<R> & PeriodOptions & { readonly presets?: readonly PeriodPreset<P>[] },
   ): NoInfer<DateRangeField<P, R>> {
-    return { kind: "dateRange", ...common(spec), presets: spec.presets ?? [], required: spec.required as R };
+    checkPeriodOptions(spec);
+    return {
+      kind: "dateRange",
+      ...common(spec),
+      presets: spec.presets ?? [],
+      max: spec.max,
+      timeZone: spec.timeZone,
+      now: spec.now,
+      ...(spec.maxDays === undefined ? { openEnded: spec.openEnded ?? true } : { openEnded: false as const, maxDays: spec.maxDays }),
+      required: spec.required as R,
+    };
   },
   /** Points in time (UTC minutes) from–to, or a declared preset. `custom: false` allows only the presets. */
   timeRange<const P extends string, const R extends PeriodValue<NoInfer<P>> | undefined = undefined>(
@@ -531,7 +613,6 @@ export const LIST_QUERY_MAX_LENGTH = 2000;
 const RESERVED = new Set(["view", "q", "sort", "group"]);
 const NAME = /^[A-Za-z][A-Za-z0-9-]*$/;
 const VIEW_KEY = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
-const DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
 const MINUTE = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})Z$/;
 /** The one number grammar of the URL: no exponent, no leading zeros, no plus sign. */
 const NUMBER = /^-?(?:0|[1-9]\d*)(?:\.\d+)?$/;
@@ -553,20 +634,10 @@ class ListQueryParams extends URLSearchParams {
 
 const own = <T>(record: Readonly<Record<string, T>>, key: string): T | undefined => (Object.hasOwn(record, key) ? record[key] : undefined);
 
-const validDay = (text: string): boolean => {
-  const match = DAY.exec(text);
-  if (!match) return false;
-  const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
-  // setUTCFullYear keeps the years 0000–0099, which Date.UTC would move into the 1900s.
-  const date = new Date(0);
-  date.setUTCFullYear(year, month - 1, day);
-  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
-};
-
 const validMinute = (text: string): boolean => {
   const match = MINUTE.exec(text);
   if (!match) return false;
-  return validDay(text.slice(0, 10)) && Number(match[4]) < 24 && Number(match[5]) < 60;
+  return isPeriodDay(text.slice(0, 10)) && Number(match[4]) < 24 && Number(match[5]) < 60;
 };
 
 /** A number in the URL grammar whose own text is in the grammar again, so it round-trips; `undefined` otherwise. */
@@ -589,14 +660,21 @@ const splitRange = (raw: string): readonly [string, string] | undefined => {
   return parts.length === 2 && parts[0] !== undefined && parts[1] !== undefined ? [parts[0], parts[1]] : undefined;
 };
 
-const decodePeriod = (raw: string, presets: readonly ListQueryOption[], custom: boolean, valid: (text: string) => boolean): Decoded => {
-  if (presets.some((preset) => preset.value === raw)) return { value: { kind: "preset", preset: raw }, invalid: [] };
-  const range = custom ? splitRange(raw) : undefined;
-  if (!range) return { invalid: [raw] };
-  const [from, to] = range;
-  if ((from === "" && to === "") || (from !== "" && !valid(from)) || (to !== "" && !valid(to))) return { invalid: [raw] };
-  if (from !== "" && to !== "" && from > to) return { invalid: [raw] };
-  return { value: { kind: "range", ...(from === "" ? {} : { from }), ...(to === "" ? {} : { to }) }, invalid: [] };
+const decodePeriod = (raw: string, definition: DateRangeField | TimeRangeField): Decoded => {
+  let value: PeriodValue;
+  if (definition.presets.some((preset) => preset.value === raw)) value = { kind: "preset", preset: raw };
+  else {
+    const range = definition.kind === "dateRange" || definition.custom ? splitRange(raw) : undefined;
+    if (!range) return { invalid: [raw] };
+    const [from, to] = range;
+    if (definition.kind === "timeRange") {
+      if ((!from && !to) || (from && !validMinute(from)) || (to && !validMinute(to)) || (from && to && from > to))
+        return { invalid: [raw] };
+    }
+    value = { kind: "range", ...(from ? { from } : {}), ...(to ? { to } : {}) };
+  }
+  if (definition.kind === "dateRange" && !checkPeriod(value, definition)) return { invalid: [raw] };
+  return { value, invalid: [] };
 };
 
 const decodeList = (raw: string, accept: (part: string) => boolean, multiple: boolean, order?: readonly string[]): Decoded => {
@@ -619,7 +697,10 @@ const decode = (definition: ListQueryField, raw: string): Decoded => {
   switch (definition.kind) {
     case "choice": {
       const order = definition.options.map((option) => option.value);
-      return decodeList(raw, (part) => order.includes(part), definition.multiple, order);
+      const parsed = decodeList(raw, (part) => order.includes(part), definition.multiple, order);
+      if (definition.tree && Array.isArray(parsed.value))
+        return { value: definition.tree.selection(parsed.value).roots, invalid: parsed.invalid };
+      return parsed;
     }
     case "lookup":
       return decodeList(raw, () => true, definition.multiple);
@@ -634,9 +715,8 @@ const decode = (definition: ListQueryField, raw: string): Decoded => {
       return { value: { ...(min === undefined ? {} : { min }), ...(max === undefined ? {} : { max }) }, invalid: [] };
     }
     case "dateRange":
-      return decodePeriod(raw, definition.presets, true, validDay);
     case "timeRange":
-      return decodePeriod(raw, definition.presets, definition.custom, validMinute);
+      return decodePeriod(raw, definition);
     case "bool":
       return raw === "yes" ? { value: true, invalid: [] } : raw === "no" ? { value: false, invalid: [] } : { invalid: [raw] };
     case "text":
@@ -674,7 +754,10 @@ const encode = (definition: ListQueryField, value: unknown): string | undefined 
     case "dateRange":
     case "timeRange": {
       if (!isRecord(value)) return null;
-      if (value.kind === "preset") return typeof value.preset === "string" && value.preset !== "" ? value.preset : null;
+      if (value.kind === "preset") {
+        // A forged preset must not be read back as an explicit range when the URL is checked.
+        return typeof value.preset === "string" && value.preset !== "" && !value.preset.includes("..") ? value.preset : null;
+      }
       if (value.kind !== "range") return null;
       if (value.from === undefined && value.to === undefined) return undefined;
       const [from, to] = [value.from ?? "", value.to ?? ""];
@@ -715,6 +798,7 @@ const checkDeclaration = (declaration: ListQueryDeclaration): ReadonlyMap<string
       throw new Error(`defineListQuery: field key "${key}" is reserved or not a stable code`);
     }
     if (pageParams.has(key)) throw new Error(`defineListQuery: "${key}" is both a field and a page parameter`);
+    if (definition.kind === "choice" && definition.tree && !definition.multiple) throw new Error("A choice tree needs multiple selection");
     if (definition.kind === "choice") for (const option of definition.options) assertCode(option.value, `value of ${key}`);
     if (definition.kind === "dateRange" || definition.kind === "timeRange") {
       for (const preset of definition.presets) {

@@ -1,7 +1,7 @@
-// Recipe: a form beside a list. Creating stands as the Nav's "+" ("Neuer Termin"), which opened the form, and floats on
+// Recipe: a form beside a list. Creating stands as the Nav's "+" ("New appointment"), which opened the form, and floats on
 // the phone while the list is the page. The open form's main action is the page's one primary, in the pane's `foot`:
 // at the form's end beside the list, fixed at the bottom of the phone's window, where the form is the page with one
-// way back and the floating "Neuer Termin" gives way to it.
+// way back and the floating "New appointment" gives way to it.
 import {
   Band,
   Bar,
@@ -24,20 +24,20 @@ import {
 type Appointment = { id: string; customer: string; work: string; day: string };
 
 const appointments: Appointment[] = [
-  { id: "t1", customer: "Tischlerei Aaltonen", work: "Kreissäge abholen", day: "Do. 26. Nov." },
-  { id: "t2", customer: "Praxis Dr. Lindner", work: "Notstrom prüfen", day: "Mo. 30. Nov." },
-  { id: "t3", customer: "Stadtwerke Auental", work: "Pumpe P3 einbauen", day: "Do. 3. Dez." },
+  { id: "t1", customer: "Aaltonen Joinery", work: "Collect circular saw", day: "Thu 26 Nov" },
+  { id: "t2", customer: "Dr Lindner's practice", work: "Test backup power", day: "Mon 30 Nov" },
+  { id: "t3", customer: "Meadowvale Utilities", work: "Install pump P3", day: "Thu 3 Dec" },
 ];
-const customers = ["Familie Oswald", "Praxis Dr. Lindner", "Stadtwerke Auental", "Tischlerei Aaltonen"];
+const customers = ["Oswald family", "Dr Lindner's practice", "Meadowvale Utilities", "Aaltonen Joinery"];
 
 type Values = { customer: string; day: string; time: string; length: string; fitter: string; note: string };
 type Errors = Partial<Record<keyof Values, string>>;
 
 const draft: Values = {
-  customer: "Familie Oswald",
-  day: "27.11.2026",
+  customer: "Oswald family",
+  day: "2026-11-27",
   time: "09:30",
-  length: "2 Stunden",
+  length: "2 hours",
   fitter: "Jonas Wehrle",
   note: "",
 };
@@ -53,24 +53,24 @@ export default function NewAppointment(props: Props) {
       // no head: it only named the place (the Nav's current entry does) and held the main action, now the Nav's "+"
       sidebar={
         <Nav
-          title="Werkstatt"
+          title="Workshop"
           icon="hammer"
-          primary={{ label: "Neuer Termin", icon: "plus", href: "#neu" }}
+          primary={{ label: "New appointment", icon: "plus", href: "#new" }}
           groups={[
             {
               items: [
-                { label: "Termine", icon: "calendar", current: true, count: 3 },
-                { label: "Kunden", icon: "users" },
+                { label: "Appointments", icon: "calendar", current: true, count: 3 },
+                { label: "Customers", icon: "users" },
               ],
             },
           ]}
         />
       }
-      primary={{ label: "Neuer Termin", icon: "plus", href: "#neu" }}
+      primary={{ label: "New appointment", icon: "plus", href: "#new" }}
     >
       <Pane.Split>
-        <Pane label="Termine" width={{ min: 320, default: 400 }} status={<StatusRow lead="3 diese Woche" />}>
-          <List label="Termine">
+        <Pane label="Appointments" width={{ min: 320, default: 400 }} status={<StatusRow lead="3 this week" />}>
+          <List label="Appointments">
             {appointments.map((appointment) => (
               <Row icon="calendar" lines={[appointment.customer, appointment.work]} time={appointment.day} href={`#${appointment.id}`} />
             ))}
@@ -79,50 +79,50 @@ export default function NewAppointment(props: Props) {
         {/* The form beside the list keeps the list in view while it is filled in; a form over the page is a `Dialog`. */}
         <Pane
           detail
-          label="Neuer Termin"
-          back={{ label: "Termine", href: "#termine" }}
+          label="New appointment"
+          back={{ label: "Appointments", href: "#appointments" }}
           footFixed
           foot={
             <>
-              <Button href="#termine">Abbrechen</Button>
+              <Button href="#appointments">Cancel</Button>
               <Button variant="primary" type="submit" icon="check" busy={props.saving}>
-                Termin anlegen
+                Create appointment
               </Button>
             </>
           }
           head={
             <Bar
-              start={<Text type="lead">Neuer Termin</Text>}
-              end={<Button variant="ghost" icon="x" label="Schließen" href="#termine" closes />}
+              start={<Text type="lead">New appointment</Text>}
+              end={<Button variant="ghost" icon="x" label="Close" href="#appointments" closes />}
             />
           }
         >
           <Band>
-            <Field name="customer" label="Kunde" required error={errors.customer}>
-              <Select options={customers} value={values.customer || undefined} placeholder="Kunde wählen" />
+            <Field name="customer" label="Customer" required error={errors.customer}>
+              <Select options={customers} value={values.customer || undefined} placeholder="Choose a customer" />
             </Field>
             <Field.Row>
-              <Field name="day" label="Tag" required hint="TT.MM.JJJJ" error={errors.day}>
-                <DateInput value={values.day} placeholder="27.11.2026" />
+              <Field name="day" label="Day" required hint="DD/MM/YYYY" error={errors.day}>
+                <DateInput value={values.day} placeholder="27/11/2026" />
               </Field>
-              <Field name="time" label="Beginn" optional="Uhr" error={errors.time}>
+              <Field name="time" label="Start" optional="24-hour" error={errors.time}>
                 <Input value={values.time} placeholder="09:00" />
               </Field>
             </Field.Row>
-            <Field name="length" label="Dauer">
-              <Select options={["1 Stunde", "2 Stunden", "Halber Tag", "Ganzer Tag"]} value={values.length} />
+            <Field name="length" label="Duration">
+              <Select options={["1 hour", "2 hours", "Half a day", "Full day"]} value={values.length} />
             </Field>
-            <Field name="fitter" label="Monteur">
-              <Choice name="fitter" options={["Jonas Wehrle", "Mira Kaya", "Wer frei ist"]} value={values.fitter} />
+            <Field name="fitter" label="Technician">
+              <Choice name="fitter" options={["Jonas Wehrle", "Mira Kaya", "Who is free"]} value={values.fitter} />
             </Field>
-            <Field name="note" label="Notiz" optional="optional">
-              <Input multiline value={values.note} placeholder="Was der Monteur vor Ort wissen muss" />
+            <Field name="note" label="Note" optional="optional">
+              <Input multiline value={values.note} placeholder="What the technician needs to know on site" />
             </Field>
           </Band>
           <Band>
-            <Check name="remind-mail" label="Kunde einen Tag vorher per E-Mail erinnern" checked />
+            <Check name="remind-mail" label="Remind the customer by email the day before" checked />
             {/* a choice that cannot be taken now is dimmed, and its words say why */}
-            <Check name="remind-sms" label="Per SMS erinnern (keine Handynummer hinterlegt)" disabled />
+            <Check name="remind-sms" label="Remind by text message (no mobile number on file)" disabled />
           </Band>
         </Pane>
       </Pane.Split>
@@ -135,8 +135,8 @@ export const states = {
   // sent without a customer and with a closed day: each error stands at its field
   errors: () => (
     <NewAppointment
-      values={{ ...draft, customer: "", day: "28.11.2026" }}
-      errors={{ customer: "Pflichtfeld.", day: "Samstags ist die Werkstatt geschlossen." }}
+      values={{ ...draft, customer: "", day: "2026-11-28" }}
+      errors={{ customer: "Required.", day: "The workshop is closed on Saturdays." }}
     />
   ),
   saving: () => <NewAppointment saving />,

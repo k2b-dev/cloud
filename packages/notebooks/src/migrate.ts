@@ -1,5 +1,6 @@
 import { sql } from "@k2b/cloud";
-import { toPgTextArray, toPgUuidArray } from "@k2b/cloud/services";
+import { logger, toPgTextArray, toPgUuidArray } from "@k2b/cloud/services";
+import { buildConcurrentIndexesInBackground } from "@k2b/cloud/services/concurrent-index";
 import { addColumns, createIndexes, withTableLock } from "@k2b/cloud/services/migration-ddl";
 import type { SQL } from "bun";
 import { deriveNoteTitle } from "./lib/note-title";
@@ -93,35 +94,28 @@ export const migrate = async (): Promise<void> => {
       locked_at TIMESTAMPTZ DEFAULT NULL
     )
   `.simple();
-  // Redis stream coordinates remain available for cutover verification. The new
-  // log has its own opaque cursor and sequence; never reinterpret old coordinates.
-  await sql`ALTER TABLE notebooks.notes ADD COLUMN IF NOT EXISTS yjs_stream_cursor TEXT`.simple();
-  await sql`ALTER TABLE notebooks.notes ADD COLUMN IF NOT EXISTS yjs_history_incomplete BOOLEAN NOT NULL DEFAULT FALSE`.simple();
-  await sql`ALTER TABLE notebooks.notes ADD COLUMN IF NOT EXISTS yjs_restore_revision BIGINT NOT NULL DEFAULT 0`.simple();
-  // Sequence of a retired per-note Yjs topic already captured by the shared
-  // log or the snapshot; NULL means none. Cleared when that topic is deleted.
-  await sql`ALTER TABLE notebooks.notes ADD COLUMN IF NOT EXISTS yjs_legacy_seq BIGINT`.simple();
-  await sql`
-    CREATE INDEX IF NOT EXISTS idx_notes_notebook
-    ON notebooks.notes(notebook_id)
-  `.simple();
-  await sql`
-    CREATE INDEX IF NOT EXISTS idx_notes_parent
-    ON notebooks.notes(parent_id)
-  `.simple();
-  await sql`
-    CREATE INDEX IF NOT EXISTS idx_notes_notebook_parent_position
-    ON notebooks.notes(notebook_id, parent_id, position)
-  `.simple();
-  await sql`ALTER TABLE notebooks.notes ADD COLUMN IF NOT EXISTS short_id TEXT`.simple();
-  await sql`
-    ALTER TABLE notebooks.notes
-    ADD COLUMN IF NOT EXISTS title_projection_version SMALLINT NOT NULL DEFAULT 0
-  `.simple();
-  await sql`
-    ALTER TABLE notebooks.notes
-    ADD COLUMN IF NOT EXISTS data_properties JSONB NOT NULL DEFAULT '{}'::jsonb
-  `.simple();
+  // An unchanged startup must not take a lock that waits behind another replica's search index build.
+  await addColumns(sql, "notebooks.notes", {
+    // Keep the Redis stream coordinates for cutover verification. The new log has its own opaque cursor.
+    yjs_stream_cursor: "TEXT",
+    yjs_history_incomplete: "BOOLEAN NOT NULL DEFAULT FALSE",
+    yjs_restore_revision: "BIGINT NOT NULL DEFAULT 0",
+    // The last sequence of a retired per-note Yjs topic captured by the shared log or the snapshot.
+    yjs_legacy_seq: "BIGINT",
+    short_id: "TEXT",
+    title_projection_version: "SMALLINT NOT NULL DEFAULT 0",
+    data_properties: "JSONB NOT NULL DEFAULT '{}'::jsonb",
+    icon: "TEXT",
+    cover_kind: "TEXT",
+    cover_value: "TEXT",
+    app_event_pending_since: "TIMESTAMPTZ",
+    app_event_changed_at: "TIMESTAMPTZ",
+    // The native search projection remains available without the optional BM25 ranker.
+    search_document: `tsvector GENERATED ALWAYS AS (
+      setweight(to_tsvector('simple', COALESCE(title, '')), 'A') ||
+      setweight(to_tsvector('simple', COALESCE(content_md, '')), 'B')
+    ) STORED`,
+  });
   await sql`
     DO $$
     BEGIN
@@ -136,10 +130,8 @@ export const migrate = async (): Promise<void> => {
       END IF;
     END $$
   `.simple();
-  await sql`CREATE UNIQUE INDEX IF NOT EXISTS idx_notes_short_id ON notebooks.notes(short_id)`.simple();
   // A note's look (lib/note-appearance.ts): its symbol (`emoji:<one emoji>` or `ti:<Tabler name>`) and its cover, a
   // kind with its value (a palette key, or an attachment's short ID for an image). Kind and value come together.
-  await addColumns(sql, "notebooks.notes", { icon: "TEXT", cover_kind: "TEXT", cover_value: "TEXT" });
   const coverChecked = async (db: SQL) =>
     (await db`SELECT 1 FROM pg_constraint WHERE conname = 'notes_cover_pair_chk' AND conrelid = 'notebooks.notes'::regclass`).length > 0;
   if (!(await coverChecked(sql)))
@@ -150,51 +142,21 @@ export const migrate = async (): Promise<void> => {
       )`.simple();
     });
 
-  await sql`
-    CREATE INDEX IF NOT EXISTS idx_notes_notebook_id
-    ON notebooks.notes(notebook_id, id)
-  `.simple();
-  await sql`
-    CREATE INDEX IF NOT EXISTS idx_notes_notebook_updated
-    ON notebooks.notes(notebook_id, updated_at DESC, id)
-  `.simple();
-  await sql`
-    CREATE INDEX IF NOT EXISTS idx_notes_updated
-    ON notebooks.notes(updated_at DESC, id)
-  `.simple();
-  await sql`
-    CREATE INDEX IF NOT EXISTS idx_notes_notebook_list
-    ON notebooks.notes(notebook_id, position, updated_at DESC, id DESC)
-  `.simple();
-  await sql`
-    CREATE INDEX IF NOT EXISTS idx_notes_notebook_parent_list
-    ON notebooks.notes(notebook_id, parent_id, position, updated_at DESC, id DESC)
-  `.simple();
-  await sql`
-    CREATE INDEX IF NOT EXISTS idx_notes_notebook_created
-    ON notebooks.notes(notebook_id, created_at, id)
-  `.simple();
-  await sql`
-    CREATE INDEX IF NOT EXISTS idx_notes_created
-    ON notebooks.notes(created_at, id)
-  `.simple();
-
-  // Canonical search projection. `simple` keeps mixed-language notebooks
-  // predictable; title lexemes rank above body lexemes. This native GIN path
-  // is always available and remains the correctness baseline even when an
-  // optional BM25 ranker is installed.
-  await sql`
-    ALTER TABLE notebooks.notes
-    ADD COLUMN IF NOT EXISTS search_document tsvector
-    GENERATED ALWAYS AS (
-      setweight(to_tsvector('simple', COALESCE(title, '')), 'A') ||
-      setweight(to_tsvector('simple', COALESCE(content_md, '')), 'B')
-    ) STORED
-  `.simple();
-  await sql`
-    CREATE INDEX IF NOT EXISTS idx_notes_search_document
-    ON notebooks.notes USING GIN(search_document)
-  `.simple();
+  await createIndexes(sql, "notebooks.notes", [
+    { name: "idx_notes_notebook", definition: "(notebook_id)" },
+    { name: "idx_notes_parent", definition: "(parent_id)" },
+    { name: "idx_notes_notebook_parent_position", definition: "(notebook_id, parent_id, position)" },
+    { name: "idx_notes_short_id", definition: "(short_id)", unique: true },
+    { name: "idx_notes_notebook_id", definition: "(notebook_id, id)" },
+    { name: "idx_notes_notebook_updated", definition: "(notebook_id, updated_at DESC, id)" },
+    { name: "idx_notes_updated", definition: "(updated_at DESC, id)" },
+    { name: "idx_notes_notebook_list", definition: "(notebook_id, position, updated_at DESC, id DESC)" },
+    { name: "idx_notes_notebook_parent_list", definition: "(notebook_id, parent_id, position, updated_at DESC, id DESC)" },
+    { name: "idx_notes_notebook_created", definition: "(notebook_id, created_at, id)" },
+    { name: "idx_notes_created", definition: "(created_at, id)" },
+    { name: "idx_notes_search_document", definition: "USING GIN(search_document)" },
+    { name: "idx_notes_app_event_pending", definition: "(app_event_pending_since, id) WHERE app_event_pending_since IS NOT NULL" },
+  ]);
 
   // pg_textsearch is an optional ranking accelerator. Production operators
   // install and preload the extension; dev and older PostgreSQL versions use
@@ -213,14 +175,14 @@ export const migrate = async (): Promise<void> => {
       installed = true;
     }
     if (installed) {
-      await sql
-        .unsafe(`
-          CREATE INDEX IF NOT EXISTS notes_search_bm25_idx
-          ON notebooks.notes USING bm25 (
+      await createIndexes(sql, "notebooks.notes", [
+        {
+          name: "notes_search_bm25_idx",
+          definition: `USING bm25 (
             (COALESCE(title, '') || ' ' || COALESCE(title, '') || ' ' || COALESCE(content_md, ''))
-          ) WITH (text_config='simple')
-        `)
-        .simple();
+          ) WITH (text_config='simple')`,
+        },
+      ]);
       console.log("  ✓ notebooks optional BM25 search index");
     }
   } catch (error) {
@@ -560,10 +522,6 @@ export const migrate = async (): Promise<void> => {
   `.simple();
   console.log("  ✓ notebooks.note_attachments table");
 
-  await sql`ALTER TABLE notebooks.notes ADD COLUMN IF NOT EXISTS app_event_pending_since TIMESTAMPTZ`.simple();
-  await sql`ALTER TABLE notebooks.notes ADD COLUMN IF NOT EXISTS app_event_changed_at TIMESTAMPTZ`.simple();
-  await sql`CREATE INDEX IF NOT EXISTS idx_notes_app_event_pending
-    ON notebooks.notes(app_event_pending_since, id) WHERE app_event_pending_since IS NOT NULL`.simple();
   await sql`CREATE TABLE IF NOT EXISTS notebooks.app_event_sweep (
     singleton BOOLEAN PRIMARY KEY DEFAULT true CHECK (singleton), last_swept_at TIMESTAMPTZ
   )`.simple();
@@ -624,6 +582,24 @@ export const migrate = async (): Promise<void> => {
     `;
     projectedTitles += rows.length;
   }
-  await sql`ALTER TABLE notebooks.notes ALTER COLUMN title_projection_version SET DEFAULT 1`.simple();
+  const [projection] = await sql<{ column_default: string | null }[]>`
+    SELECT column_default FROM information_schema.columns
+    WHERE table_schema = 'notebooks' AND table_name = 'notes' AND column_name = 'title_projection_version'`;
+  if (projection?.column_default !== "1") {
+    await withTableLock(sql, "notebooks.notes", async (tx) => {
+      await tx`ALTER TABLE notebooks.notes ALTER COLUMN title_projection_version SET DEFAULT 1`.simple();
+    });
+  }
   if (projectedTitles > 0) console.log(`  ✓ derived title backfill: ${projectedTitles} note(s)`);
+
+  // The page list matches substrings, including inside words. The token index cannot serve those searches.
+  // LIKE keeps working while the indexes build, including after an interrupted upgrade.
+  await sql`CREATE EXTENSION IF NOT EXISTS pg_trgm`.simple();
+  void buildConcurrentIndexesInBackground(
+    [
+      { table: "notebooks.notes", name: "idx_notes_title_trgm", definition: "USING gin (lower(title) gin_trgm_ops)" },
+      { table: "notebooks.notes", name: "idx_notes_content_trgm", definition: "USING gin (lower(content_md) gin_trgm_ops)" },
+    ],
+    { log: logger("notebooks:migrate"), purpose: "notebook page search" },
+  );
 };

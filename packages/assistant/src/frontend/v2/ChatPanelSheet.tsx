@@ -16,7 +16,6 @@ export const openChatPanelSheet = async (props: {
   actions: ChatPanelActions;
   project?: AiProject | null;
   onAddFiles?: () => void;
-  turnLabel?: (turnId: string) => string | null;
   wrap?: (children: () => JSX.Element) => JSX.Element;
 }) => {
   let after: (() => void) | undefined;
@@ -29,6 +28,13 @@ export const openChatPanelSheet = async (props: {
           close();
         };
       const actions: ChatPanelActions = {
+        sidebar: {
+          ...props.actions.sidebar,
+          onOpenSecrets: props.actions.sidebar.onOpenSecrets && leave(props.actions.sidebar.onOpenSecrets),
+          onOpenProjectFile: props.actions.sidebar.onOpenProjectFile && leave(props.actions.sidebar.onOpenProjectFile),
+          onOpenReferences: props.actions.sidebar.onOpenReferences && leave(props.actions.sidebar.onOpenReferences),
+          onOpenKnowledge: props.actions.sidebar.onOpenKnowledge && leave(props.actions.sidebar.onOpenKnowledge),
+        },
         onOpen: leave(props.actions.onOpen),
         onJump: leave(props.actions.onJump),
         onOpenAll: leave(props.actions.onOpenAll),
@@ -40,7 +46,7 @@ export const openChatPanelSheet = async (props: {
       const Sheet = () => {
         const locale = useLocale();
         const t = () => chatPanelMessages.resolve([locale()]).t;
-        const panel = createChatPanel({ state: props.state, project: () => props.project, frozen: () => true, turnLabel: props.turnLabel });
+        const panel = createChatPanel({ state: props.state, project: () => props.project, frozen: () => true });
         return (
           <BottomSheet onDismiss={dismiss}>
             <BottomSheet.Body>

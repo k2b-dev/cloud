@@ -8,9 +8,11 @@ import type { MailRequestContext } from "./auth";
 import { sha256Json } from "./canonical";
 import { imapSmtpConnector } from "./connectors";
 import { getMailboxOperationalHealth, listMailboxSyncRuns } from "./health";
+import { pauseMailboxTransport } from "./mailbox-lifecycle";
 import { createMailbox } from "./mailboxes";
 import { getMailboxOperations } from "./operations";
 import { createProviderConnection } from "./provider-connections";
+import { claimFence } from "./sync-runtime";
 
 const suite = suiteFor("database", "nats", "valkey");
 
@@ -247,5 +249,23 @@ suite("mail sync runs", () => {
     ).toBe(true);
     const readable = await listMailboxSyncRuns({ context: reader.context, mailboxId, state: "failed" });
     expect(readable.ok && readable.data.items).toHaveLength(4);
+  });
+
+  test("an active claim appears in health and the run list without a history row and pausing archives it once", async () => {
+    const folder = await insertFolder("Claim", null);
+    const claim = await claimFence(resourceId, bindingId, "incremental", folder.id);
+    const health = await getMailboxOperationalHealth(ownerContext, mailboxId);
+    expect(health.ok && health.data.sync.runningRuns).toBe(1);
+    const running = await listMailboxSyncRuns({ context: ownerContext, mailboxId, state: "running" });
+    expect(running.ok && running.data.items.map((item) => item.folderPath)).toEqual(["Claim"]);
+    expect(await sql`SELECT id FROM mail.sync_runs WHERE id = ${claim.runId}::uuid`).toHaveLength(0);
+    const pause = () => pauseMailboxTransport({ mailboxId, code: "MAILBOX_RESTORED_PAUSED", message: "Paused" });
+    expect((await pause()).claims).toBe(1);
+    expect((await pause()).claims).toBe(0);
+    const paused = await getMailboxOperationalHealth(ownerContext, mailboxId);
+    expect(paused.ok && paused.data.sync.runningRuns).toBe(0);
+    expect(
+      await sql<{ state: string; error_code: string }[]>`SELECT state,error_code FROM mail.sync_activity WHERE id = ${claim.runId}::uuid`,
+    ).toEqual([{ state: "cancelled", error_code: "MAILBOX_RESTORED_PAUSED" }]);
   });
 });

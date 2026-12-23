@@ -1,7 +1,7 @@
 import { type AuthContext, auth, middleware } from "@k2b/cloud/server";
 import { startRuntimeInterval } from "@k2b/cloud/services";
 import { Hono } from "hono";
-import apiRoutes from "./api";
+import { openApiRoutes } from "./api";
 import { app, ssr } from "./config";
 import pageRoutes from "./frontend";
 import { migrate } from "./migrate";
@@ -25,7 +25,7 @@ const cleanupOAuthStorage = async (): Promise<void> => {
 const router = new Hono<AuthContext>()
   .use("*", middleware.runtime())
   .use("*", middleware.settings())
-  .route("/api/oauth/admin/clients", apiRoutes)
+  .route("/api/oauth", openApiRoutes)
   .route("/", pageRoutes);
 
 router.get("/admin/oauth/*", auth.requireRole("*"), (c) => ssr.error(c, 404));
@@ -35,7 +35,7 @@ router.get("/oauth/error/*", auth.requireRole("*"), (c) => ssr.error(c, 404, { l
 
 export default await app.start({
   fetch: router.fetch,
-  openapi: apiRoutes,
+  openapi: openApiRoutes,
   lifecycle: {
     setup: async () => {
       await probeOAuthTokenAuthority();

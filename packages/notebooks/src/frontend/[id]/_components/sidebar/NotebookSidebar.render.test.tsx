@@ -52,8 +52,8 @@ describe("Notebook workspace container head", () => {
     );
 
   test.each([
-    ["en", ["All notes", "Favorites", "Recent", "Tags", "Links", "Attachments"], "Settings"],
-    ["de", ["Alle Notizen", "Favoriten", "Zuletzt", "Tags", "Verknüpfungen", "Anhänge"], "Einstellungen"],
+    ["en", ["All notes", "Tags", "Links", "Attachments"], "Settings"],
+    ["de", ["Alle Notizen", "Tags", "Verknüpfungen", "Anhänge"], "Einstellungen"],
   ] as const)("the views lead the nav as labelled rows, and Settings stands alone at the foot (%s)", async (locale, views, settings) => {
     for (const presentationMode of [undefined, "write", "readonly"] as const) {
       const html = renderSidebar({ ...ctx(), presentationMode }, undefined, locale);
@@ -66,11 +66,35 @@ describe("Notebook workspace container head", () => {
         `/app/notebooks/Book01?mode=graph${presentationMode ? `&amp;from=${presentationMode}` : ""}`,
         `/app/notebooks/Book01/attachments${presentationMode ? `?mode=${presentationMode}` : ""}`,
       ]);
-      expect(await selectHtml(html, ".notebook-sidebar-views button.k2b-app-workspace__sidebar-item")).toHaveLength(3);
-      expect(await selectHtml(html, ".notebook-sidebar-views .k2b-app-workspace__sidebar-item-icon i")).toHaveLength(6);
+      expect(await selectHtml(html, ".notebook-sidebar-views button.k2b-app-workspace__sidebar-item")).toHaveLength(1);
+      expect(await selectHtml(html, ".notebook-sidebar-views .k2b-app-workspace__sidebar-item-icon i")).toHaveLength(4);
+      const toggles = await selectHtml(html, ".notebook-sidebar-frame button[aria-pressed]");
+      expect(toggles.map((toggle) => toggle.attributes["aria-label"])).toEqual(
+        locale === "de" ? ["Zuletzt", "Favoriten"] : ["Recent", "Favorites"],
+      );
       const foot = await selectHtml(html, ".notebook-sidebar-foot .k2b-app-workspace__sidebar-item");
       expect(foot.map((row) => row.text.trim())).toEqual([settings]);
       expect(await selectHtml(html, ".notebook-sidebar-foot button")).toHaveLength(1);
+    }
+  });
+
+  test("the closed Tags menu sends its trigger without a row for each tag", async () => {
+    const html = renderSidebar();
+    expect(await selectHtml(html, ".notebook-sidebar-views .notebook-sidebar-tag-menu")).toHaveLength(1);
+    expect(await selectHtml(html, '.notebook-sidebar-views [role="menuitemradio"]')).toHaveLength(0);
+  });
+
+  test("the phone snapshot keeps the current tag and all destinations without copying inactive tag actions", async () => {
+    const tags = Array.from({ length: 100 }, (_, i) => ({ tag: `topic${i}`, count: 1 }));
+    for (const active of [false, true]) {
+      const html = renderSidebar({ ...ctx(), tags, sidebarFilter: active ? { view: "tag", tag: "topic99" } : {} });
+      const snapshot = (await selectHtml(html, "script[data-cloud-workspace-navigation]"))[0]!.text;
+      const { items }: { items: NavigationItem[] } = JSON.parse(snapshot);
+      const group = items.find((item) => item.id === "filter:tags");
+      expect(group?.children?.map((row) => row.id)).toEqual(active ? ["filter:tag:topic99"] : []);
+      if (active) expect(group?.children?.[0]?.active).toBe(true);
+      else expect(group?.disabled).toBe(true);
+      for (const id of ["all-notes", "attachments", "graph"]) expect(items.find((row) => row.id === id)?.href).toBeTruthy();
     }
   });
 
@@ -99,7 +123,7 @@ describe("Notebook workspace container head", () => {
     },
   );
 
-  test.each([0, 7, 1234])("All notes, Favorites and Attachments show positive counts only, as metadata (%s)", async (count) => {
+  test.each([0, 7, 1234])("All notes and Attachments show positive counts only, as metadata (%s)", async (count) => {
     const html = renderSidebar({
       ...ctx(),
       sidebarTree: { ...ctx().sidebarTree, total: count },
@@ -109,7 +133,7 @@ describe("Notebook workspace container head", () => {
     const meta = await selectHtml(html, ".notebook-sidebar-views .k2b-app-workspace__sidebar-item-meta");
     const counts = meta.map((item) => item.text.trim());
     const shown = new Intl.NumberFormat("en").format(count);
-    expect(counts).toEqual(count > 0 ? [shown, shown, shown] : []);
+    expect(counts).toEqual(count > 0 ? [shown, shown] : []);
   });
 
   test.each([
@@ -180,6 +204,11 @@ describe("Notebook workspace container head", () => {
     });
     expect(await selectHtml(html, '[role="tree"] [role="treeitem"]')).toHaveLength(101);
     expect((await selectHtml(html, '[data-k2b-nav-tree-id="more:"]'))[0]?.text).toContain("4,900 more notes");
+    const snapshot = (await selectHtml(html, "script[data-cloud-workspace-navigation]"))[0]!.text;
+    const navigation: { items: NavigationItem[] } = JSON.parse(snapshot);
+    const links = navigation.items.find((item) => item.id === "notes")?.children?.filter((item) => item.href);
+    expect(links?.map((link) => link.href)).toEqual(items.map((note) => `/app/notebooks/Book01/notes/${note.id}`));
+    expect(links?.every((link) => link.actions === undefined)).toBe(true);
     // A page with a huge notebook stays the size of a page with a small one.
     expect(html.length).toBeLessThan(400_000);
   });

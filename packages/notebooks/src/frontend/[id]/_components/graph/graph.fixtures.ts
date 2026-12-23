@@ -168,6 +168,63 @@ function toGraph(rows: readonly Row[], links: readonly Link[], ids: Readonly<Rec
 export function handbookGraph(): NoteGraph {
   return toGraph(parseTree(MAIN_TREE), parseLinks(MAIN_LINKS), HANDBOOK_IDS);
 }
+/** The exhibition notebook has two standalone pages alongside four connected topics. */
+export function exhibitionGraph(): NoteGraph {
+  const notes = parseTree(
+    `
+x0|Nordic Outdoor Expo 2027|1
+x1|Standkonzept Nordic Outdoor Expo 2027|2
+x2|Hallenplan|3
+x3|Standbau|4
+x4|Licht & Strom|5
+x5|Produktwand|6
+x6|Materialmuster|7
+x7|Presse & Medien|8
+x8|Pressetext Herbstkollektion|9
+x9|Bildauswahl|10
+x10|Interviews|11
+x11|Pressemappe|12
+x12|Newsletter|13
+x13|Packliste Messe|14
+x14|Musterkoffer|15
+x15|Versand KW 46|16
+x16|Rücktransport|17
+x17|Aufbauplan|18
+x18|Schichtplan|19
+x19|Händlertermine|20
+x20|Einladungen|21
+x21|Team vor Ort|22
+x22|Preisliste|23
+x23|Nachbereitung|24
+x24|Fundbüro|25
+x25|Cafés am Hafen|26
+`.trim(),
+  );
+  const links = parseLinks(
+    `
+x0>x1,x7,x13,x19
+x1>x2,x3,x4,x5,x6
+x2>x3
+x3>x17
+x4>x3
+x5>x6,x14
+x6>x14
+x7>x8,x9,x10,x11,x12
+x8>x9
+x9>x11
+x10>x21
+x12>x20
+x13>x14,x15,x16,x17,x18
+x15>x17
+x16>x15
+x17>x18
+x18>x21
+x19>x20,x21,x22,x23
+x22>x23
+`.trim(),
+  );
+  return toGraph(notes, links, Object.fromEntries(notes.map((row) => [row.id, row.id.padStart(6, "0")])));
+}
 export function unlinkedGraph(): NoteGraph {
   const rows = parseTree(EMPTY_TREE);
   return toGraph(rows, [], Object.fromEntries(rows.map((row) => [row.id, row.id.padEnd(6, "0")])));

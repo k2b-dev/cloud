@@ -1,6 +1,6 @@
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { isAbsolute, join, relative, resolve } from "node:path";
+import { basename, isAbsolute, join, relative, resolve } from "node:path";
 import { installPackedConsumer, runPackedConsumerCommand as run } from "../../../scripts/fixtures/packed-consumer-command";
 import { v1Leaks } from "./v2-sheet-v1-leaks";
 
@@ -84,6 +84,13 @@ try {
     label: "Install packed @k2b/ui consumer",
   });
 
+  // The explicit archive overrides peer resolution. Check the published contract against the actual install.
+  const ssrPeer = manifest.peerDependencies?.["@k2b/ssr"];
+  const ssr = await Bun.file(join(consumer, "node_modules", "@k2b", "ssr", "package.json")).json();
+  if (typeof ssrPeer !== "string" || !Bun.semver.satisfies(ssr.version, ssrPeer)) {
+    throw new Error(`Packed @k2b/ui declares @k2b/ssr peer ${ssrPeer}, installed ${ssr.version}`);
+  }
+
   // Install retries may remove node_modules; keep the extracted artifact outside it until they finish.
   mkdirSync(join(consumer, "node_modules", "@k2b"), { recursive: true });
   renameSync(extractedPackage, installedUi);
@@ -103,6 +110,11 @@ try {
     "dist/licenses/geist-mono.txt",
     "dist/licenses/tabler-icons.txt",
     "dist/licenses/emojibase-data.txt",
+    "dist/licenses/pdfjs-dist.txt",
+    "dist/licenses/pdfjs-dist-LICENSE_OPENJPEG.txt",
+    "dist/licenses/pdfjs-dist-LICENSE_PDFJS_OPENJPEG.txt",
+    "dist/licenses/pdfjs-dist-LICENSE_JBIG2.txt",
+    "dist/licenses/pdfjs-dist-LICENSE_PDFJS_JBIG2.txt",
   ]) {
     if (!(await Bun.file(join(installedUi, file)).text()).trim()) throw new Error(`missing packed license: ${file}`);
   }
@@ -296,8 +308,27 @@ try {
       throw new Error("v2 entry did not resolve inside the packed package: " + resolved);
     }
     if (!process.env.V2_BROWSER) {
+      const elements = await import("@k2b/ui/elements");
+      if (typeof elements.registerElements !== "function" || typeof elements.ui.confirm !== "function")
+        throw new Error("packed elements entry cannot be imported without a browser");
       const v2 = await import("@k2b/ui/v2");
       if (v2.typeRoles?.row?.size !== 13 || v2.textEdge?.wide !== 20) throw new Error("packed v2 entry has the wrong tokens");
+      const { renderToString } = await import("solid-js/web");
+      const touch = renderToString(() => v2.Workspace({
+        touch: { menu: { label: "Open menu", onClick() {} } },
+        get children() {
+          return v2.Pane({
+            label: "Handover",
+            get children() { return v2.SignatureInput({ value: null, onChange() {} }); },
+          });
+        },
+      }));
+      if (!touch.includes("data-k2-touch") || !touch.includes("Open menu") || !touch.includes("SignatureInput")) {
+        throw new Error("packed touch workspace did not render its menu and signature field on the server");
+      }
+      if (typeof v2.QrScanner !== "function" || typeof v2.signatureToPng !== "function" || v2.parseSignature("") !== null) {
+        throw new Error("packed v2 entry is missing its touch controls or signature helpers");
+      }
     }
   `;
   await run([process.execPath, "--no-install", "-e", v2Smoke], consumer);
@@ -314,7 +345,7 @@ try {
   `;
   await run([process.execPath, "--no-install", "-e", v2TestingSmoke], consumer);
   const v2BrowserEntry = join(consumer, "v2-browser-entry.ts");
-  await Bun.write(v2BrowserEntry, 'export { typeRoles, Workspace, Row, Table } from "@k2b/ui/v2";\n');
+  await Bun.write(v2BrowserEntry, 'export { typeRoles, Workspace, Row, Table, Lightbox } from "@k2b/ui/v2";\n');
   const v2BrowserBuild = await Bun.build({
     entrypoints: [v2BrowserEntry],
     outdir: join(consumer, "v2-browser-dist"),
@@ -323,6 +354,15 @@ try {
     external: ["solid-js", "solid-js/*"],
   });
   if (!v2BrowserBuild.success) throw new Error(`packed v2 browser build failed\n${v2BrowserBuild.logs.join("\n")}`);
+  for (const name of ["engine", "worker", "openjpeg", "jbig2"]) {
+    if (!v2BrowserBuild.outputs.some((file) => file.kind === "asset" && basename(file.path).startsWith(`pdf-viewer-${name}-`) && file.size))
+      throw new Error(`Missing PDF asset in the packed browser build: ${name}`);
+  }
+  for (const asset of ["html.css", "elements.css", "elements.js"]) {
+    const file = import.meta.resolve(`@k2b/ui/${asset}`, join(consumer, "index.ts"));
+    if (!file.endsWith("/node_modules/@k2b/ui/dist/" + asset) || !Bun.file(new URL(file)).size)
+      throw new Error("Missing standalone HTML asset: " + asset);
+  }
   const v2Styles = import.meta.resolve("@k2b/ui/v2.css", join(consumer, "index.ts"));
   if (!v2Styles.includes("/node_modules/@k2b/ui/dist/v2.css")) {
     throw new Error(`v2 stylesheet did not resolve from packed dist: ${v2Styles}`);

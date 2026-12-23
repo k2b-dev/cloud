@@ -36,9 +36,6 @@ export const passwordMessages = i18n.define({
       copyPassword: "Copy password",
       refreshPassword: "Refresh password",
       strength: "Strength",
-      lengthChip: ({ count }: { count: number }) => `${count} characters`,
-      wordsChip: ({ count }: { count: number }) => `${count} words`,
-      digitsChip: ({ count }: { count: number }) => `${count} digits`,
       lowercase: "Lowercase",
       recent: "Generated before",
       recentHint: "Only in this tab; nothing is stored.",
@@ -70,9 +67,6 @@ export const passwordMessages = i18n.define({
       copyPassword: "Passwort kopieren",
       refreshPassword: "Passwort neu generieren",
       strength: "Stärke",
-      lengthChip: ({ count }) => `${count} Zeichen`,
-      wordsChip: ({ count }) => `${count} Wörter`,
-      digitsChip: ({ count }) => `${count} Ziffern`,
       lowercase: "Kleinbuchstaben",
       recent: "Zuvor erzeugt",
       recentHint: "Nur in diesem Tab, nichts wird gespeichert.",
@@ -140,22 +134,16 @@ export default function PasswordGenerator() {
     const kinds = (list: (string | false)[]) => list.filter((kind): kind is string => kind !== false);
     switch (mode()) {
       case "memorable":
-        return [
-          t().wordsChip({ count: memorableWords() }),
-          ...kinds([
-            memorableCapitalize() && t().uppercase,
-            t().lowercase,
-            memorableNumber() && t().digits,
-            memorableSymbol() && t().symbols,
-          ]),
-        ];
+        return kinds([
+          memorableCapitalize() && t().uppercase,
+          t().lowercase,
+          memorableNumber() && t().digits,
+          memorableSymbol() && t().symbols,
+        ]);
       case "pin":
-        return [t().digitsChip({ count: pinLength() })];
+        return [];
       default:
-        return [
-          t().lengthChip({ count: randomLength() }),
-          ...kinds([randomUppercase() && t().uppercase, t().lowercase, randomNumbers() && t().digits, randomSymbols() && t().symbols]),
-        ];
+        return kinds([randomUppercase() && t().uppercase, t().lowercase, randomNumbers() && t().digits, randomSymbols() && t().symbols]);
     }
   });
   // The passwords left behind, in this tab's memory only (never stored, gone on reload). One enters when it is left
@@ -230,6 +218,7 @@ export default function PasswordGenerator() {
                 <Progress
                   value={Math.min(128, Math.round(strength().entropy))}
                   of={128}
+                  status={password() && strength().score < 2 ? "bad" : undefined}
                   label={
                     password()
                       ? `${t().strength}: ${t().strengthLabel({ word: t().strengthWord({ score: strength().score }), bits: Math.round(strength().entropy) })}`
@@ -237,10 +226,11 @@ export default function PasswordGenerator() {
                   }
                 />
               </Inline>
-              {/* what the password holds, as quiet chips: its length and its kinds of signs */}
-              <Inline>
-                <For each={contents()}>{(kind) => <Chip>{kind}</Chip>}</For>
-              </Inline>
+              <Show when={contents().length > 0}>
+                <Inline>
+                  <For each={contents()}>{(kind) => <Chip>{kind}</Chip>}</For>
+                </Inline>
+              </Show>
             </Section>
             <Show when={recent().length > 0}>
               <Section icon="history" title={t().recent} count={recent().length} summary={t().recentHint}>

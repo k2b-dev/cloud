@@ -291,8 +291,9 @@ describe("AI Skill routes", () => {
     const routes = __buildAiSkillsRoutesForTest({ limit: pass, authenticate });
     const response = await routes.request("/project-links/proj12?q=finance&available=true&page=2");
     expect(response.status).toBe(200);
-    expect(project).toHaveBeenCalledWith("proj12", authorization, "admin");
-    expect(list).toHaveBeenCalledWith(projectId, authorization, {
+    expect(project).toHaveBeenCalledWith("proj12", expect.objectContaining(sessionAuthority), "admin");
+    expect(list.mock.calls[0]?.[1]).toBe(project.mock.calls[0]?.[1]);
+    expect(list).toHaveBeenCalledWith(projectId, expect.objectContaining(sessionAuthority), {
       query: "finance",
       available: true,
       page: 2,
@@ -306,7 +307,8 @@ describe("AI Skill routes", () => {
         body: JSON.stringify({ linked: true }),
       });
     expect((await request()).status).toBe(200);
-    expect(link).toHaveBeenCalledWith(skillId, projectId, true, authorization, sessionAuthority);
+    expect(link).toHaveBeenCalledWith(skillId, projectId, true, expect.objectContaining(sessionAuthority), sessionAuthority);
+    expect(link.mock.calls[0]?.[3]).toBe(project.mock.calls[1]?.[1]);
     project.mockResolvedValue(null);
     link.mockClear();
     expect((await request()).status).toBe(404);

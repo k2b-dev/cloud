@@ -1,29 +1,11 @@
-import { type Action, announce, Button, FileDropTarget, type FourActions, Menu, Notice, Popover, Tools } from "@k2b/ui/v2";
-import { children, createEffect, type JSX, onMount, Show } from "solid-js";
+import { type Action, announce, Button, FileDropTarget, type FourActions, Menu, type MenuEntry, Notice, Tools } from "@k2b/ui/v2";
+import { type JSX, onMount, Show } from "solid-js";
 
 /**
  * The v2 controls of the note editor. The editor itself is drawing (the note's pill, the offer of an empty note, the
  * comments margin, all measured against the text); their buttons and notices stay v2 primitives with their own look, as
  * the comments' controls do (comments/comment-controls.tsx).
  */
-
-/**
- * The pill's comments button: their number, a hint with the key that writes a new one, v2's small place (28 px). The
- * key also stands in `aria-keyshortcuts`, which v2's Button has no prop for.
- */
-export const PillCommentsButton = (props: { label: string; tip: string; keys: string; open: number; onOpen: () => void }) => {
-  const resolved = children(() => (
-    <Popover tip={props.tip}>
-      <Button variant="ghost" icon="message-circle" label={props.label} onClick={() => props.onOpen()}>
-        {props.open || undefined}
-      </Button>
-    </Popover>
-  ));
-  createEffect(() => {
-    for (const node of resolved.toArray()) if (node instanceof HTMLButtonElement) node.setAttribute("aria-keyshortcuts", props.keys);
-  });
-  return <Tools>{resolved()}</Tools>;
-};
 
 /** A template the empty note offers: its sign and name; busy while it fills the note. */
 export const TemplateRow = (props: { icon: string; label: string; busy?: boolean; disabled?: boolean; onClick: () => void }) => (
@@ -131,6 +113,8 @@ export const TextStyleMenu = (props: {
   choice: string;
   /** The styles to choose, with the key that sets each. */
   options: readonly { value: string; label: string; keys?: string }[];
+  actions: MenuEntry[];
+  headingsDisabled: boolean;
   onChoose: (value: string) => void;
 }) => (
   <Menu
@@ -143,10 +127,21 @@ export const TextStyleMenu = (props: {
         title: props.title,
         choice: props.choice,
         onChoose: (value) => props.onChoose(value),
-        items: props.options.map((option) => ({ value: option.value, label: option.label, meta: option.keys })),
+        items: props.options.map((option) => ({
+          value: option.value,
+          label: option.label,
+          meta: option.keys,
+          disabled: props.headingsDisabled,
+        })),
       },
+      ...props.actions,
     ]}
   >
     {props.current}
   </Menu>
+);
+
+/** As with Text, a pointer opens Insert without taking the editor selection or keyboard. */
+export const InsertMenu = (props: { label: string; items: MenuEntry[] }) => (
+  <Menu keepFocus variant="ghost" icon="plus" label={props.label} items={props.items} />
 );

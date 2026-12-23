@@ -2,7 +2,7 @@ import { principalLabel, type ResourceApiKey } from "@k2b/cloud/access/ui";
 import { openAccessDialog, ResourceApiKeys } from "@k2b/cloud/access/v2";
 import type { AccessEntry, PermissionLevel, Principal } from "@k2b/cloud/contracts";
 import V2WorkspaceNavigation from "@k2b/cloud/ssr/V2WorkspaceNavigation";
-import { navigateTo } from "@k2b/ssr/nav";
+import { swapPage } from "@k2b/ssr/nav";
 import { dates } from "@k2b/stdlib";
 import { mutation, query } from "@k2b/stdlib/solid";
 import { DEFAULT_ICON_OPTIONS, useLocale } from "@k2b/ui";
@@ -939,8 +939,7 @@ function DangerArea(props: { venue: Venue }) {
       setError(null);
       const response = await apiClient.venues[":id"].$delete({ param: { id: props.venue.id } }, { init: { signal: abortSignal } });
       if (!response.ok) throw new Error(await readError(response, t().deleteVenueFailed));
-      navigateTo("/app/venue");
-      return new Promise<never>(() => {});
+      await swapPage("/app/venue");
     },
     onError: (failure) => setError(failure.message || t().deleteVenueFailed),
   });

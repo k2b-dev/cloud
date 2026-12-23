@@ -13,6 +13,8 @@ export type SidebarNote = {
   title: string;
   position: number;
   hasChildren: boolean;
+  /** A personal star returned with a later window, outside the page's initial set. */
+  favorite?: boolean;
   createdAt: string;
   updatedAt: string;
   lockedAt: string | null;

@@ -1,6 +1,7 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { createComponent } from "solid-js";
 import { isServer, render } from "solid-js/web";
+import { publishedDetails } from "../../../../../../../scripts/fixtures/panel-references";
 import { createDomTestHarness } from "../../../../../../ui/test/dom";
 import { dispatchWorkspaceEvent } from "../sidebar/workspace-events";
 import {
@@ -45,7 +46,7 @@ describe("Book controller", () => {
     test.skip("runs with browser export conditions", () => {});
     return;
   }
-  const mount = async (initialMode = "book") => {
+  const mount = async (initialMode = "book", leaving = false) => {
     const dom = createDomTestHarness();
     const current = { ...initial, href: initial.href.replace("mode=book", `mode=${initialMode}`) };
     dom.window.history.replaceState({}, "", current.href);
@@ -75,12 +76,14 @@ describe("Book controller", () => {
       { preconnect: originalFetch.preconnect },
     );
     const { default: BookController } = await import("./BookController");
+    const opening = leaving ? (await import("@k2b/ssr/nav")).beginNavigation() : undefined;
     const dispose = render(
       () => createComponent(BookController, { notebookId: "book01", initial: current }),
       dom.root.querySelector("#controller")!,
     );
     return {
       dom,
+      opening,
       requests,
       article: dom.root.querySelector<HTMLElement>("article")!,
       click: (id: string, options: MouseEventInit = {}) => {
@@ -89,6 +92,7 @@ describe("Book controller", () => {
         return event;
       },
       cleanup: () => {
+        opening?.cancel();
         dispose();
         globalThis.fetch = originalFetch;
         globals.forEach((key, index) => {
@@ -122,6 +126,7 @@ describe("Book controller", () => {
       expect(await rejection).toBeInstanceOf(Error);
       expect(state.article.textContent).toBe("Second");
       expect(state.dom.window.location.pathname).toContain("note02");
+      expect(publishedDetails()).toEqual([{ type: "notebooks.note", id: "note02" }]);
       expect(await requestSearchNavigation({ href: "/app/tools" })).toBe(false);
     } finally {
       state.cleanup();
@@ -148,11 +153,13 @@ describe("Book controller", () => {
       expect(app.dom.root.querySelector<HTMLElement>("#notebook-book-history-warning")!.hidden).toBe(false);
       expect(app.dom.root.querySelector("#notebook-book-history-warning")!.hasAttribute("data-print-region")).toBe(true);
       expect(location.pathname).toEndWith("/note03");
+      expect(publishedDetails()).toEqual([{ type: "notebooks.note", id: "note03" }]);
       expect(document.activeElement).toBe(app.article);
       app.requests[0]!.resolve(Response.json(snapshot("note02", "Obsolete")));
       await flush();
       expect(app.article.textContent).toBe("Newest");
       expect(location.pathname).toEndWith("/note03");
+      expect(publishedDetails()).toEqual([{ type: "notebooks.note", id: "note03" }]);
       expect(app.dom.root.querySelector<HTMLElement>("#notebook-book-history-warning")!.hidden).toBe(false);
       app.click("second");
       await flush();
@@ -198,6 +205,18 @@ describe("Book controller", () => {
       dispose();
       stop();
       window.removeEventListener(BOOK_SNAPSHOT_EVENT, onSnapshot);
+      app.cleanup();
+    }
+  });
+
+  test.each(["data-nav-document", 'rel="help EXTERNAL"', 'target="_blank"'])("leaves a link with %s to the browser", async (attributes) => {
+    const app = await mount();
+    try {
+      app.article.innerHTML = `<a id="native" href="/app/notebooks/book01/notes/note02" ${attributes}><span id="label">Second</span></a>`;
+      expect(app.click("label").defaultPrevented).toBe(false);
+      await flush();
+      expect(app.requests).toHaveLength(0);
+    } finally {
       app.cleanup();
     }
   });
@@ -253,6 +272,7 @@ describe("Book controller", () => {
         app.requests.at(-1)!.resolve(Response.json(snapshot("note03", "Third")));
         await flush();
         expect(location.pathname).toEndWith("/note03");
+        expect(publishedDetails()).toEqual([{ type: "notebooks.note", id: "note03" }]);
         expect(scrolledTo).toEqual(["heading-restore"]);
         expect(scrollTo).toHaveBeenLastCalledWith(0, 0);
 
@@ -276,7 +296,7 @@ describe("Book controller", () => {
     const content = "/api/notebooks/book01/attachments";
     app.article.innerHTML = `<p><a id="file" href="${content}/Att001/content?v=1">Floor plan</a></p>
       <p><a id="image" class="notebook-book-image-link" href="${content}/Att002/content?v=1"><img alt="Stage" src="${content}/Att002/content?v=1"></a></p>`;
-    const lightboxes = () => document.querySelectorAll<HTMLDialogElement>("dialog.k2b-lightbox");
+    const lightboxes = () => document.querySelectorAll<HTMLDialogElement>("dialog.k2-lightbox");
     const close = () => lightboxes()[0]?.querySelector<HTMLButtonElement>("button[aria-label='Close']")?.click();
     try {
       expect(app.click("file").defaultPrevented).toBe(true);
@@ -304,13 +324,34 @@ describe("Book controller", () => {
       lookups()[1]!.resolve(Response.json({ id: "Att002", filename: "Stage.png", mimeType: "image/png", sizeBytes: 4096, kind: "image" }));
       await flush();
       expect(lightboxes()).toHaveLength(1);
-      expect(lightboxes()[0]?.querySelector("img.k2b-lightbox__image")?.getAttribute("src")).toBe(`${content}/Att002/content?v=1`);
+      expect(lightboxes()[0]?.querySelector("img.k2-lightbox-image")?.getAttribute("src")).toBe(`${content}/Att002/content?v=1`);
       expect(lightboxes()[0]?.getAttribute("aria-label")).toBe("Stage.png");
       close();
       await flush();
       expect(location.pathname).toEndWith("/note01");
     } finally {
       while (dialogCore.isOpen()) dialogCore.close();
+      app.cleanup();
+    }
+  });
+
+  test.each([
+    ['target="_blank"', ""],
+    ["data-nav-document", ""],
+    ["", 'formmethod="post"'],
+    ["", 'formtarget="_blank"'],
+    ["", 'name="download"'],
+  ])("leaves a form with %s and a submitter with %s to the browser", async (attributes, overrides) => {
+    const app = await mount();
+    try {
+      app.article.innerHTML = `<form action="/app/notebooks/book01/notes/note02" ${attributes}><button ${overrides}>Second</button></form>`;
+      const form = app.article.querySelector("form")!;
+      const event = Object.assign(new Event("submit", { bubbles: true, cancelable: true }), { submitter: form.querySelector("button") });
+      form.dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(false);
+      await flush();
+      expect(app.requests).toHaveLength(0);
+    } finally {
       app.cleanup();
     }
   });
@@ -375,6 +416,35 @@ describe("Book controller", () => {
     }
   });
 
+  test("comments refresh the initial page, then only the page the reader moved to", async () => {
+    const app = await mount();
+    const comments = (noteId: string, cursor: string) =>
+      dispatchWorkspaceEvent({ v: 1, type: "note.comments.changed", notebookId: "book01", noteId }, cursor);
+    try {
+      const first = comments("note01", "1-0");
+      await flush();
+      expect(app.requests).toHaveLength(1);
+      expect(app.requests[0]!.href).toBe(initial.href);
+      app.requests[0]!.resolve(Response.json(snapshot("note01")));
+      await first;
+
+      app.click("second");
+      await flush();
+      app.requests[1]!.resolve(Response.json(snapshot("note02")));
+      await flush();
+      await comments("note01", "2-0");
+      expect(app.requests).toHaveLength(2);
+      const second = comments("note02", "3-0");
+      await flush();
+      expect(app.requests[2]!.href).toBe(snapshot("note02").href);
+      app.requests[2]!.resolve(Response.json(snapshot("note02", "Updated")));
+      await second;
+      expect(app.article.textContent).toBe("Updated");
+    } finally {
+      app.cleanup();
+    }
+  });
+
   test("acknowledges live events only after the refreshed article and metadata commit", async () => {
     const app = await mount();
     try {
@@ -414,6 +484,17 @@ describe("Book controller", () => {
     request.resolve(Response.json(snapshot("note02", "Too late")));
     await flush();
     expect(app.article.textContent).toBe("First");
+  });
+
+  test("a chapter requested before Book mounts survives normalization of the reading mode", async () => {
+    const app = await mount("write", true);
+    try {
+      expect(location.search).toBe("?mode=book");
+      expect(app.opening?.signal.aborted).toBe(false);
+      expect(app.requests).toHaveLength(0);
+    } finally {
+      app.cleanup();
+    }
   });
 
   test("normalizes a forced Book entry URL before its first live refresh", async () => {

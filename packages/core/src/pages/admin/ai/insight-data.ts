@@ -17,6 +17,38 @@ import type { AiPageInput } from "./page-input";
 
 type UsageCompare = "users" | "models";
 
+// Only these fields appear in the list or its local detail pane. The full report
+// keeps provider timings and workflow metadata for other readers.
+const shownRun = (row: AiUsageRun) => ({
+  id: row.id,
+  kind: row.kind,
+  task: row.task,
+  status: row.status,
+  createdAt: row.createdAt,
+  userId: row.userId,
+  userLabel: row.userLabel,
+  modelId: row.modelId,
+  providerModel: row.providerModel,
+  appId: row.appId,
+  conversationId: row.conversationId,
+  turnId: row.turnId,
+  workflowRunId: row.workflowRunId,
+  traceId: row.traceId,
+  tokens: row.tokens,
+  estimated: row.estimated,
+  cacheRead: row.cacheRead,
+  cacheWrite: row.cacheWrite,
+  cost: row.cost,
+  reportedCost: row.reportedCost,
+  durationMs: row.durationMs,
+  audioMs: row.audioMs,
+  attempts: row.attempts,
+  errorCode: row.errorCode,
+  error: row.error,
+});
+export type ShownRun = ReturnType<typeof shownRun>;
+export const shownRuns = (page: AiUsagePage<AiUsageRun>) => ({ ...page, items: page.items.map(shownRun) });
+
 /**
  * The parts of the report one view shows, and no other: the overview its figures, charts and side tables, a
  * comparison the figures and its one table, Feedback the chat figures and the ratings, Runs the runs. Every other
@@ -36,7 +68,7 @@ export type AiUsageViewData =
     }
   | { kind: "comparisons"; overview: AiUsageStats; rows: AiUsagePage<AiUsageGroup> }
   | { kind: "feedback"; chat: AiUsageStats; feedback: AiUsagePage<AiUsageFeedback> }
-  | { kind: "runs"; runs: AiUsagePage<AiUsageRun> };
+  | { kind: "runs"; runs: AiUsagePage<ShownRun> };
 
 const readView = async (parts: AiUsageReportParts, compare: UsageCompare): Promise<AiUsageViewData> => {
   switch (parts.query.view) {
@@ -62,7 +94,7 @@ const readView = async (parts: AiUsageReportParts, compare: UsageCompare): Promi
       return { kind: "feedback", chat, feedback };
     }
     case "runs":
-      return { kind: "runs", runs: await parts.runs() };
+      return { kind: "runs", runs: shownRuns(await parts.runs()) };
   }
 };
 

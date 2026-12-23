@@ -155,6 +155,10 @@ export function prepaint(
   const rows = (root: Element) => root.querySelectorAll<HTMLElement>(".k2-tabs-nav > .k2-tabs");
   // `again`: a bar this script measured before folds anew (a late font, a new width)
   const run = (again: boolean) => {
+    // A wide split already draws table rows before its resize observer takes over.
+    for (const pane of scope.querySelectorAll<HTMLElement>(".k2-pane[data-tabular-first]")) {
+      pane.toggleAttribute("data-tabular", window.matchMedia("(min-width: 64rem)").matches && pane.clientWidth >= 768);
+    }
     // the tabs first: a row that already hides what has no room gives the bar the width it will have
     for (const row of rows(scope)) if (asleep(row.parentElement ?? row)) showTabs(row);
     for (const bar of scope.querySelectorAll<HTMLElement>(`.k2-bar[data-k2-part="Bar"]${again ? "" : ":not([data-k2-fitted])"}`)) {
@@ -210,15 +214,17 @@ export function prepaint(
   let width = scope.getBoundingClientRect().width;
   const sizes =
     typeof ResizeObserver === "function"
-      ? new ResizeObserver(() => {
+      ? new ResizeObserver((changes) => {
           const now = scope.getBoundingClientRect().width;
-          if (now === width && scope.isConnected) return;
+          if (now === width && scope.isConnected && !changes.some(({ target }) => target.hasAttribute("data-tabular-first"))) return;
           width = now;
           hidden(now === 0 && scope.isConnected);
           again();
         })
       : undefined;
   sizes?.observe(scope);
+  // WebKit can resolve a container's width after its workspace already has its final size.
+  for (const pane of scope.querySelectorAll(".k2-pane[data-tabular-first]")) sizes?.observe(pane);
   if (width === 0) hidden(true);
   // once the fonts that started loading are ready (WebKit tells "loading" but never "loadingdone")
   const fonts = () => document.fonts.ready.then(again);

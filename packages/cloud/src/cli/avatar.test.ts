@@ -68,6 +68,12 @@ const context = (args: string[], responses: unknown[], flags: CloudCliFlags = {}
 describe("avatar parts", () => {
   test("changes named parts and lists the choices for a wrong value", () => {
     expect(applyAvatarParts(person, ["hair=curly", "hairColor=red"])).toMatchObject({ hair: "curly", hairColor: "red", skin: "s3" });
+    expect(applyAvatarParts(person, ["head=cap", "headColor=jade", "shirt=cream"])).toMatchObject({
+      head: "cap",
+      headColor: "jade",
+      shirt: "cream",
+    });
+    expect(() => applyAvatarParts(person, ["shirt=invalid"])).toThrow('Unknown shirt "invalid". Choose one of: blue, teal');
     expect(() => applyAvatarParts(person, ["hair=part"])).toThrow('Unknown hair "part". Choose one of: none, short, buzz, curly');
     expect(() => applyAvatarParts(person, ["hat=crown"])).toThrow('Unknown part "hat"');
     expect(() => applyAvatarParts(person, ["kind=robot"])).toThrow('Unknown part "kind"');

@@ -47,6 +47,7 @@ import { createAiChoiceRoutes } from "./choice-routes";
 import { AiChoiceConflict } from "./choices";
 import { AI_CLIENT_TOOL_ACTION_MAX_BYTES, aiClientToolOutputSchemas } from "./client-tool-results";
 import { watchAiConversation } from "./conversation-watchers";
+import { bindAiCurrentView } from "./current-view";
 import { createCloudAiLocalBashTool, createCloudAiLocalTools, createConfiguredDefaultCloudAiTools } from "./default-tools";
 import { enqueueAiDictation } from "./dictation-runtime";
 import { AiDictationConflict, AiDictationListSchema, AiDictationStartSchema, aiDictations } from "./dictations";
@@ -92,7 +93,6 @@ import {
   queuedMessageReceipt,
   updateQueuedMessage,
 } from "./message-queue";
-import { createAiNextMessageTool } from "./next-message";
 import { dismissAiNextMessage } from "./next-message-store";
 import { loadPlaceAssistant } from "./place-assistant";
 import { AiConversationPlaceFilterSchema } from "./place-filter";
@@ -695,7 +695,6 @@ export const aiRoutes = (() => {
               })),
               ...(client?.localTools === "ask" ? [createCloudAiLocalBashTool(), ...createCloudAiLocalTools()] : []),
               ...(memoryEnabled ? [createCloudAiMemoryTool()] : []),
-              ...(prefs.suggestNextMessage && ctx.signedInSession && !client ? [createAiNextMessageTool()] : []),
               ...(availableSkills.length ? [createCloudAiLoadSkillTool(resourceContext(c), appAccessAuthority(c))] : []),
               ...(skillCatalog.omitted > 0 ? [createCloudAiSearchSkillsTool(resourceContext(c), [], appAccessAuthority(c))] : []),
             ]
@@ -1373,6 +1372,11 @@ export const aiRoutes = (() => {
           return respond(c, fail(err.conflict("The conversation draft changed in another session.")));
         }
         if (conversation.draft.content.length === 0) return respond(c, fail(err.badInput("The conversation draft is empty.")));
+        const currentView =
+          body.currentView && ctx.signedInSession && ctx.actor.kind === "user"
+            ? await bindAiCurrentView(ctx.actor.user.id, body.currentView)
+            : null;
+        if (body.currentView && !currentView) return respond(c, fail(err.forbidden("Page sharing is unavailable.")));
         const resourceParts = conversation.draft.content.filter((part) => part.type === "resource");
         // Each quote must stand in a message of this chat; whose words they are comes from that message.
         let quotes: AiMessageQuote[];
@@ -1408,6 +1412,7 @@ export const aiRoutes = (() => {
             clientToolIds: body.clientToolIds,
             client: body.client,
             localContext: body.localContext,
+            ...(currentView ? { currentView } : {}),
             toolSource: { kind: "default" as const, appTools: true },
             toolApprovalContext: ctx.toolApprovalContext,
             expectedDraftRevision: body.draftRevision,

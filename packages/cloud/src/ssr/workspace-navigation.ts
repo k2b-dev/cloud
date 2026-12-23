@@ -13,7 +13,13 @@ export type PageMenu = {
   open?: (anchor: HTMLElement) => { menu: string; closed: Promise<void> } | undefined;
   run: (action: string) => void;
 };
-export type WorkspaceNavigationState = { navigation: NavigationController; label: string; owner: Element; menu?: PageMenu };
+export type WorkspaceNavigationState = {
+  navigation: NavigationController;
+  label: string;
+  owner: Element;
+  menu?: PageMenu;
+  openSearch?: () => boolean;
+};
 const changedEvent = "cloud:workspace-navigation";
 /** The page's menu changed; the phone bar listens without making the navigation's entries (see `listeners`). */
 const menuEvent = "cloud:page-menu";

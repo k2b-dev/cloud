@@ -29,17 +29,14 @@ export default ssr<AuthContext>(async (c) => {
 
   if (data.kind === "redirect") return c.redirect(data.href);
 
+  const pageContext = {
+    scope: { type: "notebooks.notebook", id: data.notebook.id },
+    open: data.selectedNote && !data.isGraphMode ? [{ type: "notebooks.note", id: data.selectedNote.id }] : [],
+  };
   if (data.isGraphMode && data.graphShell === "book") {
     c.get("page").title = data.selectedNote?.title ?? data.notebook.name;
     return () => (
-      <Layout
-        context={{ scope: { type: "notebooks.notebook", id: data.notebook.id } }}
-        c={c}
-        fullPage
-        fullWidth
-        ui="v2"
-        title={data.notebook.name}
-      >
+      <Layout context={pageContext} c={c} fullPage fullWidth ui="v2" title={data.notebook.name}>
         <RememberNotebook notebookId={data.notebook.id} />
         {/* Like Book and the workspace, the page follows live changes, and a revoked grant or an ended session reloads it. */}
         <WorkspaceEventBridge notebookId={data.notebook.id} appUrl={data.appUrl} initialCursor={data.ctx.workspaceCursor} />
@@ -78,7 +75,7 @@ export default ssr<AuthContext>(async (c) => {
     c.get("page").title = data.selectedNote?.title ?? data.notebook.name;
     return () => (
       <Layout
-        context={{ scope: { type: "notebooks.notebook", id: data.notebook.id } }}
+        context={pageContext}
         printHint={t.printHint}
         c={c}
         fullPage
@@ -141,8 +138,6 @@ export default ssr<AuthContext>(async (c) => {
     backlinks,
     backlinksTotal,
     relations,
-    accessVisible,
-    initialCommentsPage,
     initialAnnotations,
     dateConfig,
   } = data;
@@ -158,15 +153,7 @@ export default ssr<AuthContext>(async (c) => {
   ];
   if (isVersionsMode && selectedNoteId)
     return () => (
-      <Layout
-        context={{ scope: { type: "notebooks.notebook", id: data.notebook.id } }}
-        printHint={t.printHint}
-        c={c}
-        fullPage
-        fullWidth
-        ui="v2"
-        title={title}
-      >
+      <Layout context={pageContext} printHint={t.printHint} c={c} fullPage fullWidth ui="v2" title={title}>
         <link rel="stylesheet" href={katexStylesHref} />
         <RememberNotebook notebookId={notebook.id} />
         <NotebookCommands notebookId={notebook.id} notebookName={notebook.name} canWrite={canWrite} ownsSearchNavigation />
@@ -189,15 +176,7 @@ export default ssr<AuthContext>(async (c) => {
     );
   if (!isVersionsMode && !isGraphMode)
     return () => (
-      <Layout
-        context={{ scope: { type: "notebooks.notebook", id: data.notebook.id } }}
-        printHint={t.printHint}
-        c={c}
-        fullPage
-        fullWidth
-        ui="v2"
-        title={title}
-      >
+      <Layout context={pageContext} printHint={t.printHint} c={c} fullPage fullWidth ui="v2" title={title}>
         <link rel="stylesheet" href={katexStylesHref} />
         <RememberNotebook notebookId={notebook.id} />
         <NotebookCommands notebookId={notebook.id} notebookName={notebook.name} canWrite={canWrite} ownsSearchNavigation={!selectedNote} />
@@ -278,8 +257,6 @@ export default ssr<AuthContext>(async (c) => {
                         backlinks,
                         backlinksTotal,
                         relations,
-                        accessVisible,
-                        canManageAccess: data.permission === "admin",
                         namedBlocks,
                         currentNotebookId: notebook.id,
                         notebookId: notebook.id,
@@ -294,7 +271,6 @@ export default ssr<AuthContext>(async (c) => {
                         isLocked: !!selectedNote.lockedAt,
                         canWrite,
                         currentUserId: user.id,
-                        initialCommentsPage: initialCommentsPage ?? undefined,
                         dateConfig,
                         now: new Date().toISOString(),
                       }
@@ -307,15 +283,7 @@ export default ssr<AuthContext>(async (c) => {
     );
   // Links: the notebook's graph, opened from a note or the sidebar.
   return () => (
-    <Layout
-      context={{ scope: { type: "notebooks.notebook", id: data.notebook.id } }}
-      printHint={t.printHint}
-      c={c}
-      fullPage
-      fullWidth
-      ui="v2"
-      title={title}
-    >
+    <Layout context={pageContext} printHint={t.printHint} c={c} fullPage fullWidth ui="v2" title={title}>
       <RememberNotebook notebookId={notebook.id} />
       <NotebookCommands notebookId={notebook.id} notebookName={notebook.name} canWrite={canWrite} ownsSearchNavigation />
       {/* Live changes reach the page through one workspace socket; the graph edits no note. */}

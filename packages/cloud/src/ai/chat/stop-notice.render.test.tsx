@@ -121,7 +121,7 @@ test("a stopped automatic review cannot offer to answer an earlier personal mess
   };
   expect(renderHistory([prompt, { ...stopped, loopId: prompt.loopId }])).toContain("Neu antworten");
   const review = renderHistory([prompt, start, stopped]);
-  expect(review).toContain("Du hast gestoppt");
+  expect(review).toContain("Manuell gestoppt");
   expect(review).not.toContain("Neu antworten");
 });
 test("an automatic budget stop survives reload as a grey pause and offers only explicit continuation", () => {

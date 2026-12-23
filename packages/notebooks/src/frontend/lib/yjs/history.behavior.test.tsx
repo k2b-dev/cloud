@@ -105,12 +105,12 @@ describe("Yjs undo boundaries", () => {
         clientA.type("word");
         const typed = clientA.text();
         if (label === "Table") await asUndoStep(clientA.view, () => insertTable(clientA.view, { rows: 1, cols: 1 }, "en"));
-        else if (label === "Heading 2") {
-          // the text style is a v2 menu: its button says its name ("Text style: Normal"), its styles are menu items
+        else if (label === "Heading 2" || label === "Info" || label === "Indent") {
+          const triggerName = label === "Info" ? "Insert" : "Text style: Text";
           const trigger = Array.from(toolbarHost.querySelectorAll<HTMLButtonElement>("button")).find(
-            (button) => button.textContent?.replace(/\s+/g, " ").trim() === "Text style: Normal",
+            (button) => (button.getAttribute("aria-label") ?? button.textContent?.replace(/\s+/g, " ").trim()) === triggerName,
           );
-          if (!trigger) throw new Error("Missing Text style: Normal");
+          if (!trigger) throw new Error("Missing " + triggerName);
           trigger.click();
           // the menu's popup comes in once its deferred work ran
           await clientA.dom.settlePopupTimers();

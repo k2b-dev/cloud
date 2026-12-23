@@ -1,5 +1,6 @@
 import { SAVE_FILES_ICON, type SaveFileSource, SaveFilesButton, saveFiles, saveFilesLabel } from "@k2b/cloud/browser/files";
 import { importOnDemand } from "@k2b/cloud/browser/reload";
+import { encoding } from "@k2b/stdlib";
 import { mutation as mutations } from "@k2b/stdlib/solid";
 import {
   Button,
@@ -12,12 +13,12 @@ import {
   fileKindLabel,
   formatFileViewSize,
   getFileViewPreviewKind,
-  type LightboxAction,
-  type LightboxItem,
+  lightboxRenderers,
   prompts,
   toast,
   useLocale,
 } from "@k2b/ui";
+import type { LightboxAction, LightboxItem } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, lazy, onCleanup, Show } from "solid-js";
 import { apiClient } from "../../api/client";
 import type { CreateAttachmentLinkInput, CreatedAttachmentLink } from "../../contracts";
@@ -82,9 +83,14 @@ export const attachmentLightboxItem = (attachment: Attachment, downloadHref: str
   const kind = canPreviewAttachment(attachment) ? getFileViewPreviewKind(file) : null;
   const previewHref = `${downloadHref}?inline=true`;
   let text: string | undefined;
-  const load = async (): Promise<FileViewContent> => {
-    const response = await fetch(previewHref, { credentials: "same-origin" });
+  const load = async (signal: AbortSignal): Promise<FileViewContent> => {
+    const response = await fetch(previewHref, { credentials: "same-origin", signal });
     if (!response.ok) throw new Error(await readApiError(response, messages.previewAttachmentFailed));
+    if (kind === "delimited-text") {
+      const data = new Uint8Array(await response.arrayBuffer());
+      text = new TextDecoder().decode(data);
+      return { encoding: "base64", content: encoding.toBase64(data), mediaType: attachment.contentType };
+    }
     text = await response.text();
     return { encoding: "utf8", content: text, mediaType: response.headers.get("content-type")?.split(";", 1)[0] || attachment.contentType };
   };
@@ -106,7 +112,7 @@ export const attachmentLightboxItem = (attachment: Attachment, downloadHref: str
       " · ",
     ),
     file,
-    src: read ? previewHref : undefined,
+    src: /\.xlsx$/i.test(name) ? downloadHref : read ? previewHref : undefined,
     load: kind && !read ? load : undefined,
     thumbnail: kind === "image" ? previewHref : undefined,
     downloadUrl: downloadHref,
@@ -332,7 +338,13 @@ export default function MailMessageAttachments(props: {
         </Show>
       </ul>
       <Show when={shown() !== null && lightboxItems().length > 0}>
-        <AttachmentLightbox items={lightboxItems()} index={shown() ?? 0} onIndexChange={setShown} onClose={() => setShown(null)} />
+        <AttachmentLightbox
+          renderers={lightboxRenderers}
+          items={lightboxItems()}
+          index={shown() ?? 0}
+          onIndexChange={setShown}
+          onClose={() => setShown(null)}
+        />
       </Show>
     </section>
   );

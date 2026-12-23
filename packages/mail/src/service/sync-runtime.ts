@@ -18,6 +18,8 @@ import { buildRuntimeHistoryIndexes } from "../migrate";
 import { isStorableMessageAddress, normalizeEmailAddress } from "./address-normalization";
 import { cleanupPublicAttachmentLinks } from "./attachment-links";
 import { type BindingRediscoveryResult, rediscoverProviderBinding } from "./bindings";
+import { collectMailObjects, MAIL_STORAGE_UNAVAILABLE } from "./blob-objects";
+import { runMailTransferBatch } from "./blob-transfer";
 import { sha256Json } from "./canonical";
 import { releaseDueSnoozes } from "./collaboration";
 import type { ConnectorEnvelope, FlagChange, ProjectionEnvelope } from "./connectors";
@@ -109,6 +111,7 @@ import {
   startFolderSyncActivityReport,
   stopFolderSyncActivityReport,
 } from "./sync-activity";
+import { closeSyncClaim, recordSyncSuccess } from "./sync-history";
 
 const log = logger("mail:sync");
 const ENVELOPE_BATCH_SIZE = 200;
@@ -255,7 +258,7 @@ const initialCursor = (uidValidity: string, currentHighUid: number, highestModse
 // makes it active again. `pending`, `paused`, and `connection_required` stay
 // excluded, and the mailbox and binding checks still fence pause, credential
 // changes, and revocation.
-// `folderId` names the folder in diagnostic history. Empty completed runs are removed at commit.
+// A quiet commit releases the claim without writing diagnostic history.
 export const claimFence = async (
   resourceId: string,
   bindingId: string,
@@ -264,9 +267,12 @@ export const claimFence = async (
   db: typeof sql = sql,
 ): Promise<FenceClaim> =>
   db.begin(async (tx) => {
+    const runId = randomUUID();
     const [resource] = await tx<{ token: string | number; generation: string | number }[]>`
       UPDATE mail.remote_resources resource
-      SET current_fence_token = resource.current_fence_token + 1
+      SET current_fence_token = resource.current_fence_token + 1,
+        sync_run_id = ${runId}::uuid, sync_run_binding_id = ${bindingId}::uuid, sync_run_kind = ${kind},
+        sync_run_folder_id = ${folderId ?? null}::uuid, sync_run_started_at = now()
       FROM mail.mailboxes mailbox
       WHERE resource.id = ${resourceId}::uuid
         AND mailbox.id = resource.mailbox_id
@@ -289,26 +295,13 @@ export const claimFence = async (
     `;
     if (!resource)
       throw Object.assign(new Error("Mailbox transport changed before sync fence claim"), { code: "MAILBOX_TRANSPORT_CHANGED" });
+    // A worker still on the previous release can have left a running row.
     await tx`
       UPDATE mail.sync_runs
       SET state = 'stale_fence', finished_at = now(), error_code = 'STALE_SYNC_FENCE'
       WHERE remote_resource_id = ${resourceId}::uuid AND state = 'running'
     `;
-    const [run] = await tx<{ id: string }[]>`
-      INSERT INTO mail.sync_runs (remote_resource_id, binding_id, fence_token, generation, kind, state, stats)
-      VALUES (
-        ${resourceId}::uuid,
-        ${bindingId}::uuid,
-        ${Number(resource.token)},
-        ${Number(resource.generation)},
-        ${kind},
-        'running',
-        ${folderId ? { folderId } : {}}::jsonb
-      )
-      RETURNING id
-    `;
-    if (!run) throw new Error("Sync run insert returned no row");
-    return { token: Number(resource.token), generation: Number(resource.generation), runId: run.id };
+    return { token: Number(resource.token), generation: Number(resource.generation), runId };
   });
 
 // RFC 5322 caps a header line at 998 characters. Counted in bytes, the lowercased value also
@@ -1563,14 +1556,6 @@ const markMissingUids = async (params: {
   return result.count;
 };
 
-const finishFailedRun = async (runId: string, code: string): Promise<void> => {
-  await sql`
-    UPDATE mail.sync_runs
-    SET state = 'failed', error_code = ${code}, error_message = 'Mail synchronization failed', finished_at = now()
-    WHERE id = ${runId}::uuid AND state = 'running'
-  `.catch(() => undefined);
-};
-
 const recordSyncFailure = async (params: {
   folderId: string;
   bindingId: string | null;
@@ -2322,17 +2307,7 @@ const confirmUnchangedFolder = async (params: {
         AND resource.status = 'active'
         AND resource.last_error_code IS NULL
         AND resource.last_error_message IS NULL
-        AND NOT COALESCE((
-          SELECT terminal.state = 'failed' AND NOT EXISTS (
-            SELECT 1 FROM mail.sync_runs completed
-            WHERE completed.remote_resource_id = resource.id AND completed.state = 'completed'
-              AND completed.stats ->> 'folderId' = ${params.folderId}
-              AND (completed.started_at, completed.id) > (terminal.started_at, terminal.id)
-          ) FROM mail.sync_runs terminal
-          WHERE terminal.remote_resource_id = resource.id AND terminal.stats ->> 'folderId' = ${params.folderId}
-            AND terminal.state <> 'completed' AND terminal.state <> 'running'
-          ORDER BY terminal.started_at DESC, terminal.id DESC LIMIT 1
-        ), false)
+        AND folder.sync_recovery_pending IS FALSE
         AND mailbox.sync_enabled = true
         AND mailbox.deleted_at IS NULL
         AND mailbox.health = 'active'
@@ -2418,6 +2393,8 @@ export const commitSyncBatch = async (params: {
       WHERE id = ${params.folder.remote_resource_id}::uuid
         AND current_fence_token = ${params.fence.token}
         AND sync_generation = ${params.fence.generation}
+        AND sync_run_id = ${params.fence.runId}::uuid AND sync_run_binding_id = ${params.bindingId}::uuid
+        AND (sync_run_folder_id IS NULL OR sync_run_folder_id = ${params.folderId}::uuid)
         AND EXISTS (
           SELECT 1
           FROM mail.mailboxes m
@@ -2429,8 +2406,8 @@ export const commitSyncBatch = async (params: {
     `;
     if (!resource) throw Object.assign(new Error("Stale mail sync fence"), { code: "STALE_SYNC_FENCE" });
     // The Drafts role is read again with the locked folder: an administrator may have moved it
-    // while the batch read the provider. The partial non-completed index finds rare failures
-    // without walking every historical success of other folders on this resource.
+    // while the batch read the provider. Only a folder predating the recovery flag needs
+    // its history once. Expiration of a successful run can never revive an old failure.
     const [lockedFolder] = await tx<{ id: string; reconcile_next_low: string | null; is_drafts: boolean; recovering: boolean }[]>`
       SELECT
         f.id,
@@ -2440,7 +2417,7 @@ export const commitSyncBatch = async (params: {
           WHERE binding.id = ${params.bindingId}::uuid
             AND (binding.last_error_code IS NOT NULL OR binding.last_error_message IS NOT NULL
               OR connection.last_error_code IS NOT NULL OR connection.last_error_message IS NOT NULL)
-        ) OR COALESCE((
+        ) OR COALESCE(f.sync_recovery_pending, (
           SELECT terminal.state = 'failed' AND NOT EXISTS (
             SELECT 1 FROM mail.sync_runs completed
             WHERE completed.remote_resource_id = ${params.folder.remote_resource_id}::uuid AND completed.state = 'completed'
@@ -2599,13 +2576,14 @@ export const commitSyncBatch = async (params: {
       UPDATE mail.folders
       SET
         envelope_cursor = ${params.cursor}::jsonb,
+        sync_recovery_pending = false,
         sync_status = ${params.cursor.backfillComplete ? "current" : "syncing"},
         last_reconciled_at = CASE WHEN ${params.reconcileWindow != null} THEN now() ELSE last_reconciled_at END,
-        last_sync_snapshot = COALESCE((
-          SELECT jsonb_build_object('startedAt', started_at, 'uidValidity', ${params.status.uidValidity}::text,
+        last_sync_snapshot = (
+          SELECT jsonb_build_object('startedAt', sync_run_started_at, 'uidValidity', ${params.status.uidValidity}::text,
             'statusHighUid', ${Math.max(0, params.status.uidNext - 1)}::bigint, 'statusModseq', ${params.status.highestModseq}::text)
-          FROM mail.sync_runs WHERE id = ${params.fence.runId}::uuid
-        ), last_sync_snapshot)
+          FROM mail.remote_resources WHERE id = ${params.folder.remote_resource_id}::uuid
+        )
       WHERE id = ${params.folderId}::uuid
     `;
     await tx`
@@ -2648,9 +2626,31 @@ export const commitSyncBatch = async (params: {
       SELECT id, recovering FROM eligible
     `;
     if (!connection) throw Object.assign(new Error("Sync credentials changed before commit"), { code: "STALE_SYNC_BINDING" });
+    const changed =
+      hydratedIds.length > 0 ||
+      draftImportSnapshotIds.length > 0 ||
+      draftExportSnapshotIds.length > 0 ||
+      flagsUpdated > 0 ||
+      removed > 0 ||
+      params.uidValidityChanged;
+    // Keep one successful recovery even if it changed no mail, so failures have a visible resolution.
+    if (changed || resource.recovering || lockedFolder.recovering || connection.recovering)
+      await recordSyncSuccess(tx, params.folder.remote_resource_id, params.fence.runId, {
+        envelopeKind: params.envelopeKind,
+        imported: hydratedIds.length,
+        draftImportsQueued: draftImportSnapshotIds.length,
+        draftExportsQueued: draftExportSnapshotIds.length,
+        flagsUpdated,
+        removed,
+        // Diagnostic provider state; command progress uses the bounded folder checkpoint.
+        statusHighUid: Math.max(0, params.status.uidNext - 1),
+        statusModseq: params.status.highestModseq,
+      });
     await tx`
       UPDATE mail.remote_resources
-      SET status = 'active', last_sync_at = now(), last_error_code = NULL, last_error_message = NULL
+      SET status = 'active', last_sync_at = now(), last_error_code = NULL, last_error_message = NULL,
+        sync_run_id = NULL, sync_run_binding_id = NULL, sync_run_kind = NULL,
+        sync_run_folder_id = NULL, sync_run_started_at = NULL
       WHERE id = ${params.folder.remote_resource_id}::uuid
     `;
     await tx`
@@ -2684,37 +2684,6 @@ export const commitSyncBatch = async (params: {
       FROM desired
       WHERE mailbox.id = desired.id
         AND (mailbox.health, mailbox.health_reason) IS DISTINCT FROM (desired.health, desired.health_reason)
-    `;
-    const changed =
-      hydratedIds.length > 0 ||
-      draftImportSnapshotIds.length > 0 ||
-      draftExportSnapshotIds.length > 0 ||
-      flagsUpdated > 0 ||
-      removed > 0 ||
-      params.uidValidityChanged;
-    // Keep one successful recovery even if it changed no mail, so failures have a visible resolution.
-    if (!changed && !resource.recovering && !lockedFolder.recovering && !connection.recovering)
-      await tx`DELETE FROM mail.sync_runs WHERE id = ${params.fence.runId}::uuid AND state = 'running'`;
-    else
-      await tx`
-      UPDATE mail.sync_runs
-      SET
-        state = 'completed',
-        cursor_before = ${params.beforeCursor ?? {}}::jsonb,
-        cursor_after = ${params.cursor}::jsonb,
-        stats = stats || ${{
-          envelopeKind: params.envelopeKind,
-          imported: hydratedIds.length,
-          draftImportsQueued: draftImportSnapshotIds.length,
-          draftExportsQueued: draftExportSnapshotIds.length,
-          flagsUpdated,
-          removed,
-          // Diagnostic provider state; command progress uses the bounded folder checkpoint.
-          statusHighUid: Math.max(0, params.status.uidNext - 1),
-          statusModseq: params.status.highestModseq,
-        }}::jsonb,
-        finished_at = now()
-      WHERE id = ${params.fence.runId}::uuid
     `;
     // Persist the wake with the envelopes. A crash after commit cannot leave new mail waiting
     // for the minute scheduler; the hydration publisher reconciles outstanding generations.
@@ -2765,7 +2734,6 @@ export const syncFolderBatch = async (
   if (!turn.lock) throw Object.assign(leaseUnavailable(turn, "Mail sync resource is busy"), { parked: turn.parked, left: turn.left });
   const { lock } = turn;
   await countServedFolderTurn(resource);
-  let runId: string | null = null;
   let selectedBindingId: string | null = null;
   let selectedSecretRevision: number | null = null;
   let activeFence: FenceClaim | null = null;
@@ -2842,7 +2810,6 @@ export const syncFolderBatch = async (
             }
             const fence = await claimFence(folder.remote_resource_id, bindingId, "incremental", folderId);
             activeFence = fence;
-            runId = fence.runId;
             // A rebuild or transport change reset the folder after the batch read it; the next batch
             // starts from the reset cursor.
             if (fence.generation !== Number(folder.sync_generation)) {
@@ -2978,11 +2945,13 @@ export const syncFolderBatch = async (
       const fence = await failedRun.claimFence().catch(() => null);
       if (fence) {
         activeFence = fence;
-        runId = fence.runId;
         fenced = true;
       }
     }
-    if (runId) await finishFailedRun(runId, code);
+    if (activeFence)
+      await closeSyncClaim(sql, resource, activeFence, { state: "failed", code, message: "Mail synchronization failed" }).catch((cause) =>
+        log.error("Failed to close the sync claim", { code: databaseErrorCode(cause) }),
+      );
     if (
       fenced &&
       code !== "MAIL_RATE_LIMITED" &&
@@ -3627,7 +3596,15 @@ const hydrateJmapSourceBatch = async (params: {
       } else if (outcome.kind === "failed") {
         const code = normalizeSyncErrorCode(outcome.error);
         // The claim was restored or the turn is gone: the rest of the batch waits for the next turn.
-        if (["SYNC_LEASE_LOST", "SYNC_JOB_LEASE_LOST", "MAILBOX_TRANSPORT_CHANGED", JMAP_HYDRATION_INTERRUPTED].includes(code)) {
+        if (
+          [
+            "SYNC_LEASE_LOST",
+            "SYNC_JOB_LEASE_LOST",
+            "MAILBOX_TRANSPORT_CHANGED",
+            JMAP_HYDRATION_INTERRUPTED,
+            MAIL_STORAGE_UNAVAILABLE,
+          ].includes(code)
+        ) {
           throw outcome.error;
         }
         if (code !== "HYDRATION_NOT_CLAIMED") {
@@ -3920,7 +3897,13 @@ export const hydrateMessageBatch = async (
                     await assertMailboxTransportFence(transportFence);
                   } catch (error) {
                     const code = normalizeSyncErrorCode(error);
-                    if (code === "SYNC_LEASE_LOST" || code === "SYNC_JOB_LEASE_LOST" || code === "MAILBOX_TRANSPORT_CHANGED") throw error;
+                    if (
+                      code === MAIL_STORAGE_UNAVAILABLE ||
+                      code === "SYNC_LEASE_LOST" ||
+                      code === "SYNC_JOB_LEASE_LOST" ||
+                      code === "MAILBOX_TRANSPORT_CHANGED"
+                    )
+                      throw error;
                     if (code !== "HYDRATION_NOT_CLAIMED") {
                       settled.add(source.key);
                       log.warn("Mail message hydration failed within a source batch", {
@@ -3976,8 +3959,9 @@ export const hydrateMessageBatch = async (
           },
         });
       } catch (error) {
-        await recordProviderFailure(message.remote_resource_id, error);
         const code = normalizeSyncErrorCode(error);
+        if (code === MAIL_STORAGE_UNAVAILABLE) throw error;
+        await recordProviderFailure(message.remote_resource_id, error);
         if (
           "mailboxId" in ctx.input &&
           !arrivals &&
@@ -4810,6 +4794,8 @@ const mailRuntimeLifecycle = createRuntimeLifecycle({
         await deleteAbandonedBlobUploads();
         await deleteOrphanedBlobs();
         await deleteUnusedMailboxLogoVersions({ limit: 1000 });
+        const cleanup = await collectMailObjects();
+        if (cleanup.failed) throw new Error("Mail object cleanup deferred after a storage error");
       },
     });
     await mailScheduler().create({
@@ -4828,6 +4814,16 @@ const mailRuntimeLifecycle = createRuntimeLifecycle({
         // Retry busy/interrupted background builds without holding up this sweep or Mail startup.
         void buildRuntimeHistoryIndexes();
         await cleanupMailRuntimeHistory();
+      },
+    });
+    await mailScheduler().create({
+      id: "mail:object-transfer",
+      cron: "* * * * *",
+      misfire: "latest",
+      meta: { appId: "mail", family: "mail:storage", label: "Mail file copy and verification" },
+      process: async (ctx) => {
+        const batch = await runMailTransferBatch({ signal: ctx.signal, heartbeat: () => ctx.heartbeat() });
+        if (batch.failed) throw new Error("Mail file transfer paused. Inspect the Mail storage report before resuming.");
       },
     });
     await mailScheduler().create({

@@ -1,18 +1,20 @@
 import { protectUnsavedInput } from "@k2b/ssr/nav";
 import { files as fileTools, images as imageTools, isComposingKey } from "@k2b/stdlib/browser";
 import { mutation as mutations } from "@k2b/stdlib/solid";
-import { ColorInput, suppressTextSelection, useLocale } from "@k2b/ui";
+import { suppressTextSelection, useLocale } from "@k2b/ui";
 import {
   Band,
   Bar,
   Button,
   Canvas,
   Choice,
+  ColorInput,
   Dialog,
   Empty,
   type Fact,
   Facts,
   Field,
+  Illustration,
   Inline,
   Input,
   Menu,
@@ -20,10 +22,12 @@ import {
   Notice,
   Pane,
   Progress,
+  Row,
   Section,
   Slider,
   Tabs,
   Text,
+  VirtualList,
 } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, Index, type JSX, onCleanup, onMount, Show } from "solid-js";
 import ToolsScreen from "../ToolsScreen";
@@ -35,8 +39,15 @@ import { DEFAULT_ADJ, PRESETS } from "./image-processor/constants";
 import { type CropHandle, createCropRect, moveCropRect, resizeCropRect, toPixelCropRect } from "./image-processor/crop-geometry";
 import { buildImagePipeline, makePreviewSource, makeThumbnail, rotatedImageDimensions } from "./image-processor/image-processing";
 import MarkupOverlay from "./image-processor/MarkupOverlay";
-import { composeCropBounds, FULL_CROP_BOUNDS, restoreMarkupFromCrop, transformMarkupForCrop } from "./image-processor/markup";
+import {
+  composeCropBounds,
+  FULL_CROP_BOUNDS,
+  measureTextEm,
+  restoreMarkupFromCrop,
+  transformMarkupForCrop,
+} from "./image-processor/markup";
 import { commitMarkupHistory, redoMarkupHistory, undoMarkupHistory } from "./image-processor/markup-history";
+import { markupElementsEqual } from "./image-processor/markup-interaction";
 import { imageProcessorMessages, type PresetLabelKey, presetLabelKeys } from "./image-processor/messages";
 import type {
   Adjustments,
@@ -45,8 +56,10 @@ import type {
   ExportFormat,
   ImageEntry,
   MarkupElement,
+  MarkupFont,
   MarkupPoint,
   MarkupShapeKind,
+  MarkupText,
   MarkupTool,
   Preset,
 } from "./image-processor/types";
@@ -60,6 +73,13 @@ const PREVIEW_ZOOM_STEP = 1.2;
 const STAGE_HEIGHT = 560;
 const STAGE_MIN = 320;
 type SizedMarkupTool = "pen" | "highlighter" | "shape" | "text";
+// Fractions of the shorter edge keep a tool proportional when switching photos.
+const MARKUP_SIZES = {
+  pen: { min: 0.002, initial: 0.008, max: 0.032 },
+  highlighter: { min: 0.008, initial: 0.028, max: 0.064 },
+  shape: { min: 0.002, initial: 0.006, max: 0.02 },
+  text: { min: 0.016, initial: 0.032, max: 0.072 },
+};
 type MarkupSelection = { imageId: string; elementId: string };
 const MARKUP_COLORS = [
   { value: "#111827", labelKey: "colorBlack" },
@@ -155,6 +175,7 @@ const SliderSection = (props: { title: string; rows: SliderRow[]; children?: JSX
               <Slider
                 label={row().label}
                 value={row().value}
+                resetValue={0}
                 min={row().min}
                 max={row().max}
                 step={row().step ?? 1}
@@ -201,14 +222,18 @@ export function ImageProcessorView(props: ImageProcessorViewProps = {}) {
   const [markupTool, setMarkupTool] = createSignal<MarkupTool>("pen");
   const [markupShape, setMarkupShape] = createSignal<MarkupShapeKind>("rectangle");
   const [markupColor, setMarkupColor] = createSignal("#ef4444");
-  const [markupSizes, setMarkupSizes] = createSignal<Record<SizedMarkupTool, number>>({
-    pen: 8,
-    highlighter: 28,
-    shape: 6,
-    text: 32,
-  });
+  const [markupFill, setMarkupFill] = createSignal("");
+  const [markupFont, setMarkupFont] = createSignal<MarkupFont>("sans");
+  const swatches = createMemo(() => MARKUP_COLORS.map(({ value, labelKey }) => ({ value, label: t()[labelKey] })));
+  const [markupSizes, setMarkupSizes] = createSignal<Partial<Record<SizedMarkupTool, number>>>({});
   const [markupSelection, setMarkupSelection] = createSignal<MarkupSelection | null>(null);
-  const [textDraft, setTextDraft] = createSignal<{ position: MarkupPoint; imageId: string; text: string } | null>(null);
+  const [textDraft, setTextDraft] = createSignal<{
+    imageId: string;
+    existing?: MarkupText;
+    position: MarkupPoint;
+    text: string;
+    font: MarkupFont;
+  } | null>(null);
 
   // --- Clipboard for copy/paste edits ---
   const [clipboard, setClipboard] = createSignal<Adjustments | null>(null);
@@ -674,16 +699,22 @@ export function ImageProcessorView(props: ImageProcessorViewProps = {}) {
   const isSizedMarkupTool = (tool: MarkupTool): tool is SizedMarkupTool =>
     tool === "pen" || tool === "highlighter" || tool === "shape" || tool === "text";
 
-  const markupSize = createMemo(() => {
+  const shortEdge = () => {
+    const source = activeImage()?.source;
+    return source ? Math.min(source.width, source.height) : 1;
+  };
+  const brush = createMemo(() => {
     const tool = markupTool();
-    return isSizedMarkupTool(tool) ? markupSizes()[tool] : 0;
-  });
-  const markupSizeRange = createMemo(() => {
-    const tool = markupTool();
-    if (tool === "highlighter") return { min: 8, max: 64 };
-    if (tool === "text") return { min: 16, max: 72 };
-    if (tool === "shape") return { min: 2, max: 20 };
-    return { min: 2, max: 32 };
+    const key = isSizedMarkupTool(tool) ? tool : "pen";
+    const range = MARKUP_SIZES[key];
+    const px = (fraction: number) => Math.max(1, Math.round(fraction * shortEdge()));
+    const min = px(range.min);
+    return {
+      min,
+      max: px(range.max),
+      reset: px(range.initial),
+      value: px(markupSizes()[key] ?? range.initial),
+    };
   });
   const canUndoMarkup = createMemo(() => (activeImage()?.markupUndo.length ?? 0) > 0);
   const canRedoMarkup = createMemo(() => (activeImage()?.markupRedo.length ?? 0) > 0);
@@ -691,7 +722,9 @@ export function ImageProcessorView(props: ImageProcessorViewProps = {}) {
   const setMarkupSize = (value: number) => {
     const tool = markupTool();
     if (!isSizedMarkupTool(tool)) return;
-    setMarkupSizes((current) => ({ ...current, [tool]: value }));
+    const range = MARKUP_SIZES[tool];
+    const fraction = value === brush().reset ? range.initial : Math.max(range.min, Math.min(range.max, value / shortEdge()));
+    setMarkupSizes((current) => ({ ...current, [tool]: fraction }));
   };
 
   const changeEditorMode = (mode: "edit" | "markup") => {
@@ -724,31 +757,55 @@ export function ImageProcessorView(props: ImageProcessorViewProps = {}) {
     mutateMarkup(imageId, () => markup);
   };
 
-  // A click with the text tool asks for the words in a dialog; the colour and size are those set when it was asked.
-  const askMarkupText = (position: MarkupPoint, imageId: string) => setTextDraft({ position, imageId, text: "" });
+  const askMarkupText = (position: MarkupPoint, imageId: string, existing?: MarkupText) =>
+    setTextDraft({ position, imageId, existing, text: existing?.text ?? "", font: existing?.font ?? markupFont() });
 
-  const addMarkupText = () => {
+  const saveMarkupText = () => {
     const draft = textDraft();
-    const text = draft?.text.trim() ?? "";
+    const text = draft?.text.trim();
     if (!draft || !text) return;
-    setTextDraft(null);
-    const image = images().find((entry) => entry.id === draft.imageId);
-    if (!image) return;
-    const element: MarkupElement = {
-      id: crypto.randomUUID(),
+    const existing = draft.existing;
+    const element: MarkupText = {
+      id: existing?.id ?? crypto.randomUUID(),
       kind: "text",
-      position: draft.position,
+      position: existing?.position ?? draft.position,
       text,
-      color: markupColor(),
-      size: markupSizes().text / 1_000,
+      font: draft.font,
+      widthEm: measureTextEm(text, draft.font),
+      color: existing?.color ?? markupColor(),
+      size: existing?.size ?? brush().value / shortEdge(),
     };
-    mutateMarkup(draft.imageId, (markup) => [...markup, element]);
+    setTextDraft(null);
+    setMarkupFont(draft.font);
+    if (!existing) mutateMarkup(draft.imageId, (markup) => [...markup, element]);
+    else if (!markupElementsEqual(existing, element))
+      mutateMarkup(draft.imageId, (markup) => markup.map((mark) => (mark.id === existing.id ? element : mark)));
     if (activeImage()?.id === draft.imageId) {
       selectMarkup(element.id, draft.imageId);
       setMarkupTool("select");
     }
   };
 
+  const layers = createMemo(() => activeImage()?.markup.toReversed() ?? []);
+  const layerPresentation = (mark: MarkupElement) => {
+    if (mark.kind === "text") return { label: mark.text, icon: "text-resize" };
+    if (mark.kind === "redaction") return { label: t().toolRedact, icon: "square" };
+    if (mark.kind === "stroke")
+      return mark.opacity < 1 ? { label: t().toolHighlight, icon: "highlight" } : { label: t().toolPen, icon: "pencil" };
+    if (mark.shape === "circle") return { label: t().shapeCircle, icon: "circle" };
+    if (mark.shape === "arrow") return { label: t().shapeArrow, icon: "arrow-up-right" };
+    return { label: t().shapeRectangle, icon: "rectangle" };
+  };
+  const chooseLayer = (mark: MarkupElement) => {
+    const image = activeImage();
+    if (!image) return;
+    chooseMarkupTool("select");
+    selectMarkup(mark.id, image.id);
+  };
+  const editLayer = (mark: MarkupElement) => {
+    const image = activeImage();
+    if (image && mark.kind === "text") askMarkupText(mark.position, image.id, mark);
+  };
   const undoMarkup = () => {
     const imageId = activeImage()?.id;
     if (!imageId) return;
@@ -906,7 +963,6 @@ export function ImageProcessorView(props: ImageProcessorViewProps = {}) {
               ...e,
               adj: {
                 ...DEFAULT_ADJ,
-                freeRotation: e.adj.freeRotation,
                 flipH: e.adj.flipH,
                 flipV: e.adj.flipV,
               },
@@ -938,6 +994,14 @@ export function ImageProcessorView(props: ImageProcessorViewProps = {}) {
     }
     if (e.metaKey || e.ctrlKey) return;
     if (editorMode() === "markup" && !cropActive() && !isControlTarget(e.target)) {
+      if (e.key === "Enter" && !isComposingKey(e)) {
+        const mark = layers().find((element) => element.id === selectedMarkupId());
+        if (mark?.kind === "text") {
+          e.preventDefault();
+          editLayer(mark);
+          return;
+        }
+      }
       if ((e.key === "Backspace" || e.key === "Delete") && selectedMarkupId()) {
         deleteSelectedMarkup();
         e.preventDefault();
@@ -1248,15 +1312,10 @@ export function ImageProcessorView(props: ImageProcessorViewProps = {}) {
               <>
                 {failureNotices()}
                 <Empty
-                  icon="photo-plus"
+                  fill
+                  illustration={<Illustration name="upload" />}
                   text={loadMutation.loading() ? (happening() ?? t().addingImages) : t().emptyText}
-                  action={{ label: t().addImages, icon: "photo-plus", onClick: () => void selectFiles() }}
                 />
-                <Band>
-                  <Text type="meta" muted>
-                    {t().staysInBrowser}
-                  </Text>
-                </Band>
               </>
             }
           >
@@ -1426,7 +1485,8 @@ export function ImageProcessorView(props: ImageProcessorViewProps = {}) {
                                         tool={markupTool()}
                                         shape={markupShape()}
                                         color={markupColor()}
-                                        size={markupSize() / 1_000}
+                                        fill={markupFill()}
+                                        size={brush().value / shortEdge()}
                                         selectedId={selectedMarkupId()}
                                         onCommit={replaceMarkup}
                                         onSelect={selectMarkup}
@@ -1459,7 +1519,8 @@ export function ImageProcessorView(props: ImageProcessorViewProps = {}) {
                                         data-crop-frame=""
                                         style={{
                                           position: "absolute",
-                                          border: "2px solid #fff",
+                                          outline: "2px solid #fff",
+                                          "outline-offset": "-1px",
                                           cursor: "move",
                                           left: `${cropRect().x * 100}%`,
                                           top: `${cropRect().y * 100}%`,
@@ -1482,20 +1543,19 @@ export function ImageProcessorView(props: ImageProcessorViewProps = {}) {
                                             data-crop-handle={h}
                                             style={{
                                               position: "absolute",
-                                              width: "24px",
-                                              height: "24px",
-                                              "z-index": "10",
-                                              [h.includes("n") ? "top" : "bottom"]: "-12px",
-                                              [h.includes("w") ? "left" : "right"]: "-12px",
+                                              display: "grid",
+                                              "place-items": "center",
+                                              width: "min(44px, 50%)",
+                                              height: "min(44px, 50%)",
+                                              left: h.includes("w") ? "0" : "100%",
+                                              top: h.includes("n") ? "0" : "100%",
+                                              transform: "translate(-50%, -50%)",
                                               cursor: h === "nw" || h === "se" ? "nwse-resize" : "nesw-resize",
                                             }}
                                             onPointerDown={(e) => startCropDrag(h, e)}
                                           >
                                             <div
                                               style={{
-                                                position: "absolute",
-                                                left: "6px",
-                                                top: "6px",
                                                 width: "12px",
                                                 height: "12px",
                                                 "border-radius": "2px",
@@ -1519,8 +1579,7 @@ export function ImageProcessorView(props: ImageProcessorViewProps = {}) {
                 </div>
 
                 {/* Every open image as its own picture; the open one carries the blue ring.
-                    k2b-ui gap: no v2 picture tile (Tiles media, #4208) or swatch; the strip, its add tile, the presets
-                    and the colour swatches are drawn here, with the focus ring of app.css ([data-tools-tile]). */}
+                    These photo thumbnails share the keyboard focus ring of the add tile ([data-tools-tile]). */}
                 <Show when={images().length > 0}>
                   <nav
                     aria-label={t().filmstripLabel}
@@ -1634,17 +1693,6 @@ export function ImageProcessorView(props: ImageProcessorViewProps = {}) {
                   </For>
                 </Inline>
               </Section>
-              <Section title={t().history} count={activeImage()?.markup.length ?? 0}>
-                <Inline>
-                  <Button icon="trash" label={t().deleteSelectedMarkup} onClick={deleteSelectedMarkup} disabled={!selectedMarkupId()} />
-                  <Button
-                    icon="trash-x"
-                    label={t().clearMarkup}
-                    onClick={() => void clearMarkup()}
-                    disabled={(activeImage()?.markup.length ?? 0) === 0}
-                  />
-                </Inline>
-              </Section>
               <Show when={isSizedMarkupTool(markupTool())}>
                 <Section title={t().style}>
                   <Show when={markupTool() === "shape"}>
@@ -1661,51 +1709,62 @@ export function ImageProcessorView(props: ImageProcessorViewProps = {}) {
                       />
                     </Field>
                   </Show>
-                  {/* the swatches stay drawn here: the v2 colour picker has no row of named swatches to press */}
-                  <Canvas label={t().color}>
-                    <div style={{ display: "flex", "flex-direction": "column", gap: "12px", padding: "4px 20px 8px" }}>
-                      <div
-                        role="group"
-                        aria-label={t().color}
-                        style={{ display: "flex", "flex-wrap": "wrap", "align-items": "center", gap: "8px" }}
-                      >
-                        <For each={MARKUP_COLORS}>
-                          {(color) => (
-                            <button
-                              type="button"
-                              data-tools-tile=""
-                              onClick={() => setMarkupColor(color.value)}
-                              aria-label={t().useColor({ color: t()[color.labelKey] })}
-                              aria-pressed={markupColor() === color.value}
-                              title={t()[color.labelKey]}
-                              style={{
-                                width: "28px",
-                                height: "28px",
-                                padding: "0",
-                                "border-radius": "999px",
-                                cursor: "pointer",
-                                border: "1px solid rgb(0 0 0 / 0.15)",
-                                "background-color": color.value,
-                                "box-shadow":
-                                  markupColor() === color.value ? "0 0 0 2px var(--k2-surface), 0 0 0 4px var(--k2-blue)" : "none",
-                              }}
-                            />
-                          )}
-                        </For>
-                        <ColorInput compact label={t().customColor} value={markupColor} onValueChange={setMarkupColor} />
-                      </div>
-                      <Slider
-                        label={markupTool() === "text" ? t().textSize : t().size}
-                        value={markupSize()}
-                        onChange={setMarkupSize}
-                        min={markupSizeRange().min}
-                        max={markupSizeRange().max}
-                        unit="px"
-                      />
-                    </div>
-                  </Canvas>
+                  <Field label={t().color}>
+                    <ColorInput compact swatches={swatches()} value={markupColor()} onChange={setMarkupColor} />
+                  </Field>
+                  <Show when={markupTool() === "shape" && markupShape() !== "arrow"}>
+                    <Field label={t().fill}>
+                      <ColorInput compact none swatches={swatches()} value={markupFill()} onChange={setMarkupFill} />
+                    </Field>
+                  </Show>
+                  <Field label={markupTool() === "text" ? t().textSize : t().size} optional="px">
+                    <Slider
+                      value={brush().value}
+                      resetValue={brush().reset}
+                      onChange={setMarkupSize}
+                      min={brush().min}
+                      max={Math.max(brush().min + 1, brush().max)}
+                      disabled={brush().min === brush().max}
+                    />
+                  </Field>
                 </Section>
               </Show>
+              <Section title={t().layers} count={layers().length}>
+                <Inline>
+                  <Button icon="trash" label={t().deleteSelectedMarkup} onClick={deleteSelectedMarkup} disabled={!selectedMarkupId()} />
+                  <Button
+                    icon="trash-x"
+                    label={t().clearMarkup}
+                    onClick={() => void clearMarkup()}
+                    disabled={(activeImage()?.markup.length ?? 0) === 0}
+                  />
+                </Inline>
+                <Show when={layers().length > 0}>
+                  <VirtualList
+                    label={t().layers}
+                    lines={1}
+                    items={layers()}
+                    rowKey={(mark) => mark.id}
+                    row={(mark, index) => {
+                      const view = createMemo(() => layerPresentation(mark()));
+                      return (
+                        <Row
+                          lines={[view().label]}
+                          icon={view().icon}
+                          meta={String(layers().length - index())}
+                          current={mark().id === selectedMarkupId()}
+                          onOpen={() => chooseLayer(mark())}
+                          action={
+                            mark().kind === "text"
+                              ? { label: t().editTextTitle, icon: "edit", onClick: () => editLayer(mark()) }
+                              : undefined
+                          }
+                        />
+                      );
+                    }}
+                  />
+                </Show>
+              </Section>
             </Show>
 
             {/* Zuschneiden is the stage's tool: while it runs, or after it, its deeds lead the inspector */}
@@ -1859,7 +1918,6 @@ export function ImageProcessorView(props: ImageProcessorViewProps = {}) {
           />
         </Field>
         <Show when={exportFormat() !== "png"}>
-          {/* k2b-ui gap: no v2 slider (lane Y); the quality is a number in percent, as in the converter. */}
           <Field label={t().qualityLabel} optional="%" error={qualityError()}>
             <Input type="number" min={10} max={100} value={qualityText()} disabled={exporting()} onInput={setQualityText} />
           </Field>
@@ -1901,7 +1959,7 @@ export function ImageProcessorView(props: ImageProcessorViewProps = {}) {
       </Dialog>
 
       <Dialog
-        title={t().addTextTitle}
+        title={textDraft()?.existing ? t().editTextTitle : t().addTextTitle}
         open={textDraft() !== null}
         onOpenChange={(open) => {
           if (!open) setTextDraft(null);
@@ -1909,18 +1967,32 @@ export function ImageProcessorView(props: ImageProcessorViewProps = {}) {
         foot={
           <>
             <Button onClick={() => setTextDraft(null)}>{t().cancel}</Button>
-            <Button variant="primary" icon="text-resize" disabled={!textDraft()?.text.trim()} onClick={addMarkupText}>
-              {t().addTextAction}
+            <Button variant="primary" icon="text-resize" disabled={!textDraft()?.text.trim()} onClick={saveMarkupText}>
+              {textDraft()?.existing ? t().saveText : t().addTextAction}
             </Button>
           </>
         }
       >
+        <Field label={t().font}>
+          <Choice
+            name="image-markup-font"
+            value={textDraft()?.font ?? markupFont()}
+            onChange={(value) =>
+              setTextDraft((draft) => draft && { ...draft, font: value === "mono" || value === "serif" ? value : "sans" })
+            }
+            options={[
+              { value: "sans", label: t().sansFont },
+              { value: "serif", label: t().serifFont },
+              { value: "mono", label: t().monoFont },
+            ]}
+          />
+        </Field>
         <Field label={t().textFieldLabel} required>
           <Input
             value={textDraft()?.text ?? ""}
             onInput={(text) => setTextDraft((draft) => draft && { ...draft, text })}
             onKeyDown={(event) => {
-              if (event.key === "Enter" && !isComposingKey(event)) addMarkupText();
+              if (event.key === "Enter" && !isComposingKey(event)) saveMarkupText();
             }}
           />
         </Field>

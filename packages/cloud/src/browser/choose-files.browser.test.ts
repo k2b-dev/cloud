@@ -965,9 +965,9 @@ describe("choosing files in a browser", () => {
       });
       expect(await page.locator(".cloud-file-preview__name").textContent()).toBe("photo.png");
       await row(page, "scan.pdf").click();
-      // The PDF whose bytes proved it a PDF reaches the shared PdfViewer; drawing pages is PdfViewer's own test, since
+      // The checked PDF reaches the embedded Lightbox. Its own tests draw the actual pages because
       // this harness bundles no pdf.js engine.
-      await page.locator('.cloud-file-preview__frame[data-state="pdf"] .k2b-pdf-viewer').waitFor();
+      await page.locator('.cloud-file-preview__frame[data-state="pdf"] dialog.k2-lightbox[data-kind="pdf"][data-inline][open]').waitFor();
       await row(page, "memo.txt").click();
       await page.locator('.cloud-file-preview__frame[data-state="icon"]').waitFor();
       // Previews never move the list or the footer.
@@ -1085,7 +1085,7 @@ describe("choosing files in a browser", () => {
       await page.waitForFunction(() => document.activeElement?.matches('[role="gridcell"]'));
       await page.keyboard.press("ArrowDown");
       expect(await focusedRow(page)).toContain("scan.pdf");
-      await page.locator('.cloud-file-preview__frame[data-state="pdf"] .k2b-pdf-viewer').waitFor();
+      await page.locator('.cloud-file-preview__frame[data-state="pdf"] dialog.k2-lightbox[data-kind="pdf"][data-inline][open]').waitFor();
       await page.keyboard.press("ArrowDown");
       await page.locator('.cloud-file-preview__frame[data-state="image"]').waitFor();
       await page.locator(".cloud-file-chooser__crumbs").getByRole("button", { name: "Büro" }).focus();

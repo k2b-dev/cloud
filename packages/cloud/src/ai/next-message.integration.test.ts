@@ -14,6 +14,7 @@ import { aiUserPrefs } from "./prefs";
 import { userResourceContext } from "./projects.test-fixture";
 import type { AiWireEvent } from "./protocol";
 import { publicAiStoredMessages } from "./public-projection";
+import * as settings from "./settings";
 import { createAiShortId } from "./short-id";
 import { aiConversations } from "./store";
 import * as stream from "./stream";
@@ -72,88 +73,119 @@ databaseSuite()("next message storage and projections", () => {
     ]);
   });
 
-  test.each([false, true])("the executor completes and retains only saved suggestions (storage failure: %j)", async (saveFails) => {
-    const userId = await person();
-    await aiUserPrefs.update(userId, { memoryEnabled: false, memoryLearningEnabled: false });
-    const conversation = await aiConversations.createConversation({ ownerUserId: userId });
-    chats.push(conversation.id);
-    const { turn } = await aiConversations.submitChatTurn({
-      conversationId: conversation.id,
-      modelId: "chat",
-      runConfig: {
-        kind: "chat",
-        input: "Was hat Jana gefragt?",
-        signedInSession: true,
-        actor: userResourceContext({ type: "user", userId }).actor,
-        toolSource: { kind: "default" },
-      },
-      userMessage: { role: "user", content: [{ type: "text", text: "Was hat Jana gefragt?" }] },
-    });
-    const claim = await aiConversations.claimTurn({
-      conversationId: conversation.id,
-      turnId: turn.id,
-      leaseOwner: "suggestion-save-test",
-      leaseMs: 30_000,
-      from: "queue",
-      maxAttempts: 1,
-      runBudgetMs: 60_000,
-    });
-    expect(claim).not.toBeNull();
-    const provider: Provider = {
-      name: "frozen",
-      family: "openai-compatible",
-      model: "fixture",
-      capabilities: { streaming: true, tools: true, images: false, thinking: false, usage: true },
-      stream: async function* () {
-        yield { type: "block_end", blockId: "answer", index: 0, block: { type: "text", text: "Soll ich Jana antworten?" } };
-        yield {
-          type: "block_end",
-          blockId: "suggest",
-          index: 1,
-          block: { type: "tool_call", id: "suggest", name: "suggest_next_message", args: { text: suggestion } },
-        };
-        yield { type: "usage", usage: { input: 10, output: 10, total: 20 }, finishReason: "tool_use" };
-      },
-    };
-    // This suite covers the suggestion; model-access-turns.test.ts covers the model check before every turn.
-    const modelAccess = spyOn(aiModelAccess, "assertAllowed").mockResolvedValue();
-    const save = spyOn(nextMessageStore, "saveAiNextMessage");
-    if (saveFails) save.mockRejectedValue(new Error("Frozen storage failure"));
-    const events: AiWireEvent[] = [];
-    const publish = spyOn(stream, "publishAiWireEvent").mockImplementation(async (event) => {
-      events.push(event);
-    });
-    try {
-      await new AiTurnExecutor({
+  test.each(["ok", "save failure", "hosted", "fallback", "denied", "disabled", "opt-out", "no suggestion"])(
+    "finishes before a separate Light inference (%s)",
+    async (scenario) => {
+      const userId = await person();
+      await aiUserPrefs.update(userId, { suggestNextMessage: scenario !== "disabled", memoryEnabled: false, memoryLearningEnabled: false });
+      const conversation = await aiConversations.createConversation({ ownerUserId: userId });
+      chats.push(conversation.id);
+      const { turn } = await aiConversations.submitChatTurn({
+        conversationId: conversation.id,
+        modelId: "chat",
+        runConfig: {
+          kind: "chat",
+          input: "Was hat Jana gefragt?",
+          signedInSession: true,
+          actor: userResourceContext({ type: "user", userId }).actor,
+          toolSource: { kind: "default" },
+        },
+        userMessage: { role: "user", content: [{ type: "text", text: "Was hat Jana gefragt?" }] },
+      });
+      const claim = await aiConversations.claimTurn({
+        conversationId: conversation.id,
+        turnId: turn.id,
         leaseOwner: "suggestion-save-test",
-        heartbeatMs: 5_000,
-        enqueueContinuation: async () => {},
-        validateTurn: async () => ({
-          settings: aiSettingsFixture(),
-          resolved: { model: { id: "chat" }, profile: aiModelFixture(), provider },
-        }),
-      }).run({ conversationId: conversation.id, turnId: turn.id, claim: claim!, signal: new AbortController().signal });
-      expect(save).toHaveBeenCalledTimes(1);
-      const [stored] = await sql<{ actor_kind: string; actor_id: string; config_type: string }[]>`
+        leaseMs: 30_000,
+        from: "queue",
+        maxAttempts: 1,
+        runBudgetMs: 60_000,
+      });
+      expect(claim).not.toBeNull();
+      const provider: Provider = {
+        name: "frozen",
+        family: "openai-compatible",
+        model: "fixture",
+        capabilities: { streaming: true, tools: true, images: false, thinking: false, usage: true },
+        stream: async function* (request) {
+          expect(request.tools?.some((tool) => tool.name === "suggest_next_message") ?? false).toBe(false);
+          yield { type: "block_end", blockId: "answer", index: 0, block: { type: "text", text: "Soll ich Jana antworten?" } };
+          yield { type: "usage", usage: { input: 10, output: 10, total: 20 }, finishReason: "stop" };
+        },
+      };
+      const generated: string[] = [];
+      const modelAccess = spyOn(aiModelAccess, "assertAllowed").mockImplementation(async (id) => {
+        if (scenario === "denied" && id === "light") throw new Error("No access");
+      });
+      const resolve = spyOn(settings, "resolveAiModel").mockResolvedValue({
+        model: { id: "light", class: scenario === "fallback" ? "balanced" : "fast" },
+        profile: aiModelFixture({ id: "light", modelId: "light", dataBoundary: scenario === "hosted" ? "hosted" : "private" }),
+        provider: {
+          ...provider,
+          model: "light",
+          stream: async function* (request) {
+            generated.push(JSON.stringify(request.messages));
+            expect(events.at(-1)?.type).toBe("turn_finished");
+            if (scenario === "opt-out") await aiUserPrefs.update(userId, { suggestNextMessage: false });
+            yield {
+              type: "block_end",
+              blockId: "result",
+              index: 0,
+              block: { type: "text", text: JSON.stringify({ text: scenario === "no suggestion" ? null : suggestion }) },
+            };
+            yield { type: "usage", usage: { input: 10, output: 10, total: 20 }, finishReason: "stop" };
+          },
+        },
+      });
+      const notify = spyOn(stream, "publishAiSuggestionSaved").mockResolvedValue();
+      const save = spyOn(nextMessageStore, "saveAiNextMessage");
+      if (scenario === "save failure") save.mockRejectedValue(new Error("Frozen storage failure"));
+      const events: AiWireEvent[] = [];
+      const publish = spyOn(stream, "publishAiWireEvent").mockImplementation(async (event) => {
+        events.push(event);
+      });
+      try {
+        await new AiTurnExecutor({
+          leaseOwner: "suggestion-save-test",
+          heartbeatMs: 5_000,
+          enqueueContinuation: async () => {},
+          validateTurn: async () => ({
+            settings: aiSettingsFixture(),
+            resolved: { model: { id: "chat" }, profile: aiModelFixture(), provider },
+          }),
+        }).run({ conversationId: conversation.id, turnId: turn.id, claim: claim!, signal: new AbortController().signal });
+        const runs = ["ok", "save failure", "opt-out", "no suggestion"].includes(scenario);
+        expect(generated).toHaveLength(runs ? 1 : 0);
+        if (runs) {
+          expect(generated[0]).toContain("Was hat Jana gefragt?");
+          expect(generated[0]).toContain("Soll ich Jana antworten?");
+          expect(resolve.mock.calls.at(-1)?.[1]).toEqual({ class: "fast" });
+        }
+        expect(save).toHaveBeenCalledTimes(runs && scenario !== "no suggestion" ? 1 : 0);
+        expect(notify).toHaveBeenCalledTimes(scenario === "ok" ? 1 : 0);
+        const [stored] = await sql<{ actor_kind: string; actor_id: string; config_type: string }[]>`
         SELECT run_config->'actor'->>'kind' AS actor_kind, run_config->'actor'->'user'->>'id' AS actor_id,
           jsonb_typeof(run_config) AS config_type FROM ai.turns WHERE id = ${turn.id}::uuid`;
-      expect(stored).toEqual({ actor_kind: "user", actor_id: userId, config_type: "object" });
-      const messages = await publicAiStoredMessages(
-        await aiConversations.listMessages({ conversationId: conversation.id }),
-        conversation,
-        userId,
-        { locale: "de" },
-      );
-      const answer = messages.find((message) => message.message.role === "assistant");
-      expect(answer?.suggestedNextMessage).toEqual(saveFails ? undefined : { text: suggestion, dismissedAt: null });
-      expect(events).toContainEqual(expect.objectContaining({ type: "turn_finished", status: "completed" }));
-      expect((await aiConversations.getTurn({ conversationId: conversation.id, turnId: turn.id }))?.status).toBe("completed");
-    } finally {
-      modelAccess.mockRestore();
-      save.mockRestore();
-      publish.mockRestore();
-    }
-  });
+        expect(stored).toEqual({ actor_kind: "user", actor_id: userId, config_type: "object" });
+        const messages = await publicAiStoredMessages(
+          await aiConversations.listMessages({ conversationId: conversation.id }),
+          conversation,
+          userId,
+          { locale: "de" },
+        );
+        const answer = messages.find((message) => message.message.role === "assistant");
+        expect(answer?.suggestedNextMessage).toEqual(scenario !== "ok" ? undefined : { text: suggestion, dismissedAt: null });
+        expect(events).toContainEqual(expect.objectContaining({ type: "turn_finished", status: "completed" }));
+        expect((await aiConversations.getTurn({ conversationId: conversation.id, turnId: turn.id }))?.status).toBe("completed");
+      } finally {
+        resolve.mockRestore();
+        notify.mockRestore();
+        modelAccess.mockRestore();
+        save.mockRestore();
+        publish.mockRestore();
+      }
+    },
+  );
 
   test("stores only the first suggestion and projects it to its trigger person on reload", async () => {
     const f = await fixture();
@@ -161,14 +193,14 @@ databaseSuite()("next message storage and projections", () => {
       SELECT run_config->'actor'->>'kind' AS actor_kind, run_config->'actor'->'user'->>'id' AS actor_id,
         jsonb_typeof(run_config) AS config_type FROM ai.turns WHERE id = ${f.turnId}::uuid`;
     expect(turn).toEqual({ actor_kind: "user", actor_id: f.userId, config_type: "object" });
-    await saveAiNextMessage(f.input);
+    expect(await saveAiNextMessage(f.input)).toBe(false);
+    await f.complete();
+    expect(await saveAiNextMessage(f.input)).toBe(true);
     const [stored] = await sql<{ metadata_type: string; text: string }[]>`
       SELECT jsonb_typeof(suggested_next_message) AS metadata_type, suggested_next_message->>'text' AS text
       FROM ai.messages WHERE short_id = ${f.messageId}`;
     expect(stored).toEqual({ metadata_type: "object", text: suggestion });
-    expect((await f.read())[0]?.suggestedNextMessage).toBeUndefined();
-    await saveAiNextMessage({ ...f.input, text: "Second suggestion must not replace the first" });
-    await f.complete();
+    expect(await saveAiNextMessage({ ...f.input, text: "Second suggestion must not replace the first" })).toBe(false);
     expect((await f.read())[0]?.suggestedNextMessage).toEqual({ text: suggestion, dismissedAt: null });
     expect((await f.read(await person()))[0]?.suggestedNextMessage).toBeUndefined();
     expect((await f.read(null))[0]?.suggestedNextMessage).toBeUndefined();
@@ -180,8 +212,8 @@ databaseSuite()("next message storage and projections", () => {
     for (const text of ["null", "ok"]) {
       const f = await fixture();
       // Saved before the rules held: the read applies them again.
-      await saveAiNextMessage({ ...f.input, text });
       await f.complete();
+      await saveAiNextMessage({ ...f.input, text });
       expect((await f.read())[0]?.suggestedNextMessage).toBeUndefined();
       expect((await loadAiStreamState(f.conversation, f.userId, { locale: "de" })).messages[0]?.suggestedNextMessage).toBeUndefined();
     }
@@ -189,8 +221,8 @@ databaseSuite()("next message storage and projections", () => {
 
   test("dismiss is personal, idempotent and survives a reload", async () => {
     const f = await fixture();
-    await saveAiNextMessage(f.input);
     await f.complete();
+    await saveAiNextMessage(f.input);
     const input = { conversationId: f.conversation.id, messageShortId: f.messageId, userId: f.userId };
     expect(await dismissAiNextMessage({ ...input, userId: await person() })).toBe(false);
     expect(await dismissAiNextMessage(input)).toBe(true);
@@ -202,6 +234,7 @@ databaseSuite()("next message storage and projections", () => {
 
   test.each(["failed", "aborted", "waiting_for_action"])("never projects a %s turn", async (status) => {
     const f = await fixture();
+    await f.complete();
     await saveAiNextMessage(f.input);
     await sql`UPDATE ai.turns SET status = ${status} WHERE id = ${f.turnId}::uuid`;
     expect((await f.read())[0]?.suggestedNextMessage).toBeUndefined();
@@ -220,8 +253,8 @@ databaseSuite()("next message storage and projections", () => {
     if (kind === "queue")
       await sql`INSERT INTO ai.queued_messages (id, conversation_id, content, submission)
       VALUES (${crypto.randomUUID()}::uuid, ${f.conversation.id}::uuid, '[]'::jsonb, '{}'::jsonb)`;
-    await saveAiNextMessage(f.input);
     await f.complete();
+    await saveAiNextMessage(f.input);
     expect((await f.read())[0]?.suggestedNextMessage).toBeUndefined();
     const [row] = await sql`SELECT suggested_next_message FROM ai.messages WHERE short_id = ${f.messageId}`;
     expect(row?.suggested_next_message).toBeNull();
@@ -229,8 +262,8 @@ databaseSuite()("next message storage and projections", () => {
 
   test("a newer message invalidates the previous answer's suggestion", async () => {
     const f = await fixture();
-    await saveAiNextMessage(f.input);
     await f.complete();
+    await saveAiNextMessage(f.input);
     await sql`INSERT INTO ai.messages (short_id, conversation_id, seq, kind, role, message, search_text)
       VALUES (${createAiShortId()}, ${f.conversation.id}::uuid, 2, 'message', 'user', '{"role":"user","content":[{"type":"text","text":"Andere Frage"}]}'::jsonb, 'Andere Frage')`;
     expect((await f.read())[0]?.suggestedNextMessage).toBeUndefined();
@@ -246,8 +279,8 @@ databaseSuite()("next message storage and projections", () => {
 
   test("answer text export excludes the private composer field", async () => {
     const f = await fixture();
-    await saveAiNextMessage(f.input);
     await f.complete();
+    await saveAiNextMessage(f.input);
     const [answer] = await f.read();
     expect(answer?.suggestedNextMessage?.text).toBe(suggestion);
     expect(assistantVisibleTextFromMessage(answer!.message)).toBe("Soll ich Jana antworten?");
@@ -255,14 +288,14 @@ databaseSuite()("next message storage and projections", () => {
   });
   test("title enrichment never reads suggestions", async () => {
     const f = await fixture();
-    await saveAiNextMessage(f.input);
     await f.complete();
+    await saveAiNextMessage(f.input);
     expect(buildEnrichmentTranscript(await f.read())).toBe("assistant: Soll ich Jana antworten?");
   });
   test("message search never indexes suggestions", async () => {
     const f = await fixture();
-    await saveAiNextMessage(f.input);
     await f.complete();
+    await saveAiNextMessage(f.input);
     expect((await aiConversations.searchConversationMessages({ conversationId: f.conversation.id, query: "entwirf" })).messages).toEqual(
       [],
     );
@@ -272,8 +305,8 @@ databaseSuite()("next message storage and projections", () => {
   });
   test("completion notifications accept only a chat id and use fixed text", async () => {
     const f = await fixture();
-    await saveAiNextMessage(f.input);
     await f.complete();
+    await saveAiNextMessage(f.input);
     const data = AI_NOTIFICATIONS.turnCompleted.data.parse({
       conversationId: f.conversation.shortId,
       suggestedNextMessage: (await f.read())[0]?.suggestedNextMessage,

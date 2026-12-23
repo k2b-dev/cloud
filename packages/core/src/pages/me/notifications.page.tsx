@@ -1,6 +1,6 @@
 import { type AuthContext, getDateConfig, getLocale, getTimeZone } from "@k2b/cloud/server";
 import { notifications } from "@k2b/cloud/services";
-import { getLocalizedRuntimeContext, Layout } from "@k2b/cloud/ssr";
+import { getLocalizedRuntimeContext, Layout, requestPath } from "@k2b/cloud/ssr";
 import { ssr } from "../../config";
 import { accountUserView } from "./account-view";
 import { accountMessages } from "./messages";
@@ -17,8 +17,6 @@ export default ssr<AuthContext>(async (c) => {
   const apps = getLocalizedRuntimeContext(c).apps.map((app) => ({
     id: app.id,
     name: app.name,
-    icon: app.icon,
-    color: app.appearance?.accent,
   }));
 
   return () => (
@@ -26,6 +24,7 @@ export default ssr<AuthContext>(async (c) => {
       <NotificationsScreen
         user={accountUserView(user, t)}
         preferences={preferences}
+        path={requestPath(c)}
         apps={apps}
         quiet={quiet}
         dateConfig={getDateConfig(c)}

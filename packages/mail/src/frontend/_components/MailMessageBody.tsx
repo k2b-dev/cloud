@@ -7,6 +7,7 @@ import { apiClient } from "../../api/client";
 import type { MessageRemoteContent, RemoteContentAllowRule, RemoteContentRule } from "../../service/remote-content";
 import { readApiError } from "./api-response";
 import MailRemoteImagesNotice, { type RemoteImagesNoticeKind } from "./MailRemoteImagesNotice";
+import { useMailContactDirectory } from "./mail-contact-directory-context";
 import { buildMessageDocument, estimateInitialMessageBodyHeight, normalizeMessageBodyHeight } from "./mail-message-document";
 import { mailMessageMessages } from "./mail-message-messages";
 import {
@@ -20,6 +21,7 @@ import {
   splitPlainMessageSegments,
   splitPlainTextLinks,
 } from "./mail-message-presentation";
+import { revokedRuleIds, setRevokedRuleIds } from "./mail-revoked-image-rules";
 
 const MAX_REMOTE_IMAGE_BYTES = 25 * 1024 * 1024;
 const REMOTE_IMAGE_WORKERS = 2;
@@ -28,11 +30,6 @@ const REMOTE_IMAGE_REQUEST_GAP_MS = 350;
 type FrameImage = { kind: "cid" | "remote"; id: string; image: Blob };
 
 const sleep = (durationMs: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, durationMs));
-
-// Rules the person removed on this page. A message snapshot can still list them until the server sends a new one, and a
-// message body mounts again when its format changes. Removed rule ids never return, so one page-wide set keeps every
-// open or remounted message from loading images through them. Only the browser writes it.
-const [revokedRuleIds, setRevokedRuleIds] = createSignal<ReadonlySet<string>>(new Set());
 
 const PlainText = (props: { value: string; linksDisabled?: boolean }) => (
   <For each={splitPlainTextLinks(props.value)}>
@@ -69,6 +66,7 @@ export default function MailMessageBody(props: {
    * server, so the server's frame and the browser's are the same document.
    */
   sharedFontsOrigin?: string;
+  onOpenImageSettings?: () => void;
   onSelectionChange: (value: string) => void;
 }) {
   const locale = useLocale();
@@ -306,9 +304,17 @@ export default function MailMessageBody(props: {
     onError: (error) => toast.error(error.message),
   });
 
+  const contactDirectory = useMailContactDirectory();
   const openRemoteContentRules = async () => {
-    const rules = await importOnDemand(() => import("./MailRemoteContentRulesDialog"));
-    if (rules && !disposed) await rules.openMailRemoteContentRulesDialog(props.mailboxId);
+    if (props.onOpenImageSettings) return props.onOpenImageSettings();
+    const settings = await importOnDemand(() => import("./MailboxSettingsDialog"));
+    if (settings && !disposed)
+      await settings.openMailboxSettingsDialog({
+        mailboxId: props.mailboxId,
+        contactDirectory,
+        currentUserEmail: null,
+        initialTab: "images",
+      });
   };
 
   const receiveMessage = (event: MessageEvent) => {

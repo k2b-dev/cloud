@@ -1,6 +1,6 @@
 import type { EditorView } from "@codemirror/view";
 import { personMarkColor } from "@k2b/ui";
-import { type Accessor, batch, createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
+import { type Accessor, batch, createEffect, createMemo, createSignal, For, type JSX, on, onCleanup, onMount, Show } from "solid-js";
 import type { Annotation } from "../../../../lib/annotation-contracts";
 import type { AnnotationMark } from "../../../lib/editor/annotations";
 import { CommentCard } from "./CommentCard";
@@ -21,6 +21,7 @@ const POPOVER_WIDTH = 340;
 
 type Props = {
   ui: CommentsUi;
+  contents?: () => JSX.Element;
   view: Accessor<EditorView | undefined>;
   /** The positioned element around the editor that cards are placed in. */
   host: Accessor<HTMLElement | undefined>;
@@ -285,7 +286,15 @@ export function CommentMargin(props: Props) {
       <Show when={(layout() === "wide" || layout() === "shift") && column()}>
         {(col) => (
           <aside class="notebook-comments" aria-label={t().comments} style={{ left: `${col().right + GAP}px` }} onKeyDown={onKeyDown}>
-            {head()}
+            <Show
+              when={ui.store.projection() && !ui.store.error() && !ui.counts().open && !ui.counts().resolved && !ui.draft()}
+              fallback={head()}
+            >
+              <div class="nb-empty-margin">
+                {props.contents?.()}
+                {head()}
+              </div>
+            </Show>
             <Show when={!ui.store.projection() && !ui.store.error()}>
               <For each={[0, 1]}>
                 {(index) => (

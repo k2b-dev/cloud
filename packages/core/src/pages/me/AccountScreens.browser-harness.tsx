@@ -13,8 +13,8 @@ const screen = document.documentElement.dataset.screen;
 render(
   () => (
     <LocaleProvider locale="en">
-      {screen === "security" ? (
-        <SecurityScreen {...securityProps()} />
+      {screen === "security" || screen === "keys" ? (
+        <SecurityScreen {...securityProps()} view={screen === "keys" ? "keys" : "security"} />
       ) : screen === "phones" ? (
         <SecurityScreen {...securityProps()} phones={phones} />
       ) : screen === "quiet" || screen === "quiet-timer" ? (

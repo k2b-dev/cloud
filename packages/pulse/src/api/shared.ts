@@ -1,8 +1,7 @@
-import type { User } from "@k2b/cloud/contracts";
-import { type AuthContext, err, fail, ok, type Result } from "@k2b/cloud/server";
+import { type AuthContext, auth, err, fail, ok, type Result } from "@k2b/cloud/server";
 import type { Context } from "hono";
 import { SHORT_ID_REGEX } from "../lib/short-id";
-import { type AccessScope, accessScopeFor } from "../service/access-control";
+import { type AccessScope, scopeFromAuthority, type UserScope } from "../service/access-control";
 import {
   type PulseBaseResourceTable,
   type PulsePublicResourceTable,
@@ -43,14 +42,14 @@ export const requireBaseResourceParam = async (value: string | undefined, label:
     : { ok: false as const, result: fail(err.notFound(label)) };
 };
 
-export const requireUserBackedActor = (c: Context<AuthContext>): Result<User> => {
-  const actor = c.get("actor");
-  const user = actor.kind === "user" ? actor.user : actor.delegatedUser;
-  return user ? ok(user) : fail(err.forbidden("This endpoint requires a user-backed actor"));
+export const requireUserBackedActor = <T extends AuthContext>(c: Context<T>): Result<UserScope> => {
+  const scope = requestAccessScope(c);
+  return "user" in scope ? ok(scope) : fail(err.forbidden("This endpoint requires a user-backed actor"));
 };
 
-export const requestAccessScope = (c: Context<AuthContext>): AccessScope => {
-  const scope = accessScopeFor(c.get("actor"), c.get("accessSubject"));
+export const requestAccessScope = <T extends AuthContext>(c: Context<T>): AccessScope => {
+  const authority = auth.getAuthority(c);
+  const scope = scopeFromAuthority(authority, c.req.raw.signal);
   if (!scope.ok) throw new Error(scope.error.message);
   return scope.data;
 };

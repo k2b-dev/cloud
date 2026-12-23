@@ -1,8 +1,9 @@
 import { cloudAvatarSource } from "@k2b/cloud/account/ui";
+import { Link } from "@k2b/ssr/nav";
 import { type DateContext, dates } from "@k2b/stdlib";
 import { mutation as mutations } from "@k2b/stdlib/solid";
 import { Avatar, Bar, Button, DateInput, Field, Menu, Popover, type ShowToast } from "@k2b/ui/v2";
-import { createSignal, createUniqueId, onCleanup, onMount, Show } from "solid-js";
+import { createMemo, createSignal, createUniqueId, onCleanup, onMount, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import { INACTIVE_ITEM_DAYS, type SpaceColumn, type SpaceItem } from "@/contracts";
 import { deadlineDayKey, isDateOnlyDeadline } from "@/presentation/deadline";
@@ -15,7 +16,6 @@ import { isInactiveTask } from "../shared/item-activity";
 import { type LeavingItems, snapshotOf } from "../shared/leaving";
 import { invalidateSpacesData, requestSpacesRouteNavigation } from "../workspace/workspace-events";
 import { formatEstimate, itemFaces, itemPeople } from "./ItemRow";
-import { isLaterItem } from "./item-list-groups";
 
 type ItemRowProps = {
   item: SpaceItem;
@@ -133,7 +133,7 @@ export default function ItemRow(props: ItemRowProps) {
       : props.item.deadline
         ? deadlineDayKey(props.item.deadline, props.dateConfig)
         : null;
-  const isLate = () => !isCompleted() && isTaskOverdue(props.item, props.dateConfig);
+  const isLate = createMemo(() => !isCompleted() && isTaskOverdue(props.item, props.dateConfig));
   /** An event that has ended reads quiet, as the frame's past row. */
   const isPast = () => isEvent() && Date.parse(props.item.endsAt!) <= Date.now();
   /** How many days a late task is late, for the phone's note ("4 days late") where the wide row says its day. */
@@ -163,17 +163,17 @@ export default function ItemRow(props: ItemRowProps) {
     }).format(noon);
   };
   /** In a day's group (today, tomorrow, a weekday) the group names the day: the row says its time, a date-only task none. */
-  const inDayGroup = () => props.agenda && !isLate() && !isLaterItem(props.item, props.dateConfig);
-  const when = () => {
+  const inDayGroup = () => props.agenda && !isLate();
+  const when = createMemo(() => {
     const key = dayKey();
     if (!key) return "–";
     if (!inDayGroup()) return shortDay(key);
     if (isEvent()) return props.item.allDay ? t.allDay : dates.formatTime(props.item.startsAt!, props.dateConfig);
     const deadline = props.item.deadline!;
     return isDateOnlyDeadline(deadline) || props.item.deadlineAllDay ? "" : dates.formatTime(deadline, props.dateConfig);
-  };
+  });
   /** The quiet note after the title: an event's end and place, then the status and what else the item says. */
-  const details = () => {
+  const details = createMemo(() => {
     const tags = props.item.tags ?? [];
     return [
       isEvent() && !props.item.allDay && inDayGroup()
@@ -184,7 +184,7 @@ export default function ItemRow(props: ItemRowProps) {
       props.item.location ?? undefined,
       status()?.name,
       // Grouped by day, the "Overdue" group already says it.
-      !props.agenda && !isCompleted() && isTaskOverdue(props.item, props.dateConfig) ? t.overdue : undefined,
+      !props.agenda && isLate() ? t.overdue : undefined,
       props.item.estimatedDurationMinutes !== null ? formatEstimate(props.item.estimatedDurationMinutes) : undefined,
       props.item.activeBlockerCount > 0 ? t.blockedByCount({ count: props.item.activeBlockerCount }) : undefined,
       isInactiveTask(props.item) ? t.inactiveFor({ days: INACTIVE_ITEM_DAYS }) : undefined,
@@ -197,7 +197,7 @@ export default function ItemRow(props: ItemRowProps) {
     ]
       .filter(Boolean)
       .join(" · ");
-  };
+  });
   const blocked = () => !isCompleted() && props.item.activeBlockerCount > 0;
   /** Who has it, as faces: whoever works on it first, then the others assigned; the label names all, the first as on it. */
   const people = () =>
@@ -281,19 +281,15 @@ export default function ItemRow(props: ItemRowProps) {
         </label>
       </Show>
       <div class="sl-tm">
-        <a
+        <Link
           class="sl-t"
           id={titleId}
           href={itemUrl()}
           aria-current={props.isSelected ? "true" : undefined}
-          onClick={(event) => {
-            if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-            event.preventDefault();
-            requestSpacesRouteNavigation(itemUrl(), { scroll: "preserve" });
-          }}
+          onNavigate={({ href }) => requestSpacesRouteNavigation(href, { scroll: "preserve" })}
         >
           {props.item.title}
-        </a>
+        </Link>
         <span class="sl-meta">
           <Show when={when()}>
             <span class="sl-show-p">{`${isLate() ? t.daysLate({ count: daysLate() }) : when()}${details() ? " · " : ""}`}</span>

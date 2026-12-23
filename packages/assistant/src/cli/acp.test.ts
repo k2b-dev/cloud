@@ -1603,6 +1603,37 @@ describe("ACP attachments, sessions and cleanup", () => {
     });
   });
 
+  for (const method of ["session/resume", "session/load"] as const)
+    test(`a late ${method} cannot remove a thread reopened after close`, async () => {
+      const h = await harness();
+      const waiting = Promise.withResolvers<void>();
+      const resume = Promise.withResolvers<void>();
+      const getDefault = h.ctx.getDefault;
+      h.ctx.getDefault = async (key) => {
+        if (key === "assistant.localTools") {
+          h.ctx.getDefault = getDefault;
+          waiting.resolve();
+          await resume.promise;
+        }
+        return getDefault(key);
+      };
+      const params = { sessionId: "chat", cwd: h.cwd, mcpServers: [] };
+      if (method === "session/load")
+        h.streams.push([{ type: "state", conversation: initialConversation(), messages: [], activeTurn: null }]);
+      const earlier = h.acp.request(method, params);
+      await waiting.promise;
+      try {
+        await h.acp.request("session/close", { sessionId: params.sessionId });
+        await h.acp.request("session/resume", params);
+      } finally {
+        resume.resolve();
+      }
+      await expect(earlier).rejects.toMatchObject({ message: expect.stringContaining("This session was closed.") });
+      const answer = await h.acp.request("session/prompt", { sessionId: params.sessionId, prompt: [{ type: "text", text: "/web" }] });
+      expect(answer.stopReason).toBe("end_turn");
+      expect(h.text()).toContain("/app/assistant?conversation=chat");
+    });
+
   test("session list shows only open chats an editor used in this folder", async () => {
     const chat = (id: string, change: Partial<AiConversation>) => ({ ...initialConversation(), id, ...change });
     const h = await harness({

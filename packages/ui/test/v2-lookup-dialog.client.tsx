@@ -34,7 +34,7 @@ if (!root) throw new Error("lookup-dialog: #root is missing");
 render(() => {
   const [chosen, setChosen] = createSignal<string[]>(["ada renz"]);
   return (
-    <Workspace>
+    <Workspace touch={options.has("touch")}>
       <Pane label="Gruppe">
         <Dialog
           title="Mitglieder hinzufügen"
@@ -48,6 +48,7 @@ render(() => {
           }
         >
           <Lookup
+            single={options.has("single")}
             label="Personen"
             placeholder="Name oder Adresse"
             value={chosen()}

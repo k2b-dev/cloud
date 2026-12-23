@@ -85,3 +85,160 @@ for (const width of [1440, 390])
       await page.close();
     }
   }, 30_000);
+
+test("opening a row shortcut narrows the sidebar and table without losing scroll or flashing a menu", async () => {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+  try {
+    await page.addInitScript(() => {
+      window.__tableDetail = true;
+    });
+    await open(page);
+    const pane = page.locator('[data-scroll-preserve="orders"]');
+    const row = page.locator("tbody tr").nth(35);
+    const action = row.locator("[data-row-action] button");
+    expect(await page.locator("th:visible").count()).toBe(4);
+    await row.scrollIntoViewIfNeeded();
+    await row.hover();
+    await settled(page);
+    expect(await action.evaluate((el) => Number(getComputedStyle(el).opacity))).toBe(1);
+    const before = await pane.evaluate((el) => el.scrollTop);
+    expect(before).toBeGreaterThan(300);
+    await page.evaluate(() => {
+      const capture = () => {
+        if (document.querySelector(".k2-pane[data-detail] .k2-bar-fold:not([hidden])")) document.body.dataset.flashed = "yes";
+        requestAnimationFrame(capture);
+      };
+      requestAnimationFrame(capture);
+    });
+    expect(await action.getAttribute("aria-pressed")).toBe("false");
+    const look = () => action.evaluate((el) => ({ color: getComputedStyle(el).color, background: getComputedStyle(el).backgroundColor }));
+    const off = await look();
+    await action.click();
+    expect(await action.getAttribute("aria-pressed")).toBe("true");
+    await page.locator(".k2-pane[data-detail]").waitFor();
+    await settled(page);
+    const on = await look();
+    expect(on.color).toBe(off.color);
+    expect(on.background).not.toBe(off.background);
+    expect(await page.locator(".k2-ws").getAttribute("data-collapsed")).toBe("");
+    expect(await page.locator("th:visible").count()).toBe(3);
+    expect(await page.locator("tbody tr").first().locator("td:visible").count()).toBe(4);
+    expect(await page.locator(".k2-table-scroll").evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    expect(await pane.evaluate((el) => el.scrollTop)).toBeCloseTo(before, 0);
+    expect(await page.locator("body").getAttribute("data-flashed")).toBeNull();
+    expect(
+      await page
+        .locator(".k2-tile-title")
+        .evaluate((el) => el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)),
+    ).toBeCloseTo(2, 0);
+    expect(new URL(page.url()).hash).toBe("");
+    await page.getByRole("button", { name: "Close" }).click();
+    await settled(page);
+    expect(await page.locator(".k2-ws").getAttribute("data-collapsed")).toBeNull();
+    expect(await pane.evaluate((el) => el.scrollTop)).toBeCloseTo(before, 0);
+  } finally {
+    await page.close();
+  }
+});
+
+test("a phone tap on Inline text follows the row but its own link remains independent", async () => {
+  const page = await browser.newPage({ viewport: { width: 390, height: 720 }, hasTouch: true });
+  try {
+    await open(page);
+    for (const [text, hash] of [
+      ["Order address", "#related"],
+      ["Customer", "#customer"],
+    ] as const) {
+      const box = await page.getByText(text, { exact: true }).boundingBox();
+      if (!box) throw Error(text);
+      await page.touchscreen.tap(box.x + 10, box.y + box.height / 2);
+      await settled(page);
+      expect(new URL(page.url()).hash).toBe(hash);
+    }
+  } finally {
+    await page.close();
+  }
+});
+
+test("middle clicks follow the row in a new tab, except on its own controls", async () => {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+  try {
+    await page.addInitScript(() => {
+      window.__tableDetail = true;
+      window.open = (address, target, features) => {
+        document.body.dataset.tab = [String(address), target, features].join(" ");
+        return null;
+      };
+    });
+    await open(page);
+    const row = page.locator("tbody tr").first();
+    await row.hover();
+    await row.locator("[data-row-action] button").click({ button: "middle" });
+    expect(await page.locator("body").getAttribute("data-tab")).toBeNull();
+    await row.locator("td").nth(1).click({ button: "middle" });
+    const url = await row.locator("a.k2-row-open").evaluate((el) => el instanceof HTMLAnchorElement && el.href);
+    expect(await page.locator("body").getAttribute("data-tab")).toBe(url + " _blank noopener");
+    expect(new URL(page.url()).hash).toBe("");
+  } finally {
+    await page.close();
+  }
+});
+
+test("the third filter takes the toolbar below the search and removal restores the short row", async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 720 } });
+  try {
+    await page.addInitScript(() => {
+      window.__tableDetail = true;
+    });
+    await open(page);
+    const search = page.getByRole("searchbox", { name: "Search orders" });
+    const filters = page.locator(".k2-fbar");
+    const rect = async () => ({ search: (await search.boundingBox())!, filters: (await filters.boundingBox())! });
+    const start = await rect();
+    expect(start.filters.y).toBeGreaterThanOrEqual(start.search.y + start.search.height);
+    expect(start.filters.width).toBeGreaterThan(900);
+    await filters.locator(".k2-stmt").last().getByRole("button").last().click();
+    await settled(page);
+    expect(await filters.locator(".k2-stmt").count()).toBe(2);
+    const end = await rect();
+    expect(end.filters.x).toBeGreaterThanOrEqual(end.search.x + end.search.width);
+  } finally {
+    await page.close();
+  }
+});
+
+test("two shipping filters wrap in a 336 px toolbar on desktop and stay beside each other when widened", async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 720 } });
+  try {
+    await page.addInitScript(() => {
+      window.__shippingFilters = true;
+    });
+    await open(page);
+    const filters = page.locator(".k2-fbar");
+    const chips = filters.locator(".k2-stmt");
+    expect(await chips.count()).toBe(2);
+    expect(await filters.getByRole("status").allTextContents()).toEqual(["12 Treffer"]);
+    const boxes = () =>
+      chips.evaluateAll((items) =>
+        items.map((item) => {
+          const { right, top, bottom } = item.getBoundingClientRect();
+          return { right, top, bottom };
+        }),
+      );
+    const [first, second] = await boxes();
+    expect(second!.right).toBeLessThanOrEqual(336);
+    expect(second!.top).toBeGreaterThanOrEqual(first!.bottom);
+    expect(await filters.evaluate((bar) => bar.scrollWidth)).toBeLessThanOrEqual(336);
+    await filters.evaluate((bar) => {
+      bar.parentElement!.style.width = "800px";
+    });
+    await settled(page);
+    const [wideFirst, wideSecond] = await boxes();
+    expect(wideSecond!.top).toBe(wideFirst!.top);
+    await page.setViewportSize({ width: 390, height: 720 });
+    await filters.locator(".k2-fbar-phone-filter button").click();
+    await page.getByRole("button", { name: /12 Treffer/ }).waitFor();
+  } finally {
+    await page.close();
+  }
+});

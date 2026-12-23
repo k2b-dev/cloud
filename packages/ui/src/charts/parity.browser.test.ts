@@ -111,7 +111,9 @@ const demoFixture = async () => {
     import {render} from "solid-js/web";
     import {ChartDemo, BarChartStatesDemo} from ${JSON.stringify(resolve(repoRoot, "docs-site/src/ui/demo-sections/charts.tsx"))};
     import {ChartExplorerShowcases} from ${JSON.stringify(resolve(repoRoot, "docs-site/src/ui/ChartExplorerShowcases.tsx"))};
-    render(() => createComponent(ChartDemo,{window:"24h"}), document.querySelector("#charts"));
+    // Keep the original label widths and tooltip text of the frozen pre-port drawings.
+    const products = { categories: ["Furniture", "Lighting"], items: ["Chairs", "Tables"] };
+    render(() => createComponent(ChartDemo,{window:"24h", products}), document.querySelector("#charts"));
     render(() => createComponent(BarChartStatesDemo,{}), document.querySelector("#bars"));
     render(() => createComponent(ChartExplorerShowcases,{}), document.querySelector("#explorers"));
   `;

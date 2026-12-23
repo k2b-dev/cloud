@@ -1,19 +1,15 @@
-import type { PrivacyTimerSeconds } from "@k2b/cloud/contracts/privacy-timer";
-import type { KeyboardPlatform } from "@k2b/ui";
-import { Button, Cells, Chip, Empty, Facts, Notice, Pane, Row, Section, Tiles } from "@k2b/ui/v2";
-import { Show } from "solid-js";
-import AccountWorkspace, { twoActions, useAccountMessages } from "./AccountWorkspace";
+import { Avatar, Button, Canvas, Chip, Dialog, Empty, Facts, Icon, Inline, Notice, Pane, Row, Section, Text } from "@k2b/ui/v2";
+import { createSignal, For, Show } from "solid-js";
+import AccountWorkspace, { changeAccountPicture, sideWidth, twoActions, useAccountMessages } from "./AccountWorkspace";
 import type { AccountUserView } from "./account-view";
 import { useFreeIpaRequest } from "./freeipa-request";
 import { ACCOUNT_KINDS } from "./kinds";
+import { ACCOUNT_ACTIVITY_PATH } from "./paths";
 import { type ProfileActionsUser, useProfileActions } from "./profile-actions";
-import ScreenSection from "./ScreenSection";
+import ScreenSection, { type ScreenSettings } from "./ScreenSection";
 
 type Fact = { label: string; value: string };
 type Group = { name: string; label: string; part: "managed" | "member" | "inherited" };
-/** A key figure of the first row: its value, a line under it, and a state when it asks for something. */
-type Figure = { value: string; meta: string; status?: "warn" | "bad" };
-
 export type ProfileScreenProps = {
   user: AccountUserView;
   actionsUser: ProfileActionsUser;
@@ -31,29 +27,23 @@ export type ProfileScreenProps = {
   /** The FreeIPA account request, absent where it is not offered; `pendingSince` while a request waits. */
   freeIpa: { pendingSince: string | null } | null;
   limitedAccess: boolean;
-  profileFacts: Fact[];
-  accountFacts: Fact[];
-  screen: {
-    timerSeconds: PrivacyTimerSeconds;
-    platform: KeyboardPlatform;
-    sharedWorkstation?: { userId: string; minutes: number };
-  };
-  /** The first row: how long the account lasts, how the person signs in, their groups and their keys. */
-  figures: Record<"validity" | "passkeys" | "groups" | "apiKeys", Figure>;
+  personal: Fact[];
+  contacts: Fact[];
+  screen: ScreenSettings;
+  waiting: number;
+  requests: { id: string; title: string; app: string; canApprove: boolean }[];
+  passkeys: number;
+  lastPasskey: { name: string; when: string } | null;
 };
 
-/** `/me` on v2: the person's identity, what to know about the account, the screen settings and the other sections. */
 export default function ProfileScreen(props: ProfileScreenProps) {
   const t = useAccountMessages();
   const actions = useProfileActions({ user: props.actionsUser, appName: props.appName, freeIpaEnabled: props.freeIpaEnabled });
-  const profileActions = () => {
-    const edit = actions.editProfile;
-    const details = actions.editDetails;
-    return twoActions([
-      ...(edit ? [{ label: t().editProfile, icon: "pencil", onClick: edit }] : []),
-      ...(details ? [{ label: t().contactAndSshDetails, icon: "address-book", onClick: details }] : []),
-    ]);
-  };
+  const [visibility, setVisibility] = createSignal(false);
+  const holders = () => (props.appName ? t().holdersNamed({ appName: props.appName }) : t().holdersAll);
+  const changePicture = () => void changeAccountPicture(props.user.name, t());
+  const edit = actions.editProfile;
+  const editDetails = actions.editDetails;
   const extendAction = () => {
     const extend = actions.extend;
     return extend
@@ -78,139 +68,219 @@ export default function ProfileScreen(props: ProfileScreenProps) {
   const groupKind = { managed: ACCOUNT_KINDS.managedGroup, member: ACCOUNT_KINDS.group, inherited: ACCOUNT_KINDS.inheritedGroup };
   const groupMeta = (group: Group) =>
     group.part === "managed" ? t().groupsYouManage : group.part === "inherited" ? t().groupsInherited : t().groupsMember;
-  const value = (figure: Figure) => (figure.status ? <Chip status={figure.status}>{figure.value}</Chip> : figure.value);
 
   return (
     <AccountWorkspace
       user={props.user}
       place="profile"
+      waiting={props.waiting}
       actions={
-        <Button icon="camera" onClick={actions.changeAvatar}>
-          {t().changeAvatar}
-        </Button>
+        edit && (
+          <Button variant="primary" icon="pencil" onClick={edit}>
+            {t().editProfile}
+          </Button>
+        )
       }
     >
-      <Pane label={t().profile}>
-        <Show when={props.extendHint}>
-          <Notice tone="note" icon="info-circle">
-            {t().extendHint}
-          </Notice>
-        </Show>
-        <Show when={urgentExpiry()}>
-          {(expiry) => (
-            <Notice tone={expiry().tone} icon="calendar-time" title={expiry().title} actions={extendAction()}>
-              {expiry().before}
+      <Pane.Split>
+        <Pane label={t().profile}>
+          <Show when={props.extendHint && actions.extend}>
+            <Notice tone="note" icon="info-circle">
+              {t().extendHint}
             </Notice>
-          )}
-        </Show>
-        <Show when={props.limitedAccess}>
-          <Notice tone="note" icon="info-circle">
-            {t().limitedAccess}
-          </Notice>
-        </Show>
-        <Cells>
-          <Cells.Cell
-            icon="calendar-time"
-            label={t().validUntil}
-            value={value(props.figures.validity)}
-            meta={props.figures.validity.meta}
-          />
-          <Cells.Cell
-            icon="fingerprint"
-            color={ACCOUNT_KINDS.passkey.color}
-            label={t().passkeys}
-            value={value(props.figures.passkeys)}
-            meta={props.figures.passkeys.meta}
-            href="/me/security"
-          />
-          <Cells.Cell
-            icon="users-group"
-            color={ACCOUNT_KINDS.group.color}
-            label={t().groups}
-            value={value(props.figures.groups)}
-            meta={props.figures.groups.meta}
-            href="#groups"
-          />
-          <Cells.Cell
-            icon="key"
-            color={ACCOUNT_KINDS.apiKey.color}
-            label={t().apiKeys}
-            value={value(props.figures.apiKeys)}
-            meta={props.figures.apiKeys.meta}
-            href="/me/security"
-          />
-        </Cells>
-        {/* one column: what the person is, what the account is, how the screen behaves; no half-empty side column */}
-        <Section icon="user" title={t().profileTitle} actions={profileActions()}>
-          <Facts items={props.profileFacts} />
-        </Section>
-        <Section icon="id" title={t().accountFacts} actions={urgentExpiry() ? undefined : extendAction()}>
-          <Facts items={props.accountFacts} />
-        </Section>
-        {/* groups as cards side by side, so many groups fill the width instead of one thin column of names */}
-        <Section
-          id="groups"
-          icon="users-group"
-          title={t().groups}
-          actions={props.groups.accountsUi ? [{ label: t().browseGroups, icon: "users-group", href: "/app/accounts/groups" }] : undefined}
-          more={
-            props.groups.all
-              ? { label: t().firstGroups, icon: "chevron-up", href: "/me#groups" }
-              : { label: t().allGroups, href: "/me?groups=all#groups" }
-          }
-        >
-          <Show when={props.groups.items.length > 0} fallback={<Empty icon="users-group" text={t().noGroups} />}>
-            <Tiles
-              variant="card"
-              label={t().groups}
-              items={props.groups.items.map((group) => ({
-                ...groupKind[group.part],
-                title: group.label,
-                meta: groupMeta(group),
-                href: groupHref(group),
-              }))}
-            />
           </Show>
-        </Section>
-        <Show when={props.freeIpa}>
-          {(freeIpa) => (
-            <Section id="freeipa" icon="building-fortress" title={t().freeIpaAccount}>
-              <Show
-                when={freeIpa().pendingSince}
-                fallback={
-                  <Row
-                    mark={ACCOUNT_KINDS.freeIpa}
-                    lines={[t().requestFreeIpaAccount, t().freeIpaAccountDescription]}
-                    action={{ label: t().requestFreeIpaAccount, onClick: request.request }}
-                  />
-                }
-              >
-                {(since) => (
-                  <Notice
-                    tone="note"
-                    icon="hourglass"
-                    actions={[
-                      {
-                        label: request.withdrawing() ? t().withdrawing : t().withdrawRequest,
-                        icon: "x",
-                        disabled: request.withdrawing(),
-                        onClick: request.withdraw,
-                      },
-                    ]}
-                  >
-                    {t().requestPendingSince({ date: since() })}
-                  </Notice>
-                )}
-              </Show>
+          <Show when={urgentExpiry()}>
+            {(expiry) => (
+              <Notice tone={expiry().tone} icon="calendar-time" title={expiry().title} actions={extendAction()}>
+                {expiry().before}
+              </Notice>
+            )}
+          </Show>
+          <Show when={props.limitedAccess}>
+            <Notice tone="note" icon="info-circle">
+              {t().limitedAccess}
+            </Notice>
+          </Show>
+
+          <Show when={props.actionsUser.provider === "ipa"}>
+            <Canvas label={t().freeIpaAccount}>
+              <div data-port="account-provider" class="me-provider" role="note">
+                <Icon name="building-fortress" />
+                <div>
+                  <strong>{t().ipaConnected}</strong>
+                  <div>{props.freeIpaEnabled ? t().ipaWrite : t().ipaOff}</div>
+                </div>
+              </div>
+            </Canvas>
+          </Show>
+          <Section
+            title={t().profileTitle}
+            actions={twoActions([
+              { icon: "eye", label: t().visibility, onClick: () => setVisibility(true) },
+              ...(!urgentExpiry() && (props.expiry || props.extendHint) ? (extendAction() ?? []) : []),
+            ])}
+          >
+            <Facts
+              fixedLabels
+              items={[
+                {
+                  label: t().pictureLabel,
+                  value: (
+                    <Inline wrap>
+                      <Avatar name={props.user.name} image={props.user.image} lines={2} />
+                      <Button variant="text" icon="camera" onClick={changePicture}>
+                        {t().changeAvatar}
+                      </Button>
+                    </Inline>
+                  ),
+                },
+                { label: t().username, value: props.user.uid, copy: props.user.uid },
+                ...props.personal,
+              ]}
+            />
+          </Section>
+          <Show when={props.contacts.length}>
+            <Section
+              title={t().contactsTitle}
+              actions={editDetails ? [{ icon: "pencil", label: t().changeDetails, onClick: editDetails }] : undefined}
+            >
+              <Facts fixedLabels items={props.contacts} />
             </Section>
-          )}
+          </Show>
+          <ScreenSection {...props.screen} />
+          <Section
+            id="groups"
+            title={t().groups}
+            actions={props.groups.accountsUi ? [{ label: t().browseGroups, icon: "users-group", href: "/app/accounts/groups" }] : undefined}
+            more={
+              props.groups.all
+                ? { label: t().firstGroups, icon: "chevron-up", href: "/me#groups" }
+                : { label: t().allGroups, href: "/me?groups=all#groups" }
+            }
+          >
+            <Show when={props.groups.items.length > 0} fallback={<Empty icon="users-group" text={t().noGroups} />}>
+              <Inline wrap>
+                <For each={props.groups.items}>
+                  {(group) => (
+                    <Chip icon={groupKind[group.part].icon} href={groupHref(group)}>
+                      {group.label}
+                    </Chip>
+                  )}
+                </For>
+              </Inline>
+              <Show when={props.groups.all}>
+                <For each={["managed", "member", "inherited"] as const}>
+                  {(part) => {
+                    const groups = props.groups.items.filter((group) => group.part === part);
+                    return (
+                      <Show when={groups[0]}>
+                        {(first) => (
+                          <Text type="meta" muted>
+                            {groupMeta(first())} · {groups.length}
+                          </Text>
+                        )}
+                      </Show>
+                    );
+                  }}
+                </For>
+              </Show>
+            </Show>
+          </Section>
+          <Show when={props.freeIpa}>
+            {(freeIpa) => (
+              <Section id="freeipa" icon="building-fortress" title={t().freeIpaAccount}>
+                <Show
+                  when={freeIpa().pendingSince}
+                  fallback={
+                    <Row
+                      mark={ACCOUNT_KINDS.freeIpa}
+                      lines={[t().requestFreeIpaAccount, t().freeIpaAccountDescription]}
+                      action={{ label: t().requestFreeIpaAccount, onClick: request.request }}
+                    />
+                  }
+                >
+                  {(since) => (
+                    <Notice
+                      tone="note"
+                      icon="hourglass"
+                      actions={[
+                        {
+                          label: request.withdrawing() ? t().withdrawing : t().withdrawRequest,
+                          icon: "x",
+                          disabled: request.withdrawing(),
+                          onClick: request.withdraw,
+                        },
+                      ]}
+                    >
+                      {t().requestPendingSince({ date: since() })}
+                    </Notice>
+                  )}
+                </Show>
+              </Section>
+            )}
+          </Show>
+        </Pane>
+        <Pane side label={t().activity} width={sideWidth}>
+          <Section
+            title={t().approvals}
+            actions={[{ label: t().historyLabel, icon: "history", href: ACCOUNT_ACTIVITY_PATH + "?kind=sign-ins" }]}
+          >
+            <Show
+              when={props.waiting > 0}
+              fallback={
+                <Row
+                  mark={{ icon: "circle-check", color: ACCOUNT_KINDS.passkey.color }}
+                  lines={[t().caughtUp, t().noneWaiting]}
+                  href={ACCOUNT_ACTIVITY_PATH}
+                />
+              }
+            >
+              <For each={props.requests}>
+                {(request) => (
+                  <Row
+                    mark={request.canApprove ? { icon: "file-check", color: "#b45309" } : { icon: "clock" }}
+                    lines={[request.title, request.canApprove ? `${request.app} · ${t().reviewRequest}` : t().otherReviewer]}
+                    href={`${ACCOUNT_ACTIVITY_PATH}?entry=${encodeURIComponent(request.id)}`}
+                  />
+                )}
+              </For>
+            </Show>
+          </Section>
+          <Section title={t().security}>
+            <Row
+              mark={ACCOUNT_KINDS.passkey}
+              lines={[
+                props.passkeys === 1
+                  ? t().passkeyOne
+                  : props.passkeys
+                    ? t().configuredPasskeys({ count: props.passkeys })
+                    : t().noPasskeyYet,
+                props.passkeys === 1 ? t().passkeyBackup : t().manageSignIn,
+              ]}
+              href="/me/security"
+            />
+          </Section>
+          <Show when={props.lastPasskey}>
+            {(key) => (
+              <Section title={t().lastPasskey}>
+                <Row icon="device-laptop" lines={[key().name, key().when]} href={`${ACCOUNT_ACTIVITY_PATH}?kind=sign-ins`} />
+              </Section>
+            )}
+          </Show>
+        </Pane>
+      </Pane.Split>
+      <Dialog
+        title={t().visibility}
+        open={visibility()}
+        onOpenChange={setVisibility}
+        foot={<Button onClick={() => setVisibility(false)}>{t().close}</Button>}
+      >
+        <Text>{t().identityVisibility({ holders: holders() })}</Text>
+        <Text>{t().visiblePicture}</Text>
+        <Show when={props.contacts.length}>
+          <Text>{t().detailVisibility({ holders: holders() })}</Text>
         </Show>
-        <ScreenSection
-          timerSeconds={props.screen.timerSeconds}
-          platform={props.screen.platform}
-          sharedWorkstation={props.screen.sharedWorkstation}
-        />
-      </Pane>
+      </Dialog>
       {actions.dialogs()}
       {request.dialogs()}
     </AccountWorkspace>

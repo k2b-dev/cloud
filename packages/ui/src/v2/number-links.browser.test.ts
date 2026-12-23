@@ -17,6 +17,11 @@ afterAll(async () => {
   await browser?.close();
 });
 
+test("retargeting a list link cannot invalidate ancestors through an href attribute test", () => {
+  // A URL change keeps the link a link. Match :any-link in relational selectors.
+  expect(css).not.toMatch(/:has\([^{}()]*\[href\]/);
+});
+
 test("the server sends number targets once and leaves state and linked tile content alone", () => {
   for (const href of ["#accounts", "#documents", "#unread", "#today", "#archive", "#tables", "#projects"])
     expect(markup.match(new RegExp(`href="${href}"`, "g"))).toHaveLength(1);

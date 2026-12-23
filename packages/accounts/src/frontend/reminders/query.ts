@@ -17,7 +17,8 @@ export const REMINDERS_SEARCH_MAX = 200;
 /** Last page the list opens. */
 export const REMINDERS_PAGE_MAX = 1000;
 
-export type ReminderStatus = "pending" | "sent" | "error";
+export const REMINDER_STATUSES = ["pending", "sent", "error"] as const;
+export type ReminderStatus = (typeof REMINDER_STATUSES)[number];
 
 /** Builds the declaration in the request's language. */
 export const remindersQuery = (locale: string) => {

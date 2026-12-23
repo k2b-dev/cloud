@@ -283,24 +283,24 @@ const DAY_MS = 86_400_000;
 const zonedDateTimeFormatters = new Map<string, Intl.DateTimeFormat>();
 
 const getZonedDateTimeFormatter = (timeZone: string): Intl.DateTimeFormat => {
-  const cached = zonedDateTimeFormatters.get(timeZone);
-  if (cached) return cached;
-
-  const formatter = new Intl.DateTimeFormat("en-US", {
+  return cachedFormatter(
+    zonedDateTimeFormatters,
     timeZone,
-    calendar: "iso8601",
-    numberingSystem: "latn",
-    hourCycle: "h23",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    fractionalSecondDigits: 3,
-  });
-  zonedDateTimeFormatters.set(timeZone, formatter);
-  return formatter;
+    () =>
+      new Intl.DateTimeFormat("en-US", {
+        timeZone,
+        calendar: "iso8601",
+        numberingSystem: "latn",
+        hourCycle: "h23",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+        fractionalSecondDigits: 3,
+      }),
+  );
 };
 
 const wallClockTuple = (parts: WallClockParts): WallClockTuple => [
@@ -677,14 +677,26 @@ export const formatDateShort = (date: Date, context?: DateContext): string => {
   return `${z.date()}.${z.month() + 1}.`;
 };
 
+// Calendar rows only need wall-clock fields. Reuse the formatter for an explicit zone
+// instead of converting through a localized string and parsing it again for every cell.
+const calendarFields = (input: string | Date, context?: DateContext) => {
+  const date = asDate(input);
+  const zone = contextTimeZone(context);
+  // Preserve the existing conversion for invalid dates and two-digit years, including
+  // a UTC date that can land in year 99 on the other side of midnight.
+  if (zone && date.getUTCFullYear() > 100) return zonedWallClockTuple(date.getTime(), zone);
+  const d = zoned(date, context);
+  return [d.year(), d.month() + 1, d.date(), d.hour(), d.minute()] as const;
+};
+
 export const formatDateKey = (input: string | Date, context?: DateContext): string => {
-  const z = zoned(input, context);
-  return `${z.year()}-${pad2(z.month() + 1)}-${pad2(z.date())}`;
+  const [year, month, day] = calendarFields(input, context);
+  return `${year}-${pad2(month)}-${pad2(day)}`;
 };
 
 export const formatTime = (input: string | Date, context?: DateContext): string => {
-  const d = zoned(input, context);
-  return `${pad2(d.hour())}:${pad2(d.minute())}`;
+  const [, , , hour, minute] = calendarFields(input, context);
+  return `${pad2(hour)}:${pad2(minute)}`;
 };
 
 // =============================================================================

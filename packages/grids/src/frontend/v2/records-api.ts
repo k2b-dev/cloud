@@ -56,11 +56,15 @@ export const recordsApi = {
     revision: number,
     values: Row,
     finalize?: { expectNumber: string },
+    signal?: AbortSignal,
   ): Promise<Row> => {
-    const response = await client(base, table)[":record"].$patch({
-      param: { id: base, table, record },
-      json: { revision, values, ...(finalize ? { options: { finalize: true, expectNumber: finalize.expectNumber } } : {}) },
-    });
+    const response = await client(base, table)[":record"].$patch(
+      {
+        param: { id: base, table, record },
+        json: { revision, values, ...(finalize ? { options: { finalize: true, expectNumber: finalize.expectNumber } } : {}) },
+      },
+      { init: { signal } },
+    );
     if (!response.ok) return failed(response);
     return (await response.json()).record;
   },

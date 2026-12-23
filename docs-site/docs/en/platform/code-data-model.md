@@ -5,7 +5,7 @@ section: Platform services
 order: 568
 description: Understand Code ownership, immutable versions, Query access and run retention.
 tags: [code, capabilities, data, permissions]
-updated: 2026-11-11
+updated: 2026-12-15
 ---
 
 # Code data model
@@ -286,12 +286,12 @@ check current permissions in Core's Code service.
 | Query | Input | Result |
 | --- | --- | --- |
 | `core.code.list` | Optional `owner`, `cursor`, `limit` (1–20) | Visible Code items with `permission` and `nextCursor` |
-| `core.code.read` | `codeId` | `code` (including database bytes, limit and availability, and `ai`: today's spent and limit in USD) and `permission` |
+| `core.code.read` | `codeId` | `code` (including database bytes, limit, and availability, plus today's `ai.spent`, `ai.limit`, and `ai.unit`) and `permission` |
 | `core.code.owner.pages` | `owner: { type, id }` resource ref | At most 50 member pages from the active checked version for callers who may read the owner, plus `hasMore`; see [owner-page navigation](/en/docs/platform/code-page#list-a-resources-code-pages) |
 | `core.code.owner.account` | `owner: { type, id }` resource ref | One account identity or `null`, requiring current Manage on the owner; target grants remain the target app's responsibility. See [Code account lookup](/en/docs/identity/code-service-account-handles#resolve-a-resources-code-account). |
 | `core.code.version.read` | `codeId`, `versionId`, optional `content`, `offset`, `length` | Version metadata and optional text chunk |
 | `core.code.run.list` | `codeId`, optional `cursor`, `limit` (1–50) | Run metadata and `nextCursor` |
-| `core.code.run.read` | `codeId`, `runId`, optional numeric `cursor`, `content`, `offset`, `length` | Run metadata; editor-only `contents` |
+| `core.code.run.read` | `codeId`, `runId`, optional numeric `cursor`, `limit` (1–20), `content`, `offset`, `length` | Run metadata; editor-only `contents` |
 | `core.code.automation.list` | `codeId` | The running version's automations with `kind`, `cron`, optional one-time `at` and `timeZone`, `nextRunAt`, newest `lastRun` (with its `id` and, when it failed, the localized `reason` that `code.run.words` gives) and `missingTargets`, plus every `removedTargets` entry |
 | `core.code.run.count` | `since`, at most 7 days ago | `runs` and `failed` of the caller's own personal Code since then |
 | `core.code.run.days` | `codeId`, `timeZone`, optional `days` (1 to 30, default 30) | One entry per local day up to today, oldest first, with `succeeded` and `failed` (cancelled runs count as failed); the run chart of a Code page |
@@ -361,9 +361,14 @@ request can return one two-unit pair to make progress. Without a
 content selector, the Query returns metadata and `content: null`.
 
 `run.read` returns `contents: null` for readers. For editors, `contents`
-contains the run input and output plus at most one capability call. Follow
-`contents.nextCursor` to read calls in invocation order. A call records its
-normalized `{ capability, target, refs, input }`, capability name, kind,
+contains the run input and output plus at most one capability call by default.
+To read a page of calls in invocation order, pass `{ codeId, runId, limit: 20 }`.
+Core may return fewer calls to keep the response within 256 KiB. Pass
+`contents.nextCursor` as the next `cursor` until it is null. Each page checks
+current permissions. Only the first page includes console output.
+
+A call records its normalized `{ capability, target, refs, input }`, capability
+name, kind,
 result, state and times. Call states are `running`, `succeeded`, `failed`,
 and `uncertain`; an unfinished call in a lost attempt stays uncertain until an
 authoritative result arrives. It is an observation of one attempt; it does not

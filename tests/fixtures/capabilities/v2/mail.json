@@ -1,7 +1,7 @@
 {
   "protocolVersion": 2,
   "appId": "mail",
-  "manifestHash": "ee1b8f46eb99dd29b85d4fca6c4f5aa802e0d0b9e15e5bef7b51c349ca5ec878",
+  "manifestHash": "526c4b8f3740e32fe9fdc17579c1b93b971cb319ed1e28ba7818a8eae88790fe",
   "types": [
     {
       "localId": "attachment",
@@ -6038,88 +6038,6 @@
       "target": "mailbox"
     },
     {
-      "localId": "conversation.comment.create",
-      "title": "Create internal comment",
-      "description": "Add an internal team comment to a conversation.",
-      "inputSchema": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "type": "object",
-        "properties": {
-          "conversationId": {
-            "type": "string",
-            "pattern": "^[0-9A-Za-z]{6}$",
-            "description": "Exact mail.conversation ID returned by a conversation list, search, focus result, or typed conversation ref."
-          },
-          "body": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 50000,
-            "description": "Internal comment body."
-          },
-          "referencedMessageId": {
-            "description": "Optional referenced message ID.",
-            "anyOf": [
-              {
-                "type": "string",
-                "pattern": "^[0-9A-Za-z]{6}$",
-                "description": "Stable 6-character resource ID"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": ["conversationId", "body"],
-        "additionalProperties": false
-      },
-      "dataSchema": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "pattern": "^[0-9A-Za-z]{6}$",
-            "description": "Stable 6-character resource ID"
-          },
-          "conversationId": {
-            "type": "string",
-            "pattern": "^[0-9A-Za-z]{6}$",
-            "description": "Stable 6-character resource ID"
-          },
-          "referencedMessageId": {
-            "anyOf": [
-              {
-                "type": "string",
-                "pattern": "^[0-9A-Za-z]{6}$",
-                "description": "Stable 6-character resource ID"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "revision": {
-            "type": "integer",
-            "exclusiveMinimum": 0,
-            "maximum": 9007199254740991
-          },
-          "deleted": {
-            "type": "boolean"
-          }
-        },
-        "required": ["id", "conversationId", "referencedMessageId", "revision", "deleted"],
-        "additionalProperties": false
-      },
-      "schemaHash": "ce0d6a9abae07acbda4571cf2b631d8bb9c8b9ee4ced46ea58f2cf1673aad2fa",
-      "destructive": false,
-      "openWorld": false,
-      "idempotency": "required",
-      "approval": "rememberable",
-      "review": true,
-      "target": "mailbox"
-    },
-    {
       "localId": "conversation.comment.delete",
       "title": "Delete internal comment",
       "description": "Soft-delete your own internal comment within 10 minutes using an optimistic revision.",
@@ -6467,6 +6385,141 @@
       "idempotency": "required",
       "review": true,
       "target": "mailbox"
+    },
+    {
+      "localId": "conversation.note.create",
+      "title": "Create internal note",
+      "description": "Add an internal note with View access. With summary=true, require Edit and both revisions read before preparing the text. Never replace a person's summary.",
+      "target": "mailbox",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "conversationId": {
+            "type": "string",
+            "pattern": "^[0-9A-Za-z]{6}$",
+            "description": "Exact mail.conversation ID returned by a conversation list, search, focus result, or typed conversation ref."
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 50000,
+            "description": "Internal note text."
+          },
+          "summary": {
+            "description": "Store the note as the conversation summary. Requires Edit and both revisions.",
+            "type": "boolean"
+          },
+          "referencedMessageId": {
+            "description": "Optional message reference for a regular note.",
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9A-Za-z]{6}$",
+                "description": "Stable 6-character resource ID"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "expectedRevision": {
+            "description": "Conversation revision before preparing a summary.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "expectedSummaryRevision": {
+            "description": "Summary revision before preparing a summary.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": ["conversationId", "text"],
+        "additionalProperties": false
+      },
+      "dataSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[0-9A-Za-z]{6}$",
+                "description": "Stable 6-character resource ID"
+              },
+              "conversationId": {
+                "type": "string",
+                "pattern": "^[0-9A-Za-z]{6}$",
+                "description": "Stable 6-character resource ID"
+              },
+              "referencedMessageId": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^[0-9A-Za-z]{6}$",
+                    "description": "Stable 6-character resource ID"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "revision": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "deleted": {
+                "type": "boolean"
+              }
+            },
+            "required": ["id", "conversationId", "referencedMessageId", "revision", "deleted"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "conversationId": {
+                "type": "string",
+                "pattern": "^[0-9A-Za-z]{6}$",
+                "description": "Stable 6-character resource ID"
+              },
+              "summaryRevision": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "conversationRevision": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "skipped": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": ["edited_by_person"]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": ["conversationId", "summaryRevision", "conversationRevision", "skipped"],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "schemaHash": "57c2b43ff642bc416c9ea6fba6e9cecfe686530816a8c1582d51c555a268c70e",
+      "destructive": false,
+      "openWorld": false,
+      "idempotency": "required",
+      "approval": "rememberable",
+      "review": true
     },
     {
       "localId": "conversation.reminder.cancel",

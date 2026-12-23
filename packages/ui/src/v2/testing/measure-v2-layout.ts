@@ -3,8 +3,8 @@
  * against the mockup instead of a count of error classes (the lesson of the flat audit, 22.11.).
  *
  * - **edge:** a horizontal hairline or a tinted band reaches both edges of its column (within 1.5 px). A column edge
- *   is a vertical hairline, an element matched by `columns`, or the edge of `root`. One line may start further in: a
- *   row's own line that starts at the row's text (after its symbol or face, as in a nav's list) and reaches the end.
+ *   is a vertical hairline, an element matched by `columns`, the edge of a native scrollbar, or the edge of `root`.
+ *   A row's own line can start at its text (after its symbol or face, as in a nav's list) and reach the end.
  * - **double:** no two parallel lines lie at most 1 px apart over more than 1 px of length, also across components. A
  *   line on the same pixels as another is covered by it and seen as one.
  * - **near:** no two horizontal dividers lie less than 16 px apart over the same width (at least 60 px, and 90 % of the
@@ -324,7 +324,8 @@ function measureInPage(options: InPage): DomResult {
       // when a pseudo-element draws it (its stand-in stands inside the surface and counts as the surface).
       (element) => {
         const host = element.localName === "k2-stand-in" ? element.parentElement : element;
-        return !host?.parentElement?.closest(options.skip) && visible(element);
+        // A public Seam can sit in a custom layout. We still measure its grip below, so include its line too.
+        return (!host?.parentElement?.closest(options.skip) || host.matches('[data-k2-part="Seam"] > .k2-seam')) && visible(element);
       },
     );
     // Whole device pixels: the engines put a box that layout places on a fraction of a pixel on the grid when they paint
@@ -574,6 +575,20 @@ function measureInPage(options: InPage): DomResult {
     const columns = Array.from(root.querySelectorAll(options.columns))
       .filter(visible)
       .map((column) => column.getBoundingClientRect());
+    // A non-overlay scrollbar occupies part of the column. Use the actual track
+    // on either side, never a fixed allowance that would hide a short divider.
+    for (const scroll of root.querySelectorAll<HTMLElement>(".k2-scroll")) {
+      if (scroll.offsetWidth === scroll.clientWidth || !visible(scroll)) continue;
+      const style = getComputedStyle(scroll);
+      const left = parseFloat(style.borderLeftWidth);
+      const track = scroll.offsetWidth - scroll.clientWidth - left - parseFloat(style.borderRightWidth);
+      if (track <= 1) continue;
+      const box = scroll.getBoundingClientRect();
+      const scale = box.width / scroll.offsetWidth;
+      // WebKit's clientLeft excludes a left-hand track even in RTL.
+      const inset = left + (style.direction === "rtl" ? track : 0);
+      columns.push(new DOMRect(box.left + inset * scale, box.top, scroll.clientWidth * scale, box.height));
+    }
     const edgesAt = (y: number) => {
       const lefts = [rootRect.left];
       const rights = [rootRect.right];
@@ -673,7 +688,8 @@ function measureInPage(options: InPage): DomResult {
     // 4. Double lines: parallel, at most 1 px apart, sharing more than 1 px of length, of different elements.
     // A floating layer (SelectionBar, UnsavedBar, ProgressTray) stands over the rows on purpose: its lines meet the rows'
     // lines only by chance of the scroll, so lines are compared within one layer.
-    const layerOf = (element: Element) => element.closest(".k2-selbar, .k2-scroll > .k2-unsaved, .k2-tray");
+    const layerOf = (element: Element) =>
+      element.closest(".k2-selbar, .k2-scroll > .k2-unsaved, .k2-tray, .k2-touch-nav, .k2-touch-action");
     const otherLayer = (a: Element, b: Element) => layerOf(a) !== layerOf(b);
     const collapsedPair = (a: Element, b: Element) => {
       const table = a.closest("table");
@@ -962,11 +978,10 @@ function measureInPage(options: InPage): DomResult {
     const seen = new Map(inSight.map((element) => [element, seenBox(element)] as const));
     // A floating bar (SelectionBar, UnsavedBar) stands over the rows on purpose; what is inside one bar still may not
     // lie over each other.
-    const floatingBar = (element: Element) => element.closest(".k2-selbar, .k2-scroll > .k2-unsaved, .k2-tray");
     for (const [index, one] of inSight.entries())
       for (const other of inSight.slice(index + 1)) {
         if (one.contains(other) || other.contains(one)) continue;
-        if (floatingBar(one) !== floatingBar(other)) continue;
+        if (otherLayer(one, other)) continue;
         const a = seen.get(one)!;
         const b = seen.get(other)!;
         const across = Math.min(a.right, b.right) - Math.max(a.left, b.left);
@@ -989,7 +1004,8 @@ function measureInPage(options: InPage): DomResult {
       if (across > 1 && down > 1) sticksOut.push(`${name(one)} and ${name(other)} lie over each other by ${round(down)} px`);
     };
     const bars = Array.from(root.querySelectorAll(".k2-selbar[data-on], .k2-scroll > .k2-unsaved")).filter(shown);
-    const fabs = Array.from(root.querySelectorAll(".k2-fab")).filter(shown);
+    const fabs = Array.from(root.querySelectorAll(".k2-fab, .k2-touch-action, .k2-touch-nav")).filter(shown);
+    for (const [index, fab] of fabs.entries()) for (const other of fabs.slice(index + 1)) overlap(fab, other);
     for (const fab of fabs) for (const bar of bars) overlap(fab, bar);
     for (const tray of Array.from(root.querySelectorAll(".k2-tray")).filter(shown))
       for (const layer of [...bars, ...fabs]) overlap(tray, layer);
@@ -1171,6 +1187,19 @@ function measureInPage(options: InPage): DomResult {
       const size = Number.parseFloat(style.fontSize);
       const lineHeight = Number.parseFloat(style.lineHeight);
       const weight = Number(style.fontWeight);
+      // Settings give the resource, its subtitle, the page and its groups distinct type.
+      // Match only the four owning elements, including their line heights.
+      if (
+        (weight === 600 && size === 19 && lineHeight === 25 && parent.matches(".k2-settings-panel > .k2-settings-title")) ||
+        (weight === 500 &&
+          size === 12 &&
+          lineHeight === 17 &&
+          parent.matches(".k2-settings-panel .k2-sh > :is(h4, .k2-sh-count), .k2-settings-panel[data-inline] .k2-sh > h3")) ||
+        (((weight === 600 && size === 16 && lineHeight === 23 && parent.matches(".k2-dialog-title")) ||
+          (weight === 400 && size === 13 && lineHeight === 19 && parent.matches(".k2-dialog-meta"))) &&
+          parent.closest('.k2-dialog:has(> .k2-dialog-body > .k2-settings-body) > [data-slot="head"]'))
+      )
+        continue;
       const prose = !!parent.closest(options.prose);
       // The phone's field values use 16 px to avoid focus zoom. This exception belongs only to those values (also the
       // values a row box's cells show beside its fields), never to labels, field actions or ordinary body text, nor to a
@@ -1183,8 +1212,9 @@ function measureInPage(options: InPage): DomResult {
       // A CodeField's lines (numbers, the app's drawing, the text field under it) stand on their own grid of 21 px in
       // the row's 13 px, the phone's 16 px as a field value's. Its label, hint and popup keep the roles.
       const code = !!parent.closest(".k2-codefield-grid");
-      const sizeOk = options.sizes.includes(size) || ((prose || phoneValue || (phone && code)) && size === 16);
-      const lineOk = options.lineHeights.includes(lineHeight) || (prose && lineHeight === 22) || (code && lineHeight === 21);
+      const touch = size === 16 && !!parent.closest(".k2-ws[data-k2-touch]");
+      const sizeOk = options.sizes.includes(size) || ((touch || prose || phoneValue || (phone && code)) && size === 16);
+      const lineOk = options.lineHeights.includes(lineHeight) || ((touch || prose) && lineHeight === 22) || (code && lineHeight === 21);
       if (sizeOk && lineOk && options.weights.includes(weight)) continue;
       const key = `${style.fontSize}/${style.lineHeight} ${weight} in ${name(parent)}`;
       type.set(key, (type.get(key) ?? 0) + 1);

@@ -1,3 +1,4 @@
+import { swapPage } from "@k2b/ssr/nav";
 import { AppWorkspace, Button, createNavigation, type NavigationItem, NoticeCard, Placeholder, useLocale } from "@k2b/ui";
 import { createEffect, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { bookPager } from "../../../../lib/book-pager";
@@ -258,7 +259,7 @@ export function useBookNavigator(props: BookNavigatorProps) {
   // An action keeps that request outside the link's view transition; modified clicks still use the URL.
   const readingPage = (href: string) => ({ href, action: `open:${href}` });
   const openReadingPage = (href: string) => {
-    if (!requestBookNavigation(href)) window.location.assign(href);
+    if (!requestBookNavigation(href)) void swapPage(href);
   };
   /** One level of the phone sheet as far as it is loaded, with the rows that load earlier or more pages. */
   const levelEntries = (parentId: string | null): NavigationItem[] => {

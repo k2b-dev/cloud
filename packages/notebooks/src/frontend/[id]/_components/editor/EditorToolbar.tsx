@@ -1,14 +1,16 @@
 import { Prec } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
-import { asUndoStep, type EditorAction, type EditorHandle, Toolbar, type ToolbarCustom, type ToolbarMenu } from "@k2b/editor";
+import { asUndoStep, type EditorAction, type EditorHandle, Toolbar, type ToolbarCustom } from "@k2b/editor";
 import { indentListItems, outdentListItems, setListKind } from "@k2b/editor/markdown";
 import { type DictationSource, type DropdownChoice, type DropdownItem, useLocale } from "@k2b/ui";
 import { type InlineFormat, TableSizePicker, type TextEditorControls } from "@k2b/ui/text-editor";
+import type { MenuEntry } from "@k2b/ui/v2";
 import { children, createEffect, createSignal, type JSX, onCleanup, onMount, Show } from "solid-js";
-import { ariaShortcut, isApple, shortcutLabel } from "../../../lib/shortcut-label";
+import { editBlock } from "../../../lib/editor/writing";
+import { isApple, shortcutLabel } from "../../../lib/shortcut-label";
 import { notebookWorkspaceMessages } from "../../messages";
 import { commentMessages } from "../comments/messages";
-import { DETAIL_PANEL_STATE_EVENT } from "../detail/events";
+
 import { openAttachmentPicker } from "./AttachmentPicker";
 import {
   type CaretFormat,
@@ -20,8 +22,9 @@ import {
   setHeadingLevel,
   toggleHeadingLevel,
   toggleInlineMark,
+  toggleQuote,
 } from "./editor-actions";
-import { PillCommentsButton, TextStyleMenu } from "./editor-controls";
+import { InsertMenu, TextStyleMenu } from "./editor-controls";
 
 type Props = {
   connected: boolean;
@@ -41,11 +44,9 @@ type Props = {
   /** The shared editor's table controls: inline formats apply to a focused cell, and its menu edits the table. */
   table?: TextEditorControls;
   /** The note's open comments: the button shows their number and opens them. */
-  comments?: { open: number; onOpen: () => void };
+  comments?: { open: number; onOpen: () => void; start?: (view: EditorView) => boolean };
   /** Live dictation into the note; without a source there is no microphone. */
   dictation?: DictationSource;
-  /** The page half of the pill (views, people here, Details, ⋯), after the writing tools. */
-  page?: JSX.Element;
   /**
    * The phone's round button beside the pill, which opens the rest as a sheet; it is handed the writing tools that
    * sheet offers ("Schreiben"), made here, where the note's formats and actions are.
@@ -86,6 +87,9 @@ export function formattingKeymap(opts: { notebookId: string }) {
       },
     }),
     keymap.of([
+      { key: "Alt-ArrowUp", run: command((view) => editBlock(view, -1)) },
+      { key: "Alt-ArrowDown", run: command((view) => editBlock(view, 1)) },
+      { key: "Mod-Shift-d", run: command((view) => editBlock(view, "duplicate")) },
       { key: "Mod-b", run: command((view) => toggleInlineMark(view, "bold")) },
       { key: "Mod-i", run: command((view) => toggleInlineMark(view, "italic")) },
       { key: "Mod-Shift-s", run: command((view) => toggleInlineMark(view, "strikethrough")) },
@@ -101,8 +105,6 @@ export default function EditorToolbar(props: Props) {
   const locale = useLocale();
   const t = () => notebookWorkspaceMessages.resolve([locale()]).t;
   const keys = (spec: string) => shortcutLabel(spec, locale());
-  // The page half and the round button come from the workspace once; resolving them here keeps one of each.
-  const page = children(() => props.page);
   const view = () => props.editor.view();
   // A focused table cell takes inline formats; block formats would split its row, so they wait outside the table.
   const inCell = () => !!props.table?.tableActive();
@@ -144,7 +146,6 @@ export default function EditorToolbar(props: Props) {
     );
   const style = () => (props.format.heading ? `H${props.format.heading}` : t().normalText);
   const styleLabels = () => [t().normalText, "H1", "H2", "H3", "H4", "H5", "H6"];
-  const [coarsePointer, setCoarsePointer] = createSignal(false);
   const [showDisconnected, setShowDisconnected] = createSignal(false);
   let disconnectedTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -167,18 +168,7 @@ export default function EditorToolbar(props: Props) {
     onCleanup(() => clearTimeout(timer));
   });
 
-  // The pill's width decides which tools it shows: the open details make the note narrower, a phone shows the bar
-  // above the keyboard. Only the browser draws the toolbar, so this never differs from a server picture.
-  const [detailsOpen, setDetailsOpen] = createSignal(false);
-  const [phone, setPhone] = createSignal(false);
-  const layout = () => (phone() ? "phone" : detailsOpen() ? "compact" : "full");
-
   onMount(() => {
-    const coarse = window.matchMedia("(pointer: coarse)");
-    const narrow = window.matchMedia("(max-width: 37.5rem)");
-    setCoarsePointer(coarse.matches);
-    setPhone(narrow.matches);
-    setDetailsOpen(!!document.querySelector(".notebook-document-surface[data-detail-open]"));
     // On the phone the pill shows only while the note or the pill holds the focus. A menu of the pill that closes by its
     // keys (Escape, or Enter on a style) lets go of the focus before it hands it back to its button: from a key in it
     // until the frame after, the pill holds still, so the button is there to take the focus.
@@ -196,18 +186,7 @@ export default function EditorToolbar(props: Props) {
       document.removeEventListener("keydown", holdPill, true);
       document.removeEventListener("focusout", holdPill, true);
     });
-    const pointerChanged = () => setCoarsePointer(coarse.matches);
-    const widthChanged = () => setPhone(narrow.matches);
-    const detailsChanged = (event: Event) => setDetailsOpen((event as CustomEvent<{ isOpen: boolean }>).detail.isOpen);
-    coarse.addEventListener("change", pointerChanged);
-    narrow.addEventListener("change", widthChanged);
-    window.addEventListener(DETAIL_PANEL_STATE_EVENT, detailsChanged);
-    onCleanup(() => {
-      clearTimeout(disconnectedTimer);
-      coarse.removeEventListener("change", pointerChanged);
-      narrow.removeEventListener("change", widthChanged);
-      window.removeEventListener(DETAIL_PANEL_STATE_EVENT, detailsChanged);
-    });
+    onCleanup(() => clearTimeout(disconnectedTimer));
   });
 
   // The text style is a choice in a menu that leaves the focus in the note (editor-controls.tsx): a press or a tap opens
@@ -218,29 +197,25 @@ export default function EditorToolbar(props: Props) {
     kind: "custom",
     id: "text-style",
     render: () => (
-      <Show
-        when={inCell()}
-        fallback={
-          <TextStyleMenu
-            title={t().textStyle}
-            current={style()}
-            labels={styleLabels()}
-            choice={String(props.format.heading)}
-            onChoose={(value) => {
-              const level = headingLevels.find((one) => String(one) === value) ?? 0;
-              void props.editor.run(action(`heading${level}`, "", "", (view) => setHeadingLevel(view, level)));
-            }}
-            options={headingLevels.map((level) => ({
-              value: String(level),
-              label: level === 0 ? t().normalText : level === 1 ? t().heading1 : level === 2 ? t().heading2 : t().heading3,
-              // macOS takes ⇧⌘3 for screenshots, so Mac users pick Heading 3 here.
-              keys: level && !(level === 3 && isApple()) ? keys(`Mod-Shift-${level}`) : undefined,
-            }))}
-          />
-        }
-      >
-        {props.table?.TableMenu({ class: "text-dimmed", size: "xs", position: "top-left", text: t().table })}
-      </Show>
+      <TextStyleMenu
+        title={t().textStyle}
+        headingsDisabled={inCell()}
+        actions={textActions()}
+        current={style()}
+        labels={styleLabels()}
+        choice={String(props.format.heading)}
+        onChoose={(value) => {
+          if (inCell()) return;
+          const level = headingLevels.find((one) => String(one) === value) ?? 0;
+          void props.editor.run(action(`heading${level}`, "", "", (view) => setHeadingLevel(view, level)));
+        }}
+        options={headingLevels.map((level) => ({
+          value: String(level),
+          label: level === 0 ? t().normalText : level === 1 ? t().heading1 : level === 2 ? t().heading2 : t().heading3,
+          // macOS takes ⇧⌘3 for screenshots, so Mac users pick Heading 3 here.
+          keys: level && !(level === 3 && isApple()) ? keys(`Mod-Shift-${level}`) : undefined,
+        }))}
+      />
     ),
   };
   // Inserts a table; in a focused cell the same place opens the shared cell menu, as a sheet on phones.
@@ -252,7 +227,7 @@ export default function EditorToolbar(props: Props) {
         when={props.table && inCell()}
         fallback={
           <TableSizePicker
-            class="text-dimmed"
+            class="text-dimmed nb-picker-anchor"
             size="xs"
             onReady={(open) => {
               openTablePicker = open;
@@ -306,86 +281,84 @@ export default function EditorToolbar(props: Props) {
           ),
         ]
       : [];
-  // Touch screens have no Tab key, so the numbered list, Outdent and Indent stand in the pill there; elsewhere in "⋮".
-  const touchLists = () => [
-    list("ordered", "ti-list-numbers", t().numberedList, "Mod-Shift-7"),
-    action("outdent", "ti-indent-decrease", t().outdentListItem, (view) => void outdentListItems(view), {
-      shortcut: "Mod-[",
-      isEnabled: () => props.format.outdent && !inCell(),
-    }),
-    action("indent", "ti-indent-increase", t().indentListItem, (view) => void indentListItems(view), {
-      shortcut: "Mod-]",
-      isEnabled: () => props.format.indent && !inCell(),
-    }),
-  ];
-  // The pill shows the frequent tools (cloud-dev/notebooks-editor-pill v1); the rest, and on a narrow pill also the
-  // rarer of those, stand in its "⋮" with their shortcuts, Undo and Redo first.
-  const more = (): ToolbarMenu => ({
-    kind: "menu",
-    id: "more",
-    icon: "ti-dots-vertical",
-    label: t().moreInsert,
-    position: "top-right",
-    width: "14rem",
-    sections: [
-      { label: t().history, actions: [undo(), redo()] },
-      {
-        label: t().textStyle,
-        actions: [
-          mark("strikethrough", "strike", "ti-strikethrough", t().strikethrough, "Mod-Shift-s", () => props.format.strikethrough),
-          mark("highlight", { marker: "==" }, "ti-highlight", t().highlight, "Mod-Shift-h", () => props.format.highlight),
-          mark("code", "code", "ti-code", t().inlineCode, "Mod-e"),
-        ],
-      },
-      {
-        label: t().lists,
-        actions: [
-          ...(layout() === "full" ? [] : [list("bullet", "ti-list", t().bulletList, "Mod-Shift-8")]),
-          ...(coarsePointer() ? [] : touchLists()),
-        ],
-      },
-      {
-        label: t().insertContent,
-        actions: [
-          action("note-link", "ti-file-symlink", t().linkToNote, (view) => insertNoteLink(view, props.notebookId, locale()), {
-            shortcut: "Mod-Alt-k",
-            ...outsideCell,
-          }),
-          ...(layout() === "full" ? [] : [attach()]),
-          action("table-picker", "ti-table", t().table, () => queueMicrotask(() => openTablePicker()), outsideCell),
-          action("code-block", "ti-code-plus", t().codeBlock, insertCodeBlock, outsideCell),
-          ...(layout() === "full" ? [] : commentsAction()),
-        ],
-      },
-      {
-        label: t().blocks,
-        actions: [
-          callout("note", "ti-chevron-right", t().note),
-          callout("info", "ti-info-circle", t().info),
-          callout("success", "ti-check", t().success),
-          callout("warning", "ti-alert-circle", t().warning),
-          callout("danger", "ti-alert-hexagon", t().danger),
-        ],
-      },
-    ],
-  });
-  // The open comments as the pill's last tool: their number, and ⌘⌥M writes a new one.
-  const commentsButton: ToolbarCustom = {
-    kind: "custom",
-    id: "comments",
-    render: () => (
-      <Show when={props.comments}>
-        {(comments) => (
-          <PillCommentsButton
-            label={commentMessages.resolve([locale()]).t.commentsButton({ count: comments().open })}
-            tip={commentMessages.resolve([locale()]).t.commentsShortcut}
-            keys={ariaShortcut("Mod-Alt-m")}
-            open={comments().open}
-            onOpen={() => comments().onOpen()}
-          />
-        )}
-      </Show>
+  const ordered = () => list("ordered", "ti-list-numbers", t().numberedList, "Mod-Shift-7");
+  const task = () => list("task", "ti-list-check", t().checklist, "Mod-Shift-9");
+  const bullet = () => list("bullet", "ti-list", t().bulletList, "Mod-Shift-8");
+  const quote = () => action("quote", "ti-quote", t().quote, toggleQuote, outsideCell);
+  const noteLink = () =>
+    action("note-link", "ti-link", t().linkToNote, (view) => insertNoteLink(view, props.notebookId, locale()), {
+      shortcut: "Mod-Alt-k",
+      ...outsideCell,
+    });
+  const strike = () =>
+    mark("strikethrough", "strike", "ti-strikethrough", t().strikethrough, "Mod-Shift-s", () => props.format.strikethrough);
+  const highlight = () => mark("highlight", { marker: "==" }, "ti-highlight", t().highlight, "Mod-Shift-h", () => props.format.highlight);
+  const code = () => mark("code", "code", "ti-code", t().inlineCode, "Mod-e");
+  // Flat entries keep pointer focus and the software keyboard in CodeMirror, even when choosing a block action.
+  const entries = (...actions: EditorAction[]): MenuEntry[] =>
+    actions.map((item) => ({
+      label: item.label,
+      icon: item.icon.replace(/^ti-/, ""),
+      meta: item.shortcut ? keys(item.shortcut) : undefined,
+      disabled: !props.editor.isEnabled(item),
+      onClick: () => void props.editor.run(item),
+    }));
+  const textActions = (): MenuEntry[] => [
+    "separator",
+    ...entries(code(), highlight(), strike()),
+    "separator",
+    ...entries(
+      action("outdent", "ti-indent-decrease", t().outdentListItem, (view) => void outdentListItems(view), {
+        shortcut: "Mod-[",
+        isEnabled: () => props.format.outdent && !inCell(),
+      }),
+      action("indent", "ti-indent-increase", t().indentListItem, (view) => void indentListItems(view), {
+        shortcut: "Mod-]",
+        isEnabled: () => props.format.indent && !inCell(),
+      }),
+      action("block-up", "ti-arrow-up", t().blockUp, (view) => editBlock(view, -1), { shortcut: "Alt-ArrowUp", ...outsideCell }),
+      action("block-down", "ti-arrow-down", t().blockDown, (view) => editBlock(view, 1), { shortcut: "Alt-ArrowDown", ...outsideCell }),
+      action("block-copy", "ti-copy", t().blockCopy, (view) => editBlock(view, "duplicate"), { shortcut: "Mod-Shift-d", ...outsideCell }),
     ),
+    "separator",
+    ...entries(undo(), redo()),
+  ];
+  const insertActions = (): MenuEntry[] => [
+    ...entries(noteLink(), { ...link(), label: t().webLink, icon: "ti-world" }, attach()),
+    "separator",
+    ...entries(
+      task(),
+      bullet(),
+      ordered(),
+      action("table-picker", "ti-table", t().table, () => queueMicrotask(() => openTablePicker()), outsideCell),
+      action("code-block", "ti-code-plus", t().codeBlock, insertCodeBlock, outsideCell),
+      quote(),
+    ),
+    "separator",
+    ...entries(
+      callout("note", "ti-chevron-right", t().note),
+      callout("info", "ti-info-circle", t().info),
+      callout("success", "ti-check", t().success),
+      callout("warning", "ti-alert-circle", t().warning),
+      callout("danger", "ti-alert-hexagon", t().danger),
+    ),
+    ...(props.comments?.start
+      ? entries(
+          action(
+            "comment",
+            "ti-message-plus",
+            commentMessages.resolve([locale()]).t.comment,
+            (view) => void props.comments?.start?.(view),
+            { shortcut: "Mod-Alt-m", isEnabled: (state) => !state.selection.main.empty && !inCell() },
+          ),
+        )
+      : []),
+    ...entries(...commentsAction()),
+  ];
+  const insertMenu: ToolbarCustom = {
+    kind: "custom",
+    id: "insert",
+    render: () => <InsertMenu label={t().moreInsert} items={insertActions()} />,
   };
   // The writing tools of the phone's sheet (cloud-dev/notebooks-editor-pill v1, `.sheet2` "Schreiben"): the pill's frequent
   // ones as one row of symbols, each pressed as in the pill; each is one undo step and puts the caret back in the note.
@@ -434,46 +407,40 @@ export default function EditorToolbar(props: Props) {
     ];
   };
   const sheet = children(() => props.sheet?.(writing));
-  // Which tools the pill shows: all frequent ones over a wide note, fewer beside the open details, and on the phone the
-  // bar above the keyboard. The table picker always stays, because the slash menu opens it.
-  const tools = () => {
-    const now = layout();
-    return [
-      styleMenu,
-      bold(),
-      italic(),
-      link(),
-      ...(now === "full" ? [list("bullet", "ti-list", t().bulletList, "Mod-Shift-8")] : []),
-      list("task", "ti-checkbox", t().checklist, "Mod-Shift-9"),
-      ...(coarsePointer() ? touchLists() : []),
-      tablePicker,
-      ...(now === "full" ? [attach(), commentsButton] : []),
-      more(),
-    ];
-  };
-
+  // The mounted size picker also serves the slash command. Its menu entry is the visible trigger.
+  const tools = () => [
+    styleMenu,
+    bold(),
+    italic(),
+    code(),
+    strike(),
+    highlight(),
+    noteLink(),
+    task(),
+    bullet(),
+    quote(),
+    tablePicker,
+    insertMenu,
+  ];
   return (
-    // One pill over the bottom of the note (cloud-dev/notebooks-editor-pill v1, note.port.css): the writing tools, then
-    // the page half the workspace hands in (views, people here, Details, ⋯). On the phone the pill stands above the
-    // keyboard only while the note has focus, with "Fertig"; the round button beside it opens the rest as a sheet.
     <div class="notebooks-editor-toolbar nb-pillrow">
       {/* The round button comes first: while it has focus, the pill stays hidden on a phone (note.port.css). */}
       {sheet()}
       <Toolbar
         editor={props.editor}
         label={t().formatting}
-        class="k2b-pill nb-pill k2-floatbar k2-floatbar-plain k2-floatbar-dock"
+        class={`k2b-pill nb-pill k2-floatbar k2-floatbar-plain${props.dictation ? " nb-with-dictation" : ""}`}
         toolsClass="notebooks-editor-toolbar__tools nb-pill-tools no-scrollbar min-w-0 overflow-x-auto"
         liftAboveKeyboard
         groups={[
-          // Touch screens have no undo keys, so Undo and Redo lead the pill there (app.css hides them elsewhere).
           {
-            label: t().history,
-            class: "notebooks-editor-toolbar__history shrink-0",
-            separatorClass: "notebooks-editor-toolbar__history-separator",
-            items: [undo(), redo()],
+            label: t().formatting,
+            // Leaving a cell for the toolbar must keep the group and its focused button mounted.
+            get class() {
+              return inCell() ? "nb-pill-group nb-in-cell" : "nb-pill-group";
+            },
+            items: tools(),
           },
-          { label: t().formatting, class: "nb-pill-group", items: tools() },
         ]}
         dictation={props.dictation ? { source: props.dictation } : undefined}
         end={
@@ -489,10 +456,6 @@ export default function EditorToolbar(props: Props) {
               <span class="nb-pill-status" data-tone="quiet" role="status">
                 {t().saving}
               </span>
-            </Show>
-            <Show when={page()}>
-              <span class="nb-sep" aria-hidden="true" />
-              {page()}
             </Show>
             <button type="button" class="nb-done" onClick={() => view()?.contentDOM.blur()}>
               {t().doneWriting}

@@ -5,7 +5,7 @@ section: Operations
 order: 1560
 description: Understand recorded file transfers, folder creation, uncertain outcomes, and history retention in Files.
 tags: [operations, files, history, retention]
-updated: 2026-10-22
+updated: 2026-12-20
 ---
 
 # Files history
@@ -56,8 +56,28 @@ are not run URLs or access grants. The page neither queries the administrator
 execution console nor reads a private source conversation, and it does not
 claim the outcome of the complete originating run. It starts no writes,
 automatic rechecks, or related-record discovery. The existing reader privacy
-boundary remains in force. See [Files](/en/apps/filesv2#read-an-execution-record)
+boundary remains in force. See [Files](/en/apps/filesv2/guide#read-an-execution-record)
 for the user-facing description.
+
+## Read an event or restore a file
+
+Activity groups events by local day. A group shows its count and the latest
+time. Select the row or focus its button and press Enter or Space to see
+each file and its own time. The file inspector, share history and Files
+administration use the same event rows. Switching a filter removes the
+previous result while the new one loads.
+
+The day heading stays visible as you scroll. Activity loads older entries as
+you approach the end. An open group stays open when another page adds files
+to it. If the read fails, retry at the end of the list. An empty scan with
+a cursor offers to look further without claiming that the history is empty.
+
+In the inspector, open an earlier version to download it. **Restore** asks
+for confirmation and replaces the current contents. **Restore as new file**
+asks for a name and leaves the original alone. When both actions are
+available, the second is in the menu beside **Restore**. Writing the
+original and creating a file in its folder require separate permissions.
+An administrator deleting a saved version must confirm its full path.
 
 ## Open Chat from history
 
@@ -301,6 +321,12 @@ never returns them. One request per loaded link serves both the link facts and
 the history; older aggregates load only on request. A row appears once every
 source that could still hold a newer row has loaded past it. The history shows
 a count only after all its sources and link pages are loaded.
+
+The inspector initially shows up to three shortened networks. Expanding
+the list loads further pages as you scroll. A failed page offers a retry
+at the same position. An expired cursor starts a fresh read. Changing the
+period or removing the link cancels the pending read. If permission is
+lost, the inspector hides the totals, networks, and timeline for that link.
 
 Each row's required nullable `pageNetworks` counts distinct networks with
 page views in that bucket, independently of network pagination. Download-only

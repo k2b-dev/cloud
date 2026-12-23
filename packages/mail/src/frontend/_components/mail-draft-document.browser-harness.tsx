@@ -3,7 +3,10 @@ import { createSignal, For, onCleanup } from "solid-js";
 import { render } from "solid-js/web";
 import { type DraftEditableContent, draftEditableContentInputSchema, type MailDraft } from "../../contracts";
 import MailTextEditor from "./MailTextEditor";
+import { mailComposerMessages } from "./mail-composer-messages";
+import { createDraftWriters } from "./mail-draft-document-presence";
 import { createMailDraftSession } from "./mail-draft-session";
+import { DraftWriters } from "./v2/MailDraftToolsV2";
 
 declare global {
   interface Window {
@@ -50,6 +53,7 @@ const main = async () => {
       onMaterialized: () => {},
       locale: () => "de",
     });
+    const writers = createDraftWriters(session.shared, "Usr001");
     window.mailSharedFixture = {
       content,
       state: session.sharedState,
@@ -120,6 +124,9 @@ const main = async () => {
             >
               Speichern
             </Button>
+            <div class="k2-ui">
+              <DraftWriters peers={writers()} text={mailComposerMessages.resolve(["de"]).t} />
+            </div>
             <span data-save-error>{saveError()}</span>
             <span data-revision>{savedRevision()}</span>
           </div>

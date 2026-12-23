@@ -1,3 +1,4 @@
+import { replaceUrl } from "@k2b/ssr/nav";
 import { type ToastHandle, toast } from "@k2b/ui";
 import { appAccessMessages } from "../access/app-access-messages";
 import { APP_ACCESS_REVOKED_EVENT } from "./live-websocket";
@@ -11,7 +12,7 @@ export const installAppAccessRecovery = (app: { id: string; routes: readonly str
     if (!active) return;
     const url = new URL(window.location.href);
     url.searchParams.set("_cloud_access", "revoked");
-    window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
+    replaceUrl(url.pathname + url.search + url.hash);
     if (!reloadOnce(`app-access:${app.id}`) && !notice) {
       const t = appAccessMessages.resolve([document.documentElement.lang]).t;
       notice = toast(t.accessChanged, { duration: 0, action: { label: t.reload, onClick: () => window.location.reload() } });

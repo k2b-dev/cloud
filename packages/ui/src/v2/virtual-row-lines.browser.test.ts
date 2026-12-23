@@ -10,9 +10,15 @@ import { launchBrowser, launchHookMs, settled } from "../../test/browser";
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
 const rows = `
   <div class="k2-virtual" data-lines="2">
-    <div class="k2-virtual-item"><div class="k2-row"><span class="k2-row-lead"><span class="k2-icon"></span></span><span>Laptop</span></div></div>
-    <div class="k2-virtual-item"><div class="k2-row"><span class="k2-row-lead"><span class="k2-icon"></span></span><span>Phone</span></div></div>
-    <div class="k2-virtual-item" data-last><div class="k2-row"><span class="k2-row-lead"><span class="k2-icon"></span></span><span>Tablet</span></div></div>
+    <div class="k2-virtual-item"><div class="k2-row" data-lead><span class="k2-row-lead"><span class="k2-icon"></span></span><span>Laptop</span></div></div>
+    <div class="k2-virtual-item"><div class="k2-row" data-lead><span class="k2-row-lead"><span class="k2-icon"></span></span><span>Phone</span></div></div>
+    <div class="k2-virtual-item" data-last><div class="k2-row" data-lead><span class="k2-row-lead"><span class="k2-icon"></span></span><span>Tablet</span></div></div>
+  </div>`;
+
+const plain = `
+  <div class="k2-list k2-virtual" data-lines="2">
+    <div class="k2-virtual-item"><div class="k2-row"><span>Sender</span></div></div>
+    <div class="k2-virtual-item" data-last><div class="k2-row"><span>Reader</span></div></div>
   </div>`;
 
 let browser: Browser;
@@ -23,13 +29,15 @@ afterAll(async () => {
   await browser?.close();
 });
 
-test("a virtual list of two-line rows with a lead draws its subtle lines in a pane and none inside a section", async () => {
+test("virtual rows with or without a lead draw lines in a pane and none inside a section", async () => {
   const page = await browser.newPage({ viewport: { width: 800, height: 600 } });
   try {
     await page.setContent(
       `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style></head><body class="k2-ui">
         <div id="pane">${rows}</div>
         <section class="k2-sec" id="section">${rows}</section>
+        <div id="plain">${plain}</div>
+        <section class="k2-sec" id="plain-section">${plain}</section>
       </body></html>`,
     );
     await settled(page);
@@ -45,6 +53,13 @@ test("a virtual list of two-line rows with a lead draws its subtle lines in a pa
     expect(await lines("pane")).toEqual([true, true, false]);
     // in a section: none
     expect(await lines("section")).toEqual([false, false, false]);
+    const border = (id: string) =>
+      page
+        .locator(`#${id} .k2-row`)
+        .first()
+        .evaluate((row) => getComputedStyle(row).borderBottomWidth);
+    expect(await border("plain")).not.toBe("0px");
+    expect(await border("plain-section")).toBe("0px");
   } finally {
     await page.close();
   }

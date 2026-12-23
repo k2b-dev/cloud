@@ -13,6 +13,12 @@ const declarations = (selector: string, context = coarse) =>
   );
 
 describe("@k2b/ui touch targets", () => {
+  test("keeps all Markdown tools touch-sized even when a mouse is the primary pointer", () => {
+    const tool = declarations(".k2b-ui .k2b-markdown-editor__tool");
+    expect(tool.get("width")).toEqual(["44px"]);
+    expect(tool.get("height")).toEqual(["44px"]);
+  });
+
   test("gives buttons, the dialog close control, and the toast action and close button a 2.75rem hit area on coarse pointers", () => {
     // In the components layer, so a button placed with a utility such as `absolute` stays placed.
     expect(declarations(":where(.k2b-ui .k2b-button)", `${coarse} > @layer components`).get("position")).toEqual(["relative"]);

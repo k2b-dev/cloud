@@ -144,13 +144,13 @@ describe("the mailbox's automations on v2", () => {
             tab.locator(".mail-cp.cbody > *").first().boundingBox(),
           ]);
           expect(head && body && Math.abs(head.x - body.x) <= 1).toBe(true);
-          // phone rows may take three lines, but no word of a row is cut off
+          const events = tab.locator('.mail-cp [data-k2-part="Digest.Entry"]');
+          expect(await events.count()).toBeGreaterThan(1);
+          // A phone can wrap the subject and details without pushing the event past its pane.
           if (width === 390)
             expect(
               await tab.evaluate(() =>
-                Array.from(
-                  document.querySelectorAll<HTMLElement>(".mail-cp .hrow > *, .mail-cp .hrow .nm, .mail-cp .hsub, .mail-cp .tb .until"),
-                )
+                Array.from(document.querySelectorAll<HTMLElement>('.mail-cp [data-k2-part="Digest.Entry"], .mail-cp .tb .until'))
                   .filter((part) => part.scrollWidth > part.clientWidth + 1)
                   .map((part) => part.textContent),
               ),
@@ -176,13 +176,18 @@ describe("the mailbox's automations on v2", () => {
     async () => {
       const { context, tab } = await open("/app/mail/Mb4kd2/code?history=1", 1440);
       try {
-        const first = tab.locator(".mail-cp .hrow").first();
+        const first = tab.locator('.mail-cp [data-k2-part="Digest.Entry"] a[href*="entry="]').first();
         expect(await first.getAttribute("href")).toContain("entry=");
         await first.click();
         await tab.waitForURL(/entry=/);
         await tab.waitForSelector('body[data-ready="true"]');
-        expect(await tab.locator('.mail-cp .hrow[aria-expanded="true"]').count()).toBe(1);
+        const opened = tab.locator('.mail-cp [data-k2-part="Digest.Entry"] button[aria-expanded="true"]');
+        expect(await opened.count()).toBe(1);
         expect(await openTab(tab).textContent()).toMatch(/^Frühere Regeln\s*5$/);
+        await opened.press("Enter");
+        await tab.waitForURL((url) => !url.searchParams.has("entry"));
+        await tab.waitForSelector('body[data-ready="true"]');
+        expect(await opened.count()).toBe(0);
       } finally {
         await context.close();
       }
@@ -279,8 +284,7 @@ describe("the mailbox's automations on v2", () => {
     async () => {
       const { context, tab } = await open("/app/mail/Mb4kd2/code?history=1", 1440);
       try {
-        const entry = tab.locator('.k2-ws-side a[href="/app/mail/Mb4kd2/code"]');
-        expect(await entry.getAttribute("aria-current")).toBe("page");
+        const entry = tab.locator('.k2-ws-side [role="treeitem"][aria-current="page"] > div > a[href="/app/mail/Mb4kd2/code"]');
         expect((await entry.textContent())?.trim()).toBe("Automationen");
       } finally {
         await context.close();

@@ -345,7 +345,7 @@ if (process.env.SPACES_WORKSPACE_STATE_CHILD !== "1") {
         href: `/app/spaces/${SPACE_SHORT_ID}`,
         cookieHeader: `settings-app-spaces=${encodeURIComponent(JSON.stringify({ spaces: { [SPACE_SHORT_ID]: { view: "table" } } }))}`,
       });
-      expect(state).toMatchObject({ kind: "ok", currentView: "table", query: "", accessVisible: true });
+      expect(state).toMatchObject({ kind: "ok", currentView: "table", query: "" });
     });
 
     // #1177: the calendar opens in the day, week, month or year it was left in; the address still wins.
@@ -372,7 +372,7 @@ if (process.env.SPACES_WORKSPACE_STATE_CHILD !== "1") {
       if (state.kind === "ok" && currentView === "calendar") expect(state.calendarView).toBe(calendarView);
     });
 
-    test("shows who has access only to people with access of their own", async () => {
+    test("a workspace opened through public access omits membership data", async () => {
       memberPermission = "none";
       try {
         const state = await loadSpacesWorkspaceState({
@@ -384,13 +384,14 @@ if (process.env.SPACES_WORKSPACE_STATE_CHILD !== "1") {
           href: `/app/spaces/${SPACE_SHORT_ID}`,
         });
         // Public access alone reads the space but never shows who else has access.
-        expect(state).toMatchObject({ kind: "ok", accessVisible: false });
+        expect(state.kind).toBe("ok");
+        expect(state).not.toHaveProperty("accessMembers");
       } finally {
         memberPermission = "read";
       }
     });
 
-    test("an open item in a Space the person reads only through public access carries no list of who has access", async () => {
+    test("opening an item never loads or exposes the Space membership list", async () => {
       const open = (memberAccess: PermissionLevel) => {
         memberPermission = memberAccess;
         return loadSpacesWorkspaceState({
@@ -405,15 +406,18 @@ if (process.env.SPACES_WORKSPACE_STATE_CHILD !== "1") {
       try {
         // Public access alone: the item opens, and the page neither reads nor sends who else has access.
         const publicOnly = await open("none");
-        expect(publicOnly).toMatchObject({ kind: "ok", accessVisible: false, accessMembers: null });
+        expect(publicOnly.kind).toBe("ok");
+        expect(publicOnly).not.toHaveProperty("accessMembers");
         if (publicOnly.kind === "ok") expect(publicOnly.selectedItemDetail?.item.id).toBe(ITEM_SHORT_ID);
         expect(calls).not.toContain("access.list");
 
-        // Access of their own: the first picture of the open item names who has access.
+        // Members manage the Space through settings. The detail needs only its own data.
         calls.splice(0);
         const member = await open("read");
-        expect(member).toMatchObject({ kind: "ok", accessVisible: true, accessMembers: [{ displayName: "Robin Example" }] });
-        expect(calls).toContain("access.list");
+        expect(member.kind).toBe("ok");
+        if (member.kind === "ok") expect(member.selectedItemDetail?.item.id).toBe(ITEM_SHORT_ID);
+        expect(member).not.toHaveProperty("accessMembers");
+        expect(calls).not.toContain("access.list");
       } finally {
         memberPermission = "read";
       }

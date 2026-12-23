@@ -6,6 +6,7 @@ import type { CloudRuntime } from "@k2b/cloud/contracts";
 import { type AuthContext, auth } from "@k2b/cloud/server";
 import { createTestSession } from "@k2b/cloud/services/session/session.test-fixture";
 import { Hono } from "hono";
+import { z } from "zod";
 import { uniqueCallerAddress } from "../../../../../scripts/fixtures/caller-address";
 import api from "../../api";
 import { ssr } from "../../config";
@@ -105,6 +106,29 @@ suite("A 20,000-page notebook opens like a small one", () => {
       expect(big.ms, name).toBeLessThan(base.ms * 5 + 400);
     }
   }, 120_000);
+
+  test("a favorite outside the initial window arrives with the revealed branch and filtered list", async () => {
+    const { id, shortId, page } = large;
+    const reveal = paths(large)["reveal a deep page"];
+    const list = () => api.request(`/${shortId}/tree/list?view=favorites`, { headers: headers() });
+    const stars = async (response: Response) => {
+      expect(response.status).toBe(200);
+      const window = z.object({ items: z.array(z.object({ id: z.string(), favorite: z.boolean().optional() })) });
+      const data = z.union([z.object({ levels: z.array(window) }), window]).parse(await response.json());
+      const items = "levels" in data ? data.levels.flatMap((level) => level.items) : data.items;
+      return items.filter((item) => item.favorite).map((item) => item.id);
+    };
+    expect(await stars(await reveal())).toEqual([]);
+    await sql`INSERT INTO notebooks.note_favorites (user_id, notebook_id, note_id)
+      VALUES (${readerId}::uuid, ${id}::uuid, ${page.id}::uuid)`;
+    try {
+      expect(await stars(await reveal())).toEqual([page.shortId]);
+      expect(await stars(await list())).toEqual([page.shortId]);
+    } finally {
+      await sql`DELETE FROM notebooks.note_favorites WHERE user_id = ${readerId}::uuid AND note_id = ${page.id}::uuid`;
+    }
+    expect(await stars(await reveal())).toEqual([]);
+  });
 
   test("the page carries only the levels on the way to the open note, a window of each", async () => {
     const html = await (await app.request(`/app/notebooks/${large.shortId}/notes/${large.page.shortId}`, { headers: headers() })).text();

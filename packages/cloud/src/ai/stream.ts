@@ -8,6 +8,7 @@ import { projectAiChoices, viewChoice } from "./choices";
 import type { AiConversationWatch } from "./conversation-watchers";
 import { AI_LIVE_SNAPSHOT_INTERVAL_MS } from "./live-interval";
 import type { AiOriginViewer } from "./message-origin";
+import { latestAiNextMessage } from "./next-message-store";
 import {
   type AiStreamEvent,
   type AiTurnSnapshot,
@@ -72,7 +73,7 @@ export type AiLiveTopicEvent =
  * throttled ai.turns.live_blocks snapshot.
  */
 export const aiStreamTopic = lazySync((sync) =>
-  sync.topic<AiLiveTopicEvent>({
+  sync.topic<AiLiveTopicEvent | { type: "suggestion_saved"; conversationId: string; turnId: string; userId: string }>({
     id: "cloud-ai-stream",
     owner: "cloud",
     retention: { maxAgeMs: 15 * 60 * 1000, maxBytes: 256 * 1024 * 1024 },
@@ -141,6 +142,17 @@ export const publishAiWireEvent = async (event: AiWireEvent): Promise<void> => {
     const { v, conversationId, turnId, attempt, seq } = event;
     await publishLiveTopicEvent({ v, conversationId, turnId, attempt, seq, type: "oversized", replaces: event.type });
   }
+};
+
+// Only a notification. Personal text never enters the shared topic.
+export const publishAiSuggestionSaved = async (target: { conversationId: string; turnId: string; userId: string }) => {
+  const { conversationId, turnId, userId } = target;
+  await aiStreamTopic().publish({
+    tenantId: conversationId,
+    orderingKey: turnId,
+    data: { type: "suggestion_saved", conversationId, turnId, userId },
+    idempotencyKey: `wire:${turnId}:suggestion`,
+  });
 };
 
 export const publishAiTurnAbort = async (input: { conversationId: string; turnId: string }): Promise<void> => {
@@ -396,6 +408,12 @@ export async function* streamAiConversationEvents(input: {
     }
 
     const event = item.value.data;
+    if (event.type === "suggestion_saved") {
+      if (event.userId !== input.viewerUserId || (current && current.turnId !== event.turnId)) continue;
+      const latest = await latestAiNextMessage(input.conversation.id, input.viewerUserId);
+      if (latest && !latest.suggestion.dismissedAt) yield { type: "next_message", ...latest };
+      continue;
+    }
     const choiceChanged =
       event.type === "message_saved" &&
       (event.message.meta?.choice ||

@@ -3,81 +3,41 @@ title: Hosts
 navTitle: Hosts
 section: Operations
 order: 410
-description: Administer FreeIPA hosts, hostgroups, mirrored membership, and synchronization.
+description: Find FreeIPA machines without a host group and check when Cloud last refreshed the list.
 tags: [freeipa, hosts, hostgroups, operations]
-updated: 2026-12-02
+updated: 2026-12-13
 ---
 
 # Hosts
 
-Hosts presents a local mirror of FreeIPA hosts and hostgroups. Administrators
-can review directory membership, write selected changes back to FreeIPA, and
-synchronize the mirror on demand or on a schedule.
+Only Cloud administrators can open Hosts or use its API. Managing a group in
+[Accounts](/en/apps/accounts) gives no access to machines.
 
-## Use Hosts
-
-- Find a host or hostgroup without browsing the directory manually.
-- Review mirrored hosts that do not belong to any hostgroup.
-- Update host metadata such as description, locality, location, or MAC
-  addresses.
-- Add or remove hostgroup membership and maintain hostgroup descriptions.
-- Run a synchronization or change its recurring cron schedule.
-
-FreeIPA remains the source of truth. If a record is missing or a value reverts,
-first determine whether the directory write failed or the local mirror needs a
-successful synchronization.
-
-When FreeIPA rejects a host-group addition or removal for a host, the API returns
-the entry error as HTTP 400 and keeps that relationship unchanged in its list.
-The screen names the groups whose additions failed. A rejection of the whole
-request keeps its mapped status. For hosts and groups already in Cloud's list,
-repeating an addition for an existing membership or a removal for an absent one
-succeeds and brings the membership list into agreement with FreeIPA.
+Start with the [user guide](/en/apps/ipa-hosts/guide#use-hosts) to check a
+machine's group membership. Use [Automation](/en/apps/ipa-hosts/automation)
+to inspect the same records and the sync schedule from the terminal.
 
 ## Understand the Hosts model
 
-| Resource | Responsibility |
-| --- | --- |
-| Host | Mirrored FreeIPA machine record and editable directory metadata |
-| Hostgroup | FreeIPA group containing hosts and optional nested hostgroups |
-| Membership | Directory relationship between a host and a hostgroup |
-| Local mirror | Read model used by the Hosts interface and searches |
-| Sync schedule | Five-field cron expression controlling recurring mirror refreshes |
-
-An ungrouped host is a mirrored host with no hostgroup membership. The app
-surfaces these records because they usually need an administrator decision.
+A host is a machine registered in FreeIPA. A host group can contain machines
+and other host groups. A machine can belong to several groups. **Without a
+group** shows machines with no recorded membership in Cloud's local copy.
 
 ## How Hosts fits Cloud
 
-Hosts owns the mirrored read model, admin UI, CLI module, synchronization job,
-and FreeIPA adapter. FreeIPA owns the authoritative host and hostgroup records.
-Cloud supplies administrator identity, settings, scheduled work, widgets, API
-publication, and audit events for write actions.
+Hosts reads from a local mirror. A scheduled or manual sync refreshes it from
+FreeIPA. Edits to a host, its membership, or a group go straight to FreeIPA.
+Cloud records these changes in the audit log. The **IPA hosts** widget shows
+whether any mirrored hosts lack a group.
 
 ## Related developer documentation
 
-Developers can read [FreeIPA operations](/en/docs/operations/freeipa),
-[Audit events](/en/docs/platform/audit-events), and
-[Application settings](/en/docs/platform/settings) for the shared contracts
-the app adopts.
-
-## Inspect Hosts from the terminal
-
-The native module uses the same administrator API as the web interface. Start
-with read commands before changing directory state:
-
-```bash
-cld ipa-hosts hosts list --json
-cld ipa-hosts groups list --json
-```
-
-Run `cld ipa-hosts help` for the available areas. Run
-`cld ipa-hosts <area> <command> --help` before a write, membership change, or
-sync action; mutations require the same administrator access and confirmation
-rules as the supported CLI command.
+See the [HTTP reference](/en/apps/ipa-hosts/api) for operations and schemas,
+[Audit events](/en/docs/platform/audit-events) for change history, and
+[Application settings](/en/docs/platform/settings) for configuration.
 
 ## Deployment requirements
 
-See [Deployment requirements](/en/docs/operations/deployment-requirements) for
-this app’s startup prerequisites, optional integrations, configuration and
-functional checks.
+Operators can find prerequisites and functional checks in
+[Deployment requirements](/en/docs/operations/deployment-requirements).
+Check [FreeIPA operations](/en/docs/operations/freeipa) for directory setup.

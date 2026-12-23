@@ -5,6 +5,7 @@ import { join } from "node:path";
 import * as cloud from "@k2b/cloud";
 import type { CloudRuntime, User } from "@k2b/cloud/contracts";
 import type { AuthContext } from "@k2b/cloud/server";
+import { notifications } from "@k2b/cloud/services";
 import { Hono } from "hono";
 import { stubRailSnapshot } from "../../../../../tests/fixtures/rail-snapshot";
 import { registerSsrTestPlugin } from "../../../../ui/test/ssr-test-plugin";
@@ -66,6 +67,8 @@ const server = () => {
   app.use("*", async (c, next) => {
     c.set("actor", { kind: "user", user });
     c.set("user", user);
+    c.set("accessSubject", { type: "user", userId: user.id });
+    c.set("credentialKind", "session");
     c.set("runtime", { apps: [] });
     await next();
   });
@@ -112,9 +115,9 @@ test("definitions and earlier notifications render on v2 from the address, with 
       system: 0,
       latestCreatedAt: null,
     }),
-    spyOn(notificationsService.notification, "get").mockImplementation(async ({ id }) =>
+    spyOn(notifications, "getById").mockImplementation(async (id) =>
       id === OPEN
-        ? ({ ...earlier("9", "sent"), id: OPEN, sentBy: null, sentAt: new Date("2026-11-24T09:00:00Z"), type: "email" } as never)
+        ? { ...earlier("9", "sent"), id: OPEN, sentBy: null, sentAt: new Date("2026-11-24T09:00:00Z"), type: "email" as const }
         : null,
     ),
   ];

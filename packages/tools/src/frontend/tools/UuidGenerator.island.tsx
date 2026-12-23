@@ -62,7 +62,7 @@ export default function UuidGenerator() {
       }
     >
       <ToolPane
-        lead="result"
+        lead="input"
         scrollKey="tools-uuid"
         label={w().result}
         result={

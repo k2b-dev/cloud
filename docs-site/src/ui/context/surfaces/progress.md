@@ -14,12 +14,12 @@ Use the ring only next to a control or text that names the value, for example a 
 
 ## Budgets
 
-`BudgetList` shows budgets as rows: the label, "1.240 € von 1.500 €", a
+`BudgetList` shows budgets as rows: the label, "€1,240 of €1,500", a
 segmented bar, and a hint. Booked spending (`used`) is solid, spending that is
 expected on top (`expected`) is hatched, and what goes beyond the budget is red
 with a mark at the limit. The sum is `used + expected`; over the budget is the
-sum minus `limit`. From 80 % of the budget the hint turns amber ("knapp · noch
-300 € frei"), beyond 100 % red ("200 € über dem Budget"); below 80 % it says
+sum minus `limit`. From 80 % of the budget the hint turns amber ("close ·
+€300 remaining"), beyond 100 % red ("€200 over budget"); below 80 % it says
 what is left. A legend names booked, expected (when any row has it) and over
 the budget (when any row is over). On hover and keyboard focus a row's tooltip
 lists booked, expected, budget and what is left or over; the bar's spoken value
@@ -127,9 +127,9 @@ strip. `columns` wraps long windows into rows, for example 25 per row on a phone
 <BudgetList
   currency="EUR"
   items={[
-    { label: "Wareneinkauf", used: 9200, expected: 1800, limit: 15000 },
+    { label: "Purchases", used: 9200, expected: 1800, limit: 15000 },
     { label: "Marketing", used: 1400, expected: 300, limit: 2000 },
-    { label: "Reisen", used: 900, expected: 300, limit: 1000 },
+    { label: "Travel", used: 900, expected: 300, limit: 1000 },
   ]}
 />
 <ProgressRing value={92} tone="warning" label="Storage used" />

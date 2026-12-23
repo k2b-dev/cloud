@@ -140,6 +140,7 @@ export const describeResponseEnd = (entry: Pick<AiStoredMessage, "loopDoneReason
     stop: t.infoEndCompleted,
     aborted: t.infoEndStopped,
     error: t.infoEndFailed,
+    blocked: t.infoEndBlocked,
     max_turns: t.infoEndStepLimit,
     context_overflow: t.infoEndContextFull,
   };
@@ -150,8 +151,9 @@ export const describeResponseEnd = (entry: Pick<AiStoredMessage, "loopDoneReason
     aborted: t.infoEndStopped,
     interrupted: t.infoEndInterrupted,
     error: t.infoEndFailed,
+    blocked: t.infoEndBlocked,
   };
-  const stopped = entry.stopReason && ["error", "aborted", "interrupted"].includes(entry.stopReason);
+  const stopped = entry.stopReason && ["error", "aborted", "interrupted", "blocked"].includes(entry.stopReason);
   const parts = [
     entry.loopDoneReason && !(entry.loopDoneReason === "stop" && stopped) ? run[entry.loopDoneReason] : null,
     entry.stopReason ? (Object.hasOwn(message, entry.stopReason) ? message[entry.stopReason] : entry.stopReason) : null,
@@ -294,7 +296,7 @@ export const latestUsageSnapshot = (messages: AiStoredMessage[]): AiLatestUsageS
   for (let i = messages.length - 1; i >= 0; i--) {
     const entry = messages[i];
     if (entry?.message.role !== "assistant") continue;
-    const request = entry?.loopAggregate?.turns.findLast((turn) => Boolean(turn.usage))?.usage ?? entry?.usage;
+    const request = entry?.loopAggregate?.turns.at(-1)?.usage ?? entry?.usage;
     if (request) {
       return {
         request,
@@ -311,6 +313,10 @@ export const latestUsageSnapshot = (messages: AiStoredMessage[]): AiLatestUsageS
                     ...(sum.cacheRead !== undefined || message.usage?.cacheRead !== undefined
                       ? { cacheRead: (sum.cacheRead ?? 0) + (message.usage?.cacheRead ?? 0) }
                       : {}),
+                    ...(sum.cacheWrite !== undefined || message.usage?.cacheWrite !== undefined
+                      ? { cacheWrite: (sum.cacheWrite ?? 0) + (message.usage?.cacheWrite ?? 0) }
+                      : {}),
+                    ...((sum.estimated || message.usage?.estimated) && { estimated: true }),
                   }),
                   { input: 0, output: 0, total: 0 },
                 )
@@ -393,6 +399,7 @@ const BUILT_IN_TOOL_ICONS = new Map<string, string>([
   ["load_skill", "ti ti-sparkles"],
   ["todo_write", "ti ti-list-check"],
   ["list_apps", "ti ti-apps"],
+  ["current_view", "ti ti-layout-sidebar-right"],
   ["read_cloud_resource", "ti ti-ai-gateway"],
 ]);
 

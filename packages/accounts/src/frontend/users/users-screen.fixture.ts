@@ -245,7 +245,7 @@ const worstAccounts: AccountDirectoryEntry[] = [
   }),
 ];
 export const FIXTURE_WORST_ACCOUNTS: AccountDirectoryEntry[] = withSharedAddresses(worstAccounts);
-/** The worst case in a Cloud of 1,284 accounts (break-ui "huge"): the list still holds one page of them. */
+/** The worst case in a Cloud of 1,284 accounts (break-ui "huge"): the first page holds 100 of them. */
 export const FIXTURE_HUGE_ACCOUNTS: AccountDirectoryEntry[] = withSharedAddresses([
   ...worstAccounts,
   ...Array.from({ length: 1284 - worstAccounts.length }, (_, index) => {

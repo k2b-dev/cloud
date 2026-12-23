@@ -7,7 +7,7 @@ import type { z } from "zod";
 import { chatMessages } from "../messages";
 import type { ConversationSchema, PersonalConversationSchema } from "../service/contracts";
 import { ThreadRows } from "./ChatThreads";
-import { lastMessageLine, listTime } from "./chat-format";
+import { channelLine, lastMessageLine, listTime, notificationMarks } from "./chat-format";
 import { containerIcon } from "./system-chats";
 import { chatHasThreads } from "./threads";
 
@@ -32,31 +32,11 @@ export function ChatAvatar(props: { row: Pick<Conversation, "title" | "kind" | "
   );
 }
 
-/** A channel's line under its name: what it is for and how many subscribe. */
-export const channelLine = (row: Pick<Conversation, "purpose" | "memberCount">, t: ReturnType<typeof chatMessages.resolve>["t"]) =>
-  [row.purpose, t.subscribers({ count: row.memberCount })].filter(Boolean).join(" · ");
-
 export const chatHref = (id: string, message?: string | null) => `/app/chat/c/${id}${message ? `/m/${message}` : ""}`;
 
 /** What a row shows of its unread state: the count, a dot for a chat marked unread without new messages, or nothing. */
 const unreadMark = (row: Conversation): number | true | undefined =>
   row.unread > 0 ? row.unread : row.read?.unreadFromSeq != null ? true : undefined;
-
-/**
- * The row's marks by its notification level: "All messages" shows the unread count, "Mentions only" an "@" count for
- * unread mentions and replies or else a quiet dot, and "Off" a crossed bell with a quiet "@" count. A hidden mark (the
- * open chat being read) leaves only the bell.
- */
-export const notificationMarks = (
-  row: Pick<Conversation, "notifications" | "mentionsUnread">,
-  unread: number | true | undefined,
-): { unread?: number | boolean; mention?: boolean; muted?: boolean } => {
-  const level = row.notifications?.level ?? "all";
-  const mentions = unread === undefined ? 0 : row.mentionsUnread;
-  if (level === "none") return { muted: true, ...(mentions > 0 ? { unread: mentions, mention: true } : {}) };
-  if (level === "mentions") return mentions > 0 ? { unread: mentions, mention: true } : unread === undefined ? {} : { unread: true };
-  return unread === undefined ? {} : { unread };
-};
 
 /** A partial authorized summary is a lower bound, even when its inspected page has no unread messages. */
 export function IncompleteUnread(props: { count: number }) {

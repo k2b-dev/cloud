@@ -1,5 +1,6 @@
 import { cloudAvatarSource } from "@k2b/cloud/account/ui";
 import { registerContextAwareCommand } from "@k2b/cloud/browser/commands";
+import { Link } from "@k2b/ssr/nav";
 import { type DateContext, dates } from "@k2b/stdlib";
 import {
   type DndBuildIntentContext,
@@ -28,14 +29,13 @@ import { hexColor } from "@/frontend/lib/color";
 import { deadlineDayKey, formatDeadline, formatDueDay } from "@/presentation/deadline";
 import { isTaskOverdue } from "@/task-overdue";
 import { spaceCommandMessages } from "../../../../commands";
-import { getDetailItemFromUrl, shouldHandleDetailClick, subscribeToDetailSelection } from "../../../lib/detail";
+import { getDetailItemFromUrl, subscribeToDetailSelection } from "../../../lib/detail";
 import { readResponseError } from "../../../lib/response";
 import { useSpaceMessages } from "../../messages";
 import { defaultFilter, type FilterState, hasActiveFilters } from "../filter/types";
 import { itemFaces, itemPeople } from "../list/ItemRow";
 import { type ClaimFields, claimTask, isOwnClaim, releaseTask, resolveCompletionClaim, resolveTransferClaim } from "../shared/claim/claim";
 import { confirmCompletion, setItemCompleted } from "../shared/completion";
-import { createMenuColumns, createMenuEntries } from "../shared/create-menu";
 import { isInactiveTask } from "../shared/item-activity";
 import { createItemController } from "../sidebar/create-item";
 import {
@@ -1425,7 +1425,7 @@ export default function KanbanBoard(props: Props) {
       (place?.matches("button") ? place : place?.querySelector("button"))?.focus({ preventScroll: true });
     });
   };
-  /** A column's "+": the head's create menu (blank, the Space's templates), with the new task in this column. */
+  /** A column's "+": open a task in this column. The form offers templates above its title. */
   const ColumnCreate = (createProps: { columnId: string }) => {
     const controller = createItemController({
       spaceId: props.spaceId,
@@ -1437,17 +1437,13 @@ export default function KanbanBoard(props: Props) {
       defaultColumnId: createProps.columnId,
     });
     const column = () => columnOf(createProps.columnId);
-    const entries = createMemo(() =>
-      createMenuEntries({ kind: "task", templates: props.templates ?? [], columns: true, t, locale: locale(), choose: controller.choose }),
-    );
     return (
       <span class="spaces-kanban-column-create sp-ib" data-spaces-kanban-column-create>
-        <Menu
+        <Button
+          variant="ghost"
           icon="plus"
           label={column() ? t.createMenuInColumn({ column: column()!.name }) : controller.label()}
-          disabled={controller.pending()}
-          items={entries()}
-          columns={createMenuColumns(entries())}
+          onClick={() => void controller.createItem({ type: "task" })}
         />
       </span>
     );
@@ -1863,17 +1859,14 @@ export default function KanbanBoard(props: Props) {
                                         </Tools>
                                       </span>
                                     </Show>
-                                    <a
+                                    <Link
                                       data-spaces-kanban-card
                                       data-bucket-key={key}
                                       data-item-id={id}
                                       aria-keyshortcuts={props.canWrite ? "Enter M D" : "Enter"}
                                       aria-describedby={cardMetaId(id)}
                                       href={buildItemUrl(props.baseUrl, id)}
-                                      onClick={(event) => {
-                                        if (!shouldHandleDetailClick(event, event.currentTarget)) return;
-                                        event.preventDefault();
-                                        const href = buildItemUrl(props.baseUrl, id);
+                                      onNavigate={({ href }) => {
                                         setSelectedItemId(id);
                                         requestSpacesRouteNavigation(href, { scroll: "preserve" });
                                       }}
@@ -1886,7 +1879,7 @@ export default function KanbanBoard(props: Props) {
                                       <p class="sp-kt" classList={{ "sp-done": !!item().completedAt }}>
                                         {item().title}
                                       </p>
-                                    </a>
+                                    </Link>
 
                                     {/* A sibling of the link: the line of facts describes it, and the claim beside it is a button. */}
                                     <div data-spaces-kanban-card-footer class="sp-km">

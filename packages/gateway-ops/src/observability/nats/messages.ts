@@ -22,7 +22,6 @@ export const natsMessages = i18n.define({
 
       sampledAt: "Snapshot taken",
       refresh: "Refresh",
-      previous: "Previous page",
       appFilter: "App (exact owner)",
       namespaceFilter: "Namespace",
       resourceFilter: "Resource or stream name",
@@ -54,7 +53,6 @@ export const natsMessages = i18n.define({
       redelivered: "Redelivered",
       retention: "Retention",
       sync: "Open Sync",
-      next: "Next page",
       first: "First page",
       inspect: "Inspect consumers",
       empty: "No entries on this page.",
@@ -116,7 +114,6 @@ export const natsMessages = i18n.define({
 
       sampledAt: "Stand",
       refresh: "Aktualisieren",
-      previous: "Vorherige Seite",
       appFilter: "App (exakter Eigentümer)",
       namespaceFilter: "Namespace",
       resourceFilter: "Ressource oder Streamname",
@@ -148,7 +145,6 @@ export const natsMessages = i18n.define({
       redelivered: "Erneut zugestellt",
       retention: "Aufbewahrung",
       sync: "Sync öffnen",
-      next: "Nächste Seite",
       first: "Erste Seite",
       inspect: "Consumer ansehen",
       empty: "Keine Einträge auf dieser Seite.",

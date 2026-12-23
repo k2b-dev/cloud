@@ -1,4 +1,4 @@
-import { Link, type LinkNavigateEvent, type NavigationScrollMode } from "@k2b/ssr/nav";
+import { Link, type LinkNavigateEvent, type LinkProps, type NavigationScrollMode } from "@k2b/ssr/nav";
 import { type JSX, Show, splitProps } from "solid-js";
 import { isServer } from "solid-js/web";
 import { Tooltip, type TooltipPlacement, useLabelTooltip } from "../feedback/Tooltip";
@@ -39,6 +39,7 @@ export type ButtonLinkProps = Omit<JSX.AnchorHTMLAttributes<HTMLAnchorElement>, 
   align?: ButtonAlign;
   navigation?: "document" | "enhanced";
   onClick?: JSX.EventHandlerUnion<HTMLAnchorElement, MouseEvent>;
+  beforeNavigate?: LinkProps["beforeNavigate"];
   onNavigate?: (event: LinkNavigateEvent) => void | Promise<void>;
   replace?: boolean;
   scroll?: NavigationScrollMode;
@@ -128,6 +129,7 @@ export function ButtonLink(props: ButtonLinkProps): JSX.Element {
     "href",
     "navigation",
     "onClick",
+    "beforeNavigate",
     "onNavigate",
     "replace",
     "ref",
@@ -167,6 +169,7 @@ export function ButtonLink(props: ButtonLinkProps): JSX.Element {
           data-wrap={local.wrap || undefined}
           data-align={local.align === "start" ? "start" : undefined}
           onClick={local.onClick}
+          beforeNavigate={local.beforeNavigate}
           onNavigate={local.onNavigate}
           replace={local.replace}
           scroll={local.scroll}

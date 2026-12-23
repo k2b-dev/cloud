@@ -122,10 +122,10 @@ change these library versions; existing checked bundles keep their embedded
 code. No package download occurs during checking or execution, and the
 existing bundle-size and checker budgets still apply.
 
-Measured on 2026-12-04 with the checked SDK example: `money` with `einvoice`
-bundles to 968,498 bytes (about 946 KiB). Finance contributes 877,984 bytes
-(about 857 KiB), including `pdf-lib` through `einvoice.parsePdf`'s dynamic
-import. This leaves 80,078 bytes (about 78 KiB) under the default 1 MiB bundle
+In the SDK example measured on 2026-12-20, `money` with `einvoice` bundles to
+980,168 bytes (about 957 KiB). Finance contributes 889,801 bytes (about 869 KiB),
+including the incoming UBL reader and `pdf-lib` through `einvoice.parsePdf`'s
+dynamic import. This leaves 68,408 bytes (about 67 KiB) under the default 1 MiB bundle
 limit for that example. The finance checker test pins this measurement so
 dependency or SDK growth requires review. Other imports and project sources
 change the result. A `code_bundle_limit` diagnostic reports the actual bytes,

@@ -25,13 +25,13 @@ import {
 } from "@k2b/ui/v2";
 import { Show } from "solid-js";
 
-const brand = { name: "Kulturhaus Lindenhof", color: "#9a3412" };
+const brand = { name: "Linden Court Arts Centre", color: "#9a3412" };
 const kinds = {
-  reading: { icon: "book-2", color: "#7c3aed", label: "Lesung" },
-  concert: { icon: "music", color: "#0e7490", label: "Konzert" },
-  workshop: { icon: "tools", color: "#b45309", label: "Werkstatt" },
+  reading: { icon: "book-2", color: "#7c3aed", label: "Reading" },
+  concert: { icon: "music", color: "#0e7490", label: "Concert" },
+  workshop: { icon: "tools", color: "#b45309", label: "Workshop" },
   film: { icon: "movie", color: "#be123c", label: "Film" },
-  talk: { icon: "messages", color: "#15803d", label: "Gespräch" },
+  talk: { icon: "messages", color: "#15803d", label: "Talk" },
 } as const;
 type Kind = keyof typeof kinds;
 type Seats = { free: number; of: number };
@@ -39,93 +39,93 @@ type Event = { title: string; kind: Kind; time: string; room: string; seats: Sea
 
 const today: Event[] = [
   {
-    title: "Offene Holzwerkstatt",
+    title: "Open woodworking session",
     kind: "workshop",
     time: "14:00–17:00",
-    room: "Werkraum",
+    room: "Workroom",
     seats: { free: 3, of: 12 },
     host: { name: "Ali Demir", color: "#b45309" },
   },
   {
-    title: "Stadtgeschichten: Der Lindenhof 1920–1960",
+    title: "City stories: Linden Court 1920–1960",
     kind: "reading",
     time: "18:30–20:00",
-    room: "Saal 2",
+    room: "Room 2",
     seats: { free: 12, of: 40 },
-    host: { name: "Dr. Henrike Vogt", color: "#7c3aed" },
+    host: { name: "Dr Henrike Vogt", color: "#7c3aed" },
   },
   {
-    title: "Kammermusik am Abend – Schubert, Fauré",
+    title: "Evening chamber music – Schubert, Fauré",
     kind: "concert",
     time: "20:00–21:30",
-    room: "Großer Saal",
+    room: "Great Hall",
     seats: { free: 0, of: 120 },
-    host: { name: "Clara Weiß", color: "#0e7490" },
+    host: { name: "Clara White", color: "#0e7490" },
   },
   {
-    title: "Kurzfilmnacht: Nachbarschaften",
+    title: "Short film night: Neighbourhoods",
     kind: "film",
     time: "21:45–23:30",
-    room: "Saal 1",
+    room: "Room 1",
     seats: { free: 34, of: 60 },
     host: { name: "Jonas Becker", color: "#be123c" },
   },
 ];
 const week: Event[] = [
   {
-    title: "Sprachcafé Deutsch–Ukrainisch",
+    title: "Language café English–Ukrainian",
     kind: "talk",
-    time: "Do 17:00",
+    time: "Thu 17:00",
     room: "Café",
     seats: { free: 18, of: 25 },
     host: { name: "Olena Koval", color: "#15803d" },
   },
   {
-    title: "Kinder-Theaterwerkstatt",
+    title: "Children's theatre workshop",
     kind: "workshop",
-    time: "Fr 15:30",
-    room: "Werkraum",
+    time: "Fri 15:30",
+    room: "Workroom",
     seats: { free: 2, of: 14 },
     host: { name: "Mara Okafor", color: "#be185d" },
   },
   {
-    title: "Jazz-Session mit offener Bühne",
+    title: "Jazz session with open stage",
     kind: "concert",
-    time: "Fr 20:00",
-    room: "Großer Saal",
+    time: "Fri 20:00",
+    room: "Great Hall",
     seats: { free: 61, of: 120 },
-    host: { name: "Clara Weiß", color: "#0e7490" },
+    host: { name: "Clara White", color: "#0e7490" },
   },
   {
-    title: "Lyrik aus dem Stadtteil",
+    title: "Poetry from the neighbourhood",
     kind: "reading",
-    time: "Sa 11:00",
-    room: "Saal 2",
+    time: "Sat 11:00",
+    room: "Room 2",
     seats: { free: 22, of: 40 },
-    host: { name: "Dr. Henrike Vogt", color: "#7c3aed" },
+    host: { name: "Dr Henrike Vogt", color: "#7c3aed" },
   },
   {
-    title: "Dokumentarfilm: Der letzte Bäcker",
+    title: "Documentary: The last baker",
     kind: "film",
-    time: "Sa 19:00",
-    room: "Saal 1",
+    time: "Sat 19:00",
+    room: "Room 1",
     seats: { free: 5, of: 60 },
     host: { name: "Jonas Becker", color: "#be123c" },
   },
   // the worst case of a title: long, with a year range at its end
   {
-    title: "Gesprächsreihe Nachbarschaft: Wohnen, Arbeiten und Ankommen im Lindenhof 1950–2025",
+    title: "Neighbourhood talks: Living, working and settling in at Linden Court 1950–2025",
     kind: "talk",
-    time: "So 11:00",
-    room: "Saal 2",
+    time: "Sun 11:00",
+    room: "Room 2",
     seats: { free: 31, of: 40 },
     host: { name: "Olena Koval", color: "#15803d" },
   },
   {
-    title: "Podium: Wohnen im Quartier",
+    title: "Panel: Housing in the district",
     kind: "talk",
-    time: "So 16:00",
-    room: "Großer Saal",
+    time: "Sun 16:00",
+    room: "Great Hall",
     seats: { free: 44, of: 120 },
     host: { name: "Olena Koval", color: "#15803d" },
   },
@@ -140,19 +140,19 @@ const few = (seats: Seats) => seats.free > 0 && seats.free <= Math.max(3, seats.
 const exceptionChip = (seats: Seats) =>
   seats.free === 0 ? (
     <Chip status="bad" icon="ban">
-      Ausgebucht
+      Fully booked
     </Chip>
   ) : (
     <Chip status="warn" icon="alert-triangle">
-      knapp
+      nearly full
     </Chip>
   );
 
 /** When and where, and on the wall screen what runs now, in its second line. */
 const when = (event: Listed, kiosk: boolean) =>
-  `${kiosk && event.key === "Heute-0" ? `läuft bis ${event.time.split("–")[1]}` : event.time} · ${event.room} · ${kinds[event.kind].label}`;
+  `${kiosk && event.key === "Today-0" ? `on until ${event.time.split("–")[1]}` : event.time} · ${event.room} · ${kinds[event.kind].label}`;
 
-type Listed = Event & { day: "Heute" | "Diese Woche"; key: string };
+type Listed = Event & { day: "Today" | "This week"; key: string };
 const listed = (events: Event[], day: Listed["day"]): Listed[] => events.map((event, index) => ({ ...event, day, key: `${day}-${index}` }));
 const taken = (seats: Seats) => seats.of - seats.free;
 /** The state of a meter of seats, as its chip says it: almost full, booked out. */
@@ -164,7 +164,7 @@ const load = (seats: Seats) => (seats.free === 0 ? ("bad" as const) : few(seats)
  */
 const programme = (events: Listed[], kiosk = false) => (
   <Table
-    label="Programm"
+    label="Programme"
     rows={events}
     rowKey={(event) => event.key}
     group={(event) => ({
@@ -172,16 +172,16 @@ const programme = (events: Listed[], kiosk = false) => (
       head: () => <Text weight="strong">{event.day}</Text>,
       count: String(events.filter((other) => other.day === event.day).length),
     })}
-    open={() => ({ href: "#termin" })}
+    open={() => ({ href: "#appointment" })}
     columns={[
       {
-        title: "Veranstaltung",
+        title: "Event",
         // a long title takes a second line before it is cut: a year range never breaks off in the middle
         wrap: true,
         cell: (event) => ({ lines: [keepRanges(event.title), when(event, kiosk)] }),
       },
       {
-        title: "Leitung",
+        title: "Host",
         width: { fixed: 160 },
         drop: true,
         cell: (event) => (
@@ -193,14 +193,14 @@ const programme = (events: Listed[], kiosk = false) => (
       },
       {
         // the meter and, for the exceptions, their chip: title and seats share the room the host leaves
-        title: "Plätze",
+        title: "Seats",
         cell: (event) => (
           <Inline>
             <Progress
               value={taken(event.seats)}
               of={event.seats.of}
               // booked out, the chip says it: the words would only repeat it
-              label={event.seats.free === 0 ? undefined : `${event.seats.free} frei`}
+              label={event.seats.free === 0 ? undefined : `${event.seats.free} left`}
               status={load(event.seats)}
             />
             <Show when={load(event.seats)}>{exceptionChip(event.seats)}</Show>
@@ -215,7 +215,7 @@ const programme = (events: Listed[], kiosk = false) => (
       marks: (
         <>
           <Show when={event.seats.free > 0}>
-            <Text muted>{`${event.seats.free} frei`}</Text>
+            <Text muted>{`${event.seats.free} left`}</Text>
           </Show>
           <Show when={load(event.seats)}>{exceptionChip(event.seats)}</Show>
         </>
@@ -240,11 +240,11 @@ export default function VenueProgramme(props: Props) {
           start={<RecordHead name={brand.name} avatar={{ name: brand.name, initials: "KL", color: brand.color }} />}
           end={
             props.kiosk ? (
-              <Text type="meta">Mittwoch, 26. November · aktualisiert sich jede Minute</Text>
+              <Text type="meta">Wednesday, 26 November · updates every minute</Text>
             ) : (
               // words only: with the brand it stays one row on a phone
-              <Button variant="primary" href="#reservieren" keep>
-                Reservieren
+              <Button variant="primary" href="#reserve" keep>
+                Reserve
               </Button>
             )
           }
@@ -253,18 +253,18 @@ export default function VenueProgramme(props: Props) {
     >
       <Pane.Split>
         <Pane
-          label="Programm"
+          label="Programme"
           status={
             <Bar
               start={
                 <Inline>
                   {/* the statement names its reference, and its chips count the rows the list shows */}
-                  <Text weight="strong">Bis Sonntag</Text>
+                  <Text weight="strong">Until Sunday</Text>
                   <Show when={almost() > 0}>
-                    <Chip status="warn" icon="alert-triangle">{`${almost()} knapp`}</Chip>
+                    <Chip status="warn" icon="alert-triangle">{`${almost()} nearly full`}</Chip>
                   </Show>
                   <Show when={full() > 0}>
-                    <Chip status="bad" icon="ban">{`${full()} ausgebucht`}</Chip>
+                    <Chip status="bad" icon="ban">{`${full()} fully booked`}</Chip>
                   </Show>
                 </Inline>
               }
@@ -273,34 +273,34 @@ export default function VenueProgramme(props: Props) {
         >
           <Show
             when={!props.failed}
-            fallback={<Failed text="Das Programm konnte nicht geladen werden. Die Reservierung bleibt möglich." onRetry={() => {}} />}
+            fallback={<Failed text="The programme could not be loaded. You can still reserve seats." onRetry={() => {}} />}
           >
             <Show when={events().length === 0}>
               <Notice tone="note" icon="calendar-off">
-                Heute keine Veranstaltung. Das Programm der Woche steht darunter.
+                No events today. This week's programme is below.
               </Notice>
             </Show>
-            {programme([...listed(events(), "Heute"), ...listed(week, "Diese Woche")], props.kiosk)}
+            {programme([...listed(events(), "Today"), ...listed(week, "This week")], props.kiosk)}
           </Show>
         </Pane>
-        <Pane side label="Ihr Besuch" width={{ fixed: 360 }}>
-          <Section title="Plätze heute">
+        <Pane side label="Your visit" width={{ fixed: 360 }}>
+          <Section title="Seats today">
             <Row
-              lines={[`${free()} von ${seats()} frei`, "über alle Veranstaltungen"]}
+              lines={[`${free()} of ${seats()} left`, "across all events"]}
               end={<Progress value={seats() - free()} of={seats() || 1} />}
             />
           </Section>
-          <Section title="Ihr Weg hinein">
+          <Section title="Getting in">
             <Facts
               items={[
-                { label: "Einlass", value: "30 Min. vor Beginn" },
-                { label: "Eingang", value: "Lindenstraße 4, über den Hof" },
-                { label: "Kasse", value: "ab 13:30, nur Karte" },
+                { label: "Doors open", value: "30 min before the start" },
+                { label: "Received", value: "4 Linden Street, through the courtyard" },
+                { label: "Box office", value: "from 13:30, card only" },
               ]}
             />
           </Section>
-          <Section title="Barrierefrei">
-            <Text>Alle Säle sind stufenlos über den Hof erreichbar. Eine Höranlage gibt es im Großen Saal.</Text>
+          <Section title="Accessibility">
+            <Text>All rooms have step-free access through the courtyard. The Great Hall has a hearing loop.</Text>
           </Section>
         </Pane>
       </Pane.Split>

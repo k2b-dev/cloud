@@ -44,13 +44,14 @@ export const createCloudAiSearchProjectTool = (projectId: string, subject: AiRes
     outputSchema: CloudAiSearchProjectOutputSchema,
     approval: "never",
     promptHint: "list or search the current Project's knowledge, files, and Cloud references.",
-  }).server(async ({ query }) => {
-    await requireProjectAccess(projectId, subject);
+  }).server(async ({ query }, execution) => {
+    const entry = aiProjects.context(subject, execution.signal);
+    await requireProjectAccess(projectId, entry);
     const normalizedQuery = query?.toLowerCase();
     const [knowledge, files, references] = await Promise.all([
-      aiProjects.listKnowledge(projectId, subject, query),
-      aiProjects.listFiles(projectId, subject),
-      aiProjects.listReferences(projectId, subject),
+      aiProjects.listKnowledge(projectId, entry, query),
+      aiProjects.listFiles(projectId, entry),
+      aiProjects.listReferences(projectId, entry),
     ]);
     const all = [
       ...knowledge.map((item) => ({ kind: "knowledge" as const, id: item.shortId, title: item.title })),
@@ -86,9 +87,10 @@ export const createCloudAiReadProjectKnowledgeTool = (projectId: string, subject
     outputSchema: CloudAiReadProjectKnowledgeOutputSchema,
     approval: "never",
     promptHint: "read a Project knowledge entry returned by search_project.",
-  }).server(async ({ id }) => {
-    await requireProjectAccess(projectId, subject);
-    const knowledge = await aiProjects.getKnowledgeByShortId(projectId, id, subject);
+  }).server(async ({ id }, execution) => {
+    const entry = aiProjects.context(subject, execution.signal);
+    await requireProjectAccess(projectId, entry);
+    const knowledge = await aiProjects.getKnowledgeByShortId(projectId, id, entry);
     if (!knowledge) throw new Error("Project knowledge entry not found.");
     return { title: knowledge.title, content: knowledge.content };
   });

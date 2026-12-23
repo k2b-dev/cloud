@@ -1,5 +1,5 @@
 import { getContext, onContextChange } from "@k2b/cloud/browser/panel";
-import { type ResourceChat, resourceChatExists } from "./resource-chat";
+import { discussionTarget, type ResourceChat, resourceChatExists } from "./resource-chat";
 import type { Route } from "./route";
 import { locateResource } from "./system-chats";
 
@@ -11,6 +11,7 @@ export type PanelFollowHost = {
   resourceChat: () => ResourceChat | null;
   setResourceChat: (chat: ResourceChat | null) => void;
   atResource: () => boolean;
+  writing: () => boolean;
   /** The panel shows its start: the chat list it opens with, no chat, page or archive chosen. */
   atStart: () => boolean;
   /** While true, the panel shows the discussion's loading state instead of the chat list it is about to leave. */
@@ -48,7 +49,7 @@ export function followPanelContext(host: PanelFollowHost): () => void {
       });
   };
   const follow = (context: ReturnType<typeof getContext>) => {
-    const scope = context?.scope;
+    const scope = discussionTarget(context);
     const shown = host.resourceChat();
     const token = ++scopeToken;
     if (scope && shown && scope.type === shown.ref.type && scope.id === shown.ref.id) {
@@ -58,6 +59,10 @@ export function followPanelContext(host: PanelFollowHost): () => void {
     if (!scope) {
       host.setFollowPending(false);
       host.setResourceChat(null);
+      return void returnFromFollow();
+    }
+    if (host.writing()) {
+      host.setFollowPending(false);
       return void returnFromFollow();
     }
     const start = inflight?.start ?? host.route();
@@ -71,6 +76,10 @@ export function followPanelContext(host: PanelFollowHost): () => void {
     locateResource(scope)
       .then(async (found) => {
         if (host.disposed() || token !== scopeToken) return;
+        if (host.writing()) {
+          host.setFollowPending(false);
+          return void returnFromFollow();
+        }
         const { conversation, ...location } = found;
         const next: ResourceChat = { ...location, id: conversation, ref: scope };
         // A chat the reader opened meanwhile, even one still loading, wins; a route an earlier follow put in place
@@ -100,12 +109,12 @@ export function followPanelContext(host: PanelFollowHost): () => void {
       .catch(() => {
         if (token !== scopeToken) return;
         host.setFollowPending(false);
-        host.setResourceChat(null);
+        if (!host.writing()) host.setResourceChat(null);
       });
   };
   const dispose = onContextChange(follow);
   // A change the panel runtime accepted before this code loaded has no event of its own.
-  const loaded = getContext()?.scope ?? null;
+  const loaded = discussionTarget(getContext());
   if (loaded?.type !== host.served?.type || loaded?.id !== host.served?.id) follow(getContext());
   return dispose;
 }

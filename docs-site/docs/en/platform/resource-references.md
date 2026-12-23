@@ -225,10 +225,11 @@ the Cloud URL is not configured. Use the ID the Type's reader accepts.
 
 ## Select a place for a panel
 
-A page can report its current resource ref to the visible panel through
-`Layout.context` or `publishPageContext()`. The shell handles per-provider
-consent. A panel ref selects a resource and grants no access; the provider
-reads through its own authorized server. See
+A registered resource page with a reader can supply the open detail
+automatically. Use `Layout.context` for the working place and optional
+details and `publishPageContext()` for updates inside an island. Share the
+confirmed item first, then its containing resource when useful. The shell
+handles provider consent. Each reader checks access again. See
 [Panel page context](/en/docs/platform/panels#page-context).
 
 ## Recognize a pasted Cloud link

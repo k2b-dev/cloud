@@ -67,6 +67,8 @@ const alignOf = (text: string): Align =>
 
 /** Only top-level Lezer GFM tables: never code, block quotes, or list items. */
 export const findTables = (doc: string): Table[] => {
+  // GFM requires a pipe. Avoid another whole-document parse on every edit to ordinary prose.
+  if (!doc.includes("|")) return [];
   const lines: { text: string; from: number; normalizedFrom: number; lineBreak: string }[] = [];
   let from = 0,
     normalizedFrom = 0;

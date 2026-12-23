@@ -23,6 +23,8 @@ export type BookSnapshot = {
 };
 
 export type BookMetadata = Omit<BookSnapshot, "html">;
+/** On arrival only the navigation needs the catalog. Later snapshots update all parts of the book together. */
+export type BookInitial = Omit<BookMetadata, "tags">;
 export const BOOK_SNAPSHOT_EVENT = "notebooks:book-snapshot";
 /**
  * The open page's place in the reading order, as Book's navigation reads it from the levels it holds (`bookPager`):

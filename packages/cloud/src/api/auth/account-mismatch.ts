@@ -10,9 +10,8 @@ const messages = i18n.define({
       mismatch: "Sign in with the account already open in this browser. If your session expired, open the sign-in page and start again.",
     },
     de: {
-      recovery: "Bestätige deine Identität mit einer anderen Anmeldemethode. Zur Kontowiederherstellung melde dich zuerst ab.",
-      mismatch:
-        "Melde dich mit dem Konto an, das in diesem Browser geöffnet ist. Falls deine Sitzung abgelaufen ist, öffne die Anmeldeseite und beginne erneut.",
+      recovery: "Die Identität mit einer anderen Anmeldemethode bestätigen. Zur Kontowiederherstellung zuerst abmelden.",
+      mismatch: "Mit dem in diesem Browser geöffneten Konto anmelden. Bei abgelaufener Sitzung die Anmeldeseite öffnen und neu beginnen.",
     },
   },
 });

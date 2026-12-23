@@ -370,6 +370,20 @@ export const uploads = [
     updatedAt: "2026-11-26T08:12:00.000Z",
   },
 ];
+export const adminRowId = (i: number) => `43000000-0000-4000-8000-${String(i).padStart(12, "0")}`;
+export const shareRange = (offset: number, count: number) =>
+  Array.from({ length: count }, (_, i) => ({
+    ...shares[0]!,
+    id: adminRowId(offset + i),
+    title: `Freigabe ${offset + i}`,
+  }));
+export const uploadRange = (offset: number, count: number) =>
+  Array.from({ length: count }, (_, i) => ({
+    ...uploads[0]!,
+    id: adminRowId(offset + i),
+    path: `Datei ${offset + i}.pdf`,
+  }));
+
 export const shareStates: Record<string, () => FilesAdminData> = {
   freigaben: () => ({
     view: "shares",
@@ -414,6 +428,13 @@ export const templates = [
   template("Reisekosten", "Reisekosten 2027.xlsx", 31_000, ["Buchhaltung", "Personal", "Vertrieb Süd"], 3, "2026-10-28T10:00:00.000Z"),
   template("Urlaubsantrag", "Urlaubsantrag.odt", 19_000, [], 0, "2026-10-15T10:00:00.000Z"),
 ];
+export const templateRange = (offset: number, count: number) =>
+  Array.from({ length: count }, (_, i) => ({
+    ...templates[0]!,
+    id: adminRowId(offset + i),
+    name: `Angebot ${offset + i}`,
+  }));
+
 export const templateStates: Record<string, () => FilesAdminData> = {
   vorlagen: () => ({ view: "templates", location: at({ view: "templates" }), templates: { items: templates, next: null } }),
   "vorlagen-leer": () => ({ view: "templates", location: at({ view: "templates" }), templates: { items: [], next: null } }),
@@ -442,9 +463,10 @@ const bases: ActivityBase[] = [
   ["einkauf", "Einkauf", "groups"],
   ["messe-2027", "Messe 2027", "groups"],
   ["felix.thal", "Felix Thal", "users"],
-].map(([name, displayName, kind]) => ({
-  id: `cloud:${kind}:${crypto.randomUUID()}`,
-  bindingId: crypto.randomUUID(),
+].map(([name, displayName, kind], index) => ({
+  // The initial HTML and subsequent API responses can be built in different processes.
+  id: `cloud:${kind}:10000000-0000-4000-8000-${String(index).padStart(12, "0")}`,
+  bindingId: `20000000-0000-4000-8000-${String(index).padStart(12, "0")}`,
   area: "cloud" as const,
   kind: kind as "users" | "groups",
   name: name!,
@@ -498,6 +520,22 @@ export const activityEntries: ActivityEntry[] = [
   event("2026-11-29T15:20:00.000Z", "Jonas Kern", "user", "folder.create", bases[3]!, "Stand"),
   event("2026-11-29T11:09:00.000Z", "Mira Sommer", "user", "file.edit", bases[0]!, "Notizen Kundentermin.md"),
 ];
+/** A fixed order so tests can cross a page boundary and recognize overlapping rows. */
+export const activityRange = (start: number, count: number): ActivityEntry[] => {
+  const sample = activityEntries[0]!;
+  const file = sample.after;
+  if (file.visibility !== "full") throw new Error("Missing file in the activity fixture");
+  return Array.from({ length: count }, (_, index) => {
+    const number = start + index;
+    return {
+      ...sample,
+      after: { ...file, itemId: "30000000-0000-4000-8000-000000000001" },
+      id: `00000000-0000-4000-8000-${String(number).padStart(12, "0")}`,
+      actor: { ...sample.actor, name: `Person ${number}`, userId: "00000000-0000-4000-8000-000000000001" },
+    };
+  });
+};
+
 const activityPage = (items: ActivityEntry[]) => ({
   items,
   next: null,
@@ -607,4 +645,25 @@ export const machineStates: Record<string, () => FilesAdminData> = {
       },
     },
   }),
+};
+
+export const storageRange = (offset: number, count: number) => {
+  const page = <T>(row: (n: number) => T) => Array.from({ length: count }, (_, i) => row(offset + i));
+  return {
+    directories: page((n) => ({
+      ...people[0]!,
+      identityId: adminRowId(n),
+      displayName: `Team ${n}`,
+      name: `team${n}`,
+      path: `homes/team${n}`,
+    })),
+    entries: page((n) => ({ ...browse.items[0]!, name: `Team ${n}`, path: `Projekte/Team ${n}` })),
+    archives: page((n) => ({ ...archives[1]!, id: adminRowId(n), name: `Team ${n}`, originalPath: `homes/team${n}` })),
+    machines: page((n) => ({
+      ...machineStorages[0]!,
+      id: adminRowId(n),
+      baseId: adminRowId(n + 100),
+      owner: { ...machineStorages[0]!.owner, id: adminRowId(n + 200), name: `Team ${n}` },
+    })),
+  };
 };

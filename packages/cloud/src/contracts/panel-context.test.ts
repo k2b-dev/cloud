@@ -21,7 +21,7 @@ export const context = {
   scope: { type: "mail.mailbox", id: "Box001" },
 };
 
-test("v1 contains only the current place, with exact shapes", () => {
+test("v1 accepts existing places and requires exact resource shapes", () => {
   expect(PanelPageContextSchema.parse(context)).toEqual(context);
   const noShortcuts: "shortcuts" extends keyof PanelPageContext ? never : true = true;
   expect(noShortcuts).toBe(true);
@@ -57,6 +57,7 @@ test("URL parsing never throws and rejects malformed, forged and oversized param
   ])
     expect(parsePanelContextParam(value)).toBeNull();
   const worst = {
+    open: ["a", "b"].map((letter) => ({ type: "mail." + letter.repeat(175), id: "\u0000".repeat(CLOUD_RESOURCE_ID_MAX_LENGTH) })),
     ...context,
     scope: CloudResourceRefSchema.parse({ type: `mail.${"a".repeat(175)}`, id: "\u0000".repeat(CLOUD_RESOURCE_ID_MAX_LENGTH) }),
   };
@@ -111,6 +112,29 @@ test("the zod-free check accepts exactly what the schema accepts", async () => {
   const { isPanelPageContext } = await import("./panel-context-plain");
   const { PanelPageContextSchema } = await import("./panel-context");
   const base = { v: 1, seq: 4, pageId: "11111111-1111-4111-8111-111111111111", app: "mail" };
+  const ref = { type: "mail.message", id: "message" };
+  const conversation = { type: "mail.conversation", id: "conversation" };
+  for (const open of [[ref], [ref, conversation]]) {
+    const value = { ...context, open };
+    expect(parsePanelContextParam(encodePanelContextParam(value))).toEqual(value);
+    expect(isPanelPageContext(value)).toBe(true);
+  }
+  for (const open of [
+    null,
+    [],
+    [ref, ref],
+    [ref, conversation, { type: "mail.mailbox", id: "mailbox" }],
+    [{ ...ref, title: "Secret" }],
+    [{ ...ref, type: "notebooks.note" }],
+    [{ ...ref, id: "" }],
+    [ref, null],
+    [null, ref],
+  ]) {
+    const value = { ...context, open };
+    expect(isPanelPageContext(value)).toBe(false);
+    expect(PanelPageContextSchema.safeParse(value).success).toBe(false);
+    expect(parsePanelContextParam(JSON.stringify(value))).toBeNull();
+  }
   const samples: unknown[] = [
     base,
     { ...base, scope: { type: "mail.mailbox", id: "Box001" } },

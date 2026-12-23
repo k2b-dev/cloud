@@ -34,10 +34,16 @@ export const resolveSameNotebookNoteTarget = (href: string, currentHref: string,
   }
 };
 
+/**
+ * What an applied navigation writes: a link adds an entry, a retried Back or Forward replaces the entry it arrived on.
+ * Without it the history already stands, as after Back or Forward, or the caller writes it.
+ */
+export type HistoryWrite = "push" | "replace";
+
 type PendingNavigation = {
   source: string;
   hash: string;
-  push: boolean;
+  write?: HistoryWrite;
   resolve: (result: SoftNavigationResult) => void;
 };
 
@@ -47,7 +53,7 @@ type Options = {
   /** Path, query and fragment of the current address. */
   currentHref: () => string;
   setSource: (source: string) => void;
-  pushHistory: (href: string) => void;
+  writeHistory: (href: string, write: HistoryWrite) => void;
   /** After every applied navigation: the open note and the heading it opens at, or null for none. */
   showHeading: (noteShortId: string, heading: string | null) => void;
 };
@@ -56,7 +62,7 @@ export const createNoteNavigationCoordinator = (options: Options) => {
   let committedSource = options.initialSource;
   let pending: PendingNavigation | undefined;
 
-  const navigate = (target: NoteNavigationTarget, push: boolean): Promise<SoftNavigationResult> => {
+  const navigate = (target: NoteNavigationTarget, write?: HistoryWrite): Promise<SoftNavigationResult> => {
     if (target.noteShortId === options.currentNoteShortId()) {
       if (pending) {
         pending.resolve({ kind: "superseded" });
@@ -66,7 +72,7 @@ export const createNoteNavigationCoordinator = (options: Options) => {
       // The open note stays, so the sidebar keeps its list: only another note leaves the filter to its link.
       const current = parseSidebarFilter(new URL(options.currentHref(), "https://notebooks.invalid").searchParams);
       const href = `${withSidebarFilter(target.canonicalHref, current)}${target.hash}`;
-      if (push && options.currentHref() !== href) options.pushHistory(href);
+      if (write && options.currentHref() !== href) options.writeHistory(href, write);
       // Every link to a heading of the open note moves there, also when the address already names it.
       options.showHeading(target.noteShortId, headingFromHash(target.hash));
       return Promise.resolve({ kind: "applied", href });
@@ -74,7 +80,7 @@ export const createNoteNavigationCoordinator = (options: Options) => {
 
     pending?.resolve({ kind: "superseded" });
     return new Promise<SoftNavigationResult>((resolve) => {
-      pending = { source: target.canonicalHref, hash: target.hash, push, resolve };
+      pending = { source: target.canonicalHref, hash: target.hash, write, resolve };
       options.setSource(target.canonicalHref);
     });
   };
@@ -85,7 +91,7 @@ export const createNoteNavigationCoordinator = (options: Options) => {
     pending = undefined;
     committedSource = href;
     applyState();
-    if (request.push) options.pushHistory(`${href}${request.hash}`);
+    if (request.write) options.writeHistory(`${href}${request.hash}`, request.write);
     options.showHeading(options.currentNoteShortId(), headingFromHash(request.hash));
     request.resolve({ kind: "applied", href: `${href}${request.hash}` });
     return true;

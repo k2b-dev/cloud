@@ -1,7 +1,8 @@
 import { groupDisplayName } from "@k2b/cloud/shared";
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
+import { refreshCurrentPath, swapPage } from "@k2b/ssr/nav";
 import { isComposingKey } from "@k2b/stdlib/browser";
-import { mutation } from "@k2b/stdlib/solid";
+import { mutation, query } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import {
   Band,
@@ -14,6 +15,7 @@ import {
   Empty,
   Facts,
   Field,
+  Illustration,
   Input,
   Lookup,
   Menu,
@@ -29,8 +31,9 @@ import {
   useToast,
 } from "@k2b/ui/v2";
 import type { LookupItem } from "@k2b/ui/v2/list-query";
-import { createSignal, For, Show } from "solid-js";
+import { createMemo, createSignal, For, Show } from "solid-js";
 import { apiClient } from "@/api/client";
+import { CLIENTS_PER_PAGE } from "../../contracts";
 import { clientRow } from "../client-row";
 import { proxyAuthMessages } from "../messages";
 
@@ -53,7 +56,9 @@ export type ProxyAuthScreenProps = {
   tab: "clients" | "setup";
   /** The client open beside the list (`client=<id>`); null when none is, or it is gone. */
   open: string | null;
-  figures: { withoutGroups: number; total: number };
+  selected: ClientRow | null;
+  paging: { page: number; total: number };
+  figures: { withoutGroups: number; total: number; firstBlocked: string | null; groupsInUse: number };
   /** The colour of Proxy Auth itself: its figures carry it inside the Administration shell. */
   accent: string;
   /** The search of the list (`search=`), matched on the server; empty for none. */
@@ -71,11 +76,69 @@ const LIST = "/admin/proxy-auth";
 export default function ProxyAuthScreen(props: ProxyAuthScreenProps) {
   const locale = useLocale();
   const t = () => proxyAuthMessages.resolve([locale()]).t;
+  const [denied, setDenied] = createSignal(false);
+  return (
+    <Show
+      when={!denied()}
+      fallback={
+        <AdminWorkspace nav={props.nav} head={<Bar start={<Text>{t().appName}</Text>} />}>
+          <Pane label={t().clients}>
+            <Empty icon="lock" text={t().noAccess} action={{ label: t().backToClients, href: LIST }} />
+          </Pane>
+        </AdminWorkspace>
+      }
+    >
+      <Directory {...props} denied={() => setDenied(true)} />
+    </Show>
+  );
+}
+
+function Directory(props: ProxyAuthScreenProps & { denied: () => void }) {
+  const locale = useLocale();
+  const t = () => proxyAuthMessages.resolve([locale()]).t;
   const toast = useToast();
   const verifyUrl = (clientId: string) => `${props.baseUrl}/proxy-auth/verify/${clientId}`;
-  const opened = () => props.clients.find((client) => client.id === props.open) ?? null;
-  const known = (): LookupItem[] =>
-    props.clients.flatMap((client) => client.groups).map((group) => ({ value: group.id, label: group.label }));
+  const listHref = (page = props.paging.page, client?: string) => {
+    const params = new URLSearchParams();
+    if (props.search) params.set("search", props.search);
+    if (page > 1) params.set("page", String(page));
+    if (client) params.set("client", client);
+    return params.size ? `${LIST}?${params}` : LIST;
+  };
+  type Page = { page: number; clients: ClientRow[] };
+  const source = listHref();
+  const pages = query.createInfinite<string, Page, number>({
+    source: () => source,
+    initial: { source, pages: [{ page: props.paging.page, clients: props.clients }] },
+    loadPage: async (_source, { cursor = props.paging.page, abortSignal }) => {
+      const response = await apiClient.index.$get(
+        { query: { page: String(cursor), search: props.search || undefined } },
+        { init: { signal: abortSignal } },
+      );
+      if ([401, 403].includes(response.status)) props.denied();
+      if (!response.ok) throw new Error(t().listUnavailable);
+      const clients = await response.json();
+      return { page: cursor, clients: clients.map((client) => clientRow(client, locale())) };
+    },
+    getNextCursor: (batch) =>
+      batch.clients.length === CLIENTS_PER_PAGE && batch.page * CLIENTS_PER_PAGE < props.paging.total ? batch.page + 1 : null,
+  });
+
+  // A concurrent edit can move a client across the boundary between two responses.
+  const directory = createMemo(() => {
+    const clients = new Map<string, ClientRow>();
+    const positions = new Map<string, number>();
+    for (const batch of pages.pages()) {
+      for (const client of batch.clients) {
+        clients.set(client.id, client);
+        positions.set(client.id, batch.page);
+      }
+    }
+    return { clients, positions };
+  });
+  const opened = () => (props.open ? (directory().clients.get(props.open) ?? props.selected) : null);
+  const clientsHref = (client: ClientRow) => listHref(directory().positions.get(client.id), client.id);
+  const known = (): LookupItem[] => (opened()?.groups ?? []).map((group) => ({ value: group.id, label: group.label }));
 
   // groups come from the directory, as the access editors search them
   const loadGroups = async (text: string, context: { signal: AbortSignal; limit: number }) => {
@@ -99,15 +162,9 @@ export default function ProxyAuthScreen(props: ProxyAuthScreenProps) {
   const [created, setCreated] = createSignal<string | null>(null);
   // a client just created stands in the list behind its dialog; the next page load brings it from the server
   const [added, setAdded] = createSignal<ClientRow[]>([]);
-  const rows = () =>
-    [...props.clients, ...added()].sort(
-      (a, b) => Number(a.groups.length > 0) - Number(b.groups.length > 0) || a.name.localeCompare(b.name, locale()),
-    );
+  const rows = createMemo(() => [...directory().clients.values(), ...added().filter((client) => !directory().clients.has(client.id))]);
   /** No client yet and no search: the empty state is the one way to the first client, and there is nothing to search. */
   const nothingYet = () => props.figures.total === 0 && added().length === 0 && !props.search;
-  const clientsHref = (client: ClientRow) =>
-    `${LIST}?${new URLSearchParams({ ...(props.search ? { search: props.search } : {}), client: client.id })}`;
-  const listHref = () => (props.search ? `${LIST}?${new URLSearchParams({ search: props.search })}` : LIST);
   const start = (client: ClientRow | "new") => {
     setDraft(
       client === "new"
@@ -152,8 +209,7 @@ export default function ProxyAuthScreen(props: ProxyAuthScreenProps) {
         }
       } else {
         // the next picture shows the change; a toast before the page is replaced would never be seen
-        location.reload();
-        return new Promise<never>(() => {});
+        await refreshCurrentPath();
       }
     },
     onError: (error) => setFailure(error.message),
@@ -174,8 +230,7 @@ export default function ProxyAuthScreen(props: ProxyAuthScreenProps) {
         const response = await apiClient[":id"].$delete({ param: { id: client.id } }, { init: { signal: abortSignal } });
         if (!response.ok) throw new Error(t().notDeleted);
         // back to the list as it was, search included
-        location.assign(listHref());
-        return new Promise<never>(() => {});
+        await swapPage(listHref(), { replace: true });
       },
       // Menu actions have no bound Button. Retry keeps the existing confirmation.
       onError: () => toast(t().notDeleted, { status: "bad", retry: () => void remove(client) }),
@@ -284,9 +339,6 @@ export default function ProxyAuthScreen(props: ProxyAuthScreenProps) {
    */
   const hero = () => {
     const blockedCount = props.figures.withoutGroups;
-    const names = rows()
-      .filter((client) => client.groups.length === 0)
-      .map((client) => client.name);
     return (
       <Cells>
         <Cells.Cell
@@ -296,18 +348,16 @@ export default function ProxyAuthScreen(props: ProxyAuthScreenProps) {
           value={number(blockedCount > 0 ? blockedCount : props.figures.total)}
           meta={
             props.search
-              ? t().shownOf({ shown: rows().length, total: props.figures.total })
+              ? t().shownOf({ shown: props.paging.total, total: props.figures.total })
               : blockedCount > 0
-                ? t().blockedWho({ names: clip(names[0] ?? "", NAME_IN_LINE), more: Math.max(0, names.length - 1) })
-                : t().groupsInUse({ count: groupsInUse() })
+                ? t().blockedWho({ names: clip(props.figures.firstBlocked ?? "", NAME_IN_LINE), more: blockedCount - 1 })
+                : t().groupsInUse({ count: props.figures.groupsInUse })
           }
         />
       </Cells>
     );
   };
 
-  /** The groups that get through any client, counted once. */
-  const groupsInUse = () => new Set(rows().flatMap((client) => client.groups.map((group) => group.id))).size;
   /** The room of a name in a quiet line beside other words. */
   const NAME_IN_LINE = 32;
 
@@ -315,10 +365,24 @@ export default function ProxyAuthScreen(props: ProxyAuthScreenProps) {
   const list = () => (
     <Pane.Split>
       <Pane label={t().appName} scrollKey="proxy-auth-clients">
+        <Canvas label={t().clients}>
+          <h1 class="sr-only">{t().clients}</h1>
+        </Canvas>
         <Show when={!nothingYet()}>{hero()}</Show>
+        <Show when={props.paging.page > 1}>
+          <Bar
+            start={
+              <Button icon="arrow-up" href={listHref(1)}>
+                {t().fromStart}
+              </Button>
+            }
+          />
+        </Show>
         <Table
           label={t().clients}
           rows={rows()}
+          virtual={{ restoreKey: source }}
+          paging={pages}
           rowKey={(client) => client.id}
           sticky
           current={props.open ?? undefined}
@@ -326,9 +390,17 @@ export default function ProxyAuthScreen(props: ProxyAuthScreenProps) {
           // the empty state holds its way on; a search that finds nothing says so and how to see all again
           empty={
             props.search
-              ? { icon: "search-off", text: t().noMatch({ query: props.search }), action: { label: t().resetSearch, href: LIST } }
+              ? {
+                  illustration: <Illustration name="search" />,
+                  text: t().noMatch({ query: props.search }),
+                  inlineAction: { label: t().resetSearch, href: LIST, onNavigate: () => swapPage(LIST, { replace: true }) },
+                }
               : // the one way to the first client: the head and the phone's button hold none while the list is empty
-                { icon: "shield-half", text: t().empty, action: { label: t().newClient, icon: "plus", onClick: () => start("new") } }
+                {
+                  illustration: <Illustration name="welcome" />,
+                  text: t().empty,
+                  inlineAction: { label: t().createFirst, onClick: () => start("new") },
+                }
           }
           // two lines on the phone: the name, then its groups and since when
           phone={(client) => ({
@@ -367,7 +439,11 @@ export default function ProxyAuthScreen(props: ProxyAuthScreenProps) {
           when={opened()}
           fallback={
             <Pane detail label={t().clients} back={{ label: t().backToClients, href: listHref() }}>
-              <Empty icon="file-off" text={t().notFound} action={{ label: t().backToClients, href: listHref() }} />
+              <Empty
+                illustration={<Illustration name="missing" />}
+                text={t().notFound}
+                inlineAction={{ label: t().clientList, href: listHref() }}
+              />
             </Pane>
           }
         >
@@ -459,8 +535,9 @@ export default function ProxyAuthScreen(props: ProxyAuthScreenProps) {
                   if (isComposingKey(event)) return;
                   const input = event.currentTarget as HTMLInputElement;
                   const text = input.value.trim();
-                  if (event.key === "Enter") location.assign(text ? `${LIST}?${new URLSearchParams({ search: text })}` : LIST);
-                  if (event.key === "Escape" && input.value) location.assign(LIST);
+                  if (event.key === "Enter")
+                    void swapPage(text ? `${LIST}?${new URLSearchParams({ search: text })}` : LIST, { replace: true });
+                  if (event.key === "Escape" && input.value) void swapPage(LIST, { replace: true });
                 }}
               />
               {/* `Workspace primary` repeats it as the floating button, so on the phone the head lets it go */}
@@ -517,12 +594,12 @@ export default function ProxyAuthScreen(props: ProxyAuthScreenProps) {
         title={t().clientCreated}
         open={created() !== null}
         onOpenChange={(open) => {
-          if (!open) location.reload();
+          if (!open) void refreshCurrentPath();
         }}
         dismissible={false}
         foot={
           <>
-            <Button onClick={() => location.reload()}>{t().close}</Button>
+            <Button onClick={() => void refreshCurrentPath()}>{t().close}</Button>
             <Button variant="primary" icon="route" href={`${LIST}?tab=setup`}>
               {t().toSetup}
             </Button>

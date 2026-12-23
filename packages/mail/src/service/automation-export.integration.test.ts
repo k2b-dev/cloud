@@ -8,7 +8,7 @@ import { deleteWorkflowScope } from "@k2b/cloud/workflows/store";
 import { Hono } from "hono";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import exportRoutes from "../api/automation-export";
-import type { MailApiContext } from "../api/public-resource-boundary";
+import { type MailApiContext, resolveMailboxParam } from "../api/public-resource-boundary";
 import type { MailAutomationExportPage } from "../automation-export-contracts";
 import { migrate } from "../migrate";
 import { grantMailboxAccess } from "./access";
@@ -95,6 +95,7 @@ suiteFor(
         c.set("credentialKind", "session");
         await next();
       })
+      .use("/mailboxes/:mailboxId/*", resolveMailboxParam)
       .route("/", exportRoutes);
 
   test("exports all 205 managed versions through the owning API without changing source or enabled state", async () => {
@@ -122,6 +123,7 @@ suiteFor(
   });
   test("writers cannot export a mailbox and ordinary people cannot export the installation", async () => {
     expect((await router(writer).request(`/mailboxes/${mailboxShortId}/automation-export`)).status).toBe(403);
+    expect((await router(owner).request("/mailboxes/missing-mailbox/automation-export")).status).toBe(404);
     expect((await exportRoutes.request("/admin/automation-export")).status).toBe(401);
     expect((await exportRoutes.request("/admin/automation-export", { headers: { cookie: `session_token=${ownerSession}` } })).status).toBe(
       403,

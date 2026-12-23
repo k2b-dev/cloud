@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { gunzipSync } from "node:zlib";
+
 /**
  * A small, valid PDF built in memory: `pages` A4 pages, each with "Page N" and `lines` lines of Helvetica text. Every
  * `landscapeEvery`-th page is landscape, so tests can mix page widths. Many lines in small type make a text-heavy
@@ -38,3 +41,9 @@ export const pdfFixture = (pages: number, landscapeEvery = 0, lines = 6): Uint8A
   body += `trailer\n<< /Size ${objects.length} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
   return new TextEncoder().encode(body);
 };
+
+/**
+ * Synthetic, image-only A4 PDFs, compressed for the repository. Each scan has seven black bars on white.
+ * The blank-then-oversized fixture has a truly blank first page followed by a 5200 × 7400 px Flate scan.
+ */
+export const scanFixture = (name: string) => gunzipSync(readFileSync(new URL(`./media/scan-${name}.pdf.gz`, import.meta.url)));

@@ -10,7 +10,7 @@ import { useShellData } from "./shell-data";
 
 type GlobalSearchTriggerProps = {
   variant: "header" | "rail";
-  /** A v2 page: the phone bar's button opens the search of the page's head when it shows one, else the global search. */
+  /** On a v2 page, prefer a visible page field, then the workspace action, then global search. */
   page?: boolean;
   class?: string;
 };
@@ -74,7 +74,11 @@ export default function GlobalSearchTrigger(props: GlobalSearchTriggerProps) {
       ref={button}
       class={props.class}
       onClick={() => {
-        if (props.page && openPageSearch()) return;
+        if (props.page) {
+          if (openPageSearch()) return;
+          const workspace = window.__cloudWorkspaceNavigation;
+          if (workspace?.owner.isConnected && workspace.openSearch?.()) return;
+        }
         open();
       }}
       aria-busy={action.busy() ? "true" : undefined}

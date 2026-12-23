@@ -1,7 +1,16 @@
 import { afterEach, beforeEach, expect, setSystemTime, spyOn, test } from "bun:test";
 import { join } from "node:path";
 import { compileCapabilityManifest } from "@k2b/cloud/capabilities/testing";
-import { defineTool, type Message, memoryStore, nessi, type Provider, type ProviderRequest, type StoreEntry, toolToSpec } from "@k2b/nessi";
+import {
+  defineTool,
+  type Message,
+  memoryStore,
+  nessi,
+  type Provider,
+  type ProviderRequest,
+  RequestBlockedError,
+  toolToSpec,
+} from "@k2b/nessi";
 import { z } from "zod";
 import authoringSkill from "../../../assistant/src/skills/code-authoring/SKILL.md" with { type: "text" };
 import { codeChatSdkView } from "../../../core/src/code/chat-sdk";
@@ -17,13 +26,12 @@ import {
   createCodeAuthoringTurnBudget,
   projectCodeAuthoringContext,
 } from "./code-authoring-turn";
-import { createCloudCompactFn } from "./compaction";
+import { createCloudCompaction } from "./compaction";
 import { createDefaultCloudAiTools } from "./default-tools";
 import { __aiExecutorTest, AiTurnExecutor } from "./executor";
 import { renderPlaceAssistantContext } from "./place-prompt";
 import { retryTransientProviderErrors } from "./provider-retry";
 import { aiConversations } from "./store";
-import * as structuredRuns from "./structured-runs";
 import { composeAiSystemPrompt } from "./system-prompt";
 import { prepareAiTools } from "./tools";
 import { AiTurnInterruption } from "./turn-interruption";
@@ -66,6 +74,26 @@ const provider = (requests: ProviderRequest[], name = "code_test"): Provider => 
     yield { type: "block_end", blockId: id, index: 0, block: { type: "tool_call", id, name, args: { codeId } } };
     yield { type: "usage", usage: { input: 100, output: 10, total: 110 }, finishReason: "stop" };
   },
+});
+
+test("automated turns distinguish a technical stop from a blocked quota hook", async () => {
+  for (const reason of ["input_tokens", "output_tokens", "model_calls", "quota_exhausted"] as const) {
+    const guard = budget({ selected: false, nonPerson: true });
+    const cause = new RequestBlockedError({ reason });
+    const blocked = guard.wrap({
+      ...provider([]),
+      async *stream() {
+        throw cause;
+      },
+    });
+    if (reason === "quota_exhausted") {
+      await expect(consume(blocked)).rejects.toBe(cause);
+      expect(guard.automationStopped()).toBeFalsy();
+    } else {
+      await consume(blocked);
+      expect(guard.automationStopped()).toEqual({ reason });
+    }
+  }
 });
 
 const answerProvider = (
@@ -137,6 +165,7 @@ test("the executor ends a model that keeps changing failing fixtures, after two 
       loop,
       pipeline,
       initialRoundFailed: false,
+      previousMessages: [],
       rejectedToolCallIds: new Set(),
       unavailablePlaceToolNames: new Set(),
       conversationId: "chat",
@@ -452,10 +481,9 @@ test.each([1_000, 1_000_000])(
       messages: [{ role: "user", content: [{ type: "text", text: "x".repeat(70_000 * 4) }] }],
     });
     expect(requests).toHaveLength(1);
-    let history: StoreEntry[] = [
-      { seq: 1, kind: "message", message: { role: "user", content: [{ type: "text", text: "Earlier request ".repeat(70_000) }] } },
-      { seq: 2, kind: "message", message: { role: "assistant", content: [{ type: "text", text: "Earlier answer ".repeat(70_000) }] } },
-    ];
+    const store = memoryStore();
+    await store.append({ role: "user", content: [{ type: "text", text: "Earlier request ".repeat(70_000) }] });
+    await store.append({ role: "assistant", content: [{ type: "text", text: "Earlier answer ".repeat(70_000) }] });
     const guard = budget({ priorCalls: { calls: CODE_AUTHORING_TURN_BUDGET.modelCalls - 2, inputTokens: 100_000 } });
     let summaries = 0;
     let chats = 0;
@@ -473,34 +501,24 @@ test.each([1_000, 1_000_000])(
         summaries++;
         expect(codeAuthoringInputTokens(request)).toBeLessThan(CODE_AUTHORING_TURN_BUDGET.unknownInputTokens);
         yield { type: "block_end", blockId: "summary", index: 0, block: { type: "text", text: "The member is planning a Friday task." } };
+        yield { type: "usage", usage: { input: 10, output: 5, total: 15 }, finishReason: "stop" };
       },
     };
-    const compacted = spyOn(aiConversations, "compactMessages").mockImplementation(async ({ checkpointSeq, summary }) => {
-      history = [{ seq: checkpointSeq, kind: "summary", message: summary }, ...history.filter((entry) => entry.seq > checkpointSeq)];
-    });
-    const recorded = spyOn(structuredRuns, "safelyRecordStructuredRun").mockResolvedValue(undefined);
     const loop = nessi({
       input: "Continue",
       systemPrompt: "Help with the planning task.",
       provider: guard.wrap(base),
       maxTurns: 3,
-      store: {
-        load: async () => history,
-        append: async (message) => {
-          history.push({ seq: history.at(-1)!.seq + 1, kind: "message", message });
-        },
-      },
-      compact: guard.compact(
-        createCloudCompactFn({
-          conversationId: "chat",
-          turnId: "turn",
+      store,
+      context: {
+        compactionThreshold: guard.compactionThreshold(contextWindow),
+        compaction: createCloudCompaction({
           modelId: "fixture",
           providerType: "openai-compatible",
           provider: guard.wrap(summary, "compaction"),
           additionalInstructions: "",
-          signal: new AbortController().signal,
-        }),
-      ),
+        }).resolve,
+      },
     });
     try {
       for await (const _event of loop) {
@@ -509,12 +527,10 @@ test.each([1_000, 1_000_000])(
       expect(chats).toBe(1);
       await consume(guard.wrap(base));
       expect(chats).toBe(1); // Summary + chat exhausted the two remaining attempts.
-      expect(history.find((entry) => entry.kind === "summary")?.message).toMatchObject({
-        content: [{ type: "text", text: "Conversation summary:\nThe member is planning a Friday task." }],
+      expect((await store.load()).find((entry) => entry.kind === "summary")?.message).toMatchObject({
+        content: [{ type: "text", text: "Earlier conversation summary:\nThe member is planning a Friday task." }],
       });
     } finally {
-      compacted.mockRestore();
-      recorded.mockRestore();
       loop.abort();
     }
   },

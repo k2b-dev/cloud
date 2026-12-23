@@ -1312,6 +1312,68 @@ suite("mail sent message projection", () => {
     }
   });
 
+  test("two writers schedule the same revision in the repeated Berlin hour and deliver one message", async () => {
+    const provider = createProvider("imap");
+    try {
+      const mailbox = await connect(provider);
+      const uid = `send-collaborator-${suffix}`;
+      const [user] = await sql<{ id: string }[]>`INSERT INTO auth.users (uid, provider, profile, display_name)
+        VALUES (${uid}, 'local', 'user', 'Send collaborator') RETURNING id`;
+      if (!user || context.actor.kind !== "user") throw new Error("Missing send collaborator");
+      userIds.push(user.id);
+      const collaborator: MailRequestContext = {
+        ...context,
+        actor: { kind: "user", user: { ...context.actor.user, id: user.id, uid, roles: ["user"] } },
+        accessSubject: { type: "user", userId: user.id },
+      };
+      const grant = await grantMailboxAccess({
+        context,
+        mailboxId: mailbox.mailboxId,
+        principal: collaborator.accessSubject,
+        permission: "write",
+      });
+      if (!grant.ok) throw new Error(grant.error.message);
+      const { target, initial } = await sharedRoomDraft(mailbox);
+      const writers = [context, collaborator];
+      const reviews = await Promise.all(
+        writers.map((actor) => reviewedDraftContentHash(actor, mailbox.mailboxId, target.draftId, initial.revision)),
+      );
+      expect(reviews[0]).toBe(reviews[1]);
+      // Berlin has two 02:30s on this date. Both writers chose the second.
+      const attempts = await Promise.all(
+        writers.map((actor, i) =>
+          createActorCommand({
+            context: actor,
+            mailboxId: mailbox.mailboxId,
+            enqueue: false,
+            input: {
+              kind: "send",
+              draftId: target.draftId,
+              senderIdentityId: mailbox.identityId,
+              expectedDraftRevision: initial.revision,
+              expectedContentHash: reviews[i]!,
+              scheduledAt: "2100-10-31T02:30:00+01:00",
+              undoSeconds: 0,
+              idempotencyKey: `race-${i}-${suffix}`,
+            },
+          }),
+        ),
+      );
+      expect(attempts.filter((result) => result.ok)).toHaveLength(1);
+      const outbox = await sql<
+        { id: string; scheduled_at: Date }[]
+      >`SELECT id,scheduled_at FROM mail.outbox_submissions WHERE draft_id=${target.draftId}::uuid`;
+      expect(outbox).toHaveLength(1);
+      expect(outbox[0]!.scheduled_at.toISOString()).toBe("2100-10-31T01:30:00.000Z");
+      expect(provider.submissions()).toBe(0);
+      await sql`UPDATE mail.outbox_submissions SET scheduled_at=now()-interval '1 second',undo_until=NULL WHERE id=${outbox[0]!.id}::uuid`;
+      expect(await whenProviderFree(() => executeOutboxSubmission(outbox[0]!.id))).toBe("sent");
+      expect(provider.submissions()).toBe(1);
+    } finally {
+      provider.restore();
+    }
+  });
+
   test("shared-room scheduled send verifies its immutable snapshot at dispatch days later", async () => {
     const provider = createProvider("imap");
     try {
@@ -2069,6 +2131,14 @@ suite("mail sent message projection", () => {
           const readCredential = await serviceAccountCredentials.authenticateApiToken(keys.read.authorization.replace("Bearer ", ""));
           if (!readCredential) throw new Error("Missing issued Read credential");
           const provider = createProvider("imap");
+          // beforeAll already started both workers. A second start loses their handles and
+          // leaves exports running in later tests, including the import SQL meter (#6460).
+          let projectionPaused = false;
+          const resumeProjection = async () => {
+            if (!projectionPaused) return;
+            projectionPaused = false;
+            await startDraftProjectionRuntime();
+          };
           try {
             const mailbox = await connect(provider, false, "lock");
             const grant = await grantMailboxAccess({
@@ -2094,7 +2164,7 @@ suite("mail sent message projection", () => {
               ["oauth", writeHeaders, []],
               ["queued-read", keys.write, ["write"]],
             ] as const) {
-              await startDraftProjectionRuntime();
+              await resumeProjection();
               const draft = await newDraft(mailbox, `Credential send ${tier}`);
               const [publicDraft] = await sql<{ short_id: string }[]>`SELECT short_id FROM mail.drafts WHERE id = ${draft.id}::uuid`;
               if (!publicDraft) throw new Error("Missing public draft");
@@ -2105,6 +2175,7 @@ suite("mail sent message projection", () => {
             (SELECT count(*)::int FROM events.outbox WHERE app_id = 'mail') AS events,
             (SELECT count(*)::int FROM audit.events WHERE outcome = 'allowed' AND action LIKE 'mail.%') AS audits`;
               const expectedContentHash = await reviewedDraftContentHash(context, mailbox.mailboxId, draft.id, draft.revision);
+              projectionPaused = true;
               await stopDraftProjectionRuntime();
               const before = await state();
               const submissions = provider.submissions();
@@ -2177,7 +2248,7 @@ suite("mail sent message projection", () => {
           } finally {
             provider.restore();
             await sql`DELETE FROM auth.service_accounts WHERE id = ${keys.accountId}::uuid`;
-            await startDraftProjectionRuntime();
+            await resumeProjection();
           }
         },
         { admin: false },

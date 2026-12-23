@@ -135,6 +135,38 @@ const manyWarnings: ComposeFormattingWarning[] = Array.from({ length: 20 }, (_, 
 }));
 
 describe("Mail composer recovery", () => {
+  for (const move of [false, true])
+    test(`binding a shared draft respects the selected input, moved=${move}`, async () => {
+      const page = await (await browser.newContext(desktop)).newPage();
+      try {
+        await page.clock.install({ time: new Date("2026-10-11T10:00:00.000Z") });
+        await page.goto(server.url.href);
+        await page.evaluate(() =>
+          window.mountComposer({ locale: "en", intent: "new", signatureTemplateId: null, seed: true, sharedSeed: true }),
+        );
+        const editor = page.getByRole("textbox", { name: "Message body", exact: true });
+        await editor.fill("First autosave text");
+        await page.evaluate(() => window.setComposerCaret(6));
+        const before = await editor.elementHandle();
+        const subject = page.getByRole("textbox", { name: "Subject", exact: true });
+        if (move) await subject.focus();
+        await page.clock.fastForward(800);
+        await page.waitForFunction((old) => !old.isConnected, before);
+        await editor.waitFor();
+        if (move) expect(await subject.evaluate((el) => document.activeElement === el)).toBe(true);
+        else {
+          expect(await page.evaluate(() => window.composerEditorState())).toEqual({
+            source: "First autosave text",
+            focused: true,
+            caret: 6,
+          });
+          await page.keyboard.type("shared ");
+          expect(await page.evaluate(() => window.composerEditorState().source)).toBe("First shared autosave text");
+        }
+      } finally {
+        await page.context().close();
+      }
+    }, 30000);
   for (const [label, context] of [
     ["desktop", desktop],
     ["phone", phone],

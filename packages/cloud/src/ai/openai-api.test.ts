@@ -699,7 +699,7 @@ describe("models-only OpenAI-compatible API", () => {
   for (const stream of [false, true]) {
     test(`quota errors return German HTTP 429 before output (stream=${stream})`, async () => {
       const tracked = accounting(() => {
-        throw new AiQuotaError("quota_usage_unknown", "English private detail");
+        throw new AiQuotaError("quota_exhausted", "English private detail");
       });
       const f = fixture({ wrap: tracked.wrap });
       const response = await f.call({ stream }, { "Accept-Language": "de" });
@@ -707,7 +707,7 @@ describe("models-only OpenAI-compatible API", () => {
       expect((await response.json()).error).toMatchObject({
         code: "insufficient_quota",
         type: "insufficient_quota",
-        message: expect.stringContaining("Dein Nutzungslimit im Assistenten"),
+        message: expect.stringContaining("Das Nutzungslimit im Assistenten"),
       });
       expect(f.requests).toHaveLength(0);
       expect(tracked.bookings).toHaveLength(0);
@@ -846,7 +846,7 @@ describe("models-only OpenAI-compatible API", () => {
     expect(f.acquisitions()).toBe(1);
     expect(f.releases()).toBe(1);
   });
-  test("cancels a non-streaming provider call and books an estimate when the client aborts", async () => {
+  test("cancels before any output without claiming measured usage", async () => {
     let start = () => {};
     const started = new Promise<void>((resolve) => {
       start = resolve;
@@ -870,7 +870,7 @@ describe("models-only OpenAI-compatible API", () => {
     expect(f.requests[0]?.signal?.aborted).toBe(true);
     expect(tracked.bookings).toEqual([
       {
-        usage: { input: expect.any(Number), output: 0, estimated: true },
+        usage: undefined,
         status: "aborted",
         details: expect.objectContaining({ error: null, cancelled: true }),
       },
@@ -911,7 +911,7 @@ describe("models-only OpenAI-compatible API", () => {
     expect(cancelled).toBe(true);
     expect(tracked.bookings).toEqual([
       {
-        usage: { input: expect.any(Number), output: 2, estimated: true },
+        usage: { input: expect.any(Number), output: 2, total: expect.any(Number), estimated: true },
         status: "aborted",
         details: expect.objectContaining({ error: null, cancelled: true }),
       },

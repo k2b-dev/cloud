@@ -53,6 +53,7 @@ test("Markdown saves the revision of loaded bytes and preserves a draft after co
       createComponent(MarkdownDocument, {
         launch,
         onBack: () => {},
+        leaves: () => true,
         onGuard: (value) => {
           guard = value;
         },

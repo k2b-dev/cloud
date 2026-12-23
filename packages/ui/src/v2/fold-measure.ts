@@ -106,7 +106,14 @@ export function measureBar(row: HTMLElement, parts: FoldParts, bar: boolean, mor
     return { folded: [], host: undefined, fitted: !inRow };
   // a record's head in one line (`RecordHead condense`) keeps only what never folds: every other deed goes into the "…"
   const all = row.hasAttribute("data-k2-fold-all");
-  const room = all ? 0 : row.clientWidth - (Number.parseFloat(style.paddingLeft) || 0) - (Number.parseFloat(style.paddingRight) || 0);
+  // Match the fractional widths of the parts. clientWidth rounds the available space to whole pixels.
+  const room = all
+    ? 0
+    : row.getBoundingClientRect().width -
+      (Number.parseFloat(style.borderLeftWidth) || 0) -
+      (Number.parseFloat(style.borderRightWidth) || 0) -
+      (Number.parseFloat(style.paddingLeft) || 0) -
+      (Number.parseFloat(style.paddingRight) || 0);
   const gap = Number.parseFloat(style.columnGap) || 0;
   const endStyle = end ? getComputedStyle(end) : undefined;
   const endGap = Number.parseFloat(endStyle?.columnGap ?? "") || 0;
@@ -206,7 +213,12 @@ export function measureBar(row: HTMLElement, parts: FoldParts, bar: boolean, mor
   }
   // A name of more lines is over only where its whole words do not fit them in the room the rest leaves it: tried at that
   // width (measured, one line at its whole width, before), so a deed folds only for a name that would be cut.
-  const name = parts.name ? row.querySelector<HTMLElement>(parts.name) : null;
+  // A detail bar's title also has two lines. Try that second line before sending a button to the menu.
+  const name = parts.name
+    ? row.querySelector<HTMLElement>(parts.name)
+    : bar && used > room
+      ? start?.querySelector<HTMLElement>(":scope > .k2-text")
+      : null;
   const lines = name ? Number.parseFloat(getComputedStyle(name).getPropertyValue("--k2-name-lines")) || 1 : 1;
   const line = name?.getBoundingClientRect();
   // one try for each room a fold leaves, and none for a part that does not fold; v2.css stops the words after one line

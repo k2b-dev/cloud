@@ -26,7 +26,7 @@ const items = [{ id: "sharing", label: "Sharing" }];
 
 Items have an `id` and a text `label`. Empty items render nothing.
 The visible title and navigation name default to “On this page” or
-“Auf dieser Seite” from the inherited locale. Pass `title` to replace it.
+“On this page” from the inherited locale. Pass `title` to replace it.
 
 Without `scrollRoot`, the window decides the active section. Pass an element
 or accessor for a content scroller. The last heading above a line one quarter

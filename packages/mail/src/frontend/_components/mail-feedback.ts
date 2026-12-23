@@ -1,5 +1,27 @@
+import { reloadOnce } from "@k2b/cloud/browser/reload";
 import { type ToastHandle, toast } from "@k2b/ui";
 import { onCleanup } from "solid-js";
+import { mailWorkspaceMessages } from "../mail-workspace-messages";
+
+// Cloud's reloadOnce defers for native dialogs. A v2 dialog uses role=dialog and can hold unsaved changes too.
+// Both the workspace and the mailing lists hear the disconnect, so offer just one reload after the last dialog closes.
+let waitingForClose = false;
+export function reloadAfterMailDisconnect(mailboxId: string, locale: string) {
+  const hasDialog = () => document.querySelector('[data-k2-part="Dialog"]') !== null;
+  if (!hasDialog()) return reloadOnce(`mail:live:${mailboxId}`);
+  if (!waitingForClose) {
+    waitingForClose = true;
+    const observer = new MutationObserver(() => {
+      if (hasDialog()) return;
+      observer.disconnect();
+      waitingForClose = false;
+      const { t } = mailWorkspaceMessages.resolve([locale]);
+      toast(t.liveInterrupted, { title: t.livePaused, duration: 0, action: { label: t.reload, onClick: () => window.location.reload() } });
+    });
+    observer.observe(document.body, { subtree: true, childList: true });
+  }
+  return false;
+}
 
 export type RetryToastOptions = { title?: string; retryLabel: string; retry: () => unknown };
 

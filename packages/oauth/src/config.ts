@@ -38,6 +38,7 @@ export const app = defineApp({
   },
   appearance: { accent: "#4338ca", background: { from: "#4f46e5", to: "#8b5cf6", angle: 135 } },
   basePath: "/oauth",
+  pageSwap: ["/admin/oauth"],
   baseUrl: "http://app-oauth:3000",
   adminHref: "/admin/oauth",
   openapi: "/api/oauth/openapi.json",

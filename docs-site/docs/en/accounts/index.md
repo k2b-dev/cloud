@@ -22,13 +22,40 @@ the logs instead of queueing them without limit; the confirmation stays the same
 
 Configure installation-wide policy in **Administration → Sign-in & security**.
 Create and manage individual users, groups and requests in **Accounts**.
-People manage their own devices in **My account → Security**.
+People manage their own devices in **My account → Sign-in and devices**.
 
 Use the avatar menu to open **Profile settings** or **Sign out**. Signing out
 ends the current browser session.
 
 Choose **Deutsch** or **English** beside the legal links on sign-in and
 recovery pages. The choice also applies after sign-in and is saved in this browser.
+
+## My account
+
+Open **Profile settings** from your avatar menu. Use the search button in the
+sidebar to find a setting by name or by topic.
+
+- **Profile** (`/me`) shows your details, groups, and the first two requests
+  awaiting review. Change your picture here. If your account uses FreeIPA,
+  edits to your name and contact details go to FreeIPA while the connection
+  is enabled. You can still change your picture when it is disabled.
+- **Sign-in and devices** (`/me/security`) lists sign-in methods, paired
+  devices and recent sign-ins. FreeIPA users can also manage their password
+  and SSH keys here when available.
+- **Notifications** (`/me/notifications`) lets you search by topic, filter
+  by app, choose channels and set quiet hours in your time zone.
+- **Activity** (`/me/activity`) opens on pending approvals. Choose **History**
+  to review sign-ins and account changes or notification deliveries.
+  Search covers the current page. Select a row to see details.
+- **API keys** (`/me/security?view=keys`) lets you create and revoke personal
+  keys. The creation dialog defaults to 15 minutes. You can choose a
+  different lifetime before creating the key. Copy the key when it appears.
+  Cloud shows it only once.
+
+Under **Profile → Screen**, choose the browser's appearance and when to hide
+your screen. Hiding the screen keeps you signed in. On a shared computer, turn
+on **Shared computer** to sign out automatically after the displayed period
+of inactivity.
 
 ## Before your first use
 
@@ -105,7 +132,7 @@ account's page with **Pair sign-in app** when administrator-assisted pairing is
 allowed. The person cannot request email sign-in links and receives no welcome
 email, expiry reminder, email notification or device-pairing email. Pairings
 remain in the audit log. The person revokes a paired device under
-**My account → Security**, and an administrator can revoke it under
+**My account → Sign-in and devices**, and an administrator can revoke it under
 **Sign-in devices** on the account's page. If they lose their only device,
 revoke it there and create a login token so they can sign in and pair a new one.
 

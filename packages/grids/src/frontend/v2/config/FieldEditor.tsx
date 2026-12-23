@@ -1,3 +1,4 @@
+import type { LinkNavigateEvent } from "@k2b/ssr/nav";
 import { Button, Check, Chip, ColorInput, Input, Menu, type MenuEntry, Popover, Select, TagsInput, useLocale } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, on, Show } from "solid-js";
 import { BASE_COLOR_HEX, BASE_COLORS, optionColor } from "../bases/identity";
@@ -20,7 +21,7 @@ export type FieldEditorProps = {
   onDelete: () => void;
   /** The address of the list without the open field; the close × and, on the phone, the way back. */
   closeHref: string;
-  onClose: (event: MouseEvent) => void;
+  onClose: (navigation: LinkNavigateEvent) => void;
 };
 
 const ROUNDINGS: Rounding[] = ["half-up", "half-even", "toward-zero"];
@@ -507,7 +508,13 @@ export default function FieldEditor(props: FieldEditorProps) {
               { label: t().deleteField, icon: "trash", danger: true, onClick: () => props.onDelete() },
             ]}
           />
-          <Button variant="ghost" icon="x" label={t().close} href={props.closeHref} onClick={(event) => props.onClose(event)} />
+          <Button
+            variant="ghost"
+            icon="x"
+            label={t().close}
+            href={props.closeHref}
+            onNavigate={(navigation) => props.onClose(navigation)}
+          />
         </>
       }
       rows={rows()}

@@ -11,7 +11,6 @@ import { mailboxAccessLevels, mailboxAccessScope } from "../mailbox-access-level
 export const MAILBOX_VIEW_ACTIONS: readonly string[] = [
   "mail.conversation.reminder.set",
   "mail.conversation.reminder.cancel",
-  "mail.conversation.comment.create",
   "mail.conversation.comment.update",
   "mail.conversation.comment.delete",
 ];
@@ -22,7 +21,7 @@ export const MAILBOX_EDIT_QUERIES: readonly string[] = ["mail.draft.send.review"
 /**
  * The mailbox-wide level "Give access" proposes for the Code account after `operation` was refused at a mailbox: View
  * for a Query and Edit for an Action, by the kind Mail declared (`CodeProjectAccessRequest.kind`), apart from the
- * exceptions above. Edit when Core could not name the operation. An Action that Code may never run unattended is
+ * exceptions above. Creating a note can write the summary, so that operation proposes Edit. Edit when Core could not name the operation. An Action that Code may never run unattended is
  * refused by policy before access is checked. `mail-code-access.test.ts` checks that every exception names an
  * operation the manifest declares at a mailbox with that kind; which level a service checks, it cannot see.
  */

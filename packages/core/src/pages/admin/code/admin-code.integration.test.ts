@@ -4,15 +4,19 @@ import * as provider from "@k2b/cloud/capabilities/server";
 import { compileCapabilityManifest } from "@k2b/cloud/capabilities/testing";
 import type { User } from "@k2b/cloud/contracts";
 import { createAppEventTestHarness } from "@k2b/cloud/events/testing";
+import { auth } from "@k2b/cloud/server";
 import { registerSettings, toLegacySettingDefs } from "@k2b/cloud/services/settings/defaults";
 import { readCodeAdminCounts } from "@k2b/cloud/ssr/code-admin-counts";
 import { z } from "zod";
 import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
 import { databaseSuite, useMigratedDatabase } from "../../../../../../scripts/fixtures/test-infra";
 import { CORE_SETTINGS } from "../../../_settings";
+import { createCodeAdminRoutes } from "../../../api/code-admin";
 import { aiCapabilities } from "../../../capabilities";
 import type { CodeContext } from "../../../code/access";
 import * as access from "../../../code/access";
+import { encodeCodeAdminCursor } from "../../../code/admin";
+import { AdminApprovalSchema, AdminCodeSchema, AdminDecidedSchema, UnusedDatabaseSchema } from "../../../code/admin-list-contracts";
 import * as authoringChecks from "../../../code/authoring-check";
 import type { CodeSourceFiles } from "../../../code/contracts";
 import { databaseDeletionDate } from "../../../code/database-deadline";
@@ -273,12 +277,14 @@ databaseSuite()("Administration › Code: statements per first view and the inde
     const views: Partial<Record<"policy" | "history", CodeAreaData["history"]>> = {};
     try {
       const sections: [string, Record<string, string>][] = [
-        ["approvals", {}],
+        ["approvals", { sec: "approvals" }],
         ["approval open", { sec: "approvals", id: versions.c_pins01v2!.version.id }],
         ["decided", { sec: "approvals", tab: "decided" }],
         ["decided open", { sec: "approvals", id: versions.c_pins03!.version.id }],
         ["automations", { sec: "code" }],
         ["automation open", { sec: "code", id: "c_pins01" }],
+        ["review from list", { sec: "approvals", id: versions.c_pins01v2!.version.id, list: "code" }],
+        ["runs from approvals", { sec: "code", id: "c_pins01", tab: "runs", list: "approvals" }],
         ["policy", { sec: "policy" }],
         ["groups", { sec: "groups", id: groups.einkauf }],
         ["effective", { sec: "effective", id: people.mia }],
@@ -319,6 +325,8 @@ databaseSuite()("Administration › Code: statements per first view and the inde
       "decided open": 13,
       automations: 3,
       "automation open": 16,
+      "review from list": 26,
+      "runs from approvals": 17,
       // the policy also names its three newest changes beside it, in one statement (`readCodeAdminRecentPolicyChanges`)
       policy: 9,
       groups: 8,
@@ -376,6 +384,54 @@ databaseSuite()("Administration › Code: statements per first view and the inde
     ]);
   }, 120_000);
 
+  test("continuations preserve filters and policy checks without reloading summary or detail", async () => {
+    const role = spyOn(auth, "requireRole").mockReturnValue(async (_c, next) => next());
+    const authority = spyOn(auth, "getAuthority").mockReturnValue(reviewer.authority);
+    const meter = await meterSql();
+    try {
+      const routes = createCodeAdminRoutes();
+      expect(role).toHaveBeenCalledWith("admin");
+      const call = (input: unknown) =>
+        routes.request("/list", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(input) });
+      const cursor = encodeCodeAdminCursor({ title: "", id: "c_pins01" });
+      const reviewCursor = "9999-12-31T23:59:59.999999Z|e0000000-0000-4000-8000-000000000001";
+      for (const [input, schema, expected] of [
+        [{ list: "code", cursor }, AdminCodeSchema, 2],
+        [{ list: "approvals", cursor: reviewCursor }, AdminApprovalSchema, 3],
+        [{ list: "decided", cursor: reviewCursor }, AdminDecidedSchema, 1],
+        [{ list: "databases", cursor: "c_0000" }, UnusedDatabaseSchema, 9],
+      ] as const) {
+        const statements = await meter.during(async () => {
+          const response = await call(input);
+          expect(response.status).toBe(200);
+          expect(response.headers.get("cache-control")?.split(", ")).toContain("no-store");
+          const page = z
+            .object({ data: z.object({ items: z.array(schema), nextCursor: z.string().nullable() }) })
+            .parse(await response.json());
+          expect(page.data.items.length).toBeGreaterThan(0);
+        });
+        expect({ list: input.list, count: statements.length }).toEqual({ list: input.list, count: expected });
+        authority.mockReturnValue(context(people.lea, false).authority);
+        expect((await call(input)).status).toBe(403);
+        authority.mockReturnValue(reviewer.authority);
+      }
+      const filtered = await call({ list: "code", cursor, q: "Lager zählen" });
+      expect((await filtered.json()).data.items.map((row: { id: string }) => row.id)).toEqual(["c_place1"]);
+      for (const input of [
+        { list: "code", cursor: "invalid" },
+        { list: "approvals", cursor: reviewCursor.replace("-12-", "-13-") },
+        { list: "decided", cursor: reviewCursor, app: "mail" },
+        { list: "databases", cursor: "x" },
+      ]) {
+        expect((await call(input)).status).toBe(400);
+      }
+    } finally {
+      await meter.close();
+      authority.mockRestore();
+      role.mockRestore();
+    }
+  });
+
   test("a manually paused Code stays paused in the list while its newer version waits for approval", async () => {
     await sql`UPDATE code.codes SET state='paused',pause_reason='manual' WHERE id='c_pins01'`;
     try {
@@ -391,7 +447,7 @@ databaseSuite()("Administration › Code: statements per first view and the inde
     const meter = await meterSql();
     try {
       const before = {
-        approvals: (await measure(meter, {})).statements,
+        approvals: (await measure(meter, { sec: "approvals" })).statements,
         decided: (await measure(meter, { sec: "approvals", tab: "decided" })).statements,
         history: (await measure(meter, { sec: "history" })).statements,
         policy: (await measure(meter, { sec: "policy" })).statements,
@@ -418,7 +474,7 @@ databaseSuite()("Administration › Code: statements per first view and the inde
         VALUES('c_pins07','code_c_pins07','http://rsql.test',104857600,TRUE,1024)`;
       await sql`UPDATE code.databases SET unused_since=now()-interval '3 days' WHERE code_id='c_pins07'`;
       const after = {
-        approvals: await measure(meter, {}),
+        approvals: await measure(meter, { sec: "approvals" }),
         decided: await measure(meter, { sec: "approvals", tab: "decided" }),
         history: await measure(meter, { sec: "history" }),
         policy: await measure(meter, { sec: "policy" }),
@@ -528,11 +584,16 @@ databaseSuite()("Administration › Code: statements per first view and the inde
         explain(sql`EXPLAIN (ANALYZE, FORMAT JSON) SELECT * FROM (SELECT b.*,CASE WHEN b.state IN ('deleting','paused') THEN b.state WHEN b.waiting THEN 'waiting' ELSE b.state END AS status
         FROM (SELECT c.id,c.title,c.state,c.owner_kind,c.owner_user_id,c.owner_type,c.owner_id,c.owner_app_id,
           COALESCE(NULLIF(u.display_name,''),u.uid) AS owner_name,
-          EXISTS(SELECT 1 FROM code.version_submissions s JOIN approvals.requests r ON r.id=s.approval_id
-            WHERE s.code_id=c.id AND r.status='pending' AND r.expires_at>now()) AS waiting,
-          last.created_at AS last_run_at,last.state AS last_run_state,active.number AS active_number
+          COALESCE(NULLIF(author.display_name,''),author.uid) AS author_name,
+          pending.id IS NOT NULL AS waiting,pending.id AS pending_id,pending.number AS pending_number,
+          EXISTS(SELECT 1 FROM code.page_reports report WHERE report.code_id=c.id AND report.state='open') AS reported,
+          last.created_at AS last_run_at,last.state AS last_run_state,last.trigger AS last_trigger,active.number AS active_number
         FROM code.codes c LEFT JOIN auth.users u ON u.id=c.owner_user_id
-          LEFT JOIN LATERAL (SELECT created_at,state FROM code.runs r WHERE r.code_id=c.id ORDER BY created_at DESC,id DESC LIMIT 1) last ON true
+          LEFT JOIN auth.users author ON author.id=c.created_by
+          LEFT JOIN LATERAL (SELECT v.id,v.number FROM code.version_submissions s JOIN approvals.requests r ON r.id=s.approval_id
+            JOIN code.versions v ON v.id=s.version_id
+            WHERE v.code_id=c.id AND s.code_id=v.code_id AND r.status='pending' AND r.expires_at>now() ORDER BY r.created_at DESC,r.id DESC LIMIT 1) pending ON true
+          LEFT JOIN LATERAL (SELECT created_at,state,trigger FROM code.runs r WHERE r.code_id=c.id ORDER BY created_at DESC,id DESC LIMIT 1) last ON true
           LEFT JOIN code.versions active ON active.id=c.active_version_id) b) x
         ORDER BY lower(x.title),x.id LIMIT 21`),
       "automation runs": explain(sql`EXPLAIN (ANALYZE, FORMAT JSON) SELECT id,state FROM code.runs WHERE code_id='c_bulk00007'

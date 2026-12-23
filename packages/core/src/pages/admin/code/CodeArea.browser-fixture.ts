@@ -16,6 +16,7 @@ import {
   FIXTURE_PEOPLE,
   fixtureApprovalDetail,
   fixtureCodeDetail,
+  fixtureCodes,
   fixtureData,
 } from "./CodeArea.fixture-data";
 import type { CodeScreenProps } from "./screen";
@@ -124,6 +125,9 @@ export async function codeAreaBrowserFixture(options: { port?: number } = {}) {
     c.set("page", { title: t.area, theme });
     const query = parseCodeAreaQuery(c.req.query());
     const data = state === "noperm" ? null : codeFixtureData(state, c.req.query(), locale);
+    if (data?.approval && typeof data.approval === "object" && c.req.query("update")) {
+      data.approval.canUpdate = true;
+    }
     // A decision persists until reset, so the reloaded page shows its result and the sidebar count drops.
     const decision = query.id ? decisions.get(query.id) : undefined;
     if (data && decision !== undefined) data.approval = fixtureApprovalDetail(decision === "changes_requested" ? "changes" : decision);
@@ -153,12 +157,14 @@ export async function codeAreaBrowserFixture(options: { port?: number } = {}) {
                 key: "core.code.wall_clock_ms",
                 label: locale === "de" ? "Laufzeit je Lauf" : "Wall-clock time per run",
                 who: "Lea Muster",
+                at: "2026-11-01T08:40:00.000Z",
                 when: "01.11.2026, 09:40",
               },
               {
                 key: "core.code.ai_daily_budget_usd",
                 label: locale === "de" ? "KI-Tagesbudget" : "Daily AI budget",
                 who: "Ben Schulz",
+                at: "2026-10-28T15:05:00.000Z",
                 when: "28.10.2026, 16:05",
               },
             ]
@@ -188,6 +194,19 @@ export async function codeAreaBrowserFixture(options: { port?: number } = {}) {
     const path = url.pathname.replace("/api/code/admin/", "");
     const body: unknown = await request.json().catch(() => null);
     requests.push({ path, body });
+    if (path === "list" && state === "huge") {
+      if (query.has("retry") && requests.length === 1) return Response.json({ message: "Unavailable" }, { status: 503 });
+      const base = fixtureCodes()[0]!;
+      const items = Array.from({ length: 21 }, (_, index) => ({
+        ...base,
+        id: `c_h${String(19 + index).padStart(5, "0")}`,
+        title: `Zweite Seite ${19 + index}`,
+        pending: null,
+      }));
+      return Response.json({ data: { items, total: 25000, owners: 640, nextCursor: null } });
+    }
+    if (path === "list" || url.pathname === "/api/code/cleanup") return Response.json({ data: { items: [], nextCursor: null } });
+
     if (state === "saving" && path !== "policy/preview") return new Promise(() => {});
     if (path === "decide" && state === "lost") return Response.json({ message: "Gateway timeout" }, { status: 504 });
     if (path === "/api/code/authoring/database/delete") {
@@ -207,7 +226,7 @@ export async function codeAreaBrowserFixture(options: { port?: number } = {}) {
         return Response.json({ code: "code_policy_never", message: "Forbidden by policy" }, { status: 409 });
       return Response.json({ data: { state: paused ? "paused" : "active" } });
     }
-    if (path === "decide") {
+    if (path === "decide" || path === "approve-and-update") {
       const refusal = query.get("decisionRefusal");
       if (refusal && ["SELF_APPROVAL", "REAUTHENTICATE", "REJECT_ONLY", "NOT_FOUND", "BUSY", "UNAVAILABLE"].includes(refusal))
         return Response.json(
@@ -230,29 +249,28 @@ export async function codeAreaBrowserFixture(options: { port?: number } = {}) {
           : "approved";
       decisions.set(fixtureApprovalDetail().version.id, outcome);
       const detail = fixtureApprovalDetail();
-      return Response.json({
-        data: {
-          version: {
-            ...fixtureCodeDetail().versions[0]!.version,
-            id: detail.version.id,
-            codeId: detail.code.id,
-            number: detail.version.number,
-          },
-          binding: detail.binding,
-          status: outcome,
-          approvalId: detail.approvalId,
-          origin: { kind: "cli" },
-          decision: {
-            approved: outcome === "approved",
-            outcome,
-            comment: body && typeof body === "object" && "comment" in body ? body.comment : null,
-            decidedBy: user.id,
-            decidedAt: "2026-11-01T12:20:00.000Z",
-            soleAdmin: false,
-            label: "",
-          },
+      const submission = {
+        version: {
+          ...fixtureCodeDetail().versions[0]!.version,
+          id: detail.version.id,
+          codeId: detail.code.id,
+          number: detail.version.number,
         },
-      });
+        binding: detail.binding,
+        status: outcome,
+        approvalId: detail.approvalId,
+        origin: { kind: "cli" },
+        decision: {
+          approved: outcome === "approved",
+          outcome,
+          comment: body && typeof body === "object" && "comment" in body ? body.comment : null,
+          decidedBy: user.id,
+          decidedAt: "2026-11-01T12:20:00.000Z",
+          soleAdmin: false,
+          label: "",
+        },
+      };
+      return Response.json({ data: path === "approve-and-update" ? { submission, started: query.get("update") !== "fail" } : submission });
     }
     if (path === "comments/create") {
       if (state === "commentfail") return Response.json({ code: "UNAVAILABLE", message: "Busy" }, { status: 503 });
@@ -345,7 +363,12 @@ export async function codeAreaBrowserFixture(options: { port?: number } = {}) {
         const path = resolve(root, `.${url.pathname}`);
         return path.startsWith(`${publicDir}/`) ? new Response(Bun.file(path)) : new Response(null, { status: 404 });
       }
-      if (url.pathname.startsWith("/api/code/admin/") || url.pathname === "/api/code/authoring/database/delete") return api(request, url);
+      if (
+        url.pathname === "/api/code/cleanup" ||
+        url.pathname.startsWith("/api/code/admin/") ||
+        url.pathname === "/api/code/authoring/database/delete"
+      )
+        return api(request, url);
       if (url.pathname.startsWith("/api/")) return Response.json({ message: "Synthetic fixture: service unavailable" }, { status: 503 });
       return pages.fetch(request);
     },

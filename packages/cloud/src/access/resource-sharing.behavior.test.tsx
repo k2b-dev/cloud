@@ -42,7 +42,7 @@ const waitFor = async (condition: () => boolean) => {
   throw new Error("The targeted service-account flow did not finish");
 };
 
-// Read the target expression from each real dialog entry. A missing target or an app-local lookup cannot silently
+// Read the target expression from each real share entry. A missing target or an app-local lookup cannot silently
 // turn this into a test of a hand-written copy of the app's configuration. The interaction uses the real shared UI.
 const entries = [
   ["Third-party app without Code declarations", "", "inventory.item", {}],
@@ -54,37 +54,38 @@ const entries = [
   ["Notebooks admin", "notebooks/src/frontend/_components/admin-notebook-actions.ts", "notebooks.notebook", { notebookId: "Targ01" }],
   ["Grids", "grids/src/frontend/v2/bases/base-access.ts", "grids.base", {}],
   ["Contacts", "contacts/src/frontend/_components/BookSettingsForm.tsx", "contacts.book", {}],
-  ["Contacts admin", "contacts/src/frontend/_components/AdminBookActions.island.tsx", "contacts.book", { bookId: "Targ01" }],
+  ["Contacts admin", "contacts/src/frontend/_components/AdminBooks.island.tsx", "contacts.book", { id: "Targ01" }],
   ["Pulse", "pulse/src/frontend/screens/SettingsScreen.tsx", "pulse.base", { base: { id: "Targ01" } }],
   ["Venue", "venue/src/frontend/screens/VenueSettingsScreen.tsx", "venue.venue", {}],
-  ["Files", "filesv2/src/frontend/Templates.tsx", "filesv2.template", {}],
+  ["Files", "filesv2/src/frontend/admin-v2/Templates.tsx", "filesv2.template", {}],
   ["AI skill", "core/src/pages/admin/ai/content-access.tsx", "core.ai.skill", { skill: { shortId: "Targ01" } }],
   ["AI project", "core/src/pages/admin/ai/content-access.tsx", "core.ai.project", { project: { shortId: "Targ01" } }],
   ["Assistant skill", "assistant/src/frontend/v2/assistant-skill-editor.port.tsx", "core.ai.skill", {}],
   ["Assistant project", "assistant/src/frontend/AssistantProjectSettingsDialog.tsx", "core.ai.project", { project: { id: "Targ01" } }],
 ] as const;
-/** How the real share entry edits access: the shared dialog, or an editable editor of its own inline. */
+/** Both the dialog and the embedded editor use the platform share flow. */
 const shareEntry = (file: string) => {
   const source = readFileSync(resolve(import.meta.dir, "../../..", file), "utf8");
   const tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-  let sharedDialog = false;
-  let inlineEditor = false;
+  let sharedEditor = false;
+  let separateEditor = false;
   const visit = (node: ts.Node): void => {
-    if (ts.isCallExpression(node) && node.expression.getText(tree) === "openAccessDialog") sharedDialog = true;
+    if (ts.isCallExpression(node) && ["openAccessDialog", "createAccessEditor"].includes(node.expression.getText(tree)))
+      sharedEditor = true;
     const element = ts.isJsxElement(node) ? node.openingElement : ts.isJsxSelfClosingElement(node) ? node : undefined;
     const tag = element?.tagName.getText(tree);
-    if (tag === "AccessDialog") sharedDialog = true;
+    if (tag === "AccessDialog" || tag === "AccessEditor") sharedEditor = true;
     if (element && tag === "PermissionEditor") {
       // A read-only list (canEdit={false}) is no share path.
       const canEdit = element.attributes.properties.find(
         (attribute) => ts.isJsxAttribute(attribute) && attribute.name.getText(tree) === "canEdit",
       ) as ts.JsxAttribute | undefined;
-      if (!canEdit || canEdit.initializer?.getText(tree) !== "{false}") inlineEditor = true;
+      if (!canEdit || canEdit.initializer?.getText(tree) !== "{false}") separateEditor = true;
     }
     ts.forEachChild(node, visit);
   };
   visit(tree);
-  return { sharedDialog, inlineEditor };
+  return { sharedEditor, separateEditor };
 };
 const appTarget = (file: string, type: string, props: object): CloudResourceRef => {
   const source = readFileSync(resolve(import.meta.dir, "../../..", file), "utf8");
@@ -114,12 +115,25 @@ const appTarget = (file: string, type: string, props: object): CloudResourceRef 
   const expression = ts.transpileModule(`return (${target.getText(tree)});`, {
     compilerOptions: { target: ts.ScriptTarget.ESNext },
   }).outputText;
-  return new Function("props", "options", "currentVenue", "bookId", "item", "skill", "project", "s", "id", expression)(
+  return new Function(
+    "props",
+    "options",
+    "currentVenue",
+    "bookId",
+    "template",
+    "skill",
+    "project",
+    "s",
+    "id",
+    "mailboxId",
+    "book",
+    expression,
+  )(
     props,
     { base: { id: "Targ01" }, artifactId: "Targ01" },
     () => ({ id: "Targ01" }),
     () => "Targ01",
-    { id: file.startsWith("filesv2/") ? "10000000-0000-4000-8000-000000000001" : "Targ01" },
+    { id: "10000000-0000-4000-8000-000000000001" },
     // a share entry that takes the skill or project as its argument gets the one of the table's row
     "skill" in props ? props.skill : { id: "Targ01" },
     "project" in props ? props.project : { id: "Targ01" },
@@ -127,14 +141,18 @@ const appTarget = (file: string, type: string, props: object): CloudResourceRef 
     { id: "Targ01" },
     // the ID a share entry reads from its own input, as a Grids base's does
     "Targ01",
+    // The mailbox ID bound to both the editor and its write callbacks.
+    "Targ01",
+    // The address book from the admin table row.
+    props,
   );
 };
 
 if (!isServer)
   for (const [label, file, type, props] of entries) {
     test(`${label}: the share entry offers Dienstkonto hinzufügen and adds an exact Kennung through its target by default`, async () => {
-      // Every app shares through the shared dialog, so none keeps a parallel search, step or row layout (N1-mail-inline).
-      if (file) expect(shareEntry(file)).toEqual({ sharedDialog: true, inlineEditor: false });
+      // Every app uses the platform editor, so none keeps a parallel search, step or row layout (N1-mail-inline).
+      if (file) expect(shareEntry(file)).toEqual({ sharedEditor: true, separateEditor: false });
       const target = file ? appTarget(file, type, props) : { type, id: "Targ01" };
       expect(target).toEqual({ type, id: type === "filesv2.template" ? "10000000-0000-4000-8000-000000000001" : "Targ01" });
       const dom = createDomTestHarness();

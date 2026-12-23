@@ -8,12 +8,12 @@ import {
   ConversationListInputSchema,
   ConversationMarkInputSchema,
   ConversationMoveInputSchema,
+  ConversationNoteCreateInputSchema,
   ConversationSearchInputSchema,
   ConversationStatusSetBatchInputSchema,
   ConversationStatusSetInputSchema,
   ConversationStatusUpdateBatchInputSchema,
   ConversationStatusUpdateInputSchema,
-  ConversationSummaryWriteInputSchema,
   DraftPatchInputSchema,
   MailboxBrowseDataSchema,
   MailboxListDataSchema,
@@ -122,11 +122,12 @@ describe("Mail unattended mutation contracts", () => {
       conversationId: "CvB456",
       expectedRevision: 3,
       expectedSummaryRevision: 2,
-      summary: "  Summary  ",
+      text: "  Summary  ",
+      summary: true,
     };
-    expect(ConversationSummaryWriteInputSchema.parse(input).summary).toBe("Summary");
-    expect(ConversationSummaryWriteInputSchema.safeParse({ ...input, expectedRevision: undefined }).success).toBeFalse();
-    expect(ConversationSummaryWriteInputSchema.safeParse({ ...input, expectedSummaryRevision: undefined }).success).toBeFalse();
+    expect(ConversationNoteCreateInputSchema.parse(input).text).toBe("Summary");
+    expect(ConversationNoteCreateInputSchema.safeParse({ ...input, expectedRevision: undefined }).success).toBeFalse();
+    expect(ConversationNoteCreateInputSchema.safeParse({ ...input, expectedSummaryRevision: undefined }).success).toBeFalse();
   });
 });
 

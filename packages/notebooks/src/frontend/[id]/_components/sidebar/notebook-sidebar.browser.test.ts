@@ -215,7 +215,7 @@ const handleApi = async (request: Request, path: string): Promise<Response> => {
     return Response.json({
       total: notes.length,
       offset: 0,
-      items: notes.map((node) => ({ ...row(node), tags: extractTags(node.contentMd) })),
+      items: notes.map((node) => ({ ...row(node), favorite: api.favoriteNoteIds.includes(node.id), tags: extractTags(node.contentMd) })),
     });
   }
   const body = (await request.json()) as { before?: string; after?: string; parentId?: string | null; favorite?: boolean };
@@ -353,6 +353,29 @@ describe("Notebook sidebar homepage in the tree", () => {
     }, 30_000);
   }
 
+  test("a long note title uses just the tree's fade and stays on one line beside its menu", async () => {
+    const title = "Planning the spring exhibition ".repeat(6).trim();
+    const rows = [note("Short1", "Plan"), note("Long01", title), { ...note("Lock01", title), lockedAt: "2026-02-01T00:00:00.000Z" }];
+    const page = await open(desktop, { ...ctx(null), sidebarTree: stateOf(rows, null) });
+    try {
+      const row = (id: string) => page.locator(`[data-k2b-nav-tree-id="${id}"]`);
+      const long = row("Long01");
+      const label = long.locator(".k2b-app-workspace__sidebar-item-label-text");
+      expect(await label.textContent()).toBe(title);
+      expect(await label.locator(".k2b-truncate-fade").count()).toBe(0);
+      expect(await label.evaluate((node) => node.scrollWidth > node.clientWidth)).toBe(true);
+      const height = await row("Short1").evaluate((node) => node.clientHeight);
+      for (const id of ["Long01", "Lock01"]) {
+        await row(id).hover();
+        await settled(page);
+        expect(await row(id).evaluate((node) => node.clientHeight)).toBe(height);
+      }
+      expect(await row("Lock01").getByRole("img", { name: "Locked" }).count()).toBe(1);
+    } finally {
+      await page.context().close();
+    }
+  }, 30_000);
+
   test("the keyboard reaches and opens the homepage from the tree", async () => {
     const page = await open(desktop, ctx());
     try {
@@ -434,7 +457,8 @@ describe("One notebook sidebar with its views", () => {
       }),
     }));
   /** Whether a view row shows as the chosen one. */
-  const chosen = (row: Locator) => row.evaluate((element) => element.classList.contains("is-active"));
+  const chosen = (row: Locator) =>
+    row.evaluate((element) => element.getAttribute("aria-pressed") === "true" || element.classList.contains("is-active"));
   /** The rows once the filter's list has arrived from the server. */
   const listed = async (page: Page) => {
     await page.waitForFunction(() => !document.querySelector('[role="tree"] [data-k2b-nav-tree-id^="loading:"]'));
@@ -453,6 +477,14 @@ describe("One notebook sidebar with its views", () => {
         const before = await frame(page);
         const favorites = page.getByRole("button", { name: "Favorites" });
         await settled(page);
+        const controls = page.locator(".notebook-sidebar-frame .k2b-app-workspace__sidebar-section-action");
+        const ready = await controls.evaluateAll((items) =>
+          items.map((item) => {
+            const style = getComputedStyle(item);
+            return style.opacity === "1" && style.pointerEvents !== "none";
+          }),
+        );
+        expect(ready).toEqual([true, true, true]);
         const idle = await favorites.evaluate((element) => getComputedStyle(element).backgroundColor);
         await favorites.click();
         expect(await chosen(favorites)).toBe(true);
@@ -461,8 +493,8 @@ describe("One notebook sidebar with its views", () => {
         expect(await favorites.evaluate((element) => getComputedStyle(element).backgroundColor)).not.toBe(idle);
         expect((await listed(page)).map((row) => row.id)).toEqual(["Reels1", "Exam01"]);
         // At most two tags follow the date.
-        expect((await listed(page))[0]!.meta).toMatch(/ · #video #social$/);
-        expect(await page.locator(".notebook-sidebar-filter__label").textContent()).toBe("Favorites 2 notes");
+        expect((await listed(page))[0]!.meta).toMatch(/^Tue, 09\/01\/2026 · #video #social$/);
+        expect(await page.locator('[role="tree"]').getAttribute("aria-label")).toBe("Favorites");
         expect(await frame(page)).toEqual(before);
 
         await page.getByRole("button", { name: "Tags" }).click();
@@ -484,7 +516,7 @@ describe("One notebook sidebar with its views", () => {
   }
 
   test("a listed note opens with the filter kept, and the keyboard moves through the list and opens its menu", async () => {
-    const page = await open(desktop, filtered());
+    const page = await open(desktop, { ...filtered(), favoriteNoteIds: [] });
     try {
       await page.getByRole("button", { name: "Recent" }).click();
       expect(new URL(page.url()).search).toBe("?view=recents");
@@ -492,7 +524,7 @@ describe("One notebook sidebar with its views", () => {
 
       await page.getByRole("treeitem", { name: /Reels/ }).click();
       expect(await page.evaluate(() => window.openedNotes)).toEqual(["/app/notebooks/Book01/notes/Reels1?view=recents"]);
-      expect(await page.locator(".notebook-sidebar-filter__label").textContent()).toBe("Recently changed 5 notes");
+      expect(await page.locator('[role="tree"]').getAttribute("aria-label")).toBe("Recently changed");
       expect(await page.getByRole("treeitem", { name: /Reels/ }).getAttribute("aria-selected")).toBe("true");
 
       await page.getByRole("treeitem", { name: /Reels/ }).focus();
@@ -533,10 +565,10 @@ describe("One notebook sidebar with its views", () => {
       expect(await page.evaluate(() => window.openedNotes.at(-1))).toBe("/app/notebooks/Book01/notes/Rules1");
       expect(new URL(page.url()).search).toBe("");
       expect((await listed(page)).map((row) => row.id)).toEqual(["Home01", "Rules1", "Exam01", "Reels1"]);
-      expect(await page.locator(".notebook-sidebar-filter").count()).toBe(0);
+      expect(await page.getByRole("button", { name: "Clear filter" }).count()).toBe(0);
 
       await page.goBack();
-      await page.locator(".notebook-sidebar-filter").waitFor();
+      await page.getByRole("button", { name: "Clear filter" }).waitFor();
       expect(new URL(page.url()).search).toBe("?view=favorites");
       expect((await listed(page)).map((row) => row.id)).toEqual(["Reels1", "Exam01"]);
     } finally {
@@ -623,7 +655,7 @@ describe("One notebook sidebar with its views", () => {
   test("the phone menu uses the same notebook head and its actions", async () => {
     const page = await open(phone, filtered(), "de");
     try {
-      await page.evaluate(() => window.mountPhoneMenu("de", true));
+      await page.evaluate(() => window.mountPhoneMenu("de"));
       const menu = page.locator("#phone-menu");
       expect(await menu.locator(".k2b-sidebar-switcher__trigger").getAttribute("aria-label")).toBe("Social media");
       expect(await menu.locator(".k2b-sidebar-switcher .k2b-sr-only").textContent()).toContain("Notizbuch wechseln");
@@ -640,11 +672,12 @@ describe("One notebook sidebar with its views", () => {
   test("on a phone the menu offers the same filters, shows the list right away and lists notes with their dates", async () => {
     const page = await open(phone, filtered(), "de");
     try {
-      await page.evaluate(() => window.mountPhoneMenu("de", true));
+      await page.evaluate(() => window.mountPhoneMenu("de"));
       const menu = page.locator("#phone-menu");
       // A filter changes only what the menu shows, so the menu stays open with the list.
       await menu.getByRole("button", { name: "Favoriten", exact: true }).click();
-      await menu.getByText("Favoriten · 2 Notizen").waitFor();
+      await menu.getByRole("button", { name: "Filter aufheben" }).waitFor();
+      await menu.locator('a[href*="Reels1"]').waitFor();
       expect(await page.evaluate(() => window.phoneMenuClosed)).toBe(false);
       const rows = await page.evaluate(() =>
         Array.from(document.querySelectorAll<HTMLElement>('#phone-menu a.k2b-navigation__control[href*="/notes/"]')).map((row) => ({
@@ -662,7 +695,7 @@ describe("One notebook sidebar with its views", () => {
 
       await menu.getByRole("button", { name: "Tags", exact: true }).click();
       await menu.getByRole("button", { name: /^video/ }).click();
-      await menu.getByText("#video · 2 Notizen").waitFor();
+      await menu.getByText("#video", { exact: true }).first().waitFor();
       expect(new URL(page.url()).search).toBe("?view=tag&tag=video");
       // The tag again shows the tree again, as on the desktop.
       await menu.getByRole("button", { name: /^video/ }).click();
@@ -839,7 +872,7 @@ describe("Notebook sidebar order by hand", () => {
   test("on a phone the note menu moves a note up", async () => {
     const page = await open(phone, writable(startTree()));
     try {
-      await page.evaluate(() => window.mountPhoneMenu("en", true));
+      await page.evaluate(() => window.mountPhoneMenu("en"));
       const menu = page.locator("#phone-menu");
       await menu
         .getByRole("button", { name: /Examples/ })

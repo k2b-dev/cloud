@@ -15,6 +15,8 @@ const released = [
   { version: 3, name: "suggestions_per_author" },
   { version: 4, name: "one_reply_draft" },
   { version: 5, name: "rules_retired" },
+  { version: 6, name: "summary_entries" },
+  { version: 7, name: "internal_notes" },
 ];
 const retirementTriggers = [
   "mail_rules_retired_command",
@@ -161,7 +163,7 @@ suite("Mail one-way migrations in every upgrade order", () => {
 
   test("0.74 → this release: F6 consolidates person drafts and the retirement discards only automatic replies", async () => {
     // 0.74: no F6, no retirement, several open reply drafts per conversation.
-    await sql`DELETE FROM mail.schema_migrations WHERE version IN (4, 5)`;
+    await sql`DELETE FROM mail.schema_migrations WHERE version IN (4, 5, 6, 7)`;
     await removeRetirementFences();
     await removeOneReplyBox();
     const shared = await conversation();
@@ -196,7 +198,7 @@ suite("Mail one-way migrations in every upgrade order", () => {
   });
 
   test("0.74 → this release with an undrained rule: F6 completes first and the refused retirement leaves the 0.75 history", async () => {
-    await sql`DELETE FROM mail.schema_migrations WHERE version IN (4, 5)`;
+    await sql`DELETE FROM mail.schema_migrations WHERE version IN (4, 5, 6, 7)`;
     await removeRetirementFences();
     await removeOneReplyBox();
     const shared = await conversation();
@@ -225,7 +227,7 @@ suite("Mail one-way migrations in every upgrade order", () => {
     const previous = await f6();
     // 0.75: F6 completed with its unique reply box, no retirement yet, no shared-room access triggers.
     const roomTriggers = await roomAccessTriggers();
-    await sql`DELETE FROM mail.schema_migrations WHERE version = 5`;
+    await sql`DELETE FROM mail.schema_migrations WHERE version IN (5, 6, 7)`;
     await removeRetirementFences();
     await removeRoomAccessTriggers();
     const first = await conversation();
@@ -258,7 +260,7 @@ suite("Mail one-way migrations in every upgrade order", () => {
     const roomTriggers = await roomAccessTriggers();
     expect(roomTriggers).toHaveLength(12);
     // 0.76: F6 completed and shared drafts live in the text room, no retirement yet.
-    await sql`DELETE FROM mail.schema_migrations WHERE version = 5`;
+    await sql`DELETE FROM mail.schema_migrations WHERE version IN (5, 6, 7)`;
     await removeRetirementFences();
     const first = await conversation();
     const shared = await personDraft(first, "Shared reply", "2026-11-06T10:00:00Z", "2026-11-06T10:05:00Z");
@@ -289,7 +291,7 @@ suite("Mail one-way migrations in every upgrade order", () => {
     // Earlier Code-branch images ran the retirement (marker 3) and moved suggestions to 4; F6 never ran.
     const retiredAt = new Date("2026-11-05T08:00:00Z");
     const suggestionsAt = new Date("2026-11-04T08:00:00Z");
-    await sql`DELETE FROM mail.schema_migrations WHERE version IN (3, 4, 5)`;
+    await sql`DELETE FROM mail.schema_migrations WHERE version IN (3, 4, 5, 6, 7)`;
     await sql`INSERT INTO mail.schema_migrations (version, name, applied_at)
       VALUES (3, 'rules_retired', ${retiredAt}), (4, 'suggestions_per_author', ${suggestionsAt})`;
     await removeOneReplyBox();

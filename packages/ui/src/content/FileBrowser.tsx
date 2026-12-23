@@ -7,7 +7,7 @@
  */
 import { createZip, downloadFileFromContent } from "@k2b/stdlib/browser";
 import { mutation } from "@k2b/stdlib/solid";
-import { createEffect, createMemo, createResource, createSignal, Match, onCleanup, Show, Switch, untrack } from "solid-js";
+import { createEffect, createMemo, createResource, createSignal, type JSX, Match, onCleanup, Show, Switch, untrack } from "solid-js";
 import Dropdown from "../actions/Dropdown";
 import { dialogCore } from "../feedback/dialog-core";
 import { prompts } from "../feedback/prompts";
@@ -42,6 +42,8 @@ export type FileBrowserPanelProps = {
   initialPath?: string;
   /** Mirrors file selection into route state when the host needs durable navigation. */
   onSelectedPathChange?: (path: string | null) => void;
+  /** A host-supplied viewer for a read-only selection. Editing always stays in FileView. */
+  preview?: (entry: FileTreeEntry) => JSX.Element;
   /** Per-instance preview extensions forwarded to FileView. */
   renderers?: readonly FileViewRenderer[];
   /** Optional host copy/policy for leaving an unsaved file. */
@@ -333,31 +335,35 @@ export function FileBrowserPanel(props: FileBrowserPanelProps) {
           />
         </Match>
         <Match when={selectedEntry()}>
-          {(entry) => (
-            <FileView
-              previewPreferencesKey={props.source.previewPreferencesKey}
-              file={{ path: entry().path, mediaType: entry().mediaType, size: entry().size }}
-              load={() => props.source.read(entry().path)}
-              revision={props.refreshKey}
-              registerRefresh={(refresh) => {
-                refreshPreview = refresh;
-                return () => {
-                  refreshPreview = async () => undefined;
-                };
-              }}
-              renderers={props.renderers}
-              onDirtyChange={setSelectedDirty}
-              save={
-                pathWritable(entry().path)
-                  ? async (content) => {
-                      await props.source.write!(entry().path, content);
-                      await refetch();
-                    }
-                  : undefined
-              }
-              downloadHref={props.source.downloadHref?.(entry().path) ?? null}
-            />
-          )}
+          {(entry) =>
+            props.readOnly && props.preview ? (
+              props.preview(entry())
+            ) : (
+              <FileView
+                previewPreferencesKey={props.source.previewPreferencesKey}
+                file={{ path: entry().path, mediaType: entry().mediaType, size: entry().size }}
+                load={() => props.source.read(entry().path)}
+                revision={props.refreshKey}
+                registerRefresh={(refresh) => {
+                  refreshPreview = refresh;
+                  return () => {
+                    refreshPreview = async () => undefined;
+                  };
+                }}
+                renderers={props.renderers}
+                onDirtyChange={setSelectedDirty}
+                save={
+                  pathWritable(entry().path)
+                    ? async (content) => {
+                        await props.source.write!(entry().path, content);
+                        await refetch();
+                      }
+                    : undefined
+                }
+                downloadHref={props.source.downloadHref?.(entry().path) ?? null}
+              />
+            )
+          }
         </Match>
       </Switch>
     </div>

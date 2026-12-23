@@ -22,6 +22,27 @@ const allowed: Record<string, number> = {
   "inputs/date-input.ts": 6_600, // formatDateInput, parseDateInput
   "inputs/date-picker.ts": 450, // dateKey, isCalendarDay, isDateKey
   "inputs/emoji/emoji-index.ts": 2_600, // every-export island imports standalone `EmojiPicker` directly; Reactions loads it lazily; the data loads on first open (2,050 B, 01.12.2026)
+  // Shared icon data, translations and search. Neither version's picker imports the other one's controls.
+  "inputs/icon-messages.ts": 895, // 716 B
+  "inputs/icon-options.ts": 18_792, // 15,033 B
+  "inputs/icon-search.ts": 942, // 753 B
+  "inputs/icon-texts.ts": 14_513, // 11,610 B
+  "inputs/period.ts": 3_471, // 2,803 B of pure calendar arithmetic for the period picker and list queries.
+  "inputs/qr-camera.ts": 4_665, // 3,732 B of camera lifecycle. The decoder loads on demand.
+  "inputs/qr-messages.ts": 884, // 707 B shared with the original scanner.
+  "motion.ts": 263, // 210 B for the shared reduced-motion preference.
+  "inputs/signature.ts": 5_335, // 4,268 B for the shared signature format, parser and PNG export.
+  // Both entry points draw the same illustrations and inline actions without importing one another's surfaces.
+  "internal/illustration.tsx": 7_708, // 6,285 B
+  "internal/state-drawings.ts": 1_160, // 945 B, shared with the standalone Balance Flow frame
+  "internal/state-action.tsx": 970, // 776 B
+  "internal/state-sentence.tsx": 240, // 192 B
+  "internal/live-region.ts": 1_319, // 1,055 B for the shared, document-local live regions
+  "internal/resize-key.ts": 395, // 316 B for separator keys shared with the original workspace
+  // Shared scrolling math and translated strings for SettingsDialog. No layout or control from v1.
+  "internal/reveal-in-scroller.ts": 790, // 631 B, measured 16.12.2026
+  "layout/settings-messages.ts": 2_435, // 1,948 B, measured 16.12.2026
+  "layout/stable-id.ts": 528, // 422 B, shared ID checks for panes and settings categories
   "surfaces/notice-card-classes.ts": 370, // the notice classes of Markdown's info blocks
   "surfaces/person-color.ts": 270, // personColor for `Avatar`
 };
@@ -95,6 +116,24 @@ const islandModules = async (source: string, lazyFrom?: string): Promise<Record<
   }
 };
 
+test("a touch list has no camera, signature, lightbox or document engine", async () => {
+  const modules = await islandModules(`import { Workspace, Pane, Row, List, Button, createCollectionSelection } from ${v2Index};
+    console.log(Workspace, Pane, Row, List, Button, createCollectionSelection);`);
+  expect(modules["v2/content.tsx"]).toBeGreaterThan(0);
+  expect(modules["v2/touch.ts"]).toBeGreaterThan(0);
+  expect(Object.keys(modules).filter((path) => /qr-camera|qr-scanner|signature|lightbox|pdf-|qr-messages/.test(path))).toEqual([]);
+}, 60_000);
+
+test("a signature field loads its drawing surface only when signing", async () => {
+  const entry = `import { SignatureInput } from ${v2Index};\nconsole.log(SignatureInput);\n`;
+  const initial = await islandModules(entry);
+  expect(initial["v2/signature-input.tsx"]).toBeGreaterThan(0);
+  expect(initial["inputs/signature-pad.ts"]).toBeUndefined();
+  const opened = await islandModules(entry, "v2/signature-surface.tsx");
+  expect(opened["inputs/signature-pad.ts"]).toBeGreaterThan(0);
+  expect(opened["inputs/SignatureInput.tsx"]).toBeUndefined();
+}, 60_000);
+
 test("an island of v2 alone (every export, and useLocale) bundles no v1 module", async () => {
   const modules = await islandModules(`import * as v2 from ${v2Index};\nconsole.log(v2, v2.useLocale);\n`);
   const outside = Object.fromEntries(
@@ -103,6 +142,19 @@ test("an island of v2 alone (every export, and useLocale) bundles no v1 module",
   console.info("v2 island: modules outside v2 and intl", outside);
   expect(Object.keys(outside).sort()).toEqual(Object.keys(allowed).sort());
   for (const [module, bytes] of Object.entries(outside)) expect(bytes, module).toBeLessThanOrEqual(allowed[module] ?? 0);
+}, 60_000);
+
+test("v1 illustrations, inline actions and announcements load the shared parts without v2", async () => {
+  const entry = JSON.stringify(join(src, "index.ts"));
+  const modules = await islandModules(
+    `import { announce, Illustration, Placeholder } from ${entry};\nconsole.log(announce, Illustration, Placeholder);\n`,
+  );
+  expect(Object.keys(modules).filter((name) => name.startsWith("v2/"))).toEqual([]);
+  expect(modules["internal/live-region.ts"]).toBeGreaterThan(0);
+  for (const part of ["illustration", "state-action", "state-sentence"]) {
+    expect(modules[`internal/${part}.tsx`]).toBeGreaterThan(0);
+  }
+  expect(modules["internal/state-drawings.ts"]).toBeGreaterThan(0);
 }, 60_000);
 
 // Guard: a page pays only for the parts it draws. A `Nav` without a tree and a `Menu` without a panel load neither:
@@ -214,6 +266,13 @@ const lean = `import { Menu, Nav, Workspace } from ${v2Index};\nconsole.log(Menu
 // A stacked context column opens as a drawer from its `Button opensSide` (#6194): the button marks itself, and the
 // workspace answers every such button with one listener (attach.tsx); the drawer loads with the live parts. Measured
 // 09.12.2026 on main c4810efd4b: 67 978 bytes, with it 68 033 (55 more); the reserve stays.
+// A bottom submenu measures the room for both levels before they appear. Nav keeps a busy refresh icon turning
+// until it finishes a full turn, even if the request settles before the first frame. Both ship with the controls.
+// Measured 16.12.2026 on main 5cb9de7abd: 67 846 bytes, with both 69 248 (1 402 more). The reserve stays.
+// Workspace reacts to a changed sidebar state and settles a newly mounted bar before paint.
+// Measured 17.12.2026 on 4523521ed2: 69 441 bytes, with both 69 508 (67 more). The reserve stays.
+// Nav's search includes Input. The subtle variant marks its unit, keeps an empty field visible and focuses the
+// native control on a click beside it. Measured 17.12.2026 on b15943574f at 69 508 bytes, with it 69 831 (+323).
 const leanBudget =
   Math.ceil(64_453 * 1.1) +
   305 /* head block, measured 28.11.2026 on 1574c0a269 */ +
@@ -245,10 +304,18 @@ const leanBudget =
   14_303 +
   23 +
   58 +
-  55;
+  55 +
+  1_402 +
+  67 +
+  323;
 
 test("an island with a Workspace, a Nav and a Menu loads no tree and no menu panel, and stays under its measure", async () => {
   const modules = await islandModules(lean);
+  expect(modules["intl/messages.ts"]).toBeUndefined();
+  expect(modules["v2/media-mark.tsx"]).toBeUndefined();
+  expect(modules["internal/reveal-in-scroller.ts"]).toBeUndefined();
+  expect(modules["layout/settings-messages.ts"]).toBeUndefined();
+  expect(Object.keys(modules).filter((name) => name.startsWith("inputs/icon-"))).toEqual([]);
   const total = Object.values(modules).reduce((sum, bytes) => sum + bytes, 0);
   console.info(`Workspace, Nav and Menu: ${total} bytes of packages/ui/src (budget ${leanBudget})`);
   expect(
@@ -265,6 +332,7 @@ test("an island with a Workspace, a Nav and a Menu loads no tree and no menu pan
         "surfaces/person-color.ts",
         "v2/board.tsx",
         "v2/behavior/board.tsx",
+        "v2/behavior/table-grip.ts",
         "v2/behavior/virtual.ts",
         "v2/virtual-list.tsx",
         "v2/virtual-messages.ts",
@@ -350,6 +418,13 @@ test("navDrop brings the drop of a sidebar place along", async () => {
   expect(modules["v2/row-drag.ts"]).toBeGreaterThan(0);
 }, 60_000);
 
+test("Table keeps its editing controls out of the first render", async () => {
+  const modules = await islandModules(`import { Table } from ${v2Index};\nconsole.log(Table);\n`);
+  expect(modules["v2/content.tsx"]).toBeGreaterThan(0);
+  for (const name of ["table-edit-live.tsx", "table-edit-position.ts", "date-picker.tsx", "select-live.tsx"])
+    expect(modules[`v2/${name}`]).toBeUndefined();
+}, 60_000);
+
 test("a List of Rows that can be dragged loads no drop of a sidebar place", async () => {
   const modules = await islandModules(`import { List, Row } from ${v2Index};\nconsole.log(List, Row);\n`);
   const total = Object.values(modules).reduce((sum, bytes) => sum + bytes, 0);
@@ -406,16 +481,15 @@ for (const bound of [false, true])
 // opens, and the renderers of PDFs and text in a further one when such a file shows. Both measures hold, so neither the
 // shell nor the frame grows unnoticed; a v1 module in the frame other than the listed helpers fails too.
 const lightbox = `import { Lightbox } from ${v2Index};\nconsole.log(Lightbox);\n`;
-// Measured 09.12.2026 (Bun 1.4.4, minified) on feat/ui-v2-lightbox: the shell 14 735 bytes, the frame 51 513 (with `Menu`
-// and `Button`, which an island with a head has already); plus a tenth. The shell carries the v2 `Button` of its notice
-// for a frame that cannot load, as that notice has to work without the frame's chunk.
+// Minified with Bun 1.4.4. The shell keeps its original allowance. The frame now includes embedded
+// controls, a bounded file reader, file navigation and printing. The table and PDF engines load separately.
 const lightboxShellBudget = Math.ceil(14_735 * 1.1);
-const lightboxFrameBudget = Math.ceil(51_513 * 1.1);
-/** The v1 modules the shell and the frame may load: helpers, and of a module with components only a helper. */
+const lightboxFrameBudget = Math.ceil(62_059 * 1.1);
+/** The shared modules a lightbox can use, including the sentence in a failed preview. */
 const frameHelpers = [
   "content/file-view-preview.ts",
-  "content/lightbox-messages.ts",
   "internal/focus-return.ts",
+  "internal/state-sentence.tsx",
   "internal/truncated-title.ts",
   "surfaces/Skeleton.tsx", // createDelayedLoading
 ];
@@ -424,12 +498,13 @@ test("a Lightbox brings only its shell to the page, and its frame within its mea
   const sum = (modules: Record<string, number>) => Object.values(modules).reduce((total, bytes) => total + bytes, 0);
   console.info(
     `Lightbox shell: ${sum(shell)} bytes (budget ${lightboxShellBudget}); frame: ${sum(frame)} bytes (budget ${lightboxFrameBudget})`,
-    frame,
   );
   expect(shell["v2/lightbox-frame.tsx"]).toBeUndefined();
   expect(sum(shell)).toBeLessThanOrEqual(lightboxShellBudget);
   expect(sum(frame)).toBeLessThanOrEqual(lightboxFrameBudget);
   for (const modules of [shell, frame]) {
+    expect(modules["v2/lightbox-table.tsx"]).toBeUndefined();
+    expect(modules["v2/lightbox-print.ts"]).toBeUndefined();
     const outside = Object.keys(modules).filter((module) => !module.startsWith("v2/") && !module.startsWith("intl/"));
     expect(outside.filter((module) => !frameHelpers.includes(module))).toEqual([]);
   }
@@ -437,10 +512,9 @@ test("a Lightbox brings only its shell to the page, and its frame within its mea
     expect(frame[renderer], renderer).toBeUndefined();
 }, 60_000);
 
-// #6153: a PDF's pages come in a chunk of their own with the first PDF, with the pdf.js glue of @k2b/ui but no viewer
-// of v1. pdf.js itself is a file of its own that the glue loads, so it counts in no chunk here. Measured 09.12.2026
-// (Bun 1.4.4, minified) on feat/ui-v2-pdf-view: 8 302 bytes; plus a tenth.
-const lightboxPdfBudget = Math.ceil(8_302 * 1.1);
+// The PDF chunk includes search, rotation, thumbnails and print layouts for mixed page sizes.
+// The host serves pdf.js as a separate file.
+const lightboxPdfBudget = Math.ceil(20_465 * 1.1);
 test("a PDF in the Lightbox brings its pages without a v1 viewer, within their measure", async () => {
   const pages = await islandModules(lightbox, "v2/lightbox-pdf.tsx");
   const sum = Object.values(pages).reduce((total, bytes) => total + bytes, 0);

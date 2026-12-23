@@ -2,7 +2,7 @@ import type { AiConversationTimelineEntry } from "../types";
 
 export type TimelineAnchorPosition = { seq: number; top: number };
 
-export const isTimelineRailScrollable = (entryCount: number, height: number): boolean => entryCount * 16 > height - 16;
+export const isTimelineRailScrollable = (entryCount: number, height: number): boolean => entryCount * 24 > height - 16;
 
 export const activeTimelineSeq = (anchors: TimelineAnchorPosition[], viewportTop: number, viewportHeight: number): number | null => {
   if (anchors.length === 0) return null;

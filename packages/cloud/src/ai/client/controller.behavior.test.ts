@@ -1102,7 +1102,7 @@ describe("AI controller stream sessions", () => {
   test.each([
     ["en", 403, "You no longer have access to this chat."],
     ["de", 404, "Dieser Chat ist nicht mehr verfügbar."],
-    ["de", 401, "Deine Sitzung ist abgelaufen. Melde dich erneut an, um diesen Chat fortzusetzen."],
+    ["de", 401, "Die Sitzung ist abgelaufen. Zum Fortsetzen dieses Chats erneut anmelden."],
   ] as const)("in %s, a %d from the default stream stops it and shows the reason in the page's language", async (locale, status, text) => {
     const streamRequests: string[] = [];
     globalThis.fetch = Object.assign(

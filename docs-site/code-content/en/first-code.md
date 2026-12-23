@@ -1,14 +1,14 @@
 ---
-title: Your first Code
-navTitle: Your first Code
+title: Develop Code from the terminal
+navTitle: CLI walkthrough
 section: Start
 order: 20
 description: Create a Code project, read its folder, then check, test, submit and switch it on with cld or in a Gustav chat.
 tags: [code, cli, gustav, project]
-updated: 2026-11-10
+updated: 2026-12-13
 ---
 
-# Your first Code
+# Develop Code from the terminal
 
 You can build Code in two places. Both use the same tools and the same
 contracts, so you can start in one and continue in the other.
@@ -19,8 +19,8 @@ contracts, so you can start in one and continue in the other.
 - **In your editor and terminal:** `cld code` gives you a local folder with
   typed SDK files, so your editor completes every operation and input.
 
-This page follows the terminal path with the invoice example from the
-[overview](/en/code): Code of a fictional mailbox `invoices@` (ID `Mbx001`).
+This page follows the terminal path with the invoice example from
+[Automate a shared inbox](/en/code/shared-inbox): Code of a fictional mailbox `invoices@` (ID `Mbx001`).
 
 ## Before you start
 
@@ -77,16 +77,17 @@ folder to Cloud:
 
 ## Write, check and test
 
-Write the handler from the [overview](/en/code) into `code.tsx`, then let the
+Write the handler from the [invoice example](/en/code/shared-inbox#write-the-rule-in-typescript) into `code.tsx`, then let the
 checker read it:
 
 ```terminal ~/work/code/mail/Mbx001
 $ cld code check
 Permissions
-  mail.message.read           at application   code.tsx:6
-  core.ai.decide              at application   code.tsx:12
-  mail.conversation.read      at application   code.tsx:20
-  mail.conversation.tag.update at own Mailbox Invoices (Mbx001)   code.tsx:21
+  mail.message.read           at application   code.tsx:7
+  mail.message.read           at application   code.tsx:9
+  core.ai.decide              at application   code.tsx:14
+  mail.conversation.read      at application   code.tsx:30
+  mail.conversation.tag.update at own Mailbox Invoices (Mbx001)   code.tsx:31
 AI           yes
 $ cld code test
 ✓ test/invoice.json
@@ -114,7 +115,7 @@ first, `submit` stops with `code_version_conflict` and shows the difference;
 nothing is overwritten.
 
 Before activation, a manager shares the **mailbox** with the Code's service
-account by the handle shown on its Code page. Choose **Edit**, because this
+account using **… → Copy handle** on its Code page. Choose **Edit**, because this
 Code changes tags. Activation checks current read access at the mailbox event
 place; without that share it fails with `FORBIDDEN`. A Cloud administrator must
 also approve v1 because it uses AI.

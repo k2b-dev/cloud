@@ -5,7 +5,7 @@ section: Operations
 order: 1194
 description: Export, freeze, upgrade and rebuild when Studio, Mail rules, automatic replies and routines give way to Code.
 tags: [operations, upgrades, code, migrations]
-updated: 2026-12-08
+updated: 2026-12-18
 ---
 
 # Upgrade to Code (Gustav release)
@@ -36,6 +36,16 @@ These stay as they are:
 
 The exact list of removed routes, commands, capabilities and settings is in
 [Removed in the Gustav release](/en/docs/reference/code-release-removals).
+
+## AI in Mail and Spaces
+
+Mail no longer generates summaries in the reader, and Spaces no longer
+suggests task durations. The summary generation and `estimate-suggestion`
+endpoints are gone. The upgrade cancels pending generation requests and keeps
+existing summaries and their history. Ordinary comments and manually entered
+estimates stay available. Move model calls to Code and review the automation's permissions.
+Follow the [Mail upgrade steps](/en/docs/operations/mail-collaboration-actions)
+before retiring the old Mail workers.
 
 ## Resource Code account lookup
 
@@ -276,7 +286,7 @@ new recovery point before trying the upgrade again.
 
 After the upgrade, history stays readable but nothing old runs again:
 
-- **Mail:** the mailbox’s **Automations** page has the tab **Retired rules**:
+- **Mail:** open `/app/mail/{mailboxId}/code?history=1` to see **Retired rules**, including
   the old rules with the date each last ran, rule logs by UTC day with their
   effects and decision chains, and a paged list of earlier runs with source,
   receipt and step evidence. Undo and Redo are gone. The
@@ -360,7 +370,7 @@ or data must never run old rules or routines beside active Code.
 - `cld assistant tasks export --all --json` and
   `cld mail automation export --all --json` still return the frozen
   definitions; their `nextCursor` reaches `null`.
-- A mailbox’s **Automations** page shows **Retired rules**; an earlier routine message shows
+- A mailbox’s history link opens **Retired rules**. An earlier routine message shows
   its static label; Studio pages and commands are gone.
 - Ordinary Mail works: send a test message from a test mailbox, add a tag,
   write a summary.

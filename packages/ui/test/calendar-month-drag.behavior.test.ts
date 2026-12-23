@@ -227,6 +227,11 @@ describe("@k2b/ui Calendar month selection and bars", () => {
         if (links) expect(next().getAttribute("href")).toBe("/calendar?date=2027-02-01");
         next().click();
         expect(changes).toEqual([links ? "/calendar?date=2027-02-01" : "2027-02-01"]);
+        if (links) {
+          // Link awaits the host callback before it releases the navigation.
+          await Promise.resolve();
+          expect(dom.document.documentElement.hasAttribute("data-nav-pending")).toBe(false);
+        }
       } finally {
         dispose();
         dom.cleanup();

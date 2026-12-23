@@ -1,10 +1,10 @@
 import { liveConnection } from "@k2b/cloud/browser/live";
 import { reloadOnce } from "@k2b/cloud/browser/reload";
-import { listenPopState, navigate } from "@k2b/ssr/nav";
+import { listenPopState, navigate, protectUnsavedInput } from "@k2b/ssr/nav";
 import type { DateContext } from "@k2b/stdlib";
 import { query } from "@k2b/stdlib/solid";
-import { Canvas, confirm, Notice, Pane, UnsavedBar, useToast, Workspace } from "@k2b/ui/v2";
-import { createEffect, createSignal, For, type JSX, onCleanup, onMount, Show } from "solid-js";
+import { Canvas, confirm, createSettings, describeChanges, Notice, Pane, SettingsBar, useToast, Workspace } from "@k2b/ui/v2";
+import { createEffect, createMemo, createSignal, For, type JSX, onCleanup, onMount, Show, untrack } from "solid-js";
 import { apiClient } from "@/api/client";
 import { SpaceLiveEventSchema } from "@/live-events";
 import type { SpaceSettingsContext } from "@/settings-context";
@@ -12,7 +12,7 @@ import { SPACE_MARK_ICON } from "../../../_components/space-mark";
 import SpacesNav, { useSpacesNav } from "../../../_components/spaces-nav";
 import { useSpaceMessages } from "../../messages";
 import type { SpacesSidebarData } from "../sidebar/spaces-navigation";
-import { ApiKeysSection, PermissionsSection } from "./AccessSection";
+import { ApiKeysSection, createSpaceAccess } from "./AccessSection";
 import { CalendarSection, createIdentityForm, DangerSection, DefaultsSection, GeneralSection } from "./BasicSections";
 import { GitHubSection } from "./GitHubSection";
 import { StatusesSection } from "./StatusesSection";
@@ -34,8 +34,8 @@ export type SettingsScreenProps = {
 
 /**
  * The settings of a Space on v2, a page of its own: four tabs beside the page's name in its one head row (the address
- * keeps the open one), each with its areas as sections that save on their own. Leaving a tab with unsaved changes in
- * any of its sections asks first, also by Back and forward. A change of the Space elsewhere refreshes the settings in
+ * keeps the open one), with one draft for identity and access across tabs. Leaving an unfinished item editor
+ * asks first, also by Back and forward. A change of the Space elsewhere refreshes the settings in
  * place; while the person has unsaved changes, it says so and offers the reload instead, so nothing replaces what they
  * are typing.
  */
@@ -71,22 +71,26 @@ export default function SettingsScreen(props: SettingsScreenProps) {
       else next.delete(section);
       return next;
     });
-  const dirty = () => drafts().size > 0;
-  // General's name, description and colour: one draft for the page, saved or discarded in its UnsavedBar (#4654).
+  const form = createSettings();
+  const dirty = () => drafts().size > 0 || form.dirty();
   const identity = createIdentityForm(() => current().space);
-  createEffect(() => draftIn("identity")(identity.draft.dirty()));
-  /** The person agreed to let every unsaved change go: General's draft back to what is stored, the others ended. */
-  const dropDrafts = () => {
-    identity.draft.discard();
-    setDrafts(new Set<SettingsSection>());
-  };
+  const draft = identity.draft;
+  form.add({
+    changes: () => describeChanges(draft, { name: m.name, description: m.description, color: m.color }),
+    invalid: () => !draft.value().name.trim() || current().permission === "read",
+    discard: draft.discard,
+    save: async () => {
+      const sent = draft.value();
+      draft.saved(await identity.save(sent), sent);
+    },
+  });
+  const dropDrafts = () => setDrafts(new Set<SettingsSection>());
   const toast = useToast();
   /** The Space changed elsewhere while the person had unsaved changes; saving or discarding them clears it. */
   const [changedElsewhere, setChangedElsewhere] = createSignal(false);
   createEffect(() => {
     if (!dirty()) setChangedElsewhere(false);
   });
-  const discardQuestion = () => confirm({ title: m.discardChanges, description: m.discardChangesConfirm, confirm: m.discard });
   const permission = () => current().permission;
   const tabs = () => visibleTabs(permission());
   const tabHref = (id: SettingsTab) => `${spaceHref}/settings${id === tabs()[0] ? "" : `?tab=${id}`}`;
@@ -94,48 +98,42 @@ export default function SettingsScreen(props: SettingsScreenProps) {
     ({ general: m.settingsGeneral, workflow: m.settingsWorkflow, integrations: m.settingsIntegrations, access: m.access })[id];
   /** The tab an address names, and the section an address from before the four tabs named (`?tab=tags`). */
   const placeOf = (url: URL) => settingsPlaceOf(url.searchParams.get("tab")) ?? { tab: tabs()[0] ?? "workflow" };
-  /** One question at a time: a second Back or tab click while it is open asks nothing more (null). */
+  /** Only a separate item or API key editor closes with its tab; the draft of the page stays across tabs. */
+  const editorOpen = () => drafts().size > 0 || form.locked();
+  /** One question at a time: a tab or a way out chosen while it is open changes nothing. */
   let asking = false;
-  const askDiscard = async (): Promise<boolean | null> => {
-    if (asking) return null;
+  const leaveEditor = async (): Promise<boolean> => {
+    if (!editorOpen()) return true;
+    if (asking) return false;
     asking = true;
     try {
-      return await discardQuestion();
+      return await confirm({ title: m.discardChanges, description: m.discardChangesConfirm, confirm: m.discard });
     } finally {
       asking = false;
     }
   };
-  /** Another tab opens in place; unsaved changes are discarded only after the person agrees. */
   const open = async (id: SettingsTab) => {
-    if (id === tab()) return;
-    if (dirty() && (await askDiscard()) !== true) return;
+    if (id === tab() || form.busy() || !(await leaveEditor())) return;
     dropDrafts();
     setTab(id);
     navigate(tabHref(id), { scroll: "preserve" });
   };
+  protectUnsavedInput({
+    dirty: () => editorOpen() || form.busy(),
+    leaves: (url) => placeOf(url).tab !== tab(),
+    // A save in progress keeps its tab; when leaving the page, the bar asks about what it saves.
+    confirm: (url) => (form.busy() ? url.pathname !== window.location.pathname : leaveEditor()),
+  });
   onMount(() =>
     onCleanup(
-      listenPopState(async ({ url }) => {
+      listenPopState(({ url }) => {
         const next = placeOf(url);
-        if (next.tab === tab() && !next.section) return;
-        // Back and forward leave a tab as a tab click does: unsaved changes go only after the person agrees, and
-        // otherwise the address returns to the tab that stays open.
-        if (next.tab !== tab() && dirty()) {
-          const agreed = await askDiscard();
-          if (agreed === null) return;
-          if (!agreed) {
-            navigate(tabHref(tab()), { scroll: "preserve" });
-            return;
-          }
-        }
         if (next.tab !== tab()) dropDrafts();
-        // A further Back while the question was open moved the address on: the tab it names now opens.
-        const now = placeOf(new URL(window.location.href));
-        setTab(now.tab);
+        setTab(next.tab);
         // An address from before the four tabs takes the new one and shows its section.
-        if (now.section) {
-          navigate(`${tabHref(now.tab)}#${now.section}`, { replace: true, scroll: "preserve" });
-          document.getElementById(now.section)?.scrollIntoView({ block: "start" });
+        if (next.section) {
+          navigate(`${tabHref(next.tab)}#${next.section}`, { replace: true, scroll: "preserve" });
+          document.getElementById(next.section)?.scrollIntoView({ block: "start" });
         }
       }),
     ),
@@ -175,9 +173,25 @@ export default function SettingsScreen(props: SettingsScreenProps) {
     });
   });
   const space = () => current().space;
+  // The section list reads its renderer once per tab. Make the editor available during that first render.
+  const accessVisited = createMemo((visited: boolean) => visited || tab() === "access", false);
+  const accessAvailable = createMemo(() => permission() === "admin" && accessVisited());
+  const accessEditor = createMemo(() => {
+    if (!accessAvailable()) return;
+    return untrack(() =>
+      createSpaceAccess({
+        spaceId: space().id,
+        spaceName: space().name,
+        get accessEntries() {
+          return current().accessEntries;
+        },
+        settings: form,
+      }),
+    );
+  });
   /** Each area as the section it is, in the order its tab lists them. */
   const sections: Record<SettingsSection, () => JSX.Element> = {
-    identity: () => <GeneralSection form={identity} />,
+    identity: () => <GeneralSection form={identity} onSave={() => void form.save()} />,
     statuses: () => (
       <StatusesSection
         spaceId={space().id}
@@ -211,8 +225,8 @@ export default function SettingsScreen(props: SettingsScreenProps) {
       />
     ),
     github: () => <GitHubSection spaceId={space().id} configured={current().githubTokenConfigured} onSettingsChange={refresh} />,
-    "api-keys": () => <ApiKeysSection spaceId={space().id} apiKeys={current().apiKeys} />,
-    access: () => <PermissionsSection spaceId={space().id} spaceName={space().name} accessEntries={current().accessEntries} />,
+    "api-keys": () => <ApiKeysSection settings={form} disabled={drafts().size > 0} spaceId={space().id} apiKeys={current().apiKeys} />,
+    access: () => accessEditor()?.(),
     danger: () => <DangerSection spaceId={space().id} spaceName={space().name} deletion={current().deletion} />,
   };
 
@@ -245,9 +259,7 @@ export default function SettingsScreen(props: SettingsScreenProps) {
           </PortBody>
         </Canvas>
         {/* last in the pane, so it floats at its bottom and covers no last row */}
-        <Show when={visibleSections(tab(), permission()).includes("identity")}>
-          <UnsavedBar draft={identity.draft} onSave={identity.save} />
-        </Show>
+        <SettingsBar settings={form} />
       </Pane>
     </Workspace>
   );

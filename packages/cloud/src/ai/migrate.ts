@@ -11,7 +11,7 @@ import { migrateAiMaps } from "./map-store";
 import { migrateAiMessageQueue } from "./message-queue";
 import { migrateAiModelAccess } from "./model-access-migrate";
 import { migrateAiNextMessages } from "./next-message-store";
-import { AI_INFERENCE_TURN_INDEX, migrateAiQuotas } from "./quotas-migrate";
+import { AI_AUTOMATION_INDEXES, AI_INFERENCE_TURN_INDEX, migrateAiQuotas } from "./quotas-migrate";
 import { retireChatRoutines } from "./retired-routines-migrate";
 import { withAiShortId } from "./short-id";
 import { migrateAiWakeups } from "./wakeup-store";
@@ -2525,10 +2525,13 @@ export const migrateCloudAi = async (): Promise<void> => {
   console.log("  ✓ ai conversation tables");
   await migrateAiNextMessages();
   // Built next to live writes after the migration; startup never waits for them, and queries run without them meanwhile.
-  void buildConcurrentIndexesInBackground([AI_INFERENCE_TURN_INDEX, AI_CONVERSATION_SIDEBAR_INDEX, AI_ACCOUNT_CONVERSATION_SIDEBAR_INDEX], {
-    log: logger("ai:migrate"),
-    purpose: "AI",
-  });
+  void buildConcurrentIndexesInBackground(
+    [AI_INFERENCE_TURN_INDEX, ...AI_AUTOMATION_INDEXES, AI_CONVERSATION_SIDEBAR_INDEX, AI_ACCOUNT_CONVERSATION_SIDEBAR_INDEX],
+    {
+      log: logger("ai:migrate"),
+      purpose: "AI",
+    },
+  );
 };
 
 const backfillApprovalRequests = async (): Promise<void> => {

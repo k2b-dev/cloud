@@ -1,5 +1,6 @@
+import { refreshCurrentPath } from "@k2b/ssr/nav";
 import { useLocale } from "@k2b/ui";
-import { Band, Bar, Button, Chip, Empty, Facts, Failed, Pane, Prose, Section, Text, useToast } from "@k2b/ui/v2";
+import { Band, Bar, Button, Chip, Empty, Facts, Failed, Illustration, Pane, Prose, Section, Text, useToast } from "@k2b/ui/v2";
 import { createSignal, Show } from "solid-js";
 import { gatewayOpsMessages } from "../../../messages";
 import type { LogEntry } from "../contracts";
@@ -75,13 +76,17 @@ export default function LogEntryPane(props: Props) {
             when={props.selected?.error}
             fallback={
               <Empty
-                icon="file-off"
+                illustration={<Illustration name="missing" />}
                 text={`${t().logEntryGone}. ${t().logEntryGoneDetail}`}
-                action={{ label: t().backToLogs, href: props.closeHref }}
+                inlineAction={{ label: t().backToLogs, href: props.closeHref }}
               />
             }
           >
-            <Failed text={words().storeUnavailable} onRetry={() => location.reload()} />
+            <Failed
+              illustration={<Illustration name="error" />}
+              text={words().storeUnavailable}
+              onRetry={() => void refreshCurrentPath()}
+            />
           </Show>
         }
       >

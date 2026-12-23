@@ -84,6 +84,7 @@ const HeadButton = (props: { button: ChatHeadButton }) => (
         icon={props.button.icon}
         label={props.button.label}
         href={props.button.href}
+        beforeNavigate={props.button.beforeNavigate}
         onNavigate={props.button.onNavigate}
         onClick={() => props.button.onClick?.()}
         pressed={props.button.pressed}
@@ -96,6 +97,7 @@ const HeadButton = (props: { button: ChatHeadButton }) => (
     <Button
       icon={props.button.icon}
       href={props.button.href}
+      beforeNavigate={props.button.beforeNavigate}
       onNavigate={props.button.onNavigate}
       onClick={() => props.button.onClick?.()}
       pressed={props.button.pressed}

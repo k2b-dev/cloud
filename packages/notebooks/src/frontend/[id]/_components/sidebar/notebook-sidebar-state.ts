@@ -1,6 +1,5 @@
 import { useCloudIdCopy } from "@k2b/cloud/browser/cloud-id";
-import type { LinkNavigateEvent } from "@k2b/ssr/nav";
-import { dates } from "@k2b/stdlib";
+import { type LinkNavigateEvent, listenPopState, replaceUrl, swapPage } from "@k2b/ssr/nav";
 import { type AppWorkspaceNavTreeMove, createNavigation, type DropdownItem, type NavigationItem, useLocale } from "@k2b/ui";
 import { createSignal, onCleanup, onMount } from "solid-js";
 import { isServer } from "solid-js/web";
@@ -38,6 +37,8 @@ export type NotebookSidebarProps = {
   current?: "attachments" | "graph" | "notes";
   /** The page Links returns to on Close when this page is not a note: its own address, or the graph's return page. */
   graphBack?: string;
+  /** When the two lists share a workspace, only their pane changes. */
+  onListingNavigate?: (nav: LinkNavigateEvent) => void | Promise<void>;
 };
 
 /** The filter in the address; showing a hidden navigation mounts the sidebar again after the address may have changed. */
@@ -65,7 +66,7 @@ export function useNotebookSidebar(props: NotebookSidebarProps) {
     tree,
     list,
     titleOf,
-    favoriteNoteIds,
+    favoriteSnapshot,
     selectedNoteId,
     tags,
     attachmentCount,
@@ -125,7 +126,7 @@ export function useNotebookSidebar(props: NotebookSidebarProps) {
   const setFilter = (next: SidebarFilter) => {
     list.choose(next);
     const href = withSidebarFilter(`${window.location.pathname}${window.location.search}`, next);
-    window.history.replaceState(window.history.state, "", `${href}${window.location.hash}`);
+    replaceUrl(`${href}${window.location.hash}`);
     window.dispatchEvent(new Event(SIDEBAR_FILTER_CHANGED_EVENT));
   };
   const toggleFilter = (view: "favorites" | "recents") => setFilter(filter().view === view ? {} : { view });
@@ -145,16 +146,16 @@ export function useNotebookSidebar(props: NotebookSidebarProps) {
     // The detail panel's "Manage access" opens the settings this sidebar owns.
     const onOpenSettings = (event: Event) => void openSettings((event as CustomEvent<OpenNotebookSettingsEventDetail>).detail?.tab);
     window.addEventListener(NOTE_SOFT_NAVIGATED_EVENT, onSoftNavigated);
-    window.addEventListener("popstate", onPopState);
+    const stopFollowing = listenPopState(onPopState);
     window.addEventListener(OPEN_NOTEBOOK_SETTINGS_EVENT, onOpenSettings);
     onCleanup(() => {
       window.removeEventListener(NOTE_SOFT_NAVIGATED_EVENT, onSoftNavigated);
-      window.removeEventListener("popstate", onPopState);
+      stopFollowing();
       window.removeEventListener(OPEN_NOTEBOOK_SETTINGS_EVENT, onOpenSettings);
     });
   });
 
-  const favorites = useFavoriteNotes({ notebookId: notebook().id, initialFavoriteNoteIds: () => [...favoriteNoteIds()] });
+  const favorites = useFavoriteNotes({ notebookId: notebook().id, snapshot: favoriteSnapshot });
   // The list keeps the order it showed when the filter was chosen, so a live change never moves a row under the
   // pointer; choosing the filter again sorts it anew.
   const listedNotes = list.items;
@@ -170,10 +171,17 @@ export function useNotebookSidebar(props: NotebookSidebarProps) {
   };
   const toggleTag = (tag: string) => setFilter(tagFilter() === tag ? {} : { view: "tag", tag });
   const listHref = (note: SidebarNote) => withSidebarFilter(buildNoteUrl(notebook().id, note.id, props.ctx.presentationMode), filter());
+  const listDate = new Intl.DateTimeFormat(props.ctx.dateConfig.locale ?? locale(), {
+    timeZone: props.ctx.dateConfig.timeZone ?? "UTC",
+    weekday: "short",
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+  });
   /** Date and the first two tags under a listed note's title. */
   const listMeta = (note: SidebarListNote) =>
     [
-      dates.formatDateTimeRelative(note.updatedAt, props.ctx.dateConfig),
+      listDate.format(new Date(note.updatedAt)),
       note.tags
         .slice(0, 2)
         .map((tag) => `#${tag}`)
@@ -188,7 +196,7 @@ export function useNotebookSidebar(props: NotebookSidebarProps) {
   const cloudId = useCloudIdCopy();
   /** Everyone keeps favorites and the Cloud ID; writers also get the note's actions, with arranging where the notebook order shows. */
   const noteMenu = (node: SidebarNote, level: SidebarNote[] | null): DropdownItem[] => {
-    const favorite = favorites.favoriteNoteIds().has(node.id);
+    const favorite = favorites.isFavorite(node);
     const favoriteItem: DropdownItem = {
       icon: favorite ? "ti ti-star-off" : "ti ti-star",
       label: favorite ? t().removeFavorite : t().addFavorite,
@@ -213,9 +221,10 @@ export function useNotebookSidebar(props: NotebookSidebarProps) {
   // --- Phone menu ---------------------------------------------------------------------------------------------------
 
   const handleSameNotebookNoteNavigate = async (nav: LinkNavigateEvent) => {
+    if (props.onListingNavigate && (nav.href === notesHref() || nav.href === attachmentsHref())) return props.onListingNavigate(nav);
     const target = resolveSameNotebookNoteTarget(nav.url.href, window.location.href, notebook().id)?.canonicalHref;
     if (!target) {
-      nav.fallback();
+      await swapPage(nav.url.href);
       return;
     }
 
@@ -226,7 +235,7 @@ export function useNotebookSidebar(props: NotebookSidebarProps) {
 
     const result = await requestSoftNoteNavigation(target, { push: false });
     if (result.kind === "fallback") {
-      nav.fallback(target);
+      await swapPage(target);
       return;
     }
     if (result.kind === "applied") nav.push(result.href);
@@ -292,7 +301,8 @@ export function useNotebookSidebar(props: NotebookSidebarProps) {
     active: currentNoteId() === node.id,
     children: level && node.hasChildren ? (tree.isExpanded(node.id) ? levelEntries(node.id) : [loadingEntry(node.id)]) : undefined,
     expanded: level && node.hasChildren ? tree.isExpanded(node.id) : undefined,
-    actions: phoneActions(node, level),
+    // The shell can follow links before mount. Only the live controller can run note actions.
+    actions: isServer ? undefined : phoneActions(node, level),
   });
   // A closed branch holds one quiet row, so the menu offers to open it before its notes load.
   const loadingEntry = (parentId: string): NavigationItem => ({
@@ -302,6 +312,13 @@ export function useNotebookSidebar(props: NotebookSidebarProps) {
     disabled: true,
     action: `loading:${parentId}`,
   });
+  // The phone snapshot can follow links, but tag actions need the live menu. Keep the chosen tag and
+  // all destinations below the group without sending a second copy of the tag catalog.
+  const phoneTags = () => {
+    if (!isServer) return tags();
+    const active = tagFilter();
+    return active ? tags().filter((tag) => tag.tag === active) : [];
+  };
   // Filters and the sort order change only what the menu shows, so the menu stays open to show the result.
   const filterEntries = (): NavigationItem[] => [
     {
@@ -327,7 +344,8 @@ export function useNotebookSidebar(props: NotebookSidebarProps) {
             label: t().tags,
             icon: "ti ti-hash",
             defaultExpanded: Boolean(tagFilter()),
-            children: tags().map((tag) => ({
+            disabled: isServer && !tagFilter(),
+            children: phoneTags().map((tag) => ({
               id: `filter:tag:${tag.tag}`,
               label: tag.tag,
               icon: "ti ti-hash",
@@ -379,7 +397,7 @@ export function useNotebookSidebar(props: NotebookSidebarProps) {
       filter().view
         ? {
             id: "filtered",
-            label: `${filterLabel()} · ${t().noteCount({ count: list.total() })}`,
+            label: filterLabel(),
             section: true,
             children: [
               { id: "filter:clear", label: t().clearFilter, icon: "ti ti-x", action: "filter:clear", keepOpen: true },
@@ -418,13 +436,21 @@ export function useNotebookSidebar(props: NotebookSidebarProps) {
               ...levelEntries(null),
             ],
           },
-      { id: "all-notes", label: t().allNotes, icon: "ti ti-list", href: notesHref(), active: props.current === "notes" },
+      {
+        id: "all-notes",
+        label: t().allNotes,
+        icon: "ti ti-list",
+        href: notesHref(),
+        navigation: props.onListingNavigate ? "enhanced" : "document",
+        active: props.current === "notes",
+      },
       { id: "graph", label: t().noteLinks, icon: "ti ti-affiliate", href: graphHref(), active: props.current === "graph" },
       {
         id: "attachments",
         label: t().attachments,
         icon: "ti ti-paperclip",
         href: attachmentsHref(),
+        navigation: props.onListingNavigate ? "enhanced" : "document",
         badge: attachmentCount(),
         active: props.current === "attachments",
       },
@@ -517,8 +543,8 @@ export function useNotebookSidebar(props: NotebookSidebarProps) {
     orderable,
     attachmentsHref,
     notesHref,
+    onListingNavigate: props.onListingNavigate,
     /** The person's favorites in this notebook, with a change they just made. */
-    favoriteCount: () => favorites.favoriteNoteIds().size,
     graphHref,
     currentNoteId,
     presentationMode: props.ctx.presentationMode,

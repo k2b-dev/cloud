@@ -9,16 +9,17 @@ import {
 } from "@k2b/cloud/contracts";
 import { type DateContext, dates } from "@k2b/stdlib";
 import { mutation, query } from "@k2b/stdlib/solid";
-import { Button, DatePicker, Dialog, Empty, Field, Menu, Notice, Row, Section, Select, Text, useLocale, useToast } from "@k2b/ui/v2";
+import { Button, Canvas, DatePicker, Dialog, Field, Icon, Menu, Notice, Pane, Select, Text, useLocale, useToast } from "@k2b/ui/v2";
 import { createEffect, createMemo, createSignal, Index, on, onCleanup, onMount, Show } from "solid-js";
-import { useAccountMessages } from "./AccountWorkspace";
+import { sideWidth, useAccountMessages } from "./AccountWorkspace";
+import BrowserNotificationsSection from "./BrowserNotificationsSection";
 import type { AccountMessages } from "./messages";
+import { useNotificationMessages } from "./notification-messages";
+import { NotificationRow, NotificationSection } from "./notifications.port";
 
 const HOUR_MS = 60 * 60_000;
 /** How long to wait before asking again when a refresh failed or the server still reports a passed change. */
 const RETRY_MS = 30_000;
-/** Do not disturb as a thing: the same mark for the pause and each quiet period. */
-const QUIET_COLOR = "#6366f1";
 const DEFAULT_PERIOD: NotificationQuietPeriod = { days: [1, 2, 3, 4, 5, 6, 7], start: "22:00", end: "07:00" };
 const HALF_HOURS = Array.from({ length: 48 }, (_, index) => `${String(Math.floor(index / 2)).padStart(2, "0")}:${index % 2 ? "30" : "00"}`);
 // 1 January 2024 was a Monday, so day n of that week is ISO weekday n.
@@ -59,10 +60,16 @@ const statusLabel = (settings: NotificationQuietSettings, t: AccountMessages, no
  * Notifications › Do not disturb: a pause until a chosen time and recurring quiet hours. The state follows the clock
  * and refreshes itself when it changes on its own; each save replaces the whole snapshot, one at a time.
  */
-export default function QuietTimeSection(props: { initial: NotificationQuietSettings; dateConfig: DateContext }) {
+export default function QuietTimeSection(props: {
+  initial: NotificationQuietSettings;
+  dateConfig: DateContext;
+  shortcut?: boolean;
+  onShortcutChange?: (open: boolean) => void;
+}) {
   const locale = useLocale();
   const t = useAccountMessages();
   const toast = useToast();
+  const labels = useNotificationMessages();
   const context = () => ({ ...props.dateConfig, locale: locale() });
   const [settings, setSettings] = createSignal(props.initial);
   // One write at a time: each response replaces the whole snapshot, so an earlier one must not land last.
@@ -114,6 +121,7 @@ export default function QuietTimeSection(props: { initial: NotificationQuietSett
     });
     const minute = (instant: number) => new Date(Math.ceil(instant / 60_000) * 60_000).toISOString();
     return [
+      { label: labels().halfHour, value: minute(at + HOUR_MS / 2) },
       { label: t().pauseOneHour, value: minute(at + HOUR_MS) },
       { label: t().pauseTomorrowMorning, value: morning },
       { label: t().pauseOneWeek, value: minute(at + 7 * 24 * HOUR_MS) },
@@ -208,84 +216,113 @@ export default function QuietTimeSection(props: { initial: NotificationQuietSett
   };
   const pausedUntil = () => settings().doNotDisturbUntil;
 
+  const PauseMenu = () => (
+    <Menu
+      disabled={saving()}
+      items={[
+        ...presets().map((preset) => ({ label: preset.label, icon: "player-pause", onClick: () => void pause(preset.value) })),
+        { label: t().customDate, icon: "calendar", onClick: openCustom },
+        ...(pausedUntil() ? ["separator" as const, { label: t().pauseResume, icon: "player-play", onClick: () => void pause(null) }] : []),
+      ]}
+    >
+      {pausedUntil() ? t().pauseChange : t().pauseNotPaused}
+    </Menu>
+  );
+  const Periods = () => (
+    <NotificationSection icon="moon" title={labels().quiet}>
+      <Index each={hours().periods} fallback={<div class="side-content">{labels().quietHint}</div>}>
+        {(period, index) => (
+          <>
+            <NotificationRow
+              icon="moon"
+              title={days(period())}
+              description={t().quietPeriodTitle({ from: period().start, to: period().end })}
+            >
+              <Button
+                variant="ghost"
+                icon="pencil"
+                label={t().quietEditPeriod}
+                disabled={saving()}
+                onClick={() => setEditing({ index, period: period() })}
+              />
+            </NotificationRow>
+            <div class="side-action">
+              <Button
+                variant="text"
+                icon="trash"
+                disabled={saving()}
+                onClick={() => void saveHours({ ...hours(), periods: hours().periods.filter((_, position) => position !== index) })}
+              >
+                {t().quietRemovePeriod}
+              </Button>
+            </div>
+          </>
+        )}
+      </Index>
+      <Show when={hours().periods.length < NOTIFICATION_QUIET_PERIOD_LIMIT}>
+        <div class="side-action">
+          <Button variant="text" icon="plus" disabled={saving()} onClick={() => setEditing({ index: null, period: DEFAULT_PERIOD })}>
+            {hours().periods.length ? t().quietAddPeriod : labels().setup}
+          </Button>
+        </div>
+      </Show>
+    </NotificationSection>
+  );
+  const pauseDescription = () => (settings().state.active ? statusLabel(settings(), t(), now(), context()) : labels().pauseHint);
   return (
     <>
-      <Section
-        icon="moon"
-        title={t().quietTitle}
-        actions={[
-          {
-            label: t().quietAddPeriod,
-            icon: "plus",
-            disabled: saving() || hours().periods.length >= NOTIFICATION_QUIET_PERIOD_LIMIT,
-            onClick: () => setEditing({ index: null, period: DEFAULT_PERIOD }),
-          },
-        ]}
-      >
-        <Show when={snapshot.error()}>
-          <Notice tone="bad">{t().quietHoursLoadFailed}</Notice>
-        </Show>
+      <Pane side label={labels().pauseAndHours} width={sideWidth}>
+        <Canvas label={labels().pauseAndHours}>
+          <div class="me-notifications" data-port="">
+            <NotificationSection title={t().thisBrowser}>
+              <BrowserNotificationsSection />
+              <NotificationRow title={t().quietTitle} description={pauseDescription()}>
+                <PauseMenu />
+              </NotificationRow>
+            </NotificationSection>
+            <Show when={snapshot.error()}>
+              <Notice tone="bad" actions={[{ label: labels().retry, icon: "refresh", onClick: () => void refresh() }]}>
+                {t().quietHoursLoadFailed}
+              </Notice>
+            </Show>
+            <Periods />
 
-        <Row
-          mark={{ icon: settings().state.active ? "moon" : "moon-off", color: QUIET_COLOR }}
-          lines={[settings().state.active ? statusLabel(settings(), t(), now(), context()) : t().pauseNotPaused, t().quietDescription]}
-          end={
-            <Menu
-              label={t().pauseUntil}
-              disabled={saving()}
-              items={[
-                ...presets().map((preset) => ({ label: preset.label, icon: "player-pause", onClick: () => void pause(preset.value) })),
-                { label: t().customDate, icon: "calendar", onClick: openCustom },
-                ...(pausedUntil()
-                  ? ["separator" as const, { label: t().pauseResume, icon: "player-play", onClick: () => void pause(null) }]
-                  : []),
-              ]}
-            >
-              {pausedUntil() ? t().pauseChange : t().pauseTitle}
-            </Menu>
-          }
-        />
-        <Index each={hours().periods} fallback={<Empty icon="clock" text={t().quietNoPeriods} />}>
-          {(period, index) => (
-            <Row
-              mark={{ icon: "clock", color: QUIET_COLOR }}
-              lines={[t().quietPeriodTitle({ from: period().start, to: period().end }), days(period())]}
-              end={
-                <Menu
-                  label={t().quietPeriodActions}
+            <NotificationSection icon="world" title={t().quietTimeZone}>
+              <div class="side-content">
+                <Select
+                  label={t().quietTimeZone}
                   disabled={saving()}
-                  items={[
-                    { label: t().change, icon: "pencil", onClick: () => setEditing({ index, period: period() }) },
-                    {
-                      label: t().quietRemovePeriod,
-                      icon: "trash",
-                      danger: true,
-                      onClick: () => void saveHours({ ...hours(), periods: hours().periods.filter((_, position) => position !== index) }),
-                    },
-                  ]}
+                  options={timeZones()}
+                  value={hours().timeZone}
+                  onChange={(timeZone) => timeZone && timeZone !== hours().timeZone && void saveHours({ ...hours(), timeZone })}
                 />
-              }
-            />
-          )}
-        </Index>
-        {/* how the periods work belongs to the periods, not to the zone */}
-        <Show when={hours().periods.length > 0}>
-          <Text muted type="meta">
-            {t().quietHoursDescription}
-          </Text>
-        </Show>
-        <Row
-          lines={[t().quietTimeZone]}
-          end={
-            <Select
-              label={t().quietTimeZone}
-              options={timeZones()}
-              value={hours().timeZone}
-              onChange={(timeZone) => timeZone && timeZone !== hours().timeZone && void saveHours({ ...hours(), timeZone })}
-            />
-          }
-        />
-      </Section>
+              </div>
+            </NotificationSection>
+            <NotificationSection icon="bell" title={labels().required}>
+              <div class="side-content">
+                <Icon name="lock" /> {labels().lockHint}
+              </div>
+            </NotificationSection>
+          </div>
+        </Canvas>
+      </Pane>
+      <Show when={props.shortcut}>
+        <Dialog
+          title={labels().pauseAndHours}
+          open
+          onOpenChange={(open) => props.onShortcutChange?.(open)}
+          foot={<Button onClick={() => props.onShortcutChange?.(false)}>{t().close}</Button>}
+        >
+          <Canvas label={t().quietTitle}>
+            <div class="me-notifications" data-port="">
+              <NotificationRow title={t().quietTitle} description={pauseDescription()}>
+                <PauseMenu />
+              </NotificationRow>
+              <Periods />
+            </div>
+          </Canvas>
+        </Dialog>
+      </Show>
       <Dialog
         title={t().pauseCustomTitle}
         open={customOpen()}
@@ -333,34 +370,44 @@ export default function QuietTimeSection(props: { initial: NotificationQuietSett
       >
         <Show when={editing()}>
           {(current) => (
-            <Field.Row>
-              <Field name="quietDays" label={t().quietDays} error={current().period.days.length === 0 ? t().quietDaysRequired : undefined}>
-                <Menu
+            <>
+              <Field.Row>
+                <Field
+                  name="quietDays"
                   label={t().quietDays}
-                  items={weekdayOptions(locale()).map((option) => ({
-                    label: option.label,
-                    checked: current().period.days.includes(Number(option.value)),
-                    onClick: () => toggleDay(Number(option.value)),
-                  }))}
+                  error={current().period.days.length === 0 ? t().quietDaysRequired : undefined}
                 >
-                  {current().period.days.length > 0 ? days(current().period) : t().quietDaysRequired}
-                </Menu>
-              </Field>
-              <Field name="quietFrom" label={t().quietFrom}>
-                <Select
-                  options={timeOptions(current().period.start)}
-                  value={current().period.start}
-                  onChange={(start) => start && change({ start })}
-                />
-              </Field>
-              <Field name="quietTo" label={t().quietTo}>
-                <Select
-                  options={timeOptions(current().period.end)}
-                  value={current().period.end}
-                  onChange={(end) => end && change({ end })}
-                />
-              </Field>
-            </Field.Row>
+                  <Menu
+                    label={t().quietDays}
+                    items={weekdayOptions(locale()).map((option) => ({
+                      label: option.label,
+                      checked: current().period.days.includes(Number(option.value)),
+                      onClick: () => toggleDay(Number(option.value)),
+                    }))}
+                  >
+                    {current().period.days.length > 0 ? days(current().period) : t().quietDaysRequired}
+                  </Menu>
+                </Field>
+                <Field name="quietFrom" label={t().quietFrom}>
+                  <Select
+                    options={timeOptions(current().period.start)}
+                    value={current().period.start}
+                    onChange={(start) => start && change({ start })}
+                  />
+                </Field>
+                <Field name="quietTo" label={t().quietTo}>
+                  <Select
+                    options={timeOptions(current().period.end)}
+                    value={current().period.end}
+                    onChange={(end) => end && change({ end })}
+                  />
+                </Field>
+              </Field.Row>
+              <Text muted>{t().quietHoursDescription}</Text>
+              <Notice tone="note" icon="moon">
+                {labels().quietZone({ zone: hours().timeZone })}
+              </Notice>
+            </>
           )}
         </Show>
       </Dialog>

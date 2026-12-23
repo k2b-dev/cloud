@@ -32,12 +32,21 @@ import {
 } from "./permissions";
 import { enqueueCodeReviewChat } from "./review-chat-state";
 import { findCode, lockCode } from "./store";
+import type { CodeVersionBinding } from "./version-contracts";
 import { CodeVersionEvidenceSchema } from "./version-evidence";
-import { CodeVersionError, codeVersionReadiness, recordCodeVersionBaseline, requireCodeVersionApproval } from "./versions";
+import {
+  CodeVersionError,
+  codeVersionReadiness,
+  decideCodeVersion,
+  recordCodeVersionBaseline,
+  requireCodeVersionApproval,
+} from "./versions";
 
 const savedAuthoritySchema = z
   .object({
     userId: z.uuid(),
+    // Only the combined admin action pins the running predecessor through the worker's final lock.
+    replaceVersionId: z.uuid().optional(),
     scopes: z.array(z.string()),
     proof: z.discriminatedUnion("kind", [
       z
@@ -307,17 +316,46 @@ async function previewTargets(
   const dynamic = codeDynamicOperations(running, waiting);
   return dynamic ? [...rows, { target: null, ...dynamic }] : rows;
 }
+function requireRunning(code: Code, expected: string) {
+  if (code.state !== "active" || code.activeVersionId !== expected)
+    throw new CodeDataError("CONFLICT", "The running version changed. Review it again.");
+}
+
+/** Approve once, then start a durable replacement. The decision remains valid if starting the replacement fails. */
+export async function approveAndUpdateCode(binding: CodeVersionBinding, replaceVersionId: string, context: CodeResourceContext) {
+  const { person, codeId } = await requireActivation(binding.codeId, context);
+  const code = await loadActivationCode(codeId, person);
+  requirePersonalBrowser(code, context);
+  if (!context.authority.credentialProof || context.authority.credentialProof.kind !== context.authority.credentialKind)
+    throw new CodeDataError("FORBIDDEN", "Verified activation credentials required.");
+  requireRunning(code, replaceVersionId);
+  const receipt = await decideCodeVersion(binding, { outcome: "approved" }, context, true);
+  try {
+    await activateCodeVersion(
+      { codeId, versionId: binding.versionId, activationId: crypto.randomUUID() },
+      createCodeResourceContext(context),
+      replaceVersionId,
+    );
+  } catch (error) {
+    // The approval committed. Never present an activation refusal as a failed decision.
+    if (!(error instanceof CodeVersionError || error instanceof CodeDataError)) throw error;
+    return { submission: receipt, started: false };
+  }
+  return { submission: receipt, started: true };
+}
+
 /** Enqueue once after entry admission. The unique process identity fences duplicate requests. */
 export async function activateCodeVersion(
   raw: z.input<typeof codeActivationContracts.activate.input>,
   context: CodeResourceContext,
+  replaceVersionId?: string,
 ): Promise<CodeActivation> {
   const input = codeActivationContracts.activate.input.parse(raw);
   const { person, codeId } = await requireActivation(input.codeId, context);
   const proof = context.authority.credentialProof;
   if (!proof || proof.kind !== context.authority.credentialKind || proof.kind === "api_key")
     throw new CodeDataError("FORBIDDEN", "Activation needs verified credential revocation coordinates.");
-  const authority = savedAuthoritySchema.parse({ userId: person.id, scopes: context.authority.scopes, proof });
+  const authority = savedAuthoritySchema.parse({ userId: person.id, scopes: context.authority.scopes, proof, replaceVersionId });
   const result = await sql.begin(async (tx) => {
     const existing = await load(input.activationId, tx);
     if (existing) {
@@ -329,6 +367,7 @@ export async function activateCodeVersion(
     await tx`SELECT singleton FROM code.policy WHERE singleton FOR SHARE`;
     const code = await loadActivationCode(codeId, person, tx, true);
     requirePersonalBrowser(code, context);
+    if (replaceVersionId) requireRunning(code, replaceVersionId);
     await requireCodeVersionApproval(code, input.versionId, tx);
     const created = await tx`INSERT INTO code.activations(id,code_id,version_id,activating_person,authority,locale,cloud_admin)
       VALUES(${input.activationId}::uuid,${code.id},${input.versionId}::uuid,${person.id}::uuid,${JSON.stringify(authority)}::text::jsonb,
@@ -453,6 +492,8 @@ export async function processCodeActivation(activationId: string, overrides?: Pa
         await tx`SELECT id FROM code.codes WHERE id=${code.id} FOR UPDATE`;
         const locked = await findCode(code.id, tx);
         if (!locked || locked.state === "deleting") refuse(null, "code_unavailable", "Code is being deleted.");
+        const { replaceVersionId } = savedAuthoritySchema.parse(current.authority);
+        if (replaceVersionId) requireRunning(locked, replaceVersionId);
         await requireCodeVersionApproval(locked, row.version_id, tx);
         const [saved] = await tx<ActivationRow[]>`SELECT * FROM code.activations WHERE id=${row.id}::uuid FOR UPDATE`;
         if (!saved || saved.cancel_requested) refuse(null, "cancelled", "Activation cancelled.");

@@ -28,6 +28,7 @@ import * as authoringChecks from "./authoring-check";
 import { createCodeBridgeHost } from "./bridge";
 import * as origins from "./origins";
 import { openCodeOutput } from "./output";
+import { offerPageUpload, takePageUpload } from "./page-upload";
 import { createCodeResourceContext } from "./permissions";
 import { dispatchCodeSecretHttp } from "./secret-http";
 import {
@@ -286,6 +287,68 @@ suiteFor(
           send,
         ),
     );
+  test("one page file reaches its approved HTTPS request byte for byte and is not replayed on redirect", async () => {
+    const { codeId, binding } = await fixture();
+    const { claims } = await running(codeId, binding);
+    const original = Buffer.alloc(131073, 255);
+    original[1] = 0;
+    original[65536] = 123;
+    const upload = { uploadId: "56565656-5656-4656-8656-565656565656", size: original.length };
+    const signal = AbortSignal.timeout(5000);
+    const stop = offerPageUpload(claims.runId, upload, new Blob([original]).stream(), signal);
+    try {
+      await expect(takePageUpload(claims.runId, { ...upload, uploadId: "45454545-4545-4454-8454-454545454545" }, signal)).rejects.toThrow();
+      await expect(takePageUpload(claims.runId, { ...upload, size: upload.size - 1 }, signal)).rejects.toThrow();
+      const req = CodeHttpRequestSchema.parse({ ...request(), body: undefined, upload });
+      const invalid = await publicCall(claims, { ...req, method: "GET" }, async () => {
+        throw new Error("unexpected send");
+      });
+      expect(await invalid.json()).toMatchObject({ ok: false, error: { code: "code_http_invalid_call" } });
+      const sent: Uint8Array[] = [];
+      const response = await publicCall(claims, req, async (input) => {
+        sent.push(input.body!);
+        return { status: 307, headers: {}, body: new Uint8Array(), redirectLocation: "/next" };
+      });
+      expect(sent).toHaveLength(1);
+      expect(Buffer.compare(sent[0]!, original)).toBe(0);
+      expect(await response.json()).toMatchObject({ ok: false, error: { code: "code_http_upload_redirect" } });
+      await expect(takePageUpload(claims.runId, upload, signal)).rejects.toThrow();
+    } finally {
+      stop();
+    }
+  });
+  test("a short, oversized or cancelled page upload is never returned as a file", async () => {
+    const runId = "12121212-1212-4212-8212-121212121212";
+    const upload = { uploadId: "56565656-5656-4656-8656-565656565656", size: 4 };
+    for (const n of [3, 5]) {
+      const signal = AbortSignal.timeout(3000);
+      const stop = offerPageUpload(runId, upload, new Blob([new Uint8Array(n)]).stream(), signal);
+      try {
+        await expect(takePageUpload(runId, upload, signal)).rejects.toThrow();
+      } finally {
+        stop();
+      }
+    }
+    const controller = new AbortController();
+    const cancelled = Promise.withResolvers<void>();
+    const stop = offerPageUpload(
+      runId,
+      upload,
+      new ReadableStream({
+        cancel() {
+          cancelled.resolve();
+        },
+      }),
+      controller.signal,
+    );
+    try {
+      controller.abort();
+      await cancelled.promise;
+      await expect(takePageUpload(runId, upload, AbortSignal.timeout(3000))).rejects.toThrow();
+    } finally {
+      stop();
+    }
+  });
   test("harden secret dispatch admission against the retained redaction byte budget", async () => {
     const { codeId, binding } = await fixture();
     const { claims } = await running(codeId, binding);

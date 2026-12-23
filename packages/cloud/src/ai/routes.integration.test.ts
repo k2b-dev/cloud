@@ -2389,8 +2389,14 @@ suite("local client actions and preview", () => {
           instructions: "Literal {{ cwd }}.",
         },
       });
-      const section = (prompt: string) => prompt.split("# Local client\n")[1]?.split("\n\n#")[0];
+      // Preview may add Skills after the local client. The runtime block always follows all instructions.
+      const section = (prompt: string) => prompt.split("# Local client\n")[1]?.split(/\n\n(?:#|<runtime>)/)[0];
+      expect(section(data.prompt)).toContain("Literal {{ cwd }}.");
       expect(section(data.prompt)).toBe(section(turnPrompt));
+      for (const prompt of [data.prompt, turnPrompt]) {
+        expect(prompt.indexOf("\n\n<runtime>")).toBeGreaterThan(prompt.indexOf("Literal {{ cwd }}."));
+        expect(prompt.endsWith("</runtime>")).toBe(true);
+      }
       expect(data.prompt).not.toContain("# Workspace instructions");
     } finally {
       settings.mockRestore();

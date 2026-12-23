@@ -36,8 +36,8 @@ import { ReactionBar, reactionPeople, type ReactionBarItem, type ReactionBarProp
   not people: five different emoji with `max={3}` show "+2". This is plain,
   pointer-transparent text, never a button or a tab stop, so a card's action
   beneath it still receives the pointer. `moreLabel(count)` replaces its
-  screen-reader text, which defaults to "2 more reactions" or "2 weitere
-  Reaktionen" in the inherited locale.
+  screen-reader text, which defaults to "2 more reactions" (German: "2 weitere
+  Reaktionen") in the inherited locale.
 - `add="always"` is the default. With `add="progressive"`, put the bar inside
   a `k2b-progressive-row` ancestor: the add button shows on hover and focus
   with a mouse or trackpad, and is hidden on a touch screen, where people
@@ -57,10 +57,10 @@ helps build it from `names` (others in reaction order, excluding the reader),
 `own`, and the total `count`. Pass the inherited locale from `useLocale()`;
 the pure helper defaults to English.
 
-The reader comes first as "You" or "Du". If everyone is known and the total
+The reader comes first as "You" (German: "Du"). If everyone is known and the total
 is at most three, all names show without an Oxford comma. Otherwise it shows
 the first two known people, or fewer when fewer are known, then "and n more"
-/ "und n weitere". The total is at least the number of supplied people.
+(German: "und n weitere"). The total is at least the number of supplied people.
 
 ```ts
 reactionPeople({ names: ["Nora Brandt"], own: true, count: 2 });

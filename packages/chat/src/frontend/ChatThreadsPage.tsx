@@ -5,10 +5,9 @@ import { createSignal, For, type JSX, Show } from "solid-js";
 import type { z } from "zod";
 import { chatMessages } from "../messages";
 import type { ConversationSchema } from "../service/contracts";
-import { viewIcon } from "./ChatThreads";
 import { listTime } from "./chat-format";
 import SystemThreadDirectory from "./SystemThreadDirectory";
-import { activeThreads, archivedThreads, type Thread, type ThreadList, type ThreadView, threadHref } from "./threads";
+import { activeThreads, archivedThreads, type Thread, type ThreadList, type ThreadView, threadHref, viewIcon } from "./threads";
 
 type Conversation = z.infer<typeof ConversationSchema>;
 type LastMessage = Thread["lastMessage"];

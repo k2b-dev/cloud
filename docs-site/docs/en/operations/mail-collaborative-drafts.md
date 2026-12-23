@@ -5,7 +5,7 @@ section: Operations
 order: 1200
 description: Durability, lazy projections and operating limits for shared Mail drafts.
 tags: [mail, collaboration, upgrade, scaling]
-updated: 2026-12-06
+updated: 2026-12-22
 ---
 
 # Mail collaborative drafts
@@ -18,11 +18,11 @@ to shared once after the draft log is ready.
 Each process shares one room and one live Yjs base for each locally edited
 draft. An edit travels from the browser through Mail and NATS to editors on
 all nodes. Mail acknowledges it after the JetStream publish acknowledgement.
-That log is the durability boundary; a SQL snapshot may still be pending. The
-editor shows “Saved” only after retained server updates cover the visible input. A
-transport echo, an unrelated peer update or offline device storage cannot provide
-that receipt. While connected input awaits its receipt the editor shows “Saving…”;
-offline input keeps the local-storage indicator and any storage error.
+The log establishes durability even while a SQL snapshot is pending. Mail
+considers the draft saved only when retained server updates cover the visible
+input. A transport echo, an unrelated peer update or offline device storage
+cannot provide that receipt. The composer saves silently during normal typing.
+It still reports offline storage, connection problems and failures.
 
 Edits, peer delivery and cursor updates execute no SQL. Each successful edit
 checks lifecycle authority twice in JetStream: before validation and after

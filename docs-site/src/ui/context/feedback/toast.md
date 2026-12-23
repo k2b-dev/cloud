@@ -2,7 +2,9 @@
 
 `toast` shows transient feedback in a responsive stack. The application supplies the message and decides whether the result is informational, successful, or failed. `announce` tells screen readers about an outcome without showing anything, through the same live regions.
 
-A toast is a small card: the tone's glyph in an icon tile, the message (with an optional title above it), and an optional action beside it. Each tone has its own glyph shape (`ti-info-circle`, `ti-check`, `ti-alert-triangle`, `ti-alert-circle`), so tones differ by more than colour. A [celebrated](#celebrate-a-finished-result) success draws a circled check instead. The first line of a toast is its title, semibold in the normal text colour: the title you pass, or a short message without one, which the toast sets in the same type. With a title, the message is the description: the smaller, muted line under it. A longer message without a title stays calm body text in the regular weight. A link in the message keeps the message's weight and differs by its action colour and underline, so a toast uses at most these two text styles. The line heights are the same in both forms. Like dialogs and the Files upload panel, a toast is a floating layer (layer 3): it has a hairline border and the soft `--k2b-shadow-toast`. Only the front toast of a folded stack casts it.
+The card stays white in both light and dark themes. A distinct glyph identifies each tone (`ti-info-circle`, `ti-circle-check`, `ti-alert-triangle`, `ti-alert-circle`). A [celebrated](#celebrate-a-finished-result) success animates the check. A short, timed success or information message with no title, link, progress or action shows just the glyph and text. This compact form fits up to three words and 32 characters. Other toasts show a close button on the right. When there is a title, a muted description sits underneath it. Underlines distinguish actions and links.
+
+On a page with a v2 workspace, the workspace leaves room for document-wide toasts and file uploads. Each stack keeps its own actions and timers.
 
 ## Use toast
 
@@ -110,13 +112,13 @@ Text is never cut off, so it stays readable and can be selected and copied. Aim 
 | `duration` | `number` | by variant, length, and action | Sets auto-dismiss time in milliseconds. `0` keeps the toast until it is closed. |
 | `iconClass` | `string` | variant icon | Replaces the tone glyph with one that says more, such as `ti-send`; never another tone glyph. |
 | `celebrate` | `boolean` | `false` | With the success variant, draws the check once for a finished result; see [Celebrate a finished result](#celebrate-a-finished-result). Other variants and running progress ignore it. |
-| `action` | `ToastAction`, or `null` | none | Adds one link or callback action beside the message; `null` removes it. |
+| `action` | `ToastAction`, or `null` | none | Adds a link or callback below the message. Pass `null` to remove it. |
 | `secondaryAction` | `ToastAction`, or `null` | none | Adds a second action. Both then sit in a row under the message, `action` first as the primary button. |
 | `link` | `{ label: string; href: string }`, or `null` | none | Adds a link at the end of the message, such as "Open settings". Following it closes the toast. |
-| `progress` | `number \| "indeterminate" \| null` | none | Progress from 0 to 1 with a bar, or a spinner in the icon tile for work of unknown length; `null` restores ordinary dismissal. |
-| `dismissLabel` | `string` | "Close: {title or message}" / "Schließen: {…}" from the document locale | Names the close button. |
+| `progress` | `number \| "indeterminate" \| null` | none | Progress from 0 to 1 with a bar, or a spinner in place of the glyph for work of unknown length; `null` restores ordinary dismissal. |
+| `dismissLabel` | `string` | "Close: {title or message}" / "Close: {…}" from the document locale | Names the close button. |
 
-`ToastAction` is `{ label: string; variant?: "secondary" | "ghost" } & ({ href: string } | { onClick: () => void })`. A single action is a framed button (`secondary`); pass `variant: "ghost"` for a quiet text button, as for Undo. Next to a `secondaryAction`, the variants are fixed: primary, then secondary.
+`ToastAction` is `{ label: string; variant?: "secondary" | "ghost" } & ({ href: string } | { onClick: () => void })`. A single action uses the same underlined label for both variants. A second action moves both below the message and gives the first one more weight.
 
 ## Celebrate a finished result
 
@@ -142,17 +144,17 @@ Without a `duration`, a toast stays long enough to read and reach:
 - an error or any toast with an action: at least 8 seconds;
 - an error longer than 120 characters, and a toast with progress: until it is closed.
 
-An explicit `duration` wins. Every toast's timer pauses while the stack is fanned out (the pointer over a toast or custom slot, keyboard focus in the stack, or a tap on a touch screen), while a swipe is in progress, and while the browser tab is hidden, so a toast never slides away from under the pointer or focus because a neighbour expired. The pause ends when the pointer moves elsewhere, focus leaves the stack, or a tap beside it folds it, also when the hovered or focused control, or the whole rail, is removed from the page.
+An explicit `duration` wins. All timers pause together while the pointer rests on a toast or custom slot, focus is in the stack, a touch holds the stack, a swipe is in progress or the tab is hidden. Tapping outside releases a touch hold. A toast that appears under a stationary pointer keeps counting down until the pointer moves.
 
 ## Stacking
 
-The toasts lie on top of each other at the rail's edge, newest in front. Folded, the two toasts behind it show 10 px of their edge each, a little smaller and without a shadow; their content is hidden and out of reach (`inert`). The stack fans out while a mouse rests on it, while it holds keyboard focus, and after a tap on a touch screen: every toast then shows whole, 10 px apart, with its close button. A mouse counts only once it has moved since the toast came: a toast that slides under a pointer that rests where the person just clicked stays folded, and its timer runs, until the pointer moves. It folds again when the pointer leaves, focus leaves, or a tap lands beside it. Only transform and opacity move, in `--k2b-motion-stack` (400 ms) with `--k2b-ease-out`; with reduced motion everything moves at once.
+The newest toast sits nearest the screen edge, normally at the bottom. The stack shows each message with an 8 px gap. When the available height cannot fit the stack, older cards fold behind the newest one with 10 px of each edge visible. Folded cards hide their contents and are `inert`. Hover, keyboard focus or a tap spreads them out as far as the viewport allows. Only transform and opacity animate. Reduced motion skips the transition.
 
 At most three toasts are in the stack at every width. When another arrives, older timed success, info, and warning toasts leave first, then older errors and toasts that stay until closed (`duration: 0`, or a long error). Running progress, the newest toast, and a toast under the pointer or with keyboard focus stay; while only such toasts remain, the stack holds more than the limit until the pointer or focus leaves. The limit applies again when an update ends a toast's progress or changes its duration.
 
 The same toast again does not stack a twin. A plain toast in front, without an action, link, or progress, is renewed when one arrives with the same message, title, variant, and close label, such as a second "Link copied". It stays as it is, without moving or fading. Its timer starts again with the new toast's duration, and the live region announces it once more, so a screen reader hears that the second attempt worked too. `toast()` returns the front toast's handle. Toasts with another text, with an action, or behind a newer toast still stack.
 
-A swipe towards the nearest screen edge dismisses a toast: right or down at the bottom edge, up or sideways at the top edge. It dismisses past 45 px or above 0.11 px/ms; a swipe the other way resists and springs back. With a mouse, a swipe starts on the icon tile or the card's padding, so the text stays selectable. Swiping is a shortcut; the close button stays.
+A swipe towards the nearest screen edge dismisses a toast: right or down at the bottom edge, up or sideways at the top edge. It dismisses past 45 px or above 0.11 px/ms; a swipe the other way resists and springs back. With a mouse, a swipe starts on the glyph or the card's padding, so the text stays selectable. Keyboard users can always reach the close button.
 
 ## Update or dismiss
 
@@ -176,7 +178,7 @@ upload.dismiss();
 
 `update` always replaces the description. Only option keys that are present replace existing options; pass `title: undefined` to remove a title. Changing `variant` also changes the icon unless that update supplies `iconClass`. Updating resets the auto-dismiss timer.
 
-A loading toast turns into its result in place. Show work of unknown length with `progress: "indeterminate"`, a title, the message, and its Cancel action; when it ends, update the same handle with the result's variant, title, message, and action, and `progress: null`. The rows stay, so the toast keeps its height; only the tile and the text change, and the new text fades in.
+A loading toast turns into its result in place. Show work of unknown length with `progress: "indeterminate"`, a title, the message, and its Cancel action; when it ends, update the same handle with the result's variant, title, message, and action, and `progress: null`. The rows stay, so the toast keeps its height; only the glyph and the text change, and the new text fades in.
 
 ```ts
 const saving = toast("Budget 2027.grid", {
@@ -215,17 +217,16 @@ announce("Assigned to you");
 
 Announce an optimistic, reversible change when the screen shows it, and an irreversible outcome only after the server has confirmed it. Announce each outcome once, through one channel: a toast, such as the Undo notice of a removed item, is already announced, so do not call `announce` for its outcome too. When the screen shows the change only after a follow-up refresh, announce it when that refresh succeeds; when the refresh fails, the error toast says that the change was saved, so skip the announcement. A failure that the user must act on belongs in an error toast, which is already announced assertively with the error word, or in an inline error with `role="alert"`, such as a field's `error` or the `Discussion.Composer` reason. Calling `announce` as well would read it twice. Reserve `assertive` for the rare outcome that must interrupt and has no visible counterpart.
 
-The message is the app's own localized text and names the outcome ("Comment deleted"), like a toast message. `announce` and every toast write to one pair of live regions per document, polite and assertive, so neither creates a second region. Each message is its own line, so the same message twice is read twice. While a modal dialog is open, the browser makes the regions inert like the rest of the page, so report work inside a dialog in the dialog itself. Calls without `document`, including during SSR, do nothing.
+The message is the app's own localized text and names the outcome ("Comment deleted"), like a toast message. `announce` and every toast share a pair of live regions, polite and assertive. If the page also uses a v2 Workspace, they use its regions. Each confirmation has its own line, so copying a link twice produces two confirmations. A v2 progress update leaves both lines intact. While a modal dialog is open, the browser makes the regions inert like the rest of the page, so report work inside a dialog in the dialog itself. Calls without `document`, including during SSR, do nothing.
 
 ## Custom content in the rail
 
 When feedback needs more than a description, a bar, and one action, such as a
 list of files in an upload, `toast.custom(element)` places an
-application-owned element in the same rail. It gets the toast chrome (border,
-radius, surface, shadow, 0.75rem padding) and the same enter and leave motion.
-It is pinned at the rail's edge: ordinary toasts stack in front of it, 10 px
-away, and fold and fan out there, while the slot keeps its place. It cannot be
-swiped away.
+application-owned element in the same rail. Its surface follows the host theme.
+It keeps its own layout, 0.75rem padding and the same enter and leave motion.
+The slot stays pinned to the edge, 8 px from ordinary toasts.
+It cannot be swiped away.
 
 ```ts
 const slot = toast.custom(panelElement, {
@@ -285,17 +286,17 @@ build their own light-dismiss surfaces. It returns `false` on the server.
 
 ## Actions
 
-Use `action.href` for navigation or `action.onClick` for an application callback, such as undo or cancellation. Supply exactly one behavior. One action is a small framed button beside the message, centred on its lines ("Open", "Try again", "Cancel"); Undo reads quieter as `variant: "ghost"`. A decision with two answers, such as "Share" and "Later", passes `secondaryAction`: both buttons then sit in a row under the message, the first one primary. Keep labels short. Callback actions do not dismiss automatically and return `void`; the application handles any asynchronous work and its errors. A `link` belongs to the message itself, such as "Open settings" after a sentence about a setting.
+Use `action.href` for navigation or `action.onClick` for a callback such as Undo or Cancel. Supply exactly one behavior. The underlined action starts on a new line below the message. A `secondaryAction` follows it on the same row when space allows. Keep labels short. Callbacks return `void` and leave the toast open. The application handles any asynchronous work and its errors. Use `link` for a destination in the message itself, such as "Open settings".
 
 Do not place a destructive action in a toast. Undo is not destructive: it puts back what the action changed. Offer it only when the server can really reverse the operation: the item still exists, for example in Trash, or the server holds the queued command and can still cancel it. For such an operation, Undo may also cancel a request the browser has not sent yet; holding a request in the browser never makes an operation eligible for Undo. A destructive action that cannot be reversed, such as a hard delete, asks for confirmation before it starts and offers no Undo. [Show mutation state](/en/docs/frontend/forms-prompts-and-feedback#show-mutation-state) holds the rule.
 
 ## Accessibility
 
-The rail is a region named "Notifications, Alt+T" ("Benachrichtigungen, Alt+T") with `aria-keyshortcuts="Alt+T"`. Alt+T focuses the stack from anywhere on the page and fans it out; Tab then reaches each toast's controls, and Escape on the stack folds it and returns focus to where it was. On Apple keyboards Option+T types a character, so there the shortcut leaves text fields alone. No browser, operating system, or Cloud shortcut uses Alt+T: Firefox's Tools menu on Alt+T yields to the page. Two persistent, empty live regions outside it, shared with `announce`, announce toasts: default and success toasts politely, errors assertively with the localized word "Error:" ("Fehler:") before the message. The announcement holds the title and the message, never the action label. A progress toast is announced when it starts, when it passes half way, and when it ends, each time only if its message changed; it is not announced at every update. A change to the error variant is announced even when the text stays the same. The regions are not atomic, so each announcement is read once on its own.
+The rail is a region named "Notifications, Alt+T" (German "Benachrichtigungen, Alt+T") with `aria-keyshortcuts="Alt+T"`. Alt+T focuses the stack from anywhere on the page and expands it if folded. Tab then reaches each toast's controls, and Escape on the stack returns focus to where it was. On Apple keyboards Option+T types a character, so there the shortcut leaves text fields alone. No browser, operating system, or Cloud shortcut uses Alt+T: Firefox's Tools menu on Alt+T yields to the page. Two persistent, empty live regions outside it, shared with `announce`, announce toasts: default and success toasts politely, errors assertively with the localized word "Error:" (German "Fehler:") before the message. The announcement holds the title and the message, never the action label. A progress toast is announced when it starts, when it passes half way, and when it ends, each time only if its message changed; it is not announced at every update. A change to the error variant is announced even when the text stays the same. The regions are not atomic, so each announcement is read once on its own.
 
 A toast closes only through its close button, through Escape while it has focus, through a swipe, through its link or link action, or when its time runs out. Clicking the text does not close it, so an error message can be selected and copied. When a focused toast closes, focus moves to the next toast or back to where it was before the toast appeared. When an update replaces or removes the focused action, focus stays in the toast, on the new action or on the close button.
 
-The close button is the toast's first control: a 24 px round button over its top-left corner, named after the toast ("Close: Export finished"). It shows while the stack is fanned out or the toast holds focus, and always on touch screens. With a mouse it accepts clicks in a 32 px area. On a coarse pointer, such as a phone, the close button and the action accept taps in an invisible area at least 44 px (2.75rem) tall and wide, the same touch target as buttons; neither reaches the other or a neighbouring toast, and the screen's edge or the neighbouring toast's edge ends the close button's area.
+The first control is the close button, named after the toast ("Close: Export finished"). It sits inside the right edge. On a compact confirmation the close button appears in place of the glyph when focused by keyboard. A swipe can also dismiss it. On a coarse pointer the visible close button and each action have separate tap targets of at least 44 px (2.75rem).
 
 Messages must identify the affected operation. Do not write "Success" or "Error" as the message; the glyph and the announcement already state the tone.
 
@@ -305,14 +306,12 @@ Messages must identify the affected operation. Do not write "Success" or "Error"
 
 The toast rail uses the browser top layer when available so feedback remains visible above dialogs. A toast displayed over a modal is read-only until the modal closes because the browser makes content outside the modal inert. For the same reason, screen readers do not announce toasts that appear while a modal dialog is open; show a failure that belongs to a dialog in the dialog itself.
 
-The rail sits in the bottom-right corner; its toasts are 23.5rem wide, 1rem
-from the edges, the stack in front at the bottom. Below a viewport width of
-64rem or a viewport height of 30rem, as on a phone in portrait or landscape,
-it moves to the top edge with the front toast on top, because there the bottom
-edge holds dialog footers, bottom sheets, and primary actions that a toast must
-not cover. Below 64rem it also spans the width with a 0.75rem edge, room for
-the close button over the corner. The rail clips nothing: its height is what
-the stack covers, and the shadows and close buttons reach past it.
+The rail sits at the bottom right, 1rem from the edges. Regular cards are up
+to 345 px wide. At 550 px or narrower they span the available width with
+10 px margins inside the safe area. `MobileShell` reserves space above the
+tab bar. In a narrow or short viewport, a modal moves the rail to the top
+to leave room for its footer. Outside `MobileShell`, a pinned custom panel
+also uses the top edge in these viewports.
 
 On a wide screen a toast never lands on the control that was pressed just
 before it, such as the Send button of a reply whose send failed, so the
@@ -344,7 +343,7 @@ toast("Reload the page to use it.", {
 
 ## Progress and cancellation
 
-Pass `progress: 0` through `1` for a determinate bar, or `"indeterminate"` while the total is unknown. A progress toast shows a small spinning ring in its icon tile instead of the glyph. A number adds the bar of the Files upload panel: a rounded track in the border colour with an action-coloured fill, green once the variant is `success`. With a title it follows the panel's order: the title, the bar, then the message as a summary line ("6 of 12 files"); without a title, the message comes first and the bar follows. The action stays beside them. `"indeterminate"` shows no bar, so the result that replaces it keeps the same rows. The message uses tabular digits, so a changing count does not move, and with a title the bar's accessible value is the message instead of a bare percentage. It does not time out. Update the existing handle instead of creating one toast per batch. Pass `progress: null` on completion; ordinary duration behavior resumes.
+Pass `progress: 0` through `1` for a determinate bar, or `"indeterminate"` while the total is unknown. A progress toast shows a small spinning ring in place of the glyph. A number adds the bar of the Files upload panel: a rounded track in the border colour with an action-coloured fill, green once the variant is `success`. With a title it follows the panel's order: the title, the bar, then the message as a summary line ("6 of 12 files"); without a title, the message comes first and the bar follows. The action stays beside them. `"indeterminate"` shows no bar, so the result that replaces it keeps the same rows. The message uses tabular digits, so a changing count does not move, and with a title the bar's accessible value is the message instead of a bare percentage. It does not time out. Update the existing handle instead of creating one toast per batch. Pass `progress: null` on completion; ordinary duration behavior resumes.
 
 ```ts
 const controller = new AbortController();

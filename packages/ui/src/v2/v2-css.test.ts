@@ -104,6 +104,28 @@ test("the dark theme is for the screen only", () => {
 
 type SelectorNode = selectorParser.Node;
 
+// Chromium groups the descendants affected by :has() across the sheet. A rule for a record header alone can
+// make a change to one subject line invalidate every avatar in a virtual list. Check the selectors, not a timer.
+test("a :has() on an ancestor never targets every row lead, avatar or icon", () => {
+  const targets = new Set(["k2-row-lead", "k2-av", "k2-icon"]);
+  const subjectStart = (nodes: readonly SelectorNode[]) => nodes.findLastIndex((node) => node.type === "combinator") + 1;
+  const inSubject = (node: SelectorNode): boolean => {
+    if (node.type === "class") return targets.has(node.value);
+    if (node.type !== "pseudo" || (node.value !== ":is" && node.value !== ":where")) return false;
+    return node.nodes.some((part) => part.nodes.slice(subjectStart(part.nodes)).some(inSubject));
+  };
+  const problems: string[] = [];
+  root.walkRules((rule) => {
+    if (!rule.selector.includes(":has(")) return;
+    for (const selector of selectorParser().astSync(rule.selector).nodes) {
+      const start = subjectStart(selector.nodes);
+      if (!selector.nodes.slice(start).some(inSubject)) continue;
+      if (selector.nodes.slice(0, start).some((node) => node.toString().includes(":has("))) problems.push(selector.toString().trim());
+    }
+  });
+  expect(problems).toEqual([]);
+});
+
 /**
  * What keeps one selector out of v2's namespace: it must stand below `.k2-ui`, its classes are `k2-` classes, and a
  * tag or `*` only stands inside a primitive (`.k2-table th`, `.k2-prose :where(ul)`), never alone below the root, where
@@ -179,6 +201,8 @@ const foreignVariables = new Set([
   "--scale-x",
   "--rotate",
   "--k2-stack-column",
+  "--k2-stack-menu", // an open phone menu lifts the toast region above its sheet (tray-stack.ts)
+  "--k2-stack-rail", // the document toast and upload rail, when a workspace shares a page with it
   "--k2-stack-tray",
   "--k2-stack-toasts",
   "--k2-tray-panned",
@@ -196,6 +220,11 @@ const foreignVariables = new Set([
   "--tree-level",
   "--rating-fill",
   "--k2-quiet-least",
+  "--k2-cell-height", // watchCell writes the row height, text inset and measured draft height on the editor layer.
+  "--k2-cell-inset",
+  "--k2-edit-height",
+  "--k2-pending-rows", // Pending sets both on the grid from its items, including after a list change.
+  "--k2-pending-count",
 ]);
 
 // The one exception: the shared scrollbar is drawn for every scroller in the scope, foreign markup included, between
@@ -336,16 +365,16 @@ test("an empty state's sign has a tone for wrong and for waiting, in the tints o
 });
 
 test("the floating bars take the primary under white ink only where the browser has @scope, never the app's colour", () => {
-  // @k2b/ui's own bars, an app's floating toolbar (`k2-floatbar`) and a toast that is no error alike
-  const list = '.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar, .k2-toast:not([data-type="error"])';
+  // @k2b/ui's own bars, an app's floating toolbar (`k2-floatbar`)
+  const list = ".k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar";
   // outside a scope the bar is the page's: its surface and words, so plain v2 buttons read on it (no @scope); this is
   // also the plain bar an app may choose (`k2-floatbar-plain`), which no scope of the bars' colours starts on
   const plain = declarations(`.k2-ui :is(${list})`);
   expect([plain.get("--k2-bar-bg"), plain.get("--k2-bar-ink")]).toEqual(["var(--k2-surface)", "var(--k2-text)"]);
-  const scoped = list.replace(".k2-floatbar,", ".k2-floatbar:not(.k2-floatbar-plain),");
+  const scoped = list.replace(".k2-floatbar", ".k2-floatbar:not(.k2-floatbar-plain)");
   // the scope's root by each bar's class (see the test below)
   const scopeRoot =
-    ':scope.k2-selbar.k2-selbar, :scope.k2-unsaved.k2-unsaved, :scope.k2-actionbar.k2-actionbar, :scope.k2-floatbar.k2-floatbar, :scope.k2-toast:not([data-type="error"])';
+    ":scope.k2-selbar.k2-selbar, :scope.k2-unsaved.k2-unsaved, :scope.k2-actionbar.k2-actionbar, :scope.k2-floatbar.k2-floatbar";
   // in the bars' scope one surface and one ink for light and dark: the page's primary under white
   const inScope: string[] = [];
   root.walkAtRules("scope", (scope) => {

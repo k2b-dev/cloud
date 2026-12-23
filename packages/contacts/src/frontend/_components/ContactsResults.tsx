@@ -1,4 +1,4 @@
-import { documentNavigate, type LinkNavigateEvent, navigate } from "@k2b/ssr/nav";
+import { beginNavigation, type LinkNavigateEvent, listenPopState, navigate, type PopStateNavigationEvent, swapPage } from "@k2b/ssr/nav";
 import { query as queries, timed } from "@k2b/stdlib/solid";
 import {
   Button,
@@ -255,27 +255,44 @@ export default function ContactsResults(props: Props) {
   };
   const commitHistory = (href: string) => {
     const next = preserveAddressEditor(href);
-    navigate(next, { replace: true, scroll: "preserve" });
+    navigate(next, { replace: true, scroll: "preserve", viewTransition: false });
     // The same editor owns an unsaved draft. Re-selecting its contact would
     // refresh/unmount it even though the URL kept the same address.
     if (next === href) syncContactDetailFromUrl();
   };
 
-  const navigateHref = (
+  const navigateHref = async (
     href: string,
-    options: { retainCommitted?: boolean; onApply?: (href: string) => void; onFallback?: (href: string) => void } = {},
+    options: {
+      link?: LinkNavigateEvent;
+      traversal?: PopStateNavigationEvent;
+      retainCommitted?: boolean;
+      onApply?: (href: string) => void;
+      onFallback?: (href: string) => void;
+    } = {},
   ) => {
+    const intent = options.link ? undefined : (options.traversal?.beginNavigation ?? beginNavigation)();
+    const signal = options.link?.signal ?? intent?.signal;
+    if (signal?.aborted) return;
+    const restore = options.traversal?.deferScrollRestore();
+    signal?.addEventListener("abort", navigation.supersede, { once: true });
     setFailedSource(null);
-    return navigation.navigate(contactsResultHref(href), {
-      onApply: options.onApply ?? commitHistory,
-      onFallback:
-        options.onFallback ??
-        ((fallbackHref) => {
-          // A failed list refresh must not discard an address draft through a document reload.
-          if (preserveAddressEditor(fallbackHref) === fallbackHref) documentNavigate(fallbackHref, { replace: true });
-        }),
-      retainCommitted: options.retainCommitted,
-    });
+    try {
+      const result = await navigation.navigate(contactsResultHref(href), {
+        onApply: options.onApply ?? commitHistory,
+        onFallback:
+          options.onFallback ??
+          ((fallbackHref) => {
+            // A failed list refresh must not discard an address draft through a document reload.
+            if (preserveAddressEditor(fallbackHref) === fallbackHref) void swapPage(fallbackHref, { replace: true });
+          }),
+        retainCommitted: options.retainCommitted,
+      });
+      if (result.kind === "applied") restore?.();
+    } finally {
+      signal?.removeEventListener("abort", navigation.supersede);
+      intent?.finish();
+    }
   };
 
   const debounce = timed.debounce((value: string) => {
@@ -311,33 +328,32 @@ export default function ContactsResults(props: Props) {
     if (results.error() && failed && source() === failed) navigation.fail(failed);
   });
 
-  const handlePopState = () => {
+  const handlePopState = (traversal: PopStateNavigationEvent) => {
     const href = contactsResultHref(pathWithQuery());
-    if (contactsResultSignature(href) === contactsResultSignature(navigation.committedHref())) return;
+    // Back can reopen a contact on the same list. A search from the entry we left must not replace it.
+    debounce.cancel();
+    if (contactsResultSignature(href) === contactsResultSignature(navigation.committedHref())) {
+      navigation.supersede();
+      setQuery(new URL(href, window.location.origin).searchParams.get("search") ?? "");
+      return;
+    }
     void navigateHref(href, {
+      traversal,
       retainCommitted: false,
       onApply: () => syncContactDetailFromUrl(),
-      onFallback: (fallbackHref) => documentNavigate(fallbackHref, { replace: true }),
+      onFallback: (fallbackHref) => void swapPage(fallbackHref, { replace: true }),
     });
   };
-  let compactHeading: HTMLDivElement | undefined;
+  const openCompactView = (href: string) => {
+    debounce.cancel();
+    return navigateHref(buildContactsSearchHref(href, query()));
+  };
   onMount(() => {
-    const followCompactView = (event: MouseEvent) => {
-      if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-      const link = event.target instanceof Element ? event.target.closest("a[href]") : null;
-      if (!(link instanceof HTMLAnchorElement) || !compactHeading?.contains(link)) return;
-      event.preventDefault();
-      debounce.cancel();
-      void navigateHref(buildContactsSearchHref(link.pathname + link.search, query()));
-    };
-    compactHeading?.addEventListener("click", followCompactView);
     const stopFavoriteProjection = listenForContactFavoriteChanges(favoriteProjection.apply);
-    window.addEventListener("popstate", handlePopState);
+    onCleanup(listenPopState(handlePopState));
     onCleanup(() => {
       debounce.cancel();
       stopFavoriteProjection();
-      compactHeading?.removeEventListener("click", followCompactView);
-      window.removeEventListener("popstate", handlePopState);
       navigation.dispose();
     });
   });
@@ -351,7 +367,7 @@ export default function ContactsResults(props: Props) {
   const updateOptions = (patch: Parameters<typeof buildContactsQueryHref>[1]) => {
     const href = buildContactsQueryHref(currentHref(), patch);
     if (!props.bookId && patch.favorites !== undefined) {
-      documentNavigate(href, { replace: true });
+      void swapPage(href, { replace: true });
       return;
     }
     void navigateHref(href);
@@ -456,13 +472,14 @@ export default function ContactsResults(props: Props) {
 
   return (
     <div class="flex min-h-0 flex-1 flex-col">
-      <div ref={compactHeading} class="contacts-results__compact-heading">
+      <div class="contacts-results__compact-heading">
         <p class="sr-only" aria-live="polite">
           {resultCopy()}
         </p>
         <ViewTabs
           label={t().contactsViews}
           items={compactViews()}
+          onOpenHref={openCompactView}
           current={readContactsQueryOptions(currentHref()).favorites ? "favorites" : "all"}
         />
         <Disclosure
@@ -540,7 +557,7 @@ export default function ContactsResults(props: Props) {
                 size="sm"
                 onClick={async () => {
                   const changed = await openContactDuplicatesDialog(props.bookId!);
-                  if (changed) documentNavigate(currentHref(), { replace: true });
+                  if (changed) void swapPage(currentHref(), { replace: true });
                 }}
               >
                 <i class="ti ti-users-group" /> {t().duplicates}
@@ -597,6 +614,7 @@ export default function ContactsResults(props: Props) {
                 selectionMode={selectionMode()}
                 selectedIds={selectedIds()}
                 onToggleSelection={toggleSelection}
+                emptyIllustration={emptyState().illustration}
                 emptyTitle={emptyState().title}
                 emptyDescription={emptyState().description}
                 emptyAction={emptyState().action === "createBook" ? createBookAction : undefined}
@@ -609,6 +627,7 @@ export default function ContactsResults(props: Props) {
                     baseUrl={buildContactsPaginationBaseHref(snapshot().href)}
                     onNavigate={async (event: LinkNavigateEvent) => {
                       await navigateHref(event.href, {
+                        link: event,
                         onApply: (href) => {
                           event.push(href);
                           syncContactDetailFromUrl();

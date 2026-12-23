@@ -327,7 +327,7 @@ preloads the library.
 ### Files capability downloads
 
 The Filegate public origin must be reachable from the requesting user's browser
-or CLI. See [private file lists and downloads](/en/apps/filesv2#compose-private-file-lists-and-downloads)
+or CLI. See [private file lists and downloads](/en/apps/filesv2/automation#compose-private-file-lists-and-downloads)
 for the capability flow, lease expiry, and access checks.
 
 ## Upgrade Filegate to 7.1.0
@@ -415,7 +415,7 @@ Mail builds the index again on its next start while the extension stays
 installed, so set the mailboxes to `postgres` first if BM25 should stay off.
 Dropping Mail's index does not remove the need for the preloaded library while
 the other BM25 indexes exist; to stop using `pg_textsearch` entirely, follow
-[Return to native search](/en/docs/operations/deployment-requirements#return-to-native-search). See [Mail search in large mailboxes](/en/apps/mail#search-in-large-mailboxes)
+[Return to native search](/en/docs/operations/deployment-requirements#return-to-native-search). See [Mail search in large mailboxes](/en/apps/mail/guide#search-in-large-mailboxes)
 for how search bounds its work.
 
 ### Browser map images in PDF

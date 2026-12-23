@@ -374,10 +374,12 @@ export function AssistantChatContextPlaces(props: {
   column?: () => JSX.Element;
   /** The v2 page's name for its panel's button where the panel has no room beside the chat, such as "Inhalte dieses Chats". */
   panelLabel?: string;
+  requested?: boolean;
 }) {
   const copy = useCopy();
   const host = createChatContextHost({ onSheet: () => props.onSheet() });
   const contextEmpty = () => {
+    if (props.requested) return false;
     const snapshot = props.state.snapshot();
     // No snapshot yet (or none at all) is nothing to show either.
     return (
@@ -429,21 +431,11 @@ export function AssistantChatContextPlaces(props: {
           </Button>
         </div>
       </Show>
-      {/* The v2 page where its panel has no room beside the chat (the phone, or tabs open): the chat's title and the
-          panel's button with what it holds (approved mockup cloud-dev/v2-assistant-panel-tabs, `.chead`). Only with
-          something to show, so a new chat has no row above it. */}
       <Show when={props.head === false && !contextEmpty() && props.panelLabel}>
         {(label) => (
           <div class="gv-phead">
-            <Show when={props.title}>
-              {(title) => (
-                <p class="gv-phead__title" title={title()}>
-                  {title()}
-                </p>
-              )}
-            </Show>
-            <IconButton size="sm" label={label()} aria-haspopup="dialog" onClick={() => props.onSheet()}>
-              <i class="ti ti-layout-sidebar-right" aria-hidden="true" />
+            <IconButton size="sm" variant="ghost" title={label()} label={label()} aria-haspopup="dialog" onClick={() => props.onSheet()}>
+              <i class="ti ti-info-circle" aria-hidden="true" />
             </IconButton>
           </div>
         )}

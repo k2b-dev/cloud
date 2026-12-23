@@ -287,8 +287,7 @@ test("the provider frame fails closed without leaking a composer, mailbox or dra
   expect(response.status).toBe(403);
   const html = await response.text();
   expect(html).toContain("data-cloud-panel-page");
-  // Unavailable is v2's Empty in the tone of waiting, with the one sentence; no v1 Placeholder.
-  expect(html).toMatch(/data-k2-part="Empty"[\s\S]*data-tone="warn"[\s\S]*This draft is unavailable or you no longer have access\./);
+  expect(html).toMatch(/data-k2-part="Empty"[\s\S]*data-name="lock"[\s\S]*This draft is unavailable or you no longer have access\./);
   expect(html).not.toContain("k2b-placeholder");
   expect(html).not.toContain("MailDraftPanel");
   expect(html).not.toContain("customer@example.test");
@@ -331,6 +330,7 @@ for (const [name, delivery, sentence, action] of [
       expect(read).toHaveBeenCalledWith(expect.objectContaining({ mailboxId, draftId }));
       expect(html).toMatch(/data-k2-part="Empty"[^>]*data-fill/);
       expect(html).toContain(sentence);
+      expect(html).toContain(`data-name="${delivery.scheduledAt ? "calendar" : "inbox"}"`);
       if (action) expect(html).toContain(`<span class="k2-btn-label">${action}</span>`);
       else expect(html).not.toMatch(/<span class="k2-btn-label">(Undo|Change)<\/span>/);
       // The send's id reaches the page as its public id only.
@@ -350,13 +350,13 @@ test("a draft still being written loads no send", async () => {
   expect(read).not.toHaveBeenCalled();
 });
 
-test("the provider frame says a failed draft read in v2's tone of wrong, without the composer", async () => {
+test("a failed draft read shows the error illustration without the composer", async () => {
   spies.push(spyOn(access, "requireMailboxAccess").mockResolvedValue(ok({ scope: "mailbox", permission: "write", userId: user.id })));
   spies.push(spyOn(drafts, "getDraft").mockResolvedValue(fail(err.internal("Database unavailable"))));
   const response = await request("Drf001/panel");
   expect(response.status).toBe(500);
   const html = await response.text();
-  expect(html).toMatch(/data-k2-part="Empty"[\s\S]*data-tone="bad"/);
+  expect(html).toMatch(/data-k2-part="Empty"[\s\S]*data-name="error"/);
   expect(html).not.toContain("MailDraftPanel");
   expect(html).not.toContain("Database unavailable");
 });

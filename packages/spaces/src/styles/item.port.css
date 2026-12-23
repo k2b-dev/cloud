@@ -1,88 +1,60 @@
-/* Ported from the approved mockup cloud-dev/spaces-v2-mockup v6, frame "task" (spaces.css: `.dhead`, `.dhead .top`,
-   `.dhead h1`, `.dhead .ometa`, `.dfacts`, `.sdot`; taste.css: `.mark.m40`, `--tint`), nearly 1:1: the open item's
-   identity head. Values map to @k2b/ui v2 tokens as in my-work.css; the mockup's own numbers stay where no token
-   exists: the 40 px mark with an 11 px radius and a 21 px symbol, the name 18/24 in 600, the facts' 54 px indent under
-   the name and 32 px apart, the tint at 6 % of the Space's colour. It reads tokens only and names no v2 class. Scope:
-   `.it-dhead`, the open item's head in its Canvas (ItemHead.port.tsx: the bar with the step and the deeds, then the
-   identity), and the sections under it. */
-
-/* what the open item's Canvas holds, without a box of its own: it hands the Space's colour (`--it-c`) to the head */
+/* Spaces task and event detail, inside the item's Canvas. Controls keep their shared focus and touch targets. */
 .it-scope {
-  display: contents;
-}
-.it-dhead {
   container: it / inline-size;
-  --it-tint: color-mix(in srgb, var(--it-c, var(--k2-app, var(--k2-blue))) 6%, var(--k2-surface));
-  background: var(--it-tint);
-  padding: 0 var(--k2-edge) 16px;
-  border-bottom: 1px solid var(--k2-line);
   color: var(--k2-text);
   font: var(--k2-t-row);
+  padding-block: 12px 24px;
+}
+.it-dhead {
+  padding: 0 var(--k2-edge);
 }
 .it-dhead :where(h2, p, dl, dd) {
   margin: 0;
 }
-/* the head's bar (spaces.css: `.dbar`) is a plain v2 Bar on the same tint, which sizes its controls: the step through
-   the view stands at its start, its arrows, then where the item stands in quiet, even figures */
 .it-barrow {
-  margin-inline: calc(-1 * var(--k2-edge));
-}
-.it-step {
   display: flex;
   align-items: center;
-  gap: 6px;
-  min-width: 0;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 36px;
+  margin-bottom: 10px;
 }
-/* the place of "4 of 12" is kept while no one knows it yet (a board, a series' occurrence, an item beyond the loaded
-   rows), so the bar keeps its width when the browser's count arrives: up to "999 of 999" in even figures */
-.it-pos {
-  min-inline-size: 10ch;
-  margin-left: 4px;
-  font-size: 12px;
-  line-height: 16px;
-  color: var(--k2-n500);
-  font-variant-numeric: tabular-nums;
+.it-barrow > :first-child {
+  min-width: 0;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.it-barrow > :last-child {
+  flex: none;
 }
 .it-top {
   display: flex;
   align-items: flex-start;
-  gap: 14px;
+  gap: 10px;
 }
 .it-top > div {
   min-width: 0;
   flex: 1;
 }
 .it-mark {
-  width: 40px;
-  height: 40px;
-  border-radius: 11px;
   display: grid;
   place-items: center;
-  font-size: 21px;
+  height: 24px;
   flex: none;
-  color: color-mix(in srgb, var(--it-c, var(--k2-app, var(--k2-blue))) 88%, var(--k2-ink-mix));
-  background: color-mix(in srgb, var(--it-c, var(--k2-app, var(--k2-blue))) 16%, var(--k2-surface));
 }
 .it-h1 {
   font-size: 18px;
   font-weight: 600;
   line-height: 24px;
   color: var(--k2-n950);
-  overflow: hidden;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
   overflow-wrap: anywhere;
 }
 .it-ometa {
-  font-size: 12px;
-  line-height: 16px;
-  color: var(--k2-n600);
-  margin-top: 2px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+  margin-top: 4px;
+  overflow-wrap: anywhere;
 }
 .it-series {
   color: var(--k2-blue-ink);
@@ -92,72 +64,85 @@
 .it-series:hover {
   text-decoration: underline;
 }
-
-/* the three key facts beside each other in ONE row under the name (spaces.css: `.dfacts`, a grid of three columns that
-   may give way, 32 px apart); a value too long for its column is cut, never wrapped under the others */
 .it-dfacts {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, auto));
-  justify-content: start;
-  gap: 0 32px;
-  margin: 14px 0 0 54px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2px 16px;
+  margin-top: 12px;
 }
 .it-dfacts > div {
   min-width: 0;
-  max-width: 100%;
-}
-.it-dfacts dt {
-  font-size: 12px;
-  line-height: 16px;
-  color: var(--k2-n500);
-}
-.it-dfacts dd {
-  position: relative;
-  margin-top: 3px;
-  font-size: 13px;
-  font-weight: 500;
   display: flex;
   align-items: center;
   gap: 6px;
-  white-space: nowrap;
-  min-width: 0;
-  color: var(--k2-n950);
 }
-/* the facts read as values (mockup v6: no control chrome at rest): the chevron of their editor shows only under the
-   pointer and with the focus, beside the value in the column's gap, so it takes no width and nothing moves */
+.it-dfacts .it-wide {
+  grid-column: 1 / -1;
+}
+.it-dfacts dt {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  overflow: hidden;
+  white-space: nowrap;
+}
+.it-dfacts dd {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  overflow-wrap: anywhere;
+}
+.it-dfacts dd > :last-child {
+  min-width: 0;
+}
+/* Make room for a long appointment time or location, even in a narrow inspector. */
+.it-dfacts .it-wide dd {
+  flex-wrap: wrap;
+}
 .it-dfacts dd [data-name="chevron-down"] {
   display: none;
 }
-:root .it-dfacts dd :is(:hover, :focus-visible, [aria-expanded="true"]) > [data-name="chevron-down"] {
+.it-dfacts dd :is(:hover, :focus-visible, [aria-expanded="true"]) > [data-name="chevron-down"] {
   display: inline-block;
-  position: absolute;
-  left: 100%;
-  margin-left: 2px;
 }
 .it-state {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  white-space: nowrap;
+  min-width: 0;
 }
 .it-sdot {
-  width: 8px;
-  height: 8px;
+  width: 11px;
+  height: 11px;
   border-radius: var(--k2-r-round);
-  background: var(--it-s, var(--k2-n400));
+  border: 1.5px solid var(--it-s, var(--k2-n500));
   flex: none;
 }
-
-/* ── the sections under the head (spaces.css: `.dsec`, `.dsec h3`, `.fl`, `.drow`, `.reacts`) ── */
 .it-sec {
   margin: 0 var(--k2-edge);
-  padding: 18px 0 16px;
-  border-top: 1px solid var(--k2-line);
-  font: var(--k2-t-row);
-  color: var(--k2-text);
+  padding: 12px 0;
 }
-.it-dhead + .it-sec {
-  border-top: 0;
+.it-sec.it-deps {
+  padding-block: 2px 8px;
+}
+.it-deps > .it-sh {
+  min-height: 30px;
+  font: var(--k2-t-row);
+  margin: 0;
+}
+.it-deps .it-drow {
+  margin-inline-start: 24px;
+}
+.it-deps .it-quiet {
+  margin-inline-start: 24px;
+}
+.it-scope :is(.it-nm, .it-series, .it-h1):focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 2px;
+  border-radius: var(--k2-r-control);
 }
 .it-sh {
   display: flex;
@@ -180,9 +165,15 @@
   display: inline-flex;
   font-weight: 400;
 }
-/* the media tiles stand at the pane's edge, as a v2 grid of tiles does: their pictures line up with the section's words */
-.it-media {
-  margin-inline: calc(-1 * var(--k2-edge));
+.it-resources {
+  padding-block: 8px;
+}
+.it-resource-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  padding-inline: var(--k2-edge);
+  gap: 4px 12px;
 }
 .it-fl {
   display: grid;
@@ -205,23 +196,13 @@
   color: var(--k2-text);
 }
 .it-reacts {
-  margin-top: 8px;
+  margin: 8px var(--k2-edge);
 }
 .it-drow {
   display: flex;
   align-items: center;
   gap: 10px;
   min-height: 40px;
-  border-top: 1px solid var(--k2-line-subtle);
-}
-.it-sh + .it-drow,
-.it-quiet + .it-drow {
-  border-top: 0;
-}
-.it-lead {
-  font-size: 16px;
-  color: var(--k2-n500);
-  flex: none;
 }
 .it-nm {
   font-weight: 500;
@@ -252,17 +233,6 @@
   font-size: 12px;
   color: var(--k2-n500);
 }
-.it-more {
-  display: block;
-  padding: 8px 0 0;
-  border: 0;
-  background: none;
-  font: inherit;
-  font-size: 12.5px;
-  font-weight: 500;
-  color: var(--k2-blue-ink);
-  cursor: pointer;
-}
 
 /* a link's state as dot and word (taste.css: `.state`, `.dot`) */
 .it-state.it-ok > .it-sdot {
@@ -278,7 +248,6 @@
   grid-template-columns: 28px minmax(0, 1fr);
   gap: 10px;
   padding: 10px 0;
-  border-top: 1px solid var(--k2-line-subtle);
 }
 .it-sh + .it-cmt {
   border-top: 0;
@@ -292,147 +261,41 @@
   font-weight: 600;
   color: var(--k2-n950);
 }
-.it-who small,
-.it-hs small {
+.it-who small {
   font-size: 12px;
   color: var(--k2-n500);
 }
-.it-composer {
-  margin-top: 10px;
+.it-description {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 8px;
 }
-.it-cf {
-  display: flex;
-  justify-content: flex-end;
-  padding-top: 8px;
-}
-.it-hs {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  padding: 6px 0;
-}
-
-/* the checklist (spaces.css: `.kmeter`, `.drow.chk`): progress after the count, rows with their box, the field to add */
-.it-kmeter {
-  appearance: none;
-  display: block;
-  flex: 1;
-  min-width: 0;
-  max-width: 160px;
-  height: 6px;
-  margin: 0 0 0 4px;
-  border: 0;
-  border-radius: 3px;
-  background: var(--k2-n100);
-  overflow: hidden;
-}
-.it-kmeter::-webkit-meter-bar {
-  height: 6px;
-  border: 0;
-  border-radius: 3px;
-  background: var(--k2-n100);
-}
-.it-kmeter::-webkit-meter-optimum-value {
-  background: var(--k2-ok-dot);
-}
-.it-kmeter::-moz-meter-bar {
-  background: var(--k2-ok-dot);
+.it-sec.it-fold {
+  padding-block: 0;
 }
 .it-chk.it-on {
   color: var(--k2-n500);
 }
 .it-add {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
   padding-top: 8px;
 }
 
-/* ── the phone foot (spaces.css: `.dfoot`): Comment and Mark complete fixed at the screen's bottom on the phone, with a
-   reserve of its height in the pane's flow, so the last section is never covered and nothing moves; wide screens show
-   none (the deeds stand in the head's bar) ── */
-.it-foot,
-.it-foot-reserve {
-  display: none;
-}
-@media (max-width: 600px) {
-  .it-foot {
-    position: fixed;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    z-index: 3;
-    display: flex;
-    gap: 10px;
-    padding: 10px var(--k2-edge) 18px;
-    border-top: 1px solid var(--k2-line);
-    background: var(--k2-surface);
-  }
-  .it-foot > * {
-    flex: 1;
-  }
-  .it-foot > :last-child:not(:first-child) {
-    flex: 1.4;
-  }
-  .it-foot-reserve {
-    display: block;
-    height: 66px;
-  }
-  /* the frame's phone head is the identity block alone: no row of deeds above the name; its menu "…" stands on the
-     name's row (the claim is in the foot), until the phone bar holds a page's menu (#4760). The bar's own line is
-     clipped (40 px bar, 39 px seen) */
-  .it-dhead {
-    position: relative;
-    padding-top: 14px;
-  }
-  .it-barrow {
-    position: absolute;
-    top: 5px;
-    right: 0;
-    height: 39px;
-    margin: 0;
-    overflow: hidden;
-  }
-  .it-top {
-    padding-right: 40px;
-  }
-  .it-claim {
-    display: none;
-  }
-  /* the frame's phone has no step and no second Mark complete: the foot's stands for it (`floats`) */
-  /* `floats` hides a head button only in a pane's head slot (v2.css: `[data-slot="head"] > … > [data-floats]`), not in a
-     Bar inside port markup, so the port says it here; `:root` outweighs the v2 button's own display */
-  .it-step,
-  :root .it-dhead [data-floats] {
-    display: none;
-  }
-}
-/* on the phone the detail is the page with its way back (Pane `back`), which stands for the close × */
+/* The phone has the Space's name and the way back in the pane above the item. */
 @media not all and (min-width: 1024px) {
-  :root .it-dhead [data-closes] {
+  .it-barrow {
     display: none;
   }
 }
-
-/* ── a detail pane of its default width (480 px): the facts take the whole width under the mark and the name ── */
-@container it (max-width: 460px) {
+@container it (max-width: 355px) {
   .it-dfacts {
-    margin-left: 0;
-  }
-}
-
-/* ── phone and a narrow pane: a smaller mark and name, the facts in two columns, labels over their values ── */
-@container it (max-width: 400px) {
-  .it-mark {
-    width: 36px;
-    height: 36px;
-    font-size: 19px;
+    grid-template-columns: minmax(0, 1fr);
   }
   .it-h1 {
     font-size: 17px;
-    line-height: 22px;
-  }
-  /* the phone's facts: two columns, Status under Due (spaces.css at 600 px) */
-  .it-dfacts {
-    margin: 14px 0 0;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 12px 16px;
   }
 }

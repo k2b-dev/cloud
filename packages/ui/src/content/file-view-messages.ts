@@ -46,9 +46,9 @@ const fileViewMessages = i18n.define({
       failedLoadFile: "Datei konnte nicht geladen werden",
       noInlinePreview: "Für diese Quelle ist keine direkte Vorschau verfügbar.",
       previewMoreLines: (n: number) => `… ${n} weitere Zeilen`,
-      previewColumnsLimited: "Die ersten 50 Spalten werden angezeigt. Lade die Datei für alle Spalten herunter.",
+      previewColumnsLimited: "Die ersten 50 Spalten werden angezeigt. Für alle Spalten die Datei herunterladen.",
       textEditor: "Texteditor",
-      audioUnsupported: "Dein Browser unterstützt keine Audiowiedergabe.",
+      audioUnsupported: "Dieser Browser unterstützt keine Audiowiedergabe.",
     },
   },
 });

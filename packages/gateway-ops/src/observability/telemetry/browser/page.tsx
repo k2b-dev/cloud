@@ -10,6 +10,7 @@ import { browserHref, browserQuery, telemetryHref, telemetryQuery } from "../que
 import BrowserScreen from "./BrowserScreen.island";
 import { buildVitalCharts, vitalOpsCharts, vitalValue } from "./charts";
 import { browserMessages } from "./messages";
+import { browserRoutePage } from "./routes";
 
 const NAMES: WebVitalName[] = ["LCP", "INP", "CLS"];
 /** Pages the route list opens; deeper pages are an offset scan nobody reads. */
@@ -52,13 +53,7 @@ export async function browserTelemetryPage<E extends Env>(c: Context<E>) {
     filters: { ...server.reset().filters, range: time, app: parsed.filters.app },
   });
 
-  const routes = data
-    ? [...new Map(data.routes.map((row) => [`${row.appId}\0${row.route}`, { appId: row.appId, route: row.route }])).values()]
-    : [];
-  const metric = (appId: string, route: string, name: WebVitalName) => {
-    const value = data?.routes.find((row) => row.appId === appId && row.route === route && row.name === name);
-    return `${vitalValue(name, value?.p75, locale)} / ${value?.count ?? 0}`;
-  };
+  if (data && page > 1 && data.routes.length === 0) return c.redirect(browserHref(query, state));
 
   return () => (
     <AdminLayout c={c} ui="v2" title={area.telemetry}>
@@ -81,18 +76,8 @@ export async function browserTelemetryPage<E extends Env>(c: Context<E>) {
                   };
                 }),
                 charts: vitalOpsCharts(buildVitalCharts(data, locale, filter.range, until.getTime()), locale),
-                routes: routes.map((row) => ({
-                  key: `${row.appId} ${row.route}`,
-                  app: row.appId,
-                  route: row.route,
-                  lcp: metric(row.appId, row.route, "LCP"),
-                  inp: metric(row.appId, row.route, "INP"),
-                  cls: metric(row.appId, row.route, "CLS"),
-                  href: browserHref(query, { ...state, filters: { ...state.filters, app: row.appId, route: row.route } }),
-                })),
+                initial: browserRoutePage(data, query, state, locale),
                 total: data.totalRoutes.toLocaleString(locale),
-                previousHref: page > 1 ? browserHref(query, state, page - 1) : null,
-                nextHref: page * data.perPage < data.totalRoutes ? browserHref(query, state, page + 1) : null,
               }
             : null
         }

@@ -5,7 +5,7 @@ import { Hono } from "hono";
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import historyRoutes from "../api/automation-log";
-import type { MailApiContext } from "../api/public-resource-boundary";
+import { type MailApiContext, resolveMailboxParam } from "../api/public-resource-boundary";
 import { newShortId } from "../lib/short-id";
 import { migrate } from "../migrate";
 import { requireMailboxAccess, withOneAccessRead } from "./access";
@@ -18,7 +18,7 @@ import { retireMailRules } from "./rule-retirement-migrate";
 
 const suite = suiteFor("database", "nats");
 const restorePreCutAdmission = async (db: typeof sql) => {
-  await db`DELETE FROM mail.schema_migrations WHERE version = 5 AND name = 'rules_retired'`;
+  await db`DELETE FROM mail.schema_migrations WHERE (version, name) IN ((5, 'rules_retired'), (6, 'summary_entries'),(7,'internal_notes'))`;
   await db`DROP TRIGGER mail_rules_retired_event ON workflows.event`;
   await db`DROP TRIGGER mail_rules_retired_run ON workflows.run`;
   await db`DROP TRIGGER mail_rules_retired_replay ON workflows.run`;
@@ -66,6 +66,7 @@ suite("Mail rule retirement", () => {
         c.set("credentialKind", "session");
         await next();
       })
+      .use("/mailboxes/:mailboxId/*", resolveMailboxParam)
       .route("/", historyRoutes);
 
   beforeAll(async () => {
@@ -255,6 +256,8 @@ suite("Mail rule retirement", () => {
     expect(await readRetiredRunSteps(reader, mailboxId, runId)).toMatchObject({ ok: false, error: { status: 403 } });
     const refused = await router(reader).request(`/mailboxes/${mailboxShortId}/retired-runs?run=${runId}`);
     expect(refused.status).toBe(403);
+    const missing = await router(reader).request(`/mailboxes/${newShortId()}/retired-runs?run=${runId}`);
+    expect(missing.status).toBe(404);
     expect(await refused.text()).not.toContain("retained YAML");
     const allowed = await router(manager).request(`/mailboxes/${mailboxShortId}/retired-runs?run=${runId}`);
     expect(allowed.status).toBe(200);

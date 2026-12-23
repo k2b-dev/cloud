@@ -24,7 +24,7 @@ const signatureMessages = i18n.define({
       draw: "Zeichnen",
       type: "Tippen",
       signHere: "Hier unterschreiben",
-      drawArea: "Unterschriftsfeld. Zeichne mit Finger, Stift oder Maus.",
+      drawArea: "Unterschriftsfeld. Mit Finger, Stift oder Maus unterschreiben.",
       drawn: "Gezeichnete Unterschrift",
       typeName: "Namen eintippen",
       undo: "Rückgängig",

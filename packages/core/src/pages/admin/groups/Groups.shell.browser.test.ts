@@ -8,7 +8,7 @@ import { accountsAppService } from "@k2b/cloud/services";
 import { openShellPage, type ShellAssets } from "@k2b/cloud/ssr/shell-page.test-fixture";
 import { measureV2Layout } from "@k2b/ui/v2/testing";
 import { Hono } from "hono";
-import type { Browser, Page } from "playwright";
+import type { Browser, Locator, Page } from "playwright";
 import { stubRailSnapshot } from "../../../../../../tests/fixtures/rail-snapshot";
 import { launchBrowser, launchHookMs, settled } from "../../../../../ui/test/browser";
 import { registerSsrTestPlugin } from "../../../../../ui/test/ssr-test-plugin";
@@ -238,7 +238,7 @@ describe("Gruppen in the Cloud shell", () => {
       const request = tab.waitForRequest((wanted) => wanted.url().includes("/members?q=person"));
       await search.press("Enter");
       await request;
-      expect(new URL(tab.url()).searchParams.get("member")).toBe("person 2");
+      await tab.waitForURL((url) => url.searchParams.get("member") === "person 2");
       expect(errors).toEqual([]);
     } finally {
       await context.close();
@@ -635,28 +635,88 @@ describe("Gruppen in the Cloud shell", () => {
     return said;
   };
 
-  test("a search goes to the server and to the address, and back returns to every group", async () => {
-    const { context, tab, errors } = await openGroups("", all, 1440, page(groups.filter((group) => group.name === "lager")));
+  test("each empty search clears in its own pane and keeps the query in the other one", async () => {
+    const empty = { ...workshop, members: membersPage([]) };
+    const { context, tab, errors } = await openGroups(
+      "?q=leer&member=fehlt",
+      { ...all, items: [], open: empty },
+      1440,
+      page(groups),
+      workshop.members,
+    );
     try {
-      const every = ["Core\n9", "FreeIPA\n3\nIn FreeIPA verwalten"];
-      expect(await headsOnceThey(tab, every)).toEqual(every);
-      const search = tab.getByRole("searchbox", { name: "Gruppe suchen" });
-      await search.focus();
-      await search.fill("lager");
-      const request = tab.waitForRequest((wanted) => wanted.url().includes("/api/admin/core/groups?q=lager"));
-      await search.press("Enter");
-      await request;
-      await tab.getByRole("list", { name: "Gruppen" }).getByText("werkstatt").waitFor({ state: "detached" });
-      expect(new URL(tab.url()).searchParams.get("q")).toBe("lager");
-      expect(await headsOnceThey(tab, ["Core\n1"])).toEqual(["Core\n1"]);
-      const again = tab.waitForRequest(
-        (wanted) => new URL(wanted.url()).pathname === "/api/admin/core/groups" && !wanted.url().includes("q="),
-      );
-      await tab.goBack();
-      await again;
-      expect(new URL(tab.url()).search).toBe("");
+      const visits = await tab.evaluate(() => history.length);
+      const list = tab.locator('.k2-state:has(> .k2-ill[data-name="search"])').filter({ hasText: "Keine Gruppe passt" });
+      const members = tab.locator('.k2-state:has(> .k2-ill[data-name="search"])').filter({ hasText: "Kein Mitglied passt" });
+      // Until the answer is here, each pane still says what its last search found, never that nothing is there.
+      const clearing = async (pane: Locator, path: string, stays: string, result: Locator, address: string) => {
+        const answer = Promise.withResolvers<void>();
+        await tab.route(path, async (route) => {
+          await answer.promise;
+          await route.fallback();
+        });
+        const before = tab.url();
+        const request = tab.waitForRequest(path);
+        await pane.getByRole("button", { name: "die Suche leeren" }).press("Enter");
+        await request;
+        await tab.locator("html[data-nav-pending]").waitFor({ state: "attached" });
+        expect(await pane.innerText()).toContain(stays);
+        expect(tab.url()).toBe(before);
+        answer.resolve();
+        await result.waitFor();
+        await tab.waitForURL((url) => url.search === address);
+        expect(await pane.count()).toBe(0);
+      };
+      const groupList = tab.getByRole("list", { name: "Gruppen", exact: true });
+      await clearing(list, "**/api/admin/core/groups", "„leer“", groupList, "?member=fehlt");
+      await clearing(members, "**/api/admin/core/groups/*/members", "„fehlt“", tab.getByRole("list", { name: "Mitglieder" }), "");
+      expect(await tab.evaluate(() => history.length)).toBe(visits);
       expect(errors).toEqual([]);
     } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a search goes to the server and to the address, and back returns to every group", async () => {
+    const { context, tab, errors } = await openGroups("", all, 1440, page(groups));
+    const response = Promise.withResolvers<void>();
+    try {
+      await tab.route("**/api/admin/core/groups?q=lager", async (route) => {
+        await response.promise;
+        await route.fulfill({ json: page(groups.filter((group) => group.name === "lager")) });
+      });
+      const every = ["Core\n9", "FreeIPA\n3\nIn FreeIPA verwalten"];
+      expect(await headsOnceThey(tab, every)).toEqual(every);
+      // A prior visit to this list is already in history. Editing this visit must leave it untouched.
+      const visits = await tab.evaluate(() => {
+        history.pushState(history.state, "", location.href);
+        return history.length;
+      });
+      const search = tab.getByRole("searchbox", { name: "Gruppe suchen" });
+      const request = tab.waitForRequest("**/api/admin/core/groups?q=lager");
+      await search.focus();
+      await search.fill("lager");
+      await search.press("Enter");
+      await request;
+      // The old rows can leave as soon as the placeholders appear. Only the result commits the address.
+      expect(new URL(tab.url()).search).toBe("");
+      response.resolve();
+      const filtered = ["Core\n1"];
+      expect(await headsOnceThey(tab, filtered)).toEqual(filtered);
+      expect(new URL(tab.url()).searchParams.get("q")).toBe("lager");
+      const list = tab.getByRole("list", { name: "Gruppen", exact: true });
+      expect(await list.locator(".pl-t:visible").allInnerTexts()).toEqual(["Lager"]);
+      expect(await tab.evaluate(() => history.length)).toBe(visits);
+      await Promise.all([tab.waitForRequest("**/api/admin/core/groups"), tab.goBack()]);
+      expect(await headsOnceThey(tab, every)).toEqual(every);
+      expect(new URL(tab.url()).search).toBe("");
+      await tab.goForward();
+      expect(await headsOnceThey(tab, filtered)).toEqual(filtered);
+      expect(new URL(tab.url()).searchParams.get("q")).toBe("lager");
+      expect(await tab.evaluate(() => history.length)).toBe(visits);
+      expect(errors).toEqual([]);
+    } finally {
+      response.resolve();
       await context.close();
     }
   }, 60_000);

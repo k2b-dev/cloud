@@ -46,6 +46,8 @@ export type NavTree = {
   /** The tree's name for assistive technology, such as "Ordner". */
   label: string;
   items: readonly NavTreeNode[];
+  /** Keep each root in view while its descendants scroll past. */
+  stickyRoots?: boolean;
   /** The key of the open place. */
   current?: string;
   /** The open branches. Leave out and the tree keeps them itself, starting with the way to `current`. */
@@ -126,7 +128,9 @@ const NavTreeView = (props: NavTree) => {
     walk(props.items);
     return all;
   });
-  const way = () => (props.current === undefined ? [] : (treePath(props.items, props.current) ?? []));
+  const selected = createMemo(() => props.current);
+  const way = createMemo(() => (props.current === undefined ? [] : (treePath(props.items, props.current) ?? [])));
+  const activeRoot = createMemo(() => (props.stickyRoots ? (way()[0] ?? props.current) : undefined));
   const childrenOf = (parent: string | null) => (parent === null ? props.items : (nodes().get(parent)?.children ?? []));
   let root: HTMLElement | undefined;
   // the "Weitere laden" entries whose last page failed; they say so and try again on the next press
@@ -172,13 +176,35 @@ const NavTreeView = (props: NavTree) => {
       return undefined;
     },
   }));
-  // A place that becomes the open one later (a page opened in place) shows itself: the way to it opens.
+  // Moving within the same root keeps its sticky row in place. Only a change of roots can fold one above it.
   createComputed(
     on(
-      () => props.current,
+      activeRoot,
+      (key) => {
+        if (key === undefined) return;
+        queueMicrotask(() => {
+          // Folding a previous root above the selected row can move it outside the viewport.
+          if (!root?.isConnected) return;
+          const row = root.querySelector<HTMLElement>(".k2-nt-row[data-current-root]");
+          if (!row) return;
+          const view = root.getBoundingClientRect();
+          const rect = row.getBoundingClientRect();
+          if (rect.top < view.top) root.scrollTop += rect.top - view.top;
+          else if (rect.bottom > view.bottom) root.scrollTop += rect.bottom - view.bottom;
+        });
+      },
+      { defer: true },
+    ),
+  );
+  // Only react to an actual selection change. A controlled expansion replaces the group
+  // props, and must not trigger the same expansion again before core sees the new keys.
+  createComputed(
+    on(
+      selected,
       () => {
-        const closed = way().filter((key) => !parts.controller.isExpanded(key));
-        if (closed.length > 0) parts.controller.setExpanded([...parts.controller.getExpanded(), ...closed]);
+        const expanded = props.expanded ?? [...parts.controller.getExpanded()];
+        const closed = way().filter((key) => !expanded.includes(key));
+        if (closed.length > 0) parts.controller.setExpanded([...expanded, ...closed]);
       },
       { defer: true },
     ),
@@ -295,6 +321,7 @@ const NavTreeView = (props: NavTree) => {
           <div
             class="k2-ni k2-nt-row"
             data-k2-part="Nav.Item"
+            data-current-root={activeRoot() === entry.node.key ? "" : undefined}
             data-has-menu={entry.node.menu ? "" : undefined}
             // A menu opened on the row gives the focus back into the row when it closes (to its name); the place takes it.
             on:focusin={(event: FocusEvent) => {
@@ -358,6 +385,7 @@ const NavTreeView = (props: NavTree) => {
       }}
       class="k2-nt"
       data-k2-part="Nav.Tree"
+      data-sticky-roots={props.stickyRoots ? "" : undefined}
       aria-label={props.label}
     >
       {untrack(() =>

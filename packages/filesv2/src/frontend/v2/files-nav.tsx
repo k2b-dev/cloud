@@ -1,11 +1,12 @@
 import { openGlobalSearch } from "@k2b/cloud/browser/search";
+import { V2WorkspaceNavigation } from "@k2b/cloud/ssr/islands";
 import { useLocale } from "@k2b/ui";
-import { type Action, Nav, type NavTreeNode, navTree } from "@k2b/ui/v2";
-import { createSignal } from "solid-js";
+import { type Action, Nav, type NavGroup, type NavItem, NavTitle, type NavTitleProps, type NavTreeNode, navTree } from "@k2b/ui/v2";
+import { createMemo, createSignal } from "solid-js";
 import { apiClient } from "../../api/client";
 import type { BaseSummary, FileEntry } from "../../contracts";
 import { baseLabel } from "../base-label";
-import { useStartMessages } from "../start/start-messages";
+import { type StartMessages, useStartMessages } from "../start/start-messages";
 import { activityUrl, filesUrl } from "../urls";
 import { personalBase, storageIcon } from "./files-places";
 
@@ -13,10 +14,29 @@ import { personalBase, storageIcon } from "./files-places";
 export type FilesPlace = "recent" | "shares" | "trash";
 
 /** "Neu": the person's own storage, where the folder view creates; on the phone the same action floats. */
-export const createAction = (bases: readonly BaseSummary[], label: string): Action | undefined => {
+export const createAction = (bases: readonly BaseSummary[], label: string, onNavigate?: Action["onNavigate"]): Action | undefined => {
   const own = personalBase(bases);
-  return own ? { label, icon: "plus", href: filesUrl(own.id) } : undefined;
+  return own ? { label, icon: "plus", href: filesUrl(own.id), onNavigate } : undefined;
 };
+
+const filesHeading = (bases: readonly BaseSummary[], t: StartMessages, onNavigate?: Action["onNavigate"]): NavTitleProps => ({
+  title: t.files,
+  icon: "folders",
+  primary: createAction(bases, t.create, onNavigate),
+  actions: [
+    {
+      label: t.searchFiles,
+      icon: "search",
+      onClick: () => openGlobalSearch({ query: "", scope: { appId: "filesv2", tag: "file", label: t.files, icon: "ti ti-folders" } }),
+    },
+  ],
+});
+
+/** The folder workspace keeps its own storage tree but shares the start page's title and commands. */
+export function FilesNavTitle(props: { bases: readonly BaseSummary[]; onNavigate: Action["onNavigate"] }) {
+  const t = useStartMessages();
+  return <NavTitle {...filesHeading(props.bases, t(), props.onNavigate)} />;
+}
 
 const treeKey = (baseId: string, path: string) => `${baseId}\u0000${path}`;
 const splitKey = (key: string) => {
@@ -74,48 +94,38 @@ export function FilesNav(props: { bases: readonly BaseSummary[]; shareCount: num
             : { branch: true }),
       };
     });
+  const groups = createMemo<NavGroup[]>(() => [
+    {
+      items: [
+        { label: t().recent, icon: "clock", href: "/app/filesv2", current: props.current === "recent" },
+        { label: t().activity, icon: "history", href: activityUrl({ actor: "me" }) },
+        {
+          label: t().shares,
+          icon: "world-share",
+          href: "/app/filesv2?view=shares",
+          count: props.shareCount || undefined,
+          current: props.current === "shares",
+        },
+      ],
+    },
+    {
+      label: t().storage,
+      tree: navTree({
+        label: t().folders,
+        items: tree(),
+        load: (key) => loadFolders(key),
+        loadMore: (key) => {
+          const next = key ? children().get(key)?.next : null;
+          return key && next ? loadFolders(key, next) : Promise.resolve();
+        },
+      }),
+    },
+  ]);
+  const foot = (): NavItem[] => [{ label: t().trash, icon: "trash", href: "/app/filesv2?view=trash", current: props.current === "trash" }];
   return (
-    <Nav
-      title={t().files}
-      icon="folders"
-      // the search of Files (the Cloud search scoped to files) beside "Neu" at the top (head rule, 29.11.)
-      actions={[
-        {
-          label: t().searchFiles,
-          icon: "search",
-          onClick: () => openGlobalSearch({ query: "", scope: { appId: "filesv2", tag: "file", label: t().files, icon: "ti ti-folders" } }),
-        },
-      ]}
-      primary={createAction(props.bases, t().create)}
-      // the trash of every storage the person reaches, one storage at a time
-      foot={[{ label: t().trash, icon: "trash", href: "/app/filesv2?view=trash", current: props.current === "trash" }]}
-      groups={[
-        {
-          items: [
-            { label: t().recent, icon: "clock", href: "/app/filesv2", current: props.current === "recent" },
-            { label: t().activity, icon: "history", href: activityUrl({ actor: "me" }) },
-            {
-              label: t().shares,
-              icon: "world-share",
-              href: "/app/filesv2?view=shares",
-              count: props.shareCount || undefined,
-              current: props.current === "shares",
-            },
-          ],
-        },
-        {
-          label: t().storage,
-          tree: navTree({
-            label: t().folders,
-            items: tree(),
-            load: (key) => loadFolders(key),
-            loadMore: (key) => {
-              const next = key ? children().get(key)?.next : null;
-              return key && next ? loadFolders(key, next) : Promise.resolve();
-            },
-          }),
-        },
-      ]}
-    />
+    <>
+      <V2WorkspaceNavigation label={t().files} groups={groups()} foot={foot()} />
+      <Nav {...filesHeading(props.bases, t())} foot={foot()} groups={groups()} />
+    </>
   );
 }

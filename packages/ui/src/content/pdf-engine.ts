@@ -1,33 +1,64 @@
-import { GlobalWorkerOptions, getDocument, TextLayer } from "pdfjs-dist/legacy/build/pdf.mjs";
-import { PDF_LIMITS, type PdfDocumentHandle, type PdfPageImage, type PdfPageSize, pdfTooLarge } from "./pdf-limits";
+import { GlobalWorkerOptions, getDocument, PDFWorker, TextLayer } from "pdfjs-dist/legacy/build/pdf.mjs";
+import { PDF_LIMITS, type PdfAssets, type PdfDocumentHandle, type PdfPageImage, type PdfPageSize, pdfTooLarge } from "./pdf-limits";
+
+// pdf.js 6.5 can finish a render successfully after the worker drops a scan. The operator stream's error arrives
+// after StartRenderPage, or the worker supplies a null image. Inspect only those messages on this document's port.
+type PdfMessage = { reason?: { message?: string }; action?: string; data?: unknown };
+function imageFailure({ reason, action, data }: PdfMessage): Error | undefined {
+  if (reason?.message === "Image exceeded maximum allowed size and was removed.") return pdfTooLarge(reason.message);
+  if ((action === "obj" || action === "commonobj") && Array.isArray(data) && data.at(-2) === "Image" && data.at(-1) === null)
+    return new Error("A PDF image could not be decoded");
+}
 
 /**
  * The PDF engine: pdf.js and the glue `PdfViewer` needs. The @k2b/ui build bundles this module on its own into
  * `pdf-viewer-engine.js`; `openPdfDocument` loads it by address, so a host's bundle never contains pdf.js. The legacy
  * build also runs on older Safari on iPad. Parsing never runs code from the document: there is no scripting, XFA stays
- * off, and pdf.js loads nothing beyond the given bytes. `workerUrl` is resolved against this module, next to which the
- * host's bundler put the worker file.
+ * off, and only the host's bundled image decoders can be requested by the worker.
  */
-export async function openPdf(data: ArrayBuffer, signal: AbortSignal, workerUrl: string): Promise<PdfDocumentHandle | null> {
+export async function openPdf(data: ArrayBuffer, signal: AbortSignal, assets: PdfAssets): Promise<PdfDocumentHandle | null> {
   if (signal.aborted) return null;
-  GlobalWorkerOptions.workerSrc = new URL(workerUrl, import.meta.url).href;
+  GlobalWorkerOptions.workerSrc = new URL(assets.worker, import.meta.url).href;
+  const worker = new PDFWorker({ verbosity: 0 });
+  let failure: Error | undefined;
+  const checkImages = (event: MessageEvent<PdfMessage>) => {
+    failure ??= imageFailure(event.data);
+  };
   const task = getDocument({
     data: new Uint8Array(data),
+    worker,
     verbosity: 0,
     stopAtErrors: true,
     enableXfa: false,
-    // Bounds decoded source images as well as the canvas each page is drawn on.
-    maxImageSize: PDF_LIMITS.maxCanvasPixels,
+    useWorkerFetch: false,
+    BinaryDataFactory: class {
+      async fetch({ kind, filename }: { kind: string; filename: string }) {
+        const path = filename === "openjpeg.wasm" ? assets.openjpeg : filename === "jbig2.wasm" ? assets.jbig2 : null;
+        if (kind !== "wasmUrl" || !path) throw new Error("Unavailable PDF resource");
+        const codec: unknown = await import(/* @vite-ignore */ new URL(path, import.meta.url).href);
+        if (!codec || typeof codec !== "object" || !("default" in codec) || !(codec.default instanceof Uint8Array))
+          throw new Error("Invalid PDF decoder");
+        return codec.default;
+      }
+    },
+    maxImageSize: PDF_LIMITS.maxSourcePixels,
     canvasMaxAreaInBytes: PDF_LIMITS.maxCanvasPixels * 4,
   });
-  const stop = () => void task.destroy();
-  signal.addEventListener("abort", stop, { once: true });
-  const close = async () => {
+  let closing: Promise<void> | undefined;
+  const close = () => {
+    if (closing) return closing;
     signal.removeEventListener("abort", stop);
-    await task.destroy();
+    worker.port?.removeEventListener("message", checkImages, true);
+    // pdf.js leaves a worker passed to getDocument for the caller to release.
+    closing = task.destroy().finally(() => worker.destroy());
+    return closing;
   };
+  const stop = () => void close();
+  signal.addEventListener("abort", stop, { once: true });
   try {
     const pdf = await task.promise;
+    if (signal.aborted) return null;
+    worker.port.addEventListener("message", checkImages, true);
     if (pdf.numPages > PDF_LIMITS.maxPages) throw pdfTooLarge(`PDF has more than ${PDF_LIMITS.maxPages} pages`);
     const pages: PdfPageSize[] = [];
     for (let number = 1; number <= pdf.numPages; number++) {
@@ -39,19 +70,29 @@ export async function openPdf(data: ArrayBuffer, signal: AbortSignal, workerUrl:
       pages.push({ width, height });
     }
 
-    const draw = async (index: number, widthPx: number, abort: AbortSignal): Promise<PdfPageImage | null> => {
+    const draw = async (
+      index: number,
+      widthPx: number,
+      abort: AbortSignal,
+      intent: "display" | "print" = "display",
+    ): Promise<PdfPageImage | null> => {
       const page = await pdf.getPage(index + 1);
       if (abort.aborted) return null;
-      const viewport = page.getViewport({ scale: widthPx / page.getViewport({ scale: 1 }).width });
+      if (failure) throw failure;
+      const viewport = page.getViewport({ scale: Math.min(widthPx, PDF_LIMITS.maxImageWidth) / page.getViewport({ scale: 1 }).width });
+      const width = Math.max(1, Math.round(viewport.width));
+      const height = Math.max(1, Math.round(viewport.height));
+      if (!(width * height <= PDF_LIMITS.maxCanvasPixels)) throw pdfTooLarge("PDF page exceeds the canvas limit");
       const canvas = document.createElement("canvas");
       try {
-        canvas.width = Math.round(viewport.width);
-        canvas.height = Math.round(viewport.height);
-        const rendering = page.render({ canvas, viewport });
+        canvas.width = width;
+        canvas.height = height;
+        const rendering = page.render({ canvas, viewport, intent });
         const cancel = () => rendering.cancel();
         abort.addEventListener("abort", cancel, { once: true });
         try {
           await rendering.promise;
+          if (failure) throw failure;
         } finally {
           abort.removeEventListener("abort", cancel);
         }

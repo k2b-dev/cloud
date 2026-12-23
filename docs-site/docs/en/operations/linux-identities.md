@@ -66,8 +66,9 @@ assignment was enabled. Enabling the feature does not run a backfill.
 The table initially shows only eligible accounts with missing attributes. Choose **Show all
 accounts** to inspect FreeIPA identities, assigned accounts and conflicts.
 Search by username and press Enter. Changing a filter clears the selection.
-The checkbox in the table header selects eligible accounts on the current
-page. Backfill and clear-selection actions appear only after selection.
+The table loads 50 accounts at a time as you scroll. The header checkbox
+selects eligible accounts already loaded. Scrolling further leaves the
+selection unchanged. Review the selected count before confirming a backfill.
 
 Review the account list before selecting local full accounts. Guests are not
 eligible. Names must use 1–32 lowercase ASCII letters, digits, underscores or
@@ -130,7 +131,7 @@ The private primary group created for each local account is its personal Linux
 group, named after the username. Linux needs it; people do not work with it as a
 team. Group lists and pickers therefore leave personal groups out:
 
-- The Accounts group list, a person's membership list, and **My account → Access**
+- The Accounts group list, a person's membership list, and **My account → Profile**
   hide them. Dashboard and widget group counts include ordinary groups only.
   Inspect the person's Linux identity section for their primary GID.
 - Sharing, permission, role and membership pickers do not offer them. Grant the

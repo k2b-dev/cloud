@@ -336,6 +336,13 @@ suite("Venue routes with public IDs", () => {
           as: "anonymous",
           status: 201,
         },
+        {
+          method: "GET",
+          route: "/api/venue/venues/:id/dashboard/feedback",
+          params: venue,
+          status: 200,
+          onBody: (body) => expect(body).toMatchObject({ feedbackEntries: [{ venueId: ids.venue, comment: "Great coffee" }] }),
+        },
         // The key is bound to the internal Venue ID, so the key list, settings context, and pages below must not repeat it.
         {
           method: "POST",

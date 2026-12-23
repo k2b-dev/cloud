@@ -6,7 +6,9 @@ import { EditorView, ViewPlugin, type ViewUpdate } from "@codemirror/view";
  * the rest.
  */
 const noteScrollerTheme = EditorView.theme({
-  ".cm-editor": { minHeight: "100%" },
+  // WebKit can position completions absolutely. On a short note the menu
+  // extends below the editor, inside the page scroll area.
+  "&.cm-editor": { overflow: "visible" },
   ".cm-scroller": { width: "100%", minHeight: "100%", padding: "1rem" },
   // The page scrolls, not CodeMirror. Clipping sideways makes the scroller no
   // scroll container, so CodeMirror cannot shift the text sideways to follow

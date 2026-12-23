@@ -17,6 +17,7 @@ import { accountsNavigationItems } from "../accounts-nav";
 import { accountsMessages } from "../messages";
 import NotificationScreen from "../notifications/NotificationScreen.island";
 import { batchHref, parseListAddress, RECIPIENTS_PER_PAGE, recipientsQuery } from "../notifications/query";
+import { recipientRow } from "../notifications/rows";
 
 const AUDIENCE_PREVIEW_LIMIT = 50;
 
@@ -104,10 +105,6 @@ export default ssr<AuthContext>(async (c) => {
     : legacySources.length > 0
       ? legacySources
       : [groupIds.length > 0 ? { label: t.allUsersInSelectedGroups, icon: "users-group" } : { label: t.allAccounts, icon: "users" }];
-  // Recipients count bounced mail as sent; the mail's own state keeps that difference visible.
-  const mailLabel = (status: NonNullable<NotificationBatchRecipient["outgoingMailStatus"]>) =>
-    ({ queued: t.queued, sending: t.sending, sent: t.sent, failed: t.failed, bounced: t.bounced, cancelled: t.cancelled })[status];
-
   return () => (
     <Layout
       c={c}
@@ -157,31 +154,9 @@ export default ssr<AuthContext>(async (c) => {
         }}
         state={address.state}
         page={address.page}
-        pages={pages}
+        timeZone={timeZone}
         total={recipientsPage?.total ?? 0}
-        recipients={
-          recipientsPage?.items.map((entry) => ({
-            userId: entry.userId,
-            name: entry.displayName || entry.uid,
-            image: entry.avatarHash
-              ? `/api/accounts/users/${encodeURIComponent(entry.userId)}/avatar?rev=${encodeURIComponent(entry.avatarHash)}`
-              : undefined,
-            uid: entry.uid,
-            email: entry.recipient ?? "–",
-            source: `${entry.provider === "ipa" ? "FreeIPA" : t.local} · ${entry.profile === "guest" ? t.guest : t.user}`,
-            status: entry.status,
-            mail:
-              entry.outgoingMailStatus && entry.outgoingMailStatus !== "sent"
-                ? {
-                    label: t.outgoingMailStatus({ status: mailLabel(entry.outgoingMailStatus) }),
-                    bad: ["failed", "bounced", "cancelled"].includes(entry.outgoingMailStatus),
-                  }
-                : null,
-            attempts: entry.attemptCount,
-            sent: entry.sentAt ? dates.formatDateTime(entry.sentAt, { locale, timeZone }) : "–",
-            error: entry.error,
-          })) ?? null
-        }
+        recipients={recipientsPage?.items.map((entry) => recipientRow(entry, { locale, timeZone, t })) ?? null}
         blocked={legacy && batch.status === "draft" ? t.legacyDraftBlocked : null}
         pendingRequests={pendingRequests}
       />

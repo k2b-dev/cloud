@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import { appHostCss } from "../../../../ui/test/app-host-fixture";
-import { browserName, launchBrowser } from "../../../../ui/test/browser";
+import { browserName, launchBrowser, settled } from "../../../../ui/test/browser";
 import type {} from "./ImageConverter.browser-harness";
 import { buildHarness } from "./image-intake/browser-harness";
 
@@ -46,12 +46,12 @@ test("mixed image intake keeps every outcome in drop order without moving the fi
       { name: "second.png", mimeType: "image/png", buffer: png },
       { name: "broken.heic", mimeType: "image/heic", buffer: fixture.subarray(0, 64) },
     ]);
-    const rows = tab.locator('[data-k2-part="List"] [data-k2-part="Row"]');
-    await tab.waitForFunction(() => document.querySelectorAll('[data-k2-part="List"] [data-k2-part="Row"]').length >= 2);
+    const rows = tab.locator('[data-k2-part="VirtualList"] [data-k2-part="Row"]');
+    await tab.waitForFunction(() => document.querySelectorAll('[data-k2-part="VirtualList"] [data-k2-part="Row"]').length >= 2);
     // read in one step on the page: WebKit decodes HEIC itself and may redraw the row while a locator measures it
     const firstRow = () =>
       tab.evaluate(() => {
-        const box = document.querySelector('[data-k2-part="List"] [data-k2-part="Row"]')?.getBoundingClientRect();
+        const box = document.querySelector('[data-k2-part="VirtualList"] [data-k2-part="Row"]')?.getBoundingClientRect();
         return box ? { x: box.x, y: box.y, width: box.width, height: box.height } : null;
       });
     const before = await firstRow();
@@ -59,7 +59,7 @@ test("mixed image intake keeps every outcome in drop order without moving the fi
     // Safari can finish the native path before this point. Order and geometry still hold.
     await tab.evaluate(() => window.releaseDecodes());
     await tab.locator('[data-k2-part="Row"]').filter({ hasText: "broken.heic" }).filter({ hasText: "could not be read" }).waitFor();
-    await tab.waitForFunction(() => document.querySelectorAll('[data-k2-part="List"] [data-k2-part="Row"]').length === 3);
+    await tab.waitForFunction(() => document.querySelectorAll('[data-k2-part="VirtualList"] [data-k2-part="Row"]').length === 3);
     const texts = await rows.allTextContents();
     expect(texts[0]).toContain("first.heic");
     expect(texts[1]).toContain("second.png");
@@ -123,6 +123,48 @@ test("a setting that is not valid says what is wrong at its field and holds the 
   }
 }, 30_000);
 
-// The list keeps only the rows in view once the v2 List can window its rows (#4211, not on main yet); the case stays named
-// here so it comes back with that list.
-test.todo("1,000 images keep only the rows in view in the page (needs the virtual List of #4211)", () => {});
+for (const width of [1280, 390]) {
+  test(`${width}: a batch of 1,000 images keeps a window of rows and remembers each edit beyond the window`, async () => {
+    const tab = await open("en", width, "?many");
+    try {
+      tab.setDefaultTimeout(7500);
+      const list = tab.getByRole("list", { name: "Images to convert" });
+      const first = list.getByText("IMG_0001.png", { exact: true });
+      const last = list.getByText("IMG_1000.png", { exact: true });
+      const mounted = () => list.evaluate((element) => element.querySelectorAll('[data-k2-part="Row"]').length);
+      const scrollToRow = async (end: boolean) => {
+        // VirtualList retains the focused row. Move to the batch control before testing removal from the DOM.
+        await tab.getByRole("checkbox", { name: "Select all", exact: true }).focus();
+        await settled(tab);
+        await list.evaluate((element, atEnd) => {
+          let pane = element.parentElement;
+          while (pane && !/(auto|scroll)/.test(getComputedStyle(pane).overflowY)) pane = pane.parentElement;
+          if (!pane) throw new Error("Missing image batch scroll container");
+          pane.scrollTop = atEnd
+            ? Math.max(0, element.getBoundingClientRect().bottom - pane.getBoundingClientRect().bottom + pane.scrollTop)
+            : 0;
+        }, end);
+        await (end ? last : first).waitFor();
+        await (end ? first : last).waitFor({ state: "detached" });
+        expect(await mounted()).toBeLessThan(50);
+      };
+      await first.waitFor();
+      expect(await mounted()).toBeLessThan(50);
+      await list.getByRole("button", { name: "Actions for IMG_0001.png" }).click();
+      await tab.getByRole("menuitem", { name: "Rotate IMG_0001.png clockwise" }).click();
+      await list.getByText(/90°/).waitFor();
+      await scrollToRow(true);
+      await list.getByRole("button", { name: "Actions for IMG_1000.png" }).click();
+      await tab.getByRole("menuitem", { name: "Select IMG_1000.png" }).click();
+      await tab.getByRole("button", { name: "Export 1 selected" }).first().waitFor();
+      await scrollToRow(false);
+      await list.getByText(/90°/).waitFor();
+      await scrollToRow(true);
+      const selected = list.getByRole("listitem").filter({ hasText: "IMG_1000.png" }).getByRole("checkbox");
+      expect(await selected.isChecked()).toBe(true);
+      expect(await tab.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    } finally {
+      await tab.context().close();
+    }
+  }, 45000);
+}

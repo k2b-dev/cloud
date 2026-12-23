@@ -1,4 +1,4 @@
-import { AppWorkspace, LocaleProvider } from "@k2b/ui";
+import { AppWorkspace, LocaleProvider, setPageTrail } from "@k2b/ui";
 import { createSignal } from "solid-js";
 import { render } from "solid-js/web";
 import type { BaseSummary } from "../contracts";
@@ -26,6 +26,7 @@ const listing = async (): Promise<DirectoryView> => ({
   items: await (await fetch("/harness/items")).json(),
   next: null,
 });
+setPageTrail({ title: "Angebote 2026", ancestors: [] });
 render(() => {
   const uploads = createFilesUploads();
   const [directory, setDirectory] = createSignal<DirectoryView | null>(null);
@@ -40,6 +41,7 @@ render(() => {
               bases={[base]}
               source="/app/filesv2"
               uploads={uploads}
+              onOpenDirectory={(path) => host.setAttribute("data-opened", path)}
               onShare={(paths) => host.setAttribute("data-shared", JSON.stringify(paths))}
               onChanged={async () => {
                 setDirectory(await listing());

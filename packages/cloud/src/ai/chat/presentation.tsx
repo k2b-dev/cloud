@@ -631,11 +631,14 @@ const createActiveTurnClock = (source: AiChatTimelineSource, paused: Accessor<bo
   let state: { turnId: string; seed: string; startedAt: number; waitMs: number; waitingSince: number | null } | null = null;
   const duration = createMemo(() => {
     const turn = source.activeTurn();
-    const time = now();
     if (!turn) {
       state = null;
       return null;
     }
+    // The timer sleeps between turns. Solid computes this memo before the effect restarts it,
+    // so the last tick can predate the new turn by hours. Keep the server tick for hydration.
+    const tick = now();
+    const time = state?.turnId !== turn.turnId && !isServer && !sharedConfig.context ? Date.now() : tick;
     const seed = `${turn.createdAt}|${turn.actionWaitMs}|${turn.waitingSince}`;
     if (!state || state.turnId !== turn.turnId || state.seed !== seed) {
       const userMessage = source.messages().find((message) => message.loopId === turn.turnId && message.message.role === "user");
@@ -796,17 +799,19 @@ export function AiChatTurnNavigator(props: AiChatTurnNavigatorProps): JSX.Elemen
   };
 
   return (
-    <Show when={props.entries.length >= 5 && height() > 0 && !props.loading}>
+    <Show when={props.entries.length >= 5}>
       <div class="ai-turn-navigator-shell pointer-events-none relative h-0">
-        <div class="absolute top-0" style={{ left: "max(0.5rem, calc(50% - 30rem))" }}>
-          <TurnNavigator
-            entries={[...props.entries]}
-            activeSeq={activeSeq()}
-            loadingSeq={loadingSeq()}
-            height={Math.max(120, height() - 16)}
-            onSelect={(entry) => void select(entry)}
-          />
-        </div>
+        <Show when={height() > 0 && !props.loading}>
+          <div class="absolute top-0 left-1">
+            <TurnNavigator
+              entries={[...props.entries]}
+              activeSeq={activeSeq()}
+              loadingSeq={loadingSeq()}
+              height={Math.max(0, height() - 16)}
+              onSelect={(entry) => void select(entry)}
+            />
+          </div>
+        </Show>
       </div>
     </Show>
   );

@@ -91,7 +91,7 @@ export type Field = FieldBase &
   );
 
 /** A place in a base's sidebar: a table (its default view's kind) or a Code page. */
-export type Place = { id: string; name: string; icon: string; count?: number; color?: string };
+export type Place = { id: string; name: string; icon: string; color?: string };
 
 /** A base as its frame shows it. */
 export type Base = {

@@ -32,7 +32,7 @@ export const installableOfflineHtml = (app: AppInstallable): string => `<!doctyp
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>${escapeHtml(app.name)} · Offline</title><meta name="referrer" content="no-referrer">
 <style>:root{color-scheme:light dark;font-family:system-ui;background:#fafafa;color:#111}body{margin:0;padding: max(24px,env(safe-area-inset-top)) max(24px,env(safe-area-inset-right)) max(24px,env(safe-area-inset-bottom)) max(24px,env(safe-area-inset-left))}main{max-width:36rem;margin:10vh auto}button{font:inherit;min-height:44px;padding:8px 20px;cursor:pointer}@media(prefers-color-scheme:dark){:root{background:#090d12;color:#fff}}</style>
-</head><body><main><h1>${escapeHtml(app.name)}</h1><p>You're offline. Connect to the internet and try again.</p><p lang="de">Du bist offline. Verbinde dich mit dem Internet und versuche es erneut.</p><button type="button">Try again / Erneut versuchen</button></main><script>document.querySelector('button').addEventListener('click',()=>location.reload())</script></body></html>`;
+</head><body><main><h1>${escapeHtml(app.name)}</h1><p>You're offline. Connect to the internet and try again.</p><p lang="de">Keine Internetverbindung. Verbindung herstellen und erneut versuchen.</p><button type="button">Try again / Erneut versuchen</button></main><script>document.querySelector('button').addEventListener('click',()=>location.reload())</script></body></html>`;
 
 /** No cache storage, install/activate shortcuts, client messages, or private response retention. */
 export const installableWorker = (app: AppInstallable): string => `"use strict";

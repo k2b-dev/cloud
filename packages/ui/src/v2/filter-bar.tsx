@@ -1,3 +1,4 @@
+import { listenPopState, navigate } from "@k2b/ssr/nav";
 import { isComposingKey } from "@k2b/stdlib/browser";
 import {
   type Accessor,
@@ -18,12 +19,14 @@ import {
 import { isServer } from "solid-js/web";
 import { useLocale } from "../intl/locale";
 import { useListbox } from "./behavior/lists";
-import { usePopover } from "./behavior/overlays";
+import { useDialog, usePopover } from "./behavior/overlays";
 import { Button } from "./button";
-import { Field, Input } from "./controls";
+import { Check, Field, Input } from "./controls";
 import { DatePicker } from "./date-picker";
 import { type FilterMessages, useFilterMessages } from "./filter-messages";
 import {
+  type choiceTree,
+  type DateRangeField,
   LIST_QUERY_NO_GROUP,
   type ListQuery,
   type ListQueryField,
@@ -33,6 +36,7 @@ import {
   type NumberRange,
   type PeriodValue,
   type SavedListView,
+  type TimeRangeField,
   type ViewStore,
 } from "./list-query";
 import { Lookup } from "./lookup";
@@ -40,8 +44,12 @@ import { Icon } from "./marks";
 import { ActionMenu, GroupingMenu, Menu, type MenuEntry, type MenuItem, type MenuSection } from "./menu";
 import { noMemo } from "./no-memo";
 import { Dialog } from "./overlays";
-import { phoneQuery } from "./phone";
+import { periodCalendar } from "./period";
+import { usePeriodMessages } from "./period-messages";
+import { formatPeriodLabel, PeriodPanel, PeriodPanelContent } from "./period-picker";
+import { phoneQuery, usePhone } from "./phone";
 import { safeProps } from "./safe-props";
+import { listenForSearch } from "./search-shortcut";
 import { useStatusToolbar } from "./status-toolbar";
 import { useToast } from "./toast";
 
@@ -57,8 +65,7 @@ const isRange = (value: unknown): value is NumberRange =>
 const isPeriod = (value: unknown): value is PeriodValue =>
   typeof value === "object" && value !== null && "kind" in value && (value.kind === "preset" || value.kind === "range");
 const periodValue = (value: unknown): PeriodValue | undefined => (isPeriod(value) ? value : undefined);
-const periodOf = (definition: ListQueryField): Extract<ListQueryField, { kind: "dateRange" | "timeRange" }> | undefined =>
-  definition.kind === "dateRange" || definition.kind === "timeRange" ? definition : undefined;
+const dateField = (definition: ListQueryField | undefined) => (definition?.kind === "dateRange" ? definition : undefined);
 const codes = (value: unknown): string[] =>
   Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === "string") : typeof value === "string" ? [value] : [];
 
@@ -98,7 +105,7 @@ const listParts = (labels: readonly { text: string; missing?: boolean }[], t: Fi
   return parts;
 };
 
-type Formats = { number: (value: number) => string; day: (text: string) => string; minute: (text: string) => string };
+type Formats = { locale: string; number: (value: number) => string; minute: (text: string) => string };
 
 /**
  * The wall time of a moment in a time zone, as a datetime field holds it ("2026-11-24T09:00"), and back: the zone is
@@ -141,7 +148,6 @@ const useFormats = (timeZone: () => string): (() => Formats) => {
   const locale = useLocale();
   return createMemo(() => {
     const number = new Intl.NumberFormat(locale());
-    const day = new Intl.DateTimeFormat(locale(), { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "UTC" });
     const minute = new Intl.DateTimeFormat(locale(), {
       day: "2-digit",
       month: "2-digit",
@@ -150,11 +156,8 @@ const useFormats = (timeZone: () => string): (() => Formats) => {
       timeZone: timeZone(),
     });
     return {
+      locale: locale(),
       number: (value: number) => number.format(value),
-      day: (text: string) => {
-        const date = new Date(`${text}T00:00:00Z`);
-        return Number.isNaN(date.getTime()) ? text : day.format(date);
-      },
       minute: (text: string) => {
         const date = new Date(text.replace(/Z$/, ":00Z"));
         return Number.isNaN(date.getTime()) ? text : minute.format(date);
@@ -189,17 +192,23 @@ const valueParts = (
       if (!isRange(value)) return [];
       const unit = definition.unit ? ` ${definition.unit}` : "";
       const show = (amount: number) => `${format.number(amount)}${unit}`;
+      if (value.min !== undefined && value.min === value.max) return [{ text: t.is + " " + show(value.min), value: true }];
       if (value.min !== undefined && value.max !== undefined)
         return [{ text: t.between({ min: show(value.min), max: show(value.max) }), value: true }];
       if (value.min !== undefined) return [{ text: `${t.from} ${show(value.min)}`, value: true }];
       if (value.max !== undefined) return [{ text: `${t.upTo} ${show(value.max)}`, value: true }];
       return [];
     }
-    case "dateRange":
+    case "dateRange": {
+      if (!isPeriod(value)) return [];
+      const { today, max } = periodCalendar(definition);
+      const text = formatPeriodLabel(value, definition.presets, format.locale, today, t, max);
+      return [{ text, value: true }];
+    }
     case "timeRange": {
       if (!isPeriod(value)) return [];
       if (value.kind === "preset") return [{ text: labelOf(definition.presets, value.preset), value: true }];
-      const show = definition.kind === "dateRange" ? format.day : format.minute;
+      const show = format.minute;
       if (value.from && value.to) {
         return [
           { text: value.from === value.to ? show(value.from) : t.between({ min: show(value.from), max: show(value.to) }), value: true },
@@ -258,6 +267,52 @@ const follow = <F extends Fields, S extends string, G extends string>(
 
 const isPhone = () => !isServer && matchMedia(phoneQuery).matches;
 
+/** A column and the filter bar read one confirmed query. The caller owns navigation, as with tableOrder. */
+export function tableFilters<F extends Fields, S extends string, G extends string>(options: {
+  query: ListQuery<F, S, G>;
+  state: Accessor<ListQueryState<F, S, G>>;
+  onChange: (next: ListQueryState<F, S, G>) => void;
+}) {
+  return (key: string) => {
+    const definition = dateField(options.query.fields[key]);
+    if (!definition) throw new TypeError(`Column.filter "${key}" must name a dateRange field in the list query.`);
+    const locale = useLocale();
+    const words = useFilterMessages();
+    const period = usePeriodMessages();
+    const calendar = createMemo(() => periodCalendar(definition));
+    const filters = (): Readonly<Record<string, unknown>> => options.state().filters;
+    const value = () => periodValue(filters()[key]);
+    const label = createMemo(() => {
+      const { today, max } = calendar();
+      const current = formatPeriodLabel(value(), definition.presets, locale(), today, words(), max);
+      return period().filter({ label: definition.label, value: current });
+    });
+    const change = (proposed: PeriodValue) => {
+      const text = encode(definition, proposed);
+      return text === undefined ? undefined : follow(options.query, options.state(), (params) => params.set(key, text));
+    };
+    const remove = () => options.onChange(options.query.clear(options.state(), key));
+    const removable = () => value() && encode(definition, value()) !== encode(definition, definition.required);
+    return (
+      <PeriodPanel
+        {...definition}
+        value={value()}
+        possible={(proposed) => change(proposed) !== undefined}
+        onChange={(proposed) => {
+          const next = change(proposed);
+          if (next) options.onChange(next);
+        }}
+        onRemove={removable() ? remove : undefined}
+        trigger={(Trigger) => (
+          <Trigger class="k2-th-filter" aria-label={label()} title={label()} data-active={value() ? "" : undefined}>
+            <Icon name="filter" />
+          </Trigger>
+        )}
+      />
+    );
+  };
+}
+
 // ── FilterBar ──────────────────────────────────────────────────────────────────────────────────────────────────
 
 /** Where saved views come from and go to; leave it out and the bar offers no saving. */
@@ -278,8 +333,6 @@ export type FilterBarViews = {
 };
 
 export type FilterBarProps<F extends Fields, S extends string, G extends string> = {
-  /** A compact row inside a host toolbar: no outer frame; the phone keeps `end` before an icon-only filter. */
-  variant?: "toolbar";
   /** The declaration from `defineListQuery`, the same one the server parses the address with. */
   query: ListQuery<F, S, G>;
   /**
@@ -290,10 +343,9 @@ export type FilterBarProps<F extends Fields, S extends string, G extends string>
   off?: boolean;
   /** The state the server parsed from the address; the bar is controlled. */
   state: ListQueryState<F, S, G>;
-  /**
-   * Every change, already written to the address: the app loads the list for it. The bar writes the address itself
-   * (each open editor adds one entry to the history, every other change one), and calls this on back and forward too.
-   */
+  /** Use "manual" when the application commits the address after loading and handles Back and Forward. */
+  history?: "manual" | "replace" | "push";
+  /** Requested state. In manual mode this is the only effect of a change. */
   onChange: (state: ListQueryState<F, S, G>) => void;
   /** The state of the current view, which "Zurücksetzen" returns to; the empty query (`query.reset()`) by default. */
   base?: ListQueryState<F, S, G>;
@@ -318,9 +370,15 @@ export type FilterBarProps<F extends Fields, S extends string, G extends string>
    * at its value it names the scope too ("41 offen"), since no statement says it.
    */
   results?: string;
+  /** Name the result in the phone sheet only when a separate status row already shows the count. */
+  sheetResults?: string;
+  /** Suppress the last count while the current query is pending or failed. */
+  resultsState?: "loading" | "error";
   /**
    * A quick way into a filter that matters now, such as a pressable `Chip` "● 2 fehlgeschlagen" (the old status chip
    * of a head): it stands at the start of the bar's end, beside the filter button while nothing is set.
+   * With `statements="below"`, a `ListOrder sort={false}` here keeps a grouping button beside the filter even in
+   * narrow panes. It can share an `Inline` with a short result count.
    */
   quick?: JSX.Element;
   /**
@@ -343,10 +401,45 @@ export type FilterBarProps<F extends Fields, S extends string, G extends string>
    * and grouping in one menu "Ansicht" at the bar's end, so nothing of how the list shows is out of reach.
    */
   display?: readonly MenuSection[];
-};
+} & (
+  | {
+      /** A search Input up to 420 px wide. Applied filters wrap below it. On phones a funnel opens the sheet. Excludes `variant="toolbar"`. */
+      search: JSX.Element;
+      variant?: never;
+      compact?: never;
+      statements?: never;
+      /** Fields kept as worded buttons alongside search, including unset fields, with the usual editors. */
+      fields?: readonly (keyof F & string)[];
+    }
+  | {
+      /** A single row of search, Filter and display choices. Only active conditions take room below. */
+      statements: "below";
+      search: JSX.Element;
+      fields?: never;
+      variant?: never;
+      compact?: never;
+    }
+  | {
+      /** A row without `search` inside a host toolbar. The host supplies the frame and edge padding. */
+      variant: "toolbar";
+      /** Keep the phone's filter icon and sheet after `end` even on wide screens, for example in a narrow split pane. */
+      compact?: boolean;
+      search?: undefined;
+      fields?: never;
+      statements?: never;
+    }
+  | {
+      /** Without a compact override the host may switch between the standard bar and a toolbar. */
+      variant?: "toolbar";
+      compact?: never;
+      search?: undefined;
+      fields?: never;
+      statements?: never;
+    }
+);
 
-/** Whether the FilterBar around a part is quiet (nothing set): its `ListOrder` then stands as quiet words. */
-const QuietBar = createContext<Accessor<boolean>>();
+/** A list bar gives its order either a permanent shortcut or a quiet place at the end of the line. */
+const OrderPlace = createContext<Accessor<"quiet" | "shortcut" | undefined>>();
 
 /**
  * The filters of a list as readable statements under its head: "Status ist Eingeliefert oder Fotografiert", "und",
@@ -359,16 +452,35 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
   // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
   const props = safeProps(incoming);
   const t = useFilterMessages();
+  const phone = usePhone();
+  const period = usePeriodMessages();
   const timeZone = () => props.timeZone ?? "UTC";
   const format = useFormats(timeZone);
   const fields = createMemo(() => Object.entries(props.query.fields));
   const filters = (): Readonly<Record<string, unknown>> => props.state.filters;
+  const search = resolveChildren(() => props.search);
+  const below = () => props.statements === "below";
+  // Use the container's actual CSS layout for the editors as well, including narrow panes on a wide screen.
+  const compact = () => {
+    if (props.variant === "toolbar") return props.compact || phone();
+    return below() ? Boolean(root?.querySelector(".k2-fbar-fold")?.getClientRects().length) : isPhone();
+  };
+  const focusToolbarFilter = () =>
+    root?.querySelector<HTMLElement>(compact() ? ".k2-fbar-phone-filter button" : ".k2-fbar-add button")?.focus();
+  createEffect(() => {
+    if (search() !== undefined) listenForSearch();
+  });
   const base = () => props.base ?? props.query.reset();
   // whether the state differs from its view, with its order and grouping: what a saved view holds
   const changed = createMemo(() => stateText(props.query, props.state) !== stateText(props.query, base()));
   // whether the filters differ from the view's: the order and the grouping are choices of how the list shows, no filter,
   // so they bring no "Zurücksetzen" and keep the bar quiet; "Zurücksetzen" keeps them (coordinator 29.11., W3)
-  const ordered = (state: ListQueryState<F, S, G>) => ({ ...state, sort: base().sort, group: base().group });
+  const ordered = (state: ListQueryState<F, S, G>) => ({
+    ...state,
+    ...(search() !== undefined ? { search: base().search } : {}),
+    sort: base().sort,
+    group: base().group,
+  });
   const filtersChanged = createMemo(() => stateText(props.query, ordered(props.state)) !== stateText(props.query, base()));
   // Names of lookup codes, per field and code: two lookups may use the same code for different things. A list that
   // brings nothing new leaves the map as it is, so nothing that reads it runs again.
@@ -408,6 +520,29 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
   // The sheet opens in the task after the press that asks for it: WebKit can deliver the end of a tap after its click,
   // and the sheet, open by then, would take it for a press outside and close again.
   const openSheet = (place: SheetPlace) => setTimeout(() => setSheet(place));
+  const closeSheet = () => {
+    setSheet(undefined);
+    if (props.variant === "toolbar" && !compact()) queueMicrotask(focusToolbarFilter);
+    if (search() !== undefined && !compact()) {
+      queueMicrotask(() =>
+        root?.querySelector<HTMLElement>(below() ? ".k2-fbar-line .k2-fbar-add button" : ".k2-fbar-flow button")?.focus(),
+      );
+    }
+  };
+  // The period brings its own heading and actions, so it takes the place of the ordinary filter sheet.
+  const dateInSheet = createMemo(() => {
+    const key = sheet()?.field;
+    if (key === undefined) return;
+    const definition = dateField(props.query.fields[key]);
+    return definition && { key, definition };
+  });
+  const filterSheet = createMemo(() => (dateInSheet() ? undefined : sheet()));
+  const periodSheet = useDialog(() => ({
+    open: !!dateInSheet(),
+    presentation: phone() ? "sheet" : "dialog",
+    onOpenChange: (next) => !next && closeSheet(),
+  }));
+  let sheetPanel: HTMLElement | undefined;
   const [saving, setSaving] = createSignal<{
     mode: "new" | "rename";
     view?: { key: string; label: string; query: string; store: ViewStore };
@@ -416,19 +551,19 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
   // The address: one history entry per open editor, one per other change; back and forward lead the state.
   let pushed = false;
   const write = (next: ListQueryState<F, S, G>, entry: boolean) => {
-    if (!isServer) {
+    if (!isServer && props.history !== "manual") {
       const params = props.query.serialize(next, location.search);
       const text = params.toString();
       const url = `${location.pathname}${text ? `?${text}` : ""}${location.hash}`;
-      if (entry) history.pushState(history.state, "", url);
-      else history.replaceState(history.state, "", url);
+      navigate(url, { replace: !entry || props.history !== "push", scroll: "manual", viewTransition: false, state: history.state });
     }
     props.onChange(next);
   };
   onMount(() => {
-    const back = () => props.onChange(props.query.parse(location.search).state);
-    addEventListener("popstate", back);
-    onCleanup(() => removeEventListener("popstate", back));
+    const back = () => {
+      if (props.history !== "manual") props.onChange(props.query.parse(location.search).state);
+    };
+    onCleanup(listenPopState(back));
   });
   // an editor session (a popover or the phone's sheet) starts a new history entry with its first change
   createEffect(
@@ -463,7 +598,19 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
     if (applied && text === undefined && open() === key && definition.required === undefined) setDraft(key);
     return applied;
   };
-  const removeField = (key: string) => apply((params) => params.delete(key));
+  // Both × and the editor's Remove can take their own trigger out of the page. Remember the next
+  // statement before the change, then fall back to the filter button the current layout shows.
+  const removeField = (key: string) => {
+    const next = root?.querySelectorAll<HTMLElement>(".k2-fbar-item .k2-stmt-b")[displayed().indexOf(key) + 1];
+    if (!apply((params) => params.delete(key))) return false;
+    queueMicrotask(() => {
+      const buttons = root?.querySelectorAll<HTMLElement>(
+        ".k2-fbar-add .k2-btn, .k2-fbar-fold .k2-btn, .k2-fbar-phone-filter .k2-btn, :scope > .k2-btn",
+      );
+      [next, ...(buttons ?? [])].find((button) => button?.isConnected && button.getClientRects().length)?.focus();
+    });
+    return true;
+  };
   /** Whether the address could hold this value of a field: what cannot is offered locked. */
   const canSet = (key: string, value: unknown) => {
     const definition = props.query.fields[key];
@@ -472,8 +619,37 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
     return follow(props.query, props.state, (params) => (text === undefined ? params.delete(key) : params.set(key, text))) !== undefined;
   };
   const canEdit = (edit: (params: URLSearchParams) => void) => follow(props.query, props.state, edit) !== undefined;
+  const datePanel = (key: string, definition: DateRangeField, close: () => void) => {
+    const apply = (value: PeriodValue) => {
+      if (setField(key, value)) close();
+    };
+    const remove = () => {
+      if (removeField(key)) close();
+    };
+    return (
+      <PeriodPanelContent
+        {...definition}
+        value={periodValue(filters()[key])}
+        onChange={apply}
+        onCancel={close}
+        onRemove={isDefault(key, definition) ? undefined : remove}
+        possible={(value) => canSet(key, value)}
+        phone={phone()}
+      />
+    );
+  };
   // back to the view's filters; the order, the grouping and the saved view the list stands on stay
-  const reset = () => write({ ...base(), sort: props.state.sort, group: props.state.group, view: props.state.view }, true);
+  const reset = () =>
+    write(
+      {
+        ...base(),
+        ...(search() !== undefined ? { search: props.state.search } : {}),
+        sort: props.state.sort,
+        group: props.state.group,
+        view: props.state.view,
+      },
+      true,
+    );
 
   const values = (key: string, definition: ListQueryField) => valueParts(definition, filters()[key], t(), format(), namesOf(key));
   const sentence = (key: string, definition: ListQueryField) => statementParts(definition, values(key, definition), t());
@@ -511,11 +687,12 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
   });
 
   const openField = (key: string) => {
-    if (isPhone()) {
+    if (compact()) {
       openSheet({ field: key });
       return;
     }
-    if (filters()[key] === undefined) setDraft(key);
+    // A quiet date at its required default also needs a temporary statement to anchor its panel.
+    if (filters()[key] === undefined || (dateField(props.query.fields[key]) && !displayed().includes(key))) setDraft(key);
     // the menu hands the focus back to its button first; the editor takes it after
     setTimeout(() => setOpen(key));
   };
@@ -557,17 +734,29 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
   });
   // Nothing set (no statement, no draft): the bar is the filter button in its pane's head and gives up its own row
   // there (Valentin 28.11.: "+ Filter" in the head until a filter is set); with the first statement it takes its row.
-  const quiet = () => shown().length === 0;
-  useStatusToolbar(quiet, true);
+  const quietOrder = () => !props.fields?.length && shown().length === 0;
+  const quiet = () => search() === undefined && quietOrder();
+  const displayed = createMemo(() => [...new Set([...(props.fields ?? []), ...shown()])]);
+  useStatusToolbar({ quiet, filter: true, ownRow: below });
 
   const fieldCount = () => active().filter(([key, definition]) => !isDefault(key, definition)).length;
   // the end of the bar is made once and read from here: reading the prop again would make its JSX again
   // made inside the bar's quiet state, so a `ListOrder` in it stands as quiet words while nothing is set (mockup v6)
-  const tail = resolveChildren(() => <QuietBar.Provider value={quiet}>{props.end}</QuietBar.Provider>);
+  const tail = resolveChildren(() => (
+    <OrderPlace.Provider value={() => (quietOrder() ? "quiet" : undefined)}>{props.end}</OrderPlace.Provider>
+  ));
   // the quick filter too: made once, read from here
-  const quick = resolveChildren(() => props.quick);
+  const quick = resolveChildren(() => (
+    <OrderPlace.Provider value={() => (below() ? "shortcut" : undefined)}>{props.quick}</OrderPlace.Provider>
+  ));
+  const countStatus = () =>
+    props.resultsState === "loading" ? t().counting : props.resultsState === "error" ? t().countFailed : undefined;
+  const count = () => countStatus() ?? props.results;
   const hasTail = () =>
-    tail() !== undefined || quick() !== undefined || Boolean(props.display?.length) || (quiet() && props.results !== undefined);
+    tail() !== undefined ||
+    quick() !== undefined ||
+    Boolean(props.display?.length) ||
+    ((props.variant === "toolbar" || quiet() || search() !== undefined) && count() !== undefined);
   // In a head's row the quiet end hides by layout alone what has no room (v2.css). What lies out of sight there, and
   // the menu its last piece covers, are marked `data-k2-wrapped`: hidden, out of the tab order and the accessibility
   // tree. Nothing here moves a part.
@@ -651,6 +840,7 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
   let root: HTMLDivElement | undefined;
   const fit = () => {
     if (!root) return;
+    if (search() !== undefined) return;
     root.removeAttribute("data-tight");
     root.removeAttribute("data-crowded");
     if (!isPhone() || quiet() || props.variant === "toolbar" || shown().length === 0) return;
@@ -661,7 +851,69 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
     if (over() && shown().length > 1) root.setAttribute("data-crowded", "");
   };
   onMount(() => {
-    if (!root || typeof ResizeObserver === "undefined") return;
+    if (!root) return;
+    if (below()) {
+      if (typeof ResizeObserver === "undefined") return;
+      let wasCompact = compact();
+      const observer = new ResizeObserver(() => {
+        if (!root || wasCompact === compact()) return;
+        wasCompact = compact();
+        if (open() !== undefined) {
+          setOpen(undefined);
+          setDraft(undefined);
+          root.querySelector<HTMLElement>(".k2-fbar-fold button")?.focus();
+        }
+      });
+      observer.observe(root);
+      onCleanup(() => observer.disconnect());
+      return;
+    }
+    if (props.variant === "toolbar") {
+      // A media query can hide the focused trigger and send focus to the body before its change event.
+      const bar = root;
+      let lost: Element | null = null;
+      const remember = (event: FocusEvent) => {
+        const from = event.target;
+        lost = !event.relatedTarget && from instanceof Element && !from.getClientRects().length ? from : null;
+      };
+      bar.addEventListener("focusout", remember);
+      onCleanup(() => bar.removeEventListener("focusout", remember));
+      // The host can change the split while the window stays wide. Only hand off focus if its control disappears.
+      const switchMode = (folded: boolean) => {
+        const held = document.activeElement === document.body ? lost : document.activeElement;
+        lost = null;
+        if (sheet()) return;
+        const hidden = bar.querySelector(folded ? ".k2-fbar-flow" : ".k2-fbar-phone-filter");
+        const menu = hidden?.querySelector<HTMLButtonElement>('.k2-fbar-add > button[aria-expanded="true"]');
+        if (!menu && !hidden?.contains(held) && open() === undefined) return;
+        // Close through the trigger so the add menu cannot reappear when the toolbar widens again.
+        menu?.click();
+        setOpen(undefined);
+        setDraft(undefined);
+        focusToolbarFilter();
+      };
+      createEffect(on(compact, switchMode, { defer: true }));
+      return;
+    }
+    if (search() !== undefined) {
+      // CSS owns the layout from first paint. Only move focus when its current control disappears.
+      const phone = matchMedia(phoneQuery);
+      const switchMode = () => {
+        if (!root) return;
+        const flow = root.querySelector<HTMLElement>(".k2-fbar-flow");
+        const funnel = root.querySelector<HTMLElement>(".k2-fbar-fold button");
+        if (phone.matches) {
+          if (flow?.contains(document.activeElement) || open() !== undefined) {
+            setOpen(undefined);
+            funnel?.focus();
+          }
+        } else if (document.activeElement === funnel) flow?.querySelector<HTMLElement>("button")?.focus();
+      };
+      phone.addEventListener("change", switchMode);
+      onCleanup(() => phone.removeEventListener("change", switchMode));
+      return;
+    }
+    if (typeof ResizeObserver === "undefined") return;
     // the bar's own width, and the statements' (a name that comes later makes them wider in place); measured in the
     // next frame, as the fit itself changes the statements' size and must not answer within the observer's own round
     let frame = 0;
@@ -670,6 +922,7 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
       frame = requestAnimationFrame(fit);
     });
     onCleanup(() => cancelAnimationFrame(frame));
+    fit();
     watch.observe(root);
     const flow = root.querySelector(":scope > .k2-fbar-flow");
     if (flow) watch.observe(flow);
@@ -677,135 +930,123 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
   });
   createEffect(
     on(
-      () => [shown().length, quiet(), stateText(props.query, props.state), names()],
+      () => [displayed().length, quiet(), stateText(props.query, props.state), names(), open()],
       () => queueMicrotask(fit),
     ),
   );
 
-  return (
-    <div
-      ref={root}
-      class="k2-fbar"
-      data-k2-part="FilterBar"
-      data-variant={props.variant}
-      data-tail={hasTail() ? "" : undefined}
-      data-quiet={quiet() ? "" : undefined}
-      // one statement shortens in its place on a tight phone line instead of giving way to the count
-      data-single={shown().length === 1 ? "" : undefined}
-      data-view={props.display?.length ? "" : undefined}
-      data-off={props.off ? "" : undefined}
-      inert={props.off}
-      role="group"
-      aria-label={t().filters}
-    >
-      {/* the phone's way to the filters, the funnel: while none is set a symbol at the end of the row, beside the head's
-          own deeds (Valentin 03.12.); once one is set, with the count, where the statements have no room. The sliders
-          are the menu "Ansicht" (order, grouping, display), so the line never shows the same symbol twice */}
-      <Show when={props.variant !== "toolbar"}>
-        <Show
-          when={quiet()}
-          fallback={
-            <Button variant="secondary" icon="filter" onClick={() => openSheet({})}>
-              {t().filterCount}
-              <span class="k2-fbar-n">{fieldCount()}</span>
-            </Button>
-          }
-        >
-          <Button variant="ghost" icon="filter" label={t().filterCount} onClick={() => openSheet({})} />
-        </Show>
-      </Show>
-      <Show when={props.variant === "toolbar" && quick()}>{quick()}</Show>
-      <div class="k2-fbar-flow" data-slot="statements">
-        <For each={shown()}>
-          {(key, index) => {
-            const definition = () => props.query.fields[key];
-            return (
-              <Show when={definition()}>
-                {(field) => (
-                  <span class="k2-fbar-item">
-                    <Show when={index() > 0}>
-                      <span class="k2-fbar-and">{t().and}</span>
-                    </Show>
-                    <Statement
-                      fieldKey={key}
-                      definition={field()}
-                      parts={filters()[key] === undefined ? [] : sentence(key, field())}
-                      draft={filters()[key] === undefined}
-                      fixed={isDefault(key, field())}
-                      open={open() === key}
-                      onPhone={() => openSheet({ field: key })}
-                      onOpenChange={(next) => {
-                        if (next && isPhone()) return;
-                        setOpen(next ? key : undefined);
-                        // a draft whose value is on its way to the state stays; the state ends it
-                        if (!next && draft() === key && settling !== key) setDraft(undefined);
-                      }}
-                      onRemove={() => {
-                        removeField(key);
-                        if (draft() === key) setDraft(undefined);
-                      }}
+  const statements = (
+    <div class="k2-fbar-flow" data-slot="statements">
+      <For each={displayed()}>
+        {(key, index) => {
+          const definition = () => props.query.fields[key];
+          // A period's own popover can also present as a sheet, keeping its trigger and focus return.
+          const viaFilterSheet = () => definition()?.kind !== "dateRange" && compact();
+          const changeOpen = (next: boolean) => {
+            if (next && viaFilterSheet()) return;
+            setOpen(next ? key : undefined);
+            // a draft whose value is on its way to the state stays; the state ends it
+            if (!next && draft() === key && settling !== key) setDraft(undefined);
+          };
+          return (
+            <Show when={definition()}>
+              {(field) => (
+                <span class="k2-fbar-item">
+                  <Show when={props.fields === undefined && index() > 0}>
+                    <span class="k2-fbar-and">{t().and}</span>
+                  </Show>
+                  <Statement
+                    fieldKey={key}
+                    label={
+                      props.fields?.includes(key)
+                        ? `${field().label}${filters()[key] === undefined ? "" : `: ${plain(values(key, field()))}`}`
+                        : undefined
+                    }
+                    definition={field()}
+                    parts={filters()[key] === undefined ? [] : sentence(key, field())}
+                    draft={filters()[key] === undefined}
+                    fixed={isDefault(key, field())}
+                    open={open() === key}
+                    phone={phone()}
+                    compact={viaFilterSheet}
+                    onPhone={() => openSheet({ field: key })}
+                    onOpenChange={changeOpen}
+                    onRemove={() => {
+                      removeField(key);
+                      if (draft() === key) setDraft(undefined);
+                    }}
+                  >
+                    <Show
+                      when={dateField(field())}
+                      fallback={
+                        <Editor
+                          fieldKey={key}
+                          definition={field()}
+                          value={filters()[key]}
+                          counts={props.counts?.[key]}
+                          names={namesOf(key)}
+                          onNames={(items) => remember(key, items)}
+                          timeZone={timeZone()}
+                          possible={(value) => canSet(key, value)}
+                          onChange={(value) => setField(key, value)}
+                          onRemove={
+                            field().required === undefined || !isDefault(key, field())
+                              ? () => {
+                                  setOpen(undefined);
+                                  removeField(key);
+                                  setDraft(undefined);
+                                }
+                              : undefined
+                          }
+                        />
+                      }
                     >
-                      <Editor
-                        fieldKey={key}
-                        definition={field()}
-                        value={filters()[key]}
-                        counts={props.counts?.[key]}
-                        names={namesOf(key)}
-                        onNames={(items) => remember(key, items)}
-                        timeZone={timeZone()}
-                        possible={(value) => canSet(key, value)}
-                        onChange={(value) => setField(key, value)}
-                        onRemove={
-                          field().required === undefined
-                            ? () => {
-                                setOpen(undefined);
-                                removeField(key);
-                                setDraft(undefined);
-                              }
-                            : undefined
-                        }
-                      />
-                    </Statement>
-                  </span>
-                )}
-              </Show>
-            );
-          }}
-        </For>
+                      {(date) => datePanel(key, date(), () => changeOpen(false))}
+                    </Show>
+                  </Statement>
+                </span>
+              )}
+            </Show>
+          );
+        }}
+      </For>
+      <Show when={!below() && (props.fields === undefined || fields().some(([key]) => !props.fields?.includes(key)))}>
         <span class="k2-fbar-add">
           {/* an action menu: in a head whose row has no room even for its symbol it folds into the "…" with its fields */}
           <ActionMenu variant={quiet() ? "text" : undefined} icon="plus" items={addEntries()}>
             {t().addFilter}
           </ActionMenu>
         </span>
-        <Show when={filtersChanged()}>
-          <span class="k2-fbar-reset">
-            <Button variant="text" icon="filter-off" onClick={reset}>
-              {t().reset}
-            </Button>
-          </span>
-        </Show>
-        {/* the note is its own container: its words stand only where at least 10 signs have room (v2.css) */}
-        <Show when={props.note}>
-          {(words) => (
-            <span class="k2-fbar-note">
-              <span class="k2-fbar-note-words">{words()}</span>
-            </span>
-          )}
-        </Show>
-      </div>
-      {/* on the phone: the order opens the sheet at its place; the grouping and the display wait in "Ansicht" */}
-      <OrderButtons query={props.query} state={props.state} onOpen={(display) => openSheet({ display })} />
-      <Show when={phoneSections().length > 0}>
-        <span class="k2-fbar-view">
-          <Menu icon="adjustments-horizontal" label={t().view} items={phoneSections()} />
+      </Show>
+      <Show when={filtersChanged()}>
+        <span class="k2-fbar-reset">
+          <Button variant="text" icon="filter-off" onClick={reset}>
+            {t().reset}
+          </Button>
         </span>
       </Show>
+      {/* the note is its own container: its words stand only where at least 10 signs have room (v2.css) */}
+      <Show when={props.note}>
+        {(words) => (
+          <span class="k2-fbar-note">
+            <span class="k2-fbar-note-words">{words()}</span>
+          </span>
+        )}
+      </Show>
+    </div>
+  );
+
+  const endControls = () => (
+    <>
       <Show when={hasTail()}>
         <div class="k2-fbar-tail" data-slot="end" ref={watchTail}>
-          <Show when={props.variant !== "toolbar" && quick()}>{(chip) => <span class="k2-fbar-quick">{chip()}</span>}</Show>
-          <Show when={props.results}>
-            <span class="k2-fbar-results">{props.results}</span>
+          <Show when={search() === undefined && props.variant !== "toolbar" && quick()}>
+            {(chip) => <span class="k2-fbar-quick">{chip()}</span>}
+          </Show>
+          <Show when={!below() && count()}>
+            <span class="k2-fbar-results" role="status">
+              {count()}
+            </span>
           </Show>
           <Show when={props.variant === "toolbar"} fallback={tail()}>
             <span class="k2-fbar-host-end">{tail()}</span>
@@ -850,19 +1091,114 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
           </div>
         )}
       </Show>
-      <Show when={props.variant === "toolbar"}>
-        <span class="k2-fbar-phone-filter" data-active={fieldCount() > 0 ? "" : undefined}>
-          <Button variant="ghost" icon="filter" label={t().filterCount} onClick={() => openSheet({})} />
-          <Show when={fieldCount() > 0}>
-            <span class="k2-fbar-active" aria-hidden="true" />
+    </>
+  );
+
+  return (
+    <div
+      ref={root}
+      class="k2-fbar"
+      data-k2-part="FilterBar"
+      data-variant={props.variant}
+      data-compact={props.variant === "toolbar" && props.compact ? "" : undefined}
+      data-statements={props.statements}
+      data-search={search() !== undefined ? "" : undefined}
+      data-filtered={search() !== undefined && active().length > 0 ? "" : undefined}
+      data-tail={hasTail() ? "" : undefined}
+      data-quiet={quiet() ? "" : undefined}
+      // one statement shortens in its place on a tight phone line instead of giving way to the count
+      data-single={shown().length === 1 ? "" : undefined}
+      data-many={props.variant === "toolbar" && shown().length >= 3 ? "" : undefined}
+      data-view={props.display?.length ? "" : undefined}
+      data-off={props.off ? "" : undefined}
+      inert={props.off}
+      role="group"
+      aria-label={t().filters}
+    >
+      <Show
+        when={below()}
+        fallback={
+          <>
+            {/* the phone's way to the filters, the funnel: while none is set a symbol at the end of the row, beside the head's
+          own deeds (Valentin 03.12.); once one is set, with the count, where the statements have no room. The sliders
+          are the menu "Ansicht" (order, grouping, display), so the line never shows the same symbol twice */}
+            <Show when={search() === undefined && props.variant !== "toolbar"}>
+              <Show
+                when={quiet()}
+                fallback={
+                  <Button variant="secondary" icon="filter" onClick={() => openSheet({})}>
+                    {t().filterCount}
+                    <span class="k2-fbar-n">{fieldCount()}</span>
+                  </Button>
+                }
+              >
+                <Button variant="ghost" icon="filter" label={t().filterCount} onClick={() => openSheet({})} />
+              </Show>
+            </Show>
+            <Show when={search() === undefined && props.variant === "toolbar" && quick()}>{quick()}</Show>
+            <Show when={search() !== undefined}>
+              <div class="k2-fbar-search">{search()}</div>
+            </Show>
+            {statements}
+            <Show when={search() !== undefined}>
+              <span class="k2-fbar-fold">
+                <Button variant="ghost" icon="filter" onClick={() => openSheet({})}>
+                  {t().filterCount}
+                  <Show when={fieldCount() > 0}>
+                    <span class="k2-fbar-n">{fieldCount()}</span>
+                  </Show>
+                </Button>
+              </span>
+            </Show>
+            <Show when={search() !== undefined && quick()}>
+              <span class="k2-fbar-shortcut">{quick()}</span>
+            </Show>
+            {/* on the phone: the order opens the sheet at its place; the grouping and the display wait in "Ansicht" */}
+            <OrderButtons query={props.query} state={props.state} onOpen={(display) => openSheet({ display })} />
+            <Show when={phoneSections().length > 0}>
+              <span class="k2-fbar-view">
+                <Menu icon="adjustments-horizontal" label={t().view} items={phoneSections()} />
+              </span>
+            </Show>
+            {endControls()}
+            <Show when={search() === undefined && props.variant === "toolbar"}>
+              <span class="k2-fbar-phone-filter" data-active={fieldCount() > 0 ? "" : undefined}>
+                <Button variant="ghost" icon="filter" label={t().filterCount} onClick={() => openSheet({})} />
+                <Show when={fieldCount() > 0}>
+                  <span class="k2-fbar-active" aria-hidden="true" />
+                </Show>
+              </span>
+            </Show>
+          </>
+        }
+      >
+        <div class="k2-fbar-line">
+          <div class="k2-fbar-search">{search()}</div>
+          <span class="k2-fbar-add">
+            <ActionMenu variant="text" icon="filter" items={addEntries()}>
+              {t().addFilter}
+            </ActionMenu>
+          </span>
+          <span class="k2-fbar-fold" data-active={fieldCount() > 0 ? "" : undefined}>
+            <Button variant="ghost" icon="filter" label={t().filterCount} onClick={() => openSheet({})} />
+            <Show when={fieldCount() > 0}>
+              <span class="k2-fbar-active" aria-hidden="true" />
+            </Show>
+          </span>
+          <Show when={quick()}>
+            <span class="k2-fbar-shortcut">{quick()}</span>
           </Show>
-        </span>
+          {endControls()}
+        </div>
+        {statements}
       </Show>
       <Sheet
-        open={sheet() !== undefined}
-        place={sheet()}
+        open={filterSheet() !== undefined}
+        place={filterSheet()}
+        view={below()}
+        display={below() ? props.display : undefined}
         onPlace={setSheet}
-        onClose={() => setSheet(undefined)}
+        onClose={closeSheet}
         query={props.query}
         state={props.state}
         icons={props.icons}
@@ -873,7 +1209,8 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
         canSet={canSet}
         canEdit={canEdit}
         changed={filtersChanged()}
-        results={props.results}
+        results={countStatus() ? undefined : (props.results ?? props.sheetResults)}
+        countStatus={countStatus()}
         canSave={(props.views?.stores.some((store) => store.writable) ?? false) && changed()}
         onSave={() => {
           setSheet(undefined);
@@ -885,6 +1222,26 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
         onGroup={(value) => apply(groupEdit(props.query, value ?? ""))}
         onReset={reset}
       />
+      <periodSheet.Popup
+        ref={(element) => {
+          sheetPanel = element;
+        }}
+        class="k2-dialog k2-pop k2-period-pop"
+        data-k2-part="Popover"
+        backdrop={{ class: "k2-backdrop" }}
+        initialFocus={() => firstValue(sheetPanel)}
+      >
+        <Show when={dateInSheet()}>
+          {(current) => (
+            <>
+              <periodSheet.Title class="k2-pop-title k2-hidden-text">
+                {period().choose({ label: current().definition.label })}
+              </periodSheet.Title>
+              {datePanel(current().key, current().definition, closeSheet)}
+            </>
+          )}
+        </Show>
+      </periodSheet.Popup>
       <Show when={props.views}>
         {(views) => (
           <SaveDialog
@@ -916,29 +1273,41 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
  */
 const Statement = (props: {
   fieldKey: string;
+  label?: string;
   definition: ListQueryField;
   parts: readonly Part[];
   draft: boolean;
   fixed: boolean;
   open: boolean;
+  phone: boolean;
   onOpenChange: (open: boolean) => void;
-  /** On the phone a statement opens the filter sheet at its field instead of its popover. */
+  /** On compact layouts the filter sheet edits other fields. A date presents its own sheet. */
+  compact: () => boolean;
   onPhone: () => void;
   onRemove: () => void;
   children: JSX.Element;
 }) => {
   const t = useFilterMessages();
-  const popover = usePopover(() => ({ open: props.open, onOpenChange: props.onOpenChange }));
+  const period = usePeriodMessages();
+  const date = () => props.definition.kind === "dateRange";
+  const popover = usePopover(() => ({
+    open: props.open,
+    onOpenChange: props.onOpenChange,
+    modal: date(),
+    presentation: date() && props.phone ? "sheet" : "popover",
+  }));
   let popup: HTMLElement | undefined;
   // a draft says what it will be, in the grammar of its kind: "Lagerort ist …", but "Preis …" (a range brings its own words)
   const draftWord = () => props.definition.op ?? (saysIs(props.definition) ? t().is : undefined);
   const words = () =>
-    props.draft ? [props.definition.label, draftWord(), "…"].filter((word) => word !== undefined).join(" ") : plain(props.parts);
-  const removable = () => !props.draft && (props.definition.required === undefined || !props.fixed);
+    props.label ??
+    (props.draft ? [props.definition.label, draftWord(), "…"].filter((word) => word !== undefined).join(" ") : plain(props.parts));
+  const removable = () => props.label === undefined && !props.draft && (props.definition.required === undefined || !props.fixed);
   return (
     <span
       class="k2-stmt"
       data-k2-part="Statement"
+      data-button={props.label !== undefined ? "" : undefined}
       data-open={props.open ? "" : undefined}
       data-fixed={props.fixed ? "" : undefined}
       data-draft={props.draft ? "" : undefined}
@@ -946,44 +1315,57 @@ const Statement = (props: {
     >
       <popover.Trigger
         class="k2-stmt-b"
-        aria-label={t().edit({ sentence: words() })}
+        aria-label={props.label ?? t().edit({ sentence: words() })}
         title={words()}
         // On the phone the sheet opens after the whole tap (its click), so no part of the tap lands on the sheet; the
         // popover's own press handling is skipped there.
-        onPointerDown={(event: PointerEvent) => isPhone() && event.preventDefault()}
+        onPointerDown={(event: PointerEvent) => props.compact() && event.preventDefault()}
         onClick={(event: MouseEvent) => {
-          if (!isPhone()) return;
+          if (!props.compact()) return;
           event.preventDefault();
           props.onPhone();
         }}
         onKeyDown={(event: KeyboardEvent) => {
-          if (!isPhone() || (event.key !== "Enter" && event.key !== " ")) return;
+          if (!props.compact() || (event.key !== "Enter" && event.key !== " ")) return;
           event.preventDefault();
           props.onPhone();
         }}
       >
         <Show
-          when={!props.draft}
+          when={props.label === undefined}
           fallback={
             <>
-              {props.definition.label} <span class="k2-stmt-op">{draftWord() === undefined ? "…" : `${draftWord()} …`}</span>
+              {props.label}
+              <Show when={props.parts.some((part) => part.missing)}>
+                <Icon name="alert-triangle" label={t().unknownValue} />
+              </Show>
+              <Icon name="chevron-down" />
             </>
           }
         >
-          <For each={props.parts}>
-            {(part) =>
-              part.value ? (
-                <b>
-                  {part.text}
-                  <Show when={part.missing}>
-                    <Icon name="alert-triangle" label={t().unknownValue} />
-                  </Show>
-                </b>
-              ) : (
-                part.text
-              )
+          <Show
+            when={!props.draft}
+            fallback={
+              <>
+                {props.definition.label} <span class="k2-stmt-op">{draftWord() === undefined ? "…" : `${draftWord()} …`}</span>
+              </>
             }
-          </For>
+          >
+            <For each={props.parts}>
+              {(part) =>
+                part.value ? (
+                  <b>
+                    {part.text}
+                    <Show when={part.missing}>
+                      <Icon name="alert-triangle" label={t().unknownValue} />
+                    </Show>
+                  </b>
+                ) : (
+                  part.text
+                )
+              }
+            </For>
+          </Show>
         </Show>
       </popover.Trigger>
       <Show when={removable()}>
@@ -992,26 +1374,7 @@ const Statement = (props: {
           class="k2-stmt-x"
           aria-label={t().removeFilter({ field: props.definition.label })}
           title={t().removeFilter({ field: props.definition.label })}
-          onClick={(event) => {
-            // the focus goes on to the next statement, else to "+ Filter": whichever of them shows (on the phone the
-            // last statement's removal makes the bar quiet, and its own filter button stands for "+ Filter")
-            const item = event.currentTarget.closest(".k2-fbar-item");
-            const next = item?.nextElementSibling;
-            // found before the statement goes: a removed statement has no place left to look from
-            const flow = item?.closest(".k2-fbar-flow");
-            const bar = flow?.parentElement;
-            props.onRemove();
-            queueMicrotask(() => {
-              const shows = (element: HTMLElement | null | undefined): element is HTMLElement =>
-                element !== null && element !== undefined && element.isConnected && element.getClientRects().length > 0;
-              const target = [
-                next?.classList.contains("k2-fbar-item") ? next.querySelector<HTMLElement>(".k2-stmt-b") : null,
-                flow?.querySelector<HTMLElement>(".k2-fbar-add .k2-btn"),
-                bar?.querySelector<HTMLElement>(":scope > .k2-btn"),
-              ].find(shows);
-              target?.focus();
-            });
-          }}
+          onClick={props.onRemove}
         >
           <Icon name="x" />
         </button>
@@ -1023,13 +1386,16 @@ const Statement = (props: {
         // the focus goes once, as the popover opens, to the first control of the values; nothing moves it later, so a
         // field the person is typing in keeps it
         initialFocus={() => firstValue(popup)}
-        class="k2-pop k2-fpop"
+        class={date() ? "k2-pop k2-period-pop" : "k2-pop k2-fpop"}
         data-k2-part="Popover"
         side="bottom"
         align="start"
-        sideOffset={4}
+        sideOffset={date() ? 6 : 4}
         collisionPadding={8}
       >
+        <Show when={date()}>
+          <popover.Title class="k2-pop-title k2-hidden-text">{period().choose({ label: props.definition.label })}</popover.Title>
+        </Show>
         {props.children}
       </popover.Popup>
     </span>
@@ -1042,7 +1408,8 @@ const Statement = (props: {
  */
 const firstValue = (root: HTMLElement | undefined): HTMLElement | null =>
   root?.querySelector<HTMLElement>(".k2-lookup-search input") ??
-  root?.querySelector<HTMLElement>('[role="option"][tabindex="0"]') ??
+  root?.querySelector<HTMLElement>('[role="option"][tabindex="0"]:not([data-custom])') ??
+  root?.querySelector<HTMLElement>('[data-day][tabindex="0"]') ??
   root?.querySelector<HTMLElement>('.k2-fed-presets .k2-btn, .k2-fed-field input, [role="option"]') ??
   null;
 
@@ -1061,7 +1428,7 @@ type EditorProps = {
   possible: (value: unknown) => boolean;
   /** Applies a value; `false` when the address cannot hold it (the editor then shows why, and nothing changes). */
   onChange: (value: unknown) => boolean;
-  /** Takes the filter out; a required field has none. */
+  /** Takes the filter out, or returns a changed required filter to its default. */
   onRemove?: () => void;
   /** In the phone sheet: no head of its own (the sheet names the field). */
   bare?: boolean;
@@ -1087,7 +1454,7 @@ const Editor = (props: EditorProps) => {
             {(remove) => (
               <span class="k2-fed-end">
                 <Button variant="text" onClick={() => remove()()}>
-                  {t().remove}
+                  {props.definition.required === undefined ? t().remove : t().reset}
                 </Button>
               </span>
             )}
@@ -1118,6 +1485,16 @@ const EditorBody = (props: EditorProps) => {
   const definition = props.definition;
   switch (definition.kind) {
     case "choice":
+      if (definition.tree)
+        return (
+          <TreeOptions
+            tree={definition.tree}
+            label={definition.label}
+            value={codes(props.value)}
+            counts={definition.counts ? props.counts : undefined}
+            onChange={props.onChange}
+          />
+        );
       return (
         <Options
           label={definition.label}
@@ -1162,12 +1539,11 @@ const EditorBody = (props: EditorProps) => {
           onChange={props.onChange}
         />
       );
-    case "dateRange":
     case "timeRange":
       return (
-        <PeriodEditor
+        <TimeRangeEditor
           definition={definition}
-          value={noMemo(() => (isPeriod(props.value) ? props.value : undefined))}
+          value={periodValue(props.value)}
           timeZone={props.timeZone}
           possible={props.possible}
           onChange={props.onChange}
@@ -1197,6 +1573,74 @@ const EditorBody = (props: EditorProps) => {
         />
       );
   }
+};
+
+const TreeOptions = (props: {
+  tree: ReturnType<typeof choiceTree>;
+  label: string;
+  value: readonly string[];
+  counts?: Readonly<Record<string, number>>;
+  onChange: (value: readonly string[]) => boolean;
+}) => {
+  const t = useFilterMessages();
+  const [search, setSearch] = createSignal("");
+  const selection = createMemo(() => props.tree.selection(props.value));
+  // A match keeps its ancestors for context. A partial selection marks its ancestors mixed.
+  const ancestors = (values: Set<string>) => {
+    for (let i = props.tree.rows.length - 1; i >= 0; i--) {
+      const { option } = props.tree.rows[i]!;
+      if (option.parent !== undefined && values.has(option.value)) values.add(option.parent);
+    }
+    return values;
+  };
+  const marked = createMemo(() => ancestors(new Set(selection().roots)));
+  const visible = createMemo(() => {
+    const term = search().trim().toLowerCase();
+    if (!term) return props.tree.rows;
+    const matches = ancestors(
+      new Set(props.tree.rows.filter(({ option }) => option.label.toLowerCase().includes(term)).map(({ option }) => option.value)),
+    );
+    return props.tree.rows.filter(({ option }) => matches.has(option.value));
+  });
+  const label = () => t().search({ field: props.label });
+  return (
+    <div class="k2-fed-body">
+      <Input type="search" label={label()} placeholder={label()} icon="search" value={search()} onInput={setSearch} />
+      <div class="k2-opt-tree" role="group" aria-label={props.label}>
+        <For
+          each={visible()}
+          fallback={
+            <p class="k2-fed-hint" role="status">
+              {t().noMatch({ query: search() })}
+            </p>
+          }
+        >
+          {({ option: { value, parent, label }, depth }) => (
+            <div class="k2-opt" style={{ "--k2-depth": depth }}>
+              <Check
+                checked={selection().included.has(value) || (marked().has(value) ? "mixed" : false)}
+                disabled={parent !== undefined && selection().included.has(parent)}
+                label={
+                  <>
+                    {label}
+                    <Show when={props.counts?.[value] !== undefined}>
+                      <span class="k2-opt-count">{props.counts?.[value]}</span>
+                    </Show>
+                  </>
+                }
+                onChange={(on) =>
+                  props.onChange(on ? props.tree.selection([...props.value, value]).roots : props.value.filter((code) => code !== value))
+                }
+              />
+            </div>
+          )}
+        </For>
+      </div>
+      <Show when={props.counts}>
+        <p class="k2-fed-hint">{t().countsHint}</p>
+      </Show>
+    </div>
+  );
 };
 
 /** Fixed values: the ui-sdk listbox, several (checks) or one (a tick), with counts at the end when the app gives them. */
@@ -1350,6 +1794,7 @@ const RangeEditor = (props: {
   const unit = () => (props.definition.unit ? ` ${props.definition.unit}` : "");
   const presetLabel = (range: NumberRange) => {
     const show = (amount: number) => `${format().number(amount)}${unit()}`;
+    if (range.min !== undefined && range.min === range.max) return t().is + " " + show(range.min);
     if (range.min !== undefined && range.max !== undefined) return t().between({ min: show(range.min), max: show(range.max) });
     if (range.min !== undefined) return `${t().from} ${show(range.min)}`;
     return range.max !== undefined ? `${t().upTo} ${show(range.max)}` : "";
@@ -1413,32 +1858,27 @@ const RangeEditor = (props: {
 };
 
 type Bound = "from" | "to";
-type PeriodField = Extract<ListQueryField, { kind: "dateRange" | "timeRange" }>;
 /** Why a bound did not apply: a wall time the clocks jump over, "Von" after "Bis", or a value the address refuses. */
 type BoundError = "missing" | "invalid" | "rejected";
 
 /**
- * The bounds of a period as the picker shows them, and the period one picked bound makes. A day stays a day; a minute
+ * The bounds of a time range as the picker shows them, and the period one picked bound makes. A minute
  * of the address (UTC) shows as the wall time of the app's zone and goes back from it. A bound that was not changed
  * keeps its instant, also when its wall time exists twice; a wall time that does not exist is refused.
  */
-const periodBounds = (definition: PeriodField, value: PeriodValue | undefined, timeZone: string) => {
-  const day = definition.kind === "dateRange";
+const timeBounds = (value: PeriodValue | undefined, timeZone: string) => {
   const range = value?.kind === "range" ? value : undefined;
   const toWall = (text: string | undefined) => {
     if (!text) return undefined;
-    if (day) return text;
     const moment = Date.parse(text.replace(/Z$/, ":00Z"));
     return Number.isNaN(moment) ? undefined : wallTime(moment, timeZone);
   };
   const fromWall = (text: string, original: string | undefined): { value?: string; missing?: true } => {
-    if (day) return { value: text };
     if (original !== undefined && text === toWall(original)) return { value: original };
     const moment = fromWallTime(text, timeZone);
     return moment === undefined ? { missing: true } : { value: `${new Date(moment).toISOString().slice(0, 16)}Z` };
   };
   return {
-    day,
     wall: (bound: Bound) => toWall(range?.[bound]),
     /** The period after one bound was picked (`undefined` takes it out), or why it cannot be. */
     with: (bound: Bound, text: string | undefined): { value: PeriodValue | undefined } | { error: BoundError } => {
@@ -1456,11 +1896,11 @@ const boundError = (error: BoundError, t: FilterMessages) =>
   error === "missing" ? t.timeMissing : error === "invalid" ? t.rangeInvalid : t.valueRejected;
 
 /**
- * The calendar of one bound: a day (with a time for points in time) applies through the address like every other
+ * The calendar of one bound: a day and time apply through the address like every other
  * change. What does not apply says why under the calendar, which stays open; what applies calls `onDone`.
  */
 const BoundPicker = (props: {
-  definition: PeriodField;
+  definition: TimeRangeField;
   value?: PeriodValue;
   bound: Bound;
   timeZone: string;
@@ -1471,7 +1911,7 @@ const BoundPicker = (props: {
 }) => {
   const t = useFilterMessages();
   const [error, setError] = createSignal<BoundError>();
-  const bounds = () => periodBounds(props.definition, props.value, props.timeZone);
+  const bounds = () => timeBounds(props.value, props.timeZone);
   const apply = (text: string | undefined) => {
     const next = bounds().with(props.bound, text);
     if ("error" in next) return setError(next.error);
@@ -1482,9 +1922,9 @@ const BoundPicker = (props: {
   return (
     <DatePicker
       value={bounds().wall(props.bound)}
-      time={!bounds().day}
+      time
       defaultTime={props.bound === "to" ? "23:59" : "00:00"}
-      timeZone={bounds().day ? undefined : props.timeZone}
+      timeZone={props.timeZone}
       label={`${props.definition.label} ${props.bound === "from" ? t().from_ : t().to}`}
       error={error() && boundError(error()!, t())}
       autoFocus={!props.sheet}
@@ -1541,8 +1981,8 @@ const BoundEntry = (props: {
   );
 };
 
-const PeriodEditor = (props: {
-  definition: PeriodField;
+const TimeRangeEditor = (props: {
+  definition: TimeRangeField;
   value?: PeriodValue;
   timeZone: string;
   possible: (value: unknown) => boolean;
@@ -1551,7 +1991,6 @@ const PeriodEditor = (props: {
 }) => {
   const t = useFilterMessages();
   const format = useFormats(() => props.timeZone);
-  const custom = () => props.definition.kind === "dateRange" || props.definition.custom;
   const range = () => (props.value?.kind === "range" ? props.value : undefined);
   const [rejected, setRejected] = createSignal(false);
   createEffect(
@@ -1564,7 +2003,7 @@ const PeriodEditor = (props: {
   const shown = (bound: Bound) => {
     const text = range()?.[bound];
     if (!text) return undefined;
-    return props.definition.kind === "dateRange" ? format().day(text) : format().minute(text);
+    return format().minute(text);
   };
   return (
     <div class="k2-fed-body" data-flush="">
@@ -1579,7 +2018,7 @@ const PeriodEditor = (props: {
           else if (props.definition.required === undefined) setRejected(!props.onChange(undefined));
         }}
       />
-      <Show when={custom()}>
+      <Show when={props.definition.custom}>
         <div class="k2-fed-sub">{t().customRange}</div>
         <div class="k2-fed-bounds" role="group" aria-label={t().customRange}>
           <For each={["from", "to"] as const}>
@@ -1738,9 +2177,13 @@ export type ListOrderProps<F extends Fields, S extends string, G extends string>
   state: ListQueryState<F, S, G>;
   /** Show the sort and grouping signs, including in a quiet FilterBar; by default the bar decides. */
   icons?: boolean;
+  /** Use "icon" next to a tile switch, or false when the table headers sort the same query. */
+  sort?: "icon" | false;
   /** `false`: the sort alone; the app offers the grouping in a control of its own, such as a board's columns. */
   grouping?: boolean;
-  /** Every change, already written to the address, as `FilterBar` does. */
+  /** Matches FilterBar. Use "manual" when the application owns the URL. */
+  history?: "manual" | "replace" | "push";
+  /** Requested sort or group. */
   onChange: (state: ListQueryState<F, S, G>) => void;
 };
 
@@ -1757,40 +2200,59 @@ export const ListOrder = <F extends Fields, S extends string, G extends string>(
   const change = (edit: (params: URLSearchParams) => void) => {
     const next = follow(props.query, props.state, edit);
     if (!next) return;
-    if (!isServer) {
+    if (!isServer && props.history !== "manual") {
       const text = props.query.serialize(next, location.search).toString();
-      history.pushState(history.state, "", `${location.pathname}${text ? `?${text}` : ""}${location.hash}`);
+      const url = `${location.pathname}${text ? `?${text}` : ""}${location.hash}`;
+      navigate(url, { replace: props.history !== "push", scroll: "manual", viewTransition: false, state: history.state });
     }
     props.onChange(next);
   };
-  const words = () => orderWords(props.query, props.state, t());
+  const words = createMemo(() => orderWords(props.query, props.state, t()));
+  const groups = createMemo(() => (props.grouping === false ? undefined : groupSection(props.query, props.state, t(), change)));
   // in a quiet FilterBar (nothing set, in its head's row) the order and the grouping are quiet words, as the count beside
   // them: "41 offen · Fällig ↑ · Nach Tag" (mockup v6)
-  const quiet = useContext(QuietBar);
-  const variant = () => (quiet?.() ? "text" : undefined);
-  const icon = (name: string) => ((props.icons ?? !quiet?.()) ? name : undefined);
+  const place = useContext(OrderPlace);
+  const shortcut = () => place?.() === "shortcut" && props.sort === false && props.icons !== false && !!groups();
+  const variant = () => (place?.() === "quiet" ? "text" : undefined);
+  const icon = (name: string) => ((props.icons ?? place?.() !== "quiet") ? name : undefined);
   return (
-    <span class="k2-order" data-k2-part="ListOrder">
-      <Show
-        when={sortSection(props.query, props.state, t(), change)}
-        fallback={
-          <span class="k2-order-fixed">
-            <Icon name="arrows-sort" />
-            {words().sort}
-          </span>
-        }
-      >
-        {(section) => (
-          <Menu variant={variant()} icon={icon("arrows-sort")} label={t().sort} items={[section()]}>
-            {words().sort}
-          </Menu>
-        )}
+    <span class="k2-order" data-k2-part="ListOrder" data-group-button={shortcut() ? (words().group ? "active" : "") : undefined}>
+      <Show when={props.sort !== false}>
+        <Show
+          when={sortSection(props.query, props.state, t(), change)}
+          fallback={
+            <Show when={props.sort !== "icon"}>
+              <span class="k2-order-fixed">
+                <Icon name="arrows-sort" />
+                {words().sort}
+              </span>
+            </Show>
+          }
+        >
+          {(section) => (
+            <Show
+              when={props.sort === "icon"}
+              fallback={
+                <Menu variant={variant()} icon={icon("arrows-sort")} label={t().sort} items={[section()]}>
+                  {words().sort}
+                </Menu>
+              }
+            >
+              <Menu icon="arrows-sort" label={`${t().sort} · ${words().sort}`} items={[section()]} />
+            </Show>
+          )}
+        </Show>
       </Show>
-      <Show when={props.grouping !== false && groupSection(props.query, props.state, t(), change)}>
+      <Show when={groups()}>
         {(section) => (
-          // on the phone the grouping leaves the line for "Ansicht" (v2.css)
-          <GroupingMenu variant={variant()} icon={icon("stack-2")} label={t().group} items={[section()]}>
-            {words().head ?? t().noGroups}
+          <GroupingMenu
+            variant={shortcut() ? "ghost" : variant()}
+            icon={icon("stack-2")}
+            name={shortcut() && words().group ? t().group : undefined}
+            label={t().group}
+            items={[section()]}
+          >
+            {shortcut() ? (words().group ?? t().groupAction) : (words().head ?? t().noGroups)}
           </GroupingMenu>
         )}
       </Show>
@@ -2060,6 +2522,8 @@ type SheetPlace = { field?: string; bound?: Bound; display?: "sort" | "group" };
 const Sheet = <F extends Fields, S extends string, G extends string>(props: {
   open: boolean;
   place?: SheetPlace;
+  view: boolean;
+  display?: readonly MenuSection[];
   onPlace: (place: SheetPlace) => void;
   onClose: () => void;
   query: ListQuery<F, S, G>;
@@ -2074,6 +2538,7 @@ const Sheet = <F extends Fields, S extends string, G extends string>(props: {
   /** Whether the filters differ from the view's ("Zurücksetzen"); the order and the grouping do not count. */
   changed: boolean;
   results?: string;
+  countStatus?: string;
   canSave: boolean;
   onSave: () => void;
   sentence: (key: string, definition: ListQueryField) => string;
@@ -2094,7 +2559,8 @@ const Sheet = <F extends Fields, S extends string, G extends string>(props: {
     const current = field();
     if (current && props.place?.bound) return `${current.definition.label} · ${props.place.bound === "from" ? t().from_ : t().to}`;
     return (
-      current?.definition.label ?? (props.place?.display === "sort" ? t().sort : props.place?.display === "group" ? t().group : t().filters)
+      current?.definition.label ??
+      (props.place?.display === "sort" ? t().sort : props.place?.display === "group" ? t().group : props.view ? t().view : t().filters)
     );
   };
   const Row = (row: { icon?: string; label: string; value?: string; onClick: () => void }) => (
@@ -2143,6 +2609,11 @@ const Sheet = <F extends Fields, S extends string, G extends string>(props: {
           <Button disabled={!props.changed} onClick={props.onReset}>
             {t().reset}
           </Button>
+          <Show when={props.countStatus}>
+            <span class="k2-fbar-results" role="status">
+              {props.countStatus}
+            </span>
+          </Show>
           <Button variant="primary" onClick={props.onClose}>
             {props.results ? t().show({ results: props.results }) : t().done}
           </Button>
@@ -2165,7 +2636,7 @@ const Sheet = <F extends Fields, S extends string, G extends string>(props: {
                   />
                 )}
               </For>
-              <Show when={!props.query.sort.fixed || props.query.group}>
+              <Show when={!props.query.sort.fixed || props.query.group || props.display?.length}>
                 <div class="k2-fsheet-sec">{t().display}</div>
                 <Show when={!props.query.sort.fixed}>
                   <Row icon="arrows-sort" label={t().sort} value={words().sort} onClick={() => props.onPlace({ display: "sort" })} />
@@ -2178,6 +2649,13 @@ const Sheet = <F extends Fields, S extends string, G extends string>(props: {
                     onClick={() => props.onPlace({ display: "group" })}
                   />
                 </Show>
+                <For each={props.display}>
+                  {(section) => (
+                    <Menu label={section.title} items={[section]}>
+                      {section.items.find((item) => item.value === section.choice)?.label ?? section.title}
+                    </Menu>
+                  )}
+                </For>
               </Show>
               <Show when={props.canSave}>
                 <div class="k2-fsheet-sec">{t().view}</div>
@@ -2202,9 +2680,9 @@ const Sheet = <F extends Fields, S extends string, G extends string>(props: {
             {(current) => (
               <Show
                 when={(() => {
-                  const period = periodOf(current().definition);
+                  const period = current().definition;
                   const bound = props.place?.bound;
-                  return period && bound ? { period, bound } : undefined;
+                  return period.kind === "timeRange" && bound ? { period, bound } : undefined;
                 })()}
                 fallback={
                   <Editor

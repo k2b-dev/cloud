@@ -733,11 +733,20 @@ describe("the dashboard on v2 in a browser", () => {
       await dialog.waitFor();
       await dialog.getByRole("textbox", { name: "Title" }).fill("Wiki");
       await dialog.getByRole("textbox", { name: "URL" }).fill("example.org/wiki");
+      await dialog.getByRole("button", { name: /^Icon/ }).click();
+      await page.getByRole("searchbox", { name: "Search" }).fill("book");
+      await page.getByRole("gridcell", { name: "Book", exact: true }).click();
+      await dialog.getByRole("button", { name: "Icon Book" }).waitFor();
       await dialog.getByRole("button", { name: "Add shortcut" }).click();
       await dialog.waitFor({ state: "detached" });
       await page.getByRole("button", { name: "Done" }).first().click();
       await page.locator(".k2-board-tools").first().waitFor({ state: "detached" });
-      expect(saved.at(-1)!.shortcuts.at(-1)).toMatchObject({ kind: "link", title: "Wiki", href: "https://example.org/wiki" });
+      expect(saved.at(-1)!.shortcuts.at(-1)).toMatchObject({
+        kind: "link",
+        title: "Wiki",
+        href: "https://example.org/wiki",
+        icon: "ti ti-book",
+      });
     } finally {
       await close();
     }

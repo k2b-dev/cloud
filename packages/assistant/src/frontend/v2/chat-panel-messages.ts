@@ -1,13 +1,14 @@
 import { i18n } from "@k2b/stdlib";
 
-/** The words of the chat's side panel (approved mockup cloud-dev/v2-assistant-panel-tabs, variant B). */
+/** The words of the chat's side panel (Gustav V5). */
 export const chatPanelMessages = i18n.define({
   baseLocale: "en",
   messages: {
     en: {
       panel: "Side panel",
       tabs: "What this chat holds",
-      tabLive: "Now",
+      tabLive: "In this chat",
+      closeTab: "Close tab",
       tabFiles: "Files",
       tabCode: "Code",
       tabAlarms: "Alarms",
@@ -17,9 +18,12 @@ export const chatPanelMessages = i18n.define({
       width: "Side panel width",
       close: "Close",
       needsYou: "Needs you",
-      sharedByYou: "shared by you",
-      next: "Next",
-      project: "Project",
+      recent: "Recently added",
+      used: "Context used",
+      codeAndAlarms: "Code & alarms",
+      memory: "Memory",
+      skill: "Skill",
+      all: "All",
       context: "Context",
       showInChat: "Show in chat",
       download: "Download",
@@ -49,7 +53,8 @@ export const chatPanelMessages = i18n.define({
     de: {
       panel: "Seitenpanel",
       tabs: "Inhalte dieses Chats",
-      tabLive: "Aktuell",
+      tabLive: "In diesem Chat",
+      closeTab: "Tab schließen",
       tabFiles: "Dateien",
       tabCode: "Code",
       tabAlarms: "Wecker",
@@ -59,9 +64,12 @@ export const chatPanelMessages = i18n.define({
       width: "Breite des Seitenpanels",
       close: "Schließen",
       needsYou: "Braucht dich",
-      sharedByYou: "von dir geteilt",
-      next: "Als Nächstes",
-      project: "Projekt",
+      recent: "Zuletzt hinzugefügt",
+      used: "Verwendeter Kontext",
+      codeAndAlarms: "Code & Wecker",
+      memory: "Erinnerung",
+      skill: "Skill",
+      all: "Alle",
       context: "Kontext",
       showInChat: "Im Chat zeigen",
       download: "Herunterladen",

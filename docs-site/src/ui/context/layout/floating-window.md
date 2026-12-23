@@ -55,13 +55,13 @@ Set `sizeControl="text"` when the size changes what the window shows, such as a 
 
 A window is `normal`, `minimized`, or `maximized`.
 
-- **Minimized** windows collapse to a bar with the title, Maximize, and Close, docked at the bottom edge of the area. Several bars line up in one row from the end, in the order the windows opened, and never overlap; a full row continues above. The content stays mounted, so a draft or an editor keeps its state. Clicking the bar restores the window to its previous place and size, and the focus returns to where it was in the content.
-- **Maximized** windows cover the area with a small margin and dim the rest of it. Then the window behaves like a modal dialog: Tab stays inside it, and Escape, the Restore size button, or a click on the dimmed area restore it. The focus stays in the window.
+- **Minimized** windows collapse to a 304 × 50 px bar with the title, Maximize, and Close, docked at the bottom edge of the area. Several bars line up in one row from the end, in the order the windows opened, and never overlap; a full row continues above. The content stays mounted, so a draft or an editor keeps its state. Clicking the bar restores the window to its previous place and size, and the focus returns to where it was in the content.
+- **Maximized** windows cover the area with a small margin and dim the rest of it. Set `fillOnMaximize` to fill the area edge to edge. Then the window behaves like a modal dialog: Tab stays inside it, and Escape, the Restore size button, or a click on the dimmed area restore it. The focus stays in the window.
 - **Normal** windows open centered in the area. With `placement="dock"`, a window opens at the bottom end of the area instead, in one row with the minimized bars, until the person moves it.
 
 None of these states move other content on the page.
 
-Below 640 pixels, an open window is a full-screen sheet: Close stands first, the status sits below the title, the actions stand at the end of the header, and Minimize and Maximize are hidden. Pass the main action of a long form, such as Send, as `actions` on a phone, so it stays within reach above the keyboard. Movement and resizing are off. The sheet is modal for Tab and Escape.
+Below 640 pixels, an open window is a full-screen sheet: Minimize and Close come first, the status sits below the title, and the actions stand at the end of the header. Maximize is available on the minimized bar. Pass the main action of a long form, such as Send, as `actions` on a phone, so it stays within reach above the keyboard. Movement and resizing are off. The sheet is modal for Tab and Escape.
 
 ## Keep windows across reloads
 
@@ -88,7 +88,7 @@ type FloatingWindowProps = {
   state?: FloatingWindowState; defaultState?: FloatingWindowState; onStateChange?: (state: FloatingWindowState) => void;
   rect?: FloatingWindowRect; onRectChange?: (rect: FloatingWindowRect) => void; placement?: "center" | "dock";
   area?: () => HTMLElement | null | undefined; initialWidth?: number; initialHeight?: number; minWidth?: number;
-  minHeight?: number; accent?: string; sizeControl?: "icon" | "text"; class?: string;
+  minHeight?: number; accent?: string; sizeControl?: "icon" | "text"; fillOnMaximize?: boolean; class?: string;
   resolveScope?: () => HTMLElement | null | undefined;
 };
 

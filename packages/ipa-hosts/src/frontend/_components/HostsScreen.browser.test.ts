@@ -6,6 +6,7 @@ import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, BrowserContext, Page } from "playwright";
 import { cloudShellSheets } from "../../../../../scripts/fixtures/cloud-shell-sheets";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../ui/test/browser";
+import { expectRowHover } from "../../../../ui/test/row-hover";
 import { DIRECTORY_ACCEPTED } from "../../contracts";
 
 // Hosts on v2, from invented hosts: the screen keeps the v2 layout rules at desktop, tablet and phone width with normal,
@@ -178,6 +179,15 @@ describe("Hosts on v2", () => {
     () => checkLayout(layoutCases),
     300_000,
   );
+
+  test("the host link hover extends into both gutters of a group", async () => {
+    const { context, tab } = await open(desktop, "/admin/ipa-hosts?group=server");
+    try {
+      await expectRowHover(tab.locator("a.ih-vrow").first());
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
 
   // A host's and a group's head scrolls away with its record: wide, its line stays with the name and the deeds; on the
   // phone, where the record is the page under the band (`Workspace top`), the record's own column scrolls, its head goes

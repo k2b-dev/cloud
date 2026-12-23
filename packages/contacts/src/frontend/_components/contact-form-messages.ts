@@ -205,7 +205,7 @@ export const contactFormMessages = i18n.define({
       change: "Ändern",
       clear: "Entfernen",
       tags: "Tags",
-      tagsHint: "Tags kategorisieren den Kontakt, zum Beispiel als „VIP“, „Lead“ oder „Lieferant“. Sie gelten nur für dieses Kontaktbuch.",
+      tagsHint: "Tags kategorisieren den Kontakt, zum Beispiel als „VIP“, „Lead“ oder „Lieferant“. Sie gelten nur für dieses Adressbuch.",
       // Personal section
       personalTitle: "Persönliches",
       personalSubtitle: "Optionale persönliche Angaben.",

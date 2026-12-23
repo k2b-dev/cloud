@@ -1,90 +1,150 @@
+import { importOnDemand } from "@k2b/cloud/browser/reload";
 import { V2WorkspaceNavigation } from "@k2b/cloud/ssr/islands";
-import { type Action, Bar, Nav, type NavGroup, RecordHead, type TwoActions, useLocale, Workspace } from "@k2b/ui/v2";
-import type { JSX } from "solid-js";
+import {
+  type Action,
+  Avatar,
+  Bar,
+  Button,
+  Canvas,
+  Dialog,
+  Empty,
+  Input,
+  List,
+  Nav,
+  type NavGroup,
+  RecordHead,
+  Row,
+  type TwoActions,
+  useLocale,
+  Workspace,
+} from "@k2b/ui/v2";
+import { createMemo, createSignal, For, type JSX, Show } from "solid-js";
 import type { AccountUserView } from "./account-view";
-import { accountMessages } from "./messages";
-import { ACCOUNT_ACTIVITY_PATH } from "./paths";
+import { type AccountMessages, accountMessages } from "./messages";
+import { ACCOUNT_ACTIVITY_PATH, ACCOUNT_KEYS_PATH } from "./paths";
 
-/** The areas of the account record, each with its own address. */
-export type AccountTab = "profile" | "security" | "notifications";
+export const changeAccountPicture = async (name: string, t: AccountMessages) => {
+  const picture = await importOnDemand(() => import("./change-account-picture"));
+  await picture?.changeAccountPicture(name, t);
+};
 
-/** The side column of the account record keeps one width on every tab. */
+export type AccountTab = "profile" | "security" | "notifications" | "activity" | "keys";
 export const sideWidth = { min: 300, default: 360 };
 
-/** The account's messages in the page's locale. */
 export const useAccountMessages = () => {
   const locale = useLocale();
   return () => accountMessages.resolve([locale()]).t;
 };
 
-/** At most two deeds for a section head, from the ones this person may take. */
 export const twoActions = (list: readonly Action[]): TwoActions | undefined => {
   const [first, second] = list;
   return first ? (second ? [first, second] : [first]) : undefined;
 };
 
-/**
- * The frame of the account pages on v2. The sidebar holds the account's areas and its activity (the phone menu lists
- * the same), so the open area is the current entry and never a title of its own. The head names the person, the
- * account's one "thing", small in one row, with the page's deeds at its end.
- */
 export default function AccountWorkspace(props: {
   user: AccountUserView;
-  place: AccountTab | "activity";
-  /** The page's deeds at the end of the head. */
+  place: AccountTab;
   actions?: JSX.Element;
-  /** The page's main deed, floating on the phone; the same deed stands as the primary button in `actions`. */
   primary?: Action;
+  waiting?: number;
+  detail?: boolean;
   children: JSX.Element;
 }) {
   const t = useAccountMessages();
-  const groups = (): NavGroup[] => [
-    {
-      items: (
-        [
-          { id: "profile", href: "/me", label: t().profile, icon: "user" },
-          { id: "security", href: "/me/security", label: t().securityAndDevices, icon: "shield-lock" },
-          { id: "notifications", href: "/me/notifications", label: t().notifications, icon: "bell" },
-        ] satisfies { id: AccountTab; href: string; label: string; icon: string }[]
-      ).map((area) => ({ label: area.label, icon: area.icon, href: area.href, current: area.id === props.place })),
+  const [searching, setSearching] = createSignal(false);
+  const [query, setQuery] = createSignal("");
+  const find = {
+    get label() {
+      return t().settingsSearch;
     },
-    {
-      items: [{ label: t().activity, icon: "activity", href: ACCOUNT_ACTIVITY_PATH, current: props.place === "activity" }],
+    icon: "search",
+    onClick: () => {
+      setQuery("");
+      setSearching(true);
     },
-  ];
+  };
+  const areas = createMemo(() => [
+    { id: "profile", icon: "user", label: t().profile, href: "/me", terms: t().searchProfile },
+    { id: "security", icon: "shield-lock", label: t().securityAndDevices, href: "/me/security", terms: t().searchSecurity },
+    { id: "notifications", icon: "bell", label: t().notifications, href: "/me/notifications", terms: t().searchNotifications },
+    { id: "activity", icon: "history", label: t().activity, href: ACCOUNT_ACTIVITY_PATH, terms: t().openApprovals },
+    { id: "keys", icon: "key", label: t().apiKeys, href: ACCOUNT_KEYS_PATH, terms: t().searchKeys },
+  ]);
+  const groups = createMemo<NavGroup[]>(() => {
+    const items = areas().map(({ label, icon, href, id }) => ({
+      label,
+      icon,
+      href,
+      current: id === props.place,
+      count: id === "activity" ? props.waiting || undefined : undefined,
+    }));
+    return [{ items: items.slice(0, -1) }, { items: items.slice(-1) }];
+  });
+  const results = createMemo(() =>
+    [
+      ...areas(),
+      { icon: "users-group", label: t().groups, href: "/me?groups=all#groups", terms: "" },
+      {
+        icon: "device-desktop",
+        label: t().screenTitle,
+        href: "/me#screen",
+        terms: [t().appearance, t().hideScreen, t().sharedPC].join(" "),
+      },
+    ].filter((item) => (item.label + " " + item.terms).toLowerCase().includes(query().trim().toLowerCase())),
+  );
   return (
     <>
-      {/* on the phone the sidebar is a menu, so its title names the open place */}
       <V2WorkspaceNavigation
-        label={
-          groups()
-            .flatMap((group) => group.items ?? [])
-            .find((item) => item.current)?.label ?? t().account
-        }
+        search={find}
+        label={areas().find((item) => item.id === props.place)?.label ?? t().account}
         groups={groups()}
       />
       <Workspace
-        sidebar={<Nav title={t().account} icon="user-circle" groups={groups()} />}
+        sidebar={<Nav title={t().account} icon="user-circle" groups={groups()} actions={[find]} />}
         sidebarLabel={t().accountSections}
         head={
-          <>
-            <Bar
-              start={
-                <RecordHead
-                  name={props.user.name}
-                  avatar={{ name: props.user.name, image: props.user.image }}
-                  kinds={props.user.kinds}
-                  ids={[{ label: t().username, value: props.user.uid, copy: true }]}
-                />
-              }
-              end={props.actions}
-            />
-          </>
+          <Bar
+            start={
+              <>
+                <Canvas label={t().pictureLabel}>
+                  <div data-port="" class="me-picture">
+                    <Avatar name={props.user.name} image={props.user.image} lines={2} decorative />
+                    <div>
+                      <Button
+                        variant="ghost"
+                        icon="camera"
+                        label={t().changeAvatar}
+                        onClick={() => void changeAccountPicture(props.user.name, t())}
+                      />
+                    </div>
+                  </div>
+                </Canvas>
+                <RecordHead compact name={props.user.name} kinds={props.user.kinds} />
+              </>
+            }
+            end={props.actions}
+          />
         }
         primary={props.primary}
+        detail={props.detail ? true : undefined}
       >
         {props.children}
       </Workspace>
+      <Dialog
+        title={t().settingsSearch}
+        open={searching()}
+        onOpenChange={setSearching}
+        foot={<Button onClick={() => setSearching(false)}>{t().close}</Button>}
+      >
+        <Input type="search" icon="search" label={t().settingsSearch} placeholder={t().settingsSearch} value={query()} onInput={setQuery} />
+        <Show when={results().length} fallback={<Empty icon="search" text={t().noSettings} />}>
+          <List label={t().accountSections}>
+            <For each={results()}>
+              {(item) => <Row icon={item.icon} lines={[item.label]} href={item.href} onOpen={() => setSearching(false)} />}
+            </For>
+          </List>
+        </Show>
+      </Dialog>
     </>
   );
 }

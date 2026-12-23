@@ -123,6 +123,8 @@ test("Tab leaves with the typed text and takes no marked suggestion; Escape clos
     expect(await page.getByRole("listbox").count()).toBe(0);
     // the next stop is "Leeren", which a typed text brings into reach; the one after it is the next field
     expect(await brandClear(page).evaluate((button) => button === document.activeElement)).toBe(true);
+    expect(await brandClear(page).evaluate((button) => getComputedStyle(button).boxShadow)).not.toBe("none");
+    expect(await field.evaluate((element) => getComputedStyle(element.closest(".k2-input")!).boxShadow)).toBe("none");
     await page.keyboard.press("Tab");
     const supplier = page.getByRole("combobox", { name: "Lieferant" });
     expect(await supplier.evaluate((element) => element === document.activeElement)).toBe(true);
@@ -130,7 +132,7 @@ test("Tab leaves with the typed text and takes no marked suggestion; Escape clos
     await field.focus();
     await field.fill("");
     await typeAndWait(page, "Holzmanufaktur Ost");
-    expect(await page.getByText("Nichts passt zu „Holzmanufaktur Ost“.").count()).toBe(1);
+    expect(await page.getByText("Keine Ergebnisse").count()).toBe(1);
     await page.keyboard.press("Escape");
     await settled(page);
     expect(await field.inputValue()).toBe("Holzmanufaktur Ost");
@@ -542,6 +544,7 @@ test("a slow search shows placeholders after 150 ms, a failed one says so and lo
     await field.pressSequentially("Hol");
     await page.locator(".k2-lookup-skel[data-shown]").waitFor({ state: "visible" });
     expect(await page.getByRole("listbox").getAttribute("aria-busy")).toBe("true");
+    expect(await page.locator(".k2-lookup-skel > .k2-skel").count()).toBe(1);
     await page.getByRole("option").first().waitFor({ state: "visible" });
     expect(await page.locator(".k2-lookup-skel").count()).toBe(0);
     await page.evaluate(() => {
@@ -549,7 +552,10 @@ test("a slow search shows placeholders after 150 ms, a failed one says so and lo
       window.__k2LoadFails = true;
     });
     await field.pressSequentially("z");
-    await page.getByText("Konnte nicht geladen werden. Deine Auswahl bleibt.").waitFor({ state: "visible" });
+    const error = page.locator('[data-k2-part="Combobox.list"] [role="alert"]');
+    await error.waitFor({ state: "visible" });
+    expect(await error.textContent()).toBe("Fehler. Erneut versuchen");
+    expect((await error.boundingBox())?.height).toBeLessThanOrEqual(44);
     await page.evaluate(() => (window.__k2LoadFails = false));
     await page.getByRole("button", { name: "Erneut versuchen" }).click();
     await page.getByRole("option", { name: /Holzwerk Brandt/ }).waitFor({ state: "visible" });
@@ -619,5 +625,22 @@ test("a list closed while its search loaded opens again with the arrows and load
       await page.keyboard.press("Escape");
       await settled(page);
     }
+  });
+}, 20_000);
+
+test("a plain selection field leaves its popup intact and owns its one-line empty result", async () => {
+  await withPage(390, async (page) => {
+    const input = page.getByRole("combobox", { name: "Lieferant" });
+    const field = page.locator('[data-k2-part="Combobox"][data-variant="plain"]');
+    expect(await field.evaluate((el) => getComputedStyle(el).borderTopColor)).toBe("rgba(0, 0, 0, 0)");
+    await input.fill("a".repeat(256));
+    const result = page.getByText("Keine Ergebnisse");
+    await result.waitFor();
+    expect((await result.boundingBox())?.height).toBeLessThanOrEqual(24);
+    const popup = page.locator('[data-k2-part="Combobox.list"]');
+    expect(await popup.evaluate((el) => getComputedStyle(el).backgroundColor)).not.toBe("rgba(0, 0, 0, 0)");
+    expect(await input.evaluate((el) => el === document.activeElement)).toBe(true);
+    await input.press("Escape");
+    expect(await popup.count()).toBe(0);
   });
 }, 20_000);

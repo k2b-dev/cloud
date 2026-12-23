@@ -445,7 +445,18 @@ test("the page's search heads the phone menu for a signed-out visitor only", asy
     dom.document.body.append(data);
     page = render(() => <V2WorkspaceNavigation label="Werkzeuge" groups={groups} search={search} />, dom.root);
     expect(labels()).toEqual(["Übersicht"]);
-    page();
+    delegateEvents(["click"], dom.document);
+    const { default: GlobalSearchTrigger } = await import("./GlobalSearchTrigger");
+    const bar = dom.document.body.appendChild(dom.document.createElement("header"));
+    const dispose = render(() => <GlobalSearchTrigger variant="header" page />, bar);
+    try {
+      bar.querySelector("button")?.click();
+      expect(searched).toEqual(["tools", "tools"]);
+    } finally {
+      dispose();
+      page();
+    }
+    expect(readWorkspaceNavigation()?.openSearch).toBeUndefined();
   } finally {
     dom.cleanup();
   }

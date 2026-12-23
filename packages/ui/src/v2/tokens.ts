@@ -4,10 +4,12 @@
  * their limits from here.
  */
 
-/** The four type roles. A primitive picks a role, never a size. */
+/** The type roles. A primitive picks a role, never a size. */
 export const typeRoles = {
   /** Labels, times, counters. */
   meta: { size: 12, lineHeight: 16, weight: 400 },
+  /** The quiet line next to or below the subject in a message list. */
+  preview: { size: 12.5, lineHeight: 20, weight: 400 },
   /** Rows and controls. */
   row: { size: 13, lineHeight: 20, weight: 400 },
   /** Titles in a head, reading text. */
@@ -21,8 +23,8 @@ export const typeRoles = {
   figure: { size: 30, lineHeight: 34, weight: 600 },
 } as const;
 
-/** The roles `Text` takes; `figure` belongs to `Figures` and `ErrorScreen` alone, the one hero of a screen. */
-export type TypeRole = Exclude<keyof typeof typeRoles, "figure">;
+/** Text takes four roles. Figures, ErrorScreen and message lists own their additional roles. */
+export type TypeRole = Exclude<keyof typeof typeRoles, "figure" | "preview">;
 
 /** The three weights; emphasis is a weight, never a size. */
 export const fontWeights = [400, 500, 600] as const;

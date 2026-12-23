@@ -21,6 +21,11 @@ Built-in providers include Spaces (Space and item), Notebooks (notebook and
 note), Contacts (address book and contact), and Files (folder and file). After deploying the updated apps, their containers appear
 through catalog discovery without Chat configuration.
 
+With page sharing enabled, the panel opens the first confirmed detail's
+discussion. With no open detail it follows the place. A draft or a
+pending send keeps its current discussion when the host page changes.
+Resolving the target creates no conversation.
+
 Contacts offers address books as containers and contacts as items. On an
 address-book page, the Chat panel follows the book; selecting a contact opens
 its item thread. Closing the contact returns the panel to the book. Contacts

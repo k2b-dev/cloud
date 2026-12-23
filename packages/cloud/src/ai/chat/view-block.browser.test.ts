@@ -2208,9 +2208,9 @@ test('"Maximize" shows a view file\'s table in the Lightbox from the file the ch
     await page.waitForSelector("[data-view-path] tbody tr");
     const opener = page.getByRole("button", { name: "Maximize" });
     await opener.click();
-    const lightbox = page.locator(".k2b-lightbox[open]");
-    await lightbox.locator(".k2b-lightbox__view tbody tr").first().waitFor();
-    expect(await lightbox.locator(".k2b-lightbox__view tbody tr").count()).toBe(2);
+    const lightbox = page.locator(".k2-lightbox[open]");
+    await lightbox.locator(".k2-lightbox-view tbody tr").first().waitFor();
+    expect(await lightbox.locator(".k2-lightbox-view tbody tr").count()).toBe(2);
     expect(await lightbox.textContent()).not.toContain("no longer available");
     // The chat's file, not a second load.
     expect(loads).toEqual(["/views/stock-2b3c4d5e.view.json"]);

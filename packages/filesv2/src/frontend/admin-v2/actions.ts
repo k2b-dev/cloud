@@ -1,4 +1,4 @@
-import { refreshCurrentPath } from "@k2b/ssr/nav";
+import { documentNavigate, refreshCurrentPath } from "@k2b/ssr/nav";
 import { apiClient } from "../../api/client";
 import { type AdminBrowseResult, type ArchiveEntry, type Area, ErrorSchema, type FileEntry, type InventoryEntry } from "../../contracts";
 
@@ -82,5 +82,5 @@ export const locator = (browse: AdminBrowseResult, entry: FileEntry) => ({
 /** Starts the download of an entry: Filegate hands out a short lease the browser follows. */
 export const downloadEntry = async (browse: AdminBrowseResult, entry: FileEntry, fallback: string) => {
   const lease = await read<{ url: string }>(await apiClient.admin.download.$post({ json: locator(browse, entry) }), fallback);
-  window.location.assign(lease.url);
+  documentNavigate(lease.url);
 };

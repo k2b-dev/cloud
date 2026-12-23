@@ -1,6 +1,23 @@
 import { mutation } from "@k2b/stdlib/solid";
 import { AutocompleteEditor, MarkdownEditor, useLocale } from "@k2b/ui";
-import { Band, Bar, Button, Canvas, Empty, Field, Inline, Input, Loading, Menu, Notice, Pane, Section, Text } from "@k2b/ui/v2";
+import {
+  Band,
+  Bar,
+  Button,
+  Canvas,
+  Empty,
+  Field,
+  Illustration,
+  Inline,
+  Input,
+  Lightbox,
+  Loading,
+  Menu,
+  Notice,
+  Pane,
+  Section,
+  Text,
+} from "@k2b/ui/v2";
 import { createMemo, createSignal, onCleanup, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import { type MarkdownPdfMessages, markdownPdfMessages } from "@/api/markdown-pdf-messages";
@@ -21,7 +38,7 @@ type MarkdownPdfViewProps = {
 const templateOptions = (t: MarkdownPdfMessages) => [
   { id: "document", label: t.templateDocument, description: t.templateDocumentDescription },
   { id: "report", label: t.templateReport, description: t.templateReportDescription },
-  { id: "compact", label: t.templateCompact, description: t.templateCompactDescription },
+  { id: "compact", label: t.templateCompact },
   { id: "custom", label: t.templateCustom, description: t.templateCustomDescription },
 ];
 
@@ -176,7 +193,7 @@ export function MarkdownPdfView(props: MarkdownPdfViewProps = {}) {
   };
 
   /** The preview's state; a failed conversion is explained once in its Notice. */
-  const lead = () => (busy() ? t().generatingPdf : stale() ? t().staleTitle : previewUrl() ? t().generationComplete : t().emptyTitle);
+  const lead = () => (busy() ? t().generatingPdf : stale() ? t().previewTitle : t().generationComplete);
   const template = () => templateOptions(t()).find((option) => option.id === templateId());
   const sizeOf = (bytes: number) =>
     new Intl.NumberFormat(locale(), {
@@ -227,7 +244,7 @@ export function MarkdownPdfView(props: MarkdownPdfViewProps = {}) {
             )}
           </Show>
           {/* The Markdown editor keeps its own behaviour (toolbar, shortcuts, counts); v2 has none of its own yet. */}
-          <Canvas label={t().markdownLabel} height={560}>
+          <Canvas label={t().markdownLabel} height="fill">
             {/* the editor keeps the pane's 20 px edge; its toolbar is the column's first row, as the mockup has it */}
             <div style={{ height: "100%", padding: "0 20px", "box-sizing": "border-box" }}>
               <MarkdownEditor
@@ -263,42 +280,44 @@ export function MarkdownPdfView(props: MarkdownPdfViewProps = {}) {
           label={t().previewTitle}
           width={{ min: 320, default: 520 }}
           head={
-            <Bar
-              start={
-                <Inline>
-                  <Text type="row" weight="strong">
-                    {lead()}
-                  </Text>
-                  <Show when={leadFact()}>
-                    {(fact) => (
-                      <Text type="meta" muted>
-                        {fact()}
-                      </Text>
-                    )}
-                  </Show>
-                </Inline>
-              }
-              end={
-                <Show
-                  when={busy()}
-                  fallback={
-                    <Show when={previewUrl()}>
-                      {/* words without symbols: a head below 600 px keeps only the symbol of a button that has one */}
-                      <Button variant="ghost" onClick={openPreview}>
-                        {t().open}
-                      </Button>
-                      <Button disabled={!pdf()} onClick={download}>
-                        {t().downloadPdf}
-                      </Button>
+            (previewUrl() || busy()) && (
+              <Bar
+                start={
+                  <Inline>
+                    <Text type="row" weight="strong">
+                      {lead()}
+                    </Text>
+                    <Show when={leadFact()}>
+                      {(fact) => (
+                        <Text type="meta" muted>
+                          {fact()}
+                        </Text>
+                      )}
                     </Show>
-                  }
-                >
-                  <Button variant="ghost" icon="x" onClick={cancel}>
-                    {t().cancel}
-                  </Button>
-                </Show>
-              }
-            />
+                  </Inline>
+                }
+                end={
+                  <Show
+                    when={busy()}
+                    fallback={
+                      <Show when={previewUrl()}>
+                        {/* words without symbols: a head below 600 px keeps only the symbol of a button that has one */}
+                        <Button variant="ghost" onClick={openPreview}>
+                          {t().open}
+                        </Button>
+                        <Button disabled={!pdf()} onClick={download}>
+                          {t().downloadPdf}
+                        </Button>
+                      </Show>
+                    }
+                  >
+                    <Button variant="ghost" icon="x" onClick={cancel}>
+                      {t().cancel}
+                    </Button>
+                  </Show>
+                }
+              />
+            )
           }
         >
           {/* what the PDF is called, what its template does and where the text goes, above the page it becomes */}
@@ -311,19 +330,19 @@ export function MarkdownPdfView(props: MarkdownPdfViewProps = {}) {
             </Text>
           </Band>
           <Show when={stale()}>
-            <Notice tone="warn" title={t().staleTitle} actions={[{ label: t().generatePdf, onClick: () => void generate() }]}>
+            <Notice tone="warn" title={t().staleTitle}>
               {t().staleBody}
             </Notice>
           </Show>
           <Show
             when={previewUrl()}
             fallback={
-              <Canvas label={t().previewTitle} height={760}>
+              <Canvas label={t().previewTitle} height="fill">
                 <Show
                   when={busy()}
                   fallback={
                     // the head's "PDF erstellen" makes it; the empty column only says where it will stand
-                    <Empty icon="file-type-pdf" text={t().previewEmpty} />
+                    <Empty fill illustration={<Illustration name="preview" />} text={t().previewEmpty} />
                   }
                 >
                   <Loading />
@@ -332,9 +351,8 @@ export function MarkdownPdfView(props: MarkdownPdfViewProps = {}) {
             }
           >
             {(url) => (
-              // k2b-ui gap: no document viewer in v2; the browser's own PDF view stands in a Canvas.
-              <Canvas label={t().iframeTitle} height={760}>
-                <iframe src={url()} title={t().iframeTitle} style={{ border: 0, width: "100%", height: "100%", background: "#fff" }} />
+              <Canvas label={t().iframeTitle} height="fill">
+                <Lightbox embedded renderers={null} items={[{ name: markdownPdfFilename(filename()), src: url(), downloadUrl: url() }]} />
               </Canvas>
             )}
           </Show>

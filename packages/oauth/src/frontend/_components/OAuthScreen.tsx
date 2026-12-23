@@ -1,7 +1,8 @@
 import { formatDate, groupDisplayName } from "@k2b/cloud/shared";
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
+import { refreshCurrentPath, swapPage } from "@k2b/ssr/nav";
 import { isComposingKey } from "@k2b/stdlib/browser";
-import { mutation, query } from "@k2b/stdlib/solid";
+import { type InfiniteQueryCause, mutation, query } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import {
   Avatar,
@@ -17,8 +18,10 @@ import {
   Dialog,
   Empty,
   Facts,
+  Failed,
   Field,
   Icon,
+  Illustration,
   Inline,
   Input,
   Lookup,
@@ -39,8 +42,8 @@ import {
 import type { LookupItem } from "@k2b/ui/v2/list-query";
 import { createMemo, createSignal, For, Show } from "solid-js";
 import { apiClient } from "@/api/client";
-import type { OAuthClient, OAuthScope } from "@/contracts";
-import type { ClientConnections, ConnectedPerson, ConnectionFigures } from "../../service/connections";
+import type { ClientConnections, OAuthClient, OAuthScope } from "@/contracts";
+import type { ConnectedPerson, ConnectionFigures } from "../../service/connections";
 import { CLIENTS_PER_PAGE } from "../clients-page";
 import { oauthMessages } from "../messages";
 import { clientEditorUpdate, clientEditorValues, type ProfileChoice, profileChoice, profilesForChoice } from "./client-editor";
@@ -59,7 +62,7 @@ export type OAuthScreenProps = {
   /** The clients, or the endpoints and claims an application needs (`tab=endpoints`). */
   tab: OAuthTab;
   search: string;
-  paging: { page: number; pages: number };
+  paging: { page: number; total: number };
   clients: ClientRow[];
   figures: { total: number; public: number; dynamic: number };
   /** All connections: active, people, new per day, unused clients (`oauthService.client.connectionFigures`). */
@@ -176,7 +179,8 @@ export default function OAuthScreen(props: OAuthScreenProps) {
             ? t().deviceBadge
             : undefined;
   const NO_CONNECTIONS: ClientConnections = { active: 0, peopleCount: 0, people: [], perDay: [], lastUsedAt: null };
-  const connectionsOf = (client: OAuthClient) => props.connections[client.clientId] ?? NO_CONNECTIONS;
+  const connectionsOf = (client: OAuthClient) =>
+    directory()?.connections.get(client.clientId) ?? props.connections[client.clientId] ?? NO_CONNECTIONS;
   const DAY = 24 * 60 * 60 * 1000;
   /** A client that can keep connections and was not used for 30 days. */
   const unused = (client: OAuthClient) => {
@@ -336,8 +340,8 @@ export default function OAuthScreen(props: OAuthScreenProps) {
       if (!response.ok) throw new Error(target === "new" ? t().failedCreate : t().failedUpdate);
       setEditing(null);
       if (target !== "new") {
-        location.reload();
-        return new Promise<never>(() => {});
+        await refreshCurrentPath();
+        return;
       }
       const body = await response.json().catch(() => null);
       if (!body || typeof body !== "object" || !("clientId" in body)) throw new Error(t().failedCreate);
@@ -357,32 +361,65 @@ export default function OAuthScreen(props: OAuthScreenProps) {
   });
 
   // ── The list as the server has it now ─────────────────────────────────────────────────────────────────────────
-  const listSource = new URLSearchParams({
-    page: String(props.paging.page),
-    per_page: String(CLIENTS_PER_PAGE),
-    ...(props.search ? { search: props.search } : {}),
-  }).toString();
-  const listRead = query.create({
+  const listSource = list();
+  type ClientPage = {
+    clients: ClientRow[];
+    connections: Record<string, ClientConnections>;
+    page: number;
+    total: number;
+  };
+  // An error belongs to the last read even after the query has stopped loading.
+  const [readCause, setReadCause] = createSignal<InfiniteQueryCause<void>["type"]>();
+  const listRead = query.createInfinite<string, ClientPage | null, number>({
     source: () => listSource,
-    initial: { source: listSource, data: { clients: props.clients, total: props.figures.total } },
-    load: async (_source, { abortSignal }) => {
+    initial: { source: listSource, pages: [{ clients: props.clients, connections: props.connections, ...props.paging }] },
+    loadPage: async (_source, { cursor = props.paging.page, abortSignal, cause }) => {
+      setReadCause(cause.type);
       const response = await apiClient.index.$get(
         {
-          query: { page: String(props.paging.page), per_page: String(CLIENTS_PER_PAGE), ...(props.search ? { search: props.search } : {}) },
+          query: {
+            page: String(cursor),
+            per_page: String(CLIENTS_PER_PAGE),
+            search: props.search || undefined,
+            includeConnections: "true",
+          },
         },
         { init: { signal: abortSignal } },
       );
-      if (!response.ok) throw new Error(t().listLoadFailed);
+      if ([401, 403].includes(response.status)) return null;
+      if (!response.ok) throw new Error(t().listUnavailable);
       const body = await response.json();
+      if (body.pagination.page !== cursor || !body.connections) throw new Error(t().listUnavailable);
       return {
         clients: body.clients.map((client) => ({ ...client, created: formatDate(client.createdAt, { locale: locale() }) })),
+        connections: body.connections,
+        page: cursor,
         total: body.pagination.total,
       };
     },
+    getNextCursor: (page) => (page && page.page * CLIENTS_PER_PAGE < page.total ? page.page + 1 : null),
   });
-  const rows = () => listRead.data()?.clients ?? props.clients;
-  const total = () => listRead.data()?.total ?? props.figures.total;
-  const listRefreshFailed = createMemo<boolean>((failed) => Boolean(listRead.error()) || (listRead.refreshing() && failed), false);
+  const directory = createMemo(() => {
+    const clients = new Map<string, ClientRow>();
+    const pages = new Map<string, number>();
+    const connections = new Map<string, ClientConnections>();
+    for (const page of listRead.pages()) {
+      if (!page) return null;
+      for (const client of page.clients) {
+        clients.set(client.id, client);
+        pages.set(client.id, page.page);
+      }
+      for (const [id, info] of Object.entries(page.connections)) connections.set(id, info);
+    }
+    return { rows: [...clients.values()], pages, connections };
+  });
+  const rows = () => directory()?.rows ?? [];
+  const total = () => listRead.pages().at(-1)?.total ?? 0;
+  // A continuation has its own retry in the table. A refresh after creating a client belongs to the dialog.
+  const listRefreshFailed = createMemo<boolean>(
+    (failed) => readCause() !== "load-more" && (Boolean(listRead.error()) || (listRead.refreshing() && failed)),
+    false,
+  );
   const retryList = () => listRead.refresh();
 
   // ── Deeds on an open client ───────────────────────────────────────────────────────────────────────────────────
@@ -402,8 +439,7 @@ export default function OAuthScreen(props: OAuthScreenProps) {
       mutation: async (_: void, { abortSignal }) => {
         const response = await apiClient[":id"].$delete({ param: { id: client.id } }, { init: { signal: abortSignal } });
         if (!response.ok) throw new Error(client.registrationKind === "dynamic" ? t().notRevoked : t().notDeleted);
-        location.assign(list());
-        return new Promise<never>(() => {});
+        await swapPage(list(), { replace: true });
       },
       // Menu and Notice actions have no bound Button.
       onError: (error, _context, call) => toast(error.message, { status: "bad", retry: () => void call.retry() }),
@@ -443,7 +479,7 @@ export default function OAuthScreen(props: OAuthScreenProps) {
   const closeSecret = () => {
     const shown = secret();
     setSecret(null);
-    if (shown?.reload) location.reload();
+    if (shown?.reload) void refreshCurrentPath();
   };
 
   // ── Parts ─────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -667,22 +703,41 @@ export default function OAuthScreen(props: OAuthScreenProps) {
           {t().listLoadFailed}
         </Notice>
       </Show>
+      <Show when={props.paging.page > 1}>
+        <Bar
+          start={
+            <Button icon="arrow-up" href={href({ page: 1 })}>
+              {t().fromStart}
+            </Button>
+          }
+        />
+      </Show>
       {/* one line per client: its mark, name and badge; who is connected; its 30 days; when it was used last */}
       <Table
         label={t().clients}
         rows={rows()}
+        virtual={{ restoreKey: listSource }}
+        paging={listRefreshFailed() ? undefined : listRead}
         rowKey={(client) => client.id}
         sticky
         current={props.open?.id}
-        open={(client) => ({ href: href({ client: client.id }) })}
+        open={(client) => ({ href: href({ client: client.id, page: directory()?.pages.get(client.id) }) })}
         empty={
           props.search
             ? {
-                icon: "search-off",
+                illustration: <Illustration name="search" />,
                 text: t().noMatch({ query: props.search }),
-                action: { label: t().resetSearch, href: href({ search: "" }) },
+                inlineAction: {
+                  label: t().resetSearch,
+                  href: href({ search: "" }),
+                  onNavigate: () => swapPage(href({ search: "" }), { replace: true }),
+                },
               }
-            : { icon: "key", text: t().noClients, action: { label: t().newClient, icon: "plus", onClick: () => start("new") } }
+            : {
+                illustration: <Illustration name="welcome" />,
+                text: t().noClients,
+                inlineAction: { label: t().createFirst, onClick: () => start("new") },
+              }
         }
         phone={(client) => ({
           lines: [client.name, secondLine(client)],
@@ -755,27 +810,6 @@ export default function OAuthScreen(props: OAuthScreenProps) {
           },
         ]}
       />
-      <Show when={props.paging.pages > 1}>
-        <Bar
-          start={<Text type="meta">{`${number(props.paging.page)} / ${number(props.paging.pages)}`}</Text>}
-          end={
-            <>
-              <Button
-                icon="chevron-left"
-                href={href({ page: props.paging.page - 1 })}
-                disabled={props.paging.page <= 1}
-                label={t().previous}
-              />
-              <Button
-                icon="chevron-right"
-                href={href({ page: props.paging.page + 1 })}
-                disabled={props.paging.page >= props.paging.pages}
-                label={t().next}
-              />
-            </>
-          }
-        />
-      </Show>
     </Pane>
   );
 
@@ -809,9 +843,9 @@ export default function OAuthScreen(props: OAuthScreenProps) {
   };
 
   const opened = () => props.open;
-  const _showsList = () => props.tab === "clients" && !props.open;
   /** No client yet and no search: the empty state is the one way to the first client, and there is nothing to search. */
   const nothingYet = () => props.figures.total === 0 && !props.search;
+  const showActions = () => props.tab === "clients" && directory() !== null && !nothingYet();
 
   return (
     <AdminWorkspace
@@ -820,11 +854,7 @@ export default function OAuthScreen(props: OAuthScreenProps) {
       detail={props.tab === "clients" && props.open ? 500 : undefined}
       // the main action of the list, floating at the bottom right on the phone; an open client is a page of its own there,
       // with back and its deeds in its head, so nothing floats over it
-      primary={
-        props.tab === "clients" && !nothingYet() && !props.open
-          ? { label: t().newClient, icon: "plus", onClick: () => start("new") }
-          : undefined
-      }
+      primary={showActions() && !props.open ? { label: t().newClient, icon: "plus", onClick: () => start("new") } : undefined}
       head={
         <Bar
           start={
@@ -844,7 +874,7 @@ export default function OAuthScreen(props: OAuthScreenProps) {
           }
           end={
             <>
-              <Show when={props.tab === "clients" && !nothingYet()}>
+              <Show when={showActions()}>
                 <Input
                   type="search"
                   icon="search"
@@ -854,12 +884,12 @@ export default function OAuthScreen(props: OAuthScreenProps) {
                   onKeyDown={(event) => {
                     if (isComposingKey(event)) return;
                     const input = event.currentTarget as HTMLInputElement;
-                    if (event.key === "Enter") location.assign(href({ search: input.value.trim(), client: null }));
-                    if (event.key === "Escape" && input.value) location.assign(href({ search: "", client: null }));
+                    if (event.key === "Enter") void swapPage(href({ search: input.value.trim(), client: null }), { replace: true });
+                    if (event.key === "Escape" && input.value) void swapPage(href({ search: "", client: null }), { replace: true });
                   }}
                 />
               </Show>
-              <Show when={props.tab === "clients" && !nothingYet()}>
+              <Show when={showActions()}>
                 <Button variant="primary" icon="plus" floats onClick={() => start("new")}>
                   {t().newClient}
                 </Button>
@@ -870,23 +900,36 @@ export default function OAuthScreen(props: OAuthScreenProps) {
       }
     >
       <Show when={props.tab === "clients"} fallback={endpoints()}>
-        <Pane.Split>
-          {clients()}
-          <Show when={opened()}>
-            {(open) => (
-              <Show
-                when={open().found}
-                fallback={
-                  <Pane detail label={t().clients} back={{ label: t().backToClients, href: list() }}>
-                    <Empty icon="file-off" text={t().notFound} action={{ label: t().backToClients, href: list() }} />
-                  </Pane>
-                }
-              >
-                {(client) => record(client())}
-              </Show>
-            )}
-          </Show>
-        </Pane.Split>
+        <Show
+          when={directory()}
+          fallback={
+            <Pane label={t().clients}>
+              <Failed text={t().listUnavailable} onRetry={() => void retryList()} />
+            </Pane>
+          }
+        >
+          <Pane.Split>
+            {clients()}
+            <Show when={opened()}>
+              {(open) => (
+                <Show
+                  when={open().found}
+                  fallback={
+                    <Pane detail label={t().clients} back={{ label: t().backToClients, href: list() }}>
+                      <Empty
+                        illustration={<Illustration name="missing" />}
+                        text={t().notFound}
+                        inlineAction={{ label: t().clientList, href: list() }}
+                      />
+                    </Pane>
+                  }
+                >
+                  {(client) => record(client())}
+                </Show>
+              )}
+            </Show>
+          </Pane.Split>
+        </Show>
       </Show>
 
       <Dialog

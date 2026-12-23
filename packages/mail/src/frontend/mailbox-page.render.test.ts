@@ -369,12 +369,10 @@ test("mailbox scope uses the public ID and Mail's page without a mailbox has no 
   const shell = JSON.parse(html.match(/id="cloud-shell-data" type="application\/json">([^<]*)/)![1]!);
   expect(shell.panel.context.scope).toEqual({ type: "mail.mailbox", id: mailboxShortId });
   expect(shell.panel.context.scope.id).not.toBe(mailboxId);
-  // The keyed session must publish the open mailbox before the sidebar's first SSR render: on v2 its row is in the
-  // server's HTML and the page's current view is marked there (v2 never marks the mailbox row itself; its folder or
-  // view is current).
+  // The mailbox already has its place in the tree before hydration. Its name opens the inbox.
   expect(await selectHtml(html, "main.k2-ui [data-k2-workspace]")).toHaveLength(1);
-  expect(await selectHtml(html, `a[data-k2-part="Nav.Item"][href="/app/mail/${mailboxShortId}"]`)).toHaveLength(1);
-  expect(await selectHtml(html, `a[aria-current="page"][href^="/app/mail/${mailboxShortId}"]`)).not.toHaveLength(0);
+  expect(await selectHtml(html, `[data-current-root] a[href="/app/mail/${mailboxShortId}?inbox=1"]`)).toHaveLength(1);
+  expect(await selectHtml(html, '[role="treeitem"][aria-current="page"]')).toHaveLength(1);
   spies.push(
     spyOn(mailboxes, "listMailboxes").mockResolvedValue({ ok: true, data: [] }),
     spyOn(mailboxPreferences, "listMailboxPreferences").mockResolvedValue({ pinnedMailboxIds: [], hiddenMailboxIds: [] }),
@@ -436,6 +434,7 @@ test("on UI v2 `?compose=1` reads what New message's dialog starts from, with th
 
 test("the mailbox's Code loads the shared v2 view, so Runs reads its pages of 50 and its automation filter", async () => {
   const mailbox = mailboxCodeV2Mailbox("de");
+  const history = spyOn(retiredRules, "readRetiredRules").mockResolvedValue({ ok: true, data: null });
   const load = spyOn(cloudSsr, "loadCodePage").mockResolvedValue({
     ...codeRunsFixture("usual", { automation: "offeneAngebotePruefen" }),
     href: "/app/mail/Mb4kd2/code",
@@ -446,10 +445,11 @@ test("the mailbox's Code loads the shared v2 view, so Runs reads its pages of 50
     spyOn(workspace, "loadMailboxCodePageData").mockResolvedValue({ ok: true, data: mailbox }),
     spyOn(ssrBoundary, "projectMailboxCodePageData").mockResolvedValue(mailbox),
     spyOn(contactDirectory, "requestContactDirectory").mockResolvedValue(DEFAULT_MAIL_CONTACT_DIRECTORY),
-    spyOn(retiredRules, "readRetiredRules").mockResolvedValue({ ok: true, data: null }),
+    history,
   );
   const response = await request("?tab=runs&automation=offeneAngebotePruefen", false, undefined, true);
   expect(response.status).toBe(200);
+  expect(history).not.toHaveBeenCalled();
   // The loader reads `?automation=` and Core's page of 50 only for the v2 view (CodePage.render.test.tsx).
   expect(load).toHaveBeenCalledTimes(1);
   expect(load.mock.calls[0]![1]).toMatchObject({ href: "/app/mail/Mb4kd2/code", ui: "v2" });

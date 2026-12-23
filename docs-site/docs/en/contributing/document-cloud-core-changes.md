@@ -3,7 +3,7 @@ title: Document Cloud core changes
 navTitle: Document core changes
 section: Contributing
 order: 1300
-description: Keep developer docs, UI examples, and the Fibel-backed Cloud skill aligned with core changes.
+description: Keep developer docs, UI examples, and the Fibel-backed Cloud skills aligned with core changes.
 tags: [contributing, documentation, maintenance]
 updated: 2026-10-14
 ---
@@ -47,12 +47,18 @@ The Markdown context is the source for people, search, the AI assistant, MCP,
 raw Markdown routes, and `llms.txt`. Do not recover documentation from rendered
 component HTML.
 
-Fibel publishes one self-contained `cloud-dev` skill from
-`docs-site/agent-skills/cloud-dev/SKILL.md`. The skill contains the stable
-public application workflow and cross-cutting boundaries. Detailed contracts
-stay in the canonical documentation and are read through MCP.
+Two self-contained skills in `skills/` serve people who build applications:
+`cloud-dev/SKILL.md` holds the server contract, the shared terms, and the
+documentation sources; `cloud-ui/SKILL.md` is the one UI skill for Cloud
+applications: screens, pages, and browser code. It points to the reference
+files, recipes, and tools that `@k2b/ui` ships in `packages/ui/skills/k2b-ui`
+and does not copy them. The `SKILL.md` there is the short entry for SolidJS
+projects without Cloud.
+Each concept has one owning skill; the other skill refers to it and does not
+restate it. Detailed contracts stay in the canonical documentation, which agents
+search and read by HTTP or MCP.
 
-## Use the local documentation MCP
+## Use the local documentation
 
 Agents working in this repository should read the current working tree through
 the local Fibel server.
@@ -87,7 +93,15 @@ process, choose a free host port:
 FIBEL_PORT=4199 docker compose -f docs-site/compose.yml up --build -d --wait --renew-anon-volumes
 ```
 
-Add the active MCP endpoint with the stable local name `cloud-dev-mcp`.
+Search and read the pages by HTTP:
+
+```bash
+curl --silent "http://localhost:4187/api/search?q=permissions"
+curl --silent --header "Accept: text/markdown" http://localhost:4187/api/pages/en/docs/identity/permission-context
+```
+
+To give an agent the same pages as MCP tools, add the endpoint with the stable
+local name `cloud-dev-mcp`.
 
 For Codex:
 
@@ -152,11 +166,11 @@ UI context should also state:
 
 ## Update agent knowledge
 
-Do not copy API details from a changed guide into the published skill. Fibel
+Do not copy API details from a changed guide into a published skill. Fibel
 search, MCP, raw Markdown, and `llms.txt` expose the canonical page directly.
-Change the skill only when the stable public application workflow or a
+Change a skill only when the stable public application workflow or a
 cross-cutting application invariant changes. Add or update its cases in
-`docs-site/evals/cloud-dev/evals.json` when that workflow changes.
+`docs-site/evals/<skill>/evals.json` when that workflow changes.
 
 ## Run the relevant checks
 
@@ -178,6 +192,6 @@ its `docs` job when documentation or a shared input changed.
 - Breaking or deprecated behavior includes a migration.
 - UI pages include explicit Markdown context and a representative live state.
 - Documentation links, raw Markdown, search, MCP, and `llms.txt` expose the page.
-- The published skill contains workflow and invariants, not duplicated API docs.
+- The published skills contain workflow and invariants, not duplicated API docs.
 - The local MCP returns the current Docs and UI collections.
 - Code, tests, documentation, and agent knowledge ship together.

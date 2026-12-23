@@ -5,13 +5,19 @@ import { Hono } from "hono";
 import { getCookie } from "hono/cookie";
 import { extname, join, normalize, resolve } from "path";
 import fibelConfig from "../fibel.config";
-import HomePage from "./home/HomePage";
+import { renderHome } from "./home/render-home";
 import { siteTheme } from "./site-config";
 import { html, config as ssrConfig } from "./ssr";
 import { linkedChartSnapshot, parseGroupRequest } from "./ui/chart-group-data";
+import { stagePath } from "./ui/showcase/ComponentShowcase";
+import { showcases } from "./ui/showcase/components";
+import { sampleLocale } from "./ui/showcase/Live";
+import Stage from "./ui/showcase/Stage.island";
+import { lineChartHref } from "./ui/showcase/shared-links";
+import { readChoice } from "./ui/showcase/values";
 import RecipeScreen from "./ui/topics/RecipeScreen.island";
-import { isRecipeName, recipeLocale, resolveRecipeState } from "./ui/topics/recipes";
-import { DEMO_LOCALE, type V2ScreenName, V2ScreenPage, v2Screens } from "./ui/v2/V2DemoPage";
+import { isRecipeName, readRecipeTable, recipeLocale, resolveRecipeState } from "./ui/topics/recipes";
+import { screensHref } from "./ui/topics/screens";
 import WorkspaceHostDemo from "./ui/WorkspaceHostDemo.island";
 import WorkspaceLevelsDemo from "./ui/WorkspaceLevelsDemo.island";
 
@@ -33,17 +39,23 @@ const contentTypes: Record<string, string> = {
   ".ttf": "font/ttf",
 };
 
-const serveAsset = async (relativePath: string) => {
+const serveAsset = async (relativePath: string, request: Request) => {
   const path = normalize(join(assetsRoot, relativePath));
   if (!path.startsWith(`${assetsRoot}/`)) return new Response("Not found", { status: 404 });
   const file = Bun.file(path);
   if (!(await file.exists())) return new Response("Not found", { status: 404 });
-  return new Response(file, {
-    headers: {
-      "Content-Type": contentTypes[extname(path)] ?? file.type,
-      "Cache-Control": "no-cache",
-    },
-  });
+  // Keep stable asset URLs fresh in development without resending the whole UI kit on every navigation.
+  const tag = `"${file.size}-${file.lastModified}"`;
+  const headers = { "Cache-Control": "no-cache", ETag: `W/${tag}` };
+  const matches = request.headers
+    .get("If-None-Match")
+    ?.split(",")
+    .some((value) => {
+      const candidate = value.trim();
+      return candidate === "*" || candidate.replace(/^W\//, "") === tag;
+    });
+  if (matches) return new Response(null, { status: 304, headers });
+  return new Response(file, { headers: { ...headers, "Content-Type": contentTypes[extname(path)] ?? file.type } });
 };
 
 app.use("*", async (c, next) => {
@@ -53,7 +65,7 @@ app.use("*", async (c, next) => {
   c.header("X-Content-Type-Options", "nosniff");
   c.header("Referrer-Policy", "strict-origin-when-cross-origin");
   c.header("X-Frame-Options", "SAMEORIGIN");
-  c.header("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+  c.header("Permissions-Policy", "camera=(self), microphone=(), geolocation=()");
 
   if (!c.res.headers.has("Cache-Control")) {
     const contentType = c.res.headers.get("Content-Type") ?? "";
@@ -71,21 +83,26 @@ app.use("*", async (c, next) => {
 
 app.route("/_ssr", ssrRoutes(ssrConfig));
 app.get("/", (c) => c.redirect("/en", 302));
-app.get("/en", (c) =>
-  html(() => <HomePage theme={themeFromRequest(c.req.raw)} themeCookieName={siteTheme.cookieName} />, {
-    title: "Cloud — the open-source application platform",
-    description: "Shared application building blocks, operated on your infrastructure.",
-    path: "/en",
-    theme: themeFromRequest(c.req.raw),
-  }),
-);
-app.get("/assets/:path{.+}", (c) => serveAsset(c.req.param("path")));
+app.get("/en", (c) => renderHome(fibelApp, c.req.raw));
+// Keep shared API links, including the selected operation, when moving the reference into Apps.
+app.get("/en/api", (c) => c.redirect(`/en/apps/api${new URL(c.req.url).search}`, 308));
+app.get("/en/api.md", (c) => c.redirect(`/en/apps/api.md${new URL(c.req.url).search}`, 308));
+app.get("/en/api/llms.txt", (c) => c.redirect(`/en/apps/llms.txt${new URL(c.req.url).search}`, 308));
+app.get("/en/api/:file", (c) => {
+  const match = /^([a-z0-9-]+)(\.md)?$/.exec(c.req.param("file"));
+  if (!match) return c.notFound();
+  return c.redirect(`/en/apps/${match[1]}/api${match[2] ?? ""}${new URL(c.req.url).search}`, 308);
+});
+app.get("/assets/:path{.+}", (c) => serveAsset(c.req.param("path"), c.req.raw));
+// The charts once had an index, a gallery and an example page; all of it lives under one topic now.
+app.get("/en/ui/chart", (c) => c.redirect("/en/ui/charts", 302));
+app.get("/en/ui/chart/examples", (c) => c.redirect(lineChartHref(new URL(c.req.url).searchParams), 302));
 app.get("/api/ui/chart-exploration", (c) => {
   const request = parseGroupRequest(new URL(c.req.url));
   if (!request) return c.json({ error: "Invalid chart filters" }, 400);
   return c.json(linkedChartSnapshot(request));
 });
-app.get("/health", (c) => c.json({ status: "ok", surfaces: ["/en", "/en/docs", "/en/ui"] }));
+app.get("/health", (c) => c.json({ status: "ok", surfaces: ["/en", "/en/docs", "/en/ui", "/en/apps/api"] }));
 app.get("/humans.txt", (c) =>
   c.text(`Cloud
 Open-source application platform
@@ -124,34 +141,36 @@ app.get("/en/ui/demo/workspace-host", (c) =>
     styles: ["/assets/generated/cloud-ui.css"],
   }),
 );
-// The v2 demo screens on pages of their own, framed like the Cloud shell; the Fibel pages /en/ui/v2/<name> embed them.
-app.get("/en/ui/v2/screen/:name", (c) => {
-  const name = c.req.param("name");
-  // only the screens themselves: a name every object has (`toString`, `__proto__`) is none
-  if (!Object.hasOwn(v2Screens, name)) return c.notFound();
-  const screen = v2Screens[name as V2ScreenName];
-  return html(() => <V2ScreenPage name={name as V2ScreenName} search={new URL(c.req.url).search} />, {
-    title: `${screen.title} — UI v2`,
-    description: screen.description,
-    path: `/en/ui/v2/screen/${name}`,
-    theme: themeFromRequest(c.req.raw),
-    styles: ["/assets/generated/cloud-ui.css"],
-    lang: DEMO_LOCALE,
-  });
-});
+// The app demos are gone; the recipes show the same screens.
+app.get("/en/ui/v2/screen/:name", (c) => c.redirect(screensHref, 301));
 // A recipe of the skill k2b-ui on a page of its own, live; Fibel's Example frames it. `?state=` picks one of its states.
 app.get("/en/ui/v2/recipe/:name", (c) => {
   const name = c.req.param("name");
   const state = c.req.query("state") || undefined;
   if (!isRecipeName(name) || !resolveRecipeState(name, state)) return c.notFound();
-  return html(() => <RecipeScreen name={name} state={state} />, {
+  const table = state ? undefined : readRecipeTable(name, c.req.raw);
+  return html(() => <RecipeScreen name={name} state={state} table={table} />, {
     title: `Recipe ${name}${state ? ` · ${state}` : ""} — UI v2`,
     description: `The recipe ${name} of the skill k2b-ui, built with @k2b/ui/v2.`,
     path: `/en/ui/v2/recipe/${name}`,
     theme: themeFromRequest(c.req.raw),
     styles: ["/assets/generated/cloud-ui.css"],
     // the library's own words (and imperative UI such as toasts) follow the language of the recipe's sample text
-    lang: recipeLocale(name),
+    lang: recipeLocale(),
+  });
+});
+// One example in a window of its own: the preview on its component page, and what "Open in a new tab" shows.
+app.get(`${stagePath}/:slug`, (c) => {
+  const slug = c.req.param("slug");
+  if (!Object.hasOwn(showcases, slug)) return c.notFound();
+  const { variant, values } = readChoice(showcases[slug]!, new URL(c.req.url).searchParams);
+  return html(() => <Stage slug={slug} values={values} />, {
+    title: `${variant} · ${slug} — @k2b/ui`,
+    description: showcases[slug]!.lead,
+    path: `${stagePath}/${slug}`,
+    theme: themeFromRequest(c.req.raw),
+    styles: ["/assets/generated/cloud-ui.css", "/assets/ui-showcase.css"],
+    lang: sampleLocale,
   });
 });
 app.mount("/", fibelApp.fetch, { replaceRequest: false });

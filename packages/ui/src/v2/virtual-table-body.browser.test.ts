@@ -71,9 +71,24 @@ const scrollTo = async (page: Page, top: number) => {
   await settled(page);
 };
 
+test("a scroll restored immediately after the table updates survives its queued row moves", async () => {
+  const page = await open(1440);
+  try {
+    await page.locator(".vt-scroll").evaluate((scroller) => {
+      window.__append(200);
+      scroller.scrollTop = 1700;
+    });
+    await settled(page);
+    expect(await offset(page)).toBe(1700);
+    expect(Number(await rows(page).first().getAttribute("data-virtual-index"))).toBeGreaterThan(0);
+  } finally {
+    await page.close();
+  }
+});
+
 test("the server draws the rows of a first view and one spacer for the rest of its page, without the window's marks", () => {
   // the page: the group head before the first thousand (34 px) and 100 records (44 px). The first view holds the rows
-  // that start within FIRST_VIEW_PX, and the client's first render draws the same (#4942: a page drew each of
+  // that start within FIRST_VIEW_PX, and hydration draws the same (#4942: a page drew each of
   // its 100 rows before it knew its view).
   const starts = [0, ...Array.from({ length: 100 }, (_, n) => 34 + 44 * n)];
   const first = starts.filter((start) => start < FIRST_VIEW_PX).length;
@@ -85,6 +100,34 @@ test("the server draws the rows of a first view and one spacer for the rest of i
   // the spacer keeps the page's whole scroll height: the estimated rows after the first view
   expect(markup).toContain(`height:${34 + 44 * 100 - starts[first]!}px`);
   expect(markup).not.toContain("data-virtual-index");
+});
+
+test("a fresh browser render does not build two screens of rows before measuring the table", async () => {
+  const page = await open(1440, appCss, undefined, async (tab) => {
+    await tab.evaluate(() => {
+      // The demo mounts a new table. Count rows the first measurement throws away as well as the ones left in view.
+      const root = document.getElementById("root")!;
+      root.replaceChildren();
+      const drawn = new Set<Element>();
+      new MutationObserver((changes) => {
+        for (const change of changes) {
+          for (const node of change.removedNodes) {
+            if (node instanceof HTMLTableRowElement && node.querySelector("a")) drawn.add(node);
+          }
+        }
+        for (const row of root.querySelectorAll(".vt tr:has(a)")) drawn.add(row);
+        root.dataset.drawn = String(drawn.size);
+      }).observe(root, { childList: true, subtree: true });
+    });
+  });
+  try {
+    const records = Number(await page.locator("#root").getAttribute("data-drawn"));
+    // The viewport is 800 px tall, with a 34 px group head followed by 44 px records.
+    expect(records).toBe(Math.ceil((800 - 34) / 44));
+    expect(await page.locator(".vt-scroll").evaluate((el) => el.scrollHeight)).toBeGreaterThan(4400);
+  } finally {
+    await page.close();
+  }
 });
 
 for (const width of [1440, 390])

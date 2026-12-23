@@ -9,6 +9,7 @@ import { clickhouseQuery, StoreQueryError } from "../store/client";
 import { acceptCheckpoint, insertCheckpoint, prepareCheckpoint, verifyBaseCheckpoint, writeBaseCheckpoint } from "../store/maintenance";
 import { MaintenanceBusy } from "../store/maintenance-query";
 import { quoteIdentifier as q } from "../store/validation";
+import { userScope } from "./access.test-fixture";
 import * as lifecycle from "./base-lifecycle";
 import { clearBaseData } from "./base-management";
 import { createIngestWriter } from "./ingest-writer";
@@ -463,7 +464,7 @@ suiteFor(
       } catch (error) {
         if (!cleared) {
           cleared = true;
-          expect((await clearBaseData({ baseId: f.base.id, user: { id: user!.id } })).ok).toBe(true);
+          expect((await clearBaseData({ baseId: f.base.id, user: userScope(user!.id) })).ok).toBe(true);
           for (let step = 0; step < 20; step++) if ((await lifecycle.createBaseLifecycle(f.store)(f.base.id)).done) break;
         }
         throw error;
@@ -548,7 +549,7 @@ suiteFor(
             throw new Error(`Scrape ended before the interleaving boundary: ${result.ok ? "success" : result.error.code}`);
           }),
         ]);
-        expect((await clearBaseData({ baseId: f.base.id, user: { id: user!.id } })).ok).toBe(true);
+        expect((await clearBaseData({ baseId: f.base.id, user: userScope(user!.id) })).ok).toBe(true);
         for (let step = 0; step < 20; step++) if ((await lifecycle.createBaseLifecycle(f.store)(f.base.id)).done) break;
         expect((await loadStoreRow(f.base.id))?.state).toBe("active");
         expect((await sql`SELECT scrape_lease_until FROM pulse.sources WHERE id=${f.sourceId}::uuid`)[0]?.scrape_lease_until).toBeNull();

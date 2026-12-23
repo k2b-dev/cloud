@@ -1,4 +1,4 @@
-import { AppWorkspace, Button, Placeholder, prompts, useLocale } from "@k2b/ui";
+import { AppWorkspace, Illustration, Placeholder, prompts, useLocale } from "@k2b/ui";
 import { createSignal, onCleanup, onMount, Show } from "solid-js";
 import type { OfficeEditorLaunch } from "../contracts";
 import { useBrowserMessages } from "./browser-messages";
@@ -129,12 +129,9 @@ export default function Editor(props: { launch: OfficeEditorLaunch; onBack: () =
                 <Placeholder
                   state="error"
                   variant="panel"
-                  title={b().editorFailed}
-                  action={
-                    <Button size="sm" variant="secondary" onClick={back}>
-                      {b().backToFolder}
-                    </Button>
-                  }
+                  illustration={<Illustration name="error" />}
+                  description={b().editorFailed}
+                  inlineAction={{ label: b().backToFolder, onClick: back }}
                 />
               }
             >

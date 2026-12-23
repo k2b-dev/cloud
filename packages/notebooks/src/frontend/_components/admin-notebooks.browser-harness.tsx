@@ -56,8 +56,7 @@ type Tuple = readonly [string, string | null, number, number, number, number, nu
 const fixtures = (tuples: readonly Tuple[], prefix: string): Fixture[] =>
   tuples.map(([name, icon, permissionCount, noteCount, level, quietFor, lastHours], index) =>
     withChanges({
-      id: `00000000-0000-4000-${prefix}-${String(index).padStart(12, "0")}`,
-      shortId: `${prefix === "8000" ? "nb" : "wc"}${String(index).padStart(4, "0")}`,
+      id: `${prefix === "8000" ? "nb" : "wc"}${String(index).padStart(4, "0")}`,
       name,
       icon,
       permissionCount,
@@ -153,8 +152,8 @@ const inView = (of: Fixture[], view: string | null) =>
 /** `historyVisible: false`: the reader holds no grant on the notebook, so its history (which names notes) stays out. */
 const detailOf = (row: Fixture | undefined, historyVisible = true): AdminNotebookDetail | undefined => {
   if (!row) return undefined;
-  const index = Number(row.shortId.slice(2));
-  const cast = castOf(row.shortId);
+  const index = Number(row.id.slice(2));
+  const cast = castOf(row.id);
   const people = cast.filter((principal) => principal.kind === "user");
   const access = Array.from({ length: Math.min(row.permissionCount, 6) }, (_, place) => ({
     principal: cast[(index * 3 + place) % cast.length]!,
@@ -172,7 +171,7 @@ const detailOf = (row: Fixture | undefined, historyVisible = true): AdminNoteboo
         : [];
   const notes = ["Wareneingang", "Schichtplan Dezember", "Inventur 2026", "Stapler-Einweisung"];
   return {
-    shortId: row.shortId,
+    shortId: row.id,
     name: row.name,
     icon: row.icon,
     description: row.description ?? (row.permissionCount === 0 ? "Abgelöst durch das neue Handbuch, seit April unverändert." : null),
@@ -217,7 +216,14 @@ if (root) {
   const all = empty ? [] : data === "worst" ? worstRows : data === "one" ? worstRows.slice(-1) : rows;
   const viewParam = params.get("view");
   const view = viewParam === "noaccess" || viewParam === "quiet" ? viewParam : undefined;
-  const shown = inView(all, view ?? null);
+  const multiple = params.get("pages") === "2";
+  const page = params.get("page") === "2" ? 2 : 1;
+  const shown = multiple
+    ? Array.from({ length: page === 2 ? 24 : 100 }, (_, i) => {
+        const index = (page - 1) * 100 + i;
+        return { ...rows[0]!, id: "nb" + String(index).padStart(4, "0"), name: "Archiv " + index };
+      })
+    : inView(all, view ?? null);
   render(
     () => (
       <LocaleProvider locale={locale}>
@@ -237,17 +243,13 @@ if (root) {
             ],
           }}
           color="#eab308"
-          rows={shown}
-          // `?pages=2`: more notebooks than one page holds
-          total={data === "worst" ? 12847 : params.get("pages") === "2" ? 124 : shown.length}
-          page={1}
-          pages={data === "worst" ? 129 : params.get("pages") === "2" ? 2 : 1}
+          initial={{ items: shown, page, total: multiple ? 124 : shown.length, hasMore: multiple && page === 1 }}
           search={params.get("search") ?? ""}
           view={view}
           summary={data === "worst" ? worstSummary : summaryOf(all)}
           // `?history=hidden`: the reader holds no grant on the open notebook
           detail={detailOf(
-            all.find((row) => row.shortId === params.get("open")),
+            all.find((row) => row.id === params.get("open")),
             params.get("history") !== "hidden",
           )}
           dateConfig={{ timeZone: "Europe/Berlin", locale, firstDayOfWeek: 1 }}

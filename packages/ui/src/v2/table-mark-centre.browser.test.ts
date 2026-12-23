@@ -14,7 +14,7 @@ import { registerSsrTestPlugin } from "../../test/ssr-test-plugin";
 const root = mkdtempSync(resolve(tmpdir(), "k2b-ui-table-mark-"));
 registerSsrTestPlugin({ dev: true, rootDir: root });
 
-const { Table } = await import("./index");
+const { Check, Table, Text } = await import("./index");
 const css = shippedV2Css(readFileSync(resolve(import.meta.dir, "v2.css"), "utf8"));
 
 let browser: Browser;
@@ -90,24 +90,86 @@ for (const preview of [false, true])
       }
     });
 
+test("a switch or checkbox with a hidden label shares the text line without clipping its focus ring", async () => {
+  const page = await browser.newPage({ viewport: { width: 900, height: 500 } });
+  try {
+    const markup = renderToString(() =>
+      createComponent(Table<Item>, {
+        rows,
+        columns: [
+          ...columns(false),
+          {
+            title: "Anmelden",
+            width: { fixed: 90 },
+            cell: (item) =>
+              createComponent(Check, { label: item.name, labelHidden: true, switch: item.id === "a", checked: item.id === "a" }),
+          },
+        ],
+      }),
+    );
+    await page.setContent(`<!doctype html><style>${css}</style><body class="k2-ui">${markup}</body>`);
+    await settled(page);
+    for (const field of [page.getByRole("switch", { name: "Anna Berg" }), page.getByRole("checkbox", { name: "Ben Ott" })]) {
+      const before = await field.boundingBox();
+      await field.focus();
+      await settled(page);
+      const found = await field.evaluate((input) => {
+        const row = input.closest("tr")!;
+        const box = row.getBoundingClientRect();
+        const mark = input.nextElementSibling!;
+        const face = mark.getBoundingClientRect();
+        const clip = input.closest(".k2-cell-line")!.getBoundingClientRect();
+        const title = row.querySelector(".k2-cell-lead .k2-cell-line")!.getBoundingClientRect();
+        return {
+          height: box.height,
+          centre: face.top + face.height / 2 - (box.top + box.height / 2),
+          line: face.top + face.height / 2 - (title.top + title.height / 2),
+          ring: getComputedStyle(mark).boxShadow,
+          room: Math.min(face.left - clip.left, clip.right - face.right),
+        };
+      });
+      expect(found.height).toBe(44);
+      expect(Math.abs(found.centre)).toBeLessThanOrEqual(1);
+      expect(Math.abs(found.line)).toBeLessThanOrEqual(0.5);
+      expect(found.ring).not.toBe("none");
+      expect(found.room).toBeGreaterThanOrEqual(3);
+      expect(await field.boundingBox()).toEqual(before);
+    }
+  } finally {
+    await page.close();
+  }
+});
+
 for (const width of [1280, 390])
-  test(`${width} px: sized cells show the whole focus ring without shifting short or cut row names`, async () => {
+  test(`${width} px: sized cells show the whole focus ring without shifting short or cut row and text links`, async () => {
     const page = await browser.newPage({ viewport: { width, height: 500 } });
     try {
-      const markup = renderToString(() =>
+      const entries = [rows[0]!, { id: "c", name: "Long name ".repeat(30), place: "Bremen" }];
+      const markup = renderToString(() => [
         createComponent(Table<Item>, {
-          rows: [rows[0]!, { id: "c", name: "Long name ".repeat(30), place: "Bremen" }],
+          rows: entries,
           open: (item) => ({ href: `#${item.id}` }),
           columns: [
             { ...columns(false)[0]!, width: { fixed: 200 } },
             { title: "Ort", cell: (item) => item.place },
           ],
         }),
-      );
+        createComponent(Table<Item>, {
+          rows: entries,
+          columns: [
+            {
+              title: "Name",
+              width: { fixed: 200 },
+              cell: (item) => createComponent(Text, { href: `#user-${item.id}`, children: item.name }),
+            },
+            { title: "Ort", cell: (item) => item.place },
+          ],
+        }),
+      ]);
       await page.setContent(`<!doctype html><style>${css}</style><body class="k2-ui">${markup}</body>`);
       await settled(page);
-      const links = page.locator(".k2-table .k2-row-open");
-      expect(await links.count()).toBe(2);
+      const links = page.getByRole("link");
+      expect(await links.count()).toBe(4);
       for (const link of await links.all()) {
         const position = () =>
           link.evaluate((element) => {

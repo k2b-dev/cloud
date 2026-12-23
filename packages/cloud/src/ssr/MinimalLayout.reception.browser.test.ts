@@ -296,6 +296,14 @@ describe("MinimalLayout reception", () => {
         const found = await tab.evaluate(() => {
           const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
           const mark = document.querySelector(".minimal-reception-mark")!;
+          const swatch = (value: string) => {
+            const probe = document.createElement("i");
+            probe.style.backgroundColor = value;
+            mark.append(probe);
+            const fill = getComputedStyle(probe).backgroundColor;
+            probe.remove();
+            return fill;
+          };
           return {
             col: box(".minimal-reception-col"),
             who: box(".minimal-reception-who"),
@@ -304,7 +312,9 @@ describe("MinimalLayout reception", () => {
               size: [mark.getBoundingClientRect().width, mark.getBoundingClientRect().height],
               fill: getComputedStyle(mark).backgroundColor,
             },
-            primary: getComputedStyle(document.querySelector(".minimal-reception-plate > a")!).backgroundColor,
+            primary: swatch("var(--k2-primary)"),
+            tint: swatch("var(--k2-app-tint)"),
+            actionFill: getComputedStyle(document.querySelector(".minimal-reception-plate > a")!).backgroundColor,
             operator: box(".minimal-reception-operator"),
             menus: Array.from(document.querySelectorAll("footer [data-footer-preferences] button"), (menu) => [
               Math.round(menu.getBoundingClientRect().height),
@@ -323,6 +333,8 @@ describe("MinimalLayout reception", () => {
         // the place's sign is a strong tile in its colour, as large as the house's logo
         expect(found.mark.size).toEqual([44, 44]);
         expect(found.mark.fill).toBe(found.primary);
+        expect(found.actionFill).toBe(found.tint);
+        expect(found.actionFill).not.toBe(found.mark.fill);
         if (view < 768) {
           expect(found.action.width).toBe(found.col.width);
           expect(Math.round(found.action.top - found.who.bottom)).toBeGreaterThanOrEqual(8);

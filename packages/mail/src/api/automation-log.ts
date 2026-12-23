@@ -17,7 +17,6 @@ import {
   internalParams,
   type MailApiContext,
   mailboxParamSchema,
-  resolveMailboxParam,
   resolveMailboxResourceParam,
   respondPublic,
 } from "./public-resource-boundary";
@@ -26,7 +25,6 @@ const itemParams = mailboxParamSchema.extend({ itemId: z.string().uuid() });
 const conversationParams = mailboxParamSchema.extend({ conversationId: ResourceShortIdSchema });
 
 const automationLogRoutes = new Hono<MailApiContext>()
-  .use("/mailboxes/:mailboxId/*", resolveMailboxParam)
   .get(
     "/mailboxes/:mailboxId/retired-runs",
     historyOperation(

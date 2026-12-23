@@ -92,3 +92,68 @@ export const stretchedAxisCornerSvg = (svg: string): string => {
   const moved = first.tag.replace('text-anchor="middle"', 'text-anchor="start"');
   return svg.slice(0, first.at) + moved + svg.slice(first.at + first.tag.length);
 };
+
+/** Refine the server's estimates with the loaded font. Keep the SVG, focus and inspection coordinates intact. */
+export function fitLineLabels(host: HTMLElement) {
+  const box = host.querySelector<HTMLElement>(".k2b-chart__svg[data-stretch]");
+  const svg = box?.querySelector("svg");
+  if (!box || !svg || !host.closest(".k2-ui") || typeof ResizeObserver === "undefined") return () => {};
+  const values = [...svg.querySelectorAll<SVGTextElement>(".stdlib-chart-grid + text.stdlib-chart-tick-label")];
+  const dates = [...svg.querySelectorAll<SVGTextElement>(".stdlib-chart-tick-label:not(.stdlib-chart-grid + text, .k2b-line-track-tick)")];
+  // Face the label of a vertical reference inward on the right half of the plot.
+  for (const ref of svg.querySelectorAll<SVGTextElement>(".stdlib-chart-reference-label:not([text-anchor])")) {
+    const x = Number(ref.getAttribute("x"));
+    if (x > svg.viewBox.baseVal.width / 2) {
+      ref.setAttribute("text-anchor", "end");
+      ref.setAttribute("x", String(x - 8));
+      ref.style.transformOrigin = x - 8 + "px " + ref.getAttribute("y") + "px";
+    }
+  }
+  const fit = () => {
+    if (!svg.isConnected || !box.clientWidth) return;
+    if (values.length) {
+      const room = Math.ceil(Math.max(...values.map((tick) => tick.getComputedTextLength()))) + 12;
+      if (!svg.hasAttribute("data-line-axis-room")) {
+        const fraction = (Number(values[0]!.getAttribute("x")) + 6) / svg.viewBox.baseVal.width;
+        svg.setAttribute("data-line-axis-room", "true");
+        svg.style.setProperty("--k2b-line-axis-fraction", String(fraction));
+        svg.style.setProperty("--k2b-line-axis-expand", String(1 / (1 - fraction)));
+      }
+      svg.style.setProperty("--k2b-line-label-room", Math.min(room, box.clientWidth / 2) + "px");
+    }
+    const bounds = box.getBoundingClientRect();
+    const rects = dates.map((tick) => tick.getBoundingClientRect());
+    // Keep both ends when they fit. Thin the inner ticks in pairs until every surviving date clears its neighbours.
+    let step = 1;
+    const last = rects.length - 1;
+    while (step < last) {
+      let right = rects[0]!.right;
+      let fits = true;
+      for (let i = step; i < last; i += step) {
+        if (rects[i]!.left < right + 8 || rects[i]!.right > rects[last]!.left - 8) {
+          fits = false;
+          break;
+        }
+        right = rects[i]!.right;
+      }
+      if (fits) break;
+      step *= 2;
+    }
+    dates.forEach((tick, i) => {
+      const rect = rects[i]!;
+      const hidden =
+        (i !== 0 && (i === last ? rect.left < rects[0]!.right + 8 : i % step !== 0)) ||
+        rect.left < bounds.left - 1 ||
+        rect.right > bounds.right + 1;
+      tick.toggleAttribute("data-tick-hidden", hidden);
+    });
+  };
+  const observer = new ResizeObserver(fit);
+  observer.observe(box);
+  document.fonts?.addEventListener("loadingdone", fit);
+  fit();
+  return () => {
+    observer.disconnect();
+    document.fonts?.removeEventListener("loadingdone", fit);
+  };
+}

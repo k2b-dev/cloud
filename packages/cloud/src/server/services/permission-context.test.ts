@@ -1,6 +1,7 @@
 import { expect, spyOn, test } from "bun:test";
 import { err, unwrap } from "@k2b/stdlib";
 import { person } from "../../_internal/define-app.test-fixture";
+import * as server from "../index";
 import {
   type Authorized,
   authorizedId,
@@ -13,6 +14,13 @@ import {
   type RequestAuthority,
 } from "../index";
 import * as access from "./access";
+
+// @ts-expect-error The public snapshot type was removed alongside its runtime exports.
+export type RemovedSnapshot = import("../index").PermissionSet<"item">;
+test("the server exposes only the context contract for resource decisions", () => {
+  expect(server).not.toHaveProperty("resolvePermissionSet");
+  expect(server).not.toHaveProperty("requirePermission");
+});
 
 const authority = (): RequestAuthority => ({
   actor: { kind: "user", user: person },

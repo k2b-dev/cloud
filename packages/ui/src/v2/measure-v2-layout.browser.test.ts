@@ -51,6 +51,47 @@ const open = async (body: string, { width = 1440, scale = 1, dark = false } = {}
 const columns = (main: string, side = '<div class="row">Inbox</div><div class="row">Sent</div>') =>
   `<div class="ws"><nav class="col" data-k2-column>${side}</nav><main class="col" data-k2-column>${main}</main><span class="grip" data-k2-grip data-probe="grip"></span></div>`;
 
+test("a full row reaches the native scrollbar and a real inset before it is still a gap", async () => {
+  const page = await open(
+    '<div data-k2-column><div class="k2-scroll" style="height:180px;overflow-y:scroll;scrollbar-gutter:stable">' +
+      '<div class="row">Full width</div><div style="height:400px"></div></div></div>',
+    { width: 390 },
+  );
+  try {
+    for (const dir of ["ltr", "rtl"]) {
+      await page.locator(".k2-scroll").evaluate((el, direction) => el.setAttribute("dir", direction), dir);
+      await settled(page);
+      expect((await measureV2Layout(page)).edge).toEqual([]);
+      await page.locator(".row").evaluate((el) => el.setAttribute("style", "margin-inline-end:8px"));
+      await settled(page);
+      expect((await measureV2Layout(page)).edge).toHaveLength(1);
+      await page.locator(".row").evaluate((el) => el.removeAttribute("style"));
+    }
+  } finally {
+    await page.close();
+  }
+}, 25000);
+
+test(
+  "a shared Seam keeps its measurable line inside a Canvas",
+  async () => {
+    const page = await open(
+      '<div data-k2-canvas style="display:flex;height:240px;padding-left:240px">' +
+        '<div data-k2-part="Seam" class="k2-seam-host"><div class="k2-seam"><span class="k2-grip" data-k2-grip></span></div></div></div>',
+    );
+    try {
+      const measured = await measureV2Layout(page);
+      expect(measured.grips).toHaveLength(1);
+      expect(measured.grip).toEqual([]);
+      await page.locator(".k2-seam").evaluate((line) => line.setAttribute("style", "background:transparent"));
+      expect((await measureV2Layout(page)).grip.join()).toContain("no vertical line");
+    } finally {
+      await page.close();
+    }
+  },
+  TEST_TIMEOUT,
+);
+
 const clean = columns(
   [
     '<div class="row"><span class="k2-t-body k2-strong">Lackfabrik Nordhaus</span></div>',
@@ -310,7 +351,7 @@ describe("measureV2Layout", () => {
     "green: a row's own line from its text on (a nav's list); red: the same line starting anywhere else",
     async () => {
       const row = (inset: string) =>
-        `<div class="k2-row" data-k2-part="Row" data-lines="1" style="position: relative; border-bottom: 0"><span class="k2-row-lead" style="width: 32px"><i class="k2-icon"></i></span><span class="k2-row-l1"><span class="k2-row-title">Nora Weber</span></span><span style="position: absolute; left: ${inset}; right: 0; bottom: 0; height: 1px; background: var(--k2-line)"></span></div>`;
+        `<div class="k2-row" data-k2-part="Row" data-lead data-lines="1" style="position: relative; border-bottom: 0"><span class="k2-row-lead" style="width: 32px"><i class="k2-icon"></i></span><span class="k2-row-l1"><span class="k2-row-title">Nora Weber</span></span><span style="position: absolute; left: ${inset}; right: 0; bottom: 0; height: 1px; background: var(--k2-line)"></span></div>`;
       // the line at the text column (edge 20 px + face 32 px + gap 8 px) is the row's own; 30 px is nobody's
       const page = await open(columns(`${row("60px")}${row("30px")}`));
       try {
@@ -446,6 +487,25 @@ describe("measureV2Layout", () => {
         expect((await measureV2Layout(page)).double).toEqual([
           expect.stringMatching(/^double line: span\.tab border-bottom and div\.head border-bottom at \d+ px over [\d.]+ px$/),
         ]);
+      } finally {
+        await page.close();
+      }
+    },
+    TEST_TIMEOUT,
+  );
+
+  test(
+    "settings type belongs to the section and group headings only",
+    async () => {
+      const page = await open(
+        columns(
+          '<div class="k2-settings-layout"><div class="k2-settings-head"><h3>Access</h3></div>' +
+            '<section class="k2-settings-panel"><div class="k2-sh"><h4>People</h4></div>' +
+            '<b style="font:500 12px/17px sans-serif">Body</b></section></div>',
+        ),
+      );
+      try {
+        expect((await measureV2Layout(page)).type).toEqual(["text outside the type roles: 12px/17px 500 in b"]);
       } finally {
         await page.close();
       }
@@ -897,16 +957,19 @@ describe("measureV2Layout", () => {
           'class="k2-sec" data-probe="owner"',
         ),
       ]) {
-        const page = await open(columns(body));
-        try {
-          const gap = await page.evaluate(() => {
-            const owner = document.querySelector('[data-probe="owner"]')!.getBoundingClientRect();
-            const box = document.querySelector('[data-probe="notice"]')!.getBoundingClientRect();
-            return Math.round((owner.bottom - 1 - box.bottom) * 100) / 100;
-          });
-          expect(gap).toBe(0);
-        } finally {
-          await page.close();
+        for (const following of [false, true]) {
+          const page = await open(columns(body + (following ? '<section class="k2-sec">Following</section>' : "")));
+          try {
+            const edge = await page.evaluate(() => {
+              const owner = document.querySelector('[data-probe="owner"]')!;
+              const box = document.querySelector('[data-probe="notice"]')!.getBoundingClientRect();
+              const line = Number.parseFloat(getComputedStyle(owner).borderBottomWidth);
+              return { line, gap: Math.round((owner.getBoundingClientRect().bottom - line - box.bottom) * 100) / 100 };
+            });
+            expect(edge).toEqual({ line: following ? 1 : 0, gap: 0 });
+          } finally {
+            await page.close();
+          }
         }
       }
     },

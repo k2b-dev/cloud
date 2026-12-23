@@ -160,7 +160,7 @@ suiteFor(
         );
         expect(ownPage.items.find((item) => item.id === own)).toMatchObject({
           canApprove: true,
-          soleAdminNotice: "Du gibst deinen eigenen Code frei. Es gibt keinen zweiten Cloud-Admin, der ihn prüft.",
+          soleAdminNotice: "Diese Freigabe betrifft den eigenen Code. Es gibt keinen zweiten Cloud-Admin, der ihn prüft.",
         });
         const ownView = await device.view({ userId: admin, issuer: "https://cloud.example.test", actionId: own });
         expect(ownView?.message).toContain("You are approving your own Code.");

@@ -158,6 +158,8 @@ const open = async (state: string, width: number, height: number) => {
     .on("script", { element: (element) => void element.remove() })
     .transform(response)
     .text();
+  // The phone loses the sidebar. Even the server frame needs a menu in its title.
+  if (width < 600) expect(html).toContain("data-workspace-navigation");
   const phone = width < 600;
   const context = await browser.newContext({ viewport: { width, height }, isMobile: phone, hasTouch: phone });
   const page = await context.newPage();
@@ -227,7 +229,6 @@ const expectations: Record<string, (page: Page) => Promise<void>> = {
     const phone = (page.viewportSize()?.width ?? 0) < 600;
     if (phone) await page.getByText("geöffnet · 10:02 · Küche Lindqvist").first().waitFor({ state: "visible" });
     else await page.locator(".fz-what", { hasText: "bearbeitet" }).first().waitFor({ state: "visible" });
-    if (!phone) await page.locator(".fz-strip").getByText("+3").waitFor({ state: "visible" });
   },
   leer: async (page) => {
     await page.getByText("Noch keine Favoriten").filter({ visible: true }).first().waitFor({ state: "visible" });
@@ -253,8 +254,12 @@ for (const state of Object.keys(expectations))
         await shoot(page, `start-${state}`, width);
         const layout = await measureV2Layout(page, { root: "[data-k2-workspace]" });
         expect({ width, problems: layout.problems }).toEqual({ width, problems: [] });
-        // the column of what others changed gives way on a narrow page, and the list keeps its width
-        await page.locator(".fz-side").waitFor({ state: width >= 1280 ? "visible" : "hidden" });
+        expect(await page.locator(".fz-side").count()).toBe(0);
+        expect(
+          await page
+            .locator(".fz-gh")
+            .evaluateAll((headings) => headings.every((heading) => getComputedStyle(heading).borderTopWidth === "0px")),
+        ).toBe(true);
         // the first row beside "Alle 9 anzeigen" shows two rows of two on the phone; all favorites show every one,
         // also the one that stands alone in its row
         const tiles = page.locator(".fz-tile");
@@ -264,7 +269,7 @@ for (const state of Object.keys(expectations))
         expect(shown).toBe(firstRow && width < 600 ? 4 : held);
         if (state === "alle") expect({ firstRow, held, shown }).toEqual({ firstRow: false, held: 9, shown: 9 });
         if (state === "zuletzt") expect(firstRow).toBe(true);
-        const list = await page.locator(".fz-page > .fz").first().boundingBox();
+        const list = await page.locator(".fz").first().boundingBox();
         expect(list!.width).toBeGreaterThan(width < 600 ? 340 : 700);
         // nothing reaches past the screen's edge
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
@@ -273,6 +278,15 @@ for (const state of Object.keys(expectations))
         await context.close();
       }
     }, 60_000);
+
+const mountShares = async (page: Page, state: string) => {
+  await page.addScriptTag({ url: "https://files.test/harness/entry.js", type: "module" });
+  await page.waitForFunction(() => typeof window.mountFilesShares === "function");
+  await page.evaluate((name) => {
+    const workspace = document.querySelector<HTMLElement>("[data-k2-workspace]")!;
+    window.mountFilesShares(workspace.parentElement!, name);
+  }, state);
+};
 
 /** What the trash and the shares must show (images 19 and 18), beyond the layout rules. */
 const pageExpectations: Record<string, (page: Page, width: number) => Promise<void>> = {
@@ -296,6 +310,16 @@ const pageExpectations: Record<string, (page: Page, width: number) => Promise<vo
     // every row keeps its "…" and a link with a password its lock, on the phone too
     await page.getByRole("button", { name: "Weitere Aktionen für Front für Kundin" }).first().waitFor({ state: "visible" });
     await page.locator('[aria-label="Mit Passwort geschützt"]').filter({ visible: true }).first().waitFor({ state: "visible" });
+  },
+  "freigaben-ablagenfehler": async (page) => {
+    await page.getByText("Front für Kundin").filter({ visible: true }).first().waitFor({ state: "visible" });
+    await page.getByRole("button", { name: "Erneut versuchen" }).waitFor({ state: "visible" });
+  },
+  "freigabe-aufruffehler": async (page) => {
+    const detail = page.locator(".k2-pane[data-detail]");
+    await detail.getByText("Die Aufrufe ließen sich nicht laden.").waitFor({ state: "visible" });
+    await detail.getByRole("button", { name: "Erneut versuchen" }).waitFor({ state: "visible" });
+    await detail.getByRole("button", { name: "Widerrufen", exact: true }).waitFor({ state: "visible" });
   },
   "freigabe-offen": async (page) => {
     await page.getByText("Notiz für Besucher").filter({ visible: true }).first().waitFor({ state: "visible" });
@@ -344,6 +368,42 @@ for (const state of Object.keys(pageExpectations))
       }
     }, 60_000);
 
+for (const [width, height] of [
+  [1440, 900],
+  [390, 844],
+] as const)
+  test(`an owner can cancel and then revoke an inbox without storage at ${width} px`, async () => {
+    const state = "freigabe-ohne-ablage";
+    const { page, context, errors } = await open(state, width, height);
+    try {
+      const sent: string[] = [];
+      await page.route("**/api/filesv2/**", (route) => {
+        const request = route.request();
+        sent.push(`${request.method()} ${new URL(request.url()).pathname}`);
+        return route.fulfill({ json: { ...pages.shareItems[0], state: "revoked" } });
+      });
+      const detail = page.locator(".k2-pane[data-detail]");
+      const revoke = detail.getByRole("button", { name: "Widerrufen", exact: true });
+      await revoke.waitFor({ state: "visible" });
+      await mountShares(page, state);
+      await detail.getByText("Fotos Baustelle", { exact: true }).first().waitFor({ state: "visible" });
+      expect(await detail.locator('a[href*="base="]').count()).toBe(0);
+      await shoot(page, state, width);
+      await revoke.click();
+      const confirmation = page.getByRole("alertdialog", { name: /Fotos für Werkstatt/ });
+      await confirmation.getByRole("button", { name: "Abbrechen" }).click();
+      expect(sent).toEqual([]);
+      await revoke.click();
+      const refreshed = page.waitForEvent("framenavigated", (frame) => frame === page.mainFrame());
+      await confirmation.getByRole("button", { name: "Widerrufen", exact: true }).click();
+      await refreshed;
+      expect(sent).toEqual(["POST /api/filesv2/shares/s1/revoke"]);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
 // a window lower than the open link, so its page scrolls: its head goes with it, and wide its line stays
 for (const [width, height] of [
   [1440, 560],
@@ -352,12 +412,7 @@ for (const [width, height] of [
   test(`an open link's head scrolls away with its page at ${width} px, and wide its line stays`, async () => {
     const { page, context, errors } = await open("freigabe-lang", width, height);
     try {
-      await page.addScriptTag({ url: "https://files.test/harness/entry.js", type: "module" });
-      await page.waitForFunction(() => typeof window.mountFilesShares === "function");
-      await page.evaluate(() => {
-        const workspace = document.querySelector<HTMLElement>("[data-k2-workspace]")!;
-        window.mountFilesShares(workspace.parentElement!, "freigabe-lang");
-      });
+      await mountShares(page, "freigabe-lang");
       const pane = page.locator(".k2-pane[data-detail][data-head-scrolls]");
       await page.locator(".k2-pane[data-detail][data-head-watched]").waitFor({ state: "attached" });
       await settled(page);

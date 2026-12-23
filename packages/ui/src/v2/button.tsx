@@ -1,3 +1,4 @@
+import type { LinkProps } from "@k2b/ssr/nav";
 import type { MutationResult } from "@k2b/stdlib/solid";
 import {
   createMemo,
@@ -48,11 +49,10 @@ type ButtonBase = {
    */
   failed?: string | false | ((error: Error) => string);
   /**
-   * The weight of the action: `primary` filled blue (one per page), `secondary` framed (default), `ghost` without a
-   * frame, `text` a quiet text button in a head or at the end of a row, `ai` filled plum for a deed the assistant
-   * does with the person ("Untersuchen" on a failed run), which is not the page's one primary action and may stand
-   * beside it. The plum already says "the assistant", so its words are the verb alone, never the assistant's name
-   * ("Untersuchen", not "Mit Gustav klären"); assistive technology hears "Assistant" as its description, unless
+   * The weight of the action: `primary` tinted (one per page), `secondary` softly filled (default), `ghost` without a
+   * frame, `text` a quiet text button in a head or at the end of a row, `ai` with a plum tint for a deed the assistant
+   * does with the person. It may stand beside a primary action. The plum already means "the assistant", so use
+   * the verb alone ("Investigate" on a failed run). Assistive technology hears "Assistant" as its description unless
    * its `label` or plain words already name it (words never do: the `ai-button-words` check enforces it).
    * The height comes from the place.
    */
@@ -68,9 +68,11 @@ type ButtonBase = {
   href?: string;
   /** With `href`: opens the page in place on a plain click (see `OnNavigate`); a disabled link never calls it. */
   onNavigate?: OnNavigate;
+  /** Before an in-place click takes over navigation, finish an open interaction. Return false to decline. */
+  beforeNavigate?: LinkProps["beforeNavigate"];
   /**
    * With `href`: the browser saves what the address leads to instead of opening it; a text names the file
-   * ("Angebot Küche.pdf"). Such a link never opens in place, and a disabled one downloads nothing.
+   * ("Kitchen quote.pdf"). Such a link never opens in place, and a disabled one downloads nothing.
    */
   download?: boolean | string;
   /** The deed of a button that has no address; never for what has one (use `href`). */
@@ -80,8 +82,8 @@ type ButtonBase = {
   /** The button leads further, to a page with more: a chevron to the right after the label. */
   forward?: boolean;
   /**
-   * A `ghost` button with words that starts a value, such as "Datei hinzufügen" alone in a record's value or
-   * "Hinzufügen" after a field's chips: its words stand on the text edge, as the value's text does, and its surface
+   * A `ghost` button with words that starts a value, such as "Add file" alone in a record's value or
+   * "Add" after a field's chips: its words stand on the text edge, as the value's text does, and its surface
    * reaches 8 px past them on both sides (the gap of a line of chips, so after a chip it covers nothing).
    */
   flush?: boolean;
@@ -135,8 +137,8 @@ type ButtonBase = {
    */
   wideOnly?: boolean;
   /**
-   * The deed destroys or cannot be taken back, such as "In den Papierkorb" at the end of a page's settings: a framed
-   * button's words and edge, and a filled one, in the colour of wrong. Ask with `Dialog.confirm` before it acts.
+   * For irreversible actions, use red ink with a subtle tint. A primary confirmation in a dialog stays solid red.
+   * Ask with `Dialog.confirm` before it acts.
    */
   danger?: boolean;
   /**
@@ -159,7 +161,7 @@ type ButtonBase = {
   title?: string;
   /**
    * The id of what the deed is about, such as the title of its row: assistive technology hears the button's words and
-   * then those ("Ansehen Angebot Küche"), so ten rows with the same deed are told apart. The words stay first.
+   * then those ("View Kitchen quote"), so ten rows with the same deed are told apart. The words stay first.
    */
   about?: string;
 };
@@ -171,7 +173,7 @@ export type ButtonProps = ButtonBase &
         children: JSX.Element;
         /**
          * The name assistive technology hears instead of the words, only where they alone do not say enough: it begins
-         * with the words ("Öffnen: Hausordnung" for "Öffnen"), so a person who says them by voice still reaches it.
+         * with the words ("Open house rules" for "Open"), so a person who says them by voice still reaches it.
          * No hint under the pointer (that is `title`).
          */
         label?: string;
@@ -214,8 +216,8 @@ const textOf = (value: unknown): string => (Array.isArray(value) ? value.map(tex
  */
 const hasWord = (text: string, word: string) => new RegExp(`(?<![\\p{L}\\p{N}])${word}\\p{L}{0,3}(?![\\p{L}\\p{N}])`, "iu").test(text);
 
-/** `Button` with the look of the phone's floating main action (`fab`), for `Workspace` only. */
-export const ButtonPart = (props: ButtonProps & { fab?: boolean }) => {
+/** The button and link behavior shared by Button, the floating action and TileButton. */
+export const ButtonPart = (props: ButtonProps & { fab?: boolean; tile?: { current?: boolean } }) => {
   // the label is made once and read from here (reading `children` again would make its JSX again)
   const label = resolveChildren(() => props.children);
   // A row's closing × (a `closes` button without words) sets the row's own "…" right before itself, so the row reads
@@ -235,7 +237,6 @@ export const ButtonPart = (props: ButtonProps & { fab?: boolean }) => {
   const disabled = createMemo(() => props.disabled);
   const busyProp = createMemo(() => props.busy);
   const href = createMemo(() => props.href);
-  const download = createMemo(() => props.download);
   const onNavigate = createMemo(() => props.onNavigate);
   const action = createMemo(() => props.action);
   const onClick = createMemo(() => props.onClick);
@@ -270,8 +271,6 @@ export const ButtonPart = (props: ButtonProps & { fab?: boolean }) => {
   // a press before the tip is there opens it at once when it comes, for the reason it saw: a new reason, or none in
   // between (enabled and disabled again, below), takes the question back
   const [asked, setAsked] = createSignal<string>();
-  // Link reads this during a click; keep its condition out of JSX's lazily created memos.
-  const navigation = () => (off() || href() === undefined || download() ? undefined : onNavigate());
   // A bound button reports the failures of its mutation; the watcher loads after mount, so an island pays for it only
   // in the browser. It starts from the settle seen at mount and reports a failure that came while it loaded.
   let press: (() => void) | undefined;
@@ -304,42 +303,49 @@ export const ButtonPart = (props: ButtonProps & { fab?: boolean }) => {
   // with `about`, the name is the button's own (its words, or its label for a symbol) and then what it is about
   // (made only then, so the ids of every other button and of the page around it stay as they were)
   const self = props.about ? createUniqueId() : "";
+  // An empty href is still a link. A disabled link keeps its tag, but loses its address.
+  const isLink = () => href() !== undefined;
+  const liveHref = () => (off() ? undefined : href());
+  const nativeButton = () => (isLink() ? undefined : props);
+  const hasReason = () => reason() !== undefined;
   // A submit button with its reason is a plain button (a press before the page wakes sends nothing), and a natively
   // disabled submit button stands in its place, unseen. Enter in a field sends nothing only while that stand-in is its
   // form's first submit button in the document: after an enabled submit button of the form (such as this button outside
   // its form with `form=`, after an enabled submit button inside it), Enter goes to that one. While a reason holds, the
   // button is no submitter (`requestSubmit(button)` and `new FormData(form, button)` throw).
-  const standIn = () => reason() !== undefined && props.href === undefined && props.type === "submit";
-  // a disabled link is an anchor without an address: it leads nowhere and takes no `onNavigate`
+  const standIn = () => hasReason() && nativeButton()?.type === "submit";
   const main = (
     <Dynamic
-      component={off() && props.href !== undefined ? "a" : linkOr(props.href, "button")}
-      href={noMemo(() => (off() ? undefined : href()))}
-      onNavigate={navigation()}
-      download={off() || props.href === undefined || !props.download ? undefined : props.download === true ? "" : props.download}
-      type={noMemo(() => (props.href ? undefined : standIn() ? "button" : (props.type ?? "button")))}
-      form={props.href ? undefined : props.form}
-      name={props.href ? undefined : props.name}
-      value={noMemo(() => (props.href ? undefined : props.value))}
-      disabled={noMemo(() => (href() || reason() !== undefined ? undefined : disabled()))}
-      aria-disabled={(props.href && props.disabled) || busy() || elsewhere() || reason() !== undefined ? "true" : undefined}
+      component={linkOr(liveHref(), isLink() ? "a" : "button")}
+      href={liveHref()}
+      beforeNavigate={props.beforeNavigate}
+      // Only a live link uses these handlers. Link leaves downloads to the browser.
+      onNavigate={onNavigate()}
+      download={liveHref() === undefined || !props.download ? undefined : props.download === true ? "" : props.download}
+      type={noMemo(() => (isLink() ? undefined : standIn() ? "button" : (props.type ?? "button")))}
+      form={nativeButton()?.form}
+      name={nativeButton()?.name}
+      value={nativeButton()?.value}
+      disabled={noMemo(() => (isLink() || hasReason() ? undefined : disabled()))}
+      aria-disabled={(isLink() && disabled()) || busy() || elsewhere() || hasReason() ? "true" : undefined}
       aria-description={description()}
       // a disabled link with its reason is an anchor without an address, which takes no focus by itself
-      role={props.href !== undefined && reason() !== undefined ? "link" : undefined}
-      tabindex={props.href !== undefined && reason() !== undefined ? 0 : undefined}
+      role={isLink() && (hasReason() || (props.tile && off())) ? "link" : undefined}
+      tabindex={isLink() && hasReason() ? 0 : undefined}
       aria-busy={busy() ? "true" : undefined}
-      aria-pressed={props.href === undefined && props.pressed !== undefined ? (props.pressed ? "true" : "false") : undefined}
+      aria-pressed={nativeButton()?.pressed}
+      aria-current={isLink() && props.tile?.current ? "page" : undefined}
       aria-label={props.label}
       id={props.about ? self : undefined}
       aria-labelledby={props.about ? `${self} ${props.about}` : undefined}
       title={reason() ?? (iconOnly() ? props.label : props.title)}
       aria-haspopup={props.menu ? "menu" : undefined}
       // a tip that could not load is asked for again by the next focus or press (below)
-      onFocusIn={() => reason() !== undefined && loadTip()}
+      onFocusIn={() => hasReason() && loadTip()}
       onClick={(event: MouseEvent & { currentTarget: HTMLElement; target: Element }) => {
         if (off()) {
           event.preventDefault();
-          if (reason() !== undefined) {
+          if (hasReason()) {
             setAsked(reason());
             loadTip();
           }
@@ -357,8 +363,8 @@ export const ButtonPart = (props: ButtonProps & { fab?: boolean }) => {
         element = button;
         setBox(button);
       }}
-      class={props.fab ? "k2-btn k2-fab" : "k2-btn"}
-      data-k2-part="Button"
+      class={props.tile ? "k2-tile-button" : props.fab ? "k2-btn k2-fab" : "k2-btn"}
+      data-k2-part={props.tile ? "TileButton" : "Button"}
       data-busy={busy() ? "" : undefined}
       data-variant={props.variant && props.variant !== "secondary" ? props.variant : undefined}
       data-icon-only={iconOnly() ? "" : undefined}
@@ -376,7 +382,7 @@ export const ButtonPart = (props: ButtonProps & { fab?: boolean }) => {
           {avatar()}
         </Show>
         <Show when={!iconOnly()}>
-          <span class="k2-btn-label">{label()}</span>
+          <span class={props.tile ? "k2-tile-button-body" : "k2-btn-label"}>{label()}</span>
         </Show>
         <Show when={props.menu}>
           <Icon name="chevron-down" />
@@ -392,7 +398,7 @@ export const ButtonPart = (props: ButtonProps & { fab?: boolean }) => {
         </Show>
         {/* the tip stands at the end of the page (PageLayer), never inside the button or its name */}
         {/* The tip's layer and cleanup keep the element even after the reason goes away. */}
-        <Show when={reason() !== undefined && box()} keyed>
+        <Show when={hasReason() && box()} keyed>
           {(at) => {
             setAsked();
             loadTip();

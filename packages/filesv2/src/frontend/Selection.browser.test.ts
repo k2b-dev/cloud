@@ -80,7 +80,7 @@ const photo = (fill: string) =>
   `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="240"><rect width="100%" height="100%" fill="${fill}"/><rect x="110" y="70" width="100" height="120" fill="#7c2d12"/></svg>`;
 
 const folder = "Angebote 2026";
-type Item = { name: string; size: number; body?: string; fill: string };
+type Item = { directory?: boolean; name: string; size: number; body?: string; fill: string };
 const initialItems = (): Item[] => [
   {
     name: "Angebot-0412-Sekretär-Biedermeier.pdf",
@@ -98,7 +98,7 @@ const initialItems = (): Item[] => [
 const entry = (item: Item) => ({
   name: item.name,
   path: `${folder}/${item.name}`,
-  directory: false,
+  directory: item.directory ?? false,
   size: item.size,
   modified: "2026-11-09T10:15:00.000Z",
   revision: `r-${item.name}`,
@@ -225,6 +225,68 @@ const actionNames = (tab: Page) =>
       buttons.filter((button) => !button.closest('[data-overflow="hidden"]')).map((button) => button.getAttribute("aria-label")),
     );
 
+describe("Files template picker", () => {
+  for (const options of [desktop, phone]) {
+    const width = options.viewport!.width;
+    test(`picking a template opens the file name in the current folder at ${width}px`, async () => {
+      const { tab, errors, items } = await open(options);
+      try {
+        const selected = {
+          id: "22222222-2222-4222-8222-222222222222",
+          name: "Minutes",
+          filename: "minutes.txt",
+          description: "For the weekly meeting",
+          size: 3000,
+          updatedAt: "2026-09-20T00:00:00Z",
+        };
+        const first = { ...selected, id: "11111111-1111-4111-8111-111111111111", name: "Checklist", filename: "checklist.txt" };
+        const created = { name: "Monday.txt", size: selected.size, fill: "#52525b" };
+        const writes: unknown[] = [];
+        await tab.route("**/api/filesv2/templates**", async (route) => {
+          const request = route.request();
+          if (request.method() === "GET") return route.fulfill({ json: { items: [first, selected], next: first.id } });
+          writes.push({ path: new URL(request.url()).pathname, body: request.postDataJSON() });
+          items.push(created);
+          return route.fulfill({ json: { entry: entry(created) } });
+        });
+        await tab.getByRole("button", { name: "Add", exact: true }).click();
+        await tab.getByText("Template", { exact: true }).click();
+        const dialog = tab.getByRole("dialog", { name: "Template" });
+        const option = dialog.getByRole("option", { name: /Minutes/ });
+        await option.waitFor();
+        await settled(tab);
+        expect(await dialog.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+        const search = await dialog.getByRole("search").locator(".k2-input").boundingBox();
+        const mark = await option.locator(".k2-row-lead").boundingBox();
+        expect(Math.abs(mark!.x - search!.x)).toBeLessThanOrEqual(1);
+        if (shots) await tab.screenshot({ path: `${shots}/templates-${width}.png`, scale: "css" });
+        if (options.hasTouch) await option.tap();
+        else {
+          await dialog.getByRole("option", { name: /Checklist/ }).focus();
+          await tab.keyboard.press("ArrowDown");
+          expect(await option.evaluate((el) => el === document.activeElement)).toBe(true);
+          await tab.keyboard.press("Enter");
+        }
+        const name = tab.getByRole("textbox", { name: /File name/ });
+        await name.waitFor();
+        expect(await name.inputValue()).toBe(selected.filename);
+        expect(writes).toEqual([]);
+        await name.fill(created.name);
+        await name.press("Enter");
+        await row(tab, created.name).waitFor();
+        expect(writes).toEqual([
+          {
+            path: `/api/filesv2/templates/${selected.id}/use`,
+            body: { baseId: "cloud:groups:3f0c1e8a-2b7d-4c55-9a1e-5d2f8b6c7a90", path: `${folder}/${created.name}` },
+          },
+        ]);
+        expect(errors).toEqual([]);
+      } finally {
+        await tab.context().close();
+      }
+    });
+  }
+});
 describe("Files selection pill in a browser", () => {
   test("a click shows the pill; Shift+click takes a range, Ctrl+click adds or removes one, Escape-free Clear ends it", async () => {
     const { tab, errors } = await open(desktop);
@@ -407,6 +469,62 @@ describe("Files selection pill in a browser", () => {
     }
   });
 
+  for (const options of [desktop, phone]) {
+    const width = options.viewport?.width;
+    test(`file tiles reserve equal preview space and keep the way up in the path at ${width}px`, async () => {
+      const { tab, errors } = await open(options, "", "en", [
+        { name: "Motifs", directory: true, size: 0, fill: "none" },
+        { name: "Portfolio.pdf", size: 284000, fill: "#0284c7" },
+        { name: "Coast.jpg", size: 1400000, fill: "#cbd5e1" },
+        { name: "Materials.md", size: 4000, fill: "none" },
+        { name: "Stock.xlsx", size: 21000, fill: "#0f766e" },
+      ]);
+      try {
+        await tab.getByRole("radio", { name: "Grid" }).click();
+        const grid = tab.locator(".k2b-file-grid");
+        const slots = grid.locator(".k2b-file-grid__preview");
+        await grid.locator("img[data-ready]").nth(2).waitFor();
+        await settled(tab);
+        if (shots) await tab.screenshot({ path: `${shots}/tiles-${width}.png`, scale: "css" });
+        expect(await slots.count()).toBe(5);
+        const up = tab.getByRole("button", { name: "Up to the parent folder “Büro”" });
+        await up.waitFor({ state: "visible" });
+        expect(await tab.locator(".filesv2-browser__header").getByRole("button", { name: "Up to the parent folder “Büro”" }).count()).toBe(
+          1,
+        );
+        const sizes = await slots.evaluateAll((nodes) => nodes.map((node) => Math.round(node.getBoundingClientRect().height)));
+        expect(new Set(sizes).size).toBe(1);
+        const markdown = grid.locator(".k2b-file-grid__item", { hasText: "Materials.md" });
+        await markdown.locator(".ti-markdown").waitFor({ state: "visible" });
+        expect(await markdown.locator(".filesv2-thumbnail__text").count()).toBe(0);
+        const images = await grid.locator("img").evaluateAll((nodes) =>
+          nodes.map((node) => {
+            const slot = node.closest(".k2b-file-grid__preview")!.getBoundingClientRect();
+            const rect = node.getBoundingClientRect();
+            return {
+              width: rect.width,
+              height: rect.height,
+              inset: Math.min(slot.bottom - rect.bottom, rect.top - slot.top),
+              centered: Math.abs(rect.x + rect.width / 2 - slot.x - slot.width / 2) < 1,
+            };
+          }),
+        );
+        expect(images).toHaveLength(3);
+        expect(images.every((image) => image.centered && image.inset >= 1 && image.width > 0)).toBe(true);
+        const photo = grid.locator(".k2b-file-grid__item", { hasText: "Coast.jpg" });
+        const box = await photo.locator("img").boundingBox();
+        expect(box?.width).toBeCloseTo(box?.height ?? 0, 0);
+        expect(await photo.locator(".k2b-file-grid__meta").textContent()).toBe("1.34 MiB");
+        expect(await grid.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+        await up.focus();
+        await tab.keyboard.press("Enter");
+        expect(await tab.locator("#root").getAttribute("data-opened")).toBe("");
+        expect(errors).toEqual([]);
+      } finally {
+        await tab.context().close();
+      }
+    });
+  }
   test("in the grid a file in the making shows its failure and recovery in its tile", async () => {
     const session = await open(desktop);
     const { tab } = session;
@@ -568,20 +686,19 @@ describe("Files selection pill at the bottom of the column", () => {
         }
       });
 
-  test("in the grid and the tree the pill sits at the column's end too", async () => {
+  test("in the grid the pill sits at the column's end too", async () => {
     const { tab, errors } = await open(desktop, "", "en", few());
     try {
-      for (const view of ["Grid", "Tree"]) {
-        await tab.getByRole("radio", { name: view }).click();
-        await settled(tab);
-        const item = view === "Grid" ? tab.locator(".k2b-file-grid > *", { hasText: "Expertise" }).first() : row(tab, "Expertise");
-        await item.click();
-        await pill(tab).waitFor();
-        await settled(tab);
-        expectAtBottom(await layout(tab));
-        await pill(tab).getByRole("button", { name: "Clear selection" }).click();
-        await settled(tab);
-      }
+      expect(await tab.getByRole("radio", { name: "Tree" }).count()).toBe(0);
+      await tab.getByRole("radio", { name: "Grid" }).click();
+      await settled(tab);
+      const item = tab.locator(".k2b-file-grid > *", { hasText: "Expertise" }).first();
+      await item.click();
+      await pill(tab).waitFor();
+      await settled(tab);
+      expectAtBottom(await layout(tab));
+      await pill(tab).getByRole("button", { name: "Clear selection" }).click();
+      await settled(tab);
       expect(errors).toEqual([]);
     } finally {
       await tab.context().close();

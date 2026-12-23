@@ -213,6 +213,34 @@ const trackDocuments = (page: Page) => {
   return urls;
 };
 
+test(`${browserName}: a registered column skips the full document's module preloads`, async () => {
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    await open(page);
+    const documents = trackDocuments(page);
+    // The fetched page can list dependencies of islands outside the column. The swap keeps the current shell.
+    const asset = `${origin}/_ssr/v1/${unseenId}.js`;
+    const requests: string[] = [];
+    page.on("request", (request) => {
+      if (request.url() === asset) requests.push(request.url());
+    });
+    await page.route(`${origin}/app/B`, (route) =>
+      route.fulfill({
+        contentType: "text/html",
+        body: html("B").replace("data-ssr-assets", `data-ssr-preload="${unseenId}.js" data-ssr-assets`),
+      }),
+    );
+    await page.click("#B");
+    await page.waitForFunction(() => document.querySelector("main [data-mounted]")?.textContent === "B");
+    expect(documents).toEqual([]);
+    expect(requests).toEqual([]);
+    expect(await page.locator('link[rel="modulepreload"]').count()).toBe(0);
+  } finally {
+    await context.close();
+  }
+});
+
 test(`${browserName}: rapid clicks abort A and commit only B without a document load`, async () => {
   const context = await browser.newContext();
   try {
@@ -222,10 +250,13 @@ test(`${browserName}: rapid clicks abort A and commit only B without a document 
     const aborted = page.waitForEvent("requestfailed", { predicate: (request) => request.url() === `${origin}/app/A` });
     await page.click("#A");
     await receivedA.promise;
+    expect(await page.locator("#A[data-nav-loading]").count()).toBe(1);
+    expect(await page.locator("#B[data-nav-loading]").count()).toBe(0);
     await page.click("#B");
     await page.waitForFunction(() => location.pathname === "/app/B" && document.querySelector("main [data-mounted]")?.textContent === "B");
     expect((await aborted).failure()?.errorText).toMatch(/abort|cancel/i);
     heldA!.resolve(pageResponse("A"));
+    expect(await page.locator("[data-nav-loading]").count()).toBe(0);
     expect(await page.locator("h1").textContent()).toBe("B");
     expect(await page.title()).toBe("B");
     expect(documents).toEqual([]);
@@ -677,7 +708,7 @@ test(`${browserName}: 50 swaps keep window and document listeners, the head and 
           consoleErrors: [],
         });
     };
-    // One round trip first: the first swap preloads the shared modules once.
+    // Warm up both destinations before comparing their footprint.
     await swap("B");
     await swap("new");
     const first = await footprint();
@@ -768,3 +799,40 @@ test.if(browserName === "webkit")(
     }
   },
 );
+
+test(`${browserName}: a swap connects static content only once and skips the disposable server copy of a ready island`, async () => {
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    await page.addInitScript(() => {
+      customElements.define(
+        "connection-probe",
+        class extends HTMLElement {
+          connectedCallback() {
+            document.documentElement.dataset.connected = (document.documentElement.dataset.connected ?? "") + this.id;
+          }
+        },
+      );
+    });
+    for (const label of ["old", "B"]) {
+      await page.route(`${origin}/app/${label}`, (route) =>
+        route.fulfill({
+          contentType: "text/html",
+          body: html(label, { extra: '<connection-probe id="static"></connection-probe>' }).replace(
+            `server ${label}`,
+            '<connection-probe id="server"></connection-probe>',
+          ),
+        }),
+      );
+    }
+    await open(page);
+    expect(await page.locator("html").getAttribute("data-connected")).toBe("serverstatic");
+    const documents = trackDocuments(page);
+    await page.click("#B");
+    await page.waitForFunction(() => document.querySelector("main [data-mounted]")?.textContent === "B");
+    expect(await page.locator("html").getAttribute("data-connected")).toBe("serverstaticstatic");
+    expect(documents).toEqual([]);
+  } finally {
+    await context.close();
+  }
+});

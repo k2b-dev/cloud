@@ -1,3 +1,4 @@
+import { resizeKey } from "../internal/resize-key";
 import { keyboardPlatform } from "../intl/shortcut";
 import type { GripHandle, Live } from "./attach-live";
 import type { ConfirmOptions } from "./overlays";
@@ -170,7 +171,8 @@ const showNotice = () => {
   scope.dataset.retried = String(retried);
   scope.style.display = "contents";
   const region = scope.appendChild(document.createElement("section"));
-  region.className = "k2-toasts";
+  region.className = "k2-ui k2-toasts";
+  region.dataset.theme = "light";
   region.dataset.k2Part = "Toast";
   region.setAttribute("role", "alert");
   region.popover = "manual";
@@ -479,12 +481,14 @@ const attach = (element: HTMLElement, options: AttachOptions, rendered: boolean)
     };
     for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) listen(grip, type, release);
     listen(grip, "keydown", (event) => {
-      if (handle || !(event instanceof KeyboardEvent) || event.altKey || event.ctrlKey || event.metaKey) return;
-      if (!["ArrowLeft", "ArrowRight", "Home", "End", "Enter"].includes(event.key)) return;
+      if (handle || !(event instanceof KeyboardEvent)) return;
+      const key = resizeKey(event, true);
+      if (key === undefined || key === "Escape") return;
+      // Claim the key now. Give only the grip a fresh copy, so it sees the modifiers but not our own preventDefault.
       event.preventDefault();
       void withLive(bind)
         .then((live) => {
-          if (document.activeElement === grip) live?.key(event);
+          if (document.activeElement === grip) live?.key(new KeyboardEvent("keydown", event));
         })
         .catch(() => {});
     });

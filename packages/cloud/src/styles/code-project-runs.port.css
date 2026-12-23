@@ -186,6 +186,9 @@
 .cp-rr:hover:not([aria-current="true"]) {
   background: var(--k2-n50);
 }
+.cp-rr[data-nav-loading] {
+  box-shadow: inset 2px 0 var(--k2-blue);
+}
 .cp-rr:focus-visible {
   outline: 2px solid var(--k2-blue);
   outline-offset: -2px;
@@ -296,13 +299,17 @@
 }
 .cp-call {
   display: grid;
-  grid-template-columns: 10px 58px minmax(0, 1fr) auto;
+  grid-template-columns: 10px 58px minmax(0, 1fr) fit-content(36%);
   column-gap: 12px;
   align-items: baseline;
   min-height: 32px;
   padding: 6px 0;
   border-bottom: 1px solid var(--k2-line-subtle);
   box-sizing: border-box;
+}
+.cp-call > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .cp-call:last-child {
   border-bottom: 0;

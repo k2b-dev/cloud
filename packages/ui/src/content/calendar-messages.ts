@@ -69,12 +69,17 @@ const calendarMessages = i18n.define({
       calendarUntil: ({ time }: { time: string }) => `until ${time}`,
       calendarNothingPlannedShort: "Nothing planned",
       calendarUnfoldDays: ({ count }: { count: number }): string => (count === 1 ? "Show day" : "Show days"),
+      calendarFoldDays: ({ count }: { count: number }): string => (count === 1 ? "Collapse day" : `Collapse ${count} days`),
+      calendarSelectDay: "Select day",
+      calendarSelectForCreate: "Select this day for new entries",
+      calendarDaySelected: "Selected",
       calendarDayCount: ({ count }: { count: number }) => `${count} days`,
       calendarDaySummary: ({ events, tasks }: { events: number; tasks: number }) =>
         [events ? `${events} ${events === 1 ? "event" : "events"}` : "", tasks ? `${tasks} ${tasks === 1 ? "to-do" : "to-dos"}` : ""]
           .filter(Boolean)
           .join(" · "),
-      calendarMoreDays: "More days load as you scroll …",
+      calendarLoadEarlier: ({ day }: { day: string }) => `Load days before ${day}`,
+      calendarLoadLater: ({ day }: { day: string }) => `Load days after ${day}`,
       calendarAllDayRow: "all day",
       calendarAllDayRowShort: "all day",
       calendarAllDayAndDue: "All day and due",
@@ -172,12 +177,17 @@ const calendarMessages = i18n.define({
       calendarUntil: ({ time }) => `bis ${time}`,
       calendarNothingPlannedShort: "Nichts geplant",
       calendarUnfoldDays: ({ count }) => (count === 1 ? "Tag aufklappen" : "Tage aufklappen"),
+      calendarFoldDays: ({ count }) => (count === 1 ? "Tag einklappen" : `${count} Tage einklappen`),
+      calendarSelectDay: "Tag auswählen",
+      calendarSelectForCreate: "Tag für neue Einträge auswählen",
+      calendarDaySelected: "Ausgewählt",
       calendarDayCount: ({ count }) => `${count} Tage`,
       calendarDaySummary: ({ events, tasks }) =>
         [events ? `${events} ${events === 1 ? "Termin" : "Termine"}` : "", tasks ? `${tasks} ${tasks === 1 ? "To-do" : "To-dos"}` : ""]
           .filter(Boolean)
           .join(" · "),
-      calendarMoreDays: "Weitere Tage laden beim Scrollen …",
+      calendarLoadEarlier: ({ day }) => `Tage vor ${day} laden`,
+      calendarLoadLater: ({ day }) => `Tage nach ${day} laden`,
       calendarAllDayRow: "ganztägig",
       calendarAllDayRowShort: "ganzt.",
       calendarAllDayAndDue: "Ganztägig und fällig",

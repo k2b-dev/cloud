@@ -3,16 +3,15 @@
 // Empty, loading and failed stand where the text would stand; the head with its deeds stays (see `states` at the end).
 import { Band, Bar, Button, Canvas, Empty, Facts, Failed, Loading, Pane, Prose, Section, Text, Tiles, Workspace } from "@k2b/ui/v2";
 
-const guide = `## Was wir annehmen
+const guide = `## Set up the device
 
-Möbel, Kunst und Schmuck aus Nachlässen und Haushalten. Jedes Stück bekommt bei der Annahme eine **Einliefernummer**
-und ein Foto.
+Every new workplace gets an **inventory number**. Scan the code on the device to start the setup.
 
-- Möbel nur nach Termin, sonst in den Hof.
-- Schmuck geht am selben Tag in den Tresor.
-- Was wir nicht verkaufen können, holt die Einlieferin binnen 14 Tagen ab.
+- Assign the device to a team.
+- Install the current software.
+- Make a test call with support.
 
-Fragen zur Annahme beantwortet [die Annahme](mailto:annahme@example.de).`;
+Questions? Ask [IT services](mailto:it@example.org).`;
 
 type Props = { text?: string; loading?: boolean; failed?: boolean };
 
@@ -22,61 +21,58 @@ export default function IntakeGuide(props: Props) {
     <Workspace
       head={
         <Bar
-          start={<Text type="lead">Leitfaden Annahme</Text>}
+          start={<Text type="lead">Set up a workplace</Text>}
           end={
             <>
-              <Button variant="ghost" icon="share" label="Teilen" />
+              <Button variant="ghost" icon="share" label="Share" />
               <Button variant="primary" floats icon="pencil">
-                Bearbeiten
+                Edit
               </Button>
             </>
           }
         />
       }
-      primary={{ label: "Bearbeiten", icon: "pencil" }}
+      primary={{ label: "Edit", icon: "pencil" }}
     >
-      <Pane label="Leitfaden Annahme">
+      <Pane label="Set up a workplace">
         {props.failed ? (
-          <Failed text="Der Leitfaden konnte nicht geladen werden. Es wurde nichts geändert." onRetry={() => location.reload()} />
+          <Failed text="The guide could not be loaded. Nothing was changed." onRetry={() => location.reload()} />
         ) : props.loading ? (
           // as many rows as the text usually has lines, so nothing moves when it comes
           <Loading rows={6} />
         ) : !text() ? (
-          <Empty icon="file-text" text="Dieser Leitfaden hat noch keinen Text." action={{ label: "Text schreiben", icon: "pencil" }} />
+          <Empty icon="file-text" text="This guide has no text yet." action={{ label: "Write text", icon: "pencil" }} />
         ) : (
           <>
             <Band>
-              {/* "Bearbeiten" opens the Markdown editor of @k2b/editor in a Canvas, in place of this text */}
+              {/* "Edit" opens the Markdown editor of @k2b/editor in a Canvas, in place of this text */}
               <Prose markdown={text()} />
             </Band>
-            <Section title="Zugang für die Waage">
+            <Section title="Scanner access">
               {/* k2b-ui gap: no code block with highlighting in v2; a value to copy is a Facts item with mono and copy. */}
-              <Facts
-                items={[{ label: "Geräte-Schlüssel", value: "wf_scale_7Q2K-94RT-XM3D", mono: true, copy: "wf_scale_7Q2K-94RT-XM3D" }]}
-              />
+              <Facts items={[{ label: "Device key", value: "demo_it_7Q2K-94RT-XM3D", mono: true, copy: "demo_it_7Q2K-94RT-XM3D" }]} />
             </Section>
-            <Section title="Anhänge" count={3}>
-              {/* k2b-ui gap: no image or video viewer in v2; media are tiles that open the file. */}
+            <Section title="Attachments" count={3}>
               <Tiles
-                label="Anhänge"
+                label="Attachments"
                 items={[
-                  { icon: "file-type-pdf", title: "Annahmeschein.pdf", meta: "84 KB", href: "#annahmeschein" },
-                  { icon: "photo", title: "Hof-Plan.jpg", meta: "1,2 MB", href: "#hof-plan" },
-                  { icon: "video", title: "Tresor-Ablauf.mp4", meta: "38 MB", href: "#tresor" },
+                  { icon: "file-type-pdf", title: "Checklist.pdf", meta: "84 KB", href: "#checklist" },
+                  { icon: "photo", title: "Yard plan.jpg", meta: "1.2 MB", href: "#yard-plan" },
+                  { icon: "video", title: "Setup.mp4", meta: "38 MB", href: "#setup" },
                 ]}
               />
             </Section>
-            <Section title="Hof-Plan" summary="Möbel kommen über Tor 2 in Halle B.">
+            <Section title="Yard plan" summary="IT support is in Hall B, next to Gate 2.">
               {/* A drawing of its own (a plan, a map, a chart of @k2b/ui) stands in a Canvas; inside it, CSS is free. */}
-              <Canvas label="Plan des Hofs mit Tor 2 und Halle B" height={160}>
-                <svg viewBox="0 0 400 160" width="100%" height="100%" style={{ display: "block" }} role="img" aria-label="Plan des Hofs">
+              <Canvas label="Plan of the yard with Gate 2 and Hall B" height={160}>
+                <svg viewBox="0 0 400 160" width="100%" height="100%" style={{ display: "block" }} role="img" aria-label="Plan of the yard">
                   <rect x="20" y="20" width="160" height="120" style={{ fill: "var(--k2-n100)" }} />
                   <rect x="220" y="20" width="160" height="120" style={{ fill: "var(--k2-app-tint)" }} />
                   <text x="100" y="84" text-anchor="middle" style={{ font: "var(--k2-t-meta)", fill: "var(--k2-subtle)" }}>
-                    Halle A
+                    Hall A
                   </text>
                   <text x="300" y="84" text-anchor="middle" style={{ font: "var(--k2-t-meta)", fill: "var(--k2-app-text)" }}>
-                    Halle B · Tor 2
+                    Hall B · Gate 2
                   </text>
                 </svg>
               </Canvas>

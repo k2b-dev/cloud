@@ -63,12 +63,15 @@ test("registration belongs only to the opted-in request context", () => {
 });
 
 test("an opted-in path covers its pages with the concrete prefix as scope", () => {
-  const paths = ["/admin/code", "/app/mail/:mailboxId/code", "/app/assistant/code"];
+  const paths = ["/admin/code", "/app/mail/:mailboxId/code", "/app/grids/:baseId/-/automationen", "/app/assistant/code"];
   expect(matchPageSwapScope(paths, "/admin/code")).toBe("/admin/code");
   expect(matchPageSwapScope(paths, "/admin/code/")).toBe("/admin/code");
   expect(matchPageSwapScope(paths, "/app/mail/VyhBnz/code")).toBe("/app/mail/VyhBnz/code");
   expect(matchPageSwapScope(paths, "/app/mail/VyhBnz/code/catch-up")).toBe("/app/mail/VyhBnz/code");
   expect(matchPageSwapScope(paths, "/app/assistant/code/c_1")).toBe("/app/assistant/code");
+  expect(matchPageSwapScope(paths, "/app/grids/baseA/-/automationen")).toBe("/app/grids/baseA/-/automationen");
+  expect(matchPageSwapScope(paths, "/app/grids/baseB/-/automationen")).toBe("/app/grids/baseB/-/automationen");
+  expect(matchPageSwapScope(paths, "/app/grids/baseA/-/sql")).toBeUndefined();
   // Only those paths: the rest of the app keeps document loads.
   for (const path of [
     "/admin",

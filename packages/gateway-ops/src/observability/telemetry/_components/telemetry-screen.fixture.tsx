@@ -2,6 +2,7 @@ import { LocaleProvider } from "@k2b/ui";
 import { opsCharts } from "../../_components/ops-chart";
 import { fixtureNav, LONG } from "../../_components/services-fixture-area";
 import BrowserScreen from "../browser/BrowserScreen.island";
+import { browserRoutePage } from "../browser/routes";
 import { browserQuery, telemetryQuery } from "../query";
 import TelemetryScreen, { type TelemetryRouteView } from "./TelemetryScreen.island";
 
@@ -121,7 +122,29 @@ export const TelemetryScreenFixture = (props: { search?: string; worst?: boolean
 /** Browser telemetry from invented vitals; `failed` stands for measurements that could not be read. */
 export const BrowserScreenFixture = (props: { search?: string; failed?: boolean; locale?: string }) => {
   const locale = props.locale ?? "de";
-  const state = { ...browserQuery(locale, apps).parse(new URLSearchParams(props.search ?? "")).state, view: "browser" };
+  const params = new URLSearchParams(props.search);
+  const many = params.has("many");
+  const query = browserQuery(locale, apps);
+  const state = { ...query.parse(params).state, view: "browser" };
+  const initial = browserRoutePage(
+    {
+      summary: [],
+      series: [],
+      page: 1,
+      perPage: 50,
+      totalRoutes: many ? 51 : 1,
+      routes: many
+        ? Array.from({ length: 50 }, (_, index) => ({ appId: "mail", route: "/app/mail/" + index, name: "LCP", count: 1, p75: 84 }))
+        : [
+            { appId: "mail", route: "/app/mail", name: "LCP", count: 120, p75: 1204 },
+            { appId: "mail", route: "/app/mail", name: "INP", count: 80, p75: 88 },
+            { appId: "mail", route: "/app/mail", name: "CLS", count: 120, p75: 0.02 },
+          ],
+    },
+    query,
+    state,
+    locale,
+  );
   return (
     <LocaleProvider locale={locale}>
       <BrowserScreen
@@ -140,20 +163,8 @@ export const BrowserScreenFixture = (props: { search?: string; failed?: boolean;
                   { icon: "layout-distribute-vertical", label: "CLS · p75", value: "0,02", meta: "312 Messungen" },
                 ],
                 charts: charts(locale).slice(0, 1),
-                routes: [
-                  {
-                    key: "a",
-                    app: "mail",
-                    route: "/app/mail",
-                    lcp: "1.204 ms / 120",
-                    inp: "88 ms / 80",
-                    cls: "0,02 / 120",
-                    href: "?view=browser&route=/app/mail",
-                  },
-                ],
-                total: "1",
-                previousHref: null,
-                nextHref: null,
+                initial,
+                total: many ? "51" : "1",
               }
         }
       />

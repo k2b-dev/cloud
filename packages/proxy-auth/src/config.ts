@@ -22,6 +22,7 @@ export const app = defineApp({
   },
   appearance: { accent: "#334155", background: { from: "#475569", to: "#4f46e5", angle: 135 } },
   basePath: "/admin/proxy-auth",
+  pageSwap: ["/admin/proxy-auth"],
   baseUrl: "http://app-proxy-auth:3000",
   adminHref: "/admin/proxy-auth",
   openapi: "/api/proxy-auth/openapi.json",

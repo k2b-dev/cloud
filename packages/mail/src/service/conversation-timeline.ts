@@ -50,14 +50,16 @@ export const isUnsentOutboundMessage = (messageId: SqlFragment): SqlFragment => 
  * unsent, or a scheduled retry follows an error. Send problems lists exactly these messages, and
  * conversations that contain one.
  */
+export const submissionNeedsAttention = (submission: SqlFragment): SqlFragment => sql`(
+  (${submission}.state = 'scheduled' AND ${submission}.last_error_code IS NOT NULL)
+  OR ${submission}.state IN ('failed', 'unknown', 'reconciled_unsent', 'needs_attention')
+)`;
+
 export const hasSendProblem = (messageId: SqlFragment): SqlFragment => sql`EXISTS (
   SELECT 1
   FROM mail.outbox_submissions problem_outbox
   WHERE problem_outbox.message_id = ${messageId}
-    AND (
-      (problem_outbox.state = 'scheduled' AND problem_outbox.last_error_code IS NOT NULL)
-      OR problem_outbox.state IN ('failed', 'unknown', 'reconciled_unsent', 'needs_attention')
-    )
+    AND ${submissionNeedsAttention(sql`problem_outbox`)}
 )`;
 
 /**

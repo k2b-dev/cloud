@@ -5,12 +5,92 @@ section: Reference
 order: 1253
 description: Apply the frontend migrations required by the deployed release.
 tags: [deprecations, migrations, compatibility]
-updated: 2026-12-12
+updated: 2026-12-22
 ---
 
 # Frontend migrations
 
 Continue from [Deprecations and migrations](/en/docs/reference/deprecations-and-migrations).
+
+## Keep table preferences by column ID
+
+Replace `Table.persist` with `createTableLayout` from `@k2b/ui/v2`. Give each
+column a unique, stable `id`. Keep that ID when you translate a label or
+reorder the columns. Use a separate layout key for each list.
+
+Read the initial value on the server with `readTableLayout(cookieHeader, key)`
+and pass it to the island. Create the layout once with
+`createTableLayout({ columns, key, initial })`. Pass it to both
+`<Table columns={layout} … />` and `<ColumnMenu layout={layout} />`.
+Omit the key to keep preferences for the current instance only.
+
+For remote sorting, `tableOrder` takes the list query, the confirmed state
+and an optional `pending` accessor for the requested sort. Keep showing the
+confirmed rows until the response arrives. See the
+[article table](/en/ui/v2/lists-and-tables#articles-and-returns).
+
+## Show event histories with Digest
+
+Replace `ActivityList` and `ActivityCard` with `Digest` from `@k2b/ui/v2`.
+For a dialog, render the same history inside `Dialog` in place of
+`openActivityDialog`. Pass `timeline` and an array of `ActivityEntry` values
+as `activity`. Put the action and object in `text`, the name in `actor` and
+the displayed time in `time`. Use `actor: null` for an automatic event.
+Keep essential information visible. The new `detail` function supplies
+content that appears only when the reader expands an entry.
+
+For large histories, use `VirtualList` with `lines={2}` and
+`loadingShape={{ lead: "timeline" }}`. Render each row with
+`<Digest.Event timeline virtual entry={entry} connected={hasNextInGroup} />`.
+The last event of each group ends the line.
+
+## Preview files with Lightbox
+
+Import `Lightbox`, `LightboxProps`, `LightboxItem` and `LightboxAction` from
+`@k2b/ui/v2`. For text, Markdown or code, import `lightboxRenderers` from
+`@k2b/ui` and pass it as `renderers`. Include the full stylesheet as well as
+the v2 styles. With only v2 styles, pass `renderers={null}`. The viewer then
+shows file details and available download actions for text formats.
+
+For an overlay, supply `index`, `onIndexChange` and `onClose`. For an inline
+preview, set `embedded`, give the parent a height and omit `onClose`.
+Ship the PDF engine, worker, and both decoder files together. See
+[media previews](/en/ui/content/media#lightbox).
+
+## Choose with TileButton
+
+Replace `ChoiceTiles` with one `TileButton` from `@k2b/ui/v2` per choice.
+For a single selection, set `type="radio"`, use the same `name` for the
+group and pass each tile its `value`, `checked`, `onChange` and `label`.
+Use `type="checkbox"` for independent choices. For navigation, give the
+tile an `href`. See [tile buttons](/en/ui/v2/actions-and-menus#tile-buttons).
+
+## Move resource settings to SettingsDialog
+
+Replace `SettingsModal` and its surrounding bare dialog with
+[`SettingsDialog`](/en/ui/v2/dialogs-and-overlays#settings-in-one-window) from `@k2b/ui/v2`. Mount
+it once when the user opens settings. Pass `title`, optional `meta`, a
+`createSettings()` instance, and an `onClose` callback that unmounts it.
+
+- Replace `SettingsModal.Tab` and `SettingsModal.Group` with a `tabs` array.
+  Each entry has a stable, unique `id`, a `label`, an `icon`, an optional
+  `group` label, and a `content` function. Use names such as `shield` for
+  icons. Put descriptions and destructive actions in the form. The dialog
+  supplies its own close label and styling.
+- Use `initialTab` to choose the opening category. For URLs or navigation
+  controlled by the app, use a settings page with `SettingsBar`.
+- Remove `SettingsModal.Footer`. Register each independent save with
+  `settings.add()`. Save and Discard appear together when the first value
+  changes and act on all changed sections.
+
+## Show progress with Steps
+
+Replace `ProgressPath` with [`Steps`](/en/ui/v2/record-and-detail#a-tab-with-groups)
+from `@k2b/ui/v2`. Give the sequence a `label` and pass `items` with a
+`label` and a `state` each. Use `done` for completed steps, `now` for a step
+in progress and `next` for future steps. The state determines the symbol.
+Use text for `meta` and supply `href` to link it to a record.
+The `Steps` export from `@k2b/ui` still renders numbered instructions.
 
 ## The UI returns to the look of 0.83
 
@@ -45,6 +125,18 @@ a `NoticeRow` or `NoticeCard` for a dialog's error. `ChatDecisionField` and the 
 `dropOverlayPages`, `dragStatus`, `SortableMove` and `useSortableMoveMenu`)
 stay.
 
+## Pulse SQL history belongs to the open console
+
+Before upgrading, export SQL you need with `cld pulse queries get <id> --base <base> --json`
+on the previous version. Replace bookmarks to `/queries` and `/sql/:queryId`
+with `/app/pulse/:baseId/sql`. The console keeps a draft and shows recent runs
+while open. It no longer stores named SQL queries or serves the API under
+`/api/pulse/bases/:baseId/queries`. See [Pulse SQL](/en/apps/pulse#console-urls-and-assistant-drafts).
+
+The upgrade leaves existing rows of `pulse.saved_queries` in place. The service
+does not read them. Historical idempotency receipts still expire on schedule.
+Removing stored queries requires a separate data review.
+
 ## Pulse dashboards and the overview are removed
 
 Pulse no longer has dashboards or an overview. These are gone:
@@ -68,8 +160,8 @@ Where things are now:
 - A base opens on **Sources**, which shows what needs attention.
 - Numbers and charts for other people are Code pages that read the base, such
   as `pulse.base(id).sql.run(...)`. Cloud shows such a page only to people who
-  may read the base ([Show Pulse data on a page](/en/apps/pulse#show-pulse-data-on-a-page)).
-- The SQL console and saved queries stay; old links to
+  may read the base ([Show Pulse data on a page](/en/apps/pulse/automation#show-pulse-data-on-a-page)).
+- The SQL console stays. Old links to
   `/app/pulse/:baseId/dashboards` open the base.
 
 The old data stays in Postgres, unused: the tables `pulse.dashboards`,

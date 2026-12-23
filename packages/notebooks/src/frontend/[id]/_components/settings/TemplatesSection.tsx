@@ -1,6 +1,6 @@
 import { mutation as mutations, query } from "@k2b/stdlib/solid";
-import { Button, IconButton, Placeholder, prompts, SettingsCollection, toast, useLocale } from "@k2b/ui";
-import { For, onCleanup, Show } from "solid-js";
+import { Button, IconButton, Placeholder, SettingsCollection, TextInput, toast, useLocale } from "@k2b/ui";
+import { createSignal, For, onCleanup, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import { PAGE_TEMPLATE_NAME_MAX_LENGTH, type PageTemplateSummary } from "@/lib/page-templates";
 import type { Notebook } from "../sidebar/types";
@@ -11,7 +11,7 @@ import { readErrorMessage } from "./utils";
  * The notebook's page templates: its own ones, which writers rename and delete, and the built-in ones. Saving a note
  * as a template happens on the note itself, where its text is.
  */
-export function TemplatesSection(props: { notebook: Notebook; canWrite: boolean }) {
+export function TemplatesSection(props: { settings: import("@k2b/ui/v2").Settings; notebook: Notebook; canWrite: boolean }) {
   const locale = useLocale();
   const t = () => notebookSettingsMessages.resolve([locale()]).t;
   const templates = query.create({
@@ -58,40 +58,38 @@ export function TemplatesSection(props: { notebook: Notebook; canWrite: boolean 
   });
   const busy = () => rename.loading() || remove.loading();
 
-  const askRename = async (template: PageTemplateSummary) => {
-    const taken = new Set(
-      own()
-        .filter((other) => other.id !== template.id)
-        .map((other) => other.name.toLocaleLowerCase(locale())),
+  const [editing, setEditing] = createSignal<PageTemplateSummary>();
+  const [name, setName] = createSignal("");
+  const askRename = (template: PageTemplateSummary) => {
+    setEditing(template);
+    setName(template.name);
+  };
+  const taken = () =>
+    own().some(
+      (other) => other.id !== editing()?.id && other.name.toLocaleLowerCase(locale()) === name().trim().toLocaleLowerCase(locale()),
     );
-    const result = await prompts.form({
-      title: t().renameTemplate,
-      icon: "ti ti-pencil",
-      confirmText: t().rename,
-      fields: {
-        name: {
-          type: "text",
-          label: t().templateName,
-          default: template.name,
-          required: true,
-          maxLength: PAGE_TEMPLATE_NAME_MAX_LENGTH,
-          validate: (value) => (value && taken.has(value.trim().toLocaleLowerCase(locale())) ? t().templateNameTaken : null),
-        },
-      },
-    });
-    const name = result?.name?.trim();
-    if (name && name !== template.name) void rename.mutate({ template, name });
-  };
-
   const askDelete = async (template: PageTemplateSummary) => {
-    const confirmed = await prompts.confirm(t().deleteTemplateConfirm({ name: template.name }), {
-      title: t().deleteTemplate,
-      icon: "ti ti-trash",
-      variant: "danger",
-      confirmText: t().delete,
-    });
-    if (confirmed) void remove.mutate(template);
+    if (
+      await props.settings.ask({
+        title: t().deleteTemplate,
+        body: t().deleteTemplateConfirm({ name: template.name }),
+        confirm: t().delete,
+        cancel: t().cancel,
+      })
+    )
+      void remove.mutate(template);
   };
+  props.settings.add({
+    changes: () => (editing() && editing()?.name !== name().trim() ? [t().templateName + " · " + editing()?.name + " → " + name()] : []),
+    invalid: () => taken() || !name().trim(),
+    discard: () => setEditing(undefined),
+    save: async () => {
+      const template = editing();
+      if (!template) return;
+      if ((await rename.mutate({ template, name: name().trim() })) !== "success") throw rename.error();
+      setEditing(undefined);
+    },
+  });
 
   return (
     <Show
@@ -115,6 +113,11 @@ export function TemplatesSection(props: { notebook: Notebook; canWrite: boolean 
           />
         }
       >
+        <Show when={editing()}>
+          <TextInput aria-label={t().templateName} value={name} onValueChange={setName} maxLength={PAGE_TEMPLATE_NAME_MAX_LENGTH} />
+          <Show when={taken()}>{t().templateNameTaken}</Show>
+          <Button onClick={() => setEditing(undefined)}>{t().cancel}</Button>
+        </Show>
         <SettingsCollection
           title={t().ownTemplates}
           description={props.canWrite ? t().ownTemplatesDescription : t().templatesReadOnly}
@@ -132,7 +135,7 @@ export function TemplatesSection(props: { notebook: Notebook; canWrite: boolean 
                       label={t().renameTemplateLabel({ name: template.name })}
                       tooltip={t().rename}
                       size="sm"
-                      disabled={busy()}
+                      disabled={busy() || !!editing()}
                       onClick={() => void askRename(template)}
                     >
                       <i class="ti ti-pencil" aria-hidden="true" />
@@ -141,7 +144,7 @@ export function TemplatesSection(props: { notebook: Notebook; canWrite: boolean 
                       label={t().deleteTemplateLabel({ name: template.name })}
                       tooltip={t().delete}
                       size="sm"
-                      disabled={busy()}
+                      disabled={busy() || !!editing()}
                       onClick={() => void askDelete(template)}
                     >
                       <i class="ti ti-trash" aria-hidden="true" />

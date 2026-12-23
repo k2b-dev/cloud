@@ -236,7 +236,9 @@ test("the page without a mailbox offers to create one on UI v2", async () => {
   expect(response.status).toBe(200);
   const html = await response.text();
   expect(await selectHtml(html, '[data-k2-part="Empty"]')).toHaveLength(1);
-  expect(html).toContain("Create a mailbox to read and send mail");
+  expect(html).toContain("No mailbox yet");
+  expect(html).toMatch(/You can .*<button [^>]*>create a mailbox<\/button>.* or ask someone to share theirs with you\./);
+  expect(await selectHtml(html, '[data-k2-part="Illustration"][data-name="welcome"]')).toHaveLength(1);
   expect(html).toContain("New mailbox");
   expect(await selectHtml(html, ".mail-sidebar")).toHaveLength(0);
   expect(html).not.toContain("Mail could not open your mailboxes");
@@ -249,5 +251,6 @@ test("on UI v2 a failed read shows the error with a way to retry, never the empt
   const html = await response.text();
   expect(await selectHtml(html, '[data-k2-part="Failed"]')).toHaveLength(1);
   expect(html).toContain("Mail could not open your mailboxes");
-  expect(html).not.toContain("Create a mailbox to read and send mail");
+  expect(html).not.toContain("No mailbox yet");
+  expect(await selectHtml(html, '[data-k2-part="Illustration"][data-name="error"]')).toHaveLength(1);
 });

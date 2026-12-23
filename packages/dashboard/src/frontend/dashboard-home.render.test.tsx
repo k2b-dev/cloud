@@ -72,7 +72,9 @@ test("the page renders every widget of the board at its final size and loading, 
   // Each tile has its declared title until the app answers, and holds its rows' place: no spinner, no v1 parts.
   expect(html).toContain("Heute");
   expect(html.match(/data-k2-part="Loading"/g)).toHaveLength(3);
-  expect(html).not.toContain("k2b-");
+  // Both entry points use the same live region. Only a legacy class denotes a v1 component.
+  expect(html.match(/data-k2-part="Announcer"/g)).toHaveLength(1);
+  expect(html).not.toMatch(/\bclass="[^"]*\bk2b-/);
   // The slow notice already has its line, empty until an app is slow, so its words move nothing.
   expect(html).not.toContain("braucht länger als sonst");
   expect(html).toContain("Samstag, 10. Oktober");

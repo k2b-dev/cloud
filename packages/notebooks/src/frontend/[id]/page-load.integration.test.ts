@@ -20,16 +20,16 @@ const timestamp = "2026-10-01T08:00:00.000Z";
 const identity = () => ({ id: crypto.randomUUID(), shortId: testShortId() });
 
 /**
- * What the notebook page costs (page audit 27.11.): the statements of one SSR load of a note in write mode, measured on
- * 27.11. and pinned. The selected note is read once for the request and the reads after it run in one parallel step;
- * twelve more notes, tags and links add no statement. Of the 29 (including the first activity page): the session and the screen preferences (2) and the
- * AI configuration (5) are Cloud's own per request; the notebook twice (found, then its snapshot after the event
- * cursor); the margin's comments (`annotations.list`) reuse the notebook grant and read the note and its Yjs state again.
+ * One SSR load in write mode, including the first activity page. Removing general comments and the access panel
+ * saved three reads. Twelve more notes, tags and links add no statements. The session, screen preferences and AI
+ * configuration account for seven. The notebook is read before and after the event cursor. Margin annotations
+ * reuse the notebook grant and read the selected note's Yjs state again.
  */
-const NOTE_PAGE_STATEMENTS = 29;
+const NOTE_PAGE_STATEMENTS = 26;
+const BOOK_PAGE_STATEMENTS = 15;
 
 suite("the notebook page's SSR load", () => {
-  test("a note opens with a fixed number of statements, the note read once, whatever the notebook holds", async () => {
+  test("Write reads the note once and Book skips the workspace sidebar", async () => {
     const notebook = identity();
     const userId = crypto.randomUUID();
     const accessId = crypto.randomUUID();
@@ -92,6 +92,19 @@ suite("the notebook page's SSR load", () => {
         expect(reads).toHaveBeenCalledTimes(1);
         // on a change the list itself shows what the page now sends
         expect(statements.length === NOTE_PAGE_STATEMENTS ? [] : statements).toEqual([]);
+
+        // Even a link carrying the workspace's filter loads only Book's navigation.
+        const book = `${path}?mode=book&view=favorites`;
+        expect((await app.request(book, { headers })).status).toBe(200);
+        const reading = await meter.during(async () => {
+          const response = await app.request(book, { headers });
+          expect(response.status).toBe(200);
+          const html = await response.text();
+          expect(html).toContain(open!.title);
+          expect(html).toContain(linked!.title);
+          expect(html).toContain(`/attachments/${cover}/content`);
+        });
+        expect(reading.length === BOOK_PAGE_STATEMENTS ? [] : reading).toEqual([]);
       } finally {
         reads.mockRestore();
         await meter.close();

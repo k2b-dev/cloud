@@ -13,7 +13,11 @@ import {
 import { literalMarkdownLines, NOTEBOOK_DIRECTIVE_START } from "./lib/markdown-context";
 import { applyLigatures } from "./ligatures";
 
+/** Optional inline presentation for an application with its own references. The source starts at `from` in the note. */
+type DecorateBody = (body: HTMLElement, source: string, from: number) => void;
+
 type InfoBlockData = {
+  bodyFrom: number;
   type: MarkdownInfoBlockType;
   title?: string;
   content: string;
@@ -39,6 +43,7 @@ class InfoBlockWidget extends WidgetType {
     private blockData: InfoBlockData,
     private fromPos: number,
     private locale: string,
+    private decorateBody?: DecorateBody,
   ) {
     super();
   }
@@ -66,7 +71,10 @@ class InfoBlockWidget extends WidgetType {
       locale: this.locale,
     });
     const body = container.querySelector<HTMLElement>(`.${NOTICE_CARD_CLASSES.body}`);
-    if (body) applyLigatures(body);
+    if (body) {
+      this.decorateBody?.(body, this.blockData.content, this.blockData.bodyFrom);
+      applyLigatures(body);
+    }
     return container;
   }
 
@@ -75,6 +83,8 @@ class InfoBlockWidget extends WidgetType {
       other instanceof InfoBlockWidget &&
       other.fromPos === this.fromPos &&
       other.locale === this.locale &&
+      other.decorateBody === this.decorateBody &&
+      other.blockData.bodyFrom === this.blockData.bodyFrom &&
       other.blockData.type === this.blockData.type &&
       other.blockData.title === this.blockData.title &&
       other.blockData.content === this.blockData.content
@@ -95,7 +105,7 @@ class InfoBlockWidget extends WidgetType {
 
 /** Finds notices with the same block scanner as the book view, so every
  *  directive ends at its own `:::` and code or list content stays source. */
-const findInfoBlocks = (state: EditorState, locale: string): CursorZoneState => {
+const findInfoBlocks = (state: EditorState, locale: string, decorateBody?: DecorateBody): CursorZoneState => {
   const decorations: Range<Decoration>[] = [];
   const ranges: { from: number; to: number }[] = [];
   const cursor = revealedSelection(state)?.main;
@@ -122,10 +132,11 @@ const findInfoBlocks = (state: EditorState, locale: string): CursorZoneState => 
     // can edit the raw `:::xxx` markers.
     if (selectionIntersectsRange(cursor, sourceVisibleStart, sourceVisibleEnd)) continue;
 
-    const blockData = { type: notice.type, title: notice.title, content: notice.body.trim() };
+    const bodyFrom = opener.to + 1 + notice.body.length - notice.body.trimStart().length;
+    const blockData = { type: notice.type, title: notice.title, content: notice.body.trim(), bodyFrom };
     decorations.push(
       Decoration.replace({
-        widget: new InfoBlockWidget(blockData, blockStart, locale),
+        widget: new InfoBlockWidget(blockData, blockStart, locale, decorateBody),
         block: true,
       }).range(blockStart, blockEnd),
     );
@@ -136,10 +147,10 @@ const findInfoBlocks = (state: EditorState, locale: string): CursorZoneState => 
 };
 
 /** `locale` names an untitled notice's type for screen readers; sighted readers see its type icon and tone tint. */
-export const infoBlocksExtension = (locale: string): Extension => {
+export const infoBlocksExtension = (locale: string, decorateBody?: DecorateBody): Extension => {
   // Container context anywhere above a notice decides whether it renders, so
   // every document change rescans, like the query and table-of-contents blocks.
-  const stateField = cursorZoneStateField((state) => findInfoBlocks(state, locale));
+  const stateField = cursorZoneStateField((state) => findInfoBlocks(state, locale, decorateBody));
 
   const theme = EditorView.theme({
     ".cm-notice-card-widget": {

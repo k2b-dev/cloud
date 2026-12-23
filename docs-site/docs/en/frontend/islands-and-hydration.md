@@ -5,7 +5,7 @@ section: Frontend
 order: 840
 description: Add browser interactivity to server-rendered pages without turning the whole page into a client application.
 tags: [islands, hydration, solidjs]
-updated: 2026-12-02
+updated: 2026-12-21
 ---
 
 # Islands
@@ -81,6 +81,16 @@ with "Retry". Make
 only the parts with browser behavior islands, such as a table whose rows open
 on a press or a sidebar entry with `onClick`; a Workspace inside an island
 still attaches itself, but its frame then loads with the island.
+
+When one entry loads several instances of the same island, it installs
+their markup together before running their `onMount` effects. Each instance
+keeps its own state and error handling. Measure the rendered content in
+`onMount` or use `ResizeObserver` when the size can change. The runtime
+restores early edits and focus after those effects have run.
+
+If the browser still marks a server-rendered link as active when the island
+loads, the island waits for the press to end before replacing the link.
+The browser handles the click, so releasing outside the link cancels it.
 
 Text a person typed into a text field (`<textarea>`, or `<input>` of type
 text, search, email, url, or tel) before the island mounted moves to the same
@@ -210,6 +220,12 @@ A release replaces the application's code files. A page that was open before
 the release cannot load code it has not loaded yet, and a dropped connection
 fails the same way. `importOnDemand` then resolves `undefined` and shows a
 toast that offers a reload, so the action only has to end.
+
+If the action can recover in place, pass a second callback to `importOnDemand`.
+It receives a function that dismisses that particular reload notice. Call it
+when the local recovery controls appear, so the notice cannot cover them.
+For example, Chat keeps a failed message in the conversation with its own
+retry button.
 
 Keep content that the page renders on mount in static imports; a dynamic
 import there only delays it. Import types with `import type`; they never reach

@@ -7,6 +7,23 @@ import type {
 } from "@k2b/cloud/contracts";
 import type { ApprovalPage, PendingApproval } from "@k2b/cloud/contracts/approvals";
 
+/** Pins only `Date` in the page to `at`, flowing from there; timers and frames stay real. */
+export const pinPageClock = (at: number) => {
+  const RealDate = Date;
+  const offset = at - RealDate.now(); // real clock: the page's distance to the pinned instant
+  class PinnedDate extends RealDate {
+    constructor(...args: ConstructorParameters<DateConstructor> | []) {
+      if (args.length === 0)
+        super(RealDate.now() + offset); // real clock: flows from the pinned instant
+      else super(...(args as ConstructorParameters<DateConstructor>));
+    }
+    static override now() {
+      return RealDate.now() + offset; // real clock: flows from the pinned instant
+    }
+  }
+  globalThis.Date = PinnedDate as DateConstructor;
+};
+
 // Invented, dense sample data for the account pages as a person with a working account sees them: several apps that
 // notify, a few passkeys and keys (one about to expire), devices, groups and a month of account events. Nobody real;
 // dates sit around the tests' fixed `now` (30 September 2026, 10:00 UTC).

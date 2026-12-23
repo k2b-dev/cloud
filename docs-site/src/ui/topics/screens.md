@@ -1,6 +1,6 @@
-# Whole screens
+# All examples
 
-Complete screens with invented data. Each one is a recipe of the skill `k2b-ui`: open it, switch the width and the state, copy the code.
+Choose a screen to try its controls, switch between layouts and copy the SolidJS code. Each recipe uses sample data.
 
 ## The frame of an app
 
@@ -9,6 +9,14 @@ Complete screens with invented data. Each one is a recipe of the skill `k2b-ui`:
 ## List with detail
 
 <Example recipe="list-detail" height="560" default="Open" />
+
+## Touch selection and details
+
+<Example recipe="touch-list" height="640" default="Team" />
+
+## A receipt with a signature
+
+<Example recipe="touch-signature" height="680" />
 
 ## Details as a sheet on the phone
 
@@ -22,6 +30,10 @@ Complete screens with invented data. Each one is a recipe of the skill `k2b-ui`:
 
 <Example recipe="home" height="720" default="Busy" />
 
+## A month of appointments
+
+<Example recipe="calendar" height="840" />
+
 ## A folder of files
 
 <Example recipe="files" height="720" default="List" />
@@ -32,7 +44,7 @@ Complete screens with invented data. Each one is a recipe of the skill `k2b-ui`:
 
 ## A first start without data
 
-<Example recipe="start" height="560" default="Notizbücher" />
+<Example recipe="start" height="560" default="Notebooks" />
 
 ## Table with a status row
 
@@ -44,11 +56,27 @@ Complete screens with invented data. Each one is a recipe of the skill `k2b-ui`:
 
 ## Table without its head
 
-<Example recipe="table-without-head" height="440" default="Positions" />
+<Example recipe="table-without-head" height="440" default="Line items" />
 
 ## Table people filter
 
 <Example recipe="filtered-table" height="520" default="Filtered" />
+
+## Invoices in a period
+
+<Example recipe="period-picker" height="680" default="Invoices" />
+
+## Articles and returns in rows or tiles
+
+<Example recipe="article-table" height="680" default="Articles" />
+
+## Receipts grouped by due date
+
+<Example recipe="receipt-table" height="640" default="Due date" />
+
+## Edit one cell
+
+<Example recipe="editable-table" height="640" default="Orders" />
 
 ## Folders as a tree
 
@@ -92,7 +120,7 @@ Complete screens with invented data. Each one is a recipe of the skill `k2b-ui`:
 
 ## Rows of several fields
 
-<Example recipe="row-box" height="480" default="Positions" />
+<Example recipe="row-box" height="480" default="Line items" />
 
 ## A query to write
 
@@ -106,7 +134,11 @@ Complete screens with invented data. Each one is a recipe of the skill `k2b-ui`:
 
 <Example recipe="settings" height="760" />
 
-## Deeds and menus
+## Tile buttons
+
+<Example recipe="tile-buttons" height="542" />
+
+## Actions and menus
 
 <Example recipe="actions" height="560" default="List" />
 
@@ -139,11 +171,11 @@ on a wall screen. With `measure="page"` the page stands as one centred card of a
 most 1200 px on a large screen, and with `measure="task"` a page of one task,
 such as a feedback form, at most 560 px; on the phone it keeps the full width.
 Every page before or outside the Cloud (sign-in, consent, a share, a place's
-guest page) stands in the Empfang frame instead: `reception` puts the plate of
+guest page) stands in the Reception frame instead: `reception` puts the plate of
 who runs the door on top and one calm column of 360, 480, 640 or 960 px in the
 middle of the window, under a faint wash of the house colour.
 
-<Example recipe="public-page" height="720" default="Programm" />
+<Example recipe="public-page" height="720" default="Programme" />
 
 ## Mail
 

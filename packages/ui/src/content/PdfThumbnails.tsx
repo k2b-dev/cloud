@@ -16,7 +16,7 @@ export type PdfThumbnailsProps = {
   onToggle?: (index: number) => void;
   /** The document's page count, once it opened. */
   onPages?: (count: number) => void;
-  /** The document could not be opened; the tiles say so in place. */
+  /** The document could not be opened or drawn. The tiles say so in place. */
   onError?: (error: unknown) => void;
   class?: string;
 };
@@ -40,6 +40,11 @@ export function PdfThumbnails(props: PdfThumbnailsProps): JSX.Element {
   const [visible, setVisible] = createSignal<ReadonlySet<number>>(new Set());
   const [doc, setDoc] = createSignal<{ handle: PdfDocumentHandle; signal: AbortSignal; urls: string[] } | null>(null);
 
+  const release = (urls: string[]) => {
+    for (const url of urls.splice(0)) URL.revokeObjectURL(url);
+    setImages(new Map());
+  };
+
   createEffect(
     on(
       () => props.data,
@@ -54,8 +59,7 @@ export function PdfThumbnails(props: PdfThumbnailsProps): JSX.Element {
         onCleanup(() => {
           opening.abort();
           setDoc(null);
-          for (const url of urls) URL.revokeObjectURL(url);
-          setImages(new Map());
+          release(urls);
           void opened?.close();
         });
         // The loader comes with the first document, so a page without one carries no PDF code.
@@ -89,16 +93,23 @@ export function PdfThumbnails(props: PdfThumbnailsProps): JSX.Element {
     drawing = true;
     try {
       const image = await current.handle.draw(next, DRAW_WIDTH[size()], current.signal);
-      if (!image || current.signal.aborted) return;
+      if (!image) return;
+      if (current.signal.aborted) return URL.revokeObjectURL(image.url);
       current.urls.push(image.url);
       setImages((all) => new Map(all).set(next, image.url));
-    } catch {
-      // A page that cannot be drawn keeps its blank tile; the others still draw.
-      if (!current.signal.aborted) setImages((all) => new Map(all).set(next, ""));
+    } catch (error) {
+      if (current.signal.aborted) return;
+      setDoc(null);
+      setFailed(true);
+      setPages(null);
+      release(current.urls);
+      void current.handle.close();
+      props.onError?.(error);
     } finally {
       drawing = false;
+      // The next document may already be visible when the previous draw finishes or aborts.
+      void drawNext();
     }
-    void drawNext();
   };
   createEffect(on([visible, doc], () => void drawNext()));
 

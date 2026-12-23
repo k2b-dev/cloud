@@ -32,6 +32,7 @@ export const assistantConversationHref = (currentHref: string, conversationId: s
   url.searchParams.delete("q");
   if (previousConversationId !== conversationId) {
     url.searchParams.delete("artifact");
+    url.searchParams.delete("workspace");
     url.searchParams.delete("message");
     url.searchParams.delete("question");
   }

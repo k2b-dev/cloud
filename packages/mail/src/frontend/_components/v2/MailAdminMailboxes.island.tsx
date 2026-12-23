@@ -1,5 +1,6 @@
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
 import { swapPage } from "@k2b/ssr/nav";
+import type { DateContext } from "@k2b/stdlib";
 import { isComposingKey } from "@k2b/stdlib/browser";
 import { mutation } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
@@ -11,6 +12,7 @@ import {
   Chip,
   Facts,
   HeadSearch,
+  Illustration,
   Inline,
   Menu,
   type NavProps,
@@ -26,15 +28,17 @@ import { apiClient } from "../../../api/client";
 import { contactDirectoryMessages } from "../../../contact-directory-messages";
 import { usesContactDirectoryDefaults } from "../../../contact-directory-settings";
 import type { ContactDirectoryAdminView } from "../../../service/contact-directory";
+import { ADMIN_PAGE_SIZE, mailboxRows } from "../../admin-rows";
 import { mailPageMessages } from "../../pages-messages";
 import { readApiError } from "../api-response";
 import { openMailContactDirectoryDialog } from "../MailContactDirectoryDialog";
 import { mailSettingsMessages } from "../mail-settings-messages";
 import { repairMailboxAccess } from "../mailbox-access-repair";
+import { createAdminPages, MailAdminAccessLost } from "./mail-admin-pages";
 
 /** Mail's colour (its app accent), the colour of a mailbox wherever administration shows one. */
 
-/** One mailbox as the table shows it; the page words and formats it, so the first render matches the server. */
+/** One mailbox as the table shows it; initial and subsequent batches use the same presentation. */
 export type MailAdminMailboxRow = {
   id: string;
   name: string;
@@ -51,6 +55,8 @@ export type MailAdminMailboxRow = {
 
 export type MailAdminMailboxesProps = {
   nav: NavProps;
+  dateConfig: DateContext;
+  cursor: string | null;
   rows: MailAdminMailboxRow[];
   /** The key figures; `null` where their source could not be loaded. */
   figures: {
@@ -83,6 +89,22 @@ export default function MailAdminMailboxes(props: MailAdminMailboxesProps) {
   const t = createMemo(() => mailPageMessages.resolve([locale()]).t);
   const settings = createMemo(() => mailSettingsMessages.resolve([locale()]).t);
   const directoryText = createMemo(() => contactDirectoryMessages.resolve([locale()]).t);
+  const source = listHref({ q: props.query, cursor: props.cursor });
+  const { rows, paging, denied } = createAdminPages(
+    source,
+    props,
+    (row) => row.id,
+    async (cursor, signal) => {
+      const response = await apiClient.admin.operations.$get(
+        { query: { q: props.query || undefined, cursor: cursor ?? props.cursor ?? undefined, limit: String(ADMIN_PAGE_SIZE) } },
+        { init: { signal } },
+      );
+      if ([401, 403].includes(response.status)) return null;
+      if (!response.ok) throw new Error(t().partialAdminError);
+      const page = await response.json();
+      return { rows: mailboxRows(page.mailboxes, locale(), props.dateConfig), nextCursor: page.nextCursor };
+    },
+  );
   const toast = useToast();
   const number = (value: number) => new Intl.NumberFormat(locale()).format(value);
   const [directory, setDirectory] = createSignal(props.contactDirectory);
@@ -110,8 +132,8 @@ export default function MailAdminMailboxes(props: MailAdminMailboxesProps) {
   const directoryNeedsAttention = (view: ContactDirectoryAdminView) =>
     view.issues.length > 0 || Object.values(view.unreadable ?? {}).some(Boolean);
   // the exceptions of the shown rows, each said once: what needs doing, what does not sync cleanly
-  const attention = () => props.rows.filter((row) => row.attention > 0);
-  const trouble = () => props.rows.filter((row) => row.health.status !== undefined);
+  const attention = () => rows().filter((row) => row.attention > 0);
+  const trouble = () => rows().filter((row) => row.health.status !== undefined);
   /** The first three names, and how many more. */
   const names = (rows: readonly MailAdminMailboxRow[]) =>
     rows.length === 0
@@ -132,9 +154,9 @@ export default function MailAdminMailboxes(props: MailAdminMailboxesProps) {
       : props.figures.withoutAdministrator
         ? t().heroWithoutAdministrator({ count: props.figures.withoutAdministrator, shown: number(props.figures.withoutAdministrator) })
         : t().heroAllManaged({ count: props.figures.mailboxes ?? 0, shown: number(props.figures.mailboxes ?? 0) });
-  const search = (text: string) => void swapPage(listHref({ q: text.trim() }));
+  const search = (text: string) => void swapPage(listHref({ q: text.trim() }), { replace: true });
 
-  return (
+  const content = () => (
     <AdminWorkspace nav={props.nav}>
       {/* HEAD RULE: no head of the page; the list's head carries its statement, its name search (a symbol until used) and "…" */}
       <Pane
@@ -179,10 +201,10 @@ export default function MailAdminMailboxes(props: MailAdminMailboxesProps) {
         <Band label={t().overview}>
           <Text type="meta" muted>
             {[
-              names(props.rows.filter((row) => row.administrators === 0)),
+              names(rows().filter((row) => row.administrators === 0)),
               props.figures.mailboxes === null
                 ? undefined
-                : t().mailboxesMeta({ shown: number(props.rows.length), total: number(props.figures.mailboxes) }),
+                : t().mailboxesMeta({ shown: number(rows().length), total: number(props.figures.mailboxes) }),
               props.figures.storage ? `${props.figures.storage.value} · ${props.figures.storage.meta}` : undefined,
             ]
               .filter(Boolean)
@@ -206,9 +228,20 @@ export default function MailAdminMailboxes(props: MailAdminMailboxesProps) {
             </Text>
           </Show>
         </Band>
+        <Show when={props.cursor}>
+          <Bar
+            start={
+              <Button icon="arrow-up" href={listHref({ q: props.query })}>
+                {t().fromStart}
+              </Button>
+            }
+          />
+        </Show>
         <Table
+          virtual={{ restoreKey: source }}
+          paging={paging}
           label={t().activeMailboxes}
-          rows={props.rows}
+          rows={rows()}
           rowKey={(row) => row.id}
           // opening a mailbox opens its access, the one thing administration does with it (also on the phone, where
           // the row has no column of deeds)
@@ -216,11 +249,15 @@ export default function MailAdminMailboxes(props: MailAdminMailboxesProps) {
           empty={
             props.query
               ? {
-                  icon: "search-off",
+                  illustration: <Illustration name="search" />,
                   text: t().noMatchingMailboxes({ query: props.query }),
-                  action: { label: t().clearSearch, icon: "x", href: "/admin/mail" },
+                  inlineAction: {
+                    label: t().clearSearch,
+                    href: "/admin/mail",
+                    onNavigate: ({ href }) => swapPage(href, { replace: true }),
+                  },
                 }
-              : { icon: "inbox", text: t().noActiveMailboxes }
+              : { illustration: <Illustration name="inbox" />, text: t().noActiveMailboxes }
           }
           phone={(row) => ({
             // each mailbox its own face: its initials on the colour Cloud gives that name everywhere
@@ -308,17 +345,6 @@ export default function MailAdminMailboxes(props: MailAdminMailboxesProps) {
             },
           ]}
         />
-        <Show when={props.nextCursor}>
-          {(next) => (
-            <Bar
-              end={
-                <Button href={listHref({ q: props.query, cursor: next() })} forward>
-                  {t().nextPage}
-                </Button>
-              }
-            />
-          )}
-        </Show>
         <Show when={directory()}>
           {(view) => (
             // a setting of all of Mail: one quiet row at the end of the pane, its name on the left (label-left settings)
@@ -347,5 +373,10 @@ export default function MailAdminMailboxes(props: MailAdminMailboxesProps) {
         </Show>
       </Pane>
     </AdminWorkspace>
+  );
+  return (
+    <Show when={!denied()} fallback={<MailAdminAccessLost nav={props.nav} />}>
+      {content()}
+    </Show>
   );
 }

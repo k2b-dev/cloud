@@ -58,6 +58,8 @@
 
   --k2b-surface-canvas: var(--k2b-neutral-50);
   --k2b-surface: #ffffff;
+  --k2b-secondary: #f0f2f5;
+  --k2b-secondary-hover: #e6eaf0;
   --k2b-surface-muted: var(--k2b-neutral-100);
   --k2b-surface-elevated: #ffffff;
   --k2b-text: var(--k2b-neutral-950);
@@ -447,6 +449,8 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
      content, and floating UI into one black plane. */
   --k2b-surface-canvas: #090d12;
   --k2b-surface: #11151b;
+  --k2b-secondary: #30333a;
+  --k2b-secondary-hover: #3e424b;
   --k2b-surface-muted: #20242a;
   --k2b-surface-elevated: #181d24;
   --k2b-text: var(--k2b-neutral-50);
@@ -2290,22 +2294,31 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
   transition: none;
 }
 
-/* Secondary and subtle buttons are one look: white with the 1 px field edge.
-   Hover darkens the edge one step and the fill slightly, like a field; focus
-   is the shared ring with a gap. */
-.k2b-ui .k2b-button:is([data-variant="secondary"], [data-variant="subtle"]) {
+/* Secondary actions share the soft neutral fill of v2. Keep the 1px box for split buttons. */
+.k2b-ui .k2b-button[data-variant="secondary"] {
+  border-color: var(--k2b-secondary);
+  color: var(--k2b-text);
+  background: var(--k2b-secondary);
+}
+
+.k2b-ui .k2b-button[data-variant="secondary"]:not(:disabled, [aria-disabled="true"]):hover {
+  border-color: var(--k2b-secondary-hover);
+  background: var(--k2b-secondary-hover);
+}
+
+.k2b-ui .k2b-button[data-variant="subtle"] {
   border-color: var(--k2b-edge);
   color: var(--k2b-text);
   background: var(--k2b-surface);
 }
 
-.k2b-ui .k2b-button:is([data-variant="secondary"], [data-variant="subtle"]):not(:disabled, [aria-disabled="true"]):hover {
+.k2b-ui .k2b-button[data-variant="subtle"]:not(:disabled, [aria-disabled="true"]):hover {
   border-color: var(--k2b-edge-hover);
   color: var(--k2b-text);
   background: var(--k2b-edge-hover-bg);
 }
 
-.k2b-ui .k2b-button:is([data-variant="secondary"], [data-variant="subtle"]):is(:disabled, [aria-disabled="true"]) {
+.k2b-ui .k2b-button[data-variant="subtle"]:is(:disabled, [aria-disabled="true"]) {
   border-color: var(--k2b-border);
 }
 
@@ -2521,10 +2534,10 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
 /* Optical centring: a lone chevron in an icon button sits in the middle of its
    box, yet reads as off-centre toward its open side, most of all in a round
    button. It moves a sixteenth of its size toward its point. */
-.k2b-ui :is(.k2b-icon-button > .k2b-button__label, .k2b-lightbox__edge) > .ti-chevron-left:only-child {
+.k2b-ui .k2b-icon-button > .k2b-button__label > .ti-chevron-left:only-child {
   translate: -0.0625em 0;
 }
-.k2b-ui :is(.k2b-icon-button > .k2b-button__label, .k2b-lightbox__edge) > .ti-chevron-right:only-child {
+.k2b-ui .k2b-icon-button > .k2b-button__label > .ti-chevron-right:only-child {
   translate: 0.0625em 0;
 }
 
@@ -5602,16 +5615,21 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
   margin: 0;
 }
 
-/* One line with an ellipsis: a long name never wraps and moves the dialog's
-   content; the native hint shows the cut name. */
 .k2b-ui .k2b-panel-dialog__heading h2 {
   overflow: hidden;
   font-size: 1.25rem;
   font-weight: 600;
   line-height: 1.3;
   letter-spacing: -0.018em;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+}
+
+/* Leave room for the body even when the title is a long identifier. Media keeps its single floating line. */
+.k2b-ui .k2b-panel-dialog:not([data-media]) .k2b-panel-dialog__heading h2 {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow-wrap: anywhere;
 }
 
 .k2b-ui .k2b-panel-dialog__heading p {
@@ -9037,125 +9055,6 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
 @media (forced-colors: active) {
   .k2b-ui .k2b-choice-list[data-variant="list"] > .k2b-choice-list__option:focus-visible {
     outline-color: CanvasText;
-  }
-}
-
-/* ChoiceTiles: a preview over its label; choosing changes only paint, so no tile moves. */
-.k2b-ui .k2b-choice-tiles__group {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(4.75rem, 1fr));
-  gap: 0.5rem;
-}
-
-.k2b-ui .k2b-choice-tiles__tile {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  align-items: center;
-  gap: 0.375rem;
-  padding: 0.375rem 0.25rem 0.5rem;
-  border: 0;
-  border-radius: 0.875rem;
-  color: var(--k2b-text-secondary);
-  background: transparent;
-  font: inherit;
-  cursor: pointer;
-}
-
-/* Only real hover: a tap on a touch screen must not leave a tile looking chosen. */
-@media (hover: hover) {
-  .k2b-ui .k2b-choice-tiles__tile:hover:not(:disabled) {
-    background: var(--k2b-hover);
-  }
-}
-
-.k2b-ui .k2b-choice-tiles__tile[aria-checked="true"] {
-  color: var(--k2b-action);
-  background: var(--k2b-selected);
-}
-
-.k2b-ui .k2b-choice-tiles__tile:focus-visible {
-  outline: var(--k2b-focus-width) solid var(--k2b-focus-ring);
-  outline-offset: min(var(--k2b-focus-offset), 1px);
-}
-
-.k2b-ui .k2b-choice-tiles__tile:disabled {
-  cursor: default;
-  opacity: 0.55;
-}
-
-.k2b-ui .k2b-choice-tiles__visual {
-  display: inline-flex;
-  line-height: 0;
-}
-
-.k2b-ui .k2b-choice-tiles__group[data-dimmed="true"] .k2b-choice-tiles__visual {
-  opacity: 0.55;
-}
-
-.k2b-ui .k2b-choice-tiles__text {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-}
-
-.k2b-ui .k2b-choice-tiles__label {
-  font-size: 0.71875rem;
-  line-height: 1.2;
-  text-align: center;
-}
-
-/* Row: the preview beside its label, with a status line that always keeps its height. */
-.k2b-ui .k2b-choice-tiles__group[data-layout="row"] {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.375rem;
-}
-
-.k2b-ui .k2b-choice-tiles__group[data-layout="row"] .k2b-choice-tiles__tile {
-  flex-direction: row;
-  gap: 0.625rem;
-  padding: 0.375rem 0.875rem 0.375rem 0.375rem;
-  border-radius: 0.75rem;
-  text-align: start;
-}
-
-.k2b-ui .k2b-choice-tiles__group[data-layout="row"] .k2b-choice-tiles__label {
-  color: var(--k2b-text);
-  font-size: 0.8125rem;
-  font-weight: 600;
-  text-align: start;
-}
-
-.k2b-ui .k2b-choice-tiles__group[data-layout="row"] .k2b-choice-tiles__tile[aria-checked="true"] .k2b-choice-tiles__label {
-  color: var(--k2b-action);
-}
-
-.k2b-ui .k2b-choice-tiles__status {
-  min-height: 0.9375rem;
-  color: var(--k2b-success-text);
-  font-size: 0.71875rem;
-  font-weight: 550;
-  line-height: 1.3;
-}
-
-@media (max-width: 63.999rem) {
-  .k2b-ui .k2b-choice-tiles__group[data-layout="row"] {
-    display: grid;
-    grid-auto-columns: minmax(0, 1fr);
-    grid-auto-flow: column;
-    gap: 0.25rem;
-  }
-
-  .k2b-ui .k2b-choice-tiles__group[data-layout="row"] .k2b-choice-tiles__tile {
-    flex-direction: column;
-    gap: 0.25rem;
-    padding: 0.5rem 0.25rem;
-  }
-
-  .k2b-ui .k2b-choice-tiles__group[data-layout="row"] :is(.k2b-choice-tiles__label, .k2b-choice-tiles__text) {
-    align-items: center;
-    text-align: center;
   }
 }
 
@@ -12923,23 +12822,6 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
   gap: 0.75rem;
 }
 
-.k2b-ui .k2b-settings__tabs button[data-active="true"] {
-  color: var(--k2b-app-workspace-active);
-  background: var(--k2b-app-workspace-selected);
-}
-
-.k2b-ui .k2b-settings__tabs button[data-tone="danger"] {
-  color: var(--k2b-danger-text);
-}
-
-/* `.k2b-settings__tabs button > span`, the `strong`/`small` pair and the
-   `.k2b-settings__content` descendant rules used to live here. The first made
-   a single-line tab label a flex column, which defeats `text-overflow`; the
-   `strong`/`small` and `> header` rules matched markup `SettingsModal` never
-   renders; and the bare `h2`/`p` descendant rules restyled every heading and
-   paragraph a consumer put inside a tab panel, which Cloud does not do.
-   The surviving, correctly scoped versions live in styles/layout-parity.css. */
-
 /* Position and size come from the component's rect signal; the stylesheet
    only owns chrome, so no width/height constraint fights the inline style. */
 .k2b-ui .k2b-floating-window {
@@ -12964,7 +12846,7 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
 /* The title bar is the one tinted band of the window, as tall as the bar a minimized window becomes. */
 .k2b-ui .k2b-floating-window > header {
   display: flex;
-  height: 2.625rem;
+  height: 3.125rem;
   flex-shrink: 0;
   align-items: center;
   gap: 0.5rem;
@@ -13063,6 +12945,12 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
    `scrollbar-gutter`, or take it from an end inset they already have; see
    layout-parity.css.
    scripts/checks/scrollbars.ts keeps other stylesheets from setting their own. */
+/* The repaint signal belongs to the scrollport. Inheriting it would restyle the whole list on focus and hover. */
+@property --k2b-scrollbar-revealed {
+  syntax: "*";
+  inherits: false;
+}
+
 .k2b-ui {
   --k2b-scrollbar-thumb: color-mix(in srgb, var(--k2b-neutral-500, #71717a) 45%, transparent);
   --k2b-scrollbar-thumb-hover: color-mix(in srgb, var(--k2b-neutral-500, #71717a) 80%, transparent);
@@ -14177,7 +14065,8 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
 
 /* A quoted passage found in its message (VirtualFeed's highlightText): the found-text tint of search hits, and an
    underline in the action colour so it stands out on a grey bubble too. Neither changes the layout. */
-.k2b-ui ::highlight(k2b-virtual-feed-passage) {
+.k2b-ui .k2b-virtual-feed__item::highlight(k2b-virtual-feed-passage),
+.k2b-ui .k2b-virtual-feed__item ::highlight(k2b-virtual-feed-passage) {
   background-color: var(--k2b-selected);
   text-decoration: underline 2px var(--k2b-action);
   text-underline-offset: 3px;
@@ -20337,7 +20226,7 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
     color: var(--k2-bar-ink);
   }
   /* a 1 px line in the ink, as on v2's bars, in place of v1's wider mark */
-  :where(.k2b-ui) :scope :is(.k2b-toolbar__separator, .k2b-lightbox__separator) {
+  :where(.k2b-ui) :scope .k2b-toolbar__separator {
     width: 1px;
     min-width: 1px;
     height: 16px;
@@ -20932,10 +20821,7 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
 .k2b-ui .k2b-chart-explorer__chart { height: 100%; min-height: 0; }
 .k2b-ui .k2b-chart-explorer__viewport[data-legend] > .k2b-chart-explorer__chart { flex: 1 1 0; min-height: 60%; }
 .k2b-ui .k2b-chart-explorer__chart > .k2b-chart { height: 100%; }
-.k2b-ui .k2b-chart-explorer__state { display: flex; height: 100%; flex-direction: column; align-items: center; justify-content: center; gap: .625rem; padding: 0 1rem; text-align: center; }
-.k2b-ui .k2b-chart-explorer__state > p { max-width: 28rem; margin: 0; color: var(--k2b-text-secondary); font-size: .875rem; line-height: 1.25rem; text-wrap: balance; }
-.k2b-ui .k2b-chart-explorer__state-icon { display: inline-grid; place-items: center; width: 2.5rem; height: 2.5rem; border-radius: 999px; background: var(--k2b-surface-muted); color: var(--k2b-text-muted); font-size: 1.125rem; }
-.k2b-ui .k2b-chart-explorer__state[data-state="error"] .k2b-chart-explorer__state-icon { background: var(--k2b-danger-surface, color-mix(in srgb, var(--k2b-danger-500) 10%, transparent)); color: var(--k2b-danger-text); }
+.k2b-ui .k2b-chart-explorer__state { height: 100%; min-height: 0; overflow: auto; }
 .k2b-ui .k2b-chart-explorer__skeleton { display: flex; height: 100%; align-items: flex-end; gap: clamp(.25rem, 1.5%, 1rem); padding: .5rem 0 1.5rem 3rem; }
 .k2b-ui .k2b-chart-explorer__skeleton > span { flex: 1 1 0; min-width: 0; border-radius: 3px 3px 0 0; background: var(--k2b-surface-muted); animation: k2b-chart-explorer-pulse 1.6s ease-in-out infinite; }
 @keyframes k2b-chart-explorer-pulse { 50% { opacity: .55; } }
@@ -21347,6 +21233,16 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
 .dark .k2b-ui .k2b-app-workspace__sidebar-item[data-variant="card"]:not(.is-active):not(:hover) {
   background: var(--k2b-surface-elevated);
   border-color: var(--k2b-border);
+}
+/* Only the scrollport consumes the two edges. Keep the size configurable and leave unset edges
+   undefined so the editor's scroll-padding fallback still applies when there is no fade. */
+@property --scroll-fade-top {
+  syntax: "*";
+  inherits: false;
+}
+@property --scroll-fade-bottom {
+  syntax: "*";
+  inherits: false;
 }
 .k2b-ui [data-scroll-fade] {
   --scroll-fade-size: 1rem;
@@ -22325,8 +22221,7 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
 .k2b-ui .k2b-balance-flow__subtitle { min-height: 20px; font-size: 12px; line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--k2b-text-muted, #71717a); }
 .k2b-ui .k2b-balance-flow__views { display: flex; flex: none; gap: 3px; }
 .k2b-ui .k2b-balance-flow__views button,
-.k2b-ui .k2b-balance-flow__nav button,
-.k2b-ui .k2b-balance-flow__status button {
+.k2b-ui .k2b-balance-flow__nav button {
   font: inherit; font-size: 13px; line-height: 20px; min-height: 44px; color: inherit; background: transparent;
   border: var(--k2b-edge-width) solid transparent; border-radius: 7px; padding: calc(7px - var(--k2b-edge-width)) calc(11px - var(--k2b-edge-width)); cursor: pointer; box-shadow: none;
 }
@@ -22334,8 +22229,7 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
 .k2b-ui .k2b-balance-flow__views button:hover,
 .k2b-ui .k2b-balance-flow__nav button:not(:disabled):hover { background: var(--k2b-surface-muted, #f4f4f5); }
 .k2b-ui .k2b-balance-flow__views button:focus-visible,
-.k2b-ui .k2b-balance-flow__nav button:focus-visible,
-.k2b-ui .k2b-balance-flow__status button:focus-visible { outline: var(--k2b-focus-width) solid var(--k2b-focus-ring); outline-offset: var(--k2b-focus-offset); }
+.k2b-ui .k2b-balance-flow__nav button:focus-visible { outline: var(--k2b-focus-width) solid var(--k2b-focus-ring); outline-offset: var(--k2b-focus-offset); }
 .k2b-ui .k2b-balance-flow__nav { display: flex; justify-content: center; align-items: center; gap: 12px; height: 44px; }
 .k2b-ui .k2b-balance-flow__nav strong { font-size: 14px; font-weight: 600; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .k2b-ui .k2b-balance-flow__nav button { flex: none; min-width: 44px; min-height: 44px; font-size: 24px; }
@@ -22344,7 +22238,7 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
 .k2b-ui .k2b-balance-flow__content > * { margin: 0; }
 .k2b-ui .k2b-balance-flow__content-box { min-height: var(--k2b-balance-flow-height); position: relative; }
 .k2b-ui .k2b-balance-flow__status { position: absolute; inset: 0; display: grid; align-content: center; justify-items: center; padding: 16px; text-align: center; }
-.k2b-ui .k2b-balance-flow__status p { max-width: 48ch; }
+.k2b-ui .k2b-balance-flow__status:has(> .k2b-placeholder) { display: block; padding: 0; }
 /* Only the viewport is a query container; shrink-to-fit hosts keep their intrinsic width. */
 .k2b-ui .k2b-balance-flow__content { --k2b-balance-peek: 0px; --k2b-balance-period-size: min(var(--k2b-balance-period-width, 620px), 100cqw); }
 .k2b-ui .k2b-balance-flow__data > .k2b-chart { width: 100%; position: relative; }

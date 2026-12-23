@@ -1,8 +1,9 @@
 # Contributing to Cloud
 
 Thanks for helping. This page covers the mechanics; the design rules for
-applications live in the [`cloud-dev`](docs-site/agent-skills/cloud-dev/SKILL.md)
-skill and the maintainer rules in [`AGENTS.md`](AGENTS.md).
+applications live in the [`cloud-dev`](skills/cloud-dev/SKILL.md)
+and [`cloud-ui`](skills/cloud-ui/SKILL.md) skills and the
+maintainer rules in [`AGENTS.md`](AGENTS.md).
 
 ## Set up
 

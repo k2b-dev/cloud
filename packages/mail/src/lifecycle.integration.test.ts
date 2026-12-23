@@ -7,9 +7,7 @@ import { getProcessNats } from "../../../scripts/fixtures/platform";
 import { initializeTestPlatform, testFor, testSyncNamespace } from "../../../scripts/fixtures/test-infra";
 import { createMailLifecycle } from "./lifecycle";
 import { commandRuntime, mailRuntime } from "./service";
-import { applicationAiRuntime } from "./service/application-ai-runtime";
 import * as attachmentBackfill from "./service/attachment-file-index";
-import * as summaries from "./service/conversation-summary-jobs";
 import { draftDocumentSnapshots } from "./service/draft-document-snapshots";
 import * as retirement from "./service/draft-retirement";
 
@@ -48,8 +46,6 @@ if (process.env.MAIL_LOCK_STARTUP_CHILD !== "1") {
       spyOn(retirement, "finishReplyDraftRetirements").mockResolvedValue(),
       spyOn(mailRuntime, "start").mockResolvedValue(),
       spyOn(commandRuntime, "start").mockResolvedValue(),
-      spyOn(applicationAiRuntime, "start").mockResolvedValue(),
-      spyOn(summaries, "startConversationSummaryRuntime").mockResolvedValue(),
       spyOn(attachmentBackfill, "startAttachmentFileBackfill").mockImplementation(() => {}),
     ];
     const context: CloudLifecycleContext = {

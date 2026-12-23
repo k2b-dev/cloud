@@ -47,9 +47,10 @@ beforeAll(async () => {
   const page = join(root, "Page.island.tsx");
   writeFileSync(
     rail,
-    `import { onMount, onCleanup } from "solid-js";
+    `import { createSignal, onMount, onCleanup } from "solid-js";
     import { installPageSwap, Link } from ${JSON.stringify(resolve(import.meta.dir, "../../src/nav.ts"))};
     export default function Rail() {
+      const [local, setLocal] = createSignal(false);
       onMount(() => { onCleanup(installPageSwap({ generationCookie: "sg", prefetch: true })); document.documentElement.dataset.ready = "yes"; });
       return <nav>
         <a id="b" href="/app/b">b</a><a id="c" href="/app/c">c</a>
@@ -62,6 +63,8 @@ beforeAll(async () => {
         <a id="outside" href="/outside">outside</a>
         <a id="self" href="/app/a">self</a>
         <Link id="owned" href="/app/owned" onNavigate={(nav) => nav.push()}>owned</Link>
+        <button id="mode" onClick={() => setLocal(value => !value)}>Mode</button>
+        <Link id="dynamic" href="/app/dynamic" onNavigate={local() ? () => setLocal(false) : undefined}>dynamic</Link>
       </nav>;
     }`,
   );
@@ -150,6 +153,27 @@ const early = (page: Page, path: string) =>
 /** The server answered the early request of `path`, so it also recorded it. */
 const answered = (page: Page, path: string) =>
   page.waitForResponse((response) => new URL(response.url()).pathname === path && response.request().headers().purpose === "prefetch");
+
+test(`${browserName}: a Link inherits the page's new window and can opt back into local navigation`, async () => {
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    await open(page);
+    await page.evaluate(() => document.head.insertAdjacentHTML("beforeend", '<base target="_blank">'));
+    const owned = page.locator("#owned");
+    const [popup] = await Promise.all([page.waitForEvent("popup"), owned.click()]);
+    await popup.waitForURL(`${origin}/app/owned`);
+    expect(page.url()).toBe(`${origin}/app/a`);
+    await popup.close();
+    await owned.evaluate((anchor) => anchor.setAttribute("target", "_SELF"));
+    await owned.click();
+    await page.waitForURL(`${origin}/app/owned`);
+    expect(await page.locator("main h1").textContent()).toBe("a");
+    expect(seen).toEqual([{ path: "/app/owned", prefetch: false }]);
+  } finally {
+    await context.close();
+  }
+});
 
 test(`${browserName}: resting on a link fetches nothing; its press starts the click's request, and the click uses it`, async () => {
   const context = await browser.newContext();
@@ -285,6 +309,28 @@ test(`${browserName}: without a session generation cookie an early answer is nev
     await page.mouse.up();
     await shows(page, "b r0");
     expect(seen.map((request) => request.prefetch)).toEqual([true, false]);
+  } finally {
+    await context.close();
+  }
+});
+
+test(`${browserName}: a persistent link fetches on press only while it opens a page`, async () => {
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    await open(page);
+    const loads = documents(page);
+    await page.click("#mode");
+    await page.click("#dynamic");
+    expect(new URL(page.url()).pathname).toBe("/app/a");
+    const response = answered(page, "/app/dynamic");
+    await page.hover("#dynamic");
+    await page.mouse.down();
+    await response;
+    await page.mouse.up();
+    await shows(page, "dynamic r0");
+    expect(seen).toEqual([{ path: "/app/dynamic", prefetch: true }]);
+    expect(loads).toEqual([]);
   } finally {
     await context.close();
   }

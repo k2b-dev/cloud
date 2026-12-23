@@ -1,3 +1,4 @@
+import { swapPage } from "@k2b/ssr/nav";
 import type { DateContext } from "@k2b/stdlib";
 import { useLocale } from "@k2b/ui";
 import { useToast } from "@k2b/ui/v2";
@@ -78,7 +79,7 @@ export function createItemController(props: CreateItemProps) {
         toast(item.startsAt && item.endsAt ? t.eventCreated : t.taskCreated, { status: "ok" });
         refreshWorkspace();
       }
-      if (options.returnTo) window.location.assign(options.returnTo);
+      if (options.returnTo) void swapPage(options.returnTo);
     } finally {
       setPending(false);
     }

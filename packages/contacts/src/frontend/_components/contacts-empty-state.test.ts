@@ -21,6 +21,7 @@ for (const locale of ["en", "de"]) {
       for (const canWrite of [true, false]) {
         expect(choose({ scope: "noBooks", canWrite, search: "Ada", tagId: "vip", email: "yes", phone: "no", favorites: true })).toEqual({
           title: t.emptyNoBooksTitle,
+          illustration: "welcome",
           description: t.emptyNoBooksHint,
           action: "createBook",
         });
@@ -31,6 +32,7 @@ for (const locale of ["en", "de"]) {
       for (const scope of ["all", "book", "favorites"] satisfies ContactsScope[]) {
         expect(choose({ scope, search: " Ada ", tagId: "vip" })).toEqual({
           title: t.noMatchingContacts,
+          illustration: "search",
           description: t.noMatchingContactsHint,
           action: null,
         });
@@ -43,13 +45,19 @@ for (const locale of ["en", "de"]) {
           Parameters<typeof contactsEmptyState>[0]
         >[]) {
           const state = choose({ scope, ...filter });
-          expect(state).toEqual({ title: t.noMatchingContacts, description: t.noMatchingFiltersHint, action: null });
+          expect(state).toEqual({
+            title: t.noMatchingContacts,
+            illustration: "filter",
+            description: t.noMatchingFiltersHint,
+            action: null,
+          });
           expect(state.title).not.toBe(t.emptyAllTitle);
         }
       }
       for (const scope of ["all", "book"] satisfies ContactsScope[]) {
         expect(choose({ scope, favorites: true })).toEqual({
           title: t.noMatchingContacts,
+          illustration: "filter",
           description: t.noMatchingFiltersHint,
           action: null,
         });
@@ -60,6 +68,7 @@ for (const locale of ["en", "de"]) {
       for (const favorites of [true, false]) {
         expect(choose({ scope: "favorites", favorites })).toEqual({
           title: t.emptyFavoritesTitle,
+          illustration: "welcome",
           description: t.emptyFavoritesHint,
           action: null,
         });
@@ -71,6 +80,7 @@ for (const locale of ["en", "de"]) {
         for (const canWrite of [true, false]) {
           expect(choose({ scope, canWrite, search: "  " })).toEqual({
             title: scope === "book" ? t.emptyBookTitle : t.emptyAllTitle,
+            illustration: "welcome",
             description: canWrite ? (scope === "book" ? t.emptyBookHint : t.emptyAllHint) : t.emptyReadOnlyHint,
             action: null,
           });

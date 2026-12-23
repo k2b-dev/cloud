@@ -11,12 +11,7 @@ export const usePageSwap = () => {
     disposed = true;
   });
   return {
-    /** Shows this page again for the address the filter bar wrote: the content column swaps, the document stays. */
-    showChanges: (): Promise<void> =>
-      disposed
-        ? Promise.resolve()
-        : swapPage(`${window.location.pathname}${window.location.search}`, { replace: true, scroll: "preserve" }),
-    /** Opens another page of the list (a search, the next page) in the content column. */
-    openPage: (href: string): Promise<void> => (disposed ? Promise.resolve() : swapPage(href)),
+    /** A search or filter replaces this entry only when its rows arrive. */
+    showChanges: (href: string): Promise<void> => (disposed ? Promise.resolve() : swapPage(href, { replace: true, scroll: "preserve" })),
   };
 };

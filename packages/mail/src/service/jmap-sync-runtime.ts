@@ -31,6 +31,7 @@ import { requestMailboxHydration } from "./hydration-work";
 import { classifyJmapFailure } from "./jmap-failure";
 import { enqueueMailInvalidation, mailLive } from "./live";
 import { type JmapScopeEvidence, jmapScopeFingerprint } from "./provider-identity";
+import { closeSyncClaim, recordSyncSuccess } from "./sync-history";
 import { claimFence, ingestEnvelope, SYNC_FOLDER_DATA_ERROR_RECHECK_MS, SYNC_FOLDER_MAX_ATTEMPTS } from "./sync-runtime";
 
 type Account = {
@@ -304,20 +305,19 @@ export async function commitJmapAccountBatch(
       const [resource] = await tx<{ mailbox_id: string; discovery_generation: string | number; recovering: boolean; now: Date }[]>`
         SELECT resource.mailbox_id, resource.discovery_generation, now() AS now,
           (resource.status = 'degraded' OR resource.last_error_code IS NOT NULL OR resource.last_error_message IS NOT NULL
-            OR mailbox.health <> 'active' OR mailbox.health_reason IS NOT NULL OR COALESCE((
+            OR mailbox.health <> 'active' OR mailbox.health_reason IS NOT NULL OR COALESCE(resource.sync_recovery_pending, (
               SELECT terminal.state = 'failed' FROM mail.sync_runs terminal
               WHERE terminal.remote_resource_id = resource.id AND terminal.state <> 'running'
                 AND NOT (terminal.stats ? 'folderId')
               ORDER BY terminal.started_at DESC, terminal.id DESC LIMIT 1
             ), false)) AS recovering
         FROM mail.remote_resources resource JOIN mail.mailboxes mailbox ON mailbox.id = resource.mailbox_id
-        JOIN mail.sync_runs run ON run.remote_resource_id = resource.id AND run.id = ${fence.runId}::uuid
         WHERE resource.id = ${params.remoteResourceId}::uuid AND resource.connector_kind = 'jmap'
           AND resource.current_fence_token = ${fence.token} AND resource.sync_generation = ${fence.generation}
           AND resource.status IN ('active', 'degraded') AND resource.scope_fingerprint = ${fingerprint}
           AND resource.sync_state IS NOT DISTINCT FROM ${beforeState}::jsonb AND mailbox.sync_enabled AND mailbox.deleted_at IS NULL
-          AND run.state = 'running' AND run.binding_id = ${params.bindingId}::uuid
-          AND run.fence_token = ${fence.token} AND run.generation = ${fence.generation}
+          AND resource.sync_run_id = ${fence.runId}::uuid AND resource.sync_run_binding_id = ${params.bindingId}::uuid
+          AND resource.sync_run_folder_id IS NULL
         FOR UPDATE OF resource
       `;
       if (!resource) throw new Superseded("account_changed");
@@ -543,11 +543,14 @@ export async function commitJmapAccountBatch(
       if (connection.recovering)
         await tx`UPDATE mail.provider_connections SET last_error_code = NULL, last_error_message = NULL
           WHERE id = ${binding.connection_id}::uuid`;
+      // A scan start, a visible change or a recovery each has one terminal entry.
+      if (changed || recovering || batch.kind === "start") await recordSyncSuccess(tx, params.remoteResourceId, fence.runId, stats);
       await tx`UPDATE mail.remote_resources SET sync_state = ${nextState}::jsonb,
+        sync_recovery_pending = false, sync_run_id = NULL, sync_run_binding_id = NULL, sync_run_kind = NULL,
+        sync_run_folder_id = NULL, sync_run_started_at = NULL,
         last_sync_at = CASE WHEN ${changed || recovering} OR last_sync_at IS NULL OR last_sync_at < now() - interval '1 minute'
           THEN now() ELSE last_sync_at END, status = 'active', last_error_code = NULL, last_error_message = NULL
-        WHERE id = ${params.remoteResourceId}::uuid AND (${changed || recovering} OR sync_state IS DISTINCT FROM ${nextState}::jsonb
-          OR last_sync_at IS NULL OR last_sync_at < now() - interval '1 minute')`;
+        WHERE id = ${params.remoteResourceId}::uuid`;
       // Same late NO KEY UPDATE mailbox lock as commitSyncBatch; recheck pause/delete after acquiring it.
       const [mailbox] = await tx<{ id: string }[]>`
         WITH eligible AS MATERIALIZED (
@@ -559,17 +562,6 @@ export async function commitJmapAccountBatch(
         ) SELECT id FROM eligible
       `;
       if (!mailbox) throw new Superseded("account_changed");
-      // The resource lock serializes replay checks; the run needs only its final UPDATE/DELETE lock.
-      // A start is kept in the run history even when no folder changed: it begins a scan. Its
-      // uninitialized predecessor is the run's empty cursor.
-      const [finished] =
-        !changed && !recovering && batch.kind !== "start"
-          ? await tx<{ id: string }[]>`DELETE FROM mail.sync_runs WHERE id = ${fence.runId}::uuid AND state = 'running' RETURNING id`
-          : await tx<{ id: string }[]>`UPDATE mail.sync_runs SET state = 'completed',
-        cursor_before = COALESCE(${beforeState}::jsonb, '{}'::jsonb),
-        cursor_after = ${nextState}::jsonb, stats = ${stats}::jsonb, finished_at = now()
-        WHERE id = ${fence.runId}::uuid AND state = 'running' RETURNING id`;
-      if (!finished) throw new Superseded("account_changed");
       // The request commits with the memberships, so a lost wake only waits for the publisher. A
       // complete delta ranks its bodies with arrivals, like a finished IMAP increment; scan pages
       // and a delta with more changes to read stay in the background.
@@ -637,18 +629,9 @@ async function claimAccountFence(params: Account, kind: "incremental" | "reconci
     if (error instanceof Error && "code" in error && error.code === "MAILBOX_TRANSPORT_CHANGED") return null;
     throw error;
   }
-  const finish = async (code: string, state: "failed" | "stale_fence") => {
-    await db`UPDATE mail.sync_runs run SET state = ${state}, error_code = ${code},
-      error_message = 'JMAP synchronization did not commit', finished_at = now()
-      FROM mail.remote_resources resource WHERE run.id = ${fence.runId}::uuid AND run.state = 'running'
-        AND resource.id = run.remote_resource_id AND resource.current_fence_token = ${fence.token}`;
-  };
-  /** Removes the own run without a trace, as a quiet commit does. */
-  const discard = async () => {
-    await db`DELETE FROM mail.sync_runs run USING mail.remote_resources resource
-      WHERE run.id = ${fence.runId}::uuid AND run.state = 'running'
-        AND resource.id = run.remote_resource_id AND resource.current_fence_token = ${fence.token}`;
-  };
+  const finish = (code: string, state: "failed" | "stale_fence") =>
+    closeSyncClaim(db, params.remoteResourceId, fence, { state, code, message: "JMAP synchronization did not commit" });
+  const discard = () => closeSyncClaim(db, params.remoteResourceId, fence);
   return { fence, finish, discard };
 }
 
@@ -691,13 +674,7 @@ async function confirmQuietJmapAccount(params: Account, beforeState: JmapSyncSta
         AND mailbox.deleted_at IS NULL
         AND mailbox.health = 'active'
         AND mailbox.health_reason IS NULL
-        -- The account commit's recovery condition: its last finished run failed.
-        AND NOT COALESCE((
-          SELECT terminal.state = 'failed' FROM mail.sync_runs terminal
-          WHERE terminal.remote_resource_id = resource.id AND terminal.state <> 'running'
-            AND NOT (terminal.stats ? 'folderId')
-          ORDER BY terminal.started_at DESC, terminal.id DESC LIMIT 1
-        ), false)
+        AND resource.sync_recovery_pending IS FALSE
     ), refreshed AS (
       UPDATE mail.remote_resources resource
       SET last_sync_at = now()

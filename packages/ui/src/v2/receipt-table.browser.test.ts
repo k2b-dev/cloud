@@ -1,0 +1,406 @@
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { Browser, Page } from "playwright";
+import type { states } from "../../skills/k2b-ui/recipes/receipt-table";
+import { launchBrowser, launchHookMs, pageErrors, settled, storedCookie } from "../../test/browser";
+import { bundleV2Entry } from "../../test/v2-bundle";
+import { describeV2Page, measureV2Layout } from "./testing";
+
+const css = await Bun.file(join(import.meta.dir, "v2.css")).text();
+const root = mkdtempSync(join(tmpdir(), "receipt-table-"));
+let browser: Browser;
+let client: string;
+let render: typeof import("../../test/v2-receipt-table.server").render;
+
+beforeAll(async () => {
+  const file = join(root, "render.mjs");
+  const [server, bundle] = await Promise.all([
+    bundleV2Entry("v2-receipt-table.server.tsx", "ssr"),
+    bundleV2Entry("v2-receipt-table.client.tsx", "dom"),
+  ]);
+  await Bun.write(file, server);
+  ({ render } = await import(file));
+  client = bundle;
+  browser = await launchBrowser();
+}, launchHookMs);
+
+afterAll(async () => {
+  await browser?.close();
+  rmSync(root, { recursive: true, force: true });
+});
+
+const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
+const receipt = (page: Page, id: string) => page.locator(`a[href="#/receipts/${id}"]:visible`);
+const links = (page: Page) => page.locator('a[href^="#/receipts/"]:visible');
+const count = (page: Page, text: string) =>
+  page.getByRole("group", { name: "Filters" }).getByText(text, { exact: true }).locator("visible=true");
+const group = (page: Page, name: string) => page.locator("[data-group][data-virtual-index]:visible").filter({ has: button(page, name) });
+const headers = (page: Page) => page.getByRole("columnheader").allTextContents();
+const retry = (page: Page) => button(page, "Retry");
+const viewport = (page: Page, width: number) => page.locator(width < 660 ? ".k2-pane > .k2-scroll" : ".k2-table-scroll");
+
+async function checkGroup(page: Page, name: string, total: string, gross: string) {
+  const heading = group(page, name);
+  await heading.waitFor();
+  expect(await heading.count()).toBe(1);
+  expect(await heading.getByText(total, { exact: true }).count()).toBe(1);
+  expect(await heading.getByText(gross, { exact: true }).count()).toBe(1);
+}
+
+async function hydrate(page: Page) {
+  await page.addScriptTag({ content: client });
+  await page.locator("#root[data-hydrated]").waitFor();
+  await settled(page);
+}
+
+async function example(scene: keyof typeof states | "", width: number, exercise: (page: Page) => Promise<void>) {
+  const phone = width < 660;
+  const page = await browser.newPage({ viewport: { width, height: 720 }, hasTouch: width < 1024, reducedMotion: "reduce" });
+  page.setDefaultTimeout(4000);
+  const errors = pageErrors(page);
+  try {
+    const server = render(scene);
+    await page.route("https://example.test/**", (route) =>
+      route.fulfill({
+        contentType: "text/html",
+        body: `<!doctype html><html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${server.script}<style>${css}
+        html, body { margin: 0; height: 100%; } #root { position: fixed; inset: 0; display: flex; }
+        .ti { display: inline-block; width: 1em; height: 1em; }
+        </style></head><body class="k2-ui" data-theme="${phone ? "dark" : "light"}"><div id="root" data-scene="${scene}">${server.html}</div></body></html>`,
+      }),
+    );
+    await page.goto(`https://example.test/recipe?state=${scene}`);
+    // Both server forms contain just the first page. Its last group continues on the next page.
+    expect(await links(page).count()).toBe(18);
+    expect(await headers(page)).toEqual(phone ? [] : ["Receipt", "Counterparty", "Due", "Status", "Gross"]);
+    expect(await count(page, "112 receipts").count()).toBe(1);
+    await checkGroup(page, "Next 7 days", "15", "€10,399.65");
+    await hydrate(page);
+    expect(await describeV2Page(page, "#root")).not.toContain("Problems");
+    expect((await measureV2Layout(page, { root: "[data-k2-workspace]" })).problems).toEqual([]);
+    await exercise(page);
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}
+
+for (const width of [1440, 390]) {
+  test(
+    `receipts at ${width} px keep the search, result count and group totals without tabs`,
+    () =>
+      example("", width, async (page) => {
+        expect(await page.locator('[data-k2-part="Tabs"]').count()).toBe(0);
+        await count(page, "112 receipts").waitFor({ state: "visible" });
+        await checkGroup(page, "Overdue", "4", "€1,886.40");
+        await checkGroup(page, "Today", "3", "€5,112.50");
+        const total = group(page, "Overdue").getByText("€1,886.40", { exact: true });
+        const end = await total.evaluate((el) => {
+          const row = el.closest("[data-group]")!;
+          return row.getBoundingClientRect().right - el.getBoundingClientRect().right;
+        });
+        expect(end).toBeGreaterThanOrEqual(8);
+        expect(end).toBeLessThanOrEqual(24);
+        const first = receipt(page, "IN-2026-1840");
+        const entry = width === 390 ? page.getByRole("listitem") : page.getByRole("row");
+        const row = entry.filter({ has: first });
+        expect(await row.textContent()).toContain("Falk & Sons");
+        expect(await row.textContent()).toContain("€1,240");
+        expect(await row.textContent()).toContain(width === 390 ? "Open · 12 Dec" : "12 Dec 2026");
+        const search = page.getByRole("searchbox");
+        await search.fill("Falk");
+        await count(page, "10 of 112").waitFor();
+        await checkGroup(page, "Later", "8", "€10,228");
+        await search.fill("CN-2026-1729");
+        await receipt(page, "CN-2026-1729").waitFor();
+        await checkGroup(page, "Later", "1", "€247.90");
+        await search.fill("Nothing found");
+        await count(page, "0 of 112").waitFor();
+        await page.setViewportSize({ width: width === 390 ? 1440 : 390, height: 720 });
+        await settled(page);
+        expect(await count(page, "0 of 112").count()).toBe(1);
+        await button(page, "reset search and filters").click();
+        await first.waitFor();
+        expect(await search.evaluate((node) => node === document.activeElement)).toBe(true);
+      }),
+    15000,
+  );
+
+  test(
+    `sticky receipt groups at ${width} px hand over under the headings and return from details`,
+    () =>
+      example("sticky", width, async (page) => {
+        const desktop = width === 1440;
+        const view = viewport(page, width);
+        const top = async () => {
+          if (!desktop) return (await view.boundingBox())!.y;
+          const head = (await view.locator("thead").boundingBox())!;
+          return head.y + head.height;
+        };
+        const groupBox = async (label: string) => {
+          const header = group(page, label);
+          return (await (desktop ? header.locator("td") : header).boundingBox())!;
+        };
+        expect(await view.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+        const box = await groupBox("Overdue");
+        expect(box.y).toBeCloseTo(await top());
+        const third = page.getByRole(desktop ? "row" : "listitem").filter({ has: receipt(page, "IN-2026-1838") });
+        expect((await third.boundingBox())!.y).toBeCloseTo(box.y + box.height);
+        await view.evaluate((element) => {
+          element.scrollTop = 350;
+        });
+        await settled(page);
+        expect((await groupBox("Today")).y).toBeCloseTo(await top());
+        await button(page, "Today").press("Space");
+        expect(await receipt(page, "IN-2026-1835").count()).toBe(0);
+        const link = receipt(page, "IN-2026-1832");
+        await link.focus();
+        const before = await view.evaluate((element) => element.scrollTop);
+        await link.press("Enter");
+        const detail = page.getByRole("dialog");
+        await detail.getByText("West Furniture").waitFor();
+        expect(new URL(page.url()).hash).toBe("#/receipts/IN-2026-1832");
+        await page.goBack();
+        await detail.waitFor({ state: "hidden" });
+        await settled(page);
+        expect(await button(page, "Today").getAttribute("aria-expanded")).toBe("false");
+        expect(await view.evaluate((element) => element.scrollTop)).toBe(before);
+        expect(await link.evaluate((node) => node === document.activeElement)).toBe(true);
+      }),
+    15000,
+  );
+
+  test(
+    `receipt paging at ${width} px retains rows and retries the failed cursor once`,
+    () =>
+      example("pageError", width, async (page) => {
+        await retry(page).waitFor();
+        await checkGroup(page, "Next 7 days", "15", "€10,399.65");
+        expect(await receipt(page, "IN-2026-1823").count()).toBe(1);
+        expect(await receipt(page, "IN-2026-1824").count()).toBe(0);
+        await count(page, "112 receipts").waitFor({ state: "visible" });
+        if (width === 390) await retry(page).tap();
+        else await retry(page).press("Enter");
+        await receipt(page, "IN-2026-1824").waitFor();
+        await checkGroup(page, "Next 7 days", "15", "€10,399.65");
+        await checkGroup(page, "Later", "90", "€76,068.70");
+        expect(await receipt(page, "IN-2026-1823").count()).toBe(1);
+        expect(await retry(page).count()).toBe(0);
+      }),
+    15000,
+  );
+}
+
+test(
+  "the status and amount filters recalculate complete group totals and survive reload",
+  () =>
+    example("sticky", 1440, async (page) => {
+      await button(page, "Filter").click();
+      await page.getByRole("menuitem", { name: "Status" }).click();
+      await page.getByRole("option", { name: "Open" }).click();
+      await page.keyboard.press("Escape");
+      await count(page, "68 of 112").waitFor();
+      await checkGroup(page, "Overdue", "3", "€1,496.90");
+      await button(page, "Filter").click();
+      await page.getByRole("menuitem", { name: "Amount" }).click();
+      const lower = page.getByLabel(/^From/);
+      await lower.fill("500");
+      await lower.press("Enter");
+      await page.keyboard.press("Escape");
+      await count(page, "22 of 112").waitFor();
+      await checkGroup(page, "Later", "17", "€36,002");
+      await page.waitForURL((url) => url.searchParams.get("amount") === "500..");
+      expect(new URL(page.url()).searchParams.get("state")).toBe("sticky");
+      await page.reload();
+      await hydrate(page);
+      await count(page, "22 of 112").waitFor();
+      await checkGroup(page, "Next 7 days", "3", "€6,545.50");
+      await button(page, "Remove filter Amount").click();
+      await count(page, "68 of 112").waitFor();
+      await button(page, "Reset").click();
+      await count(page, "112 receipts").waitFor();
+    }),
+  15000,
+);
+
+test("a slow receipt sort retains the group, rows and focus through failure and retries the requested order", () =>
+  example("sortError", 1440, async (page) => {
+    const table = page.getByRole("table", { name: "All receipts" });
+    const sort = table.getByRole("button", { name: "Gross", exact: true });
+    const before = await links(page).first().getAttribute("href");
+    const url = page.url();
+    await page.clock.install({ time: new Date("2026-03-02T09:00:00Z") });
+    await page.clock.pauseAt(new Date("2026-03-02T09:01:00Z"));
+    await sort.press("Enter");
+    await page.clock.runFor(250);
+    expect(await sort.getAttribute("data-sorting")).toBe("");
+    expect(await table.locator("th[aria-sort]").textContent()).toBe("Due");
+    expect(await table.locator("tr[data-loading]").count()).toBe(0);
+    expect(await links(page).first().getAttribute("href")).toBe(before);
+    await checkGroup(page, "Next 7 days", "15", "€10,399.65");
+    await page.clock.runFor(350);
+    await page.clock.resume();
+    await retry(page).waitFor();
+    expect(await links(page).first().getAttribute("href")).toBe(before);
+    expect(await sort.getAttribute("aria-busy")).toBeNull();
+    expect(await sort.evaluate((node) => node === document.activeElement)).toBe(true);
+    expect(page.url()).toBe(url);
+    await retry(page).press("Enter");
+    await page.waitForURL((url) => url.searchParams.get("sort") === "amount.desc");
+    expect(await table.locator('th[aria-sort="descending"]').textContent()).toBe("Gross");
+    expect(await retry(page).count()).toBe(0);
+    await checkGroup(page, "Next 7 days", "15", "€10,399.65");
+  }));
+
+test(
+  "group by kind or person, then sort the ungrouped ledger and reveal its hidden sort column",
+  () =>
+    example("", 1440, async (page) => {
+      await button(page, "Group: Due date").click();
+      await page.getByRole("menuitemradio", { name: "Receipt type" }).click();
+      await checkGroup(page, "Credit note", "13", "€8,148.10");
+      await checkGroup(page, "Invoice", "99", "€85,319.15");
+      await button(page, "Group: Receipt type").click();
+      await page.getByRole("menuitemradio", { name: "Counterparty" }).click();
+      await checkGroup(page, "Cherry family", "9", "€4,437");
+      await checkGroup(page, "Clara Brandt", "9", "€17,208");
+      await button(page, "Group: Counterparty").click();
+      await page.getByRole("menuitemradio", { name: "No groups" }).click();
+      await page.getByRole("columnheader", { name: /Gross/ }).getByRole("button").click();
+      await receipt(page, "IN-2026-1739").waitFor();
+      expect(await links(page).first().getAttribute("href")).toBe("#/receipts/IN-2026-1739");
+      expect(await page.locator("[data-group][data-virtual-index]:visible").count()).toBe(0);
+      await button(page, "Columns").click();
+      await page.getByRole("checkbox", { name: "Gross" }).uncheck();
+      await button(page, "Done").click();
+      expect(await headers(page)).not.toContain("Gross");
+      await button(page, "Show sorted column Gross").click();
+      expect(await page.locator('th[aria-sort="descending"]').textContent()).toBe("Gross");
+      expect(await storedCookie(page, "k2_table_layouts")).toBeUndefined();
+    }),
+  15000,
+);
+
+for (const width of [320, 390, 700]) {
+  test(
+    `one tap opens grouping beside search and the result count at ${width} px`,
+    () =>
+      example("", width, async (page) => {
+        const filter = button(page, "Filter");
+        const total = count(page, "112 receipts");
+        const grouping = button(page, "Group: Due date");
+        await grouping.waitFor();
+        const [input, funnel, number, choice] = await Promise.all(
+          [page.getByRole("searchbox"), filter, total, grouping].map((target) => target.boundingBox()),
+        );
+        if (!input || !funnel || !number || !choice) throw new Error("Missing receipt list control");
+        expect(input.width).toBeGreaterThan(50);
+        expect(input.x + input.width).toBeLessThanOrEqual(funnel.x);
+        expect(funnel.x + funnel.width).toBeLessThanOrEqual(number.x);
+        expect(number.x + number.width).toBeLessThanOrEqual(choice.x);
+        expect(choice.x + choice.width).toBeLessThanOrEqual(width);
+        expect(Math.abs(input.y + input.height / 2 - choice.y - choice.height / 2)).toBeLessThan(2);
+        for (const control of [filter, grouping]) {
+          expect(
+            await control.evaluate((target) => {
+              const rect = target.getBoundingClientRect();
+              const x = rect.x + rect.width / 2;
+              const y = rect.y + rect.height / 2;
+              return [-21, 21].every(
+                (d) => target.contains(document.elementFromPoint(x + d, y)) && target.contains(document.elementFromPoint(x, y + d)),
+              );
+            }),
+          ).toBe(true);
+        }
+        await grouping.tap();
+        await page.getByRole("menuitemradio", { name: "No groups" }).tap();
+        await button(page, "Group by").waitFor();
+        expect(new URL(page.url()).searchParams.get("group")).toBe("none");
+        await page.getByRole("searchbox").fill("Falk");
+        await count(page, "10 of 112").waitFor();
+        await settled(page);
+        expect(await page.getByRole("searchbox").evaluate((field) => field.clientWidth >= field.scrollWidth)).toBe(true);
+        await button(page, "Group by").tap();
+        await page.getByRole("menuitemradio", { name: "Due date" }).tap();
+        await checkGroup(page, "Later", "8", "€10,228");
+        expect(await page.getByRole("searchbox").inputValue()).toBe("Falk");
+      }),
+    20000,
+  );
+}
+
+test(
+  "the phone sheet and the tablet headings share grouping and sort order",
+  () =>
+    example("", 390, async (page) => {
+      await button(page, "Filter").tap();
+      const sheet = page.getByRole("dialog");
+      await sheet.getByRole("button", { name: /Group/ }).tap();
+      await sheet.getByRole("option", { name: "No groups" }).tap();
+      await button(page, "Show 112 receipts").tap();
+      await sheet.waitFor({ state: "hidden" });
+      await page.getByRole("button", { name: /Sort/ }).tap();
+      await page.getByRole("menuitemradio", { name: "Gross ↓" }).tap();
+      await receipt(page, "IN-2026-1739").waitFor();
+      expect(await links(page).first().getAttribute("href")).toBe("#/receipts/IN-2026-1739");
+      await page.setViewportSize({ width: 700, height: 720 });
+      await settled(page);
+      expect(await page.locator('th[aria-sort="descending"]').textContent()).toBe("Gross");
+      expect(new URL(page.url()).searchParams.get("group")).toBe("none");
+      expect(await count(page, "112 receipts").count()).toBe(1);
+      await button(page, "Columns").waitFor({ state: "visible" });
+    }),
+  15000,
+);
+
+test(
+  "the paging scene loads through the final receipt while keeping only a window in the DOM",
+  () =>
+    example("paging", 1440, async (page) => {
+      const view = viewport(page, 1440);
+      await receipt(page, "IN-2026-1824").waitFor();
+      await checkGroup(page, "Next 7 days", "15", "€10,399.65");
+      for (const id of ["IN-2026-1806", "IN-2026-1788", "IN-2026-1770", "IN-2026-1752", "IN-2026-1731"]) {
+        await view.evaluate((element) => {
+          element.scrollTop = element.scrollHeight;
+        });
+        await receipt(page, id).waitFor();
+      }
+      await checkGroup(page, "Later", "90", "€76,068.70");
+      expect(await links(page).count()).toBeLessThan(112);
+      expect(await receipt(page, "IN-2026-1840").count()).toBe(0);
+      expect(await view.locator("[data-more]").count()).toBe(0);
+      await page.getByRole("searchbox").fill("Invoice");
+      await count(page, "99 of 112").waitFor();
+      await settled(page);
+      expect(await view.evaluate((element) => element.scrollTop)).toBe(0);
+      expect(await links(page).first().getAttribute("href")).toBe("#/receipts/IN-2026-1840");
+    }),
+  20000,
+);
+
+test(
+  "a new search cancels a retry without moving focus or appending stale receipts",
+  () =>
+    example("pageError", 1440, async (page) => {
+      await retry(page).waitFor();
+      await page.clock.install({ time: new Date("2026-12-20T12:00:00Z") });
+      await page.clock.pauseAt(new Date("2026-12-20T12:00:01Z"));
+      await retry(page).press("Enter");
+      await page.locator('tr[data-more][aria-busy="true"]').waitFor();
+      expect(await receipt(page, "IN-2026-1823").count()).toBe(1);
+      const search = page.getByRole("searchbox");
+      await search.fill("CN-2026-1729");
+      await page.clock.runFor(1000);
+      await count(page, "1 of 112").waitFor();
+      await page.getByRole("status").getByText("1 receipt found").waitFor();
+      expect(await links(page).count()).toBe(1);
+      expect(await receipt(page, "CN-2026-1729").count()).toBe(1);
+      expect(await retry(page).count()).toBe(0);
+      expect(await search.evaluate((node) => node === document.activeElement)).toBe(true);
+      expect(new URL(page.url()).searchParams.get("q")).toBe("CN-2026-1729");
+    }),
+  15000,
+);

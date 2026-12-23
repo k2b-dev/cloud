@@ -11,9 +11,10 @@ import { applySchema } from "../engine/schema-change";
 import { testUuid } from "../integration-test-utils";
 import { grantBaseAccess, revokeBaseAccess, updateBaseAccess } from "./access";
 import { testCaller } from "./access.test-fixture";
-import { createBase, deleteBase, openEngine } from "./bases";
-import { v2RecordActions, v2RecordQueries } from "./capabilities";
+import { createBase, deleteBase, getBase, openEngine } from "./bases";
+import { v2CapabilityQueries, v2RecordActions, v2RecordQueries } from "./capabilities";
 import { deliverChanges } from "./changes";
+import { gridsPageContext, tableIdentity } from "./resource-context";
 
 // The records of a Grids v2 base as capabilities (Assistant, Code, MCP): the base is the target, and every call goes
 // through the records services with the caller's own permission, as the records API does.
@@ -184,6 +185,21 @@ describe("Grids v2 record capabilities", () => {
     }
   });
 
+  capabilityTest("the assistant sees the current base catalogue only with read access and never receives cells", async () => {
+    const base = await createBase({ name: "Inventar", template: "inventar", examples: true }, { ...caller(anna), locale: "de" });
+    if (!base.ok) throw new Error(base.error.message);
+    created.push(base.data.id);
+    const query = v2CapabilityQueries["base.context"];
+    const result = await query.run({}, contextOf(anna, base.data.id));
+    if (!result.ok) throw new Error(result.error.message);
+    const place = query.data.parse(result.data.data);
+    expect(place.title).toBe("Inventar");
+    expect(place.context).toContain('"table":"ausleihen"');
+    expect(place.context).not.toContain("Beispielprojektor");
+    const refused = await query.run({}, contextOf(ben, base.data.id));
+    expect(!refused.ok && refused.error.status).toBe(404);
+  });
+
   capabilityTest("inventory record filters apply before counts and paging and include reference titles", async () => {
     const base = await createBase({ name: "Inventar", template: "inventar", examples: true }, { ...caller(anna), locale: "de" });
     if (!base.ok) throw new Error(base.error.message);
@@ -302,6 +318,34 @@ describe("Grids v2 record capabilities", () => {
     expect(code(await create.review(create.input.parse(values), reader))).toBe("FORBIDDEN");
     expect(code(await nextNumber.run(nextNumber.input.parse({ table: "rechnungen" }), reader))).toBe("FORBIDDEN");
     const outsider = contextOf(lia, base.data.id);
+    // The panel publishes identifiers, never the cell values. Each reader resolves a live
+    // table incarnation under the current viewer's own grant.
+    const currentBase = await getBase(base.data.id, caller(anna), { activity: false });
+    if (!currentBase.ok) throw new Error(currentBase.error.message);
+    const tableId = tableIdentity(currentBase.data, "rechnungen");
+    if (!tableId) throw new Error("Missing table identity");
+    const panel = gridsPageContext(base.data.id, tableId, Number(id));
+    expect(panel.open.map((ref) => ref.type)).toEqual(["grids.base-record", "grids.base-table"]);
+    expect(gridsPageContext(base.data.id, tableId).open).toEqual(panel.open.slice(1));
+    expect(gridsPageContext(base.data.id, undefined, Number(id)).open).toEqual([]);
+    const recordReader = v2CapabilityQueries["base-record.read"];
+    const tableReader = v2CapabilityQueries["base-table.read"];
+    const tableResult = await tableReader.run({ id: panel.open[1]!.id }, reader);
+    expect(tableResult).toMatchObject({ ok: true, data: { data: { base: base.data.id, table: "rechnungen" } } });
+    const lookup = await recordReader.run({ id: panel.open[0]!.id }, reader);
+    expect(lookup).toMatchObject({ ok: true, data: { data: { base: base.data.id, table: "rechnungen", record: id } } });
+    expect(JSON.stringify(lookup)).not.toContain("Werkstatt Mai");
+    expect(code(await tableReader.run({ id: panel.open[1]!.id }, outsider))).toBe("NOT_FOUND");
+    expect(code(await recordReader.run({ id: panel.open[0]!.id }, outsider))).toBe("NOT_FOUND");
+    for (const bad of [
+      panel.open[1]!.id,
+      panel.open[0]!.id + ":extra",
+      panel.open[1]!.id + ":0",
+      panel.open[1]!.id + ":9007199254740992",
+      panel.open[0]!.id.replace(tableId, testUuid()),
+      panel.open[1]!.id + ":9999",
+    ])
+      expect(code(await recordReader.run({ id: bad }, reader))).toBe("NOT_FOUND");
     expect(code(await list.run(list.input.parse({ table: "rechnungen" }), outsider))).toBe("NOT_FOUND");
     expect(code(await read.run(read.input.parse({ table: "rechnungen", record: id }), outsider))).toBe("NOT_FOUND");
     expect(code(await read.run(read.input.parse({ table: "fehlt", record: id }), writer))).toBe("NOT_FOUND");

@@ -69,7 +69,7 @@ The field derives one state from its value and the suggestion:
   warning edge and says "unsure". Its reason shows on hover, on focus of
   Accept, and in the field's description.
 - **Own value:** the field holds something the person typed, or they emptied
-  it on purpose. Their value stays. The status line says "Assistant: 312.40 €"
+  it on purpose. Their value stays. The status line says "Assistant: €312.40"
   and offers Accept.
 - **Accepted:** the value equals the suggestion and `accepted` is true. The
   status line says "from Assistant".

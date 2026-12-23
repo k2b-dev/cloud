@@ -160,6 +160,34 @@ const marker = async (id: string) =>
   )[0]!.pending;
 
 suite("Notebooks declared resource event producers", () => {
+  test("a new heading uses the notebook template once and only references leave the notebook", async () => {
+    const book = await notebook();
+    const change = await notebooks.update({
+      id: book.id,
+      dateConfig,
+      data: {
+        defaultNoteTitleTemplate:
+          "{{ notebook.name }} · {{ date }}{% if parent.exists %} · {{ parent.path }} ({{ note.depth }}){% endif %}",
+      },
+    });
+    if (!change.ok) throw new Error(change.error);
+    const empty = await notes.create({ data: { notebookId: book.id }, creatorId: userIds[0]!, dateConfig });
+    if (!empty.ok) throw new Error(empty.error);
+    const title = "Secret notebook · 2026-10-27";
+    expect(empty.data.title).toBe(title);
+    const parent = await note(book.id, "# Planning");
+    const child = await notes.create({ data: { notebookId: book.id, parentId: parent.id }, creatorId: userIds[0]!, dateConfig });
+    if (!child.ok) throw new Error(child.error);
+    expect(child.data.title).toBe(title + " · Planning (1)");
+    expect((await save(empty.data.id, "# My own heading\n\nBody")).ok).toBeTrue();
+    const reopened = await notes.getWithContent({ id: empty.data.id });
+    expect(reopened?.title).toBe("My own heading");
+    expect(reopened?.contentMd).toBe("# My own heading\n\nBody");
+    const created = (await pending(book.shortId)).filter((event) => event.type === "notebooks.note.created");
+    expect(created).toHaveLength(3);
+    for (const event of created) assertThin(event);
+  });
+
   test("page discussion creation is transactional and reference-only; invalid writes, no-op edits and deletion add no creation events", async () => {
     const book = await notebook();
     const entry = await note(book.id);

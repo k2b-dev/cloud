@@ -52,7 +52,7 @@ describe("Assistant frontend contracts", () => {
     expect(project).toContain('props.project.permission !== "read"');
     expect(workspace).toContain("sendProjectMessage");
     expect(workspace).toContain("<AssistantComposer projectId=");
-    expect(workspace).toContain("navigateTo(assistantConversationHref");
+    expect(workspace).toContain("swapPage(assistantConversationHref");
     expect(workspace).toContain("<AssistantChatContextPlaces");
     expect(workspace).toContain('class="assistant-chat-layout"');
     expect(workspace).toContain('class="assistant-chat-messages min-h-0 overflow-hidden"');
@@ -63,7 +63,8 @@ describe("Assistant frontend contracts", () => {
     expect(context).toContain("openAssistantKnowledgeSearch");
     expect(context).not.toContain("AssistantChatDetailPanel");
     expect(context).not.toContain("IconButton");
-    expect(projectSettings).toContain("<SettingsModal");
+    expect(projectSettings).toContain("createProjectSettings");
+    expect(projectSettings).toContain("<AccessEditor");
   });
 
   test("keeps contextual composer actions alongside shared slash commands", async () => {
@@ -150,8 +151,8 @@ describe("Assistant frontend contracts", () => {
     expect(page).toContain('label: text("Personalization")');
     expect(page).toContain("createPersonalization()");
     expect(page).toContain("openLearningActivity");
-    expect(page).toContain("<UnsavedBar");
-    expect(page).toContain("confirmDiscardIfDirty");
+    expect(page).toContain("<SettingsBar settings={settings}");
+    expect(page).toContain("settings.confirmDiscard(");
     // Adding, editing and deleting an entry ask in v2 dialogs, never in v1's prompts.
     expect(tabs).toContain('"Add personalization"');
     expect(tabs).toContain('"Edit personalization"');
@@ -163,7 +164,7 @@ describe("Assistant frontend contracts", () => {
     expect(activity).toContain("Repeated workflow");
     expect(activity).toContain("Cloud resource");
     expect(activity).toContain("Learning run details");
-    expect(activity).toContain("<List");
+    expect(activity).toContain("<Digest");
     expect(activity).not.toContain("<Table");
     expect(client).toContain("listMemoryLearningRuns");
     expect(client).toContain("createMemory");
@@ -183,7 +184,9 @@ describe("Assistant frontend contracts", () => {
 
     expect(preferences).toContain('id: "skills"');
     expect(preferences).toContain("<SkillEditorView");
-    expect(preferences).toContain("<UnsavedBar draft={form()} onSave={(value) => skillEditor()!.save(value)} />");
+    expect(preferences.match(/<SettingsBar /g)).toHaveLength(1);
+    expect(editor).toContain("e.settings.add(");
+    expect(editor).toContain("draft.saved(await e.save(sent), sent)");
     // Enabling stays a row action in the list; the editor's own switch is the portable manual-only field.
     expect(tabs).toContain('label: text(skill.enabled ? "Disable" : "Enable")');
     expect(tabs).toContain("setSkillEnabled");
@@ -193,7 +196,9 @@ describe("Assistant frontend contracts", () => {
     expect(editor).toContain("<MarkdownEditor");
     expect(editor).toContain('text("Extra info")');
     expect(editor).toContain('text("Remove reference")');
-    expect(editor).toContain("openAccessDialog(");
+    expect(editor).toContain("<AccessEditor");
+    expect(editor).toContain("settings={e.settings}");
+    expect(editor + tabs).not.toContain("openAccessDialog");
     expect(editor).not.toContain("prompts.");
     expect(files).toContain('file.name.toLowerCase() === "skill.md"');
     expect(files).toContain("parseAiSkillArchive");

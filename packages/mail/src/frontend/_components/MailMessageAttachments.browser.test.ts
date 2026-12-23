@@ -107,7 +107,7 @@ const openPreview = async (context: BrowserContextOptions, index: number): Promi
   await page.goto(server.url.href);
   await page.evaluate((list) => window.mountAttachments(list), attachments);
   await page.locator(".mail-attachment-tile__open").nth(index).click();
-  await page.locator("dialog.k2b-lightbox[open] .k2b-content-markdown").waitFor();
+  await page.locator("dialog.k2-lightbox[open] .k2b-content-markdown").waitFor();
   return page;
 };
 
@@ -154,9 +154,9 @@ describe("Mail attachment preview in the Lightbox", () => {
       await page.goto(server.url.href);
       await page.evaluate((list) => window.mountAttachments(list), attachments);
       await page.locator(".mail-attachment-tile__open").first().click();
-      await page.locator('dialog.k2b-lightbox[open] .k2b-lightbox__placeholder[role="status"]').waitFor();
-      await page.locator("dialog.k2b-lightbox[open] .k2b-content-markdown").waitFor();
-      expect(await page.locator("dialog.k2b-lightbox[open]").getAttribute("aria-label")).toBe("Summer party 2026");
+      await page.locator('dialog.k2-lightbox[open] .k2-lightbox-placeholder[role="status"]').waitFor();
+      await page.locator("dialog.k2-lightbox[open] .k2b-content-markdown").waitFor();
+      expect(await page.locator("dialog.k2-lightbox[open]").getAttribute("aria-label")).toBe("Summer party 2026");
     } finally {
       delay = 0;
       await page.context().close();
@@ -170,26 +170,21 @@ describe("Mail attachment preview in the Lightbox", () => {
     test(`a long name stays on one line and nothing scrolls sideways on ${name}`, async () => {
       const page = await openPreview(context, 1);
       try {
-        // The document's title leads; the long file name follows in the facts and never pushes into the actions. The
-        // name pill keeps the height of a pill of small controls (@k2b/ui `k2b-pill`: `--k2b-pill-control` plus
-        // `--k2b-pill-inset` on both sides inside a 1 px edge), the height of the action pill beside it.
+        // A long title stays on one line beside the commands, inside the fixed header.
         const layout = await page.evaluate(() => {
-          const dialog = document.querySelector<HTMLElement>("dialog.k2b-lightbox")!;
-          const pill = dialog.querySelector<HTMLElement>(".k2b-lightbox__name")!.getBoundingClientRect();
-          const actions = dialog.querySelector<HTMLElement>(".k2b-lightbox__actions")!.getBoundingClientRect();
-          const probe = document.createElement("div");
-          probe.style.cssText = "position: absolute; block-size: calc(var(--k2b-pill-control) + 2 * var(--k2b-pill-inset) + 2px)";
-          dialog.append(probe);
-          const contract = probe.getBoundingClientRect().height;
-          probe.remove();
+          const dialog = document.querySelector<HTMLElement>("dialog.k2-lightbox")!;
+          const pill = dialog.querySelector<HTMLElement>(".k2-lightbox-name")!.getBoundingClientRect();
+          const title = dialog.querySelector<HTMLElement>(".k2-lightbox-name b")!;
+          const actions = dialog.querySelector<HTMLElement>(".k2-lightbox-actions")!.getBoundingClientRect();
+          const head = dialog.querySelector<HTMLElement>(".k2-lightbox-head")!.getBoundingClientRect();
           return {
-            pillHeight: pill.height === contract && contract > 0,
-            actionsHeight: actions.height === contract,
+            pillHeight: pill.height === 44 && title.offsetHeight <= 24 && pill.top >= head.top && pill.bottom <= head.bottom,
+            actionsHeight: actions.height === pill.height,
             clear: pill.right <= actions.left,
             overflow: document.documentElement.scrollWidth > window.innerWidth,
           };
         });
-        expect(await page.locator("dialog.k2b-lightbox[open]").getAttribute("aria-label")).toBe("Planning");
+        expect(await page.locator("dialog.k2-lightbox[open]").getAttribute("aria-label")).toBe("Planning");
         expect(layout).toEqual({ pillHeight: true, actionsHeight: true, clear: true, overflow: false });
       } finally {
         await page.context().close();
@@ -200,9 +195,9 @@ describe("Mail attachment preview in the Lightbox", () => {
   test("focus starts on the file, so Page Down scrolls a long document at once", async () => {
     const page = await openPreview(desktop, 0);
     try {
-      expect(await page.evaluate(() => document.activeElement?.classList.contains("k2b-lightbox__stage"))).toBeTrue();
+      expect(await page.evaluate(() => document.activeElement?.classList.contains("k2-lightbox-stage"))).toBeTrue();
       await page.keyboard.press("PageDown");
-      await page.waitForFunction(() => document.querySelector("dialog.k2b-lightbox .k2b-lightbox__stage")!.scrollTop > 0);
+      await page.waitForFunction(() => document.querySelector("dialog.k2-lightbox .k2-lightbox-stage")!.scrollTop > 0);
     } finally {
       await page.context().close();
     }

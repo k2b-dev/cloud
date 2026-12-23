@@ -1,4 +1,5 @@
 import { type AccountDirectoryEntry, AccountDirectoryEntrySchema, type AccountDirectorySummary } from "@k2b/cloud/contracts";
+import { createNavigation } from "@k2b/ssr/nav";
 import { query as dataQuery } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import {
@@ -8,8 +9,9 @@ import {
   Chip,
   Failed,
   FilterBar,
-  HeadSearch,
+  Illustration,
   Inline,
+  Input,
   ListOrder,
   Mark,
   Notice,
@@ -18,11 +20,11 @@ import {
   Table,
   Tabs,
   Text,
+  tableOrder,
   Workspace,
 } from "@k2b/ui/v2";
 import type { LookupItem } from "@k2b/ui/v2/list-query";
-import { createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
-import { isServer } from "solid-js/web";
+import { createMemo, createSignal, Show } from "solid-js";
 import { z } from "zod";
 import AccountsNav from "../AccountsNav";
 import { type ListMessages, useListMessages } from "../list-messages";
@@ -31,7 +33,6 @@ import {
   parseUsersAddress,
   USER_VIEW_KEYS,
   USER_VIEWS,
-  USERS_PAGE_MAX,
   USERS_PAGE_PATH,
   USERS_PER_PAGE,
   type UsersState,
@@ -63,7 +64,11 @@ export type UsersScreenProps = {
 /** How many of a person's groups show as faces before "+n". */
 const GROUP_FACES = 3;
 
-const ListResponseSchema = z.object({ accounts: z.array(AccountDirectoryEntrySchema), pagination: z.object({ total: z.number() }) });
+type DirectoryPage = Pick<UsersScreenProps, "entries" | "total" | "now"> & { source: string; next: number | null };
+const ListResponseSchema = z.object({
+  accounts: z.array(AccountDirectoryEntrySchema),
+  pagination: z.object({ page: z.number(), total: z.number(), has_next: z.boolean() }),
+});
 const GroupsResponseSchema = z.object({ groups: z.array(z.object({ id: z.string(), name: z.string() })) });
 
 /** The groups the lookup offers and names: all groups, personal Linux groups left out, through the groups API. */
@@ -140,82 +145,119 @@ export default function UsersScreen(props: UsersScreenProps) {
     if (page() > 1) params.set("page", String(page()));
     return params.toString();
   };
-  const accounts = dataQuery.create({
+  const accounts = dataQuery.createInfinite<string, DirectoryPage, number>({
     source,
-    initial: { source: source(), data: { source: source(), entries: props.entries, total: props.total, now: props.now } },
-    load: async (params, { abortSignal }) => {
-      const response = await fetch(`/api/accounts/accounts?${params}`, { signal: abortSignal });
+    initial: {
+      source: source(),
+      pages: [
+        {
+          source: source(),
+          entries: props.entries,
+          total: props.total,
+          now: props.now,
+          next: props.entries && props.page * USERS_PER_PAGE < props.total ? props.page + 1 : null,
+        },
+      ],
+    },
+    loadPage: async (params, { cursor, abortSignal }) => {
+      const search = new URLSearchParams(params);
+      if (cursor !== undefined) search.set("page", String(cursor));
+      const response = await fetch(`/api/accounts/accounts?${search}`, { signal: abortSignal });
+      const now = new Date().toISOString();
+      // Permission loss invalidates the entire directory, including previously loaded rows.
+      if (response.status === 401 || response.status === 403) return { source: params, entries: null, total: 0, now, next: null };
       if (!response.ok) throw new Error(t().loadFailed);
       const body = ListResponseSchema.parse(await response.json());
-      return { source: params, entries: body.accounts, total: body.pagination.total, now: new Date().toISOString() };
+      if (body.pagination.page !== Number(search.get("page") ?? 1)) throw new Error(t().loadFailed);
+      return {
+        source: params,
+        entries: body.accounts,
+        total: body.pagination.total,
+        now,
+        next: body.pagination.has_next ? body.pagination.page + 1 : null,
+      };
     },
+    getNextCursor: (page) => page.next,
   });
-  // The server's rows are the first picture. A load for another filter or page shows placeholders in the shape of the
-  // rows it replaces, so nothing moves when they come (#5101); a refresh of the same rows keeps them, and an empty
-  // result keeps its empty state. A failed load shows Failed.
-  const entries = () => (accounts.error() ? null : (accounts.data()?.entries ?? null));
-  const placeholders = () => {
-    const shown = entries()?.length ?? 0;
-    return accounts.refreshing() && accounts.data()?.source !== source() && shown > 0 ? { rows: shown, lines: 2 as const } : undefined;
+  const first = () => accounts.pages()[0];
+  const navigation = createNavigation({
+    source: () => ({ state: state(), page: page() }),
+    setSource: (next) => {
+      setState(next.state);
+      setPage(next.page);
+    },
+    href: (next) => href(next.state, next.page),
+    ready: () => first()?.source === source(),
+    error: accounts.error,
+  });
+  navigation.follow((url) => parseUsersAddress(query(), url.searchParams));
+  const entries = createMemo(() => {
+    if (navigation.failed() || (accounts.error() && first()?.source !== source())) return null;
+    const seen = new Set<string>();
+    const rows: AccountDirectoryEntry[] = [];
+    for (const page of accounts.pages()) {
+      if (!page.entries) return null;
+      // An account can move across a page boundary between two requests.
+      for (const entry of page.entries) {
+        if (seen.has(entry.id)) continue;
+        seen.add(entry.id);
+        rows.push(entry);
+      }
+    }
+    return rows;
+  });
+  // Sorting returns to page one. Keep the confirmed rows and counts until their replacement arrives.
+  // Other filters and page changes still get placeholders in the shape of the previous result (#5101).
+  const sortingFrom = createMemo(() => {
+    const shown = first()?.source;
+    if (!shown || !accounts.refreshing()) return;
+    const before = new URLSearchParams(shown);
+    const after = new URLSearchParams(source());
+    if (before.get("sort") === after.get("sort")) return;
+    const confirmed = parseUsersAddress(query(), before);
+    before.delete("sort");
+    before.delete("page");
+    after.delete("sort");
+    after.delete("page");
+    if (before.toString() === after.toString()) return confirmed;
+  });
+  const displayed = () => {
+    const confirmed = sortingFrom();
+    return confirmed ? { ...state(), sort: confirmed.state.sort } : state();
   };
-  const total = () => accounts.data()?.total ?? props.total;
-  const now = () => new Date(accounts.data()?.now ?? props.now);
-  const refreshing = () => accounts.refreshing() || accounts.loading();
+  const shownPage = () => sortingFrom()?.page ?? page();
+  const refreshing = () => accounts.loading() || (accounts.refreshing() && !sortingFrom());
+  const placeholders = () => {
+    const shown = Math.min(USERS_PER_PAGE, entries()?.length ?? 0);
+    return refreshing() && first()?.source !== source() && shown > 0 ? { rows: shown, lines: 2 as const } : undefined;
+  };
+  const total = () => accounts.pages().at(-1)?.total ?? props.total;
+  const now = () => new Date(first()?.now ?? props.now);
   const number = (value: number) => new Intl.NumberFormat(locale()).format(value);
-  const pages = () => Math.min(USERS_PAGE_MAX, Math.max(1, Math.ceil(total() / USERS_PER_PAGE)));
-  const grouping = (): RowGrouping => state().group;
+  const grouping = createMemo<RowGrouping>(() => state().group);
   const grouped = () => grouping() !== undefined;
   const rows = createMemo(() => userRows(entries() ?? [], grouping(), locale()));
   /** The list address a row carries to the user's page, its page included, so the way back lands where it left. */
-  const context = () => href(state(), page()).slice(USERS_PAGE_PATH.length + 1);
+  const context = () => href(displayed(), shownPage()).slice(USERS_PAGE_PATH.length + 1);
   const href = (next: UsersState, nextPage = 1) => usersHref(query(), next, nextPage);
 
-  /** The rows a state asks for: everything but the grouping, which only arranges the rows of the page. */
+  /** The rows a state asks for: everything but the grouping, which only arranges the loaded rows. */
   const rowsOf = (value: UsersState) =>
     query()
       .serialize({ ...value, group: undefined })
       .toString();
-  /** The page of the address after a history step, read before the bar reports the step. */
-  let restoring: number | undefined;
-
-  /** A new state from the bar, the search or the order. A history step restores its page; a new filter starts at 1. */
-  const change = (next: UsersState) => {
-    const before = state();
-    setState(next);
-    const restored = restoring;
-    restoring = undefined;
-    if (restored !== undefined) {
-      setPage(restored);
-      return;
-    }
-    if (rowsOf(next) === rowsOf(before)) return;
-    if (page() !== 1 && !isServer) {
-      setPage(1);
-      const params = new URLSearchParams(location.search);
-      params.delete("page");
-      history.replaceState(history.state, "", `${location.pathname}${params.size ? `?${params}` : ""}${location.hash}`);
-    }
-  };
-
+  const change = (next: UsersState) =>
+    navigation.navigate(
+      {
+        state: next,
+        page: rowsOf(next) === rowsOf(state()) ? page() : 1,
+      },
+      { replace: true },
+    );
   const search = (text: string) => {
     const next = query().set(state(), "q", text.trim());
-    if (!next) return;
-    const params = query().serialize(next, location.search);
-    params.delete("page");
-    history.pushState(history.state, "", `${location.pathname}${params.size ? `?${params}` : ""}`);
-    change(next);
+    if (next) change(next);
   };
-
-  onMount(() => {
-    // capture: this runs before the bar's own listener reports the step through `change`
-    const step = () => {
-      restoring = parseUsersAddress(query(), new URLSearchParams(location.search)).page;
-    };
-    addEventListener("popstate", step, { capture: true });
-    onCleanup(() => {
-      removeEventListener("popstate", step, { capture: true });
-    });
-  });
 
   const currentView = (): UserView | undefined => {
     const view = state().view;
@@ -280,7 +322,7 @@ export default function UsersScreen(props: UsersScreenProps) {
           .filter(Boolean)
           .join(" · ");
   const groupOf = (row: UserRow) => {
-    const members = rows().filter((other) => other.group?.id === row.group?.id).length;
+    const members = row.members;
     return {
       key: row.group?.id ?? "none",
       head: () => <Text weight="strong">{row.group?.name ?? (grouping() === "mail" ? t().noMail : t().noGroup)}</Text>,
@@ -288,9 +330,16 @@ export default function UsersScreen(props: UsersScreenProps) {
       count: number(members),
     };
   };
-  /** Whether the list holds people (then their columns show) or only service accounts (then they would be all "–"). */
-  const withPeople = () => state().filters.kind?.includes("person") ?? true;
-  const withKeys = () => state().filters.kind?.includes("api-key") ?? true;
+  // Only a change in the column set replaces a heading. A new direction updates its existing link.
+  const withPeople = createMemo(() => state().filters.kind?.includes("person") ?? true);
+  const withKeys = createMemo(() => state().filters.kind?.includes("api-key") ?? true);
+  const order = tableOrder({
+    query: query(),
+    state: displayed,
+    pending: () => (sortingFrom() ? state().sort : undefined),
+    href,
+    onChange: change,
+  });
   const resourceWords = (resource: { appId: string; type: string }) => `${resource.appId} · ${resource.type}`;
   /** How many accounts the list shows: a count, so it stands quiet beside the statement of the day. */
   const counted = () => {
@@ -312,12 +361,10 @@ export default function UsersScreen(props: UsersScreenProps) {
     ].filter((item) => item.count > 0);
   };
 
-  // k2b-ui gap: virtualized list (lane MW). Until it lands, the server pages the table (100 accounts a page), so its DOM
-  // stays bounded however many accounts there are.
   const newUser = { label: t().newUser, icon: "user-plus", href: "/app/accounts/users/new" };
   return (
     <Workspace
-      // the head keeps the views and the list's search; the main action stands at the sidebar's top
+      // the head keeps the views; the main action stands at the sidebar's top
       sidebar={<AccountsNav active="users" pendingRequests={props.pendingRequests} primary={newUser} />}
       head={
         <Bar
@@ -325,34 +372,22 @@ export default function UsersScreen(props: UsersScreenProps) {
             <Tabs
               label={t().views}
               items={[
-                { label: t().viewAll, href: href(query().reset()), current: currentView() === undefined },
+                {
+                  label: t().viewAll,
+                  href: href(query().reset()),
+                  onNavigate: () => navigation.navigate({ state: query().reset(), page: 1 }),
+                  current: currentView() === undefined,
+                  count: currentView() === undefined && entries() && !refreshing() ? total() : undefined,
+                },
                 ...USER_VIEW_KEYS.map((view) => ({
                   label: viewLabel(t(), view),
                   href: href(USER_VIEWS[view](query())),
+                  onNavigate: () => navigation.navigate({ state: USER_VIEWS[view](query()), page: 1 }),
                   current: currentView() === view,
+                  count: currentView() === view && entries() && !refreshing() ? total() : undefined,
                 })),
               ]}
             />
-          }
-          end={
-            <>
-              <HeadSearch
-                name="q"
-                label={t().searchUsers}
-                placeholder={t().searchUsers}
-                value={state().search ?? ""}
-                // Enter sends `q` with the rest of the address also without JavaScript; the island searches in place
-                send={{ action: USERS_PAGE_PATH, params: query().serialize({ ...state(), search: undefined }), onSearch: search }}
-                onKeyDown={(event) => {
-                  if (event.isComposing) return;
-                  const input = event.currentTarget as HTMLInputElement;
-                  if (event.key === "Escape" && input.value) {
-                    input.value = "";
-                    search("");
-                  }
-                }}
-              />
-            </>
           }
         />
       }
@@ -364,6 +399,26 @@ export default function UsersScreen(props: UsersScreenProps) {
         status={
           <>
             <FilterBar
+              history="manual"
+              statements="below"
+              search={
+                <Input
+                  type="search"
+                  icon="search"
+                  name="q"
+                  label={t().searchUsers}
+                  placeholder={t().searchUsers}
+                  value={state().search ?? ""}
+                  // Enter sends `q` with the rest of the address also without JavaScript; the island searches in place
+                  send={{
+                    action: USERS_PAGE_PATH,
+                    params: query().serialize({ ...state(), search: undefined }),
+                    clearOnEscape: true,
+                    onSearch: search,
+                  }}
+                />
+              }
+              resultsState={!entries() ? "error" : refreshing() ? "loading" : undefined}
               query={query()}
               state={state()}
               onChange={change}
@@ -381,8 +436,8 @@ export default function UsersScreen(props: UsersScreenProps) {
               names={{ "member-of": props.groupNames }}
               timeZone={props.timeZone}
               results={t().accountsCount({ count: number(total()) })}
+              end={<ListOrder history="manual" query={query()} state={state()} onChange={change} sort={false} />}
             />
-            {/* k2b-ui gap: a head of at most two full-width rows (PR #4208 part 2 joins filters, count and order). */}
             <StatusRow
               lead={entries() ? today() : t().loadFailed}
               loading={refreshing()}
@@ -391,11 +446,9 @@ export default function UsersScreen(props: UsersScreenProps) {
                 ...todo().map((item) => ({ after: item.label({ count: item.count }) })),
                 ...(props.summary && entries() ? [{ after: counted() }] : []),
                 ...(several() > 0 ? [{ after: t().inSeveralGroups({ count: several() }) }] : []),
-                ...(shared() > 0 ? [{ after: t().sharedOnPage({ count: shared() }) }] : []),
-                // grouping arranges the rows of one page; with more pages, say so
-                ...(grouped() && pages() > 1 ? [{ after: t().groupedOnPage }] : []),
+                ...(shared() > 0 ? [{ after: t().sharedInList({ count: shared() }) }] : []),
+                ...(grouped() && (entries()?.length ?? 0) < total() ? [{ after: t().groupedLoaded }] : []),
               ]}
-              filters={<ListOrder query={query()} state={state()} onChange={change} />}
             />
           </>
         }
@@ -407,10 +460,31 @@ export default function UsersScreen(props: UsersScreenProps) {
             </Notice>
           )}
         </Show>
-        <Show when={entries()} fallback={<Failed text={t().loadFailed} onRetry={() => void accounts.refresh()} />}>
+        <Show when={shownPage() > 1}>
+          <Bar
+            start={
+              <Button icon="arrow-up" href={href(state())} onNavigate={() => navigation.navigate({ state: state(), page: 1 })}>
+                {t().fromStart}
+              </Button>
+            }
+          />
+        </Show>
+        <Show
+          when={entries()}
+          fallback={
+            <Failed
+              illustration={<Illustration name="error" />}
+              text={t().loadFailed}
+              onRetry={() => (navigation.failed() ? navigation.failed()?.retry() : void accounts.refresh())}
+            />
+          }
+        >
           <Table
             label={t().accounts}
             rows={rows()}
+            virtual={{ restoreKey: placeholders() ? undefined : `accounts-users:${first()?.source}:${grouping() ?? ""}`, lines: 2 }}
+            paging={accounts}
+            loadingShape={{ lead: "avatar" }}
             loading={placeholders()}
             rowKey={(row) => row.key}
             sticky
@@ -418,14 +492,14 @@ export default function UsersScreen(props: UsersScreenProps) {
             open={(row) => ({ href: recordHref(row.entry, context()) })}
             empty={
               currentView() === "agents" && !changed()
-                ? { icon: "robot", text: t().noAgents }
+                ? { illustration: <Illustration name="welcome" />, text: t().noAgents }
                 : changed()
                   ? {
-                      icon: "filter-off",
+                      illustration: <Illustration name={state().search ? "search" : "filter"} />,
                       text: t().noAccountMatches,
-                      action: { label: t().resetFilters, icon: "filter-off", href: href(base()) },
+                      inlineAction: { label: t().resetFilters, href: href(base()), onNavigate: () => change(base()) },
                     }
-                  : { icon: "users", text: t().noAccounts }
+                  : { illustration: <Illustration name="welcome" />, text: t().noAccounts }
             }
             phone={(row) => ({
               lines: [nameOf(row.entry), about(row.entry)],
@@ -436,6 +510,7 @@ export default function UsersScreen(props: UsersScreenProps) {
             columns={[
               {
                 title: t().name,
+                sort: order.by("name"),
                 width: { min: 180, default: 220 },
                 cell: (row) => (
                   <Inline>
@@ -448,6 +523,7 @@ export default function UsersScreen(props: UsersScreenProps) {
                 ? [
                     {
                       title: t().email,
+                      sort: order.by("mail"),
                       width: { min: 160, default: 220 },
                       // the account name and who manages it tell apart two accounts on one address
                       cell: (row: UserRow) =>
@@ -497,26 +573,12 @@ export default function UsersScreen(props: UsersScreenProps) {
                 : []),
               {
                 title: t().lastActive,
+                sort: order.by("login"),
                 width: { min: 110, default: 120 },
                 align: "end" as const,
                 cell: (row: UserRow) => login(row.entry),
               },
             ]}
-          />
-        </Show>
-        <Show when={pages() > 1}>
-          <Bar
-            start={<Text type="meta">{t().pageOf({ page: page(), pages: pages() })}</Text>}
-            end={
-              <>
-                <Button icon="chevron-left" href={href(state(), page() - 1)} disabled={page() <= 1}>
-                  {t().previous}
-                </Button>
-                <Button href={href(state(), page() + 1)} disabled={page() >= pages()} forward>
-                  {t().next}
-                </Button>
-              </>
-            }
           />
         </Show>
       </Pane>

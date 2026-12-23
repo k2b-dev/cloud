@@ -83,10 +83,13 @@ The removed capability IDs are `pulse.resource.search`, `pulse.resource.read`,
 `pulse.metric.search`, `pulse.field.search`, `pulse.query.compile`,
 `pulse.query.execute`, `pulse.saved_query.read`, and
 `pulse.saved_query.execute`. Use `pulse.sql.run` for measurement queries.
-`pulse.saved_query.list` now returns saved SQL instead of the former DSL result.
+The `cld pulse queries` group and the capabilities `pulse.saved_query.list`,
+`pulse.base.saved_query.list`, `pulse.saved_query.save` and
+`pulse.saved_query.delete` are also gone. Keep reusable SQL in a file and run
+`cld pulse sql --base <base> --file <path>`.
 Base/source discovery remains available. Agent writes use `base.create`,
 `base.clear_data`, `base.delete`, and source-scoped `ingest.write`; see
-[Pulse](/en/apps/pulse#let-an-agent-create-and-write-telemetry) for permissions
+[Pulse](/en/apps/pulse/automation#let-an-agent-create-and-write-telemetry) for permissions
 and approval requirements.
 Update scripts, scheduled tasks, and agents that call the removed operations.
 
@@ -95,7 +98,7 @@ Token creation now requires `cld pulse source-tokens create --output-file <path>
 it creates a new file with mode `0600` and prints no token in any output mode.
 Moving a metrics endpoint to another origin removes its bearer token unless a
 replacement is supplied. Collectors can use an `Idempotency-Key` from the first
-attempt for safe batch retries; see [Pulse](/en/apps/pulse#send-a-batch-with-http-ingest).
+attempt for safe batch retries; see [Pulse](/en/apps/pulse/automation#send-a-batch-with-http-ingest).
 ## Package plugins ship as verified bundles
 
 Package plugins now use the same verified manifest, bundled module, references,
@@ -198,7 +201,7 @@ and lists its candidates. Triage commands take up to 50 conversation IDs as
 arguments and act on the Inbox unless `--in <folder>` names another source
 folder. Administration, provider, identity, automation, workflow, operator,
 repair, and storage commands keep their names. See
-[Mail](/en/apps/mail#automate-mail-from-the-terminal).
+[Mail](/en/apps/mail/automation#automate-mail-from-the-terminal).
 
 | Old command | New command |
 | --- | --- |
@@ -239,7 +242,7 @@ or ID, or a full area ID from `ls`; an ambiguous name fails with status 409 and
 lists every candidate. Administrator commands use `--storage` instead of
 `--area` and address directories as `<storage>/<users|groups>/<name>` or
 `<storage>/archive/<archive-id>`. See
-[Files](/en/apps/filesv2#use-the-cli).
+[Files](/en/apps/filesv2/automation#use-the-cli).
 
 | Old command | New command |
 | --- | --- |
@@ -293,7 +296,7 @@ address. `show --email <address>` finds a contact by email. Contact JSON input
 is `--from <file|->` instead of `--json-input` and `--stdin`; note text is
 `--from <file|->` or `--content <text>` instead of `--file` and `--stdin`.
 Destructive commands need `--yes` without a terminal. See
-[Contacts](/en/apps/contacts#automate-contacts-from-the-terminal).
+[Contacts](/en/apps/contacts/automation#automate-contacts-from-the-terminal).
 
 | Old command | New command |
 | --- | --- |
@@ -327,7 +330,7 @@ new names. Notes are addressed as a note ID, `<notebook>:<path>`, or a file in
 a pulled mirror instead of `--notebook` and `--note` flags, and the local
 default notebook (`use`, `current`) is gone. Content input is `--from <file|->`
 or `--content <text>` instead of `--file`, `--stdin`, and `--content`. See
-[Notebooks](/en/apps/notebooks#automate-notebooks-from-the-terminal).
+[Notebooks](/en/apps/notebooks/automation#automate-notebooks-from-the-terminal).
 
 | Old command | New command |
 | --- | --- |
@@ -369,7 +372,7 @@ names. An item is addressed as an item ID or `<space>:<title>` instead of a
 leading space argument or `--space`, and the local default space (`use`,
 `current`) is gone. Text input is `--from <file|->` instead of `--file` and
 `--stdin`; `--page-size` is `--per-page`. See
-[Spaces](/en/apps/spaces#automate-spaces-from-the-terminal).
+[Spaces](/en/apps/spaces/automation#automate-spaces-from-the-terminal).
 
 | Old command | New command |
 | --- | --- |

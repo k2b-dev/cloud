@@ -48,7 +48,9 @@ const drop = blocks(rules.filter((rule) => isDropTarget(rule) && dropPaint(rule)
 const sorted = (names: Iterable<string>) => [...new Set(names)].sort();
 
 // Public @k2b/ui names from category indexes and declared optional entry points.
-const definedIn = new Map<string, string>();
+// An export name can belong to both the root API and v2. Test the actual
+// category without depending on directory enumeration order.
+const definedIn = new Map<string, string[]>();
 const publicEntries = Object.keys(JSON.parse(readFileSync(resolve(ui, "../package.json"), "utf8")).exports);
 for (const folder of readdirSync(ui, { withFileTypes: true })) {
   if (!folder.isDirectory()) continue;
@@ -59,8 +61,11 @@ for (const folder of readdirSync(ui, { withFileTypes: true })) {
       : undefined;
   if (!index || !existsSync(index)) continue;
   for (const [, names] of readFileSync(index, "utf8").matchAll(/export\s*\{([^}]+)\}/g))
-    for (const item of names!.split(",").map((part) => part.trim()))
-      if (item && !item.startsWith("type ")) definedIn.set(item.split(/\s+as\s+/).at(-1)!, folder.name);
+    for (const item of names!.split(",").map((part) => part.trim())) {
+      if (!item || item.startsWith("type ")) continue;
+      const name = item.split(/\s+as\s+/).at(-1)!;
+      definedIn.set(name, [...(definedIn.get(name) ?? []), folder.name]);
+    }
 }
 const isPublic = (name: string) => definedIn.has(name);
 
@@ -94,8 +99,8 @@ describe("color guide agrees with the shared CSS", () => {
     expect(drop.has("k2b-ste-size-row")).toBe(false);
     expect(drop.has("k2b-ste-header-choice")).toBe(false);
     expect(drop.has("k2b-drop-target")).toBe(true);
-    expect(definedIn.get("TextEditor")).toBe("text-editor");
-    expect(definedIn.get("TableSizePicker")).toBe("text-editor");
+    expect(definedIn.get("TextEditor")).toContain("text-editor");
+    expect(definedIn.get("TableSizePicker")).toContain("text-editor");
   });
 
   test("navigation and selection-control tables cover the navigation fill and the selected edge consumers", () => {
@@ -110,9 +115,9 @@ describe("color guide agrees with the shared CSS", () => {
     ).toEqual([]);
     // Navigation lives in layout/, tabs, segments, and filter chips in actions/. Panes is a layout whose tab rows
     // are selection controls, so it is the one layout primitive in the selection table.
-    for (const name of navigation.primitives) expect(definedIn.get(name), `${name} is navigation`).toBe("layout");
+    for (const name of navigation.primitives) expect(definedIn.get(name), `${name} is navigation`).toContain("layout");
     for (const name of tabs.primitives) {
-      expect(definedIn.get(name), `${name} is a selection control`).toBe(name === "Panes" ? "layout" : "actions");
+      expect(definedIn.get(name), `${name} is a selection control`).toContain(name === "Panes" ? "layout" : "actions");
     }
   });
 

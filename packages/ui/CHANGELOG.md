@@ -1,5 +1,92 @@
 # Changelog
 
+## [0.75.0](https://github.com/k2b-dev/cloud/compare/npm-ui-v0.74.0...npm-ui-v0.75.0) (2026-12-22)
+
+
+### Features
+
+* **apps:** search filtered activity, operations and feedback lists in place ([#6486](https://github.com/k2b-dev/cloud/issues/6486)) ([db482e0](https://github.com/k2b-dev/cloud/commit/db482e0d0084805d84cc6738085683e70d46b6db))
+* **apps:** search filtered spaces, accounts and notes from the list ([#6481](https://github.com/k2b-dev/cloud/issues/6481)) ([bb3a2d4](https://github.com/k2b-dev/cloud/commit/bb3a2d4e6ae277877fa4b9c1823e2b5e0bb7d378))
+* **cloud:** keep work in context across apps and preserve Mail and Grids data ([#6500](https://github.com/k2b-dev/cloud/issues/6500)) ([2454358](https://github.com/k2b-dev/cloud/commit/245435829a3e1b2087ce0eee3f2ec10fba763a02))
+* **code:** open interactive pages inside Grids bases ([#6483](https://github.com/k2b-dev/cloud/issues/6483)) ([1d4c7c2](https://github.com/k2b-dev/cloud/commit/1d4c7c29722c8108b4b3bd750ab1a1711222a0eb))
+* **mail:** keep mailbox navigation and search stable while reading and refreshing ([#6485](https://github.com/k2b-dev/cloud/issues/6485)) ([8860cef](https://github.com/k2b-dev/cloud/commit/8860cefb35330cf7a0738fbee1402e18513ee9f7))
+* **notebooks:** write in sections and preview linked notes in Edit and Book ([#6493](https://github.com/k2b-dev/cloud/issues/6493)) ([5b088e2](https://github.com/k2b-dev/cloud/commit/5b088e240ba1f8a414b750573ec5450ba8fbdebc))
+* **settings:** save resource settings and access together ([#6484](https://github.com/k2b-dev/cloud/issues/6484)) ([b5c6082](https://github.com/k2b-dev/cloud/commit/b5c6082991e12929c328ffcb59f8d5fcf716266e))
+* **ssr:** ask before Back or Forward drops unsaved input and keep the history intact ([#6505](https://github.com/k2b-dev/cloud/issues/6505)) ([1aa6e8a](https://github.com/k2b-dev/cloud/commit/1aa6e8a7f55f3432909dd06eea54026e18b1d82f))
+* **ssr:** respect native link and form targets across navigation ([#6515](https://github.com/k2b-dev/cloud/issues/6515)) ([45df212](https://github.com/k2b-dev/cloud/commit/45df21224868b7dfd5dfa7db80a89050f0579d71))
+* **ui:** keep applied filters visible below search and use a phone sheet ([#6244](https://github.com/k2b-dev/cloud/issues/6244)) ([f04f907](https://github.com/k2b-dev/cloud/commit/f04f907cb198a1137ed5735051b0e431fe0b69de))
+* **ui:** keep filtered lists in place while previewing a row ([#6492](https://github.com/k2b-dev/cloud/issues/6492)) ([44fde4f](https://github.com/k2b-dev/cloud/commit/44fde4f37a731739557ba368652c40680e648a98))
+* **ui:** keep key record values and chart labels readable in split panes ([#6491](https://github.com/k2b-dev/cloud/issues/6491)) ([51884a6](https://github.com/k2b-dev/cloud/commit/51884a64a50870a9d2a4a213b084a709bae6bea1))
+* **ui:** keep suggested input values subtle until hover or focus ([#6496](https://github.com/k2b-dev/cloud/issues/6496)) ([0c7ccc0](https://github.com/k2b-dev/cloud/commit/0c7ccc020abb4740d6108c9bc3b0ca0b362d1ce7))
+* **ui:** keep tables, tiles and activity in sync across collection views ([#6499](https://github.com/k2b-dev/cloud/issues/6499)) ([2c7c074](https://github.com/k2b-dev/cloud/commit/2c7c0747b8b1554e9ee73ce28d69c062ef906561))
+* **ui:** link record identifiers and keep headings, actions and list edges legible ([#6476](https://github.com/k2b-dev/cloud/issues/6476)) ([216814d](https://github.com/k2b-dev/cloud/commit/216814d02d3caf36377e5e57167f129715879a50))
+
+
+### Bug Fixes
+
+* **cloud:** keep a phone menu filter when opening a result ([#6509](https://github.com/k2b-dev/cloud/issues/6509)) ([544b727](https://github.com/k2b-dev/cloud/commit/544b7278f14188f44ef1139f6c91556da335f3ee))
+* **notebooks:** keep note details in place and recover editor suggestions ([#6490](https://github.com/k2b-dev/cloud/issues/6490)) ([ae0f797](https://github.com/k2b-dev/cloud/commit/ae0f79715330658f5e3827ecf5ce3a224c1d90d8))
+* **settings:** keep mailbox tabs and access roles in view ([#6489](https://github.com/k2b-dev/cloud/issues/6489)) ([4523521](https://github.com/k2b-dev/cloud/commit/4523521ed263da6f913f7242077de859d8507a7b))
+* **ui:** align the required SSR version with each release ([#6507](https://github.com/k2b-dev/cloud/issues/6507)) ([55db260](https://github.com/k2b-dev/cloud/commit/55db260481f13bff8b2696baed8cb6fb7fcc0b15))
+* **ui:** fit two filters in a narrow desktop toolbar ([#6494](https://github.com/k2b-dev/cloud/issues/6494)) ([0aee044](https://github.com/k2b-dev/cloud/commit/0aee044ec6a810e84f2f55ff02b2374dfe6d84d8))
+* **ui:** keep the first navigation and filter count visible as lists load ([#6501](https://github.com/k2b-dev/cloud/issues/6501)) ([0b062a4](https://github.com/k2b-dev/cloud/commit/0b062a49be5872deb38310049c7364da3418a9cb))
+* **ui:** recognise intentional ellipses on pane back links ([#6503](https://github.com/k2b-dev/cloud/issues/6503)) ([838b4b8](https://github.com/k2b-dev/cloud/commit/838b4b8918498343f9ebf71306d78a704062526d))
+* **ui:** separate calendar weeks and agenda days without a closing rule ([#6487](https://github.com/k2b-dev/cloud/issues/6487)) ([7f4c93e](https://github.com/k2b-dev/cloud/commit/7f4c93eee3bfb85d7989a637fd5c77b90abf09a0))
+* **ui:** show full choice labels in flush menus and phone filters ([#6495](https://github.com/k2b-dev/cloud/issues/6495)) ([b159435](https://github.com/k2b-dev/cloud/commit/b15943574fb04939acde02c800eda3f0a7dcedf4))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @k2b/stdlib bumped from 0.41.2 to 0.42.0
+  * devDependencies
+    * @k2b/ssr bumped from 0.25.0 to 0.26.0
+  * peerDependencies
+    * @k2b/ssr bumped from ^0.12.0 || ^0.13.0 || ^0.14.0 || ^0.15.0 || ^0.16.0 || ^0.17.0 || ^0.18.0 || ^0.19.0 || ^0.20.0 || ^0.21.0 || ^0.22.0 || ^0.23.0 || ^0.24.0 || ^0.25.0 to ^0.26.0
+
+## [0.74.0](https://github.com/k2b-dev/cloud/compare/npm-ui-v0.73.1...npm-ui-v0.74.0) (2026-12-16)
+
+
+### Features
+
+* **cloud:** streamline Code reviews and navigation and add an event calendar and HTML controls ([#6467](https://github.com/k2b-dev/cloud/issues/6467)) ([b82e155](https://github.com/k2b-dev/cloud/commit/b82e155c944053629a5ab4d3dc9d926a7d9aef94))
+* **mail:** keep replies, shared drafts and summary history in the mailbox workspace ([#6470](https://github.com/k2b-dev/cloud/issues/6470)) ([94ad980](https://github.com/k2b-dev/cloud/commit/94ad980a1365b5b51929f3436ee85f79b71aff9a))
+* **ui:** place a photo or map beside record facts and show actions on the map ([#6468](https://github.com/k2b-dev/cloud/issues/6468)) ([6264e38](https://github.com/k2b-dev/cloud/commit/6264e3892614345649e3100296c3cb6a089e259d))
+* **ui:** show the weekday alongside an editable date ([#6471](https://github.com/k2b-dev/cloud/issues/6471)) ([964fe27](https://github.com/k2b-dev/cloud/commit/964fe27326c0c73c60b16890f4519b9c3a237b29))
+
+
+### Bug Fixes
+
+* **admin:** give highlighted routes and host links room on both sides ([#6464](https://github.com/k2b-dev/cloud/issues/6464)) ([67ea212](https://github.com/k2b-dev/cloud/commit/67ea212e2b735c94ad522328af0dcb385f132e13))
+* **ui:** accept SSR 0.25 alongside earlier supported versions ([#6472](https://github.com/k2b-dev/cloud/issues/6472)) ([59dd5a6](https://github.com/k2b-dev/cloud/commit/59dd5a62d85983cc5a82924f415f3856d23ee0fd))
+* **ui:** keep record facts, dialog titles and selected labels readable ([#6457](https://github.com/k2b-dev/cloud/issues/6457)) ([d4dda6d](https://github.com/k2b-dev/cloud/commit/d4dda6d16dd3a96c0844c1ceb43082636bbaaf7d))
+* **ui:** show a pointer across clickable v2 controls ([#6463](https://github.com/k2b-dev/cloud/issues/6463)) ([c2601b2](https://github.com/k2b-dev/cloud/commit/c2601b2a49b111f1854fd9a93edaaec8d0573b67))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @k2b/ssr bumped from 0.24.1 to 0.25.0
+  * peerDependencies
+    * @k2b/ssr bumped from ^0.12.0 || ^0.13.0 || ^0.14.0 || ^0.15.0 || ^0.16.0 || ^0.17.0 || ^0.18.0 || ^0.19.0 || ^0.20.0 || ^0.21.0 || ^0.22.0 || ^0.23.0 || ^0.24.0 || ^0.25.0 to ^0.25.0
+
+## [0.73.1](https://github.com/k2b-dev/cloud/compare/npm-ui-v0.73.0...npm-ui-v0.73.1) (2026-12-13)
+
+
+### Bug Fixes
+
+* **ui:** centre controls in v2 heads ([#6447](https://github.com/k2b-dev/cloud/issues/6447)) ([6f5de2e](https://github.com/k2b-dev/cloud/commit/6f5de2e1d572fa8f35bf4ef2d86c0d3a82cf69a6))
+* **ui:** name the file dropzone by its text and ignore content under a rolled head ([#6448](https://github.com/k2b-dev/cloud/issues/6448)) ([01d1886](https://github.com/k2b-dev/cloud/commit/01d1886a05d2893e73811f36c689aee59ce7d3a0))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @k2b/stdlib bumped from 0.41.1 to 0.41.2
+
 ## [0.73.0](https://github.com/k2b-dev/cloud/compare/npm-ui-v0.72.0...npm-ui-v0.73.0) (2026-12-12)
 
 

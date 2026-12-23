@@ -1,6 +1,10 @@
-import type { Provider, Tool, ToolResolver } from "@k2b/nessi";
+import { estimateTokens, type Provider, type Tool, type ToolResolver } from "@k2b/nessi";
 import type { AiToolBlockStatus } from "./protocol";
 import { AiTurnFailure } from "./turn-failure";
+import type { AiChatTurnRunConfig } from "./types";
+
+/** Only an interactive turn without a mandate draws from the chat budget. */
+export const isAssistantChatTurn = (config: AiChatTurnRunConfig): boolean => config.assistantChat === true && !config.mandate;
 
 /** Calls that only find or load other tools. */
 const DISCOVERY_TOOL_NAMES = new Set(["search_tools", "list_apps", "load_tools"]);
@@ -102,6 +106,8 @@ export const AI_MODEL_REPAIR_TURNS = 2;
 export const applyAiTurnPolicy = (input: {
   provider: Provider;
   tools: Tool[] | ToolResolver;
+  /** A snapshot from this very tool resolution, after access and offer filtering. */
+  discoveryHint?: () => string;
   maxToolRounds?: number;
   issuedToolRounds: number;
   completedToolRounds: number;
@@ -137,6 +143,7 @@ export const applyAiTurnPolicy = (input: {
   let finalReason: AiTurnFinalReason | null = null;
   let completedAtFinal = 0;
   let pendingHint: string | null = null;
+  let previousTokens = 0;
   let offered = new Set<string>();
 
   const noteToolCall = (call: AiTurnPolicyToolCall) => {
@@ -213,11 +220,28 @@ export const applyAiTurnPolicy = (input: {
       // Compaction may run between the tool check and this call; the reserve still holds.
       if (!finalReason && reserveReached()) endToolUse("run_time");
       let overflowed = false;
+      // Use the last real measurement. One output allowance must still fit after the next tool result.
+      const window = input.provider.contextWindow;
+      const tight =
+        window &&
+        request.maxOutputTokens &&
+        previousTokens + 2 * request.maxOutputTokens >= window &&
+        estimateTokens(request.messages) + 2 * request.maxOutputTokens >= window;
+      const budget =
+        limit > 0 && limit - completed === 1
+          ? "One tool round remains before the final answer. Use it for the most important missing evidence."
+          : tight
+            ? "Context is nearly full. Keep remaining tool results short and finish with the evidence you need."
+            : null;
+      const context = finalReason
+        ? request.systemPrompt
+        : withPrompt(withPrompt(request.systemPrompt, input.discoveryHint?.() || null), budget);
       for await (const event of input.provider.stream({
         ...request,
         tools: finalReason ? [] : request.tools,
-        systemPrompt: withPrompt(request.systemPrompt, finalReason ? finalAnswerPrompt(finalReason) : pendingHint),
+        systemPrompt: withPrompt(context, finalReason ? finalAnswerPrompt(finalReason) : pendingHint),
       })) {
+        if (event.type === "usage") previousTokens = event.usage.total;
         if (event.type === "issue" && event.issue.kind === "provider_error" && event.issue.contextOverflow) overflowed = true;
         yield event;
       }

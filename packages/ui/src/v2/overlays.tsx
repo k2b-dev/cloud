@@ -1,5 +1,6 @@
 import { createEffect, createSignal, type JSX, onCleanup, onMount, children as resolveChildren, Show } from "solid-js";
 import { render } from "solid-js/web";
+import { LocaleProvider } from "../intl/locale";
 import { useUiMessages } from "../intl/messages";
 import { createQuestion, type Question, quietFocus, useDialog } from "./behavior/overlays";
 import { OverPage } from "./columns-context";
@@ -592,3 +593,29 @@ const ConfirmSurface = (props: { question: Question<ConfirmOptions> }) => {
 };
 
 export const Dialog = /* @__PURE__ */ Object.assign(DialogRoot, { confirm });
+
+/** Mount a dialog launched by an island in its own localized v2 scope. */
+export const openDialog = <T,>(
+  content: (close: (value: T) => void) => JSX.Element,
+  locale = document.documentElement.lang || "en",
+): Promise<T> =>
+  new Promise((resolve) => {
+    const host = document.createElement("div");
+    host.className = "k2-ui";
+    host.style.display = "contents";
+    // inside an open modal dialog when it opens from one: outside it would take no input
+    overlayParent().append(host);
+    let settled = false;
+    let stop = () => {};
+    const close = (value: T) => {
+      if (settled) return;
+      settled = true;
+      queueMicrotask(() => {
+        stop();
+        host.remove();
+        // A caller can now restore or replace the page after the popup has released focus.
+        resolve(value);
+      });
+    };
+    stop = render(() => <LocaleProvider locale={locale}>{content(close)}</LocaleProvider>, host);
+  });

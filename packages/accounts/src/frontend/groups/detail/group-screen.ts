@@ -33,6 +33,7 @@ export type GroupActivity = {
   action: "create" | "update" | "posix" | "member.add" | "member.remove" | "manager.add" | "manager.remove";
   actor: GroupPerson;
   subject: { kind: "user" | "group" | "agent"; name: string } | null;
+  at: string;
   /** Formatted on the server, relative to the time of the answer. */
   time: string;
 };

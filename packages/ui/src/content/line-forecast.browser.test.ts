@@ -83,7 +83,10 @@ afterAll(async () => {
   for (const page of pages) await page.close();
   await browser?.close();
 });
-const open = async (width: number, dark = false, touch = false, hosts = false) => {
+const open = async (width: number, options: { dark?: boolean; touch?: boolean; fixture?: "hosts" | "examples" | "liquidity" } = {}) => {
+  const { dark, touch = false, fixture = "charts" } = options;
+  const hosts = fixture === "hosts";
+  const root = hosts ? '<main id="line-hosts"></main>' : `<div id="root" data-fixture="${fixture}"></div>`;
   const page = await browser.newPage({
     viewport: { width, height: 900 },
     hasTouch: touch,
@@ -92,11 +95,17 @@ const open = async (width: number, dark = false, touch = false, hosts = false) =
   });
   errorsByPage.set(page, pageErrors(page));
   await page.setContent(
-    `<!doctype html><html ${dark ? 'class="dark"' : ""}><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>${css} body{margin:0;padding:20px} main{max-width:900px;margin:auto}.line-forecast-panel{border:1px solid var(--k2b-border);border-radius:12px;padding:16px;margin-top:20px}h2{font-size:17px;margin:0}.meta{font-size:13px;margin:4px 0 16px}.line-forecast-frame{height:280px}.many{margin-top:20px}</style></head><body class="k2b-ui">${hosts ? '<main id="line-hosts"></main>' : '<div id="root"></div>'}</body></html>`,
+    `<!doctype html><html ${dark ? 'class="dark"' : ""}><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>${css} body{margin:0;padding:20px} main{max-width:900px;margin:auto}.line-forecast-panel{border:1px solid var(--k2b-border);border-radius:12px;padding:16px;margin-top:20px}h2{font-size:17px;margin:0}.meta{font-size:13px;margin:4px 0 16px}.line-forecast-frame{height:280px}.many{margin-top:20px}</style></head><body class="k2b-ui">${root}</body></html>`,
   );
-  // Adapter contracts need their own fixtures, without rendering the entire demo catalog underneath.
+  // Only the catalog check needs to update every example on each state change.
   await page.addScriptTag({ type: "module", content: hosts ? hostsBundle : bundle });
-  await page.locator(hosts ? "[data-line-host=notebook] [data-chart-kind=line]" : ".liquidity .k2b-line-forecast-band").waitFor();
+  const ready = {
+    charts: ".line-forecast-frame .k2b-line-forecast-band",
+    hosts: "[data-line-host=notebook] [data-chart-kind=line]",
+    examples: "[data-line-example] [data-chart-kind=line]",
+    liquidity: ".liquidity .k2b-line-forecast-band",
+  };
+  await page.locator(ready[fixture]).first().waitFor();
   await settled(page);
   return page;
 };
@@ -135,7 +144,7 @@ for (const width of [390, 1440])
   });
 for (const width of [1440, 390])
   test(`Liquidity balance at ${width} renders its dated forecast and supports inspection`, async () => {
-    const page = await open(width);
+    const page = await open(width, { fixture: "liquidity" });
     pages.push(page);
     const chart = page.locator(".liquidity .k2b-chart");
     await chart.scrollIntoViewIfNeeded();
@@ -185,7 +194,6 @@ for (const width of [1440, 390])
     const frameBefore = await documentBox(page, ".liquidity");
     for (const state of ["loading", "empty", "error", "stale", "data"]) {
       await page.getByRole("button", { name: state, exact: true }).click();
-      await frame.scrollIntoViewIfNeeded();
       await settled(page);
       const stateBox = await documentBox(page, ".liquidity");
       expect(stateBox.height).toBe(frameBefore.height);
@@ -195,7 +203,7 @@ for (const width of [1440, 390])
   });
 
 test("every registered line example keeps its frame and viewport in all states at 390 px", async () => {
-  const page = await open(390);
+  const page = await open(390, { fixture: "examples" });
   pages.push(page);
   const frames = () =>
     page.locator("[data-line-example]").evaluateAll((examples) =>
@@ -229,7 +237,7 @@ const tooltip = (page: Page) => page.locator('[role="tooltip"]:popover-open');
 
 for (const width of [1440, 390]) {
   test(`line legends at ${width}: early-ending series retain keyboard gaps`, async () => {
-    const page = await open(width, false, true);
+    const page = await open(width, { touch: true });
     pages.push(page);
     await page.setViewportSize({ width, height: 1100 });
     await settled(page);
@@ -251,7 +259,7 @@ for (const width of [1440, 390]) {
     await settled(page);
   });
   test(`line forecast at ${width}: SSR drawing, grouped hover, keyboard and fixed states`, async () => {
-    const page = await open(width, false, true);
+    const page = await open(width, { touch: true });
     pages.push(page);
     await page.setViewportSize({ width, height: 1100 });
     await settled(page);
@@ -309,7 +317,7 @@ for (const width of [1440, 390]) {
     }
   });
   test(`line at ${width}: selected mark and forecast annotations`, async () => {
-    const page = await open(width, false, true);
+    const page = await open(width, { touch: true });
     pages.push(page);
     const chart = page.locator('.line-forecast-frame [data-chart-kind="line"]');
     await page.getByRole("button", { name: "Select cash observation", exact: true }).click();
@@ -326,7 +334,7 @@ for (const width of [1440, 390]) {
   });
 }
 test("line tap pins at a coordinate; dark and unscoped paths remain painted", async () => {
-  const page = await open(390, true, true);
+  const page = await open(390, { dark: true, touch: true });
   pages.push(page);
   await page.setViewportSize({ width: 390, height: 1100 });
   await page.evaluate(() => document.documentElement.classList.add("dark"));
@@ -376,7 +384,7 @@ const hostLegendReady = (page: Page, host: string, expected: string[]) =>
 
 for (const width of [1440, 390]) {
   test(`line at ${width}: existing host legends stay unchanged; opted-in Chat and Notebook values follow the cursor`, async () => {
-    const page = await open(width, false, false, true);
+    const page = await open(width, { fixture: "hosts" });
     pages.push(page);
     for (const host of ["pulse", "core", "chat", "notebook"]) {
       const charts = page.locator(`[data-line-host="${host}"] [data-chart-kind="line"]`);

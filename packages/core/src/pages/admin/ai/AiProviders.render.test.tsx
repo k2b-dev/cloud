@@ -29,7 +29,7 @@ const render = (query: string) => {
       },
     }),
   );
-  return { html, bytes: islandBytes({ nav, data }) };
+  return { html, rows: data.list.rows, bytes: islandBytes({ nav, data }) };
 };
 
 test("a provider with 1,000 models hands its island its first 100 rows and the counts, within a measured budget", () => {
@@ -43,8 +43,12 @@ test("a provider with 1,000 models hands its island its first 100 rows and the c
   // the counts come from the server, the rows are the first 100 matches, a model beyond them opens by its address
   expect(open.html).toContain("100 of 1,003 · Narrow the search");
   expect(open.html).toContain("1003 models");
-  expect(open.html).toContain("m=bulk-96");
-  expect(open.html).not.toContain("m=bulk-97");
+  expect(open.rows).toHaveLength(100);
+  expect(open.rows.at(-1)).toBe("bulk-96");
+  expect(open.rows).not.toContain("bulk-97");
+  // The island gets the entire batch, while SSR draws only its first window.
+  expect(open.html).toContain("m=bulk-0");
+  expect(open.html).not.toContain("m=bulk-96");
   expect(deep.html).toContain("Modell 998");
   expect(found.html).toContain("m=bulk-999");
   expect(found.html).not.toContain("Narrow the search");

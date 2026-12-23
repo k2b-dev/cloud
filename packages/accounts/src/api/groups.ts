@@ -25,7 +25,7 @@ import { expectUserBackedActor, toAccountsActor } from "@/shared/actor";
 import { accountsApiMessages } from "./messages";
 
 const GroupsListResponseSchema = z.object({
-  groups: z.array(BaseGroupSchema),
+  groups: z.array(BaseGroupSchema.extend({ managed: z.boolean().describe("Whether the caller is a manager of this group") })),
   pagination: PaginationResponseSchema,
 });
 type BaseGroupResponse = z.infer<typeof BaseGroupSchema>;
@@ -120,10 +120,11 @@ const app = new Hono<AuthContext>()
         },
       });
 
+      const managed = new Set(user.managesGroupIds);
       return respond(
         c,
         ok({
-          groups: groupsPage.items,
+          groups: groupsPage.items.map((group) => ({ ...group, managed: managed.has(group.id) })),
           pagination: createPagination(params, groupsPage.total),
         }),
       );

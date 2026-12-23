@@ -32,6 +32,7 @@ import {
   type ChatTimelineItem,
   Dropdown,
   IconButtonLink,
+  Illustration,
   MobileShell,
   Placeholder,
   prompts,
@@ -558,7 +559,6 @@ export default function AssistantPwa(props: AssistantPwaProps) {
     // The field's text is taken along when the recording is inserted, so later edits never block inserting.
     generation: () => 0,
     live: liveHub,
-    quiet: true,
     ensureTarget: async () => {
       const key = draftKey();
       if (key !== NEW_DRAFT) return recordingTarget() ? { key, target: key } : null;
@@ -626,6 +626,13 @@ export default function AssistantPwa(props: AssistantPwaProps) {
       await refresh();
       return result.disposition === "applied";
     },
+  });
+  onMount(() => {
+    const beforeUnload = (event: BeforeUnloadEvent) => {
+      if (recorder.hasLocalAudio()) event.preventDefault();
+    };
+    window.addEventListener("beforeunload", beforeUnload);
+    onCleanup(() => window.removeEventListener("beforeunload", beforeUnload));
   });
   /** Above the field: the recording's level with Discard and Stop, then its text on the way, a failure, or the result. */
   const Recording = () => (
@@ -970,13 +977,14 @@ export default function AssistantPwa(props: AssistantPwaProps) {
         <div class="assistant-pwa-full">
           <Placeholder
             variant="panel"
-            icon="ti ti-lock"
             description={t().chatUnavailableText}
             action={
               <Button variant="secondary" class="assistant-pwa-narrow-only" onClick={() => go({ level: "start" })}>
                 {t().backToChats}
               </Button>
             }
+            illustration={<Illustration name="lock" />}
+            state="no-access"
           />
         </div>
       </Match>

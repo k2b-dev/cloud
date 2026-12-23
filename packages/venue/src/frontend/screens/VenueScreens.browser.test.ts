@@ -212,6 +212,20 @@ const open = async (view: View, address: string, options: { variant?: string; pe
   return { context, tab, errors, calls, ready };
 };
 
+const scrollFeedback = (tab: Page) =>
+  tab
+    .locator('[data-virtual-index="0"]:visible')
+    .first()
+    .evaluate((el) => {
+      for (let parent = el.parentElement; parent; parent = parent.parentElement) {
+        if (parent.scrollHeight > parent.clientHeight && /^(auto|scroll)$/.test(getComputedStyle(parent).overflowY)) {
+          parent.scrollTop = parent.scrollHeight;
+          return;
+        }
+      }
+      throw new Error("Missing scroll container");
+    });
+
 const shoot = async (tab: Page, name: string) => {
   if (shots) await tab.screenshot({ path: join(shots, `${name}.png`) });
 };
@@ -220,24 +234,35 @@ const detail = (tab: Page) => tab.locator('[data-k2-part="Pane"][data-detail]');
 const shiftInUrl = (tab: Page) => new URL(tab.url()).searchParams.get("shift");
 
 describe("Venue on v2", () => {
-  test("creating a venue stays busy after document navigation starts", async () => {
+  test("creating a venue blocks duplicate writes until success and closes the form before leaving", async () => {
     const { context, tab, errors, calls } = await open(desktop, "/app/venue");
+    const creation = Promise.withResolvers<void>();
     try {
+      await tab.route("**/api/venue/venues", async (route) => {
+        await creation.promise;
+        await route.fallback();
+      });
       // A no-content destination keeps this document present after navigation started.
       await tab.route("**/app/venue/New001", (route) => route.fulfill({ status: 204 }));
       await tab.getByRole("button", { name: "Neuer Standort" }).click();
       const dialog = tab.getByRole("dialog");
       await dialog.getByRole("textbox", { name: "Name", exact: true }).fill("Neues Café");
       const button = dialog.getByRole("button", { name: "Erstellen", exact: true });
-      const navigation = tab.waitForResponse("**/app/venue/New001");
-      await button.click({ noWaitAfter: true });
-      await navigation;
+      const submitted = tab.waitForRequest("**/api/venue/venues");
+      await button.click();
+      await submitted;
       expect(await button.getAttribute("aria-busy")).toBe("true");
       expect(await dialog.getByRole("button", { name: "Abbrechen" }).isDisabled()).toBe(true);
       await button.dispatchEvent("click");
+      const navigation = tab.waitForResponse("**/app/venue/New001");
+      creation.resolve();
+      await navigation;
+      await dialog.waitFor({ state: "hidden" });
+      await tab.getByText("Standort erstellt", { exact: true }).first().waitFor();
       expect(writes(calls)).toHaveLength(1);
       expect(errors).toEqual([]);
     } finally {
+      creation.resolve();
       await context.close();
     }
   }, 60_000);
@@ -589,7 +614,12 @@ describe("Venue on v2", () => {
       await tab.goto(`${origin}/app/venue?q=nichts`);
       await tab.waitForSelector('body[data-ready="true"]');
       await tab.getByText("Keine passenden Standorte").waitFor({ state: "visible" });
-      expect(await tab.getByRole("link", { name: "Suche löschen" }).getAttribute("href")).toBe("/app/venue");
+      const reset = tab.locator('.k2-state:has(> .k2-ill[data-name="search"])').getByRole("link", { name: "Suche löschen" });
+      expect(await reset.getAttribute("href")).toBe("/app/venue");
+      const visits = await tab.evaluate(() => history.length);
+      await reset.press("Enter");
+      await tab.waitForURL((url) => !url.searchParams.has("q"));
+      expect(await tab.evaluate(() => history.length)).toBe(visits);
       expect(errors).toEqual([]);
     } finally {
       await context.close();
@@ -597,7 +627,8 @@ describe("Venue on v2", () => {
     const quiet = await open(desktop, "/app/venue", { variant: "noshifts" });
     try {
       await quiet.tab.getByText("Keine Schicht in den nächsten 14 Tagen").waitFor({ state: "visible" });
-      expect(await quiet.tab.getByRole("link", { name: "Zum Schichtplan" }).getAttribute("href")).toBe("/app/venue/Cafe01/shifts");
+      const calendar = quiet.tab.locator('.k2-state:has(> .k2-ill[data-name="calendar"])');
+      expect(await calendar.getByRole("link", { name: "Zum Schichtplan" }).getAttribute("href")).toBe("/app/venue/Cafe01/shifts");
       expect(quiet.errors).toEqual([]);
     } finally {
       await quiet.context.close();
@@ -605,7 +636,10 @@ describe("Venue on v2", () => {
     const first = await open(desktop, "/app/venue", { variant: "empty" });
     try {
       await first.tab.getByText("Noch keine Standorte").waitFor({ state: "visible" });
-      await first.tab.getByRole("button", { name: "Neuer Standort" }).click();
+      await first.tab
+        .locator('.k2-state:has(> .k2-ill[data-name="welcome"])')
+        .getByRole("button", { name: "einen Standort erstellen" })
+        .click();
       await first.tab.getByRole("dialog").waitFor({ state: "visible" });
       expect(first.errors).toEqual([]);
     } finally {
@@ -760,6 +794,7 @@ describe("Venue on v2", () => {
     const { context, tab, errors, calls } = await open(desktop, "/app/venue/Cafe01/my-shifts", { permission: "write" });
     try {
       await shoot(tab, "my-shifts-1440");
+      expect(await tab.locator('[data-virtual-index="0"]:visible').count()).toBe(1);
       // the row opens the shift in the schedule; leaving stands in its head
       await tab.locator('[data-k2-part="Table"]').getByRole("link", { name: "Inventur" }).first().click();
       await tab.waitForURL(/shift=/);
@@ -1001,9 +1036,73 @@ describe("Venue on v2", () => {
     }
   }, 60_000);
 
+  for (const view of [desktop, phone]) {
+    test(`feedback at ${view.width} px continues from the saved page, retries and preserves the filters`, async () => {
+      const address = "/app/venue/Cafe01/feedback?days=7&comments=1&q=Kaffee&page=2";
+      const { context, tab, errors, calls } = await open(view, address, { variant: "many-ratings" });
+      try {
+        expect(calls).toEqual([]);
+        expect(await tab.getByRole("link", { name: "Nächste Seite" }).count()).toBe(0);
+        const requests: string[] = [];
+        await tab.route("**/api/venue/venues/Cafe01/dashboard/feedback?**", (route) => {
+          requests.push(new URL(route.request().url()).search);
+          if (requests.length === 1) return route.fulfill({ status: 503 });
+          return route.fulfill({
+            json: {
+              feedbackEntries: [{ ...fixtureDashboard().feedbackEntries[0]!, comment: "Kaffee zum Schluss" }],
+              feedbackEntriesPage: { page: 3, pageSize: 50, total: 101 },
+            },
+          });
+        });
+        expect(await tab.locator("[data-virtual-index]:visible").count()).toBeLessThan(50);
+        await scrollFeedback(tab);
+        const retry = tab.getByRole("button", { name: "Erneut versuchen" });
+        await retry.waitFor();
+        expect(await tab.locator('[data-virtual-index="49"]:visible').textContent()).toContain("Kaffee 50");
+        await retry.click();
+        await tab.locator('[data-virtual-index="50"]:visible').filter({ hasText: "Kaffee zum Schluss" }).waitFor();
+        const expected = { feedbackDays: "7", feedbackComments: "true", feedbackSearch: "Kaffee", feedbackPage: "3", initialTotal: "101" };
+        expect(requests.map((search) => Object.fromEntries(new URLSearchParams(search)))).toEqual([expected, expected]);
+        expect(tab.url()).toBe(origin + address);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+  }
+
+  test("feedback disappears on loss of access and can be loaded again after a new grant", async () => {
+    const { context, tab, errors } = await open(desktop, "/app/venue/Cafe01/feedback", { variant: "many-ratings" });
+    try {
+      const pages: string[] = [];
+      await tab.route("**/api/venue/venues/Cafe01/dashboard/feedback?**", (route) => {
+        pages.push(new URL(route.request().url()).searchParams.get("feedbackPage") ?? "");
+        if (pages.length === 1) return route.fulfill({ status: 403 });
+        return route.fulfill({
+          json: {
+            feedbackEntries: [{ ...fixtureDashboard().feedbackEntries[0]!, comment: "Wieder sichtbar" }],
+            feedbackEntriesPage: { page: 1, pageSize: 50, total: 1 },
+          },
+        });
+      });
+      await scrollFeedback(tab);
+      const retry = tab.getByRole("button", { name: "Erneut versuchen" });
+      await retry.waitFor();
+      expect(await tab.locator("[data-virtual-index]").count()).toBe(0);
+      expect(await tab.getByText(/Kaffee [0-9]/).count()).toBe(0);
+      await retry.click();
+      await tab.locator('[data-virtual-index="0"]:visible').filter({ hasText: "Wieder sichtbar" }).waitFor();
+      expect(pages).toEqual(["2", "1"]);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
   test("feedback filters are statements in the filter bar and live in the address", async () => {
     const { context, tab, errors } = await open(desktop, "/app/venue/Cafe01/feedback");
     try {
+      expect(await tab.locator('.k2-fbar-search input[type="search"]').count()).toBe(1);
       await tab
         .getByRole("button", { name: /Zeitraum/ })
         .first()

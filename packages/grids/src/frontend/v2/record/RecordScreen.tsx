@@ -1,8 +1,10 @@
 import { type PickedPrincipal, PrincipalPicker } from "@k2b/cloud/access/v2";
+import { publishPageContext } from "@k2b/cloud/browser/panel";
 import type { Principal } from "@k2b/cloud/contracts";
-import { refreshCurrentPath, swapPage } from "@k2b/ssr/nav";
+import { navigate, refreshCurrentPath, swapPage } from "@k2b/ssr/nav";
 import { showFileDialog } from "@k2b/stdlib/browser";
 import { mutation } from "@k2b/stdlib/solid";
+import { MarkdownEditor } from "@k2b/ui";
 import {
   Avatar,
   Button,
@@ -12,6 +14,7 @@ import {
   createDraft,
   DateTimeInput,
   Dialog,
+  Digest,
   Field,
   Input,
   Lookup,
@@ -32,6 +35,7 @@ import type { Field as EngineField, ListField } from "../../../engine/model";
 import { scaleOf } from "../../../engine/model";
 import type { V2Person } from "../../../v2/people";
 import type { V2RecordChange } from "../../../v2/record-views";
+import { gridsPageContext } from "../../../v2/resource-context";
 import GridsV2Frame from "../_frame/GridsV2Frame";
 import { v2Messages } from "../messages";
 import type { Base } from "../model";
@@ -56,12 +60,13 @@ import {
 import { RecordsApiError, recordsApi } from "../records-api";
 import { recordsMessages } from "../records-messages";
 import HistoryDialog from "./HistoryDialog";
-import { historyDeed } from "./history-words";
-import ListEditor, { type GridColumn } from "./ListEditor";
+import { recordActivity } from "./history-words";
+import ListEditor, { type GridColumn } from "./ListEditor.port";
 import { previewItem, previewRow } from "./preview";
 import { parseDay, showDay } from "./values";
 
 export type RecordScreenProps = {
+  tableId?: string;
   base: Base;
   table: ViewTable;
   /** The record as the server read it; null for a new record. */
@@ -182,6 +187,7 @@ export default function RecordScreen(props: RecordScreenProps) {
   const t = () => recordsMessages.resolve([locale()]).t;
   const v = () => v2Messages.resolve([locale()]).t;
   const [row, setRow] = createSignal<Row | null>(props.record);
+  publishPageContext(() => gridsPageContext(props.base.id, props.tableId, row()?.id));
   const draft = createDraft<Values>({ ...valuesOf(props.table, props.record), ...(props.record ? {} : props.start) });
   /** What a person typed that is no value of its field yet, by field, or by `<list>:<row>:<column>` in a list. */
   const typed = (): Record<string, string> => (draft.value()[TYPED] as Record<string, string> | undefined) ?? {};
@@ -547,7 +553,7 @@ export default function RecordScreen(props: RecordScreenProps) {
         // the new record is stored; a change in between changes this record, never makes a second one. Without such a
         // change the page opens the record's own address; with one it only takes the address, so nothing typed is lost
         const address = v2Paths.record(props.base.id, props.table.id, String(saved.id));
-        if (draft.dirty()) history.replaceState(history.state, "", address);
+        if (draft.dirty()) navigate(address, { scroll: "manual", replace: true });
         else queueMicrotask(() => void swapPage(address, { replace: true }));
       } else reread();
       // the draft is up to date already: the bar only closes, or stays for the changes made meanwhile
@@ -688,7 +694,7 @@ export default function RecordScreen(props: RecordScreenProps) {
   const Value = (cell: { field: EngineField }) => {
     const name = cell.field.name;
     const value = () => draft.value()[name];
-    const invalid = () => (typedError(cell.field) || refusal()?.field === name ? "true" : undefined);
+    const invalid = () => !!typedError(cell.field) || refusal()?.field === name;
     return (
       <Switch fallback={<dd class="gv-cv">{valueText(cell.field, preview()[name], words()) || "–"}</dd>}>
         <Match when={cell.field.type === "sequence"}>
@@ -701,71 +707,72 @@ export default function RecordScreen(props: RecordScreenProps) {
           <dd class="gv-cv">{valueText(cell.field, preview()[name], words()) || "–"}</dd>
         </Match>
         <Match when={cell.field.type === "text" || numeric(cell.field)}>
-          <dd>
-            <input
+          <dd class="gv-scalar">
+            <Input
               id={`gv-f-${name}`}
-              class="gv-fin"
-              data-num={numeric(cell.field) ? "" : undefined}
+              variant="subtle"
               disabled={locked()}
               placeholder="–"
               inputMode={numeric(cell.field) ? "decimal" : undefined}
               maxLength={cell.field.type === "text" ? cell.field.maxLength : undefined}
-              aria-invalid={invalid()}
-              aria-describedby={problemOf(cell.field) ? `gv-e-${name}` : undefined}
+              invalid={invalid()}
+              describedBy={problemOf(cell.field) ? `gv-e-${name}` : undefined}
               value={
                 typed()[name] ?? (numeric(cell.field) ? numberText(cell.field, value(), locale()) : ((value() as string | null) ?? ""))
               }
-              onInput={(event) => {
-                if (cell.field.type === "text") draft.set(name, event.currentTarget.value === "" ? null : event.currentTarget.value);
+              onInput={(text) => {
+                if (cell.field.type === "text") draft.set(name, text === "" ? null : text);
                 // a number counts as a change while it is typed; it becomes a value when the field is left
-                else setTypedFor(name, event.currentTarget.value);
+                else setTypedFor(name, text);
                 if (refusal()?.field === name) setRefusal(undefined);
               }}
-              onChange={(event) => {
+              onCommit={(text) => {
                 if (!numeric(cell.field)) return;
-                const text = event.currentTarget.value;
                 const parsed = parseFor(cell.field, text);
                 leave(name);
                 if (parsed && !parsed.ok) return setTypedFor(name, text);
                 commit(name, () => draft.set(name, parsed?.value ?? null));
-                event.currentTarget.value = numberText(cell.field, parsed?.value ?? null, locale());
               }}
             />
           </dd>
         </Match>
         <Match when={cell.field.type === "longtext"}>
-          <dd>
-            <Input
-              label={labelOf(cell.field)}
-              multiline
+          <dd class="gv-scalar">
+            <MarkdownEditor
+              id={`gv-f-${name}`}
+              variant="subtle"
+              font="sans"
+              placeholder="–"
+              error={problemOf(cell.field)}
               value={(value() as string | null) ?? ""}
               disabled={locked()}
-              onInput={(text) => draft.set(name, text === "" ? null : text)}
+              onValueChange={(text) => {
+                draft.set(name, text === "" ? null : text);
+                if (refusal()?.field === name) setRefusal(undefined);
+              }}
             />
           </dd>
         </Match>
         <Match when={cell.field.type === "date" && !(cell.field as { time?: boolean }).time}>
-          <dd>
-            <input
+          <dd class="gv-scalar">
+            <Input
               id={`gv-f-${name}`}
-              class="gv-fin"
+              variant="subtle"
               disabled={locked()}
               placeholder="–"
-              aria-invalid={invalid()}
-              aria-describedby={problemOf(cell.field) ? `gv-e-${name}` : undefined}
+              invalid={invalid()}
+              describedBy={problemOf(cell.field) ? `gv-e-${name}` : undefined}
               value={typed()[name] ?? showDay((value() as string | null) ?? "", locale())}
               // a day counts as a change while it is typed; it becomes a value when the field is left
-              onInput={(event) => {
-                setTypedFor(name, event.currentTarget.value);
+              onInput={(text) => {
+                setTypedFor(name, text);
                 if (refusal()?.field === name) setRefusal(undefined);
               }}
-              onChange={(event) => {
-                const text = event.currentTarget.value;
+              onCommit={(text) => {
                 const day = parseDay(text, locale());
                 leave(name);
                 if (!day && text.trim()) return setTypedFor(name, text);
                 commit(name, () => draft.set(name, day ?? null));
-                event.currentTarget.value = showDay(day ?? "", locale());
               }}
             />
           </dd>
@@ -805,8 +812,9 @@ export default function RecordScreen(props: RecordScreenProps) {
           )}
         </Match>
         <Match when={cell.field.type === "select"}>
-          <dd>
+          <dd class="gv-scalar">
             <Select
+              variant="subtle"
               label={labelOf(cell.field)}
               options={[
                 { value: "", label: "–" },
@@ -1224,71 +1232,58 @@ export default function RecordScreen(props: RecordScreenProps) {
           </Show>
         }
       >
-        <Canvas label={heading()}>
-          <div class="gv-rec">
-            <div class="gv-dbody">
-              <div class="gv-dmain">
-                <dl class="gv-fl">
-                  {/* the original of a reversal shows only on the reversal itself */}
-                  <For each={props.table.fields.filter((entry) => entry.name !== "reverses_id" || !empty(preview()[entry.name]))}>
-                    {(entry) => (
-                      <>
-                        <dt>
-                          <label for={`gv-f-${entry.name}`}>{labelOf(entry)}</label>
-                        </dt>
-                        <Value field={entry} />
-                        <Show when={problemOf(entry)}>
-                          {(problem) => (
-                            <dd id={`gv-e-${entry.name}`} class="gv-ferr" role="alert">
-                              <i class="ti ti-alert-circle" aria-hidden="true" />
-                              {problem()}
-                            </dd>
-                          )}
-                        </Show>
-                      </>
-                    )}
-                  </For>
-                </dl>
+        <Pane.Split>
+          <Pane label={v().fields}>
+            <Canvas label={heading()}>
+              <div class="gv-rec">
+                <div class="gv-dmain">
+                  <dl class="gv-fl">
+                    {/* the original of a reversal shows only on the reversal itself */}
+                    <For each={props.table.fields.filter((entry) => entry.name !== "reverses_id" || !empty(preview()[entry.name]))}>
+                      {(entry) => (
+                        <>
+                          <dt>
+                            <label for={`gv-f-${entry.name}`}>{labelOf(entry)}</label>
+                          </dt>
+                          <Value field={entry} />
+                          <Show when={(entry.type !== "longtext" || !writable(entry)) && problemOf(entry)}>
+                            {(problem) => (
+                              <dd id={`gv-e-${entry.name}`} class="gv-ferr" role="alert">
+                                <i class="ti ti-alert-circle" aria-hidden="true" />
+                                {problem()}
+                              </dd>
+                            )}
+                          </Show>
+                        </>
+                      )}
+                    </For>
+                  </dl>
+                </div>
               </div>
-              <Show when={!fresh()}>
+            </Canvas>
+          </Pane>
+          <Show when={!fresh()}>
+            <Pane label={t().history} width={{ min: 260, default: 340 }} side>
+              <Canvas label={t().history}>
                 <aside class="gv-dside" aria-label={t().history}>
-                  <section class="gv-dsec">
-                    <h2>
-                      {t().history}
-                      <Show when={props.changes > props.history.length}>
-                        <button type="button" class="gv-lnk" aria-haspopup="dialog" onClick={() => setAllHistory(true)}>
-                          {t().allHistory({ count: props.changes })}
-                        </button>
-                      </Show>
-                    </h2>
-                    <ul class="gv-vlist">
-                      <For each={props.history}>
-                        {(entry) => (
-                          <li class="gv-vline">
-                            <Show
-                              when={named()[entry.by]?.kind !== "code"}
-                              fallback={
-                                <span class="gv-mark gv-m24" style={{ "--c": "#7c3aed" }} aria-hidden="true">
-                                  <i class="ti ti-code" />
-                                </span>
-                              }
-                            >
-                              <Avatar name={by(entry.by)} decorative />
-                            </Show>
-                            <span class="gv-vt">
-                              <b>{by(entry.by)}</b> {historyDeed(t(), locale(), props.table, entry)}
-                              <span>{dateText(entry.at, locale(), true, props.timeZone)}</span>
-                            </span>
-                          </li>
-                        )}
-                      </For>
-                    </ul>
-                  </section>
+                  <h2>
+                    {t().history}
+                    <Show when={props.changes > props.history.length}>
+                      <Button variant="text" onClick={() => setAllHistory(true)}>
+                        {t().allHistory({ count: props.changes })}
+                      </Button>
+                    </Show>
+                  </h2>
+                  <Digest
+                    label={t().history}
+                    timeline
+                    activity={props.history.map((entry) => recordActivity(entry, props.table, t(), words()))}
+                  />
                 </aside>
-              </Show>
-            </div>
-          </div>
-        </Canvas>
+              </Canvas>
+            </Pane>
+          </Show>
+        </Pane.Split>
         <Show when={row()}>
           {(stored) => (
             <HistoryDialog

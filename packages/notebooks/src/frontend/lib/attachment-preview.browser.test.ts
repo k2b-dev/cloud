@@ -121,7 +121,7 @@ const mount = async (context: BrowserContextOptions): Promise<Page> => {
   return page;
 };
 /** The name the Lightbox shows, which is also its accessible name. */
-const shownName = (page: Page) => page.locator("dialog.k2b-lightbox[open]").getAttribute("aria-label");
+const shownName = (page: Page) => page.locator("dialog.k2-lightbox[open]").getAttribute("aria-label");
 
 describe("Notebook attachment preview", () => {
   for (const [name, context] of [
@@ -133,34 +133,34 @@ describe("Notebook attachment preview", () => {
       const page = await mount(context);
       try {
         await page.locator(".notebooks-attachment-tile__open").first().click();
-        const lightbox = page.locator("dialog.k2b-lightbox[open]");
+        const lightbox = page.locator("dialog.k2-lightbox[open]");
         // Markdown lifts its first heading into the name pill; the file name moves into the facts.
         await lightbox.locator(".k2b-content-markdown").waitFor();
         expect(await shownName(page)).toBe("Summer party 2026");
-        expect(await lightbox.locator(".k2b-lightbox__name").textContent()).toContain("Summer_party.md");
+        expect(await lightbox.locator(".k2-lightbox-name").textContent()).toContain("Summer_party.md");
         // The dialog's former buttons sit in the action pill: Save to Files, Download and Close.
         const download = lightbox.locator('a[aria-label="Download"]');
         expect(await download.getAttribute("href")).toBe("/api/notebooks/nb0001/attachments/Att001/content?v=1");
-        expect(await lightbox.locator(".k2b-lightbox__action").count()).toBe(1);
+        expect(await lightbox.locator(" .k2-lightbox-wide button").count()).toBe(1);
         // The film strip names all four attachments of the list.
-        expect(await lightbox.locator(".k2b-thumbnail-strip__thumb").count()).toBe(4);
+        expect(await lightbox.locator(".k2-lightbox-thumb").count()).toBe(4);
 
         // The PDF loads from the inline address the content endpoint serves it at.
         await page.keyboard.press("ArrowRight");
-        await page.waitForFunction(() => document.querySelector("dialog.k2b-lightbox")?.getAttribute("aria-label") === "Floor_plan.pdf");
-        await lightbox.locator(".k2b-pdf-viewer, .k2b-lightbox__notice").first().waitFor();
+        await page.waitForFunction(() => document.querySelector("dialog.k2-lightbox")?.getAttribute("aria-label") === "Floor_plan.pdf");
+        await lightbox.locator(".k2-lightbox-pdf, .k2-lightbox-notice").first().waitFor();
         expect(reads).toContain("Att002?v=1&inline=true");
 
         // The table and the picture follow.
         await page.keyboard.press("ArrowRight");
-        await lightbox.locator(".k2b-content-file-view").waitFor();
+        await lightbox.locator(".k2-lightbox-table table").waitFor();
         expect(await shownName(page)).toBe("Stands.csv");
         await page.keyboard.press("ArrowRight");
         await lightbox.locator('img[alt="Stage.png"]').waitFor();
 
         // The Lightbox covers the screen and nothing scrolls sideways.
         const geometry = await page.evaluate(() => {
-          const box = document.querySelector("dialog.k2b-lightbox")!.getBoundingClientRect();
+          const box = document.querySelector("dialog.k2-lightbox")!.getBoundingClientRect();
           return { width: box.width, height: box.height, overflow: document.documentElement.scrollWidth > window.innerWidth };
         });
         expect(geometry).toEqual({ width: context.viewport!.width, height: context.viewport!.height, overflow: false });

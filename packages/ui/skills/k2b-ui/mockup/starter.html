@@ -1,7 +1,7 @@
 <!doctype html>
 <!--
-  Mockup starter for @k2b/ui v2 (works outside any repository, with every published @k2b/ui: it needs only v2.css,
-  plex.css and tabler.css, no component).
+  Mockup starter for @k2b/ui v2 (works outside any repository: it needs only v2.css, onest.css and tabler.css of
+  the package, no component).
   Copy this file, keep its frame and its numbers, replace the content with your screen.
   - Pin the @k2b/ui version your app uses in the three <link>s (or point them at node_modules/@k2b/ui/dist/).
   - SSR fills the initial table/list/record; no first-paint loading screen. #loading and #loading-detail represent
@@ -14,23 +14,23 @@
     #menu opens the standalone navigation sheet, also combined as #worst-menu.
   - Numbers follow references/look.md. Values without a v2 token stay numbers and are listed here: detail facts
     label 116 px, context column 400 px from 1680 px, object sign 40 px with radius 6 px.
-    ListGroup's normal one-line box is 43 px (16 + 20 + 6 + 1); fixed here with the text moved down for
+    Button mixes its ink into the surface at 8% for the fill and 23% for the edge. The solid hover colour is #074fce.
+    ListGroup's normal one-line box is 43 px (16 + 20 + 6 + 1). The mockup gives it 44 px for
     text-edge rhythm. The primitive has no fixed-height prop (its `action` is a quiet text action) and its first head is 38 px: port gap.
     The hero is a Band (12/12); the detail sub-head 16/4 is a mockup rule.
     Section heads follow the primitives: main 14/600, 52 px minimum; context 13/600, 28 px minimum.
     Navigation sheet: the v2 overlay's 48 px top clearance and 44 px touch entries; native dialog keeps it flat
     and owns focus/escape in this mockup. In the port the standalone Workspace supplies the menu and its sheet.
-  - A newer token is read with its value as fallback, so the file also works with an older published package.
   - Blocks that become a @k2b/ui primitive in the port carry data-v2="<Part>"; the rest is ported as markup.
 -->
-<html lang="de">
+<html lang="en-GB">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Mockup · Anfragen</title>
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@k2b/ui@0.67.0/dist/plex.css" />
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@k2b/ui@0.67.0/dist/tabler.css" />
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@k2b/ui@0.67.0/dist/v2.css" />
+  <title>Mockup · Requests</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@k2b/ui@0.71.0/dist/onest.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@k2b/ui@0.71.0/dist/tabler.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@k2b/ui@0.71.0/dist/v2.css" />
   <style>
     /* Mockup host scope: Cloud's Layout supplies the app colour and each theme's readable ink on its v2 scope.
        In a port use appearance.accent + Layout ui="v2" (or Workspace accent for data colour), never set --k2- tokens
@@ -42,7 +42,7 @@
       /* the soft tone (32 %) for earlier bars and OK ticks; no token yet */
       --app-soft: color-mix(in srgb, var(--app) 32%, var(--k2-surface));
       --figure: var(--k2-t-figure, 600 30px/34px var(--k2-font));
-      --mono: var(--k2-font-mono, "IBM Plex Mono", ui-monospace, monospace);
+      --mono: var(--k2-font-mono, "Geist Mono", ui-monospace, monospace);
       --line-soft: var(--k2-line-subtle, var(--k2-n100));
       margin: 0;
       background: var(--k2-canvas);
@@ -118,8 +118,8 @@
     .row .l + .l { font: var(--k2-t-meta); }
     /* Fixed normal ListGroup box, title placed for text gaps ≥ 1.5× before / ≤ 0.75× after the head.
        The first row under a head has no line; the first head keeps the same height and text position. */
-    .ghead { display: flex; align-items: baseline; gap: 8px; height: 43px; flex: none; padding: 22px var(--k2-edge) 0; border-top: 1px solid var(--k2-line); font: var(--k2-t-row); font-weight: 600; white-space: nowrap; }
-    .ghead:first-child { border-top: 0; padding-top: 23px; }
+    .ghead { display: flex; align-items: baseline; gap: 8px; height: 44px; flex: none; padding: 23px var(--k2-edge) 0; border-top: 1px solid var(--k2-line); font: var(--k2-t-row); font-weight: 600; white-space: nowrap; }
+    .ghead:first-child { border-top: 0; padding-top: 24px; }
     .ghead a { margin-left: auto; font: var(--k2-t-meta); color: var(--k2-text-2); }
     .ghead a:hover { text-decoration: underline; }
     .ghead a:focus-visible { outline: 2px solid var(--k2-blue); outline-offset: 2px; }
@@ -178,8 +178,21 @@
     .facts { display: flex; flex-wrap: wrap; gap: 12px 36px; margin: 16px 0 0 54px; }
     .facts dt { font: var(--k2-t-meta); color: var(--k2-subtle); }
     .facts dd { margin-top: 3px; font-weight: 500; }
-    .btn { display: inline-flex; align-items: center; gap: 6px; height: var(--k2-h-control, 32px); padding: 0 12px; border-radius: var(--k2-r-control); border: 1px solid var(--k2-line-control, var(--k2-line)); background: var(--k2-surface); font: var(--k2-t-row); font-weight: 500; color: var(--k2-text); }
-    .btn.primary { background: var(--k2-blue); border-color: var(--k2-blue); color: #fff; }
+    .btn { display: inline-flex; align-items: center; gap: 8px; height: var(--k2-h-control); padding: 0 12px; border-radius: var(--k2-r-control); border: 1px solid var(--k2-secondary, var(--k2-n100)); background: var(--k2-secondary, var(--k2-n100)); font: var(--k2-t-row); font-weight: 500; color: var(--k2-text); }
+    .btn:not(.primary):is(:hover, :active) {
+      background: var(--k2-secondary-hover, var(--k2-n200));
+      border-color: var(--k2-secondary-hover, var(--k2-n200));
+    }
+    .btn.primary {
+      color: var(--k2-button-primary, var(--k2-blue-ink));
+      background: color-mix(in srgb, currentColor 8%, var(--k2-surface));
+      border-color: color-mix(in srgb, currentColor 23%, var(--k2-surface));
+    }
+    .btn.primary:is(:hover, :active) {
+      color: var(--k2-white);
+      background: var(--k2-button-solid, #074fce);
+      border-color: var(--k2-button-solid, #074fce);
+    }
     .sec { padding: 0 var(--k2-edge) 8px; border-top: 1px solid var(--k2-line); }
     .sec:first-of-type { border-top: 0; }
     /* Section: --k2-h-status (52 px) head with 8 px top inset; 8 px below the content. */
@@ -239,7 +252,7 @@
     body[data-state~="detail"] .phonebar .list-only { display: none; }
     body[data-state~="detail"] .phonebar .detail-only { display: inline-grid; }
     /* on the phone the open object's main deed floats; its other deeds sit behind the bar's "…" */
-    .fab { position: fixed; right: 16px; bottom: 16px; height: 48px; padding: 0 20px; border-radius: var(--k2-r-round); box-shadow: 0 4px 14px rgb(0 0 0 / 0.16); }
+    .fab { position: fixed; right: 16px; bottom: 16px; height: 48px; padding: 0 16px; border-radius: var(--k2-r-round); box-shadow: var(--k2-float); }
 
     /* ── states: #hash parts are tokens; each stands where the data would stand, nothing else moves ── */
     .state { display: none; padding: 56px var(--k2-edge) 64px; text-align: center; color: var(--k2-text-2); }
@@ -316,83 +329,83 @@
 </head>
 <body class="k2-ui">
   <div class="app" data-v2="Workspace standalone">
-    <div class="phonebar" data-v2="Bar head"><button class="ibtn" aria-label="Menü" aria-controls="nav-sheet" aria-haspopup="dialog" data-v2="Nav.Toggle"><i class="ti ti-menu-2"></i></button><button class="ibtn detail-only" aria-label="Zurück zu Offen"><i class="ti ti-arrow-left"></i></button><span class="location list-only">Anfragen</span><nav class="views list-only" aria-label="Ansichten" data-v2="Tabs"><a href="#" aria-current="page">Offen</a><a href="#empty">Erledigt</a></nav><span class="detail-only">Offen</span><span class="end"><button class="ibtn list-only" aria-label="Suchen"><i class="ti ti-search"></i></button><button class="ibtn detail-only" aria-label="Weitere Aktionen"><i class="ti ti-dots"></i></button></span></div>
-    <dialog class="nav-sheet" id="nav-sheet" aria-label="Navigation" data-v2="Sheet navigation"><button class="ibtn" aria-label="Navigation schließen" autofocus><i class="ti ti-x"></i></button><nav aria-label="Anfragen" data-v2="Nav"></nav></dialog>
+    <div class="phonebar" data-v2="Bar head"><button class="ibtn" aria-label="Menu" aria-controls="nav-sheet" aria-haspopup="dialog" data-v2="Nav.Toggle"><i class="ti ti-menu-2"></i></button><button class="ibtn detail-only" aria-label="Back to Open"><i class="ti ti-arrow-left"></i></button><span class="location list-only">Requests</span><nav class="views list-only" aria-label="Views" data-v2="Tabs"><a href="#" aria-current="page">Open</a><a href="#empty">Done</a></nav><span class="detail-only">Open</span><span class="end"><button class="ibtn list-only" aria-label="Search"><i class="ti ti-search"></i></button><button class="ibtn detail-only" aria-label="More actions"><i class="ti ti-dots"></i></button></span></div>
+    <dialog class="nav-sheet" id="nav-sheet" aria-label="Navigation" data-v2="Sheet navigation"><button class="ibtn" aria-label="Close navigation" autofocus><i class="ti ti-x"></i></button><nav aria-label="Requests" data-v2="Nav"></nav></dialog>
     <!-- Nav: the app's name with its two primaries beside it (search, create); places with their counts -->
-    <nav class="side" aria-label="Anfragen" data-v2="Nav drawer">
-      <div class="brand"><span class="mk"><i class="ti ti-inbox"></i></span>Anfragen<span class="acts"><button class="ibtn" aria-label="Anfragen durchsuchen" data-v2="Button"><i class="ti ti-search"></i></button><button class="ibtn" aria-label="Neue Anfrage" data-v2="Button primary"><i class="ti ti-plus"></i></button></span></div>
+    <nav class="side" aria-label="Requests" data-v2="Nav drawer">
+      <div class="brand"><span class="mk"><i class="ti ti-inbox"></i></span>Requests<span class="acts"><button class="ibtn" aria-label="Search requests" data-v2="Button"><i class="ti ti-search"></i></button><button class="ibtn" aria-label="New request" data-v2="Button primary"><i class="ti ti-plus"></i></button></span></div>
       <div class="nav" id="places"></div>
       <div class="nav-label">Teams</div>
       <div class="nav" id="teams"></div>
     </nav>
 
-    <section class="list" aria-label="Offene Anfragen" data-v2="Pane">
+    <section class="list" aria-label="Open requests" data-v2="Pane">
       <div class="sum" data-v2="Band">
         <!-- Its rows stand below: this overview number stays plain, without a same-page chevron. -->
         <span class="hero" id="hero"></span>
         <div><b id="hero-what"></b><small id="hero-meta"></small></div>
-        <span class="spark" role="img" aria-label="Neue Anfragen je Tag, 14 Tage"><span id="spark"></span><small>neu · 14 Tage</small></span>
+        <span class="spark" role="img" aria-label="New requests per day, 14 days"><span id="spark"></span><small>new · 14 days</small></span>
       </div>
       <div class="exc" id="exceptions" data-v2="Band"></div>
-      <div class="tools" data-v2="Bar head"><button class="ibtn drawer" aria-label="Seitenleiste öffnen" aria-controls="nav-sheet" aria-haspopup="dialog" data-v2="Nav.Toggle"><i class="ti ti-layout-sidebar"></i></button><button class="ibtn head-create" aria-label="Neue Anfrage" data-v2="Nav.Primary"><i class="ti ti-plus"></i></button><span id="count"></span><span class="end">+ Filter</span></div>
+      <div class="tools" data-v2="Bar head"><button class="ibtn drawer" aria-label="Open sidebar" aria-controls="nav-sheet" aria-haspopup="dialog" data-v2="Nav.Toggle"><i class="ti ti-layout-sidebar"></i></button><button class="ibtn head-create" aria-label="New request" data-v2="Nav.Primary"><i class="ti ti-plus"></i></button><span id="count"></span><span class="end">+ Filter</span></div>
       <ul class="rows" id="rows" data-v2-anchor="rows"></ul>
       <a class="btn primary fab list-only" href="#" data-v2="Button">
-        <i class="ti ti-plus"></i>Neue Anfrage</a>
-      <div class="state empty" data-v2="Empty"><i class="ti ti-mood-smile"></i><p>Keine offenen Anfragen.</p><p><a class="btn" href="#">Neue Anfrage</a></p></div>
-      <div class="state failed" data-v2="Failed"><i class="ti ti-alert-triangle"></i><p>Die Anfragen ließen sich nicht laden.</p><p><a class="btn" href="#">Erneut versuchen</a></p></div>
+        <i class="ti ti-plus"></i>New request</a>
+      <div class="state empty" data-v2="Empty"><i class="ti ti-mood-smile"></i><p>No open requests.</p><p><a class="btn" href="#">New request</a></p></div>
+      <div class="state failed" data-v2="Failed"><i class="ti ti-alert-triangle"></i><p>Requests could not be loaded.</p><p><a class="btn" href="#">Try again</a></p></div>
     </section>
 
-    <article class="detail" aria-label="Offene Anfrage" data-v2="Pane detail">
+    <article class="detail" aria-label="Open request" data-v2="Pane detail">
       <header class="ohead" data-v2="RecordHead">
         <div class="ohead-top">
           <span class="mk big" id="open-mark"><i class="ti"></i></span>
           <div class="ohead-name"><h1 id="open-title" data-v2="RecordHead.Name"></h1><p class="meta" id="open-meta"></p></div>
-          <span class="acts"><a class="btn primary" href="#" data-v2="Button primary floats">Antworten</a><button class="ibtn" aria-label="Weitere Aktionen" data-v2="Menu"><i class="ti ti-dots"></i></button><a class="ibtn close" href="#" data-v2="Button closes"><i class="ti ti-x" aria-hidden="true"></i><span class="sr">Anfrage schließen</span></a></span>
+          <span class="acts"><a class="btn primary" href="#" data-v2="Button primary floats">Reply</a><button class="ibtn" aria-label="More actions" data-v2="Menu"><i class="ti ti-dots"></i></button><a class="ibtn close" href="#" data-v2="Button closes"><i class="ti ti-x" aria-hidden="true"></i><span class="sr">Close request</span></a></span>
         </div>
         <dl class="facts">
-          <div><dt>Stand</dt><dd id="open-state"></dd></div>
-          <div><dt>Zuständig</dt><dd id="open-owner"></dd></div>
-          <div><dt>Vertrag</dt><dd id="open-contract"></dd></div>
+          <div><dt>State</dt><dd id="open-state"></dd></div>
+          <div><dt>Responsible</dt><dd id="open-owner"></dd></div>
+          <div><dt>Contract</dt><dd id="open-contract"></dd></div>
         </dl>
       </header>
       <div class="dcols" data-v2-anchor="detail-body">
         <div class="dmain">
-          <section class="sec" data-v2="Section"><h2>Daten</h2><dl class="kv" data-v2="Facts"><dt>Standort</dt><dd><a data-v2="Text href" href="/locations/north">Lager 3, Halle Nord</a></dd><dt>Gerät</dt><dd class="mono"><a data-v2="Text href" href="/devices/hz-3-nord-02">HZ-3-NORD-02</a></dd></dl><h3>Rückfragen</h3><dl class="kv" data-v2="Facts"><dt>Kontakt</dt><dd class="addr" id="open-contact"></dd></dl></section>
-          <section class="sec" data-v2="Section"><h2>Weg der Anfrage</h2>
-            <ol class="steps" data-v2="Steps" aria-label="Weg der Anfrage">
-              <li class="step" data-step="done"><span class="step-mark"><i class="ti ti-check"></i></span><span class="step-label">Eingegangen</span><span class="step-meta">Mi. 07:10</span></li>
-              <li class="step" data-step="done"><span class="step-mark"><i class="ti ti-check"></i></span><span class="step-label">Zugewiesen</span><span class="step-meta">Mi. 09:30</span></li>
-              <li class="step" data-step="now" aria-current="step"><span class="step-mark"></span><span class="step-label">In Arbeit</span><span class="step-meta">Mira Solberg</span></li>
-              <li class="step" data-step="next"><span class="step-mark"></span><span class="step-label">Beantwortet</span><span class="step-meta">noch offen</span></li>
+          <section class="sec" data-v2="Section"><h2>Data</h2><dl class="kv" data-v2="Facts"><dt>Location</dt><dd><a data-v2="Text href" href="/locations/north">Warehouse 3, North hall</a></dd><dt>Device</dt><dd class="mono"><a data-v2="Text href" href="/devices/hz-3-nord-02">HZ-3-NORD-02</a></dd></dl><h3>Questions</h3><dl class="kv" data-v2="Facts"><dt>Contact</dt><dd class="addr" id="open-contact"></dd></dl></section>
+          <section class="sec" data-v2="Section"><h2>Request progress</h2>
+            <ol class="steps" data-v2="Steps" aria-label="Request progress">
+              <li class="step" data-step="done"><span class="step-mark"><i class="ti ti-check"></i></span><span class="step-label">Received</span><span class="step-meta">Wed 07:10</span></li>
+              <li class="step" data-step="done"><span class="step-mark"><i class="ti ti-check"></i></span><span class="step-label">Assigned</span><span class="step-meta">Wed 09:30</span></li>
+              <li class="step" data-step="now" aria-current="step"><span class="step-mark"></span><span class="step-label">In progress</span><span class="step-meta">Service</span></li>
+              <li class="step" data-step="next"><span class="step-mark"></span><span class="step-label">Answered</span><span class="step-meta">still open</span></li>
             </ol>
           </section>
           <section class="sec" data-v2="Section"><h2>Material</h2>
             <table class="positions" data-v2="Table" aria-label="Material">
-              <thead><tr><th data-v2="Table.Column">Teil</th><th data-v2="Table.Column">Menge</th><th class="code-column" data-v2="Table.Column">Lagerplatz</th><th aria-label="Aktionen" data-v2="Table.Column"></th></tr></thead>
+              <thead><tr><th data-v2="Table.Column">Part</th><th data-v2="Table.Column">Quantity</th><th class="code-column" data-v2="Table.Column">Storage location</th><th aria-label="Actions" data-v2="Table.Column"></th></tr></thead>
               <tbody>
-                <tr data-v2="Row"><td><i class="ti ti-tool" aria-hidden="true"></i> <a class="part" data-v2="Text href" href="/materials/seal">Dichtung</a></td><td><span class="num">12</span> <span class="unit">Stück</span></td><td class="code code-column"><a data-v2="Text href" href="/storage/b-05-1">B-05-1</a></td><td><button class="ibtn" aria-label="Aktionen für Dichtung"><i class="ti ti-dots" aria-hidden="true"></i></button></td></tr>
-                <tr data-v2="Row"><td><i class="ti ti-tool" aria-hidden="true"></i> <a class="part" data-v2="Text href" href="/materials/filter">Filter</a></td><td><span class="num">2</span> <span class="unit">Stück</span> <span class="st bad">1 fehlt</span></td><td class="code code-column"><a data-v2="Text href" href="/storage/ep-2023">EP-2023</a></td><td><button class="ibtn" aria-label="Aktionen für Filter"><i class="ti ti-dots" aria-hidden="true"></i></button></td></tr>
+                <tr data-v2="Row"><td><i class="ti ti-tool" aria-hidden="true"></i> <a class="part" data-v2="Text href" href="/materials/seal">Seal</a></td><td><span class="num">12</span> <span class="unit">pcs</span></td><td class="code code-column"><a data-v2="Text href" href="/storage/b-05-1">B-05-1</a></td><td><button class="ibtn" aria-label="Actions for Seal"><i class="ti ti-dots" aria-hidden="true"></i></button></td></tr>
+                <tr data-v2="Row"><td><i class="ti ti-tool" aria-hidden="true"></i> <a class="part" data-v2="Text href" href="/materials/filter">Filter</a></td><td><span class="num">2</span> <span class="unit">pcs</span> <span class="st bad">1 missing</span></td><td class="code code-column"><a data-v2="Text href" href="/storage/ep-2023">EP-2023</a></td><td><button class="ibtn" aria-label="Actions for Filter"><i class="ti ti-dots" aria-hidden="true"></i></button></td></tr>
               </tbody>
             </table>
           </section>
         </div>
-        <aside class="ctx" aria-label="Verlauf">
-          <section class="sec" data-v2="Section"><h2>Verlauf <em>3</em></h2>
+        <aside class="ctx" aria-label="History">
+          <section class="sec" data-v2="Section"><h2>History <em>3</em></h2>
             <ol class="log">
-              <li><span class="av" style="--c:#be185d" data-v2="Avatar">HB</span><p><b><a data-v2="Text href" href="/people/henrik">Henrik Brandt</a></b> meldet den Ausfall per Mail<br /><span class="q">„Seit Mittwoch schaltet die Anlage zwischen 02:00 und 04:30 ab, Fehlercode E-0417.“</span></p><time>Mi. 07:10</time></li>
-              <li><span class="av" style="--c:#0f766e" data-v2="Avatar">MS</span><p><b>Mira Solberg</b> übernimmt und bittet um das Wartungsprotokoll</p><time>Mi. 09:30</time></li>
-              <li><span class="av" style="--c:#2563eb" data-v2="Avatar">TK</span><p><b><a data-v2="Text href" href="/people/tom">Tom Keller</a></b> plant einen Termin vor Ort ein: <b><a data-v2="Text href" href="/appointments/monday">Mo. 08:00</a></b></p><time>Fr. 14:05</time></li>
+              <li><span class="av" style="--c:#be185d" data-v2="Avatar">KU</span><p><b><a data-v2="Text href" href="/people/customer">Customer</a></b> reports the failure by email<br /><span class="q">“Since Wednesday, the system shuts down between 02:00 and 04:30, error code E-0417.”</span></p><time>Wed 07:10</time></li>
+              <li><span class="av" style="--c:#0f766e" data-v2="Avatar">SE</span><p><b>Service</b> takes over and requests the maintenance log</p><time>Wed 09:30</time></li>
+              <li><span class="av" style="--c:#2563eb" data-v2="Avatar">TE</span><p><b><a data-v2="Text href" href="/people/technician">Engineering</a></b> schedules an on-site appointment: <b><a data-v2="Text href" href="/appointments/monday">Mon 08:00</a></b></p><time>Fri 14:05</time></li>
             </ol>
           </section>
         </aside>
       </div>
-      <a class="btn primary fab detail-only" href="#" data-v2="Button"><i class="ti ti-send"></i>Antworten</a>
-      <div class="state failed-detail"><i class="ti ti-clock-pause"></i><p>Die offene Anfrage erscheint hier, sobald die Liste geladen ist.</p></div>
-      <section class="sec next empty-detail" aria-label="Als Nächstes"><h2>Als Nächstes <em>morgen, Di. 02.12.</em></h2>
+      <a class="btn primary fab detail-only" href="#" data-v2="Button"><i class="ti ti-send"></i>Reply</a>
+      <div class="state failed-detail"><i class="ti ti-clock-pause"></i><p>The open request appears here once the list has loaded.</p></div>
+      <section class="sec next empty-detail" aria-label="Up next"><h2>Up next <em>tomorrow, Tue 02/12</em></h2>
         <ol>
-          <li><time>08:00</time><span class="mk" style="--c:#2563eb"><i class="ti ti-tool"></i></span><b><a data-v2="Text href" href="/appointments/maintenance">Wartung Heizung Lager 3</a></b><span><a data-v2="Text href" href="/people/tom">Tom Keller</a> · vor Ort</span></li>
-          <li><time>10:30</time><span class="mk" style="--c:#7c3aed"><i class="ti ti-truck"></i></span><b><a data-v2="Text href" href="/appointments/collection">Abholung Altpaletten</a></b><span><a data-v2="Text href" href="/customers/yard">Bauhof Nordtal</a> · Rampe 2</span></li>
-          <li><time>14:00</time><span class="mk" style="--c:#c2410c"><i class="ti ti-receipt"></i></span><b><a data-v2="Text href" href="/credits/week-47">Gutschrift KW 47 fällig</a></b><span><a data-v2="Text href" href="/customers/packaging">Oswald Verpackung</a></span></li>
+          <li><time>08:00</time><span class="mk" style="--c:#2563eb"><i class="ti ti-tool"></i></span><b><a data-v2="Text href" href="/appointments/maintenance">Warehouse 3 heating maintenance</a></b><span><a data-v2="Text href" href="/people/technician">Engineering</a> · on site</span></li>
+          <li><time>10:30</time><span class="mk" style="--c:#7c3aed"><i class="ti ti-truck"></i></span><b><a data-v2="Text href" href="/appointments/collection">Used pallet collection</a></b><span><a data-v2="Text href" href="/customers/yard">Northvale Depot</a> · Ramp 2</span></li>
+          <li><time>14:00</time><span class="mk" style="--c:#c2410c"><i class="ti ti-receipt"></i></span><b><a data-v2="Text href" href="/credits/week-47">Week 47 credit note due</a></b><span><a data-v2="Text href" href="/customers/packaging">Oswald Packaging</a></span></li>
         </ol>
       </section>
     </article>
@@ -401,18 +414,18 @@
     // One fixture per state; every number on the screen is derived from it, so no state shows a number that
     // contradicts another (an empty list has no hero of 6 and no sidebar count of 38). Real lists are paged: `total`
     // and the counts come from the server, `rows` is the page that is drawn.
-    const teams = { Technik: { color: "#2563eb", icon: "tool" }, Abrechnung: { color: "#c2410c", icon: "receipt" }, Logistik: { color: "#7c3aed", icon: "truck" } };
+    const teams = { Engineering: { color: "#2563eb", icon: "tool" }, Billing: { color: "#c2410c", icon: "receipt" }, Logistics: { color: "#7c3aed", icon: "truck" } };
     const r = (title, customer, team, when, ageDays, extra = {}) => ({ title, customer, team, when, ageDays, ...extra });
     const base = [
-      r("Heizung im Lager 3 fällt nachts aus", "Nordhaus Logistik", "Technik", "09:42", 4, { today: true, mine: true, contact: "h.brandt@nordhaus.example" }),
-      r("Rechnung 2026-1184 doppelt gebucht", "Auental Werke", "Abrechnung", "09:15", 5, { today: true }),
-      r("Torantrieb Rampe 2 quietscht", "Lindqvist Metall", "Technik", "gestern", 1, { today: true, contractEnds: "Ende Dezember" }),
-      r("Gutschrift für Lieferung KW 47", "Oswald Verpackung", "Abrechnung", "Mo.", 2, { mine: true }),
-      r("Abholung Altpaletten verschieben", "Bauhof Nordtal", "Logistik", "Mo.", 2, { waiting: true }),
-      r("Scanner an Packplatz 4 liest keine Codes", "Holzwerk Brandt", "Technik", "So.", 3, { today: true, mine: true }),
-      r("Skonto auf Rechnung 2026-1121 fehlt", "Lackfabrik Weiß", "Abrechnung", "Fr.", 3, { today: true }),
-      r("Zeitfenster Anlieferung Donnerstag", "Oswald Verpackung", "Logistik", "Fr.", 0, { today: true, waiting: true }),
-      r("Wartung Gabelstapler 7 nachholen", "Lager & Technik", "Technik", "Do.", 1),
+      r("Warehouse 3 heating fails at night", "North House Logistics", "Engineering", "09:42", 4, { today: true, mine: true, contact: "h.brandt@nordhaus.example" }),
+      r("Invoice 2026-1184 booked twice", "Meadowvale Works", "Billing", "09:15", 5, { today: true }),
+      r("Ramp 2 gate motor squeaks", "Lindqvist Metalworks", "Engineering", "yesterday", 1, { today: true, contractEnds: "end of December" }),
+      r("Credit note for week 47 delivery", "Oswald Packaging", "Billing", "Mon", 2, { mine: true }),
+      r("Reschedule used pallet collection", "Northvale Depot", "Logistics", "Mon", 2, { waiting: true }),
+      r("Packing station 4 scanner reads no codes", "Brandt Woodworks", "Engineering", "Sun", 3, { today: true, mine: true }),
+      r("Invoice 2026-1121 early payment discount missing", "Weiss Paintworks", "Billing", "Fri", 3, { today: true }),
+      r("Thursday delivery time slot", "Oswald Packaging", "Logistics", "Fri", 0, { today: true, waiting: true }),
+      r("Catch up on forklift 7 maintenance", "Warehouse & Engineering", "Engineering", "Thu", 1),
     ];
     const counted = (rows) => ({
       rows,
@@ -425,15 +438,15 @@
     // the worst case: huge totals, a long title, a missing customer, an address without a place to break, a long page
     const worst = () => {
       const first = [
-        r("Heizungsanlage im Außenlager 3 (Halle Nord, Rampe 2–4) fällt seit Mittwoch jede Nacht zwischen 02:00 und 04:30 Uhr aus", "Nordhaus Logistik und Lagerbetriebsgesellschaft mbH & Co. KG", "Technik", "09:42", 412, { today: true, mine: true, contact: "einkauf.zentrallager-nord.abteilung-rechnungspruefung@nordhaus-logistik-und-lagerbetrieb.example" }),
-        r("Rechnung ohne Kunde", null, "Abrechnung", "09:15", 2, { today: true }),
+        r("Heating system in remote warehouse 3 (North hall, ramps 2–4) has failed every night between 02:00 and 04:30 since Wednesday", "North House Logistics and Warehouse Operations Ltd", "Engineering", "09:42", 412, { today: true, mine: true, contact: "purchasing.north-warehouse.invoice-review@north-house-logistics-and-warehouse-operations.example" }),
+        r("Invoice without customer", null, "Billing", "09:15", 2, { today: true }),
       ];
-      const page = [...first, ...Array.from({ length: 48 }, (_, i) => r(`Anfrage ${i + 3} aus dem Altbestand`, "Kunde " + (i + 3), Object.keys(teams)[i % 3], "Okt.", 40 + i))];
-      return { rows: page, total: 12480, mine: 1931, waiting: 3407, today: 8764, teams: { Technik: 6120, Abrechnung: 4310, Logistik: 2050 } };
+      const page = [...first, ...Array.from({ length: 48 }, (_, i) => r(`Request ${i + 3} from the archive`, "Customer " + (i + 3), Object.keys(teams)[i % 3], "Oct", 40 + i))];
+      return { rows: page, total: 12480, mine: 1931, waiting: 3407, today: 8764, teams: { Engineering: 6120, Billing: 4310, Logistics: 2050 } };
     };
     const fixtures = { default: counted(base), loading: counted(base), empty: counted([]), failed: null, worst: worst() };
 
-    const n = (value) => new Intl.NumberFormat("de-DE").format(value);
+    const n = (value) => new Intl.NumberFormat("en-GB").format(value);
     const el = (tag, props = {}, ...kids) => {
       const { dataset, ...rest } = props;
       const node = Object.assign(document.createElement(tag), rest);
@@ -447,7 +460,7 @@
       return m;
     };
     const stateOf = (x) =>
-      x.ageDays > 3 ? { word: `seit ${n(x.ageDays)} T.`, tone: "bad" } : x.waiting ? { word: "wartet auf Kunde", tone: "" } : x.today ? { word: "heute antworten", tone: "warn" } : { word: "in Arbeit", tone: "" };
+      x.ageDays > 3 ? { word: `${n(x.ageDays)} days old`, tone: "bad" } : x.waiting ? { word: "waiting for customer", tone: "" } : x.today ? { word: "reply today", tone: "warn" } : { word: "in progress", tone: "" };
     const navItem = (icon, label, count, current, hint) =>
       el("a", { href: "#", dataset: { v2: "Nav.Item" }, ...(current ? { ariaCurrent: "page" } : {}) }, icon, el("span", { className: "nav-copy" }, el("span", { dataset: { v2: "Nav.Label" } }, label), hint ? el("span", { className: "nav-hint", dataset: { v2: "Nav.Hint" } }, hint) : null), !count ? null : el("b", { dataset: { v2: "Nav.Count" } }, n(count)));
 
@@ -464,10 +477,10 @@
 
     // sidebar: places and teams count what the fixture holds; a failed load shows no counts rather than old ones
     $("places").append(
-      navItem(el("i", { className: "ti ti-inbox" }), "Offen", ready ? data.total : undefined, true),
-      navItem(el("i", { className: "ti ti-user" }), "Mir zugewiesen", ready ? data.mine : undefined, false, "Anfragen, die ich beantworte"),
-      navItem(el("i", { className: "ti ti-clock" }), "Wartet auf Kunde", ready ? data.waiting : undefined),
-      navItem(el("i", { className: "ti ti-check" }), "Erledigt"),
+      navItem(el("i", { className: "ti ti-inbox" }), "Open", ready ? data.total : undefined, true),
+      navItem(el("i", { className: "ti ti-user" }), "Assigned to me", ready ? data.mine : undefined, false, "Requests I answer"),
+      navItem(el("i", { className: "ti ti-clock" }), "Waiting for customer", ready ? data.waiting : undefined),
+      navItem(el("i", { className: "ti ti-check" }), "Done"),
     );
     for (const t of Object.keys(teams)) $("teams").append(navItem(mark(t), t, ready ? data.teams[t] : undefined));
     // Same navigation in the standalone sheet; native dialog owns focus, Escape and focus return.
@@ -482,24 +495,24 @@
 
     // the statement: the one number that answers the screen's question, and the exceptions under it
     $("hero").textContent = !ready ? "–" : n(data.today);
-    $("hero-what").textContent = !ready ? "unbekannt" : data.total === 0 ? "offen" : "brauchen heute eine Antwort";
-    $("hero-meta").textContent = !ready || data.total === 0 ? "" : `von ${n(data.total)} offen`;
+    $("hero-what").textContent = !ready ? "unknown" : data.total === 0 ? "open" : "need a reply today";
+    $("hero-meta").textContent = !ready || data.total === 0 ? "" : `of ${n(data.total)} open`;
     [3, 5, 4, 6, 2, 1, 5, 4, 6, 7, 3, 2, 6, 9].forEach((v) => $("spark").append(el("i", { style: `height:${v * 10}%` })));
     if (ready && data.total > 0) {
       const late = data.rows.filter((x) => x.ageDays > 3);
       const ending = data.rows.filter((x) => x.contractEnds);
-      const who = (rows) => [...new Set(rows.slice(0, 2).map((x) => x.customer ?? "ohne Kunde"))].join(", ") + (rows.length > 2 ? ` +${n(rows.length - 2)}` : "");
-      if (late.length) $("exceptions").append(el("p", {}, el("span", { className: "st bad" }, `${n(late.length)} seit über 3 Tagen`), el("span", {}, ` · ${who(late)}`)));
-      if (ending.length) $("exceptions").append(el("p", {}, el("span", { className: "st warn" }, `${n(ending.length)} Vertrag läuft ab`), el("span", {}, ` · ${ending[0].customer}, ${ending[0].contractEnds}`)));
+      const who = (rows) => [...new Set(rows.slice(0, 2).map((x) => x.customer ?? "no customer"))].join(", ") + (rows.length > 2 ? ` +${n(rows.length - 2)}` : "");
+      if (late.length) $("exceptions").append(el("p", {}, el("span", { className: "st bad" }, `${n(late.length)} older than 3 days`), el("span", {}, ` · ${who(late)}`)));
+      if (ending.length) $("exceptions").append(el("p", {}, el("span", { className: "st warn" }, `${n(ending.length)} contract expiring`), el("span", {}, ` · ${ending[0].customer}, ${ending[0].contractEnds}`)));
     }
-    $("count").textContent = !ready ? "nicht geladen" : `${n(data.total)} offen · älteste zuerst`;
+    $("count").textContent = !ready ? "not loaded" : `${n(data.total)} open · oldest first`;
 
     // rows in groups, each group under its head with its count: the rhythm of the list (see the CSS above); a row's
     // two lines each keep their own end, so the second line never squeezes the name; a missing field says so
     const groups = [
-      ["Heute antworten", (x) => x.today && !x.waiting],
-      ["In Arbeit", (x) => !x.today && !x.waiting],
-      ["Wartet auf Kunde", (x) => x.waiting],
+      ["Reply today", (x) => x.today && !x.waiting],
+      ["In progress", (x) => !x.today && !x.waiting],
+      ["Waiting for customer", (x) => x.waiting],
     ];
     if (ready)
       for (const [title, holds] of groups) {
@@ -512,7 +525,7 @@
           el("li", { className: "row", dataset: { v2: "Row" }, ...(x === data.rows[0] ? { ariaCurrent: "true" } : {}) },
             mark(x.team),
             el("span", { className: "l" }, el("span", { dataset: { v2: "Row.Title" } }, el("a", { className: "t", href: `/requests/${data.rows.indexOf(x) + 1}`, dataset: { v2: "Row.Link" } }, x.title)), el("span", { className: "when" }, x.when)),
-            el("span", { className: "l" }, el("span", { className: "m" }, `${x.customer ?? "ohne Kunde"} · ${x.team}`), el("span", { className: `st ${s.tone}` }, s.word))),
+            el("span", { className: "l" }, el("span", { className: "m" }, `${x.customer ?? "no customer"} · ${x.team}`), el("span", { className: `st ${s.tone}` }, s.word))),
         );
         });
       }
@@ -522,15 +535,15 @@
     if (open) {
       $("open-mark").replaceWith(mark(open.team, true));
       $("open-title").textContent = open.title;
-      $("open-meta").append("A-2026-0412 · ", open.customer ? el("a", { href: "/customers/current", dataset: { v2: "Text href" } }, open.customer) : "ohne Kunde", ` · seit ${n(open.ageDays)} Tagen`);
+      $("open-meta").append("A-2026-0412 · ", open.customer ? el("a", { href: "/customers/current", dataset: { v2: "Text href" } }, open.customer) : "no customer", ` · for ${n(open.ageDays)} days`);
       const s = stateOf(open);
-      $("open-state").append(el("span", { className: `st ${s.tone}` }, open.ageDays > 3 ? `seit ${n(open.ageDays)} Tagen offen` : s.word));
-      $("open-owner").append(open.mine ? el("a", { href: "/people/mira", dataset: { v2: "Text href" } }, "Mira Solberg (du)") : "niemand");
-      $("open-contract").append(el("a", { href: "/contracts/maintenance", dataset: { v2: "Text href" } }, open.contractEnds ? `endet ${open.contractEnds}` : "Wartung Gold"));
+      $("open-state").append(el("span", { className: `st ${s.tone}` }, open.ageDays > 3 ? `open for ${n(open.ageDays)} days` : s.word));
+      $("open-owner").append(open.mine ? el("a", { href: "/people/me", dataset: { v2: "Text href" } }, "Service (you)") : "nobody");
+      $("open-contract").append(el("a", { href: "/contracts/maintenance", dataset: { v2: "Text href" } }, open.contractEnds ? `ends ${open.contractEnds}` : "Gold maintenance"));
       $("open-contact").append(open.contact ? el("a", { href: `mailto:${open.contact}`, dataset: { v2: "Text href" } }, open.contact) : "—");
     }
     if (states.includes("worst")) {
-      document.querySelector(".positions .part").textContent = "Dichtung für die Heizungsanlage im Außenlager Halle Nord, Rampe 2–4";
+      document.querySelector(".positions .part").textContent = "Seal for the heating system in the remote North hall warehouse, ramps 2–4";
     }
     // Drop a lesser column whole when real data needs the room; restore it before each measurement.
     // Port: Table column `drop` owns the phone rule; the screen chooses columns for data-dependent hiding.

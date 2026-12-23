@@ -1,6 +1,5 @@
 import { useCloudIdCopy } from "@k2b/cloud/browser/cloud-id";
 import { registerContextAwareCommand } from "@k2b/cloud/browser/commands";
-import { PageTrail } from "@k2b/cloud/ssr/islands";
 import { downloadArchive } from "@k2b/filegate/utils";
 import { navigate as commitHistory, type LinkNavigateEvent } from "@k2b/ssr/nav";
 import { cookies } from "@k2b/stdlib/browser";
@@ -17,9 +16,11 @@ import {
   FileDropTarget,
   FileGrid,
   FilterChip,
+  Format,
   fileDropTarget,
+  IconButton,
+  Illustration,
   InlineGuidance,
-  Lightbox,
   Placeholder,
   prompts,
   ScrollArea,
@@ -32,24 +33,16 @@ import {
 } from "@k2b/ui";
 import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
 import { apiClient } from "../api/client";
-import {
-  type BaseSummary,
-  type BasesResult,
-  type BrowseOptions,
-  type EditorInfo,
-  type EntryResult,
-  ErrorSchema,
-  type FileEntry,
-} from "../contracts";
+import type { BaseSummary, BasesResult, BrowseOptions, EditorInfo, EntryResult, FileEntry } from "../contracts";
 import { isMarkdown } from "../document-assets";
 import { type DocumentKind, documentExtension, editableExtension } from "../documents";
 import { ENTRY_TYPE, entryRefId } from "../resource-ref";
+import type { FileTemplate } from "../template-contracts";
 import { useAssetMessages } from "./asset-messages";
 import { baseLabel } from "./base-label";
 import { useBrowserMessages } from "./browser-messages";
 import {
   browseOptions,
-  browseQuery,
   folderKey,
   parsePreferences,
   preferencesCookie,
@@ -63,10 +56,11 @@ import { directoryContext } from "./directory-pages";
 import { readDroppedEntries, uploadRelativePath } from "./dropped-files";
 import FileInspector from "./FileInspector";
 import FileList, { type FileOperationView, type FileRow, type RowAttributes, type VirtualRow } from "./FileList";
-import FilePreview from "./FilePreview";
+import FilePreview, { FolderPreview } from "./FilePreview";
+import { TagSearch } from "./FileTags";
 import FileThumbnail from "./FileThumbnail";
-import { IssueMessage } from "./feedback";
-import { fileLightboxItem } from "./file-lightbox";
+import FolderHeading from "./FolderHeading";
+import { issueMessage } from "./feedback";
 import { apiFailure, contentLease } from "./file-preview";
 import { askReplace, type FilesUploads, type ReplacePolicy } from "./files-uploads";
 import type { HistoryActions, HistoryEnvironment } from "./history-actions";
@@ -91,7 +85,7 @@ import {
   searchState,
 } from "./search-state";
 import { systemEntry, systemEntryLabel } from "./system-files";
-import { openTemplatePicker } from "./Templates";
+import { TemplatePicker } from "./Templates";
 import { UploadConflict, uploadFile } from "./uploads";
 import { filesUrl } from "./urls";
 import type { DirectoryView, WorkspaceSnapshot } from "./workspace-state";
@@ -105,14 +99,9 @@ export type InspectorHistory = {
 };
 /** Placeholder rows while a search runs; as many as fit a phone screen. */
 const SEARCH_SKELETON_ROWS = 8;
-type Branch = { items: FileEntry[]; next: string | null; loading: boolean; error: boolean; pages?: number };
 const nameValid = (value: string | undefined) =>
   !!value && !value.includes("/") && value.trim() === value && value !== "." && value !== "..";
 const parentPath = (path: string) => path.split("/").slice(0, -1).join("/");
-const ancestors = (path: string) => {
-  const parts = path.split("/").filter(Boolean);
-  return parts.map((_, index) => parts.slice(0, index + 1).join("/"));
-};
 const relativeName = uploadRelativePath;
 
 export default function Browser(props: {
@@ -130,7 +119,6 @@ export default function Browser(props: {
   onLoadMore?: () => Promise<void>;
   onSelectionSource?: (source: string) => void;
   onMarksChanged?: () => void;
-  onBranchRefreshReady?: (refresh: ((signal: AbortSignal) => Promise<void>) | null) => void;
   onRetry?: () => void;
   onOpenDirectory?: (path: string) => void;
   onOpenTrash?: () => void;
@@ -189,6 +177,7 @@ export default function Browser(props: {
   const activeBrowse = createMemo(() =>
     browseOptions(new URL(props.source ?? "", "https://files.invalid").searchParams, viewFor(preferences(), baseId())),
   );
+  const [choosingTemplate, setChoosingTemplate] = createSignal(false);
   const [requestedBrowse, setRequestedBrowse] = createSignal<BrowseOptions | null>(null);
   const view = createMemo(() => {
     const browse = requestedBrowse() ?? activeBrowse();
@@ -221,6 +210,19 @@ export default function Browser(props: {
   // The server orders and filters the complete observation before paging. Never rearrange a page.
   const visibleItems = () => props.directory.items;
   const filtered = () => typeFilter() !== "all" && !visibleItems().length;
+  const folderState = () => (
+    <Show
+      when={filtered()}
+      fallback={<Placeholder illustration={<Illustration name="folder" />} title={b().emptyTitle} description={b().emptyDescription} />}
+    >
+      <Placeholder
+        illustration={<Illustration name="filter" />}
+        state="no-results"
+        description={b().noMatches}
+        inlineAction={{ label: b().resetFilters, onClick: () => updateView({ type: "all" }) }}
+      />
+    </Show>
+  );
   const requestedFile = () => (props.source ? new URL(props.source, "https://files.invalid").searchParams.get("file") : null);
   const [externalPath, setExternalPath] = createSignal(requestedFile());
   // Checkboxes appear only while selecting; a plain click then toggles instead of opening.
@@ -233,195 +235,7 @@ export default function Browser(props: {
   let location = locationKey();
   let lastSource = props.source;
 
-  /*
-   * Tree view: the whole storage from its root. Loaded folder contents are cached per base, the set of
-   * expanded folders is the user's, and the current folder (the URL) is highlighted. Clicking a folder
-   * name makes it current; clicking its icon only expands or collapses it.
-   */
-  const [branches, setBranches] = createSignal<Record<string, Branch>>({});
-  const [expandedFolders, setExpandedFolders] = createSignal<ReadonlySet<string>>(new Set<string>());
-  const branchKey = (path: string, base = baseIdentity()) => JSON.stringify([base, path]);
-  const branch = (path: string) => branches()[branchKey(path)];
-  const setBranch = (path: string, value: Branch, base = baseIdentity()) =>
-    setBranches((current) => ({ ...current, [branchKey(path, base)]: value }));
-  const branchRequests = new Map<string, AbortController>();
-  onCleanup(() => {
-    for (const request of branchRequests.values()) request.abort();
-  });
-  const loadBranch = async (path: string, after?: string | null, background?: AbortSignal) => {
-    const base = baseId();
-    const location = baseIdentity();
-    const query = browseQuery(activeBrowse());
-    const queryKey = JSON.stringify(query);
-    const key = branchKey(path, location);
-    if (background && branchRequests.has(key)) return;
-    branchRequests.get(key)?.abort();
-    const request = new AbortController();
-    branchRequests.set(key, request);
-    const previous = branch(path);
-    const signal = background ? AbortSignal.any([background, request.signal]) : request.signal;
-    if (!background)
-      setBranch(path, { items: previous?.items ?? [], next: previous?.next ?? null, loading: true, error: false, pages: previous?.pages });
-    try {
-      const items = after ? [...(previous?.items ?? [])] : [];
-      let next = after ?? undefined;
-      const pageCount = background ? (previous?.pages ?? 1) : 1;
-      let pages = after ? (previous?.pages ?? 1) : 0;
-      for (let index = 0; index < pageCount; index++) {
-        signal.throwIfAborted();
-        const response = await apiClient.bases[":baseId"].entries.$get(
-          { param: { baseId: base }, query: { path, after: next, ...query } },
-          { init: { signal } },
-        );
-        if (!response.ok) {
-          const error = ErrorSchema.safeParse(await response.clone().json());
-          if (next && error.success && error.data.code === "cursor_invalid" && !signal.aborted) {
-            branchRequests.delete(key);
-            setBranch(path, { items: [], next: null, loading: false, error: false });
-            toast(b().cursorReset);
-            await loadBranch(path, undefined, background);
-            return;
-          }
-          if (!signal.aborted && baseIdentity() === location && JSON.stringify(browseQuery(activeBrowse())) === queryKey)
-            setBranch(path, {
-              items: Number(response.status) === 403 || Number(response.status) === 404 ? [] : (previous?.items ?? []),
-              next: null,
-              loading: false,
-              error: true,
-            });
-          return;
-        }
-        const page = await response.json();
-        if (signal.aborted || baseIdentity() !== location || JSON.stringify(browseQuery(activeBrowse())) !== queryKey) return;
-        items.push(...page.items);
-        pages++;
-        next = page.next ?? undefined;
-        if (!next) break;
-      }
-      setBranch(path, { items, next: next ?? null, loading: false, error: false, pages });
-    } catch {
-      if (signal.aborted || baseIdentity() !== location || JSON.stringify(browseQuery(activeBrowse())) !== queryKey) return;
-      setBranch(path, { items: previous?.items ?? [], next: previous?.next ?? null, loading: false, error: true, pages: previous?.pages });
-    } finally {
-      if (branchRequests.get(key) === request) branchRequests.delete(key);
-    }
-  };
-  const refreshVisibleBranches = async (signal: AbortSignal) => {
-    if (view().view !== "tree" || searching()) return;
-    const identity = baseIdentity();
-    const current = folder();
-    // Only open ancestors make a branch visible. Already loaded pages bound the work; no subtree scan.
-    for (const path of [...expandedFolders()]) {
-      if (signal.aborted || baseIdentity() !== identity || view().view !== "tree") return;
-      if (path === current || !branch(path) || !expandedFolders().has(path)) continue;
-      if (
-        ancestors(path)
-          .slice(0, -1)
-          .some((parent) => !expandedFolders().has(parent))
-      )
-        continue;
-      await loadBranch(path, undefined, signal);
-    }
-  };
-  onMount(() => props.onBranchRefreshReady?.(refreshVisibleBranches));
-  onCleanup(() => props.onBranchRefreshReady?.(null));
-
-  const expandFolder = (path: string, expanded: boolean) => {
-    setExpandedFolders((current) => {
-      const next = new Set(current);
-      if (expanded) next.add(path);
-      else next.delete(path);
-      return next;
-    });
-    if (expanded && !branch(path)) void loadBranch(path);
-  };
-  const toggleBranch = (row: FileRow) => expandFolder(row.path, !expandedFolders().has(row.path));
-  let treeContext = "";
-  let treeBase = baseIdentity();
-  let invalidateBranches = false;
-  createEffect(
-    on(
-      () => [props.directory, view().view, searching(), baseIdentity(), JSON.stringify(browseQuery(activeBrowse()))] as const,
-      ([directory, mode, search, identity, query]) => {
-        // One owner resets and seeds the tree. Separate reset/populate effects can
-        // erase a newly seeded branch and abort its replacement request.
-        const context = JSON.stringify([identity, query]);
-        if (context !== treeContext || invalidateBranches) {
-          for (const request of branchRequests.values()) request.abort();
-          branchRequests.clear();
-          setBranches({});
-          if (identity !== treeBase) setExpandedFolders(new Set<string>());
-          treeBase = identity;
-          treeContext = context;
-          invalidateBranches = false;
-        }
-        if (mode !== "tree" || search) return;
-        const current = directory.path;
-        // The authoritative navigation snapshot supersedes an in-flight branch read.
-        const key = branchKey(current);
-        branchRequests.get(key)?.abort();
-        branchRequests.delete(key);
-        setBranch(current, { items: directory.items, next: directory.next, loading: false, error: false });
-        setExpandedFolders((set) => new Set<string>([...set, ...ancestors(current), current]));
-        for (const path of new Set(["", ...ancestors(current), ...expandedFolders()])) {
-          if (path !== current && !branch(path)) void loadBranch(path);
-        }
-      },
-    ),
-  );
-  // Rows keep their identity across recomputes so open thumbnails are not re-requested on every expand.
-  let previousRows = new Map<string, FileRow>();
-  const rows = createMemo<FileRow[]>(() => {
-    if (view().view !== "tree" || searching()) return visibleItems();
-    const out: FileRow[] = [];
-    const reuse = new Map<string, FileRow>();
-    const push = (row: FileRow) => {
-      const known = previousRows.get(row.path);
-      const same =
-        known &&
-        known.name === row.name &&
-        known.size === row.size &&
-        known.modified === row.modified &&
-        known.directory === row.directory &&
-        known.depth === row.depth &&
-        known.expanded === row.expanded &&
-        known.loading === row.loading &&
-        known.more === row.more &&
-        known.actions?.write === row.actions?.write &&
-        known.actions?.move === row.actions?.move &&
-        known.actions?.share === row.actions?.share;
-      const value = same ? known : row;
-      reuse.set(row.path, value);
-      out.push(value);
-    };
-    const walk = (items: readonly FileEntry[], depth: number) => {
-      for (const item of items) {
-        const open = item.directory && expandedFolders().has(item.path) ? branch(item.path) : undefined;
-        push({ ...item, depth, expanded: !!open, loading: open?.loading });
-        if (open) {
-          walk(open.items, depth + 1);
-          if (open.next && item.path !== folder()) push({ ...item, path: `${item.path} more`, name: "", more: true, depth: depth + 1 });
-        }
-      }
-    };
-    // A failed root listing still shows the current folder instead of nothing.
-    const root = folder() ? branch("") : undefined;
-    walk(folder() ? (root?.error ? props.directory.items : (root?.items ?? [])) : props.directory.items, 0);
-    // A pending, filtered or paginated ancestor must not hide an already loaded
-    // current folder. Until its tree path is available, show its direct contents.
-    const rooted = !folder() || out.some((row) => row.path === folder());
-    if (!rooted) {
-      out.length = 0;
-      reuse.clear();
-      walk(props.directory.items, 0);
-    }
-    if (rooted && root?.next && !root.error)
-      push({ name: "", path: " more", directory: true, size: 0, modified: "", more: true, depth: 0 });
-    previousRows = reuse;
-    return out;
-  });
-  const entries = createMemo(() => rows().filter((row) => !row.more));
-  const ids = () => [...new Set([...entries().map((row) => row.path), ...(externalPath() ? [externalPath()!] : [])])];
+  const ids = () => [...new Set([...visibleItems().map((row) => row.path), ...(externalPath() ? [externalPath()!] : [])])];
   const [loadingMore, setLoadingMore] = createSignal(false);
   const [moreError, setMoreError] = createSignal(false);
   const loadMore = async () => {
@@ -475,6 +289,7 @@ export default function Browser(props: {
       if (!props.preserveSelection || next !== location) selection.replace(requestedFile() ? [requestedFile()!] : []);
       syncing = false;
       if (next !== location) {
+        setChoosingTemplate(false);
         setOpening(null);
         setSelecting(false);
       }
@@ -490,12 +305,11 @@ export default function Browser(props: {
   const movable = (items: readonly FileEntry[]) => items.every((item) => item.actions?.move !== false);
   const shareable = (items: readonly FileEntry[]) => items.every((item) => item.actions?.share !== false);
   const selectedPaths = createMemo(() => [...selection.selected()]);
-  const selected = createMemo(() => entries().filter((row) => selection.selected().has(row.path)));
+  const selected = createMemo(() => visibleItems().filter((row) => selection.selected().has(row.path)));
   let actionLocation: string | null = null;
   const busy = () => !!props.pending || download.loading() || action.loading();
   const refresh = async (selectPath?: string | null) => {
     if (!mounted || (actionLocation && actionLocation !== locationKey())) return;
-    invalidateBranches = true;
     await props.onChanged?.(selectPath);
   };
   const openFolder = (path: string) => {
@@ -700,7 +514,7 @@ export default function Browser(props: {
   const runAction = (run: () => Promise<void>) => {
     if (!busy()) void action.mutate(run);
   };
-  // Every name prompt says where the entry will live, which matters most in tree view.
+  // Every name prompt says where the entry will live.
   const askName = (title: string, label: string, initial = "") => {
     const source = locationKey();
     return prompts
@@ -783,12 +597,12 @@ export default function Browser(props: {
       if (mounted && actionLocation === locationKey()) props.onEdit?.(created.entry);
     });
   };
-  const createFromTemplate = async () => {
+  const createFromTemplate = async (template: FileTemplate | null) => {
+    setChoosingTemplate(false);
+    if (!template) return;
     const source = locationKey();
-    const template = await openTemplatePicker();
-    if (!template || source !== locationKey()) return;
     const name = await askName(assets().template, assets().filename, template.filename);
-    if (!name || source !== locationKey()) return;
+    if (!name || !mounted || source !== locationKey()) return;
     runAction(async () => {
       const response = await apiClient.templates[":id"].use.$post({
         param: { id: template.id },
@@ -923,8 +737,7 @@ export default function Browser(props: {
 
   /*
    * Drag-and-drop moves inside the base: dragging a highlighted or checked entry takes the whole
-   * selection along. Folders and the ".." row accept drops; resting on a folder opens it (list, grid)
-   * or expands it (tree). The drag state lives here so it survives the navigation a hover triggers.
+   * selection along. Folders and the ".." row accept drops; resting on a folder opens it. The drag state lives here so it survives the navigation a hover triggers.
    */
   const HOVER_OPEN_MS = 900;
   const DRAG_TYPE = "application/x-filesv2-entries";
@@ -1030,7 +843,7 @@ export default function Browser(props: {
   const folderDrop = (row: FileEntry): RowAttributes =>
     row.directory && !searching() && !virtualOf(row)
       ? {
-          ...dropProps(row.path, () => (view().view === "tree" ? expandFolder(row.path, true) : openFolder(row.path))),
+          ...dropProps(row.path, () => openFolder(row.path)),
           // Files from outside dropped onto a folder row upload into that folder.
           ref: fileDropTarget({
             label: b().dropInto({ name: row.name }),
@@ -1070,42 +883,15 @@ export default function Browser(props: {
   const [viewing, setViewing] = createSignal<{ files: readonly FileEntry[]; base: string } | null>(null);
   const [viewingIndex, setViewingIndex] = createSignal(0);
   const preview = (entry: FileEntry) => {
-    const files = entries().filter((row) => !row.directory && !virtualOf(row));
+    const files = visibleItems().filter((row) => !row.directory && !virtualOf(row));
     const index = files.findIndex((row) => row.path === entry.path);
     setViewing({ files: index >= 0 ? files : [entry], base: baseId() });
     setViewingIndex(Math.max(0, index));
   };
-  const lightboxItems = createMemo(() => {
-    const shown = viewing();
-    if (!shown) return [];
-    const messages = {
-      open: b().open,
-      openReadOnly: b().openReadOnly,
-      openInTab: b().openInTab,
-      copyText: b().copyText,
-      copied: b().copiedText,
-      share: b().shareSelection,
-      failed: b().previewFailed,
-    };
-    return shown.files.map((entry) =>
-      fileLightboxItem(
-        shown.base,
-        entry,
-        {
-          onDownload: (file) => startDownload([file]),
-          onOpen: editable(entry) ? (file) => open(file) : undefined,
-          readOnly: (file) => file.actions?.write === false,
-          onShare: props.onShare && shareable([entry]) ? (file) => props.onShare!([file.path]) : undefined,
-        },
-        messages,
-        locale(),
-      ),
-    );
-  });
   const showInLightbox = (index: number) => {
     setViewingIndex(index);
     const entry = viewing()?.files[index];
-    if (entry && entries().some((row) => row.path === entry.path)) selection.select(entry.path);
+    if (entry && visibleItems().some((row) => row.path === entry.path)) selection.select(entry.path);
   };
   let prefetchTimer: ReturnType<typeof setTimeout> | undefined;
   onCleanup(() => clearTimeout(prefetchTimer));
@@ -1133,10 +919,7 @@ export default function Browser(props: {
       return;
     }
     if (row.directory && !searching()) {
-      if (view().view === "tree") {
-        expandFolder(row.path, true);
-        if (row.path !== folder()) openFolder(row.path);
-      } else open(row);
+      open(row);
       return;
     }
     if (row.directory) {
@@ -1330,7 +1113,7 @@ export default function Browser(props: {
     );
   };
   const startOperation = (request: PdfOperationRequest, verb: string, summary: string) => {
-    const order = entries().map((entry) => entry.path);
+    const order = visibleItems().map((entry) => entry.path);
     const afterPath = [...request.paths].sort((a, z) => order.indexOf(z) - order.indexOf(a))[0] ?? request.paths[0]!;
     const operation: Operation = {
       id: String(++operationCount),
@@ -1393,7 +1176,7 @@ export default function Browser(props: {
     };
   };
   /** The list's rows with the files in the making at their place and the files made a moment ago marked. */
-  /** The same files in the making and fresh marks in list, tree and grid, so every view shows progress and recovery. */
+  /** The same files in the making and fresh marks in list and grid, so every view shows progress and recovery. */
   const withOperations = (source: readonly FileRow[]): FileRow[] => {
     const here = operations().filter((operation) => operation.location === locationKey());
     const marks = fresh();
@@ -1419,7 +1202,7 @@ export default function Browser(props: {
     // A source no longer listed, such as after a sort, still shows its file in the making first.
     return [...here.filter((operation) => !placed.has(operation.id)).map(pending), ...out];
   };
-  const listRows = createMemo<FileRow[]>(() => withOperations(rows()));
+  const listRows = createMemo<FileRow[]>(() => withOperations(visibleItems()));
 
   const cloudId = useCloudIdCopy();
   const entryRef = (item: FileEntry) => {
@@ -1524,7 +1307,6 @@ export default function Browser(props: {
       : props.directory.truncated
         ? b().searchTruncated(props.directory.total)
         : b().searchTotal(props.directory.total);
-  const parentOf = (path: string) => parentPath(path) || baseLabel(props.directory.base, b(), locale());
   // On a phone the details are a page of their own; while choosing several entries, the list and its pill stay.
   const [narrow, setNarrow] = createSignal(false);
   onMount(() => {
@@ -1548,7 +1330,7 @@ export default function Browser(props: {
             ],
           },
           { label: assets().markdown, icon: "ti ti-markdown", action: () => void createMarkdown() },
-          { label: assets().template, icon: "ti ti-file-description", action: () => void createFromTemplate() },
+          { label: assets().template, icon: "ti ti-file-description", action: () => setChoosingTemplate(true) },
           ...(props.editor && props.onEdit
             ? [
                 {
@@ -1584,15 +1366,16 @@ export default function Browser(props: {
     if (folder())
       return {
         label: b().parentRow,
-        detail: parentName(),
+        name: parentName(),
         ariaLabel: b().parentFolderUp(parentName()),
         icon: "ti ti-folder-up",
         action: goUp,
       };
-    if (props.onOpenOverview) return { label: b().allStorage, ariaLabel: b().allStorageUp, icon: "ti ti-layout-grid", action: goUp };
+    if (props.onOpenOverview)
+      return { label: b().allStorage, name: b().allStorage, ariaLabel: b().allStorageUp, icon: "ti ti-layout-grid", action: goUp };
     return null;
   };
-  // Alt+↑ follows the same way up as the listing; the shell offers no way up for a folder (see `filesTitle`).
+  // Alt+↑ follows the folder path even while a listing is loading.
   createEffect(() => {
     const target = up();
     if (!target) return;
@@ -1611,7 +1394,12 @@ export default function Browser(props: {
   const upOnBackspace = (event: KeyboardEvent) => {
     if (event.key !== "Backspace" || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.defaultPrevented) return;
     const target = up();
-    if (!target || !(event.target instanceof Element) || !event.target.closest(".filesv2-browser__collection")) return;
+    if (
+      !target ||
+      !(event.target instanceof Element) ||
+      !event.target.closest(".filesv2-browser__collection, .filesv2-folder-path__target")
+    )
+      return;
     if (event.target.closest("input,textarea,select,[contenteditable]")) return;
     event.preventDefault();
     target.action();
@@ -1621,12 +1409,6 @@ export default function Browser(props: {
     surface.addEventListener("keydown", upOnBackspace);
     onCleanup(() => surface.removeEventListener("keydown", upOnBackspace));
   });
-  const virtualBefore = (): VirtualRow[] => {
-    const target = up();
-    return target && !searching() && view().view !== "tree"
-      ? [{ key: "up", label: target.label, detail: target.detail, ariaLabel: target.ariaLabel, icon: target.icon, onClick: target.action }]
-      : [];
-  };
   const virtualAfter = (): VirtualRow[] =>
     !folder() && !searching() && props.onOpenTrash
       ? [{ key: "trash", label: b().trashTitle, icon: "ti ti-trash", onClick: openTrash }]
@@ -1634,11 +1416,10 @@ export default function Browser(props: {
   // Virtual rows join the tile grid as entries with a reserved path; they are never selectable.
   const virtualKey = (row: VirtualRow) => `\u0000${row.key}`;
   const gridRows = createMemo<FileRow[]>(() => [
-    ...virtualBefore().map((row) => ({ name: row.label, path: virtualKey(row), directory: true, size: 0, modified: "" })),
     ...withOperations(visibleItems()),
     ...virtualAfter().map((row) => ({ name: row.label, path: virtualKey(row), directory: true, size: 0, modified: "" })),
   ]);
-  const virtualOf = (row: FileEntry) => [...virtualBefore(), ...virtualAfter()].find((item) => virtualKey(item) === row.path);
+  const virtualOf = (row: FileEntry) => virtualAfter().find((item) => virtualKey(item) === row.path);
   const gridCheck = (row: FileEntry) => (
     <Show when={selecting()}>
       <span class="filesv2-grid-check">
@@ -1662,7 +1443,7 @@ export default function Browser(props: {
     keyDown: (event: KeyboardEvent, id: string, columns?: number) => {
       // Space shows the highlighted file large, as Quick Look does; Space in the Lightbox closes it again.
       if (event.key === " " && !selecting() && !event.ctrlKey && !event.metaKey) {
-        const entry = entries().find((row) => row.path === id);
+        const entry = visibleItems().find((row) => row.path === id);
         if (!entry || entry.directory) return false;
         event.preventDefault();
         void preview(entry);
@@ -1686,9 +1467,7 @@ export default function Browser(props: {
     size: t().size,
     modified: t().modified,
     details: b().detailsFor,
-    toggle: b().toggleFolder,
     select: b().selectEntry,
-    more: b().more,
   });
   /** A running search keeps the rows' geometry; a failed one says why and offers a way on. */
   const searchStatus = () => (
@@ -1717,24 +1496,24 @@ export default function Browser(props: {
               variant="panel"
               state="error"
               title={b().searchFailedTitle}
-              description={code() === "search_busy" ? b().searchBusy : <IssueMessage code={code()} />}
+              description={code() === "search_busy" ? b().searchBusy : issueMessage(code(), t)}
+              inlineAction={props.onRetry ? { label: b().retry, onClick: props.onRetry } : undefined}
               action={
-                <div class="flex flex-wrap justify-center gap-2">
-                  <Button size="sm" variant="secondary" onClick={props.onRetry}>
-                    {b().retry}
-                  </Button>
-                  <Button size="sm" variant="text" onClick={() => props.onSearch?.(null)}>
-                    {b().showFolder}
-                  </Button>
-                </div>
+                <Show when={props.onSearch}>
+                  {(show) => (
+                    <Button size="sm" variant="text" onClick={() => show()(null)}>
+                      {b().showFolder}
+                    </Button>
+                  )}
+                </Show>
               }
+              illustration={<Illustration name="error" />}
             />
           }
         >
           <Placeholder
             class="flex-1"
             variant="panel"
-            icon="ti ti-hourglass-high"
             title={b().searchLimitedTitle}
             description={props.directory.base.indexEnabled ? b().searchLimitedIndexed : b().searchLimitedScan}
             action={
@@ -1749,6 +1528,7 @@ export default function Browser(props: {
                 </Button>
               </div>
             }
+            illustration={<Illustration name="search" />}
           />
         </Show>
       )}
@@ -1767,6 +1547,7 @@ export default function Browser(props: {
     if (focused) selection.focus(focused);
   };
 
+  const [searchTags, setSearchTags] = createSignal(false);
   return (
     <>
       <AppWorkspace.Main scroll={false} class="filesv2-browser" aria-busy={props.pending}>
@@ -1777,8 +1558,7 @@ export default function Browser(props: {
             onDrop={(files, { dataTransfer }) => dropFiles(files, dataTransfer, folder())}
           />
           <header class="filesv2-browser__header">
-            {/* The folder's name alone at every depth; Files draws this header itself, so it holds the shell's title. */}
-            <PageTrail />
+            <FolderHeading up={searching() ? null : up()} opening={opening() === "up"} drop={upDrop()} />
             <div class="flex items-center gap-2">
               <input
                 ref={filePicker}
@@ -1810,6 +1590,9 @@ export default function Browser(props: {
                   <i class="ti ti-plus" aria-hidden="true" />
                 </Dropdown.Trigger>
               </Dropdown.Root>
+              <IconButton variant="input" label={b().tagSearch} onClick={() => setSearchTags(true)}>
+                <i class="ti ti-tag" aria-hidden="true" />
+              </IconButton>
               <TextInput
                 type="search"
                 icon="ti ti-search"
@@ -2034,7 +1817,6 @@ export default function Browser(props: {
                   options={[
                     { value: "list", label: b().list, icon: "ti ti-list" },
                     { value: "grid", label: b().grid, icon: "ti ti-layout-grid" },
-                    { value: "tree", label: b().tree, icon: "ti ti-list-tree" },
                   ]}
                   onValueChange={(value) => updateView({ view: value })}
                 />
@@ -2044,7 +1826,7 @@ export default function Browser(props: {
               {(issue) => (
                 <InlineGuidance tone="info">
                   <strong>{t()[issue.area]}: </strong>
-                  <IssueMessage code={issue.code} />
+                  {issueMessage(issue.code, t)}
                 </InlineGuidance>
               )}
             </For>
@@ -2057,70 +1839,18 @@ export default function Browser(props: {
               </InlineGuidance>
             </Show>
           </header>
-          <Show when={view().view !== "tree" && props.directory.readme}>
-            {(readme) => {
-              const [overflowing, setOverflowing] = createSignal(false);
-              let viewport!: HTMLDivElement;
-              let content!: HTMLDivElement;
-              onMount(() => {
-                const measure = () => setOverflowing(content.scrollHeight > viewport.clientHeight);
-                const observer = new ResizeObserver(measure);
-                observer.observe(viewport);
-                observer.observe(content);
-                measure();
-                onCleanup(() => observer.disconnect());
-              });
-              return (
-                <section class="filesv2-folder-readme" aria-label={b().folderReadme}>
-                  <div ref={viewport} class="filesv2-folder-readme__content" data-overflow={overflowing()}>
-                    <div ref={content}>
-                      <FilePreview
-                        baseId={baseId()}
-                        locationKey={props.directory.base.locationKey}
-                        entry={readme()}
-                        headingScale="compact"
-                        variant="plain"
-                        onDownload={() => startDownload([readme()])}
-                      />
-                    </div>
-                  </div>
-                  <Show when={overflowing()}>
-                    <div class="filesv2-folder-readme__expand">
-                      <Button size="sm" variant="text" onClick={() => void preview(readme())}>
-                        {b().showAll}
-                      </Button>
-                    </div>
-                  </Show>
-                </section>
-              );
-            }}
-          </Show>
-          <Show when={view().view === "tree" && !searching() && folder() && (!branch("") || branch("")?.loading || branch("")?.error)}>
-            <InlineGuidance>
-              {branch("")?.error ? b().treeLoadFailed : t().loadingFiles}
-              <Show when={branch("")?.error}>
-                <Button size="xs" variant="text" onClick={() => void loadBranch("")}>
-                  {b().retry}
-                </Button>
-              </Show>
-            </InlineGuidance>
+          <Show when={props.directory.readme}>
+            {(readme) => (
+              <section class="filesv2-folder-readme filesv2-preview" aria-label={b().folderReadme}>
+                <FilePreview baseId={baseId()} entry={readme()} onDownload={() => startDownload([readme()])} />
+              </section>
+            )}
           </Show>
           <Show when={!props.pendingSearch && !(searching() && props.directory.failure)} fallback={searchStatus()}>
             <Show
               when={props.directory.items.length || (!searching() && (folder() || props.onOpenTrash || props.onOpenOverview))}
               fallback={
-                <Show
-                  when={search()}
-                  fallback={
-                    <Placeholder
-                      class="flex-1"
-                      variant="panel"
-                      icon="ti ti-folder"
-                      title={b().emptyTitle}
-                      description={b().emptyDescription}
-                    />
-                  }
-                >
+                <Show when={search()} fallback={folderState()}>
                   {(current) => (
                     <Show
                       when={current().q ? props.onSearchHistory : undefined}
@@ -2131,33 +1861,26 @@ export default function Browser(props: {
                           state="no-results"
                           title={b().noResultsTitle}
                           description={searchFiltered(current()) ? b().noResultsFiltered : b().noResultsDescription}
-                          action={
-                            <Show when={searchFiltered(current())}>
-                              <Button
-                                size="sm"
-                                variant="secondary"
-                                onClick={() => changeSearch({ kind: undefined, size: undefined, modified: undefined })}
-                              >
-                                {b().resetFilters}
-                              </Button>
-                            </Show>
+                          illustration={<Illustration name={searchFiltered(current()) ? "filter" : "search"} />}
+                          inlineAction={
+                            searchFiltered(current())
+                              ? {
+                                  label: b().resetFilters,
+                                  onClick: () => changeSearch({ kind: undefined, size: undefined, modified: undefined }),
+                                }
+                              : undefined
                           }
                         />
                       }
                     >
                       {(searchHistory) => (
                         <Placeholder
-                          class="filesv2-history-placeholder"
                           state="no-results"
-                          icon="ti ti-search"
-                          title={h().emptySearchTitle.replace("{query}", current().q)}
+                          title={h().emptySearchTitle(current().q)}
                           description={h().emptySearchText}
+                          inlineAction={{ label: h().searchInHistory, onClick: () => searchHistory()(current().q) }}
                           action={
                             <div class="flex flex-wrap justify-center gap-2">
-                              <Button variant="primary" onClick={() => searchHistory()(current().q)}>
-                                <i class="ti ti-history" aria-hidden="true" />
-                                {h().searchInHistory}
-                              </Button>
                               <Show when={searchFiltered(current())}>
                                 <Button
                                   variant="secondary"
@@ -2166,12 +1889,13 @@ export default function Browser(props: {
                                   {b().resetFilters}
                                 </Button>
                               </Show>
-                              <Button variant="secondary" onClick={() => props.onSearch?.(null)}>
+                              <Button variant="text" onClick={() => props.onSearch?.(null)}>
                                 <i class="ti ti-x" aria-hidden="true" />
                                 {h().clearSearch}
                               </Button>
                             </div>
                           }
+                          illustration={<Illustration name="search" />}
                         />
                       )}
                     </Show>
@@ -2193,18 +1917,14 @@ export default function Browser(props: {
                           rows={listRows()}
                           selection={interactiveSelection}
                           label={t().files}
-                          tree={view().view === "tree"}
                           pathBase={searching() ? folder() : null}
                           hereLabel={folderLabel(folder())}
                           showModified
                           timeZone={props.history?.env.timeZone}
                           opening={opening()}
-                          currentPath={view().view === "tree" ? folder() : null}
                           selecting={selecting()}
-                          before={virtualBefore()}
                           after={virtualAfter()}
                           rowProps={(row) => ({ ...dragProps(row), ...folderDrop(row), ...hoverProps(row) })}
-                          virtualProps={(row) => (row.key === "up" ? upDrop() : {})}
                           messages={listMessages()}
                           sort={listSort()}
                           onSort={(key) => {
@@ -2221,21 +1941,11 @@ export default function Browser(props: {
                             changeSearch({ sort: key, order: sorted && current.order === "asc" ? "desc" : "asc" });
                           }}
                           onOpen={open}
-                          onToggle={toggleBranch}
-                          onLoadMore={(row) => {
-                            const path = row.path.replace(/ more$/, "");
-                            void loadBranch(path, branch(path)?.next);
-                          }}
                           onDetails={(row) => selection.select(row.path)}
                           onContextMenu={focusContext}
                           onRowClick={rowClick}
                         />
-                        <Show when={!props.directory.items.length && !rows().length}>
-                          <Placeholder class="mx-2" icon="ti ti-folder" title={b().emptyTitle} description={b().emptyDescription} />
-                        </Show>
-                        <Show when={filtered()}>
-                          <Placeholder class="mx-2" icon="ti ti-filter-off" title={b().noMatches} />
-                        </Show>
+                        <Show when={!props.directory.items.length}>{folderState()}</Show>
                       </>
                     }
                   >
@@ -2248,16 +1958,15 @@ export default function Browser(props: {
                         size={view().size}
                         onOpen={(row) => {
                           if (row.operation) return;
-                          if (virtualOf(row)) virtualOf(row)!.onClick();
+                          const virtual = virtualOf(row);
+                          if (virtual) virtual.onClick();
                           else open(row);
                         }}
-                        itemProps={(row) =>
+                        itemProps={(row): RowAttributes =>
                           row.operation
                             ? { "data-operation": row.operation.state }
                             : virtualOf(row)
-                              ? virtualOf(row)!.key === "up"
-                                ? upDrop()
-                                : {}
+                              ? {}
                               : { ...dragProps(row), ...folderDrop(row), ...hoverProps(row) }
                         }
                         onContextMenu={(row) => !virtualOf(row) && !row.operation && focusContext(row)}
@@ -2329,17 +2038,11 @@ export default function Browser(props: {
                                 {row.fresh}
                               </span>
                             );
-                          const virtual = virtualOf(row);
-                          if (virtual) return virtual.detail ?? null;
-                          return searching() ? <span title={parentOf(row.path)}>{parentOf(row.path)}</span> : null;
+                          if (virtualOf(row)) return null;
+                          return row.directory ? b().folder : <Format.Bytes value={row.size} />;
                         }}
                       />
-                      <Show when={!props.directory.items.length}>
-                        <Placeholder class="mx-2" icon="ti ti-folder" title={b().emptyTitle} description={b().emptyDescription} />
-                      </Show>
-                      <Show when={filtered()}>
-                        <Placeholder class="mx-2" icon="ti ti-filter-off" title={b().noMatches} />
-                      </Show>
+                      <Show when={!props.directory.items.length}>{folderState()}</Show>
                     </div>
                   </Show>
                   <Show when={props.directory.next}>
@@ -2426,12 +2129,37 @@ export default function Browser(props: {
           </Show>
         </div>
       </AppWorkspace.Main>
+      <Show when={choosingTemplate()}>
+        <div class="k2-ui">
+          <TemplatePicker close={createFromTemplate} />
+        </div>
+      </Show>
+      <Show when={searchTags()}>
+        <div class="k2-ui">
+          <TagSearch baseId={baseId()} initial="" onNavigate={props.onNavigate} onClose={() => setSearchTags(false)} />
+        </div>
+      </Show>
       <Show when={viewing()}>
-        <Lightbox items={lightboxItems()} index={viewingIndex()} onIndexChange={showInLightbox} onClose={() => setViewing(null)} />
+        {(folder) => (
+          <FolderPreview
+            baseId={folder().base}
+            files={folder().files}
+            index={viewingIndex()}
+            onIndexChange={showInLightbox}
+            onClose={() => setViewing(null)}
+            actions={(entry) => ({
+              onDownload: (file) => startDownload([file]),
+              onOpen: editable(entry) ? (file) => open(file) : undefined,
+              readOnly: (file) => file.actions?.write === false,
+              onShare: props.onShare && shareable([entry]) ? (file) => props.onShare!([file.path]) : undefined,
+            })}
+          />
+        )}
       </Show>
       <AppWorkspace.Detail id="filesv2-inspector" open={detailOpen()} onClose={closeInspector} width="md" phone="page">
         <Show when={detailOpen()}>
           <FileInspector
+            onNavigate={props.onNavigate}
             base={props.directory.base}
             paths={selectedPaths().length > 1 ? selected().map((row) => row.path) : selectedPaths()}
             selected={selected()}
@@ -2441,6 +2169,7 @@ export default function Browser(props: {
             onOpen={open}
             onPreview={preview}
             editable={editable}
+            canCreate={parentPath(selectedPaths()[0] ?? "") === props.directory.path ? canCreate() : undefined}
             canEdit={selected().length === 1 ? selected()[0]?.actions?.write : undefined}
             onDownload={startDownload}
             onRename={(item) => void rename(item)}

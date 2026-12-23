@@ -7,8 +7,8 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 /** The heading a row stands under when the list is grouped: a group, or an email address. */
 export type RowGroup = { id: string; name: string };
 /** One line of the account list: an account, and what it stands under when the list is grouped. */
-export type UserRow = { key: string; entry: AccountDirectoryEntry; group: RowGroup | null };
-/** How the rows of a page are arranged: by group, by email address, or not at all. */
+export type UserRow = { key: string; entry: AccountDirectoryEntry; group: RowGroup | null; members: number };
+/** How the loaded rows are arranged: by group, by email address, or not at all. */
 export type RowGrouping = "member-of" | "mail" | undefined;
 
 /**
@@ -33,29 +33,38 @@ const headingsOf = (entry: AccountDirectoryEntry, grouping: "member-of" | "mail"
   return address ? [{ id: address, name: address }] : [];
 };
 
-/**
- * The rows of a page: one per account, or, grouped, one per account under each of its headings. Headings follow their
- * names; accounts without one come last. Within a heading the page's sort stays.
- */
+/** Group the loaded accounts in one pass. Each membership keeps the server's sort order within its heading. */
 export const userRows = (entries: readonly AccountDirectoryEntry[], grouping: RowGrouping, locale: string): UserRow[] => {
-  if (!grouping) return entries.map((entry) => ({ key: entry.id, entry, group: null }));
-  const headings = new Map<string, RowGroup>();
-  for (const entry of entries) for (const heading of headingsOf(entry, grouping)) headings.set(heading.id, heading);
-  const order = [...headings.values()].sort((a, b) => a.name.localeCompare(b.name, locale));
+  if (!grouping) return entries.map((entry) => ({ key: entry.id, entry, group: null, members: 0 }));
+  const groups = new Map<string, { heading: RowGroup; accounts: AccountDirectoryEntry[] }>();
+  const other: AccountDirectoryEntry[] = [];
+  for (const entry of entries) {
+    const headings = headingsOf(entry, grouping);
+    if (!headings.length) other.push(entry);
+    for (const heading of headings) {
+      let group = groups.get(heading.id);
+      if (!group) {
+        group = { heading, accounts: [] };
+        groups.set(heading.id, group);
+      }
+      if (group.accounts.at(-1) !== entry) group.accounts.push(entry);
+    }
+  }
   const rows: UserRow[] = [];
-  for (const heading of order)
-    for (const entry of entries)
-      if (headingsOf(entry, grouping).some((own) => own.id === heading.id))
-        rows.push({ key: `${heading.id}:${entry.id}`, entry, group: heading });
-  for (const entry of entries) if (headingsOf(entry, grouping).length === 0) rows.push({ key: `none:${entry.id}`, entry, group: null });
+  const append = (group: RowGroup | null, accounts: AccountDirectoryEntry[]) => {
+    for (const entry of accounts) rows.push({ key: `${group?.id ?? "none"}:${entry.id}`, entry, group, members: accounts.length });
+  };
+  const order = [...groups.values()].sort((a, b) => a.heading.name.localeCompare(b.heading.name, locale));
+  for (const { heading, accounts } of order) append(heading, accounts);
+  append(null, other);
   return rows;
 };
 
-/** How many people of the page stand in more than one group when the list is grouped by group. */
+/** How many loaded people stand in more than one group when the list is grouped by group. */
 export const inSeveralGroups = (entries: readonly AccountDirectoryEntry[]): number =>
   entries.filter((entry) => entry.kind === "person" && entry.groups.length > 1).length;
 
-/** How many addresses of the page more than one account uses, when the list is grouped by address. */
+/** How many loaded addresses more than one account uses, when the list is grouped by address. */
 export const sharedAddresses = (entries: readonly AccountDirectoryEntry[]): number => {
   const counts = new Map<string, number>();
   for (const entry of entries) {

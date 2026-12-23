@@ -56,6 +56,18 @@ const open = async (mode: string, run: (page: import("playwright").Page) => Prom
   }
 };
 
+test("in a field the search and checkboxes start at the label edge", async () => {
+  await open("found", async (page) => {
+    const edges = await page.evaluate(() => {
+      const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
+      const label = box(".k2-field-label");
+      const search = box(".k2-lookup-search");
+      return [search.left - label.left, search.right - label.right, box(".k2-opt .k2-check").left - label.left];
+    });
+    expect(edges).toEqual([0, 0, 0]);
+  });
+});
+
 const head = (page: import("playwright").Page) =>
   page.evaluate(() => {
     const heads = [...document.querySelectorAll(".k2-lookup-list .k2-opt-head")];

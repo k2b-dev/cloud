@@ -77,3 +77,28 @@ test("development ignores stale compressed siblings and retains validators", asy
   );
   expect(cached.status).toBe(304);
 });
+
+test("development streams the current script as gzip and revalidates without another body", async () => {
+  const name = "rebuild.js";
+  await writeFile(join(directory, name), source);
+  await writeFile(join(directory, name + ".gz"), gzipSync("stale"));
+  const response = await get("br, gzip", name, "GET", true);
+  expect(response.headers.get("Content-Encoding")).toBe("gzip");
+  expect(response.headers.get("Vary")).toBe("Accept-Encoding");
+  expect(gunzipSync(Buffer.from(await response.arrayBuffer())).toString()).toBe(source);
+  const head = await get("gzip", name, "HEAD", true);
+  expect(head.body).toBeNull();
+  expect(head.headers.get("Content-Encoding")).toBe("gzip");
+  const cached = await createAssetResponse(
+    new Request(`http://localhost/_ssr/${name}`, {
+      headers: { "If-None-Match": head.headers.get("ETag")!, "Accept-Encoding": "gzip" },
+    }),
+    directory,
+    name,
+    true,
+  );
+  expect(cached.status).toBe(304);
+  expect(cached.headers.get("Vary")).toBe("Accept-Encoding");
+  expect((await get("gzip;q=0", name, "GET", true)).headers.get("Content-Encoding")).toBeNull();
+  expect((await get("br, identity;q=0", name, "GET", true)).status).toBe(406);
+});

@@ -1,9 +1,10 @@
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { basename, resolve } from "node:path";
+import { files } from "@k2b/stdlib/browser";
 import type { Browser, Page } from "playwright";
 import { browserName, launchBrowser, pageErrors, settled } from "../../test/browser";
-import { pdfFixture } from "../../test/pdf-fixture";
+import { pdfFixture, scanFixture } from "../../test/pdf-fixture";
 
 // #6121: the v2 Lightbox. A page offers it with its shell; the frame loads when one opens, from the shipped browser
 // build with its chunks, as in an app. It draws pictures, video, audio, content and PDFs itself (#6153), a PDF's pages
@@ -23,7 +24,7 @@ const result = await Bun.build({
     [entry]: `
     import { createSignal, Show } from "solid-js";
     import { createComponent, render } from "solid-js/web";
-    import { Button, Lightbox } from ${JSON.stringify(resolve(ui, "dist/browser/v2/index.js"))};
+    import { Button, Lightbox, Workspace, Pane } from ${JSON.stringify(resolve(ui, "dist/browser/v2/index.js"))};
     import { lightboxRenderers } from ${JSON.stringify(resolve(ui, "dist/browser/index.js"))};
     const picture = (fill, width, height) => "data:image/svg+xml," + encodeURIComponent("<svg xmlns='http://www.w3.org/2000/svg' width='" + width + "' height='" + height + "'><rect width='100%' height='100%' fill='" + fill + "'/><circle cx='50%' cy='50%' r='20%' fill='#fff7'/></svg>");
     const query = new URLSearchParams(location.search);
@@ -50,19 +51,55 @@ const result = await Bun.build({
       { name: "Archive.zip", meta: "ZIP · 12 MB", downloadUrl: "/archive.zip" },
       { name: "Facade.png", meta: "PNG · 1 MB", src: picture("#93c5fd", 800, 600), thumbnail: picture("#93c5fd", 64, 64) },
     ];
+    if(query.has("many"))for(let n=7;n<=100;n++)items.push({name:"Photo-"+n+".png",src:picture("#abc",200,200)});
+    if(query.has("csv"))items.splice(0,items.length,{name:"Order.csv",load:async()=>({encoding:"utf8",mediaType:"text/csv",content:"Name;Units\\n"+Array.from({length:2000},(_,i)=>'\\x22Box; '+i+'\\x22;10').join("\\n")})});
+    if(query.has("wide"))items.splice(0,items.length,{name:"Wide.csv",load:async()=>({encoding:"utf8",mediaType:"text/csv",content:Array.from({length:500},(_,i)=>'Column '+i).join(",")})});
+    if(query.has("xlsx"))items.splice(0,items.length,{name:"Cost.xlsx",src:"/workbook.xlsx",load:async()=>{throw new Error("Never read a workbook as text")}});
+    if(query.has("large"))items.splice(0,items.length,{name:"Large.csv",src:"/large.csv",downloadUrl:"/original.csv"});
+    if(query.has("legacy"))items.splice(0,items.length,{name:"Items.csv",src:"/items.csv"});
+    if (query.has("embedded")) items.splice(0, items.length, items[1]);
+    if (query.has("converted")) items.splice(0, items.length, {
+      name: "Minutes.docx", downloadUrl: "/original.docx",
+      open: { onOpen: () => window.done.push("open") },
+      preview: async (signal) => {
+        if (query.has("refuse")) throw new Error("Cannot convert");
+        return (await fetch("/doc.pdf", { signal })).blob();
+      },
+    });
+    if (query.has("renew")) items.splice(0, items.length, {
+      name: "Drawing.png", downloadUrl: "/original.png",
+      src: async () => window.renewed++ === 0 ? "/missing.png" : picture("#93c5fd", 400, 300),
+    });
+    if (query.has("gallery")) items.splice(0, items.length, ...["Front","Side","Back"].map(name=>({
+      name: name+".jpg", src: picture("#a8a29e",1200,800), thumbnail: picture("#a8a29e",64,64)
+    })));
     const [index, setIndex] = createSignal(Number(query.get("index") ?? 0));
+    const [entries, setEntries] = createSignal(items);
+    window.showFile = setIndex;
+    window.keepFirst = () => setEntries(items.slice(0, 1));
+    const mode = query.has("embedded") ? { embedded: true } : {
+      get index() { return index(); }, onIndexChange: setIndex,
+      onClose: () => { window.lightboxClosed++; setOpen(false); }
+    };
     const [open, setOpen] = createSignal(false);
-    render(() => [
+    const preview = () => [
       createComponent(Button, { variant: "secondary", onClick: () => setOpen(true), children: "View files" }),
       createComponent(Show, { get when() { return open(); }, get children() {
-        return createComponent(Lightbox, { items, renderers: query.has("renderers") ? renderers : null,
-          get index() { return index(); }, onIndexChange: setIndex,
-          onClose: () => { window.lightboxClosed++; setOpen(false); } });
+        return createComponent(Lightbox, {
+          get items() { return entries(); },
+          get index() { return mode.index; }, onIndexChange: mode.onIndexChange,
+          embedded: mode.embedded, onClose: mode.onClose,
+          renderers: query.has("renderers") ? renderers : null,
+        });
       } }),
-    ], document.getElementById("app"));
+    ];
+    render(() => query.has("gallery") ? createComponent(Workspace, {touch:true,
+      get children(){return createComponent(Pane,{get children(){return preview()}})}
+    }) : preview(), document.getElementById("app"));
   `,
   },
   target: "browser",
+  conditions: ["browser", "development"],
   format: "esm",
   splitting: true,
   naming: { entry: "entry.js", chunk: "chunk-[hash].js" },
@@ -73,6 +110,32 @@ const assets = new Map(await Promise.all(result.outputs.map(async (output) => [b
 const frameChunk = [...assets].find(([, text]) => text.includes("k2-lightbox-edge"))?.[0];
 /** The chunk that holds a PDF's pages: the frame's import loads it when a PDF opens. */
 const pdfChunk = [...assets].find(([, text]) => text.includes("k2-lightbox-pdf-stack"))?.[0];
+const workbook = await files.createZip(
+  [
+    {
+      filename: "xl/workbook.xml",
+      source:
+        '<workbook xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Oak" sheetId="1" r:id="rId1"/><sheet name="Pine" sheetId="2" r:id="rId2"/></sheets></workbook>',
+    },
+    {
+      filename: "xl/_rels/workbook.xml.rels",
+      source:
+        "<Relationships>" +
+        [1, 2]
+          .map(
+            (n) =>
+              `<Relationship Id="rId${n}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${n}.xml"/>`,
+          )
+          .join("") +
+        "</Relationships>",
+    },
+    ...[1, 2].map((n) => ({
+      filename: `xl/worksheets/sheet${n}.xml`,
+      source: `<worksheet><sheetData><row r="1"><c r="A1"><v>${n * 14}</v></c></row></sheetData></worksheet>`,
+    })),
+  ],
+  { compressionLevel: 0 },
+);
 const pdf = pdfFixture(4, 3);
 // a short video that plays (`?clip`): each address the item gives (`/clip.webm?n=0`, `?n=1`, …) answers it
 const clip = new Uint8Array(readFileSync(resolve(ui, "test/media/landscape-320x180.webm")));
@@ -95,9 +158,19 @@ type Options = {
   phone?: boolean;
   failFrame?: { count: number };
   failPdf?: { count: number };
+  scan?: { name: string; requests: string[]; failDecoder?: boolean };
   clock?: boolean;
 };
-const load = async ({ search = "", width = 1440, full = false, phone = false, failFrame, failPdf, clock }: Options = {}): Promise<Page> => {
+const load = async ({
+  search = "",
+  width = 1440,
+  full = false,
+  phone = false,
+  failFrame,
+  failPdf,
+  scan,
+  clock,
+}: Options = {}): Promise<Page> => {
   const context = await browser.newContext({
     viewport: { width, height: phone ? 844 : 900 },
     reducedMotion: "reduce",
@@ -105,15 +178,30 @@ const load = async ({ search = "", width = 1440, full = false, phone = false, fa
     ...(phone ? { isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : {}),
   });
   const page = await context.newPage();
+  if (scan) {
+    context.on("request", (request) => scan.requests.push(request.url()));
+    await context.route(
+      (url) => /^https?:$/.test(url.protocol) && url.origin !== new URL(origin).origin,
+      (route) => route.abort(),
+    );
+  }
   page.setDefaultTimeout(12_000);
   // a clock the test can move on, for waits of the Lightbox such as the grace of a renewed video address
   if (clock) await page.clock.install();
   await page.route(`${origin}**`, (route) => {
     const path = new URL(route.request().url()).pathname.slice(1);
+    if (path === "missing.png") return route.fulfill({ status: 403, body: "" });
+    if (path === "workbook.xlsx") return route.fulfill({ body: Buffer.from(workbook) });
+    if (path === "large.csv") return route.fulfill({ body: Buffer.alloc(2 * 1024 * 1024 + 1, 65) });
+    if (path === "items.csv") return route.fulfill({ body: Buffer.from("Name;Count\nMöbel;14", "latin1") });
     if (path === "doc.pdf")
       return failPdf && failPdf.count-- > 0
         ? route.fulfill({ status: 503, body: "" })
-        : route.fulfill({ body: Buffer.from(pdf), contentType: "application/pdf" });
+        : route.fulfill({ body: scan ? scanFixture(scan.name) : Buffer.from(pdf), contentType: "application/pdf" });
+    if (scan?.failDecoder && path.startsWith("pdf-viewer-openjpeg")) {
+      scan.failDecoder = false;
+      return route.fulfill({ status: 503, body: "" });
+    }
     if (path === "expired.webm") return route.fulfill({ status: 403, body: "" });
     if (path === "clip.webm") {
       // the ranges a video asks for, as a real server answers them
@@ -138,7 +226,7 @@ const load = async ({ search = "", width = 1440, full = false, phone = false, fa
       body:
         `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">` +
         `${full ? `<style>${fullCss}</style>` : ""}<style>${v2Css}</style><style>${icons}</style><style>body{margin:0;padding:32px}</style></head>` +
-        `<body${full ? ' class="k2b-ui"' : ""}><main id="app" class="k2-ui"></main>` +
+        `<body${full ? ' class="k2b-ui"' : ""}><main id="app" class="k2-ui" style="height:600px"></main>` +
         `<p style="max-width:40rem">Behind the veil: a list of files from a site visit.</p><script type="module" src="/entry.js"></script></body></html>`,
     });
   });
@@ -164,7 +252,104 @@ const shot = async (page: Page, file: string) => {
 const shown = (page: Page, selector: string) =>
   page.locator(selector).evaluateAll((all) => all.filter((element) => element.getClientRects().length > 0).length);
 
+// A loaded image can be an entirely white page. Count the seven distinct dark bands in the actual page bitmap.
+const scanBars = (page: Page) =>
+  page.locator('[data-pdf-page="0"] img').evaluate(async (image) => {
+    if (!(image instanceof HTMLImageElement)) throw new Error("Missing scan");
+    await image.decode();
+    const canvas = document.createElement("canvas");
+    canvas.width = 595;
+    canvas.height = 842;
+    const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
+    ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+    const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+    let rows = 0;
+    let inside = false;
+    for (let y = 0; y < canvas.height; y++) {
+      let dark = 0;
+      for (let x = 0; x < canvas.width; x++) {
+        const offset = (y * canvas.width + x) * 4;
+        if (pixels[offset]! < 100 && pixels[offset + 3]! > 200) dark++;
+      }
+      if (dark > 40 && !inside) rows++;
+      inside = dark > 40;
+    }
+    return rows;
+  });
+
 describe("v2 Lightbox", () => {
+  for (const [name, codec] of [
+    ["DCTDecode-850", null],
+    ["FlateDecode-850", null],
+    ["JPXDecode-850", "openjpeg"],
+    ["CCITTFaxDecode-425", "jbig2"],
+    ["DCTDecode-4960", null],
+    ["FlateDecode-4960", null],
+  ] as const)
+    test(`the embedded PDF draws the seven bars of ${name} with only the required local decoder`, async () => {
+      const requests: string[] = [];
+      const page = await load({ search: "?embedded", scan: { name, requests } });
+      try {
+        expect(await scanBars(page)).toBe(7);
+        const decoders = requests.filter((url) => /pdf-viewer-(openjpeg|jbig2)/.test(url));
+        expect(decoders).toEqual(codec ? [expect.stringContaining(`${origin}pdf-viewer-${codec}`)] : []);
+        expect(requests.filter((url) => /^https?:/.test(url) && !url.startsWith(origin))).toEqual([]);
+      } finally {
+        await page.context().close();
+      }
+    });
+
+  test("a missing decoder reports a failed preview and retry redraws the scan", async () => {
+    const page = await load({ search: "?embedded", scan: { name: "JPXDecode-850", requests: [], failDecoder: true } });
+    try {
+      await page.getByRole("alert").getByRole("button", { name: "Try again" }).click();
+      expect(await scanBars(page)).toBe(7);
+    } finally {
+      await page.context().close();
+    }
+  });
+
+  test("an oversized scan on a later page offers the original PDF on a phone", async () => {
+    const page = await load({ width: 390, phone: true, search: "?index=1", scan: { name: "blank-then-oversized", requests: [] } });
+    try {
+      const notice = page.getByRole("alert");
+      await notice.getByText("This PDF is too large to preview here.").waitFor();
+      expect(await notice.getByRole("link", { name: "Download" }).getAttribute("href")).toBe("/doc.pdf");
+      expect(await notice.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+      await page.evaluate(() => {
+        window.open = (url, target, features) => {
+          Object.assign(document.body.dataset, { openedPdf: String(url), target, features });
+          return null;
+        };
+      });
+      await notice.getByRole("button", { name: "Open in new tab" }).click();
+      const original = await page.evaluate(async () => {
+        const { openedPdf, target, features } = document.body.dataset;
+        if (!openedPdf?.startsWith("blob:")) throw new Error("Missing local document");
+        const blob = await (await fetch(openedPdf)).blob();
+        return { target, features, type: blob.type, bytes: blob.size };
+      });
+      expect(original).toEqual({
+        target: "_blank",
+        features: "noopener",
+        type: "application/pdf",
+        bytes: scanFixture("blank-then-oversized").length,
+      });
+      await page.keyboard.press("Escape");
+      await notice.waitFor({ state: "detached" });
+      expect(
+        await page.evaluate(() =>
+          fetch(document.body.dataset.openedPdf!).then(
+            () => false,
+            () => true,
+          ),
+        ),
+      ).toBe(true);
+    } finally {
+      await page.context().close();
+    }
+  });
+
   test("the frame is a chunk of its own, apart from the page's first script", () => {
     expect(frameChunk).toBeDefined();
     expect(frameChunk).not.toBe("entry.js");
@@ -182,16 +367,16 @@ describe("v2 Lightbox", () => {
         await page.locator(".k2-lightbox-image").waitFor();
         expect(await name(page)).toBe("Garden-north-side.jpg");
         expect(await page.locator(".k2-lightbox-percent").textContent()).toBe("100 %");
-        expect(await page.locator(".k2-lightbox-thumb").count()).toBe(6);
+        expect(await page.locator(".k2-lightbox-thumb").count()).toBe(phone ? 5 : 6);
         expect(await page.locator('.k2-lightbox-thumb[aria-current="true"]').getAttribute("aria-label")).toBe(
           "Garden-north-side.jpg, current",
         );
         // the item's own commands: with their words on a wide screen, behind "…" on the phone
         expect(await shown(page, '.k2-lightbox-actions .k2-btn:has-text("Rename")')).toBe(phone ? 0 : 1);
         expect(await shown(page, ".k2-lightbox-narrow .k2-btn")).toBe(phone ? 1 : 0);
-        expect(await shown(page, ".k2-lightbox-edge")).toBe(phone ? 0 : 2);
+        expect(await shown(page, ".k2-lightbox-edge")).toBe(2);
         if (!phone) {
-          expect(await edge(page, "previous")).toBe("hidden");
+          expect(await edge(page, "previous")).toBe("visible");
           expect(await edge(page, "next")).toBe("visible");
         }
         // the dialog has the whole screen, and nothing scrolls sideways
@@ -207,10 +392,10 @@ describe("v2 Lightbox", () => {
         await page.keyboard.press("ArrowRight");
         await settled(page);
         expect(await name(page)).toBe("Quarterly-report-of-the-northern-region-2026.pdf");
-        await page.locator(".k2-lightbox-thumb").nth(5).click();
+        await page.locator('.k2-lightbox-thumb[title="Facade.png"]').click();
         await settled(page);
         expect(await name(page)).toBe("Facade.png");
-        if (!phone) expect(await edge(page, "next")).toBe("hidden");
+        if (!phone) expect(await edge(page, "next")).toBe("visible");
         await page.locator(".k2-lightbox-image").waitFor();
         await shot(page, `lightbox-paging-light-${width}.png`);
       } finally {
@@ -260,7 +445,7 @@ describe("v2 Lightbox", () => {
         // the page's text lies over its image, so it can be selected and found
         await page.waitForFunction(() => document.querySelector(".k2-lightbox-pdf-text")?.textContent?.includes("Line 1 of page 1"));
         // Open stays neutral in the head: nothing on the stage is a main deed
-        expect(await page.locator(".k2-lightbox-actions").getByRole("button", { name: "Open" }).count()).toBe(1);
+        expect(await page.locator(".k2-lightbox-actions").getByRole("button", { name: "Open", exact: true }).count()).toBe(1);
         expect(await page.locator('.k2-lightbox [data-variant="primary"]').count()).toBe(0);
         expect(await page.locator(".k2b-pdf-viewer").count()).toBe(0);
         await shot(page, `lightbox-pdf-light-${width}.png`);
@@ -270,7 +455,7 @@ describe("v2 Lightbox", () => {
           (before) => (document.querySelector('[data-pdf-page="0"]')?.getBoundingClientRect().width ?? 0) > before,
           box.width,
         );
-        await page.locator(".k2-lightbox-actions").getByRole("button", { name: "Open" }).click();
+        await page.locator(".k2-lightbox-actions").getByRole("button", { name: "Open", exact: true }).click();
         expect(await page.evaluate(() => (window as unknown as { done: string[] }).done)).toEqual(["open"]);
       } finally {
         await page.context().close();
@@ -325,6 +510,7 @@ describe("v2 Lightbox", () => {
         const bar = page.locator(".k2-lightbox-bar");
         await notice.waitFor();
         expect(await notice.textContent()).toContain("The preview could not be loaded");
+        expect(await notice.textContent()).not.toContain("You can still download");
         expect(await notice.getByRole("link", { name: "Download" }).getAttribute("href")).toBe("/doc.pdf");
         // a file that failed has nothing to zoom: the pill steps aside, keeps its place, and + does nothing
         expect(await bar.evaluate((element) => getComputedStyle(element).visibility)).toBe("hidden");
@@ -336,7 +522,7 @@ describe("v2 Lightbox", () => {
         expect(await notice.count()).toBe(0);
         expect(await page.locator(".k2-lightbox-page").textContent()).toBe("Page 1 / 4");
         expect(await bar.evaluate((element) => getComputedStyle(element).visibility)).toBe("visible");
-        expect(await page.locator(".k2-lightbox-percent").textContent()).toBe("100 %");
+        expect(await page.locator(".k2-lightbox-percent").textContent()).toBe(width === 390 ? "33 %" : "100 %");
         expect(await page.locator(".k2-lightbox-strip").boundingBox()).toEqual(strip);
       } finally {
         await page.context().close();
@@ -354,6 +540,38 @@ describe("v2 Lightbox", () => {
       }
     });
   }
+
+  test("the stylesheet can be scoped to a local container around the viewer", async () => {
+    const page = await load({ full: true, search: "?index=2&renderers" });
+    try {
+      const warnings: string[] = [];
+      page.on("console", (message) => {
+        if (message.type() === "warning" && message.text().includes("shows no preview")) warnings.push(message.text());
+      });
+      const close = async () => {
+        await page.keyboard.press("Escape");
+        await page.locator("dialog.k2-lightbox").waitFor({ state: "detached" });
+      };
+      const open = page.getByRole("button", { name: "View files" });
+      await page.locator(".k2-lightbox-text").waitFor();
+      await close();
+      await page.evaluate(() => {
+        document.body.classList.remove("k2b-ui");
+        document.getElementById("app")!.classList.add("k2b-ui");
+      });
+      await open.click();
+      await page.waitForFunction(() => document.querySelector(".k2-lightbox-text")?.textContent?.includes("The roof is done."));
+      expect(warnings).toEqual([]);
+
+      await close();
+      await page.evaluate(() => document.getElementById("app")!.classList.remove("k2b-ui"));
+      await open.click();
+      await page.locator(".k2-lightbox-notice").waitFor();
+      expect(warnings).toEqual([expect.stringContaining("needs the stylesheet of @k2b/ui")]);
+    } finally {
+      await page.context().close();
+    }
+  });
 
   test("renderers that cannot load say so with Try again, which loads them anew and draws the file", async () => {
     const page = await load({ full: true, search: "?index=2&renderers&failRenderers" });
@@ -461,20 +679,25 @@ describe("v2 Lightbox", () => {
     }
   });
 
-  /** Plays the shown video muted; when it has played past `at` seconds, its address runs out (the element's own error). */
+  // Seek to a known playback position. In WebKit a playing or timeupdate callback can arrive only once
+  // this short clip has ended. Dispatch the expiry in the same turn as play, then verify actual playback
+  // at the renewed URL before continuing.
   const expireAt = (page: Page, at: number) =>
-    page.locator("video.k2-lightbox-video").evaluate((element, seconds) => {
+    page.locator("video.k2-lightbox-video").evaluate(async (element, seconds) => {
       const video = element as HTMLVideoElement;
       video.muted = true;
-      return new Promise<number>((resolve, reject) => {
-        video.addEventListener("timeupdate", function expire() {
-          if (video.currentTime < seconds) return;
-          video.removeEventListener("timeupdate", expire);
-          resolve(video.currentTime);
-          video.dispatchEvent(new Event("error"));
-        });
-        video.play().catch(reject);
+      video.pause();
+      const sought = new Promise<void>((resolve) => video.addEventListener("seeked", () => resolve(), { once: true }));
+      video.currentTime = seconds;
+      await sought;
+      void video.play().catch((error) => {
+        if (error.name !== "AbortError") throw error;
       });
+      const expired = video.currentTime;
+      if (video.paused || video.ended || Math.abs(expired - seconds) > 0.1)
+        throw new Error("Cannot expire clip at " + seconds + ", at " + expired);
+      video.dispatchEvent(new Event("error"));
+      return expired;
     }, at);
   /** The video shows address `n` at `time` or later, with a picture. */
   const shownFrom = (page: Page, n: number, time: number) =>
@@ -493,9 +716,13 @@ describe("v2 Lightbox", () => {
       await shownFrom(page, 0, 0);
       const first = await expireAt(page, 0.4);
       await shownFrom(page, 1, first);
+      await page.waitForFunction((time) => {
+        const video = document.querySelector<HTMLVideoElement>("video.k2-lightbox-video");
+        return video && !video.paused && video.currentTime > time;
+      }, first);
       // the renewed address held for longer than the grace: the next expiry is one again, not a broken video
       await page.clock.fastForward(11_000);
-      const second = await expireAt(page, first + 0.4);
+      const second = await expireAt(page, 0.8);
       await shownFrom(page, 2, second);
       await page.waitForFunction(() => !document.querySelector<HTMLVideoElement>("video.k2-lightbox-video")?.paused);
       expect(await page.evaluate(() => (window as unknown as { renewed: number }).renewed)).toBe(3);
@@ -583,4 +810,288 @@ describe("v2 Lightbox", () => {
       await page.context().close();
     }
   });
+});
+
+test("the caller can change the index and remove files while the viewer is open", async () => {
+  const page = await load({ search: "?index=5", full: true });
+  try {
+    await page.locator(".k2-lightbox-image").waitFor();
+    const select = (index: number) => page.evaluate((n) => Reflect.get(window, "showFile")(n), index);
+    await select(99);
+    expect(await name(page)).toBe("Facade.png");
+    await select(-5);
+    expect(await name(page)).toBe("Garden-north-side.jpg");
+    await page.getByRole("button", { name: "Previous file" }).click();
+    expect(await name(page)).toBe("Facade.png");
+    expect(await page.getByRole("button", { name: "Rename", exact: true }).count()).toBe(0);
+    await page.evaluate(() => Reflect.get(window, "keepFirst")());
+    expect(await name(page)).toBe("Garden-north-side.jpg");
+    expect(await page.locator(".k2-lightbox-strip").count()).toBe(0);
+    await page.getByRole("button", { name: "Rename", exact: true }).click();
+    expect(await page.evaluate(() => Reflect.get(window, "done"))).toEqual(["rename"]);
+  } finally {
+    await page.context().close();
+  }
+});
+
+test("a converted document draws its PDF and a failed conversion keeps Open and Download", async () => {
+  const page = await load({ search: "?converted" });
+  try {
+    await page.locator('[data-pdf-page="0"] img').waitFor();
+    expect(await name(page)).toBe("Minutes.docx");
+    await page.goto(`${origin}?converted&refuse`);
+    await page.getByRole("button", { name: "View files" }).click();
+    const notice = page.getByRole("alert");
+    await notice.getByText("Preview not possible").waitFor();
+    expect(await notice.getByRole("link", { name: "Download" }).getAttribute("href")).toBe("/original.docx");
+    await notice.getByRole("button", { name: "Open" }).click();
+    expect(await page.evaluate(() => Reflect.get(window, "done"))).toEqual(["open"]);
+  } finally {
+    await page.context().close();
+  }
+});
+
+test("a new attempt resolves the picture address again and a press beside it closes it", async () => {
+  const page = await load({ search: "?renew" });
+  try {
+    await page.getByRole("button", { name: "Try again" }).click();
+    await page.locator('.k2-lightbox-content[data-state="ready"] .k2-lightbox-image').waitFor();
+    expect(await page.evaluate(() => Reflect.get(window, "renewed"))).toBe(2);
+    await page.locator(".k2-lightbox-stage").click({ position: { x: 8, y: 120 } });
+    await page.locator("dialog.k2-lightbox").waitFor({ state: "detached" });
+    expect(await page.evaluate(() => Reflect.get(window, "lightboxClosed"))).toBe(1);
+  } finally {
+    await page.context().close();
+  }
+});
+
+test("a hundred files wrap around and keep only the neighbours on the strip", async () => {
+  const page = await load({ search: "?many&index=99" });
+  try {
+    for (const [width, count] of [
+      [1440, 9],
+      [800, 7],
+      [390, 5],
+      [320, 3],
+    ] as const) {
+      await page.setViewportSize({ width, height: 800 });
+      await page.waitForFunction((count) => document.querySelectorAll(".k2-lightbox-thumb").length === count, count);
+      expect(await page.locator(".k2-lightbox-strip").evaluate((e) => e.scrollWidth <= e.clientWidth + 1)).toBe(true);
+    }
+    await page.keyboard.press("ArrowRight");
+    expect(await name(page)).toBe("Garden-north-side.jpg");
+    await page.keyboard.press("ArrowLeft");
+    expect(await name(page)).toBe("Photo-100.png");
+  } finally {
+    await page.context().close();
+  }
+});
+
+test("embedded page keeps its document while expanding, rotating, jumping, searching and shrinking", async () => {
+  const page = await load({ search: "?embedded" });
+  try {
+    const sheet = page.locator('[data-pdf-page="0"]');
+    await sheet.locator("img").waitFor();
+    expect(await page.locator(".k2-lightbox-pages,.k2-lightbox-strip").count()).toBe(0);
+    const original = await sheet.elementHandle();
+    const button = (name: string) => page.getByRole("button", { name, exact: true });
+    await button("Full screen").click();
+    await button("Page thumbnails").click();
+    await page.locator('.k2-lightbox-pages [data-page="2"]').click();
+    expect(await page.locator(".k2-lightbox-jump").inputValue()).toBe("3");
+    await page.keyboard.press("Home");
+    await button("Rotate clockwise").click();
+    await button("Fit width").click();
+    await settled(page);
+    const wide = await sheet.boundingBox();
+    expect(wide!.width).toBeGreaterThan(wide!.height);
+    await page.setViewportSize({ width: 700, height: 740 });
+    await settled(page);
+    expect((await sheet.boundingBox())!.width).toBe(wide!.width);
+    await page.keyboard.press("Control+f");
+    await page.getByRole("searchbox").fill("Line 2 of page 4");
+    await page.waitForFunction(() => getSelection()?.toString() === "Line 2 of page 4");
+    await page.keyboard.press("Escape");
+    await button("Restore size").click();
+    expect(await original?.evaluate((e) => e.isConnected)).toBe(true);
+    expect(await page.locator("dialog:modal").count()).toBe(0);
+  } finally {
+    await page.context().close();
+  }
+});
+
+test("CSV detects quoted fields, windows rows and remembers the chosen delimiter", async () => {
+  const page = await load({ search: "?csv" });
+  try {
+    const grid = page.locator(".k2-lightbox-grid");
+    await grid.getByText("Box; 0", { exact: true }).waitFor();
+    const count = await grid.locator("[data-virtual-index]").count();
+    expect(count).toBeGreaterThan(0);
+    expect(count).toBeLessThan(2000);
+    await page.getByRole("button", { name: /Delimiter/ }).click();
+    await page.getByText("Tab", { exact: true }).last().click();
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem("cloud.csv.v1") ?? "null")?.separator)).toBe("\t");
+  } finally {
+    await page.context().close();
+  }
+});
+
+test("the first visible PDF page draws before print and thumbnails, and the print shortcut prints only the original pages", async () => {
+  const page = await load();
+  try {
+    await page.evaluate(() => {
+      const original = HTMLCanvasElement.prototype.toBlob;
+      HTMLCanvasElement.prototype.toBlob = function (...args) {
+        document.documentElement.dataset.firstDraw = String(this.width);
+        HTMLCanvasElement.prototype.toBlob = original;
+        original.apply(this, args);
+      };
+      window.print = () => window.dispatchEvent(new Event("beforeprint"));
+    });
+    await page.keyboard.press("ArrowRight");
+    const first = page.locator('[data-pdf-page="0"] img');
+    expect(
+      await first.evaluate(async (image) => {
+        if (!(image instanceof HTMLImageElement)) throw new Error("Missing PDF page");
+        await image.decode();
+        return image.naturalWidth === Number(document.documentElement.dataset.firstDraw);
+      }),
+    ).toBe(true);
+    await page.keyboard.press("Control+p");
+    await page.locator(".k2-lightbox-paper img").last().waitFor({ state: "attached" });
+    expect(await page.locator(".k2-lightbox-paper img").count()).toBe(4);
+    await page.emulateMedia({ media: "print" });
+    await page.locator("body > main").waitFor({ state: "hidden" });
+    if (browserName === "chromium") {
+      const document = await page.pdf({ preferCSSPageSize: true });
+      if (shots) await Bun.write(`${shots}/mixed.pdf`, document);
+      expect(document.toString("latin1").match(/\/Type\s*\/Page\b/g)?.length).toBe(4);
+    }
+    await page.evaluate(() => window.dispatchEvent(new Event("afterprint")));
+    expect(await page.locator(".k2-lightbox-paper").count()).toBe(0);
+  } finally {
+    await page.context().close();
+  }
+});
+
+test("an XLSX opens from original bytes and switching sheets updates the table", async () => {
+  const page = await load({ search: "?xlsx" });
+  try {
+    await page.getByRole("table", { name: "Oak" }).getByRole("button", { name: "A1 14" }).waitFor();
+    await page.getByRole("button", { name: "Pine" }).click();
+    await page.getByRole("table", { name: "Pine" }).getByRole("button", { name: "A1 28" }).waitFor();
+    expect(await page.getByRole("table", { name: "Oak" }).count()).toBe(0);
+  } finally {
+    await page.context().close();
+  }
+});
+test("CSV detects the encoding of original bytes and stops oversized responses", async () => {
+  const page = await load({ search: "?legacy" });
+  try {
+    await page.getByRole("button", { name: "A2 Möbel" }).waitFor();
+    await page.getByText(/WINDOWS-1252/).waitFor();
+  } finally {
+    await page.context().close();
+  }
+  const large = await load({ search: "?large" });
+  try {
+    await large.locator(".k2-lightbox-notice[role=alert]").waitFor();
+    expect(await large.locator("table").count()).toBe(0);
+    expect(await large.locator(".k2-lightbox-notice a[download]").count()).toBe(1);
+  } finally {
+    await large.context().close();
+  }
+});
+
+test("a wide sheet shows only nearby columns and reaches its last cell", async () => {
+  const page = await load({ search: "?wide", width: 390 });
+  try {
+    const grid = page.locator(".k2-lightbox-grid");
+    await grid.getByText("Column 0", { exact: true }).waitFor();
+    expect(await grid.locator("thead th").count()).toBeLessThan(12);
+    await grid.evaluate((e) => {
+      e.scrollLeft = e.scrollWidth;
+    });
+    await grid.getByText("Column 499", { exact: true }).waitFor();
+    expect(await grid.getByText("Column 0", { exact: true }).count()).toBe(0);
+  } finally {
+    await page.context().close();
+  }
+});
+
+test("browser print isolates the picture or the text and clears it after printing", async () => {
+  const page = await load({ search: "?renderers", full: true });
+  try {
+    await page.locator(".k2-lightbox-image").waitFor();
+    await page.evaluate(() => window.dispatchEvent(new Event("beforeprint")));
+    expect(await page.locator("body > .k2-lightbox-paper > img").count()).toBe(1);
+    await page.evaluate(() => window.dispatchEvent(new Event("afterprint")));
+    await page.locator('.k2-lightbox-thumb[title="Meeting-notes.md"]').click();
+    await page.locator(".k2-lightbox-text").getByText("Gutter").first().waitFor();
+    await page.evaluate(() => window.dispatchEvent(new Event("beforeprint")));
+    expect(await page.locator(".k2-lightbox-paper").textContent()).toContain("Gutter");
+    await page.evaluate(() => window.dispatchEvent(new Event("afterprint")));
+    expect(await page.locator(".k2-lightbox-paper").count()).toBe(0);
+  } finally {
+    await page.context().close();
+  }
+});
+test("the PDF keeps its reading place and scale across file changes", async () => {
+  const page = await load({ search: "?index=1" });
+  try {
+    await page.locator('[data-pdf-page="0"] img').waitFor();
+    await page.getByRole("button", { name: "Zoom in", exact: true }).click();
+    await page.keyboard.press("End");
+    await settled(page);
+    const position = () => page.locator(".k2-lightbox-pdf").evaluate((e) => e.scrollTop);
+    const y = await position();
+    expect(y).toBeGreaterThan(0);
+    const zoom = await page.locator(".k2-lightbox-percent").innerText();
+    await page.keyboard.press("ArrowLeft");
+    await page.locator(".k2-lightbox-image").waitFor();
+    await page.keyboard.press("ArrowRight");
+    await page.locator(".k2-lightbox-pdf[data-drawn]").waitFor();
+    await settled(page);
+    expect(await page.locator(".k2-lightbox-percent").innerText()).toBe(zoom);
+    expect(Math.abs((await position()) - y)).toBeLessThan(3);
+  } finally {
+    await page.context().close();
+  }
+});
+
+test("a touch gallery fits the whole picture and keeps controls within the viewport after rotation", async () => {
+  const page = await load({ search: "?gallery", phone: true, width: 390 });
+  try {
+    const image = page.locator(".k2-lightbox-image");
+    await image.waitFor();
+    // The open selector used to outweigh the reduced-motion rule for the dialog alone.
+    const transitions = await image.evaluate((element) => {
+      const dialog = element.closest("dialog")!;
+      return [dialog, element].map((node) => getComputedStyle(node).transitionDuration);
+    });
+    expect(transitions).toEqual(["0s", "0s"]);
+    for (const viewport of [
+      { width: 390, height: 844 },
+      { width: 1180, height: 820 },
+      { width: 320, height: 600 },
+    ]) {
+      await page.setViewportSize(viewport);
+      await settled(page);
+      const box = await image.boundingBox();
+      expect(Math.max(box!.width / viewport.width, box!.height / viewport.height)).toBeCloseTo(1, 2);
+      expect(await shown(page, ".k2-lightbox-thumb")).toBe(viewport.width >= 600 ? 3 : 0);
+      for (const label of ["Previous file", "Next file", "Close", "Zoom in"]) {
+        const bounds = await page.getByRole("button", { name: label, exact: true }).boundingBox();
+        expect(Math.min(bounds!.width, bounds!.height)).toBeGreaterThanOrEqual(48);
+        expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(viewport.width);
+      }
+    }
+    await page.keyboard.press("ArrowRight");
+    await page.getByRole("img", { name: "Side.jpg" }).waitFor();
+    await page.keyboard.press("Escape");
+    await image.waitFor({ state: "detached" });
+    expect(await page.getByRole("button", { name: "View files" }).evaluate((e) => e === document.activeElement)).toBe(true);
+  } finally {
+    await page.context().close();
+  }
 });

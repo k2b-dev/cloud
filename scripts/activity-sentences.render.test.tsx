@@ -16,7 +16,7 @@ import { registerSsrTestPlugin } from "../packages/ui/test/ssr-test-plugin";
 const root = mkdtempSync(resolve(tmpdir(), "cloud-activity-sentences-"));
 registerSsrTestPlugin({ dev: true, rootDir: root });
 process.once("exit", () => rmSync(root, { recursive: true, force: true }));
-const { ActivityList } = await import("../packages/ui/src/content/ActivityList");
+const { Digest } = await import("../packages/ui/src/v2/components");
 const { LocaleProvider } = await import("../packages/ui/src/intl/locale");
 const NOW = "2026-11-12T15:31:00Z";
 const actor = "Mira Lang";
@@ -60,13 +60,16 @@ const mailVariants: Partial<MailActivityEvent>[] = [
   })),
 ];
 
-test("Spaces, Notebooks and Mail render standalone activity sentences after an actor in DE and EN (Pulse has no activity list since 0.84)", () => {
+test("Spaces, Notebooks and Mail render the action and its actor on separate timeline lines in DE and EN", () => {
   for (const locale of ["de", "en"]) {
     const samples: Array<[string, string]> = [];
     const spaces = overviewMessages.resolve([locale]).t;
-    const spaceParams = { title: "Sommerfest", space: "Stadtpark", from: "Jonas Weber", action: "Geändert", name: "Plan", count: 2 };
-    for (const [key, value] of Object.entries(spaces)) {
-      if (key.startsWith("activity") && typeof value === "function") samples.push([`Spaces/${key}`, value(spaceParams)]);
+    // Spaces splits the localized sentence around its emphasized object in the timeline.
+    for (const [key, template] of Object.entries(spaces)) {
+      if (!key.startsWith("activity") || typeof template !== "string" || !template.includes("{object}")) continue;
+      const sentence = template.replace("{object}", "Sommerfest").replace("{from}", "Jonas Weber");
+      expect(sentence, key).not.toMatch(/\{\w+\}/);
+      samples.push([`Spaces/${key}`, sentence]);
     }
     for (const [key, value] of Object.entries(activityMessages.resolve([locale]).t))
       samples.push([`Notebooks/overview/${key}`, value({ target: "Plan", notebook: "Stadtpark", self: false, overview: true })]);
@@ -105,37 +108,48 @@ test("Spaces, Notebooks and Mail render standalone activity sentences after an a
     ).toEqual(["activityMarked", "activityRepeated"]);
     samples.push(["Mail/conversation/activityMarked", conversation.activityMarked({ status: "Erledigt" })]);
     samples.push(["Mail/conversation/activityRepeated", conversation.activityRepeated({ label: "Kommentar ergänzt", count: 2 })]);
-    const render = (entry: { actor?: string; text: string }) => {
+    const render = (entry: { actor?: string; text: string }, timeline: boolean) => {
       const html = renderToString(() =>
         createComponent(LocaleProvider, {
           locale,
           get children() {
-            return createComponent(ActivityList.Row, { entry: { at: NOW, ...entry }, now: NOW, timeZone: "UTC" });
+            return createComponent(Digest.Event, {
+              timeline,
+              entry: { at: NOW, time: "15:31", actor: entry.actor ?? null, text: entry.text },
+            });
           },
         }),
       );
       let rendered = "";
+      let metadata = "";
       new HTMLRewriter()
-        .on(".k2b-activity__text", {
+        .on(".k2-event .k2-row-l1", {
           text(chunk) {
             rendered += chunk.text;
           },
         })
+        .on(".k2-event .k2-row-l2", {
+          text(chunk) {
+            metadata += chunk.text;
+          },
+        })
         .transform(html);
-      // Whoever stands before the separator starts the line: a lowercase word there reads as a broken sentence.
-      expect(rendered.split(" · ")[0], `${locale}/${entry.text}`).not.toMatch(/^\p{Ll}/u);
-      return { html, rendered };
+      return { html, rendered, metadata };
     };
     for (const [key, sentence] of samples) {
       const label = `${locale}/${key}`;
       expect(sentence.trim().length, label).toBeGreaterThan(0);
       expect(sentence.trim(), label).not.toMatch(/^(?:hat|hast|haben|has|have|had|he|she|they)\b|^[–—·-]/i);
-      const { html, rendered } = render({ actor, text: sentence });
-      expect(rendered, label).toBe(`${actor} · ${sentence}`);
+      const { html, rendered, metadata } = render({ actor, text: sentence }, true);
+      expect(rendered, label).toBe(sentence);
+      expect(metadata, label).toBe(`${actor} · 15:31`);
+      expect(render({ actor, text: sentence }, false).rendered, label).toBe(`${actor} · ${sentence}`);
       expect(html, label).not.toContain(" title=");
     }
     // Without an actor, the row names the automatic origin in the actor's place.
-    expect(render({ text: "Archived" }).rendered).toBe(`${locale === "de" ? "Automatisch" : "Automatic"} · Archived`);
+    const automatic = locale === "de" ? "Automatisch" : "Automatic";
+    expect(render({ text: "Archived" }, true).metadata).toBe(`${automatic} · 15:31`);
+    expect(render({ text: "Archived" }, false).rendered).toBe(`${automatic} · Archived`);
     expect(samples.length).toBeGreaterThan(100);
     const workflow = presentMailEvents(
       [{ ...base, actor: { kind: "workflow", id: null, displayName: "Importdienst", avatarHash: null } }],

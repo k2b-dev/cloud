@@ -80,7 +80,7 @@ const silent = [
   "conversation.mark",
   "conversation.move",
   "conversation.tag.update",
-  "conversation.summary.write",
+  "conversation.note.create",
   "conversation.reference.ensure",
   "conversation.status.set",
   "conversation.status.set.batch",
@@ -88,7 +88,6 @@ const silent = [
   "conversation.status.update.batch",
   "conversation.keep",
   "conversation.snooze",
-  "conversation.comment.create",
   "mailbox.tag.create",
   "mailbox.tag.update",
   "conversation.assign",
@@ -102,7 +101,7 @@ describe("Mail review contract", () => {
       capabilityActionPolicy(manifest, "draft.attachment.add"),
     );
   });
-  test("all 36 policies compile exactly as decided, without legacy approval declarations", () => {
+  test("all 35 policies compile exactly as decided, without legacy approval declarations", () => {
     const expected: Record<string, import("@k2b/cloud/contracts").CapabilityActionPolicy> = {
       ...Object.fromEntries(silent.map((id) => [id, { silent: "shared" }])),
       ...Object.fromEntries(Object.entries(askPolicies).map(([id, ask]) => [id, { ask }])),
@@ -112,7 +111,7 @@ describe("Mail review contract", () => {
       // The mailbox is input, not a target: no unsupervised mandate without grants.
       "message-draft.create": { silent: "shared", routines: false },
     };
-    expect(Object.keys(expected)).toHaveLength(36);
+    expect(Object.keys(expected)).toHaveLength(35);
     expect(Object.keys(mailActionReviews).sort()).toEqual(Object.keys(expected).sort());
     expect(Object.keys(mailCapabilities.actions).sort()).toEqual(Object.keys(expected).sort());
     for (const [id, policy] of Object.entries(expected)) expect(capabilityActionPolicy(manifest, id)).toEqual(policy);
@@ -239,6 +238,8 @@ describe("Mail review contract", () => {
     const conversation = { conversation: reviewObject("Release") };
     const count = { count: reviewCount(3) };
     for (const locale of ["en", "de"]) {
+      for (const summary of [false, true])
+        assertCapabilityReview(mailActionReviews["conversation.note.create"](summary, locale, conversation));
       for (const [read, flagged] of [
         [true, undefined],
         [false, undefined],

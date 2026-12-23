@@ -1,7 +1,7 @@
 import { query } from "@k2b/stdlib/solid";
 import { batch, createEffect, createSignal, onCleanup } from "solid-js";
 import type { ActivityChain, ActivityEntry, ActivityPage } from "../activity-contracts";
-import type { BasesResult, DirectoryResult, EditorLaunch, EntryResult, FileEntry, MarkedEntry, SharePage } from "../contracts";
+import type { BasesResult, DirectoryResult, EditorLaunch, EntryResult, FileEntry, MarkedEntry } from "../contracts";
 import type { ActivityFilters } from "./history-requests";
 
 /** An old folder address whose item the reader saw move away; shown instead of "not found". */
@@ -27,7 +27,6 @@ export type WorkspaceSnapshot = {
   directory: DirectoryView | null;
   errorCode: string | null;
   detail?: EntryResult | null;
-  shares?: SharePage;
   editor?: EditorLaunch | null;
   /** Favorites for their page, or the files opened for "Me" in Activity; each authorized for this read. */
   marks?: MarkedEntry[];
@@ -102,18 +101,38 @@ export function createWorkspaceState<T extends { source: string }>(options: {
     transition.resolve();
   });
 
-  const navigate = (target: string, commit: () => void = () => {}, rollback: () => void = () => {}) => {
+  const navigate = (target: string, commit: () => void = () => {}, rollback: () => void = () => {}, signal?: AbortSignal) => {
+    if (signal?.aborted) return Promise.resolve();
     cancelNavigationActions();
     pending()?.resolve();
     // A retry can begin before the query clears its previous failed attempt.
     previousError = state.error();
     return new Promise<void>((resolve) => {
       const sameSource = source() === target;
+      const abort = () => {
+        if (pending() !== transition) return;
+        batch(() => {
+          setPending(null);
+          setEnabled(false);
+          setSource(committedSource);
+        });
+        transition.resolve();
+      };
+      const transition = {
+        source: target,
+        commit,
+        rollback,
+        resolve: () => {
+          signal?.removeEventListener("abort", abort);
+          resolve();
+        },
+      };
+      signal?.addEventListener("abort", abort, { once: true });
       batch(() => {
         setFailure(null);
         setSource(target);
         setEnabled(true);
-        setPending({ source: target, commit, rollback, resolve });
+        setPending(transition);
       });
       // After a failed load the query is disabled; a same-source retry must still refresh or the transition never settles.
       if (sameSource) void state.refresh();

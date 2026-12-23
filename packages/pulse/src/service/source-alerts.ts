@@ -1,7 +1,7 @@
 import { sql } from "@k2b/cloud";
 import { err, fail, ok, type Result } from "@k2b/cloud/server";
 import type { SourceAlert } from "../contracts";
-import { type AccessScope, requireBaseAccess } from "./access-control";
+import { type AccessScope, authorizeBase, baseIdFor } from "./access-control";
 import { isoNullable } from "./telemetry-values";
 
 /** Alerts an open source lists at most: its own rules, firing ones first. */
@@ -15,11 +15,11 @@ export const SOURCE_ALERTS_MAX = 20;
  * the base is checked here.
  */
 export const sourceAlerts = async (params: { baseId: string; sourceId: string; user: AccessScope }): Promise<Result<SourceAlert[]>> => {
-  const access = await requireBaseAccess(params.baseId, params.user, "read");
+  const access = await authorizeBase(params.baseId, params.user, "read");
   if (!access.ok) return fail(access.error);
   const [source] = await sql<{ id: string; short_id: string; kind: string; endpoint_url: string | null }[]>`
     SELECT id::text AS id, short_id, kind, endpoint_url FROM pulse.sources
-    WHERE id = ${params.sourceId}::uuid AND base_id = ${params.baseId}::uuid AND NOT deleted`;
+    WHERE id = ${params.sourceId}::uuid AND base_id = ${baseIdFor(access.data, "read")}::uuid AND NOT deleted`;
   if (!source) return fail(err.notFound("Source"));
   const instance = source.kind === "metrics" && source.endpoint_url ? hostOf(source.endpoint_url) : null;
   const rows = await sql<
@@ -27,7 +27,7 @@ export const sourceAlerts = async (params: { baseId: string; sourceId: string; u
   >`
     SELECT r.short_id AS id, r.name, r.state, r.severity, r.since
     FROM pulse.alert_rules r
-    WHERE r.base_id = ${params.baseId}::uuid
+    WHERE r.base_id = ${baseIdFor(access.data, "read")}::uuid
       AND (
         position(${source.id} IN r.sql) > 0
         OR position(${source.id} IN r.params::text) > 0

@@ -4,7 +4,7 @@ import { AiTurnFailure } from "./turn-failure";
 
 /** Generic non-person turns share their allocation with attributed tool
  * inference. A host's stricter admission snapshot is retained unchanged.
- * Code turns install theirs atomically with the host's monetary reservation. */
+ * Code turns install their own limits after checking the worker lease. */
 export async function installAiTurnInferenceAllocation(input: { turnId: string; conversationId: string; leaseOwner: string }) {
   const rows = await sql`UPDATE ai.turns SET run_config=jsonb_set(run_config,'{inferenceBudget}',
     COALESCE(run_config->'inferenceBudget',(${JSON.stringify({

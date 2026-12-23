@@ -1,6 +1,7 @@
 import { openGlobalSearch } from "@k2b/cloud/browser/search";
 import { codeNavAttentionLabel } from "@k2b/cloud/ssr/code-nav-status";
 import { V2WorkspaceNavigation } from "@k2b/cloud/ssr/islands";
+import { swapPage } from "@k2b/ssr/nav";
 import {
   type Action,
   Button,
@@ -68,7 +69,7 @@ export type GridsV2FrameProps = {
 /**
  * The frame of every Grids v2 page of a base, ported from cloud-dev/grids-v2-neu v19 (part 1, the sidebar of
  * `w4-grids-rest` v3): the app's name with the search and "Neu" as two symbols, the base switcher under it, the
- * base's tables in its groups with their counts, and the base's Code pages under "Seiten". On the phone the same
+ * base's tables in its groups, and the base's Code pages under "Seiten". On the phone the same
  * places are the platform's menu and the page's main action floats.
  */
 export default function GridsV2Frame(props: GridsV2FrameProps) {
@@ -100,7 +101,6 @@ export default function GridsV2Frame(props: GridsV2FrameProps) {
         label: place.name,
         icon: place.icon,
         color: place.color,
-        count: place.count,
         href: v2Paths.table(props.base.id, place.id),
         current: props.current === place.id,
       })),
@@ -112,7 +112,13 @@ export default function GridsV2Frame(props: GridsV2FrameProps) {
           {
             label: t().pages,
             items: [
-              ...props.base.code.pages.map((page) => ({ label: page.title, icon: "code", color: CODE_COLOR, href: page.href })),
+              ...props.base.code.pages.map((page) => ({
+                label: page.title,
+                icon: "code",
+                color: CODE_COLOR,
+                href: v2Paths.codePage(props.base.id, page.href),
+                current: props.current === page.href,
+              })),
               {
                 label: code().automations,
                 ...(props.base.code.attention
@@ -186,7 +192,7 @@ export default function GridsV2Frame(props: GridsV2FrameProps) {
                         {
                           title: t().bases,
                           choice: props.base.id,
-                          onChoose: (id: string) => location.assign(v2Paths.base(id)),
+                          onChoose: (id: string) => void swapPage(v2Paths.base(id)),
                           items: others().map((base) => ({
                             label: base.name,
                             value: base.id,

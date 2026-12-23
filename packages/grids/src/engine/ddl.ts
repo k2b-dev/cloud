@@ -1,5 +1,5 @@
 import { auditErasureDdl, auditNoUpdate } from "./audit-erasure-ddl";
-import { fileHashSql, fileIndexes, fileTables, fileTableTriggers, invalidFileNameSql } from "./files";
+import { fileHashSql, fileIndexes, fileTables, fileTableTriggers, invalidFileNameSql, objectFileTables } from "./files";
 import { conditionSql, formulaSql } from "./formula";
 import { type BaseSchema, type Field, type ListField, stored, type Table } from "./model";
 import { noOverlapCode, noOverlapIndexes, noOverlapTriggers, overlapInvalidIds } from "./no-overlap";
@@ -39,7 +39,7 @@ export function schemaGuard(ifNotExists = "") {
 export const AUDIT_ID = `(SELECT max(coalesce((SELECT max(id) FROM grids_audit), 0),
   coalesce((SELECT CAST(value AS INTEGER) FROM grids_meta WHERE key = 'audit_floor'), 0)) + 1)`;
 
-export const metaTables: string[] = [
+const metadata = (payload: readonly string[]): string[] => [
   `CREATE TABLE grids_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT`,
   // One row. Each Grids transaction sets the actor first and clears it last, so
   // triggers know who writes and a write without an actor is refused.
@@ -63,10 +63,11 @@ export const metaTables: string[] = [
   `CREATE TRIGGER grids_audit_no_delete BEFORE DELETE ON grids_audit BEGIN SELECT RAISE(ABORT, 'grids:audit_append_only'); END`,
   schemaGuard(),
   retiredGuard(),
-  ...fileTables,
+  ...payload,
   ...trashTables(AUDIT_ID),
   ...tableLifetimeDdl,
 ];
+export const metaTables = metadata(fileTables);
 
 const q = (name: string) => `"${name.replace(/"/g, '""')}"`;
 const lit = (text: string) => `'${text.replace(/'/g, "''")}'`;
@@ -553,8 +554,8 @@ export function searchDdl(t: Table): string | null {
 }
 
 /** Full bootstrap for a new base: metadata tables, user tables, sequences, triggers, FTS. */
-export function bootstrap(schema: BaseSchema): Statement[] {
-  const s: Statement[] = metaTables.map((sql) => ({ sql }));
+export function bootstrap(schema: BaseSchema, objects = false): Statement[] {
+  const s: Statement[] = (objects ? metadata(objectFileTables) : metaTables).map((sql) => ({ sql }));
   for (const t of schema.tables)
     s.push(beginTableLifetime(t.name, AUDIT_ID), { sql: tableDdl(t) }, ...tableSupport(t).map((sql) => ({ sql })));
   for (const t of schema.tables) {
@@ -570,7 +571,7 @@ export function bootstrap(schema: BaseSchema): Statement[] {
     for (const tr of tableTriggers(t, schema)) s.push({ sql: tr.sql });
   }
   s.push({
-    sql: `INSERT INTO grids_meta (key, value) VALUES ('format', '1'), ('files', '3'), ('trash', '3'), ('table_lifetimes', '1'), ('schema', ?)`,
+    sql: `INSERT INTO grids_meta (key, value) VALUES ('format', '1'), ('files', '${objects ? 4 : 3}'), ('trash', '3'), ('table_lifetimes', '1'), ('schema', ?)`,
     params: [JSON.stringify(schema)],
   });
   return s;

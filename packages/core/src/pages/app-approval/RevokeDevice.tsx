@@ -1,6 +1,6 @@
 import { AppDeviceRemovalStatusSchema, AppDeviceRevokeResultSchema } from "@k2b/cloud/contracts";
 import { mutation } from "@k2b/stdlib/solid";
-import { Button, Check, Dialog, Icon, Text, useLocale, useToast } from "@k2b/ui/v2";
+import { Button, Check, Dialog, Icon, Text, useLocale } from "@k2b/ui/v2";
 import { createSignal, onCleanup, onMount, Show } from "solid-js";
 import { z } from "zod";
 import { ApprovalError, approvalApi, approvalRequestOptions, checked, parsed, pollApproval } from "./client";
@@ -52,11 +52,12 @@ export default function RevokeDevice(props: {
   userId: string;
   device: { id: string; name: string };
   resume?: RevokeRequest;
+  /** The device list outlives this dialog and reports a late failure to withdraw the request. */
+  onCancelFailed: () => void;
   onClose: (revoked: boolean) => void;
 }) {
   const locale = useLocale();
   const t = () => appApprovalMessages.resolve([locale()]).t;
-  const toast = useToast();
   const [open, setOpen] = createSignal(true);
   const [phase, setPhase] = createSignal<Phase>(props.resume ? "waiting" : "ask");
   const [endSessions, setEndSessions] = createSignal(props.resume?.endSessions ?? true);
@@ -240,7 +241,7 @@ export default function RevokeDevice(props: {
       remember(found);
       await cancelPending(found.changeId);
     } catch {
-      toast(t().cancelToast, { status: "bad" });
+      props.onCancelFailed();
     }
   };
   /** Forgets the saved request only once Cloud withdrew it; otherwise a reload of the page continues it. */
@@ -251,7 +252,7 @@ export default function RevokeDevice(props: {
     } catch (cause) {
       // Already decided or expired: nothing is left to withdraw.
       if (cause instanceof ApprovalError && (cause.status === 404 || cause.status === 409)) remember(undefined, changeId);
-      else toast(t().cancelToast, { status: "bad" });
+      else props.onCancelFailed();
     }
   };
   const connection = () => setOnline(navigator.onLine);

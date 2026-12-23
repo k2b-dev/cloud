@@ -33,7 +33,7 @@ export type TreeLevelWindow = {
 };
 
 /** A notebook this small loads whole and opens every branch, as a short tree reads best at a glance. */
-export const SMALL_TREE_NOTES = SIDEBAR_PAGE_SIZE;
+export const SMALL_TREE_NOTES = SIDEBAR_FIRST_ROWS;
 
 type DbTreeEntry = {
   id: string;
@@ -61,8 +61,11 @@ const toEntry = (row: DbTreeEntry): TreeEntry => ({
   icon: row.icon,
 });
 
+type NamedEntry = Pick<TreeEntry, "title" | "shortId">;
+const byTitle = (left: NamedEntry, right: NamedEntry) => left.title.localeCompare(right.title) || left.shortId.localeCompare(right.shortId);
+
 const byDate = (field: "createdAt" | "updatedAt") => (left: TreeEntry, right: TreeEntry) =>
-  right[field].localeCompare(left[field]) || left.title.localeCompare(right.title) || left.shortId.localeCompare(right.shortId);
+  right[field].localeCompare(left[field]) || byTitle(left, right);
 
 /** One level in the order on screen: the notebook order or newest first, the homepage leading its own level. */
 export const sortLevel = (entries: TreeEntry[], sort: TreeSort, locale: string, homepageId: string | null): TreeEntry[] => {
@@ -76,10 +79,20 @@ export const sortLevel = (entries: TreeEntry[], sort: TreeSort, locale: string, 
   return sorted;
 };
 
-const selectEntries = () => sql`
+// In Book a nested start page belongs to the root. Apply the same move to the
+// ordering keys, the visible rows and the former parent's disclosure.
+const rootFilter = (bookHome: string | null) =>
+  bookHome ? sql`(n.parent_id IS NULL OR n.id = ${bookHome}::uuid)` : sql`n.parent_id IS NULL`;
+
+const levelParent = (bookHome: string | null) =>
+  bookHome ? sql`CASE WHEN n.id <> ${bookHome}::uuid THEN n.parent_id END` : sql`n.parent_id`;
+
+const selectEntries = (bookHome: string | null = null) => sql`
   SELECT
-    n.id, n.short_id, n.parent_id, n.title, n.position, n.created_at, n.updated_at, n.locked_at, n.icon,
-    EXISTS(SELECT 1 FROM notebooks.notes child WHERE child.parent_id = n.id) AS has_children
+    n.id, n.short_id, ${levelParent(bookHome)} AS parent_id,
+    n.title, n.position, n.created_at, n.updated_at, n.locked_at, n.icon,
+    EXISTS(SELECT 1 FROM notebooks.notes child WHERE child.parent_id = n.id
+      ${bookHome ? sql`AND child.id <> ${bookHome}::uuid` : sql``}) AS has_children
   FROM notebooks.notes n
 `;
 
@@ -93,31 +106,204 @@ export const readLevel = async (params: {
   /** Book's reading order: the start page leads the top level wherever it lives and leaves its own level. */
   book?: boolean;
 }): Promise<TreeEntry[]> => {
-  // Separate predicates let the (notebook_id, parent_id, position) index serve both the top level and a branch.
-  const rows =
+  const bookHome = params.book ? params.homepageId : null;
+  const level =
     params.parentId === null
-      ? await sql<DbTreeEntry[]>`${selectEntries()} WHERE n.notebook_id = ${params.notebookId}::uuid AND n.parent_id IS NULL`
-      : await sql<
-          DbTreeEntry[]
-        >`${selectEntries()} WHERE n.notebook_id = ${params.notebookId}::uuid AND n.parent_id = ${params.parentId}::uuid`;
-  let entries = rows.map(toEntry);
-  if (params.book && params.homepageId) {
-    // The page the start page left keeps a branch only if it has other sub-pages.
-    const [lone] = await sql<{ parent_id: string }[]>`
-      SELECT home.parent_id FROM notebooks.notes home
-      WHERE home.id = ${params.homepageId}::uuid AND home.parent_id IS NOT NULL
-        AND NOT EXISTS (SELECT 1 FROM notebooks.notes sibling WHERE sibling.parent_id = home.parent_id AND sibling.id <> home.id)
-    `;
-    if (lone) entries = entries.map((entry) => (entry.id === lone.parent_id ? { ...entry, hasChildren: false } : entry));
-    if (params.parentId !== null) entries = entries.filter((entry) => entry.id !== params.homepageId);
-    else if (!entries.some((entry) => entry.id === params.homepageId)) {
-      const [home] = await sql<DbTreeEntry[]>`
-        ${selectEntries()} WHERE n.id = ${params.homepageId}::uuid AND n.notebook_id = ${params.notebookId}::uuid
-      `;
-      if (home) entries.push({ ...toEntry(home), parentId: null });
+      ? rootFilter(bookHome)
+      : sql`n.parent_id = ${params.parentId}::uuid ${bookHome ? sql`AND n.id <> ${bookHome}::uuid` : sql``}`;
+  const rows = await sql<DbTreeEntry[]>`
+    ${selectEntries(bookHome)} WHERE n.notebook_id = ${params.notebookId}::uuid AND ${level}
+  `;
+  return sortLevel(rows.map(toEntry), params.sort, params.locale, params.homepageId);
+};
+
+const firstKeys = <Key>(keys: Key[], compare: (a: Key, b: Key) => number) => {
+  // Keep the first screen in order. A key outside it costs just one comparison.
+  // Seed with the tail and scan from the front so both ascending and descending inputs
+  // fill the window early, instead of inserting every note from a descending import.
+  const first = keys.slice(-SIDEBAR_FIRST_ROWS).sort(compare);
+  for (let i = 0; i < keys.length - SIDEBAR_FIRST_ROWS; i++) {
+    const key = keys[i]!;
+    if (compare(key, first[SIDEBAR_FIRST_ROWS - 1]!) >= 0) continue;
+    let left = 0;
+    let right = SIDEBAR_FIRST_ROWS - 1;
+    while (left < right) {
+      const mid = Math.floor((left + right) / 2);
+      if (compare(key, first[mid]!) < 0) right = mid;
+      else left = mid + 1;
     }
+    first.pop();
+    first.splice(left, 0, key);
   }
-  return sortLevel(entries, params.sort, params.locale, params.homepageId);
+  return first;
+};
+
+type RootParams = Omit<Parameters<typeof readLevel>[0], "parentId">;
+
+const rootDetails = async (
+  notebookId: string,
+  first: { shortId: string }[],
+  total: number,
+  bookHome: string | null = null,
+): Promise<TreeLevelWindow> => {
+  const ids = first.map((key) => key.shortId);
+  if (!ids.length) return { parentId: null, total: 0, offset: 0, items: [] };
+  const rows = await sql<DbTreeEntry[]>`
+    ${selectEntries(bookHome)} JOIN unnest(${sql.array(ids, "TEXT")}) WITH ORDINALITY page(short_id, rank) ON page.short_id = n.short_id
+    WHERE n.notebook_id = ${notebookId}::uuid AND ${rootFilter(bookHome)} ORDER BY page.rank
+  `;
+  return { parentId: null, total, offset: 0, items: rows.map(toEntry) };
+};
+
+// Read through the last visible millisecond, including all ties: JS compares ISO dates at
+// millisecond precision, then orders titles and IDs in the same way as the full level.
+// The home page may be older than that boundary. Limit the first index scan and bound
+// both ends of the second, so PostgreSQL only needs a full scan for the exact root count.
+const firstByDate = async (params: RootParams): Promise<TreeLevelWindow> => {
+  const { notebookId, homepageId } = params;
+  const stamp = params.sort === "created" ? sql`created_at` : sql`updated_at`;
+  type Key = Pick<TreeEntry, "shortId" | "title"> & { stamp: Date; home: boolean; total: number };
+  const keys = await sql<Key[]>`
+    WITH latest AS (
+      SELECT id, short_id, title, ${stamp} AS stamp FROM notebooks.notes
+      WHERE notebook_id = ${notebookId}::uuid AND parent_id IS NULL
+      ORDER BY ${stamp} DESC LIMIT ${SIDEBAR_FIRST_ROWS}
+    ), boundary AS (SELECT min(stamp) AS cutoff FROM latest), candidates AS (
+      SELECT id, short_id, title, stamp FROM latest
+      UNION ALL
+      SELECT id, short_id, title, ${stamp} FROM notebooks.notes
+      WHERE notebook_id = ${notebookId}::uuid AND parent_id IS NULL
+        AND id NOT IN (SELECT id FROM latest)
+        AND (id = ${homepageId}::uuid OR ${stamp} BETWEEN
+          (SELECT date_trunc('milliseconds', cutoff) FROM boundary) AND (SELECT cutoff FROM boundary))
+    )
+    SELECT short_id AS "shortId", title, stamp, (id = ${homepageId}::uuid) IS TRUE AS home,
+      (SELECT count(*)::int FROM notebooks.notes WHERE notebook_id = ${notebookId}::uuid AND parent_id IS NULL) AS total
+    FROM candidates
+  `;
+  const first = firstKeys(keys, (a, b) => Number(b.home) - Number(a.home) || b.stamp.getTime() - a.stamp.getTime() || byTitle(a, b));
+  return rootDetails(notebookId, first, keys[0]?.total ?? 0);
+};
+
+/**
+ * A flat notebook can have every note at the root. Keep the reader's numeric locale order,
+ * but only read dates, locks, icons and child existence for the visible window. The short ID
+ * breaks title ties exactly as in the other levels. Book can move a nested home page to the root.
+ */
+export const firstRootWindow = async (params: RootParams): Promise<TreeLevelWindow> => {
+  if (params.sort === "title") return titleRootWindow(params);
+  if (params.book) return levelWindow(null, await readLevel({ ...params, parentId: null }), { limit: SIDEBAR_FIRST_ROWS });
+
+  return firstByDate(params);
+};
+
+type LevelKey = NamedEntry & { parentId?: string | null; home?: boolean };
+type TitleKey = LevelKey & { position: number; selected?: boolean };
+type DateKey = LevelKey & { stamp: Date };
+
+const homeColumn = (id: string | null) => (id ? sql`, n.id = ${id}::uuid AS home` : sql``);
+const homeFirst = (a: LevelKey, b: LevelKey) => (a.home === b.home ? 0 : a.home ? -1 : 1);
+
+const titleRootWindow = async (params: RootParams, around?: string): Promise<TreeLevelWindow> => {
+  const bookHome = params.book ? params.homepageId : null;
+  const keys = await sql<TitleKey[]>`
+    SELECT short_id AS "shortId", title, position ${homeColumn(params.homepageId)}
+      ${around ? sql`, n.id = ${around}::uuid AS selected` : sql``}
+    FROM notebooks.notes n WHERE n.notebook_id = ${params.notebookId}::uuid AND ${rootFilter(bookHome)}
+  `;
+  const order = compareNoteOrder(params.locale, (key: TitleKey) => key.shortId);
+  const compare = (a: TitleKey, b: TitleKey) => homeFirst(a, b) || order(a, b);
+  const target = around && keys.find((key) => key.selected);
+  if (!target || target.home) return rootDetails(params.notebookId, firstKeys(keys, compare), keys.length, bookHome);
+
+  const { offset, visible } = selectedKeys(keys, target, compare);
+  const page = await rootDetails(params.notebookId, visible, keys.length, bookHome);
+  return { ...page, offset };
+};
+
+// A title import may already be ordered in either direction. A single pass then gives the window.
+const selectedKeys = <Key>(keys: Key[], target: Key, compare: (a: Key, b: Key) => number) => {
+  const size = SIDEBAR_FIRST_ROWS;
+  if (compare(keys[0]!, keys[keys.length - 1]!) > 0) keys.reverse();
+  if (keys.every((key, index) => index === 0 || compare(keys[index - 1]!, key) <= 0)) {
+    const offset = Math.floor(keys.indexOf(target) / size) * size;
+    return { offset, visible: keys.slice(offset, offset + size) };
+  }
+
+  // Count the keys before the target, then take only its nearest neighbours on either side.
+  // This preserves the reader's locale order without sorting every title in a large, mixed import.
+  const before: Key[] = [];
+  const after: Key[] = [];
+  for (const key of keys) {
+    if (compare(key, target) < 0) before.push(key);
+    else after.push(key);
+  }
+  const lead = before.length % size;
+  const left = lead
+    ? firstKeys(before, (a, b) => compare(b, a))
+        .slice(0, lead)
+        .reverse()
+    : [];
+  return { offset: before.length - lead, visible: left.concat(firstKeys(after, compare).slice(0, size - lead)) };
+};
+
+const windowSize = (limit?: number) => Math.min(SIDEBAR_MAX_WINDOW, Math.max(1, limit ?? SIDEBAR_PAGE_SIZE));
+
+/** A refresh can include several windows of one level. Order its keys once in the reader's
+ * language, then fetch dates, icons, locks and child existence only for the union of visible IDs. */
+export const readLevelWindows = async (
+  params: RootParams & {
+    levels: Array<{ parentId: string | null; offset: number; limit: number }>;
+  },
+): Promise<TreeLevelWindow[]> => {
+  const { notebookId, levels, homepageId } = params;
+  if (!levels.length) return [];
+  const bookHome = params.book ? homepageId : null;
+  const parents = new Set(levels.map((level) => level.parentId));
+  const root = parents.delete(null);
+  const children = sql`n.parent_id = ANY(${sql.array([...parents], "UUID")})${bookHome ? sql` AND n.id <> ${bookHome}::uuid` : sql``}`;
+  const where = root ? (parents.size ? sql`(${rootFilter(bookHome)} OR (${children}))` : rootFilter(bookHome)) : children;
+  const scope = sql`
+    ${homeColumn(homepageId)}
+    ${parents.size ? sql`, ${levelParent(bookHome)} AS "parentId"` : sql``}
+    FROM notebooks.notes n WHERE n.notebook_id = ${notebookId}::uuid AND ${where}
+  `;
+  const pick = <Key extends LevelKey>(keys: Key[], order: (a: Key, b: Key) => number) => {
+    const groups = Map.groupBy(keys, (key) => key.parentId ?? null);
+    for (const group of groups.values()) group.sort((a, b) => homeFirst(a, b) || order(a, b));
+    return levels.map(({ parentId, offset, limit }) => {
+      const group = groups.get(parentId) ?? [];
+      const start = Math.min(group.length, Math.max(0, offset));
+      return { parentId, offset: start, total: group.length, ids: group.slice(start, start + windowSize(limit)).map((key) => key.shortId) };
+    });
+  };
+  const windows =
+    params.sort === "title"
+      ? pick(
+          await sql<TitleKey[]>`SELECT short_id AS "shortId", title, position ${scope}`,
+          compareNoteOrder(params.locale, (key: TitleKey) => key.shortId),
+        )
+      : pick(
+          await sql<
+            DateKey[]
+          >`SELECT short_id AS "shortId", title, ${params.sort === "created" ? sql`created_at` : sql`updated_at`} AS stamp ${scope}`,
+          (a, b) => b.stamp.getTime() - a.stamp.getTime() || byTitle(a, b),
+        );
+  const ids = [...new Set(windows.flatMap((window) => window.ids))];
+  const rows = ids.length
+    ? await sql<DbTreeEntry[]>`
+    ${selectEntries(bookHome)} WHERE n.notebook_id = ${notebookId}::uuid AND n.short_id = ANY(${sql.array(ids, "TEXT")})
+  `
+    : [];
+  const entries = new Map(rows.map((row) => [row.short_id, toEntry(row)]));
+  return windows.map(({ ids, ...window }) => ({
+    ...window,
+    items: ids.flatMap((id) => {
+      const row = entries.get(id);
+      // A concurrent move must not put a note in its former branch.
+      return row && row.parentId === window.parentId ? [row] : [];
+    }),
+  }));
 };
 
 /** The window of rows starting at `offset`, or the page that holds `around` when it sits in this level. */
@@ -126,7 +312,7 @@ export const levelWindow = (
   level: TreeEntry[],
   window: { offset?: number; limit?: number; around?: string },
 ): TreeLevelWindow => {
-  const limit = Math.min(SIDEBAR_MAX_WINDOW, Math.max(1, window.limit ?? SIDEBAR_PAGE_SIZE));
+  const limit = windowSize(window.limit);
   const at = window.around ? level.findIndex((entry) => entry.id === window.around) : -1;
   const offset = at >= 0 ? Math.floor(at / limit) * limit : Math.min(Math.max(0, window.offset ?? 0), level.length);
   return { parentId, total: level.length, offset, items: level.slice(offset, offset + limit) };
@@ -174,7 +360,9 @@ export const revealNote = async (params: {
   const path = [...ancestors, params.noteId];
   const levels = await Promise.all(
     parents.map(async (parentId, depth) =>
-      levelWindow(parentId, await readLevel({ ...params, parentId }), { around: path[depth], limit: SIDEBAR_FIRST_ROWS }),
+      parentId === null && params.sort === "title"
+        ? titleRootWindow(params, path[depth])
+        : levelWindow(parentId, await readLevel({ ...params, parentId }), { around: path[depth], limit: SIDEBAR_FIRST_ROWS }),
     ),
   );
   return { levels, expandedIds: ancestors };

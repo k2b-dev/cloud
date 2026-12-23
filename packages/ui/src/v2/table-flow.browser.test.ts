@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
-import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
+import { hoverInPlace, launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { demoBundle, serverMarkup } from "../../test/v2-behavior/harness";
 import type {} from "../../test/v2-table-flow.demo";
 
@@ -82,3 +82,101 @@ for (const width of [1440, 1024])
         await page.close();
       }
     });
+
+test("table group handoff: a retry with a whole page of closed tiles leaves focus on the last group of that page", async () => {
+  const page = await browser.newPage({ viewport: { width: 1024, height: 740 }, reducedMotion: "reduce" });
+  page.setDefaultTimeout(5000);
+  const errors = pageErrors(page);
+  try {
+    await page.setContent(
+      `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root">${markup}</div></body></html>`,
+    );
+    await page.addScriptTag({ content: bundle });
+    await page.waitForFunction(() => window.__mounted === true);
+    const table = page.getByRole("table", { name: "Basen neben Inhalt" });
+    for (const name of ["Anna Berg", "Gruppe 1"]) await table.getByRole("button", { name, exact: true }).press("Enter");
+    await page.evaluate(() => window.__tableFlow.tiles(true));
+    const tiles = page.getByRole("list", { name: "Kacheln" });
+    await tiles.locator(".k2-tile-end-page button").press("Enter");
+    const group = tiles.getByRole("button", { name: "Gruppe 1", exact: true });
+    await group.waitFor();
+    await settled(page);
+    expect(await group.getAttribute("aria-expanded")).toBe("false");
+    expect(await group.evaluate((el) => el === document.activeElement)).toBe(true);
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
+test("scheduled work scrolls away, then column and group heads stick. Linked titles and folds have independent targets", async () => {
+  const page = await browser.newPage({ viewport: { width: 1024, height: 740 }, reducedMotion: "reduce" });
+  page.setDefaultTimeout(5000);
+  const errors = pageErrors(page);
+  try {
+    await page.setContent(
+      `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root">${markup}</div></body></html>`,
+    );
+    await page.addScriptTag({ content: bundle });
+    await page.waitForFunction(() => window.__mounted === true);
+    const pane = page.locator(".k2-pane", { hasText: "Nur Beträge, keine Werte." }).locator(":scope > .k2-scroll");
+    const table = page.getByRole("table", { name: "Basen neben Inhalt" });
+    const header = table.locator("thead");
+    const first = table.locator("tr[data-group] > td").first();
+    const top = async (el: typeof pane) => Math.round((await el.boundingBox())!.y);
+    const origin = await top(pane);
+    const start = await top(header);
+    expect(start).toBeGreaterThan(origin + 90);
+    await pane.evaluate((el) => el.scrollBy(0, 53));
+    await settled(page);
+    expect(await top(header)).toBe(start - 53);
+    await pane.evaluate((el) => el.scrollTo(0, 900));
+    await settled(page);
+    expect(await top(header)).toBe(origin);
+    expect(await top(first)).toBe(origin + Math.round((await header.boundingBox())!.height));
+    const link = first.getByRole("link", { name: "Anna Berg" });
+    const button = first.getByRole("button", { name: "Anna Berg" });
+    expect(await first.locator("button a,a button").count()).toBe(0);
+    expect(await first.textContent()).toContain("100");
+    expect(await first.textContent()).toContain("24 MB");
+    await hoverInPlace(link);
+    await settled(page);
+    expect(await link.evaluate((el) => getComputedStyle(el).textDecorationLine)).toBe("underline");
+    await link.click();
+    expect(await button.getAttribute("aria-expanded")).toBe("true");
+    await pane.evaluate((el) => el.scrollTo(0, 4850));
+    await settled(page);
+    const second = table.getByRole("button", { name: "Gruppe 1", exact: true });
+    await second.waitFor({ state: "attached" });
+    expect(await top(second.locator("xpath=ancestor::td"))).toBe((await top(header)) + 36);
+    await pane.evaluate((el) => el.scrollTo(0, 750));
+    await page.evaluate(() => window.__tableFlow.head(false));
+    await settled(page);
+    expect(await top(first)).toBe(origin);
+    await pane.evaluate((el) => el.scrollTo(0, 0));
+    await settled(page);
+    await button.focus();
+    await button.press("Enter");
+    expect(await button.getAttribute("aria-expanded")).toBe("false");
+    expect(await button.evaluate((el) => document.activeElement === el)).toBeTrue();
+    expect(await table.getByText("Basis 0", { exact: true }).count()).toBe(0);
+    await page.evaluate(() => window.__tableFlow.tiles(true));
+    const tiles = page.getByRole("list", { name: "Kacheln" });
+    const toggle = tiles.getByRole("button", { name: "Anna Berg" });
+    expect(await toggle.getAttribute("aria-expanded")).toBe("false");
+    const retry = tiles.locator(".k2-tile-end-page button");
+    await retry.waitFor();
+    expect(await page.evaluate(() => window.__tableFlow.attempts())).toBe(1);
+    await toggle.click();
+    expect(await tiles.locator(".k2-tile").count()).toBe(12);
+    await pane.evaluate((el) => (el.scrollTop = el.scrollHeight));
+    await retry.click();
+    await tiles.getByText("Basis 99", { exact: true }).waitFor({ state: "attached" });
+    expect(await tiles.getByRole("link", { name: "Anna Berg" }).count()).toBe(1);
+    expect(await tiles.getByRole("button", { name: "Gruppe 1" }).count()).toBe(1);
+    expect(await page.evaluate(() => window.__tableFlow.attempts())).toBe(2);
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 30_000);

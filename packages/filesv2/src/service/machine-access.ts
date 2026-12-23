@@ -2,10 +2,13 @@ import { createHash, randomBytes } from "node:crypto";
 import { sql } from "@k2b/cloud";
 import {
   type AccessSubject,
+  actorCredentialScopeCeiling,
+  authorizedId,
   buildAccessPrincipalCondition,
   createAccess,
+  createPermissionContext,
   deleteAccess,
-  getEffectivePermission,
+  grantRule,
   hasPermission,
   lockAccessMutationAuthority,
   type PermissionLevel,
@@ -54,11 +57,7 @@ export const storageBaseId = (binding: Binding) => `${binding.area}:${binding.ki
 export const machineActor = (actor: RequestActor) =>
   actor.kind === "service_account" && ["standalone", "agent", "code"].includes(actor.serviceAccount.kind);
 export function filesScope(actor: RequestActor): PermissionLevel {
-  // Personal delegated credentials keep the existing human permission contract.
-  if (actor.kind === "user" || (actor.serviceAccount.kind === "user_delegated" && actor.delegatedUser)) return "admin";
-  for (const level of ["admin", "write", "read"] as const)
-    if (actor.scopes.includes(level) || actor.scopes.includes(`filesv2:${level}`) || actor.scopes.includes("filesv2:*")) return level;
-  return "none";
+  return actorCredentialScopeCeiling(actor, "filesv2");
 }
 export async function currentMachine(actor: RequestActor) {
   if (actor.kind !== "service_account" || !machineActor(actor) || actor.delegatedUser) throw new FilesError("forbidden", 403);
@@ -177,20 +176,52 @@ export async function storageTrashPath(bindingId: string, path: string): Promise
   >`SELECT original,trashed FROM filesv2.trash WHERE base_id=${bindingId}::uuid AND (trashed=${path} OR left(${path},length(trashed)+1)=trashed || '/') ORDER BY length(trashed) DESC LIMIT 1`;
   return entry?.original ? [entry.original, path.slice(entry.trashed.length).replace(/^\//, "")].filter(Boolean).join("/") : path;
 }
-export async function storagePermission(actor: RequestActor, binding: Binding, path: string): Promise<PermissionLevel> {
-  relativePath(path);
+// A grant on a folder covers its descendants, never a sibling with a common prefix.
+const storagePath = grantRule({
+  name: "filesv2.storage.path",
+  canonicalize: (id) => {
+    const baseId = z.uuid().safeParse(id.slice(0, 36));
+    if (!baseId.success || id[36] !== "/") return null;
+    return baseId.data.toLowerCase() + "/" + relativePath(id.slice(37));
+  },
+  accessIds: (id) => {
+    const path = id.slice(37);
+    return sql`SELECT access_id FROM filesv2.storage_access
+      WHERE base_id=${id.slice(0, 36)}::uuid AND (path='' OR path=${path} OR left(${path},length(path)+1)=path || '/')`;
+  },
+});
+
+// A stream, transfer or resumed operation must check the credential and path again.
+async function storageEntry(actor: RequestActor, binding: Binding, path: string) {
+  const id = binding.id + "/" + relativePath(path);
   if (actor.kind === "service_account") {
     if (machineActor(actor)) await currentMachine(actor);
     else if (actor.serviceAccount.kind === "user_delegated" && actor.delegatedUser) await currentCredential(actor);
-    else return "none";
+    else return null;
   }
-  const principal = principalCondition(actor);
-  const grants = await sql<{ id: string }[]>`SELECT a.id FROM filesv2.storage_access s JOIN auth.access a ON a.id=s.access_id
-    WHERE s.base_id=${binding.id}::uuid AND (s.path='' OR s.path=${path} OR left(${path},length(s.path)+1)=s.path || '/') AND ${principal}
-    ORDER BY CASE a.permission WHEN 'admin' THEN 3 WHEN 'write' THEN 2 WHEN 'read' THEN 1 ELSE 0 END DESC LIMIT 1`;
-  const granted = await getEffectivePermission({ accessIds: grants.map((row) => row.id), subject: filesSubject(actor) });
-  const cap = filesScope(actor);
-  return hasPermission(granted, cap) ? cap : granted;
+  const permissions = createPermissionContext(
+    {
+      actor,
+      accessSubject: filesSubject(actor),
+      credentialKind: actor.delegation
+        ? "invocation"
+        : actor.kind === "user"
+          ? actor.oauthScopes
+            ? "oauth"
+            : "session"
+          : actor.credentialId
+            ? "api_key"
+            : "oauth",
+      scopes: actor.kind === "user" ? [...(actor.oauthScopes ?? [])] : actor.scopes,
+    },
+    { app: "filesv2" },
+  );
+  return { id, permissions };
+}
+
+export async function storagePermission(actor: RequestActor, binding: Binding, path: string): Promise<PermissionLevel> {
+  const entry = await storageEntry(actor, binding, path);
+  return entry ? entry.permissions.level(storagePath, entry.id) : "none";
 }
 
 /** Current read grants for a search lookup, evaluated together rather than once per file. No transfer authority. */
@@ -248,11 +279,13 @@ export async function checkStorage(
   permission: "read" | "write" | "admin",
   requestId?: string | null,
 ) {
-  const allowed = binding.lifecycle === "active" && hasPermission(await storagePermission(actor, binding, path), permission);
+  const entry = binding.lifecycle === "active" ? await storageEntry(actor, binding, path) : null;
+  const decision = entry && (await entry.permissions.require(storagePath, entry.id, permission));
+  const target = decision?.ok ? authorizedId(decision.data, storagePath, permission) : null;
   await audit.record({
     action: `files.storage.${permission}`,
     actor: filesAuditActor(actor),
-    outcome: allowed ? "allowed" : "denied",
+    outcome: target ? "allowed" : "denied",
     target: { type: "filesv2.storage", id: binding.id },
     requestId: requestId ?? requestIds.get(actor) ?? actor.delegation?.requestId,
     metadata: {
@@ -261,7 +294,8 @@ export async function checkStorage(
       depth: path ? path.split("/").length : 0,
     },
   });
-  if (!allowed) throw new FilesError("forbidden", 403);
+  if (!target) throw new FilesError("forbidden", 403);
+  return { baseId: target.slice(0, 36), path: target.slice(37) };
 }
 export async function machineOwner(baseId: string): Promise<MachineOwner | null> {
   const [owner] = await sql<{ owner_id: string; owner_kind: MachineOwner["kind"]; owner_name: string }[]>`
@@ -412,12 +446,12 @@ export async function transferTicket(
   expires: string,
   shareId?: string,
 ) {
-  await checkStorage(actor, binding, path, payload.kind === "upload" ? "write" : "read");
+  const target = await checkStorage(actor, binding, path, payload.kind === "upload" ? "write" : "read");
   const token = randomBytes(32).toString("base64url");
   await sql`DELETE FROM filesv2.transfer_tickets WHERE digest IN (SELECT digest FROM filesv2.transfer_tickets WHERE expires_at<=now() LIMIT 100)`;
   const encrypted = await secrets.encrypt(payload);
   await sql`INSERT INTO filesv2.transfer_tickets(digest,base_id,principal_id,principal_kind,delegated_user_id,credential_id,oauth_client_id,credential_expires_at,scopes,path,permission,share_id,payload,expires_at)
-    VALUES(${digest(token)},${binding.id}::uuid,${actor.kind === "user" ? actor.user.id : actor.serviceAccount.id}::uuid,${actor.kind},${actor.kind === "service_account" ? (actor.delegatedUser?.id ?? null) : null}::uuid,${actor.kind === "service_account" ? (actor.credentialId ?? null) : null}::uuid,${actor.kind === "service_account" ? (actor.oauthClientId ?? null) : null},${actor.kind === "service_account" ? (actor.credentialExpiresAt ?? null) : null}::timestamptz,${toPgTextArray(actor.kind === "service_account" ? actor.scopes : [])}::text[],${path},${payload.kind === "upload" ? "write" : "read"},${shareId ?? null}::uuid,${encrypted},${expires}::timestamptz)`;
+    VALUES(${digest(token)},${target.baseId}::uuid,${actor.kind === "user" ? actor.user.id : actor.serviceAccount.id}::uuid,${actor.kind},${actor.kind === "service_account" ? (actor.delegatedUser?.id ?? null) : null}::uuid,${actor.kind === "service_account" ? (actor.credentialId ?? null) : null}::uuid,${actor.kind === "service_account" ? (actor.oauthClientId ?? null) : null},${actor.kind === "service_account" ? (actor.credentialExpiresAt ?? null) : null}::timestamptz,${toPgTextArray(actor.kind === "service_account" ? actor.scopes : [])}::text[],${target.path},${payload.kind === "upload" ? "write" : "read"},${shareId ?? null}::uuid,${encrypted},${expires}::timestamptz)`;
   return `/share/filesv2/transfer/${token}`;
 }
 export async function readTransferTicket(token: string) {

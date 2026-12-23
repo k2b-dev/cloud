@@ -5,7 +5,7 @@ section: Platform services
 order: 683
 description: Generate files, attach them to app resources, and return checked Code pages.
 tags: [code, capabilities, sdk, handles]
-updated: 2026-12-12
+updated: 2026-12-15
 ---
 
 # Code files and pages
@@ -392,6 +392,106 @@ styles does not reload the page or reset its script state.
 Limits: 4 requests at a time and 60 per minute, plus hosting's own
 per-visitor limit; 10 Cloud notices per minute about failed navigations.
 
+### Send a file to a processing service
+
+A signed-in member can send one nonempty `Blob`, `File` or single-file
+`FormData` with `fetch("./jobs", { method: "POST", body: file })`. A private
+POST route with `scripts: true` receives `c.req.upload` with its byte count.
+Send other fields as query parameters. The text body is empty. Public
+routes and ordinary form submissions cannot upload files this way.
+
+The handle works once within this request. Pass it to `http.fetch` with POST
+or PUT and no text body. A redirect fails. The file stays outside the runner
+and its JSON budget. The smaller of 8 MiB and the configured file limit applies.
+Queueing, upload and the service's acceptance all share the interactive deadline.
+Use a short job request and poll separately. A slow connection can time out
+even below the size limit.
+
+This example expects an approved processor at `photos.example`. Give each
+page its own service account. The processor must authenticate the page and
+scope every operation to that account and the viewer supplied by the route.
+It must validate image bytes, reject unsafe paths and duplicates, issue
+unpredictable job IDs, cap decoded dimensions and remove expired jobs and
+partial uploads. Agree on retention and cancellation before using real images.
+Replace the example origin and configure the processor's authentication
+before deployment.
+
+<!-- code-photo-upload -->
+```ts
+import { app, html, http } from "@sdk";
+http.allow(["https://photos.example"]);
+
+app.get("/", () => html`<title>Photo export</title>
+  <input type="file" id="image" accept="image/png,image/jpeg">
+  <button id="start">Process</button>
+  <output id="result"></output>
+  <script>
+    const result = document.querySelector("#result");
+    document.querySelector("#start").onclick = async function () {
+      const file = document.querySelector("#image").files[0];
+      if (!file) return;
+      this.disabled = true;
+      result.textContent = "Uploading…";
+      try {
+        const response = await fetch("./jobs", {method:"POST", body:file});
+        if (!response.ok) throw new Error();
+        const job = await response.text();
+        const link = document.createElement("a");
+        link.href = "./result?id=" + encodeURIComponent(job);
+        link.textContent = "Check result";
+        result.replaceChildren(link);
+      } catch {
+        result.textContent = "Upload failed. Check your file and try again.";
+      } finally {
+        this.disabled = false;
+      }
+    };
+  </script>`, { scripts: true });
+
+app.post("/jobs", async c => {
+  if (!c.user || !c.req.upload) return c.text("Choose a file", 400);
+  const response = await http.fetch("https://photos.example/jobs", {
+    method: "POST",
+    headers: { "content-type": "application/octet-stream", "x-viewer": c.user.id },
+    upload: c.req.upload,
+  });
+  const id = await response.text();
+  if (response.status !== 202 || !/^[a-zA-Z0-9_-]+$/.test(id))
+    return c.text("Upload rejected", 400);
+  return c.text(id, 202);
+}, { scripts: true });
+
+app.get("/result", async c => {
+  const id = c.req.query("id") ?? "";
+  if (!c.user || !/^[a-zA-Z0-9_-]+$/.test(id)) return c.text("Invalid job", 400);
+  const url = "https://photos.example/jobs/" + id;
+  const headers = { "x-viewer": c.user.id };
+  const status = await http.fetch(url, { headers });
+  if (status.status === 202)
+    return html`<p>Processing…</p><a href="./result?id=${id}">Check again</a>`;
+  if (status.status !== 200) return c.text("Result unavailable", 404);
+  const size = Number(await status.text());
+  if (!Number.isSafeInteger(size) || size <= 0) return c.text("Invalid size", 400);
+  async function* chunks() {
+    for (let offset = 0; offset < size; offset += 65536) {
+      const part = await http.fetch(url + "?offset=" + offset, { headers });
+      if (part.status !== 200) throw new Error("Missing file part");
+      const bytes = Uint8Array.from(atob(part.bodyBase64), ch => ch.charCodeAt(0));
+      if (bytes.length !== Math.min(size - offset, 65536)) throw new Error("Invalid file part");
+      yield bytes;
+    }
+  }
+  return c.file(chunks(), { name: "result.png", type: "image/png" });
+});
+export default app;
+```
+
+The service returns the ID as text with HTTP 202. Status returns 202 while busy,
+then 200 with the result size in bytes. Each offset request returns the next
+64 KiB or the remaining bytes of that immutable result. Budget one bridge call
+for status and one per part. The configured call, rate and file limits still
+apply. Use a link for the download so the browser streams the file.
+
 ### The kit
 
 Cloud loads the kit into every page's frame: Cloud's v2 design tokens on the
@@ -416,16 +516,193 @@ Core serves the kit below
 exactly that path for styles, `/public/fonts.css` and `/public/fonts/` of the public Cloud
 origin (`app.url`).
 
+### HTML classes and Web Components
+
+For new pages, use the same `k2-` classes and elements as standalone
+`@k2b/ui` HTML pages. The original class names above continue to work.
+A page with a `k2-` class gets the native control styles even without a
+script grant. Use `k2-field`, `k2-input` and `k2-btn` for a script-free form.
+
+With an approved `page_scripts` grant, Cloud loads the component bundle
+when the HTML contains a `<k2-…>` tag or a call to `ui.toast`, `ui.dismiss`,
+`ui.prompt` or `ui.confirm`. Add `<meta name="k2-ui">` for elements created
+entirely in JavaScript. Cloud supplies the stylesheet, script and theme.
+Only that exact hashed script URL is added to the frame policy above.
+
+```html
+<form method="post">
+  <k2-select name="site" label="Warehouse" required>
+    <option value="north">North</option>
+    <option value="south">South</option>
+  </k2-select>
+  <k2-date-input name="day" label="Arrival"></k2-date-input>
+  <k2-markdown-editor name="note" label="Notes"></k2-markdown-editor>
+  <button class="k2-btn" data-variant="primary">Save</button>
+</form>
+```
+
+Custom fields require JavaScript. The browser submits their text values
+through the existing form bridge. Multiple selections repeat the field name.
+`k2-file-drop` gives the page local File objects. The bridge sends text
+fields only. A page dialog only collects a decision inside the page. Cloud
+still handles its own confirmations outside the frame. The bundle adds no
+network access or permissions.
+
+### Try the delivery form
+
+Use a fresh Code project, personal or owned by a test base. Copy the block
+into `code.ts`, [check and submit it](/en/code/first-code), have an
+administrator approve `page_scripts`, then activate the version. Open
+**Lieferung erfassen**. The private form shows the submitted values without
+writing records. Try an empty warehouse, reset the form, then submit it.
+Use fictional data. A file goes separately to the private upload route.
+The example uses only its byte count and offers a text receipt. It stores
+no file and sends nothing to another service. The receipt is a preview
+from the supplied count, unsuitable as proof of delivery.
+
+<!-- code-delivery-kit -->
+```ts
+import { app, html } from "@sdk";
+
+app.get("/lieferung", { title: "Lieferung erfassen", scripts: true }, () => html`
+  <title>Lieferung erfassen</title>
+  <main class="k2-page">
+    <div class="row"><h1>Wareneingang</h1><k2-copy value="WE-1042">WE-1042</k2-copy>
+      <k2-menu label="Aktionen"><button id="info">Über die Lieferung</button>
+        <button id="reference">Referenz ergänzen</button></k2-menu></div>
+    <k2-dialog title="Lieferung WE-1042"><p>Beispiel ohne Speicherung.</p></k2-dialog>
+    <k2-tabs label="Wareneingang">
+      <section title="Erfassung">
+        <form id="delivery" action="./annahme" method="post">
+          <div class="k2-grid" style="width:100%">
+            <k2-combobox label="Lieferant" name="supplier"><option>Nordlicht</option></k2-combobox>
+            <k2-select label="Lager (Pflichtfeld)" name="site" required>
+              <option value="N">Nord</option><option value="S">Süd</option>
+            </k2-select>
+            <k2-select label="Artikel" name="items" multiple>
+              <option selected>Tasse</option><option>Teller</option>
+            </k2-select>
+            <k2-money name="amount" label="Warenwert"></k2-money>
+            <k2-date-input name="day" label="Liefertag"></k2-date-input>
+            <k2-date-time-input name="start" label="Annahme"></k2-date-time-input>
+          </div>
+          <k2-markdown-editor name="note" label="Notiz"></k2-markdown-editor>
+          <div class="row">
+            <button type="submit" class="k2-btn" data-variant="primary">Lieferung erfassen</button>
+            <button type="reset" class="k2-btn">Zurücksetzen</button>
+            <output id="error" class="error" role="alert"></output>
+          </div>
+        </form>
+      </section>
+      <section title="Beleg">
+        <k2-file-drop label="Lieferschein" single></k2-file-drop>
+        <div class="row"><button id="upload" class="k2-btn">Beleg erstellen</button>
+          <output id="result"></output></div>
+      </section>
+      <section title="Bestand">
+        <k2-table searchable sortable><table>
+          <thead><tr><th>Artikel</th><th data-type="number">Stück</th></tr></thead>
+          <tbody><tr><td>Tasse</td><td>12</td></tr><tr><td>Teller</td><td>3</td></tr></tbody>
+        </table></k2-table>
+        <button class="k2-btn" id="compare">Vorwoche</button>
+        <k2-chart data='[{"label":"Tasse","value":12},{"label":"Teller","value":3}]'></k2-chart>
+        <k2-disclosure label="Wie wird gezählt?">Jeweils zum Wochenschluss.</k2-disclosure>
+      </section>
+    </k2-tabs>
+  </main>
+  <script>
+    const find = selector => document.querySelector(selector);
+    const form = find("#delivery");
+    let notice;
+    form.addEventListener("invalid", () => {
+      find("#error").textContent = "Bitte ein Lager auswählen.";
+      find("k2-select").focus();
+    }, true);
+    form.oninput = () => { find("#error").textContent = ""; };
+    form.onreset = () => {
+      find("#error").textContent = "";
+      if (notice) ui.dismiss(notice);
+    };
+    find("#info").onclick = () => find("k2-dialog").showModal();
+    find("#reference").onclick = async () => {
+      const value = await ui.prompt("Referenz", {required:true});
+      if (!value) return;
+      find("k2-markdown-editor").value = value;
+      notice = ui.toast("Referenz übernommen");
+    };
+    find("#compare").onclick = () => {
+      find("k2-chart").data = [{label:"Tasse",value:7},{label:"Teller",value:4}];
+      find("#compare").textContent = "Bestand der Vorwoche";
+    };
+    find("#upload").onclick = async function () {
+      const result = find("#result");
+      const file = find("k2-file-drop").files[0];
+      if (!file) { result.textContent = "Bitte eine Datei wählen."; return; }
+      this.disabled = true;
+      try {
+        if (!await ui.confirm("Beleg erstellen?")) return;
+        result.textContent = "Datei wird übertragen …";
+        const response = await fetch("./beleg", {method:"POST",body:file});
+        if (!response.ok) throw new Error();
+        const link = document.createElement("a");
+        link.href = "./quittung?bytes=" + encodeURIComponent(await response.text());
+        link.textContent = "Quittung herunterladen";
+        result.replaceChildren(link);
+      } catch {
+        result.textContent = "Übertragung fehlgeschlagen. Versuche es erneut.";
+      } finally {
+        this.disabled = false;
+      }
+    };
+  </script>
+`);
+
+app.post("/annahme", async c => {
+  const values = await c.req.formData();
+  if (!["N","S"].includes(String(values.get("site")))) return c.text("Lager fehlt", 400);
+  return html`<main class="page"><h1>Lieferung geprüft</h1>
+    <p>${values.getAll("items").join(", ")} · Lager ${String(values.get("site"))}</p>
+    <p>${String(values.get("note") ?? "")}</p><a href="./lieferung">Weitere Lieferung</a></main>`;
+});
+app.post("/beleg", { scripts: true }, c =>
+  c.req.upload ? c.text(String(c.req.upload.size)) : c.text("Datei fehlt", 400));
+app.get("/quittung", c => {
+  const bytes = c.req.query("bytes") ?? "";
+  if (!/^[1-9][0-9]*$/.test(bytes) || Number(bytes) > 8 * 1024 * 1024) return c.text("Ungültige Größe", 400);
+  return c.file("WE-1042 · " + bytes + " Bytes", { name: "WE-1042.txt", type: "text/plain" });
+});
+export default app;
+```
+
+To add a widget after parsing, use a loading hint on a scripted route.
+For example, add this route above `export default app` and activate the
+new version. Reload **Hinweis** after switching versions.
+
+<!-- code-delivery-hint -->
+```ts
+app.get("/hinweis", { title: "Hinweis", scripts: true }, () => html`
+  <meta name="k2-ui"><title>Hinweis</title>
+  <script>
+    const copy = document.createElement("k2-copy");
+    copy.textContent = "WE-1042";
+    document.body.append(copy);
+  </script>
+`);
+```
+
 ### Where a page appears
 
-Each route decides where its pages stand; there is no setting for the whole
-Code.
+Each route chooses its layout independently.
 
 - **A members' route** (without `public`) appears inside the Cloud layout, like
   every Cloud page, in the app card every app has from 1024 px, without a
   sidebar. Signed-in members see it in their workspace, with the icon bar and
   their apps. Someone who opens it in a browser without a session goes to
-  sign-in and comes back to it.
+  sign-in and comes back to it. When an owner app such as Grids embeds the
+  same URL in an iframe, Core omits the surrounding workspace. The isolated
+  document, approval checks, form and download handling, and feat/code
+  badge stay in Core. A scripted workspace page scrolls inside its frame
+  so a dialog or menu stays within the visible area above the badge.
 - **A public route** (`{ public: true }`) stands in the frame of the Cloud's
   visitor pages, the same one sign-in and shared files use, for everyone who
   opens it, signed-in members included: the Cloud's logo and name on top, the
@@ -439,19 +716,23 @@ Code.
   with only the label floating over the page above its bottom edge: for a
   screen you hand out or hang up, such as an information board, public or not.
 
-Every Code page, wherever it stands, carries a label: in a footer at the
-bottom edge of the workspace, floating at the bottom of a plain page, and as
-the card's top row in the visitor frame, so visitors read it before the page.
-Cloud draws it outside the page, so a page cannot hide, move,
-restyle or word it. It says whose page it is, decided per viewer on the server:
-everyone sees an app by its name and a mailbox or place only by its type; a
+The feat/code badge opens the page information. It sits at the bottom right
+of the workspace or floats in the same corner on a plain page. In the
+visitor frame it stays above the page so visitors see the warning before
+the first field. Cloud draws the badge outside the page, so page code cannot
+hide it, move it or change what it says.
+
+The information card distinguishes what Cloud checks on each request from
+what falls outside that review. When a page runs its own scripts, the badge says
+so and the card explains that those scripts can send data outside Cloud.
+The server decides which owner details to show each viewer. Everyone sees an app by its name and a mailbox or place only by its type; a
 person's name only members of the Cloud see, while visitors without an account
-and guests see that someone built the page. On every Code page the same label says not to
-enter passwords there, without a press: any page can draw a field at any time. A press opens a card: what Cloud
-checks, the automation and its running version for people who may see the
-Code, what Cloud passes to the page about the account (nothing on a public
-route), and for members **Report page**, which reaches the Cloud's
-administrators and never the owner
+and guests see that someone built the page. The visitor frame also warns
+against entering passwords above the page. Press the label in any frame to
+read the warning and see what Cloud checks, the automation and its running
+version if you can see the Code, and what Cloud passes to the page about the
+account (nothing on a public route). Members can use **Report page** to
+contact the Cloud's administrators without notifying the owner
 ([Reported pages](/en/docs/operations/code-administration#reported-pages)).
 The card asks Core when it opens, admitted like the page itself, and says so
 when a newer version runs by now. A page can draw any field, so the label and

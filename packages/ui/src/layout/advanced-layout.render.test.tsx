@@ -1136,19 +1136,6 @@ describe("@k2b/ui complete advanced layout migrations", () => {
       expect(row).toMatch(/sidebar-desktop\s*> :not\(\.k2b-app-workspace__sidebar-body[^{]*\{\s*display: none/);
     });
 
-    test("gives the settings rail Cloud's sidebar-item affordances", () => {
-      const tab = rule(".k2b-settings__tabs button");
-      expect(tab).toContain("min-height:2rem");
-      expect(tab).toContain("font-size:.75rem");
-      expect(tab).toContain("padding:.375rem .5rem");
-      // Roving tabindex moves focus programmatically — it must be visible.
-      expect(css).toContain(".k2b-settings__tabs button:focus-visible");
-      expect(css).toContain(".k2b-settings__tabs button:not([data-active=true]):hover");
-      // A single-line label truncates; it is not a flex column.
-      expect(rule(".k2b-settings__tabs button>span")).not.toContain("text-overflow:ellipsis");
-      expect(rule(".k2b-settings__tabs button>span")).not.toContain("flex-direction:column");
-    });
-
     test("keeps SettingsField a plain row and scopes its typography", () => {
       const field = rule(".k2b-settings-field");
       // No fill and no radius; the row decides its own columns from its width.
@@ -1169,15 +1156,6 @@ describe("@k2b/ui complete advanced layout migrations", () => {
       expect(pageFooter).toContain("z-index:20");
       expect(pageFooter).not.toContain("background");
       expect(pageFooter).not.toContain("border-top");
-    });
-
-    test("does not restyle consumer content inside a settings tab panel", () => {
-      // These bare descendant selectors reached every heading and paragraph the
-      // consumer rendered as tab children.
-      expect(css).not.toMatch(/\.k2b-settings__content h2\s*[,{]/);
-      expect(css).not.toMatch(/\.k2b-settings__content p\s*[,{]/);
-      expect(css).not.toContain(".k2b-settings__content>header");
-      expect(rule(".k2b-settings__section-heading h2")).toContain("font-size:1.25rem");
     });
 
     test("uses compact document-style pane tabs", () => {

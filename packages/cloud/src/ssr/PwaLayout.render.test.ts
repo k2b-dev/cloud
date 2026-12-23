@@ -210,7 +210,7 @@ describe("ssr.pwaAccess", () => {
       expect(english.document.querySelector(".k2b-placeholder")?.textContent).toContain("Inventory is not available to you");
       expect(english.document.title).toContain("Inventory is not available to you");
       const german = await render("/pwa/admin-only", { "Accept-Language": "de" });
-      expect(german.document.querySelector(".k2b-placeholder")?.textContent).toContain("Lager ist für dich nicht freigegeben");
+      expect(german.document.querySelector(".k2b-placeholder")?.textContent).toContain("Lager ist für dieses Konto nicht freigegeben");
       expect(german.document.querySelector('.k2b-placeholder a[href="/pwa/"]')?.textContent).toBe("Zum Start");
       // A part with declared access is left out of the display view until it is preloaded; its own page still names it.
       apps = [shell, part("inventory", "Inventory", { access: { kind: "signedIn" } })];

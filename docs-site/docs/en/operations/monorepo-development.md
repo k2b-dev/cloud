@@ -341,7 +341,7 @@ dependency update takes effect instead of the previous install being reused.
 
 Reload Administration and open a **Documentation** link. Use the actual Fibel
 port if it differs. This address works only for browsers on the development
-machine. See [local documentation MCP](/en/docs/contributing/document-cloud-core-changes#use-the-local-documentation-mcp)
+machine. See [local documentation](/en/docs/contributing/document-cloud-core-changes#use-the-local-documentation)
 for server and agent setup.
 
 ## Manage dependencies

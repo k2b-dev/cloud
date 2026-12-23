@@ -47,6 +47,7 @@ const render = (page: DraftFolderPage, options: { canWrite?: boolean } = {}) =>
       dateConfig,
       loading: false,
       onNavigate: () => undefined,
+      onRetry: () => undefined,
       onRefresh: async () => undefined,
     }),
   );

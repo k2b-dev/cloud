@@ -120,3 +120,28 @@ test("without a script grant only Cloud's hashed script runs; with one the page'
   expect(plain).toContain(`<script>${CODE_FRAME_CLIENT}</script>`);
   expect(codeFrameDocument({ body: "", locale: "en", theme: "light", scripts: true })).toContain("script-src 'unsafe-inline'");
 });
+
+test("only pages using the kit with an approved script grant load the exact built UI script", () => {
+  const origin = "https://cloud.example";
+  const prefix = origin + "/public/code-kit/";
+  const kit = {
+    origin,
+    css: prefix + "kit.css",
+    html: prefix + "html-123456abcdef.css",
+    elements: prefix + "elements-123456abcdef.css",
+    script: prefix + "elements-123456abcdef.js",
+  };
+  const render = (body: string, scripts: boolean, script = kit.script) =>
+    codeFrameDocument({ kit: { ...kit, script }, body, locale: "de", theme: "dark", scripts });
+  const element = "<k2-date-input></k2-date-input>";
+  const html = render(element, true);
+  expect(html).toContain(`script-src 'unsafe-inline' ${kit.script};`);
+  expect(html).toContain(`src="${kit.script}"`);
+  expect(html).toContain(kit.elements);
+  expect(html).toContain('class="k2-ui dark"');
+  expect(render(element, false)).not.toContain(kit.script);
+  expect(render('<button class="extra k2-btn">Go</button>', false)).toContain(kit.html);
+  expect(render("<p>Simple</p>", true)).not.toContain("elements-");
+  for (const bad of [kit.script + "?x", prefix + "other.js", kit.script.replace("cloud.example", "elsewhere.example")])
+    expect(render(element, true, bad)).not.toContain(bad);
+});

@@ -1,6 +1,6 @@
 import { type DateContext, dates } from "@k2b/stdlib";
 import type { ItemGroupBy, SpaceColumn, SpaceItem, SpaceTag } from "@/contracts";
-import { deadlineDayKey, formatDeadline, isDateOnlyDeadline } from "@/presentation/deadline";
+import { deadlineDayKey, formatDeadline } from "@/presentation/deadline";
 import { spaceMessages } from "../../messages";
 
 export type ItemListGroup = {
@@ -18,14 +18,8 @@ export const getEffectiveSchedule = (item: SpaceItem): string | null => (item.st
 const DAYS_OWN_GROUP = 7;
 
 /** The first day of "Later", as a day key (YYYY-MM-DD) in the reader's zone. */
-export const laterFromKey = (dateConfig?: DateContext) =>
-  dates.formatDateKey(dates.addDays(dates.today(dateConfig), DAYS_OWN_GROUP, dateConfig), dateConfig);
-
-/** Whether an item falls in "Later": its day comes after the next seven. */
-export const isLaterItem = (item: SpaceItem, dateConfig?: DateContext) => {
-  const schedule = getEffectiveSchedule(item);
-  return !!schedule && deadlineDayKey(schedule, dateConfig) >= laterFromKey(dateConfig);
-};
+const laterFromKey = (dateConfig?: DateContext, today = dates.today(dateConfig)) =>
+  dates.formatDateKey(dates.addDays(today, DAYS_OWN_GROUP, dateConfig), dateConfig);
 
 /**
  * How many items a group holds, by the server's counts per group key (a page shows only some): "Later" adds up the
@@ -38,56 +32,45 @@ export const groupCount = (key: string, groupCounts: Record<string, number> | un
   return Object.entries(groupCounts).reduce((sum, [day, count]) => (day.startsWith("date:") && day >= from ? sum + count : sum), 0);
 };
 
-const scheduleGroup = (item: SpaceItem, dateConfig?: DateContext): ItemListGroup => {
-  const { t } = spaceMessages.resolve(dateConfig?.locale ? [dateConfig.locale] : []);
-  const schedule = getEffectiveSchedule(item);
-  if (!schedule) {
-    return { key: "none", label: t.noDate, icon: "ti-calendar-off", color: "#9ca3af" };
-  }
-
-  const today = dates.today(dateConfig);
-  const tomorrow = dates.addDays(today, 1, dateConfig);
-  const todayKey = dates.formatDateKey(today, dateConfig);
-  const tomorrowKey = dates.formatDateKey(tomorrow, dateConfig);
-  const scheduleKey = deadlineDayKey(schedule, dateConfig);
-
-  if (scheduleKey < todayKey && !item.completedAt) {
-    if (item.startsAt && item.endsAt) {
-      return { key: "past-events", label: t.pastEvents, icon: "ti-history", color: "#6b7280" };
-    }
-    return { key: "overdue", label: t.overdue, icon: "ti-alert-triangle", color: "#ef4444" };
-  }
-
-  const [year = 1970, month = 1, day = 1] = scheduleKey.split("-").map(Number);
-  const date = isDateOnlyDeadline(schedule) ? new Date(Date.UTC(year, month - 1, day, 12)) : new Date(schedule);
-  const displayContext = isDateOnlyDeadline(schedule) ? { ...dateConfig, timeZone: "UTC" } : dateConfig;
-  // The day once, as the reader writes it: "Today · Mon, Nov 30", "Wednesday · Dec 2"; a year only for another year.
-  if (scheduleKey === todayKey) {
-    return { key: `date:${scheduleKey}`, label: t.today, icon: "ti-sun", meta: formatDeadline(scheduleKey, dateConfig) };
-  }
-  if (scheduleKey === tomorrowKey) {
-    return { key: `date:${scheduleKey}`, label: t.tomorrow, icon: "ti-sunrise", meta: formatDeadline(scheduleKey, dateConfig) };
-  }
-  if (scheduleKey >= laterFromKey(dateConfig)) return { key: "later", label: t.later, icon: "ti-calendar" };
-  return {
-    key: `date:${scheduleKey}`,
-    label: dates.formatWeekdayLong(date, displayContext),
-    icon: "ti-calendar",
-    meta: formatDeadline(scheduleKey, dateConfig, { weekday: false }),
-  };
-};
-
 const groupBySchedule = (items: SpaceItem[], dateConfig?: DateContext) => {
   const groups: ItemListGroup[] = [];
   const itemsByGroup: Record<string, SpaceItem[]> = {};
+  if (!items.length) return { groups, itemsByGroup };
+
+  const { t } = spaceMessages.resolve(dateConfig?.locale ? [dateConfig.locale] : []);
+  const today = dates.today(dateConfig);
+  const todayKey = dates.formatDateKey(today, dateConfig);
+  const tomorrowKey = dates.formatDateKey(dates.addDays(today, 1, dateConfig), dateConfig);
+  const laterKey = laterFromKey(dateConfig, today);
+
+  // The list shares its day boundaries. Only format a heading for the first item of each group.
+  const heading = (key: string, day: string): ItemListGroup => {
+    if (key === "none") return { key, label: t.noDate, icon: "ti-calendar-off", color: "#9ca3af" };
+    if (key === "past-events") return { key, label: t.pastEvents, icon: "ti-history", color: "#6b7280" };
+    if (key === "overdue") return { key, label: t.overdue, icon: "ti-alert-triangle", color: "#ef4444" };
+    if (key === "later") return { key, label: t.later, icon: "ti-calendar" };
+    if (day === todayKey) return { key, label: t.today, icon: "ti-sun", meta: formatDeadline(day, dateConfig, { now: today }) };
+    if (day === tomorrowKey) return { key, label: t.tomorrow, icon: "ti-sunrise", meta: formatDeadline(day, dateConfig, { now: today }) };
+    return {
+      key,
+      label: dates.formatWeekdayLong(new Date(day + "T12:00:00Z"), { ...dateConfig, timeZone: "UTC" }),
+      icon: "ti-calendar",
+      meta: formatDeadline(day, dateConfig, { weekday: false, now: today }),
+    };
+  };
 
   for (const item of items) {
-    const group = scheduleGroup(item, dateConfig);
-    if (!itemsByGroup[group.key]) {
-      groups.push(group);
-      itemsByGroup[group.key] = [];
+    const schedule = getEffectiveSchedule(item);
+    const day = schedule ? deadlineDayKey(schedule, dateConfig) : "";
+    let key = "none";
+    if (day && day < todayKey && !item.completedAt) key = item.startsAt && item.endsAt ? "past-events" : "overdue";
+    else if (day) key = day >= laterKey ? "later" : `date:${day}`;
+    const group = itemsByGroup[key];
+    if (group) group.push(item);
+    else {
+      groups.push(heading(key, day));
+      itemsByGroup[key] = [item];
     }
-    itemsByGroup[group.key]?.push(item);
   }
 
   const groupOrder = (key: string) => (key === "overdue" ? 0 : key === "past-events" ? 1 : key === "later" ? 3 : key === "none" ? 4 : 2);
@@ -147,21 +130,4 @@ export function groupItems(
     default:
       return { groups: [], itemsByGroup: {} };
   }
-}
-
-/**
- * The item IDs in the order the list draws its rows (ItemList.port.tsx): one list without groups, else the groups with
- * rows in their order, each group's rows in theirs. An item in two groups (two tags) stands twice, as its rows do. The
- * server reads from it where an open item stands among the rows ("4 of 12") before the browser counts the drawn ones.
- */
-export function listRowOrder(
-  items: SpaceItem[],
-  groupBy: ItemGroupBy,
-  columns: SpaceColumn[],
-  tags: SpaceTag[],
-  dateConfig?: DateContext,
-): string[] {
-  if (groupBy === "none") return items.map((item) => item.id);
-  const { groups, itemsByGroup } = groupItems(items, groupBy, columns, tags, dateConfig);
-  return groups.flatMap((group) => (itemsByGroup[group.key] ?? []).map((item) => item.id));
 }

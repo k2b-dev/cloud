@@ -5,7 +5,7 @@ import { createDomTestHarness } from "../../../ui/test/dom";
 import { desktopWindowSearchParams, readDesktopWindowDescriptor } from "./index";
 
 const dom = createDomTestHarness();
-const { defineDesktopWindows, DesktopWindowHost } = await import("./solid");
+const { defineDesktopWindows, DesktopWindowHost, Link } = await import("./solid");
 let dispose: (() => void) | undefined;
 afterEach(() => {
   dispose?.();
@@ -15,6 +15,62 @@ afterEach(() => {
   Reflect.deleteProperty(globalThis, "pwned");
 });
 afterAll(() => dom.cleanup());
+
+test("a bound click handler can cancel a desktop link before it replaces the route", () => {
+  const calls: string[] = [];
+  let cancel = true;
+  const before = window.history.length;
+  dispose = render(
+    () => (
+      <Link
+        href="/item"
+        replace
+        onClick={[
+          (label, event) => {
+            calls.push(label);
+            if (cancel) event.preventDefault();
+          },
+          "Item",
+        ]}
+      >
+        Item
+      </Link>
+    ),
+    dom.root,
+  );
+  dom.root.querySelector("a")!.click();
+  expect(calls).toEqual(["Item"]);
+  expect(location.pathname).toBe("/");
+  cancel = false;
+  dom.root.querySelector("a")!.click();
+  expect(calls).toEqual(["Item", "Item"]);
+  expect(location.pathname).toBe("/item");
+  expect(window.history.length).toBe(before);
+});
+
+test("the desktop link only changes the local route for this window", () => {
+  const base = document.createElement("base");
+  base.target = "_blank";
+  document.head.append(base);
+  try {
+    dispose = render(() => <Link href="/item">Item</Link>, dom.root);
+    const anchor = dom.root.querySelector("a")!;
+    const click = () => {
+      const event = new MouseEvent("click", { bubbles: true, cancelable: true });
+      anchor.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    expect(click()).toBe(false);
+    anchor.target = "_SELF";
+    anchor.rel = "external";
+    expect(click()).toBe(false);
+    anchor.rel = "";
+    expect(click()).toBe(true);
+    expect(location.pathname).toBe("/item");
+  } finally {
+    base.remove();
+  }
+});
 
 test.each(["x", "unregistered", "constructor", "toString", "__proto__"])("hostile desktop props are contained for %s", (name) => {
   window.location.hash = `__cloudDesktopWindow=${name}&__cloudDesktopWindowProps=globalThis.pwned%3D1`;

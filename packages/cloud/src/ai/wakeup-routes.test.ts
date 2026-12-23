@@ -56,7 +56,7 @@ test("optimistic conflicts use a stable code and request-localized recovery text
   expect(response.status).toBe(409);
   expect(await response.json()).toEqual({
     code: "wakeup_conflict",
-    message: "Der Wecker wurde geändert. Öffne die Liste vor dem Speichern erneut.",
+    message: "Der Wecker wurde geändert. Die Liste vor dem Speichern erneut öffnen.",
   });
 });
 
@@ -67,7 +67,7 @@ test("catch-up reports queue conflicts as 409 and quota failures through the AI 
   expect(await response.json()).toEqual({
     code: "wakeup_queue_full",
     message:
-      "In diesem Chat warten schon zu viele geplante Nachrichten. Warte, bis eine gesendet wurde, oder entferne eine aus der Warteschlange.",
+      "In diesem Chat warten schon zu viele geplante Nachrichten. Warten, bis eine gesendet wurde, oder eine aus der Warteschlange entfernen.",
   });
   catchUpCall.mockRejectedValue(new AiQuotaError("quota_exhausted", "Budget spent"));
   const quota = await app().request(`${path}/${id}/catch-up`, request("POST", { revision: 0 }));

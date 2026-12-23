@@ -208,7 +208,7 @@ describe("privacy screen", () => {
       // settled: transitions are off and the fake clock holds animation frames; covering is the moment measured.
       expect(await page.evaluate(measure)).toEqual(before);
       await page.clock.runFor(100);
-      expect(await live(page)).toBe("Sichtschutz an, weil du Cloud eine Weile nicht benutzt hast.");
+      expect(await live(page)).toBe("Sichtschutz nach längerer Inaktivität eingeschaltet.");
       expect(errors).toEqual([]);
     } finally {
       await context.close();
@@ -359,7 +359,8 @@ describe("privacy screen", () => {
           const dialog = document.createElement("dialog");
           dialog.id = "warning";
           dialog.setAttribute("role", "alertdialog");
-          dialog.innerHTML = '<p>Du wirst gleich abgemeldet.</p><button type="button" data-cloud-idle-continue="">Weiterarbeiten</button>';
+          dialog.innerHTML =
+            '<p>Automatische Abmeldung steht bevor.</p><button type="button" data-cloud-idle-continue="">Weiterarbeiten</button>';
           dialog.querySelector("button")!.addEventListener("click", () => dialog.close());
           document.body.append(dialog);
           dialog.showModal();
@@ -717,6 +718,9 @@ describe("privacy screen", () => {
     try {
       await ready(page);
       await page.evaluate(() => {
+        // The app leaves room for an open side panel. The veil covers both.
+        const area = document.querySelector<HTMLElement>(".cloud-app-canvas [data-cloud-app-area]")!;
+        area.style.width = "63%";
         const dialog = document.createElement("dialog");
         dialog.style.cssText =
           "position:fixed;inset:auto;top:50%;left:50%;width:240px;height:120px;overflow:hidden;transform:translate(-50%,-50%)";
@@ -732,10 +736,15 @@ describe("privacy screen", () => {
       await shortcut(page);
       // settled: transitions are off and the fake clock holds animation frames; the hint shows with the attribute.
       const box = await page.locator(".cloud-privacy-hint").boundingBox();
-      // settled: the app area never moves while covered.
-      const area = await page.locator(".layout-shell-content").boundingBox();
-      expect(Math.abs(box!.x + box!.width / 2 - (area!.x + area!.width / 2))).toBeLessThanOrEqual(1);
+      const viewport = page.viewportSize()!;
+      expect(Math.abs(box!.x + box!.width / 2 - viewport.width / 2)).toBeLessThanOrEqual(1);
+      expect(Math.abs(box!.y + box!.height / 2 - viewport.height / 2)).toBeLessThanOrEqual(1);
       expect(box!.width).toBeGreaterThan(240);
+      await page.setViewportSize({ width: 390, height: 844 });
+      // settled: the fake clock holds animation frames. The hint follows the viewport through CSS alone.
+      const phone = await page.locator(".cloud-privacy-hint").boundingBox();
+      expect(Math.abs(phone!.x + phone!.width / 2 - 195)).toBeLessThanOrEqual(1);
+      expect(Math.abs(phone!.y + phone!.height / 2 - 422)).toBeLessThanOrEqual(1);
       await page.keyboard.press("x");
       await page.evaluate(() => {
         document.querySelector("dialog")?.close();

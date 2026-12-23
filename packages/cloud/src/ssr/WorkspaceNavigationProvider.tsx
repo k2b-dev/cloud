@@ -62,9 +62,8 @@ export default function WorkspaceNavigationProvider(props: {
       ref={owner}
       type="application/json"
       data-cloud-workspace-navigation
-      // a bounded snapshot is the server page's: in the browser the live island answers the menu itself, and making the
-      // snapshot there would make every entry at once
-      innerHTML={isServer || props.entries === undefined ? JSON.stringify(snapshot()).replace(/</g, "\\u003c") : ""}
+      // Before mount the shell reads the server snapshot. Once mounted it asks the live controller directly.
+      innerHTML={isServer ? JSON.stringify(snapshot()).replace(/</g, "\\u003c") : ""}
     />
   );
 }

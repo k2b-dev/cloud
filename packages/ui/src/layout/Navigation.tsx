@@ -1,4 +1,4 @@
-import { documentNavigate, Link, swapPage } from "@k2b/ssr/nav";
+import { Link, linkClick, swapPage } from "@k2b/ssr/nav";
 import { createSignal, createUniqueId, For, Show } from "solid-js";
 import { IconButton } from "../actions/Button";
 import { Dropdown } from "../actions/Dropdown";
@@ -24,6 +24,13 @@ export default function Navigation(props: NavigationProps) {
   /** `keepOpen` changes only what the menu shows, so the host does not dismiss it first. */
   const activate = async (id: string, keepOpen = false) => {
     if (keepOpen || (await ready())) await props.navigation.activate(id);
+  };
+  // Link reads this again on press and on click. A JSX condition here would create a fresh Solid memo outside a render.
+  const navigationFor = (item: NavigationItem): NavigationController["onNavigate"] => {
+    if (item.navigation === "enhanced" && props.navigation.onNavigate) return props.navigation.onNavigate;
+    if (props.beforeSelect || item.scroll === "preserve")
+      return (event) => swapPage(event.url.href, item.scroll === "preserve" ? { scroll: "preserve" } : {});
+    return undefined;
   };
   const Rows = (rows: { items: readonly NavigationItem[]; disabled?: boolean; labelledBy?: string }) => (
     <ul class="k2b-navigation__list" aria-labelledby={rows.labelledBy}>
@@ -130,20 +137,15 @@ export default function Navigation(props: NavigationProps) {
                           aria-disabled={disabled() || undefined}
                           tabIndex={disabled() ? -1 : undefined}
                           scroll={item().scroll}
-                          onNavigate={async (event) => {
-                            if (!(await ready())) return;
-                            if (item().navigation === "enhanced" && props.navigation.onNavigate) await props.navigation.onNavigate(event);
-                            // A plain link swaps the page where the host installed page swaps; otherwise, and outside
-                            // the swap's scope, swapPage() loads the document as before.
-                            else await swapPage(event.url.href, item().scroll === "preserve" ? { scroll: "preserve" } : {});
-                          }}
+                          beforeNavigate={props.beforeSelect}
+                          data-nav-prefetch={disabled() || item().action ? "off" : undefined}
+                          onNavigate={navigationFor(item())}
                           onClick={(event) => {
                             if (disabled()) {
                               event.preventDefault();
                               return;
                             }
-                            if (!item().action || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
-                              return;
+                            if (!item().action || !linkClick(event)) return;
                             // Local opening can fetch before committing navigation, outside a view transition.
                             event.preventDefault();
                             void activate(id);
@@ -188,19 +190,24 @@ export default function Navigation(props: NavigationProps) {
                     </For>
                     <Show when={item().actions?.length}>
                       <Dropdown.Root
-                        items={(item().actions ?? []).map((action) => ({
-                          label: action.label,
-                          icon: action.icon,
-                          description: action.description,
-                          disabled: disabled() || action.disabled,
-                          action: () => {
-                            if (action.href)
-                              void ready().then((allowed) => {
-                                if (allowed) documentNavigate(action.href!);
-                              });
-                            else void activate(action.id);
-                          },
-                        }))}
+                        items={(item().actions ?? []).map((action) => {
+                          const entry = {
+                            label: action.label,
+                            icon: action.icon,
+                            description: action.description,
+                            disabled: disabled() || action.disabled,
+                          };
+                          const href = action.href;
+                          if (!href) return { ...entry, action: () => void activate(action.id) };
+                          if (!props.beforeSelect) return { ...entry, href };
+                          return {
+                            ...entry,
+                            href,
+                            action: async () => {
+                              if (await ready()) await swapPage(href);
+                            },
+                          };
+                        })}
                       >
                         <Dropdown.Trigger iconOnly label={`${item().label}: ${workspaceMessages().rowAction}`} variant="ghost">
                           <i class="ti ti-dots" aria-hidden="true" />

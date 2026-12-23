@@ -1,6 +1,18 @@
+import { trackNavigation } from "@k2b/ssr/nav";
 import { query } from "@k2b/stdlib/solid";
-import { Button, Dropdown, FilterChip, Placeholder, Skeleton, TextInput, useLocale } from "@k2b/ui";
-import { createEffect, createMemo, createSignal, For, type JSX, Match, on, Show, Switch } from "solid-js";
+import {
+  Button,
+  Dropdown,
+  FilterChip,
+  Illustration,
+  InlineGuidance,
+  Placeholder,
+  Skeleton,
+  TextInput,
+  useLocale,
+  VirtualFeed,
+} from "@k2b/ui";
+import { createEffect, createMemo, createSignal, type JSX, Match, on, Show, Switch } from "solid-js";
 import type { ActivityBatchContext, ActivityChain, ActivityEntry, ActivityPage, HistoryAction } from "../activity-contracts";
 import type { MarkedEntry } from "../contracts";
 import HistoryUnavailable, { isHistoryUnavailable } from "./HistoryUnavailable";
@@ -17,8 +29,9 @@ import {
   sameActor,
 } from "./history-actions";
 import { type HistoryMessages, useHistoryMessages } from "./history-messages";
+import { MoreFooter } from "./history-pages";
 import { type ActivityFilters, type ActivityRequest, type ActivityWhen, activityRequest } from "./history-requests";
-import { HistoryRow, HistoryRunRow, MoreFooter, OpenedRow, SkeletonRows } from "./history-rows";
+import { HistoryRow, HistoryRunRow, OpenedRow, SkeletonRows } from "./history-rows";
 import MissingItemView from "./MissingItemView";
 
 /* ------------------------------------------------------------------ activity view */
@@ -52,7 +65,7 @@ const filterKey = (filters: ActivityFilters) =>
   ]);
 
 /**
- * Runs this tab has opened. They stay open when the person comes back from a file they opened from the history;
+ * Runs and batches this tab has opened. They stay open when the person comes back from a file they opened from the history;
  * opening is presentation only, so a reload starts closed.
  */
 const openedRuns = new Set<string>();
@@ -62,6 +75,9 @@ export type OpenedLine = { kind: "opened"; key: string; item: MarkedEntry };
 export type ActivityLine = { item: HistoryRun | OpenedLine; repeat: boolean };
 export type ActivityDay = { key: string; label: string; detail: string | null; items: ActivityLine[] };
 
+const singleRow = (item: ActivityLine["item"]) => (item.kind === "row" ? item.row : null);
+const runRows = (item: ActivityLine["item"]) => (item.kind === "run" ? item.rows : null);
+const openedItem = (item: ActivityLine["item"]) => (item.kind === "opened" ? item.item : null);
 const lineTime = (item: HistoryRun | OpenedLine) =>
   item.kind === "opened" ? item.item.markedAt : item.kind === "run" ? item.rows[0]!.lead.time : item.row.lead.time;
 const lineEntry = (item: HistoryRun | OpenedLine) =>
@@ -156,6 +172,7 @@ export default function ActivityView(props: ActivityViewProps) {
       .filter((result) => result.source === source())
       .map((result) => result.page),
   );
+  trackNavigation(() => visiblePages().length === 0 && (pages.loading() || pages.refreshing()));
   const entries = createMemo(() => visiblePages().flatMap((page) => page.items));
   const rows = createMemo(() => historyRows(entries(), { batches: true, merge: true }));
   const [openRuns, setOpenRuns] = createSignal<ReadonlySet<string>>(new Set(openedRuns));
@@ -180,6 +197,27 @@ export default function ActivityView(props: ActivityViewProps) {
   const groups = createMemo(() =>
     activityDays(rows(), narrowed() ? [] : opened(), { complete: !pages.hasMore(), locale: locale(), t: h(), env: props.env }),
   );
+  // An older page can extend an existing day or run. Keep the mounted disclosure and its focus by key.
+  const lines = createMemo(() => {
+    const byKey = new Map<string, { day: ActivityDay; line: ActivityLine; connected: boolean }>();
+    for (const day of groups()) {
+      for (const line of day.items) {
+        const { item } = line;
+        byKey.set(item.kind === "row" ? item.row.key : item.key, { day, line, connected: line !== day.items.at(-1) });
+      }
+    }
+    return byKey;
+  });
+  const [refreshError, setRefreshError] = createSignal<Error | null>(null);
+  const refresh = async () => {
+    await pages.refresh();
+    setRefreshError(pages.error());
+  };
+  const loadMore = async () => {
+    await pages.loadMore();
+    if (pages.error()) throw new Error(h().olderFailed);
+  };
+
   const limited = () => visiblePages().some((page) => page.searchLimitReached);
   const [text, setText] = createSignal(props.filters.q ?? "");
   // Back and forward change the URL; the field follows it.
@@ -341,7 +379,7 @@ export default function ActivityView(props: ActivityViewProps) {
             fallback={
               <Dropdown.Root
                 items={[
-                  { label: h().refreshActivity, icon: "ti ti-refresh", disabled: pages.loading(), action: () => void pages.refresh() },
+                  { label: h().refreshActivity, icon: "ti ti-refresh", disabled: pages.loading(), action: () => void refresh() },
                   { label: h().resetFilters, icon: "ti ti-filter-off", disabled: !filtered(), action: resetFilters },
                 ]}
                 align="end"
@@ -395,24 +433,18 @@ export default function ActivityView(props: ActivityViewProps) {
             />
           }
         >
-          <div class="filesv2-history-list filesv2-history-list--compact">
+          <div class="filesv2-history-list" classList={{ "filesv2-history-list--feed": groups().length > 0 }}>
             <Switch>
               <Match when={props.filters.baseId?.startsWith("freeipa:") || isHistoryUnavailable(pages.error())}>
                 <HistoryUnavailable />
               </Match>
               <Match when={!loadedOnce() && pages.error()}>
                 <Placeholder
-                  class="filesv2-history-placeholder"
                   state="error"
-                  icon="ti ti-alert-triangle"
                   title={h().errorTitle}
                   description={h().errorText}
-                  action={
-                    <Button variant="secondary" onClick={() => void pages.refresh()}>
-                      <i class="ti ti-refresh" aria-hidden="true" />
-                      {h().retry}
-                    </Button>
-                  }
+                  illustration={<Illustration name="error" />}
+                  inlineAction={{ label: h().retry, onClick: () => void pages.refresh() }}
                 />
               </Match>
               <Match when={!loadedOnce()}>
@@ -420,9 +452,13 @@ export default function ActivityView(props: ActivityViewProps) {
                   {h().loading}
                 </p>
                 <Skeleton class="filesv2-history-skeleton__day" />
-                <SkeletonRows count={4} variant="compact" />
+                <div class="k2-ui" aria-hidden="true">
+                  <SkeletonRows count={4} />
+                </div>
                 <Skeleton class="filesv2-history-skeleton__day" />
-                <SkeletonRows count={3} variant="compact" />
+                <div class="k2-ui" aria-hidden="true">
+                  <SkeletonRows count={3} />
+                </div>
               </Match>
               <Match when={groups().length === 0 && (pages.hasMore() || pages.error())}>
                 <p class="filesv2-history-scanned">{h().nothingVisibleYet}</p>
@@ -437,100 +473,106 @@ export default function ActivityView(props: ActivityViewProps) {
               <Match when={groups().length === 0 && mine() && !narrowed()}>
                 {/* Nothing of their own yet: the way to everyone else's changes is one click. */}
                 <Placeholder
-                  class="filesv2-history-placeholder"
                   state="empty"
-                  icon="ti ti-history"
                   title={h().noMineTitle}
                   description={h().noMineText}
-                  action={
-                    <Button variant="secondary" onClick={() => change({ actor: undefined })}>
-                      <i class="ti ti-users" aria-hidden="true" />
-                      {h().showAll}
-                    </Button>
-                  }
+                  illustration={<Illustration name="done" />}
+                  inlineAction={{ label: h().showAll, onClick: () => change({ actor: undefined }) }}
                 />
               </Match>
               <Match when={groups().length === 0}>
                 <Placeholder
-                  class="filesv2-history-placeholder"
                   state={filtered() ? "no-results" : "empty"}
-                  icon="ti ti-history"
                   title={filtered() ? h().emptyTitle : h().noActivityTitle}
                   description={filtered() ? emptyText() : h().noActivityText}
-                  action={
-                    filtered() ? (
-                      <Button variant="secondary" onClick={resetFilters}>
-                        <i class="ti ti-filter-off" aria-hidden="true" />
-                        {h().resetFilters}
-                      </Button>
-                    ) : undefined
-                  }
+                  illustration={<Illustration name={filtered() ? "filter" : "welcome"} />}
+                  inlineAction={filtered() ? { label: h().resetFilters, onClick: resetFilters } : undefined}
                 />
               </Match>
               <Match when={groups().length > 0}>
-                <For each={groups()}>
-                  {(group) => (
-                    <section class="filesv2-history-day" aria-label={group.detail ? `${group.label}, ${group.detail}` : group.label}>
-                      <h2 class="filesv2-history-day__title">
-                        {group.label}
-                        <Show when={group.detail}>
-                          <small>{group.detail}</small>
-                        </Show>
-                      </h2>
-                      <ul class="filesv2-history-rows">
-                        <For each={group.items}>
-                          {(line) => (
-                            <li>
-                              <Switch>
-                                <Match when={line.item.kind === "row" && line.item}>
-                                  {(single) => (
-                                    <HistoryRow
-                                      row={single().row}
-                                      env={props.env}
-                                      actions={props.actions}
-                                      context="activity"
-                                      dated
-                                      variant="compact"
-                                      mode={mode()}
-                                      links
-                                      repeat={line.repeat}
-                                      onChanged={() => void pages.refresh()}
-                                    />
-                                  )}
-                                </Match>
-                                <Match when={line.item.kind === "run" && line.item}>
-                                  {(run) => (
-                                    <HistoryRunRow
-                                      rows={run().rows}
-                                      env={props.env}
-                                      actions={props.actions}
-                                      mode={mode()}
-                                      links
-                                      repeat={line.repeat}
-                                      expanded={openRuns().has(run().key)}
-                                      onToggle={(open) => toggleRun(run().key, open)}
-                                      onChanged={() => void pages.refresh()}
-                                    />
-                                  )}
-                                </Match>
-                                <Match when={line.item.kind === "opened" && line.item}>
-                                  {(file) => <OpenedRow item={file().item} env={props.env} bases={props.bases} />}
-                                </Match>
-                              </Switch>
-                            </li>
-                          )}
-                        </For>
-                      </ul>
-                    </section>
-                  )}
-                </For>
-                <MoreFooter
+                <Show when={pages.error() && pages.error() === refreshError()}>
+                  <InlineGuidance role="alert" tone="danger">
+                    {h().historyFailed}{" "}
+                    <Button size="sm" variant="text" loading={pages.refreshing()} onClick={() => void refresh()}>
+                      {h().retry}
+                    </Button>
+                  </InlineGuidance>
+                </Show>
+                <VirtualFeed
+                  anchor="start"
+                  label={h().activity}
+                  items={[...lines().keys()]}
+                  getKey={(id) => id}
+                  estimateSize={() => 48}
                   hasMore={pages.hasMore()}
-                  loadingMore={pages.loadingMore()}
-                  failed={!!pages.error()}
-                  limitReached={limited()}
-                  onMore={() => void (pages.hasMore() ? pages.loadMore() : pages.refresh())}
-                />
+                  onLoadMore={loadMore}
+                  stickySeparators
+                  separator={(id, previous) => {
+                    const day = lines().get(id)?.day;
+                    if (!day || (previous && lines().get(previous)?.day === day)) return;
+                    return (
+                      <span role="heading" aria-level="2" class="filesv2-history-day__title">
+                        {day.label}
+                        <Show when={day.detail}>
+                          <small>{day.detail}</small>
+                        </Show>
+                      </span>
+                    );
+                  }}
+                >
+                  {(id) => (
+                    <div class="filesv2-history-rows k2-ui" role="list">
+                      <Show when={lines().get(id)?.line}>
+                        {(line) => {
+                          const item = () => line().item;
+                          const connected = () => lines().get(id)?.connected;
+                          return (
+                            <Switch>
+                              <Match when={singleRow(item())}>
+                                {(single) => (
+                                  <HistoryRow
+                                    connected={connected()}
+                                    row={single()}
+                                    env={props.env}
+                                    actions={props.actions}
+                                    context="activity"
+                                    dated
+                                    variant="compact"
+                                    mode={mode()}
+                                    links
+                                    repeat={line().repeat}
+                                    expanded={openRuns().has(id)}
+                                    onToggle={(open) => toggleRun(id, open)}
+                                    onChanged={() => void refresh()}
+                                  />
+                                )}
+                              </Match>
+                              <Match when={runRows(item())}>
+                                {(run) => (
+                                  <HistoryRunRow
+                                    connected={connected()}
+                                    rows={run()}
+                                    env={props.env}
+                                    actions={props.actions}
+                                    mode={mode()}
+                                    links
+                                    repeat={line().repeat}
+                                    expanded={openRuns().has(id)}
+                                    onToggle={(open) => toggleRun(id, open)}
+                                    onChanged={() => void refresh()}
+                                  />
+                                )}
+                              </Match>
+                              <Match when={openedItem(item())}>
+                                {(file) => <OpenedRow connected={connected()} item={file()} env={props.env} bases={props.bases} />}
+                              </Match>
+                            </Switch>
+                          );
+                        }}
+                      </Show>
+                    </div>
+                  )}
+                </VirtualFeed>
               </Match>
             </Switch>
           </div>

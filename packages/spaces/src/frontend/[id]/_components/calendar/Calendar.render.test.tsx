@@ -82,7 +82,7 @@ describe("Spaces calendar toolbar", () => {
     // A day is selected, not opened, by a click: it links nowhere, and its week number opens the week.
     expect(html).toContain('role="gridcell"');
     expect(html).not.toMatch(/<a[^>]*class="k2b-calendar-month__day-number/);
-    expect(html).toMatch(/<a class="k2b-calendar-month__week-link[^"]*"[^>]*href="[^"]*view=calendar&amp;cv=week/);
+    expect(html).toMatch(/<a [^>]*class="k2b-calendar-month__week-link[^"]*"[^>]*href="[^"]*view=calendar&amp;cv=week/);
     expect(html).not.toContain("Create event on");
   });
 

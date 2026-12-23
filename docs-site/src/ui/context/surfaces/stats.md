@@ -71,7 +71,7 @@ or less (one at 280 px or less). Tiles in a row share one height. Tiles keep
 | `label` | `string` | Names the measurement. |
 | `value` | `string \| number \| JSX.Element \| null` | Displays the figure. `null` shows the empty dash (—), which screen readers announce as "No value"; say why in `sub`. |
 | `icon` | `string` | Shows a Tabler icon in a chip before the label. |
-| `tone` | `"zinc" \| "blue" \| "emerald" \| "amber" \| "red" \| "in" \| "out"` | Colors the icon chip. Defaults to zinc. `in` and `out` are the money colors of `FlowAmount` for tiles such as "In in October"; pass a `FlowAmount` as `value` there. In a `plain` grid, `amber` and `red` also color the figure and its third line. |
+| `tone` | `"zinc" \| "blue" \| "emerald" \| "amber" \| "red" \| "in" \| "out"` | Colors the icon chip. Defaults to zinc. `in` and `out` are the money colors of `FlowAmount` for tiles such as "Income in October"; pass a `FlowAmount` as `value` there. In a `plain` grid, `amber` and `red` also color the figure and its third line. |
 | `delta` | `StatCellDelta` | Shows the change as a badge beside the figure; in a `plain` grid always on the third line. |
 | `deltaPlacement` | `"below"` | Reserves a separate row for the change, including while loading. Omit it for the default responsive placement. |
 | `compare` | `StatCellCompare` | Names the comparison value in the support line, such as "Last month 44,560". |

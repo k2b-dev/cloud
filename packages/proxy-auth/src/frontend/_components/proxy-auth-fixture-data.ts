@@ -1,10 +1,11 @@
-import type { ProxyAuthClient } from "@/contracts";
+import { CLIENTS_PER_PAGE, type ProxyAuthClient } from "@/contracts";
+import { matchesClientSearch } from "../../client-search";
 
 // Invented clients for render and browser tests and pictures, as the service returns them: fixed dates, no production
 // data. `normal` is a workshop's set of 15 internal tools, one still without a group; `worst` carries long names and
 // descriptions, nine groups, a client without groups and a whole list.
 
-export type ProxyAuthFixtureData = "normal" | "worst" | "empty";
+export type ProxyAuthFixtureData = "normal" | "worst" | "empty" | "large";
 
 const group = (name: string) => ({
   id: `00000000-0000-4000-8000-${[...name]
@@ -67,4 +68,38 @@ const WORST: ProxyAuthClient[] = [
 ];
 
 export const fixtureClients = (data: ProxyAuthFixtureData): ProxyAuthClient[] =>
-  data === "worst" ? WORST : data === "empty" ? [] : NORMAL;
+  data === "large"
+    ? [
+        ...NORMAL,
+        ...Array.from({ length: 103 }, (_, index) =>
+          client(200 + index, `Depot ${String(index + 1).padStart(3, "0")}`, "Ausgabe", [index < 100 ? "betrieb" : "leitung"]),
+        ),
+      ]
+    : data === "worst"
+      ? WORST
+      : data === "empty"
+        ? []
+        : NORMAL;
+
+export const fixtureList = (all: ProxyAuthClient[], search = "", page = 1) => {
+  const matches = all
+    .filter((c) => matchesClientSearch(c, search))
+    .sort((a, b) => Number(a.allowedGroups.length > 0) - Number(b.allowedGroups.length > 0) || a.name.localeCompare(b.name, "de"));
+  const offset = (page - 1) * CLIENTS_PER_PAGE;
+  return {
+    page,
+    perPage: CLIENTS_PER_PAGE,
+    hasNext: matches.length > offset + CLIENTS_PER_PAGE,
+    total: matches.length,
+    items: matches.slice(offset, offset + CLIENTS_PER_PAGE),
+  };
+};
+export const fixtureFigures = (clients: ProxyAuthClient[]) => {
+  const blocked = clients.filter((c) => !c.allowedGroups.length);
+  return {
+    total: clients.length,
+    withoutGroups: blocked.length,
+    firstBlocked: blocked[0]?.name ?? null,
+    groupsInUse: new Set(clients.flatMap((client) => client.allowedGroups.map((group) => group.id))).size,
+  };
+};

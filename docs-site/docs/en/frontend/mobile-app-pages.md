@@ -92,7 +92,7 @@ Do not list `/pwa` paths in `routes`; `defineApp()` throws for them. See
 [Define an application](/en/docs/build/define-app#add-pages-to-the-cloud-app).
 
 Spaces adds its "My tasks" page this way, as an example of a list with a quick
-action; see [Spaces](/en/apps/spaces#check-off-tasks-in-the-cloud-app). Chat
+action; see [Spaces](/en/apps/spaces/guide#check-off-tasks-in-the-cloud-app). Chat
 adds `/pwa/chat` with its chats and one conversation, as an example of a list
 beside its detail with a composer at the bottom edge. Its archive and channel
 search also stay below `/pwa/chat`; reloading preserves the selected list,

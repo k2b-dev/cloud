@@ -126,7 +126,7 @@ export const maintenanceBypassLines = (link: MaintenanceBypassLink, { locale, no
   const expires = formatMaintenanceTime(link.expiresAt, locale, now);
   return [
     de(locale)
-      ? `Link für dich, gilt bis zum Ende dieser Wartung, längstens bis ${expires} Uhr:`
+      ? `Persönlicher Link, gültig bis zum Ende dieser Wartung, längstens bis ${expires} Uhr:`
       : `Your link, valid until this maintenance ends, at the latest until ${expires}:`,
     link.url,
   ];

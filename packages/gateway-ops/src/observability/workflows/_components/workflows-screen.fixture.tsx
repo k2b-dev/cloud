@@ -59,7 +59,62 @@ export const WorkflowsScreenFixture = (props: { search?: string; worst?: boolean
   const screen: WorkflowsScreenProps = {
     nav: fixtureNav,
     apps,
-    view,
+    initial:
+      view === "events"
+        ? { view, page: 1, hasMore: false, items: [] }
+        : view === "effects"
+          ? {
+              view,
+              page: Number(params.get("page") ?? 1),
+              hasMore: params.has("many"),
+              items: [
+                {
+                  key: "e",
+                  workflow: "Rechnung versenden",
+                  app: "mail",
+                  step: "send",
+                  action: "send_invoice",
+                  state: { label: "Unklar", status: "warn" },
+                  age: "12 min",
+                  href: `${base}?run=1`,
+                },
+              ],
+            }
+          : {
+              view,
+              page: 1,
+              hasMore: false,
+              items: [
+                {
+                  key: "f1",
+                  name: "Rechnung versenden",
+                  meta: "mail · mail.invoice.created · r4",
+                  latest: { label: "Braucht Aufmerksamkeit", status: "warn" },
+                  runs: "214",
+                  failed: "2 · 0,9 %",
+                  failedBad: true,
+                  runtime: "1,4 s / 31 s",
+                  backlog: "1 / 8 min",
+                  backlogWarn: true,
+                  activity: "vor 12 Minuten",
+                  href: `${base}?workflow=1`,
+                },
+                {
+                  key: "f2",
+                  name: props.worst ? LONG : "Bereich aufräumen",
+                  meta: "spaces · Direkter Aufruf · r1",
+                  latest: { label: "Erfolgreich", status: "ok" },
+                  runs: "12",
+                  failed: "0 · 0 %",
+                  failedBad: false,
+                  runtime: "84 ms / 120 ms",
+                  backlog: "0 / —",
+                  backlogWarn: false,
+                  activity: "vor 2 Stunden",
+                  href: `${base}?workflow=2`,
+                },
+              ],
+            },
     runsState: runsQuery(locale, apps).parse(params).state,
     findingsState: findingsQuery(locale, apps).parse(params).state,
     search: params.size ? `?${params}` : "",
@@ -106,71 +161,17 @@ export const WorkflowsScreenFixture = (props: { search?: string; worst?: boolean
             ],
           }
         : null,
-    list:
-      view === "effects"
-        ? {
-            title: "Effekte mit Nachweisbedarf",
-            count: "1",
-            summary: "1 offener Effekt",
-            actions: [],
-            empty: "Kein Effekt wartet auf eine Entscheidung.",
-            filtered: false,
-            effects: [
-              {
-                key: "e",
-                workflow: "Rechnung versenden",
-                app: "mail",
-                step: "send",
-                action: "send_invoice",
-                state: { label: "Unklar", status: "warn" },
-                age: "12 min",
-                href: `${base}?run=1`,
-              },
-            ],
-          }
-        : {
-            title: "Workflows",
-            count: "2",
-            summary: "2 Definitionen in den letzten 24h",
-            actions: [],
-            empty: "Kein Workflow lief in diesem Zeitraum.",
-            filtered: false,
-            families: [
-              {
-                key: "f1",
-                name: "Rechnung versenden",
-                meta: "mail · mail.invoice.created · r4",
-                latest: { label: "Braucht Aufmerksamkeit", status: "warn" },
-                runs: "214",
-                failed: "2 · 0,9 %",
-                failedBad: true,
-                runtime: "1,4 s / 31 s",
-                backlog: "1 / 8 min",
-                backlogWarn: true,
-                activity: "vor 12 Minuten",
-                href: `${base}?workflow=1`,
-              },
-              {
-                key: "f2",
-                name: props.worst ? LONG : "Bereich aufräumen",
-                meta: "spaces · Direkter Aufruf · r1",
-                latest: { label: "Erfolgreich", status: "ok" },
-                runs: "12",
-                failed: "0 · 0 %",
-                failedBad: false,
-                runtime: "84 ms / 120 ms",
-                backlog: "0 / —",
-                backlogWarn: false,
-                activity: "vor 2 Stunden",
-                href: `${base}?workflow=2`,
-              },
-            ],
-          },
     missing: null,
-    previousHref: null,
-    nextHref: null,
     detail: props.run ? { ...detail, actions: { ...detail.actions, cancelable: params.has("cancelable") } } : null,
   };
+  if (params.has("many") && screen.initial.view === "effects") {
+    const first = screen.initial.items[0]!;
+    screen.initial.items = Array.from({ length: 50 }, (_, index) => ({
+      ...first,
+      key: String(index),
+      workflow: `Rechnung ${index}`,
+    }));
+  }
   return (
     <LocaleProvider locale={locale}>
       <WorkflowsScreen {...screen} />

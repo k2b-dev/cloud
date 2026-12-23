@@ -1,18 +1,31 @@
 import { For, Show } from "solid-js";
+import { Dynamic } from "solid-js/web";
 import { useSegmented } from "./behavior/segmented";
 import { useField } from "./controls";
+import { linkOr } from "./link";
 import { Icon } from "./marks";
 import { safeProps } from "./safe-props";
+import type { OnNavigate } from "./types";
 
 /**
  * A value of a `SegmentedControl`: its words, and a symbol before them where it helps. With `href` the value is an
  * address of its own (such as `?method=freeipa`): choosing it opens that address.
  */
-export type SegmentOption = { value: string; label: string; icon?: string; href?: string };
+export type SegmentOption = {
+  value: string;
+  label: string;
+  icon?: string;
+  href?: string;
+  onNavigate?: OnNavigate;
+  /** Keep the label as the accessible name and hint when space only allows the icon. */
+  iconOnly?: boolean;
+};
 
 export type SegmentedControlProps = {
   /** The two to five values, all visible, such as the formats of an image ("JPEG", "PNG", "WebP"). */
   options: readonly SegmentOption[];
+  /** A 32 px track for dense toolbars. Touch targets stay 44 px tall. */
+  compact?: boolean;
   /** The chosen value. With `onChange` the caller holds it; without, the control keeps it. */
   value?: string;
   /** Called with the value a person chose. */
@@ -49,22 +62,27 @@ export const SegmentedControl = (incoming: SegmentedControlProps) => {
       <nav
         class="k2-seg"
         data-k2-part="SegmentedControl"
+        data-compact={props.compact ? "" : undefined}
         data-wide={props.wide ? "" : undefined}
         aria-label={field?.label ? undefined : props.label}
         aria-labelledby={field?.label}
       >
         <For each={props.options}>
           {(option) => (
-            <a
+            <Dynamic
+              component={linkOr(props.disabled ? undefined : option.href, "a")}
               class="k2-seg-item"
+              onNavigate={props.disabled ? undefined : option.onNavigate}
+              aria-label={option.iconOnly && option.icon ? option.label : undefined}
+              title={option.iconOnly && option.icon ? option.label : undefined}
               href={props.disabled ? undefined : option.href}
               role={props.disabled ? "link" : undefined}
               aria-current={option.value === props.value ? "true" : undefined}
               aria-disabled={props.disabled ? "true" : undefined}
             >
               <Show when={option.icon}>{(icon) => <Icon name={icon()} />}</Show>
-              {option.label}
-            </a>
+              {option.iconOnly && option.icon ? undefined : option.label}
+            </Dynamic>
           )}
         </For>
       </nav>
@@ -82,6 +100,7 @@ export const SegmentedControl = (incoming: SegmentedControlProps) => {
     <segmented.Root
       class="k2-seg"
       data-k2-part="SegmentedControl"
+      data-compact={props.compact ? "" : undefined}
       data-wide={props.wide ? "" : undefined}
       aria-label={field?.label ? undefined : props.label}
       aria-labelledby={field?.label}
@@ -90,9 +109,14 @@ export const SegmentedControl = (incoming: SegmentedControlProps) => {
       <For each={props.options}>
         {(option) => (
           <>
-            <segmented.Item class="k2-seg-item" value={option.value}>
+            <segmented.Item
+              class="k2-seg-item"
+              value={option.value}
+              aria-label={option.iconOnly && option.icon ? option.label : undefined}
+              title={option.iconOnly && option.icon ? option.label : undefined}
+            >
               <Show when={option.icon}>{(icon) => <Icon name={icon()} />}</Show>
-              {option.label}
+              {option.iconOnly && option.icon ? undefined : option.label}
             </segmented.Item>
             <segmented.Input value={option.value} />
           </>

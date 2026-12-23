@@ -124,6 +124,63 @@ describe("the trash and the shares on v2", () => {
     expect(failed?.open).toBeNull();
   });
 
+  for (const storage of ["none", "other", "retired", "unavailable"] as const) {
+    test(`an owner can manage a link without reading its file when storage is ${storage}`, async () => {
+      const link = pages.shareItems[1]!;
+      const path = link.items[0]!;
+      let reads = 0;
+      const props = await loadShares(
+        call,
+        { ...pages.sharesStates.freigaben!(), open: link.id },
+        {
+          bases: async () => {
+            if (storage === "unavailable") throw new Error("offline");
+            const items: BaseSummary[] =
+              storage === "none" ? [] : storage === "other" ? [bases[0]!] : [{ ...bases[1]!, status: "retired" }];
+            return { items, issues: [], editor: null };
+          },
+          listShares: async () => ({ items: [{ ...link, targets: [{ path, directory: false }] }], next: null }),
+          activeShareCount: async () => 1,
+          shareAccess: async () => pages.frontAccess,
+          entry: async () => {
+            reads++;
+            throw new Error("unexpected file read");
+          },
+        },
+      );
+      expect(reads).toBe(0);
+      expect(props.open?.id).toBe(link.id);
+      expect(props.access).toEqual(pages.frontAccess);
+      expect(props.shareCount).toBe(1);
+      const html = de(FilesShares, props);
+      expect(html).toContain("Widerrufen");
+      expect(html).toContain("Ansicht Front Eiche.jpg");
+      expect(html).not.toContain("file=Projekte");
+      expect(html.includes("Erneut versuchen")).toBe(storage === "unavailable");
+    });
+  }
+
+  for (const [createdByKind, author] of [
+    ["agent", "vom Agenten Versand"],
+    ["standalone", "vom Dienstkonto Versand"],
+  ] as const) {
+    test(`the link and its details identify the ${createdByKind} that shared it`, () => {
+      const link = { ...pages.shareItems[1]!, createdBy: "Versand", createdByKind };
+      const html = de(FilesShares, { ...pages.sharesStates["freigabe-offen"]!(), page: { items: [link], next: null }, open: link });
+      expect(html).toContain(`Download-Link · ${author} am 01.12.2026`);
+      expect(html.split(author).length).toBeGreaterThan(2);
+      expect(html).not.toContain("von dir");
+    });
+  }
+
+  test("an access count failure keeps the open link and offers a retry", () => {
+    const html = de(FilesShares, { ...pages.sharesStates["freigabe-offen"]!(), access: null });
+    expect(html).toContain("Die Aufrufe ließen sich nicht laden.");
+    expect(html).toContain("Erneut versuchen");
+    expect(html).toContain("Widerrufen");
+    expect(html).toContain("Ansicht Front Eiche.jpg");
+  });
+
   test("the shares stand under Aktiv and Beendet, those that end soon above them, one open with its facts", () => {
     const html = de(FilesShares, pages.sharesStates.freigaben!());
     expect(html).toMatch(/Aktiv[\s\S]{0,120}7/);

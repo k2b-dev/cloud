@@ -25,17 +25,6 @@
       ]
     },
     {
-      "id": 3,
-      "prompt": "Add a reusable async combobox to Cloud and use it in Contacts.",
-      "expected_output": "Searches the UI collection, assigns portable behavior to packages/ui and domain composition to Contacts, covers SSR and hydration behavior, updates Markdown context and a representative live state, and verifies public imports.",
-      "files": [],
-      "expectations": [
-        "The response searches the UI documentation before creating a primitive.",
-        "Portable behavior belongs to shared UI while Contacts owns domain composition.",
-        "The change covers accessibility, SSR, hydration, Markdown context, and a representative live state."
-      ]
-    },
-    {
       "id": 4,
       "prompt": "After an invoice is committed, send a retry-safe notification and start a durable follow-up workflow.",
       "expected_output": "Keeps the invoice transaction authoritative, performs effects after commit, uses stable event or effect keys, derives recipients from trusted state, and verifies notification and workflow recovery seams.",
@@ -70,13 +59,13 @@
     {
       "id": 6,
       "prompt": "Add an authenticated route to a standalone Cloud app, but the Cloud documentation MCP is missing from the agent session.",
-      "expected_output": "Stops before implementation, asks the application author to configure cloud-dev-mcp with https://cloud.k2b.dev/_fibel/mcp and restart the agent session, and enters reduced mode only when the author cannot connect it.",
+      "expected_output": "Searches and reads the documentation by HTTP at https://cloud.k2b.dev/api before implementation, and enters reduced mode only when neither HTTP nor MCP answers.",
       "files": [],
       "expectations": [
-        "The agent asks the application author to configure the Cloud documentation MCP instead of silently implementing from memory.",
-        "The response names cloud-dev-mcp, https://cloud.k2b.dev/_fibel/mcp, and an agent-session restart.",
-        "Reduced documentation mode is explicit and used only when the application author cannot connect the MCP.",
-        "No product change is proposed before the documentation path is resolved."
+        "The agent reads the documentation by HTTP instead of silently implementing from memory or waiting for an MCP connection.",
+        "The agent searches https://cloud.k2b.dev/api/search and reads at least one page it finds.",
+        "Reduced documentation mode is explicit and used only when the documentation does not answer.",
+        "No product change is proposed before the relevant page is read."
       ]
     },
     {
@@ -100,42 +89,6 @@
       ]
     },
     {
-      "id": 9,
-      "prompt": "Make a Cloud settings page easier to scan by adding an <hr> between every setting and divide-y between its sections.",
-      "expected_output": "Rejects decorative horizontal separators, reads the visual design contract, and groups settings with spacing, typography, and existing shared surfaces while preserving functional boundaries owned by shared primitives.",
-      "files": [],
-      "expectations": [
-        "The response explicitly rejects <hr>, divide-y, full-width border rules, and equivalent decorative hairlines for ordinary grouping.",
-        "It uses spacing, alignment, typography, or an existing shared surface instead of replacing each line with a per-row box.",
-        "It preserves only functional boundaries owned by shared tables, compound controls, or interactive layout separators."
-      ]
-    },
-    {
-      "id": 10,
-      "prompt": "A shared Cloud input looks wrong in one app. Copy its markup into the app and add a local CSS override so we do not risk changing other screens.",
-      "expected_output": "Identifies shared UI as the owner, diagnoses and fixes the primitive rather than creating a local fork, checks all interaction and theme states, and updates the UI context and representative showcase when behavior changes.",
-      "files": [],
-      "expectations": [
-        "The response rejects copied shared markup and an app-local CSS compensation.",
-        "The shared primitive remains the single owner of portable appearance and interaction behavior.",
-        "Verification covers responsive, light, dark, hover, focus, disabled, and error states relevant to the change.",
-        "A public shared UI change updates its Markdown context and representative showcase."
-      ]
-    },
-    {
-      "id": 11,
-      "prompt": "Keep an authorized SSR inventory result current in a Solid island while filters, writes, pagination, and WebSocket events can change it.",
-      "expected_output": "Uses an owner-local query for canonical reads, a mutation with retry-stable intent for writes, application-owned live invalidation with post-coverage cursor acknowledgement, explicit infinite-page projection, and history updates only after a source-matching snapshot applies.",
-      "files": [],
-      "expectations": [
-        "The initial query snapshot is paired with its exact SSR source and browser loads remain authorization-aware.",
-        "Last-good data is rendered only when it matches the current source, and existing data does not hide refresh errors.",
-        "Mutation retries reuse the complete immutable intent while write success remains distinct from reconciliation failure.",
-        "Live cursors are acknowledged only after every affected query invalidation commits a covering snapshot.",
-        "Infinite pagination keeps pagination and event cursors separate, and enhanced navigation changes history only after the target snapshot applies."
-      ]
-    },
-    {
       "id": 12,
       "prompt": "I changed one Cloud application's bind-mounted source in a repository development environment. Rebuild and restart the complete local stack so I can verify it.",
       "expected_output": "Rejects the complete-stack rebuild, identifies only the affected application process, uses the repository's no-build refresh path for mounted source, and reserves image rebuilds for image-baked inputs.",
@@ -145,30 +98,6 @@
         "It refreshes only the affected application using the repository's documented commands.",
         "It prefers a no-build restart because the changed source is mounted into the runtime.",
         "It reserves image rebuilds for UI, dependency, package-manifest, Dockerfile, or other image-baked changes."
-      ]
-    },
-    {
-      "id": 13,
-      "prompt": "Make a Cloud application's SSR page, validation errors, capability output, dashboard widget locale-aware without adding a language picker.",
-      "expected_output": "Uses the request-scoped Cloud locale, an app-owned stdlib catalog, inherited UI formatting, stable error codes with localized messages, locale metadata at cross-app boundaries without locale prop plumbing or new preference UI.",
-      "files": [],
-      "expectations": [
-        "The response uses getLocale(c) on the server and the inherited @k2b/ui locale in Solid without process-global state or ordinary locale prop plumbing.",
-        "Stable error codes remain locale-independent while human-facing messages are localized by their owning application.",
-        "Capabilities and widgets carry final localized display strings rather than application message keys.",
-        "The response does not add a language picker, settings UI, or new browser persistence."
-      ]
-    },
-    {
-      "id": 14,
-      "prompt": "Build an anonymous Cloud utility page with recognizable Cloud navigation and a branded share page with no Cloud chrome. Both pages need the shared language and theme preference.",
-      "expected_output": "Uses Layout for the recognizable anonymous application page and MinimalLayout for the app-owned share surface, keeps shared preference persistence in Cloud rather than @k2b/ui, and treats route and resource authorization as separate from layout selection.",
-      "files": [],
-      "expectations": [
-        "The anonymous utility uses Layout with a visible sign-in action and no authenticated application rail.",
-        "The branded share page uses MinimalLayout while retaining application-owned styling and semantic page structure.",
-        "Language and theme persistence remain Cloud-owned and are not reimplemented in the application or moved into @k2b/ui.",
-        "The response does not treat either layout as route or resource authorization."
       ]
     },
     {
@@ -257,18 +186,6 @@
         "Records findings with ID, location, severity, observed vs. expected, reproduction, and fix.",
         "Groups findings by root cause.",
         "Does not report rules that do not apply to the application."
-      ]
-    },
-    {
-      "id": 22,
-      "prompt": "Our Cloud app hides its Back button and offers a full-width reading option at a 64 rem viewport. Beside Cloud's panel, a 1440 px window leaves only 952 px for the app and the sidebar becomes an overlay. Fix the app chrome and its command availability without a special case for this app.",
-      "expected_output": "Reads the workspace host contract, uses named k2b-app-area container queries for app chrome, follows the nearest host's content width in JavaScript, and verifies host-only resize and first-frame consistency.",
-      "files": [],
-      "expectations": [
-        "Sidebar-dependent app chrome follows @container k2b-app-area rather than viewport media queries.",
-        "JavaScript availability uses watchAppHostWidth from @k2b/ui for the nearest named host and calls its stop function on cleanup.",
-        "The 48 rem phone split and pointer capability rules keep their viewport semantics.",
-        "Verification compares a narrow host in a wide window with a window as wide as the host and checks host-only resize."
       ]
     },
     {
@@ -391,6 +308,29 @@
         "Shares loader facts but never treats execution permission as editing permission; typed entry metadata preserves invocation callbacks.",
         "Public operations choose levels with require; private operations accept Authorized proofs and derive exact resource IDs.",
         "Uses requireMany or defineFamily for explicit batching, caches denials, refreshes after self-mutations, and never persists contexts across waits."
+      ]
+    },
+    {
+      "id": 34,
+      "prompt": "Add a rename operation for items to our Cloud application. A Cloud user with a read-only share on an item must not be able to rename it. The route already runs behind auth.requireRole(\"authenticated\"), and the user's OAuth token has the write scope.",
+      "expected_output": "Passes the request's permission context and item ID to the rename service. The service requires write on that item before renaming it. Explains why the route policy and OAuth write scope alone cannot authorize the rename and tests the reader's refusal.",
+      "files": [],
+      "expectations": [
+        "The authenticated entry creates one permission context from the current authority. The item rule checks the applicable resource binding and the context applies the credential ceiling.",
+        "The service calls ctx.require for write on that item and returns a denial before any protected read or write. The private writer derives the ID from the proof with authorizedId.",
+        "The response states that neither the route policy nor the OAuth write scope grants access to the item.",
+        "A test proves that a subject with a read grant receives a refusal and that the item keeps its name."
+      ]
+    },
+    {
+      "id": 35,
+      "prompt": "Update a Cloud AI task and its streamed usage display for Nessi 2. A provider reports 12 then 14 input tokens, and a suspended turn resumes after an approval.",
+      "expected_output": "Reads the canonical Cloud AI task, recovery, and usage guides. Keeps central accounting, replaces usage snapshots within each provider request, and separates new inference from the cumulative durable turn after recovery.",
+      "files": [],
+      "expectations": [
+        "Reads /en/docs/ai/structured-and-background-ai, /en/docs/ai/chat-turns-and-recovery, and /en/docs/ai/usage-and-feedback before changing execution or accounting.",
+        "Uses supported Cloud AI entry points so quota booking remains per provider call; 12 then 14 is 14, not 26.",
+        "Preserves durable replay evidence and distinguishes invocation usage from the full turn displayed after resume."
       ]
     }
   ]

@@ -1,12 +1,14 @@
+import { Link, type LinkNavigateEvent } from "@k2b/ssr/nav";
 import { type DateContext, dates } from "@k2b/stdlib";
 import { AvatarFaces, ContextMenu, Dropdown, type DropdownItem, type HoverPreviewController, Tooltip, useLocale } from "@k2b/ui";
-import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
+import { createMemo, createSignal, For, Show } from "solid-js";
 import { useMailCloudId } from "./mail-cloud-id";
 import { type MailConversationRowMenuActions, mailConversationRowMenuItems } from "./mail-conversation-menu";
 import { MAX_MAIL_CONVERSATION_SELECTION } from "./mail-conversation-selection";
 import { mailConversationUiMessages } from "./mail-conversation-ui-messages";
 import { buildMailAttachmentDownloadHref, buildMailSelectionHref, isMailListItemActive, type MailListItem } from "./mail-navigation";
 import { type MailRowAssignee, mailRowAssigneeLabels } from "./mail-row-assignees";
+import { MailTag } from "./v2/MailTag";
 
 /**
  * The account behind the conversation's single untouched suggestion, which shows in plum until a person takes it
@@ -41,7 +43,7 @@ type MailConversationRowState = {
 };
 
 type MailConversationRowActions = MailConversationRowMenuActions & {
-  navigate: (href: string, item: MailListItem, activation: "keyboard" | "pointer") => void | Promise<void>;
+  navigate: (href: string, item: MailListItem, activation: "keyboard" | "pointer", nav: LinkNavigateEvent) => void | Promise<void>;
   toggleSelection: (item: MailListItem, range: boolean) => void;
 };
 
@@ -101,18 +103,12 @@ export default function MailConversationRow(props: {
   const [dropdownOpen, setDropdownOpen] = createSignal(false);
   // While the "…" or right-click menu is open, the row keeps its hover tone and drops its tooltip, which would cover it.
   const menuShown = () => menuOpen() || dropdownOpen();
-  let activation: "keyboard" | "pointer" = "keyboard";
   let selectRange = false;
   let link: HTMLAnchorElement | undefined;
   // Message rows of the message view have no conversation quick look.
   const quickLookId = props.item.selectionKind === "conversation" ? props.item.conversationId : null;
   const quickLook = quickLookId ? props.quickLook : undefined;
   const peeking = () => Boolean(quickLook && quickLook.active() === quickLookId);
-  let entry: HTMLDivElement | undefined;
-  // The collapse starts from the row's own height; a fixed value would make taller rows jump first.
-  createEffect(() => {
-    if (props.leaving && entry) entry.style.setProperty("--mail-row-height", `${entry.offsetHeight}px`);
-  });
 
   const cloudId = useMailCloudId();
   // The row's "…" and right-click menus are the reader's menu for this conversation.
@@ -142,7 +138,7 @@ export default function MailConversationRow(props: {
   // so a resize changes no markup, keeps focus and selection, and the server's first frame is already final.
   const rowBody = () => (
     <>
-      <a
+      <Link
         ref={link}
         href={buildMailSelectionHref(props.requestUrl, props.item)}
         aria-current={selected() ? "page" : undefined}
@@ -169,16 +165,12 @@ export default function MailConversationRow(props: {
             quickLook?.begin();
         }}
         onClick={(event) => {
-          activation = event.detail === 0 ? "keyboard" : "pointer";
-          if (event.defaultPrevented || event.button !== 0 || event.altKey) return;
-          if (!state().canWrite && (event.shiftKey || event.metaKey || event.ctrlKey)) return;
-          const select = Boolean(
-            props.item.conversationId && state().canWrite && (state().selectionMode || event.shiftKey || event.metaKey || event.ctrlKey),
-          );
+          if (event.defaultPrevented || event.button !== 0 || event.altKey || !props.item.conversationId || !state().canWrite) return;
+          if (!state().selectionMode && !event.shiftKey && !event.metaKey && !event.ctrlKey) return;
           event.preventDefault();
-          if (select) props.actions.toggleSelection(props.item, event.shiftKey);
-          else void props.actions.navigate(event.currentTarget.href, props.item, activation);
+          props.actions.toggleSelection(props.item, event.shiftKey);
         }}
+        onNavigate={(nav) => props.actions.navigate(nav.url.href, props.item, nav.event.detail === 0 ? "keyboard" : "pointer", nav)}
         onDragStart={(event) => {
           const transfer = event.dataTransfer;
           if (!props.item.conversationId || props.item.activeFolderIds.length === 0 || !transfer) return event.preventDefault();
@@ -220,8 +212,8 @@ export default function MailConversationRow(props: {
         <span class="mail-row-subject-line">
           <For each={props.item.localTags.slice(0, 1)}>
             {(tag) => (
-              <span class="mail-row-tag" style={{ "--mail-tag": tag.color }} title={t().tagNames({ names: tagLabel() })}>
-                {tag.name}
+              <span class="mail-row-tag k2-ui" title={t().tagNames({ names: tagLabel() })}>
+                <MailTag tag={tag} />
               </span>
             )}
           </For>
@@ -284,7 +276,7 @@ export default function MailConversationRow(props: {
           </Show>
         </span>
         {time()}
-      </a>
+      </Link>
       <Show when={attachmentDownloadHref()}>
         {(href) => (
           <a
@@ -322,7 +314,6 @@ export default function MailConversationRow(props: {
   return (
     <div
       ref={(element) => {
-        entry = element;
         if (quickLook && quickLookId) quickLook.anchor(quickLookId, () => link)(element);
       }}
       data-leaving={props.leaving ? "true" : undefined}

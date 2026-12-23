@@ -30,6 +30,7 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
     "Band",
     "Cells",
     "Tiles",
+    "Calendar",
     "Board",
     "Board.Tile",
     "Section",
@@ -134,7 +135,7 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
     const parent = parentOf(element);
     if (!parent) return false;
     // the places of a column; the FilterBar's statements and end are named for tests, inside the bar
-    const place = parent.hasAttribute("data-slot") && !parent.matches(".k2-fbar > [data-slot]");
+    const place = parent.hasAttribute("data-slot") && !parent.matches(":is(.k2-fbar, .k2-fbar-line) > [data-slot]");
     if (parent.classList.contains("k2-scroll") || parent.classList.contains("k2-ws-main") || place) return true;
     // the content of an open folded group, and of an open disclosure, stands in their flow
     if (parent.classList.contains("k2-group-body") || parent.classList.contains("k2-disc-body")) return true;
@@ -414,6 +415,11 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
         const variant = element.getAttribute("data-variant");
         return `Tiles${variant ? ` ${variant}` : ""} ${tiles.length}: ${tiles.join(", ")}${rest().length ? ` ${rest().join(" ")}` : ""}`;
       }
+      case "Calendar": {
+        const grid = element.querySelector(".k2-calendar-grid");
+        const view = grid && hidden(grid) ? "agenda" : "month";
+        return `Calendar ${quote(grid?.getAttribute("aria-label"))} ${view} ${rest().join(" ")}`;
+      }
       case "Board": {
         const tiles = element.querySelectorAll("[data-k2-part='Board.Tile']").length;
         const empty = element.querySelector(".k2-board-empty-title")?.textContent;
@@ -545,8 +551,13 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
       }
       case "Digest.Entry": {
         const text = (selector: string) => clip(element.querySelector(selector)?.textContent ?? "", 50);
-        if (element.hasAttribute("data-activity"))
-          return `Entry @${kid(kid(element, ".k2-row-lead"), ".k2-av")?.getAttribute("aria-label") ?? ""} ${quote(text(".k2-row-l1"))} · ${text(".k2-row-l2")}`;
+        const activity = kid(element, "[data-activity]");
+        if (activity) {
+          const face = kid(kid(activity, ".k2-row-lead"), '.k2-av:not([aria-hidden="true"])');
+          const title = mainText(kid(activity, ".k2-row-l1"), ".k2-event-description");
+          const description = text(".k2-event-description");
+          return `Entry${face ? ` ${word(face)}` : ""} ${quote(title, 50)}${description ? ` — ${quote(description)}` : ""} · ${text(".k2-event-time")}`;
+        }
         return `Entry ${text(".k2-digest-date")} ${quote(text(".k2-row-l1"))} (${text(".k2-digest-state")}): ${quote(text(".k2-digest-text"))}${element.tagName === "A" ? " opens link" : ""}`;
       }
       default:
@@ -752,8 +763,6 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
       if (hidden(control)) continue;
       const box = control.getBoundingClientRect();
       const label = control.querySelector(".k2-btn-label") ?? control;
-      // the way back beside the name of what is open gives it the room and is cut on purpose; its whole name is its hint
-      if (control.parentElement?.querySelector(":scope > .k2-pane-back-name") && control.getAttribute("title")) continue;
       // words kept only as the name of a control that gave way to its symbol are not cut: they are not in sight at all.
       // Only a label hidden that way counts (at most 1 px, taken out of the flow and clipped away, as sr-only text);
       // a label squeezed to 1 px in a broken layout is still cut.
@@ -769,6 +778,19 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
       // button on a touch screen widens it without cutting anything) or where its words run past the control's edge.
       // Words a part inside shortens on purpose (its own clip, such as a name that ends in "…") are that part's.
       const clips = labelStyle.overflowX !== "visible" && label.scrollWidth > label.clientWidth + 1;
+      // Every Pane back link may shorten its list name, including when the page has its own heading.
+      if (
+        clips &&
+        control.matches(".k2-pane-back > .k2-btn") &&
+        control.getAttribute("title") === label.textContent &&
+        labelStyle.textOverflow === "ellipsis" &&
+        labelStyle.whiteSpace.startsWith("nowrap") &&
+        // Only a compact record head deliberately leaves the arrow alone.
+        (shown.width > 1 || labelStyle.getPropertyValue("--k2-back-label-width").trim() === "0px") &&
+        shown.left >= box.left - 0.5 &&
+        shown.right <= box.right + 0.5
+      )
+        continue;
       const clippedInside = (node: Node) => {
         for (let up = node.parentElement; up && up !== label; up = up.parentElement)
           if (getComputedStyle(up).overflowX !== "visible") return true;

@@ -1,14 +1,33 @@
 import { useLocale } from "@k2b/ui";
-import { Avatar, Bar, Button, Canvas, Chip, Failed, FilterBar, HeadSearch, Inline, Notice, Pane, Table, Text, Workspace } from "@k2b/ui/v2";
+import {
+  Avatar,
+  Bar,
+  Button,
+  Chip,
+  Failed,
+  FilterBar,
+  Illustration,
+  Inline,
+  Input,
+  Notice,
+  Pane,
+  StatusRow,
+  Table,
+  Text,
+  Workspace,
+} from "@k2b/ui/v2";
 import { createMemo, createSignal, For, Show } from "solid-js";
+import { apiClient } from "@/api/client";
 import { usePageSwap } from "@/frontend/lib/page-swap";
 import AccountsNav from "../AccountsNav";
 import ActivityTabs from "../activity/ActivityTabs";
 import { kindHref, withKind } from "../activity/kind";
+import { reminderRow } from "../activity/lifecycle-rows";
+import { createActivityList } from "../activity/list";
 import { useListMessages } from "../list-messages";
 import { useAccountsMessages } from "../messages";
 import { useReminderMessages } from "./messages";
-import { REMINDERS_PATH, type RemindersState, remindersHref, remindersQuery } from "./query";
+import { REMINDERS_PAGE_MAX, REMINDERS_PATH, REMINDERS_PER_PAGE, type RemindersState, remindersHref, remindersQuery } from "./query";
 
 export type ReminderRow = {
   id: string;
@@ -16,7 +35,7 @@ export type ReminderRow = {
   name: string | null;
   image?: string;
   status: string;
-  /** The expiry the reminder warned of, formatted by the server, and how many days before it the reminder went out. */
+  /** The expiry the reminder warned of, in the account’s time zone, and how many days before it the reminder went out. */
   target: string;
   days: number;
   attempts: number;
@@ -27,7 +46,7 @@ export type ReminderRow = {
 export type RemindersScreenProps = {
   state: RemindersState;
   page: number;
-  pages: number;
+  timeZone: string;
   total: number;
   /** The entries of this page; null when they could not be read. */
   rows: ReminderRow[] | null;
@@ -47,7 +66,7 @@ export default function RemindersScreen(props: RemindersScreenProps) {
   const t = useAccountsMessages();
   const r = useReminderMessages();
   const words = useListMessages();
-  const { showChanges, openPage } = usePageSwap();
+  const { openPage } = usePageSwap();
   const query = createMemo(() => remindersQuery(locale()));
   const [state, setState] = createSignal<RemindersState>(props.state);
   const [ignored, setIgnored] = createSignal(props.ignored);
@@ -56,17 +75,43 @@ export default function RemindersScreen(props: RemindersScreenProps) {
   const statusLabel = (status: string) => (status === "pending" ? t().pending : status === "sent" ? t().sent : t().error);
   const chip = (row: ReminderRow) => <Chip status={statusTone(row.status)}>{statusLabel(row.status)}</Chip>;
 
-  /** The bar wrote the address; a new filter starts at page 1, and the server shows the list for it. */
+  const source = remindersHref(query(), props.state, props.page);
+  const historyList = createActivityList({
+    source,
+    page: props.page,
+    maxPage: REMINDERS_PAGE_MAX,
+    size: REMINDERS_PER_PAGE,
+    total: props.total,
+    rows: props.rows,
+    key: (row) => row.id,
+    load: async (page, signal) => {
+      const response = await apiClient.audit.reminders.$get(
+        {
+          query: {
+            page: String(page),
+            per_page: String(REMINDERS_PER_PAGE),
+            search: props.state.search,
+            status: props.state.filters.status,
+          },
+        },
+        { init: { signal } },
+      );
+      if (!response.ok) {
+        if ([401, 403].includes(response.status)) return null;
+        throw new Error(r().loadFailed);
+      }
+      const { items, pagination } = await response.json();
+      const format = { locale: locale(), timeZone: props.timeZone };
+      return { rows: items.map((entry) => reminderRow(entry, format)), pagination };
+    },
+  });
+
+  // Only an accepted page swap should update the address.
   const change = (next: RemindersState) => {
     setState(next);
-    const params = new URLSearchParams(location.search);
-    if (params.has("page")) {
-      params.delete("page");
-      history.replaceState(history.state, "", `${location.pathname}${params.size ? `?${params}` : ""}${location.hash}`);
-    }
-    void showChanges();
+    void openPage(remindersHref(query(), next), { replace: true });
   };
-  /** Reminders that failed or still wait, as quick filters at the filter row; counted when every reminder is on this page. */
+  /** Reminders that failed or still wait, as quick filters at the filter row; counted when all matching reminders have loaded. */
   const attention = () =>
     (
       [
@@ -74,7 +119,8 @@ export default function RemindersScreen(props: RemindersScreenProps) {
         ["pending", "warn", t().pending],
       ] as const
     ).flatMap(([value, status, label]) => {
-      const n = props.pages === 1 && props.rows ? props.rows.filter((row) => row.status === value).length : undefined;
+      const n =
+        props.page === 1 && !historyList.paging.hasMore() ? historyList.rows()?.filter((row) => row.status === value).length : undefined;
       const next = query().set(query().reset(), "status", value);
       return n === 0 || !next
         ? []
@@ -83,143 +129,145 @@ export default function RemindersScreen(props: RemindersScreenProps) {
   const search = (text: string) => {
     const next = query().set(state(), "q", text.trim());
     if (next) {
-      void openPage(remindersHref(query(), next));
+      void openPage(remindersHref(query(), next), { replace: true });
     }
   };
 
   return (
     <Workspace
       sidebar={<AccountsNav active="activity" pendingRequests={props.pendingRequests} />}
-      head={
-        <Bar
-          start={<ActivityTabs kind="reminders" count={props.rows ? props.total : undefined} />}
-          end={
-            <>
-              <HeadSearch
-                name="q"
-                label={r().searchLabel}
-                placeholder={r().searchLabel}
-                value={state().search ?? ""}
-                // Enter sends `q` with the rest of the address also without JavaScript; the island searches in place
-                send={{
-                  action: REMINDERS_PATH,
-                  params: withKind("reminders", query().serialize({ ...state(), search: undefined })),
-                  onSearch: search,
-                }}
-                onKeyDown={(event) => {
-                  if (event.isComposing) return;
-                  const input = event.currentTarget as HTMLInputElement;
-                  if (event.key === "Escape" && input.value) {
-                    input.value = "";
-                    search("");
-                  }
-                }}
-              />
-            </>
-          }
-        />
-      }
+      head={<Bar start={<ActivityTabs kind="reminders" count={historyList.rows() ? historyList.total() : undefined} />} />}
     >
-      <Pane label={t().reminderHistory}>
-        {/* MOCKUP PORT (accounts-v2-mockup v4, "act"): the filter row with its quick filters, as on the audit log
-            (activity/activity.port.css); the reminders stay a v2 Table under it. */}
-        <Canvas label={t().reminderHistory} height="fill">
-          <div class="acp acp-fill" data-scroll-preserve="accounts-reminders">
-            <div class="acp-tool">
-              <FilterBar
-                query={query()}
-                state={state()}
-                onChange={change}
-                icons={{ status: "circle-dot" }}
-                results={t().entryCount({ count: props.total })}
-              />
-              {/* reminders that failed or still wait, each one press away */}
-              <span class="acp-quick">
+      <Pane
+        label={t().reminderHistory}
+        scrollKey="accounts-reminders"
+        status={
+          <>
+            <FilterBar
+              history="manual"
+              statements="below"
+              search={
+                <Input
+                  type="search"
+                  icon="search"
+                  name="q"
+                  label={r().searchLabel}
+                  placeholder={r().searchLabel}
+                  value={state().search ?? ""}
+                  // Enter sends `q` with the rest of the address also without JavaScript; the island searches in place
+                  send={{
+                    action: REMINDERS_PATH,
+                    params: withKind("reminders", query().serialize({ ...state(), search: undefined })),
+                    onSearch: search,
+                    clearOnEscape: true,
+                  }}
+                />
+              }
+              resultsState={historyList.rows() ? undefined : "error"}
+              query={query()}
+              state={state()}
+              onChange={change}
+              icons={{ status: "circle-dot" }}
+              sheetResults={t().entryCount({ count: historyList.total() })}
+            />
+            <StatusRow
+              lead={historyList.rows() ? t().entryCount({ count: historyList.total() }) : r().loadFailed}
+              filters={
                 <For each={attention()}>
                   {(item) => (
-                    <a
-                      class={item.status === "bad" ? "acp-q acp-bad" : "acp-q acp-warn"}
+                    <Button
+                      variant="ghost"
+                      icon={item.status === "bad" ? "alert-circle" : "clock"}
                       href={item.href}
-                      aria-current={state().filters.status === item.value ? "true" : undefined}
+                      pressed={state().filters.status === item.value}
                     >
-                      <span class="acp-dot" aria-hidden="true" />
                       {item.label}
-                    </a>
+                    </Button>
                   )}
                 </For>
-              </span>
-            </div>
-            <Show when={ignored()}>
-              {(text) => (
-                <Notice tone="warn" title={words().ignoredParts} actions={[{ label: words().hide, onClick: () => setIgnored(null) }]}>
-                  {text()}
-                </Notice>
-              )}
-            </Show>
-            {/* k2b-ui gap: virtualized list (lane MW). Until it lands the server pages the list (at most one page of rows in the DOM). */}
-            <Show when={props.rows} fallback={<Failed text={r().loadFailed} onRetry={() => void showChanges()} />}>
-              {(rows) => (
-                <Table
-                  label={t().reminderHistory}
-                  rows={rows()}
-                  rowKey={(row) => row.id}
-                  sticky
-                  empty={
-                    changed() || state().search
-                      ? {
-                          icon: "filter-off",
-                          text: r().noMatches,
-                          action: { label: words().resetFilters, icon: "filter-off", href: kindHref("reminders") },
-                        }
-                      : { icon: "bell", text: t().noReminders }
-                  }
-                  phone={(row) => ({
-                    lines: [name(row), row.error || r().daysBefore({ when: row.target, count: row.days })],
-                    avatar: { name: name(row), image: row.image },
-                    marks: chip(row),
-                  })}
-                  columns={[
-                    {
-                      title: t().user,
-                      width: { min: 180, default: 240 },
-                      cell: (row) => (
-                        <Inline>
-                          <Avatar name={name(row)} image={row.image} decorative />
-                          <Text weight="strong">{name(row)}</Text>
-                        </Inline>
-                      ),
-                    },
-                    {
-                      title: t().status,
-                      width: { min: 140, default: 240 },
-                      cell: (row) => (row.error ? { lines: [chip(row), row.error] } : chip(row)),
-                    },
-                    {
-                      title: t().targetExpiry,
-                      width: { min: 220, default: 250 },
-                      cell: (row) => r().daysBefore({ when: row.target, count: row.days }),
-                      drop: true,
-                    },
-                    { title: t().attempts, width: { min: 80, default: 100 }, align: "end", cell: (row) => row.attempts, drop: true },
-                    // the lifecycle records one kind of reminder (account expiry), so the list needs no column for it
-                    { title: t().lastAttempt, cell: (row) => row.lastAttempt ?? "–", drop: true },
-                  ]}
-                />
-              )}
-            </Show>
-            <Show when={props.pages > 1}>
-              <div class="acp-pager">
-                <span>{words().pageOf({ page: props.page, pages: props.pages })}</span>
-                <Button icon="chevron-left" href={remindersHref(query(), state(), props.page - 1)} disabled={props.page <= 1}>
-                  {words().previous}
-                </Button>
-                <Button href={remindersHref(query(), state(), props.page + 1)} disabled={props.page >= props.pages} forward>
-                  {words().next}
-                </Button>
-              </div>
-            </Show>
-          </div>
-        </Canvas>
+              }
+            />
+          </>
+        }
+      >
+        <Show when={ignored()}>
+          {(text) => (
+            <Notice tone="warn" title={words().ignoredParts} actions={[{ label: words().hide, onClick: () => setIgnored(null) }]}>
+              {text()}
+            </Notice>
+          )}
+        </Show>
+        <Show when={props.page > 1}>
+          <Bar
+            start={
+              <Button icon="arrow-up" href={remindersHref(query(), state())}>
+                {words().fromStart}
+              </Button>
+            }
+          />
+        </Show>
+        <Show
+          when={historyList.rows()}
+          fallback={
+            <Failed illustration={<Illustration name="error" />} text={r().loadFailed} onRetry={() => void historyList.paging.refresh()} />
+          }
+        >
+          {(rows) => (
+            <Table
+              label={t().reminderHistory}
+              rows={rows()}
+              virtual={{ restoreKey: source, lines: 2 }}
+              paging={historyList.paging}
+              loadingShape={{ lead: "avatar" }}
+              rowKey={(row) => row.id}
+              sticky
+              empty={
+                changed() || state().search
+                  ? {
+                      illustration: <Illustration name="filter" />,
+                      text: r().noMatches,
+                      inlineAction: {
+                        label: words().resetFilters,
+                        href: kindHref("reminders"),
+                        onNavigate: ({ href }) => openPage(href, { replace: true }),
+                      },
+                    }
+                  : { illustration: <Illustration name="folder" />, text: t().noReminders }
+              }
+              phone={(row) => ({
+                lines: [name(row), row.error || r().daysBefore({ when: row.target, count: row.days })],
+                avatar: { name: name(row), image: row.image },
+                marks: chip(row),
+              })}
+              columns={[
+                {
+                  title: t().user,
+                  width: { min: 180, default: 240 },
+                  cell: (row) => (
+                    <Inline>
+                      <Avatar name={name(row)} image={row.image} decorative />
+                      <Text weight="strong">{name(row)}</Text>
+                    </Inline>
+                  ),
+                },
+                {
+                  title: t().status,
+                  width: { min: 140, default: 240 },
+                  cell: (row) => (row.error ? { lines: [chip(row), row.error] } : chip(row)),
+                },
+                {
+                  title: t().targetExpiry,
+                  width: { min: 220, default: 250 },
+                  cell: (row) => r().daysBefore({ when: row.target, count: row.days }),
+                  drop: true,
+                },
+                { title: t().attempts, width: { min: 80, default: 100 }, align: "end", cell: (row) => row.attempts, drop: true },
+                // the lifecycle records one kind of reminder (account expiry), so the list needs no column for it
+                { title: t().lastAttempt, cell: (row) => row.lastAttempt ?? "–", drop: true },
+              ]}
+            />
+          )}
+        </Show>
       </Pane>
     </Workspace>
   );

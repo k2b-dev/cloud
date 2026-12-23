@@ -27,6 +27,18 @@
 }
 
 /* ── the table: one row per Space ── */
+.sp-ad-tbl {
+  width: 100%;
+  table-layout: fixed;
+  border-spacing: 0;
+}
+.sp-ad-tbl > :is(thead, tbody) {
+  display: block;
+}
+.sp-ad-th > :where(th) {
+  text-align: start;
+  font-weight: inherit;
+}
 .sp-ad-th,
 .sp-ad-row {
   display: grid;
@@ -46,10 +58,12 @@
 .sp-ad-row > :last-child {
   padding-right: var(--k2-edge);
 }
-.sp-ad-th {
+.sp-ad-tbl > thead {
   position: sticky;
   top: 0;
   z-index: 2;
+}
+.sp-ad-th {
   height: 34px;
   background: var(--k2-n50);
   border-bottom: 1px solid var(--k2-line);
@@ -186,19 +200,7 @@
   font-weight: 500;
 }
 
-/* ── pages, empty ── */
-.sp-ad-pager {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 12px var(--k2-edge);
-  border-top: 1px solid var(--k2-line);
-  font-size: 12px;
-  color: var(--k2-n500);
-}
-.sp-ad-pager > span {
-  margin-right: auto;
-}
+/* ── empty ── */
 .sp-ad-empty {
   display: flex;
   flex-direction: column;

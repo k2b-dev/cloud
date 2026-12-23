@@ -1,3 +1,4 @@
+import { listenPopState, navigate } from "@k2b/ssr/nav";
 import {
   Button,
   ChartExplorer,
@@ -22,9 +23,7 @@ export default function ChartGroupDemo(props: {
   const chartIds = ["latency", "requests"] as const;
   const [request, setRequest] = createSignal(props.snapshot.request);
   onMount(() => {
-    const restore = () => setRequest(chartRequestFromSearch(window.location.search));
-    window.addEventListener("popstate", restore);
-    onCleanup(() => window.removeEventListener("popstate", restore));
+    onCleanup(listenPopState(({ url }) => setRequest(chartRequestFromSearch(url.search))));
   });
   const group = createChartExplorer({
     snapshot: () => props.snapshot,
@@ -33,7 +32,7 @@ export default function ChartGroupDemo(props: {
       setRequest(next);
       const url = new URL(window.location.href);
       url.search = chartSearchParams(next, url.searchParams).toString();
-      window.history.pushState(null, "", url);
+      navigate(url.href, { scroll: "manual", viewTransition: false });
     },
     load: async (request, signal) => {
       const query = new URLSearchParams({ step: request.step ?? "08" });

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { createComponent } from "solid-js";
 import { isServer } from "solid-js/web";
 import { createDomTestHarness, type DomTestHarness } from "../../../../ui/test/dom";
 
@@ -58,8 +59,9 @@ describe("Mail subscription dialog live updates", () => {
   let visibility: DocumentVisibilityState;
   let listRequests: number;
 
-  beforeEach(() => {
+  beforeEach(async () => {
     dom = createDomTestHarness();
+    await Promise.all([import("@k2b/ui/v2"), import("./MailSubscriptionDialog")]);
     visibility = "visible";
     Object.defineProperty(dom.document, "visibilityState", { configurable: true, get: () => visibility });
     FakeWebSocket.instances = [];
@@ -74,9 +76,26 @@ describe("Mail subscription dialog live updates", () => {
     );
   });
 
+  let closeDialog: (() => void) | undefined;
+  const openMailSubscriptionDialog = async (props: { mailboxId: string; canWrite: boolean; liveCursor: string }) => {
+    const { Dialog, openDialog } = await import("@k2b/ui/v2");
+    const { default: MailSubscriptions } = await import("./MailSubscriptionDialog");
+    return openDialog<void>((close) => {
+      closeDialog = close;
+      return createComponent(Dialog, {
+        open: true,
+        title: "Mailing lists",
+        foot: null,
+        onOpenChange: () => close(),
+        get children() {
+          return createComponent(MailSubscriptions, { ...props, initialListKey: null });
+        },
+      });
+    });
+  };
   afterEach(async () => {
-    const { dialogCore } = await import("@k2b/ui");
-    dialogCore.close();
+    closeDialog?.();
+    closeDialog = undefined;
     await Bun.sleep(20);
     globalThis.fetch = originalFetch;
     (globalThis as unknown as { WebSocket: unknown }).WebSocket = originalWebSocket;
@@ -99,7 +118,6 @@ describe("Mail subscription dialog live updates", () => {
   };
 
   test("refreshes the list on changes, and a returning tab resumes from its cursor without loading again", async () => {
-    const { openMailSubscriptionDialog } = await import("./MailSubscriptionDialog");
     void openMailSubscriptionDialog({ mailboxId: MAILBOX_ID, canWrite: false, liveCursor: "s6t.mail.4" });
     await settle();
     expect(listRequests).toBe(1);
@@ -129,12 +147,12 @@ describe("Mail subscription dialog live updates", () => {
 
   test("an ended session says in the open dialog that updates are paused and offers the reload once it closes", async () => {
     const reload = spyOn(dom.window.location, "reload").mockImplementation(() => {});
-    const { dialogCore, toast } = await import("@k2b/ui");
+    const { toast } = await import("@k2b/ui");
     try {
-      const { openMailSubscriptionDialog } = await import("./MailSubscriptionDialog");
       const dialog = openMailSubscriptionDialog({ mailboxId: MAILBOX_ID, canWrite: false, liveCursor: "s6t.mail.4" });
       await settle();
-      const updatesPaused = () => dom.document.querySelector("dialog[open]")?.textContent?.includes("Updates paused") ?? false;
+      const updatesPaused = () =>
+        dom.document.querySelector('[role="dialog"],dialog[open]')?.textContent?.includes("Updates paused") ?? false;
       expect(updatesPaused()).toBe(false);
 
       socket().open();
@@ -145,12 +163,12 @@ describe("Mail subscription dialog live updates", () => {
       // The page does not reload under the open dialog, so the dialog itself says that its list is stale.
       expect(updatesPaused()).toBe(true);
 
-      dialogCore.close();
+      closeDialog?.();
       await dialog;
       await settle();
       expect(reload).not.toHaveBeenCalled();
       const notice = dom.document.querySelector<HTMLElement>("[data-k2b-toast]:not([data-closing])");
-      expect(notice?.textContent).toContain("This page changed.");
+      expect(notice?.textContent).toContain("Live updates paused");
       notice!.querySelector<HTMLButtonElement>(".k2b-toast__action")!.click();
       expect(reload).toHaveBeenCalledTimes(1);
     } finally {

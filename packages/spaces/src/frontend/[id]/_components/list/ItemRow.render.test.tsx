@@ -177,7 +177,9 @@ test("a list row is the mockup's row: when, tick, title and note, people or Nobo
     ]);
     // a late day in the colour of what is wrong; the title opens the item; the note says status and tags
     expect(html).toMatch(/class="sl-when sl-bad"[^>]*>Thu 26</);
-    expect(html).toMatch(/<a[^>]*class="sl-t"[^>]*href="\/app\/spaces\/Space1\?item=Item01"[^>]*>Confirm room booking</);
+    const title = html.match(/<a\b[^>]*>Confirm room booking<\/a>/)?.[0] ?? "";
+    expect(title).toMatch(/\sclass="sl-t\s*"/);
+    expect(title).toContain(' href="/app/spaces/Space1?item=Item01"');
     expect(html).toMatch(/class="sl-meta"[^>]*>(?:<span[^>]*>[^<]*<\/span>)?To Do · venue</);
     expect(html).toMatch(/class="sl-state sl-bad\s*"[^>]*><span class="sl-dot"[^>]*><\/span>Urgent</);
     expect(html).toContain('aria-label="More actions for “Confirm room booking”"');

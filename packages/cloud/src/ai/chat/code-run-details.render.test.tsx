@@ -34,7 +34,7 @@ test.each(["de", "en"])("Code run details use words in the request language (%s)
     };
     const html = render(block, locale);
     expect(html).not.toContain("export default");
-    expect(html).toContain(locale === "de" ? "Daten für deine Anfrage verarbeitet" : "processing the data for your request");
+    expect(html).toContain(locale === "de" ? "Daten für diese Anfrage verarbeitet" : "processing the data for your request");
     expect(render({ ...block, result: { status: "error", error: source } }, locale)).toContain(
       locale === "de" ? "Dieser Schritt hat nicht geklappt" : "This step did not work",
     );

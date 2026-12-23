@@ -236,6 +236,48 @@ describe.each(["/app/assistant", "/app/assistant/panel"])("older map navigation 
   });
 });
 
+test("Back cancels an older map read even when the response arrives after traversal", async () => {
+  const { page, context } = await open("places-jump-back");
+  try {
+    await page.evaluate(() =>
+      window.mapFollowup({ type: "search", search: { title: "Cafés", categories: ["cafe"], placeId: "museum-0" } }),
+    );
+    await page.evaluate(() => {
+      document.querySelector(".ai-map")?.remove();
+      const browser: Window = window;
+      const get = browser.fetch.bind(browser);
+      browser.fetch = async (input, init) => {
+        const response = await get(input, init);
+        if (!String(input).includes("/maps/")) return response;
+        // Hold the complete response, so even a transport which ignores abort can still answer.
+        const buffered = new Response(await response.arrayBuffer(), response);
+        document.body.dataset.mapWaiting = "";
+        await new Promise<void>((done) => window.addEventListener("release-map", () => done(), { once: true }));
+        document.body.dataset.mapAborted = String(init?.signal?.aborted);
+        return buffered;
+      };
+      window.addEventListener("cloud.search.navigate", (event) => {
+        document.body.dataset.mapNavigated = "";
+        event.detail.handled = Promise.resolve(true);
+      });
+    });
+    const before = page.url();
+    await page.getByRole("link", { name: /Zur Karte/ }).click();
+    await page.waitForFunction(() => document.body.hasAttribute("data-map-waiting"));
+    expect(await page.locator("html[data-nav-pending]").count()).toBe(1);
+    await page.evaluate(() => {
+      window.dispatchEvent(new PopStateEvent("popstate"));
+      window.dispatchEvent(new Event("release-map"));
+    });
+    await settled(page);
+    expect(await page.locator("body").getAttribute("data-map-aborted")).toBe("true");
+    expect(await page.locator("body[data-map-navigated], html[data-nav-pending], .ai-map__jump [role=alert]").count()).toBe(0);
+    expect(page.url()).toBe(before);
+  } finally {
+    await context.close();
+  }
+});
+
 test("a follow-up link jumps to the tile and focuses it", async () => {
   const { page, context } = await open("places-jump-here");
   try {

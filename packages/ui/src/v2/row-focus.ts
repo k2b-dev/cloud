@@ -61,6 +61,46 @@ const controlsOf = (row: HTMLElement) => [...row.querySelectorAll<HTMLElement>(c
 const takes = (element: HTMLElement) =>
   !element.matches(":disabled, [inert], [inert] *") && element.checkVisibility({ visibilityProperty: true });
 
+const uniqueName = (candidates: HTMLElement[], name: string | undefined) => {
+  if (!name) return;
+  const found = candidates.filter((each) => nameOf(each) === name);
+  return found.length === 1 ? found[0] : undefined;
+};
+
+// A row without an action takes focus only until the person moves on. In a window it stands in a wrapper.
+const rowItself = (row: HTMLElement) => {
+  const own = row.matches(".k2-row, tr") ? row : row.querySelector<HTMLElement>(":scope > :is(.k2-row, tr)");
+  if (!own || !takes(own)) return;
+  if (own.hasAttribute("tabindex")) return own;
+  own.tabIndex = -1;
+  own.addEventListener("blur", () => own.removeAttribute("tabindex"), { once: true });
+  return own;
+};
+
+/** The event remains, but a refresh can replace its sentence, end action or expanded details. */
+export function keepEventFocus(row: HTMLElement) {
+  const page = row.ownerDocument;
+  const active = page.activeElement;
+  if (!(active instanceof HTMLElement) || !row.contains(active) || active.closest(".k2-event") !== row) return;
+  const part = active.closest<HTMLElement>(".k2-row-l1, .k2-row-l2, .k2-event-end, .k2-event-detail");
+  const name = nameOf(active);
+  const href = active.getAttribute("href");
+  const match = () => {
+    if (!name || !part || !row.contains(part)) return;
+    const candidates = controlsOf(part).filter(
+      (each) => each.closest(".k2-event") === row && each.getAttribute("href") === href && takes(each),
+    );
+    return uniqueName(candidates, name);
+  };
+  // An ambiguous action is still ambiguous if only one of its namesakes survived.
+  const known = match() === active;
+  queueMicrotask(() => {
+    if (!row.isConnected || active.isConnected || (page.activeElement && page.activeElement !== page.body)) return;
+    const target = (known ? match() : undefined) ?? row.querySelector<HTMLElement>(":scope > .k2-row > .k2-event-toggle") ?? rowItself(row);
+    target?.focus({ preventScroll: true });
+  });
+}
+
 export type RowFocusOptions<Mark> = {
   /** The list's rows now, in their order. */
   rows: () => Iterable<HTMLElement>;
@@ -129,21 +169,17 @@ export const keepRowFocus = <Mark = never>(scope: HTMLElement, options: RowFocus
       if (row.hasAttribute("tabindex")) return takes(row) ? row : undefined;
       const open = ready.find((each) => slotOf(each, row) === "open");
       if (open) return open;
-      // A row with no link to open (a plain Row, a table row without `open`) takes the focus itself, for as long as it
-      // holds it; v2.css draws its ring inside, so nothing moves. In a list's window the row stands in a wrapper.
-      const own = row.matches(".k2-row, tr") ? row : row.querySelector<HTMLElement>(":scope > :is(.k2-row, tr)");
-      if (!own || !takes(own)) return undefined;
-      if (own.hasAttribute("tabindex")) return own;
-      own.tabIndex = -1;
-      own.addEventListener("blur", () => own.removeAttribute("tabindex"), { once: true });
-      return own;
+      return rowItself(row);
     };
     if (!control) return itself();
     const slot = slotOf(control, was);
     if (slot) return ready.find((each) => slotOf(each, row) === slot) ?? itself();
-    const name = nameOf(control);
-    const named = name === undefined ? [] : ready.filter((each) => !slotOf(each, row) && nameOf(each) === name);
-    return (named.length === 1 ? named[0] : undefined) ?? itself();
+    return (
+      uniqueName(
+        ready.filter((each) => !slotOf(each, row)),
+        nameOf(control),
+      ) ?? itself()
+    );
   };
   const handOn = (was: Held) => {
     const active = document.activeElement;

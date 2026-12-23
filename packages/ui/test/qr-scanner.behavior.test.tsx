@@ -188,9 +188,23 @@ describe("QrScanner", () => {
 
   test("asks the host to stop when the page is hidden or left", async () => {
     const calls = await mount();
+    const stream = video().srcObject;
+    const engine = FakeEngine.last!;
+    expect(stream).toMatchObject({ track: { stopped: false } });
     Object.defineProperty(document, "visibilityState", { configurable: true, value: "hidden" });
     document.dispatchEvent(new Event("visibilitychange"));
+    expect(calls.stops).toBe(1);
+    expect(stream).toMatchObject({ track: { stopped: true } });
+    expect(video().srcObject).toBeNull();
     window.dispatchEvent(new Event("pagehide"));
+    expect(calls.stops).toBe(2);
+    expect(engine.paused).toEqual([true]);
+    engine.onDecode({ data: "late frame" });
+    expect(calls.results).toEqual([]);
+    dispose?.();
+    dispose = undefined;
+    window.dispatchEvent(new Event("pagehide"));
+    document.dispatchEvent(new Event("visibilitychange"));
     expect(calls.stops).toBe(2);
   });
 

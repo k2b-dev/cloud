@@ -138,6 +138,8 @@ export type ContactTree = {
 };
 
 export type Contact = {
+  hasPhoto?: boolean;
+  memo?: string | null;
   id: string;
   bookId: string;
   label: string | null;
@@ -278,6 +280,8 @@ export type CreateContactInput = {
   pronouns?: string | null;
   preferredLanguage?: string | null;
   source?: string | null;
+  memo?: string | null;
+  photo?: string | null;
   parentContactId?: string | null;
   /** Replace all tag assignments. Pass undefined to leave unchanged, [] to clear all. */
   tagIds?: string[];
@@ -301,6 +305,8 @@ export type UpdateContactInput = {
   pronouns?: string | null;
   preferredLanguage?: string | null;
   source?: string | null;
+  memo?: string | null;
+  photo?: string | null;
   parentContactId?: string | null;
   /** Replace all tag assignments. Pass undefined to leave unchanged, [] to clear all. */
   tagIds?: string[];

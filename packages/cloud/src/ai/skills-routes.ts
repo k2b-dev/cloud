@@ -8,7 +8,7 @@ import { appAccessDeniedBody } from "../server/middleware/app-access";
 import { noTransform } from "../server/middleware/no-transform";
 import { appAccessAuthority, canUseApp } from "../services/app-access";
 import { recordAppAccessDenied } from "../services/app-access-metrics";
-import { localizedAppName } from "../ssr/runtime";
+import { localizedAppName, registeredApp } from "../ssr/runtime";
 import { aiProjects } from "./projects";
 import { AiResourceCredentialError } from "./projects-authorization";
 import {
@@ -53,7 +53,7 @@ const SkillEnabledSchema = z.object({ enabled: z.boolean() });
 
 type RouteContext = Parameters<typeof localizedAppName>[0];
 const publicSource = (c: RouteContext, source: AiSkillSummary["source"]): AiSkillSummary["source"] =>
-  source ? { ...source, appName: localizedAppName(c, source.appId, source.appName) } : null;
+  source ? { ...source, appName: localizedAppName(c, source.appId, source.appName), appIcon: registeredApp(c, source.appId)?.icon } : null;
 const publicSummary =
   (c: RouteContext) =>
   (skill: AiSkillSummary): AiSkillSummary => ({ ...skill, id: skill.shortId, source: publicSource(c, skill.source) });
@@ -164,7 +164,7 @@ const buildAiSkillsRoutes = (dependencies: AiSkillsRouteDependencies = {}) =>
         }),
       ),
       async (c) => {
-        const subject = resourceSubject(c),
+        const subject = aiProjects.context(auth.getAuthority(c), c.req.raw.signal),
           query = c.req.valid("query");
         const project = await aiProjects.getByShortId(c.req.param("projectId")!, subject, query.available === "true" ? "admin" : "read");
         const result = project
@@ -189,7 +189,7 @@ const buildAiSkillsRoutes = (dependencies: AiSkillsRouteDependencies = {}) =>
         : respond(c, fail(err.notFound("Skill")));
     })
     .put("/:skillId/projects/:projectId", v("json", z.object({ linked: z.boolean() }).strict()), async (c) => {
-      const subject = resourceSubject(c);
+      const subject = aiProjects.context(auth.getAuthority(c), c.req.raw.signal);
       const [skill, project] = await Promise.all([
         aiSkills.getByShortId(c.req.param("skillId")!, subject, "admin", appAccessAuthority(c)),
         aiProjects.getByShortId(c.req.param("projectId")!, subject, "admin"),

@@ -12,7 +12,7 @@ describe("platformMessages", () => {
     expect(locale).toBe("de");
     expect(t.openApps).toBe("Apps öffnen");
     expect(t.account).toBe("Konto");
-    expect(t.accountExpires({ date: "31.12.2026" })).toBe("Dein Konto läuft am 31.12.2026 ab.");
+    expect(t.accountExpires({ date: "31.12.2026" })).toBe("Das Konto läuft am 31.12.2026 ab.");
   });
 
   test("falls back to English for unsupported locales", () => {

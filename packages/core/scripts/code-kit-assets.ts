@@ -1,14 +1,11 @@
-/**
- * The kit of Code pages, served below `/public/code-kit/` to their sandboxed frames: an optional stylesheet of the v2
- * tokens with the kit's classes (`kit.css`). Its file name carries its content hash, so a frame caches it for good;
- * `manifest.json` names the current file for hosting. Run by build-extras.ts and dev-extras.ts.
- */
+/** Immutable page styles and optional UI bundle, served below /public/code-kit/. */
 import { createHash } from "node:crypto";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { publishTablerFonts } from "./tabler-assets";
 
-export type CodeKitManifest = { css: string };
+export type CodeKitManifest = { css: string; html: string; elements: string; script: string };
 
 const declarations = (block: string) =>
   [...block.matchAll(/^\s*(--k2-[a-z0-9-]+):\s*([^;]+);/gm)].map((m) => `${m[1]}:${m[2]!.trim()};`).join("");
@@ -54,7 +51,13 @@ export async function buildCodeKitAssets(publicDir: string): Promise<CodeKitMani
   const css =
     codeKitTokens(await readFile(resolve(ui, "src/v2/v2.css"), "utf8")) +
     (await readFile(resolve(import.meta.dir, "../src/code/kit.port.css"), "utf8"));
-  const manifest: CodeKitManifest = { css: await hashed(directory, "kit.css", css) };
+  const asset = (name: string) => readFile(resolve(ui, "dist", name), "utf8");
+  const manifest: CodeKitManifest = {
+    css: await hashed(directory, "kit.css", css),
+    html: await hashed(directory, "html.css", await asset("html.css")),
+    elements: await hashed(directory, "elements.css", await publishTablerFonts(publicDir, await asset("elements.css"))),
+    script: await hashed(directory, "elements.js", await asset("elements.js")),
+  };
   await writeFile(resolve(directory, "manifest.json"), JSON.stringify(manifest));
   return manifest;
 }

@@ -694,15 +694,6 @@
   },
   {
     "appId": "mail",
-    "capabilityId": "conversation.comment.create",
-    "kind": "action",
-    "providerName": "mail__action__conversation_dot_comment_dot_create",
-    "target": "mailbox",
-    "legacyTarget": "mailboxId",
-    "fields": ["conversationId", "body", "referencedMessageId"]
-  },
-  {
-    "appId": "mail",
     "capabilityId": "conversation.comment.delete",
     "kind": "action",
     "providerName": "mail__action__conversation_dot_comment_dot_delete",

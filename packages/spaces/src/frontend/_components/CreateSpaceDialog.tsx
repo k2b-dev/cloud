@@ -1,4 +1,4 @@
-import { navigateTo } from "@k2b/ssr/nav";
+import { swapPage } from "@k2b/ssr/nav";
 import { isComposingKey } from "@k2b/stdlib/browser";
 import { useLocale } from "@k2b/ui";
 import { Button, ColorInput, Dialog, Field, Input, Mark, Notice, Select } from "@k2b/ui/v2";
@@ -52,7 +52,7 @@ export default function CreateSpaceDialog(props: { open: boolean; onClose: () =>
       setLastSpaceId(space.id);
       writeSpaceSettings(space.id, { view: starterView[chosen.id] });
       // Opening the new Space is the confirmation.
-      navigateTo(`/app/spaces/${space.id}`);
+      void swapPage(`/app/spaces/${space.id}`);
     } catch (createError) {
       setError(createError instanceof Error ? createError.message : t().createFailed);
       setBusy(false);

@@ -5,12 +5,13 @@ import { Bar, Button, Facts, List, Nav, navRail, Pane, Row, Section, Text, Virtu
 // sidebar that collapses to a rail, a head and a top band, beside a host's rail (src/v2/split-room.browser.test.ts,
 // #6177). `window.__k2SplitRoom` chooses before this bundle runs:
 // - "split": both stand in a `Pane.Split`;
-// - "virtual": as "split", the main column a windowed list.
+// - "virtual": as "split", the main column a windowed list;
+// - "nested": the same split after a summary, so one surrounding pane scrolls both columns.
 
 declare global {
   interface Window {
     __k2Mounted?: boolean;
-    __k2SplitRoom?: "split" | "virtual";
+    __k2SplitRoom?: "split" | "virtual" | "nested";
   }
 }
 
@@ -19,7 +20,7 @@ if (!root) throw new Error("split-room: #root is missing");
 
 const ids = Array.from({ length: 400 }, (_, index) => index);
 const receipts = () =>
-  window.__k2SplitRoom === "virtual" ? (
+  window.__k2SplitRoom !== "split" ? (
     <VirtualList label="Belege" items={ids} rowKey={(id) => String(id)} lines={2}>
       {(id) => <Row lines={[`Beleg ${id + 1}`, `${id + 3},40 € · Do., 17. Dez.`]} />}
     </VirtualList>
@@ -64,7 +65,16 @@ render(
       head={<Bar start={<Text type="lead">Belege</Text>} end={<Button variant="primary">Neuer Beleg</Button>} />}
       top={<Text muted>Drei Belege warten.</Text>}
     >
-      <Pane.Split>{columns()}</Pane.Split>
+      {window.__k2SplitRoom === "nested" ? (
+        <Pane label="Übersicht">
+          <Section title="Dezember">
+            <Text>400 Belege</Text>
+          </Section>
+          <Pane.Split>{columns()}</Pane.Split>
+        </Pane>
+      ) : (
+        <Pane.Split>{columns()}</Pane.Split>
+      )}
     </Workspace>
   ),
   root,

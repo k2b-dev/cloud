@@ -5,13 +5,13 @@ import { DemoGrid } from "./types";
 
 const AT = "2026-11-17T16:42:07Z";
 const plan = [
-  { label: "Beleg lesen", icon: "ti ti-file-text", description: "Liest Text und Positionen aus dem PDF." },
+  { label: "Read receipt", icon: "ti ti-file-text", description: "Reads text and line items from the PDF." },
   {
-    label: "Einlieferer suchen",
+    label: "Search customers",
     icon: "ti ti-user-search",
-    description: "Sucht die Firma im Adressbuch, erst nach Kundennummer, dann nach Name.",
+    description: "Searches the address book for the company, first by customer number, then by name.",
   },
-  { label: "Daten erfassen", icon: "ti ti-table-plus", description: "Legt die Positionen im Lager an." },
+  { label: "Capture data", icon: "ti ti-table-plus", description: "Adds the line items to the project." },
 ];
 const step = (i: number, status: RunStepEntry["status"], message?: string): RunStepEntry => ({
   kind: "step",
@@ -25,16 +25,16 @@ const step = (i: number, status: RunStepEntry["status"], message?: string): RunS
     status === "succeeded" || status === "failed" ? ["2026-11-17T16:42:10Z", "2026-11-17T16:42:13Z", "2026-11-17T16:42:16Z"][i] : undefined,
 });
 const logs = [
-  { kind: "log", id: "log-1", at: AT, level: "info", text: "PDF mit 2 Seiten erhalten" },
-  { kind: "log", id: "log-2", at: "2026-11-17T16:42:09Z", level: "info", text: "14 Positionen gelesen" },
-  { kind: "log", id: "log-3", at: "2026-11-17T16:42:11Z", level: "warn", text: "Position 9: Menge unleserlich, nehme 1" },
+  { kind: "log", id: "log-1", at: AT, level: "info", text: "Received a 2-page PDF" },
+  { kind: "log", id: "log-2", at: "2026-11-17T16:42:09Z", level: "info", text: "Read 14 line items" },
+  { kind: "log", id: "log-3", at: "2026-11-17T16:42:11Z", level: "warn", text: "Line item 9: quantity unreadable, using 1" },
 ] as const;
-const repeat: RunLogAction = { icon: "ti ti-refresh", label: "Wiederholen", onClick: () => {} };
-const actions: RunLogAction[] = [repeat, { icon: "ti ti-pencil", label: "Ändern", primary: true, href: "#runlog-live" }];
+const repeat: RunLogAction = { icon: "ti ti-refresh", label: "Retry", onClick: () => {} };
+const actions: RunLogAction[] = [repeat, { icon: "ti ti-pencil", label: "Change", primary: true, href: "#runlog-live" }];
 const running: RunLogProps = {
   state: "running",
   duration: 6000,
-  meta: "heute, 16:42",
+  meta: "today, 16:42",
   entries: [step(0, "succeeded"), step(1, "running"), step(2, "pending"), ...logs],
 };
 const succeeded: RunLogProps = {
@@ -49,10 +49,10 @@ const failed: RunLogProps = {
   duration: 8000,
   entries: [
     step(0, "succeeded"),
-    step(1, "failed", "Kein Einlieferer mit Kundennummer K-20418 im Adressbuch. Prüfe die Kundennummer und wiederhole den Lauf."),
+    step(1, "failed", "No customer with customer number C-20418 in the address book. Check the customer number and retry the run."),
     step(2, "pending"),
     ...logs,
-    { kind: "log", id: "log-4", at: "2026-11-17T16:42:13Z", level: "error", text: "Kein Einlieferer mit K-20418 im Adressbuch" },
+    { kind: "log", id: "log-4", at: "2026-11-17T16:42:13Z", level: "error", text: "No customer with C-20418 in the address book" },
   ],
   actions,
 };
@@ -61,77 +61,77 @@ const failed: RunLogProps = {
 export const runLogExamples: readonly { id: string; title: string; props: RunLogProps; primary?: "ai"; locale?: string }[] = [
   {
     id: "idle",
-    title: "Noch nicht ausgeführt",
+    title: "Not run yet",
     props: {
       state: "idle",
       entries: [],
-      meta: "Belege erfassen",
-      actions: [{ icon: "ti ti-player-play", label: "Ausführen", primary: true, onClick: () => {} }],
+      meta: "Record receipts",
+      actions: [{ icon: "ti ti-player-play", label: "Run", primary: true, onClick: () => {} }],
     },
     primary: "ai",
   },
-  { id: "starting", title: "Startet", props: { state: "starting", entries: [], meta: "heute, 16:42" }, primary: "ai" },
+  { id: "starting", title: "Starting", props: { state: "starting", entries: [], meta: "today, 16:42" }, primary: "ai" },
   {
     id: "idle-plan",
-    title: "Vor dem Lauf · Plan reserviert",
+    title: "Before run · plan reserved",
     props: { state: "idle", entries: plan.map((_, i) => step(i, "pending")) },
     primary: "ai",
   },
   {
     id: "starting-plan",
-    title: "Startet · Plan reserviert",
+    title: "Starting · plan reserved",
     props: { state: "starting", entries: plan.map((_, i) => step(i, "pending")) },
     primary: "ai",
   },
-  { id: "running", title: "Läuft", props: running, primary: "ai" },
+  { id: "running", title: "Active", props: running, primary: "ai" },
   {
     id: "late-step",
-    title: "Später angelegter Schritt",
+    title: "Step added later",
     props: {
       ...running,
-      entries: [...running.entries, { kind: "step", id: "late", at: AT, label: "Etiketten drucken", status: "pending" }],
+      entries: [...running.entries, { kind: "step", id: "late", at: AT, label: "Print labels", status: "pending" }],
     },
     primary: "ai",
   },
-  { id: "succeeded", title: "Fertig · eine Aktion", props: succeeded, primary: "ai" },
-  { id: "failed", title: "Gescheitert · mehrere Aktionen", props: failed, primary: "ai" },
+  { id: "succeeded", title: "Done · one action", props: succeeded, primary: "ai" },
+  { id: "failed", title: "Failed · several actions", props: failed, primary: "ai" },
   {
     id: "skipped",
-    title: "Fertig · übersprungen",
+    title: "Done · skipped",
     props: {
       ...succeeded,
-      entries: [step(0, "succeeded"), step(1, "skipped", "Einlieferer stand schon am Beleg"), step(2, "succeeded"), ...logs],
+      entries: [step(0, "succeeded"), step(1, "skipped", "Customer was already on the receipt"), step(2, "succeeded"), ...logs],
     },
     primary: "ai",
   },
   {
     id: "step-states",
-    title: "Alle Schrittzustände",
+    title: "All step states",
     props: {
       ...failed,
       output: "hidden",
       actions: [],
       entries: [
         step(0, "succeeded"),
-        step(1, "failed", "Kundennummer fehlt"),
+        step(1, "failed", "Customer number missing"),
         step(2, "running"),
-        { kind: "step", id: "skip", at: AT, label: "Preise prüfen", status: "skipped", message: "Nicht nötig, Festpreis" },
-        { kind: "step", id: "pending", at: AT, label: "Bestätigung senden", status: "pending" },
+        { kind: "step", id: "skip", at: AT, label: "Check prices", status: "skipped", message: "Not needed, fixed price" },
+        { kind: "step", id: "pending", at: AT, label: "Send confirmation", status: "pending" },
       ],
     },
     primary: "ai",
   },
-  { id: "output-open", title: "Ausgabe offen", props: { ...running, output: "open" }, primary: "ai" },
+  { id: "output-open", title: "Output open", props: { ...running, output: "open" }, primary: "ai" },
   {
     id: "empty-output-open",
-    title: "Ausgabe offen · noch leer",
+    title: "Output open · still empty",
     props: { ...running, output: "open", entries: plan.map((_, i) => step(i, "pending")) },
     primary: "ai",
   },
-  { id: "failed-output-open", title: "Fehlerausgabe offen", props: { ...failed, output: "open" }, primary: "ai" },
+  { id: "failed-output-open", title: "Error output open", props: { ...failed, output: "open" }, primary: "ai" },
   {
     id: "many",
-    title: "Viele Schritte · ältere Ausgabe",
+    title: "Many steps · earlier output",
     props: {
       ...running,
       output: "open",
@@ -143,7 +143,7 @@ export const runLogExamples: readonly { id: string; title: string; props: RunLog
             kind: "step",
             id: `lager-${i}`,
             at: AT,
-            label: `Lager ${i + 1} abgleichen`,
+            label: `Reconcile warehouse ${i + 1}`,
             status: i < 10 ? "succeeded" : i === 10 ? "running" : "pending",
           }),
         ),
@@ -154,7 +154,7 @@ export const runLogExamples: readonly { id: string; title: string; props: RunLog
   },
   {
     id: "many-first",
-    title: "Viele Schritte · erster Schritt läuft",
+    title: "Many steps · first step running",
     props: {
       ...running,
       entries: Array.from(
@@ -163,7 +163,7 @@ export const runLogExamples: readonly { id: string; title: string; props: RunLog
           kind: "step",
           id: `first-${i}`,
           at: AT,
-          label: `Lager ${i + 1} abgleichen`,
+          label: `Reconcile warehouse ${i + 1}`,
           status: i === 0 ? "running" : "pending",
         }),
       ),
@@ -172,7 +172,7 @@ export const runLogExamples: readonly { id: string; title: string; props: RunLog
   },
   {
     id: "step-durations",
-    title: "Schrittdauer · Millisekunden bis Minuten",
+    title: "Step duration · milliseconds to minutes",
     props: {
       ...succeeded,
       actions: [],
@@ -186,50 +186,50 @@ export const runLogExamples: readonly { id: string; title: string; props: RunLog
   },
   {
     id: "no-steps",
-    title: "Ohne Schritte",
+    title: "No steps",
     props: {
       state: "succeeded",
       duration: 1000,
-      entries: [{ kind: "log", id: "none", at: AT, level: "info", text: "Nichts zu tun" }],
-      meta: "heute, 16:42",
+      entries: [{ kind: "log", id: "none", at: AT, level: "info", text: "Nothing to do" }],
+      meta: "today, 16:42",
     },
     primary: "ai",
   },
   {
     id: "no-output",
-    title: "Noch keine Ausgabe",
+    title: "No output yet",
     props: { ...running, entries: [step(0, "running"), step(1, "pending"), step(2, "pending")] },
     primary: "ai",
   },
   {
     id: "disconnected",
-    title: "App: Verbindung weg",
-    props: { ...running, meta: "Belege erfassen · Verbindung weg, verbinde neu …" },
+    title: "App: disconnected",
+    props: { ...running, meta: "Record receipts · Connection lost, reconnecting …" },
     primary: "ai",
   },
-  { id: "reconnected", title: "App: wieder verbunden", props: { ...running, meta: "Belege erfassen · wieder verbunden" }, primary: "ai" },
-  { id: "compact-running", title: "Kompakt · läuft", props: { ...running, size: "compact" }, primary: "ai" },
-  { id: "compact-done", title: "Kompakt · fertig", props: { ...succeeded, size: "compact" }, primary: "ai" },
-  { id: "compact-failed", title: "Kompakt · gescheitert", props: { ...failed, size: "compact" }, primary: "ai" },
+  { id: "reconnected", title: "App: reconnected", props: { ...running, meta: "Record receipts · reconnected" }, primary: "ai" },
+  { id: "compact-running", title: "Compact · running", props: { ...running, size: "compact" }, primary: "ai" },
+  { id: "compact-done", title: "Compact · done", props: { ...succeeded, size: "compact" }, primary: "ai" },
+  { id: "compact-failed", title: "Compact · failed", props: { ...failed, size: "compact" }, primary: "ai" },
   {
     id: "compact-idle",
-    title: "Kompakt · vor dem Lauf",
+    title: "Compact · before run",
     props: {
       state: "idle",
       entries: [],
       size: "compact",
-      meta: "Belege erfassen",
-      actions: [{ icon: "ti ti-player-play", label: "Ausführen", primary: true, onClick: () => {} }],
+      meta: "Record receipts",
+      actions: [{ icon: "ti ti-player-play", label: "Run", primary: true, onClick: () => {} }],
     },
     primary: "ai",
   },
-  { id: "app-running", title: "App · Primärfarbe", props: { ...running, meta: "Belege erfassen · heute, 16:42 · live" } },
-  { id: "app-failed", title: "App · eine Aktion", props: { ...failed, actions: [{ ...repeat, primary: true }] } },
+  { id: "app-running", title: "App · primary colour", props: { ...running, meta: "Record receipts · today, 16:42 · live" } },
+  { id: "app-failed", title: "App · one action", props: { ...failed, actions: [{ ...repeat, primary: true }] } },
   { id: "english", title: "English · inherited locale", props: { ...failed, meta: "today, 16:42" }, locale: "en" },
 ];
 
 function RunLogLiveDemo() {
-  const [value, setValue] = createSignal<RunLogProps>({ state: "idle", entries: [], meta: "Belege erfassen" });
+  const [value, setValue] = createSignal<RunLogProps>({ state: "idle", entries: [], meta: "Record receipts" });
   const [feedback, setFeedback] = createSignal("");
   let timer: ReturnType<typeof setInterval> | undefined;
   const stop = () => {
@@ -240,7 +240,7 @@ function RunLogLiveDemo() {
   const play = (fail: boolean) => {
     stop();
     const frames: RunLogProps[] = [
-      { state: "starting", entries: [], meta: "heute, 16:42" },
+      { state: "starting", entries: [], meta: "today, 16:42" },
       { ...running, duration: 1000, entries: [step(0, "running"), step(1, "pending"), step(2, "pending")] },
       running,
       fail ? failed : succeeded,
@@ -256,26 +256,26 @@ function RunLogLiveDemo() {
     <DemoCard
       id="runlog-live"
       chip={{ kind: "component", name: "RunLog", from: "@k2b/ui" }}
-      description="Live-Demo: Die Beispiel-App liefert Zustand, Zeit und Einträge. Ab Läuft bleibt die Karte gleich hoch."
+      description="Live demo: the example app supplies state, time and entries. The card keeps its height once running."
       code={"<RunLog state={run.state} entries={run.entries} duration={run.duration} meta={run.meta} />"}
     >
-      <LocaleProvider locale="de">
+      <LocaleProvider locale="en-GB">
         <div data-k2b-primary="ai" class="ui-run-log-demo">
           <div class="ui-run-log-demo__controls">
             <Button size="sm" onClick={() => play(false)}>
-              Lauf abspielen
+              Play run
             </Button>
             <Button size="sm" onClick={() => play(true)}>
-              Lauf mit Fehler
+              Failed run
             </Button>
             <Button
               size="sm"
               onClick={() => {
                 stop();
-                setValue({ ...running, meta: "Verbindung weg, verbinde neu …" });
+                setValue({ ...running, meta: "Connection lost, reconnecting …" });
               }}
             >
-              Verbindung trennen
+              Disconnect
             </Button>
           </div>
           <RunLog {...value()} actions={value().state === "failed" ? [{ ...repeat, onClick: () => play(false) }, actions[1]!] : []} />
@@ -286,10 +286,10 @@ function RunLogLiveDemo() {
             onClick={() => {
               stop();
               setValue({ state: "idle", entries: [] });
-              setFeedback("Zurückgesetzt");
+              setFeedback("Reset");
             }}
           >
-            Zurücksetzen
+            Reset
           </Button>
         </div>
       </LocaleProvider>
@@ -308,7 +308,7 @@ function RunLogExample(props: { example: (typeof runLogExamples)[number] }) {
       description={props.example.title}
       code={`<RunLog state="${props.example.props.state}" entries={entries} size="${props.example.props.size ?? "full"}" output="${props.example.props.output ?? "closed"}" />`}
     >
-      <LocaleProvider locale={props.example.locale ?? "de"}>
+      <LocaleProvider locale={props.example.locale ?? "en-GB"}>
         <div class="ui-run-log-demo" data-k2b-primary={props.example.primary}>
           <RunLog
             {...props.example.props}
@@ -318,7 +318,7 @@ function RunLogExample(props: { example: (typeof runLogExamples)[number] }) {
                 id: `older-${i}`,
                 at: AT,
                 level: "info" as const,
-                text: `Frühere Ausgabe ${i + 1}`,
+                text: `Earlier output ${i + 1}`,
               })),
               ...props.example.props.entries,
             ]}
@@ -326,10 +326,10 @@ function RunLogExample(props: { example: (typeof runLogExamples)[number] }) {
             onLoadOlder={() => {
               setLoaded(older());
               setOlder(0);
-              setFeedback("Ältere Ausgabe geladen");
+              setFeedback("Earlier output loaded");
             }}
             actions={props.example.props.actions?.map((action) =>
-              action.href ? action : { ...action, onClick: () => setFeedback(`${action.label} angefordert`) },
+              action.href ? action : { ...action, onClick: () => setFeedback(`${action.label} requested`) },
             )}
           />
           <span class="ui-run-log-demo__feedback" role="status">

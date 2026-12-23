@@ -94,7 +94,7 @@ describe("Approvals", () => {
     await waitFor(() => document.querySelector(".cloud-approval-details") === null, "the closed proposal");
   };
   const mount = async (
-    props: { initial?: ApprovalPage; link?: string; app?: string; locale?: string },
+    props: { initial?: ApprovalPage; link?: string; app?: string; locale?: string; onSettled?: (id: string) => void },
     answer: (url: string, init?: RequestInit) => Response | Promise<Response>,
   ) => {
     const dom = createDomTestHarness();
@@ -115,7 +115,7 @@ describe("Approvals", () => {
     const dispose = render(
       () => (
         <LocaleProvider locale={props.locale ?? "en"}>
-          <Approvals app={props.app ?? "assistant"} initial={props.initial} link={props.link} />
+          <Approvals app={props.app ?? "assistant"} initial={props.initial} link={props.link} onSettled={props.onSettled} />
         </LocaleProvider>
       ),
       dom.root,
@@ -210,7 +210,10 @@ describe("Approvals", () => {
       canApprove: false,
       requester: { kind: "code_version", appId: "demo", title: "Report", href: "/code/report/" },
     });
-    const view = await mount({ initial: page([request]) }, () => Response.json({ status: "rejected" }));
+    const settled: string[] = [];
+    const view = await mount({ initial: page([request]), onSettled: (id) => settled.push(id) }, () =>
+      Response.json({ status: "rejected" }),
+    );
     try {
       expect(view.dom.root.textContent).toContain("Another Cloud admin must approve your version.");
       await Bun.sleep(550);
@@ -218,7 +221,8 @@ describe("Approvals", () => {
       const reject = view.button("Don't run");
       expect(reject?.disabled).toBe(false);
       reject!.click();
-      await waitFor(() => view.requests.length > 0, "the rejection");
+      await waitFor(() => settled.length > 0, "the receipt");
+      expect(settled).toEqual([request.id]);
       expect(view.requests[0]?.body).toEqual({ approved: false });
     } finally {
       view.cleanup();
@@ -365,7 +369,7 @@ describe("Approvals", () => {
       // The app's stored sentence stays German; Cloud's words follow the reader, who reads English here.
       expect(line).toContain("Mail Wartungsfenster Dienstag an Lea Berg nicht gesendet.");
       expect(line).toContain("You declined.");
-      expect(line).not.toContain("Du hast abgelehnt.");
+      expect(line).not.toContain("Hier abgelehnt.");
     } finally {
       view.cleanup();
     }

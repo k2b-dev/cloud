@@ -50,6 +50,10 @@ test("editing, dialogs, handled keys, repeats and composition do not trigger app
     press(input, "e");
     press(window, "e", { repeat: true });
     press(window, "e", { isComposing: true });
+    const composing = new KeyboardEvent("keydown", { key: "e", bubbles: true, cancelable: true });
+    Object.defineProperty(composing, "keyCode", { value: 229 });
+    window.dispatchEvent(composing);
+    expect(composing.defaultPrevented).toBe(false);
     const handled = new KeyboardEvent("keydown", { key: "k", ctrlKey: true, bubbles: true, cancelable: true });
     handled.preventDefault();
     input.dispatchEvent(handled);
@@ -87,6 +91,31 @@ test("registered modified shortcuts run before conflicting editor bindings", () 
     expect(editorCalls).toBe(1);
   } finally {
     stopHost();
+    stop();
+    dom.cleanup();
+  }
+});
+
+test("Enter runs last and leaves activation to the focused control or dialog", () => {
+  const dom = createDomTestHarness();
+  const calls: string[] = [];
+  const stop = registerContextAwareCommand(command("review", "enter"));
+  const detach = attachCommandShortcuts((item) => calls.push(item.id));
+  try {
+    dom.root.innerHTML = `<button><span>Review</span></button><a href="#next">Next</a><input>
+      <details><summary>More</summary></details><div role="button"></div><div role="menuitemcheckbox"></div>
+      <div role="listbox"><div role="option"></div></div><div role="dialog"><p>Modal</p></div>
+      <div role="toolbar"><div role="group" tabindex="-1">Tag</div></div>`;
+    for (const element of dom.root.querySelectorAll("button, span, a, input, summary, [role]:not([role=toolbar]), p")) {
+      expect(press(element, "Enter").defaultPrevented).toBe(false);
+    }
+    dom.root.addEventListener("keydown", (event) => event.preventDefault(), { once: true });
+    press(dom.root, "Enter");
+    expect(calls).toEqual([]);
+    expect(press(dom.root, "Enter").defaultPrevented).toBe(true);
+    expect(calls).toEqual(["review"]);
+  } finally {
+    detach();
     stop();
     dom.cleanup();
   }

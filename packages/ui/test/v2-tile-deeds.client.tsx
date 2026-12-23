@@ -1,3 +1,4 @@
+import { createSignal } from "solid-js";
 import { render } from "solid-js/web";
 import { Pane, Section, Tiles, Workspace } from "../src/v2";
 
@@ -13,6 +14,7 @@ declare global {
 
 window.__k2TilePressed = [];
 const press = (what: string) => () => window.__k2TilePressed?.push(what);
+const [pinned, setPinned] = createSignal(false);
 const endpoint = (name: string, address: string, href?: string) => ({
   icon: "plug",
   title: name,
@@ -41,6 +43,37 @@ render(
             ]}
           />
         </Section>
+        <Tiles
+          variant="media"
+          label="Bilder"
+          items={[
+            {
+              title: "Hof",
+              icon: "photo",
+              onOpen: press("Hof"),
+              action: { icon: "info-circle", label: "Details zum Hof", href: "#hof" },
+            },
+            {
+              title: "Halle",
+              icon: "photo",
+              onOpen: press("Halle"),
+              action: {
+                icon: "pin",
+                label: "Halle anheften",
+                get pressed() {
+                  return pinned();
+                },
+                onClick: () => setPinned(!pinned()),
+              },
+            },
+            {
+              title: "Lager",
+              icon: "photo",
+              onOpen: press("Lager"),
+              action: { icon: "pin", label: "Lager anheften", disabled: true, onClick: press("pin") },
+            },
+          ]}
+        />
       </Pane>
     </Workspace>
   ),

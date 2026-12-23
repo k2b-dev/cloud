@@ -223,7 +223,7 @@ describe("Cloud chat composer adapter", () => {
       locale: "de",
     });
     expect(german.errors).toEqual([
-      "foto.png: Dieses Modell kann keine Bilder ansehen. Wähle ein Modell, das Bilder versteht, oder sende ohne das Bild.",
+      "foto.png: Dieses Modell kann keine Bilder ansehen. Ein Modell mit Bildunterstützung wählen oder ohne das Bild senden.",
     ]);
   });
 

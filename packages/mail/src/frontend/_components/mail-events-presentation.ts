@@ -200,11 +200,12 @@ const actorLabel = (event: MailActivityEvent, context: MailEventContext): string
   return event.actor.displayName;
 };
 
-const dayLabel = (iso: string, context: MailEventContext): string => {
+export const mailEventDay = (iso: string, context: Pick<MailEventContext, "locale" | "dateConfig" | "now">): string => {
   const t = mailEventsMessages.resolve([context.locale]).t;
   const day = dates.formatDateKey(iso, context.dateConfig);
   const today = dates.formatDateKey(context.now, context.dateConfig);
-  const yesterday = dates.formatDateKey(new Date(context.now.getTime() - 86_400_000), context.dateConfig);
+  // Move one calendar day, even when the local day has 23 or 25 hours.
+  const yesterday = new Date(Date.parse(today + "T00:00:00Z") - 86_400_000).toISOString().slice(0, 10);
   if (day === today) return t.today;
   if (day === yesterday) return t.yesterday;
   const date = new Date(iso);
@@ -232,7 +233,7 @@ export const presentMailEvents = (events: readonly MailActivityEvent[], context:
       after: sentence.after,
       detail: sentence.detail,
       count: 1,
-      day: dayLabel(event.createdAt, context),
+      day: mailEventDay(event.createdAt, context),
       time: dates.formatTime(event.createdAt, context.dateConfig),
     };
     const previous = rows.at(-1);

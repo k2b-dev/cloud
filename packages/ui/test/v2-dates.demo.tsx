@@ -30,6 +30,7 @@ export function Demo() {
         <form style={{ width: "240px" }} onSubmit={(event) => event.preventDefault()}>
           <Field label="Lieferdatum" name="delivery">
             <DateInput
+              weekday={location.search === "?weekday"}
               value={date()}
               onInput={(value) => {
                 setDate(value);

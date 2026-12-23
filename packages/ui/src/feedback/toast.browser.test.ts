@@ -59,6 +59,74 @@ const places = (page: Page) =>
     })),
   );
 
+for (const width of [390, 1440]) {
+  test(`at ${width}px the light stack keeps compact confirmations and actions distinct in either theme`, async () => {
+    const page = await open({ viewport: { width, height: 844 } });
+    try {
+      await page.evaluate(() => {
+        const { toast } = window as unknown as ToastWindow;
+        (window as unknown as ToastWindow).job = toast.success("Kopiert", { duration: 60_000 });
+        toast.error("Angebot für Versandkartons: Du hast nicht die erforderliche Berechtigung", {
+          title: "1 von 1 Unterhaltungen fehlgeschlagen",
+          action: { label: "Erneut versuchen", onClick: () => {} },
+          duration: 0,
+        });
+      });
+      await arrived(page);
+      for (const theme of ["light", "dark"]) {
+        await page.evaluate((theme) => {
+          document.body.dataset.theme = theme;
+        }, theme);
+        await settled(page);
+        const cards = page.locator(".k2b-toast");
+        const [mini, full] = await cards.evaluateAll((elements) =>
+          elements.map((card) => {
+            const box = card.getBoundingClientRect();
+            const style = getComputedStyle(card);
+            const close = card.querySelector(".k2b-toast__close")!;
+            return {
+              compact: card.hasAttribute("data-compact"),
+              background: style.backgroundColor,
+              text: style.color,
+              right: innerWidth - box.right,
+              width: box.width,
+              height: box.height,
+              close: getComputedStyle(close).opacity,
+            };
+          }),
+        );
+        const common = { background: "rgb(255, 255, 255)", text: "rgb(27, 30, 36)", right: width === 390 ? 10 : 16 };
+        expect(mini).toMatchObject({ ...common, compact: true, height: 38, close: "0" });
+        expect(mini!.width).toBeLessThan(full!.width);
+        expect(full).toMatchObject({ ...common, compact: false, width: width === 390 ? 370 : 345, close: "1" });
+        const layout = await cards.last().evaluate((card) => {
+          const content = card.querySelector(".k2b-toast__content")!.getBoundingClientRect();
+          const close = card.querySelector(".k2b-toast__close")!.getBoundingClientRect();
+          const action = card.querySelector(".k2b-toast__action")!;
+          const box = action.getBoundingClientRect();
+          return {
+            underline: getComputedStyle(action).textDecorationLine,
+            aligned: box.left === content.left && box.top > content.bottom,
+            close: close.left >= content.right && close.top < content.top + 10,
+            overflow: card.scrollWidth > card.clientWidth,
+          };
+        });
+        expect(layout).toEqual({ underline: "underline", aligned: true, close: true, overflow: false });
+      }
+      const close = page.locator(".k2b-toast__close").first();
+      await close.focus();
+      await settled(page);
+      expect(await close.evaluate((node) => getComputedStyle(node).opacity)).toBe("1");
+      await page.evaluate(() => (window as unknown as ToastWindow).job!.update("Kopiert", { duration: 0 }));
+      await settled(page);
+      expect(await page.locator(".k2b-toast").first().getAttribute("data-compact")).toBeNull();
+      expect(await close.evaluate((node) => document.activeElement === node)).toBe(true);
+    } finally {
+      await page.context().close();
+    }
+  }, 30_000);
+}
+
 test("a new toast keeps the scroll offset and the focus inside a custom slot", async () => {
   const page = await open();
   try {
@@ -90,7 +158,7 @@ test("a new toast keeps the scroll offset and the focus inside a custom slot", a
   }
 }, 30_000);
 
-test("the folded stack fans out under the pointer and every timer waits until it folds again", async () => {
+test("all three messages are readable at rest, and pointing to one pauses every timer", async () => {
   const page = await open();
   try {
     // Playwright's clock, paused: the toasts' 400 ms pass only when the test lets them (a slow engine loses none before
@@ -111,27 +179,24 @@ test("the folded stack fans out under the pointer and every timer waits until it
     });
     await arrived(page);
     await settled(page);
-    // Folded: the newest in front, the two older ones show 10 px of their edge each.
-    const folded = await places(page);
-    expect(folded.map((place) => place.behind)).toEqual([true, true, false]);
-    expect(folded.map((place) => folded[2]!.top - place.top)).toEqual([20, 10, 0]);
+    const resting = await places(page);
+    expect(resting.map((place) => place.behind)).toEqual([false, false, false]);
+    expect(resting[0]!.bottom + 8).toBe(resting[1]!.top);
+    expect(resting[1]!.bottom + 8).toBe(resting[2]!.top);
     const front = (await page.locator(".k2b-toast-slot").last().boundingBox())!;
     await page.mouse.move(front.x + front.width / 2, front.y + front.height / 2);
     await page.waitForFunction(() => document.querySelector("[data-k2b-toast-container]")?.getAttribute("data-expanded") === "true");
     await settled(page);
     const fanned = await places(page);
-    expect(fanned.map((place) => place.behind)).toEqual([false, false, false]);
-    // Fanned out, every toast shows whole, 10 px apart, and the close buttons show.
-    expect(fanned[0]!.bottom + 10).toBe(fanned[1]!.top);
-    expect(fanned[1]!.bottom + 10).toBe(fanned[2]!.top);
+    expect(fanned).toEqual(resting);
     expect(
       await page.evaluate(() => [...document.querySelectorAll(".k2b-toast__close")].map((close) => getComputedStyle(close).opacity)),
-    ).toEqual(["1", "1", "1"]);
+    ).toEqual(["0", "0", "1"]);
     // Twice the toasts' 400 ms on screen, which the open stack must outlast.
     await page.clock.runFor(800);
     expect(await page.locator(".k2b-toast:not([data-closing])").count()).toBe(3);
     // The pointer crosses the gap between two toasts without folding the stack.
-    await page.mouse.move(front.x + front.width / 2, fanned[1]!.bottom + 5);
+    await page.mouse.move(front.x + front.width - 44, fanned[1]!.bottom + 4);
     await settled(page);
     expect(await page.evaluate(() => document.querySelector("[data-k2b-toast-container]")?.getAttribute("data-expanded"))).toBe("true");
     await page.mouse.move(10, 10);
@@ -171,10 +236,10 @@ test("a toast lands clear of the control just pressed, and one under the resting
     await page.waitForTimeout(600);
     await settled(page);
     const card = (await page.locator(".k2b-toast").boundingBox())!;
-    // 8 px above Send, never on it, and still folded with its close button hidden
+    // 8 px above Send, without covering it or hiding the close button
     expect(card.y + card.height + 8).toBeLessThanOrEqual(send.y + 0.5);
     expect(await rail.getAttribute("data-expanded")).toBe("false");
-    expect(await page.evaluate(() => getComputedStyle(document.querySelector(".k2b-toast__close")!).opacity)).toBe("0");
+    expect(await page.evaluate(() => getComputedStyle(document.querySelector(".k2b-toast__close")!).opacity)).toBe("1");
 
     // A toast nobody pressed for lands at rest, also where the pointer rests; it holds the stack only after a move.
     await page.evaluate(() => (window as unknown as ToastWindow).toast.dismissAll());
@@ -196,6 +261,29 @@ test("a toast lands clear of the control just pressed, and one under the resting
     await page.context().close();
   }
 }, 30_000);
+
+test("the last toast fades in place and the empty rail closes without moving through the page", async () => {
+  const page = await open({ reducedMotion: "no-preference" });
+  try {
+    await page.evaluate(() => (window as unknown as ToastWindow).toast("Message copied", { duration: 0 }));
+    await arrived(page);
+    const rail = page.locator("[data-k2b-toast-container]");
+    const before = await rail.boundingBox();
+    if (!before) throw new Error("The toast rail did not appear");
+    await page.evaluate(() => (window as unknown as ToastWindow).toast.dismissAll());
+    // Measure on the next painted frame while the card is leaving, before the removal timer fires.
+    const leaving = await rail.evaluate(async (element) => {
+      await new Promise(requestAnimationFrame);
+      const { x, y, width, height } = element.getBoundingClientRect();
+      return { x, y, width, height };
+    });
+    expect(leaving).toEqual(before);
+    await rail.waitFor({ state: "hidden" });
+    await page.waitForFunction(() => !document.documentElement.style.getPropertyValue("--k2-stack-rail"));
+  } finally {
+    await page.context().close();
+  }
+});
 
 test("a lifted stack stays whole in the window when the window shrinks: it falls back to its place at rest", async () => {
   const page = await open();
@@ -337,7 +425,7 @@ test("without the top layer, under a transformed ancestor, a toast still lands 8
   }
 }, 30_000);
 
-test("Alt+T focuses the stack, Tab reaches each round close button by name, and Escape returns focus", async () => {
+test("Alt+T focuses the stack, Tab reaches each close button by name, and Escape returns focus", async () => {
   const page = await open();
   try {
     await page.focus("#opener");
@@ -368,14 +456,14 @@ test("Alt+T focuses the stack, Tab reaches each round close button by name, and 
         label: close.getAttribute("aria-label"),
         size: [box.width, box.height],
         opacity: getComputedStyle(close).opacity,
-        overCorner: box.left < card.left && box.top < card.top,
+        inside: box.right < card.right && box.top > card.top,
       };
     });
-    expect(focused).toEqual({ label: "Close: Export finished", size: [24, 24], opacity: "1", overCorner: true });
+    expect(focused).toEqual({ label: "Close: Export finished", size: [26, 28], opacity: "1", inside: true });
     await page.keyboard.press("Enter");
     await page.waitForFunction(() => document.querySelectorAll(".k2b-toast").length === 1);
     expect(await page.evaluate(() => document.activeElement?.getAttribute("aria-label"))).toBe("Close: Could not save");
-    // Escape on the stack itself folds it and returns focus to where it was.
+    // Escape on the stack itself returns focus to where it was.
     await page.keyboard.press("Alt+t");
     await page.waitForFunction(() => document.activeElement?.matches("[data-k2b-toast-container]"));
     await page.keyboard.press("Escape");
@@ -405,15 +493,15 @@ test("a toast that arrives while the stack holds focus keeps it open and focused
         expanded: document.querySelector("[data-k2b-toast-container]")?.getAttribute("data-expanded"),
       })),
     ).toEqual({ focused: true, expanded: "true" });
-    // A dialog's outside click must not close it through the part of the close button over the card's corner.
+    // The close control lives inside the toast and counts as part of it for dialog dismissal.
     const corner = await page.evaluate(() => {
       const close = document.querySelector(".k2b-toast__close")!.getBoundingClientRect();
       const card = document.querySelector(".k2b-toast")!.getBoundingClientRect();
       const x = close.left + 2;
       const y = close.top + 2;
-      return { outsideCard: x < card.left && y < card.top, inside: (window as unknown as ToastWindow).isPointInsideToast(x, y) };
+      return { outsideCard: x < card.left || y < card.top, inside: (window as unknown as ToastWindow).isPointInsideToast(x, y) };
     });
-    expect(corner).toEqual({ outsideCard: true, inside: true });
+    expect(corner).toEqual({ outsideCard: false, inside: true });
   } finally {
     await page.context().close();
   }
@@ -449,7 +537,7 @@ test("a loading toast turns into its result in place, without changing its size"
     );
     await settled(page);
     expect(await box()).toEqual(before);
-    expect(await page.evaluate(() => document.querySelector(".k2b-toast__icon i")?.className)).toBe("ti ti-check");
+    expect(await page.evaluate(() => document.querySelector(".k2b-toast__icon i")?.className)).toBe("ti ti-circle-check");
   } finally {
     await page.context().close();
   }
@@ -520,7 +608,7 @@ test("the same toast again renews the one in front: same card and place, timer r
   }
 }, 30_000);
 
-test("the first line has one type: a title or a short message alone is semibold, a description is muted, and neither moves the stack", async () => {
+test("a short confirmation has medium weight, a title adds a muted line and neither moves on hover", async () => {
   const page = await open();
   try {
     await page.evaluate(() => {
@@ -551,28 +639,27 @@ test("the first line has one type: a title or a short message alone is semibold,
           };
         }),
       );
-    const folded = await read();
-    expect(folded.map(({ title, message, link }) => ({ title, message, link: link?.fontWeight ?? null }))).toEqual([
-      // A short message alone reads in the title's type: semibold in the text colour.
-      { title: null, message: { fontWeight: "600", fontSize: "14px", lineHeight: "20px", muted: false }, link: null },
+    const resting = await read();
+    expect(resting.map(({ title, message, link }) => ({ title, message, link: link?.fontWeight ?? null }))).toEqual([
+      // A short message alone reads in the title's type: medium in the text colour.
+      { title: null, message: { fontWeight: "500", fontSize: "13px", lineHeight: "20px", muted: false }, link: null },
       // A longer one without a title stays calm body text; its link keeps that weight and differs only by colour.
-      { title: null, message: { fontWeight: "400", fontSize: "14px", lineHeight: "20px", muted: false }, link: "400" },
+      { title: null, message: { fontWeight: "400", fontSize: "13px", lineHeight: "20px", muted: false }, link: "400" },
       // With a title, the message is the description: the smaller, muted line under it.
       {
-        title: { fontWeight: "600", fontSize: "14px", lineHeight: "20px", muted: false },
-        message: { fontWeight: "400", fontSize: "13px", lineHeight: "18px", muted: true },
+        title: { fontWeight: "600", fontSize: "13px", lineHeight: "20px", muted: false },
+        message: { fontWeight: "400", fontSize: "12px", lineHeight: "16px", muted: true },
         link: null,
       },
     ]);
-    // Fanning the stack out under the pointer keeps every text style and the front toast's size; the toast folded
-    // behind it shows its own height only once it is fanned out, as before.
+    // Hover keeps every text style and the front toast’s size.
     const front = (await page.locator(".k2b-toast-slot").last().boundingBox())!;
     await page.mouse.move(front.x + front.width / 2, front.y + front.height / 2);
     await page.waitForFunction(() => document.querySelector("[data-k2b-toast-container]")?.getAttribute("data-expanded") === "true");
     await settled(page);
     const fanned = await read();
-    expect(fanned.map(({ title, message }) => ({ title, message }))).toEqual(folded.map(({ title, message }) => ({ title, message })));
-    expect(fanned[2]!.height).toBe(folded[2]!.height);
+    expect(fanned.map(({ title, message }) => ({ title, message }))).toEqual(resting.map(({ title, message }) => ({ title, message })));
+    expect(fanned[2]!.height).toBe(resting[2]!.height);
   } finally {
     await page.context().close();
   }
@@ -596,9 +683,9 @@ test("a custom slot stays pinned at the edge, outside the limit of three, with t
     );
     const stack = await places(page);
     expect(stack.map((place) => place.text)).toEqual(["Uploads", "Two", "Three", "Four"]);
-    // The slot rests on the rail's edge padding; the front toast sits 10 px above it.
+    // The slot rests on the rail's edge padding; the front toast sits 8 px above it.
     expect(rail - stack[0]!.bottom).toBe(16);
-    expect(stack[0]!.top - stack[3]!.bottom).toBe(10);
+    expect(stack[0]!.top - stack[3]!.bottom).toBe(8);
     expect(stack[0]!.behind).toBe(false);
   } finally {
     await page.context().close();
@@ -647,7 +734,7 @@ test("a swipe towards the edge dismisses, the other way the toast springs back",
   }
 }, 30_000);
 
-test("on a phone the stack sits at the top, shows three toasts, a tap fans it out, and the close buttons stay visible", async () => {
+test("on a phone three persistent toasts stay above the bottom inset with accessible close buttons", async () => {
   const page = await open({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   try {
     await page.evaluate(() => {
@@ -656,10 +743,11 @@ test("on a phone the stack sits at the top, shows three toasts, a tap fans it ou
     });
     await arrived(page);
     await settled(page);
-    const folded = await places(page);
-    expect(folded.map((place) => place.behind)).toEqual([true, true, false]);
-    // At the top edge the older toasts show below the front one.
-    expect(folded.map((place) => place.bottom - folded[2]!.bottom)).toEqual([20, 10, 0]);
+    const resting = await places(page);
+    expect(resting.map((place) => place.behind)).toEqual([false, false, false]);
+    expect(resting[2]!.bottom).toBe(844 - 10);
+    expect(resting[0]!.bottom + 8).toBe(resting[1]!.top);
+    expect(resting[1]!.bottom + 8).toBe(resting[2]!.top);
     const front = (await page.locator(".k2b-toast__description").last().boundingBox())!;
     await page.touchscreen.tap(front.x + 10, front.y + front.height / 2);
     await page.waitForFunction(() => document.querySelector("[data-k2b-toast-container]")?.getAttribute("data-expanded") === "true");
@@ -674,9 +762,33 @@ test("on a phone the stack sits at the top, shows three toasts, a tap fans it ou
       return { opacity: getComputedStyle(close).opacity, reaches: [reaches(midX + 21, midY), reaches(midX, midY + 21)] };
     });
     expect(hit).toEqual({ opacity: "1", reaches: [true, true] });
-    // A tap beside the stack folds it.
-    await page.touchscreen.tap(200, 700);
+    // A tap beside the stack releases it.
+    await page.touchscreen.tap(200, 300);
     await page.waitForFunction(() => document.querySelector("[data-k2b-toast-container]")?.getAttribute("data-expanded") === "false");
+  } finally {
+    await page.context().close();
+  }
+}, 30_000);
+
+test("on a phone a modal footer keeps new and existing toasts at the top only while the dialog is open", async () => {
+  const page = await open({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  try {
+    await page.evaluate(() => document.body.appendChild(document.createElement("dialog")).showModal());
+    await settled(page);
+    await page.evaluate(() => {
+      (window as unknown as ToastWindow).toast("Saved", { duration: 0 });
+    });
+    await arrived(page);
+    await settled(page);
+    expect((await places(page))[0]!.top).toBe(10);
+    await page.evaluate(() => document.querySelector("dialog")!.close());
+    await page.waitForSelector('[data-k2b-toast-container][data-edge="bottom"]', { timeout: 3000 });
+    await settled(page);
+    expect((await places(page))[0]!.bottom).toBe(844 - 10);
+    await page.evaluate(() => document.querySelector("dialog")!.showModal());
+    await page.waitForSelector('[data-k2b-toast-container][data-edge="top"]', { timeout: 3000 });
+    await settled(page);
+    expect((await places(page))[0]!.top).toBe(10);
   } finally {
     await page.context().close();
   }

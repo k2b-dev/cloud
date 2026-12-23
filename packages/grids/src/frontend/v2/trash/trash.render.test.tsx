@@ -73,6 +73,10 @@ describe("Grids trash initial HTML", () => {
       "en",
     );
     expect(empty).toContain("Nothing in the trash.");
+    expect(empty).toContain('data-name="done"');
+    const menu = empty.match(/<script[^>]*data-cloud-workspace-navigation[^>]*>(.*?)<\/script>/)?.[1];
+    expect(menu).toContain('"href":"/app/grids"');
+    expect(menu).toContain('"href":"/app/grids/papierkorb"');
     expect(empty).not.toContain('data-k2-part="Loading"');
   });
 });

@@ -17,7 +17,6 @@ import {
   defineFactLoader,
   defineRule,
   deleteAccess,
-  getEffectivePermission,
   getEffectivePermissions,
   hasPermission,
   listUsersWithAccess,
@@ -30,7 +29,7 @@ import {
   updateAccess,
   userFromActor,
 } from "@k2b/cloud/server";
-import { accounts, audit, type ServiceAccountKind } from "@k2b/cloud/services";
+import { accounts, audit, type ServiceAccountKind, toPgTextArray } from "@k2b/cloud/services";
 import { resolveResourceReaders } from "@k2b/cloud/services/identity";
 import { err, fail, ok, type Result, tryCatch, unwrap } from "@k2b/stdlib";
 import { z } from "zod";
@@ -451,6 +450,11 @@ export const readableMailboxGrants = (context: MailRequestContext) => sql`
   ORDER BY grants.mailbox_id, (grants.scope = 'mailbox') DESC
 `;
 
+/** Local list reads share the view's grants, but a mailbox deleted since admission must yield no rows. */
+export const mailboxStillOpen = (mailboxId: string) => sql`EXISTS (
+  SELECT 1 FROM mail.mailboxes WHERE id = ${mailboxId}::uuid AND deleted_at IS NULL
+)`;
+
 /**
  * Whether conversation `conversationId` (a SQL expression) is visible with `access`. The expression is
  * the left side of `IN`, so it always refers to the caller's query, even as an unqualified column name.
@@ -823,37 +827,40 @@ const updateMailboxAccessWithAuthority = async (params: {
     () => err.internal("Failed to update mailbox access"),
   );
 
-/** Access removal forgets personal views only when no readable grant remains.
- * Read one stored principal at a time; the platform resolves groups and public/authenticated grants.
+/** After a grant change, recheck stored users and machines on the mutation connection.
+ * Use the same 50-recipient window as the platform's access-recipient query.
  */
 const pruneMailboxViews = async (mailboxId: string, db: SqlClient): Promise<void> => {
   const grants = await db<{ access_id: string; scope: MailboxAccessScope }[]>`SELECT * FROM (${accessRows(mailboxId)}) grants`;
+  const userGrants = grants.map((grant) => grant.access_id);
+  const machineGrants = grants.filter((grant) => grant.scope === "mailbox").map((grant) => grant.access_id);
   let after = "";
   while (true) {
-    const [row] = await db<{ user_id: string | null; service_account_id: string | null; key: string }[]>`
+    const rows = await db<{ user_id: string | null; service_account_id: string | null; key: string }[]>`
       SELECT user_id, service_account_id,
         COALESCE(user_id::text, 'service:' || service_account_id::text) AS key
       FROM mail.personal_mailbox_preferences
       WHERE mailbox_id = ${mailboxId}::uuid AND (large_view IS NOT NULL OR phone_view IS NOT NULL)
         AND COALESCE(user_id::text, 'service:' || service_account_id::text) > ${after}
-      ORDER BY COALESCE(user_id::text, 'service:' || service_account_id::text) LIMIT 1`;
-    if (!row) break;
-    after = row.key;
-    const subject: AccessSubject = row.user_id
-      ? { type: "user", userId: row.user_id }
-      : { type: "service_account", serviceAccountId: row.service_account_id! };
-    const permission = await getEffectivePermission(
+      ORDER BY COALESCE(user_id::text, 'service:' || service_account_id::text) LIMIT 50`;
+    if (!rows.length) break;
+    const permissions = await getEffectivePermissions(
       {
-        subject,
-        accessIds: grants.filter((grant) => row.user_id || grant.scope === "mailbox").map((grant) => grant.access_id),
+        resources: rows.map((row) =>
+          row.user_id
+            ? { subject: { type: "user", userId: row.user_id }, accessIds: userGrants }
+            : { subject: { type: "service_account", serviceAccountId: row.service_account_id! }, accessIds: machineGrants },
+        ),
       },
       db,
     );
-    if (hasPermission(permission, "read")) continue;
-    await db`UPDATE mail.personal_mailbox_preferences SET large_view = NULL, phone_view = NULL
+    const revoked = rows.filter((_, index) => !hasPermission(permissions[index] ?? "none", "read")).map((row) => row.key);
+    if (revoked.length)
+      await db`UPDATE mail.personal_mailbox_preferences SET large_view = NULL, phone_view = NULL
       WHERE mailbox_id = ${mailboxId}::uuid
-        AND user_id IS NOT DISTINCT FROM ${row.user_id}::uuid
-        AND service_account_id IS NOT DISTINCT FROM ${row.service_account_id}::uuid`;
+        AND COALESCE(user_id::text, 'service:' || service_account_id::text)=ANY(${toPgTextArray(revoked)}::text[])`;
+    if (rows.length < 50) break;
+    after = rows.at(-1)!.key;
   }
   await db`DELETE FROM mail.personal_mailbox_preferences WHERE mailbox_id = ${mailboxId}::uuid
     AND large_view IS NULL AND phone_view IS NULL AND pinned_at IS NULL AND hidden_at IS NULL`;

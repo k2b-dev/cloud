@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
-import { sql } from "@k2b/cloud";
+import { sql, storage } from "@k2b/cloud";
 import type { User } from "@k2b/cloud/contracts";
 import { invalidateSettingsCache, writeKey } from "@k2b/cloud/services/settings/store";
 import { bindProcessApplicationId, clearProcessApplicationId } from "../../../../scripts/fixtures/platform";
@@ -9,7 +9,9 @@ import { testUuid } from "../integration-test-utils";
 import type { BaseCaller } from "./access";
 import { grantBaseAccess, revokeBaseAccess } from "./access";
 import { testCaller } from "./access.test-fixture";
-import { createBase, deleteBase } from "./bases";
+import { createBase, deleteBase, openEngine } from "./bases";
+import { attachmentPrefix } from "./file-objects";
+import { clearTestObjects, configureTestObjects } from "./file-objects.test-fixture";
 import { FILE_CHUNK, readFile, uploadFile } from "./files";
 import { createRecord, getRecord, updateRecord } from "./records";
 import { addTable, changeFields } from "./tables";
@@ -17,7 +19,7 @@ import { addTable, changeFields } from "./tables";
 // Files of Grids v2 on rsql: a file larger than one rsql request goes in blocks and comes back byte for byte through
 // the record that names it; Write uploads, Read downloads; a download rechecks Read before each block.
 
-const baseTest = testFor("database", "valkey", "rsql");
+const baseTest = testFor("s3", "database", "valkey", "rsql");
 
 const person = (id: string, name: string): { user: User; caller: BaseCaller } => {
   const user: User = {
@@ -64,6 +66,7 @@ describe("Grids v2 files", () => {
     database = await useMigratedDatabase("grids_v2_files");
     clearProcessApplicationId();
     bindProcessApplicationId("grids");
+    await configureTestObjects();
     const url = new URL(requireInfraUrl("rsql"));
     await writeKey("rsql.url", url.toString().replace(/\/+$/, ""));
     await writeKey("rsql.api_token", process.env.RSQL_API_TOKEN ?? "cloud-code-test-token");
@@ -77,11 +80,12 @@ describe("Grids v2 files", () => {
   afterAll(async () => {
     if (!testInfra.database || !testInfra.rsql) return;
     for (const id of created) await deleteBase(id, anna.caller).catch(() => undefined);
+    await clearTestObjects(created);
     clearProcessApplicationId();
     await database?.drop();
   });
 
-  baseTest("a file larger than one rsql request is stored in blocks and read back through its record", async () => {
+  baseTest("one private S3 object per content, no rsql blocks, and revocable record reads", async () => {
     const base = must(await createBase({ name: "Belege" }, anna.caller));
     created.push(base.id);
     const version = must(await addTable(base.id, { version: base.schemaVersion, name: "Belege" }, anna.caller)).schemaVersion;
@@ -170,15 +174,25 @@ describe("Grids v2 files", () => {
           await uploadFile(base.id, { ...input, name: "test.pdf", type: "application/pdf", body: new Response(bytes).body }, anna.caller),
         );
       });
-      expect(upload).toHaveLength(2);
+      expect(upload.filter((s) => s.includes("FROM settings.entries"))).toHaveLength(1);
+      expect(upload).toHaveLength(3);
       const downloaded = await meter.during(async () => {
         const file = must(await readFile(base.id, input, ben.caller));
         expect((await new Response(file.stream()).arrayBuffer()).byteLength).toBe(bytes.length);
       });
-      expect(downloaded).toHaveLength(1 + Math.ceil(bytes.length / FILE_CHUNK));
+      expect(downloaded.filter((s) => s.includes("FROM settings.entries"))).toHaveLength(1);
+      expect(downloaded).toHaveLength(2 + Math.ceil(bytes.length / FILE_CHUNK));
     } finally {
       await meter.close();
     }
+    const engine = must(await openEngine(base.id));
+    expect(await engine.store.query("SELECT name FROM sqlite_schema WHERE name='grids_file_chunks'")).toEqual([]);
+    const mappings = await engine.store.query("SELECT object_id, size FROM grids_file_objects");
+    expect(mappings).toEqual([{ object_id: expect.stringMatching(/^[0-9a-f]{32}$/), size: bytes.length }]);
+    const prefix = attachmentPrefix(base.id);
+    const key = prefix + mappings[0]!.object_id;
+    expect((await storage.list({ prefix })).contents?.map((f) => f.key)).toEqual([key]);
+    expect(new Uint8Array(await new Response(storage.file(key).stream()).arrayBuffer())).toEqual(bytes);
     const reader = must(await readFile(base.id, input, ben.caller))
       .stream()
       .getReader();
@@ -194,5 +208,13 @@ describe("Grids v2 files", () => {
     must(await revokeBaseAccess({ baseId: base.id, accessId: grant.id, caller: anna.caller }));
     await expect(reader.read()).rejects.toThrow("File access revoked");
     await expect(redirected.read()).rejects.toThrow("File access revoked");
+    await storage.file(key).delete();
+    const lost = await uploadFile(
+      base.id,
+      { ...input, name: "lost.pdf", type: "application/pdf", body: new Response(bytes).body },
+      anna.caller,
+    );
+    expect(lost.ok ? 200 : lost.error.status).toBe(503);
+    expect(await engine.store.query("SELECT name FROM sqlite_schema WHERE name='grids_file_chunks'")).toEqual([]);
   });
 });

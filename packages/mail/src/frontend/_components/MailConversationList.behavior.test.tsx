@@ -4,7 +4,7 @@ import { delegateEvents, isServer, render } from "solid-js/web";
 import { createDomTestHarness } from "../../../../ui/test/dom";
 import type { Mailbox } from "../../contracts";
 import { resolveMailSearchRoute } from "../../search-state";
-import { mailTestFolder } from "./mail-list-test-fixtures";
+import { mailTestFolder, mailTestRow } from "./mail-list-test-fixtures";
 
 /** The builder's dialog itself has its own tests; here only how often the list opens it matters. */
 const searchBuilderOpens: unknown[] = [];
@@ -60,6 +60,80 @@ const listProps = (requestUrl: string) => ({
   onMergeItem: () => {},
   onOpenHref: () => {},
   onLoadMore: () => true,
+});
+
+test.skipIf(isServer)("conversation selection stays local and opening a row owns one cancellable Link navigation", async () => {
+  const dom = createDomTestHarness();
+  const { default: Row } = await import("./MailConversationRow");
+  const selections: boolean[] = [];
+  const opens: string[] = [];
+  const waiting = Promise.withResolvers<void>();
+  let request: AbortSignal | undefined;
+  const dispose = render(
+    () =>
+      createComponent(Row, {
+        item: mailTestRow("Conv01"),
+        requestUrl: new URL("/app/mail/Box001", dom.window.location.href),
+        state: {
+          selectedConversationId: null,
+          selectedMessageId: null,
+          selectedConversationIds: new Set<string>(),
+          selectionMode: false,
+          canWrite: true,
+          spamAction: "junk",
+          currentUserId: null,
+          dateConfig: { locale: "en", timeZone: "UTC" },
+        },
+        actions: {
+          navigate: async (_href, _item, activation, nav) => {
+            opens.push(activation);
+            request = nav?.signal;
+            await waiting.promise;
+            nav?.push();
+          },
+          toggleSelection: (_, range) => {
+            selections.push(range);
+          },
+          itemAction: () => {},
+          manageTags: () => {},
+          respond: () => {},
+          assigneeNames: () => [],
+          setCompletion: () => {},
+        },
+      }),
+    dom.root,
+  );
+  try {
+    delegateEvents(["click"], dom.document);
+    const anchor = dom.root.querySelector<HTMLAnchorElement>("a.mail-list-row")!;
+    const start = dom.window.location.href;
+    const click = (options: MouseEventInit) =>
+      anchor.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, ...options }));
+    expect(click({ shiftKey: true })).toBe(false);
+    expect(click({ ctrlKey: true })).toBe(false);
+    expect(selections).toEqual([true, false]);
+    expect(opens).toEqual([]);
+    expect(dom.document.documentElement.hasAttribute("data-nav-pending")).toBe(false);
+    expect(click({ detail: 1 })).toBe(false);
+    expect(opens).toEqual(["pointer"]);
+    expect(request?.aborted).toBe(false);
+    expect(dom.document.documentElement.hasAttribute("data-nav-pending")).toBe(true);
+    dom.window.dispatchEvent(new dom.window.PopStateEvent("popstate"));
+    expect(request?.aborted).toBe(true);
+    waiting.resolve();
+    await Promise.resolve();
+    expect(dom.window.location.href).toBe(start);
+    expect(dom.document.documentElement.hasAttribute("data-nav-pending")).toBe(false);
+    anchor.click();
+    await Bun.sleep(0);
+    expect(dom.document.documentElement.hasAttribute("data-nav-pending")).toBe(false);
+    expect(opens).toEqual(["pointer", "keyboard"]);
+    expect(dom.window.location.href).toBe(anchor.href);
+  } finally {
+    waiting.resolve();
+    dispose();
+    dom.cleanup();
+  }
 });
 
 test.skipIf(isServer)("overscrolling the conversation list at its top runs the workspace refresh once", async () => {

@@ -13,7 +13,7 @@ const load = async () => {
 };
 const ShellRuntime = isServer ? undefined : await load();
 
-const mount = () => {
+const mount = (renderedTimeZone?: string) => {
   const dom = createDomTestHarness();
   let reloads = 0;
   // The island reads the global `sessionStorage`, which the harness does not install.
@@ -23,7 +23,7 @@ const mount = () => {
       reloads += 1;
     },
   });
-  const dispose = render(() => createComponent(ShellRuntime!, {}), dom.root);
+  const dispose = render(() => createComponent(ShellRuntime!, { renderedTimeZone }), dom.root);
   return {
     cookie: () => dom.document.cookie,
     reloads: () => reloads,
@@ -127,6 +127,18 @@ else {
     }
   });
 
+  test("a first visit stores the matching server zone without reloading and corrects a different zone", () => {
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    for (const rendered of [zone, zone === "UTC" ? "Europe/Berlin" : "UTC"]) {
+      const page = mount(rendered);
+      try {
+        expect(page.cookie()).toContain(encodeURIComponent(zone));
+        expect(page.reloads()).toBe(rendered === zone ? 0 : 1);
+      } finally {
+        page.dispose();
+      }
+    }
+  });
   test("stores a changed timezone and reloads once", () => {
     const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
     const page = mount();

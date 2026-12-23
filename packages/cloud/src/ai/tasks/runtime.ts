@@ -4,7 +4,7 @@ import { lazySync } from "../../_internal/process-sync";
 import { DEFAULT_WORKFLOW_AI_BUDGET } from "../../config/workflow-ai";
 import { startRuntimeInterval } from "../../services/runtime-lifecycle";
 import { coreSettings } from "../../services/settings/api";
-import { AiBackgroundAdmissionError, AiBackgroundCostError } from "../inference-calls";
+import { AiBackgroundCostError } from "../inference-calls";
 import { AiQuotaError } from "../quotas";
 import { aiSettingsFailure } from "../settings";
 import { resolveAiWorkflowModel, runAiStructured } from "../structured";
@@ -127,7 +127,6 @@ export const executeWorkflowAiRequest = async (task: WorkflowAiTask, runStructur
 
 const retryableError = (error: unknown): boolean => {
   if (error instanceof WorkflowAiAdmissionError) return error.retryable;
-  if (error instanceof AiBackgroundAdmissionError) return error.retryable;
   if (error instanceof AiBackgroundCostError || error instanceof AiQuotaError) return false;
   if (isAiSettingsError(error)) return false;
   if (error instanceof StructuredOutputError) return error.code === "loop_failed";
@@ -136,8 +135,7 @@ const retryableError = (error: unknown): boolean => {
 
 const errorCode = (error: unknown): string => {
   if (error instanceof WorkflowAiAdmissionError) return error.code;
-  if (error instanceof AiBackgroundCostError || error instanceof AiBackgroundAdmissionError || error instanceof AiQuotaError)
-    return error.code;
+  if (error instanceof AiBackgroundCostError || error instanceof AiQuotaError) return error.code;
   if (isAiSettingsError(error)) return error.aiError.code.toUpperCase();
   if (error instanceof StructuredOutputError) return `WORKFLOW_AI_${error.code.toUpperCase()}`;
   return "WORKFLOW_AI_PROVIDER_ERROR";

@@ -9,7 +9,7 @@ export type ActionBarAction = {
   short?: string;
   /** A Tabler icon name before the words. */
   icon?: string;
-  /** The one main action of the bar: filled blue, and on the phone it takes the room the others leave. At most one. */
+  /** The one main action of the bar: tinted, and on the phone it takes the room the others leave. At most one. */
   primary?: boolean;
   /** The keys that do the same, shown beside the words on a wide screen: "⌘↵". */
   keys?: string;

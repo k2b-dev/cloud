@@ -79,7 +79,7 @@ export const capabilitiesQuery = (
       user: field.lookup({ label: t.user, multiple: false, limit: 1, load: async () => ({ items: [] }), resolve: asItems }),
     },
     sort: { fixed: { field: "startedAt", direction: "desc", label: t.startedAt } },
-    pageParams: ["tab", "request", "cursor"],
+    pageParams: ["tab", "request", "execution", "cursor"],
   });
 };
 
@@ -90,6 +90,7 @@ export type CapabilitiesAddress = {
   state: CapabilitiesState;
   tab: CapabilityTab;
   request: string | null;
+  execution: string | null;
   cursor: string | null;
   issues: readonly ListQueryIssue[];
 };
@@ -108,6 +109,7 @@ export const parseCapabilitiesAddress = (query: CapabilitiesQuery, params: URLSe
     state,
     tab: CAPABILITY_TABS.find((tab) => tab === params.get("tab")) ?? "executions",
     request: text("request"),
+    execution: text("request") ? text("execution") : null,
     cursor: text("cursor"),
     issues,
   };
@@ -117,11 +119,12 @@ export const parseCapabilitiesAddress = (query: CapabilitiesQuery, params: URLSe
 export const capabilitiesHref = (
   query: CapabilitiesQuery,
   state: CapabilitiesState,
-  extra: { tab?: CapabilityTab; request?: string | null; cursor?: string | null } = {},
+  extra: { tab?: CapabilityTab; request?: string | null; execution?: string; cursor?: string | null } = {},
 ) => {
   const params = query.serialize(state);
   if (extra.tab && extra.tab !== "executions") params.set("tab", extra.tab);
   if (extra.request) params.set("request", extra.request);
+  if (extra.request && extra.execution) params.set("execution", extra.execution);
   if (extra.cursor) params.set("cursor", extra.cursor);
   const text = params.toString().replace(/%(?:2C|3A|2F|40)/gi, decodeURIComponent);
   return text ? `${CAPABILITIES_PATH}?${text}` : CAPABILITIES_PATH;

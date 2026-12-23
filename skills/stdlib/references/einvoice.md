@@ -75,22 +75,35 @@ lines or declared tax groups before `validate`/`serialize`.
 
 Use `einvoice.parseXml(xml, { mode: "incoming" })` or the same mode on
 `parsePdf`. The overload returns `ParsedIncomingInvoice` with a separate
-`IncomingInvoice` model, `format: "cii-en16931"`, original XML, profile and
+`IncomingInvoice` model, `format` of `"cii-en16931"` or `"ubl-en16931"`, original XML, profile and
 `unmapped` supplementary XML fields with namespace-aware paths. Existing calls
 without a mode keep returning the strict generation model.
 
 Incoming reading supports the EN16931 guideline and exact CII XRechnung 3.0/2.3
-identifiers. It preserves optional dates/references/identities, all payment means,
+identifiers. It also reads XRechnung 3.0 UBL Invoice XML, identified by
+`CustomizationID` even if `ProfileID` differs. For `format === "ubl-en16931"`,
+`pdfAttachments` contains embedded PDFs as `{ id, filename?, bytes }`. Treat the
+filename and bytes as untrusted. Never use the filename as a path.
+The reader preserves optional dates/references/identities, payment means,
 currencies, signed decimal strings, price bases, periods, adjustments and
 prepayments as declared data. O line rates remain absent; no missing values or
 arithmetic are invented. Review `unmapped` before accounting; original XML is the
 complete source. Do not cast this model to `Invoice` for reserialization.
 
 `validateInvoiceXml(xml, { format: "zugferd-2.5-en16931", mode: "incoming" })`
-permits those CIUS identifiers against the pinned XSD only. Parsing and XSD do
+permits the CII identifiers against the pinned CII XSD only. Parsing and XSD do
 not establish full EN16931/national CIUS conformance. The external regression
 command `bun run test:einvoice-external` checks 11 unchanged, hash-pinned public
 invoices, exact extracted values, XSD and official EN16931 core Schematron.
+
+## Service periods on invoice lines
+
+Use `lines[i].period` (BG-26) to record when a specific item was supplied.
+Set `startDate` (BT-134), `endDate` (BT-135) or both to real `YYYY-MM-DD`
+dates in chronological order. For one sale day, set both dates to that day.
+The ZUGFeRD / Factur-X CII writer and the XML and PDF readers keep each
+period on its own line. VAT category K still needs a delivery date or
+period on the invoice header.
 
 ## Payment, periods and references in 0.27.0
 

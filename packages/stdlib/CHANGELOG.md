@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.42.0](https://github.com/k2b-dev/cloud/compare/npm-stdlib-v0.41.2...npm-stdlib-v0.42.0) (2026-12-22)
+
+
+### Features
+
+* **cloud:** keep work in context across apps and preserve Mail and Grids data ([#6500](https://github.com/k2b-dev/cloud/issues/6500)) ([2454358](https://github.com/k2b-dev/cloud/commit/245435829a3e1b2087ce0eee3f2ec10fba763a02))
+
+## [0.41.2](https://github.com/k2b-dev/cloud/compare/npm-stdlib-v0.41.1...npm-stdlib-v0.41.2) (2026-12-13)
+
+
+### Bug Fixes
+
+* **stdlib:** keep a union-key error assignable to the error contract with large catalogs ([#6450](https://github.com/k2b-dev/cloud/issues/6450)) ([26c9c7d](https://github.com/k2b-dev/cloud/commit/26c9c7dcd383e1cd161a3d405a8e1982eae620ea))
+
 ## [0.41.1](https://github.com/k2b-dev/cloud/compare/npm-stdlib-v0.41.0...npm-stdlib-v0.41.1) (2026-12-12)
 
 

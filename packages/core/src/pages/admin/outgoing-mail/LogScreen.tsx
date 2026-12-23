@@ -1,6 +1,7 @@
 import type { AdminMailApp, AdminMailRecord, MailPage, MailRetention, MailStatus } from "@k2b/cloud/contracts";
 import { formatBytes, principalLabel } from "@k2b/cloud/shared";
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
+import { createNavigation } from "@k2b/ssr/nav";
 import { mutation, query } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import {
@@ -94,8 +95,18 @@ export default function LogScreen(props: LogScreenProps) {
     new Intl.DateTimeFormat(locale(), { dateStyle: "medium", timeStyle: "short", timeZone: props.timeZone }).format(new Date(iso));
   const appName = (appId: string) => props.apps.find((app) => app.appId === appId)?.name ?? appId;
 
+  const navigation = createNavigation({
+    source: state,
+    setSource: setState,
+    href: (next) => logHref(querySpec(), next, props.message?.id),
+    ready: (): boolean => currentSource(),
+    error: (): Error | null => pages.error(),
+  });
+  navigation.follow((url) => querySpec().parse(url.searchParams).state);
   const pages = query.createInfinite<LogState, MailPage<AdminMailRecord> & { source: LogState }, string>({
     source: state,
+    // Rolling back a failed filter keeps the last page until the person retries.
+    enabled: () => !navigation.failed(),
     initial: { source: props.state, pages: [{ ...props.page, source: props.state }] },
     loadPage: async (current, { cursor, abortSignal, cause }) => {
       if (cause.type === "source") setReadIntent("replace");
@@ -122,8 +133,8 @@ export default function LogScreen(props: LogScreenProps) {
   const readFailed = createMemo<boolean>((failed) => Boolean(pages.error()) || (pages.refreshing() && failed), false);
   const failed = createMemo<string | null>((message) => pages.error()?.message ?? (readFailed() ? message : null), null);
   const currentSource = () => pages.pages()[0]?.source === state();
-  const sourceFailed = () => !currentSource() && pages.error();
-  const change = setState;
+  const sourceFailed = () => navigation.failed() || (!currentSource() && pages.error());
+  const change = (next: LogState) => navigation.navigate(next, { replace: true });
   const load = (quiet = false) => {
     setReadIntent(quiet ? "confirm" : "replace");
     return pages.refresh();
@@ -253,7 +264,7 @@ export default function LogScreen(props: LogScreenProps) {
           }
           status={
             <>
-              <FilterBar query={querySpec()} state={state()} onChange={change} />
+              <FilterBar history="manual" query={querySpec()} state={state()} onChange={change} />
               {/* k2b-ui gap: the hero band comes with DP; until then the log's size is the statement, the retention is
                   the Retention dialog's to tell */}
               <StatusRow lead={currentSource() ? t().mailCount({ count: page().total ?? page().items.length }) : "—"} loading={loading()} />
@@ -267,7 +278,12 @@ export default function LogScreen(props: LogScreenProps) {
               </Notice>
             )}
           </Show>
-          <Show when={!sourceFailed()} fallback={<Failed text={failed() ?? t().logFailed} onRetry={() => void load()} />}>
+          <Show
+            when={!sourceFailed()}
+            fallback={
+              <Failed text={failed() ?? t().logFailed} onRetry={() => (navigation.failed() ? navigation.failed()?.retry() : void load())} />
+            }
+          >
             <Table
               label={t().sendLog}
               rows={page().items}

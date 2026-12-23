@@ -74,13 +74,23 @@ describe("AI usage selectors", () => {
     const second = { ...storedAssistant({ usage: { input: 1400, output: 50, total: 1450 } }), id: "message-2", seq: 2 };
     expect(latestUsageSnapshot([first, second])).toMatchObject({ request: second.usage, loop: { input: 2400, output: 150, total: 2550 } });
     const third = { ...storedAssistant({ usage: { input: 300, output: 20, total: 320 } }), id: "message-3", seq: 3 };
-    expect(latestUsageSnapshot([{ ...first, compactedAt: new Date().toISOString() }, second, third])).toMatchObject({
+    expect(latestUsageSnapshot([{ ...first, compactedAt: new Date(0).toISOString() }, second, third])).toMatchObject({
       request: third.usage,
       loop: { input: 2700, output: 170, total: 2870 },
     });
     expect(
       latestUsageSnapshot([first, second, { ...third, usage: null, message: { role: "assistant", content: [], stopReason: "stop" } }]),
     ).toBeNull();
+  });
+  test("fallback loop totals keep cache writes and identify estimates across tool calls", () => {
+    const first = storedAssistant({ usage: { input: 20, output: 1, total: 21, cacheRead: 2, cacheWrite: 5, estimated: true } });
+    const request = { input: 15, output: 2, total: 17, cacheWrite: 3 };
+    const final = storedAssistant({ usage: request });
+    expect(latestUsageSnapshot([first, final])).toEqual({
+      request,
+      loop: { input: 35, output: 3, total: 38, cacheRead: 2, cacheWrite: 8, estimated: true },
+      modelId: "model-1",
+    });
   });
   test("separates the final provider request from cumulative loop usage", () => {
     const finalRequest = { input: 15_876, output: 32, total: 15_908 };
@@ -90,6 +100,15 @@ describe("AI usage selectors", () => {
     expect(latestUsage(messages)).toEqual(finalRequest);
     expect(latestLoopUsage(messages)).toEqual(loopUsage);
     expect(latestUsageSnapshot(messages)).toEqual({ request: finalRequest, loop: loopUsage, modelId: "model-1" });
+  });
+
+  test("an unmeasured final request does not inherit the previous request's measured tokens", () => {
+    const usage = { input: 12, output: 2, total: 14 };
+    const prior = storedAssistant({ usage });
+    const cumulative = aggregate(usage, usage);
+    cumulative.turns[1] = { message: { role: "assistant", content: [], stopReason: "stop" }, toolCalls: [] };
+    const final = { ...storedAssistant({ usage, aggregate: cumulative }), usage: null };
+    expect(latestUsageSnapshot([prior, final])).toBeNull();
   });
 
   test("falls back to stored turn usage for legacy single-turn messages", () => {
@@ -127,6 +146,7 @@ describe("AI tool icons", () => {
     ["load_tools", "ti ti-ai-gateway"],
     ["load_skill", "ti ti-sparkles"],
     ["list_apps", "ti ti-apps"],
+    ["current_view", "ti ti-layout-sidebar-right"],
     ["read_cloud_resource", "ti ti-ai-gateway"],
     ["local_bash", "ti ti-terminal-2"],
     ["card", "ti ti-layout-cards"],

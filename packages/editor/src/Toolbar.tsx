@@ -116,6 +116,7 @@ function ToolbarMenuButton(props: { editor: EditorHandle; menu: ToolbarMenu; coa
         items: section.actions.map((action) => ({
           icon: `ti ${action.icon}`,
           label: action.label,
+          class: "k2b-editor-action",
           description: action.shortcut ? shortcutLabel(action.shortcut, locale()) : undefined,
           disabled: !props.editor.isEnabled(action),
           action: () => void props.editor.run(action),

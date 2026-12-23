@@ -8,7 +8,7 @@ import { spaceOpener } from "./space-screen.browser-open";
 import { itemDetail, spaceScreenProps } from "./space-screen.fixture";
 
 // A video attached to a task plays in the shared Lightbox of the v2 detail, as on main (v1's item-detail browser
-// suite): its tile shows a decoded first frame, the player takes the focus, the whole reel stays in view, the content
+// suite): its row shows a decoded first frame, the player takes the focus, the whole reel stays in view, the content
 // route is read in ranges, and a video the browser cannot play says so without dropping the focus to the page.
 const screen = createScreenBrowser(resolve(import.meta.dir, "space-screen.browser-harness.tsx"));
 beforeAll(screen.start, launchHookMs);
@@ -58,6 +58,95 @@ const serving = (attachments: ReturnType<typeof attachment>[]) => {
   return { api, ranges };
 };
 
+for (const view of [wide, phone])
+  test(`${view.name}: task resources have distinct open and remove targets and a missing target stays unlinked`, async () => {
+    const createdAt = "2026-10-14T10:00:00.000Z";
+    const source = spaceScreenProps("/app/spaces/Space1").state.itemsResult.items.find((entry) => entry.id === "Item01")!;
+    const file = { type: "filesv2.entry", id: "File01" };
+    const note = { type: "notebooks.note", id: "Note01" };
+    const url = "https://example.org/handbook";
+    const removed: unknown[] = [];
+    const detail = () => ({
+      ...itemDetail(source),
+      links: removed.length ? [] : [{ url, label: "Handbook", preview: null, createdAt }],
+      references: [
+        {
+          ref: file,
+          label: "Instructions.pdf",
+          createdAt,
+          resource: {
+            ref: file,
+            title: "Instructions.pdf",
+            group: "Files",
+            location: "Workshop",
+            icon: "ti ti-file-type-pdf",
+            links: [{ rel: "open", href: "/app/filesv2/ref/File01" }],
+          },
+        },
+        {
+          ref: note,
+          label: "Maintenance",
+          createdAt,
+          resource: {
+            ref: note,
+            title: "Maintenance",
+            group: "Notebooks",
+            location: "Office",
+            icon: "ti ti-notebook",
+            links: [{ rel: "open", href: "/app/notebooks/Book01?note=Note01" }],
+          },
+        },
+        { ref: { type: "notebooks.note", id: "Removed" }, label: "Past checklist", createdAt, resource: null },
+      ],
+      attachments: [{ id: "Photo1", filename: "Workshop.webp", mimeType: "image/webp", sizeBytes: 40560, kind: "image", createdAt }],
+    });
+    const { context, tab, errors } = await open(view, "/app/spaces/Space1?view=list&groupBy=none", "usual", {
+      api: (uri, route) => {
+        if (uri.pathname.endsWith("/items/Item01/detail")) return detail();
+        if (uri.pathname.endsWith("/Photo1/content"))
+          return new Response(
+            '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="#806128"/></svg>',
+            { headers: { "content-type": "image/svg+xml" } },
+          );
+        if (uri.pathname.endsWith("/Item01/links") && route.request().method() === "DELETE") {
+          removed.push(route.request().postDataJSON());
+          return { ok: true };
+        }
+        return undefined;
+      },
+    });
+    try {
+      await tab.locator('a[href*="item=Item01"]').first().click();
+      const pane = tab.locator('[data-k2-part="Pane"][data-detail]');
+      const links = pane.getByRole("list", { name: "Links" });
+      await links.waitFor();
+      await links.scrollIntoViewIfNeeded();
+      expect(
+        await pane.getByRole("list", { name: "Attachments" }).getByRole("button", { name: "Workshop.webp", exact: true }).count(),
+      ).toBe(1);
+      expect(await links.getByRole("link", { name: "Instructions.pdf" }).getAttribute("href")).toBe("/app/filesv2/ref/File01");
+      expect(await links.getByRole("link", { name: "Maintenance" }).getAttribute("href")).toBe("/app/notebooks/Book01?note=Note01");
+      expect(await links.getByText("Notebooks · Office").count()).toBe(1);
+      expect(await links.getByRole("link", { name: "Past checklist" }).count()).toBe(0);
+      expect(await links.getByText("Past checklist", { exact: true }).count()).toBe(1);
+      expect(await links.getByRole("link", { name: "Handbook" }).getAttribute("href")).toBe(url);
+      expect(await links.getByRole("listitem").filter({ visible: true }).count()).toBe(4);
+      expect(await links.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+      await settled(tab);
+      if (process.env.SPACES_SCREENSHOTS)
+        await tab.screenshot({
+          path: resolve(import.meta.dir, "../../../../../../..", process.env.SPACES_SCREENSHOTS, `task-resources-${view.name}.png`),
+        });
+      await links.getByRole("button", { name: "Remove link “Handbook”" }).click();
+      await links.getByRole("link", { name: "Handbook" }).waitFor({ state: "detached" });
+      expect(removed).toEqual([{ url }]);
+      expect(new URL(tab.url()).searchParams.get("item")).toBe("Item01");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
 describe("videos of a task on v2", () => {
   for (const view of [wide, phone] as View[])
     test(`${view.name}: a video attachment shows its first frame and plays in the Lightbox, the whole reel in view`, async () => {
@@ -66,50 +155,49 @@ describe("videos of a task on v2", () => {
       try {
         await tab.locator('a[href*="item=Item01"]').first().click();
         const detail = tab.locator('[data-k2-part="Pane"][data-detail]');
-        const tile = detail.getByRole("button", { name: "Reel for approval.webm", exact: true });
-        await tile.scrollIntoViewIfNeeded();
-        // The tile shows a decoded frame as its picture, flat (72 px high) among the task's sections, the file's type on
-        // its corner, and only its name under it: the size stands in the Lightbox.
+        const entry = detail.getByRole("button", { name: "Reel for approval.webm", exact: true });
+        await entry.scrollIntoViewIfNeeded();
+        // The row shares the same first frame and type as the Lightbox.
         await tab.waitForFunction(
           () => (document.querySelector('[data-k2-part="Pane"][data-detail] video') as HTMLVideoElement | null)?.readyState! >= 2,
         );
-        const card = tile.locator("xpath=ancestor::*[contains(concat(' ', @class, ' '), ' k2-tile ')][1]");
+        const card = detail.getByRole("listitem").filter({ has: tab.getByRole("button", { name: "Reel for approval.webm", exact: true }) });
         await card.locator('[data-k2-part="Mark"][data-image="shown"] > video').waitFor();
         expect(await card.locator(".k2-mk-kind").textContent()).toBe("WEBM");
-        expect(await card.locator(".k2-tile-meta").count()).toBe(0);
+        expect(await card.textContent()).toMatch(/· \d+(?:\.\d+)? (?:B|KB|MB)/);
         await settled(tab);
         const picture = (await card.locator('[data-k2-part="Mark"]').boundingBox())!;
-        expect(Math.round(picture.height)).toBe(72);
-        expect(picture.width / picture.height).toBeGreaterThan(1.8);
+        expect(picture.height).toBeGreaterThanOrEqual(32);
+        expect(picture.width).toBe(picture.height);
         // a video in the server's markup would start a load the island cuts off: only the browser names it
         expect(await card.locator("video").getAttribute("src")).toBe("/api/spaces/Space1/items/Item01/attachments/Reel01/content#t=0.001");
 
-        await tile.click();
-        await tab.waitForSelector("dialog.k2b-lightbox[open] .k2b-video-player__video");
-        await tab.waitForFunction(() => (document.querySelector(".k2b-lightbox video") as HTMLVideoElement).readyState >= 1);
-        expect(await tab.locator("dialog.k2b-lightbox[open]").textContent()).toMatch(/· \d+(\.\d+)? (B|KB|MB)/);
+        await entry.click();
+        await tab.waitForSelector("dialog.k2-lightbox[open] video.k2-lightbox-video");
+        await tab.waitForFunction(() => (document.querySelector(".k2-lightbox video") as HTMLVideoElement).readyState >= 1);
+        expect(await tab.locator("dialog.k2-lightbox[open]").textContent()).toMatch(/· \d+(\.\d+)? (B|KB|MB)/);
         // The player has the focus, so Space and the arrows work in the video at once.
         await tab.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Reel for approval.webm");
-        const stage = (await tab.locator(".k2b-lightbox__stage").boundingBox())!;
-        const frame = (await tab.locator(".k2b-lightbox .k2b-video-player").boundingBox())!;
+        const stage = (await tab.locator(".k2-lightbox-stage").boundingBox())!;
+        const frame = (await tab.locator(".k2-lightbox video.k2-lightbox-video").boundingBox())!;
         expect(frame.y).toBeGreaterThanOrEqual(stage.y);
         expect(frame.y + frame.height).toBeLessThanOrEqual(stage.y + stage.height + 1);
         if (view === phone) {
-          const dialog = (await tab.locator("dialog.k2b-lightbox").boundingBox())!;
+          const dialog = (await tab.locator("dialog.k2-lightbox").boundingBox())!;
           expect([dialog.x, dialog.y, dialog.width, dialog.height]).toEqual([0, 0, phone.width, phone.height]);
         }
-        expect(await tab.locator(".k2b-lightbox__actions a[download]").getAttribute("href")).toBe(
+        expect(await tab.locator(".k2-lightbox-actions a[download]").getAttribute("href")).toBe(
           "/api/spaces/Space1/items/Item01/attachments/Reel01/content?download=true",
         );
         expect(server.ranges.some((range) => range !== null)).toBe(true);
         // The reel plays: play() resolves once it does. Muted, it needs no gesture.
-        await tab.$eval(".k2b-lightbox video", (element) => {
+        await tab.$eval(".k2-lightbox video", (element) => {
           const video = element as HTMLVideoElement;
           video.muted = true;
           return video.play();
         });
         await tab.keyboard.press("Escape");
-        await tab.waitForSelector("dialog.k2b-lightbox", { state: "detached" });
+        await tab.waitForSelector("dialog.k2-lightbox", { state: "detached" });
         await settled(tab);
         expect(errors).toEqual([]);
       } finally {
@@ -123,10 +211,10 @@ describe("videos of a task on v2", () => {
     try {
       await tab.locator('a[href*="item=Item01"]').first().click();
       await tab.locator('[data-k2-part="Pane"][data-detail]').getByRole("button", { name: "Broken.mov", exact: true }).click();
-      await tab.waitForSelector(".k2b-lightbox .k2b-video-player__fallback[role=alert]");
-      expect(await tab.locator(".k2b-lightbox .k2b-video-player__fallback").innerText()).toContain("This video cannot play here");
+      await tab.waitForSelector(".k2-lightbox .k2-lightbox-notice[role=alert]");
+      expect(await tab.locator(".k2-lightbox .k2-lightbox-notice").innerText()).toContain("The preview could not be loaded");
       // The focus started on the video, which the fallback replaced; it stays in the Lightbox.
-      expect(await tab.evaluate(() => document.querySelector("dialog.k2b-lightbox")!.contains(document.activeElement))).toBe(true);
+      expect(await tab.evaluate(() => document.querySelector("dialog.k2-lightbox")!.contains(document.activeElement))).toBe(true);
       expect(errors).toEqual([]);
     } finally {
       await context.close();

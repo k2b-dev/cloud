@@ -1,10 +1,10 @@
+import { Link } from "@k2b/ssr/nav";
 import type { DateContext } from "@k2b/stdlib";
 import { Check, useLocale, useToast } from "@k2b/ui/v2";
 import { createComputed, createSignal, createUniqueId, For, type JSX, onCleanup, Show, untrack } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import type { SpaceItem } from "@/contracts";
 import { formatDeadline } from "@/presentation/deadline";
-import { shouldHandleDetailClick } from "../../../lib/detail";
 import { useSpaceMessages } from "../../messages";
 import { type ClaimFields, resolveCompletionClaim } from "../shared/claim/claim";
 import { setItemCompleted, showCompletion } from "../shared/completion";
@@ -215,7 +215,7 @@ export default function TaskTray(props: Props) {
                             <i class="ti ti-lock sp-tray-lock" aria-hidden="true" />
                           </Show>
                           {/* It paints over the checkbox's touch area, so a tap on the task opens it. */}
-                          <a
+                          <Link
                             href={href()}
                             class="sp-tray-link"
                             draggable={plannable() ? false : undefined}
@@ -233,11 +233,7 @@ export default function TaskTray(props: Props) {
                                 return;
                               props.onSchedulePointerDown?.(event, item);
                             }}
-                            onClick={(event) => {
-                              if (!shouldHandleDetailClick(event, event.currentTarget)) return;
-                              event.preventDefault();
-                              requestSpacesDetailNavigation(href(), { scroll: "preserve" });
-                            }}
+                            onNavigate={({ href }) => requestSpacesDetailNavigation(href, { scroll: "preserve" })}
                           >
                             <span class="sp-tray-title" data-done={shownDone(item) ? "" : undefined}>
                               {item.title}
@@ -261,7 +257,7 @@ export default function TaskTray(props: Props) {
                                 <span class="sp-tray-note">{block() === "claimed" ? t.taskTrayClaimed : t.taskTrayEstimated}</span>
                               )}
                             </Show>
-                          </a>
+                          </Link>
                         </div>
                       </div>
                     </Row>

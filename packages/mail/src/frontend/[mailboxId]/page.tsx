@@ -16,6 +16,7 @@ import { readMailWorkspacePreferences } from "../_components/mail-workspace-pref
 import { loadMailComposeIntent } from "../compose-intent-data";
 import MailWorkspaceV2 from "../MailWorkspaceV2.island";
 import { loadMailDraftReader } from "../mail-draft-reader-data";
+import { mailPageContext } from "../mail-page-context";
 import { loadMailSidebarData } from "../mail-sidebar-data";
 import { mailPageMessages } from "../pages-messages";
 import { pageReadStatus, projectMailboxPageData, resolveSsrMailboxId } from "../ssr-public-boundary";
@@ -59,6 +60,7 @@ export default ssr<AuthContext>(async (c) => {
         mailboxId,
         ...request,
         listMode: workspacePreferences.listMode,
+        includeSummaries: true,
         locale,
       }),
       getSpacesMailIntegrationAvailability(appAccessAuthority(c)),
@@ -104,7 +106,7 @@ export default ssr<AuthContext>(async (c) => {
     return () => (
       <Layout
         c={c}
-        context={{ scope: { type: "mail.mailbox", id: data.mailbox.id } }}
+        context={mailPageContext(data)}
         printHint={t.printHint}
         fullPage
         ui="v2"

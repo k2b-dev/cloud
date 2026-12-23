@@ -279,6 +279,37 @@ describe("UI links", () => {
     ["/en/ui/content/calendar", new Set(["day-and-week-views-with-dayhours"])],
   ]);
 
+  test("checks v2 topic links against the headings that readers can jump to", async () => {
+    const docsRoot = await mkdtemp(path.join(tmpdir(), "cloud-docs-"));
+    try {
+      const frontmatter = Object.entries(validMeta)
+        .map(([key, value]) => `${key}: ${value}`)
+        .join("\n");
+      const record = "/en/ui/v2/record-and-detail";
+      const missing = ["missing", "record-and-detail", "steps", "group", "do", "next", "not-in-v2-yet"];
+      const links = [
+        record,
+        "/en/ui/v2/dialogs-and-overlays?view=1#settings-in-one-window",
+        `${record}#a-head-over-a-large-table`,
+        `${record}#section-or-group`,
+        "/en/ui/v2/unknown",
+        ...missing.map((id) => `${record}#${id}`),
+      ];
+      const body = links.map((href) => `[Topic](${href})`).join("\n");
+      await Bun.write(path.join(docsRoot, "topic-links.md"), `---\n${frontmatter}\n---\n\n# Page\n\n${body}\n`);
+
+      const result = await checkDocumentation({ docsRoot });
+      expect(result.checked).toBe(1);
+      const errors = result.errors.filter((error) => error.includes("topic-links.md:"));
+      expect(errors.map((error) => error.split("topic-links.md: ")[1])).toEqual([
+        "broken UI link '/en/ui/v2/unknown'",
+        ...missing.map((id) => `missing anchor '#${id}' in UI page ${record}`),
+      ]);
+    } finally {
+      await rm(docsRoot, { recursive: true, force: true });
+    }
+  });
+
   test("uses Fibel heading IDs and excludes only the first H1", () => {
     const headings = uiHeadingIds("# Title\n\n## Give a host's trail\n\n# Later\n\n```md\n## Code\n```");
     expect(headings).toEqual(new Set(["give-a-host-s-trail", "later"]));

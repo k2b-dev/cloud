@@ -1146,6 +1146,32 @@ test("summary unread counts exclude own, system, no-row and messages at or befor
   }
 });
 
+test("only read receipts outside the open chat can wait for the next sidebar frame", async () => {
+  const other = { ...conversation, id: "ghijkl", unread: 2 };
+  const { store, connection } = storeAt(2, {}, { items: [other, conversation], nextCursor: null });
+  const updates: string[] = [];
+  store.subscribe((change) => updates.push(change));
+  const read = {
+    type: "read",
+    threads: [],
+    conversationId: other.id,
+    lastReadSeq: 2,
+    unreadFromSeq: null,
+    joinedSeq: 0,
+    unread: 0,
+    asOfRev: 2,
+  };
+  await connection.get("me").apply(read);
+  expect(store.sidebar[0]?.unread).toBe(0);
+  expect(updates).toEqual(["sidebar-read"]);
+  await connection.get("me").apply({ ...read, conversationId: conversation.id });
+  expect(store.openConversation?.conversation?.read?.lastReadSeq).toBe(2);
+  expect(updates).toEqual(["sidebar-read", "update"]);
+  store.closeConversation();
+  expect(updates.at(-1)).toBe("update");
+  store.dispose();
+});
+
 test("read updates apply personally and stale counts refetch just that row", async () => {
   let calls = 0;
   const { store, connection } = fixture({

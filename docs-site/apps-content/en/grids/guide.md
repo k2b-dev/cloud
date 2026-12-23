@@ -1,0 +1,219 @@
+---
+title: Work with Grids bases
+navTitle: User guide
+section: Work
+order: 141
+description: Create a sample base, share tables, save records, and recover changes safely.
+tags: [grids, guide, records, tables]
+updated: 2026-12-21
+---
+
+# Work with Grids bases
+
+Create a practice base and change a sample company. You become the manager of
+bases you create. Existing bases need **Edit** access for record changes and
+**Manage** for table configuration.
+
+## Start a base
+
+1. Open **Grids → New base** and enter **Sales practice** under **Name**.
+2. Choose **Contacts and deals**, leave **With sample data** selected, and
+   choose **Create**.
+3. The template opens **Automations** with its inactive Code. Leave it inactive
+   for now and open **Companies** from the base's navigation.
+4. Open **North Studio**, change **Name** to **North Studio trial**, and
+   choose **Save**.
+5. Return to Companies and find **North Studio trial**. Reload to confirm the
+   saved name remains. Change it back and save to undo your trial edit.
+
+To start without sample records, clear **With sample data** before creating.
+Choose **Empty base** for a blank start, then **New table**, enter its name,
+and choose **Create**. Add fields under **Configure table → Fields** before
+entering records. A table's **+** button uses its record name, such as **Company**.
+
+The base home lists its tables, counts, recent changes, and records waiting to
+be finalized. Change the base's name, icon, and colour under **Settings → General**.
+
+**Recently changed** shows who changed which record and when. A change links
+to the record unless it was a deletion. Open a record to see its most recent
+changes. If there are more, use the count beside **History** to open the
+complete list. Scroll to load older changes. Deleted accounts appear under a
+generic label.
+
+The field settings show schema changes by version. A version with a backup
+offers a restore action. In the SQL console, choosing a past run loads the
+query into the editor. Run it explicitly to get fresh results.
+
+## Give people access
+
+Open the base's **Settings → Access → Edit access**. Add the person, group, or
+account and save. Everyone listed can read every table; a filtered view does
+not restrict that access.
+
+| Access | What it permits |
+| --- | --- |
+| **View** (`read`) | Read records, use views, and query the SQL console |
+| **Edit** (`write`) | Also create, change, finalize, and reverse records, and manage personal views |
+| **Manage** (`admin`) | Also configure tables and fields, manage access, and delete the base |
+
+Only managers change access. Grant another manager before removing the last
+one. Base-owned Code gets no access automatically; see
+[Code account access](/en/apps/grids/automation#automate-a-base-with-code).
+
+## Work with tables and records
+
+Open a table and choose one of its saved views. **Table** compares fields,
+**Tiles** can group records by a choice field into a board, and **Calendar**
+needs a configured start-date field. A table opens with its first saved view;
+without a calendar start field it opens as a table instead.
+
+Search and filters narrow the records. **Reset filters** clears them. Open a
+record to edit its fields or read **History**. A record's previous values stay
+in history after deletion, subject to the separate retention process.
+
+Fields include text, numbers, money, dates, choices, people, files, references
+to other tables or apps, typed lists, running numbers, and calculated values.
+Required fields and table rules apply when saving; a refused save changes
+nothing and consumes no finalization number.
+
+### Write a long note
+
+A **Long text** field shows formatted Markdown. Click a word or move to the
+field with Tab to edit it. Use Enter for another line. On a narrow screen,
+scroll the formatting bar sideways to reach all its tools.
+
+Short notes use only the space they need. Longer notes scroll inside the
+field. Escape returns to the formatted text and keeps your draft. Choose
+**Save** or **Discard** on the record to finish.
+
+### Finalize and correct a record
+
+Finalization is permanent. Review the record and attachments before choosing
+**Finalise** and confirming. The record receives the next number and becomes
+locked. You cannot edit or delete it afterward. In a table configured for
+reversals, create a reversal draft and finalize that separately; otherwise
+create a counter-entry. The original remains in history.
+
+The base home links to unfinished drafts in tables that finalize. Follow that
+link to finish the waiting records. Finalized reversals identify their original,
+and reversed originals identify their reversal.
+
+If the table has search fields, enter a term and press **Enter** to search
+all records you can read. The active tab shows the number of matches. The
+address keeps the search, filters, order and grouping. Switching to tiles or
+a calendar clears the text search. Changing the search or filters clears the
+selection. Sorting and grouping keep it.
+
+Use **Columns** to hide or show fields. Drag a divider or move it with the
+arrow keys to change a column's width. This browser remembers your changes
+for this table. Another table with the same name starts with its own layout.
+
+### Edit a cell
+
+With edit access, choose the pencil to change text, a number, a choice, a
+yes or no answer or a date directly in the table. On a phone, use the pencil
+on the row and choose the field. Money keeps its exact cents. An empty
+optional amount and zero are different values. Open the record to edit a
+reference, a file or a date with a time.
+
+Saving checks the revision from when you opened the editor. If someone
+else changed the record, copy the draft if you need it, discard it and open
+the current value. If the connection breaks during a save, check the record
+again before entering the change. Final records, calculated values and
+running numbers stay read-only.
+
+## Query a base with SQL
+
+Open **SQL console** in the base navigation. View access is enough: queries
+only read data and omit trashed records. Each table uses its stored name, with
+fields in display order. Run a small query, for example on the CRM template:
+
+```sql
+SELECT * FROM firmen LIMIT 10
+```
+
+The result shows up to ten companies without changing them. Queries run for at
+most 30 seconds and return at most 1 MB; truncated results say so. Save a query
+under a name to reuse it. Saved queries and your last 50 runs are private to you.
+See [SQL limits and failure codes](/en/docs/reference/grids-v2-sql).
+
+## Bring back a backup
+
+A schema change that removes values keeps a backup from before the change.
+Under the table's **Versions**, choose **Restore**, or use Undo in the change
+confirmation. You need **Manage** access.
+
+Read the confirmation: restoring resets the **whole base**, including other
+tables and records changed since that backup. The replaced state becomes the
+new backup, so a restore can itself be undone. Writes pause briefly at the
+final switch; retry afterward. Open screens reload data while retaining the
+current view and unfinished edits. Compare those edits before saving them.
+
+A preservation hold or pending destruction can block restoration. After content
+has been permanently destroyed, restoring a backup stays unavailable for that base.
+Reloading does not remove that restriction. Ask the base manager about the
+[retention contract](/en/docs/reference/grids-retention).
+
+## Colour the options of a choice field
+
+With Manage access, open the field under **Configure table → Fields**.
+Under **Colours**, choose the palette button beside an option and select a
+colour. Choose **No colour** to remove it. Save the schema change.
+
+Coloured options appear as chips; options without a colour remain text.
+Phones can show plain text in table rows. Removing or renaming an option
+removes its colour. Colours do not change records and are unavailable on choice
+columns inside a list field.
+
+## Configure table rules
+
+With Manage access, open **Configure table → Rules**. Use required fields and
+checks for valid values, unique keys for duplicate prevention, and overlap rules
+for reservations. Preview the change and correct the reported records before
+saving. A preview grants no exception to the rules when you save.
+
+Enabling finalization turns existing records into drafts; its number field
+must be empty. Finalized records must also fit changed finalization and reversal
+rules. Schema changes that conflict with existing records are refused and leave
+the previous configuration intact. See [rule operations and limits](/en/apps/grids/automation#rule-operations-and-limits).
+
+## Recover deleted records and bases
+
+Deleting a draft moves it to the base's trash. Restore it before an administrator
+permanently removes it. A conflicting unique key, booking interval, or reversal
+can prevent restoration; resolve the active conflict before trying again.
+A finalized record cannot go to trash.
+
+Deleting a base moves it with its tables and records to the installation's trash.
+An administrator can restore it, subject to retention and holds. Permanent
+removal from trash is separate from erasing historical values. Expiration alone
+erases nothing. See [Grids trash](/en/docs/reference/grids-trash).
+
+## Export and import a base
+
+In **Settings → General**, choose **Export**. Wait until it is ready, then choose
+**Download**. The SQLite file includes tables, schema, history, views, number
+sequences, and attachments. Access rights stay with the installation. Keep the
+file secure: it contains more than the records visible in your current view.
+
+To create a base from a file, choose **From a file** in the new-base dialog.
+Choose your exported file and follow the upload and checks. An interrupted
+upload resumes; choose the same file again if asked. The base opens when all
+checks finish, and you manage the new base. Imported Code still needs its own
+grants, review, and activation. See [transfers](/en/docs/reference/grids-transfers)
+for limits and recovery codes.
+
+## Fix common problems
+
+| What you see | What to check or do |
+| --- | --- |
+| A base is missing or changes are unavailable | Ask a manager to check your View/Edit access. Fields and sharing require Manage. |
+| Creation outcome is unknown | Choose **Look again**. Do not start a second create until Grids has checked whether the first base exists. |
+| No records match | Choose **Reset filters** and check whether you opened the expected table and view. |
+| A required value or rule fails | Follow the marked field or rule message, correct the draft, and save again. No number was consumed. |
+| Someone changed this record | Preserve your intended edits, reload the current record, compare, and save against it. |
+| The table's fields changed | Reload the configuration and repeat the change against the current version. |
+| Live updates stopped | Choose **Follow again**, then check the current record before editing. |
+| The base is being restored | Retry after the brief switch. A failed restore leaves the current base in place. |
+| An upload or export exceeds storage | Ask an administrator to check the file-size, base, and transfer budgets. Repeating the same upload does not increase them. |
+| Import stopped | Follow the shown **Try again** or **Choose file** action. If checks say the file is invalid, use a fresh Grids export. |

@@ -1,15 +1,22 @@
 import { sql } from "@k2b/cloud";
-import type { RequestActor, ServiceAccount, ServiceAccountCredential, User } from "@k2b/cloud/contracts";
+import type { RequestActor, ServiceAccount, ServiceAccountCredential } from "@k2b/cloud/contracts";
 import { err, fail, ok, type PermissionLevel, type Result } from "@k2b/cloud/server";
 import { encryptSecret, serviceAccountCredentials, serviceAccounts } from "@k2b/cloud/services";
 import { SQL } from "bun";
-import { ATTENTION_SOURCES, type PulseSource, type PulseSourceScrape, type SourceFigures, type SourceKind } from "../contracts";
+import {
+  ATTENTION_SOURCES,
+  type PulseSource,
+  type PulseSourceScrape,
+  SOURCE_HOURS_MAX_SOURCES,
+  type SourceFigures,
+  type SourceKind,
+} from "../contracts";
 import { withShortId } from "../lib/short-id";
 import { SourceConfigSchema } from "../metric-filters";
-import { type AccessScope, requireBaseAccess, requireBaseActive, type UserScope } from "./access-control";
+import { type AccessScope, authorizeBase, baseIdFor, requireBaseActive, type UserScope } from "./access-control";
 import { recordBaseActivity } from "./base-activity";
 import { checkScrapeTarget } from "./scrape-target";
-import { SOURCE_HOURS_MAX_SOURCES, sourceCounts } from "./source-counts";
+import { sourceCounts } from "./source-counts";
 import { tryMirrorSource } from "./source-mirror";
 import { EMPTY_SOURCE_REJECTIONS, sourceRejectionSummaries } from "./source-rejections";
 import { SourceExpectationSchema } from "./source-staleness";
@@ -199,7 +206,7 @@ export const listSources = async (
   user: AccessScope,
   params: { query?: string | null; limit?: number; offset?: number; now?: Date; signal?: AbortSignal } = {},
 ): Promise<Result<PulseSource[]>> => {
-  const access = await requireBaseAccess(baseId, user, "read");
+  const access = await authorizeBase(baseId, user, "read");
   if (!access.ok) return fail(access.error);
   const query = params.query?.trim() || null;
   const pattern = query ? `%${query.replace(/([\\%_])/g, "\\$1")}%` : null;
@@ -208,7 +215,7 @@ export const listSources = async (
   const rows = await sql<SourceRow[]>`
     SELECT *
     FROM pulse.sources
-    WHERE NOT deleted AND base_id = ${baseId}::uuid
+    WHERE NOT deleted AND base_id = ${baseIdFor(access.data, "read")}::uuid
       AND (${pattern}::text IS NULL OR name ILIKE ${pattern} ESCAPE '\\')
     -- a stable order for paging: the scraper writes a source's state on every fetch, so the state never orders pages;
     -- the sources that need attention are named in the figures above the list
@@ -218,7 +225,12 @@ export const listSources = async (
   `;
   const now = params.now ?? new Date();
   // a page of the list also draws each source's input per hour, in one aggregate for the page
-  const counts = await sourceCounts(baseId, now, params.signal, rows.length <= SOURCE_HOURS_MAX_SOURCES ? rows.map((row) => row.id) : []);
+  const counts = await sourceCounts(
+    baseIdFor(access.data, "read"),
+    now,
+    params.signal,
+    rows.length <= SOURCE_HOURS_MAX_SOURCES ? rows.map((row) => row.id) : [],
+  );
   const rejections = await sourceRejectionSummaries(
     rows.map((row) => row.id),
     now,
@@ -235,11 +247,11 @@ export const listSources = async (
 
 /** How many sources a base has, for the count on its tab: one count, without the store figures a list reads. */
 export const countSources = async (baseId: string, user: AccessScope): Promise<Result<number>> => {
-  const access = await requireBaseAccess(baseId, user, "read");
+  const access = await authorizeBase(baseId, user, "read");
   if (!access.ok) return fail(access.error);
   const [row] = await sql<
     { count: number }[]
-  >`SELECT count(*)::int AS count FROM pulse.sources WHERE NOT deleted AND base_id = ${baseId}::uuid`;
+  >`SELECT count(*)::int AS count FROM pulse.sources WHERE NOT deleted AND base_id = ${baseIdFor(access.data, "read")}::uuid`;
   return ok(row?.count ?? 0);
 };
 
@@ -254,7 +266,7 @@ export const sourceFigures = async (
   now = new Date(),
   signal?: AbortSignal,
 ): Promise<Result<SourceFigures>> => {
-  const access = await requireBaseAccess(baseId, user, "read");
+  const access = await authorizeBase(baseId, user, "read");
   if (!access.ok) return fail(access.error);
   const [totals, attention, counts] = await Promise.all([
     sql<{ total: number; active: number; failing: number; stale: number; waiting: number; newest: Date | null; ids: string[] }[]>`
@@ -269,7 +281,7 @@ export const sourceFigures = async (
         COALESCE(array_agg(s.id::text) FILTER (WHERE s.id IS NOT NULL), '{}') AS ids
       FROM pulse.bases b
       LEFT JOIN pulse.sources s ON s.base_id = b.id AND NOT s.deleted
-      WHERE b.id = ${baseId}::uuid
+      WHERE b.id = ${baseIdFor(access.data, "read")}::uuid
       GROUP BY b.id`,
     // the sources that need attention: failing ones first (newest failure first), then the ones overdue
     sql<
@@ -288,11 +300,11 @@ export const sourceFigures = async (
       SELECT short_id AS id, name, kind, last_error, last_error_at, stale_since,
         COALESCE(last_data_at, last_seen_at) AS last_data, expect_every_seconds, expect_daily_by
       FROM pulse.sources
-      WHERE NOT deleted AND enabled AND base_id = ${baseId}::uuid AND (last_error IS NOT NULL OR stale_since IS NOT NULL)
+      WHERE NOT deleted AND enabled AND base_id = ${baseIdFor(access.data, "read")}::uuid AND (last_error IS NOT NULL OR stale_since IS NOT NULL)
       ORDER BY (last_error IS NULL), COALESCE(last_error_at, stale_since) DESC NULLS LAST, name
       LIMIT ${ATTENTION_SOURCES}`,
     // the base's cached aggregate, the same one the page's list reads in this request
-    sourceCounts(baseId, now, signal),
+    sourceCounts(baseIdFor(access.data, "read"), now, signal),
   ]);
   const ids = totals[0]?.ids ?? [];
   const known = counts.has("");
@@ -322,7 +334,7 @@ export const sourceFigures = async (
 export const getSource = async (sourceId: string, user: AccessScope, now = new Date()): Promise<Result<PulseSource>> => {
   const [row] = await sql<SourceRow[]>`SELECT * FROM pulse.sources WHERE NOT deleted AND id = ${sourceId}::uuid`;
   if (!row) return fail(err.notFound("Source"));
-  const access = await requireBaseAccess(row.base_id, user, "read");
+  const access = await authorizeBase(row.base_id, user, "read");
   if (!access.ok) return fail(access.error);
   return ok(withRejections(mapSource(row, now), await sourceRejectionSummaries([row.id], now)));
 };
@@ -332,18 +344,26 @@ export const listSourceScrapes = async (params: {
   sourceId: string;
   user: AccessScope;
 }): Promise<Result<PulseSourceScrape[]>> => {
-  const access = await requireBaseAccess(params.baseId, params.user, "read");
+  const access = await authorizeBase(params.baseId, params.user, "read");
   if (!access.ok) return fail(access.error);
   const rows = await sql<SourceScrapeRow[]>`
     SELECT id, source_id, started_at, finished_at, duration_ms, success, metrics_count, events_count, states_count, error_message
     FROM pulse.source_scrapes
-    WHERE base_id = ${params.baseId}::uuid
+    WHERE base_id = ${baseIdFor(access.data, "read")}::uuid
       AND source_id = ${params.sourceId}::uuid
     ORDER BY started_at DESC
     LIMIT 10
   `;
   return ok(rows.map(mapSourceScrape));
 };
+
+// Grant changes lock the same base. Wait for that lock before reading current authority.
+async function activeSourceBase(params: { baseId: string; user: AccessScope }, minimum: "write" | "admin", db: typeof sql) {
+  const active = await requireBaseActive(params.baseId, db);
+  const access = await authorizeBase(params.baseId, params.user, minimum, db);
+  if (!access.ok) return access;
+  return active.ok ? ok(baseIdFor(access.data, minimum)) : active;
+}
 
 export const createSource = async (params: {
   baseId: string;
@@ -368,11 +388,10 @@ export const createSource = async (params: {
   ) {
     return fail(err.badInput("Scrape interval must be a multiple of 60 between 60 and 86400 seconds"));
   }
-  const access = await requireBaseAccess(params.baseId, params.user, "write");
-  if (!access.ok) return fail(access.error);
   const result = await sql.begin(async (db) => {
-    const active = await requireBaseActive(params.baseId, db);
-    if (!active.ok) return fail(active.error);
+    const access = await activeSourceBase(params, "write", db);
+    if (!access.ok) return access;
+    const target = access.data;
 
     const expectation = SourceExpectationSchema.safeParse({
       expectEverySeconds: params.expectEverySeconds ?? null,
@@ -390,8 +409,8 @@ export const createSource = async (params: {
     if (params.kind === "metrics" && !endpointUrl) return fail(err.badInput("A valid metrics endpoint URL is required"));
 
     if (params.kind === "metrics" && endpointUrl) {
-      const target = await checkScrapeTarget(endpointUrl, params.baseId, undefined, undefined, db);
-      if (!target.ok) return target;
+      const checked = await checkScrapeTarget(endpointUrl, target, undefined, undefined, db);
+      if (!checked.ok) return checked;
     }
 
     const row = await withShortId("source", async (shortId) =>
@@ -408,7 +427,7 @@ export const createSource = async (params: {
     )
     VALUES (
       ${shortId},
-      ${params.baseId}::uuid,
+      ${target}::uuid,
       ${params.kind}::pulse.source_kind,
       ${params.name.trim()},
       ${endpointUrl},
@@ -424,7 +443,7 @@ export const createSource = async (params: {
     );
     if (!row) return fail(err.internal("Failed to create Pulse source"));
     await recordBaseActivity(db, {
-      baseId: params.baseId,
+      baseId: target,
       actor: params.actor,
       requestId: params.requestId,
       kind: "source.created",
@@ -443,18 +462,17 @@ export const removeSource = async (params: {
   actor?: RequestActor;
   requestId?: string;
 }): Promise<Result<void>> => {
-  const access = await requireBaseAccess(params.baseId, params.user, "write");
-  if (!access.ok) return fail(access.error);
   const result = await changeSource(async (tx): Promise<Result<number>> => {
-    const active = await requireBaseActive(params.baseId, tx);
-    if (!active.ok) return active;
+    const access = await activeSourceBase(params, "write", tx);
+    if (!access.ok) return access;
+    const target = access.data;
     // Ingest holds KEY SHARE while it writes; removal waits for those writes as updates do.
-    await tx`SELECT 1 FROM pulse.sources WHERE id=${params.sourceId}::uuid AND base_id=${params.baseId}::uuid FOR UPDATE`;
+    await tx`SELECT 1 FROM pulse.sources WHERE id=${params.sourceId}::uuid AND base_id=${target}::uuid FOR UPDATE`;
     await tx`
       DELETE FROM auth.service_accounts account
       USING pulse.sources source
       WHERE source.id = ${params.sourceId}::uuid
-        AND source.base_id = ${params.baseId}::uuid
+        AND source.base_id = ${target}::uuid
         AND account.kind = 'resource_bound'
         AND account.app_id = ${PULSE_APP_ID}
         AND account.resource_type = ${PULSE_SOURCE_RESOURCE_TYPE}
@@ -463,11 +481,11 @@ export const removeSource = async (params: {
     const deleted = await tx<{ short_id: string; name: string }[]>`
       UPDATE pulse.sources SET deleted=true,enabled=false,mirror_pending=true,updated_at=greatest(clock_timestamp(),updated_at+interval '1 microsecond')
       WHERE NOT deleted AND id = ${params.sourceId}::uuid
-        AND base_id = ${params.baseId}::uuid RETURNING short_id,name
+        AND base_id = ${target}::uuid RETURNING short_id,name
     `;
     if (deleted[0])
       await recordBaseActivity(tx, {
-        baseId: params.baseId,
+        baseId: target,
         actor: params.actor,
         requestId: params.requestId,
         kind: "source.removed",
@@ -547,16 +565,15 @@ export const updateSource = async (params: UpdateSourceParams): Promise<Result<P
   ) {
     return fail(err.badInput("Scrape interval must be a multiple of 60 between 60 and 86400 seconds"));
   }
-  const access = await requireBaseAccess(params.baseId, params.user, "write");
-  if (!access.ok) return fail(access.error);
   const result = await changeSource(async (db) => {
-    const active = await requireBaseActive(params.baseId, db);
-    if (!active.ok) return fail(active.error);
+    const access = await activeSourceBase(params, "write", db);
+    if (!access.ok) return access;
+    const target = access.data;
     const [existing] = await db<SourceRow[]>`
     SELECT *
     FROM pulse.sources
     WHERE NOT deleted AND id = ${params.sourceId}::uuid
-      AND base_id = ${params.baseId}::uuid FOR UPDATE
+      AND base_id = ${target}::uuid FOR UPDATE
   `;
     if (!existing) return fail(err.notFound("Pulse source"));
     if (params.expectedRevision !== undefined && params.expectedRevision !== existing.revision)
@@ -581,12 +598,12 @@ export const updateSource = async (params: UpdateSourceParams): Promise<Result<P
       mirror_pending = true,
       updated_at = greatest(clock_timestamp(),updated_at+interval '1 microsecond')
     WHERE NOT deleted AND id = ${params.sourceId}::uuid
-      AND base_id = ${params.baseId}::uuid
+      AND base_id = ${target}::uuid
     RETURNING *
   `;
     if (!row) return fail(err.internal("Failed to update Pulse source"));
     await recordBaseActivity(db, {
-      baseId: params.baseId,
+      baseId: target,
       actor: params.actor,
       requestId: params.requestId,
       kind: "source.updated",
@@ -603,9 +620,9 @@ export const listSourceApiKeys = async (params: {
   sourceId: string;
   user: UserScope;
 }): Promise<Result<PulseSourceApiKey[]>> => {
-  const access = await requireBaseAccess(params.baseId, params.user, "admin");
+  const access = await authorizeBase(params.baseId, params.user, "admin");
   if (!access.ok) return fail(access.error);
-  const source = await ensureHttpIngestSource({ baseId: params.baseId, sourceId: params.sourceId });
+  const source = await ensureHttpIngestSource({ baseId: baseIdFor(access.data, "admin"), sourceId: params.sourceId });
   if (!source.ok) return fail(source.error);
 
   const keys = await serviceAccountCredentials.listOverview({
@@ -630,16 +647,16 @@ export const listSourceApiKeys = async (params: {
 export const createSourceApiKey = async (params: {
   baseId: string;
   sourceId: string;
-  user: User;
+  user: UserScope;
   name: string;
   expiresAt?: string | null;
   permission: Exclude<PermissionLevel, "none">;
 }): Promise<Result<{ credential: PulseSourceApiKey; token: string }>> => {
-  const access = await requireBaseAccess(params.baseId, params.user, "admin");
+  const access = await authorizeBase(params.baseId, params.user, "admin");
   if (!access.ok) return fail(access.error);
-  const active = await requireBaseActive(params.baseId);
+  const active = await requireBaseActive(baseIdFor(access.data, "admin"));
   if (!active.ok) return fail(active.error);
-  const source = await ensureHttpIngestSource({ baseId: params.baseId, sourceId: params.sourceId });
+  const source = await ensureHttpIngestSource({ baseId: baseIdFor(access.data, "admin"), sourceId: params.sourceId });
   if (!source.ok) return fail(source.error);
   const name = params.name.trim();
   if (!name) return fail(err.badInput("API key name is required"));
@@ -656,7 +673,7 @@ export const createSourceApiKey = async (params: {
 
   const created = await serviceAccountCredentials.createResourceApiToken({
     serviceAccountId: serviceAccount.data.id,
-    actor: params.user,
+    actor: params.user.user,
     name,
     expiresAt: params.expiresAt ?? null,
     scopes: [PULSE_INGEST_SCOPE, "write"],
@@ -665,9 +682,9 @@ export const createSourceApiKey = async (params: {
 
   // Deletion changes the base state before removing source accounts: this check sees it, or deletion removes the token later.
   const checked = await sql.begin(async (db) => {
-    const active = await requireBaseActive(params.baseId, db);
-    const source = active.ok ? await ensureHttpIngestSource({ baseId: params.baseId, sourceId: params.sourceId }, db) : active;
-    if (!source.ok) await serviceAccountCredentials.revoke({ credentialId: created.data.credential.id, actor: params.user }, { db });
+    const fresh = await activeSourceBase(params, "admin", db);
+    const source = fresh.ok ? await ensureHttpIngestSource({ baseId: fresh.data, sourceId: params.sourceId }, db) : fresh;
+    if (!source.ok) await serviceAccountCredentials.revoke({ credentialId: created.data.credential.id, actor: params.user.user }, { db });
     return source;
   });
   if (!checked.ok) return fail(checked.error);
@@ -685,16 +702,22 @@ export const removeSourceApiKey = async (params: {
   baseId: string;
   sourceId: string;
   credentialId: string;
-  user: User;
+  user: UserScope;
 }): Promise<Result<void>> => {
-  const access = await requireBaseAccess(params.baseId, params.user, "admin");
+  const access = await authorizeBase(params.baseId, params.user, "admin");
   if (!access.ok) return fail(access.error);
-  const active = await requireBaseActive(params.baseId);
+  const active = await requireBaseActive(baseIdFor(access.data, "admin"));
   if (!active.ok) return fail(active.error);
   const keys = await listSourceApiKeys(params);
   if (!keys.ok) return fail(keys.error);
   if (!keys.data.some((key) => key.id === params.credentialId)) return fail(err.notFound("API key"));
-  return serviceAccountCredentials.revoke({ credentialId: params.credentialId, actor: params.user });
+  return sql.begin(async (db) => {
+    const fresh = await activeSourceBase(params, "admin", db);
+    if (!fresh.ok) return fresh;
+    const source = await ensureHttpIngestSource({ baseId: fresh.data, sourceId: params.sourceId }, db);
+    if (!source.ok) return source;
+    return serviceAccountCredentials.revoke({ credentialId: params.credentialId, actor: params.user.user }, { db });
+  });
 };
 
 export const resolveIngestSourceForServiceAccount = async (

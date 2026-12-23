@@ -3,7 +3,7 @@ import type { CodeFrameKit } from "@k2b/cloud/code";
 import { logger } from "@k2b/cloud/services";
 import { z } from "zod";
 
-const ManifestSchema = z.strictObject({ css: z.string() });
+const ManifestSchema = z.strictObject({ css: z.string(), html: z.string(), elements: z.string(), script: z.string() });
 let manifest: Promise<z.infer<typeof ManifestSchema> | null> | undefined;
 let warned = false;
 
@@ -31,5 +31,5 @@ export async function codeFrameKit(origin: string): Promise<CodeFrameKit | null>
   const files = await readManifest();
   if (!files) return null;
   const url = (file: string) => `${origin}/public/code-kit/${encodeURIComponent(file)}`;
-  return { origin, css: url(files.css) };
+  return { origin, css: url(files.css), html: url(files.html), elements: url(files.elements), script: url(files.script) };
 }

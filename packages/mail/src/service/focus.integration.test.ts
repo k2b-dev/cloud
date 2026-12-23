@@ -7,7 +7,7 @@ import type { MailRequestContext } from "./auth";
 import { writeConversationAssignees } from "./collaboration";
 import { listFocusConversations, listMailboxCounts } from "./focus";
 import { createMailbox } from "./mailboxes";
-import { getConversationViewCounts, listConversations } from "./messages";
+import { getConversationViewCounts, listConversationMessages, listConversations } from "./messages";
 import { searchMessages } from "./search";
 
 const suite = suiteFor("database", "nats");
@@ -173,6 +173,32 @@ suite("cross-mailbox focus", () => {
     }
     if (userIds.length > 0) {
       await sql`DELETE FROM auth.users WHERE id IN (SELECT value::uuid FROM jsonb_array_elements_text(${userIds}::jsonb))`;
+    }
+  });
+
+  test("Focus, conversation lists and message summaries cut previews at character boundaries and preserve missing text", async () => {
+    const context = contextFor(await createUser("preview"));
+    const mailbox = await createFixtureMailbox(context, "Previews");
+    const mailboxId = mailbox.id;
+    const conversationId = await createConversation({
+      mailboxId,
+      folderId: mailbox.folderId,
+      subject: "Large message",
+      date: new Date("2026-03-04T08:30:00Z"),
+      status: "needs_action",
+      assigneeUserIds: [],
+    });
+    const short = `${"ç".repeat(239)}📧`;
+    const long = `${short}${"北".repeat(79)}🗺`;
+    for (const body of [`${long}${"Text ".repeat(100_000)}`, "", null]) {
+      await sql`UPDATE mail.message_contents SET plain_text=${body}
+        WHERE id IN (SELECT message_id FROM mail.conversation_messages WHERE conversation_id=${conversationId}::uuid)`;
+      const focus = await listFocusConversations({ context, view: "all" });
+      const conversations = await listConversations({ context, mailboxId, folderId: mailbox.folderId });
+      const messages = await listConversationMessages({ context, mailboxId, conversationId });
+      expect(focus.ok && focus.data.items.map((row) => row.preview)).toEqual([body ? long : null]);
+      expect(conversations.ok && conversations.data.items.map((row) => row.preview)).toEqual([body ? long : null]);
+      expect(messages.ok && messages.data.items.map((row) => row.preview)).toEqual([body ? short : null]);
     }
   });
 
@@ -361,5 +387,16 @@ suite("cross-mailbox focus", () => {
     `;
     const rescued = await listConversations({ context: leadContext, mailboxId: team.id, view: "needs_action" });
     expect(rescued.ok && rescued.data.items.map((item) => item.subject)).toEqual(["Win a prize", ...openSubjects]);
+
+    // Mixed assignments count once. One eligible person keeps the conversation out of Unassigned.
+    await createConversation({
+      ...open,
+      folderId: team.folderId,
+      subject: "Shared assignment",
+      date: new Date("2026-03-03T10:00:00Z"),
+      assigneeUserIds: [lead.id, former.id, expired.id],
+    });
+    const mixed = await getConversationViewCounts({ context: leadContext, mailboxId: team.id });
+    expect(mixed.ok && mixed.data).toMatchObject({ needs_action: 5, mine: 1, unassigned: 4, recently_active: 6 });
   });
 });

@@ -29,7 +29,7 @@ chat" or "a form that files a Space task", and it starts from the template.
 
 Mailbox Code reacts to every new message: classify it with `core.ai.decide`,
 then tag, assign, set a status or write a summary through Mail's Actions. The
-[overview example](/en/code#see-it) tags invoices. The complete Gustav template
+[Mail example](/en/code/shared-inbox#write-the-rule-in-typescript) tags invoices. The complete Gustav template
 also assigns support mail and writes a two-sentence summary.
 
 Code drafts; people send. Sending is an Action that asks a person, and those
@@ -93,9 +93,13 @@ The key uses `scheduledAt`, so a retried Monday never delivers twice.
 `cld code run weekly-report` starts it by hand.
 
 Reference: [Schedules](/en/docs/platform/code-sdk#schedule-a-recurring-local-time),
-[Deliver a result to your Gustav chat](/en/docs/platform/code-sdk#deliver-a-result-to-your-gustav-chat).
+[Deliver a result to your Gustav chat](/en/docs/platform/code-sdk#write-to-your-gustav-chat).
 
 ## Give a team a form that files tasks
+
+Use a native field for a form that must work without scripts. With a script
+grant, [Web Components](/en/docs/platform/code-files-and-pages#html-classes-and-web-components)
+can add a calendar, formatted notes and a searchable table to the page.
 
 Code pages are HTML with Cloud's kit: key figures, tables, forms and charts in
 Cloud's look, in light and dark and on phones. Cloud shows them in a sandboxed
@@ -160,8 +164,8 @@ app.get("/", () => survey(), { public: true, layout: "plain" });
 
 A public route has no visitor (`c.user` is always `null`), so it checks
 something else, such as a closing date. Public routes need the administrator's
-approval by default, and every Code page carries a **Made with feat/code** label
-that warns never to enter passwords.
+approval by default. Press the label on a Code page to check who owns the
+page and what Cloud verifies. Never enter a password on a Code page.
 
 Reference: the complete survey in [Where a page appears](/en/docs/platform/code-sdk#where-a-page-appears).
 

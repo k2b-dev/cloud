@@ -7,11 +7,24 @@ import {
   parsePagination,
   type User,
 } from "@k2b/cloud/contracts";
-import { type AuthContext, auth, jsonResponse, middleware, rateLimit, requiresAdmin, requiresAuth, respond, v } from "@k2b/cloud/server";
+import {
+  type AuthContext,
+  auth,
+  getDateConfig,
+  jsonResponse,
+  middleware,
+  rateLimit,
+  requiresAdmin,
+  requiresAuth,
+  respond,
+  v,
+} from "@k2b/cloud/server";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import { type Context, Hono } from "hono";
 import { describeRoute } from "hono-openapi";
 import { z } from "zod";
+import { NOTIFICATIONS_PAGE_MAX, NOTIFICATIONS_SEARCH_MAX } from "./query";
+import { definitionRows, legacyRows, notificationApps } from "./rows";
 import { notificationsService } from "./service";
 
 const UpdateNotificationSchema = z.object({
@@ -67,36 +80,7 @@ const requireUserBackedActor = (c: Context<AuthContext>): Result<User> => {
   return ok(user);
 };
 
-/**
- * Loads a notification and enforces owner/admin visibility checks for subsequent mutation routes.
- */
-const requireNotificationAccess = async (
-  c: Context<AuthContext>,
-  config: {
-    id: string;
-    user: AuthContext["Variables"]["user"];
-  },
-) => {
-  const notification = await notificationsService.notification.get({
-    id: config.id,
-  });
-
-  if (!notification) {
-    return {
-      notification: null,
-      error: await respond(c, fail(err.notFound("Notification"))),
-    };
-  }
-
-  if (!config.user.roles.includes("admin") && notification.sentBy !== config.user.id) {
-    return {
-      notification: null,
-      error: await respond(c, fail(err.forbidden("Access denied"))),
-    };
-  }
-
-  return { notification };
-};
+const messageRequest = (c: Context<AuthContext>, id: string) => ({ id, authority: auth.getAuthority(c), signal: c.req.raw.signal });
 
 /**
  * Wraps mutation results and returns a standardized message payload for API handlers.
@@ -184,6 +168,53 @@ const app = new Hono<AuthContext>()
       );
     },
   )
+  .get(
+    "/admin/rows",
+    auth.requireOAuthScope("read", "admin"),
+    auth.requireRole("admin"),
+    describeRoute({
+      tags: ["Notifications"],
+      summary: "List notification definitions or earlier email headers",
+      description: "Loads a page of the administrator table without message bodies.",
+      ...requiresAdmin,
+      responses: { 200: { description: "Up to 100 display rows and the filtered total." } },
+    }),
+    v(
+      "query",
+      z.object({
+        page: z.coerce.number().int().min(1).max(NOTIFICATIONS_PAGE_MAX),
+        q: z.string().max(NOTIFICATIONS_SEARCH_MAX).optional(),
+        tab: z.enum(["registry", "legacy"]),
+        app: z.string().optional(),
+        status: z.enum(["active", "inactive", "pending", "sent", "error"]).optional(),
+      }),
+    ),
+    async (c) => {
+      const user = requireUserBackedActor(c);
+      if (!user.ok) return respond(c, user);
+      const { tab, page, q, app, status } = c.req.valid("query");
+      const dateConfig = getDateConfig(c);
+      c.header("Cache-Control", "private, no-store");
+      if (tab === "registry") {
+        if (status && status !== "active" && status !== "inactive") return respond(c, fail(err.badInput("Invalid definition status")));
+        const result = await definitionRows(
+          page,
+          { search: q, filters: { status, app: app?.split(",") } },
+          await notificationApps(),
+          dateConfig,
+        );
+        return respond(c, ok({ view: tab, ...result }));
+      }
+      if (status === "active" || status === "inactive" || app) return respond(c, fail(err.badInput("Invalid message filter")));
+      const result = await legacyRows(
+        page,
+        { search: q, filters: { status } },
+        { sentBy: user.data.id, isAdmin: user.data.roles.includes("admin") },
+        dateConfig,
+      );
+      return respond(c, ok({ view: tab, ...result }));
+    },
+  )
   // Get single notification
   .get(
     "/:id",
@@ -204,12 +235,8 @@ const app = new Hono<AuthContext>()
       if (!user.ok) return respond(c, user);
       const id = c.req.param("id");
       if (!id) return respond(c, fail(err.badInput("Missing notification ID")));
-      const notificationCheck = await requireNotificationAccess(c, { id, user: user.data });
-      if (notificationCheck.error || !notificationCheck.notification) {
-        return notificationCheck.error!;
-      }
-
-      return respond(c, ok(toNotificationDto(notificationCheck.notification)));
+      const message = await notificationsService.notification.get(messageRequest(c, id));
+      return respond(c, message.ok ? ok(toNotificationDto(message.data)) : message);
     },
   )
   // Resend notification
@@ -234,12 +261,7 @@ const app = new Hono<AuthContext>()
       if (!user.ok) return respond(c, user);
       const id = c.req.param("id");
       if (!id) return respond(c, fail(err.badInput("Missing notification ID")));
-      const notificationCheck = await requireNotificationAccess(c, { id, user: user.data });
-      if (notificationCheck.error || !notificationCheck.notification) {
-        return notificationCheck.error!;
-      }
-
-      return respondMessage(c, notificationsService.notification.resend({ id }), "Notification resent");
+      return respondMessage(c, notificationsService.notification.resend(messageRequest(c, id)), "Notification resent");
     },
   )
   // Get pending system notifications count
@@ -317,18 +339,12 @@ const app = new Hono<AuthContext>()
       if (!user.ok) return respond(c, user);
       const id = c.req.param("id");
       if (!id) return respond(c, fail(err.badInput("Missing notification ID")));
-      const notificationCheck = await requireNotificationAccess(c, { id, user: user.data });
-      if (notificationCheck.error || !notificationCheck.notification) {
-        return notificationCheck.error!;
-      }
-
       const data = c.req.valid("json");
       return respondMessage(
         c,
         notificationsService.notification.update({
-          id,
+          ...messageRequest(c, id),
           data,
-          access: { isAdmin: user.data.roles.includes("admin") },
         }),
         "Notification updated",
       );

@@ -31,6 +31,7 @@ export const app = defineApp({
     },
   },
   basePath: "/app/weather",
+  pageSwap: ["/app/weather", "/admin/weather"],
   baseUrl: "http://app-weather:3000",
   skills: SKILLS,
   adminHref: "/admin/weather",

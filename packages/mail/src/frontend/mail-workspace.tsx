@@ -1,22 +1,37 @@
 import { liveConnection } from "@k2b/cloud/browser/live";
 import { publishPageContext } from "@k2b/cloud/browser/panel";
-import { importOnDemand, reloadOnce } from "@k2b/cloud/browser/reload";
+import { importOnDemand } from "@k2b/cloud/browser/reload";
 import type { CloudTheme } from "@k2b/cloud/shared";
 import { layout } from "@k2b/cloud/ssr/layout-runtime";
 import {
+  beginNavigation,
   captureScroll,
   documentNavigate,
-  type EnhancedNavigateOptions,
   type LinkNavigateEvent,
   listenPopState,
   navigate,
+  replaceUrl,
   restoreScroll,
   type ScrollSnapshot,
+  swapPage,
+  trackNavigation,
 } from "@k2b/ssr/nav";
 import type { DateContext } from "@k2b/stdlib";
 import { mutation, query } from "@k2b/stdlib/solid";
-import { AppWorkspace, announce, openSpotlightSearch, prompts, type ToastHandle, toast, useLocale } from "@k2b/ui";
-import { type Accessor, batch, createEffect, createMemo, createSignal, on, onCleanup, onMount, Show, untrack } from "solid-js";
+import { announce, openSpotlightSearch, prompts, type ToastHandle, toast, useLocale } from "@k2b/ui";
+import {
+  type Accessor,
+  batch,
+  createComputed,
+  createEffect,
+  createMemo,
+  createSignal,
+  on,
+  onCleanup,
+  onMount,
+  Show,
+  untrack,
+} from "solid-js";
 import { createStore, reconcile, unwrap } from "solid-js/store";
 import { apiClient } from "../api/client";
 import type { MailContactDirectory } from "../contact-directory";
@@ -37,18 +52,10 @@ import type { ConversationLocalTags } from "../service/local-tags";
 import type { ConversationPresenceSnapshot } from "../service/presence";
 import type { MailboxListView, MailboxPageData, MailConversationDetailData, MailListItem } from "../service/workspace";
 import { readApiError } from "./_components/api-response";
-import MailBulkActionBar from "./_components/MailBulkActionBar";
-import { createMailboxMenu, MailboxMenuButton } from "./_components/MailboxMenu";
+import { createMailboxMenu } from "./_components/MailboxMenu";
 import MailComposeWindows from "./_components/MailComposeWindows";
-import MailConversationList from "./_components/MailConversationList";
-import MailConversationReader from "./_components/MailConversationReader";
-import MailDraftsView from "./_components/MailDraftsView";
-import { createMailEventsFeed, MailEventsFeed } from "./_components/MailEventsFeed";
-import { MAIL_LIST_MIN, MAIL_READER_MIN, MailListHandle, MailListShareStyle, mailListPercent } from "./_components/MailListHandle";
-import MailScheduledView from "./_components/MailScheduledView";
+import { mailListPercent } from "./_components/MailListHandle";
 import { observeMailUserPreferences, readMailUserPreferences, writeMailUserPreferences } from "./_components/MailSettingsStore";
-import { MailboxViewTabs, MailSearchFilter } from "./_components/MailWorkspaceHead";
-import { MailSearchInput } from "./_components/MailWorkspaceSearch";
 import { createMailActionOutcomes, type MailActionCommand, type MailActionFailureReport } from "./_components/mail-action-outcomes";
 import { createMailActionQueue } from "./_components/mail-action-queue";
 import {
@@ -90,8 +97,9 @@ import {
   readMailDropRecentFolders,
   rememberMailDropFolder,
 } from "./_components/mail-drop-targets";
+import { createMailEventsFeed } from "./_components/mail-event-pages";
 import { mailEventsMessages } from "./_components/mail-events-messages";
-import { createRetryToasts } from "./_components/mail-feedback";
+import { createRetryToasts, reloadAfterMailDisconnect } from "./_components/mail-feedback";
 import { buildVisibleMailFolderTree, flattenMailFolderTree, onlyInFolderFolders } from "./_components/mail-folder-tree";
 import { mailboxNeedsConnection } from "./_components/mail-health-presentation";
 import {
@@ -114,7 +122,6 @@ import {
   buildMailListHref,
   buildMailSearchClearHref,
   buildMailSelectionHref,
-  buildMailShowDoneHref,
   isMailWorkspaceUrl,
   MAIL_SEARCH_FROM_PARAMETER,
   mailRouteUrl,
@@ -148,13 +155,11 @@ import {
 } from "./_components/mail-workspace-refresh";
 import { createMailboxSearch } from "./_components/mailbox-search";
 import type { MailDraftReaderData } from "./_components/v2/MailDraftReaderV2";
-import { automationLogHref } from "./automation-log-href";
-import type { MailSidebarMailbox, MailSidebarOpenMailbox } from "./mail-sidebar-types";
+import { mailPageContext } from "./mail-page-context";
+import type { MailSidebarData } from "./mail-sidebar-data";
+import type { MailSidebarOpenMailbox } from "./mail-sidebar-types";
 import { mailWorkspaceMessages } from "./mail-workspace-messages";
 import { assertCursorProgress } from "./pagination";
-
-/** A Detail column beside an open conversation leaves the list and the reader their minimums and the handle between. */
-const MAIL_MAIN_WITH_READER = MAIL_LIST_MIN + 12 + MAIL_READER_MIN;
 
 const rank = (permission: string): number => (permission === "admin" ? 3 : permission === "write" ? 2 : permission === "read" ? 1 : 0);
 const mailListScope = (href: string): string => {
@@ -200,7 +205,7 @@ export type MailWorkspaceProps = {
   liveDictation?: boolean;
   /** The mailboxes the sidebar lists, with this person's pins and hidden mailboxes. */
   sidebar: {
-    mailboxes: MailSidebarMailbox[];
+    mailboxes: MailSidebarData["mailboxes"];
     pinnedMailboxIds: string[];
     hiddenMailboxIds: string[];
     /** The one-time notice that Focus is gone; the page leaves it out once the person closed it. */
@@ -218,6 +223,7 @@ export type MailboxSessionControls = {
   onOpenPlaceRowHiddenChange: (hidden: boolean) => void;
   preferences: Accessor<MailWorkspacePreferences>;
   handle: {
+    requestPath: Accessor<string>;
     listMode(): MailboxPageData["listMode"];
     supersede(): void;
     navigateHere(nav: LinkNavigateEvent): Promise<void>;
@@ -228,7 +234,7 @@ export type MailboxControllerProps = MailWorkspaceProps & {
   switching: Accessor<boolean>;
   onReady: (controls: MailboxSessionControls) => void;
   onNavigationStart: () => void;
-  onOpenMailboxHistory: (url: URL, completeScrollRestore: () => void) => void;
+  onOpenMailboxHistory: (url: URL, completeScrollRestore: () => void, signal: AbortSignal) => Promise<void>;
   /** Where the presentation's parts stand in the DOM; v1's markup when not given. */
   dom?: MailWorkspaceDom;
 };
@@ -238,10 +244,9 @@ export type MailboxControllerProps = MailWorkspaceProps & {
  * markup around the same controller, so each brings its own.
  */
 export type MailWorkspaceDom = {
-  /** The focusable row of a list entry, by its row key. */
-  row(rowKey: string): HTMLElement | null;
-  /** The whole list entry of an item, which holds its row and its own controls. */
-  entry(item: MailListItem): HTMLElement | null;
+  /** Bring a loaded row into view and focus its link. */
+  reveal(rowKey: string): void;
+  focusedRow(rows: readonly MailListItem[]): MailListItem | undefined;
   readerHeading(): HTMLElement | null;
   listHeading(): HTMLElement | null;
   selectionTrigger(): HTMLElement | null;
@@ -252,17 +257,24 @@ export type MailWorkspaceDom = {
 };
 
 const v1WorkspaceDom: MailWorkspaceDom = {
-  row: (rowKey) =>
-    document.querySelector<HTMLElement>(
+  reveal: (rowKey) => {
+    const row = document.querySelector<HTMLElement>(
       rowKey.startsWith("message:")
         ? `[data-message-id="${CSS.escape(rowKey.slice("message:".length))}"] .mail-list-row`
         : `[data-conversation-id="${CSS.escape(rowKey)}"] .mail-list-row`,
-    ),
-  entry: (item) =>
-    document.querySelector<HTMLElement>(
-      item.selectionKind === "message"
-        ? `[data-message-id="${CSS.escape(item.id)}"]`
-        : `[data-conversation-id="${CSS.escape(item.conversationId ?? "")}"]`,
+    );
+    row?.focus({ preventScroll: true });
+    row?.scrollIntoView({ block: "nearest" });
+  },
+  focusedRow: (rows) =>
+    rows.find((item) =>
+      document
+        .querySelector<HTMLElement>(
+          item.selectionKind === "message"
+            ? `[data-message-id="${CSS.escape(item.id)}"]`
+            : `[data-conversation-id="${CSS.escape(item.conversationId ?? "")}"]`,
+        )
+        ?.contains(document.activeElement),
     ),
   readerHeading: () => document.querySelector<HTMLElement>("[data-mail-reader-heading]"),
   listHeading: () => document.querySelector<HTMLElement>("[data-mail-list-heading]"),
@@ -302,8 +314,7 @@ export function createMailboxController(props: MailboxControllerProps) {
   const [presenceState, setPresenceState] = createSignal<"loading" | "live" | "unavailable">("loading");
   let retryPresence = () => {};
   const [settingsOpening, setSettingsOpening] = createSignal(false);
-  const [detailsOpening, setDetailsOpening] = createSignal(false);
-  const [managementOpening, setManagementOpening] = createSignal<"health" | "links" | "remote-content" | "subscriptions" | null>(null);
+
   const [liveUnavailable, setLiveUnavailable] = createSignal(false);
   /** The live subscription has applied every update the server sent, so the counts and folders shown are current. */
   let liveCaughtUp = false;
@@ -499,7 +510,7 @@ export function createMailboxController(props: MailboxControllerProps) {
   const assignedOnly = createMemo(() => data.access.scope === "assigned");
   const canAssign = createMemo(() => canWrite() && !assignedOnly());
   let routeLoading = () => false;
-  const workspaceRefreshBlocked = () => settingsOpening() || managementOpening() !== null;
+  const workspaceRefreshBlocked = () => settingsOpening();
 
   onMount(() => {
     // This document may come from history; record only the opened mailbox.
@@ -549,15 +560,13 @@ export function createMailboxController(props: MailboxControllerProps) {
     const response = await apiClient.mailboxes[":mailboxId"]["workspace-route"].$get(
       {
         param: { mailboxId },
-        query: { href: `${target.pathname}${target.search}`, listMode, dropAssignees: kept ? "keep" : "load" },
+        query: { href: `${target.pathname}${target.search}`, listMode, includeSummaries: "true", dropAssignees: kept ? "keep" : "load" },
       },
       { init: { signal } },
     );
     if (!response.ok) return null;
     const snapshot = await response.json();
-    // A route inside this mailbox never counts the mails per day again: the ones the page loaded stay.
-    const received = unwrap(data).receivedPerDay;
-    return { ...snapshot, ...(kept ? { dropAssignees: kept } : {}), ...(received ? { receivedPerDay: received } : {}) };
+    return kept ? { ...snapshot, dropAssignees: kept } : snapshot;
   };
 
   /** Every request path resolves against this mailbox and the browser origin; the list never carries a selection. */
@@ -723,9 +732,17 @@ export function createMailboxController(props: MailboxControllerProps) {
     },
     getNextCursor: (page) => pageNextCursor(pageList(page)),
   });
-  routeLoading = () =>
-    props.switching() || workspaceQuery.loading() || workspaceQuery.refreshing() || workspaceQuery.loadingMore() || conversationOpening();
+  // Background refresh and pagination keep the current selection actionable.
+  const changingView = () => props.switching() || workspaceQuery.loading() || conversationOpening();
+  routeLoading = () => changingView() || workspaceQuery.refreshing() || workspaceQuery.loadingMore();
 
+  // Scrolling for more rows and live revalidation are deliberately quiet.
+  trackNavigation(
+    () =>
+      props.switching() ||
+      conversationOpening() ||
+      ((workspaceQuery.loading() || workspaceQuery.refreshing()) && routeSource() !== committedRouteSource),
+  );
   const preserveCurrentDetail = (next: MailboxPageData): MailboxPageData =>
     next.selectedConversationId && next.selectedConversationId === data.selectedConversationId
       ? {
@@ -774,9 +791,9 @@ export function createMailboxController(props: MailboxControllerProps) {
     });
   };
 
-  // Applies a loaded page set when the pages or the shown list change; another selection of the same list does not
-  // reapply the pages, because page 1 may still carry the selection it was loaded with.
-  createEffect(
+  // Publish the rows in the same update that clears loadingMore. Otherwise the list sees an empty
+  // continuation and drops the focus held for Retry. Selecting another row must not reapply page 1.
+  createComputed(
     on([workspaceQuery.pages, routeKey], ([pages, key]) => {
       const first = pages[0];
       if (!first || !("snapshot" in first) || routeListKey(first.source) !== key) return;
@@ -878,6 +895,9 @@ export function createMailboxController(props: MailboxControllerProps) {
   const eventsDiscovered = Boolean(props.initialPreferences.eventsDiscovered);
   let eventsVisitStored = eventsDiscovered;
   const searchControls = createMailboxSearch({
+    get draftsMode() {
+      return data.draftsMode;
+    },
     mailboxId,
     get requestUrl() {
       return requestPath();
@@ -904,7 +924,7 @@ export function createMailboxController(props: MailboxControllerProps) {
       return canWrite();
     },
     get enabled() {
-      return !data.scheduledMode && !data.draftsMode && !data.eventsMode && !selectionMode();
+      return !data.scheduledMode && !data.eventsMode && !selectionMode();
     },
     onOpenHref: (href, replace) => openWorkspaceHref(href, replace),
     onNavigationStart: props.onNavigationStart,
@@ -913,44 +933,73 @@ export function createMailboxController(props: MailboxControllerProps) {
     // An explicit link to the current view is still newer than a mailbox switch; background reads bypass this helper.
     if (resolveMailWorkspaceUrl(href, mailboxId, window.location.origin)) props.onNavigationStart();
   };
-  const navigateWorkspace = async (nav: LinkNavigateEvent) => {
+  // A new search can supersede an earlier one. It already owns the field
+  // and its caret, so abort only the previous read here.
+  const supersede = () => {
+    ++routeGeneration;
+    cancelConversationDetail();
+    workspaceTransition?.resolve("stale");
+    workspaceTransition = null;
+    if (routeSource() !== committedRouteSource) setRouteSource(committedRouteSource);
+  };
+  // The query owns its request. A newer shell or island navigation also supersedes
+  // the local result, even if it leaves this controller mounted until its reply.
+  const readNavigation = async (
+    read: () => Promise<MailWorkspaceRefreshResult>,
+    nav?: LinkNavigateEvent,
+  ): Promise<MailWorkspaceRefreshResult> => {
+    const intent = nav ?? beginNavigation();
+    const { signal } = intent;
+    if (signal.aborted) return "stale";
+    signal.addEventListener("abort", supersede, { once: true });
+    try {
+      const result = await read();
+      return signal.aborted || disposed ? "stale" : result;
+    } finally {
+      signal.removeEventListener("abort", supersede);
+      if ("finish" in intent) intent.finish();
+    }
+  };
+  const navigateWorkspace = async (nav: LinkNavigateEvent, replace = nav.replace) => {
     navigationStart(nav.href);
     searchControls?.cancelPending();
     // A later navigation wins over a conversation still opening, also when it reloads the shown view.
     cancelConversationDetail();
     captureSearchStart(nav.href);
-    const result = await replaceWorkspaceRoute(nav.href);
+    const result = await readNavigation(() => replaceWorkspaceRoute(nav.href), nav);
     if (result === "applied") {
       const snapshot = searchScrollSnapshot(nav.href);
       const source = routeSource();
-      nav.push(undefined, { scroll: "preserve", scrollSnapshot: snapshot?.scroll });
+      const commit = replace ? nav.replaceWith : nav.push;
+      commit(undefined, { scroll: "preserve", scrollSnapshot: snapshot?.scroll });
       void restoreSearchScroll(snapshot, source);
     } else if (result === "failed") toast.error(t().openViewFailed);
   };
 
   /** Returns to the list at `href`; the row that was open takes the focus. The list stays beside the reader, so it is where the person left it. */
-  const closeConversationAt = async (href: string, push: (options: EnhancedNavigateOptions) => void) => {
+  const closeConversationAt = async (href: string, nav?: LinkNavigateEvent) => {
     navigationStart(href);
     const previousRow =
       data.listMode === "messages" && data.selectedMessageId ? `message:${data.selectedMessageId}` : data.selectedConversationId;
-    const result = inCurrentList(href) ? closeConversationInList(href) : await replaceWorkspaceRoute(href);
+    const result = inCurrentList(href) ? closeConversationInList(href) : await readNavigation(() => replaceWorkspaceRoute(href), nav);
     if (result === "applied") {
-      push({ scroll: "preserve" });
-      if (previousRow) focusConversation(previousRow, "row", true);
+      if (nav) nav.push(undefined, { scroll: "preserve" });
+      else navigate(href, { scroll: "preserve", viewTransition: false });
+      if (previousRow) focusConversation(previousRow, "row");
     } else if (result === "failed") toast.error(t().closeConversationFailed);
   };
-  const closeConversation = (nav: LinkNavigateEvent) => closeConversationAt(nav.href, (options) => nav.push(undefined, options));
+  const closeConversation = (nav: LinkNavigateEvent) => closeConversationAt(nav.href, nav);
 
   const transitionWorkspaceHref = async (href: string, replace = false): Promise<MailWorkspaceRefreshResult> => {
     navigationStart(href);
     cancelConversationDetail();
     captureSearchStart(href);
-    const result = await replaceWorkspaceRoute(href);
+    const result = await readNavigation(() => replaceWorkspaceRoute(href));
     if (result === "applied") {
       if (data.selectedConversationId) setConversationOpenIntent((intent) => intent + 1);
       const snapshot = searchScrollSnapshot(href);
       const source = routeSource();
-      navigate(href, { replace, scroll: "preserve", scrollSnapshot: snapshot?.scroll });
+      navigate(href, { replace, scroll: "preserve", scrollSnapshot: snapshot?.scroll, viewTransition: false });
       void restoreSearchScroll(snapshot, source);
     }
     return result;
@@ -994,9 +1043,9 @@ export function createMailboxController(props: MailboxControllerProps) {
     setSelectionMode(false);
     void (async () => {
       const href = buildMailListHref(mailRouteUrl(requestPath()));
-      const result = await replaceWorkspaceRoute(href, listMode);
+      const result = await readNavigation(() => replaceWorkspaceRoute(href, listMode));
       if (result === "applied") {
-        navigate(href, { replace: true, scroll: "preserve" });
+        navigate(href, { replace: true, scroll: "preserve", viewTransition: false });
         return;
       }
       updateMailWorkspacePreferences({ listMode: previousListMode });
@@ -1083,11 +1132,11 @@ export function createMailboxController(props: MailboxControllerProps) {
     await workspaceQuery.invalidate();
   };
 
-  const openSettings = async (initialTab?: string) => {
-    if (disposed || settingsOpening()) return;
+  const openSettings = async (initialTab?: string, initialListKey?: string) => {
+    if (disposed || settingsOpening() || assignedOnly()) return;
     setSettingsOpening(true);
     try {
-      // Settings, management and details dialogs load their code on first open, behind the pending state.
+      // All mailbox tools share the settings dialog and its single confirmation surface.
       const settings = await importOnDemand(() => import("./_components/MailboxSettingsDialog"));
       if (!settings || disposed) return;
       const result = await settings.openMailboxSettingsDialog({
@@ -1095,49 +1144,23 @@ export function createMailboxController(props: MailboxControllerProps) {
         currentUserEmail: props.currentUserEmail,
         contactDirectory: props.contactDirectory,
         initialTab,
+        initialListKey,
+        liveCursor: data.initialLiveCursor,
+        dateConfig: props.dateConfig,
+        folderCount: data.folders.length,
+        identities: data.identities,
       });
       if (disposed) return;
-      if (result.deleted) return documentNavigate("/app/mail");
+      if (result.deleted) return swapPage("/app/mail", { replace: true });
       if (!result.workspaceChanged) return;
       const refreshResult = await replaceWorkspaceRoute(requestPath());
-      if (refreshResult === "failed") toast.error(t().settingsRefreshFailed);
+      if (refreshResult === "failed") {
+        if (result.workspaceChanged === "status") toast.error(t().healthRefreshFailed);
+        else toast.error(t().settingsRefreshFailed);
+      }
     } finally {
       if (!disposed) setSettingsOpening(false);
     }
-  };
-
-  /** Loads the details and the dialog code first, so the dialog opens complete instead of growing as they arrive. */
-  const openDetails = async () => {
-    if (disposed || detailsOpening()) return;
-    setDetailsOpening(true);
-    let details: Awaited<ReturnType<typeof loadDetails>>;
-    let dialog: typeof import("./_components/MailboxDetailsDialog") | undefined;
-    try {
-      [details, dialog] = await Promise.all([loadDetails(), importOnDemand(() => import("./_components/MailboxDetailsDialog"))]);
-    } catch (error) {
-      retryToast(error instanceof Error ? error.message : String(error), {
-        title: t().mailboxDetailsFailed,
-        retryLabel: t().tryAgain,
-        retry: openDetails,
-      });
-      return;
-    } finally {
-      if (!disposed) setDetailsOpening(false);
-    }
-    if (!dialog || disposed) return;
-    const result = await dialog.openMailboxDetailsDialog({
-      mailbox: data.mailbox,
-      identities: data.identities,
-      folderCount: data.folders.length,
-      details,
-      dateConfig: props.dateConfig,
-    });
-    if (result === "manage-access" && !disposed) await openSettings("access");
-  };
-  const loadDetails = async () => {
-    const response = await apiClient.mailboxes[":mailboxId"].details.$get({ param: { mailboxId: data.mailbox.id } });
-    if (!response.ok) throw new Error(await readApiError(response, t().mailboxDetailsFailed));
-    return response.json();
   };
 
   const [composeStarting, setComposeStarting] = createSignal(false);
@@ -1230,60 +1253,11 @@ export function createMailboxController(props: MailboxControllerProps) {
     composeProgress?.dismiss();
   });
 
-  const openHealth = async () => {
-    if (disposed || managementOpening()) return;
-    setManagementOpening("health");
+  const openHealth = () => openSettings("status");
+  const openSubscriptions = async (initialListKey?: string) => {
     try {
-      const health = await importOnDemand(() => import("./_components/MailboxHealthDialog"));
-      if (!health || disposed) return;
-      const result = await health.openMailboxHealthDialog({ mailboxId: data.mailbox.id, dateConfig: props.dateConfig });
-      if (disposed) return;
-      if (!result.workspaceChanged) return;
-      const refreshResult = await replaceWorkspaceRoute(requestPath());
-      if (refreshResult === "failed") toast.error(t().healthRefreshFailed);
+      await openSettings("subscriptions", initialListKey);
     } finally {
-      if (!disposed) setManagementOpening(null);
-    }
-  };
-
-  const openSharedLinks = async () => {
-    if (disposed || managementOpening()) return;
-    setManagementOpening("links");
-    try {
-      const links = await importOnDemand(() => import("./_components/MailAttachmentLinksDialog"));
-      if (!links || disposed) return;
-      await links.openMailAttachmentLinksDialog({ mailboxId: data.mailbox.id, dateConfig: props.dateConfig });
-    } finally {
-      if (!disposed) setManagementOpening(null);
-    }
-  };
-
-  const openRemoteContent = async () => {
-    if (disposed || managementOpening()) return;
-    setManagementOpening("remote-content");
-    try {
-      const rules = await importOnDemand(() => import("./_components/MailRemoteContentRulesDialog"));
-      if (!rules || disposed) return;
-      await rules.openMailRemoteContentRulesDialog(data.mailbox.id);
-    } finally {
-      if (!disposed) setManagementOpening(null);
-    }
-  };
-
-  const openSubscriptions = async (initialListKey: string | null = null) => {
-    if (disposed || managementOpening()) return;
-    setManagementOpening("subscriptions");
-    try {
-      const subscriptions = await importOnDemand(() => import("./_components/MailSubscriptionDialog"));
-      if (!subscriptions || disposed) return;
-      await subscriptions.openMailSubscriptionDialog({
-        mailboxId: data.mailbox.id,
-        canWrite: canWrite(),
-        initialListKey,
-        liveCursor: data.initialLiveCursor,
-      });
-    } finally {
-      if (!disposed) setManagementOpening(null);
       if (!initialListKey || disposed) return;
       const current = new URL(window.location.href);
       const currentListKey = current.searchParams.get("mailingList")?.trim().toLowerCase().slice(0, 4096) || null;
@@ -1295,7 +1269,7 @@ export function createMailboxController(props: MailboxControllerProps) {
   const dropRouteParameters = (names: readonly string[]) => {
     const current = new URL(window.location.href);
     for (const name of names) current.searchParams.delete(name);
-    window.history.replaceState(window.history.state, "", `${current.pathname}${current.search}${current.hash}`);
+    replaceUrl(`${current.pathname}${current.search}${current.hash}`);
     const path = `${current.pathname}${current.search}`;
     const source = encodeRouteSource(path, data.listMode);
     if (!workspaceTransition && sameRouteList(source, committedRouteSource)) {
@@ -1314,7 +1288,7 @@ export function createMailboxController(props: MailboxControllerProps) {
       openedMailingListKey = null;
       return;
     }
-    if (key === openedMailingListKey || managementOpening()) return;
+    if (key === openedMailingListKey || settingsOpening() || assignedOnly()) return;
     openedMailingListKey = key;
     void openSubscriptions(key);
   });
@@ -1336,21 +1310,23 @@ export function createMailboxController(props: MailboxControllerProps) {
         // A reload lets the route policy send an ended session to sign-in. A failure that survives it must not
         // reload in a loop.
         unavailable: () => {
-          if (!reloadOnce(`mail:live:${mailboxId}`)) setLiveUnavailable(true);
+          if (!reloadAfterMailDisconnect(mailboxId, locale())) setLiveUnavailable(true);
         },
       },
     );
-    const stopPopState = listenPopState(({ url, deferScrollRestore }) => {
+    const stopPopState = listenPopState(({ url, deferScrollRestore, beginNavigation }) => {
       // The shared history owner keeps the destination snapshot until this navigation commits its list DOM.
       const completeScrollRestore = deferScrollRestore();
+      const traversal = beginNavigation();
       if (!isMailWorkspaceUrl(url, mailboxId, window.location.origin)) {
-        props.onOpenMailboxHistory(url, completeScrollRestore);
+        void props.onOpenMailboxHistory(url, completeScrollRestore, traversal.signal).finally(traversal.finish);
         return;
       }
       const href = `${url.pathname}${url.search}`;
       // Every traversal is a newer intent, even when returning to the still-shown mailbox during a pending switch.
       // The phone navigation sheet completes its transient Back before invoking the selected link.
       props.onNavigationStart();
+      traversal.signal.addEventListener("abort", supersede, { once: true });
       void (async () => {
         if (inCurrentList(href)) {
           // Back and Forward between selections of the shown list open and close them like the list and the reader do.
@@ -1379,7 +1355,10 @@ export function createMailboxController(props: MailboxControllerProps) {
           navigate(requestPath(), { replace: true, scroll: "preserve", viewTransition: false });
           toast.error(t().restoreViewFailed);
         }
-      })();
+      })().finally(() => {
+        traversal.signal.removeEventListener("abort", supersede);
+        traversal.finish();
+      });
     });
     onCleanup(() => {
       subscription.close();
@@ -1486,7 +1465,7 @@ export function createMailboxController(props: MailboxControllerProps) {
     if ((current.searchParams.get("draft") ?? null) === draftId) return;
     if (draftId) current.searchParams.set("draft", draftId);
     else current.searchParams.delete("draft");
-    window.history.replaceState(window.history.state, "", `${current.pathname}${current.search}${current.hash}`);
+    replaceUrl(`${current.pathname}${current.search}${current.hash}`);
     const path = `${current.pathname}${current.search}`;
     const source = encodeRouteSource(path, data.listMode);
     if (!workspaceTransition && sameRouteList(source, committedRouteSource)) {
@@ -1597,12 +1576,12 @@ export function createMailboxController(props: MailboxControllerProps) {
     }
   };
 
-  /** `reveal` scrolls the row into view; a list that returns to its remembered place keeps it. */
-  const focusConversation = (rowKey: string | null, target: "reader" | "row", reveal = true) => {
+  const focusConversation = (rowKey: string | null, target: "reader" | "row") => {
     if (disposed) return;
-    const element = target === "reader" ? dom.readerHeading() : rowKey ? dom.row(rowKey) : dom.listHeading();
+    if (target === "row" && rowKey) return dom.reveal(rowKey);
+    const element = target === "reader" ? dom.readerHeading() : dom.listHeading();
     element?.focus({ preventScroll: true });
-    if (target === "row" && reveal) element?.scrollIntoView({ block: "nearest" });
+    if (target === "row") element?.scrollIntoView({ block: "nearest" });
   };
 
   /**
@@ -1652,7 +1631,7 @@ export function createMailboxController(props: MailboxControllerProps) {
     let detail: MailConversationDetailData;
     try {
       const response = await apiClient.mailboxes[":mailboxId"]["workspace-detail"][":conversationId"].$get(
-        { param: { mailboxId, conversationId }, query: folderId ? { folder: folderId } : {} },
+        { param: { mailboxId, conversationId }, query: { folder: folderId ?? undefined, includeSummaries: "true" } },
         { init: { signal: request.signal } },
       );
       if (conversationDetailRequest !== request || disposed) return "stale";
@@ -1736,12 +1715,16 @@ export function createMailboxController(props: MailboxControllerProps) {
     return result;
   };
 
-  const navigateConversation = async (href: string, item: MailListItem, activation: "keyboard" | "pointer") => {
+  const navigateConversation = async (href: string, item: MailListItem, activation: "keyboard" | "pointer", nav?: LinkNavigateEvent) => {
     navigationStart(href);
-    const result = item.conversationId ? await applyConversationRoute(href, item, activation) : await replaceWorkspaceRoute(href);
+    const result = await readNavigation(
+      () => (item.conversationId ? applyConversationRoute(href, item, activation) : replaceWorkspaceRoute(href)),
+      nav,
+    );
     if (result === "applied") {
       setConversationOpenIntent((intent) => intent + 1);
-      navigate(href, { scroll: "preserve", viewTransition: false });
+      if (nav) nav.push(undefined, { scroll: "preserve" });
+      else navigate(href, { scroll: "preserve", viewTransition: false });
     } else if (result === "failed") toast.error(t().openConversationFailed);
   };
 
@@ -1886,7 +1869,7 @@ export function createMailboxController(props: MailboxControllerProps) {
       if (!dom.sideBySide()) return;
       event.preventDefault();
       const href = buildMailListHref(mailRouteUrl(requestPath()));
-      void closeConversationAt(href, (options) => navigate(href, options));
+      void closeConversationAt(href);
     };
     document.addEventListener("keydown", leaveReader);
     onCleanup(() => {
@@ -2474,7 +2457,7 @@ export function createMailboxController(props: MailboxControllerProps) {
           });
           for (const removal of added) savedRemovals.set(`${removal.scope}:${removal.rowKey}`, removal);
           const keys = new Set(added.map((removal) => removal.rowKey));
-          const focused = rows.find((item) => dom.entry(item)?.contains(document.activeElement));
+          const focused = dom.focusedRow(rows);
           const open = rows.find((item) =>
             item.selectionKind === "message" ? item.id === data.selectedMessageId : item.conversationId === data.selectedConversationId,
           );
@@ -2741,16 +2724,23 @@ export function createMailboxController(props: MailboxControllerProps) {
     await addTagsMutation.mutate(conversationIds);
   };
 
-  const manageConversationTagsMutation = mutation.create<void, MailListItem>({
-    mutation: async (item, { abortSignal }) => {
+  const manageConversationTagsMutation = mutation.create<void, { item: MailListItem; without?: string }>({
+    mutation: async ({ item, without }, { abortSignal }) => {
       if (!item.conversationId) return;
-      const dialog = await importOnDemand(() => import("./_components/MailBulkTagDialog"));
-      const tagIds = dialog && (await dialog.chooseConversationTags(data.localTags, item.localTags));
+      // A loaded detail can be newer than its row. Always edit the same tags and revision we showed.
+      const detail = data.conversationLocalTags;
+      const selected = detail?.conversationId === item.conversationId ? detail : null;
+      const current = selected?.tags ?? item.localTags;
+      const revision = selected?.conversationRevision ?? item.revision;
+      const dialog = without ? null : await importOnDemand(() => import("./_components/MailBulkTagDialog"));
+      const tagIds = without
+        ? current.filter((tag) => tag.id !== without).map((tag) => tag.id)
+        : dialog && (await dialog.chooseConversationTags(data.localTags, current));
       if (tagIds === undefined || tagIds === null || abortSignal.aborted || disposed) return;
       const response = await apiClient.mailboxes[":mailboxId"].conversations[":conversationId"]["local-tags"].$put(
         {
           param: { mailboxId, conversationId: item.conversationId },
-          json: { expectedRevision: item.revision, tagIds },
+          json: { expectedRevision: revision, tagIds },
         },
         { init: { signal: abortSignal } },
       );
@@ -2769,9 +2759,9 @@ export function createMailboxController(props: MailboxControllerProps) {
         });
     },
   });
-  const manageConversationTags = async (item: MailListItem) => {
+  const manageConversationTags = async (item: MailListItem, without?: string) => {
     if (!canWrite() || structurePending() || !item.conversationId) return;
-    await manageConversationTagsMutation.mutate(item);
+    await manageConversationTagsMutation.mutate({ item, without });
   };
 
   const assignmentHost = (chooseAssignee: () => Promise<MailAssigneeChoice | null>, active: () => boolean): MailBulkAssignmentHost => ({
@@ -2980,7 +2970,7 @@ export function createMailboxController(props: MailboxControllerProps) {
     if (added.length > 0) {
       for (const removal of added) removalOwners.set(removal, owner);
       const keys = new Set(added.map((removal) => removal.rowKey));
-      const focused = rows.find((item) => dom.entry(item)?.contains(document.activeElement));
+      const focused = dom.focusedRow(rows);
       batch(() => {
         setRemovals((current) => [...current, ...added]);
         setConversationSelection((current) =>
@@ -3205,21 +3195,21 @@ export function createMailboxController(props: MailboxControllerProps) {
   const sidebarText = createMemo(() => mailSidebarMessages.resolve([locale()]).t);
   const eventsText = createMemo(() => mailEventsMessages.resolve([locale()]).t);
   const mailboxMenu = createMailboxMenu(() => ({
+    reconcile: requireWorkspaceReconcile,
     mailboxId: data.mailbox.id,
     syncEnabled: data.mailbox.syncEnabled,
     needsConnection: mailboxNeedsConnection(data.mailbox.health),
     canWrite: canWrite(),
     canAdmin: canAdmin(),
     assignedOnly: assignedOnly(),
-    managementOpening: managementOpening(),
     settingsOpening: settingsOpening(),
-    detailsOpening: detailsOpening(),
-    onOpenDetails: () => void openDetails(),
+    detailsOpening: false,
+    onOpenDetails: () => void openSettings("details"),
     onOpenHealth: () => void openHealth(),
-    onOpenSharedLinks: () => void openSharedLinks(),
-    onOpenRemoteContent: () => void openRemoteContent(),
+    onOpenSharedLinks: () => void openSettings("links"),
+    onOpenRemoteContent: () => void openSettings("images"),
     onOpenSubscriptions: () => void openSubscriptions(),
-    onOpenSettings: () => void openSettings(),
+    onOpenSettings: (tab) => void openSettings(tab),
   }));
   // Folder, view, and saved view exclude each other: a folder shows no tabs, only its chips.
   const currentTab = createMemo(() =>
@@ -3292,14 +3282,16 @@ export function createMailboxController(props: MailboxControllerProps) {
     );
   };
   /** A click on an event opens its conversation beside the feed; the feed keeps its pages. */
-  const openEventConversation = async (href: string, conversationId: string, subject: string) => {
+  const openEventConversation = async (href: string, conversationId: string, subject: string, nav?: LinkNavigateEvent) => {
     navigationStart(href);
-    const result = inCurrentList(href)
-      ? await openConversationInList(href, conversationId, null, subject)
-      : await replaceWorkspaceRoute(href);
+    const result = await readNavigation(
+      () => (inCurrentList(href) ? openConversationInList(href, conversationId, null, subject) : replaceWorkspaceRoute(href)),
+      nav,
+    );
     if (result === "applied") {
       setConversationOpenIntent((intent) => intent + 1);
-      navigate(href, { scroll: "preserve", viewTransition: false });
+      if (nav) nav.push(undefined, { scroll: "preserve" });
+      else navigate(href, { scroll: "preserve", viewTransition: false });
     } else if (result === "failed") toast.error(t().openConversationFailed);
   };
   /** A search narrows the list: the head offers Reset back to where the search started. */
@@ -3344,21 +3336,18 @@ export function createMailboxController(props: MailboxControllerProps) {
       listMode: data.listMode,
     }),
     handle: {
+      requestPath,
       listMode: () => data.listMode,
       navigateHere: navigateWorkspace,
       supersede: () => {
-        searchControls?.cancelPending();
-        ++routeGeneration;
-        cancelConversationDetail();
-        workspaceTransition?.resolve("stale");
-        workspaceTransition = null;
-        if (routeSource() !== committedRouteSource) setRouteSource(committedRouteSource);
+        searchControls.cancelPending();
+        supersede();
       },
     },
   });
-  createEffect(() => {
-    onCleanup(publishPageContext({ scope: { type: "mail.mailbox", id: mailboxId } }));
-  });
+  publishPageContext(() =>
+    draftFullscreenActive() ? { scope: { type: "mail.mailbox", id: mailboxId }, open: [] } : mailPageContext(data),
+  );
 
   return {
     readerOpen,
@@ -3446,6 +3435,7 @@ export function createMailboxController(props: MailboxControllerProps) {
     requestPath,
     requireWorkspaceReconcile,
     routeLoading,
+    changingView,
     runAction,
     searchControls,
     searchFiltered,
@@ -3527,516 +3517,10 @@ export function MailboxComposeWindows(props: MailboxWorkspaceProps & { controlle
   );
 }
 
-export function MailboxWorkspace(props: MailboxWorkspaceProps) {
-  const controller = useMailboxController(props);
-
-  /** The Events tab's feed, in the list's place: over the full main area, or beside the open conversation. */
-  const eventsFeed = () => (
-    <MailEventsFeed
-      mailboxId={controller().data.mailbox.id}
-      requestPath={controller().requestPath()}
-      feed={controller().eventsFeed}
-      page={controller().data.eventsPage}
-      filter={controller().eventsFilter()}
-      error={controller().data.eventsError}
-      loading={controller().eventsLoading()}
-      selectedConversationId={controller().data.selectedConversationId}
-      currentUserId={props.currentUserId}
-      dateConfig={props.dateConfig}
-      localTags={controller().data.localTags}
-      now={props.now}
-      onOpenHref={(href) => void controller().openWorkspaceHref(href)}
-      onOpenConversation={(href, conversationId, subject) => void controller().openEventConversation(href, conversationId, subject)}
-      onRetry={() => void controller().reconcileWorkspace()}
-    />
-  );
-
-  /** The conversation list: its own width decides between one line and three per conversation (F2). */
-  const conversationList = () => (
-    <MailConversationList
-      mailbox={controller().data.mailbox}
-      mailboxId={controller().data.mailbox.id}
-      requestUrl={controller().requestPath()}
-      query={controller().data.query}
-      search={controller().data.search}
-      title={controller().data.listTitle}
-      namedBy={controller().listNamedBy()}
-      items={controller().listView().items}
-      leavingKeys={controller().listView().leavingKeys}
-      error={controller().data.listError}
-      selectedConversationId={controller().data.selectedConversationId}
-      selectedMessageId={controller().data.selectedMessageId}
-      selectedConversationIds={controller().selectedConversationIds()}
-      selectionMode={controller().selectionMode()}
-      nextCursor={controller().data.nextListCursor}
-      dateConfig={props.dateConfig}
-      canWrite={controller().canWrite()}
-      canAdmin={controller().canAdmin()}
-      viewFolderId={controller().data.folderId}
-      folders={controller().data.folders}
-      localTags={controller().data.localTags}
-      savedViews={controller().data.savedViews}
-      activeSavedViewId={controller().data.savedViewId}
-      folderOnlyHint={controller().folderOnlyHint()}
-      listMode={controller().data.listMode}
-      loading={controller().routeLoading()}
-      liveDegraded={controller().liveUnavailable()}
-      onOpenHealth={() => void controller().openHealth()}
-      onOpenDeliverySettings={() => void controller().openSettings("delivery")}
-      onNavigate={controller().navigateWorkspace}
-      onNavigateItem={controller().navigateConversation}
-      onToggleSelection={controller().toggleConversationSelection}
-      onClearSelection={controller().clearConversationSelection}
-      onAddTags={controller().assignedOnly() ? undefined : controller().addTagsToSelection}
-      onAssign={controller().canAssign() ? controller().assignSelection : undefined}
-      onBulkAction={controller().runAction}
-      onItemAction={(item, actionId) => {
-        const target = controller().actionTargetForItem(item, actionId);
-        if (target) void controller().runAction(actionId, { targets: [target] });
-      }}
-      onManageTags={controller().manageConversationTags}
-      onRespondItem={(item, intent, options) => void controller().respondToItem(item, intent, options)}
-      onAssignItemToMe={
-        controller().canAssign() && controller().sharedMailbox() && props.currentUserId ? controller().assignItemToMe : undefined
-      }
-      onSetItemCompletion={controller().setItemCompletion}
-      currentUserId={props.currentUserId ?? null}
-      assigneeNames={controller().assigneeNames}
-      onMergeItem={
-        controller().assignedOnly()
-          ? undefined
-          : (item) => {
-              if (item.conversationId)
-                void controller().mergeConversation({
-                  conversationId: item.conversationId,
-                  revision: item.revision,
-                  subject: item.subject,
-                });
-            }
-      }
-      onOpenHref={controller().openWorkspaceHref}
-      onNavigationStart={props.onNavigationStart}
-      onLoadMore={controller().loadMoreConversations}
-      onRefresh={controller().refreshList}
-      assignees={controller().sharedMailbox() ? controller().rowAssignees : undefined}
-      assignedGroups={controller().listCounts().assignedGroups}
-      hiddenDone={(() => {
-        const data = controller().data;
-        // Assigned to me ends with the done conversations that were assigned to you.
-        if (data.assignedGroups)
-          return {
-            count: null,
-            more: false,
-            href: buildMailShowDoneHref({
-              requestUrl: mailRouteUrl(controller().requestPath()),
-              mailboxId: data.mailbox.id,
-              search: data.search,
-              folderId: null,
-              savedViewExpression: { type: "assigned_to_me" },
-            }),
-          };
-        if (!data.hiddenDone) return null;
-        return {
-          ...data.hiddenDone,
-          href: buildMailShowDoneHref({
-            requestUrl: mailRouteUrl(controller().requestPath()),
-            mailboxId: data.mailbox.id,
-            search: data.search,
-            folderId: data.folderId,
-            savedViewExpression: data.savedViews.find((view) => view.id === data.savedViewId)?.filter.expression ?? null,
-          }),
-        };
-      })()}
-      doneToday={
-        // done today is known at once; its share of open work waits while the counts are pending
-        controller().data.listMode === "conversations"
-          ? {
-              done: controller().data.doneTodayCounts.doneToday,
-              automated: controller().data.doneTodayCounts.doneByAutomation,
-              open: controller().data.viewCountsPending ? null : controller().data.viewCounts.needs_action,
-              logHref: automationLogHref(controller().data.mailbox.id),
-            }
-          : null
-      }
-    />
-  );
-
-  /** Bulk actions take the tab row's place with the first selection, at the same height (F3). */
-  const listBar = () => (
-    <div class="mail-list-bar" data-mail-list-bar>
-      <Show
-        when={!(controller().canWrite() && controller().selectionMode())}
-        fallback={
-          <div data-mail-head-selection class="mail-head-selection">
-            <MailBulkActionBar
-              selectedCount={controller().selectedConversationIds().size}
-              selectedInJunk={
-                controller().selectedConversationIds().size > 0 &&
-                controller()
-                  .listView()
-                  .items.filter((item) => item.conversationId && controller().selectedConversationIds().has(item.conversationId))
-                  .every(
-                    (item) =>
-                      spamActionForConversation({
-                        viewFolderId: controller().data.folderId,
-                        activeFolderIds: item.activeFolderIds,
-                        folders: controller().data.folders,
-                      }) === "not_spam",
-                  )
-              }
-              selectedFlagged={
-                controller().selectedConversationIds().size > 0 &&
-                controller()
-                  .listView()
-                  .items.filter((item) => item.conversationId && controller().selectedConversationIds().has(item.conversationId))
-                  .every((item) => item.flagged)
-              }
-              busy={controller().routeLoading() || controller().laterPending() || controller().completion.loading()}
-              onClear={controller().exitHeadSelection}
-              onAddTags={controller().assignedOnly() ? undefined : controller().addTagsToSelection}
-              onAssign={controller().canAssign() ? controller().assignSelection : undefined}
-              onDone={controller().completeSelection}
-              onLater={controller().snoozeSelection}
-              onAction={controller().runAction}
-            />
-          </div>
-        }
-      >
-        <span class="mail-list-bar-check">
-          <Show
-            when={
-              controller().canWrite() &&
-              controller().data.listMode === "conversations" &&
-              !controller().data.draftsMode &&
-              !controller().data.scheduledMode &&
-              !controller().data.eventsMode &&
-              controller()
-                .listView()
-                .items.some((item) => item.conversationId)
-            }
-          >
-            <input
-              type="checkbox"
-              class="h-4 w-4"
-              checked={false}
-              aria-label={controller().t().selectAllConversations}
-              title={controller().t().selectAllConversations}
-              data-mail-selection-trigger
-              onChange={(event) => {
-                event.currentTarget.checked = false;
-                controller().searchControls.cancelPending();
-                controller().toggleAllConversations();
-              }}
-            />
-          </Show>
-        </span>
-        <Show
-          when={!controller().data.draftsMode && !controller().data.scheduledMode}
-          fallback={
-            <span class="mail-queue-count text-xs text-muted" data-mail-queue-count>
-              {controller().data.draftsMode
-                ? controller()
-                    .conversationText()
-                    .draftCount({ count: controller().data.draftsPage?.total ?? 0 })
-                : controller()
-                    .conversationText()
-                    .waitingForDelivery({ count: controller().data.scheduledPage?.total ?? controller().data.scheduledCount })}
-            </span>
-          }
-        >
-          <Show
-            when={controller().currentTab() !== null}
-            fallback={
-              <span
-                data-mail-head-title
-                class={
-                  controller().listNamedBy() === "sidebar"
-                    ? "mail-list-heading truncate text-sm font-semibold"
-                    : "truncate text-sm font-semibold"
-                }
-              >
-                {controller().data.listTitle}
-              </span>
-            }
-          >
-            <MailboxViewTabs
-              items={controller().viewTabs()}
-              current={controller().currentTab()!}
-              onOpenHref={(href) => {
-                controller().searchControls?.cancelPending();
-                void controller().openWorkspaceHref(href);
-              }}
-            />
-          </Show>
-        </Show>
-      </Show>
-    </div>
-  );
-
-  const searching = () => !controller().data.scheduledMode && !controller().data.draftsMode && !controller().data.eventsMode;
-
-  return (
-    <>
-      <AppWorkspace.Head
-        views={
-          searching() ? (
-            <MailSearchInput search={controller().searchControls} mailboxName={controller().data.mailbox.name}>
-              <MailSearchFilter
-                requestUrl={controller().requestPath()}
-                search={controller().data.search}
-                folderId={controller().data.folderId}
-                folders={controller().data.folders}
-                localTags={controller().data.localTags}
-                quickSearch={controller().searchControls}
-                onEditSearch={(state, source) => {
-                  controller().searchControls?.cancelPending();
-                  controller().searchControls?.edit(state, source);
-                }}
-                onOpenHref={(href) => {
-                  controller().searchControls?.cancelPending();
-                  void controller().openWorkspaceHref(href);
-                }}
-              />
-            </MailSearchInput>
-          ) : undefined
-        }
-        actions={
-          <>
-            <Show when={searching() && controller().liveUnavailable()}>
-              <span class="mail-head-live text-xs text-muted" title={controller().listText().updatesPaused}>
-                <i class="ti ti-cloud-off" aria-hidden="true" />
-                <span>{controller().listText().updatesPaused}</span>
-              </span>
-            </Show>
-            <MailboxMenuButton
-              menu={controller().mailboxMenu}
-              label={controller().sidebarText().mailboxMenu({ name: controller().data.mailbox.name })}
-              trailing={
-                controller().data.draftsMode || controller().data.scheduledMode || controller().data.eventsMode
-                  ? []
-                  : [
-                      {
-                        sectionLabel: controller().listText().chooseListView,
-                        items: [
-                          {
-                            id: "list-conversations",
-                            label: controller().listText().conversationView,
-                            icon: controller().data.listMode === "conversations" ? "ti ti-check" : "ti ti-messages",
-                            action: () => controller().updateListMode("conversations"),
-                          },
-                          {
-                            id: "list-messages",
-                            label: controller().listText().messageView,
-                            icon: controller().data.listMode === "messages" ? "ti ti-check" : "ti ti-mail",
-                            action: () => controller().updateListMode("messages"),
-                          },
-                        ],
-                      },
-                    ]
-              }
-            />
-          </>
-        }
-        primary={
-          controller().canWrite() && !controller().assignedOnly()
-            ? {
-                label: controller().sidebarText().compose,
-                icon: controller().composeStarting() ? "ti ti-loader-2 animate-spin" : "ti ti-pencil",
-                // Modified and middle clicks, a new tab, and a page before hydration open the compose page.
-                href: `/app/mail/compose?mailbox=${controller().data.mailbox.id}&autostart=1`,
-                onClick: (event) => {
-                  if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
-                    return;
-                  event.preventDefault();
-                  const href = `/app/mail/compose?mailbox=${controller().data.mailbox.id}&autostart=1`;
-                  // The spinner replaces the icon; screen readers hear the same progress.
-                  if (!controller().composeStarting()) announce(controller().t().preparingMessage);
-                  void controller().startCompose({ fallback: () => documentNavigate(href), progressToast: false });
-                },
-              }
-            : undefined
-        }
-      />
-      <AppWorkspace.Content>
-        <AppWorkspace.Main
-          class={controller().windowsDocked() ? "mail-main p-0 mail-windows-docked" : "mail-main p-0"}
-          aria-busy={controller().routeLoading()}
-          // Phones show the list or the reader, one after the other; the head belongs to the list.
-          mobilePane={controller().readerOpen() && searching() ? "reader" : "list"}
-          scroll={false}
-          minWidth={
-            controller().data.scheduledMode || controller().data.draftsMode || !controller().readerOpen() || !controller().listOpen()
-              ? undefined
-              : MAIL_MAIN_WITH_READER
-          }
-        >
-          <MailListShareStyle percent={controller().listPercent()} />
-          <div
-            class="mail-split"
-            data-reader={controller().readerOpen() && !controller().data.scheduledMode && !controller().data.draftsMode ? "open" : "closed"}
-            data-list={controller().listOpen() ? "open" : "hidden"}
-          >
-            {listBar()}
-            <Show
-              when={controller().data.scheduledMode || controller().data.draftsMode}
-              fallback={
-                <div class="mail-split-panes">
-                  <section id="mail-conversation-list" class="mail-split-list" aria-label={controller().t().conversationList}>
-                    {controller().data.eventsMode ? eventsFeed() : conversationList()}
-                  </section>
-                  <Show when={controller().readerOpen()}>
-                    <div class="mail-split-reader">
-                      <Show when={controller().listOpen()}>
-                        <MailListHandle
-                          percent={controller().listPercent()}
-                          onResize={(percent) => controller().setDragPercent(percent)}
-                          onResizeEnd={(percent) => controller().saveListShare(Math.round(percent * 10) / 1000)}
-                          onReset={() => controller().saveListShare(null)}
-                        />
-                      </Show>
-                      <MailConversationReader
-                        currentUserId={props.currentUserId}
-                        mailboxId={controller().data.mailbox.id}
-                        requestUrl={controller().requestPath()}
-                        canWrite={controller().canWrite()}
-                        canAdmin={controller().canAdmin()}
-                        mailboxWide={!controller().assignedOnly()}
-                        identities={controller().data.identities}
-                        onOpenDeliverySettings={() => void controller().openSettings("delivery")}
-                        selectionKey={controller().data.selectedMessageId ?? controller().data.selectedConversationId}
-                        selectedConversationId={controller().data.selectedConversationId}
-                        selectedMessageId={controller().data.selectedMessageId}
-                        unread={controller().selectedUnread()}
-                        flagged={controller().selectedFlagged()}
-                        inJunk={controller().selectedInJunk()}
-                        keep={controller().data.keep}
-                        reference={controller().data.selectedReference}
-                        subject={controller().data.selectedSubject}
-                        messages={controller().hasSelection() ? controller().data.detailMessages : []}
-                        activity={controller().conversationActivity()}
-                        conversationSummary={controller().data.conversationSummary}
-                        conversationDrafts={controller().data.conversationDrafts}
-                        onAssignConversation={controller().assignOpenConversation}
-                        onAssignConversationToMe={controller().assignOpenConversationToMe}
-                        automationPending={controller().assignToMe.loading()}
-                        assignment={controller().assignment()}
-                        workStatus={controller().selectedWorkStatus()}
-                        completionPending={controller().completion.loading()}
-                        onSetCompletion={controller().setOpenConversationCompletion}
-                        respondRequest={controller().respondRequest()}
-                        onRespondRequestHandled={() => controller().setRespondRequest(null)}
-                        totalMessageCount={
-                          controller().hasSelection()
-                            ? (controller().selectedListItem()?.messageCount ?? controller().data.detailMessages.length)
-                            : 0
-                        }
-                        error={controller().hasSelection() ? controller().data.detailError : null}
-                        dateConfig={props.dateConfig}
-                        readingFormat={controller().userPreferences().readingFormat}
-                        theme={controller().theme()}
-                        calendarIntegrationAvailable={props.calendarIntegrationAvailable}
-                        collaboration={controller().hasSelection() ? controller().data.collaborationState : null}
-                        reminder={controller().data.reminder}
-                        assignableUsers={controller().data.assignableUsers}
-                        onCollaborationChange={controller().applyCollaborationState}
-                        tags={controller().data.conversationLocalTags?.tags ?? controller().selectedListItem()?.localTags ?? []}
-                        comments={controller().hasSelection() ? controller().data.comments : []}
-                        commentsCursor={controller().data.commentsCursor}
-                        detailErrors={controller().data.detailErrors}
-                        presence={controller().presence().participants}
-                        actionPending={controller().structureMutationLoading()}
-                        structurePending={controller().structurePending()}
-                        onAction={controller().runAction}
-                        onOpenHref={controller().openWorkspaceHref}
-                        onManageTags={() => {
-                          const item = controller().selectedListItem();
-                          if (item) return controller().manageConversationTags(item);
-                        }}
-                        onMergeConversation={controller().mergeSelectedConversation}
-                        onReassignMessage={controller().reassignMessage}
-                        onSplitMessage={controller().splitMessage}
-                        onKeep={() => controller().setConversationKept(true)}
-                        onStopKeeping={() => controller().setConversationKept(false)}
-                        onSummarySaved={controller().applySavedConversationSummary}
-                        onReconcile={controller().reconcileWorkspace}
-                        onReconcileAfterWrite={controller().requireWorkspaceReconcile}
-                        onClose={controller().closeConversation}
-                        currentUserEmail={props.currentUserEmail}
-                        liveDictation={props.liveDictation}
-                        draftFullscreen={controller().draftFullscreen()}
-                        onToggleDraftFullscreen={controller().toggleDraftFullscreen}
-                        replyPosition={controller().replyPosition()}
-                        onReplyPositionChange={controller().changeReplyPosition}
-                        onDraftChange={controller().setDraftParam}
-                      />
-                    </div>
-                  </Show>
-                </div>
-              }
-            >
-              <Show
-                when={controller().data.draftsMode}
-                fallback={
-                  <Show when={controller()} keyed>
-                    {(mailbox) => (
-                      <MailScheduledView
-                        mailboxId={mailbox.data.mailbox.id}
-                        page={
-                          mailbox.data.scheduledPage ?? {
-                            items: [],
-                            nextCursor: null,
-                            total: mailbox.data.scheduledCount,
-                          }
-                        }
-                        error={mailbox.data.scheduledError}
-                        dateConfig={props.dateConfig}
-                        canWrite={mailbox.canWrite()}
-                        loading={mailbox.routeLoading()}
-                        onNavigate={async () => {
-                          await mailbox.workspaceQuery.loadMore();
-                          if (mailbox.workspaceQuery.error()) toast.error(mailbox.workspaceQuery.error()!.message);
-                        }}
-                        onRefresh={mailbox.requireWorkspaceReconcile}
-                      />
-                    )}
-                  </Show>
-                }
-              >
-                <Show when={controller()} keyed>
-                  {(mailbox) => (
-                    <MailDraftsView
-                      mailboxId={mailbox.data.mailbox.id}
-                      canWrite={mailbox.canWrite()}
-                      title={mailbox.data.listTitle}
-                      returnHref={mailbox.requestPath()}
-                      page={mailbox.data.draftsPage ?? { items: [], nextCursor: null, total: 0 }}
-                      error={mailbox.data.draftsError}
-                      dateConfig={props.dateConfig}
-                      loading={mailbox.routeLoading()}
-                      onNavigate={async () => {
-                        await mailbox.workspaceQuery.loadMore();
-                        if (mailbox.workspaceQuery.error()) toast.error(mailbox.workspaceQuery.error()!.message);
-                      }}
-                      onRefresh={mailbox.requireWorkspaceReconcile}
-                    />
-                  )}
-                </Show>
-              </Show>
-            </Show>
-          </div>
-        </AppWorkspace.Main>
-      </AppWorkspace.Content>
-      <MailboxComposeWindows {...props} controller={controller} area=".mail-workspace" />
-    </>
-  );
-}
-
-/**
- * The mailboxes of one page: the committed session, the controls of its controller, and the switch to another
- * mailbox in place. Mail's v1 island and the v2's island share it; only their drawing differs.
- */
+/** The mailboxes of one page, the committed session and the switch to another mailbox in place. */
 export function createMailboxSessions(props: MailWorkspaceProps) {
   const locale = useLocale();
+  const retrySwitch = createRetryToasts();
   const mailboxPreferences = createMailboxPreferences(props.sidebar);
   const [session, setSession] = createSignal<MailboxSession>({
     data: props.data,
@@ -4056,7 +3540,7 @@ export function createMailboxSessions(props: MailWorkspaceProps) {
   };
   onCleanup(cancelSwitch);
 
-  const switchMailbox = async (url: URL, nav?: LinkNavigateEvent, completeScrollRestore?: () => void) => {
+  const switchMailbox = async (url: URL, nav?: LinkNavigateEvent, completeScrollRestore?: () => void, signal = nav?.signal) => {
     const shown = controls();
     if (nav && shown && isMailWorkspaceUrl(url, session().data.mailbox.id, window.location.origin)) {
       // Clicking the shown mailbox is a newer intent even when its default URL is already current.
@@ -4065,7 +3549,8 @@ export function createMailboxSessions(props: MailWorkspaceProps) {
       return;
     }
     const target = props.sidebar.mailboxes.find((mailbox) => isMailWorkspaceUrl(url, mailbox.id, window.location.origin));
-    const fallback = () => (nav ? nav.fallback() : documentNavigate(url.href, { replace: true }));
+    const traversal = Boolean(completeScrollRestore);
+    const fallback = () => void swapPage(url.href, { replace: traversal });
     if (!target || target.id === session().data.mailbox.id || !shown) {
       cancelSwitch();
       fallback();
@@ -4075,6 +3560,7 @@ export function createMailboxSessions(props: MailWorkspaceProps) {
     const generation = switchGeneration;
     const request = new AbortController();
     switchRequest = request;
+    signal?.addEventListener("abort", cancelSwitch, { once: true });
     shown.handle.supersede();
     setSwitching(true);
     try {
@@ -4084,15 +3570,21 @@ export function createMailboxSessions(props: MailWorkspaceProps) {
           query: {
             href: `${url.pathname}${url.search}`,
             listMode: shown.handle.listMode(),
+            includeSummaries: "true",
           },
         },
         { init: { signal: request.signal } },
       );
+      if (request.signal.aborted || generation !== switchGeneration) return;
+      // The server decides where a new session or revoked access leads.
+      if (response.status === 401 || response.status === 403 || response.status === 404) return fallback();
       if (!response.ok) throw new Error(`Mailbox workspace: ${response.status}`);
       const data = await response.json();
       if (request.signal.aborted || generation !== switchGeneration) return;
       const initialPreferences = shown.preferences();
-      nav?.push(undefined, { scroll: "preserve" });
+      signal?.removeEventListener("abort", cancelSwitch);
+      if (nav) nav.push(undefined, { scroll: "preserve" });
+      else if (location.href !== url.href) navigate(url.href, { replace: traversal, scroll: "preserve", viewTransition: false });
       setSession({
         data,
         requestPath: `${url.pathname}${url.search}`,
@@ -4110,8 +3602,21 @@ export function createMailboxSessions(props: MailWorkspaceProps) {
       announce(data.mailbox.name);
       completeScrollRestore?.();
     } catch {
-      if (!request.signal.aborted && generation === switchGeneration) fallback();
+      if (request.signal.aborted || generation !== switchGeneration) return;
+      // Restoring the confirmed URL ends the failed traversal. Its own abort must not invalidate Retry.
+      signal?.removeEventListener("abort", cancelSwitch);
+      if (traversal) navigate(shown.handle.requestPath(), { replace: true, scroll: "preserve", viewTransition: false });
+      const { t } = mailWorkspaceMessages.resolve([locale()]);
+      retrySwitch(t.openViewFailed, {
+        retryLabel: t.tryAgain,
+        retry: () => {
+          if (generation !== switchGeneration) return;
+          const retry = beginNavigation();
+          void switchMailbox(url, undefined, completeScrollRestore, retry.signal).finally(retry.finish);
+        },
+      });
     } finally {
+      signal?.removeEventListener("abort", cancelSwitch);
       if (generation === switchGeneration) {
         switchRequest = undefined;
         setSwitching(false);

@@ -68,6 +68,7 @@ export default function LegacySection(props: { items: LegacyRow[] }) {
     >
       <Show when={snapshot.error()}>{(error) => <Notice tone="bad">{error().message}</Notice>}</Show>
       <Table
+        virtual={{ lines: 1 }}
         label={t().legacySettings}
         rows={items()}
         rowKey={(row) => row.key}

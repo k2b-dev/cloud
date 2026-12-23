@@ -6,12 +6,12 @@ import { createMailboxPreferences } from "./mail-mailbox-preferences";
 
 export const mailboxMenuOptions = (overrides: Partial<MailboxMenuOptions> = {}): MailboxMenuOptions => ({
   mailboxId: "Box001",
+  reconcile: async () => {},
   syncEnabled: true,
   needsConnection: false,
   canWrite: true,
   canAdmin: true,
   assignedOnly: false,
-  managementOpening: null,
   settingsOpening: false,
   detailsOpening: false,
   onOpenDetails: () => {},

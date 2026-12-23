@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { LocaleProvider } from "@k2b/ui";
+import { createSettings } from "@k2b/ui/v2";
 import { renderToString } from "solid-js/web";
 import type { Notebook } from "../sidebar/types";
 import "../detail/ssr-test-plugin";
@@ -38,7 +39,13 @@ const renderSettings = (isAdmin: boolean) =>
 describe("Notebook settings", () => {
   test("view preferences no longer offer executable scripting", () => {
     const html = renderToString(() => (
-      <FeaturesSection notebook={notebook} isAdmin onNotebookChange={() => undefined} host={() => document.documentElement} />
+      <FeaturesSection
+        settings={createSettings()}
+        notebook={notebook}
+        isAdmin
+        onNotebookChange={() => undefined}
+        host={() => document.documentElement}
+      />
     ));
     expect(html).toContain("Default view");
     expect(html).not.toContain("Enable script blocks");
@@ -46,7 +53,13 @@ describe("Notebook settings", () => {
   });
   test("no longer offers a choice of sidebar layout", () => {
     const html = renderToString(() => (
-      <FeaturesSection notebook={notebook} isAdmin onNotebookChange={() => undefined} host={() => document.documentElement} />
+      <FeaturesSection
+        settings={createSettings()}
+        notebook={notebook}
+        isAdmin
+        onNotebookChange={() => undefined}
+        host={() => document.documentElement}
+      />
     ));
     expect(html).not.toContain("Sidebar mode");
     expect(html).not.toContain("Navigator");
@@ -54,19 +67,31 @@ describe("Notebook settings", () => {
   });
   test("offers the personal Tab key preference, off by default, with the keyboard escape", () => {
     const html = renderToString(() => (
-      <FeaturesSection notebook={notebook} isAdmin={false} onNotebookChange={() => undefined} host={() => document.documentElement} />
+      <FeaturesSection
+        settings={createSettings()}
+        notebook={notebook}
+        isAdmin={false}
+        onNotebookChange={() => undefined}
+        host={() => document.documentElement}
+      />
     ));
     expect(html).toContain("Only for you");
     // "Full width" stands from the first render; the browser says from the app host when it applies (FeaturesSection.behavior.test.tsx).
     expect(html).toContain("Full width");
-    expect(html).toContain('role="switch"');
+    expect(html).toContain('type="checkbox"');
     expect(html).toContain("Tab moves focus instead of indenting");
     expect(html).toContain("Press Esc, then Tab to leave the editor.");
-    expect(html).not.toMatch(/role="switch"[^>]*checked/);
+    expect(html).not.toMatch(/type="checkbox"[^>]*checked/);
 
     const german = renderToString(() => (
       <LocaleProvider locale="de">
-        <FeaturesSection notebook={notebook} isAdmin={false} onNotebookChange={() => undefined} host={() => document.documentElement} />
+        <FeaturesSection
+          settings={createSettings()}
+          notebook={notebook}
+          isAdmin={false}
+          onNotebookChange={() => undefined}
+          host={() => document.documentElement}
+        />
       </LocaleProvider>
     ));
     expect(german).toContain("Tab-Taste bewegt den Fokus statt einzurücken");
@@ -74,8 +99,10 @@ describe("Notebook settings", () => {
   });
 
   test("uses the shared selector and explains the reader-only Book restriction", () => {
-    const html = renderToString(() => <DefaultPresentationSection notebook={notebook} isAdmin onNotebookChange={() => undefined} />);
-    expect(html).toContain('aria-label="Default view"');
+    const html = renderToString(() => (
+      <DefaultPresentationSection settings={createSettings()} notebook={notebook} isAdmin onNotebookChange={() => undefined} />
+    ));
+    expect(html).toContain('name="presentation"');
     expect(html).toContain("Readers always use Book");
     expect(html).toContain('role="combobox"');
     expect(html).toContain("Write");
@@ -84,17 +111,21 @@ describe("Notebook settings", () => {
 
   test("lets admins choose who can delete and lock notes with the shared selector, in English and German", () => {
     const html = renderToString(() => (
-      <NoteDeleteAndLockSection notebook={{ ...notebook, noteDeletePermission: "admin" }} onNotebookChange={() => undefined} />
+      <NoteDeleteAndLockSection
+        settings={createSettings()}
+        notebook={{ ...notebook, noteDeletePermission: "admin" }}
+        onNotebookChange={() => undefined}
+      />
     ));
     expect(html).toContain("Deleting and locking notes");
-    expect(html).toContain('aria-label="Who can delete and lock notes"');
+    expect(html).toContain("Who can delete and lock notes");
     expect(html).toContain('role="combobox"');
     expect(html).toContain("Admins only");
     expect(html).not.toContain("disabled");
 
     const german = renderToString(() => (
       <LocaleProvider locale="de">
-        <NoteDeleteAndLockSection notebook={notebook} onNotebookChange={() => undefined} />
+        <NoteDeleteAndLockSection settings={createSettings()} notebook={notebook} onNotebookChange={() => undefined} />
       </LocaleProvider>
     ));
     expect(german).toContain("Notizen löschen und sperren");
@@ -105,22 +136,23 @@ describe("Notebook settings", () => {
   test("disables the shared default view setting for non-admins", () => {
     const html = renderToString(() => (
       <DefaultPresentationSection
+        settings={createSettings()}
         notebook={{ ...notebook, defaultPresentationMode: "book" }}
         isAdmin={false}
         onNotebookChange={() => undefined}
       />
     ));
-    expect(html).toContain('aria-label="Default view"');
+    expect(html).toContain('name="presentation"');
     expect(html).toContain("disabled");
     expect(html).toContain("Book");
   });
 
   test("the templates tab says it is loading until the list arrives, in English and German", () => {
-    const html = renderToString(() => <TemplatesSection notebook={notebook} canWrite />);
+    const html = renderToString(() => <TemplatesSection settings={createSettings()} notebook={notebook} canWrite />);
     expect(html).toContain("Loading templates…");
     const german = renderToString(() => (
       <LocaleProvider locale="de">
-        <TemplatesSection notebook={notebook} canWrite={false} />
+        <TemplatesSection settings={createSettings()} notebook={notebook} canWrite={false} />
       </LocaleProvider>
     ));
     expect(german).toContain("Vorlagen werden geladen …");
@@ -133,16 +165,16 @@ describe("Notebook settings", () => {
     expect(html).toContain("Notebook");
     expect(html).toContain("Sharing");
     expect(html).toContain("Data");
-    expect(html).toContain("Lifecycle");
-    expect(html).toContain("View &amp; behavior");
+    expect(html).not.toContain("Lifecycle");
+    expect(html).toContain(">View</button>");
     expect(html).toContain("Templates");
     expect(html).toContain("Access");
     expect(html).toContain("API keys");
     expect(html).toContain("Export &amp; snapshots");
-    expect(html).toContain("Danger zone");
-    expect(html).toContain('class="k2b-settings-group"');
-    expect(html).toContain('class="k2b-settings__footer"');
-    expect(html).toContain("No unsaved changes");
+    expect(html).toContain(">Delete</button>");
+    expect(html).toContain('data-k2-part="Section"');
+    expect(html).toContain('class="k2-settings-actions"');
+    expect(html).not.toContain("Discard");
   });
 
   test("keeps read-only settings focused on visible notebook preferences", () => {
@@ -150,12 +182,12 @@ describe("Notebook settings", () => {
 
     expect(html.match(/role="tab"/g)).toHaveLength(3);
     expect(html).toContain("General");
-    expect(html).toContain("View &amp; behavior");
+    expect(html).toContain(">View</button>");
     // Everyone who reads the notebook sees its templates; writing decides who changes them.
     expect(html).toContain("Templates");
     expect(html).not.toContain("Sharing");
     expect(html).not.toContain("Export &amp; snapshots");
-    expect(html).not.toContain("Danger zone");
-    expect(html).not.toContain('class="k2b-settings__footer"');
+    expect(html).not.toContain(">Delete</button>");
+    expect(html).not.toContain("Discard");
   });
 });

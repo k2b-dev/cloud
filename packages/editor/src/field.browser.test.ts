@@ -769,8 +769,47 @@ test("inline code is as wide written as read, so a paragraph with code keeps its
   }
 }, 30_000);
 
-// A comment box sends with Ctrl or Cmd and Enter: in the textarea while the editor loads, and in the editor. Enter alone
-// stays a new line, and the keys add nothing to the text.
+test("composer actions insert once at the selection before, during and after loading and respect the field limit", async () => {
+  const { page, errors, release } = await open({ hash: "#actions&md=Text&max=6" });
+  try {
+    const action = page.getByRole("button", { name: "Insert @" });
+    const read = await frameBox(page);
+    expect(await page.locator(".k2-mdfield-bar").count()).toBe(0);
+    await action.click();
+    const source = page.locator(".k2-mdfield-source");
+    expect(await source.inputValue()).toBe("Text@");
+    await source.evaluate((field) => (field as HTMLTextAreaElement).setSelectionRange(1, 3));
+    await action.click();
+    expect(await source.inputValue()).toBe("T@t@");
+    await settled(page);
+    expect(await frameBox(page)).toEqual(read);
+    release();
+    await editing(page);
+    await action.click();
+    expect(await page.evaluate(() => window.__k2Value)).toBe("T@@t@");
+    await page.keyboard.type("X");
+    expect(await page.evaluate(() => window.__k2Value)).toBe("T@@Xt@");
+    await action.click();
+    expect(await page.evaluate(() => window.__k2Value)).toBe("T@@Xt@");
+    expect(errors).toEqual([]);
+    expect(await page.evaluate(() => document.activeElement?.className)).toContain("cm-content");
+    await page.keyboard.press("Shift+ArrowLeft");
+    expect(await page.evaluate(() => getSelection()?.toString())).toBe("X");
+    await action.click();
+    expect(await page.evaluate(() => window.__k2Value)).toBe("T@@@t@");
+    await page.evaluate(() => window.__k2SetDisabled!(true));
+    await action.click();
+    expect(await page.evaluate(() => window.__k2Value)).toBe("T@@@t@");
+    await settled(page);
+    expect(await frameBox(page)).toEqual(read);
+    expect(await page.locator(".k2-mdfield-bar").count()).toBe(0);
+    expect(errors).toEqual([]);
+  } finally {
+    release();
+    await page.close();
+  }
+}, 30_000);
+
 test("onSubmit: Ctrl or Cmd with Enter sends while the editor loads and in the editor; Enter alone is a new line", async () => {
   const { page, errors, release } = await open({ hash: "#send&md=Hallo" });
   try {

@@ -1,99 +1,85 @@
-import type { BrowserNotificationState } from "@k2b/cloud/browser/notifications";
-import { browserNotificationClient } from "@k2b/cloud/browser/notifications";
-import { Chip, Notice, Row, Section, useToast } from "@k2b/ui/v2";
+import { type BrowserNotificationState, browserNotificationClient } from "@k2b/cloud/browser/notifications";
+import { mutation } from "@k2b/stdlib/solid";
+import { Check, Notice, useToast } from "@k2b/ui/v2";
 import { createSignal, onMount, Show } from "solid-js";
 import { useAccountMessages } from "./AccountWorkspace";
-import type { AccountMessages } from "./messages";
+import { useNotificationMessages } from "./notification-messages";
+import { NotificationRow } from "./notifications.port";
 
-const localizeBrowserReason = (reason: string, t: AccountMessages, fallback = reason): string => {
-  if (reason === "Browser notifications are not supported in this browser.") return t.browserUnsupported;
-  if (reason === "On iPhone and iPad, add Cloud to your Home Screen before enabling browser notifications.") return t.iosHomeScreenRequired;
-  return fallback;
-};
-
-/**
- * Notifications › This browser: turns push notifications on or off for this browser. Only the browser knows its
- * state, so the server's page shows the row with its deed dimmed and without a state word; nothing moves when the
- * browser has answered.
- */
+/** This switch controls this browser only. The topic switches are independent of local push permission. */
 export default function BrowserNotificationsSection() {
   const t = useAccountMessages();
+  const labels = useNotificationMessages();
   const toast = useToast();
-  const [state, setState] = createSignal<BrowserNotificationState | null>(null);
-  const [pending, setPending] = createSignal(false);
-  const [error, setError] = createSignal<string | null>(null);
-
-  onMount(async () => {
+  const [state, setState] = createSignal<BrowserNotificationState>();
+  const check = async () => {
     try {
       setState(await browserNotificationClient.state());
     } catch {
       setState({ supported: false, permission: "default", enabled: false, reason: t().notificationCheckFailed });
     }
-  });
+  };
+  // client-only: only this browser can inspect its permission and subscription.
+  onMount(check);
 
-  const enable = async () => {
-    setPending(true);
-    setError(null);
-    try {
-      const next = await browserNotificationClient.enable();
+  const change = mutation.create({
+    mutation: async (enabled: boolean) => {
+      try {
+        return await (enabled ? browserNotificationClient.enable() : browserNotificationClient.disable());
+      } catch {
+        // Unsubscribing locally can succeed even when deregistering the endpoint failed.
+        await check();
+        throw new Error(enabled ? t().browserEnableFailed : t().browserDisableFailed);
+      }
+    },
+    onSuccess: (next) => {
       setState(next);
       if (next.enabled) toast(t().browserNotificationsEnabled, { status: "ok" });
-      else if (next.permission === "denied") setError(t().browserPermissionBlocked);
-    } catch (cause) {
-      setError(cause instanceof Error ? localizeBrowserReason(cause.message, t(), t().browserEnableFailed) : t().browserEnableFailed);
-    } finally {
-      setPending(false);
-    }
+      else if (next.permission === "granted") toast(t().browserNotificationsDisabled, { status: "ok" });
+    },
+  });
+  const blocked = () => state()?.supported && state()?.permission === "denied";
+  const status = () => {
+    if (change.loading()) return state()?.enabled ? t().disabling : t().enabling;
+    if (!state()) return t().browserNotifications;
+    if (!state()?.supported) return t().unavailable;
+    if (blocked()) return t().blocked;
+    return state()?.enabled ? labels().enabled : labels().enableHint;
   };
-  const disable = async () => {
-    setPending(true);
-    setError(null);
-    try {
-      setState(await browserNotificationClient.disable());
-      toast(t().browserNotificationsDisabled, { status: "ok" });
-    } catch (cause) {
-      setError(cause instanceof Error ? localizeBrowserReason(cause.message, t(), t().browserDisableFailed) : t().browserDisableFailed);
-    } finally {
-      setPending(false);
-    }
+  const hint = () => {
+    const current = state();
+    if (!current) return;
+    if (current.homeScreenRequired) return t().iosHomeScreenRequired;
+    if (!current.supported) return current.reason === t().notificationCheckFailed ? t().notificationCheckFailed : t().browserUnsupported;
+    if (blocked()) return t().browserPermissionBlocked;
+    if (!current.enabled) return labels().inactive;
   };
-
-  // The state is the chip (on, blocked); the line says what the browser does, or that it cannot.
-  const status = () => (state()?.supported === false ? t().unavailable : t().browserNotificationsDescription);
-  const usable = () => state()?.supported === true && state()?.permission !== "denied";
-
   return (
-    <Section icon="bell" title={t().browserNotifications}>
-      <Row
-        mark={{ icon: state()?.enabled ? "bell-ringing" : "bell", color: "#0284c7" }}
-        lines={[t().thisBrowser, status()]}
-        marks={
-          state()?.enabled ? (
-            <Chip status="ok">{t().enabled}</Chip>
-          ) : state()?.permission === "denied" ? (
-            <Chip status="bad">{t().blocked}</Chip>
-          ) : undefined
+    <>
+      <NotificationRow icon="browser" title={labels().allow} description={status()}>
+        <Check
+          switch
+          labelHidden
+          label={labels().allow}
+          checked={state()?.enabled === true}
+          disabled={!state()?.supported || blocked() || change.loading()}
+          onChange={(enabled) => void change.mutate(enabled)}
+        />
+      </NotificationRow>
+      <Show
+        when={change.error()}
+        fallback={
+          <Show when={hint()}>
+            {(text) => (
+              <Notice tone="note" icon="info-circle">
+                {text()}
+              </Notice>
+            )}
+          </Show>
         }
-        // the deed stands only once this browser answered whether it can; before that it would be a dead button
-        action={
-          state() && usable()
-            ? {
-                label: pending() ? (state()?.enabled ? t().disabling : t().enabling) : state()?.enabled ? t().disable : t().enable,
-                icon: state()?.enabled ? "bell-off" : "bell-plus",
-                disabled: !usable() || pending(),
-                onClick: () => void (state()?.enabled ? disable() : enable()),
-              }
-            : undefined
-        }
-      />
-      <Show when={state()?.reason}>
-        {(reason) => (
-          <Notice tone="note" icon="info-circle">
-            {localizeBrowserReason(reason(), t())}
-          </Notice>
-        )}
+      >
+        {(error) => <Notice tone="bad">{error().message}</Notice>}
       </Show>
-      <Show when={error()}>{(message) => <Notice tone="bad">{message()}</Notice>}</Show>
-    </Section>
+    </>
   );
 }

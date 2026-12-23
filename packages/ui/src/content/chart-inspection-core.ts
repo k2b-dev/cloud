@@ -29,7 +29,7 @@ export type ChartInspectionNavigation = {
   keepScroll?: boolean;
 };
 
-type Entry = { element: SVGGraphicsElement; datum: ChartDatum };
+type Entry = { element: SVGGraphicsElement; datum: ChartDatum; title?: Element };
 
 /** Adds or removes only the tooltip id, keeping descriptions the host put on the container. */
 const describe = (container: HTMLElement, id: string, on: boolean) => {
@@ -46,6 +46,8 @@ type CategoryBand = { entry: Entry; left: number; right: number; top: number; bo
 
 /** An element's box on screen; one name for the many reads below keeps the framework-free entry small. */
 const box = (element: Element) => element.getBoundingClientRect();
+const chartStyle = (element: HTMLElement | SVGElement, name: string, value: string | number = "") =>
+  element.style.setProperty(`--k2b-chart-${name}`, typeof value === "number" ? `${value}px` : value);
 
 /** Enhances existing SVG nodes. Pointer/focus changes never rebuild the chart. */
 export function createChartInspector(options: {
@@ -85,7 +87,7 @@ export function createChartInspector(options: {
       sortedPoints = [];
       for (const element of options.container()?.querySelectorAll<SVGGraphicsElement>("[data-chart-datum]") ?? []) {
         try {
-          const value: unknown = JSON.parse(element.getAttribute("data-chart-datum") ?? "null");
+          const value: unknown = JSON.parse(element.dataset.chartDatum ?? "null");
           if (isChartDatum(value)) {
             const entry = { element, datum: value };
             entries.push(entry);
@@ -100,7 +102,7 @@ export function createChartInspector(options: {
     }
     return entries;
   };
-  const highlightColor = (item: Entry): string => {
+  const highlightColor = (item: Entry, inspecting = false): string => {
     // Read the actual paint before applying inspection styles, including
     // custom series and threshold colors. Invisible points use their line.
     const point = item.element.querySelector(".stdlib-chart-inspection-point");
@@ -115,16 +117,20 @@ export function createChartInspector(options: {
       : (item.element.querySelector(".stdlib-chart-bar-gauge-fill, .stdlib-chart-gauge-fill, .stdlib-chart-stat-value") ??
         item.element.querySelector(":is(rect, path, circle):not(.k2b-chart-category-band)"));
     const paint = source ? source.ownerDocument.defaultView?.getComputedStyle(source) : undefined;
-    const color =
-      (point || item.element.hasAttribute("data-chart-reference") ? paint?.stroke : paint?.fill) ||
-      `var(--stdlib-chart-c${((item.datum.seriesIndex ?? 0) % 8) + 1})`;
+    const color = point || item.element.hasAttribute("data-chart-reference") ? paint?.stroke : paint?.fill;
+    if (!color || color === "none" || color.startsWith("url(")) return "var(--k2b-focus-ring)";
+    // Keep the series hue even when a tile uses a pale tint. Only the outline
+    // needs a stronger colour, never the underlying value.
+    if (inspecting) {
+      const tone = (lightness: number) => `oklch(from ${color} ${lightness}% min(0.2, c * 1.8) h)`;
+      return `light-dark(${tone(48)}, ${tone(80)})`;
+    }
     return `color-mix(in srgb, ${color} 72%, var(--k2b-chart-highlight-mix))`;
   };
   const selectData = (selected: readonly ChartDatumRef[]) => {
     for (const entry of records()) {
       const matches = selected.some((datum) => sameChartDatum(datum, entry.datum));
-      if (matches) entry.element.style.setProperty("--k2b-chart-selection-color", highlightColor(entry));
-      else entry.element.style.removeProperty("--k2b-chart-selection-color");
+      chartStyle(entry.element, "selection-color", matches ? highlightColor(entry) : "");
       entry.element.toggleAttribute("data-selected", matches);
     }
   };
@@ -161,13 +167,13 @@ export function createChartInspector(options: {
     const root = options.legend?.() ?? options.container();
     for (const node of root?.querySelectorAll<HTMLElement | SVGElement>("[data-chart-legend-value]") ?? []) {
       if (!items) {
-        node.textContent = node.getAttribute("data-default") ?? "";
+        node.textContent = node.dataset.default ?? "";
         continue;
       }
       const series = node.dataset.seriesIndex;
       const field = items
         .find((item) => item.datum.seriesIndex?.toString() === series)
-        ?.datum.values.find((field) => field.key === node.getAttribute("data-field"));
+        ?.datum.values.find((field) => field.key === node.dataset.field);
       node.textContent = field
         ? (field.formatted ??
           (typeof field.value === "number"
@@ -178,8 +184,14 @@ export function createChartInspector(options: {
   };
   const clearHighlight = () => {
     for (const entry of highlighted) {
-      entry.element.removeAttribute("data-inspected");
-      entry.element.style.removeProperty("--k2b-chart-inspection-color");
+      if (entry.title) {
+        entry.element.prepend(entry.title);
+        entry.element.removeAttribute("aria-label");
+        entry.title = undefined;
+      }
+      delete entry.element.dataset.inspected;
+      chartStyle(entry.element, "inspection-color");
+      chartStyle(entry.element, "inspection-opacity");
       if (!entry.element.getAttribute("style")) entry.element.removeAttribute("style");
     }
     highlighted = [];
@@ -195,21 +207,19 @@ export function createChartInspector(options: {
     const state = linkedCursor?.read();
     if (broadcast && state && state.source !== source) return;
     if (broadcast) linkedCursor?.clear(source);
-    options.container()?.removeAttribute("data-cursor-source");
     pinned = false;
     active = undefined;
     updateLegend(undefined);
     clearHighlight();
-    const container = options.container(),
-      id = options.tooltip()?.id;
-    if (container && id) describe(container, id, false);
-    options.container()?.removeAttribute("data-inspecting");
-    const inspected = options.container();
-    if (inspected) {
-      for (const name of ["left", "top", "width", "height"]) inspected.style.removeProperty(`--k2b-chart-band-${name}`);
-      if (!inspected.getAttribute("style")) inspected.removeAttribute("style");
-    }
+    const container = options.container();
     const tooltip = options.tooltip();
+    if (container) {
+      if (tooltip?.id) describe(container, tooltip.id, false);
+      delete container.dataset.cursorSource;
+      delete container.dataset.inspecting;
+      for (const name of ["left", "top", "width", "height"]) chartStyle(container, `band-${name}`);
+      if (!container.getAttribute("style")) container.removeAttribute("style");
+    }
     if (tooltip) {
       try {
         if (tooltip.matches(":popover-open")) tooltip.hidePopover();
@@ -236,15 +246,27 @@ export function createChartInspector(options: {
     if (!tooltip || !anchor || !container || !options.enabled()) return;
     if ((active === entry || (seriesChart() && active && category(active) === category(entry))) && tooltip.matches(":popover-open")) {
       active = entry;
-      for (const item of highlighted) item.element.setAttribute("data-inspected", hover ? "hover" : "true");
+      for (const item of highlighted) item.element.dataset.inspected = hover ? "hover" : "true";
       return;
     }
     clearHighlight();
     active = entry;
     highlighted = groupedSeriesChart() ? records().filter((candidate) => category(candidate) === category(entry)) : [entry];
     for (const item of highlighted) {
-      item.element.style.setProperty("--k2b-chart-inspection-color", highlightColor(item));
-      item.element.setAttribute("data-inspected", hover ? "hover" : "true");
+      // The SVG title is a no-script fallback. Keep its accessible name while
+      // the custom tooltip is open without also asking for a browser tooltip.
+      const title = item.element.firstElementChild;
+      if (title?.localName === "title" && "showPopover" in tooltip && !item.element.hasAttribute("aria-label")) {
+        item.title = title;
+        item.element.setAttribute("aria-label", title.textContent ?? "");
+        title.remove();
+      }
+      const heat = item.element.querySelector(".stdlib-chart-heatmap-cell")?.getAttribute("opacity");
+      if (heat) chartStyle(item.element, "inspection-opacity", heat);
+      const color = highlightColor(item, true);
+      chartStyle(item.element, "inspection-color", color);
+      if (item === entry) chartStyle(tooltip, "inspection-color", color);
+      item.element.dataset.inspected = hover ? "hover" : "true";
     }
     updateLegend(highlighted);
     const document = tooltip.ownerDocument;
@@ -274,44 +296,34 @@ export function createChartInspector(options: {
       title.textContent = text;
       tooltip.append(title);
     };
+    const appendRow = (name: string, text: string, seriesIndex?: number) => {
+      const line = document.createElement("span");
+      line.className = "k2b-chart__tooltip-row";
+      if (seriesIndex !== undefined) {
+        const index = seriesIndex % 8;
+        const swatch = document.createElement("i");
+        swatch.setAttribute("aria-hidden", "true");
+        const series = container.querySelector(`.stdlib-chart-line.stdlib-chart-series-${index}, .k2b-area-edge-${index}`);
+        swatch.style.background = series ? getComputedStyle(series).stroke : `var(--stdlib-chart-c${index + 1})`;
+        line.append(swatch);
+      }
+      const label = document.createElement("span");
+      label.textContent = `${name}: `;
+      const value = document.createElement("b");
+      value.textContent = text;
+      line.append(label, value);
+      tooltip.append(line);
+    };
     if (commonTitle) appendTitle(commonTitle);
     for (const { item, content, missing } of contents) {
       if (content.title && !commonTitle) appendTitle(content.title);
-      for (const row of content.rows) {
-        const line = document.createElement("span");
-        line.className = "k2b-chart__tooltip-row";
-        if (groupedSeriesChart()) {
-          const swatch = document.createElement("i");
-          swatch.setAttribute("aria-hidden", "true");
-          const series = container.querySelector(
-            `.stdlib-chart-line.stdlib-chart-series-${(item.datum.seriesIndex ?? 0) % 8}, .k2b-area-edge-${(item.datum.seriesIndex ?? 0) % 8}`,
-          );
-          swatch.style.background = series
-            ? getComputedStyle(series).stroke
-            : `var(--stdlib-chart-c${((item.datum.seriesIndex ?? 0) % 8) + 1})`;
-          line.append(swatch);
-        }
-        const label = document.createElement("span");
-        label.textContent = `${row.label}: `;
-        const value = document.createElement("b");
-        value.textContent = missing ? "—" : row.value;
-        line.append(label, value);
-        tooltip.append(line);
-      }
+      const series = groupedSeriesChart() ? (item.datum.seriesIndex ?? 0) : undefined;
+      for (const row of content.rows) appendRow(row.label, missing ? "—" : row.value, series);
     }
     if (options.kind() === "area") {
       const total = entry.datum.values.find((field) => field.key === "total");
-      const totalLabel = container.querySelector("svg[data-chart-total-label]")?.getAttribute("data-chart-total-label");
-      if (total && totalLabel) {
-        const line = document.createElement("span");
-        line.className = "k2b-chart__tooltip-row";
-        const label = document.createElement("span");
-        label.textContent = `${totalLabel}: `;
-        const value = document.createElement("b");
-        value.textContent = total.formatted ?? String(total.value);
-        line.append(label, value);
-        tooltip.append(line);
-      }
+      const totalLabel = container.querySelector<SVGSVGElement>("svg[data-chart-total-label]")?.dataset.chartTotalLabel;
+      if (total && totalLabel) appendRow(totalLabel, total.formatted ?? String(total.value));
     }
     const rect = box(container),
       point = screenPoint(entry);
@@ -323,14 +335,14 @@ export function createChartInspector(options: {
     anchor.style.left = `${(slot && !rows ? (slot.left + slot.right) / 2 : point.x) - rect.left + container.scrollLeft}px`;
     anchor.style.top = `${(slot && !rows ? slot.top : point.y) - rect.top + container.scrollTop}px`;
     updatePlotBounds();
-    container.style.setProperty("--k2b-chart-inspection-x", `${point.x - rect.left + container.scrollLeft}px`);
+    chartStyle(container, "inspection-x", point.x - rect.left + container.scrollLeft);
     if (band) {
-      container.style.setProperty("--k2b-chart-band-left", `${band.left - rect.left + container.scrollLeft}px`);
-      container.style.setProperty("--k2b-chart-band-top", `${band.top - rect.top + container.scrollTop}px`);
-      container.style.setProperty("--k2b-chart-band-width", `${band.right - band.left}px`);
-      container.style.setProperty("--k2b-chart-band-height", `${band.bottom - band.top}px`);
+      chartStyle(container, "band-left", band.left - rect.left + container.scrollLeft);
+      chartStyle(container, "band-top", band.top - rect.top + container.scrollTop);
+      chartStyle(container, "band-width", band.right - band.left);
+      chartStyle(container, "band-height", band.bottom - band.top);
     }
-    container.setAttribute("data-inspecting", seriesChart() ? "series" : band ? "category" : "datum");
+    container.dataset.inspecting = seriesChart() ? "series" : band ? "category" : "datum";
 
     describe(container, tooltip.id, true);
     try {
@@ -391,7 +403,7 @@ export function createChartInspector(options: {
       top: top - rect.top,
       bottom: rect.bottom - bottom,
     }))
-      container.style.setProperty(`--k2b-chart-plot-${name}`, `${value}px`);
+      chartStyle(container, `plot-${name}`, value);
     return { left, right, top, bottom };
   };
   const receive = (state: ChartCursorState) => {
@@ -411,11 +423,11 @@ export function createChartInspector(options: {
     };
   };
   const nearest = (x: number, y: number, target: Element | null): Entry | undefined => {
-    if (target?.closest("button,a") && !target.closest("[data-chart-datum]")) return;
+    const direct = target?.closest("[data-chart-datum]");
+    if (!direct && target?.closest("button,a")) return;
     const nodes = visibleRecords();
     // A mark wins before the plot bounds: the first and last points of a line sit on the plot's edges, so half of
     // their hit area lies outside it.
-    const direct = target?.closest("[data-chart-datum]");
     const hit = direct ? byElement.get(direct) : undefined;
     if (hit && nodes.includes(hit)) return hit;
     const bands = categoryBands();
@@ -512,8 +524,10 @@ export function createChartInspector(options: {
         show(entry, true, true);
         if (seriesChart()) {
           const container = options.container();
-          container?.setAttribute("data-cursor-source", "true");
-          container?.style.setProperty("--k2b-chart-inspection-y", `${sample.y - box(container).top}px`);
+          if (container) {
+            container.dataset.cursorSource = "true";
+            chartStyle(container, "inspection-y", sample.y - box(container).top);
+          }
         }
       } else close();
     });

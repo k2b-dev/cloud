@@ -536,7 +536,7 @@ for (const lang of ["en", "de"]) {
     const publicView = await open(views[1]!, `/?launcher&public&lang=${lang}&q=admin`);
     try {
       await publicView.page
-        .getByText(lang === "de" ? "Keine Treffer. Versuche einen anderen Suchbegriff." : "No results. Try another search term.")
+        .getByText(lang === "de" ? "Keine Treffer. Einen anderen Suchbegriff versuchen." : "No results. Try another search term.")
         .waitFor();
       expect(await publicView.page.getByRole("option").count()).toBe(0);
     } finally {

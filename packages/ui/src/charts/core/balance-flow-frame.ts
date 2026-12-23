@@ -1,3 +1,4 @@
+import { errorDrawing, filterDrawing } from "../../internal/state-drawings";
 import {
   type BalanceFlowOptions,
   balanceFlowDirection,
@@ -58,10 +59,20 @@ export function renderBalanceFlowHtml(
       )
       .join("")}</dl>`;
   const status = state === "loading" ? t.chartLoading : state === "error" ? (error ?? t.balanceInvalid) : t.balanceEmpty;
+  const message = () => {
+    if (shown) return "";
+    if (state === "loading") return escapeXml(status);
+    const failed = state === "error";
+    const action =
+      failed && retry ? ` <button type="button" class="k2-state-inline" data-balance-retry>${escapeXml(t.balanceRetry)}</button>` : "";
+    return `<div class="k2b-placeholder k2b-chart-explorer__state" data-align="center" data-state="${state}" data-surface="none" data-variant="compact">
+<svg class="k2-ill" data-k2-part="Illustration" data-name="${failed ? "error" : "filter"}" viewBox="0 0 160 120" width="160" height="120" aria-hidden="true"><g>${failed ? errorDrawing : filterDrawing}</g></svg>
+<p class="k2b-placeholder__${failed ? "description" : "title"}">${escapeXml(status)}${action}</p></div>`;
+  };
   return `<section class="${standalone ? "k2b-ui " : ""}k2b-balance-flow" data-balance-flow data-period="${active}" data-locale="${escapeXml(spec.locale ?? "en")}" data-view="${view}" data-state="${state}" style="--k2b-balance-flow-height:${height}px;--k2b-balance-period-width:${Math.max(620, spec.width ?? 620)}px;--k2b-balance-flow-phone-height:${(180 * (height - 46)) / height + 2}px;--k2b-balance-flow-rows:${Math.min(6, ...spec.periods.map((p) => p.inflows.length + p.outflows.length + 3))}" aria-busy="${state === "loading"}">
 <header class="${cls("header")}"><div>${spec.title ? `<h3>${escapeXml(spec.title)}</h3>` : ""}<div class="${cls("subtitle")}" role="status">${escapeXml(state === "stale" ? t.balanceStale : (spec.subtitle ?? ""))}</div></div><div class="${cls("views")}" role="group" aria-label="${escapeXml(t.chartView)}"><button type="button" data-balance-view="chart" aria-pressed="${view === "chart"}">${escapeXml(t.chartDiagram)}</button><button type="button" data-balance-view="table" aria-pressed="${view === "table"}">${escapeXml(t.chartData)}</button></div></header>
 <nav class="${cls("nav")}" aria-label="${escapeXml(t.balancePeriod)}"><button type="button" data-balance-step="-1" aria-label="${escapeXml(t.balancePrevious)}"${!shown || active === 0 ? " disabled" : ""}>‹</button><strong data-balance-label>${escapeXml(p?.label ?? "—")}</strong><button type="button" data-balance-step="1" aria-label="${escapeXml(t.balanceNext)}"${!shown || active >= spec.periods.length - 1 ? " disabled" : ""}>›</button></nav>
-<div class="${cls("content")}"><div class="${cls("content-box")}"><div class="${cls("status")}" role="${state === "error" ? "alert" : "status"}"${shown ? " hidden" : ""}><p>${escapeXml(status)}</p>${state === "error" && retry ? `<button type="button" data-balance-retry>${escapeXml(t.balanceRetry)}</button>` : ""}</div><div class="${cls("data")}"${shown ? "" : " hidden"}>
+<div class="${cls("content")}"><div class="${cls("content-box")}"><div class="${cls("status")}" role="${state === "error" ? "alert" : "status"}"${shown ? " hidden" : ""}>${message()}</div><div class="${cls("data")}"${shown ? "" : " hidden"}>
 <div class="k2b-chart" data-chart-kind="balanceFlow"${view === "table" ? " hidden" : ""} tabindex="0" role="group" aria-label="${escapeXml(spec.title ?? t.balancePeriod)}" aria-description="${escapeXml(t.balanceKeyboard)}">
 <div class="${cls("scroll")}" data-balance-scroll><div class="${cls("track")}" style="--k2b-balance-periods:${Math.max(1, spec.periods.length)}">
 <div class="${cls("months")}">${spec.periods.map((period, i) => `<div data-balance-month="${i}"${i === active ? " data-balance-active" : ""}><strong>${escapeXml(period.label)}</strong></div>`).join("")}</div>

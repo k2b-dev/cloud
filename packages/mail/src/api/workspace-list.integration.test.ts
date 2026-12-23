@@ -5,6 +5,7 @@ import { oauthTokens } from "@k2b/cloud/services";
 import { unwrap } from "@k2b/stdlib";
 import type { InferResponseType } from "hono/client";
 import { uniqueCallerAddress } from "../../../../scripts/fixtures/caller-address";
+import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import { composeMailListSnapshot, pickMailWorkspaceFrame } from "../frontend/_components/mail-workspace-frame";
 import { newShortId } from "../lib/short-id";
@@ -17,6 +18,7 @@ import * as messages from "../service/messages";
 import * as publicResources from "../service/public-resources";
 import * as scheduledSends from "../service/scheduled-sends";
 import * as senderIdentities from "../service/sender-identities";
+import { seedSummary } from "../service/summary-fixture";
 import {
   loadMailboxListView,
   loadMailboxPageData,
@@ -110,11 +112,13 @@ suite("Mail workspace list pages", () => {
   const visibleIds = new Set<string>();
   const scopes = (): Scope[] => [
     { name: "folder", params: { folder: folderShortId } },
+    { name: "inbox link", params: { inbox: "1" } },
     { name: "needs_action", params: { view: "needs_action" } },
     { name: "saved view", params: { savedView: savedViewShortId } },
     { name: "search", params: { search: JSON.stringify({ expression: { type: "folder_id", folderId: folderShortId }, sort: "newest" }) } },
     { name: "messages", params: { folder: folderShortId }, listMode: "messages" },
     { name: "drafts", params: { folder: draftsShortId } },
+    { name: "draft body", params: { folder: draftsShortId, q: "body", qFields: "body" } },
     { name: "scheduled", params: { scheduled: "1" } },
   ];
   // Every unselected scope available from the workspace sidebar or search control.
@@ -231,8 +235,9 @@ suite("Mail workspace list pages", () => {
           messageShortId = msgShortId;
         }
         const [conversation] = await tx<{ id: string }[]>`INSERT INTO mail.conversations
-          (short_id, mailbox_id, subject, participant_summary, latest_message_at, work_status, summary)
-          VALUES (${shortId}, ${mailboxId}::uuid, ${`Page fixture ${i}`}, 'Customer', ${date}, 'needs_action', 'Fixture summary') RETURNING id`;
+          (short_id, mailbox_id, subject, participant_summary, latest_message_at, work_status)
+          VALUES (${shortId}, ${mailboxId}::uuid, ${`Page fixture ${i}`}, 'Customer', ${date}, 'needs_action') RETURNING id`;
+        await seedSummary(tx, mailboxId, conversation!.id, "Fixture summary");
         const [message] = await tx<{ id: string }[]>`INSERT INTO mail.message_contents
           (short_id, mailbox_id, message_id, subject, normalized_subject, internal_date, sent_at, size_bytes, content_hash, hydration_status, plain_text)
           VALUES (${msgShortId}, ${mailboxId}::uuid, ${`<${suffix}-${i}@example.test>`}, ${`Page fixture ${i}`}, ${`page fixture ${i}`},
@@ -306,6 +311,47 @@ suite("Mail workspace list pages", () => {
     tokenSpy?.mockRestore();
     if (mailboxId) await sql`DELETE FROM mail.mailboxes WHERE id = ${mailboxId}::uuid`;
     for (const user of users) await sql`DELETE FROM auth.users WHERE id = ${user.id}::uuid`;
+  });
+
+  test("clicking a mailbox resolves its inbox in the same list load", async () => {
+    const inbox = await snapshot(switchHref({ name: "inbox", params: { inbox: "1" } }), "reader");
+    expect(inbox.folderId).toBe(folderShortId);
+    expect(inbox.listItems.length).toBeGreaterThan(0);
+  });
+
+  test("one public lookup per table and direction for a folder switch", async () => {
+    const folder = scopes()[0]!;
+    const meter = await meterSql();
+    try {
+      const statements = await meter.during(async () => {
+        const list = await page("workspace-list", switchHref(folder), "owner", folder);
+        expect(list.listItems.length).toBeGreaterThan(0);
+        expect(list.folderId).toBe(folderShortId);
+      });
+      const lookups = statements.flatMap((statement) => {
+        const match = /SELECT id, short_id FROM mail\.(\w+) WHERE (short_id|id) = ANY/i.exec(statement);
+        return match ? [match[1] + "." + match[2]] : [];
+      });
+      expect(lookups).toContain("mailboxes.short_id");
+      expect(lookups).toContain("conversations.id");
+      expect(lookups).toEqual([...new Set(lookups)]);
+    } finally {
+      await meter.close();
+    }
+  });
+
+  test("Drafts search respects fields, the entire visible set and the current folder", async () => {
+    const drafts = async (q: string, qFields: string) => {
+      const result = await snapshot(switchHref({ name: "drafts", params: { folder: draftsShortId, q, qFields } }), "reader");
+      expect(result.draftsMode).toBe(true);
+      expect(result.listItems).toEqual([]);
+      return result.draftsPage?.total;
+    };
+    expect(await drafts("body", "subject")).toBe(0);
+    expect(await drafts("body", "subject,body")).toBe(52);
+    expect(await drafts("team@example.test", "from")).toBe(52);
+    expect(await drafts("%", "any")).toBe(0);
+    expect(await drafts("Draft 51", "subject")).toBe(1);
   });
 
   for (const token of ["owner", "reader"])
@@ -428,8 +474,19 @@ suite("Mail workspace list pages", () => {
       }
     }, 30_000);
 
+  test("the list uses the sidebar's visible folders and display rules without its counts", async () => {
+    for (const user of [owner, reader]) {
+      const context = contextFor(user);
+      const folders = unwrap(await messages.listFolders(context, mailboxId));
+      const listing = unwrap(await messages.listWorkspaceFolders(context, mailboxId));
+      expect(listing).toEqual(folders.map(({ total, unread, ...folder }) => folder));
+    }
+    expect((await messages.listWorkspaceFolders(contextFor(outsider), mailboxId)).ok).toBe(false);
+  });
+
   test("switch work guard: HTTP page 1 never rebuilds the frame or reads selection detail", async () => {
     const spies = [
+      spyOn(messages, "listFolders"),
       spyOn(messages, "getConversationViewCountsBy"),
       spyOn(senderIdentities, "listSenderIdentities"),
       spyOn(scheduledSends, "countScheduledSends"),

@@ -264,13 +264,13 @@ test("the first client frame of the waiting row equals the server's", async () =
   }
 });
 
-test("a run that starts in the open chat and in another marks both rows without a reload, and its unread answer stays marked", async () => {
+test("running chats keep their rows quiet and a new answer in another chat gets the unread dot", async () => {
   const here = chat("Wart42", "Wartung Oktober", "idle");
   const other = chat("Tops42", "Team Ops Wochenplanung", "idle");
   const server = { conversations: [here, other], questions: { items: [], count: 0 } as AiOpenQuestions };
   const h = mount(server, here, null, "page");
   await waitFor(() => subscriptions.length > 0);
-  /** Each chat's state in the v2 sidebar, by its link: a run shows its sign, a new answer the green dot. */
+  /** Each chat's state in the v2 sidebar, by its link: only a new answer or a question needs attention. */
   const marks = () =>
     [...h.root.querySelectorAll('[data-k2-part="Nav"] a.k2-ni[href*="conversation="]')].map((row) => [
       row.getAttribute("href")?.split("conversation=")[1],
@@ -290,13 +290,14 @@ test("a run that starts in the open chat and in another marks both rows without 
   // Both start: the open chat, and one started elsewhere, such as from the phone.
   server.conversations = [
     { ...here, runStatus: "running" },
-    { ...other, runStatus: "running" },
+    { ...other, runStatus: "running", title: "Aktuelle Wochenplanung" },
   ];
   await h.changed("Tops42");
-  await waitFor(() => marks().every(([, mark]) => mark !== null));
+  // Wait for the new server state, so stale unmarked rows cannot pass the assertion.
+  await waitFor(() => h.root.querySelector('[data-k2-part="Nav"]')?.textContent?.includes("Aktuelle Wochenplanung") === true);
   expect(marks()).toEqual([
-    ["Wart42", "running"],
-    ["Tops42", "running"],
+    ["Wart42", null],
+    ["Tops42", null],
   ]);
 
   // The other one finishes while the person stays here: its answer is unread.
@@ -307,7 +308,7 @@ test("a run that starts in the open chat and in another marks both rows without 
   await h.changed("Tops42");
   await waitFor(() => marks()[1]?.[1] === "unread");
   expect(marks()).toEqual([
-    ["Wart42", "running"],
+    ["Wart42", null],
     ["Tops42", "unread"],
   ]);
   expect(h.sidebarLoads).toHaveLength(2);

@@ -134,6 +134,9 @@ const sanitizeModel = (model: z.infer<typeof AiModelInputSchema>) => ({
   icon: model.icon.kind === "image" ? { ...model.icon, dataUrl: stripImageDataUrlMetadata(model.icon.dataUrl) } : model.icon,
 });
 export const validateAiCatalogModel = (model: z.infer<typeof AiModelInputSchema>, provider: AiProvider) => {
+  const audio = model.kind === "transcription" || model.kind === "live-transcription";
+  if (model.pricing && audio !== "audioPerSecond" in model.pricing)
+    throw new AiConfigError("invalid_configuration", "Transcription takes a per-second price. Chat and decision models take token prices.");
   if (
     model.kind === "chat" &&
     hasBillableAiPricing(model.pricing) &&
@@ -143,7 +146,6 @@ export const validateAiCatalogModel = (model: z.infer<typeof AiModelInputSchema>
   if (
     model.kind === "transcription" &&
     (!["openai", "openai-compatible"].includes(provider.type) ||
-      model.pricing ||
       model.extraBody ||
       model.capabilities.some((value) => value !== "transcription"))
   )
@@ -153,14 +155,11 @@ export const validateAiCatalogModel = (model: z.infer<typeof AiModelInputSchema>
     );
   if (
     model.kind === "live-transcription" &&
-    (provider.type !== "vllm-realtime" ||
-      model.pricing ||
-      model.extraBody ||
-      model.capabilities.some((value) => value !== "live-transcription"))
+    (provider.type !== "vllm-realtime" || model.extraBody || model.capabilities.some((value) => value !== "live-transcription"))
   )
     throw new AiConfigError(
       "invalid_configuration",
-      "Live transcription requires a realtime provider and has no chat parameters or prices.",
+      "Live transcription requires a realtime provider and has no chat parameters or token prices.",
     );
   if (
     model.kind === "decision" &&

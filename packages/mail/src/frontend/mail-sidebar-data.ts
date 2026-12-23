@@ -9,7 +9,7 @@ import { projectSsrMailboxList, resolveSsrMailboxId } from "./ssr-public-boundar
 const log = logger("mail:landing");
 
 export type MailSidebarData = {
-  mailboxes: MailSidebarMailbox[];
+  mailboxes: (MailSidebarMailbox & { accessScope: "assigned" | "mailbox" })[];
   pinnedMailboxIds: string[];
   hiddenMailboxIds: string[];
   /** The one-time notice that Focus is gone, until the person closes it. */
@@ -49,7 +49,14 @@ export const loadMailSidebarData = async (context: MailRequestContext): Promise<
     mailboxPreferences.focusNoticeDismissed(context).catch(() => true),
   ]);
   return {
-    mailboxes: list.map(({ id, name, health, healthReason, receivingAddress }) => ({ id, name, health, healthReason, receivingAddress })),
+    mailboxes: list.map(({ id, name, health, healthReason, accessScope, receivingAddress }) => ({
+      id,
+      name,
+      health,
+      healthReason,
+      accessScope,
+      receivingAddress,
+    })),
     pinnedMailboxIds: preferences.publicPinnedMailboxIds,
     hiddenMailboxIds: preferences.publicHiddenMailboxIds,
     focusNoticeOpen: !focusNoticeDismissed,

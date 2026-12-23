@@ -11,12 +11,10 @@ import KanbanBoard from "../kanban/KanbanBoard.port";
 import type { KanbanBucketInitial } from "../kanban/types";
 import { writeSpaceSettings } from "../settings/SpaceSettingsStore";
 import { useSpacesRouteQuery } from "./route-query";
+import { WorkspaceSearch } from "./WorkspaceSearch";
 
 type Props = {
-  /** The Space's head: the pane's toolbar joins it as one block. */
-  head: JSX.Element;
-  /** Hands the head its search: it writes `q` into the address of this view and loads it. */
-  onSearchReady?: (run: (text: string) => void) => void;
+  head: (count: () => number | undefined) => JSX.Element;
   space: SpaceDetail;
   filter: FilterState;
   baseUrl: string;
@@ -58,7 +56,6 @@ export default function BoardPane(props: Props) {
     const params = query().serialize(next, current.search);
     view.open(`${current.pathname}${params.size ? `?${params}` : ""}`);
   };
-  props.onSearchReady?.((text) => change({ ...state(), search: text || undefined }));
   // The server drops tags the Space no longer has, so the board's own column requests must not send them either.
   const appliedFilter = (filter: FilterState) => {
     const board = boardFilter(filter);
@@ -88,19 +85,21 @@ export default function BoardPane(props: Props) {
 
   return (
     <Pane
-      head={props.head}
+      head={props.head(() => (view.busy() || view.error() ? undefined : open()))}
       label={t.kanban}
-      // The one row under the head (rule 9): the filters, then the count at its end; the board's order is its columns.
-      // k2b-ui gap: the bar has no loading mark yet; while a change loads, the columns stay until the new ones arrive.
       status={
         <FilterBar
+          statements="below"
+          history="manual"
+          search={<WorkspaceSearch source={view.source()} open={view.open} />}
+          resultsState={view.error() ? "error" : view.busy() ? "loading" : undefined}
           query={query()}
           state={state()}
           onChange={change}
           base={base()}
           icons={{ assignedTo: "user", priority: "flag", deadline: "calendar-due", tags: "tag", activity: "activity" }}
           results={view.failedElsewhere() ? undefined : t.openCount({ count: number(open()) })}
-          end={<ListOrder query={query()} state={state()} onChange={change} />}
+          end={<ListOrder history="manual" query={query()} state={state()} onChange={change} />}
         />
       }
     >

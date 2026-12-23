@@ -1,9 +1,8 @@
 /* MOCKUP PORT: cloud-dev/grids-v2-neu v19, part 4 A/B/F (Einstellungen › Felder, Feldtyp, Handy) and part 6
    (Schemaänderung, Versionen). The mockup's CSS (taste.css, rest.css, neu.css: .ohead, .tabs, .tset, .flist, .editor,
-   .ef, .esec, .sub-tbl, .example, .dlg body, .steps2, .chg, .dry, .samp, .opt, .safe, .blocked, .vers) ported nearly
+   .ef, .esec, .sub-tbl, .example, .dlg body, .steps2, .chg, .dry, .samp, .opt, .safe, .blocked) ported nearly
    1:1 for frontend/v2/config/. Values map to @k2b/ui v2 tokens where one exists; numbers without a token keep the
-   mockup's value. Reads tokens only and never names a v2 class. Scope: `.gv-cfg` (the page), `.gv-sc` and
-   `.gv-vers` (the dialogs' bodies).
+   mockup's value. Reads tokens only and never names a v2 class. Scope: `.gv-cfg` (the page) and `.gv-sc` (the schema change dialog).
 
    Token map: n950/n900 → --k2-text, n800 → --k2-text-2, n700 → --k2-muted, n600 → --k2-n600, n500 → --k2-n500 (--k2-subtle on the tinted head, for 4.5:1),
    n400 → --k2-n400, n300 → --k2-n300, n100 → --k2-n100, n50 → --k2-n50, n25 (#fcfcfd, no token) → n50 half on the
@@ -14,10 +13,11 @@
    columns, the 118 px editor labels, the 1040 px measure of the head row. */
 
 .gv-cfg {
-  container: gv-cfg / inline-size;
   font: var(--k2-t-row);
   color: var(--k2-text);
-  min-height: 100%;
+}
+.gv-cfg:not(.gv-fields) {
+  container: gv-cfg / inline-size;
 }
 .gv-cfg :where(h1, h2, h3, p, ul, ol, dl, dd) {
   margin: 0;
@@ -170,13 +170,6 @@
 }
 
 /* ---------- the list of fields beside the open field's editor (.tset, .flist) ---------- */
-.gv-tset {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-}
-.gv-tset[data-open] {
-  grid-template-columns: minmax(0, 1fr) 380px;
-}
 .gv-content {
   padding: 16px 32px 88px;
   min-width: 0;
@@ -274,7 +267,6 @@
 
 /* the open field's editor (.editor, .ef, .esec) */
 .gv-editor {
-  border-left: 1px solid var(--k2-line);
   padding: 18px 22px 96px;
   background: var(--k2-surface);
   min-width: 0;
@@ -442,9 +434,6 @@
   .gv-tabs-end {
     display: none;
   }
-  .gv-cfg[data-open] .gv-ohead {
-    display: none;
-  }
   /* a base's settings keep its name on the phone: the platform's head says only "Grids" */
   .gv-cfg[data-kind="base"] .gv-ohead {
     padding-top: 14px;
@@ -452,13 +441,6 @@
   }
   .gv-cfg[data-kind="base"] .gv-orow {
     display: flex;
-  }
-  .gv-tset,
-  .gv-tset[data-open] {
-    display: block;
-  }
-  .gv-tset[data-open] .gv-content {
-    display: none;
   }
   .gv-content {
     padding: 0 0 88px;
@@ -750,43 +732,4 @@
   .gv-samp .gv-arrow {
     display: none;
   }
-}
-
-/* ---------- versions (part 6, .vers) ---------- */
-.gv-vers {
-  margin: 0;
-  padding:  0 var(--k2-edge);
-  list-style: none;
-  font: var(--k2-t-row);
-}
-.gv-vers li {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-height: 46px;
-  border-top: 1px solid var(--k2-line-subtle);
-}
-.gv-vers li:first-child {
-  border-top: 0;
-}
-.gv-ver {
-  font-family: var(--k2-font-mono);
-  font-size: 12px;
-  color: var(--k2-n600);
-  width: 34px;
-  flex: none;
-}
-.gv-vers-what {
-  flex: 1;
-  min-width: 0;
-}
-.gv-vers-what b {
-  font-weight: 500;
-}
-.gv-vers-end {
-  margin-left: auto;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex: none;
 }

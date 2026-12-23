@@ -139,17 +139,17 @@ for (const width of [1440, 390])
       const end = page.locator(".nb-versions .k2-virtual-end");
       const failed = end.locator('[data-k2-part="Failed"]');
       await failed.waitFor();
-      expect(await page.locator(".nb-versions a.nb-vr").count()).toBe(3);
+      expect(await page.locator(".nb-versions .k2-event a.k2-row-open").count()).toBe(3);
       expect(await page.getByRole("button", { name: "Mehr laden" }).count()).toBe(0);
       // the retry asks again and the failure stays, with the focus on its button, until the answer
       await failed.getByRole("button").click();
       await page.waitForFunction(() => document.activeElement?.closest(".k2-virtual-end") !== null);
       for (let step = 0; step < 50 && attempt < 2; step++) await page.waitForTimeout(20);
       expect(attempt).toBe(2);
-      expect(await page.locator(".nb-versions a.nb-vr").count()).toBe(3);
+      expect(await page.locator(".nb-versions .k2-event a.k2-row-open").count()).toBe(3);
       release();
       await end.waitFor({ state: "detached" });
-      expect(await page.locator(".nb-versions a.nb-vr").count()).toBe(3);
+      expect(await page.locator(".nb-versions .k2-event a.k2-row-open").count()).toBe(3);
     } finally {
       release();
       await page.context().close();
@@ -160,21 +160,20 @@ const versionRowShapes = (rows: Locator) =>
   rows.evaluateAll((elements) =>
     elements.map((row) => {
       const bounds = row.getBoundingClientRect();
-      const face = row.querySelector('[data-k2-part="Avatar"], .nb-vface')!.getBoundingClientRect();
-      const time = row.querySelector(".nb-vt")!.getBoundingClientRect();
-      const name = row.querySelector(".nb-vm")!.getBoundingClientRect();
+      const face = row.querySelector(".k2-row-lead .k2-av")!.getBoundingClientRect();
+      const name = row.querySelector(".k2-row-l1")!.getBoundingClientRect();
+      const time = row.querySelector(".k2-row-l2")!.getBoundingClientRect();
       return {
         height: bounds.height,
-        borderTop: getComputedStyle(row).borderTopWidth,
-        face: { x: face.x - bounds.x, y: face.y - bounds.y, width: face.width, height: face.height },
-        time: { x: time.x - bounds.x, y: time.y - bounds.y, width: time.width, height: time.height },
-        name: { x: name.x - bounds.x, y: name.y - bounds.y, height: name.height },
+        face: { x: face.x, width: face.width, height: face.height },
+        textStart: name.x,
+        timeStart: time.x,
       };
     }),
   );
 
 for (const width of [1440, 390])
-  test(`${width}: older versions load at the list's end in the port's exact row shape`, async () => {
+  test(`${width}: older versions load at the list's end in the same event slots`, async () => {
     let release = () => {};
     const gate = new Promise<void>((done) => {
       release = done;
@@ -193,16 +192,23 @@ for (const width of [1440, 390])
         }),
     );
     try {
-      const loaded = page.locator(".nb-versions a.nb-vr");
+      const loaded = page.locator(".nb-versions .k2-virtual-item > .k2-event > .k2-row");
+      await loaded.first().waitFor();
+      expect(await loaded.first().getByRole("link").textContent()).toBe("Version gespeichert");
+      expect(await loaded.first().locator(".k2-event-time").textContent()).toContain(" · ");
       await loaded.nth(1).waitFor();
       await settled(page);
       const reference = (await versionRowShapes(loaded.nth(1)))[0]!;
-      expect(reference.height).toBe(46);
-      expect(reference.face.width).toBe(24);
-      expect(reference.face.height).toBe(24);
-      expect(reference.borderTop).toBe("1px");
+      expect(reference.height).toBe(53);
+      expect(reference.face.width).toBe(17);
+      expect(reference.face.height).toBe(17);
+      expect(reference.textStart - reference.face.x).toBe(26);
+      expect(reference.timeStart).toBe(reference.textStart);
+      expect(await loaded.nth(1).locator("time[datetime]").count()).toBe(1);
+      // all-forms: a version must never nest a second list item, including in an off-screen row.
+      expect(await page.locator('.nb-versions [role="listitem"] [role="listitem"]').count()).toBe(0);
       // scrolling to the end of the list loads the next page: its rows wait in the shape of the loaded ones
-      const pending = page.locator(".nb-versions .k2-virtual-end .nb-vr");
+      const pending = page.locator(".nb-versions .k2-virtual-end .k2-loading .k2-row");
       for (let step = 0; step < 20 && (await pending.count()) === 0; step++) {
         await page.evaluate(() =>
           [...document.querySelectorAll(".nb-versions [data-virtual-index]")].at(-1)?.scrollIntoView({ block: "end" }),
@@ -286,13 +292,49 @@ const sameBox = (before: Box, after: Box, name: string) => {
     expect(Math.abs(after![axis] - before![axis]), `${name}.${axis} ${before![axis]} -> ${after![axis]}`).toBeLessThanOrEqual(0.5);
 };
 
+test("only the chosen version owns progress and history when a slow read loses", async () => {
+  const page = await open({ viewport: { width: 1440, height: 900 } }, "de");
+  const started = Promise.withResolvers<void>();
+  const gate = Promise.withResolvers<void>();
+  let documents = 0;
+  page.on("request", (request) => {
+    if (request.resourceType() === "document") documents++;
+  });
+  await page.route("**/versions/Version01/content", async (route) => {
+    started.resolve();
+    await gate.promise;
+    if (!page.isClosed()) await route.fulfill({ json: { contentMd: "# Old content", yjsSnapshot: "" } });
+  });
+  try {
+    const rows = page.locator(".nb-versions .k2-event a.k2-row-open");
+    const length = await page.evaluate(() => history.length);
+    await rows.first().click();
+    await started.promise;
+    expect(await page.locator("html[data-nav-pending]").count()).toBe(1);
+    await rows.nth(1).click();
+    await article(page).waitFor();
+    await page.locator("html[data-nav-pending]").waitFor({ state: "detached" });
+    gate.resolve();
+    await settle(page);
+    expect(new URL(page.url()).searchParams.get("version")).toBe("Version02");
+    expect(await article(page).count()).toBe(1);
+    await rows.nth(1).click();
+    await settle(page);
+    expect(await page.evaluate(() => history.length)).toBe(length + 2);
+    expect(documents).toBe(0);
+  } finally {
+    gate.resolve();
+    await page.context().close();
+  }
+}, 60_000);
+
 for (const viewport of viewports) {
   for (const locale of ["en", "de"] as const) {
     describe(`version history ${viewport.name} ${locale}`, () => {
       test("the list and the open version are a clean v2 workspace, and the open version is in the address", async () => {
         const page = await open(viewport.options, locale);
         try {
-          await page.locator(".nb-versions a.nb-vr").first().click();
+          await page.locator(".nb-versions .k2-event a.k2-row-open").first().click();
           await article(page).waitFor();
           expect(new URL(page.url()).searchParams.get("version")).toBe("Version01");
           await settle(page);
@@ -406,7 +448,7 @@ describe("version history under worst-case data", () => {
           });
           try {
             if (opened) await article(page).waitFor();
-            else await page.locator('.nb-versions .nb-vr, [data-k2-part="Empty"]').first().waitFor();
+            else await page.locator('.nb-versions .k2-event, [data-k2-part="Empty"]').first().waitFor();
             await settled(page);
             // the head with the note's title and the panes; k2b-ui gap: Nav tree – the v1 sidebar body stands in the
             // slot, so its inside is measured once v2 has the tree (the line it draws itself still counts)

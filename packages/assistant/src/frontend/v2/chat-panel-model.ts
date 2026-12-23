@@ -1,23 +1,19 @@
 import type { AiConversationSource, AiFileStat } from "@k2b/cloud/ai";
 import type { AssistantChatContextSnapshot } from "../../chat-context";
 import { aiWakeupWhen } from "../../wakeup-when";
-import { type ContextBoxJump, type ContextBoxOpen, contextBoxResultRow, contextBoxWhen } from "../chat-context-box";
+import { type ContextBoxJump, type ContextBoxOpen, contextBoxResultRow } from "../chat-context-box";
 import { fileKind } from "../chat-sidebar-model";
 import type { ChatPanelText } from "./chat-panel-messages";
 
-/**
- * What the chat's side panel shows, from the chat's snapshot (approved mockup cloud-dev/v2-assistant-panel-tabs,
- * variant B "Lebendiger Arbeitsbereich"): the tabs Now · Files · Code · Alarms · Sources, each only while it has
- * something, and no panel at all while none has. Pure, so the server's first frame and the island agree.
- */
-
-export type ChatPanelTabId = "live" | "files" | "code" | "alarms" | "sources";
+/** The overview stays open while a single optional tab shows details from the same chat. */
+export type ChatPanelTabId = "live" | "files" | "context" | "alarms" | "sources";
 export type ChatPanelTab = { id: ChatPanelTabId; label: string; count?: number };
 export type FileKindName = ReturnType<typeof fileKind>;
 
 /** One row of the panel: a mark, a name and one line under it; a click opens it. */
 export type ChatPanelRow = {
   key: string;
+  detail?: "context";
   icon: string;
   /** Colours the mark by what it is (a PDF red …); without one it takes Gustav's colour. */
   kind?: FileKindName;
@@ -42,12 +38,23 @@ export type ChatPanelRow = {
  * The file a row unfolds: a view is drawn as in the chat, an image as itself, a mail (a draft Gustav wrote) as a mail,
  * anything else in the file viewer.
  */
-export type ChatPanelUnfold = { path: string; name: string; view: boolean; image: boolean; mail: boolean };
+export type ChatPanelUnfold = { key: string; path: string; name: string; view: boolean; image: boolean; mail: boolean };
+
+// Within a row the viewer follows the file revision, even if the name stays the same.
+const revision = (file: AiFileStat) => `${file.version}:${file.updatedAt}`;
 
 const isMail = (mediaType: string, path: string) => mediaType === "message/rfc822" || /\.eml$/i.test(path);
 
 export type ChatPanelGroup = { key: string; label: string; rows: ChatPanelRow[] };
-export type ChatPanelTile = { key: string; path: string; name: string; size: string; kind: FileKindName; title: string };
+export type ChatPanelTile = {
+  key: string;
+  path: string;
+  name: string;
+  size: string;
+  kind: FileKindName;
+  audioIcon?: string;
+  title: string;
+};
 
 export type ChatPanelModel = {
   tabs: ChatPanelTab[];
@@ -63,11 +70,11 @@ export type ChatPanelModel = {
 };
 
 /** Results "Now" lists before "Show all"; the overview holds every one. */
-export const PANEL_LIVE_RESULTS = 10;
+export const PANEL_LIVE_RESULTS = 3;
 /** File tiles the panel draws before "Show all" (the snapshot carries up to 500). */
 export const PANEL_FILE_TILES = 60;
-/** Files "Now" names as the person's own, as in the mockup. */
-const SHARED_ROWS = 2;
+/** Sources visible beside the project before opening the Sources tab. */
+const SOURCE_ROWS = 2;
 /** Alarms "Next" names, as in the mockup. */
 const NEXT_ROWS = 2;
 
@@ -108,26 +115,28 @@ export type ChatPanelInput = {
   /** The chat's Project, or the line for its context (Skills, memories, secrets) when it has none. */
   project: { name: string; icon: string; meta: string } | null;
   context: { meta: string } | null;
-  /**
-   * What a turn did, in the words of its work line ("1 Datei abgelegt, Dateien gelesen"), for the head of its results
-   * under Now; null where the chat's loaded messages do not hold that turn, which leaves its time alone.
-   */
-  turnLabel?: (turnId: string) => string | null;
 };
+
+const audioIcon = (file: Pick<AiFileStat, "mediaType" | "path" | "dictationRecordedAt">) =>
+  file.dictationRecordedAt
+    ? "ti ti-microphone"
+    : file.mediaType.startsWith("audio/") || /\.wav$/i.test(file.path)
+      ? "ti ti-volume"
+      : undefined;
 
 const fileRow = (file: AiFileStat, input: ChatPanelInput, meta: string): ChatPanelRow => {
   const kind = fileKind(file.mediaType, file.path);
   const name = fileName(file.path);
   return {
     key: `file:${file.path}`,
-    icon: kindIcon[kind],
+    icon: audioIcon(file) ?? kindIcon[kind],
     kind,
     title: name,
     meta,
     tooltip: file.path,
     open: { kind: "file", path: file.path, title: name },
     act: { kind: "download", path: file.path, name, label: input.t.download, icon: "ti ti-download" },
-    unfold: { path: file.path, name, view: false, image: kind === "image", mail: isMail(file.mediaType, file.path) },
+    unfold: { key: revision(file), path: file.path, name, view: false, image: kind === "image", mail: isMail(file.mediaType, file.path) },
   };
 };
 
@@ -174,7 +183,6 @@ const sourceRow = (source: AiConversationSource, input: ChatPanelInput): ChatPan
 
 export const buildChatPanel = (snapshot: AssistantChatContextSnapshot, input: ChatPanelInput): ChatPanelModel => {
   const t = input.t;
-  const when = (iso: string) => contextBoxWhen(iso, snapshot.now, snapshot.timeZone, input.locale);
   const files = newestFirst(
     snapshot.files,
     (file) => file.updatedAt,
@@ -183,17 +191,35 @@ export const buildChatPanel = (snapshot: AssistantChatContextSnapshot, input: Ch
   const alarms = alarmRows(snapshot, input);
   const sources = snapshot.sources.filter(readable);
 
-  // Now: what needs the person, the newest results by the turn that delivered them, the person's own files, the next
-  // alarms, and the chat's Project.
-  const results = newestFirst(
-    snapshot.results,
-    (result) => result.deliveredAt,
-    (result) => result.key,
+  // A delivery and its file are the same item. Keep the delivery's jump and preview,
+  // but use the latest timestamp even if the file was changed afterwards.
+  const deliveries = new Map<string, AssistantChatContextSnapshot["results"][number]>();
+  for (const result of snapshot.results) {
+    const key = result.file ? "file:" + result.file.path : "result:" + result.key;
+    const previous = deliveries.get(key);
+    if (!previous || Date.parse(previous.deliveredAt) < Date.parse(result.deliveredAt)) deliveries.set(key, result);
+  }
+  const candidates = files.map((file) => {
+    const key = "file:" + file.path;
+    const result = deliveries.get(key);
+    deliveries.delete(key);
+    const at = result && Date.parse(result.deliveredAt) > Date.parse(file.updatedAt) ? result.deliveredAt : file.updatedAt;
+    return result ? { key, at, file, result } : { key, at, file, result: undefined };
+  });
+  const recent = newestFirst(
+    [...candidates, ...Array.from(deliveries, ([key, result]) => ({ key, at: result.deliveredAt, file: undefined, result }))],
+    (item) => item.at,
+    (item) => item.key,
   );
-  const shownResults = results.slice(0, PANEL_LIVE_RESULTS);
-  const turns: ChatPanelGroup[] = [];
-  for (const result of shownResults) {
-    const turn = result.turnId ?? `result:${result.key}`;
+  const isScript = (item: (typeof recent)[number]) => {
+    const file = item.file ?? item.result.file;
+    return file && !item.result?.view && fileKind(file.mediaType, file.path) === "script";
+  };
+  const documents = recent.filter((item) => !isScript(item));
+  const scripts = recent.filter(isScript);
+  const recentRow = ({ file, result }: (typeof recent)[number]): ChatPanelRow => {
+    if (!result)
+      return fileRow(file, input, [file.origin === "user" ? input.fromYou : input.fromGustav, input.formatSize(file.size)].join(" · "));
     const row = contextBoxResultRow(result, {
       now: snapshot.now,
       timeZone: snapshot.timeZone,
@@ -207,12 +233,14 @@ export const buildChatPanel = (snapshot: AssistantChatContextSnapshot, input: Ch
         : { messageSeq: result.messageSeq, callId: result.callId, presentationId: result.presentationId ?? null };
     // A file of a known kind takes its kind's sign and colour; anything else (a mail draft) the sign its result names.
     const kind = result.file && !result.view ? fileKind(result.file.mediaType, result.file.path) : null;
-    const panelRow: ChatPanelRow = {
+    return {
       key: row.key,
-      icon: kind && kind !== "other" ? row.icon : sign(result.view ? row.icon : result.icon, "ti ti-sparkles"),
+      icon:
+        (result.file && !result.view ? audioIcon(file ?? result.file) : undefined) ??
+        (kind && kind !== "other" ? row.icon : sign(result.view ? row.icon : result.icon, "ti ti-sparkles")),
       ...(kind && kind !== "other" ? { kind } : {}),
       title: row.title,
-      // What the result is in Gustav's words ("Mail-Entwurf, noch nicht gesendet"); its time heads the group.
+      // What the result is in Gustav's words ("Mail-Entwurf, noch nicht gesendet").
       meta: result.description ?? row.trailing,
       tooltip: row.tooltip,
       open: row.open,
@@ -220,6 +248,7 @@ export const buildChatPanel = (snapshot: AssistantChatContextSnapshot, input: Ch
       ...(result.file
         ? {
             unfold: {
+              key: file ? revision(file) : result.deliveredAt,
               path: result.file.path,
               name: fileName(result.file.path),
               view: !!result.view,
@@ -229,49 +258,62 @@ export const buildChatPanel = (snapshot: AssistantChatContextSnapshot, input: Ch
           }
         : {}),
     };
-    const group = turns.find((entry) => entry.key === `turn:${turn}`);
-    if (group) group.rows.push(panelRow);
-    else {
-      // The mockup's "09:41 · Rechnung geprüft": the delivery's time and what the turn did.
-      const did = result.turnId ? input.turnLabel?.(result.turnId) : null;
-      turns.push({ key: `turn:${turn}`, label: did ? `${when(result.deliveredAt)} · ${did}` : when(result.deliveredAt), rows: [panelRow] });
-    }
-  }
-  const shared = files.filter((file) => file.origin === "user").slice(0, SHARED_ROWS);
+  };
+  const recentRows = documents.slice(0, PANEL_LIVE_RESULTS).map(recentRow);
+  const codeRows = scripts.slice(0, NEXT_ROWS).map(recentRow);
   const attention = alarms.filter((row) => row.end?.kind === "catch-up");
   const next = alarms.filter((row) => row.end?.kind === "text").slice(0, NEXT_ROWS);
-  const live: ChatPanelGroup[] = [
-    ...(attention.length ? [{ key: "attention", label: t.needsYou, rows: attention }] : []),
-    ...turns,
-    ...(shared.length
-      ? [
-          {
-            key: "shared",
-            label: `${when(shared[0]!.updatedAt)} · ${t.sharedByYou}`,
-            rows: shared.map((file) => fileRow(file, input, `${input.fromYou} · ${input.formatSize(file.size)}`)),
-          },
-        ]
-      : []),
-    ...(next.length ? [{ key: "next", label: t.next, rows: next }] : []),
-  ];
-  // As in the mockup, Now shows while the chat has a result, a file or an alarm (Code joins once the snapshot carries it).
-  const liveHas = snapshot.results.length > 0 || files.length > 0 || alarms.length > 0;
-  if (liveHas && (input.project || input.context)) {
-    const project = input.project;
-    live.push({
+  const liveHas = recent.length > 0 || snapshot.fileCount > 0 || alarms.length > 0 || snapshot.sourceCount > 0;
+  const contextRows: ChatPanelRow[] = [];
+  if (input.project)
+    contextRows.push({
       key: "context",
-      label: project ? t.project : t.context,
-      rows: [
-        {
-          key: "context",
-          icon: project ? sign(project.icon, "ti ti-folder") : "ti ti-adjustments",
-          title: project?.name ?? t.context,
-          meta: project?.meta ?? input.context?.meta ?? "",
-          open: { kind: "none" },
-        },
-      ],
+      detail: "context",
+      icon: sign(input.project.icon, "ti ti-folder"),
+      title: input.project.name,
+      meta: input.project.meta,
+      open: { kind: "none" },
     });
-  }
+  contextRows.push(...sources.slice(0, SOURCE_ROWS).map((source) => sourceRow(source, input)));
+  const memory = snapshot.memories[0];
+  const skill = snapshot.skills[0];
+  if (memory)
+    contextRows.push({
+      key: "memory:" + memory.id,
+      detail: "context",
+      icon: "ti ti-brain",
+      title: memory.content,
+      meta: t.memory,
+      open: { kind: "none" },
+    });
+  if (skill)
+    contextRows.push({
+      key: "skill:" + skill.name,
+      detail: "context",
+      icon: "ti ti-wand",
+      title: skill.name,
+      meta: t.skill,
+      open: { kind: "none" },
+    });
+  if (!input.project && input.context && !memory && !skill)
+    contextRows.push({
+      key: "context",
+      detail: "context",
+      icon: "ti ti-adjustments",
+      title: t.context,
+      meta: input.context.meta,
+      open: { kind: "none" },
+    });
+  const live: ChatPanelGroup[] = [];
+  if (attention.length) live.push({ key: "attention", label: t.needsYou, rows: attention });
+  if (recentRows.length) live.push({ key: "recent", label: t.recent, rows: recentRows });
+  if (liveHas && contextRows.length) live.push({ key: "context", label: t.used, rows: contextRows });
+  if (codeRows.length || next.length)
+    live.push({
+      key: "next",
+      label: codeRows.length ? (next.length ? t.codeAndAlarms : t.tabCode) : t.tabAlarms,
+      rows: [...codeRows, ...next],
+    });
 
   // Files: every file of the chat as a page, Gustav's working files folded under them.
   const workingRows: ChatPanelRow[] = [
@@ -298,7 +340,10 @@ export const buildChatPanel = (snapshot: AssistantChatContextSnapshot, input: Ch
 
   return {
     tabs,
-    live: { groups: live, more: results.length > shownResults.length || snapshot.resultsTruncated },
+    live: {
+      groups: live,
+      more: recent.length > recentRows.length + codeRows.length || snapshot.resultsTruncated || fileCount > files.length,
+    },
     files: {
       tiles: files.slice(0, PANEL_FILE_TILES).map((file) => {
         const kind = fileKind(file.mediaType, file.path);
@@ -308,6 +353,7 @@ export const buildChatPanel = (snapshot: AssistantChatContextSnapshot, input: Ch
           name: fileName(file.path),
           size: input.formatSize(file.size),
           kind,
+          audioIcon: audioIcon(file),
           title: `${fileName(file.path)} · ${file.origin === "user" ? input.fromYou : input.fromGustav}`,
         };
       }),

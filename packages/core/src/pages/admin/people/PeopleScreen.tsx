@@ -2,11 +2,12 @@ import { coreClient } from "@k2b/cloud/clients/core";
 import { type PeopleEntry, type PeopleOverview, type PeoplePage, PeoplePageSchema } from "@k2b/cloud/contracts";
 import { groupDisplayName } from "@k2b/cloud/shared";
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
+import { createNavigation, swapPage } from "@k2b/ssr/nav";
 import { query as dataQuery } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
-import { Bar, Button, Canvas, Empty, Failed, FilterBar, HeadSearch, type NavProps, Pane, Tabs, VirtualList } from "@k2b/ui/v2";
+import { Bar, Button, Canvas, Empty, Failed, FilterBar, Illustration, Input, type NavProps, Pane, Tabs, VirtualList } from "@k2b/ui/v2";
 import type { LookupItem } from "@k2b/ui/v2/list-query";
-import { createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
+import { createMemo, createSignal, Show } from "solid-js";
 import { z } from "zod";
 import { searchEntries } from "../groups/group-deeds";
 import { groupsMessages } from "../groups/messages";
@@ -99,12 +100,23 @@ export default function PeopleScreen(props: PeopleScreenProps) {
   /** Who "new" makes here: agents come with their keys and stay with their own page for now. */
   const newKind = () => (kindOf(state()) === "guest" ? "guest" : kindOf(state()) === "agent" ? null : "person");
   const source = () => apiParams(state()).toString();
-  const [retried, setRetried] = createSignal(false);
+  // Only the first failed server read waits for a retry. Returning here after another search is itself a request.
+  const [enabled, setEnabled] = createSignal(props.first !== null);
+  const navigation = createNavigation({
+    source: state,
+    setSource(next) {
+      setEnabled(true);
+      setState(next);
+    },
+    href: (next) => peopleHref(query(), next, props.open?.id),
+    ready: (): boolean => current(),
+    error: (): Error | null => list.error(),
+  });
+  navigation.follow((url) => parsePeople(query(), url.searchParams));
   const list = dataQuery.createInfinite<string, Loaded, string>({
     source,
     initial: { source: source(), pages: props.first ? [{ ...props.first, source: source() }] : [] },
-    // a first page the server could not read waits for the person's retry
-    enabled: () => retried() || props.first !== null || source() !== apiParams(props.state).toString(),
+    enabled: () => enabled() && !navigation.failed(),
     loadPage: async (wanted, { cursor, abortSignal }) => {
       const params = Object.fromEntries(new URLSearchParams(wanted));
       const response = await coreClient.admin.core.people.$get(
@@ -128,7 +140,7 @@ export default function PeopleScreen(props: PeopleScreenProps) {
   });
   const total = () => pages()[0]?.total ?? 0;
   const narrowed = () => isNarrowed(state());
-  const failed = () => (pages().length === 0 ? !list.loading() : !current() && list.error() !== null);
+  const failed = () => !!navigation.failed() || (pages().length === 0 ? !list.loading() : !current() && list.error() !== null);
   const replacing = () => !failed() && !current() && pages().length > 0;
 
   const kind = () => kindOf(state());
@@ -149,15 +161,20 @@ export default function PeopleScreen(props: PeopleScreenProps) {
     const next = entries()[index + 1];
     return next ? grouped() && Boolean(entries()[index]?.need) !== Boolean(next.need) : !list.hasMore();
   };
-  const listed = () => entries().length > 0 || replacing();
+  // Rows give way to placeholders of their shape; an empty result stays until the next one is here.
+  const listed = () => entries().length > 0;
   const none = () => figures()?.total === 0;
 
   const href = (next: PeopleListState) => peopleHref(query(), next);
   const viewState = (view: PeopleView | undefined): PeopleListState => ({ ...query().reset(), view });
+  const resultCount = () =>
+    narrowed() && current() ? t().shownOf({ shown: number(total()), total: number(figures()?.total ?? total()) }) : undefined;
   const tab = (view: PeopleView | undefined, label: string, count: number | undefined) => ({
     label,
-    count,
+    count: viewOf(state()) === view ? (resultCount() ?? count) : count,
     href: href(viewState(view)),
+    // With a record open this link also closes the record and leaves its path.
+    onNavigate: props.open ? undefined : () => navigation.navigate(viewState(view)),
     current: viewOf(state()) === view,
   });
   const counts = () => {
@@ -174,29 +191,33 @@ export default function PeopleScreen(props: PeopleScreenProps) {
   const search = (text: string) => {
     const next = query().set(state(), "q", text.trim());
     if (!next) return;
-    history.pushState(history.state, "", peopleHref(query(), next, props.open?.id));
-    setState(next);
+    navigation.navigate(next, { replace: true });
   };
-  onMount(() => {
-    const back = () => setState(parsePeople(query(), new URLSearchParams(location.search)));
-    addEventListener("popstate", back);
-    onCleanup(() => removeEventListener("popstate", back));
-  });
 
-  const base = () => viewState(viewOf(state()));
+  const base = (of = state()) => viewState(viewOf(of));
+  /** The state whose result is on screen: one still on its way has found nothing yet. */
+  const shown = createMemo<PeopleListState>((last) => (current() ? state() : last), props.state);
   const empty = () =>
-    state().search && !Object.values(state().filters).some((value) => value !== undefined) ? (
+    shown().search && !Object.values(shown().filters).some((value) => value !== undefined) ? (
       <Empty
-        icon="search-off"
-        text={t().noSearchMatch({ search: state().search ?? "" })}
-        action={{ label: t().clearSearch, onClick: () => search("") }}
+        illustration={<Illustration name="search" />}
+        text={t().noSearchMatch({ search: shown().search ?? "" })}
+        inlineAction={{ label: t().clearSearch, onClick: () => search("") }}
       />
-    ) : narrowed() ? (
-      <Empty icon="filter-off" text={t().noMatch} action={{ label: t().clearFilters, href: href(base()) }} />
+    ) : isNarrowed(shown()) ? (
+      <Empty
+        illustration={<Illustration name="filter" />}
+        text={t().noMatch}
+        inlineAction={{
+          label: t().clearFilters,
+          href: peopleHref(query(), base(shown()), props.open?.id),
+          onNavigate: () => navigation.navigate(base(shown()), { replace: true }),
+        }}
+      />
     ) : (
       <Empty
-        icon={kind() === "agent" ? "robot" : "users"}
-        text={kind() === "agent" ? `${t().noAgents} ${t().noAgentsText}` : kind() === "guest" ? t().noGuests : t().noPeople}
+        illustration={<Illustration name="welcome" />}
+        text={{ agent: `${t().noAgents} ${t().noAgentsText}`, guest: t().noGuests, person: t().noPeople }[kindOf(shown()) ?? "person"]}
       />
     );
 
@@ -251,21 +272,35 @@ export default function PeopleScreen(props: PeopleScreenProps) {
                 ]}
               />
             }
-            end={
-              <HeadSearch
+          />
+          <FilterBar
+            history="manual"
+            statements="below"
+            search={
+              <Input
+                type="search"
+                icon="search"
                 name="q"
                 label={t().searchPeople}
                 placeholder={t().searchPeople}
-                // the field stands open with its key, as the mockup draws it; beside an open record it is its symbol
-                end={props.open ? undefined : "/"}
                 value={state().search ?? ""}
                 send={{
                   action: props.open ? `${PEOPLE_PATH}/${props.open.id}` : PEOPLE_PATH,
                   params: query().serialize({ ...state(), search: undefined }),
                   onSearch: search,
+                  clearOnEscape: true,
                 }}
               />
             }
+            resultsState={failed() ? "error" : replacing() || list.loading() ? "loading" : undefined}
+            query={query()}
+            state={state()}
+            onChange={(next) => navigation.navigate(next, { replace: true })}
+            base={base()}
+            icons={FILTER_ICONS}
+            names={{ "member-of": props.groupNames }}
+            timeZone={props.timeZone}
+            results={resultCount()}
           />
           {/* the columns' names stay while the rows scroll under them */}
           <Show when={listed() && !failed()}>
@@ -275,29 +310,18 @@ export default function PeopleScreen(props: PeopleScreenProps) {
           </Show>
         </>
       }
-      status={
-        // beside an open account the list keeps its views and its search; filters that are set stay in sight
-        <Show when={!props.open || narrowed()}>
-          <FilterBar
-            query={query()}
-            state={state()}
-            onChange={setState}
-            base={base()}
-            icons={FILTER_ICONS}
-            names={{ "member-of": props.groupNames }}
-            timeZone={props.timeZone}
-            results={
-              narrowed() && current() ? t().shownOf({ shown: number(total()), total: number(figures()?.total ?? total()) }) : undefined
-            }
-          />
-        </Show>
-      }
     >
       {/* on the phone the figures stand under the tabs and scroll away with the rows */}
       <Canvas label={t().people}>{hero(true)}</Canvas>
       <Show
         when={!failed()}
-        fallback={<Failed text={t().loadFailed} onRetry={() => (retried() ? void list.refresh() : setRetried(true))} />}
+        fallback={
+          <Failed
+            illustration={<Illustration name="error" />}
+            text={t().loadFailed}
+            onRetry={() => (navigation.failed() ? navigation.failed()?.retry() : enabled() ? void list.refresh() : setEnabled(true))}
+          />
+        }
       >
         <Show when={listed()} fallback={empty()}>
           <Canvas label={t().people}>
@@ -367,7 +391,7 @@ export default function PeopleScreen(props: PeopleScreenProps) {
             loadGroups={searchEntries(["group"], groupsMessages.resolve([locale()]).t, locale())}
             close={(id) => {
               setAsking(false);
-              if (id) location.assign(peopleHref(query(), state(), id));
+              if (id) void swapPage(peopleHref(query(), state(), id));
             }}
           />
         )}

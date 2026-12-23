@@ -22,12 +22,12 @@ import {
 } from "solid-js";
 import { Dynamic, isServer } from "solid-js/web";
 import { useLocale } from "../intl/locale";
-import { useUiMessages } from "../intl/messages";
 import type { PageAccent } from "./accent";
 import { Announcer } from "./announce";
 import { type Fold, InBarStart, watchFold } from "./bar-fold";
 import { BarFold } from "./bar-fold-context";
 import { type GripOptions, RAIL_PX, useGrip } from "./behavior/resize";
+import { useVirtualPaging, VIRTUAL_PREFETCH_PX, type VirtualPaging } from "./behavior/virtual";
 import { ActionButton, ButtonPart, CopyButton } from "./button";
 import {
   type Column,
@@ -39,19 +39,22 @@ import {
   RailContext,
   type RailLook,
 } from "./columns-context";
-import { RowOpen } from "./content";
+import { type RowAction, RowOpen } from "./content";
 import { MarkCheck } from "./controls";
+import { Failed } from "./failed";
 import { HeadScrollsContext } from "./head-scrolls";
 import { linkOr } from "./link";
 import { Avatar, Chip, custom, Icon, Mark, Spark, type SparkProps } from "./marks";
-import { MediaMark } from "./media-mark";
 import { FabMenu, Menu, type MenuEntry, type MenuItem } from "./menu";
 import { useOverlayMessages } from "./overlay-messages";
 import { createPaneFloat, PaneFloatContext } from "./pane-float";
 import { safeProps } from "./safe-props";
-import { Empty, HeldValue } from "./states";
+import { Empty, HeldValue, LoadingRows } from "./states";
 import { type StatusToolbar, StatusToolbarContext } from "./status-toolbar";
+import { createGroupFolds, type TableGroup, TableGroupRow, watchGroupHeads } from "./table-group";
+import { watchTouch } from "./touch";
 import { type Action, columnPx, draggable, type OnNavigate, type PaneWidth, type Person, type Status, type Width } from "./types";
+import { useVirtualMessages } from "./virtual-messages";
 import { retainedWidth, type WidthPersistence, widthCookieAttrs, writeWidthCookie } from "./width-cookie";
 import { resolveWorkspaceMessages } from "./workspace-messages";
 
@@ -157,7 +160,7 @@ const PaneSeam = (props: { grip?: SeamGrip }) => (
 );
 
 export type SeamProps = {
-  /** The grip's name, such as the column's: "Breite der Trefferliste". */
+  /** The grip's name, such as the column's: "Width of search results". */
   label: string;
   /** The width of the column before the seam, in px; with `after`, of the column after it. */
   value: number;
@@ -220,6 +223,12 @@ const slackOf = (element: Element) => {
 // ── Workspace ────────────────────────────────────────────────────────────────────────────────────────────────────
 
 export type WorkspaceProps = {
+  /**
+   * Larger targets and a floating primary action at any width, including with a mouse connected.
+   * Supply the places at bottom left as actions. A menu can open a searchable Dialog or hold items.
+   * Row and table selection still need an explicit select.mode of "row".
+   */
+  touch?: boolean | { menu?: Action; back?: Action };
   /** The sidebar column, such as `Nav`. */
   sidebar?: JSX.Element;
   /** The sidebar's minimum and default width; 200 and 248 px when not set. */
@@ -246,7 +255,8 @@ export type WorkspaceProps = {
   collapsible?: RailLook | false;
   /**
    * The sidebar starts as its rail, as the person left it; read it on the server (a cookie), so the page comes with the
-   * right width. Inside `WorkspaceLayout` it comes from there when not set.
+   * right width. Inside `WorkspaceLayout` it comes from there when not set. A changed value also updates a mounted
+   * workspace, without changing the saved preference for the next page.
    */
   sidebarCollapsed?: boolean;
   /** The head across the main column: a `Bar` with tabs or a path and actions; 56 px, or 44 px with standalone phone navigation. */
@@ -259,7 +269,7 @@ export type WorkspaceProps = {
    */
   top?: JSX.Element;
   /**
-   * The main action; on the phone it floats at the bottom right. With `items` it opens them as its menu there, as its
+   * The main action floats at the bottom right on phones and at every width with `touch`. With `items` it opens a menu, as its
    * twin in the sidebar or the head does. `onClick` and `items` need the Workspace in an island.
    */
   primary?: Action;
@@ -273,7 +283,7 @@ export type WorkspaceProps = {
   detail?: true | number;
   /**
    * What stands in the detail's place while none is open: the same placeholder in every app, the `click` sign in a
-   * grey circle over "Nichts ausgewählt" ("Nothing selected" in the language of the page), in the middle of the free
+   * grey circle over the localized message "Nothing selected", in the middle of the free
    * place. Leave it out; an app passes no `icon` or `text` of its own unless the place is no choice of an entry (say
    * why where it does). Not on the phone, where the list is the page. `hero` stands above the sentence: a picture of
    * the place as a whole, such as a `Heat` of the mails received per day with a line that sums it up.
@@ -405,7 +415,7 @@ const HeadBlockContext = createContext<HeadBlock>();
 export const Workspace = (incoming: WorkspaceProps) => {
   // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
   const props = safeProps(incoming);
-  const t = useUiMessages();
+  const dock = createMemo(() => (typeof props.touch === "object" ? props.touch : undefined));
   const locale = useLocale();
   const words = () => resolveWorkspaceMessages(locale());
   const layout = useContext(LayoutContext);
@@ -443,7 +453,7 @@ export const Workspace = (incoming: WorkspaceProps) => {
       ? undefined
       : {
           icon: detailEmpty()?.icon ?? "click",
-          text: detailEmpty()?.text ?? t().nothingSelected,
+          text: detailEmpty()?.text ?? words().nothingSelected,
           hero: emptyHero(),
           widen: detailEmpty()?.widen === true,
         };
@@ -470,6 +480,9 @@ export const Workspace = (incoming: WorkspaceProps) => {
   const page = layout.sidebarCollapsed === undefined ? pageLayout() : {};
   // whether the sidebar is shut now: the server's state, then every change `attachWorkspace` makes (its seam, Mod+Alt+S)
   const [shut, setShut] = createSignal(props.sidebarCollapsed ?? layout.sidebarCollapsed ?? page.sidebarCollapsed ?? false);
+  createRenderEffect(() => {
+    if (props.sidebarCollapsed !== undefined) setShut(props.sidebarCollapsed);
+  });
   const accent = () => props.accent?.vars;
   // Below that room (from 1024 px on; the phone has its own pages) the sidebar is a drawer: one container query on
   // this workspace's width. It is the one rule here that is made per workspace, since the room is the workspace's own.
@@ -514,6 +527,9 @@ export const Workspace = (incoming: WorkspaceProps) => {
   // A chunk that did not load leaves the page's controls dead: the notice says so and offers to reload the page, the
   // likely cause being a page from an older release.
   const [attachFailed, setAttachFailed] = createSignal(false);
+  createEffect(() => {
+    if (props.touch && element) onCleanup(watchTouch(element));
+  });
   onMount(() => {
     if (element) {
       const target = element;
@@ -537,6 +553,16 @@ export const Workspace = (incoming: WorkspaceProps) => {
       ref={element}
       class="k2-ws"
       data-k2-workspace=""
+      data-k2-touch={props.touch ? "" : undefined}
+      data-dock={
+        props.touch && (dock()?.menu || dock()?.back || props.primary)
+          ? dock()?.menu && dock()?.back
+            ? "two"
+            : dock()?.menu || dock()?.back
+              ? "one"
+              : "action"
+          : undefined
+      }
       data-k2-part="Workspace"
       data-k2-ws={id}
       data-collapsible={collapsible() ? "" : undefined}
@@ -569,8 +595,8 @@ export const Workspace = (incoming: WorkspaceProps) => {
                 class="k2-btn k2-ws-toggle"
                 data-variant="ghost"
                 data-icon-only=""
-                aria-label={t().showSidebar}
-                title={t().showSidebar}
+                aria-label={words().showSidebar}
+                title={words().showSidebar}
               >
                 <Icon name="layout-sidebar" />
               </button>
@@ -600,7 +626,20 @@ export const Workspace = (incoming: WorkspaceProps) => {
           measures). It calls `k2Fold`, which the page's head defines once (`foldScript`, fold-prepaint.ts); a page
           without it does nothing here. Made again in the browser it is empty, and a script made so never runs. */}
       <script innerHTML={isServer ? "self.k2Fold&&k2Fold(document.currentScript.parentElement)" : ""} />
-      <Show when={props.primary}>
+      <Show when={dock()?.menu || dock()?.back}>
+        <div class="k2-touch-nav">
+          <Show when={dock()?.menu}>{(menu) => <ActionButton action={{ icon: "menu-2", ...menu() }} iconOnly />}</Show>
+          <Show when={dock()?.back}>{(back) => <ActionButton action={{ icon: "arrow-left", ...back() }} iconOnly />}</Show>
+        </div>
+      </Show>
+      <Show when={props.touch && props.primary}>
+        {(action) => (
+          <div class="k2-touch-action">
+            <ActionButton action={action()} variant="primary" />
+          </div>
+        )}
+      </Show>
+      <Show when={!props.touch && props.primary}>
         {(action) => (
           <Show
             when={action().items}
@@ -623,7 +662,8 @@ export const Workspace = (incoming: WorkspaceProps) => {
       <Show when={attachFailed()}>
         <div class="k2-ui" data-k2-ws-failed="" style={{ display: "contents" }}>
           <section
-            class="k2-toasts"
+            class="k2-ui k2-toasts"
+            data-theme="light"
             data-k2-part="Toast"
             role="alert"
             popover="manual"
@@ -675,11 +715,11 @@ const ContextualContext = createContext<Accessor<boolean>>();
 const rendered = (item: unknown) => item !== undefined && item !== null && typeof item !== "boolean" && item !== "";
 /** What a column that is for a wide screen only says on the phone (`Pane wideOnly`). */
 export type WideOnlyNote = {
-  /** A few words above the sentence, such as "Tabellen richtest du am Computer ein". */
+  /** A few words above the sentence, such as "Set up tables on a computer". */
   title?: string;
-  /** What the phone does instead, such as "Auf dem Telefon arbeitest du mit den Datensätzen." */
+  /** What the phone does instead, such as "You can edit records on your phone." */
   text: string;
-  /** The way out on the phone, such as "Zur Tabelle". */
+  /** The way out on the phone, such as "Go to table". */
   action?: Action;
 };
 const wideNote = (note: string | WideOnlyNote): WideOnlyNote => (typeof note === "string" ? { text: note } : note);
@@ -689,20 +729,25 @@ export type PaneProps = {
   head?: JSX.Element;
   /**
    * What stays under the head while the column scrolls: a `StatusRow` (52 px) above a list, or a `Bar` (40 px) with
-   * the state of an open entry, such as "3 Nachrichten · Wartet auf Antwort · Tag" above a reader. With a `head` it is
+   * the state of an open entry, such as "3 messages · Waiting for a reply · Tag" above a reader. With a `head` it is
    * one block: no line between them, close together; from 1080 px of the pane, or under a head of actions only, it
    * joins the head's row. A `FilterBar` joins it only while nothing is set ("+ Filter"); with a filter set its
    * statements take a row of their own under the head on every width, and the head's start and end stay where they were.
+   * With `FilterBar statements="below"`, the search line always sits below the head. If the status also contains
+   * a `StatusRow`, the summary comes first and the search line follows, even in a wide pane.
    * Any other status (a `Bar`) keeps its own row under the head and draws no line under it; only a bar of tabs keeps
    * the line under its tabs.
    */
   status?: JSX.Element;
   /**
    * A column that can be dragged wider: its minimum and default width; `narrow`: the default in a split narrower than
-   * 1080 px, such as a list of 432 px that gives an open record more room at 340; `{ fixed }`: one width, no grip. Only
+   * 1080 px, such as a list of 432 px that gives an open record more room at 340. With `wide: "table"` a list beside
+   * a detail starts at 41% of the viewport when the split has 1400 px (clamped to 768–1100 px). `{ fixed }`: one width, no grip. Only
    * inside `Pane.Split`.
    */
   width?: PaneWidth;
+  /** Let three-line list rows read as a table from 768 px of desktop column width. Reports changes for the column's controls. */
+  onTabularChange?: (tabular: boolean) => void;
   /** Stable cookie slot (0–63) inside a persistent split. Omit to keep this pane transient; never reuse a slot. */
   persistIndex?: number;
   /** The name of the column and of its grip, such as "List". */
@@ -718,7 +763,7 @@ export type PaneProps = {
   /** With `detail`: an automatic preview on wide screens; on the phone keep the list until an explicit selection. */
   detailDefault?: boolean;
   /**
-   * The way back to the list on the phone, where the detail is a page of its own, such as "Posteingang". Give it an
+   * The way back to the list on the phone, where the detail is a page of its own, such as "Inbox". Give it an
    * `href`: the address of the list without the open entry. While it is there, the head of the workspace gives way on
    * the phone, so the way back is the one bar above the detail; it is the part `Back`, which a shell may show in its
    * own bar instead. Mark the close × of the detail's head `Button closes`: with `back` it gives way on the phone, so
@@ -767,7 +812,7 @@ export type PaneProps = {
   headScrolls?: boolean;
   /**
    * The way back shows on a wide screen too: for a page that stands in the place of another one, not beside a list,
-   * such as a discussion in the place of its room's stream ("‹ Frühlingsausstellung").
+   * such as a discussion in the place of its room's stream ("‹ Spring exhibition").
    */
   wideBack?: boolean;
   /**
@@ -819,7 +864,7 @@ export type PaneProps = {
    * shows this one sentence (`Empty` with a screen's sign, the app's mark) in place of its content, under its head and its way back.
    * Server and phone draw the same; the stylesheet chooses, so nothing moves when the page comes alive. Its head stays
    * above the column (`headScrolls` does not apply), so the phone keeps it while the column gives way. With a
-   * `title`, the sign, the title, the sentence and a way out (`action`, such as "Zur Tabelle") stand in the middle of
+   * `title`, the sign, the title, the sentence and a way out (`action`, such as "Go to table") stand in the middle of
    * the column.
    */
   wideOnly?: string | WideOnlyNote;
@@ -832,7 +877,7 @@ export type PaneProps = {
    */
   print?: boolean;
   /**
-   * The buttons that end a form with a page of its own, the main one last, such as "Abbrechen" and "Speichern", as in
+   * The buttons that end a form with a page of its own, the main one last, such as "Cancel" and "Save", as in
    * a dialog's foot. On a wide screen they stand in a bar at the end of the content. On the phone (under 1024 px) the bar
    * stands fixed at the bottom of the window across its whole width, above the safe area, whatever scrolls (the
    * column, the page of a split, a sheet), its buttons 48 px high and the main one taking the room the others leave. The
@@ -846,6 +891,8 @@ export type PaneProps = {
    * saves needs no `UnsavedBar`; where a pane has both, the bar stands 8 px above the fixed foot on the phone.
    * Without `footFixed`, a quiet `Text` note wraps in its own area after the content; a preceding Canvas is separated
    * by the pane's line. With `Canvas height="fill"`, the drawing scrolls above the foot.
+   * A single `Bar` with both `start` and `end` and no `footFixed` spans the pane. It sits at the bottom of a short
+   * pane and follows the last row of a long table as you scroll.
    */
   foot?: JSX.Element;
   /**
@@ -980,7 +1027,7 @@ const PaneColumn = (incoming: PaneProps) => {
         setBlock();
       });
       return {
-        toolbar: () => (toolbars().length > 0 ? status() : undefined),
+        toolbar: () => (toolbars().length > 0 && !toolbars().some((toolbar) => toolbar.ownRow?.()) ? status() : undefined),
         quiet: () => toolbars().length > 0 && toolbars().every((toolbar) => toolbar.quiet()),
         pair,
         tell: setBlock,
@@ -1023,6 +1070,26 @@ const PaneColumn = (incoming: PaneProps) => {
     </>
   );
   let section: HTMLElement | undefined;
+  const [tabular, setTabular] = createSignal<boolean>();
+  onMount(() => {
+    const pane = section;
+    if (!pane || !props.onTabularChange) return;
+    const desktop = window.matchMedia("(min-width: 64rem)");
+    const update = () => {
+      const wide = desktop.matches && pane.clientWidth >= 768;
+      if (wide === tabular()) return;
+      setTabular(wide);
+      props.onTabularChange?.(wide);
+    };
+    const observer = new ResizeObserver(update);
+    observer.observe(pane);
+    desktop.addEventListener("change", update);
+    update();
+    onCleanup(() => {
+      observer.disconnect();
+      desktop.removeEventListener("change", update);
+    });
+  });
   const sheet = () => props.detail === true && !props.detailDefault && props.phone === "sheet" && props.back !== undefined;
   // `phone="sheet"`: the detail watches the phone's sheet (pane-sheet.ts), loaded only for such a detail
   createEffect(() => {
@@ -1094,6 +1161,9 @@ const PaneColumn = (incoming: PaneProps) => {
       data-k2-column=""
       aria-label={props.label}
       data-width={props.width ? "" : undefined}
+      data-tabular-first={props.onTabularChange && tabular() === undefined ? "" : undefined}
+      data-tabular={tabular() ? "" : undefined}
+      data-wide-table={draggable(props.width) && props.width.wide && size() === undefined ? "" : undefined}
       data-narrow={narrow() !== undefined && size() === undefined ? "" : undefined}
       data-k2-width-key={entry.persistence?.["data-k2-width-key"]}
       data-k2-width-index={entry.persistence?.["data-k2-width-index"]}
@@ -1170,6 +1240,8 @@ const PaneColumn = (incoming: PaneProps) => {
 
 // Panes side by side inside content (`Pane.Split`, below).
 const PaneSplit = (props: {
+  /** A separate history key for the stack on narrow screens. Changing it starts the new stack at the top. */
+  scrollKey?: string;
   /** Stable cookie key, server-read widths, and the largest retained width. Panes opt in with `persistIndex`. */
   persist?: WidthPersistence;
   /** The panes side by side; a pane that is not there is `undefined`. */
@@ -1217,7 +1289,14 @@ const PaneSplit = (props: {
   return (
     <SplitContext.Provider value={register}>
       <ContextualContext.Provider value={contextual}>
-        <SplitBody entries={entries()} empty={columns?.empty()} contextual={contextual()} top={Boolean(columns)} host={host}>
+        <SplitBody
+          scrollKey={props.scrollKey}
+          entries={entries()}
+          empty={columns?.empty()}
+          contextual={contextual()}
+          top={Boolean(columns)}
+          host={host}
+        >
           {props.children}
         </SplitBody>
       </ContextualContext.Provider>
@@ -1232,6 +1311,7 @@ const PaneSplit = (props: {
  * after hydration). In the browser a pane's entry is found by its element, on the server by its order.
  */
 const SplitBody = (props: {
+  scrollKey?: string;
   entries: readonly SplitEntry[];
   empty: DetailEmpty | undefined;
   /** One main column and one context column after it (see `Pane side`). */
@@ -1295,7 +1375,8 @@ const SplitBody = (props: {
   const grip = (index: number): SeamGrip | undefined => {
     const left = entryOf(index);
     const right = entryOf(index + 1) ?? (props.empty && !props.empty.widen && index === panes().length - 1 ? emptyDetail : undefined);
-    if (!right) return undefined;
+    // A fixed neighbour cannot give way. A grip here would move the next seam instead.
+    if (!right || (left?.width && !draggable(left.width))) return undefined;
     // Two columns with a width at the grip: the grip moves the line between them, one grows as the other gives way, and
     // no other column changes (#5387).
     if (left && pairable(left) && pairable(right)) return pairGrip(left, right, index);
@@ -1312,7 +1393,10 @@ const SplitBody = (props: {
       // where the width is kept (`persist`): back to the default, and the kept width is forgotten; elsewhere Enter puts
       // the default back within the room there is
       onReset: moving.persistence ? () => moving.resize?.(undefined) : undefined,
-      rest: width.narrow === undefined ? undefined : { on: () => moving.size?.() === undefined, back: () => moving.resize?.(undefined) },
+      rest:
+        width.narrow === undefined && width.wide === undefined
+          ? undefined
+          : { on: () => moving.size?.() === undefined, back: () => moving.resize?.(undefined) },
       direction: () => (moving === right ? -1 : 1),
       measure: () => {
         const pane = moving.element;
@@ -1369,7 +1453,10 @@ const SplitBody = (props: {
     `${split} > .k2-pane > .k2-scroll { flex: none; overflow: visible; container-type: normal; -webkit-mask-image: none; mask-image: none; animation: none; } ` +
     `${split} > .k2-seam { flex: 0 0 100%; width: auto; height: 1px; } ${split} > .k2-seam > .k2-grip { display: none; } ` +
     (props.contextual
-      ? `${split} .k2-btn[data-opens-side]{display:inline-flex}${split}:has(.k2-btn[data-opens-side])>:is(.k2-seam,.k2-pane[data-side]){display:none}`
+      ? `${split} .k2-btn[data-opens-side]{display:inline-flex}${split}:has(.k2-btn[data-opens-side])>:is(.k2-seam,.k2-pane[data-side]){display:none}` +
+        // The only remaining column fills a short page. Long content still scrolls in the split.
+        `${split} > .k2-pane:has(.k2-btn[data-opens-side]){min-height:100%}` +
+        `${split} > .k2-pane:has(.k2-btn[data-opens-side]) > .k2-scroll{flex:1 0 auto}`
       : "") +
     // the line across under the main column is the one line there: the last line inside the main column gives way
     `${split} > .k2-pane:first-child > .k2-scroll > :is(.k2-sec, .k2-row):last-child, ` +
@@ -1385,7 +1472,18 @@ const SplitBody = (props: {
   const style = <Show when={rule()}>{(text) => <style data-k2-rule="">{text()}</style>}</Show>;
   const box = (
     <div
+      ref={(stack) => {
+        // A tab switch can keep the split mounted. History restores the destination after its view commits.
+        createEffect(
+          on(
+            () => props.scrollKey,
+            () => stack.scrollTo(0, 0),
+            { defer: true },
+          ),
+        );
+      }}
       class="k2-split"
+      data-scroll-preserve={props.scrollKey}
       data-k2-part="Pane.Split"
       data-k2-split={rule() === undefined ? undefined : id}
       data-flows={room() === undefined ? undefined : ""}
@@ -1621,7 +1719,7 @@ export type CellProps = {
   icon: string;
   /** The data colour of the symbol, such as the colour of an area. */
   color?: string;
-  /** What the cell is about, such as "Geld heute". */
+  /** What the cell is about, such as "Cash today". */
   label: string;
   /** A short count beside the label; it keeps its own room before the link's chevron. */
   count?: string | number;
@@ -1638,7 +1736,7 @@ export type CellProps = {
   /**
    * The value is on its way: a quiet bar lies on the value and on its quiet line, while symbol and label stay. What is
    * there (a refresh) keeps its exact room unseen under the bar, a quiet line of several lines too; a value not there
-   * yet is a bar of one line. So nothing moves when it comes. Assistive technology hears "Wird geladen…" at the value.
+   * yet is a bar of one line. So nothing moves when it comes. Assistive technology hears "Loading…" at the value.
    * A `trend` keeps its place unseen meanwhile.
    */
   loading?: boolean;
@@ -1699,7 +1797,7 @@ export const Cells = /* @__PURE__ */ Object.assign(
 
 // ── Tiles ────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-/** A figure on a card, such as "6 Tabellen" or a state such as "8 knapp". */
+/** A figure on a card, such as "6 tables" or a state such as "8 low in stock". */
 /** The symbol a state brings when a figure names none, so a state is always colour, symbol and word. */
 const statIcon: Record<Status, string> = { ok: "circle-check", warn: "alert-circle", bad: "alert-triangle" };
 
@@ -1709,14 +1807,14 @@ export type TileStat = {
   onNavigate?: OnNavigate;
   /** A Tabler icon before the words. */
   icon?: string;
-  /** The figure in words, such as "6 Tabellen". */
+  /** The figure in words, such as "6 tables". */
   label: string;
   /**
    * A state: its colour, its symbol and its words, never a colour alone. Without an `icon` the state brings its own:
    * a check for ok, a circle with "!" for waiting, a triangle for wrong.
    */
   status?: Status;
-  /** "Waits for you", in the blue of selection, such as "3 Anträge". */
+  /** "Waits for you", in the blue of selection, such as "3 requests". */
   yours?: boolean;
 };
 
@@ -1745,11 +1843,11 @@ export type Tile = {
   copy?: { label: string; value: string };
   /** Plain tiles only: the thing's further deeds behind a "…" at the end. */
   menu?: readonly MenuEntry[];
-  /** Cards only: figures and states under the name, such as tables, forms and "8 knapp". */
+  /** Cards only: figures and states under the name, such as tables, forms and "8 low in stock". */
   stats?: readonly TileStat[];
   /** Cards only: the people at the foot, such as who changed it last (`Avatar.Stack`). */
   people?: readonly Person[];
-  /** Cards only: quiet words at the end of the foot, such as "Felix · vor 2 Min". */
+  /** Cards only: quiet words at the end of the foot, such as "Felix · 2 min ago". */
   foot?: string;
   /** Cards only: a short history at the top end, in the thing's colour (`Spark`). */
   trend?: SparkProps;
@@ -1762,6 +1860,8 @@ export type Tile = {
   video?: string;
   /** Media only: the type on the picture's corner, such as `PDF`, or a video's length. */
   kind?: string;
+  /** Media only: a separate shortcut on the picture, with the same icon, label and target as a Table rowAction. */
+  action?: RowAction;
   /** Media only: a quiet symbol at the end of the second line with its name, such as the sharing state. */
   sign?: { icon: string; label: string };
   /** The stable key of the tile, which a selection names; its `href` or title when not set. */
@@ -1849,35 +1949,45 @@ const TilePreviewView = (props: { preview: TilePreview }) => (
 
 /** The last card, which makes a new thing: a dashed frame, its name, and optional quick choices such as templates. */
 export type TileCreate = {
-  /** What it makes, such as "Neue Base". */
+  /** What it makes, such as "New base". */
   title: string;
-  /** A quiet line, such as "Leer beginnen oder aus einer Vorlage". */
+  /** A quiet line, such as "Start from scratch or use a template". */
   meta?: string;
   /** The page that makes it … */
   href?: string;
   /** … or the deed. */
   onClick?: () => void;
-  /** Quick choices as round chips, such as the templates "CRM" and "Lager". */
+  /** Quick choices as round chips, such as the templates "CRM" and "Inventory". */
   choices?: readonly Action[];
 };
 
 /** Like things side by side, such as attachments. Each is pressed, so each is round; never nested. */
 export type TilesProps = {
+  /** Lines available to the title in a media grid. Defaults to one for file names. */
+  titleLines?: 1 | 2;
   /** The tiles, in order. */
   items: readonly Tile[];
+  /** A shared heading for each run of adjacent tiles, as in Table. */
+  group?: (tile: Tile) => TableGroup;
+  /** Continue the same server result when changing between table and tiles. */
+  paging?: VirtualPaging;
   /**
    * `card`: each thing a card in a grid (at least 240 px a card), with its mark, figures, people and a short history,
    * such as the bases of Grids or the projects of a team. Without it: small tiles in one wrapping line (attachments).
    */
   variant?: "card" | "media";
-  /** The last tile makes a new thing: a dashed card, or among media a dashed picture with a plus ("Neuer Ordner"). */
+  /** The last tile makes a new thing: a dashed card, or among media a dashed picture with a plus ("New folder"). */
   create?: TileCreate;
   /**
    * Media only: the tiles stand in a selection (pair it with `StatusRow selection`). Each tile has a box on its
    * picture, named by its title; it shows under the pointer, with the focus, on touch, and on every tile while one is
    * selected. A selected tile is tinted blue with a line inside its edge.
    */
-  select?: { selected: readonly string[]; onChange: (key: string, selected: boolean) => void };
+  select?: {
+    selected: readonly string[];
+    onChange: (key: string, selected: boolean) => void;
+    unavailable?: (tile: Tile) => string | undefined;
+  };
   /**
    * Media only: flat pictures, 72 px high across the tile instead of 4:3, for media among other sections, such as a
    * task's attachments beside its checklist and comments. A library of photos keeps 4:3.
@@ -1891,7 +2001,7 @@ export type TilesProps = {
    * stand in the middle under its centred line, as a full row does.
    */
   perRow?: number;
-  /** One deed after the tiles, such as "Alle herunterladen". */
+  /** One deed after the tiles, such as "Download all". */
   more?: Action;
   /** A name for the tiles, for assistive technology. */
   label?: string;
@@ -2037,20 +2147,20 @@ const TileMedia = (props: { tile: Tile; select?: TilesProps["select"] }) => {
       data-selected={selected() ? "" : undefined}
     >
       <span class="k2-tile-media">
-        <MediaMark
-          icon={props.tile.icon}
-          color={props.tile.color}
-          image={props.tile.image}
-          video={props.tile.video}
-          kind={props.tile.kind}
-        />
+        <Mark icon={props.tile.icon} color={props.tile.color} image={props.tile.image} video={props.tile.video} kind={props.tile.kind} />
         <Show when={props.select}>
           {(select) => (
             <span class="k2-tile-check">
-              <MarkCheck labelledBy={title} checked={selected()} onChange={(on) => select().onChange(keyOf(props.tile), on)} />
+              <MarkCheck
+                labelledBy={title}
+                unavailable={select().unavailable?.(props.tile)}
+                checked={selected()}
+                onChange={(on) => select().onChange(keyOf(props.tile), on)}
+              />
             </span>
           )}
         </Show>
+        <Show when={props.tile.action}>{(action) => <ButtonPart {...action()} />}</Show>
       </span>
       <span class="k2-tile-title" id={title} title={props.tile.title}>
         <RowOpen href={props.tile.href} onNavigate={props.tile.onNavigate} onOpen={props.tile.onOpen}>
@@ -2077,7 +2187,109 @@ const perRowStyle = (perRow: number) => {
   return custom({ "--k2-per-row": String(count), "--k2-per-row-half": String(Math.ceil(count / 2)) });
 };
 
+/** Cards can vary in height. Observe the actual end instead of estimating grid rows. */
+const TileEnd = (props: Pick<TilesProps, "items" | "paging"> & { visible: readonly Tile[] }) => {
+  const words = useVirtualMessages();
+  const positions = createMemo(() => new Map(props.visible.map((tile, index) => [keyOf(tile), index])));
+  let end: HTMLDivElement | undefined;
+  let container: HTMLElement | null = null;
+  const [near, setNear] = createSignal(false);
+  const paging = useVirtualPaging({
+    rows: () => props.items,
+    key: keyOf,
+    paging: () => props.paging,
+    restoring: () => false,
+    loaded: (count) => words().loaded({ count }),
+    folded: (tile) => !positions().has(keyOf(tile)),
+    focus: (key, scroll) => {
+      const index = positions().get(key);
+      if (index === undefined) {
+        if (!props.items.some((tile) => keyOf(tile) === key)) return;
+        const heads = container?.querySelectorAll<HTMLButtonElement>(":scope > .k2-tile-group .k2-group-toggle");
+        heads?.[heads.length - 1]?.focus({ preventScroll: true });
+        return;
+      }
+      const tile = container?.querySelectorAll<HTMLElement>(":scope > .k2-tile")[index];
+      tile?.querySelector<HTMLElement>(".k2-row-open")?.focus({ preventScroll: !scroll });
+    },
+  });
+  const watch = (el: HTMLDivElement) => {
+    end = el;
+    onMount(() => {
+      container = el.parentElement;
+      const observer = new IntersectionObserver((entries) => setNear(entries.at(-1)?.isIntersecting ?? false), {
+        root: el.closest(".k2-scroll"),
+        rootMargin: `${VIRTUAL_PREFETCH_PX}px 0px`,
+      });
+      observer.observe(el);
+      onCleanup(() => {
+        observer.disconnect();
+        setNear(false);
+      });
+    });
+  };
+  createEffect(() => {
+    if (near() && props.paging?.hasMore() && !paging.failed() && !paging.waiting() && !props.paging.loadingMore()) {
+      const frame = requestAnimationFrame(() => {
+        // An intersection from before the last append may still be queued.
+        if (!end?.isConnected || !near() || !props.paging?.hasMore()) return;
+        const bottom = end.closest(".k2-scroll")?.getBoundingClientRect().bottom ?? innerHeight;
+        if (end.getBoundingClientRect().top <= bottom + VIRTUAL_PREFETCH_PX) void paging.load();
+      });
+      onCleanup(() => cancelAnimationFrame(frame));
+    }
+  });
+  return (
+    <Show when={props.paging?.hasMore()}>
+      <div class="k2-tile-end-page" role="listitem" ref={watch}>
+        <Show when={paging.failed()} fallback={<LoadingRows rows={3} />}>
+          <Failed text={words().failed} onRetry={() => void paging.retry(end)} />
+        </Show>
+      </div>
+    </Show>
+  );
+};
+
 export const Tiles = (props: TilesProps) => {
+  const folds = createGroupFolds();
+  type Head = { group: TableGroup };
+  // An unchanged run keeps its toggle (and keyboard focus) after appending a page or folding.
+  const groups = createMemo(() => {
+    const group = props.group;
+    if (!group) return;
+    const sections = new Map<string, TableGroup>();
+    const rows = props.items.map((tile) => {
+      const section = group(tile);
+      if (!sections.has(section.key)) sections.set(section.key, section);
+      return { tile, section };
+    });
+    return { sections, rows };
+  });
+  let previous = new Map<string, Head[]>();
+  const entries = createMemo((): readonly (Tile | Head)[] => {
+    const grouped = groups();
+    const earlier = previous;
+    previous = new Map();
+    if (!grouped) return props.items;
+    const out: (Tile | Head)[] = [];
+    let last: string | undefined;
+    for (const { tile, section } of grouped.rows) {
+      if (last !== section.key) {
+        const heads = previous.get(section.key) ?? [];
+        const head = earlier.get(section.key)?.[heads.length] ?? {
+          get group() {
+            return groups()?.sections.get(section.key) ?? section;
+          },
+        };
+        heads.push(head);
+        previous.set(section.key, heads);
+        out.push(head);
+      }
+      last = section.key;
+      if (!folds.collapsed(section)) out.push(tile);
+    }
+    return out;
+  });
   const t = useOverlayMessages();
   // with the tile that makes a new one: fewer than a row stand together (`data-short`)
   const tiles = () => props.items.length + (props.create ? 1 : 0);
@@ -2087,7 +2299,9 @@ export const Tiles = (props: TilesProps) => {
     <div
       class="k2-tiles"
       data-k2-part="Tiles"
+      ref={(element) => watchGroupHeads(element, () => Boolean(props.group), entries)}
       data-variant={props.variant}
+      data-title-lines={props.titleLines}
       data-selecting={props.select && props.select.selected.length > 0 ? "" : undefined}
       data-flat={props.variant === "media" && props.flat ? "" : undefined}
       data-per-row={props.perRow ? "" : undefined}
@@ -2097,33 +2311,53 @@ export const Tiles = (props: TilesProps) => {
       role="list"
       aria-label={props.label}
     >
-      <Show when={props.variant === "media"}>
-        <For each={props.items}>{(tile) => <TileMedia tile={tile} select={props.select} />}</For>
-        <Show when={props.create}>{(create) => <TileMakeMedia create={create()} />}</Show>
-      </Show>
-      <Show
-        when={props.variant === "card"}
-        fallback={
-          <For each={props.variant === undefined ? props.items : []}>
-            {(tile) => (
-              <div class="k2-tile" role="listitem" data-open={tile.href !== undefined || tile.onOpen ? "" : undefined}>
-                <Show when={tile.color} fallback={<Icon name={tile.icon} />}>
-                  {(color) => <Mark icon={tile.icon} color={color()} />}
-                </Show>
-                <TileName tile={tile} />
-                <Show when={tile.copy || tile.menu}>
-                  <span class="k2-tile-end">
-                    <Show when={tile.copy}>{(copy) => <CopyButton label={copy().label} value={copy().value} />}</Show>
-                    <Show when={tile.menu}>{(items) => <Menu label={`${t().moreActions}: ${tile.title}`} items={items()} />}</Show>
-                  </span>
-                </Show>
-              </div>
-            )}
-          </For>
+      <For each={entries()}>
+        {(tile) =>
+          "group" in tile ? (
+            <div class="k2-tile-group" role="listitem">
+              <TableGroupRow group={tile.group} folds={folds} />
+            </div>
+          ) : (
+            <Switch
+              fallback={
+                <div class="k2-tile" role="listitem" data-open={tile.href !== undefined || tile.onOpen ? "" : undefined}>
+                  <Show when={tile.color} fallback={<Icon name={tile.icon} />}>
+                    {(color) => <Mark icon={tile.icon} color={color()} />}
+                  </Show>
+                  <TileName tile={tile} />
+                  <Show when={tile.copy || tile.menu}>
+                    <span class="k2-tile-end">
+                      <Show when={tile.copy}>{(copy) => <CopyButton label={copy().label} value={copy().value} />}</Show>
+                      <Show when={tile.menu}>{(items) => <Menu label={`${t().moreActions}: ${tile.title}`} items={items()} />}</Show>
+                    </span>
+                  </Show>
+                </div>
+              }
+            >
+              <Match when={props.variant === "media"}>
+                <TileMedia tile={tile} select={props.select} />
+              </Match>
+              <Match when={props.variant === "card"}>
+                <TileCard tile={tile} signed={signs()} />
+              </Match>
+            </Switch>
+          )
         }
-      >
-        <For each={props.items}>{(tile) => <TileCard tile={tile} signed={signs()} />}</For>
-        <Show when={props.create}>{(create) => <TileMake create={create()} />}</Show>
+      </For>
+      <Show when={props.create}>
+        {(create) => (
+          <Switch>
+            <Match when={props.variant === "media"}>
+              <TileMakeMedia create={create()} />
+            </Match>
+            <Match when={props.variant === "card"}>
+              <TileMake create={create()} />
+            </Match>
+          </Switch>
+        )}
+      </Show>
+      <Show when={props.paging}>
+        <TileEnd items={props.items} paging={props.paging} visible={entries().filter((item): item is Tile => !("group" in item))} />
       </Show>
       <Show when={props.more}>{(more) => <ActionButton action={more()} variant="text" />}</Show>
     </div>

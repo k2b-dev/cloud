@@ -1,6 +1,6 @@
 import { crypto, i18n } from "@k2b/stdlib";
 import { useLocale } from "@k2b/ui";
-import { Bar, Button, Check, Facts, Field, Inline, Input, Notice, Section, Tabs, Text } from "@k2b/ui/v2";
+import { Button, Check, Facts, Field, Inline, Input, Notice, Section, Tabs, Text } from "@k2b/ui/v2";
 import { createSignal, Show } from "solid-js";
 import ToolsScreen, { ToolPane } from "../ToolsScreen";
 import { toolsWorkspaceMessages } from "../tools-messages";
@@ -49,8 +49,6 @@ export const encryptionMessages = i18n.define({
       encryptDecrypt: "Encrypt / Decrypt",
       asymHint: "Encrypt with the recipient's public key. Only their private key can decrypt it.",
       asymPayloadPlaceholder: "Text to encrypt or ciphertext to decrypt...",
-      encryptPublicKey: "Encrypt (Public Key)",
-      decryptPrivateKey: "Decrypt (Private Key)",
       output: "Output",
     },
     de: {
@@ -96,8 +94,6 @@ export const encryptionMessages = i18n.define({
       asymHint:
         "Verschlüssle mit dem öffentlichen Schlüssel der empfangenden Person. Zum Entschlüsseln ist der zugehörige private Schlüssel erforderlich.",
       asymPayloadPlaceholder: "Text zum Verschlüsseln oder Geheimtext zum Entschlüsseln...",
-      encryptPublicKey: "Verschlüsseln (öffentlicher Schlüssel)",
-      decryptPrivateKey: "Entschlüsseln (privater Schlüssel)",
       output: "Ausgabe",
     },
   },
@@ -110,7 +106,7 @@ const getErrorMessage = (error: unknown, fallback: string): string => {
 
 /**
  * Encryption on v2: symmetric and asymmetric are two views of the tool (tabs as the pane's head). Each view has its
- * fields in one band, its two deeds in the bar right after them (busy while they run), an error as a notice at the top,
+ * fields and actions in the same section, a notice if an action fails,
  * and the result as a value to copy.
  */
 export default function EncryptionTool() {
@@ -174,48 +170,48 @@ export default function EncryptionTool() {
                 <Field label={t().keyLabel} hint={t().keyDescription}>
                   <Input type="password" icon="key" placeholder={t().keyPlaceholder} value={symKey()} onInput={setSymKey} />
                 </Field>
-                <Check
-                  switch
-                  label={`${t().stretchedLabel} · ${symStretched() ? t().stretchedNote : t().fastNote}`}
-                  checked={symStretched()}
-                  onChange={setSymStretched}
-                />
-                <Text type="meta" muted>
-                  {`${t().symStretchedHint} ${t().symFastHint}`}
-                </Text>
-                {/* the deeds end the section on one line, within its measure */}
-                <Inline>
-                  <Button
-                    icon="lock-open"
-                    busy={running() === "decrypt"}
-                    disabled={!symReady()}
-                    onClick={() =>
-                      void run(
-                        "decrypt",
-                        async () => setOutput(await crypto.symmetric.decrypt({ payload: symPayload(), key: symKey() })),
-                        t().errDecryptFailedWrongKey,
-                      )
-                    }
-                  >
-                    {t().decrypt}
-                  </Button>
-                  <Button
-                    variant="primary"
-                    icon="lock"
-                    busy={running() === "encrypt"}
-                    disabled={!symReady()}
-                    onClick={() =>
-                      void run(
-                        "encrypt",
-                        async () =>
-                          setOutput(await crypto.symmetric.encrypt({ payload: symPayload(), key: symKey(), stretched: symStretched() })),
-                        t().errEncryptFailed,
-                      )
-                    }
-                  >
-                    {t().encrypt}
-                  </Button>
-                </Inline>
+                <Field hint={`${t().symStretchedHint} ${t().symFastHint}`}>
+                  <Check
+                    switch
+                    label={`${t().stretchedLabel} · ${symStretched() ? t().stretchedNote : t().fastNote}`}
+                    checked={symStretched()}
+                    onChange={setSymStretched}
+                  />
+                </Field>
+                <Field>
+                  <Inline wrap>
+                    <Button
+                      icon="lock-open"
+                      busy={running() === "decrypt"}
+                      disabled={!symReady()}
+                      onClick={() =>
+                        void run(
+                          "decrypt",
+                          async () => setOutput(await crypto.symmetric.decrypt({ payload: symPayload(), key: symKey() })),
+                          t().errDecryptFailedWrongKey,
+                        )
+                      }
+                    >
+                      {t().decrypt}
+                    </Button>
+                    <Button
+                      variant="primary"
+                      icon="lock"
+                      busy={running() === "encrypt"}
+                      disabled={!symReady()}
+                      onClick={() =>
+                        void run(
+                          "encrypt",
+                          async () =>
+                            setOutput(await crypto.symmetric.encrypt({ payload: symPayload(), key: symKey(), stretched: symStretched() })),
+                          t().errEncryptFailed,
+                        )
+                      }
+                    >
+                      {t().encrypt}
+                    </Button>
+                  </Inline>
+                </Field>
               </Section>
             </Show>
             <Show when={tab() === "asymmetric"}>
@@ -224,14 +220,8 @@ export default function EncryptionTool() {
                 <Text type="meta" muted>
                   {`${t().exampleLabel} ${t().exampleAlice} ${t().exampleKeyPair} ${t().exampleEncrypt} ${t().exampleDecrypt} ${t().exampleNobody}`}
                 </Text>
-                <Field label={t().publicKeyLabel} hint={t().publicKeyDescription}>
-                  <Input multiline placeholder={t().publicKeyPlaceholder} value={asymPubKey()} onInput={setAsymPubKey} />
-                </Field>
-                <Field label={t().privateKeyLabel} hint={t().privateKeyDescription}>
-                  <Input multiline placeholder={t().privateKeyPlaceholder} value={asymPrivKey()} onInput={setAsymPrivKey} />
-                </Field>
-                <Bar
-                  end={
+                <Field>
+                  <Inline>
                     <Button
                       icon="key"
                       busy={running() === "keys"}
@@ -250,45 +240,52 @@ export default function EncryptionTool() {
                     >
                       {t().generateKeys}
                     </Button>
-                  }
-                />
+                  </Inline>
+                </Field>
+                <Field label={t().publicKeyLabel} hint={t().publicKeyDescription}>
+                  <Input multiline placeholder={t().publicKeyPlaceholder} value={asymPubKey()} onInput={setAsymPubKey} />
+                </Field>
+                <Field label={t().privateKeyLabel} hint={t().privateKeyDescription}>
+                  <Input multiline placeholder={t().privateKeyPlaceholder} value={asymPrivKey()} onInput={setAsymPrivKey} />
+                </Field>
               </Section>
               <Section icon="lock" title={t().encryptDecrypt} measure>
                 <Field label={t().payloadLabel} hint={t().asymHint}>
                   <Input multiline placeholder={t().asymPayloadPlaceholder} value={asymPayload()} onInput={setAsymPayload} />
                 </Field>
-                {/* the deeds end the section on one line, within its measure */}
-                <Inline>
-                  <Button
-                    icon="lock-open"
-                    busy={running() === "decrypt"}
-                    disabled={!asymPayload() || !asymPrivKey() || !!running()}
-                    onClick={() =>
-                      void run(
-                        "decrypt",
-                        async () => setOutput(await crypto.asymmetric.decrypt({ payload: asymPayload(), privateKey: asymPrivKey() })),
-                        t().errDecryptFailed,
-                      )
-                    }
-                  >
-                    {t().decryptPrivateKey}
-                  </Button>
-                  <Button
-                    variant="primary"
-                    icon="lock"
-                    busy={running() === "encrypt"}
-                    disabled={!asymPayload() || !asymPubKey() || !!running()}
-                    onClick={() =>
-                      void run(
-                        "encrypt",
-                        async () => setOutput(await crypto.asymmetric.encrypt({ payload: asymPayload(), publicKey: asymPubKey() })),
-                        t().errEncryptFailed,
-                      )
-                    }
-                  >
-                    {t().encryptPublicKey}
-                  </Button>
-                </Inline>
+                <Field>
+                  <Inline wrap>
+                    <Button
+                      icon="lock-open"
+                      busy={running() === "decrypt"}
+                      disabled={!asymPayload() || !asymPrivKey() || !!running()}
+                      onClick={() =>
+                        void run(
+                          "decrypt",
+                          async () => setOutput(await crypto.asymmetric.decrypt({ payload: asymPayload(), privateKey: asymPrivKey() })),
+                          t().errDecryptFailed,
+                        )
+                      }
+                    >
+                      {t().decrypt}
+                    </Button>
+                    <Button
+                      variant="primary"
+                      icon="lock"
+                      busy={running() === "encrypt"}
+                      disabled={!asymPayload() || !asymPubKey() || !!running()}
+                      onClick={() =>
+                        void run(
+                          "encrypt",
+                          async () => setOutput(await crypto.asymmetric.encrypt({ payload: asymPayload(), publicKey: asymPubKey() })),
+                          t().errEncryptFailed,
+                        )
+                      }
+                    >
+                      {t().encrypt}
+                    </Button>
+                  </Inline>
+                </Field>
               </Section>
             </Show>
           </>

@@ -85,6 +85,7 @@ test("sidebar reads mailboxes and preferences concurrently and projects public I
     name: "Support",
     health: "active",
     healthReason: null,
+    accessScope: "mailbox",
     receivingAddress: "support@example.test",
   });
   expect(result.pinnedMailboxIds).toEqual(["Box001"]);

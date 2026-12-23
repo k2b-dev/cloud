@@ -1,11 +1,9 @@
 import { sql } from "@k2b/cloud";
-import { SOURCE_HOURS } from "../contracts";
+import { SOURCE_HOURS, SOURCE_HOURS_MAX_SOURCES } from "../contracts";
 import type { ReadProfileName } from "../store/admin-contracts";
 import { sqlRunner } from "../store/sql-run";
 import { sqlAdmission } from "./sql-admission";
 
-/** The most sources whose hourly input one list read draws: a page of the list, never a whole large base. */
-export const SOURCE_HOURS_MAX_SOURCES = 100;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 type SourceCount = { seriesCount: number; todayCount: number | null; hourly?: number[] };

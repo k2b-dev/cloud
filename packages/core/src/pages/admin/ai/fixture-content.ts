@@ -94,11 +94,17 @@ const issues = (): AiAppSkillIssue[] => [
 export const skillsFixture = (input: AiFixtureInput): AiSkillsData => {
   const skills = input.state === "empty" ? [] : input.state === "worst" ? worstSkills() : normalSkills();
   const search = (input.params.get("search") ?? "").trim();
-  const shown = search ? skills.filter((entry) => entry.name.toLowerCase().includes(search.toLowerCase())) : skills;
+  const archive = search === "Archiv";
+  const shown = archive
+    ? Array.from({ length: 101 }, (_, index) => skill(index + 1, { name: `Archiv ${index + 1}` }))
+    : search
+      ? skills.filter((entry) => entry.name.toLowerCase().includes(search.toLowerCase()))
+      : skills;
   const total = input.state === "worst" ? 12_345 : shown.length;
   const requested = Number.parseInt(input.params.get("page") ?? "1", 10);
   const open = input.params.get("skill");
-  const rows = shown.map((entry) => ({ ...entry, updated: word(entry.updatedAt), created: word(entry.createdAt) }));
+  const batch = archive ? shown.slice((requested - 1) * PER_PAGE, requested * PER_PAGE) : shown;
+  const rows = batch.map((entry) => ({ ...entry, updated: word(entry.updatedAt), created: word(entry.createdAt) }));
   return {
     skills: rows,
     summary: {
@@ -110,6 +116,7 @@ export const skillsFixture = (input: AiFixtureInput): AiSkillsData => {
     appNames: APPS,
     total,
     page: Number.isFinite(requested) && requested > 0 ? requested : 1,
+    timeZone: "Europe/Berlin",
     perPage: PER_PAGE,
     search,
     open: rows.some((entry) => entry.shortId === open) ? open : null,
@@ -166,11 +173,17 @@ const worstProjects = (): AiProjectAdminListItem[] =>
 export const projectsFixture = (input: AiFixtureInput): AiProjectsData => {
   const projects = input.state === "empty" ? [] : input.state === "worst" ? worstProjects() : normalProjects();
   const search = (input.params.get("search") ?? "").trim();
-  const shown = search ? projects.filter((entry) => entry.name.toLowerCase().includes(search.toLowerCase())) : projects;
+  const archive = search === "Archiv";
+  const shown = archive
+    ? Array.from({ length: 101 }, (_, index) => project(index + 1, { name: `Archiv ${index + 1}` }))
+    : search
+      ? projects.filter((entry) => entry.name.toLowerCase().includes(search.toLowerCase()))
+      : projects;
   const total = input.state === "worst" ? 12_345 : shown.length;
   const requested = Number.parseInt(input.params.get("page") ?? "1", 10);
   const open = input.params.get("project");
-  const rows = shown.map((entry) => ({ ...entry, updated: word(entry.updatedAt), created: word(entry.createdAt) }));
+  const batch = archive ? shown.slice((requested - 1) * PER_PAGE, requested * PER_PAGE) : shown;
+  const rows = batch.map((entry) => ({ ...entry, updated: word(entry.updatedAt), created: word(entry.createdAt) }));
   return {
     projects: rows,
     summary: {
@@ -180,6 +193,7 @@ export const projectsFixture = (input: AiFixtureInput): AiProjectsData => {
     },
     total,
     page: Number.isFinite(requested) && requested > 0 ? requested : 1,
+    timeZone: "Europe/Berlin",
     perPage: PER_PAGE,
     search,
     open: rows.some((entry) => entry.shortId === open) ? open : null,
@@ -207,6 +221,18 @@ const access = [
 export const contentApi: AiFixtureApi = (request, url, state) => {
   const path = url.pathname;
   if (!path.startsWith("/api/admin/core/ai-skills") && !path.startsWith("/api/admin/core/ai-projects")) return undefined;
+  if (request.method === "GET" && /\/ai-(projects|skills)$/.test(path)) {
+    const input = { state, params: url.searchParams, locale: "de" } as const;
+    const data = path.endsWith("skills") ? skillsFixture(input) : projectsFixture(input);
+    const rows = "skills" in data ? data.skills : data.projects;
+    return Response.json({
+      page: data.page,
+      perPage: data.perPage,
+      total: data.total,
+      items: rows.map(({ updated, created, ...row }) => ({ ...row, id: row.shortId })),
+      summary: data.summary,
+    });
+  }
   if (state === "failwrite" && request.method !== "GET")
     return Response.json({ message: "Synthetic fixture: the change was refused." }, { status: 409 });
   if (request.method === "GET" && /\/access$/.test(path)) return Response.json({ access });

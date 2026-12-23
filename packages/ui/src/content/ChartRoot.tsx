@@ -34,7 +34,7 @@ import {
   zoomStateTimelineViewport,
 } from "./chart-state-timeline";
 import { selectedChartSvg } from "./chart-svg";
-import { stretchedAxisCornerSvg, stretchedTickRoomsSvg } from "./chart-tick-room";
+import { fitLineLabels, stretchedAxisCornerSvg, stretchedTickRoomsSvg } from "./chart-tick-room";
 import { useViewportMessages } from "./viewport-messages";
 
 /**
@@ -496,6 +496,8 @@ export const renderChartRoot = (props: ChartProps, renderChartSvg: typeof import
     setMapViewport((current) => panMapViewport(current, delta[0], delta[1], dimensions.width, dimensions.height));
   };
 
+  // A JSX data getter can create a memo. Read it under the chart's owner, even when focus moves in after a retry.
+  const hasData = createMemo(() => !isEmpty(props));
   const inspection = createChartInspection({
     container: () => containerRef,
     locale,
@@ -509,7 +511,7 @@ export const renderChartRoot = (props: ChartProps, renderChartSvg: typeof import
         : props.kind === "heatmap" && props.layout === "calendar"
           ? calendarInspectionNavigation
           : undefined,
-    enabled: () => !isEmpty(props),
+    enabled: hasData,
     select: (selection) => props.onSelect?.(selection),
     format: (selection) => {
       if (props.tooltip) return props.tooltip(selection);
@@ -604,6 +606,7 @@ export const renderChartRoot = (props: ChartProps, renderChartSvg: typeof import
   const svgMarkup = createMemo(() => (props.kind === "line" && props.timeAxis ? stretchedTickRoomsSvg(cornered()) : cornered()));
   createEffect(() => {
     svgMarkup();
+    if (containerRef && props.kind === "line") onCleanup(fitLineLabels(containerRef));
     inspection.invalidate();
     untrack(() => inspection.selectDatum(props.selected));
   });
@@ -648,7 +651,7 @@ export const renderChartRoot = (props: ChartProps, renderChartSvg: typeof import
 
   return (
     <Show
-      when={!isEmpty(props)}
+      when={hasData()}
       fallback={
         <div ref={containerRef} class={`k2b-chart k2b-chart__empty ${props.class ?? ""}`} style={chartStyle()}>
           {labels().empty ?? messages().noData}

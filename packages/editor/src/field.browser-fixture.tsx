@@ -42,7 +42,16 @@ render(
         <MarkdownField
           label="Anweisungen"
           value={value()}
-          rows={10}
+          rows={hash.has("actions") ? 2 : 10}
+          actions={
+            hash.has("actions")
+              ? (insert) => (
+                  <button type="button" onClick={() => insert("@")}>
+                    Insert @
+                  </button>
+                )
+              : undefined
+          }
           placeholder={hash.get("ph") ?? undefined}
           disabled={disabled()}
           maxLength={max ? Number(max) : undefined}

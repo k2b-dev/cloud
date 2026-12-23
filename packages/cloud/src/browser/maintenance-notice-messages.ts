@@ -43,12 +43,12 @@ export const maintenanceNoticeMessages = i18n.define({
       appDownBlocked: ({ name }: Name) =>
         `${name ?? "Diese App"} ist gerade nicht erreichbar. Das geht wieder, sobald ${name ?? "diese App"} verfügbar ist.`,
       appBack: ({ name }: Name) => `${name ?? "Diese App"} ist verfügbar`,
-      continue: "Du kannst jetzt wieder speichern.",
-      bypass: "Nur du siehst die Cloud.",
+      continue: "Speichern ist wieder möglich.",
+      bypass: "Die Cloud ist nur in diesem Browser sichtbar.",
       bypassEnded: "Alle sehen die Cloud wieder.",
       end: "Wartung beenden",
       ending: "Wartung wird beendet …",
-      endFailed: "Die Wartung läuft noch. Versuch es noch einmal.",
+      endFailed: "Die Wartung läuft noch. Bitte erneut versuchen.",
     },
   },
 });

@@ -34,7 +34,7 @@ const block = spyOn(gate, "pulseNotSetUpGate").mockImplementation(() => async (c
 });
 // An unconfigured store must not turn the removed link into a 503.
 const configured = spyOn(store, "pulseStoreConfigured").mockResolvedValue(false);
-const { default: routes, redirectRemovedView, redirectSavedQueries } = await import("./index");
+const { default: routes, redirectRemovedView } = await import("./index");
 const { default: api } = await import("../api");
 const pages = new Hono<AuthContext & { Variables: { runtime: CloudRuntime } }>()
   .use(
@@ -111,6 +111,7 @@ test("a base without access answers 403 with Pulse's own page in its frame, and 
         c.set("runtime", { apps: [] });
         c.set("actor", identity.actor);
         c.set("accessSubject", identity.accessSubject);
+        c.set("credentialKind", "session");
         await next();
       })
       // through the app's page handler, as the base pages answer
@@ -133,18 +134,11 @@ test("a base without access answers 403 with Pulse's own page in its frame, and 
   }
 });
 
-test("the old saved queries page opens SQL, where they stand beside the console, on the same page of them", async () => {
-  const app = new Hono<AuthContext>().get("/app/pulse/:baseId/queries", redirectSavedQueries);
-  const first = await app.request("/app/pulse/Base01/queries");
-  expect(first.status).toBe(302);
-  expect(first.headers.get("location")).toBe("/app/pulse/Base01/sql");
-  const later = await app.request("/app/pulse/Base01/queries?offset=50");
-  expect(later.headers.get("location")).toBe("/app/pulse/Base01/sql?queries=50");
-});
-
 test("only current workspace routes render pages", () => {
   const paths = routes.routes.filter((route) => route.method === "GET").map((route) => route.path);
   expect(paths).toContain("/:baseId/sql");
+  expect(paths).not.toContain("/:baseId/sql/:queryId");
+  expect(paths).not.toContain("/:baseId/queries");
   expect(paths).toContain("/:baseId/sources/:sourceId");
   expect(paths).toContain("/:baseId/dashboards/:dashboardId");
   for (const path of paths) {

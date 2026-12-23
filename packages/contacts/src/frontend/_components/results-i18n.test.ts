@@ -27,8 +27,8 @@ describe("Contacts results i18n", () => {
     expect(t.contactCount({ total: 2 })).toBe("2 Kontakte");
     expect(t.moveContactsTitle({ count: 1 })).toBe("1 Kontakt verschieben");
     expect(t.moveContactsTitle({ count: 3 })).toBe("3 Kontakte verschieben");
-    expect(t.tagsAddedToContacts({ count: 1 })).toBe("Tags zu 1 Kontakt hinzugefügt");
-    expect(t.tagsAddedToContacts({ count: 3 })).toBe("Tags zu 3 Kontakten hinzugefügt");
+    expect(t.tagsAddedToContacts({ count: 1 })).toBe("1 Kontakt aktualisiert");
+    expect(t.tagsAddedToContacts({ count: 3 })).toBe("3 Kontakte aktualisiert");
     expect(t.deleteContactsConfirm({ count: 1 })).toBe(
       "1 ausgewählten Kontakt endgültig löschen? Kommentare und Kontaktdaten werden ebenfalls gelöscht.",
     );
@@ -54,33 +54,33 @@ describe("Contacts results i18n", () => {
     const de = resultsMessages.resolve(["de"]).t;
     expect(en).toMatchObject({
       emptyAllTitle: "No contacts yet",
-      emptyAllHint: "Your contact books have no contacts. Select “New contact” to add the first one.",
+      emptyAllHint: "Your address books have no contacts. Select “New contact” to add the first one.",
       emptyFavoritesTitle: "No favorites yet",
       emptyFavoritesHint: "Mark a contact as a favorite to find it here.",
       emptyBookTitle: "No contacts in this book",
       emptyBookHint: "Select “New contact” to add the first contact to this book.",
       emptyReadOnlyHint: "Contacts appear here when a person with edit access adds them.",
-      emptyNoBooksTitle: "No contact books yet",
-      emptyNoBooksHint: "Create a contact book first. Then add contacts to it.",
+      emptyNoBooksTitle: "No address books yet",
+      emptyNoBooksHint: "Create an address book first. Then add contacts to it.",
       noMatchingFiltersHint: "Change or remove the filters to see more contacts.",
     });
     expect(de).toMatchObject({
       emptyAllTitle: "Noch keine Kontakte",
-      emptyAllHint: "Deine Kontaktbücher enthalten noch keine Kontakte. Wähle „Neuer Kontakt“, um den ersten Kontakt hinzuzufügen.",
+      emptyAllHint: "Deine Adressbücher enthalten noch keine Kontakte. Wähle „Neuer Kontakt“, um den ersten Kontakt hinzuzufügen.",
       emptyFavoritesTitle: "Noch keine Favoriten",
       emptyFavoritesHint: "Markiere einen Kontakt als Favorit, um ihn hier zu finden.",
-      emptyBookTitle: "Keine Kontakte in diesem Kontaktbuch",
-      emptyBookHint: "Wähle „Neuer Kontakt“, um den ersten Kontakt zu diesem Kontaktbuch hinzuzufügen.",
+      emptyBookTitle: "Keine Kontakte in diesem Adressbuch",
+      emptyBookHint: "Wähle „Neuer Kontakt“, um den ersten Kontakt zu diesem Adressbuch hinzuzufügen.",
       emptyReadOnlyHint: "Kontakte erscheinen hier, wenn eine Person mit Bearbeitungsrecht sie hinzufügt.",
-      emptyNoBooksTitle: "Noch keine Kontaktbücher",
-      emptyNoBooksHint: "Erstelle zuerst ein Kontaktbuch. Füge dann Kontakte hinzu.",
+      emptyNoBooksTitle: "Noch keine Adressbücher",
+      emptyNoBooksHint: "Erstelle zuerst ein Adressbuch. Füge dann Kontakte hinzu.",
       noMatchingFiltersHint: "Ändere oder entferne die Filter, um mehr Kontakte zu sehen.",
     });
     expect(en.emptyAllHint).toContain(`“${en.newContact}”`);
     expect(en.emptyBookHint).toContain(`“${en.newContact}”`);
     expect(de.emptyAllHint).toContain(`„${de.newContact}“`);
     expect(de.emptyBookHint).toContain(`„${de.newContact}“`);
-    expect(de.emptyFavoritesHint).not.toContain("dieses Kontaktbuch zu füllen");
+    expect(de.emptyFavoritesHint).not.toContain("dieses Adressbuch zu füllen");
   });
 
   test("de-CH resolves to German", () => {

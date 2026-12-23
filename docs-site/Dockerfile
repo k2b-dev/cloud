@@ -14,19 +14,14 @@ COPY scripts/ci-install.ts scripts/
 COPY --parents packages/*/package.json pwas/*/package.json fixtures/*/package.json docs-site/package.json ./
 COPY tsconfig.base.json ./
 COPY packages/ui/tsconfig.json packages/ui/tsconfig.build.json packages/ui/
-RUN bun scripts/ci-install.ts --image --ignore-scripts --filter @k2b/cloud-docs
+RUN bun scripts/ci-install.ts --image --ignore-scripts
 
-COPY packages/cloud/tsconfig.json packages/cloud/
-COPY packages/cloud/src packages/cloud/src
-COPY packages/ssr/src packages/ssr/src
-COPY packages/stdlib/src packages/stdlib/src
-COPY packages/editor/src packages/editor/src
-COPY packages/ui/src packages/ui/src
-COPY packages/ui/scripts packages/ui/scripts
-COPY packages/ui/skills packages/ui/skills
+# The offline OpenAPI export loads each publishing application's router in the build stage only.
+COPY scripts/workspace.ts scripts/
+COPY packages/ packages/
+COPY styles.css ./
 COPY docs-site docs-site
-# The image ships no tests, so it typechecks the site without them; their helpers in
-# packages/ui/test stay outside this context. The PR docs job typechecks the tests.
+# The PR docs job also typechecks tests. This image ships only the built site.
 RUN bun packages/ui/scripts/build.ts \
   && bun run --cwd docs-site tsc --checkers 2 -p ./tsconfig.build.json --noEmit --pretty false \
   && cd docs-site \
@@ -49,7 +44,6 @@ COPY --from=build /workspace/docs-site/dist/server.js.map ./server.js.map
 COPY --from=build /workspace/docs-site/dist/ui-v2-reference.json ./ui-v2-reference.json
 COPY --from=build /workspace/docs-site/dist/_ssr ./_ssr
 COPY --from=build /workspace/docs-site/dist/.fibel ./.fibel
-COPY --from=build /workspace/docs-site/dist/agent-skills ./agent-skills
 COPY --from=build /workspace/docs-site/dist/assets ./assets
 COPY --from=build /workspace/docs-site/docs ./docs
 COPY --from=build /workspace/docs-site/apps-content ./apps-content

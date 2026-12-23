@@ -5,6 +5,10 @@ One Bun service exposes the complete public website:
 - `/en` — marketing homepage
 - `/en/docs` — Fibel developer documentation
 - `/en/ui` — live examples imported from the Cloud UI source
+- `/en/apps` — app overviews, user guides and automation examples
+- `/en/apps/<id>/api` — read-only HTTP reference generated from the app router
+- `/en/apps/api` — search across all app APIs and download OpenAPI contracts
+- `/en/code` — write automations and pages with feat/code
 - `/health` — container health endpoint
 
 From the repository root, start the same Linux container on macOS or Linux:
@@ -25,6 +29,27 @@ bun run --cwd docs-site dev:docker:down
 ```
 
 Set `FIBEL_PORT=4199` on the start command when port `4187` is occupied.
+
+The development and production builds export OpenAPI from the application
+configurations and bare API routers in isolated Bun processes. No installation or
+credentials are needed. Rebuild after changing an application route or its
+schema. The same document powers the reference and the download at
+`/assets/generated/openapi/<app-id>.json`.
+
+In the API reference, start a search with an uppercase HTTP method to filter
+by method, for example `POST items`. Other words match names, paths, tags and
+operation IDs. Route links open in the list or alongside it, depending on the
+available width.
+
+Fibel owns the header, sidebar, and footer for Markdown, UI examples, and API
+pages. Use `navParent` when a topic and its children have different URL paths.
+Only the current topic exposes its children. The site supplies names, order,
+and icons in page metadata. For an example, see [page metadata](plugins/page-metadata.ts).
+
+The [API collection](src/api/pages.ts) passes the exported contracts to
+`openApiPages` from `@k2b/fibel/openapi`. A reader can inspect a route or
+copy TypeScript and cURL. The reference never requests credentials or sends
+requests to the documented API.
 
 Production builds require `CLOUD_DOCS_SITE_URL`. Set it to the public origin,
 without a trailing path, so canonical links, social metadata, `robots.txt`, and
@@ -50,6 +75,24 @@ docker run --rm \
   -p 3000:3000 \
   cloud-website
 ```
+
+## Write an app page
+
+Start with `apps-content/en/<id>.md`. Explain what the app does and link to
+the first task. Keep the link to deployment requirements on this overview.
+For a worked example, see [Spaces](apps-content/en/spaces.md).
+
+- Use `<id>/guide.md` for everyday tasks. Start with one visible result and
+  explain how to recover from common mistakes.
+- Use `<id>/automation.md` for scripts, feat/code, and capabilities. Include a
+  safe way to test an example before running it against real data.
+- The router supplies the API page. Link to its operations instead of copying
+  schemas into the guide.
+
+Add only pages that have useful content. Give the guide and automation pages
+the same section as the overview and its order plus one and two, respectively.
+The app navigation groups them automatically. Keep moved heading IDs so shared
+links work, and update incoming links to point directly to the new pages.
 
 ## Release
 

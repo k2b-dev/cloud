@@ -2,17 +2,17 @@ import { suppressTextSelection, useLocale } from "@k2b/ui";
 import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { renderMarkupCanvas } from "./markup";
 import {
+  erasedMarkupIds,
   findMarkupAtPoint,
   type MarkupResizeHandle,
   markupBounds,
   markupElementsEqual,
   markupHandles,
   resizeMarkupElement,
-  strokeIdsAtPoint,
   translateMarkupElementInCanvas,
 } from "./markup-interaction";
 import { imageProcessorMessages } from "./messages";
-import type { MarkupElement, MarkupPoint, MarkupShapeKind, MarkupTool } from "./types";
+import type { MarkupElement, MarkupPoint, MarkupShapeKind, MarkupText, MarkupTool } from "./types";
 
 type MarkupOverlayProps = {
   imageId: string;
@@ -23,11 +23,12 @@ type MarkupOverlayProps = {
   tool: MarkupTool;
   shape: MarkupShapeKind;
   color: string;
+  fill: string;
   size: number;
   selectedId: string | null;
   onCommit: (elements: MarkupElement[], imageId: string) => void;
   onSelect: (elementId: string | null, imageId: string) => void;
-  onText: (position: MarkupPoint, imageId: string) => void;
+  onText: (position: MarkupPoint, imageId: string, existing?: MarkupText) => void;
 };
 
 type DrawGesture = { type: "draw"; pointerId: number; element: MarkupElement };
@@ -136,7 +137,7 @@ export default function MarkupOverlay(props: MarkupOverlayProps) {
   };
   const movedEnough = (start: MarkupPoint, end: MarkupPoint) => pointDistanceOnCanvas(start, end) >= 2;
 
-  const pointFromEvent = (event: PointerEvent): MarkupPoint => {
+  const pointFromEvent = (event: MouseEvent): MarkupPoint => {
     const rect = canvasRect();
     if (!rect || rect.width === 0 || rect.height === 0) return { x: 0, y: 0 };
     return { x: clamp((event.clientX - rect.left) / rect.width), y: clamp((event.clientY - rect.top) / rect.height) };
@@ -161,10 +162,19 @@ export default function MarkupOverlay(props: MarkupOverlayProps) {
       };
     }
     if (props.tool === "redact") return { id, kind: "redaction", start: position, end: position, color: "#000000" };
-    return { id, kind: "shape", shape: props.shape, start: position, end: position, color: props.color, size: props.size };
+    return {
+      id,
+      kind: "shape",
+      shape: props.shape,
+      fill: props.shape === "arrow" ? undefined : props.fill || undefined,
+      start: position,
+      end: position,
+      color: props.color,
+      size: props.size,
+    };
   };
 
-  const collectErasedStrokes = (current: EraseGesture, position: MarkupPoint) => {
+  const collectErasedMarkup = (current: EraseGesture, position: MarkupPoint) => {
     const rect = canvasRect();
     if (!rect) return false;
     const previousSize = current.erasedIds.size;
@@ -176,7 +186,7 @@ export default function MarkupOverlay(props: MarkupOverlayProps) {
         x: current.last.x + (position.x - current.last.x) * progress,
         y: current.last.y + (position.y - current.last.y) * progress,
       };
-      for (const id of strokeIdsAtPoint(props.elements, sample, rect.width, rect.height)) current.erasedIds.add(id);
+      for (const id of erasedMarkupIds(props.elements, sample, rect.width, rect.height)) current.erasedIds.add(id);
     }
     current.last = position;
     return current.erasedIds.size !== previousSize;
@@ -190,7 +200,8 @@ export default function MarkupOverlay(props: MarkupOverlayProps) {
     if (!rect) return;
 
     if (props.tool === "text") {
-      props.onText(position, props.imageId);
+      const found = findMarkupAtPoint(props.elements, position, rect.width, rect.height);
+      props.onText(position, props.imageId, found?.kind === "text" ? found : undefined);
       return;
     }
 
@@ -212,7 +223,7 @@ export default function MarkupOverlay(props: MarkupOverlayProps) {
     } else if (props.tool === "eraser") {
       const current: EraseGesture = { type: "erase", pointerId: event.pointerId, erasedIds: new Set<string>(), last: position };
       gesture = current;
-      if (collectErasedStrokes(current, position)) setHiddenIds(new Set(current.erasedIds));
+      if (collectErasedMarkup(current, position)) setHiddenIds(new Set(current.erasedIds));
     } else {
       const element = createDrawElement(position);
       gesture = { type: "draw", pointerId: event.pointerId, element };
@@ -266,7 +277,7 @@ export default function MarkupOverlay(props: MarkupOverlayProps) {
 
     if (current.type === "erase") {
       let changed = false;
-      for (const nextEvent of pointerSamples(event)) changed = collectErasedStrokes(current, pointFromEvent(nextEvent)) || changed;
+      for (const nextEvent of pointerSamples(event)) changed = collectErasedMarkup(current, pointFromEvent(nextEvent)) || changed;
       if (changed) setHiddenIds(new Set(current.erasedIds));
       return;
     }
@@ -410,6 +421,13 @@ export default function MarkupOverlay(props: MarkupOverlayProps) {
         aria-label={active() ? t().markupCanvas : undefined}
         tabIndex={-1}
         onPointerDown={startGesture}
+        onDblClick={(event) => {
+          if (!active() || props.tool !== "select") return;
+          const rect = canvasRect();
+          if (!rect) return;
+          const element = findMarkupAtPoint(props.elements, pointFromEvent(event), rect.width, rect.height);
+          if (element?.kind === "text") props.onText(element.position, props.imageId, element);
+        }}
         onLostPointerCapture={resetGesture}
       />
 

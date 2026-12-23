@@ -4,9 +4,12 @@ import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import ts from "@typescript/typescript6";
 import { exampleRegistrySource } from "../../docs-site/src/ui/demo-sections/charts/examples/generate";
+import { showcaseIndexSource } from "../../docs-site/src/ui/showcase/components/generate";
 import { rule } from "./showcase-registry";
 
 const folder = "docs-site/src/ui/demo-sections/charts/examples";
+const components = "docs-site/src/ui/showcase/components";
+const topics = "docs-site/src/ui/topics";
 
 test("default-budget showcase geometry tests use the server-only loader", async () => {
   const source = await readFile(new URL("../../docs-site/src/ui/charts-showcase.browser.test.ts", import.meta.url), "utf8");
@@ -33,7 +36,13 @@ test("default-budget showcase geometry tests use the server-only loader", async 
 });
 
 /** A repository with the given example files and committed registry; returns the findings and the registry after. */
-const check = async (files: string[], registry: string | undefined, fix = false) => {
+const check = async (
+  files: string[],
+  registry: string | undefined,
+  fix = false,
+  index = showcaseIndexSource(["button.tsx"]),
+  topic = "",
+) => {
   const root = await mkdtemp(join(tmpdir(), "cloud-showcase-registry-"));
   try {
     const examples = join(root, folder);
@@ -41,6 +50,11 @@ const check = async (files: string[], registry: string | undefined, fix = false)
     // Support files sit in the folder too and never reach the registry.
     for (const file of [...files, "index.ts", "files.ts", "generate.ts", "types.ts", "registry.test.ts"])
       await writeFile(join(examples, file), "export {};\n");
+    await mkdir(join(root, components), { recursive: true });
+    await writeFile(join(root, components, "button.tsx"), "export {};\n");
+    await writeFile(join(root, components, "index.ts"), index);
+    await mkdir(join(root, topics), { recursive: true });
+    await writeFile(join(root, topics, "actions.md"), topic);
     if (registry !== undefined) await writeFile(join(examples, "registry.generated.ts"), registry);
     const findings = await rule.run({ workspaceRoot: root, fix, flags: new Set() });
     return {
@@ -70,4 +84,34 @@ test("a hand-edited or missing registry is reported, and --fix writes the genera
   expect((await check(files, edited)).findings).toHaveLength(1);
   expect((await check(files, undefined)).findings).toHaveLength(1);
   expect(await check(files, edited, true)).toEqual({ findings: [], registry: exampleRegistrySource(files) });
+});
+
+test("a component example the list misses is named", async () => {
+  const { findings } = await check([], exampleRegistrySource([]), false, showcaseIndexSource(["menu.tsx"]));
+  expect(findings).toEqual([
+    `${components}/index.ts: index.ts is not what its example files generate (misses button; lists menu, which no example file provides). Run \`bun ${components}/generate.ts\` and commit the result.`,
+  ]);
+});
+
+test("a documented component without an example file is named; guidance without props needs none", async () => {
+  const topic = `# Actions
+
+### Button
+
+<Props of="Button" />
+
+### SplitButton
+
+A button with a menu.
+
+<Props of="SplitButton" />
+
+### When to use a menu
+
+Words only.
+`;
+  const { findings } = await check([], exampleRegistrySource([]), false, undefined, topic);
+  expect(findings).toEqual([
+    `${topics}/actions.md: SplitButton has no example. Add ${components}/split-button.tsx; the README beside it shows how.`,
+  ]);
 });

@@ -2,7 +2,6 @@ import { sql } from "@k2b/cloud";
 import { logger } from "@k2b/cloud/services";
 import { escapeLikePattern, toPgTextArray } from "@k2b/cloud/services/postgres";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
-import { z } from "zod";
 import type { MailSearchExpression, SearchRequest } from "../contracts";
 import { standardFolderNameAliases } from "../folder-names";
 import { mailFolderPaths } from "../folder-tree";
@@ -22,6 +21,7 @@ import {
   loadFolderDisplayEntries,
   staysInAggregatedViews,
 } from "./folder-display";
+import { listParticipantsQuery, mapListParticipants } from "./list-participants";
 
 type SqlFragment = Bun.SQL.Query<unknown>;
 const log = logger("mail:search");
@@ -42,6 +42,7 @@ export type MessageSearchHit = {
   subject: string;
   participantSummary: string;
   participantLabels: string[];
+  participantAddress?: string;
   latestMessageAt: string;
   messageId: string | null;
   internalDate: string;
@@ -93,6 +94,7 @@ type DbSearchHit = {
   subject: string;
   participant_summary: string;
   participant_labels: unknown[] | string;
+  participant_address: string | null;
   latest_message_at: Date | string;
   sort_date: Date | string;
   cursor_at: string;
@@ -289,7 +291,7 @@ const commentMatch = (
   SELECT 1
   FROM mail.conversation_comments comment
   WHERE comment.conversation_id = ${conversationId}
-    AND comment.deleted_at IS NULL
+    AND comment.summary_metadata IS NULL AND comment.deleted_at IS NULL
     AND ${textMatch(sql`comment.body_markdown`, query, match)}
 )`;
 
@@ -711,7 +713,7 @@ const compileAnyWordsSeed = (seed: AnyWordsSeed, mailboxId: string, access: Mail
     JOIN mail.conversation_comments seed_comment ON seed_comment.conversation_id = seed_conversation.id
     WHERE seed_conversation.mailbox_id = ${mailboxId}::uuid
       AND ${conversationVisibleTo(access, sql`seed_conversation.id`)}
-      AND seed_comment.deleted_at IS NULL
+      AND seed_comment.summary_metadata IS NULL AND seed_comment.deleted_at IS NULL
       AND ${textMatch(sql`seed_comment.body_markdown`, query, "words")}
 
     UNION
@@ -795,9 +797,6 @@ const parseStringRows = (value: unknown[] | string): string[] => {
   return rows.filter((row): row is string => typeof row === "string");
 };
 
-const participantLabelsSchema = z.array(z.string().trim().min(1));
-const parseParticipantLabels = (value: unknown[] | string): string[] => participantLabelsSchema.parse(parseStringRows(value));
-
 type ResultFolders = { paths: ReadonlyMap<string, string>; neutral: ReadonlySet<string> };
 
 /**
@@ -817,7 +816,7 @@ const mapHit = (row: DbSearchHit, folders: ResultFolders): MessageSearchHit => (
   primaryReference: row.primary_reference,
   subject: row.subject,
   participantSummary: row.participant_summary,
-  participantLabels: parseParticipantLabels(row.participant_labels),
+  ...mapListParticipants(row),
   latestMessageAt: (row.latest_message_at instanceof Date ? row.latest_message_at : new Date(row.latest_message_at)).toISOString(),
   messageId: row.message_id,
   internalDate: (row.internal_date instanceof Date ? row.internal_date : new Date(row.internal_date)).toISOString(),
@@ -1351,6 +1350,7 @@ const runSearch = async (params: {
           'Unknown sender'
         ) AS participant_summary,
         participant_state.labels AS participant_labels,
+        participant_state.address AS participant_address,
         CASE
           WHEN ${params.groupByConversation} THEN COALESCE(conversation.latest_message_at, deduplicated.internal_date)
           ELSE deduplicated.internal_date
@@ -1551,7 +1551,8 @@ const runSearch = async (params: {
         SELECT latest_message.id, latest_message.plain_text
         FROM mail.conversation_messages latest_cm
         JOIN mail.message_contents latest_message ON latest_message.id = latest_cm.message_id
-        WHERE deduplicated.conversation_id IS NOT NULL
+        WHERE ${params.groupByConversation} AND deduplicated.conversation_id IS NOT NULL
+          AND latest_message.mailbox_id = ${params.mailboxId}::uuid
           AND latest_cm.conversation_id = deduplicated.conversation_id
           AND EXISTS (
             SELECT 1
@@ -1564,40 +1565,7 @@ const runSearch = async (params: {
         LIMIT 1
       ) conversation_latest ON true
       LEFT JOIN LATERAL (
-        SELECT
-          CASE
-            WHEN ${params.groupByConversation} THEN COALESCE(conversation_latest.id, deduplicated.id)
-            ELSE deduplicated.id
-          END AS message_id,
-          EXISTS (
-            SELECT 1
-            FROM mail.message_addresses sender
-            JOIN mail.sender_identities identity
-              ON identity.mailbox_id = ${params.mailboxId}::uuid
-             AND lower(identity.from_address) = sender.normalized_email
-            WHERE sender.message_id = COALESCE(conversation_latest.id, deduplicated.id)
-              AND sender.role = 'from'
-          ) AS outbound
-      ) participant_source ON true
-      LEFT JOIN LATERAL (
-        SELECT ARRAY(
-          SELECT participant.label
-          FROM (
-            SELECT DISTINCT ON (address.normalized_email)
-              address.normalized_email,
-              COALESCE(NULLIF(address.display_name, ''), address.email) AS label,
-              CASE address.role WHEN 'to' THEN 0 WHEN 'cc' THEN 1 WHEN 'bcc' THEN 2 ELSE 3 END AS role_order,
-              address.position
-            FROM mail.message_addresses address
-            WHERE address.message_id = participant_source.message_id
-              AND (
-                (participant_source.outbound AND address.role IN ('to', 'cc', 'bcc'))
-                OR (NOT participant_source.outbound AND address.role = 'from')
-              )
-            ORDER BY address.normalized_email, role_order, address.position
-          ) participant
-          ORDER BY participant.role_order, participant.position, participant.normalized_email
-        ) AS labels
+        ${listParticipantsQuery(sql`COALESCE(conversation_latest.id, deduplicated.id)`, sql`${params.mailboxId}::uuid`)}
       ) participant_state ON true
     )
     SELECT *

@@ -78,6 +78,25 @@ for (const width of [1440, 1024])
       await main.focus();
       await page.keyboard.press("Tab");
       expect(await more.evaluate((button) => button === document.activeElement)).toBe(true);
+      // The 3 px ring reaches past the 1 px seam. The adjacent button must not paint over it.
+      const focus = () =>
+        page.locator(".k2-split-btn").evaluate((split) => {
+          const halves = [...split.querySelectorAll(":scope > .k2-btn")].filter((button) => button.getClientRects().length);
+          const active = halves.find((button) => button.matches(":focus-visible"))!;
+          const other = halves.find((button) => button !== active)!;
+          const layer = (button: Element) => Number(getComputedStyle(button).zIndex) || 0;
+          return [
+            getComputedStyle(active).boxShadow !== "none",
+            getComputedStyle(other).boxShadow === "none",
+            layer(active) > layer(other),
+          ];
+        });
+      await settled(page);
+      expect(await focus()).toEqual([true, true, true]);
+      await page.keyboard.press("Shift+Tab");
+      await settled(page);
+      expect(await focus()).toEqual([true, true, true]);
+      await page.keyboard.press("Tab");
       await page.keyboard.press("Enter");
       await page.getByRole("menuitem", { name: "Neuer Termin" }).waitFor();
       await page.keyboard.press("Enter");

@@ -1,22 +1,21 @@
-import { afterAll, beforeAll, expect, mock, setSystemTime, spyOn, test } from "bun:test";
+import { afterAll, beforeAll, expect, setSystemTime, spyOn, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { aiConversations } from "@k2b/cloud/ai";
 import { AUTOMATION_TURN_BUDGET } from "@k2b/cloud/ai/runtime";
-import * as logging from "@k2b/cloud/services";
 import { accounts } from "@k2b/cloud/services";
+import { estimateCost } from "@k2b/nessi";
 import { aiModelFixture, beginAiCall, finishAiCall } from "../../../../scripts/fixtures/code-platform";
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { suiteFor, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
-import { admitCodeChatTurn, settleCodeChatTurn, sweepCodeChatTurnBudgets } from "../ai-chat-budget";
-import { codeChatDailyUsage } from "./ai-budget";
-import { CodeChatBudgetError, reserveCodeChatTurnBudget, settleCodeChatTurnBudget } from "./chat-turn-budget";
+import { admitCodeChatTurn } from "../ai-chat-budget";
+import { automationBudget, readCodeAiDay } from "./ai-budget";
+import { installCodeChatBudget } from "./chat-turn-budget";
 import { CODE_SETTINGS, codeSettings } from "./settings";
 import { codeBundleHash, codeSourceHash } from "./store";
 
 const owner = "5a000000-0000-4000-8000-000000000001";
 const profile = aiModelFixture({
   id: "turn-budget",
-  // Maximum (192,000 + 32,000) x 3 + 12,000 x 6 = 0.744 USD: one start fits a 1 USD day, two do not.
   pricing: { inputPerMillion: 3, outputPerMillion: 6 },
   maxOutputTokens: 1000,
   contextWindow: 128000,
@@ -25,7 +24,12 @@ const codeId = "c_budget";
 const versionId = "5a000000-0000-4000-8000-000000000002";
 const runId = "5a000000-0000-4000-8000-000000000003";
 const limits = { code: 1, owner: 1, timeZone: "UTC" };
-let sequence = 0;
+const attempt = (context: Omit<Parameters<typeof beginAiCall>[1], "requestId">) => ({ ...context, requestId: crypto.randomUUID() });
+const measured = (input: number, output: number) => ({
+  input,
+  output,
+  cost: estimateCost({ currency: "EUR", inputPerMillion: 3, outputPerMillion: 6 }, { input, output }),
+});
 
 suiteFor(
   "database",
@@ -73,18 +77,11 @@ suiteFor(
     });
     return { turnId: turn.id, conversationId: chat.id };
   };
-  const reserve = (turnId: string, codeId: string, nextProfile = profile, nextLimits = limits) =>
+  const install = (turnId: string, codeId: string, nextProfile = profile, nextLimits = limits) =>
     sql.begin(async (db) => {
       await db`SELECT id FROM ai.turns WHERE id=${turnId}::uuid FOR UPDATE`;
-      await reserveCodeChatTurnBudget({ turnId, codeId, ownerUserId: owner, profile: nextProfile }, db, nextLimits, new Date());
+      await installCodeChatBudget({ turnId, codeId, ownerUserId: owner, profile: nextProfile }, db, nextLimits);
     });
-  const call = async (turnId: string, codeId: string, kind: "chat" | "background", cost: string | null) => {
-    const id = `5a000000-0000-4000-8001-${String(++sequence).padStart(12, "0")}`;
-    await sql`INSERT INTO ai.inference_calls(id,user_id,model_profile_id,turn_id,kind,task,provider_model,code_id,pricing,cost,finished_at,lease_expires_at)
-      VALUES(${id}::uuid,${owner}::uuid,${profile.id},${turnId}::uuid,${kind},${kind === "chat" ? "chat" : "chat-compaction"},'fixture',${codeId},
-        '{"inputPerMillion":3,"outputPerMillion":6}',${cost}::numeric,'2026-11-15T12:01:00Z','2026-11-15T12:02:00Z')`;
-    return id;
-  };
   const reset = async () => {
     await sql`UPDATE ai.cost_config SET enabled=false,background=NULL WHERE singleton`;
     await sql`DELETE FROM code.chat_turn_budgets`;
@@ -92,131 +89,86 @@ suiteFor(
     await sql`DELETE FROM ai.inference_calls WHERE user_id=${owner}::uuid`;
   };
 
-  test("two measured briefings fit the same day after each turn settles its actual usage", async () => {
+  const claimed = async (id: string, nextLimits = limits) => {
+    const entry = await turn();
+    const claim = await aiConversations.claimTurn({
+      ...entry,
+      leaseOwner: "worker",
+      leaseMs: 30000,
+      from: "queue",
+      maxAttempts: 5,
+      runBudgetMs: 30000,
+    });
+    expect(claim).not.toBeNull();
+    await install(entry.turnId, id, profile, nextLimits);
+    return entry;
+  };
+
+  test("cutover ignores unfinished holds, keeps prior spending, and never counts a settled chat twice", async () => {
     await reset();
-    const briefing = { ...profile, pricing: { inputPerMillion: 2.5, outputPerMillion: 10 }, maxOutputTokens: 4096 };
-    for (let index = 0; index < 2; index++) {
-      const entry = await turn();
-      await aiConversations.claimTurn({
-        ...entry,
-        leaseOwner: "briefing-worker",
-        leaseMs: 30000,
-        from: "queue",
-        maxAttempts: 5,
-        runBudgetMs: 30000,
-      });
-      await reserve(entry.turnId, codeId, briefing);
-      const [counter] = await sql<{ cost: string }[]>`SELECT reference_cost::text AS cost FROM code.ai_daily_budget
-        WHERE scope_kind='owner'`;
-      expect(Number(counter!.cost)).toBe(index === 0 ? 0.68 : 0.961625);
-      // Measured median: 101,434 input and 2,804 output tokens over six calls.
-      for (let round = 0; round < 6; round++) {
-        const input = round === 5 ? 21_434 : 16_000;
-        const output = round === 5 ? 804 : 400;
-        const attempt = await beginAiCall(briefing, { ...entry, userId: owner, kind: "chat", task: "chat" }, input, 4096);
-        await finishAiCall(attempt.id, { input, output }, "ok");
+    const [period] = await sql<{ day: string; key: string }[]>`SELECT (now() AT TIME ZONE 'UTC')::date::text AS day,
+      json_build_array('person',${owner}::uuid)::text AS key`;
+    const { day, key } = period!;
+    // 0.21 settled direct + 0.1 settled chat + two open holds (0.25 direct + 0.4 chat)
+    await sql`INSERT INTO code.ai_daily_budget(day,scope_kind,scope_key,reference_cost) VALUES
+      (${day}::date,'code',${codeId},0.96),(${day}::date,'owner',${key},0.96)`;
+    await sql`UPDATE code.runs SET ai_reserved_cost=0.25, ai_budget_call=1, ai_budget_day=${day}::date,
+      ai_budget_owner_key=${key} WHERE id=${runId}::uuid`;
+    try {
+      for (const settled of [true, false]) {
+        const turnId = crypto.randomUUID();
+        await sql`INSERT INTO code.chat_turn_budgets(turn_id,code_id,owner_user_id,owner_key,day,reserved,cost,model_profile_id,settled_at)
+          VALUES(${turnId}::uuid,${codeId},${owner}::uuid,${key},${day}::date,0.4,${settled ? 0.1 : null},'legacy',CASE WHEN ${settled} THEN now() END)`;
+        await sql`INSERT INTO ai.inference_calls(id,turn_id,code_id,user_id,model_profile_id,kind,task,provider_model,cost,finished_at,lease_expires_at)
+          VALUES(${crypto.randomUUID()}::uuid,${turnId}::uuid,${codeId},${owner}::uuid,'legacy','chat','chat','legacy',${settled ? 0.1 : 0.02},now(),now())`;
       }
-      await sql`UPDATE ai.turns SET status='completed',completed_at=clock_timestamp() WHERE id=${entry.turnId}::uuid`;
-      await sql.begin((db) => settleCodeChatTurnBudget(entry.turnId, db));
-      const [settled] = await sql<{ reserved: string; cost: string }[]>`SELECT reserved::text,cost::text
-        FROM code.chat_turn_budgets WHERE turn_id=${entry.turnId}::uuid`;
-      expect(Number(settled!.reserved)).toBe(0.68);
-      expect(Number(settled!.cost)).toBe(0.281625);
-      expect(Number(settled!.reserved)).toBeGreaterThanOrEqual(Number(settled!.cost));
-    }
-    const counters = await sql<{ cost: string }[]>`SELECT reference_cost::text AS cost FROM code.ai_daily_budget`;
-    expect(counters.map((row) => Number(row.cost))).toEqual([0.56325, 0.56325]);
-  });
-
-  test("one call of input estimation margin and the whole output allowance stay covered by the reservation", async () => {
-    await reset();
-    const entry = await turn();
-    const briefing = { ...profile, pricing: { inputPerMillion: 2.5, outputPerMillion: 10 }, maxOutputTokens: 4096 };
-    await aiConversations.claimTurn({
-      ...entry,
-      leaseOwner: "margin-worker",
-      leaseMs: 30000,
-      from: "queue",
-      maxAttempts: 5,
-      runBudgetMs: 30000,
-    });
-    await reserve(entry.turnId, codeId, briefing);
-    const context = { ...entry, userId: owner, kind: "chat" as const, task: "chat" };
-    for (let round = 0; round < 10; round++) {
-      const attempt = await beginAiCall(briefing, context, 19_000, 4096);
-      await finishAiCall(attempt.id, { input: 19_000, output: 800 }, "ok");
-    }
-    const last = await beginAiCall(briefing, context, 1000, 4096);
-    expect(last.maxOutputTokens).toBe(4000);
-    await finishAiCall(last.id, { input: AUTOMATION_TURN_BUDGET.reserveInputTokens, output: 4000 }, "ok");
-    await expect(beginAiCall(briefing, context, 1, 4096)).rejects.toMatchObject({ code: "automation_turn_limit", reason: "input_tokens" });
-    await sql`UPDATE ai.turns SET status='completed',completed_at=clock_timestamp() WHERE id=${entry.turnId}::uuid`;
-    await sql.begin((db) => settleCodeChatTurnBudget(entry.turnId, db));
-    const [settled] = await sql<{ reserved: string; cost: string }[]>`SELECT reserved::text,cost::text
-      FROM code.chat_turn_budgets WHERE turn_id=${entry.turnId}::uuid`;
-    expect(Number(settled!.reserved)).toBe(0.68);
-    expect(Number(settled!.cost)).toBe(0.675);
-    expect(Number(settled!.reserved)).toBeGreaterThanOrEqual(Number(settled!.cost));
-  });
-
-  test("a rejected call without response bytes releases its reservation and a second turn fits", async () => {
-    await reset();
-    const briefing = { ...profile, pricing: { inputPerMillion: 2.5, outputPerMillion: 10 }, maxOutputTokens: 4096 };
-    const entry = await turn();
-    await aiConversations.claimTurn({
-      ...entry,
-      leaseOwner: "refused-worker",
-      leaseMs: 30000,
-      from: "queue",
-      maxAttempts: 5,
-      runBudgetMs: 30000,
-    });
-    await reserve(entry.turnId, codeId, briefing);
-    const context = { ...entry, userId: owner, kind: "chat" as const, task: "chat" };
-    const attempt = await beginAiCall(briefing, context, 1000, 4096);
-    await finishAiCall(attempt.id, undefined, "failed", { error: "429 rate limited" });
-    const [refused] = await sql<{ cost: string }[]>`SELECT cost::text FROM ai.inference_calls WHERE id=${attempt.id}::uuid`;
-    expect(Number(refused!.cost)).toBe(0);
-    // Rejected calls still consume a slot, but not a whole model window.
-    const retry = await beginAiCall(briefing, context, 1000, 4096);
-    await finishAiCall(retry.id, { input: 0, output: 0 }, "failed");
-    await sql`UPDATE ai.turns SET status='failed' WHERE id=${entry.turnId}::uuid`;
-    await settleCodeChatTurn(entry.turnId);
-    expect(
-      (await sql<{ cost: string }[]>`SELECT reference_cost::text AS cost FROM code.ai_daily_budget`).map((row) => Number(row.cost)),
-    ).toEqual([0, 0]);
-    const second = await turn();
-    await reserve(second.turnId, codeId, briefing);
-    expect(
-      (await sql<{ cost: string }[]>`SELECT reference_cost::text AS cost FROM code.ai_daily_budget`).map((row) => Number(row.cost)),
-    ).toEqual([0.68, 0.68]);
-  });
-
-  test.each([undefined, { input: 1000, output: 10, estimated: true }])(
-    "unmeasured successful usage stays fail-closed (%j)",
-    async (usage) => {
+      const budget = await automationBudget(sql, codeId, owner, limits);
+      expect(Number(budget.prior?.code)).toBe(0.33);
+      expect(Number(budget.prior?.owner)).toBe(0.33);
+      expect((await readCodeAiDay(codeId, limits, sql)).spent).toBe(0.33);
+      expect(await sql`SELECT 1 FROM code.ai_daily_budget WHERE reference_cost=0.96`).toHaveLength(2);
+    } finally {
+      await sql`UPDATE code.runs SET ai_reserved_cost=0,ai_budget_call=NULL,ai_budget_day=NULL,ai_budget_owner_key=NULL WHERE id=${runId}::uuid`;
       await reset();
-      const briefing = { ...profile, pricing: { inputPerMillion: 2.5, outputPerMillion: 10 }, maxOutputTokens: 4096 };
-      const entry = await turn();
-      await aiConversations.claimTurn({
-        ...entry,
-        leaseOwner: "unknown-worker",
-        leaseMs: 30000,
-        from: "queue",
-        maxAttempts: 5,
-        runBudgetMs: 30000,
-      });
-      await reserve(entry.turnId, codeId, briefing);
-      const attempt = await beginAiCall(briefing, { ...entry, kind: "chat", task: "chat" }, 1000, 4096);
-      await finishAiCall(attempt.id, usage, "ok", { firstByteMs: 1 });
-      await sql`UPDATE ai.turns SET status='completed' WHERE id=${entry.turnId}::uuid`;
-      await settleCodeChatTurn(entry.turnId);
-      const second = await turn();
-      await expect(reserve(second.turnId, codeId, briefing)).rejects.toMatchObject({ code: "code_ai_owner_daily_budget_limit" });
-    },
-  );
+    }
+  });
 
-  test("non-text input uses the catalog context bound and cannot spend the turn reserve", async () => {
+  test("a positive balance admits two full requests, and a later compaction sees both settled charges", async () => {
+    await reset();
+    const entry = await claimed(codeId, { ...limits, code: 0.000001 });
+    const dispatch = (task: string) =>
+      beginAiCall(profile, attempt({ ...entry, kind: task === "chat" ? "chat" : "background", task }), 10, 1000);
+    const [chat, tool] = await Promise.all([dispatch("chat"), dispatch("view-image")]);
+    expect(chat.maxOutputTokens).toBe(1000);
+    expect(tool.maxOutputTokens).toBe(1000);
+    expect(await readCodeAiDay(codeId, limits, sql)).toMatchObject({ spent: 0 });
+    await finishAiCall(chat.id, measured(10, 20), "ok");
+    await finishAiCall(chat.id, measured(999, 999), "ok");
+    await finishAiCall(tool.id, measured(10, 2), "aborted", { cancelled: true });
+    await expect(dispatch("chat-compaction")).rejects.toMatchObject({ limit: "code_ai_daily_budget_limit" });
+    expect(await readCodeAiDay(codeId, limits, sql)).toMatchObject({ spent: 0.000192 });
+    expect(await sql`SELECT 1 FROM code.ai_daily_budget`).toHaveLength(0);
+    expect(await sql`SELECT 1 FROM code.chat_turn_budgets`).toHaveLength(0);
+    await sql`DELETE FROM ai.conversations WHERE id=${entry.conversationId}::uuid`;
+    expect(await readCodeAiDay(codeId, limits, sql)).toMatchObject({ spent: 0.000192 });
+  });
+
+  test("estimates consume confirmed totals and unknown costs stay visible without freezing the day", async () => {
+    await reset();
+    const entry = await claimed(codeId);
+    const start = () => beginAiCall(profile, attempt({ ...entry, kind: "chat", task: "chat" }), 20, 1000);
+    const a = await start();
+    await finishAiCall(a.id, { ...measured(20, 1), estimated: true }, "failed", { firstByteMs: 2 });
+    expect(await readCodeAiDay(codeId, limits, sql)).toMatchObject({ spent: 0.000066 });
+    const b = await start();
+    await finishAiCall(b.id, undefined, "failed");
+    expect(await readCodeAiDay(codeId, limits, sql)).toMatchObject({ spent: null });
+    const c = await start();
+    await finishAiCall(c.id, measured(0, 0), "failed", { notSent: true });
+    expect(await sql`SELECT id FROM ai.inference_calls WHERE turn_id=${entry.turnId}::uuid`).toHaveLength(3);
+  });
+
+  test("non-text input respects the technical context bound and turn allowance", async () => {
     await reset();
     const entry = await turn();
     await aiConversations.claimTurn({
@@ -227,60 +179,14 @@ suiteFor(
       maxAttempts: 5,
       runBudgetMs: 30000,
     });
-    await reserve(entry.turnId, codeId);
+    await install(entry.turnId, codeId);
     const context = { ...entry, kind: "chat" as const, task: "chat" };
-    const first = await beginAiCall(profile, context, 64_001, 1000);
+    const first = await beginAiCall(profile, attempt(context), 64_001, 1000);
     await finishAiCall(first.id, { input: 64_001, output: 10 }, "ok");
-    await expect(beginAiCall(profile, context, 1, 1000, undefined, true)).rejects.toMatchObject({ reason: "input_tokens" });
+    await expect(beginAiCall(profile, attempt(context), 1, 1000, true)).rejects.toMatchObject({ reason: "input_tokens" });
     await sql`UPDATE ai.inference_calls SET input=64000 WHERE id=${first.id}::uuid`;
-    const atLimit = await beginAiCall(profile, context, 1, 1000, undefined, true);
+    const atLimit = await beginAiCall(profile, attempt(context), 1, 1000, true);
     await finishAiCall(atLimit.id, { input: 128000, output: 10 }, "ok");
-  });
-
-  test("a malformed settlement row cannot block later rows in the sweep", async () => {
-    await reset();
-    const broken = await turn();
-    const healthy = await turn();
-    await sql.begin((db) =>
-      reserveCodeChatTurnBudget(
-        { turnId: broken.turnId, codeId, ownerUserId: owner, profile },
-        db,
-        { ...limits, code: 2, owner: 2 },
-        new Date(),
-      ),
-    );
-    await sql.begin((db) =>
-      reserveCodeChatTurnBudget(
-        { turnId: healthy.turnId, codeId, ownerUserId: owner, profile },
-        db,
-        { ...limits, code: 2, owner: 2 },
-        new Date(),
-      ),
-    );
-    const badCall = await call(broken.turnId, codeId, "chat", null);
-    await sql`UPDATE ai.inference_calls SET pricing='{"inputPerMillion":"invalid"}' WHERE id=${badCall}::uuid`;
-    await call(healthy.turnId, codeId, "chat", "0.1");
-    await sql`UPDATE ai.turns SET status='completed' WHERE id IN (${broken.turnId}::uuid,${healthy.turnId}::uuid)`;
-    const warn = mock(() => {});
-    const log = spyOn(logging, "logger").mockReturnValue({ warn, error: () => {}, info: () => {}, debug: () => {} });
-    try {
-      await sweepCodeChatTurnBudgets();
-      expect(warn).toHaveBeenCalledWith("Code chat budget settlement failed", expect.objectContaining({ turnId: broken.turnId }));
-    } finally {
-      log.mockRestore();
-    }
-    expect(await sql`SELECT 1 FROM code.chat_turn_budgets WHERE turn_id=${broken.turnId}::uuid AND settled_at IS NULL`).toHaveLength(1);
-    expect(await sql`SELECT 1 FROM code.chat_turn_budgets WHERE turn_id=${healthy.turnId}::uuid AND settled_at IS NOT NULL`).toHaveLength(
-      1,
-    );
-    const meter = await meterSql();
-    try {
-      const statements = await meter.during(() => settleCodeChatTurn(healthy.turnId));
-      expect(statements).toHaveLength(3); // BEGIN, the unlocked existence check, COMMIT.
-      expect(statements.some((statement) => statement.includes("cost_config"))).toBe(false);
-    } finally {
-      await meter.close();
-    }
   });
 
   test("actual-model admission fences authority and reports unpriced models as localized host failures", async () => {
@@ -338,15 +244,17 @@ suiteFor(
       admitCodeChatTurn({ ...input, runConfig: { ...runConfig, locale: "de" }, profile: { ...profile, maxOutputTokens: 2000 } }),
     ).rejects.toMatchObject({
       code: "host_budget_changed",
-      userMessage: expect.stringContaining("Preis"),
+      userMessage: expect.stringContaining("Modell"),
     });
-    expect(await sql`SELECT 1 FROM code.chat_turn_budgets WHERE turn_id=${entry.turnId}::uuid`).toHaveLength(1);
+    expect(
+      await sql`SELECT 1 FROM ai.turns WHERE id=${entry.turnId}::uuid AND run_config#>>'{inferenceBudget,automation,codeId}'='c_budget'`,
+    ).toHaveLength(1);
   });
   test("deleted source turns cannot dispatch additional inference", async () => {
     await reset();
     const entry = await turn();
     await sql`DELETE FROM ai.conversations WHERE id=${entry.conversationId}::uuid`;
-    await expect(beginAiCall(profile, { ...entry, kind: "chat", task: "chat" }, 10, 1000)).rejects.toThrow("no longer exists");
+    await expect(beginAiCall(profile, attempt({ ...entry, kind: "chat", task: "chat" }), 10, 1000)).rejects.toThrow("no longer exists");
     expect(await sql`SELECT id FROM ai.inference_calls WHERE turn_id=${entry.turnId}::uuid`).toHaveLength(0);
   });
   test("turn aggregation has an unfiltered turn index", async () => {
@@ -355,51 +263,6 @@ suiteFor(
     >`SELECT indexdef FROM pg_indexes WHERE schemaname='ai' AND indexname='inference_calls_all_turn'`;
     expect(index?.indexdef).toContain("(turn_id)");
     expect(index?.indexdef).not.toContain("WHERE");
-  });
-  test("settlement waits for in-flight provider admission before releasing the daily maximum", async () => {
-    await reset();
-    const entry = await turn();
-    await reserve(entry.turnId, codeId);
-    await sql`UPDATE ai.turns SET status='completed',completed_at='2026-11-15T12:03:00Z' WHERE id=${entry.turnId}::uuid`;
-    const locked = Promise.withResolvers<void>();
-    const release = Promise.withResolvers<void>();
-    const admission = sql.begin(async (db) => {
-      await db`SELECT singleton FROM ai.cost_config WHERE singleton FOR UPDATE`;
-      await db`INSERT INTO ai.inference_calls(id,turn_id,kind,task,provider_model,model_profile_id,pricing,lease_expires_at)
-        VALUES(${crypto.randomUUID()}::uuid,${entry.turnId}::uuid,'chat','chat','fixture',${profile.id},
-          '{"inputPerMillion":3,"outputPerMillion":6}',clock_timestamp()+interval '2 minutes')`;
-      locked.resolve();
-      await release.promise;
-    });
-    await locked.promise;
-    let settled = false;
-    const settlement = sql
-      .begin((db) => settleCodeChatTurnBudget(entry.turnId, db))
-      .finally(() => {
-        settled = true;
-      });
-    try {
-      let waiting = false;
-      for (let attempt = 0; attempt < 100 && !settled; attempt++) {
-        const [activity] = await sql<{ waiting: boolean }[]>`SELECT EXISTS (SELECT 1 FROM pg_stat_activity
-          WHERE datname=current_database() AND wait_event_type='Lock' AND query LIKE '%SELECT singleton FROM ai.cost_config%') AS waiting`;
-        if (activity?.waiting) {
-          waiting = true;
-          break;
-        }
-        await Bun.sleep(5);
-      }
-      expect(waiting).toBeTrue();
-      expect(settled).toBeFalse();
-    } finally {
-      release.resolve();
-      await admission;
-      await settlement;
-    }
-    const [budget] = await sql<
-      { settled_at: Date | null }[]
-    >`SELECT settled_at FROM code.chat_turn_budgets WHERE turn_id=${entry.turnId}::uuid`;
-    expect(budget?.settled_at).toBeNull();
   });
   test("nested model attempts share the turn's model slots, pinned model and explicit output ceiling", async () => {
     await reset();
@@ -413,44 +276,44 @@ suiteFor(
       runBudgetMs: 30000,
     });
     expect(claim).not.toBeNull();
-    await reserve(entry.turnId, "c_nested");
+    await install(entry.turnId, "c_nested");
     const meter = await meterSql();
     let ordinary: Awaited<ReturnType<typeof beginAiCall>> | undefined;
     let bounded: Awaited<ReturnType<typeof beginAiCall>> | undefined;
     try {
       expect(
         await meter.during(async () => {
-          ordinary = await beginAiCall(profile, { kind: "chat", task: "chat", userId: owner }, 10, 1000);
+          ordinary = await beginAiCall(profile, attempt({ kind: "chat", task: "chat", userId: owner }), 10, 1000);
         }),
       ).toHaveLength(5);
       expect(
         await meter.during(async () => {
-          bounded = await beginAiCall(profile, { ...entry, kind: "background", task: "view-image" }, 10, 2000);
+          bounded = await beginAiCall(profile, attempt({ ...entry, kind: "background", task: "view-image" }), 10, 2000);
         }),
-      ).toHaveLength(6);
+      ).toHaveLength(7);
       expect(bounded?.maxOutputTokens).toBe(1000);
     } finally {
       await meter.close();
     }
     if (!ordinary || !bounded) throw new Error("Missing admitted fixture calls");
-    await finishAiCall(ordinary.id, { input: 10, output: 1 }, "ok");
-    await finishAiCall(bounded.id, { input: 10, output: 1 }, "ok");
+    await finishAiCall(ordinary.id, measured(10, 1), "ok");
+    await finishAiCall(bounded.id, measured(10, 1), "ok");
     const context = { ...entry, kind: "background" as const, task: "view-image" };
-    await expect(beginAiCall({ ...profile, id: "unreserved-vision" }, context, 10, 2000)).rejects.toThrow("outside");
+    await expect(beginAiCall({ ...profile, id: "unreserved-vision" }, attempt(context), 10, 2000)).rejects.toThrow("outside");
     for (let i = 0; i < AUTOMATION_TURN_BUDGET.modelCalls - 2; i++) {
-      const call = await beginAiCall(profile, context, 10, 2000);
+      const call = await beginAiCall(profile, attempt(context), 10, 2000);
       expect(call.maxOutputTokens).toBe(1000);
-      await finishAiCall(call.id, { input: 10, output: 1 }, "ok");
+      await finishAiCall(call.id, measured(10, 1), "ok");
     }
-    const final = await Promise.allSettled([beginAiCall(profile, context, 10, 2000), beginAiCall(profile, context, 10, 2000)]);
+    const final = await Promise.allSettled([
+      beginAiCall(profile, attempt(context), 10, 2000),
+      beginAiCall(profile, attempt(context), 10, 2000),
+    ]);
     expect(final.filter((result) => result.status === "fulfilled")).toHaveLength(1);
-    for (const result of final) if (result.status === "fulfilled") await finishAiCall(result.value.id, { input: 10, output: 1 }, "ok");
+    for (const result of final) if (result.status === "fulfilled") await finishAiCall(result.value.id, measured(10, 1), "ok");
     expect(await sql`SELECT 1 FROM ai.inference_calls WHERE turn_id=${entry.turnId}::uuid`).toHaveLength(AUTOMATION_TURN_BUDGET.modelCalls);
     await sql`UPDATE ai.turns SET status='completed',completed_at='2026-11-15T12:03:00Z' WHERE id=${entry.turnId}::uuid`;
-    await sql.begin((db) => settleCodeChatTurnBudget(entry.turnId, db));
-    expect(
-      (await sql<{ cost: string }[]>`SELECT reference_cost::text AS cost FROM code.ai_daily_budget`).map((row) => Number(row.cost)),
-    ).toEqual([0.000432, 0.000432]);
+    expect(await readCodeAiDay("c_nested", limits, sql)).toMatchObject({ spent: 0.000432 });
   });
   test("the turn's output allowance caps each call by what is left, then stops the turn", async () => {
     await reset();
@@ -464,15 +327,15 @@ suiteFor(
       runBudgetMs: 30000,
     });
     expect(claim).not.toBeNull();
-    await reserve(entry.turnId, "c_output");
+    await install(entry.turnId, "c_output");
     const context = { ...entry, kind: "background" as const, task: "view-image" };
-    const first = await beginAiCall(profile, context, 10, 2000);
+    const first = await beginAiCall(profile, attempt(context), 10, 2000);
     expect(first.maxOutputTokens).toBe(1000);
     await finishAiCall(first.id, { input: 10, output: AUTOMATION_TURN_BUDGET.outputTokens - 400 }, "ok");
-    const last = await beginAiCall(profile, context, 10, 2000);
+    const last = await beginAiCall(profile, attempt(context), 10, 2000);
     expect(last.maxOutputTokens).toBe(400);
     await finishAiCall(last.id, { input: 10, output: 400 }, "ok");
-    await expect(beginAiCall(profile, context, 10, 2000)).rejects.toMatchObject({ reason: "output_tokens" });
+    await expect(beginAiCall(profile, attempt(context), 10, 2000)).rejects.toMatchObject({ reason: "output_tokens" });
   });
   test("a turn a person starts keeps the model's own output ceiling, even for a priced model without one", async () => {
     await reset();
@@ -495,79 +358,39 @@ suiteFor(
     expect(claim).not.toBeNull();
     const context = { kind: "chat" as const, task: "chat", subject: { type: "user" as const, userId: owner }, turnId: turn.id };
     // No automatic allowance: the requested ceiling passes through unchanged.
-    const large = await beginAiCall({ ...profile, maxOutputTokens: 20_000 }, context, 10, AUTOMATION_TURN_BUDGET.maxOutputTokens * 5);
-    expect(large.maxOutputTokens).toBe(AUTOMATION_TURN_BUDGET.maxOutputTokens * 5);
-    await finishAiCall(large.id, { input: 10, output: 1 }, "ok");
-    const unbounded = await beginAiCall({ ...profile, maxOutputTokens: undefined, outputTokenLimit: undefined }, context, 10);
-    expect(unbounded.maxOutputTokens).toBeUndefined();
-    await finishAiCall(unbounded.id, { input: 10, output: 1 }, "ok");
-  });
-  test("parallel starts cannot overbook either the Code or the shared owner day", async () => {
-    for (const codes of [
-      ["c_parallel", "c_parallel"],
-      ["c_first", "c_second"],
-    ]) {
-      await reset();
-      const turns = await Promise.all([turn(), turn()]);
-      const results = await Promise.allSettled(turns.map((entry, i) => reserve(entry.turnId, codes[i]!)));
-      expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
-      const rejected = results.find((result) => result.status === "rejected");
-      expect(rejected?.status === "rejected" && rejected.reason instanceof CodeChatBudgetError).toBeTrue();
-      const counters = await sql<
-        { cost: string }[]
-      >`SELECT reference_cost::text AS cost FROM code.ai_daily_budget WHERE scope_kind='owner'`;
-      expect(counters.map((row) => Number(row.cost))).toEqual([0.744]);
-    }
-  });
-  test("resumption reuses the reservation and rejects a changed price or output ceiling", async () => {
-    await reset();
-    const entry = await turn();
-    await reserve(entry.turnId, "c_resume");
-    await reserve(entry.turnId, "c_resume");
-    expect((await sql`SELECT 1 FROM code.chat_turn_budgets`).length).toBe(1);
-    await expect(reserve(entry.turnId, "c_resume", { ...profile, pricing: { inputPerMillion: 2, outputPerMillion: 2 } })).rejects.toThrow(
-      "changed",
+    const large = await beginAiCall(
+      { ...profile, maxOutputTokens: 20_000 },
+      attempt(context),
+      10,
+      AUTOMATION_TURN_BUDGET.maxOutputTokens * 5,
     );
-    await expect(reserve(entry.turnId, "c_resume", { ...profile, maxOutputTokens: 2000 })).rejects.toThrow("changed");
+    expect(large.maxOutputTokens).toBe(AUTOMATION_TURN_BUDGET.maxOutputTokens * 5);
+    await finishAiCall(large.id, measured(10, 1), "ok");
+    const unbounded = await beginAiCall({ ...profile, maxOutputTokens: undefined, outputTokenLimit: undefined }, attempt(context), 10);
+    expect(unbounded.maxOutputTokens).toBeUndefined();
+    await finishAiCall(unbounded.id, measured(10, 1), "ok");
   });
-  test("compaction settles with the turn exactly once, using its original day", async () => {
+  test("one owner shares completed costs across Codes and alarms. Pending calls never debit the day", async () => {
+    await reset();
+    const entry = await claimed(codeId);
+    const call = await beginAiCall(profile, attempt({ ...entry, kind: "background", task: "chat-compaction" }), 10, 10);
+    const small = { ...limits, owner: 0.00001 };
+    await claimed("c_other", small);
+    await finishAiCall(call.id, measured(10, 10), "ok");
+    for (const id of ["c_later", "wakeup:later"])
+      await expect(claimed(id, small)).rejects.toMatchObject({ code: "code_ai_owner_daily_budget_limit" });
+  });
+  test("resumption refreshes prices but cannot change the approved technical limits or identity", async () => {
+    await reset();
+    const entry = await claimed(codeId);
+    await install(entry.turnId, codeId, { ...profile, pricing: { inputPerMillion: 2, outputPerMillion: 2 } });
+    await expect(install(entry.turnId, codeId, { ...profile, maxOutputTokens: 2000 })).rejects.toThrow("changed");
+    await expect(install(entry.turnId, "c_other")).rejects.toThrow("changed");
+  });
+  test("a zero Code limit disables even a free call", async () => {
     await reset();
     const entry = await turn();
-    await reserve(entry.turnId, "c_settle");
-    await call(entry.turnId, "c_settle", "chat", "0.1");
-    await call(entry.turnId, "c_settle", "background", "0.05");
-    const [reservation] = await sql<{ day: string }[]>`SELECT day::text FROM code.chat_turn_budgets WHERE turn_id=${entry.turnId}::uuid`;
-    const legacy = await codeChatDailyUsage(sql, reservation!.day, "UTC", "code", "c_settle", owner);
-    expect(Number(legacy.cost)).toBe(0);
-    await sql`UPDATE ai.turns SET status='completed',completed_at='2026-11-15T12:03:00Z' WHERE id=${entry.turnId}::uuid`;
-    await sql.begin((db) => settleCodeChatTurnBudget(entry.turnId, db));
-    await sql.begin((db) => settleCodeChatTurnBudget(entry.turnId, db));
-    expect(
-      (await sql<{ cost: string }[]>`SELECT reference_cost::text AS cost FROM code.ai_daily_budget`).map((row) => Number(row.cost)),
-    ).toEqual([0.15, 0.15]);
-  });
-  test("a terminal unknown inference retains its reservation, including after chat deletion", async () => {
-    await reset();
-    const entry = await turn();
-    await reserve(entry.turnId, "c_unknown");
-    await call(entry.turnId, "c_unknown", "chat", null);
-    await sql`DELETE FROM ai.conversations WHERE id=${entry.conversationId}::uuid`;
-    await sql.begin((db) => settleCodeChatTurnBudget(entry.turnId, db));
-    expect(
-      (await sql<{ cost: string }[]>`SELECT reference_cost::text AS cost FROM code.ai_daily_budget`).map((row) => Number(row.cost)),
-    ).toEqual([0.744, 0.744]);
-  });
-  test("a failed start without inference returns its remainder; a zero limit still disables free inference", async () => {
-    await reset();
-    const entry = await turn();
-    await reserve(entry.turnId, "c_no_call");
-    await sql`UPDATE ai.turns SET status='failed',completed_at='2026-11-15T12:03:00Z' WHERE id=${entry.turnId}::uuid`;
-    await sql.begin((db) => settleCodeChatTurnBudget(entry.turnId, db));
-    expect(
-      (await sql<{ cost: string }[]>`SELECT reference_cost::text AS cost FROM code.ai_daily_budget`).map((row) => Number(row.cost)),
-    ).toEqual([0, 0]);
-    const disabled = await turn();
-    await expect(reserve(disabled.turnId, "c_disabled", { ...profile, pricing: undefined }, { ...limits, code: 0 })).rejects.toThrow(
+    await expect(install(entry.turnId, codeId, { ...profile, pricing: undefined }, { ...limits, code: 0 })).rejects.toThrow(
       "daily_budget_limit",
     );
   });

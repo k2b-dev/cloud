@@ -206,6 +206,8 @@ describe("Waiting for you on v2", () => {
     // The loading rows say so to assistive technology.
     expect(loading).toMatch(/data-k2-part="Loading"><span[^>]*role="status">Wird geladen/);
     expect(count(loading, 'class="cloud-approval"')).toBe(0);
+    expect(waiting("leer")).toContain('data-name="done"');
+    expect(waiting("fehler")).toContain('data-name="error"');
     const failed = visible(waiting("fehler"));
     expect(failed).toContain("Die offenen Fragen konnten nicht geladen werden.");
     expect(failed).toContain("Offene Freigaben bleiben offen. Ohne deine Zustimmung führt Gustav sie nicht aus.");

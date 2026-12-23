@@ -1,3 +1,4 @@
+import { authorizedId, createPermissionContext, defineFactLoader, defineRule, type RequestAuthority } from "@k2b/cloud/server";
 import { notifications } from "@k2b/cloud/services";
 import { err, fail, ok, type PageParams, type Paginated, paginate, tryCatch } from "@k2b/stdlib";
 
@@ -10,9 +11,32 @@ type NotificationStatus = NotificationItem["status"];
 const mapNotificationMutationError = (failure: { code: string; error: string }) =>
   failure.code === "not_found" ? err.notFound("Notification") : err.badInput(failure.error);
 
-/**
- * Translates send-to-user failures into domain-specific API errors.
- */
+type NotificationRequest = { id: string; authority: RequestAuthority; signal?: AbortSignal };
+
+// IDs and senders are immutable. Reuse the message loaded for detail and preserve 404 versus 403.
+const senders = defineFactLoader<string, string | null, NotificationItem>({
+  name: "gateway-ops.notification",
+  load: async (_scope, ids, _db, message) => new Map(ids.filter((id) => id === message.id).map((id) => [id, message.sentBy])),
+});
+const messageRule = defineRule({
+  name: "gateway-ops.notification",
+  loader: senders,
+  decide: (sender, { actor, accessSubject }) => {
+    const user = actor.kind === "user" ? actor.user : actor.delegatedUser;
+    if (!user || accessSubject.type !== "user" || accessSubject.userId !== user.id) return "none";
+    if (user.roles.includes("admin")) return "admin";
+    return sender === user.id ? "write" : "none";
+  },
+});
+
+async function authorizeMessage({ id, authority, signal }: NotificationRequest, minimum: "read" | "write") {
+  const message = await notifications.getById(id);
+  if (!message || message.id !== id.toLowerCase()) return fail(err.notFound("Notification"));
+  const permissions = createPermissionContext(authority, { entry: message, signal, app: "gateway-ops" });
+  const proof = await permissions.require(messageRule, message.id, minimum, err.forbidden("Access denied"));
+  if (!proof.ok) return proof;
+  return ok({ message, id: authorizedId(proof.data, messageRule, minimum), permissions });
+}
 
 export const notificationsService = {
   delivery: notifications.observability.deliveries,
@@ -41,7 +65,10 @@ export const notificationsService = {
         hasNext: page * perPage < result.total,
       };
     },
-    get: async (config: { id: string }) => notifications.getById(config.id),
+    get: async (config: NotificationRequest) => {
+      const result = await authorizeMessage(config, "read");
+      return result.ok ? ok(result.data.message) : result;
+    },
     summary: async (config: { access: { sentBy: string; isAdmin: boolean }; days?: number }) =>
       notifications.getStatusSummary({
         sentBy: config.access.sentBy,
@@ -54,18 +81,22 @@ export const notificationsService = {
         isAdmin: config.access.isAdmin,
         search: config.search,
       }),
-    resend: async (config: { id: string }) => {
-      const result = await notifications.resend(config.id);
+    resend: async (config: NotificationRequest) => {
+      const access = await authorizeMessage(config, "write");
+      if (!access.ok) return access;
+      const result = await notifications.resend(access.data.id);
       if (!result.ok) return fail(mapNotificationMutationError(result));
       return ok();
     },
-    update: async (config: {
-      id: string;
-      data: { subject?: string; content?: string; recipient?: string };
-      access: { isAdmin: boolean };
-    }) => {
-      const result = await notifications.update(config.id, config.data, {
-        isAdmin: config.access.isAdmin,
+    update: async (
+      config: NotificationRequest & {
+        data: { subject?: string; content?: string; recipient?: string };
+      },
+    ) => {
+      const access = await authorizeMessage(config, "write");
+      if (!access.ok) return access;
+      const result = await notifications.update(access.data.id, config.data, {
+        isAdmin: (await access.data.permissions.require(messageRule, access.data.id, "admin")).ok,
       });
       if (!result.ok) return fail(mapNotificationMutationError(result));
       return ok();

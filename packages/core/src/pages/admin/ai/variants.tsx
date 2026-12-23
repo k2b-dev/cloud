@@ -5,6 +5,7 @@ import { createMemo, createSignal, Show } from "solid-js";
 import { type AiAdminConflict, aiAdminApi, aiSlug, asAiConflict, readAiAdmin, reloadAiArea } from "./client";
 import { ConflictNotice } from "./conflict";
 import { aiAreaMessages } from "./messages";
+import { PriceFields, tokenDraft, tokenPricing } from "./PriceFields";
 import { type AiAreaMessages, aiProviderTypeInfo, aiSlotLabel } from "./presentation";
 
 const EFFORTS = ["", "none", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
@@ -24,13 +25,11 @@ export const effortLabel = (t: AiAreaMessages, effort: string | null): string =>
     }) as Record<string, string>
   )[effort ?? ""] ?? (effort as string);
 
-type Draft = {
+type Draft = ReturnType<typeof tokenDraft> & {
   label: string;
   reasoningEffort: string;
   hint: string;
   ownPrice: boolean;
-  inputPerMillion: number | null;
-  outputPerMillion: number | null;
   ownOut: boolean;
   maxOutputTokens: number | null;
   showInPicker: boolean;
@@ -42,8 +41,7 @@ const toDraft = (variant?: AiModelVariant): Draft => ({
   reasoningEffort: variant?.reasoningEffort ?? "",
   hint: variant?.hint ?? "",
   ownPrice: Boolean(variant?.pricing),
-  inputPerMillion: variant?.pricing?.inputPerMillion ?? null,
-  outputPerMillion: variant?.pricing?.outputPerMillion ?? null,
+  ...tokenDraft(variant?.pricing),
   ownOut: Boolean(variant?.maxOutputTokens),
   maxOutputTokens: variant?.maxOutputTokens ?? null,
   showInPicker: variant?.showInPicker ?? true,
@@ -58,6 +56,7 @@ const numberOf = (value: string) => (value.trim() === "" ? null : Number(value))
  * the screen's; `onDelete` hands a stored variant over to the delete dialog.
  */
 export function VariantDialog(props: {
+  unit: string | null;
   open: boolean;
   onClose: () => void;
   model: AiModel & { variants: AiModelVariant[] };
@@ -113,10 +112,7 @@ export function VariantDialog(props: {
       label: value.label.trim(),
       reasoningEffort: value.reasoningEffort.trim() || null,
       hint: value.hint.trim(),
-      pricing:
-        value.ownPrice && value.inputPerMillion !== null && value.outputPerMillion !== null
-          ? { ...base()?.pricing, inputPerMillion: value.inputPerMillion, outputPerMillion: value.outputPerMillion }
-          : null,
+      pricing: value.ownPrice ? tokenPricing(value) : null,
       maxOutputTokens: value.ownOut ? value.maxOutputTokens : null,
       showInPicker: value.showInPicker,
       extraBody,
@@ -172,7 +168,9 @@ export function VariantDialog(props: {
   const effortValue = () =>
     custom() ? CUSTOM : EFFORTS.some((effort) => effort === draft().reasoningEffort) ? draft().reasoningEffort : CUSTOM;
   const modelPrice = () =>
-    props.model.pricing ? `${props.model.pricing.inputPerMillion} / ${props.model.pricing.outputPerMillion}` : t().noPrices;
+    props.model.pricing && "inputPerMillion" in props.model.pricing
+      ? `${props.model.pricing.inputPerMillion} / ${props.model.pricing.outputPerMillion}`
+      : t().noPrices;
 
   return (
     <Dialog
@@ -202,7 +200,7 @@ export function VariantDialog(props: {
           <Button
             variant="primary"
             icon="check"
-            disabled={!draft().label.trim()}
+            disabled={!draft().label.trim() || (draft().ownPrice && !tokenPricing(draft()))}
             mutation={saveMutation}
             failed={false}
             action={() => void save()}
@@ -225,6 +223,8 @@ export function VariantDialog(props: {
               { key: "ownOut", label: t().ownOut },
               { key: "inputPerMillion", label: t().inPrice },
               { key: "outputPerMillion", label: t().outPrice },
+              { key: "cacheReadPerMillion", label: t().cachedInput },
+              { key: "cacheWritePerMillion", label: t().cacheWrite },
               { key: "maxOutputTokens", label: t().maxOut },
               { key: "showInPicker", label: t().showInPicker },
               { key: "extraBody", label: t().extraParams },
@@ -313,26 +313,10 @@ export function VariantDialog(props: {
           </Text>
         }
       >
-        <Field.Row>
-          <Field label={t().inPrice}>
-            <Input
-              type="number"
-              min={0}
-              value={numberText(draft().inputPerMillion)}
-              disabled={saving()}
-              onInput={(value) => update({ inputPerMillion: numberOf(value) })}
-            />
-          </Field>
-          <Field label={t().outPrice}>
-            <Input
-              type="number"
-              min={0}
-              value={numberText(draft().outputPerMillion)}
-              disabled={saving()}
-              onInput={(value) => update({ outputPerMillion: numberOf(value) })}
-            />
-          </Field>
-        </Field.Row>
+        <PriceFields value={draft()} onChange={update} unit={props.unit} disabled={saving()} />
+        <Show when={!tokenPricing(draft())}>
+          <Notice tone="warn">{t().incompletePrice}</Notice>
+        </Show>
       </Show>
       <Check switch label={t().ownOut} checked={draft().ownOut} disabled={saving()} onChange={(ownOut) => update({ ownOut })} />
       <Show

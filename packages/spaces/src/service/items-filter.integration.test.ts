@@ -117,6 +117,7 @@ suite("Spaces grouped pagination", () => {
       ]);
       expect(second.groupCounts).toEqual(first.groupCounts);
       expect(await list({ sort: "priority", sortDesc: true, pageSize: 1 })).toMatchObject({ items: [{ priority: "urgent" }] });
+      expect(await list({ search: "Not present" })).toMatchObject({ total: 0, totalPages: 0, groupCounts: {} });
       const ungrouped = await list({ groupBy: "none", pageSize: 1 });
       expect(ungrouped.items[0]!.title).toBe("Match aaa high");
       expect(ungrouped).not.toHaveProperty("groupCounts");
@@ -231,6 +232,7 @@ suite("Spaces grouped pagination", () => {
       expect(await tagTitles({})).toEqual(["Later urgent", "Overdue", "Soon low"]);
       expect([...(await tagTitles({ pageSize: 1 })), ...(await tagTitles({ pageSize: 1, page: 2 }))]).toEqual(["Soon low", "Later urgent"]);
       const tagPage = await list({ ...tagFilter, pageSize: 1 });
+      expect(tagPage).toMatchObject({ total: 3, totalPages: 3 });
       const publicTags = await projectItemListResult(tagPage, "tag");
       expect(publicTags.groupCounts).toEqual({ [tags[0]!.short_id]: 2, [tags[1]!.short_id]: 1, none: 1 });
       expect(publicTags.items[0]!.tags!.map((tag) => tag.id).sort()).toEqual(tags.map((tag) => tag.short_id).sort());

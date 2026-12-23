@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, setSystemTime, test } from "bun:test";
 import type { Browser, Page } from "playwright";
 import { launchBrowser, pageErrors } from "../../../ui/test/browser";
-import { MAIL_V2_NOW } from "./mail-v2.browser-clock";
+import { MAIL_V2_NOW, pinPageClock } from "./mail-v2.browser-clock";
 import { mailV2Page, waitForMailV2 } from "./mail-v2-ready.test-fixture";
 
 // "Später" and "Erinnere mich" of Mail's v2 reader: each opens a submenu of times (today at 17:00 while that is ahead,
@@ -10,23 +10,6 @@ import { mailV2Page, waitForMailV2 } from "./mail-v2-ready.test-fixture";
 // fixture's clock is Friday, 10:00, in UTC, so the next week is "Montag".
 setSystemTime(new Date(MAIL_V2_NOW));
 const { startMailV2Server, MAIL_V2_PATH } = await import("./mail-v2.browser-server");
-
-/** Pins only the page's Date to the server's frozen instant, so SSR and hydration name the same day (timers run). */
-const pinPageClock = (at: number) => {
-  const RealDate = Date;
-  const offset = at - RealDate.now(); // real clock: the page's distance to the pinned instant
-  class PinnedDate extends RealDate {
-    constructor(...args: ConstructorParameters<DateConstructor> | []) {
-      if (args.length === 0)
-        super(RealDate.now() + offset); // real clock: flows from the pinned instant
-      else super(...(args as ConstructorParameters<DateConstructor>));
-    }
-    static override now() {
-      return RealDate.now() + offset; // real clock: flows from the pinned instant
-    }
-  }
-  globalThis.Date = PinnedDate as DateConstructor;
-};
 
 let server: Awaited<ReturnType<typeof startMailV2Server>>;
 let browser: Browser;
@@ -44,8 +27,12 @@ type Sent = { method: string; path: string; body: Record<string, unknown> };
 /** Opens the demo conversation and answers the collaboration and reminder calls as Mail's server does. */
 const open = async (width = 1440, options: { clock?: boolean } = {}) => {
   const page = await mailV2Page(browser, server, { viewport: { width, height: width < 1024 ? 844 : 900 }, hasTouch: width < 1024 });
-  // Playwright's clock runs on as the real one until a test moves it forward (and with it every timer of the page)
-  if (options.clock) await page.clock.install();
+  if (options.clock) {
+    await page.clock.install({ time: new Date(Date.parse(MAIL_V2_NOW) - 60_000) });
+    await page.clock.pauseAt(new Date(MAIL_V2_NOW));
+  } else {
+    await page.addInitScript(pinPageClock, Date.parse(MAIL_V2_NOW));
+  }
   const errors = pageErrors(page);
   const sent: Sent[] = [];
   await page.route(/\/conversations\/Demo01\/(collaboration|reminder)$/, async (route) => {
@@ -69,18 +56,20 @@ const open = async (width = 1440, options: { clock?: boolean } = {}) => {
         : { conversationId: "Demo01", assignees: [], workStatus: "waiting", snoozedUntil: body.snoozedUntil ?? null, revision: 2 },
     });
   });
-  await page.addInitScript(pinPageClock, Date.parse(MAIL_V2_NOW));
   await page.goto(`${server.url}${MAIL_V2_PATH}?conversation=Demo01`);
   await waitForMailV2(page);
+  if (options.clock) await page.clock.resume();
   return { page, errors, sent };
 };
 
-/** The reader's head (`RecordHead`), which scrolls away with the thread; its line repeats it unseen until then. */
-const head = (page: Page) => page.locator('[data-k2-part="Pane"][data-detail] [data-k2-part="RecordHead"]');
-/** On the phone "Später" stands in the reader's foot, beside Antworten and Archivieren; the head drops it there. */
-const foot = (page: Page) => page.getByRole("toolbar", { name: "Antworten" });
+/** On the phone the actions live on the line beside Back, even before scrolling. */
+const head = (page: Page) =>
+  page
+    .locator('[data-k2-part="Pane"][data-detail]')
+    .locator((page.viewportSize()?.width ?? 1024) < 768 ? ".k2-ohead-line-end" : '[data-k2-part="RecordHead"]');
+const reminder = (page: Page) => head(page).getByRole("button", { name: /^(Erinnere mich|Erinnerung ändern)/ });
 /** The open menus, outermost first (a submenu is a menu of its own). */
-const menus = (page: Page) => page.locator('[role="menu"]');
+const menus = (page: Page) => page.locator('.k2-menu[role="menu"]');
 /** The calendar panel: a dialog beside its entry, not a menu. */
 const panel = (page: Page) => page.getByRole("dialog", { name: "Datum und Uhrzeit …" });
 /** Moves the page's clock to `at` (and on from there as the real one), without running its timers. */
@@ -91,11 +80,11 @@ const setPageNow = (page: Page, at: string) =>
   }, Date.parse(at));
 /** How many menus are open (a submenu is a menu of its own). */
 const openMenus = (page: Page, count: number) =>
-  page.waitForFunction((count) => document.querySelectorAll('[role="menu"]').length === count, count, { timeout: 5_000 });
+  page.waitForFunction((count) => document.querySelectorAll('.k2-menu[role="menu"]').length === count, count, { timeout: 5_000 });
 /** The entries of the open menu at `level` (0 the outermost): their words, and the hint at their end. */
 const entries = (page: Page, level: number) =>
   page
-    .locator('[role="menu"]')
+    .locator('.k2-menu[role="menu"]')
     .nth(level)
     .locator('[role="menuitem"]')
     .evaluateAll((items) =>
@@ -132,7 +121,7 @@ describe("Mail v2: Später and Erinnere mich offer times", () => {
   test("Später anzeigen opens its times to the side; the keys walk in and out; a time snoozes the conversation", async () => {
     const { page, errors, sent } = await open();
     try {
-      await head(page).getByRole("button", { name: "Später" }).click();
+      await reminder(page).click();
       await openMenus(page, 1);
       expect(await entries(page, 0)).toEqual(["Später anzeigen", "Erinnere mich"]);
       expect(await page.getByRole("menuitem", { name: "Später anzeigen" }).getAttribute("aria-haspopup")).toBe("menu");
@@ -167,7 +156,7 @@ describe("Mail v2: Später and Erinnere mich offer times", () => {
   test("Datum und Uhrzeit … opens the calendar in the times' place; a past time is refused, a later one sets the reminder", async () => {
     const { page, errors, sent } = await open();
     try {
-      await head(page).getByRole("button", { name: "Später" }).click();
+      await reminder(page).click();
       await page.getByRole("menuitem", { name: "Erinnere mich" }).hover();
       await page.getByRole("menuitem", { name: "Datum und Uhrzeit …" }).click();
       const calendar = page.locator('[data-k2-part="DatePicker"]');
@@ -206,7 +195,7 @@ describe("Mail v2: Später and Erinnere mich offer times", () => {
   test("the calendar is a dialog beside its entry: Tab stays in it, the arrows and Enter are its own, Escape goes back", async () => {
     const { page, errors, sent } = await open();
     try {
-      await head(page).getByRole("button", { name: "Später" }).click();
+      await reminder(page).click();
       await page.getByRole("menuitem", { name: "Erinnere mich" }).focus();
       await page.keyboard.press("ArrowRight");
       await openMenus(page, 2);
@@ -252,7 +241,7 @@ describe("Mail v2: Später and Erinnere mich offer times", () => {
   test("Space on Übernehmen applies too", async () => {
     const { page, errors, sent } = await open();
     try {
-      await head(page).getByRole("button", { name: "Später" }).click();
+      await reminder(page).click();
       await page.getByRole("menuitem", { name: "Erinnere mich" }).hover();
       await page.getByRole("menuitem", { name: "Datum und Uhrzeit …" }).click();
       await panel(page).locator('[data-value="2026-12-03"]').click();
@@ -269,7 +258,7 @@ describe("Mail v2: Später and Erinnere mich offer times", () => {
   test("an open calendar keeps its day, its typed time and the focus while the clock moves on", async () => {
     const { page, errors } = await open(1440, { clock: true });
     try {
-      await head(page).getByRole("button", { name: "Später" }).click();
+      await reminder(page).click();
       await page.getByRole("menuitem", { name: "Erinnere mich" }).hover();
       await page.getByRole("menuitem", { name: "Datum und Uhrzeit …" }).click();
       await panel(page).locator('[data-value="2026-12-02"]').click();
@@ -296,7 +285,7 @@ describe("Mail v2: Später and Erinnere mich offer times", () => {
     try {
       // opened after 17:00: today is no longer offered, though the page was loaded in the morning
       await setPageNow(page, "2026-11-27T17:00:05.000Z");
-      await head(page).getByRole("button", { name: "Später" }).click();
+      await reminder(page).click();
       await page.getByRole("menuitem", { name: "Erinnere mich" }).hover();
       await openMenus(page, 2);
       expect(await entries(page, 1)).toEqual(["Morgen, 8:00 · Sa., 28. Nov.", "Montag, 8:00 · 30. Nov.", "Datum und Uhrzeit …"]);
@@ -305,7 +294,7 @@ describe("Mail v2: Später and Erinnere mich offer times", () => {
       await openMenus(page, 0);
       // opened just before 17:00 and chosen just after: nothing is sent, the person reads why
       await setPageNow(page, "2026-11-27T16:59:58.000Z");
-      await head(page).getByRole("button", { name: "Später" }).click();
+      await reminder(page).click();
       await page.getByRole("menuitem", { name: "Erinnere mich" }).hover();
       await page.getByRole("menuitem", { name: "Heute, 17:00" }).waitFor();
       await setPageNow(page, "2026-11-27T17:00:05.000Z");
@@ -326,13 +315,16 @@ describe("Mail v2: Später and Erinnere mich offer times", () => {
   test("with a reminder set, another offered time replaces it at once; the ticked one sends nothing", async () => {
     const { page, errors, sent } = await open();
     try {
-      await head(page).getByRole("button", { name: "Später" }).click();
+      await reminder(page).click();
       await page.getByRole("menuitem", { name: "Erinnere mich" }).hover();
       await page.getByRole("menuitem", { name: /^Morgen, 8:00/ }).click();
       await openMenus(page, 0);
       await calls(sent, 1);
+      await head(page)
+        .getByRole("button", { name: /^Erinnerung ändern/ })
+        .waitFor();
       // another time: the menu closes and the new time is sent once
-      await head(page).getByRole("button", { name: "Später" }).click();
+      await reminder(page).click();
       await page.getByRole("menuitem", { name: /^Erinnerung ändern/ }).hover();
       const monday = page.getByRole("menuitemradio", { name: /^Montag, 8:00/ });
       expect(await page.getByRole("menuitemradio", { name: /^Morgen, 8:00/ }).getAttribute("aria-checked")).toBe("true");
@@ -342,7 +334,7 @@ describe("Mail v2: Später and Erinnere mich offer times", () => {
       await calls(sent, 2);
       expect(sent[1]).toMatchObject({ method: "PUT", body: { dueAt: "2026-11-30T08:00:00.000Z" } });
       // the ticked time: the menu closes, nothing is sent again
-      await head(page).getByRole("button", { name: "Später" }).click();
+      await reminder(page).click();
       await page.getByRole("menuitem", { name: /^Erinnerung ändern/ }).hover();
       await page.getByRole("menuitemradio", { name: /^Montag, 8:00/ }).click();
       await openMenus(page, 0);
@@ -357,13 +349,13 @@ describe("Mail v2: Später and Erinnere mich offer times", () => {
   test('a reminder that is set shows at its entry, its offered time carries the tick, under "only you"', async () => {
     const { page, errors, sent } = await open();
     try {
-      await head(page).getByRole("button", { name: "Später" }).click();
+      await reminder(page).click();
       expect(await page.getByRole("group", { name: "Nur du bekommst die Erinnerung." }).count()).toBe(1);
       await page.getByRole("menuitem", { name: "Erinnere mich" }).hover();
       await page.getByRole("menuitem", { name: /^Morgen, 8:00/ }).click();
       await openMenus(page, 0);
       await calls(sent, 1);
-      await head(page).getByRole("button", { name: "Später" }).click();
+      await reminder(page).click();
       const change = page.getByRole("menuitem", { name: /^Erinnerung ändern/ });
       const value = change.locator(".k2-mi-meta[data-set]");
       expect((await value.textContent())?.replace(/\u202f/g, " ")).toBe("Sa., 28. Nov., 8:00");
@@ -379,7 +371,7 @@ describe("Mail v2: Später and Erinnere mich offer times", () => {
   test("on the phone the calendar's sheet names its step and leads back to the times", async () => {
     const { page, errors } = await open(390);
     try {
-      await foot(page).getByRole("button", { name: "Später" }).tap();
+      await head(page).getByRole("button", { name: "Weitere Aktionen" }).tap();
       await sheetAtRest(page);
       await page.getByRole("menuitem", { name: "Erinnere mich" }).tap();
       await page.getByRole("menuitem", { name: /^Montag, 8:00/ }).waitFor();
@@ -397,11 +389,13 @@ describe("Mail v2: Später and Erinnere mich offer times", () => {
       await panel(page).waitFor({ state: "detached" });
       await sheetAtRest(page);
       expect(await page.getByRole("menuitem", { name: /^Montag, 8:00/ }).isVisible()).toBe(true);
-      // on the phone "Später" stands in the reader's foot only: the head drops it (`Menu wideOnly`)
+      // After backing out of both steps, the same menu must reopen from the phone bar.
       await page.keyboard.press("Escape");
       await page.keyboard.press("Escape");
       await openMenus(page, 0);
-      await head(page).getByRole("button", { name: "Später" }).waitFor({ state: "hidden" });
+      await head(page).getByRole("button", { name: "Weitere Aktionen" }).tap();
+      await sheetAtRest(page);
+      await page.getByRole("menuitem", { name: "Erinnere mich" }).waitFor();
       expect(errors).toEqual([]);
     } finally {
       await page.close();
@@ -413,7 +407,7 @@ describe("Mail v2: Später and Erinnere mich offer times", () => {
   test("the calendar starts at tomorrow's 8:00, ready to apply; its head leads back to the times", async () => {
     const { page, errors, sent } = await open();
     try {
-      await head(page).getByRole("button", { name: "Später" }).click();
+      await reminder(page).click();
       await page.getByRole("menuitem", { name: "Erinnere mich" }).hover();
       await page.getByRole("menuitem", { name: "Datum und Uhrzeit …" }).click();
       await panel(page).waitFor();
@@ -444,8 +438,8 @@ describe("Mail v2: Später and Erinnere mich offer times", () => {
   test("on the phone the times are the sheet's next step, and one sets the reminder", async () => {
     const { page, errors, sent } = await open(390);
     try {
-      await foot(page).getByRole("button", { name: "Später" }).tap();
-      const sheet = page.locator('[role="menu"]:not([data-nested])');
+      await head(page).getByRole("button", { name: "Weitere Aktionen" }).tap();
+      const sheet = page.locator('.k2-menu[role="menu"]:not([data-nested])');
       await sheet.waitFor();
       expect(await sheet.getAttribute("data-presentation")).toBe("sheet");
       await sheetAtRest(page);
@@ -453,7 +447,7 @@ describe("Mail v2: Später and Erinnere mich offer times", () => {
       await page.getByRole("menuitem", { name: /^Montag, 8:00/ }).waitFor();
       await sheetAtRest(page);
       // the step stands on screen in the sheet's place; the entry it came from leads back
-      const step = await page.locator('[role="menu"][data-nested]').boundingBox();
+      const step = await page.locator('.k2-menu[role="menu"][data-nested]').boundingBox();
       expect(step && step.x >= 0 && step.x + step.width <= 390).toBe(true);
       expect(await page.getByRole("menuitem", { name: "Später anzeigen" }).isVisible()).toBe(false);
       expect(await entries(page, 1)).toEqual([
@@ -482,7 +476,7 @@ describe("Mail v2: Später and Erinnere mich offer times", () => {
       await calls(sent, 1);
       expect(sent[0]).toMatchObject({ method: "PUT", body: { dueAt: "2026-11-30T08:00:00.000Z", expectedRevision: null } });
       // the reminder is set: the menu offers to change and remove it
-      await foot(page).getByRole("button", { name: "Später" }).tap();
+      await head(page).getByRole("button", { name: "Weitere Aktionen" }).tap();
       await page.getByRole("menuitem", { name: "Erinnerung ändern" }).waitFor();
       await sheetAtRest(page);
       await page.getByRole("menuitem", { name: "Erinnerung entfernen" }).waitFor();

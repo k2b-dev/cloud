@@ -1,9 +1,8 @@
 # Hover card
 
-`HoverCard` is a larger hint beside one control. It shows what a compact value
-means in full: a small path as large stages with words and days, a place as
-rows of facts, or a small graphic with a title. It is the large sibling of
-`Tooltip`.
+`HoverCard` gives more detail about one control than a `Tooltip` can show.
+For example, it can list the dates behind a progress indicator or the
+equipment stored at a location.
 
 ## Use HoverCard
 
@@ -34,7 +33,7 @@ controls, such as a slider or a form.
 ## Import
 
 ```tsx
-import { HoverCard, type HoverCardProps, type HoverCardTriggerProps, ProgressPath, DescriptionList } from "@k2b/ui";
+import { HoverCard, type HoverCardProps, type HoverCardTriggerProps, DescriptionList } from "@k2b/ui";
 ```
 
 Code that loads on demand, such as an opened list in a chat, imports it from
@@ -63,7 +62,7 @@ import { HoverCard } from "@k2b/ui/hover-card";
 
 | Prop | Type | Default | Purpose |
 | --- | --- | --- | --- |
-| `content` | `JSX.Element` | required | The card body: a `ProgressPath`, a `DescriptionList`, a small graphic, or a few lines. |
+| `content` | `JSX.Element` | required | The card can show a `DescriptionList`, a small graphic, or a few lines of text. |
 | `title` | `JSX.Element` | none | A bold first line, such as the name of the value. |
 | `detail` | `JSX.Element` | none | A quiet line under the title, such as where the thing belongs. |
 | `hint` | `JSX.Element` | none | A quiet last line, such as what a click on the control does. |
@@ -170,15 +169,16 @@ card's block content would end the paragraph.
 ```tsx
 <HoverCard.Trigger
   aria-label="Path of B7A02"
-  title="B7A02 Pewter jug with lid"
+  title="B7A02 Conference camera"
   width="34rem"
   content={
-    <ProgressPath
-      label="Path of B7A02"
-      steps={[
-        { label: "Received", detail: "Nov 7", done: true },
-        { label: "Booked in", detail: "Nov 9", done: true },
-        { label: "Owner told", detail: "not yet", icon: "ti ti-mail" },
+    <DescriptionList
+      layout="compact"
+      size="sm"
+      items={[
+        { term: "Received", description: "Nov 7" },
+        { term: "Configured", description: "Nov 9" },
+        { term: "Team notified", description: "Not yet" },
       ]}
     />
   }
@@ -187,22 +187,22 @@ card's block content would end the paragraph.
 </HoverCard.Trigger>
 
 <HoverCard
-  title="R4 › Bin 7"
-  detail="Return stack 1 of Lea Lorem"
+  title="Lab 4"
+  detail="Device setup for the design team"
   content={
     <DescriptionList
       layout="compact"
       size="sm"
       items={[
-        { term: "From Lea Lorem", description: "22 items, the first since Nov 9" },
-        { term: "At this place", description: "22 items from 1 person" },
+        { term: "Design team", description: "22 devices since Nov 9" },
+        { term: "At this location", description: "22 devices for one team" },
       ]}
     />
   }
   hint="A click filters by this place."
 >
-  <Button size="xs" variant="secondary" onClick={() => filterBy("R4 › Bin 7")}>
-    R4 › Bin 7
+  <Button size="xs" variant="secondary" onClick={() => filterBy("Lab 4")}>
+    Lab 4
   </Button>
 </HoverCard>
 ```

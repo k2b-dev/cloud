@@ -25,12 +25,12 @@ import {
 type Order = { id: string; number: string; customer: string; work: string; due: string; state: "ok" | "warn" | "bad" };
 
 const orders: Order[] = [
-  { id: "a1", number: "WA-2611-0118", customer: "Tischlerei Aaltonen", work: "Kreissäge, Lager tauschen", due: "heute", state: "bad" },
-  { id: "a2", number: "WA-2611-0121", customer: "Familie Oswald", work: "Rasenmäher, Inspektion", due: "28. Nov.", state: "warn" },
-  { id: "a3", number: "WA-2611-0124", customer: "Praxis Dr. Lindner", work: "Notstrom, Prüfung", due: "2. Dez.", state: "ok" },
-  { id: "a4", number: "WA-2611-0127", customer: "Stadtwerke Auental", work: "Pumpe P3, Dichtung", due: "4. Dez.", state: "ok" },
+  { id: "a1", number: "WO-2611-0118", customer: "Aaltonen Joinery", work: "Circular saw, replace bearing", due: "today", state: "bad" },
+  { id: "a2", number: "WO-2611-0121", customer: "Oswald family", work: "Lawnmower, service", due: "28 Nov", state: "warn" },
+  { id: "a3", number: "WO-2611-0124", customer: "Dr Lindner's practice", work: "Backup power, test", due: "2 Dec", state: "ok" },
+  { id: "a4", number: "WO-2611-0127", customer: "Meadowvale Utilities", work: "Pump P3, seal", due: "4 Dec", state: "ok" },
 ];
-const stateLabel = { ok: "Im Plan", warn: "Wartet auf Teile", bad: "Überfällig" } as const;
+const stateLabel = { ok: "On schedule", warn: "Waiting for parts", bad: "Overdue" } as const;
 
 type Props = { rows?: Order[]; open?: string | null; loading?: boolean; failed?: boolean };
 
@@ -44,56 +44,56 @@ export default function WorkshopOrders(props: Props) {
       // a detail of at least 440 px opens beside the list; the frame keeps its room, so the sidebar does not jump between
       // column and drawer (in a window of 1024 px it is a drawer)
       detail={440}
-      sidebarLabel="Breite der Seitenleiste"
+      sidebarLabel="Sidebar width"
       sidebar={
         <Nav
-          primary={{ label: "Neuer Auftrag", icon: "plus", href: "#neu" }}
-          title="Werkstatt"
+          primary={{ label: "New order", icon: "plus", href: "#new" }}
+          title="Workshop"
           icon="tool"
           groups={[
             {
               items: [
-                { label: "Aufträge", icon: "clipboard-list", current: true, count: rows.length, href: "#auftraege" },
-                { label: "Termine", icon: "calendar", count: 3, dot: "warn", href: "#termine" },
-                { label: "Kunden", hint: "Kontakte und ihre Aufträge", icon: "users", href: "#kunden" },
+                { label: "Orders", icon: "clipboard-list", current: true, count: rows.length, href: "#orders" },
+                { label: "Appointments", icon: "calendar", count: 3, dot: "warn", href: "#appointments" },
+                { label: "Customers", hint: "Contacts and their orders", icon: "users", href: "#customers" },
               ],
             },
             {
-              label: "Lager",
-              action: { label: "Neues Lager", icon: "plus" },
+              label: "Warehouse",
+              action: { label: "New warehouse", icon: "plus" },
               items: [
-                { label: "Halle 1", icon: "building-warehouse", href: "#halle-1" },
-                { label: "Transporter", icon: "truck", href: "#transporter" },
+                { label: "Hall 1", icon: "building-warehouse", href: "#hall-1" },
+                { label: "Van", icon: "truck", href: "#van" },
                 {
-                  label: "Mehr",
-                  hint: "Abgeschlossene und gelöschte Einträge",
+                  label: "More",
+                  hint: "Closed and deleted entries",
                   items: [
-                    { label: "Archiv", icon: "archive", href: "#archiv" },
-                    { label: "Papierkorb", icon: "trash", href: "#papierkorb" },
+                    { label: "Archive", icon: "archive", href: "#archive" },
+                    { label: "Bin", icon: "trash", href: "#trash" },
                   ],
                 },
               ],
             },
           ]}
-          foot={[{ label: "Einstellungen", icon: "settings", href: "#einstellungen" }]}
+          foot={[{ label: "Settings", icon: "settings", href: "#settings" }]}
         />
       }
       head={
         <Bar
           start={
             <Tabs
-              label="Ansichten"
+              label="Views"
               items={[
-                { label: "Offen", count: rows.length, current: true, href: "#offen" },
-                { label: "Diese Woche", count: 2, href: "#diese-woche" },
-                { label: "Erledigt", href: "#erledigt" },
+                { label: "Open", count: rows.length, current: true, href: "#open" },
+                { label: "This week", count: 2, href: "#this-week" },
+                { label: "Done", href: "#done" },
                 {
-                  label: "Weitere",
+                  label: "More",
                   count: 3,
                   menu: [
-                    { label: "Wartet auf Teile", href: "#wartet" },
-                    { label: "Garantie", href: "#garantie" },
-                    { label: "Ohne Termin", href: "#ohne-termin" },
+                    { label: "Waiting for parts", href: "#waiting" },
+                    { label: "Warranty", href: "#warranty" },
+                    { label: "Unscheduled", href: "#no-date" },
                   ],
                 },
               ]}
@@ -101,38 +101,34 @@ export default function WorkshopOrders(props: Props) {
           }
         />
       }
-      primary={{ label: "Neuer Auftrag", icon: "plus", href: "#neu" }}
+      primary={{ label: "New order", icon: "plus", href: "#new" }}
     >
       <Pane.Split>
         <Pane
-          label="Aufträge"
+          label="Orders"
           width={{ min: 360, default: 400 }}
-          scrollKey="werkstatt-auftraege"
+          scrollKey="workshop-orders"
           status={
             <StatusRow
-              lead={ready ? `${rows.length} offen` : "Offene Aufträge"}
+              lead={ready ? `${rows.length} open` : "Open orders"}
               // one fact in a 400 px column: the later ones would give way, whole
-              facts={ready && rows.length > 0 ? [{ value: 1, after: "überfällig" }] : []}
+              facts={ready && rows.length > 0 ? [{ value: 1, after: "overdue" }] : []}
               filters={
                 <Button variant="ghost" icon="filter" menu>
-                  Alle Monteure
+                  All technicians
                 </Button>
               }
             />
           }
         >
           {props.failed ? (
-            <Failed text="Aufträge konnten nicht geladen werden. Ansicht und Filter bleiben erhalten." onRetry={() => location.reload()} />
+            <Failed text="Orders could not be loaded. Your view and filters are kept." onRetry={() => location.reload()} />
           ) : props.loading ? (
             <Loading rows={4} lines={2} />
           ) : rows.length === 0 ? (
-            <Empty
-              icon="clipboard-check"
-              text="Keine offenen Aufträge."
-              action={{ label: "Auftrag anlegen", icon: "plus", href: "#neu" }}
-            />
+            <Empty icon="clipboard-check" text="No open orders." action={{ label: "Create order", icon: "plus", href: "#new" }} />
           ) : (
-            <List label="Offene Aufträge">
+            <List label="Open orders">
               {rows.map((order) => (
                 <Row
                   icon="tool"
@@ -150,16 +146,16 @@ export default function WorkshopOrders(props: Props) {
             detail
             label={open.customer}
             // the one way back on the phone: the list's address without the open entry
-            back={{ label: "Offen", href: "#offen" }}
+            back={{ label: "Open", href: "#open" }}
             head={
               <Bar
                 start={<Text type="lead">{open.customer}</Text>}
                 end={
                   <>
-                    <Button icon="pencil" href={`#${open.id}/bearbeiten`}>
-                      Bearbeiten
+                    <Button icon="pencil" href={`#${open.id}/edit`}>
+                      Edit
                     </Button>
-                    <Button variant="ghost" icon="x" label="Schließen" href="#offen" closes />
+                    <Button variant="ghost" icon="x" label="Close" href="#open" closes />
                   </>
                 }
               />
@@ -169,24 +165,24 @@ export default function WorkshopOrders(props: Props) {
                 start={
                   <Inline>
                     <Chip status={open.state}>{stateLabel[open.state]}</Chip>
-                    <Text type="meta">fällig {open.due}</Text>
+                    <Text type="meta">due {open.due}</Text>
                   </Inline>
                 }
               />
             }
           >
-            <Section title="Auftrag">
+            <Section title="Order">
               <Facts
                 items={[
-                  { label: "Nummer", value: open.number, copy: open.number },
-                  { label: "Arbeit", value: open.work },
-                  { label: "Monteur", value: <Text href="/people/jonas">Jonas Wehrle</Text> },
+                  { label: "Number", value: open.number, copy: open.number },
+                  { label: "Work", value: open.work },
+                  { label: "Technician", value: <Text href="/people/jonas">Jonas Wehrle</Text> },
                 ]}
               />
             </Section>
-            <Section title="Verlauf" count={2} more={{ label: "Ganzer Verlauf", href: `/orders/${open.id}/history`, forward: true }}>
-              <Row icon="package" lines={["Ersatzteil bestellt", "Lieferung am 27. Nov."]} time="gestern" />
-              <Row icon="message" lines={["Kunde informiert", "per Telefon"]} time="Mo." />
+            <Section title="History" count={2} more={{ label: "Full history", href: `/orders/${open.id}/history`, forward: true }}>
+              <Row icon="package" lines={["Spare part ordered", "Delivery on 27 Nov"]} time="yesterday" />
+              <Row icon="message" lines={["Customer informed", "by phone"]} time="Mon" />
             </Section>
           </Pane>
         )}

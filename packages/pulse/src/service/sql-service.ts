@@ -1,17 +1,17 @@
 import { sql } from "@k2b/cloud";
 import type { RequestActor } from "@k2b/cloud/contracts";
-import { type AccessSubject, ok } from "@k2b/cloud/server";
+import { ok } from "@k2b/cloud/server";
 import { z } from "zod";
 import { ALERT_CHECKS_PER_HOUR, ALERT_MAX_EXECUTION_MS } from "../alert-contracts";
 import { prepareSql, SqlInputError } from "../sql-params";
 import type { ReadProfileName } from "../store/admin-contracts";
 import { READ_LIMITS, READ_PROFILES } from "../store/setup-sql";
 import { type SqlRows, sqlRunner } from "../store/sql-run";
-import { accessScopeFor, requireBaseAccess } from "./access-control";
+import { authorizeBase, type BaseIdentity, baseIdFor, identityScope } from "./access-control";
 import { resolvePublicId } from "./public-resources";
 import { BASE_SLOTS, CLOUD_SLOTS, MAX_WAITING, sqlAdmission, WAIT_MS } from "./sql-admission";
 import { SqlError } from "./sql-errors";
-export type SqlIdentity = { actor: RequestActor; accessSubject: AccessSubject };
+export type SqlIdentity = BaseIdentity;
 export type SqlLimits = {
   profile: ReadProfileName;
   memoryBytes: number;
@@ -45,13 +45,13 @@ export const sqlFailure = (error: unknown): Extract<SqlServiceResult<never>, { o
   return { ok: false, error: new SqlError("STORE_UNAVAILABLE", "The Pulse data store is unavailable. Retry later.").resultError() };
 };
 const authorizedBase = async (input: BaseSqlInput) => {
-  const scope = accessScopeFor(input.actor, input.accessSubject);
+  const scope = identityScope(input);
   if (!scope.ok) throw new SqlError("NO_READ_ACCESS", "Read access to this Pulse base is required");
   const baseId = z.uuid().safeParse(input.baseId).success ? input.baseId : await resolvePublicId("bases", input.baseId);
   if (!baseId) throw new SqlError("NO_READ_ACCESS", "Read access to this Pulse base is required");
-  const access = await requireBaseAccess(baseId, scope.data, "read");
+  const access = await authorizeBase(baseId, scope.data, "read");
   if (!access.ok) throw new SqlError("NO_READ_ACCESS", "Read access to this Pulse base is required");
-  return loadSqlBase(baseId);
+  return loadSqlBase(baseIdFor(access.data, "read"));
 };
 const loadSqlBase = async (baseId: string) => {
   const [row] = await sql<

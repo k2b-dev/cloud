@@ -137,7 +137,7 @@ const open = async (view: View, path: string, theme: "light" | "dark" = "light")
 };
 
 const pages = [
-  { path: "/forbidden", name: "403", status: 403, title: "Dafür fehlt dir der Zugriff", primary: "/", game: false },
+  { path: "/forbidden", name: "403", status: 403, title: "Kein Zugriff auf diese Seite", primary: "/", game: false },
   { path: "/gone", name: "404", status: 404, title: "Diese Seite gibt es nicht", primary: "/", game: true },
   { path: "/broken", name: "503", status: 503, title: "Die Seite konnte nicht geöffnet werden", primary: "/broken", game: true },
   { path: "/nicht/da", name: "404-core", status: 404, title: "Diese Seite gibt es nicht", primary: "/", game: true },

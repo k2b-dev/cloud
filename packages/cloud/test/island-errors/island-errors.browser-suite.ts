@@ -105,7 +105,8 @@ describe(`island error fallback in ${browserName}`, () => {
       flakyBroken = true;
       await next(page, 3);
       const alert = page.getByRole("alert");
-      await alert.getByText("This section could not be displayed.", { exact: true }).waitFor();
+      await alert.waitFor();
+      expect((await alert.innerText()).trim()).toBe("This section could not be displayed. Retry");
       expect(await feed(page, "flaky").count()).toBe(0);
       await showsRevision(page, "steady", 3);
       // The boundary reports the error once, through reportError.
@@ -149,8 +150,9 @@ describe(`island error fallback in ${browserName}`, () => {
       flakyBroken = true;
       await next(page, 2);
       const alert = page.getByRole("alert");
-      await alert.getByText("Dieser Bereich konnte nicht angezeigt werden.", { exact: true }).waitFor();
-      expect(await alert.getByRole("button", { name: "Erneut versuchen" }).isVisible()).toBe(true);
+      await alert.waitFor();
+      expect((await alert.innerText()).trim()).toBe("Dieser Bereich konnte nicht angezeigt werden. Erneut versuchen");
+      await alert.getByRole("button", { name: "Erneut versuchen" }).waitFor();
     } finally {
       await page.context().close();
     }

@@ -18,9 +18,7 @@ const { default: SqlScreen } = await import("./SqlScreen");
 const { default: SettingsScreen } = await import("./SettingsScreen");
 const { default: AdminScreen } = await import("../admin/AdminScreen");
 const { fixtureAdminBases, fixtureAdminNav, fixturePolicy, fixtureTargets } = await import("../admin/admin-fixtures");
-const { FIXTURE_NOW, figuresOf, fixtureAuthors, fixtureBases, fixtureNav, fixtureQueries, fixtureSources, sourcesProps } = await import(
-  "./fixtures"
-);
+const { FIXTURE_NOW, figuresOf, fixtureBases, fixtureNav, fixtureSources, sourcesProps } = await import("./fixtures");
 const { sqlTestLimits } = await import("../workspace/sql-test-fixtures");
 
 const dom = createDomTestHarness();
@@ -38,11 +36,15 @@ const render = (screen: () => JSX.Element) => {
     }),
   );
   const body = parser.parseFromString(html, "text/html").body;
+  const states = [...body.querySelectorAll(".k2-state")].map((state) => ({
+    picture: state.querySelector(".k2-ill")?.getAttribute("data-name"),
+    action: state.querySelector(".k2-state-text .k2-state-inline")?.textContent,
+  }));
   const loading = body.querySelectorAll('[data-k2-part="Loading"]').length;
   for (const element of body.querySelectorAll("*")) element.after(" ");
   // the fields by their names, which are no text of the page
   const fields = [...body.querySelectorAll("input")].map((input) => input.getAttribute("aria-label") ?? input.getAttribute("placeholder"));
-  return { text: body.textContent?.replace(/\s+/g, " ") ?? "", loading, fields };
+  return { text: body.textContent?.replace(/\s+/g, " ") ?? "", loading, fields, states };
 };
 const baseId = fixtureBases[0]!.id;
 const frame = { nav: fixtureNav(), baseId, baseName: fixtureBases[0]!.name, sourceCount: 4 };
@@ -163,22 +165,15 @@ describe("Pulse pages on the server", () => {
       createComponent(SqlScreen, {
         ...frame,
         route,
-        snapshot: { limits: sqlTestLimits, query: null, error: null },
-        saved: {
-          page: { items: fixtureQueries, total: 63, nextOffset: 50 },
-          offset: 0,
-          authors: fixtureAuthors,
-          timeZone: "Europe/Berlin",
-        },
-        canWrite: true,
+        snapshot: { limits: sqlTestLimits, error: null },
       }),
     );
-    expect(page.text).toContain("Neue Abfrage");
-    // the saved queries stand beside the console, one page of them
-    expect(page.text).toContain("Gespeicherte Abfragen");
-    // the saved queries are the console's menu (its entries open with it), not a list on the page
-    expect(page.text).not.toContain("CPU je Stunde, letzter Tag");
+    expect(page.text).toContain("Tabellen");
+    expect(page.text).toContain("Verlauf");
+    expect(page.text).toContain("events");
+    expect(page.text).not.toContain("Gespeicherte Abfragen");
     expect(page.text).toContain(":host");
+    expect(page.text).not.toContain("{action}");
     expect(page.text).toContain("Ausführen");
     expect(page.loading).toBe(0);
   });
@@ -243,5 +238,17 @@ describe("Pulse pages on the server", () => {
     );
     expect(targets.text).toContain("10.20.0.0/24");
     expect(targets.loading).toBe(0);
+    const empty = render(() =>
+      createComponent(AdminScreen, {
+        nav: fixtureAdminNav("targets"),
+        view: "targets",
+        store: null,
+        policy: null,
+        bases: null,
+        targets: { items: [], total: 0, nextOffset: null },
+      }),
+    );
+    expect(empty.states).toContainEqual({ picture: "welcome", action: "ein Ziel freigeben" });
+    expect(empty.text).not.toContain("{action}");
   });
 });

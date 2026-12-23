@@ -1,4 +1,4 @@
-# SQL and saved queries
+# Read-only SQL
 
 Use `cld pulse sql --base <id-or-short-id>` to read one base. It calls the same
 permission-aware API as the console and `sql.run`. Read access is enough.
@@ -30,8 +30,10 @@ requires a named parameter as its second argument. It leaves quoted SQL and
 comments unchanged and binds interval values as data.
 
 Use `--format table`, `json`, or `csv`. JSON includes columns, compact row
-arrays, row count, truncation, statistics, and limits. CSV quotes commas,
-quotes, and newlines. The default follows the global output option; JSONL
+arrays, row count, truncation, statistics, and limits. CSV quotes fields with commas, semicolons,
+quotes or newlines. It prefixes text that could be evaluated as a spreadsheet
+formula with an apostrophe. For exact values use JSON.
+The default follows the global output option. JSONL
 prints row arrays. Ctrl-C calls the cancel endpoint and closes the request.
 
 ## Limits and failures
@@ -70,25 +72,3 @@ The CLI writes `CODE: message` to stderr and returns:
 `sql.run` returns at most 100 whole rows and 500 numeric cells (chart points).
 It leaves 16 KiB for the platform envelope within the 256 KiB result budget.
 A shortened result has `truncated: true` and a note (German: “gekürzt”).
-
-## Saved queries
-
-Read access allows list and get. Write access allows save and delete.
-Updating needs the revision from the current saved query. A stale revision
-returns 409. Reuse the same idempotency key and input after a failed save.
-
-```sh
-cld pulse queries list --base Base01 --page 1 --per-page 25
-cld pulse queries get Query1 --base Base01 --json
-cld pulse queries save --base Base01 --name 'Event count' --file count.sql \
-  --idempotency-key event-count-create
-cld pulse queries save --base Base01 --query Query1 --expected-revision 1 \
-  --name 'Event count' --file count.sql --idempotency-key event-count-update-1
-cld pulse queries delete Query1 --base Base01 --expected-revision 1 --yes
-```
-
-`queries save` accepts the same positional SQL, file, stdin, and parameter
-flags as `sql`. Each command has `--help`. Deletion removes only the saved
-query; measurements remain. Obtain explicit approval before deletion.
-
-Deleting a saved query requires `--expected-revision` from `queries get`. A conflict means the query changed; read it again before deleting.

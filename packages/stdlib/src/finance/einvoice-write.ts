@@ -19,6 +19,13 @@ const ram = (name: string, value: string, attrs = "") => element(`ram:${name}`, 
 const wrap = (name: string, content: string) => `<ram:${name}>${content}</ram:${name}>`;
 const date = (name: string, value: string, prefix = "udt") =>
   wrap(name, element(`${prefix}:DateTimeString`, value.replaceAll("-", ""), ' format="102"'));
+const period = (value: Invoice["period"]) =>
+  value
+    ? wrap(
+        "BillingSpecifiedPeriod",
+        (value.startDate ? date("StartDateTime", value.startDate) : "") + (value.endDate ? date("EndDateTime", value.endDate) : ""),
+      )
+    : "";
 const party = (name: string, value: Invoice["seller"]) =>
   wrap(
     name,
@@ -61,7 +68,9 @@ export function writeInvoiceXml(invoice: Invoice, totals: InvoiceCalculation): s
               ram("TypeCode", "VAT") +
                 ram("CategoryCode", line.taxCategory ?? "S") +
                 (line.taxCategory === "O" ? "" : ram("RateApplicablePercent", line.taxRate)),
-            ) + wrap("SpecifiedTradeSettlementLineMonetarySummation", ram("LineTotalAmount", line.netAmount)),
+            ) +
+              period(line.period) +
+              wrap("SpecifiedTradeSettlementLineMonetarySummation", ram("LineTotalAmount", line.netAmount)),
           ),
       ),
     )
@@ -107,13 +116,7 @@ export function writeInvoiceXml(invoice: Invoice, totals: InvoiceCalculation): s
           ),
         )
         .join("") +
-      (invoice.period
-        ? wrap(
-            "BillingSpecifiedPeriod",
-            (invoice.period.startDate ? date("StartDateTime", invoice.period.startDate) : "") +
-              (invoice.period.endDate ? date("EndDateTime", invoice.period.endDate) : ""),
-          )
-        : "") +
+      period(invoice.period) +
       wrap("SpecifiedTradePaymentTerms", date("DueDateDateTime", invoice.dueDate)) +
       wrap(
         "SpecifiedTradeSettlementHeaderMonetarySummation",

@@ -1,7 +1,23 @@
 import { AppDevicesPageSchema, type AppDeviceView } from "@k2b/cloud/contracts";
+import { documentNavigate, replaceUrl } from "@k2b/ssr/nav";
 import { dates } from "@k2b/stdlib";
 import { mutation, query } from "@k2b/stdlib/solid";
-import { Button, Dialog, Empty, Failed, Field, Input, Loading, Menu, Row, Section, useLocale, useToast, VirtualList } from "@k2b/ui/v2";
+import {
+  Button,
+  Dialog,
+  Empty,
+  Failed,
+  Field,
+  Illustration,
+  Input,
+  Loading,
+  Menu,
+  Row,
+  Section,
+  useLocale,
+  useToast,
+  VirtualList,
+} from "@k2b/ui/v2";
 import { createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
 import type { z } from "zod";
 import ApprovalNotice from "./ApprovalNotice";
@@ -107,13 +123,13 @@ export default function DevicesSection(props: {
     if (!requestedUser) return;
     url.searchParams.delete("pairDevice");
     url.searchParams.delete("reauthenticate");
-    window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
+    replaceUrl(url.pathname + url.search + url.hash);
     if (props.availability === "configured" && requestedUser === props.pairing?.userId) {
       try {
         window.sessionStorage.removeItem(`cloud.app-pairing:${requestedUser}:${requestedUser}`);
       } catch {}
       // a confirmed identity continues the pairing on its own page, after the install step
-      window.location.replace(`/me/security/pair?${new URLSearchParams({ pairDevice: requestedUser })}`);
+      documentNavigate(`/me/security/pair?${new URLSearchParams({ pairDevice: requestedUser })}`, { replace: true });
     }
   });
   let disposed = false;
@@ -190,7 +206,7 @@ export default function DevicesSection(props: {
             props.availability === "configured"
           }
         >
-          <Failed text={t().failure} onRetry={() => void load()} />
+          <Failed illustration={<Illustration name="error" />} text={t().failure} onRetry={() => void load()} />
         </Show>
         <Show
           when={
@@ -204,7 +220,11 @@ export default function DevicesSection(props: {
               when={activeDevices().length}
               fallback={
                 <Show when={props.availability === "configured"}>
-                  <Empty icon="device-mobile" text={t().empty} />
+                  <Empty
+                    illustration={<Illustration name="welcome" />}
+                    text={t().empty}
+                    inlineAction={props.pairing ? { label: t().pair, href: PAIR_PAGE } : undefined}
+                  />
                 </Show>
               }
             >
@@ -295,6 +315,7 @@ export default function DevicesSection(props: {
                 userId={pairing().userId}
                 device={current().device}
                 resume={current().resume}
+                onCancelFailed={() => toast(t().cancelToast, { status: "bad" })}
                 onClose={() => {
                   setRevoking(undefined);
                   setReadIntent("confirm");

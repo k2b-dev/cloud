@@ -13,6 +13,7 @@
  *   CLOUD_TEST_GOTENBERG_URL  local Gotenberg
  *   CLOUD_TEST_VALKEY_URL     Valkey for shared renderer admission
  *   CLOUD_TEST_RSQL_URL       rsql for the engine's integration suites (token in RSQL_API_TOKEN)
+ *   CLOUD_TEST_S3_ENDPOINT    local S3 test bucket, credentials and region from compose.test-s3.yml
  *
  * Options:
  *   --phase <name>     run one phase only
@@ -20,7 +21,6 @@
  *                      split the phases across n jobs; combines with --phase
  *   --bootstrap        internal: migrate and seed the database named by DATABASE_URL
  *
- * Phases in order: views-route, entry-route, database-and-standard, files, transfers, destruction.
  * Every Grids test file runs in exactly one phase; see `verificationPhases` in ./verification-phases.ts.
  */
 import { closeSync, openSync } from "node:fs";
@@ -57,7 +57,8 @@ if (argv.includes("--bootstrap")) {
 } else {
   const allPhases = await verificationPhases(root);
   const { connectTestNats, createDisposableDatabase, requireInfra, testInfra } = await import("../../../scripts/fixtures/test-infra");
-  await requireInfra("database", "nats", "gotenberg", "valkey", "rsql");
+  localVerificationUrl("S3", testInfra.s3);
+  await requireInfra("database", "nats", "gotenberg", "valkey", "rsql", "s3");
   const adminUrl = localVerificationUrl("PostgreSQL", testInfra.database);
   const syncUrl = localVerificationUrl("NATS", testInfra.nats);
   const pdfUrl = localVerificationUrl("Gotenberg", testInfra.gotenberg);

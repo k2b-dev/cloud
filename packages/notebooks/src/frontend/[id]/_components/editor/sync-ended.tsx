@@ -7,7 +7,6 @@ import { prompts, Toolbar, toast, useLocale } from "@k2b/ui";
 import { createEffect, createSignal, onCleanup, onMount, Show } from "solid-js";
 import type { YjsProviderError } from "../../../lib/yjs/provider";
 import { notebookWorkspaceMessages } from "../../messages";
-import { resolveSameNotebookNoteTarget } from "./note-navigation";
 
 export type SyncEnded = { code: YjsProviderError["code"]; unsent: boolean };
 /** Pending text this device still holds for a stopped note: keep it read-only here, or discard it. */
@@ -24,30 +23,21 @@ export function createSyncEnded(opts: {
     equals: (a, b) => a?.code === b?.code && a?.unsent === b?.unsent,
   });
   const [leaveConfirmed, setLeaveConfirmed] = createSignal(false);
-  let pendingLeave: Promise<boolean> | undefined;
   const shouldConfirmLeave = () => !!ended()?.unsent && !leaveConfirmed();
   const allowLeave = () => {
     setLeaveConfirmed(true);
   };
-  const confirmLeave = (): Promise<boolean> => {
-    if (!shouldConfirmLeave()) return Promise.resolve(true);
-    if (pendingLeave) return pendingLeave;
+  const confirmLeave = async (): Promise<boolean> => {
+    if (!shouldConfirmLeave()) return true;
     const t = opts.messages();
-    pendingLeave = prompts
-      .confirm(t.leaveUnsavedConfirm, {
-        title: t.leaveNote,
-        icon: "ti ti-logout",
-        variant: "danger",
-        confirmText: t.leaveNote,
-      })
-      .then((leave) => {
-        if (leave) allowLeave();
-        return leave === true;
-      })
-      .finally(() => {
-        pendingLeave = undefined;
-      });
-    return pendingLeave;
+    const leave = await prompts.confirm(t.leaveUnsavedConfirm, {
+      title: t.leaveNote,
+      icon: "ti ti-logout",
+      variant: "danger",
+      confirmText: t.leaveNote,
+    });
+    if (leave) allowLeave();
+    return leave === true;
   };
   createEffect(() => {
     const code = ended()?.code;
@@ -97,7 +87,6 @@ const iconFor = (code: SyncEnded["code"]) => {
 };
 
 export function SyncEndedBar(props: {
-  notebookId: string;
   ended: SyncEnded;
   sync: ReturnType<typeof createSyncEnded>;
   markdown: () => string;
@@ -143,35 +132,6 @@ export function SyncEndedBar(props: {
     props.sync.allowLeave();
     refreshCurrentPath();
   };
-  // Preserve the warning for input the server has not confirmed; device storage also protects discarded tabs.
-  createEffect(() => {
-    if (!props.sync.shouldConfirmLeave()) return;
-    const beforeUnload = (event: BeforeUnloadEvent) => {
-      event.preventDefault();
-      event.returnValue = "";
-    };
-    let replaying = false;
-    const click = (event: MouseEvent) => {
-      if (replaying || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-      const link = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>("a[href]") : null;
-      if (!link || link.target === "_blank" || link.hasAttribute("download") || link.getAttribute("href")?.startsWith("#")) return;
-      if (resolveSameNotebookNoteTarget(link.href, window.location.href, props.notebookId)) return;
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      void props.sync.confirmLeave().then((leave) => {
-        if (!leave || !link.isConnected) return;
-        replaying = true;
-        link.click();
-        replaying = false;
-      });
-    };
-    window.addEventListener("beforeunload", beforeUnload);
-    document.addEventListener("click", click, true);
-    onCleanup(() => {
-      window.removeEventListener("beforeunload", beforeUnload);
-      document.removeEventListener("click", click, true);
-    });
-  });
   onMount(() => {
     // Keep keyboard focus reachable when the editor stops accepting input. The pill measured itself before this
     // runs, so its first action (copy or sign in) is visible.

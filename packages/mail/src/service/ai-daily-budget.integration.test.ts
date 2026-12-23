@@ -94,8 +94,8 @@ suite("Mail source and mailbox calendar-day AI reservations", () => {
     mailboxId = unwrap(await createMailbox(owner, { name: "Daily AI integration" })).id;
     mailboxes.push(mailboxId);
     const [conversation] = await sql<{ id: string }[]>`
-      INSERT INTO mail.conversations (mailbox_id, short_id, subject, summary, latest_message_at)
-      VALUES (${mailboxId}::uuid, ${newShortId()}, 'Budget guard', 'A person wrote this', ${at}::timestamptz) RETURNING id
+      INSERT INTO mail.conversations (mailbox_id, short_id, subject, latest_message_at)
+      VALUES (${mailboxId}::uuid, ${newShortId()}, 'Budget guard', ${at}::timestamptz) RETURNING id
     `;
     if (!conversation) throw new Error("Missing daily AI fixture conversation");
     conversationId = conversation.id;
@@ -296,7 +296,7 @@ suite("Mail source and mailbox calendar-day AI reservations", () => {
     await expect(
       sql.begin(async (db) => {
         unwrap(await reserveAiDailyBudget({ ...input(), db }));
-        await db`UPDATE mail.conversations SET summary = 'Changed atomically' WHERE id = ${conversationId}::uuid`;
+        await db`UPDATE mail.conversations SET subject = 'Changed atomically' WHERE id = ${conversationId}::uuid`;
         throw new Error("Rollback pending write");
       }),
     ).rejects.toThrow("Rollback pending write");
@@ -322,10 +322,10 @@ suite("Mail source and mailbox calendar-day AI reservations", () => {
     await sql.begin(async (db) => {
       // The reservation API acquires the mailbox lock before any conversation mutation.
       unwrap(await consumeAiDailyBudget({ ...input(), actualCalls: 1, db }));
-      await db`UPDATE mail.conversations SET summary = 'Committed atomically' WHERE id = ${conversationId}::uuid`;
+      await db`UPDATE mail.conversations SET subject = 'Committed atomically' WHERE id = ${conversationId}::uuid`;
     });
     expect(await stats()).toMatchObject({ aiCallsToday: 1, reservedAiCalls: 0 });
-    expect(await mailSnapshot()).toMatchObject({ summary: "Committed atomically" });
+    expect(await mailSnapshot()).toMatchObject({ subject: "Committed atomically" });
   });
 
   test("mailbox admin setting defaults to null; write access cannot read or change it", async () => {
@@ -377,7 +377,7 @@ suite("Mail source and mailbox calendar-day AI reservations", () => {
     const result = await sql.begin(async (db) => {
       const admission = unwrap(await reserveAiDailyBudget({ ...input(), db }));
       if (admission.status === "limited") return admission;
-      await db`UPDATE mail.conversations SET summary = 'Must not happen' WHERE id = ${conversationId}::uuid`;
+      await db`UPDATE mail.conversations SET subject = 'Must not happen' WHERE id = ${conversationId}::uuid`;
       return admission;
     });
     expect(result.status).toBe("limited");

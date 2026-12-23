@@ -1,4 +1,5 @@
-import { LocaleProvider, SettingsModal } from "@k2b/ui";
+import { LocaleProvider } from "@k2b/ui";
+import { createSettings, SettingsDialog } from "@k2b/ui/v2";
 import { render } from "solid-js/web";
 import type { ComposeTemplate, MailboxComposeLogo } from "../../contracts";
 import MailComposeSettings from "./MailComposeSettings";
@@ -128,23 +129,31 @@ window.mountComposeSettings = (options) => {
   render(
     () => (
       <LocaleProvider locale={options.locale}>
-        <SettingsModal title={messages.mailboxSettings} defaultTab="writing">
-          <SettingsModal.Group title={messages.mailboxSettings}>
-            <SettingsModal.Tab id="writing" title={messages.writing} icon="ti ti-pencil">
-              <MailComposeSettings
-                mailboxId="Box001"
-                permission={options.permission}
-                initialTemplates={[
-                  template("Sign01", "signature", "Team signature", "team"),
-                  template("Snip01", "snippet", "Thanks", "thanks"),
-                ]}
-                initialDefaults={[]}
-                initialStyle={{ formattingWarnings: [], mailboxId: "Box001", customCss: "", revision: 1, updatedAt: now }}
-                identities={[]}
-              />
-            </SettingsModal.Tab>
-          </SettingsModal.Group>
-        </SettingsModal>
+        <SettingsDialog
+          settings={createSettings()}
+          title={messages.mailboxSettings}
+          onClose={() => {}}
+          tabs={[
+            {
+              id: "writing",
+              label: messages.writing,
+              icon: "pencil",
+              content: () => (
+                <MailComposeSettings
+                  mailboxId="Box001"
+                  permission={options.permission}
+                  initialTemplates={[
+                    template("Sign01", "signature", "Team signature", "team"),
+                    template("Snip01", "snippet", "Thanks", "thanks"),
+                  ]}
+                  initialDefaults={[]}
+                  initialStyle={{ formattingWarnings: [], mailboxId: "Box001", customCss: "", revision: 1, updatedAt: now }}
+                  identities={[]}
+                />
+              ),
+            },
+          ]}
+        />
       </LocaleProvider>
     ),
     host,

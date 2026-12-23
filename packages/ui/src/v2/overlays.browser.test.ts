@@ -648,6 +648,73 @@ test("announce: the region is in the page before any news, takes no room, and th
   });
 });
 
+test("announce: two islands share one burst per priority, including when a workspace leaves", async () => {
+  await withPage(
+    async (page) => {
+      await page.clock.install({ time: new Date("2026-12-01T10:00:00Z") });
+      await listen(page);
+      await page.evaluate(() => {
+        window.__k2Announce?.("Import läuft.");
+        window.__k2AnnounceOther?.("Import abgeschlossen.");
+        window.__k2Announce?.("Speichern fehlgeschlagen.", true);
+        window.__k2Drop?.(1);
+      });
+      await page.clock.runFor(300);
+      expect(await heard(page)).toEqual(["Import abgeschlossen."]);
+      expect(await page.locator('[data-k2-news="assertive"]').textContent()).toBe("Speichern fehlgeschlagen.");
+    },
+    { two: true },
+  );
+});
+
+test("announce: a page using both entries shares a single pair and retains each individual outcome", async () => {
+  await withPage(async (page) => {
+    await page.clock.install({ time: new Date("2026-12-01T10:00:00Z") });
+    await listen(page);
+    await page.evaluate(() => {
+      window.__k2Outcome?.("Link kopiert.");
+      window.__k2Outcome?.("Link kopiert.");
+      window.__k2Announce?.("2 neue Artikel.");
+    });
+    await page.clock.runFor(300);
+    await page.evaluate(() => window.__k2AnnounceOther?.("3 neue Artikel."));
+    await page.clock.runFor(300);
+    const regions = page.locator("[data-k2-part=Announcer], [data-k2b-live]");
+    expect(await regions.count()).toBe(1);
+    expect(await heard(page)).toEqual(["Link kopiert.", "Link kopiert.", "2 neue Artikel.", "3 neue Artikel."]);
+    expect(await regions.locator('[role="status"] > div').allTextContents()).toEqual(["Link kopiert.", "Link kopiert.", "3 neue Artikel."]);
+    expect(await regions.locator('[aria-atomic="false"]').count()).toBe(2);
+    await page.clock.runFor(7_000);
+    expect(await regions.textContent()).toBe("");
+  });
+});
+
+for (const first of ["outcome", "update"] as const)
+  test(`announce: without a Workspace the first ${first} prepares a shared empty pair before delivery`, async () => {
+    await withPage(async (page) => {
+      await page.clock.install({ time: new Date("2026-12-01T10:00:00Z") });
+      await listen(page);
+      const empty = await page.evaluate((first) => {
+        window.__k2Drop?.(1);
+        const outcome = () => window.__k2Outcome?.("Link kopiert.");
+        const update = () => window.__k2Announce?.("2 neue Artikel.");
+        if (first === "outcome") {
+          outcome();
+          update();
+        } else {
+          update();
+          outcome();
+        }
+        return [...document.querySelectorAll("body > [data-k2b-live] [aria-live]")].map((region) => region.textContent);
+      }, first);
+      expect(empty).toEqual(["", ""]);
+      await page.clock.runFor(300);
+      expect(await heard(page)).toEqual(["Link kopiert.", "2 neue Artikel."]);
+      expect(await page.locator("[data-k2b-live]").count()).toBe(1);
+      expect(await page.locator('[data-k2-news="polite"] > div').allTextContents()).toEqual(["Link kopiert.", "2 neue Artikel."]);
+    });
+  });
+
 test("announce: the same news twice is said twice, a burst as its last, a steady stream at least once a second, and spoken news leaves the region", async () => {
   await withPage(async (page) => {
     await page.clock.install();
@@ -692,7 +759,7 @@ test("announce: with two Workspaces the first one shown takes the news, and news
       await page.evaluate(() => window.__k2Drop?.(2));
       await page.clock.runFor(300);
       expect(await heard(page)).toEqual(["Lauf 6 läuft.", "Lauf 7 läuft."]);
-      expect(await page.locator('body > .k2-ui [data-k2-news="polite"]').textContent()).toBe("Lauf 7 läuft.");
+      expect(await page.locator('body > [data-k2b-live] [data-k2-news="polite"]').textContent()).toBe("Lauf 7 läuft.");
     },
     { two: true },
   );
@@ -908,20 +975,15 @@ for (const touch of [false, true])
         expect(await dialog.getAttribute("data-presentation")).not.toBe("sheet");
         expect(await page.evaluate(() => document.activeElement?.textContent?.trim())).toBe("Abbrechen");
         expect(await page.locator('.k2-dialog[data-alert] > [data-slot="head"] .k2-btn').count()).toBe(0);
-        // a question before a deed that destroys: its agreeing button in the colour of wrong, its words readable
+        // A destructive confirmation keeps the solid red action with white text in both themes.
         const agree = await page
           .getByRole("alertdialog")
           .getByRole("button", { name: "Löschen", exact: true })
           .evaluate((button) => {
-            const probe = document.createElement("i");
-            probe.style.color = "var(--k2-bad)";
-            button.append(probe);
-            const bad = getComputedStyle(probe).color;
-            probe.remove();
             const style = getComputedStyle(button);
-            return { background: style.backgroundColor === bad, words: style.color !== style.backgroundColor };
+            return { background: style.backgroundColor, words: style.color };
           });
-        expect(agree).toEqual({ background: true, words: true });
+        expect(agree).toEqual({ background: "rgb(205, 17, 40)", words: "rgb(255, 255, 255)" });
         expect(await problems(page, ".k2-dialog")).toEqual([]);
         // a press outside does not answer
         await page.mouse.click(4, 4);

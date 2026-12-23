@@ -129,8 +129,8 @@ export default function ToolsScreen(props: {
 /**
  * A tool page as one block from the top: the result and what goes in stand one under the other in one pane, and the
  * page ends after them. No column of options beside a result that stays short, so no white half beside or below it.
- * A generator (password, UUID, colour) leads with its result as the page's hero, its options follow; a converter (hash,
- * encoding) and a long text lead with what goes in, its result follows. The phone keeps the same order.
+ * A password or colour leads with its result. The UUID count, a converter (hash,
+ * encoding) and a long text lead with their settings or input. The phone keeps the same order.
  *
  * Each part brings its own `Section`s: what goes in keeps the reading measure (`measure`), so a field never runs over
  * 1500 px, and so does the result, so a value and its copy stay together; the password keeps the whole width as the

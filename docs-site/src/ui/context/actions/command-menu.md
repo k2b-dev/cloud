@@ -34,13 +34,13 @@ Further fields:
 | Field | Purpose |
 | --- | --- |
 | `group` | Heading above the entry. Entries of one group stand together, in the order the groups first appear; entries keep their order. |
-| `description` | What the entry does, quiet on the same line after the label, such as "Preis zur Artikelnummer im Text". It is searched. |
+| `description` | What the entry does, quiet on the same line after the label, such as "Price for the item number in the text". It is searched. |
 | `descriptionVisual` | Shown in place of the description text, such as a colored `Tag`; the text stays searched and read by screen readers. See [Select](../input/select#show-a-visual-in-place-of-the-description). |
 | `icon` | Tabler icon class, such as `ti ti-phone`. |
 | `image` | An image at icon size in place of the icon, such as a service's logo: a URL, or `{ light, dark }` when the logo needs a light variant on dark surfaces. It is decorative. |
 | `leading` | `() => JSX.Element` in place of the icon, such as an avatar or a tag color. A function, so each row gets its own element. |
 | `hint` | Very quiet text at the end of the row, such as what to type: `/call`. It is searched without its slash. Prefer a `description`. |
-| `keywords` | Further words that find the entry, such as `"anruf"` for "Phone call". |
+| `keywords` | Further words that find the entry, such as `"call"` for "Phone call". |
 | `disabled` | A one-line reason. The entry stays in the list, greyed, with the reason in the description's place, and cannot be chosen. |
 | `id` | Stable key, only when two entries share group and label. |
 
@@ -62,8 +62,8 @@ One `CommandContext` reaches the entries of every level, when `items` is a funct
 | `selection` | `{ start, end }` in `text`; `start === end` is the caret | The same in `target`, or `{ start: 0, end: 0 }` |
 | `path` | The entries chosen so far, such as `[assign, person]` on the third level | The same |
 | `insert(text)` | Puts text at the caret in place of the selection, as typing would, so undo keeps working | Writes into `target` the same way, or hands the text to `onInsert` |
-| `success(message)` | Reports what a command did, such as "Valentin Brandt zugewiesen" (see [Outcomes](#outcomes)) | The same |
-| `error(message)` | Reports why a command could not do it, such as "Keine Artikelnummer im Text" | The same |
+| `success(message)` | Reports what a command did, such as "Valentin Brandt assigned" (see [Outcomes](#outcomes)) | The same |
+| `error(message)` | Reports why a command could not do it, such as "No item number in the text" | The same |
 | `signal` | Aborts when a new query replaces a pending list, or when <kbd>Esc</kbd> stops a running command | The same, also when the menu closes |
 
 `/` opens the list at the start of a line or after a space anywhere in the text; the application decides from the
@@ -78,8 +78,8 @@ const commands = ({ atStart }: CommandContext) => (atStart ? [...templates, ...a
 
 An entry with `next` opens its list in the same place. In `SlashCommands` the typed `/query` then leaves the text,
 the list gets its own search field with the list's label as its hint, and the focus moves into it; the composer's text
-stays as it is while the person searches. The first match is always marked, so `/zuw` <kbd>Enter</kbd> `val`
-<kbd>Enter</kbd> assigns Valentin: the command runs with `path` `[Zuweisen]`, the list closes, and the caret is back
+stays as it is while the person searches. The first match is always marked, so `/ass` <kbd>Enter</kbd> `val`
+<kbd>Enter</kbd> assigns Valentin: the command runs with `path` `[Assign]`, the list closes, and the caret is back
 where the slash stood. <kbd>Esc</kbd>, or <kbd>Backspace</kbd> in the empty field, goes back one level; back in the
 first list, the `/query` returns to the text with the focus.
 
@@ -105,8 +105,8 @@ application writes the text; keep it short.
 
 | Outcome | How it comes | How it looks | How it goes |
 | --- | --- | --- | --- |
-| Done | `success("Valentin Brandt zugewiesen")` | Status green, ✓ and the message | By itself after 4 s, or when the person types on |
-| Could not | `error("Keine Artikelnummer im Text")` | Status red, the message and Close | When the person types on, presses <kbd>Esc</kbd>, or closes it |
+| Done | `success("Valentin Brandt assigned")` | Status green, ✓ and the message | By itself after 4 s, or when the person types on |
+| Could not | `error("No item number in the text")` | Status red, the message and Close | When the person types on, presses <kbd>Esc</kbd>, or closes it |
 | Failed | The command throws or its promise rejects | As above with Retry; without a message: "That did not work." | As above, or with Retry, which runs the command again with a fresh context and the same `path` |
 
 Retry only follows a throw or a rejection, which is often passing, such as a server that does not answer; an `error`
@@ -207,28 +207,28 @@ renders on the server.
 
 ```tsx
 const entries: CommandItem[] = [
-  { group: "Art", label: "Telefonat", description: "Anruf festhalten", icon: "ti ti-phone", keywords: ["anruf"], onSelect: () => setKind("call") },
-  { group: "Vorlagen", label: "Fotos erbeten", description: "Bittet um Fotos der Rückseite", icon: "ti ti-photo", text: "Könnten Sie uns noch zwei Fotos schicken?" },
+  { group: "Type", label: "Phone call", description: "Record a call", icon: "ti ti-phone", keywords: ["call"], onSelect: () => setKind("call") },
+  { group: "Templates", label: "Pictures requested", description: "Ask for pictures of the back", icon: "ti ti-photo", text: "Could you send us two more pictures?" },
   {
-    group: "Marktplätze",
-    label: "Marktpreis prüfen",
-    description: "Preis zur Artikelnummer im Text",
-    image: "/logos/troedelplatz.svg",
+    group: "Catalogues",
+    label: "Check catalogue price",
+    description: "Price for the item number in the text",
+    icon: "ti ti-book",
     onSelect: async ({ text, insert, signal }) => {
-      const article = /Art\.\s*(\d+)/.exec(text)?.[1];
-      if (!article) throw new Error("Keine Artikelnummer im Text");
+      const article = /item\s*(\d+)/.exec(text)?.[1];
+      if (!article) throw new Error("No item number in the text");
       insert(await priceHint(article, { signal }));
     },
   },
-  { group: "Aktionen", label: "Termin bestätigen", icon: "ti ti-calendar-check", disabled: "Nur mit einer Ankündigung", onSelect: confirm },
+  { group: "Actions", label: "Confirm appointment", icon: "ti ti-calendar-check", disabled: "Only with an announcement", onSelect: confirm },
   {
-    group: "Aktionen",
-    label: "Zuweisen",
-    description: "Person und Rolle",
+    group: "Actions",
+    label: "Assign",
+    description: "Person and role",
     icon: "ti ti-user-plus",
     keywords: ["assign"],
     next: {
-      label: "Person suchen",
+      label: "Search people",
       // Level two: people from the server, abortable when the query changes.
       items: ({ query, signal }) =>
         searchPeople(query, { signal }).then((people) =>
@@ -238,7 +238,7 @@ const entries: CommandItem[] = [
             keywords: [person.email],
             // Level three: the role; the path holds the action and the person.
             next: {
-              label: "Rolle wählen",
+              label: "Choose a role",
               items: roles.map((role) => ({ label: role, onSelect: ({ path }) => assign(path.at(-1), role) })),
             },
           })),
@@ -247,10 +247,10 @@ const entries: CommandItem[] = [
   },
 ];
 
-// Templates only where the slash starts the text; markets first while the text names an article.
+// Templates only where the slash starts the text; catalogs first while the text names an article.
 const commands = ({ atStart, text }: CommandContext) => {
-  const shown = entries.filter((entry) => atStart || entry.group !== "Vorlagen");
-  return /Art\.\s*\d+/.test(text) ? shown.toSorted((a, b) => Number(b.group === "Marktplätze") - Number(a.group === "Marktplätze")) : shown;
+  const shown = entries.filter((entry) => atStart || entry.group !== "Templates");
+  return /item\s*\d+/.test(text) ? shown.toSorted((a, b) => Number(b.group === "Catalogues") - Number(a.group === "Catalogues")) : shown;
 };
 
 const [textarea, setTextarea] = createSignal<HTMLTextAreaElement>();
@@ -259,8 +259,8 @@ const [composer, setComposer] = createSignal<HTMLDivElement>();
 <div ref={setComposer} class="composer">
   <MarkdownEditor variant="embedded" noToolbar font="sans" value={text()} onValueChange={setText} textareaRef={setTextarea} />
   <SlashCommands textarea={textarea()} items={commands} composer={composer()} />
-  <CommandMenu items={commands} label="Hinzufügen" search="Befehle suchen" target={textarea()} dock={composer()}>
-    <CommandMenu.Trigger iconOnly label="Hinzufügen">
+  <CommandMenu items={commands} label="Add" search="Search commands" target={textarea()} dock={composer()}>
+    <CommandMenu.Trigger iconOnly label="Add">
       <i class="ti ti-plus" aria-hidden="true" />
     </CommandMenu.Trigger>
   </CommandMenu>

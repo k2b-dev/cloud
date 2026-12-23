@@ -12,8 +12,10 @@ import {
   PERSON_GLASSES,
   PERSON_HAIR_COLORS,
   PERSON_HAIRSTYLES,
+  PERSON_HEAD_COLORS,
   PERSON_HEADWEAR,
   PERSON_MOUTHS,
+  PERSON_SHIRTS,
   PERSON_SKIN_TONES,
   type PersonAvatar,
   PersonAvatarSchema,
@@ -31,9 +33,11 @@ import {
   startPersonAvatar,
 } from "../contracts/avatar";
 import {
+  AVATAR_CROPS,
   contrastRatio,
   MOUSTACHE_PATH,
   PERSON_MOUTH_SPANS,
+  personClothes,
   personEyesMarkup,
   personFaceColors,
   personGlassesMarkup,
@@ -181,6 +185,9 @@ describe("contrast", () => {
 describe("rendering", () => {
   test("crops only to fixed view boxes", () => {
     expect(renderPersonAvatar(person, "thumbnail")).toContain('viewBox="12 2 72 72"');
+    for (const crop of ["eyes", "mouth", "beard", "glasses"] as const) {
+      expect(renderAvatarSvg(person, crop)).toBe(renderAvatarSvg(person).replace(AVATAR_CROPS.full, AVATAR_CROPS[crop]));
+    }
     expect(renderRobotAvatar(robot, "thumbnail")).toContain('viewBox="8 0 80 80"');
   });
 
@@ -207,6 +214,7 @@ describe("rendering", () => {
       ["glasses", PERSON_GLASSES],
       ["head", PERSON_HEADWEAR],
       ["extra", PERSON_EXTRAS],
+      ["shirt", PERSON_SHIRTS],
       ["bg", AVATAR_BACKGROUNDS],
     ];
     for (const [part, options] of parts) {
@@ -225,6 +233,23 @@ describe("rendering", () => {
     for (const [part, options] of robotParts) {
       const drawings = new Set(options.map((option) => renderRobotAvatar({ ...robot, [part]: option } as RobotAvatar)));
       expect(drawings.size).toBe(options.length);
+    }
+  });
+
+  test("headwear covers the hair and shares the jaw with each face and beard", () => {
+    for (const head of ["hijab", "cap"] as const) {
+      for (const face of PERSON_FACES) {
+        for (const beard of PERSON_BEARDS) {
+          const config = { ...person, head, face, beard };
+          const drawing = renderPersonAvatar(config);
+          expect(renderPersonAvatar({ ...config, hair: "curly" })).toBe(drawing);
+          expect(drawing).toContain(personMouthMarkup(config));
+          expect(drawing).not.toContain("undefined");
+          expect(new Set(PERSON_HEAD_COLORS.map((headColor) => renderPersonAvatar({ ...config, headColor }))).size).toBe(
+            PERSON_HEAD_COLORS.length,
+          );
+        }
+      }
     }
   });
 
@@ -281,6 +306,16 @@ describe("configs", () => {
     const draft = startPersonAvatar(seededRandom("start"));
     expect(PersonAvatarSchema.parse(draft)).toEqual(draft);
     expect([draft.beard, draft.glasses, draft.head, draft.extra]).toEqual(["none", "none", "none", "none"]);
+  });
+
+  test("older configs stay canonical and optional colour ids are strictly validated", () => {
+    expect(canonicalAvatarConfig(person)).toBe(JSON.stringify(person));
+    const dressed = { ...person, ...personClothes(person) };
+    expect(renderPersonAvatar(dressed)).toBe(renderPersonAvatar(person));
+    expect(AvatarConfigSchema.safeParse({ ...person, shirt: "invalid" }).success).toBe(false);
+    expect(AvatarConfigSchema.safeParse({ ...person, headColor: "invalid" }).success).toBe(false);
+    expect(AvatarConfigSchema.safeParse({ ...robot, shirt: "blue" }).success).toBe(false);
+    expect(new TextEncoder().encode(canonicalAvatarConfig(dressed)).length).toBeLessThan(MAX_AVATAR_CONFIG_BYTES);
   });
 
   test("rejects unknown parts and stays small", () => {

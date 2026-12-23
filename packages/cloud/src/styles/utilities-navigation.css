@@ -1497,41 +1497,56 @@
   background: color-mix(in srgb, var(--color-blue-500) 8%, var(--ui-surface)) !important;
 }
 
-/* A page swap that takes longer than 200 ms shows a thin bar at the top; faster ones show nothing,
-   and the old content stays until the new page arrives. */
-.cloud-app-canvas[data-nav-pending]::before {
+/* Keep a fast activation from flashing a wait cursor. The page stays interactive. */
+.cloud-app-canvas a[data-nav-loading] {
+  text-decoration: underline 1px;
+  text-underline-offset: 3px;
+}
+
+.cloud-app-canvas[data-nav-wait],
+.cloud-app-canvas[data-nav-wait] :is(a, button, [role="button"], [role="link"], [role="tab"], [role="row"]) {
+  cursor: progress !important;
+}
+
+/* Keep the same bar through completion. Its glide is an estimate, never a claim about transferred bytes. */
+.cloud-app-canvas::before {
   content: "";
   position: fixed;
   inset-inline: 0;
   top: 0;
   z-index: 60;
   height: 2px;
-  background: var(--k2b-action-solid);
+  background: var(--color-blue-500);
+  border-radius: 0 2px 2px 0;
   transform-origin: left;
+  transform: scaleX(0);
+  opacity: 0;
+  transition: opacity 130ms linear, transform 0s 130ms;
   pointer-events: none;
-  animation: cloud-nav-pending 8s cubic-bezier(0.1, 0.7, 0.2, 1) 200ms both;
+}
+
+:root[data-nav-pending] .cloud-app-canvas[data-nav-progress]::before,
+.cloud-app-canvas[data-nav-progress][data-nav-pending]::before {
+  transform: scaleX(0.94);
+  opacity: 1;
+  transition: transform 7s cubic-bezier(0.07, 0.67, 0.14, 1);
+}
+
+:root:not([data-nav-pending]) .cloud-app-canvas[data-nav-progress]:not([data-nav-pending])::before {
+  transform: scaleX(1);
+  opacity: 1;
+  transition: transform 160ms ease-out;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .cloud-app-canvas[data-nav-pending]::before {
-    animation: cloud-nav-pending-still 1ms linear 200ms both;
-  }
-}
-
-@keyframes cloud-nav-pending {
-  from {
-    transform: scaleX(0);
-  }
-  to {
-    transform: scaleX(0.9);
-  }
-}
-
-@keyframes cloud-nav-pending-still {
-  from {
-    transform: scaleX(0);
-  }
-  to {
+  .cloud-app-canvas::before,
+  :root[data-nav-pending] .cloud-app-canvas[data-nav-progress]::before,
+  .cloud-app-canvas[data-nav-progress][data-nav-pending]::before,
+  :root:not([data-nav-pending]) .cloud-app-canvas[data-nav-progress]:not([data-nav-pending])::before {
     transform: scaleX(1);
+    transition: none;
+  }
+  :root:not([data-nav-pending]) .cloud-app-canvas[data-nav-progress]:not([data-nav-pending])::before {
+    opacity: 0;
   }
 }

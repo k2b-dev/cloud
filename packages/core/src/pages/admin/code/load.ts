@@ -20,7 +20,7 @@ import { listCodePageReports } from "../../../code/page-reports";
 import { createCodeResourceContext } from "../../../code/permissions";
 import { CODE_SETTINGS } from "../../../code/settings";
 import { buildEntries } from "../settings/entries";
-import { CODE_LIMIT_KEYS, type CodeAreaQuery, codeAreaSection } from "./area";
+import { automationList, CODE_LIMIT_KEYS, type CodeAreaQuery, codeAreaSection } from "./area";
 import { type CodeAreaData, ok } from "./data";
 
 /** Load a part; a failure becomes that part's error state instead of failing the page. */
@@ -52,17 +52,29 @@ export async function loadCodeArea(input: {
   const limitKeys = [...CODE_LIMIT_KEYS, ...Object.keys(CODE_SETTINGS).filter((key) => !CODE_LIMIT_KEYS.some((limit) => limit === key))];
   const approval: CodeAreaData["approval"] =
     sec === "approvals" && query.id ? await attempt(() => readCodeAdminApproval(query.id ?? "", context)) : null;
-  // An open review stands beside its own list: a decided one beside the decided versions, a waiting one beside the
-  // waiting ones. The list is read once either way.
-  const decidedList = query.tab === "decided" || (ok<CodeAdminApprovalDetail>(approval) && approval.status !== "pending");
+  // Read only the original list, even when the detail switches between an automation and its review.
+  const list = automationList(query, ok<CodeAdminApprovalDetail>(approval) && approval.status !== "pending");
+  const decidedList = list.tab === "decided";
+  const automations = sec === "code" || sec === "approvals";
   return {
     summary,
-    approvals: sec === "approvals" && !decidedList ? await attempt(() => listCodeAdminApprovals(context, { cursor: query.after })) : null,
-    decided: sec === "approvals" && decidedList ? await attempt(() => listCodeAdminDecided(context)) : null,
+    approvals:
+      list.sec === "approvals" && automations && !decidedList
+        ? await attempt(() => listCodeAdminApprovals(context, { cursor: query.after, q: query.q }))
+        : null,
+    decided:
+      list.sec === "approvals" && automations && decidedList
+        ? await attempt(() => listCodeAdminDecided(context, { cursor: query.after, q: query.q }))
+        : null,
     approval,
     codes:
-      sec === "code"
-        ? await attempt(() => listCodeAdminCodes({ status: query.status, app: query.app, q: query.q, cursor: query.after }, context))
+      automations && list.sec === "code"
+        ? await attempt(() =>
+            listCodeAdminCodes(
+              { reported: query.view === "reports", status: query.status, app: query.app, q: query.q, cursor: query.after },
+              context,
+            ),
+          )
         : null,
     code:
       sec === "code" && query.id ? await attempt(async () => readCodeAdminCode(query.id ?? "", createCodeResourceContext(context))) : null,

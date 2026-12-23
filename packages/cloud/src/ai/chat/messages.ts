@@ -6,6 +6,13 @@ const messages = /* @__PURE__ */ i18n.define({
   baseLocale: "en",
   messages: {
     en: {
+      jumpInChat: "Jump in chat",
+      chapterMessage: "Message",
+      chapterSteering: "Steering message",
+      chapterSteered: "Steered",
+      chapterFiles: ({ count }: { count: number }) => `${count} ${count === 1 ? "file" : "files"}`,
+      chapterOutputs: ({ count }: { count: number }) => `${count} ${count === 1 ? "output file" : "output files"}`,
+      chapterTools: ({ count }: { count: number }) => `${count} ${count === 1 ? "tool" : "tools"}`,
       backgroundRun: "Background run",
       routineHistoryReason: ({ code, action }: { code: string; action?: string }) => {
         const labels: Record<string, string> = {
@@ -125,7 +132,6 @@ const messages = /* @__PURE__ */ i18n.define({
       workCalculated: "calculated",
       workAnalyzedFile: "analyzed a file",
       workNoAccess: ({ count }: { count: number }) => `${count} without access`,
-      workFailed: ({ count }: { count: number }) => `${count} failed`,
       /** A step that hit a limit, such as five alarms in a chat; what to do instead is said in the answer. */
       workLimit: "Limit reached",
       workUnclear: ({ count }: { count: number }) => `${count} unclear`,
@@ -149,12 +155,8 @@ const messages = /* @__PURE__ */ i18n.define({
       attachFailed: ({ name }: { name: string }) => `${name}: this file could not be attached. Try again.`,
       /** A finished app Query whose app gives no past form: its title, marked done. */
       stepDone: ({ title }: { title: string }) => `${title} · done`,
-      stepNoAccess: "No access.",
-      stepDidNotWork: "This did not work.",
-      stepLimit: "A limit is reached.",
       stepNotFound: "Not found.",
       stepTimedOut: "No answer in time.",
-      stepWentOn: "Went on without this result.",
       waitingForApproval: "Waiting for your approval",
       waitingForAnswer: "Waiting for your answer",
       waitingSince: ({ duration }: { duration: string }) => `for ${duration}`,
@@ -247,7 +249,6 @@ const messages = /* @__PURE__ */ i18n.define({
       stepShowApproval: "Go to the approval",
       stepShowQuestion: "Go to the question",
       stepCheckFailed: "The status could not be checked. Try again.",
-      stepConsequence: ({ consequence }: { consequence: string }) => `Consequence: ${consequence}`,
       stepDetails: ({ step }: { step: string }) => `Details: ${step}`,
       stepsEarlier: ({ count }: { count: number }) => (count === 1 ? "Show 1 earlier step" : `Show ${count} earlier steps`),
       textShowLess: "Show less",
@@ -381,6 +382,8 @@ const messages = /* @__PURE__ */ i18n.define({
       fileMoreAvailable: "more available",
       calculate: "Calculate",
       inspectImage: ({ name }: { name: string }) => `Inspect image: ${name}`,
+      linkedItems: ({ count }: { count: number }) =>
+        count === 0 ? "Page context unavailable" : count === 1 ? "One linked item" : `${count} linked items`,
       readResource: ({ ref }: { ref: string }) => `Read resource: ${ref}`,
       actionHelpful: "Helpful",
       actionHelpfulRemove: "Remove positive feedback",
@@ -439,6 +442,7 @@ const messages = /* @__PURE__ */ i18n.define({
       infoEndCompleted: "Completed",
       infoEndStopped: "Stopped",
       infoEndFailed: "Failed",
+      infoEndBlocked: "Request blocked",
       infoEndInterrupted: "Interrupted",
       infoEndStepLimit: "Step limit reached",
       infoEndContextFull: "Context window full",
@@ -478,6 +482,13 @@ const messages = /* @__PURE__ */ i18n.define({
         `An answer longer than ${max} characters cannot be quoted. Remove the quote and send again.`,
     },
     de: {
+      jumpInChat: "Im Chat springen",
+      chapterMessage: "Nachricht",
+      chapterSteering: "Ergänzung",
+      chapterSteered: "Ergänzt",
+      chapterFiles: ({ count }) => `${count} ${count === 1 ? "Datei" : "Dateien"}`,
+      chapterOutputs: ({ count }) => `${count} ${count === 1 ? "Ergebnis" : "Ergebnisse"}`,
+      chapterTools: ({ count }) => `${count} ${count === 1 ? "Werkzeug" : "Werkzeuge"}`,
       backgroundRun: "Hintergrundlauf",
       routineHistoryReason: ({ code, action }) => {
         const labels: Record<string, string> = {
@@ -516,8 +527,8 @@ const messages = /* @__PURE__ */ i18n.define({
       surveySubmitted: "Antwort gesendet. Gustav macht weiter …",
       surveyWaiting: "Wartet darauf, dass Gustav weitermacht.",
       surveyUnanswered: "Nicht beantwortet.",
-      surveyRequired: "Bitte beantworte alle Pflichtfragen.",
-      surveyFailed: "Die Antworten konnten nicht gesendet werden. Versuche es erneut.",
+      surveyRequired: "Bitte alle Pflichtfragen beantworten.",
+      surveyFailed: "Die Antworten konnten nicht gesendet werden. Bitte erneut versuchen.",
       surveyNoAnswers: "Keine Antworten abgegeben.",
       toolCalls: "Werkzeugaufrufe",
       toolIssues: "Werkzeugprobleme",
@@ -532,19 +543,19 @@ const messages = /* @__PURE__ */ i18n.define({
       turnErrorTitle: "Die Antwort wurde abgebrochen.",
       turnInterrupted: ({ reason }) => `Die Antwort wurde abgebrochen: ${reason}`,
       keptSoFar: "Was bis hier steht, bleibt erhalten.",
-      stoppedByYou: "Du hast gestoppt.",
-      stoppedTextStays: "Du hast gestoppt. Der Text bis hier bleibt.",
+      stoppedByYou: "Manuell gestoppt.",
+      stoppedTextStays: "Manuell gestoppt. Der bisherige Text bleibt erhalten.",
       turnErrorReason: ({ code, limitMinutes, message }) => {
         if (code === "model_unavailable") return "Der KI-Dienst hat nicht geantwortet.";
         if (code === "provider_stopped") return "Der KI-Anbieter hat diese Antwort vorzeitig beendet.";
         if (code === "tool_failed") return "Ein Schritt ist fehlgeschlagen, und das Modell hat danach nicht geantwortet.";
         if (code === "quota_exhausted")
-          return "Dein KI-Kontingent für diesen Zeitraum ist aufgebraucht. Du kannst weiterarbeiten, sobald es sich erneuert.";
+          return "Das KI-Kontingent für diesen Zeitraum ist aufgebraucht. Sobald sich das Kontingent erneuert, kann es weitergehen.";
         if (code === "automation_turn_limit")
           return "Dieser Zug hat seine Sicherheitsgrenze erreicht. Die bisherigen Ergebnisse bleiben erhalten.";
         if (code.startsWith("host_")) return message ?? "Dieser Zug konnte nicht starten.";
         if (code === "context_full")
-          return "Dieser Chat ist zu lang für das Modell. Starte einen neuen Chat, um weiterzuarbeiten; dieser bleibt erhalten.";
+          return "Dieser Chat ist zu lang für das Modell. Zum Weiterarbeiten einen neuen Chat starten. Dieser Chat bleibt erhalten.";
         if (code === "time_limit")
           return limitMinutes ? `Das Laufzeitlimit von ${limitMinutes} Minuten ist erreicht.` : "Das Laufzeitlimit ist erreicht.";
         if (code === "step_limit") return "Das Modell hat sein Schrittlimit für eine Antwort erreicht.";
@@ -552,7 +563,7 @@ const messages = /* @__PURE__ */ i18n.define({
         if (code === "wait_expired") return "Die Freigabe oder Antwort kam nicht rechtzeitig.";
         if (code === "interrupted") return "Die Arbeit wurde mehrmals unterbrochen und konnte nicht fortgesetzt werden.";
         if (code === "not_allowed")
-          return "Dieser Chat darf sein Modell, sein Projekt oder seine Apps nicht mehr nutzen. Wähle ein anderes Modell oder wende dich an deine Administration.";
+          return "Dieser Chat darf sein Modell, sein Projekt oder seine Apps nicht mehr nutzen. Ein anderes Modell wählen oder die Administration kontaktieren.";
         return "Etwas ist schiefgelaufen.";
       },
       turnErrorKept: "Die bisherigen Ergebnisse bleiben erhalten.",
@@ -561,10 +572,10 @@ const messages = /* @__PURE__ */ i18n.define({
       continueTurnMessage: "Mach an der Stelle weiter, an der du aufgehört hast.",
       outputLimitReached: "Die Antwort wurde abgeschnitten, weil die Ausgabelänge erreicht wurde.",
       noAnswerTitle: "Die Antwort endete ohne Text.",
-      noAnswerDetail: "Die Schritte oben bleiben. Arbeite weiter oder lass die Nachricht neu beantworten.",
+      noAnswerDetail: "Die Schritte oben bleiben. Weiterarbeiten oder die Nachricht neu beantworten lassen.",
       outputLimitReasoning: "Das Nachdenken hat den größten Teil davon verbraucht.",
       continueAnswer: "Weiterschreiben",
-      continueAnswerFailed: "Die Anfrage konnte nicht gesendet werden. Versuche es erneut.",
+      continueAnswerFailed: "Die Anfrage konnte nicht gesendet werden. Bitte erneut versuchen.",
       byteRange: ({ start, end }) => `Bytes ${start}–${end}`,
       worked: "Gearbeitet",
       workedStopped: ({ duration }) => (duration ? `${duration} gearbeitet · gestoppt` : "Gestoppt"),
@@ -598,7 +609,6 @@ const messages = /* @__PURE__ */ i18n.define({
       workCalculated: "gerechnet",
       workAnalyzedFile: "Datei ausgewertet",
       workNoAccess: ({ count }) => `${count} ohne Zugriff`,
-      workFailed: ({ count }) => `${count} fehlgeschlagen`,
       workLimit: "Grenze erreicht",
       workUnclear: ({ count }) => `${count} unklar`,
       workRejected: ({ count }) => `${count} abgelehnt`,
@@ -614,19 +624,15 @@ const messages = /* @__PURE__ */ i18n.define({
       openChat: "Chat öffnen",
       stepThought: "Nachgedacht",
       attachImageNeedsModel: ({ name }) =>
-        `${name}: Dieses Modell kann keine Bilder ansehen. Wähle ein Modell, das Bilder versteht, oder sende ohne das Bild.`,
+        `${name}: Dieses Modell kann keine Bilder ansehen. Ein Modell mit Bildunterstützung wählen oder ohne das Bild senden.`,
       attachImagesTooLarge: ({ name, megabytes }) =>
-        `${name}: Die Bilder sind zusammen größer als ${megabytes} MB. Sende weniger oder kleinere Bilder.`,
-      attachFailed: ({ name }) => `${name}: Diese Datei konnte nicht angehängt werden. Versuch es noch einmal.`,
+        `${name}: Die Bilder sind zusammen größer als ${megabytes} MB. Weniger oder kleinere Bilder senden.`,
+      attachFailed: ({ name }) => `${name}: Diese Datei konnte nicht angehängt werden. Bitte erneut versuchen.`,
       stepDone: ({ title }) => `${title} · erledigt`,
-      stepNoAccess: "Kein Zugriff.",
-      stepDidNotWork: "Das hat nicht geklappt.",
-      stepLimit: "Eine Grenze ist erreicht.",
       stepNotFound: "Nicht gefunden.",
       stepTimedOut: "Keine Antwort rechtzeitig.",
-      stepWentOn: "Ohne dieses Ergebnis weitergearbeitet.",
-      waitingForApproval: "Wartet auf deine Freigabe",
-      waitingForAnswer: "Wartet auf deine Antwort",
+      waitingForApproval: "Wartet auf Freigabe",
+      waitingForAnswer: "Wartet auf Antwort",
       waitingSince: ({ duration }) => `seit ${duration}`,
       durationSeconds: ({ seconds }) => `${seconds} s`,
       durationMinutes: ({ minutes }) => `${minutes} Min.`,
@@ -706,7 +712,7 @@ const messages = /* @__PURE__ */ i18n.define({
       stepOutcomeRejected: "Abgelehnt",
       stepOutcomeStopped: "Gestoppt",
       stepOutcomeCancelled: "Abgebrochen",
-      stepOutcomeWaiting: "Wartet auf dich",
+      stepOutcomeWaiting: "Wartet auf Rückmeldung",
       stepOutcomeUnclear: "Ausgang unklar",
       stepOutcomeNotDone: "Nicht geschehen",
       stepCheckedDone: "Geprüft: Es ist geschehen.",
@@ -715,8 +721,7 @@ const messages = /* @__PURE__ */ i18n.define({
       stepCheckStatus: "Stand prüfen",
       stepShowApproval: "Zur Freigabe",
       stepShowQuestion: "Zur Frage",
-      stepCheckFailed: "Der Stand ließ sich nicht prüfen. Versuch es noch einmal.",
-      stepConsequence: ({ consequence }) => `Folge: ${consequence}`,
+      stepCheckFailed: "Der Stand ließ sich nicht prüfen. Bitte erneut versuchen.",
       stepDetails: ({ step }) => `Details: ${step}`,
       stepsEarlier: ({ count }) => (count === 1 ? "1 früheren Schritt anzeigen" : `${count} frühere Schritte anzeigen`),
       textShowLess: "Weniger zeigen",
@@ -725,21 +730,21 @@ const messages = /* @__PURE__ */ i18n.define({
       receiptNotRun: ({ title, stopped }) => `Nicht ausgeführt: ${title}${stopped ? " · gestoppt" : ""}`,
       receiptNotRunSentence: ({ sentence, stopped }) => `${sentence}${stopped ? " · gestoppt" : ""}`,
       workSteps: "Arbeitsschritte",
-      streamLoginRequired: "Deine Sitzung ist abgelaufen. Melde dich erneut an, um diesen Chat fortzusetzen.",
-      streamAccessDenied: "Du hast keinen Zugriff mehr auf diesen Chat.",
+      streamLoginRequired: "Die Sitzung ist abgelaufen. Zum Fortsetzen dieses Chats erneut anmelden.",
+      streamAccessDenied: "Kein Zugriff mehr auf diesen Chat.",
       streamNotFound: "Dieser Chat ist nicht mehr verfügbar.",
       assistant: "Assistent",
-      quotedFromYou: "Du",
+      quotedFromYou: "Eigene Nachricht",
       quotedFromAutomation: "Code",
       actionQuote: "Zitieren",
-      approvalRunsAfter: "Wird erst nach deiner Freigabe ausgeführt",
+      approvalRunsAfter: "Wird erst nach Freigabe ausgeführt",
       reject: "Ablehnen",
       approved: "Freigegeben",
       rejected: "Abgelehnt",
       websiteAllowedForChat: ({ count }: { count: number }) =>
         `Für diesen Chat erlaubt · ${count === 1 ? "1 Abruf ohne Rückfrage" : `${count} Abrufe ohne Rückfrage`}`,
       revoke: "Entziehen",
-      revokeFailed: "Konnte nicht entzogen werden. Versuche es erneut.",
+      revokeFailed: "Konnte nicht entzogen werden. Bitte erneut versuchen.",
       revokeWebsiteFor: ({ host }: { host: string }) => `Freigabe für ${host} entziehen`,
       websiteRevoked: "Entzogen. Der nächste Abruf fragt wieder.",
       fetchingFile: ({ name }) => `Lädt herunter: ${name}`,
@@ -787,7 +792,7 @@ const messages = /* @__PURE__ */ i18n.define({
       textEditorFeedbackPlaceholder: "Beschreibe, was anders sein soll.",
       textEditorContinue: "Weiter",
       textEditorUnavailable: "Der Text kann gerade nicht gesendet werden.",
-      textEditorFailed: "Der Text konnte nicht gesendet werden. Versuche es erneut.",
+      textEditorFailed: "Der Text konnte nicht gesendet werden. Bitte erneut versuchen.",
       textEditorPlain: "Reiner Text",
       textEditorFeedback: "Rückmeldung",
       textEditorEmpty: "Leerer Text gesendet.",
@@ -850,6 +855,8 @@ const messages = /* @__PURE__ */ i18n.define({
       fileMoreAvailable: "weitere verfügbar",
       calculate: "Berechnen",
       inspectImage: ({ name }) => `Bild prüfen: ${name}`,
+      linkedItems: ({ count }) =>
+        count === 0 ? "Seitenkontext nicht verfügbar" : count === 1 ? "Ein verknüpfter Eintrag" : `${count} verknüpfte Einträge`,
       readResource: ({ ref }) => `Ressource lesen: ${ref}`,
       actionHelpful: "Hilfreich",
       actionHelpfulRemove: "Positive Bewertung entfernen",
@@ -876,10 +883,10 @@ const messages = /* @__PURE__ */ i18n.define({
       retryPrompt: "Nachricht",
       retryPromptHint: "Die Anhänge der ursprünglichen Nachricht bleiben erhalten.",
       retryPromptHintQuotes: "Die Anhänge und Zitate der ursprünglichen Nachricht bleiben erhalten.",
-      retryFailed: "Das hat nicht geklappt. Deine Änderungen sind noch da.",
+      retryFailed: "Senden fehlgeschlagen. Die Änderungen bleiben erhalten.",
       retrying: "Wird gesendet",
-      feedbackTitle: "Hilf, diese Antwort zu verbessern",
-      feedbackIntro: "Was sollte besser sein? Wähle alles Passende aus oder schreib eine kurze Notiz.",
+      feedbackTitle: "Feedback zur Antwort",
+      feedbackIntro: "Was sollte besser sein? Alles Passende auswählen oder eine kurze Notiz schreiben.",
       feedbackDetails: "Sonst noch etwas",
       feedbackDetailsHint: "Optional. Bitte keine vertraulichen Daten angeben.",
       feedbackSend: "Feedback senden",
@@ -895,7 +902,7 @@ const messages = /* @__PURE__ */ i18n.define({
       feedbackSlowHint: "Die Antwort hat für das Ergebnis zu lange gedauert.",
       feedbackOther: "Etwas anderes",
       feedbackOtherHint: "Etwas anderes sollte besser werden.",
-      feedbackFailed: "Dein Feedback konnte nicht gesendet werden. Deine Auswahl ist noch da.",
+      feedbackFailed: "Das Feedback konnte nicht gesendet werden. Die Auswahl bleibt erhalten.",
       forkFailed: "Der neue Chat konnte nicht erstellt werden.",
       close: "Schließen",
       retrySend: "Neu senden",
@@ -908,6 +915,7 @@ const messages = /* @__PURE__ */ i18n.define({
       infoEndCompleted: "Abgeschlossen",
       infoEndStopped: "Gestoppt",
       infoEndFailed: "Fehlgeschlagen",
+      infoEndBlocked: "Anfrage gesperrt",
       infoEndInterrupted: "Unterbrochen",
       infoEndStepLimit: "Schrittlimit erreicht",
       infoEndContextFull: "Kontextfenster voll",
@@ -920,7 +928,7 @@ const messages = /* @__PURE__ */ i18n.define({
       infoWorkedHint: "Schreiben und Werkzeuge",
       infoGeneration: "Schreiben",
       infoToolTime: "Werkzeuge",
-      infoWaiting: "Wartezeit auf dich",
+      infoWaiting: "Wartezeit auf Rückmeldung",
       infoWaitingHint: "Freigaben und Antworten",
       infoWallClock: "Gesamtdauer",
       infoSpeed: "Schreibtempo",
@@ -938,11 +946,12 @@ const messages = /* @__PURE__ */ i18n.define({
       compactedCount: ({ count, date }) => `${count === 1 ? "1 Nachricht" : `${count} Nachrichten`} zusammengefasst · ${date}`,
       compactedHint: "Ab hier sieht das Modell diese Zusammenfassung statt der Nachrichten darüber.",
       compactedEmpty: "Kein sichtbarer Inhalt",
-      malformedImage: "Dieses Bild konnte nicht gelesen werden. Exportiere es erneut oder wähle eine andere Datei.",
-      quoteMissing: "Eine zitierte Nachricht ist nicht mehr in diesem Chat. Entferne das Zitat und sende erneut.",
-      quoteNotQuotable: "Nur Antworten und Nachrichten lassen sich zitieren. Entferne das Zitat und sende erneut.",
-      quoteMismatch: "Ein Zitat passt nicht mehr zu seiner Nachricht. Entferne das Zitat und zitiere neu.",
-      quoteTooLong: ({ max }) => `Eine Antwort mit mehr als ${max} Zeichen lässt sich nicht zitieren. Entferne das Zitat und sende erneut.`,
+      malformedImage: "Dieses Bild konnte nicht gelesen werden. Das Bild erneut exportieren oder eine andere Datei wählen.",
+      quoteMissing: "Eine zitierte Nachricht ist nicht mehr in diesem Chat. Das Zitat entfernen und erneut senden.",
+      quoteNotQuotable: "Nur Antworten und Nachrichten lassen sich zitieren. Das Zitat entfernen und erneut senden.",
+      quoteMismatch: "Ein Zitat passt nicht mehr zu seiner Nachricht. Das Zitat entfernen und neu zitieren.",
+      quoteTooLong: ({ max }) =>
+        `Eine Antwort mit mehr als ${max} Zeichen lässt sich nicht zitieren. Das Zitat entfernen und erneut senden.`,
     },
   },
 });

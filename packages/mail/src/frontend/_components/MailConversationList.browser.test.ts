@@ -130,6 +130,7 @@ const previewFor = (id: string): MailConversationPreview =>
 
 const harness = await buildHarness();
 const css =
+  (await Bun.file(import.meta.resolve("@k2b/ui/v2.css").replace("file://", "")).text()) +
   (await buildCss(resolve(import.meta.dir, "../../../../../styles.css"))) +
   (await buildCss(resolve(import.meta.dir, "../../styles/app.css")));
 /** Milliseconds the preview endpoint waits before it answers. */
@@ -139,7 +140,6 @@ const server = Bun.serve({
   hostname: "127.0.0.1",
   async fetch(request) {
     const { pathname } = new URL(request.url);
-    if (pathname === "/harness.js") return new Response(harness, { headers: { "Content-Type": "text/javascript; charset=utf-8" } });
     if (pathname === "/styles.css") return new Response(css, { headers: { "Content-Type": "text/css; charset=utf-8" } });
     const match = /^\/api\/mail\/mailboxes\/Box001\/conversations\/([^/]+)\/preview$/u.exec(pathname);
     if (match?.[1]) {
@@ -147,10 +147,10 @@ const server = Bun.serve({
       return Response.json(previewFor(match[1]));
     }
     return new Response(
-      // Mail's accent, which Cloud's layout sets for the app.
+      // Match Mail's layout. A Cloud shell with page swaps skips browser transition snapshots, also for links inside the list.
       '<!doctype html><html class="light" style="--app-accent:#0f766e"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' +
         '<link rel="stylesheet" href="/styles.css"></head><body class="k2b-ui" style="margin:0">' +
-        '<div id="root" style="position:fixed;inset:56px 8px 8px 56px;display:flex;flex-direction:column;container-type:inline-size;container-name:k2b-app-area"></div>' +
+        '<div id="root" data-nav-shell="mail" data-nav-transition="none" style="position:fixed;inset:56px 8px 8px 56px;display:flex;flex-direction:column;container-type:inline-size;container-name:k2b-app-area"></div>' +
         '<script src="/harness.js"></script></body></html>',
       { headers: { "Content-Type": "text/html" } },
     );
@@ -206,6 +206,8 @@ const load = async (
     // Chromium reports net::ERR_ABORTED, WebKit "Load request cancelled", Firefox NS_BINDING_ABORTED.
     if (entry && /aborted|cancel/iu.test(request.failure()?.errorText ?? "")) entry.aborted = true;
   });
+  // Resolve the compiled test harness locally, including on browser network changes.
+  await page.route("**/harness.js", (route) => route.fulfill({ contentType: "text/javascript; charset=utf-8", body: harness }));
   await page.clock.install({ time: NOW });
   await page.goto(server.url.href);
   if (options.theme === "dark") await page.evaluate(() => document.documentElement.classList.replace("light", "dark"));
@@ -663,7 +665,7 @@ describe("Mail quick look", () => {
       expect(await chip.count()).toBe(1);
       expect(await chip.getAttribute("title")).toBe("Tags: Event, Offer, Accounting, Members");
       // settled: a style, not geometry; the chip's stylesheet decides it from the first frame.
-      expect(await chip.evaluate((element) => getComputedStyle(element).textOverflow)).toBe("ellipsis");
+      expect(await chip.locator(".k2-chip-text").evaluate((element) => getComputedStyle(element).textOverflow)).toBe("ellipsis");
     } finally {
       await close(page);
     }
@@ -1422,11 +1424,12 @@ describe("Mail rows that an action takes out of the list", () => {
     }, fraction);
 
   for (const viewport of [
+    { name: "wide", context: { viewport: { width: 1440, height: 900 } } },
     { name: "desktop", context: { viewport: { width: 1366, height: 900 } } },
     { name: "phone", context: { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } },
   ] satisfies { name: string; context: BrowserContextOptions }[]) {
     test(`${viewport.name}: collapses in place, the rows below close the gap, and dropping the row moves nothing`, async () => {
-      const page = await load({ context: viewport.context });
+      const page = await load({ context: viewport.context, listSize: viewport.name === "wide" ? 700 : undefined });
       try {
         const before = await positions(page);
         const left = (await box(page, row("Cv0002")))!;
@@ -1857,7 +1860,7 @@ describe("scoped flag search builder", () => {
           const folder = currentPage.getByRole("combobox", { name: "Folder", exact: true });
           if (step === "edit" || step === "sequence") {
             await folder.click();
-            await currentPage.getByRole("option", { name: "Archive", exact: true }).click();
+            await currentPage.getByRole("option", { name: /^Archive/ }).click();
             await currentPage.getByRole("button", { name: "Exclude this condition", exact: true }).click();
             await currentPage.getByRole("button", { name: "Search", exact: true }).click();
             await currentPage.getByRole("dialog").waitFor({ state: "hidden" });
@@ -1866,12 +1869,20 @@ describe("scoped flag search builder", () => {
               sort: "newest",
             });
             await openBuilder(currentPage);
-            await folder.filter({ hasText: "Archive" }).waitFor({ state: "visible" });
-            expect(await folder.textContent()).toContain("Archive");
+            await currentPage.waitForFunction(() =>
+              Array.from(document.querySelectorAll<HTMLInputElement>('input[role="combobox"]')).some((field) => field.value === "Archive"),
+            );
+            expect(await folder.inputValue()).toBe("Archive");
           }
           if (step === "clear" || step === "sequence") {
-            await folder.filter({ hasText: "Archive" }).waitFor({ state: "visible" });
-            await currentPage.getByRole("button", { name: "Clear selection", exact: true }).click();
+            await currentPage.waitForFunction(() =>
+              Array.from(document.querySelectorAll<HTMLInputElement>('input[role="combobox"]')).some((field) => field.value === "Archive"),
+            );
+            if (step === "clear") await currentPage.getByRole("dialog").getByRole("button", { name: "Clear", exact: true }).click();
+            else {
+              await folder.click();
+              await currentPage.getByRole("option", { name: "Any included folder" }).click();
+            }
             await currentPage.getByRole("button", { name: "Search", exact: true }).click();
             await currentPage.getByRole("dialog").waitFor({ state: "hidden" });
             expect(state()).toEqual({
@@ -1880,13 +1891,15 @@ describe("scoped flag search builder", () => {
             });
             await openBuilder(currentPage);
             await folder.waitFor({ state: "visible" });
-            expect(await folder.textContent()).toContain("Any included folder");
+            expect(await folder.inputValue()).toBe("");
+            expect(await folder.getAttribute("placeholder")).toBe("Any included folder");
           }
           if (step === "save" || step === "sequence") {
             await folder.waitFor({ state: "visible" });
-            expect(await folder.textContent()).toContain("Any included folder");
+            expect(await folder.inputValue()).toBe("");
+            expect(await folder.getAttribute("placeholder")).toBe("Any included folder");
             await folder.click();
-            await currentPage.getByRole("option", { name: "Inbox", exact: true }).click();
+            await currentPage.getByRole("option", { name: /^Inbox/ }).click();
             await currentPage.getByRole("button", { name: "Save as view", exact: true }).click();
             await currentPage.getByRole("textbox", { name: "Name", exact: true }).fill("Flagged in folder");
             await currentPage.getByRole("button", { name: "Save view", exact: true }).click();
@@ -1925,7 +1938,10 @@ test("scoped flag folder lookup recovers without losing the filter", async () =>
     fail = false;
     await page.getByRole("button", { name: "Retry", exact: true }).click();
     const folder = page.getByRole("combobox", { name: "Folder", exact: true });
-    await folder.filter({ hasText: "Inbox" }).waitFor({ state: "visible" });
+    await page.waitForFunction(() =>
+      Array.from(document.querySelectorAll<HTMLInputElement>('input[role="combobox"]')).some((field) => field.value === "Inbox"),
+    );
+    expect(await folder.inputValue()).toBe("Inbox");
     expect(await folder.isEnabled()).toBe(true);
     await page.getByRole("button", { name: "Search", exact: true }).click();
     await page.getByRole("dialog").waitFor({ state: "hidden" });

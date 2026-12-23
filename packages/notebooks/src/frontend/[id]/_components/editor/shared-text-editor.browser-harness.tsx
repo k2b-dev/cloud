@@ -1,4 +1,7 @@
 import { caretIntoTableCell, createEditor, tableCellCompletions } from "@k2b/editor";
+import { noteLinkPreview } from "../../../lib/editor/note-link-autocomplete";
+import { sectionFolding } from "../../../lib/editor/section-folding";
+import { tagBody, taggedCells } from "../../../lib/editor/tag-inline";
 /**
  * The Notebook editor composition from NoteEditor.tsx around the shared
  * @k2b/ui TextEditor, with an in-page server and a second person instead of
@@ -32,7 +35,7 @@ import { createQueryBlockPreviews } from "../../../lib/editor/query-blocks";
 import { cellFormattingKeys, outsideTable, tableCellPresence, tableCellSearch } from "../../../lib/editor/shared-editor";
 import { notebookWorkspaceMessages } from "../../messages";
 import EditorToolbar, { formattingKeymap } from "./EditorToolbar";
-import { caretFormat, insertTable, sameCaretFormat } from "./editor-actions";
+import { caretFormat, insertTable, sameCaretFormat, startTagAtEnd } from "./editor-actions";
 import { keepReadingPosition } from "./reading-position";
 import { slashCommandsExtension } from "./slash-commands";
 import { createNotebookTableStructure, NOTE_EDITOR_MAX_LENGTH, type UnknownTableAction } from "./table-structure";
@@ -142,6 +145,7 @@ function Harness() {
   const [readOnly, setReadOnly] = createSignal(false);
   const [unknown, setUnknown] = createSignal<UnknownTableAction | null>(null);
   const [format, setFormat] = createSignal(caretFormat(EditorState.create()), { equals: sameCaretFormat });
+  const decorateNotice = tagBody("Book01");
   const presentation = createNotebookTablePresentation({ ...notebookTableOptions("Book01"), locale: () => locale });
 
   const structure = createNotebookTableStructure({
@@ -214,12 +218,14 @@ function Harness() {
           tableCellCompletions,
           editor.imageExtension(notebookUrlOptions("Book01")),
           editor.listsExtension(notebookListOptions),
-          editor.infoBlocksExtension(locale),
+          editor.infoBlocksExtension(locale, decorateNotice),
           editor.dataBlocksExtension(),
           blockPreviews.extension,
           editor.namedBlocksExtension(),
           editor.linksExtension(notebookUrlOptions("Book01")),
+          noteLinkPreview("Book01", locale),
           editor.markupExtension(),
+          sectionFolding(t),
           editor.markExtension(),
           editor.subSupExtension(),
           editor.ligaturesExtension(notebookListOptions),
@@ -247,6 +253,7 @@ function Harness() {
 
   onMount(() => {
     window.noteHarness = {
+      addTag: () => startTagAtEnd(view()!),
       ready: () => {
         const current = view();
         return !!(
@@ -367,7 +374,7 @@ function Harness() {
               },
               boundary: () => undoManager.stopCapturing(),
               structure,
-              renderCell: presentation.renderCell,
+              renderCell: taggedCells("Book01", presentation.renderCell),
             }}
             onDroppedImages={(count, files) => files.length >= count}
             onReady={(controller, next) => {
@@ -402,6 +409,7 @@ function Harness() {
 
 export type NoteHarness = {
   ready: () => boolean;
+  addTag: () => void;
   dispose: () => void;
   text: () => string;
   editorText: () => string;

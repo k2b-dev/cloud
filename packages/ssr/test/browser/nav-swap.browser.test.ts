@@ -7,7 +7,17 @@ import { render } from "solid-js/web";
 import { buildIslands } from "../../src/build";
 import { islandIdFromFile } from "../../src/island-id";
 import { disposeIslands, mount, mountIslands } from "../../src/mount";
-import { documentNavigate, installPageSwap, Link, listenPopState, navigate, navigateTo, refreshCurrentPath, swapPage } from "../../src/nav";
+import {
+  beginNavigation,
+  documentNavigate,
+  installPageSwap,
+  Link,
+  listenPopState,
+  navigate,
+  navigateTo,
+  refreshCurrentPath,
+  swapPage,
+} from "../../src/nav";
 import { cancelPageSwap } from "../../src/nav-history";
 import { makeTempRoot } from "../temp-root";
 
@@ -422,10 +432,10 @@ test("success disposes, mounts, copies attributes, commits history, focuses and 
     expect(disposed).toBe(1);
     expect(events).toEqual(["cleanup:old", "mount:new"]);
     expect(window.scrollTo).toHaveBeenCalledWith(0, 0);
-    expect(document.querySelectorAll('link[rel="modulepreload"]')).toHaveLength(1);
+    expect(document.querySelectorAll('link[rel="modulepreload"]')).toHaveLength(0);
     await swapPage("/app/new", { replace: true });
     expect(window.history.length).toBe(before + 1);
-    expect(document.querySelectorAll('link[rel="modulepreload"]')).toHaveLength(1);
+    expect(document.querySelectorAll('link[rel="modulepreload"]')).toHaveLength(0);
   } finally {
     window.removeEventListener("ssr:island-dispose", dispose);
   }
@@ -487,7 +497,7 @@ test("install is idempotent; uninstall removes listeners, live region and pendin
   const remove = spyOn(window, "removeEventListener");
   install();
   expect(installPageSwap()).toBe(uninstall);
-  expect(add.mock.calls.filter(([type]) => type === "click" || type === "submit" || type === "popstate")).toHaveLength(4);
+  expect(add.mock.calls.filter(([type]) => type === "click" || type === "submit" || type === "popstate")).toHaveLength(5);
   expect(add).toHaveBeenCalledWith("click", expect.any(Function), true);
   expect(add).toHaveBeenCalledWith("submit", expect.any(Function), true);
   expect(document.querySelectorAll("[data-nav-announcer]")).toHaveLength(1);
@@ -496,13 +506,31 @@ test("install is idempotent; uninstall removes listeners, live region and pendin
   uninstall();
   await pending;
   expect(requests[0]!.aborted).toBe(true);
-  expect(remove.mock.calls.filter(([type]) => type === "click" || type === "submit" || type === "popstate")).toHaveLength(4);
+  expect(remove.mock.calls.filter(([type]) => type === "click" || type === "submit" || type === "popstate")).toHaveLength(5);
   const capture = add.mock.calls.find(([type, , options]) => type === "click" && options === true)![1];
   expect(remove).toHaveBeenCalledWith("click", capture, true);
   const submit = add.mock.calls.find(([type]) => type === "submit")![1];
   expect(remove).toHaveBeenCalledWith("submit", submit, true);
+  const search = add.mock.calls.find(([type, , options]) => type === "submit" && !options)![1];
+  expect(remove).toHaveBeenCalledWith("submit", search);
   expect(document.querySelector("[data-nav-announcer]")).toBeNull();
   expect(assign).not.toHaveBeenCalled();
+});
+
+test.each(["/app/nested", "/app/nested/child?x=1", "/app/another"])("a nested document scope keeps %s native", (href) => {
+  document.querySelector("[data-nav-shell]")!.setAttribute("data-nav-exclude", "/app/nested /app/another");
+  const requests = deferredFetch();
+  uninstall = installPageSwap({ prefetch: true });
+  expect(click(href).defaultPrevented).toBe(false);
+  expect(requests).toHaveLength(0);
+});
+
+test("a nested document scope ends at a path boundary", () => {
+  document.querySelector("[data-nav-shell]")!.setAttribute("data-nav-exclude", "/app/newspaper");
+  const requests = deferredFetch();
+  uninstall = installPageSwap();
+  expect(click("/app/new").defaultPrevented).toBe(true);
+  expect(requests).toHaveLength(1);
 });
 
 test("a native same-tab link aborts pending work without causing an extra document load", async () => {
@@ -564,6 +592,59 @@ test("a prevented link that stops propagation lets a pending swap commit", async
   expect(replace).not.toHaveBeenCalled();
 });
 
+test("only explicit in-scope GET forms and reset links can replace the current page search", () => {
+  install();
+  const requests = deferredFetch();
+  const form = document.createElement("form");
+  form.innerHTML = '<input name="name" value="apple"><input disabled name="skip" value="yes"><button>Go</button>';
+  form.setAttribute("data-nav-replace", "");
+  form.method = "get";
+  form.action = "/app/next";
+  document.body.append(form);
+  const event = new Event("submit", { bubbles: true, cancelable: true });
+  form.dispatchEvent(event);
+  expect(event.defaultPrevented).toBe(true);
+  expect(requests).toHaveLength(1);
+  expect(click("/app/next", "data-nav-replace").defaultPrevented).toBe(true);
+  expect(requests[0]!.aborted).toBe(true);
+  expect(requests).toHaveLength(2);
+});
+
+test.each([
+  ["plain", "", ""],
+  ["post", 'data-nav-replace method="post"', ""],
+  ["document", "data-nav-replace data-nav-document", ""],
+  ["file", 'data-nav-replace enctype="multipart/form-data"', ""],
+  ["dialog", 'data-nav-replace method="dialog"', ""],
+  ["external", 'data-nav-replace rel="external"', ""],
+  ["target", 'data-nav-replace target="_blank"', ""],
+  ["excluded", 'data-nav-replace action="/app/nested"', ""],
+  ["out of scope", 'data-nav-replace action="/start"', ""],
+  ["other origin", 'data-nav-replace action="https://elsewhere.test/app"', ""],
+  ["other method", "data-nav-replace", 'formmethod="post"'],
+  ["other place", "data-nav-replace", 'formaction="/app/elsewhere"'],
+  ["target override", "data-nav-replace", 'formtarget="_blank"'],
+  ["named submitter", "data-nav-replace", 'name="act" value="sort"'],
+  ["base target", "data-nav-replace", ""],
+  ["handled", "data-nav-replace", ""],
+])("a %s form keeps its own submit behavior", (kind, attributes, overrides) => {
+  document.querySelector("[data-nav-shell]")!.setAttribute("data-nav-exclude", "/app/nested");
+  if (kind === "base target") document.head.insertAdjacentHTML("beforeend", '<base target="_blank">');
+  install();
+  const requests = deferredFetch();
+  const container = document.createElement("div");
+  container.innerHTML = `<form ${attributes}><button ${overrides}>Send</button></form>`;
+  document.body.append(container);
+  const form = container.querySelector("form")!;
+  if (kind === "handled") form.addEventListener("submit", (event) => event.preventDefault());
+  const event = new SubmitEvent("submit", { bubbles: true, cancelable: true, submitter: form.querySelector("button") });
+  form.dispatchEvent(event);
+  expect(event.defaultPrevented).toBe(kind === "handled");
+  expect(requests).toHaveLength(0);
+  expect(assign).not.toHaveBeenCalled();
+  expect(replace).not.toHaveBeenCalled();
+});
+
 test.each([false, true])("a native same-tab form submission with stopPropagation=%s stops a pending swap", async (stop) => {
   install();
   const requests = deferredFetch(true);
@@ -614,10 +695,11 @@ test("an aborted module import can finish later without inserting or mounting it
   window.addEventListener("nav-module-loading", listener, { once: true });
   try {
     spyOn(globalThis, "fetch")
-      .mockResolvedValueOnce(response(html("A", wrapper("A", slowId))))
+      .mockResolvedValueOnce(response(html("A", wrapper("A", slowId)).replace("shared.js", "shared.js shared.js")))
       .mockResolvedValueOnce(response(html("B"), {}, "https://example.test/app/B"));
     const a = swapPage("/app/A");
     await loading.promise;
+    expect(document.querySelectorAll('link[rel="modulepreload"][href$="/shared.js"]')).toHaveLength(1);
     expect(document.querySelector("main b")!.textContent).toBe("old");
     await swapPage("/app/B");
     window.dispatchEvent(new Event("nav-module-release"));
@@ -698,6 +780,22 @@ test("in-scope clicks are prevented and same-URL clicks replace history", async 
   expect(window.history.length).toBe(before);
   expect(document.querySelector("main b")!.textContent).toBe("new");
   expect(assign).not.toHaveBeenCalled();
+});
+
+test("a programmatic swap of the current address replaces by default and can explicitly add an entry", async () => {
+  install();
+  const before = window.history.length;
+  const requests = deferredFetch();
+  const retry = swapPage("/app/old");
+  requests[0]!.resolve(response(html("retried"), {}, "https://example.test/app/old"));
+  await retry;
+  expect(document.querySelector("main b")!.textContent).toBe("retried");
+  expect(window.history.length).toBe(before);
+  const visit = swapPage(window.location.href, { replace: false });
+  requests[1]!.resolve(response(html("revisited"), {}, "https://example.test/app/old"));
+  await visit;
+  expect(document.querySelector("main b")!.textContent).toBe("revisited");
+  expect(window.history.length).toBe(before + 1);
 });
 
 test.each(["fetch", "body read"])("a thrown %s failure preserves the column and falls back once", async (phase) => {
@@ -922,9 +1020,27 @@ test("refreshCurrentPath in the scope aborts a pending swap and updates the show
   expect(document.querySelector("main b")!.textContent).toBe("refreshed");
 });
 
-test("refreshCurrentPath without an installed swap loads the document", async () => {
-  await refreshCurrentPath();
-  expect(assign).toHaveBeenCalledWith("/app/old");
+test("a late refresh cannot dispose an island loading the next selection", async () => {
+  install();
+  const requests = deferredFetch();
+  const selection = beginNavigation();
+  try {
+    expect(await refreshCurrentPath()).toBe("loaded");
+    expect(selection.signal.aborted).toBe(false);
+    expect(requests).toHaveLength(0);
+    expect(assign).not.toHaveBeenCalled();
+  } finally {
+    selection.finish();
+  }
+});
+
+test("refreshCurrentPath without a swap reloads the same document even at an anchor", async () => {
+  const reload = spyOn(window.location, "reload").mockImplementation(() => {});
+  window.history.replaceState(null, "", "/app/old?q=mail#message");
+  expect(await refreshCurrentPath()).toBe("loaded");
+  expect(reload).toHaveBeenCalledTimes(1);
+  expect(assign).not.toHaveBeenCalled();
+  expect(window.location.href).toBe("https://example.test/app/old?q=mail#message");
 });
 
 test("a malformed hash escape commits without document navigation", async () => {
@@ -1858,7 +1974,7 @@ test("a fragment navigation during a pending traversal belongs to the arriving p
 });
 
 test("a hash navigation after a dialog Back that nav never saw departs from the page entry", () => {
-  const navigation = Object.assign(new EventTarget(), { currentEntry: { key: "page", index: 4 } });
+  const navigation = Object.assign(new EventTarget(), { currentEntry: { key: "page", index: 4 }, entries: () => [] });
   Object.defineProperty(window, "navigation", { configurable: true, value: navigation });
   const navigate = (navigationType: string, key: string, hashChange: boolean) =>
     navigation.dispatchEvent(Object.assign(new Event("navigate"), { navigationType, destination: { key }, hashChange }));
@@ -2537,22 +2653,50 @@ test("deferred traversal scroll rejects an old completion even after returning t
   }
 });
 
-test.each(["push", "replace", "helper", "wheel", "uninstall"])("deferred traversal scroll yields to %s", (intent) => {
+test("Back and Forward reuse the passive wheel listener until the shared installation ends", () => {
+  const add = spyOn(window, "addEventListener");
+  const remove = spyOn(window, "removeEventListener");
   const f = asyncScrollFixture();
   try {
-    arrive(f.first, "/app/old");
-    if (intent === "push") window.history.pushState(null, "", "/app/old?new");
-    if (intent === "replace") window.history.replaceState(null, "", "/app/old?new");
-    if (intent === "helper") cancelPageSwap();
-    if (intent === "wheel") window.dispatchEvent(new Event("wheel"));
-    if (intent === "uninstall") uninstall();
-    f.region.scrollTop = 70;
+    expect(installPageSwap()).toBe(uninstall);
+    arrive(f.first);
     f.completions[0]!();
-    expect(f.region.scrollTop).toBe(70);
+    expect(f.region.scrollTop).toBe(240);
+    arrive(f.second, "/app/old?tab=B");
+    window.dispatchEvent(new Event("wheel"));
+    f.region.scrollTop = 90;
+    f.completions[1]!();
+    expect(f.region.scrollTop).toBe(90);
+    const listeners = add.mock.calls.filter(([type]) => type === "wheel");
+    expect(listeners).toHaveLength(1);
+    expect(listeners[0]![2]).toEqual({ capture: true, passive: true });
+    expect(remove.mock.calls.filter(([type]) => type === "wheel")).toHaveLength(0);
+    uninstall();
+    expect(remove.mock.calls.filter(([type]) => type === "wheel")).toEqual([["wheel", listeners[0]![1], true]]);
   } finally {
     f.stop();
   }
 });
+
+test.each(["push", "replace", "helper", "wheel", "touchstart", "keydown", "pointerdown", "uninstall"])(
+  "deferred traversal scroll yields to %s",
+  (intent) => {
+    const f = asyncScrollFixture();
+    try {
+      arrive(f.first, "/app/old");
+      if (intent === "push") window.history.pushState(null, "", "/app/old?new");
+      if (intent === "replace") window.history.replaceState(null, "", "/app/old?new");
+      if (intent === "helper") cancelPageSwap();
+      if (["wheel", "touchstart", "keydown", "pointerdown"].includes(intent)) window.dispatchEvent(new Event(intent));
+      if (intent === "uninstall") uninstall();
+      f.region.scrollTop = 70;
+      f.completions[0]!();
+      expect(f.region.scrollTop).toBe(70);
+    } finally {
+      f.stop();
+    }
+  },
+);
 
 test("deferred traversal scroll survives a same-URL state replace and persists its target before a pending reload", () => {
   const f = asyncScrollFixture();

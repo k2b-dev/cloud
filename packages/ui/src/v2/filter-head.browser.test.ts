@@ -318,6 +318,11 @@ test("a grouping of the app's own keeps its parameter, its default and its words
   await withPage("?_own", 1440, async (page) => {
     const group = page.locator('.k2-fbar[data-quiet] [data-slot="end"] .k2-order > .k2-btn').nth(1);
     expect((await group.textContent())?.trim()).toBe("Nach Tag");
+    // Open the list a second time. Changing its order replaces this visit.
+    const visits = await page.evaluate(() => {
+      history.pushState(history.state, "", location.href);
+      return history.length;
+    });
     await group.click();
     // the menu names each grouping by its label
     expect((await page.getByRole("menuitemradio").allTextContents()).map((entry) => entry.trim())).toEqual([
@@ -329,6 +334,7 @@ test("a grouping of the app's own keeps its parameter, its default and its words
     await page.waitForURL((url) => url.searchParams.get("groupBy") === "none");
     await page.getByText("ohne Gruppen").waitFor();
     expect((await group.textContent())?.trim()).toBe("Keine Gruppen");
+    expect(await page.evaluate(() => history.length)).toBe(visits);
     await page.goBack();
     await page.waitForURL((url) => !url.searchParams.has("groupBy"));
     await page.getByText("nach day").waitFor();

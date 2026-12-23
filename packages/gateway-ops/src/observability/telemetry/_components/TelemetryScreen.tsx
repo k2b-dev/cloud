@@ -1,4 +1,5 @@
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
+import { swapPage } from "@k2b/ssr/nav";
 import { useLocale } from "@k2b/ui";
 import {
   Bar,
@@ -7,6 +8,7 @@ import {
   type Column,
   Empty,
   FilterBar,
+  Illustration,
   List,
   ListOrder,
   type NavProps,
@@ -77,7 +79,7 @@ export default function TelemetryScreen(props: TelemetryScreenProps) {
   const query = createMemo(() => telemetryQuery(locale(), props.apps, props.state.filters.app));
   const href = (next: TelemetryState) => telemetryHref(query(), next);
   const change = (next: Pick<TelemetryState, "filters" | "sort">) =>
-    location.replace(href({ ...props.state, filters: next.filters, sort: next.sort }));
+    void swapPage(href({ ...props.state, filters: next.filters, sort: next.sort }), { replace: true });
   const sortHref = (sort: TelemetryRouteSort) => ({ href: href({ ...props.state, sort: { field: sort, direction: "desc" } }) });
   const filtered = () => Boolean(props.state.filters.app || props.state.filters.only?.length);
   const sorted = () => {
@@ -109,12 +111,18 @@ export default function TelemetryScreen(props: TelemetryScreenProps) {
           scrollKey="gateway-ops-telemetry"
           status={
             <>
-              <FilterBar query={query()} state={props.state} onChange={change} icons={{ range: "clock", app: "apps", only: "filter" }} />
+              <FilterBar
+                history="manual"
+                query={query()}
+                state={props.state}
+                onChange={change}
+                icons={{ range: "clock", app: "apps", only: "filter" }}
+              />
               <StatusRow
                 lead={t().routesCount({ count: props.routes.length })}
                 // k2b-ui gap: in a status row narrowed by an open detail, ListOrder loses its words to its icon; the order
                 // stays in the address and comes back when the route closes.
-                filters={props.route ? undefined : <ListOrder query={query()} state={props.state} onChange={change} />}
+                filters={props.route ? undefined : <ListOrder history="manual" query={query()} state={props.state} onChange={change} />}
               />
             </>
           }
@@ -135,6 +143,7 @@ export default function TelemetryScreen(props: TelemetryScreenProps) {
           </Show>
           <Section icon="route" title={t().gatewayRoutesTitle} count={props.routes.length}>
             <Table
+              virtual={{ lines: 2 }}
               label={t().gatewayRoutesTitle}
               rows={props.routes}
               rowKey={(row) => row.key}
@@ -143,7 +152,11 @@ export default function TelemetryScreen(props: TelemetryScreenProps) {
               open={(row) => ({ href: telemetryHref(query(), props.state, { app: row.app, route: row.route }) })}
               empty={
                 filtered()
-                  ? { icon: "filter-off", text: t().noTrafficRange, action: { label: t().clear, icon: "filter-off", href: TELEMETRY_PATH } }
+                  ? {
+                      illustration: <Illustration name="filter" />,
+                      text: t().noTrafficRange,
+                      inlineAction: { label: t().clear, href: TELEMETRY_PATH, onNavigate: ({ href }) => swapPage(href, { replace: true }) },
+                    }
                   : { icon: "route-off", text: t().noTrafficRange }
               }
               phone={(row) => ({ lines: [row.route, `${row.app} · ${row.requests} · ${row.errorRate}`] })}

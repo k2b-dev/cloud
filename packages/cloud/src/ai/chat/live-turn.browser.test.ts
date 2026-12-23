@@ -662,10 +662,8 @@ for (const view of [
         const steps = (await page.locator(".ai-turn-work .ai-turn-work__steps").innerText()).replace(/\s+/g, " ").trim();
         if (failureCode === "tool_failed") {
           expect(sentence).toBe(de ? "Gearbeitet" : "Worked");
-          // On a phone the plain count gives way beside a status.
-          const failed = de ? "1 fehlgeschlagen" : "1 failed";
-          expect(steps).toBe(view.width < 1024 ? failed : `${de ? "2 Schritte" : "2 steps"} · ${failed}`);
-          expect(await page.locator(".ai-turn-work__steps [data-tone]").getAttribute("data-tone")).toBe("danger");
+          expect(steps).toBe(de ? "2 Schritte" : "2 steps");
+          expect(await page.locator(".ai-turn-work__steps [data-tone]").count()).toBe(0);
         } else {
           expect(sentence).toBe(de ? "Dateien gelesen" : "Read files");
           expect(steps).toBe(de ? "2 Schritte" : "2 steps");
@@ -954,7 +952,7 @@ for (const view of [
         expect(await isOpen()).toBe(true);
         expect(placeOf(await viewportBox(page, summary))).toEqual(before);
         expect(await page.locator(".ai-turn-work > summary").innerText()).toContain(
-          de ? "Wartet auf deine Freigabe" : "Waiting for your approval",
+          de ? "Wartet auf Freigabe" : "Waiting for your approval",
         );
 
         // The keyboard toggles it in every state.
@@ -1223,10 +1221,10 @@ for (const view of [
       });
       await emit(page, { ...base, seq: 4, type: "block_delta", blockId: "text-2", blockKind: "text", delta: status });
 
-      // Trailing, the text may be the answer: answer typography, above the receipt in place 4.
-      const answerStyle = await style(place);
+      // Progress is quiet before the next tool starts, too.
+      const initialStyle = await style(place);
       expect(await page.locator(place).innerText()).toBe(status);
-      expect(answerStyle.fontSize).toBe("14px");
+      expect(initialStyle.fontSize).toBe("12px");
       const before = {
         work: await viewportBox(page, ".ai-turn-work"),
         text: await viewportBox(page, place),
@@ -1241,7 +1239,7 @@ for (const view of [
       expect(await page.locator(`${place}.ai-turn__text--status`).count()).toBe(1);
       const statusStyle = await style(place);
       expect(statusStyle.fontSize).toBe("12px");
-      expect(statusStyle.color).not.toBe(answerStyle.color);
+      expect(statusStyle.color).toBe(initialStyle.color);
       expect(await viewportBox(page, ".ai-turn-work")).toEqual(before.work);
       expect(await viewportBox(page, place)).toEqual(before.text);
       expect(await viewportBox(page, receipt)).toEqual(before.receipt);
@@ -1249,7 +1247,7 @@ for (const view of [
 
       // It keeps the answer's line height, so a status and the text that replaces it line up instead of jumping by a few
       // pixels at every switch.
-      expect(statusStyle.lineHeight).toBe(answerStyle.lineHeight);
+      expect(statusStyle.lineHeight).toBe(initialStyle.lineHeight);
     } finally {
       await context.close();
     }
@@ -1547,7 +1545,7 @@ for (const view of [
         // Drawn large, the chart has the explorer's own controls again: its rows are one switch away as a table, in the
         // chart's height. The answer's chart stays as it was.
         await page.getByRole("button", { name: german ? "Maximieren" : "Maximize" }).click();
-        const large = page.locator(".k2b-lightbox[open] .k2b-lightbox__view");
+        const large = page.locator(".k2-lightbox[open] .k2-lightbox-view");
         await large.getByRole("button", { name: german ? "Diagrammansicht" : "Chart view" }).click();
         await page.getByRole("menuitemradio", { name: german ? "Tabelle" : "Table" }).click();
         await frames(page);
@@ -2524,7 +2522,7 @@ describe("a step's card", () => {
       await page.locator(".ai-turn-work > summary").click();
       await page.locator(".ai-turn-steps").waitFor();
       const step = page.locator(".ai-turn-steps > .k2b-chat-activity", { has: page.locator('.k2b-chat-activity__meta[data-tone="ai"]') });
-      expect(await step.locator(".k2b-chat-activity__meta").innerText()).toBe("Wartet auf dich");
+      expect(await step.locator(".k2b-chat-activity__meta").innerText()).toBe("Wartet auf Rückmeldung");
       await step.getByRole("button", { name: /^Details: / }).click();
       const card = page.locator(".k2b-hover-card:popover-open");
       await card.waitFor();

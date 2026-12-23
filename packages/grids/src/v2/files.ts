@@ -5,6 +5,7 @@ import { err, fail, ok, type Result, type ServiceError } from "@k2b/stdlib";
 import type { RedisClient } from "bun";
 import { app } from "../config";
 import type { GridsBase, Row } from "../engine/base";
+import { verifiedBlocks } from "../engine/file-objects";
 import { FILE_CHUNK } from "../engine/files";
 import type { Table } from "../engine/model";
 import { GridsDbError } from "../engine/store";
@@ -13,12 +14,9 @@ import { openBase, openEngine } from "./bases";
 import { actorIdOf } from "./people";
 
 /**
- * Files of Grids v2 live in the base itself (decided 03.12.), so an export, a restore and the base's quota take them
- * along. The engine owns their tables and writes (`engine/files.ts`: blocks of `FILE_CHUNK` staged first, the file's
- * header published only when every block is there, both inside the base's restore and schema fences); this service
- * owns who may write and read, the limit, names and types, and the HTTP answers. A file is stored once per base by its
- * sha256; a record's file field holds the reference `file:<sha256>:<name>`, so the same bytes under two names are one
- * stored file.
+ * Each installed base keeps references, metadata, claims and locks. Its private S3 objects are shared by its own
+ * retained generations. A reference is still file:<sha256>:<name>, so renaming a file never copies its contents.
+ * Portable SQLite exports carry verified bytes and can be imported without access to the source installation.
  *
  * Writing a file needs Write on the base, checked before a byte of it is read; reading one needs Read and goes through
  * the record that names it: a file no record of the caller's base points to cannot be read by its hash.
@@ -191,10 +189,8 @@ export async function storeUploadedFile(
 }
 
 /**
- * Stores a file in an open base for a caller already checked (`uploadFile`, tests) and answers its reference, which a
- * record write then sets. A file the base has is not stored again; its stored type and size answer. The blocks go
- * first, each in a write of its own, then the header: an upload cut off in between leaves blocks without a header,
- * which are no file, and the same bytes complete them later.
+ * Store for an already authorised caller. A retry of identical content claims the existing file. Only a
+ * verified, published object can give a draft a reference, even if a concurrent uploader completed it.
  */
 export async function storeFile(
   base: GridsBase,
@@ -217,14 +213,20 @@ export async function storeFile(
   if (!name) return fail(nameless);
   const sha256 = input.sha256 ?? createHash("sha256").update(input.bytes).digest("hex");
   const type = TYPE.test(input.type) ? input.type.toLowerCase() : "application/octet-stream";
-  const stored = async () => {
+  const stored = async (recheck = false) => {
     input.signal?.throwIfAborted();
     const header = await base.readFile(sha256);
+    if (recheck && header?.objectId && base.store.objects) {
+      // A receipt for an inaccessible or damaged object must not invite the caller to discard its original.
+      for await (const _ of verifiedBlocks(base.store.objects, header.objectId, header, input.signal)) {
+        // The last block certifies the complete content.
+      }
+    }
     return header ? { ref: `file:${sha256}:${name}`, name, type: header.type, size: header.size } : undefined;
   };
   /** The bytes are in the base already: claimed for this upload's save window, they are this upload's file. */
   const reused = async () => {
-    const known = await stored();
+    const known = await stored(true);
     return known && (await base.claimFile({ id: actor }, sha256)) ? known : undefined;
   };
   try {
@@ -236,13 +238,7 @@ export async function storeFile(
     // engine then refuses the publish (`file_changed`), and the upload starts again, a bounded number of times
     for (let attempt = 0; attempt < UPLOAD_ATTEMPTS; attempt++) {
       try {
-        for (let n = 0; n < chunks; n++) {
-          input.signal?.throwIfAborted();
-          await base.stageFileChunk(
-            { id: actor },
-            { sha256, n, bytes: input.bytes.subarray(n * FILE_CHUNK, (n + 1) * FILE_CHUNK), maxBytes: input.maxBytes },
-          );
-        }
+        await base.stageFile({ id: actor }, { sha256, bytes: input.bytes, maxBytes: input.maxBytes, signal: input.signal });
       } catch (error) {
         if (!(error instanceof GridsDbError)) throw error;
         // another upload published the same bytes while these blocks were staged: the file is there, claimed for this one
@@ -255,13 +251,12 @@ export async function storeFile(
         await discard(base, actor, sha256, chunks);
         return fail(conflict);
       }
-      // the marker of the blocks this upload checks: read before they are read back, so a publish of other blocks fails
+      // Publication is tied to this proof, even if a concurrent retry replaces the staged content.
       input.signal?.throwIfAborted();
       const marker = await base.readFileUpload(sha256);
       if (!marker) continue;
-      // the blocks under the hash are its bytes: a block someone staged before under the same hash and number stays (a
-      // stage of the same block does nothing), so the base's blocks are read back and hashed before the file is published
-      const staged = await stagedMatch(base, sha256, chunks, input.signal);
+      // An object marker already certifies a complete read-back. Embedded archives stage one block at a time.
+      const staged = base.store.objects ? "match" : await stagedMatch(base, sha256, chunks, input.signal);
       if (staged === "missing") continue;
       if (staged === "wrong") {
         await discard(base, actor, sha256, chunks);
@@ -393,7 +388,7 @@ export const redeemFileClaims = (keys: readonly string[], claims: UploadClaims =
 
 /**
  * The file a record's file field names, for a caller who may read the base: its name, type and size, and its bytes as
- * a stream that reads one block per request while the answer is sent.
+ * a stream with bounded permission checks and a verified final block.
  */
 export async function readFile(
   baseId: string,
@@ -425,28 +420,43 @@ export async function fileOfRecord(
     const stored = await base.readFile(sha256);
     if (!stored) return fail(err.notFound("File"));
     const chunks = stored.chunks;
-    let n = 0;
     return ok({
       ref: parts[0],
       name,
       type: stored.type,
       size: stored.size,
-      stream: () =>
-        new ReadableStream<Uint8Array>(
+      stream: () => {
+        let n = 0;
+        const stop = new AbortController();
+        const blocks =
+          base.store.objects && stored.objectId ? verifiedBlocks(base.store.objects, stored.objectId, stored, stop.signal) : undefined;
+        const close = async () => {
+          stop.abort();
+          await blocks?.return(undefined);
+        };
+        return new ReadableStream<Uint8Array>(
           {
             async pull(controller) {
-              if (n >= chunks) return controller.close();
-              if (request && !(await requireBase(request.baseId, baseCaller(request.authority), "read"))?.id)
-                return controller.error(new Error("File access revoked"));
-              const block = await base.readFileChunk(sha256, n);
-              n++;
-              // a missing block ends the download visibly, never with a shorter file that looks whole
-              if (!block) return controller.error(new Error("a block of the file is missing"));
-              controller.enqueue(block);
+              try {
+                if (request && !(await requireBase(request.baseId, baseCaller(request.authority), "read"))?.id)
+                  throw new Error("File access revoked");
+                const block = blocks ? (await blocks.next()).value : await base.readFileChunk(sha256, n);
+                if (!block) throw new Error("A block of the file is missing");
+                controller.enqueue(block);
+                if (++n === chunks) {
+                  await close();
+                  controller.close();
+                }
+              } catch (error) {
+                await close();
+                controller.error(error);
+              }
             },
+            cancel: close,
           },
           { highWaterMark: 0 },
-        ),
+        );
+      },
     });
   } catch (error) {
     return refused(error);

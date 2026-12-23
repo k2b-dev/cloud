@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import type { MarkdownLaunch } from "../contracts";
 import type { DirectoryView, WorkspaceSnapshot } from "./workspace-state";
 
 const ui = new URL("../../../ui/", import.meta.url).pathname;
@@ -103,8 +104,18 @@ export function longDirectory(count: number, renamed = false): DirectoryView {
     }),
   };
 }
+const markdown: MarkdownLaunch = {
+  kind: "markdown",
+  managed: true,
+  canWrite: true,
+  url: "/besprechung.md",
+  base,
+  entry: { ...demoDirectory().items[1]!, revision: "one" },
+};
 export const fixture = (request: Request): Response => {
   const url = new URL(request.url);
+  if (url.pathname === "/api/filesv2/bases/demo/editor") return Response.json(markdown);
+  if (url.pathname === markdown.url) return new Response("Besprechung am Montag", { headers: { etag: '"one"' } });
   if (url.pathname === "/api/filesv2/bases") return Response.json({ items: [base], issues: [], editor: null });
   if (url.pathname === "/api/filesv2/bases/demo/entries") {
     const page = demoDirectory(url.searchParams.get("after") ?? undefined);
@@ -126,11 +137,12 @@ export const fixture = (request: Request): Response => {
       bases: { items: [base], issues: [], editor: null },
       errorCode: null,
       now: "2026-11-07T12:00:00Z",
+      ...(url.searchParams.get("view") === "edit" ? { editor: markdown } : {}),
     };
     return new Response(
       `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
       <link rel="stylesheet" href="/onest.css"><link rel="stylesheet" href="/tabler.css"><link rel="stylesheet" href="/app.css"><link rel="stylesheet" href="/styles.css">
-      <style>html,body,#root{height:100%;margin:0}</style></head><body class="k2b-ui" data-theme="light"><div id="root"></div>
+      <style>html,body,#root{height:100%;margin:0}</style></head><body class="k2b-ui" data-theme="light" data-nav-shell="filesv2" data-nav-scope="/app/filesv2" data-nav-transition="none"><div id="root" data-nav-root></div>
       <script id="snapshot" type="application/json">${JSON.stringify(initial)}</script><script src="/harness.js"></script></body></html>`,
       { headers: { "Content-Type": "text/html" } },
     );

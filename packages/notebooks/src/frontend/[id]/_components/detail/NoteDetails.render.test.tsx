@@ -14,20 +14,6 @@ const dateConfig: RelativeDateContext = { locale: "de", timeZone: "UTC", base };
 const jana = { kind: "user" as const, id: "jana", displayName: "Jana Berger", avatarHash: null };
 const creator = { kind: "user" as const, id: "paul", displayName: "Paul Wagner", avatarHash: null };
 type Props = Parameters<typeof NoteDetails>[0];
-const comment = (id: string, minutes: number, name: string, content: string) => ({
-  id,
-  notebookId: "book01",
-  noteId: "note01",
-  authorUserId: id,
-  authorDisplayName: name,
-  authorAvatarHash: null,
-  content,
-  createdAt: new Date(Date.parse(base) - minutes * 60_000).toISOString(),
-  updatedAt: new Date(Date.parse(base) - minutes * 60_000).toISOString(),
-  canEdit: false,
-  canDelete: false,
-});
-
 const renderPanel = (overrides: Partial<Props> = {}) =>
   renderToString(() =>
     createComponent(LocaleProvider, {
@@ -48,8 +34,6 @@ const renderPanel = (overrides: Partial<Props> = {}) =>
           backlinks: [],
           backlinksTotal: 0,
           relations: { outgoing: [], tags: [] },
-          accessVisible: false,
-          canManageAccess: false,
           namedBlocks: [],
           currentNotebookId: "book01",
           notebookId: "book01",
@@ -65,7 +49,6 @@ const renderPanel = (overrides: Partial<Props> = {}) =>
           currentUserId: "me",
           noteAuthors: { createdBy: creator, lastEditedBy: jana },
           initialActivity: { data: [], nextCursor: null },
-          initialCommentsPage: { items: [], page: 1, perPage: 30, total: 0, hasNext: false },
           dateConfig,
           now: base,
           ...overrides,
@@ -91,7 +74,6 @@ const titled = (root: ParentNode, title: string) =>
 const indexNames = (root: ParentNode) =>
   [...root.querySelectorAll(".nb-ix .nb-rw:not(.nb-tags)")].map((row) => text(row.querySelector(".nb-nm") ?? row));
 
-// cloud-dev/notebooks-details-v2 v1, direction B: the outline carries the panel, the comments follow, then the index.
 describe("the note's details, direction B, at the first render", () => {
   test("the tinted head: its sign, its name as the pane's h2, one meta line, ⋯ and ×, then who is here", () => {
     inspect({}, (document) => {
@@ -118,20 +100,14 @@ describe("the note's details, direction B, at the first render", () => {
   test("a closed panel renders nothing", () => {
     inspect({ initiallyOpen: false }, (document) => expect(document.querySelector('[data-k2-part="Pane"]')).toBeNull());
   });
-  test("the outline first, then the comments, then the index; the rest waits under 'Mehr zu dieser Notiz'", () => {
-    inspect({ accessVisible: true }, (document) => {
-      expect(
-        [...document.querySelectorAll(".nb-dsec")].map(
-          (section) => section.querySelector("h3")?.firstChild?.textContent?.trim() ?? section.getAttribute("aria-label"),
-        ),
-      ).toEqual(["Inhalt", "Kommentare", "Verknüpfungen"]);
-      expect(indexNames(document)).toEqual(["Kommentare", "Verlinkt von", "Verweist auf", "Anhänge", "Mehr zu dieser Notiz"]);
-      // the comments' row of the index is the phone's; on a wide screen the short list stands instead
-      expect(document.querySelector('.nb-ix .nb-rw[data-view="comments"]')?.classList.contains("nb-phone")).toBe(true);
-      expect(text(document.querySelector('.nb-ix [data-view="more"] .nb-ct'))).toBe("Zugriff, Verlauf");
-      // nothing of the old long panel stands on the map
-      expect(document.querySelector('[data-k2-part="Section"]')).toBeNull();
-    });
+  test("readers and writers see properties and activity directly, without access or general comments", () => {
+    for (const canWrite of [true, false])
+      inspect({ canWrite, mode: canWrite ? "edit" : "read" }, (document) => {
+        expect(indexNames(document)).toEqual(["Verlinkt von", "Verweist auf", "Anhänge"]);
+        const labels = [...document.querySelectorAll("h3")].map((item) => text(item));
+        expect(labels.slice(-3)).toEqual(["Eigenschaften", "Versionsverlauf", "Aktivität"]);
+        expect(text(document.body)).not.toMatch(/Kommentare|Zugriff|Mehr zu dieser Notiz/);
+      });
   });
   test("the outline is a tree of the headings below the title, each with its tasks; the head counts all of them", () => {
     inspect({}, (document) => {
@@ -174,25 +150,6 @@ describe("the note's details, direction B, at the first render", () => {
       expect(titled(document, "Inhalt")).toBeNull();
       expect(titled(document, "Aufgaben")).toBeNull();
     });
-  });
-  test("the newest comment with the way to all of them and a field to add one", () => {
-    const items = [
-      comment("c1", 300, "Jana Berger", "Bitte gegenlesen."),
-      comment("c2", 180, "Mara Lind", "Rampe 1 ist ab **Montag** gesperrt, bitte alle Lieferungen über [Rampe 2](note://r2) planen."),
-    ].reverse();
-    inspect({ initialCommentsPage: { items, page: 1, perPage: 30, total: 12, hasNext: true } }, (document) => {
-      const comments = titled(document, "Kommentare");
-      expect(text(comments?.querySelector("h3"))).toBe("Kommentare 12Alle anzeigen");
-      expect([...(comments?.querySelectorAll(".nb-cm") ?? [])].map((item) => text(item))).toEqual([
-        "Mara Lindvor 3 Std.Rampe 1 ist ab Montag gesperrt, bitte alle Lieferungen über Rampe 2 planen.",
-      ]);
-      expect(comments?.querySelector('.nb-cfield input[placeholder="Kommentieren …"]')).not.toBeNull();
-    });
-    // a reader sees the comments without a field; without comments a reader sees no section at all
-    inspect({ canWrite: false, initialCommentsPage: { items, page: 1, perPage: 30, total: 2, hasNext: false } }, (document) =>
-      expect(titled(document, "Kommentare")?.querySelector("input")).toBeNull(),
-    );
-    inspect({ canWrite: false }, (document) => expect(titled(document, "Kommentare")).toBeNull());
   });
   test("the index counts what it opens; a row with nothing to open has no arrow and no button", () => {
     inspect(

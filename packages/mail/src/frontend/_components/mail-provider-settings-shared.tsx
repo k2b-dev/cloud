@@ -1,4 +1,4 @@
-import { IconButton, panelDialogFixedOptions, useLocale } from "@k2b/ui";
+import { IconButton, useLocale } from "@k2b/ui";
 import { createMemo } from "solid-js";
 import type { Mailbox } from "../../contracts";
 import type { MailboxAdminSettingsContext } from "../../settings-context";
@@ -28,9 +28,4 @@ export const EditorHeading = (props: { title: string; description: string; onBac
       </div>
     </div>
   );
-};
-
-export const connectionEditorDialogOptions = {
-  ...panelDialogFixedOptions,
-  cancelBehavior: "ignore" as const,
 };

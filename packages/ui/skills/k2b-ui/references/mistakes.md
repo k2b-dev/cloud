@@ -14,9 +14,9 @@ v2 primitives own spacing and type; a class is a second way to lay out.
 
 ```tsx
 // wrong
-<div class="flex gap-2 p-4"><Chip status="ok">Aktiv</Chip><Chip tag>Neu</Chip></div>
+<div class="flex gap-2 p-4"><Chip status="ok">Active</Chip><Chip tag>New</Chip></div>
 // right: in a column or bar
-<Inline><Chip status="ok">Aktiv</Chip><Chip tag>Neu</Chip></Inline>
+<Inline><Chip status="ok">Active</Chip><Chip tag>New</Chip></Inline>
 ```
 
 Padding around a notice, a list or a toolbar is never needed: every band
@@ -43,7 +43,7 @@ Markup brings its own classes. Reading text goes into
 ### `<Canvas> stands as the root of a component` / `outside a v2 primitive`
 
 `Canvas` takes its size from the primitive around it. Return the drawing
-from your component and place it: `<Band><Canvas label="Karte"><Map
+from your component and place it: `<Band><Canvas label="Map"><Map
 /></Canvas></Band>`.
 
 ### `… restyles the v2 class .k2-row` (rule, in an app stylesheet)
@@ -69,11 +69,11 @@ Rule 3, fixed places. A wrapper element in a `Pane`, `List`, `Section`,
 
 ```tsx
 // wrong
-<Pane><div><h2>Kontakt</h2><p>+49 30 5550 142</p></div></Pane>
+<Pane><div><h2>Contact</h2><p>+49 30 5550 142</p></div></Pane>
 // right
 <Pane>
-  <Section title="Kontakt">
-    <Facts items={[{ label: "Telefon", value: "+49 30 5550 142" }]} />
+  <Section title="Contact">
+    <Facts items={[{ label: "Phone", value: "+49 30 5550 142" }]} />
   </Section>
 </Pane>
 ```
@@ -86,9 +86,9 @@ selectors see through it. Remove it, or use the v2 part for the group.
 
 ```tsx
 // wrong: the div interrupts the Section’s rules for its rows
-<Section title="Contacts"><Row title="First" /><div><Row title="Second" /></div></Section>
+<Section title="Contacts"><Row lines={["First"]} /><div><Row lines={["Second"]} /></div></Section>
 // right
-<Section title="Contacts"><Row title="First" /><Row title="Second" /></Section>
+<Section title="Contacts"><Row lines={["First"]} /><Row lines={["Second"]} /></Section>
 ```
 
 `measureV2Layout` and `describeV2Page` name the wrapper and affected parts
@@ -97,7 +97,7 @@ its own border, background, padding or layout is outside this finding;
 that does not exempt it from the app layout rule. SSR island elements are
 transparent to the shipped selectors and need no replacement.
 
-### `loose text "…" in Pane` (outline)
+### `lose text "…" in Pane` (outline)
 
 Text needs a type role: `<Text>`, `<Text type="body" weight="strong">`, or a
 `Notice` when it is a message.
@@ -115,9 +115,10 @@ group use `Text`, `Table`, `Facts`, `Row`.
 
 ### `2 primary buttons (…)` (outline)
 
-One filled action per surface: the page, and each open dialog or sheet
-(`in dialog "…"` names which). The others: default (framed), `ghost`, or
-`text` in heads and row ends.
+Keep one primary action on the page and one in each open dialog or sheet.
+The message names the affected dialog. The primary uses a light tint at rest.
+Use the neutral default for other buttons and `ghost` or `text` in headers
+and at row ends.
 
 ### `the primary action is hidden at this width` (outline at 390 px)
 
@@ -126,13 +127,13 @@ phone, and mark the head's button `floats` so it leaves the head there.
 Every other head control stays on the phone (`keep` is deprecated). An open detail on the phone is a page of its own: the
 list's main action does not float over it, and the check says nothing there.
 
-### `2 primary buttons ("Neu", "Neu")` (outline at 390 px)
+### `2 primary buttons ("New", "New")` (outline at 390 px)
 
 The head's main action and the floating `Workspace primary` both show. Mark
 the head's button `floats`: on the phone it leaves the head, and a head that
 then holds nothing but its path and search gives way.
 
-### `the floating main action … covers "Speichern" at this width` (outline at 390 px)
+### `the floating main action … covers "Save" at this width` (outline at 390 px)
 
 On the phone `Workspace primary` floats at the bottom right. A form at the
 end of a pane slides under it. Put the form's buttons in its pane's `foot`

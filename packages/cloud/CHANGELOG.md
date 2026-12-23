@@ -1,5 +1,88 @@
 # Changelog
 
+## [0.87.0](https://github.com/k2b-dev/cloud/compare/npm-cloud-v0.86.0...npm-cloud-v0.87.0) (2026-12-22)
+
+
+### ⚠ BREAKING CHANGES
+
+* **cloud:** bind resource operations to permission contexts ([#6482](https://github.com/k2b-dev/cloud/issues/6482))
+
+### Features
+
+* **assistant:** keep Skills, their count and editor in sync across settings ([#6479](https://github.com/k2b-dev/cloud/issues/6479)) ([6863fb2](https://github.com/k2b-dev/cloud/commit/6863fb24caba1009c1f5b754d94f3caa30e6677c))
+* **cloud:** bind resource operations to permission contexts ([#6482](https://github.com/k2b-dev/cloud/issues/6482)) ([a425bed](https://github.com/k2b-dev/cloud/commit/a425bed0c0ff1adf58dfbc68d5e043b48ee25a95))
+* **cloud:** keep opening a search result and its actions in the footer ([#6478](https://github.com/k2b-dev/cloud/issues/6478)) ([4f6561b](https://github.com/k2b-dev/cloud/commit/4f6561bea02b399ad0d437bd320f6ea76f23e395))
+* **cloud:** keep work in context across apps and preserve Mail and Grids data ([#6500](https://github.com/k2b-dev/cloud/issues/6500)) ([2454358](https://github.com/k2b-dev/cloud/commit/245435829a3e1b2087ce0eee3f2ec10fba763a02))
+* **code:** open interactive pages inside Grids bases ([#6483](https://github.com/k2b-dev/cloud/issues/6483)) ([1d4c7c2](https://github.com/k2b-dev/cloud/commit/1d4c7c29722c8108b4b3bd750ab1a1711222a0eb))
+* **notebooks:** write in sections and preview linked notes in Edit and Book ([#6493](https://github.com/k2b-dev/cloud/issues/6493)) ([5b088e2](https://github.com/k2b-dev/cloud/commit/5b088e240ba1f8a414b750573ec5450ba8fbdebc))
+* **settings:** save resource settings and access together ([#6484](https://github.com/k2b-dev/cloud/issues/6484)) ([b5c6082](https://github.com/k2b-dev/cloud/commit/b5c6082991e12929c328ffcb59f8d5fcf716266e))
+* **ssr:** ask before Back or Forward drops unsaved input and keep the history intact ([#6505](https://github.com/k2b-dev/cloud/issues/6505)) ([1aa6e8a](https://github.com/k2b-dev/cloud/commit/1aa6e8a7f55f3432909dd06eea54026e18b1d82f))
+* **ssr:** respect native link and form targets across navigation ([#6515](https://github.com/k2b-dev/cloud/issues/6515)) ([45df212](https://github.com/k2b-dev/cloud/commit/45df21224868b7dfd5dfa7db80a89050f0579d71))
+* **ui:** keep tables, tiles and activity in sync across collection views ([#6499](https://github.com/k2b-dev/cloud/issues/6499)) ([2c7c074](https://github.com/k2b-dev/cloud/commit/2c7c0747b8b1554e9ee73ce28d69c062ef906561))
+
+
+### Bug Fixes
+
+* **cloud:** keep a phone menu filter when opening a result ([#6509](https://github.com/k2b-dev/cloud/issues/6509)) ([544b727](https://github.com/k2b-dev/cloud/commit/544b7278f14188f44ef1139f6c91556da335f3ee))
+* **cloud:** retire outage notices when the app returns or its shell closes ([#6475](https://github.com/k2b-dev/cloud/issues/6475)) ([e04cd44](https://github.com/k2b-dev/cloud/commit/e04cd44d3ec3a5670b0636260862e25d8e9bbfd4))
+* **contacts:** manage address book access from the shared admin table ([#6511](https://github.com/k2b-dev/cloud/issues/6511)) ([638fdc7](https://github.com/k2b-dev/cloud/commit/638fdc73adb92368fc4071ffc07ebf5b792e6d64))
+* **files:** offer templates only from the current search ([#6510](https://github.com/k2b-dev/cloud/issues/6510)) ([c5dd8d8](https://github.com/k2b-dev/cloud/commit/c5dd8d83f3367f8190e782dfd585ca3304fa078e))
+* **settings:** keep mailbox tabs and access roles in view ([#6489](https://github.com/k2b-dev/cloud/issues/6489)) ([4523521](https://github.com/k2b-dev/cloud/commit/4523521ed263da6f913f7242077de859d8507a7b))
+
+
+### Performance Improvements
+
+* **cloud:** open Spaces lists and Chat with less work ([#6502](https://github.com/k2b-dev/cloud/issues/6502)) ([ce8c4a3](https://github.com/k2b-dev/cloud/commit/ce8c4a325ac3995f407a281bf8e106518d53efb2))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @k2b/ssr bumped from 0.25.0 to 0.26.0
+    * @k2b/ui bumped from 0.74.0 to 0.75.0
+    * @k2b/stdlib bumped from 0.41.2 to 0.42.0
+    * @k2b/editor bumped from 0.21.0 to 0.22.0
+
+## [0.86.0](https://github.com/k2b-dev/cloud/compare/npm-cloud-v0.85.1...npm-cloud-v0.86.0) (2026-12-16)
+
+
+### Features
+
+* **ai:** preserve usage and prevent repeated tool effects with Nessi 2 ([#6459](https://github.com/k2b-dev/cloud/issues/6459)) ([1751ed5](https://github.com/k2b-dev/cloud/commit/1751ed5929eae4448aa817f9a524f33582361335))
+* **cloud:** streamline Code reviews and navigation and add an event calendar and HTML controls ([#6467](https://github.com/k2b-dev/cloud/issues/6467)) ([b82e155](https://github.com/k2b-dev/cloud/commit/b82e155c944053629a5ab4d3dc9d926a7d9aef94))
+* **code:** send a file from a private page to an approved processor ([#6469](https://github.com/k2b-dev/cloud/issues/6469)) ([e71b2d7](https://github.com/k2b-dev/cloud/commit/e71b2d7cb839915699db6897d0084618e0c0d467))
+
+
+### Bug Fixes
+
+* **cloud:** make the Code entry usable in standalone installations ([#6474](https://github.com/k2b-dev/cloud/issues/6474)) ([cc82a05](https://github.com/k2b-dev/cloud/commit/cc82a0526a1e1de6db0f75fc6b2bb31da35d6cf6))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @k2b/ssr bumped from 0.24.1 to 0.25.0
+    * @k2b/ui bumped from 0.73.1 to 0.74.0
+    * @k2b/editor bumped from 0.20.1 to 0.21.0
+
+## [0.85.1](https://github.com/k2b-dev/cloud/compare/npm-cloud-v0.85.0...npm-cloud-v0.85.1) (2026-12-13)
+
+
+### Bug Fixes
+
+* **ui:** name the file dropzone by its text and ignore content under a rolled head ([#6448](https://github.com/k2b-dev/cloud/issues/6448)) ([01d1886](https://github.com/k2b-dev/cloud/commit/01d1886a05d2893e73811f36c689aee59ce7d3a0))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @k2b/ui bumped from 0.73.0 to 0.73.1
+    * @k2b/stdlib bumped from 0.41.1 to 0.41.2
+    * @k2b/editor bumped from 0.20.0 to 0.20.1
+
 ## [0.85.0](https://github.com/k2b-dev/cloud/compare/npm-cloud-v0.84.0...npm-cloud-v0.85.0) (2026-12-12)
 
 

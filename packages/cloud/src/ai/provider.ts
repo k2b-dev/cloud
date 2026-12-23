@@ -2,6 +2,7 @@ import type { OpenAICompat, Provider, ReasoningEffort } from "@k2b/nessi/ai";
 import { openAICompatible } from "@k2b/nessi/ai";
 import type { AiProviderType } from "../shared/ai-models";
 import { withProviderErrors } from "./provider-errors";
+import { readProviderCost } from "./provider-pricing";
 import type { AiModelProfile } from "./types";
 
 /** Bound the first response chunk and every gap between chunks to 60s. Every model call is a stream. */
@@ -114,6 +115,7 @@ const createAdapter = (profile: AiModelProfile, apiKey?: string, headers?: Recor
     contextWindow: profile.contextWindow,
     temperature: profile.temperature,
     timeouts: PROVIDER_TIMEOUTS,
+    readCost: readProviderCost,
     extraBody: profile.extraBody,
   };
   switch (profile.provider) {

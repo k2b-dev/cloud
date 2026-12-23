@@ -1,15 +1,4 @@
-/* Ported from cloud-dev/notebooks-v2-mockup v1, screen 1 (Notizliste): the mockup's table and phone list (taste.css
-   `.tbl`, `.cellnm`, `.mark`, `.cust`; parts.css `.plist`; notebooks.css `.chip`), nearly 1:1. Values map to @k2b/ui v2
-   tokens where one exists. Scope: `.nb-notes`, inside the screen's Canvas (MOCKUP-PORT STANDARD, 29.11.).
-
-   Mockup values without a token (kept as numbers):
-   - head cell 34 px, row 44 px, group row 34 px, phone row 58 px; cell padding 12 px (24 px at the row's ends);
-   - mark 28 px (radius 8, icon 16), phone mark 32 px (radius 9, icon 18), the mark's tint 13 % of the app colour;
-   - chip 20 px high, radius 6, padding 7 px; no column lines (the mockup's #f5f5f6 hairlines go: maintainer, 29.11.);
-   - group head 12 / 12.5 px weights 500 / 600;
-   - a row's actions (taste.css `.acts`): 2 px apart, in a last column of their own (`.w1`); they keep v2's button size
-     (36 px, where the mockup draws 26): an app stylesheet does not restyle v2's buttons. */
-
+/* One table keeps its focus order and row actions as secondary columns disappear. */
 .nb-notes {
   container: nb-notes / inline-size;
   height: 100%;
@@ -28,7 +17,7 @@
   border-radius: var(--k2-r-mark);
 }
 
-/* ── the table (from 600 px) ── */
+/* Shared desktop and phone table. */
 .nb-notes .nb-tbl {
   width: 100%;
   border-collapse: separate;
@@ -41,7 +30,7 @@
   z-index: 1;
   height: 34px;
   padding: 0 12px;
-  background: var(--k2-n50);
+  background: var(--k2-surface);
   border-bottom: 1px solid var(--k2-line);
   font: var(--k2-t-meta);
   font-weight: 500;
@@ -49,13 +38,8 @@
   text-align: left;
   white-space: nowrap;
 }
-.nb-notes .nb-tbl th.nb-sorted {
+.nb-notes .nb-tbl th[aria-sort] {
   color: var(--k2-n950);
-}
-.nb-notes .nb-tbl th .ti {
-  font-size: 13px;
-  vertical-align: -2px;
-  margin-left: 2px;
 }
 .nb-notes .nb-tbl td {
   height: 44px;
@@ -72,7 +56,7 @@
 .nb-notes .nb-tbl :is(td, th):last-child {
   padding-right: var(--k2-edge);
 }
-.nb-notes .nb-tbl .nb-num {
+.nb-notes .nb-tbl :is(.nb-num, th:nth-child(5)) {
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
@@ -89,24 +73,30 @@
 .nb-notes .nb-tbl col.nb-c-acts {
   width: calc(12px + 2 * var(--k2-h-control) + 2px + var(--k2-edge));
 }
+/* When the sidebar leaves little room, keep the title visible beside the fixed date and actions. */
+@container nb-notes (max-width: 860px) {
+  .nb-notes .nb-tbl :is(td, th):not(:first-child) {
+    padding-left: 6px;
+  }
+  .nb-notes .nb-tbl :is(td, th):not(:last-child) {
+    padding-right: 6px;
+  }
+  .nb-notes .nb-tbl col.nb-c-tags,
+  .nb-notes .nb-tbl col.nb-c-who {
+    width: 17%;
+  }
+  .nb-notes .nb-tbl col.nb-c-when {
+    width: 124px;
+  }
+  .nb-notes .nb-chips {
+    flex-wrap: wrap;
+    row-gap: 4px;
+    padding-block: 4px;
+  }
+}
 /* the last row of the list draws no line under it */
 .nb-notes .nb-tbl tbody tr:last-child td {
   border-bottom: 0;
-}
-.nb-notes .nb-tbl tr.nb-grp td {
-  height: 34px;
-  background: var(--k2-surface);
-  border-bottom: 1px solid var(--k2-line);
-  box-shadow: none;
-  font: var(--k2-t-meta);
-  font-weight: 500;
-  color: var(--k2-n600);
-}
-.nb-notes .nb-tbl tr.nb-grp b {
-  color: var(--k2-n950);
-  font-weight: 600;
-  font-size: 12.5px;
-  margin-right: 6px;
 }
 .nb-notes .nb-tbl tr.nb-row {
   position: relative;
@@ -200,6 +190,7 @@
 /* who changed it last: face and name */
 .nb-notes .nb-who {
   display: inline-flex;
+  max-width: 100%;
   align-items: center;
   gap: 8px;
   min-width: 0;
@@ -209,73 +200,65 @@
   text-overflow: ellipsis;
 }
 
-/* paging under the rows */
 .nb-notes .nb-pager {
-  display: flex;
-  align-items: center;
-  gap: 8px;
   padding: 12px var(--k2-edge);
-  border-top: 1px solid var(--k2-line);
-}
-.nb-notes .nb-pager > :first-child {
-  flex: 1;
   font: var(--k2-t-meta);
-  color: var(--k2-n500);
+  color: var(--k2-subtle);
 }
 
-/* ── the phone's list (below 600 px of the screen): two lines, mark 32, tag · person · time ── */
-.nb-notes .nb-plist {
-  display: none;
+/* Notizen V3 keeps the same table at every width, dropping secondary columns as room runs out. */
+.nb-notes .nb-tbl col.nb-c-files {
+  width: 112px;
 }
-@container nb-notes (max-width: 600px) {
-  .nb-notes .nb-tbl {
+.nb-notes .nb-tbl th a {
+  white-space: nowrap;
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@container nb-notes (max-width: 1110px) {
+  .nb-notes .nb-cellnm .nb-about {
     display: none;
   }
-  .nb-notes .nb-plist {
-    display: block;
+  .nb-notes .nb-tbl col.nb-c-tags {
+    width: 116px;
   }
 }
-.nb-notes .nb-pgrp {
-  display: flex;
-  align-items: center;
-  min-height: 34px;
-  padding: 0 16px;
-  background: var(--k2-n50);
-  font: var(--k2-t-meta);
-  color: var(--k2-n600);
+@container nb-notes (max-width: 810px) {
+  .nb-notes .nb-tbl :is(td, th, col):nth-child(4) {
+    display: none;
+  }
 }
-.nb-notes .nb-pgrp b {
-  color: var(--k2-n950);
-  font-weight: 600;
-  margin-right: 6px;
+@container nb-notes (max-width: 630px) {
+  .nb-notes .nb-tbl :is(td, th, col):nth-child(3) {
+    display: none;
+  }
 }
-.nb-notes .nb-prow {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-height: 58px;
-  padding: 9px 16px;
-  border-top: 1px solid var(--k2-line-subtle);
+@container nb-notes (max-width: 490px) {
+  .nb-notes .nb-tbl :is(td, th, col):nth-child(2) {
+    display: none;
+  }
+  .nb-notes .nb-tbl col.nb-c-when {
+    width: 90px;
+  }
+  .nb-notes .nb-tbl :is(.nb-num, th:nth-child(5)) {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .nb-notes .nb-mark {
+    height: 20px;
+    width: 20px;
+    font-size: 14px;
+  }
+  .nb-notes .nb-cellnm {
+    gap: 5px;
+  }
 }
-.nb-notes .nb-pgrp + .nb-prow {
-  border-top: 0;
-}
-.nb-notes .nb-prow .nb-mark {
-  width: 32px;
-  height: 32px;
-  border-radius: 9px;
-  font-size: 18px;
-}
-.nb-notes .nb-pmain {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  min-width: 0;
-  flex: 1;
-}
-.nb-notes .nb-pmain .nb-about {
-  flex: none;
+@container nb-notes (max-width: 360px) {
+  .nb-notes .nb-tbl :is(td, th, col):nth-child(5) {
+    display: none;
+  }
 }
 /* ── a row's actions: the star (the note's favourite) and its menu, as in the mockup's `.acts` ── */
 .nb-notes .nb-sr {
@@ -308,5 +291,109 @@
 @media (hover: none) {
   .nb-notes .nb-acts > button {
     opacity: 1;
+  }
+}
+
+/* Notizen V3, #grid. File names, source links and menus remain independent keyboard targets. */
+.nb-files {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(204px, 45%), 1fr));
+  gap: 24px 18px;
+  padding: 3px var(--k2-edge) var(--k2-edge);
+  margin: 0;
+  list-style: none;
+}
+.nb-files li {
+  min-width: 0;
+}
+.nb-file {
+  position: relative;
+  container: nb-file / inline-size;
+}
+.nb-file .nb-preview {
+  display: block;
+  width: 100%;
+  text-align: left;
+  color: var(--k2-text);
+  cursor: pointer;
+}
+.nb-file .nb-thumb {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: var(--k2-canvas);
+  aspect-ratio: 1.56;
+  border-radius: 11px;
+}
+.nb-file .nb-thumb img:not([hidden]) {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  background: var(--k2-canvas);
+}
+.nb-file .nb-thumb::after {
+  z-index: 2;
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px var(--k2-line);
+}
+.nb-file .nb-preview:hover .nb-thumb::after {
+  box-shadow: inset 0 0 0 2px var(--k2-app);
+}
+.nb-file :is(.nb-filename, .nb-file-meta > *) {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.nb-file .nb-filename {
+  margin: 8px 0 0;
+  font: var(--k2-t-row);
+  font-weight: 500;
+}
+.nb-file .nb-file-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-height: 24px;
+  font: var(--k2-t-meta);
+  color: var(--k2-muted);
+}
+.nb-file .nb-file-meta a {
+  color: inherit;
+  text-decoration: none;
+}
+.nb-file .nb-file-meta a:hover {
+  color: var(--k2-text);
+  text-decoration: underline;
+}
+.nb-file .nb-file-menu {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  background: var(--k2-surface);
+  border-radius: var(--k2-r-control);
+}
+.nb-file :is(.nb-preview, a):focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 2px;
+}
+@container nb-file (max-width: 180px) {
+  .nb-file .nb-file-meta > :last-child {
+    display: none;
+  }
+}
+@media (max-width: 630px) {
+  .nb-files {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 18px 12px;
   }
 }

@@ -88,12 +88,6 @@
   height: 3rem;
   border-radius: var(--k2b-radius-control);
 }
-.filesv2-shares__lead {
-  margin: 0;
-  max-width: 46rem;
-  color: var(--k2b-text-muted);
-  font-size: 0.8125rem;
-}
 @container k2b-app-area (max-width: 47.999rem) {
   .filesv2-overview__section > :not(.k2b-panel-header) {
     margin-inline-start: 0;
@@ -102,6 +96,32 @@
   .filesv2-overview .filesv2-overview__favorites > :nth-child(n + 5) {
     display: none;
   }
+}
+.filesv2-folder-path {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 0.375rem;
+}
+.filesv2-folder-path__target {
+  min-width: 0;
+  max-width: 44%;
+  border-radius: var(--k2b-radius-control);
+}
+.filesv2-folder-path__target .k2b-button {
+  max-width: 100%;
+}
+.filesv2-folder-path__target .k2b-button__label {
+  min-width: 0;
+}
+.filesv2-folder-path__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.filesv2-folder-path > .ti {
+  color: var(--k2b-text-muted);
+  font-size: 0.875rem;
 }
 .filesv2-browser__header {
   display: flex;
@@ -238,24 +258,9 @@
 .filesv2-preview {
   min-width: 0;
   max-width: 100%;
+  height: min(26rem, 60svh);
 }
-.filesv2-preview img {
-  max-height: 50vh;
-  object-fit: contain;
-}
-/* A video keeps its frame; in the details panel the frame stays within half the screen. */
-.k2b-ui .filesv2-preview > .k2b-video-player {
-  max-height: 50vh;
-}
-.filesv2-preview__pdf {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  min-height: 0;
-}
-
-
-
+.filesv2-folder-readme.filesv2-preview { height: min(20rem, 40svh); }
 .filesv2-search {
   flex: 1 1 12rem;
   min-width: 0;
@@ -281,7 +286,6 @@
 }
 .filesv2-list__row {
   /* Tree depth; rows override the default inline. */
-  --depth: 0;
   display: flex;
   align-items: center;
   /* Leaves 0.25rem above and below the 2rem file-type tile. */
@@ -290,8 +294,8 @@
   color: var(--k2b-text);
   cursor: pointer;
 }
-/* Row fills share one specificity, so source order decides: zebra, hover, checked, then drop target. The tree relies on indentation instead of zebra. */
-:where(.filesv2-list:not([data-tree])) .filesv2-list__row:nth-child(even of :where(.filesv2-list__row)) {
+/* Row fills share one specificity, so source order decides: zebra, hover, checked, then drop target. */
+:where(.filesv2-list) .filesv2-list__row:nth-child(even of :where(.filesv2-list__row)) {
   background: color-mix(in srgb, var(--k2b-surface-muted) 55%, transparent);
 }
 .filesv2-list__row:hover {
@@ -301,7 +305,7 @@
 :where(.filesv2-list[data-selecting]) .filesv2-list__row[aria-selected="true"] {
   background: var(--k2b-row-selected);
 }
-/* The active row in list and tree alike: no fill of its own, so it never looks hovered. */
+/* The active row: no fill of its own, so it never looks hovered. */
 .filesv2-list__row--active .filesv2-list__name {
   font-weight: 600;
   color: var(--ui-app-accent-text);
@@ -327,9 +331,6 @@
   justify-content: center;
   padding: 0 0.5rem 0 0.25rem;
 }
-.filesv2-list__row--up {
-  color: var(--k2b-text-secondary);
-}
 .filesv2-list__info {
   opacity: 0;
 }
@@ -345,14 +346,13 @@
   padding-left: 0;
 }
 .filesv2-list__cell--icon {
-  margin-left: calc(var(--depth, 0) * 1.25rem);
 }
 .filesv2-list__name {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* Where a row that leads somewhere goes, such as the parent folder's name: quiet, and it alone gives way to the label. */
+/* Keep the folder of a search result quieter than the file name. */
 .filesv2-list__detail {
   min-width: 0;
   flex: 0 1 auto;
@@ -437,20 +437,6 @@
   gap: 0.25rem;
   color: var(--k2b-success-text);
 }
-.filesv2-list__disclosure {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 2rem;
-  height: 2rem;
-  flex: 0 0 2rem;
-  border-radius: var(--k2b-radius-control);
-  font-size: 1.5rem;
-  color: var(--k2b-text-secondary);
-}
-.filesv2-list__disclosure:hover {
-  color: var(--k2b-action);
-}
 .filesv2-list__cell--size {
   flex: 0 0 6rem;
   justify-content: flex-end;
@@ -471,9 +457,6 @@
   .filesv2-list__cell--size {
     display: none;
   }
-}
-.filesv2-list__row--more:hover {
-  background: transparent;
 }
 .filesv2-toolbar {
   display: flex;
@@ -652,12 +635,46 @@
 .filesv2-grid-wrap .k2b-file-grid {
   padding-bottom: 0;
 }
-.filesv2-grid-wrap .k2b-file-grid__name {
-  font-size: 0.8125rem;
-  color: var(--k2b-text-secondary);
+.filesv2-grid-wrap .k2b-file-grid__item {
+  text-align: center;
 }
-.filesv2-grid-wrap .k2b-file-grid__item[aria-selected="true"] .k2b-file-grid__name {
-  color: var(--k2b-text);
+.filesv2-grid-wrap .k2b-file-grid__name {
+  font-weight: 500;
+}
+.filesv2-grid-wrap .k2b-file-grid__meta {
+  overflow-wrap: anywhere;
+}
+.filesv2-grid-wrap .k2b-file-grid__preview > .filesv2-thumbnail {
+  height: 85%;
+  max-width: 100%;
+  width: auto;
+  aspect-ratio: 1;
+}
+.filesv2-grid-wrap .filesv2-thumbnail[data-kind="image"] {
+  height: 71%;
+}
+.filesv2-grid-wrap .filesv2-thumbnail[data-kind="image"] img {
+  object-fit: cover;
+  border-radius: var(--k2b-radius-control);
+}
+.filesv2-grid-wrap .filesv2-thumbnail__page {
+  box-sizing: border-box;
+  width: 72%;
+  border: 1px solid var(--k2b-border);
+  border-radius: 0.25rem;
+  box-shadow: none;
+}
+.filesv2-grid-wrap .filesv2-thumbnail__page:has(.ti-markdown) {
+  display: grid;
+  place-items: center;
+  color: var(--k2b-text-secondary);
+  background: var(--k2b-surface-muted);
+  border-color: transparent;
+  font-size: 2rem;
+}
+.filesv2-grid-wrap .filesv2-thumbnail > .ti-folder {
+  color: var(--k2b-app-workspace-active);
+  font-size: 4rem;
 }
 .filesv2-thumbnail--virtual {
   color: var(--k2b-text-muted);
@@ -717,6 +734,7 @@
 .k2b-file-grid__item[data-dragging="true"] {
   opacity: 0.45;
 }
+.filesv2-folder-path__target[data-drop-target="true"],
 .filesv2-list__row[data-drop-target="true"],
 .k2b-file-grid__item[data-drop-target="true"] {
   outline: 2px solid var(--k2b-action);
@@ -748,44 +766,12 @@
   .filesv2-favorite[data-favorite="true"]:hover .filesv2-favorite__remove { display: inline; }
 }
 
-.filesv2-template-list {
-  height: min(300px, 60dvh);
-  overflow: auto;
-  min-height: 0;
-}
-
 .filesv2-folder-readme {
   position: relative;
   flex: 0 0 auto;
   min-height: 0;
   padding: 0.25rem 0.75rem 0.75rem;
 }
-/* The viewport clips; it reaches into the section's inset by a Markdown table's 0.5rem past the text, so the table
-   keeps its line ends while the text stays in place. */
-.filesv2-folder-readme__content {
-  height: 20vh;
-  overflow: hidden;
-  margin-inline: -0.5rem;
-  padding-inline: 0.5rem;
-}
-.k2b-ui .filesv2-folder-readme .k2b-content-markdown[data-heading-scale] > :first-child {
-  margin-block-start: 0;
-}
-.filesv2-folder-readme__content[data-overflow="true"] {
-  mask-image: linear-gradient(to bottom, black calc(100% - 4rem), transparent calc(100% - 1.5rem));
-}
-.filesv2-folder-readme__expand {
-  position: absolute;
-  inset-inline: 0.75rem;
-  bottom: 0.75rem;
-  display: flex;
-  justify-content: flex-start;
-}
-
-.filesv2-folder-readme__expand button {
-  color: var(--k2b-text-secondary);
-}
-
 /* The system-files dialog's three buttons wrap onto separate lines on phones. @k2b/ui stretches a button's tap area
    to 2.75rem above and below it on touch, so the lines keep 0.75rem apart there and no line takes another's taps. */
 @media (any-pointer: coarse) {

@@ -1,4 +1,4 @@
-import { documentNavigate } from "@k2b/ssr/nav";
+import { swapPage } from "@k2b/ssr/nav";
 import { mutation } from "@k2b/stdlib/solid";
 import { Button, type ButtonMutation, Dialog, Field, Input, Notice } from "@k2b/ui/v2";
 import { createMemo, createSignal, createUniqueId, type JSX, onCleanup, Show } from "solid-js";
@@ -204,7 +204,7 @@ export function SecretValueDialog(props: DialogProps & { secret: CodePageSecret 
   const [error, setError] = createSignal<string | undefined>();
   const [failure, setFailure] = createSignal<string | null>(null);
   const show = (notice: string) => {
-    documentNavigate(secretPageUrl(props.data, { secret: props.secret.name, notice }));
+    void swapPage(secretPageUrl(props.data, { secret: props.secret.name, notice }));
     props.close();
   };
   // the value goes to the running call only, never as a mutation argument (see secretValueSlot)

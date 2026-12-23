@@ -1036,8 +1036,7 @@
   .k2b-ui .k2b-hover-card-trigger::after {
     content: "";
     position: absolute;
-    inset-block: min(0px, calc((100% - 2.75rem) / 2));
-    inset-inline: min(0px, calc((100% - 2.75rem) / 2));
+    inset: min(0px, calc((100% - 2.75rem) / 2));
   }
 }
 
@@ -1180,29 +1179,26 @@
 
 /* ----------------------------------------------------------------- toast */
 
-/* The rail sits above modal dialogs. On narrow or short viewports, such as a
-   phone in portrait or landscape, the bottom edge belongs to dialog footers,
-   bottom sheets and primary actions, so toasts move to the top edge there
-   instead of covering them, newest at the edge. A host with a fixed header
-   sets `--k2b-toast-offset-top` to its height so toasts do not cover it.
-   `--k2b-toast-rail-direction` names the edge for the stack: `column-reverse`
-   puts the newest toast at the top edge. */
+/* Keep the lower right clear of the keyboard. In a narrow modal the footer needs that edge. */
+.k2b-ui [data-k2b-toast-container] {
+  --k2b-toast-rail-bottom: calc(var(--keyboard-inset, 0px) + env(safe-area-inset-bottom, 0px));
+}
+
 @media (max-width: 63.999rem), (max-height: 29.999rem) {
-  .k2b-ui [data-k2b-toast-container] {
-    --k2b-toast-rail-padding: 0.75rem 1rem;
+  html[data-k2b-mobile-shell-modal] .k2b-ui [data-k2b-toast-container],
+  html:not([data-k2b-mobile-shell]) .k2b-ui [data-k2b-toast-container]:has(> [data-custom="true"]),
+  html:not([data-k2b-mobile-shell]) .k2b-ui [data-k2b-toast-container][data-modal] {
     --k2b-toast-rail-top: calc(env(safe-area-inset-top, 0px) + var(--k2b-toast-offset-top, 0px));
     --k2b-toast-rail-bottom: auto;
     --k2b-toast-rail-direction: column-reverse;
   }
 }
 
-/* On a phone the toasts use the full width with a 0.75rem edge, room for the
-   close button over the corner. */
-@media (max-width: 63.999rem) {
+@media (max-width: 550px) {
   .k2b-ui [data-k2b-toast-container] {
     --k2b-toast-rail-left: env(safe-area-inset-left, 0px);
     --k2b-toast-rail-width: auto;
-    --k2b-toast-rail-padding: 0.75rem;
+    --k2b-toast-rail-padding: 0.625rem;
   }
 }
 
@@ -1234,7 +1230,7 @@ html[data-k2b-mobile-shell]:not([data-k2b-mobile-shell-modal]) .k2b-ui [data-k2b
 /* The stack: every toast lies in a slot at the rail's edge, and the script
    places the slots with transform and opacity only (`--k2b-toast-y`,
    `--k2b-toast-scale`, `--k2b-toast-opacity`; a swipe adds
-   `--k2b-toast-swipe-*` and `--k2b-toast-fade`). Folded, the newest is in
+   `--k2b-toast-swipe-*` and `--k2b-toast-fade`). If space runs out, the newest is in
    front and up to two older ones show 10 px of their edge, a little smaller;
    on hover or focus the stack fans out. A custom slot is pinned at the edge
    and the toasts stack in front of it. */
@@ -1277,16 +1273,11 @@ html[data-k2b-mobile-shell]:not([data-k2b-mobile-shell-modal]) .k2b-ui [data-k2b
   background: var(--k2b-surface-elevated);
 }
 
-/* One toast: icon tile | title and message | one action. A floating layer
-   (layer 3), so it keeps the hairline and the toast shadow. */
+/* Ordinary messages have one light palette, even above a dark surface. A custom
+   slot carries application-owned content and keeps its host's theme. */
 .k2b-ui [data-k2b-toast-container] .k2b-toast {
   position: relative;
-  display: grid;
   box-sizing: border-box;
-  grid-template-columns: 1.75rem minmax(0, 1fr) auto;
-  align-items: start;
-  column-gap: 0.75rem;
-  padding: 0.75rem 0.875rem 0.75rem 0.75rem;
   border: 1px solid var(--k2b-border);
   border-radius: var(--k2b-radius-surface);
   color: var(--k2b-text);
@@ -1295,6 +1286,40 @@ html[data-k2b-mobile-shell]:not([data-k2b-mobile-shell-modal]) .k2b-ui [data-k2b
   transition: opacity var(--k2b-motion-base) var(--k2b-ease-out);
   pointer-events: auto;
   touch-action: none;
+}
+
+.k2b-ui [data-k2b-toast-container] .k2b-toast:not([data-custom]) {
+  color-scheme: light;
+  display: grid;
+  grid-template-columns: 1.125rem minmax(0, 1fr);
+  align-items: center;
+  column-gap: 0.625rem;
+  width: min(100%, 21.5625rem);
+  min-height: 3.375rem;
+  margin-left: auto;
+  padding: 0.5625rem 2.875rem 0.5625rem 0.8125rem;
+  border-color: #e8eaed;
+  border-radius: 0.75rem;
+  color: #1b1e24;
+  background: #fff;
+}
+
+@media (max-width: 550px) {
+  .k2b-ui [data-k2b-toast-container] .k2b-toast:not([data-custom]) {
+    column-gap: 0.4375rem;
+    width: 100%;
+    padding: 0.5rem 2.875rem 0.5rem 0.625rem;
+  }
+}
+
+.k2b-ui [data-k2b-toast-container] .k2b-toast[data-compact] {
+  grid-template-columns: 1rem minmax(0, 1fr);
+  width: fit-content;
+  max-width: 100%;
+  min-height: 2.375rem;
+  gap: 0.4375rem;
+  padding: 0.4375rem 0.75rem;
+  border-radius: 0.625rem;
 }
 
 .k2b-ui [data-k2b-toast-container] > .k2b-toast-slot[data-scrolls] .k2b-toast__description {
@@ -1306,17 +1331,14 @@ html[data-k2b-mobile-shell]:not([data-k2b-mobile-shell-modal]) .k2b-ui [data-k2b
   box-shadow: none;
 }
 
-/* Fanned out, the gap between two toasts belongs to the one farther from the
-   edge, so the pointer moving across it keeps the stack open. That toast lies
-   under its neighbour, so the bridge never covers the neighbour's close
-   button, which reaches into the gap. */
+/* Once held, the gap belongs to the farther toast so the pointer can cross it. */
 .k2b-ui [data-k2b-toast-container][data-expanded="true"] .k2b-toast::before {
   content: "";
   position: absolute;
   top: 100%;
   right: 0;
   left: 0;
-  height: 0.625rem;
+  height: 8px;
 }
 
 .k2b-ui [data-k2b-toast-container][data-edge="top"][data-expanded="true"] .k2b-toast::before {
@@ -1331,32 +1353,57 @@ html[data-k2b-mobile-shell]:not([data-k2b-mobile-shell-modal]) .k2b-ui [data-k2b
   touch-action: auto;
 }
 
-/* The tone's glyph in the shared icon tile; each tone has its own shape. */
-.k2b-ui .k2b-toast__icon {
+/* Custom panels still use themed tiles on their own surface. */
+.k2b-ui .k2b-toast__icon.k2b-icon-tile {
   width: 1.75rem;
   height: 1.75rem;
   font-size: 1rem;
   line-height: 1;
 }
 
-.k2b-ui .k2b-toast__icon[data-tone="info"] {
+.k2b-ui .k2b-toast__icon.k2b-icon-tile[data-tone="info"] {
   color: var(--k2b-info-text);
 }
 
-.k2b-ui .k2b-toast__icon[data-tone="success"] {
+.k2b-ui .k2b-toast__icon.k2b-icon-tile[data-tone="success"] {
   color: var(--k2b-success-text);
 }
 
-.k2b-ui .k2b-toast__icon[data-tone="warning"] {
+.k2b-ui .k2b-toast__icon.k2b-icon-tile[data-tone="warning"] {
   color: var(--k2b-warning-text);
   background: color-mix(in srgb, var(--k2b-warning-500) 16%, transparent);
 }
 
-.k2b-ui .k2b-toast__icon[data-tone="danger"] {
+.k2b-ui .k2b-toast__icon.k2b-icon-tile[data-tone="danger"] {
   color: var(--k2b-danger-text);
 }
 
-/* Running work shows a small ring in the tile instead of the glyph. */
+/* Only the glyph carries the tone. */
+.k2b-ui .k2b-toast > .k2b-toast__icon {
+  display: grid;
+  place-items: center;
+  font-size: 1.125rem;
+  color: #4c5059;
+  line-height: 1;
+}
+
+.k2b-ui .k2b-toast[data-compact] > .k2b-toast__icon {
+  font-size: 1rem;
+}
+
+.k2b-ui .k2b-toast > .k2b-toast__icon[data-tone="success"] {
+  color: #047857;
+}
+
+.k2b-ui .k2b-toast > .k2b-toast__icon[data-tone="warning"] {
+  color: #92400e;
+}
+
+.k2b-ui .k2b-toast > .k2b-toast__icon[data-tone="danger"] {
+  color: #b91c1c;
+}
+
+/* Running work replaces the glyph with a small ring. */
 .k2b-ui .k2b-toast[data-progress="true"] .k2b-toast__icon > i {
   display: none;
 }
@@ -1372,18 +1419,11 @@ html[data-k2b-mobile-shell]:not([data-k2b-mobile-shell-modal]) .k2b-ui [data-k2b
   animation: k2b-parity-spin 900ms linear infinite;
 }
 
-/* Title, bar and message in one column. The first line of a toast reads as
-   its title: the title the caller passes, or a short message without one
-   ("Link copied"). It is semibold in the normal text colour; a message under a
-   title is the smaller, muted description. A longer message without a title
-   stays calm body text in the regular weight. A link keeps the weight of its
-   text, so a toast has at most these two text styles. The line heights stay
-   the same in every form. */
+/* Short confirmations get a medium weight. A title adds a muted line below it. */
 .k2b-ui .k2b-toast__content {
   display: flex;
   min-width: 0;
   flex-direction: column;
-  padding-top: 0.0625rem;
 }
 
 .k2b-ui .k2b-toast__content[data-swap="true"] {
@@ -1398,14 +1438,13 @@ html[data-k2b-mobile-shell]:not([data-k2b-mobile-shell-modal]) .k2b-ui [data-k2b
 }
 
 .k2b-ui .k2b-toast__title {
-  font-size: 0.875rem;
+  font-size: 0.8125rem;
   font-weight: 600;
   line-height: 1.25rem;
-  letter-spacing: -0.006em;
+  overflow-wrap: anywhere;
 }
 
-/* A very long message scrolls inside its toast, so a fanned-out stack still
-   fits the screen; the 2 px inset keeps a focused link's ring unclipped. */
+/* A long message scrolls inside its toast. Keep a focused link's ring unclipped. */
 .k2b-ui .k2b-toast__description {
   min-width: 0;
   max-height: min(40dvh, 15rem);
@@ -1414,43 +1453,55 @@ html[data-k2b-mobile-shell]:not([data-k2b-mobile-shell-modal]) .k2b-ui [data-k2b
   overflow-y: auto;
   overscroll-behavior: contain;
   overflow-wrap: anywhere;
-  font-size: 0.875rem;
+  font-size: 0.8125rem;
   font-weight: 400;
   line-height: 1.25rem;
 }
 
-/* A short message without a title is the outcome itself and reads in the
-   title's type. */
 .k2b-ui .k2b-toast__content[data-short] .k2b-toast__description {
-  font-weight: 600;
-  letter-spacing: -0.006em;
+  font-weight: 500;
+}
+
+@media (max-width: 550px) {
+  .k2b-ui .k2b-toast__title,
+  .k2b-ui .k2b-toast__description {
+    font-size: 0.75rem;
+  }
 }
 
 .k2b-ui .k2b-toast__title:not([hidden]) ~ .k2b-toast__description {
-  margin-top: calc(0.0625rem - 2px);
+  margin-top: 0;
   color: var(--k2b-text-muted);
-  font-size: 0.8125rem;
-  line-height: 1.125rem;
+  font-size: 0.75rem;
+  line-height: 1rem;
 }
 
-.k2b-ui .k2b-toast__link {
-  color: var(--k2b-action);
-  font-weight: inherit;
+.k2b-ui .k2b-toast__content > .k2b-toast__title:not([hidden]) ~ .k2b-toast__description {
+  color: #4c5059;
+}
+
+.k2b-ui .k2b-toast__link,
+.k2b-ui .k2b-toast__action {
+  color: inherit;
   text-decoration: underline;
-  text-decoration-thickness: 1px;
-  text-underline-offset: 2px;
+  text-decoration-color: #9ea2aa;
+  text-underline-offset: 3px;
 }
 
-.k2b-ui .k2b-toast__link:hover {
-  color: var(--k2b-action-hover);
+.k2b-ui .k2b-toast__link:hover,
+.k2b-ui .k2b-toast__action:hover {
+  text-decoration-color: currentColor;
 }
 
-/* One action beside the message, centred on its lines; two actions in a row
-   under it, the first one primary. */
-.k2b-ui .k2b-toast__end {
-  display: flex;
-  align-self: center;
-  gap: 0.375rem;
+/* Keep the icon and Close on the first line when the message has an action row. */
+.k2b-ui .k2b-toast:has(> .k2b-toast__actions:not([hidden])) > .k2b-toast__icon {
+  align-self: start;
+  margin-block-start: 1px;
+}
+
+.k2b-ui .k2b-toast:has(> .k2b-toast__actions:not([hidden])) > .k2b-toast__close {
+  top: 0.375rem;
+  transform: none;
 }
 
 .k2b-ui .k2b-toast__actions {
@@ -1458,86 +1509,55 @@ html[data-k2b-mobile-shell]:not([data-k2b-mobile-shell-modal]) .k2b-ui [data-k2b
   grid-column: 2 / -1;
   flex-wrap: wrap;
   gap: 0.5rem;
-  margin-top: 0.625rem;
+  margin-top: 0.375rem;
 }
 
-.k2b-ui .k2b-toast__end[hidden],
 .k2b-ui .k2b-toast__actions[hidden] {
   display: none;
 }
 
 .k2b-ui .k2b-toast__action {
   display: inline-flex;
-  height: 1.75rem;
-  flex: none;
+  min-height: 1.875rem;
+  min-width: min(100%, 2.75rem);
+  max-width: 100%;
   align-items: center;
   justify-content: center;
-  padding: 0 0.625rem;
-  border: 1px solid var(--k2b-control-border-soft);
-  border-radius: 0.4375rem;
-  color: var(--k2b-text);
-  background: var(--k2b-surface);
+  padding: 0;
+  border: 0;
+  border-radius: 0.25rem;
+  background: transparent;
   font: inherit;
-  font-size: 0.8125rem;
+  font-size: 0.75rem;
   font-weight: 500;
   line-height: 1rem;
-  text-decoration: none;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
   cursor: pointer;
-}
-
-.k2b-ui .k2b-toast__action:hover {
-  background: var(--k2b-edge-hover-bg);
 }
 
 .k2b-ui .k2b-toast__action[data-variant="primary"] {
-  border-color: var(--k2b-action-solid);
-  color: #ffffff;
-  background: var(--k2b-action-solid);
-}
-
-.k2b-ui .k2b-toast__action[data-variant="primary"]:hover {
-  border-color: var(--k2b-action-solid-hover);
-  background: var(--k2b-action-solid-hover);
-}
-
-.k2b-ui .k2b-toast__action[data-variant="ghost"] {
-  padding: 0 0.5rem;
-  border-color: transparent;
-  color: var(--k2b-action);
-  background: transparent;
   font-weight: 600;
 }
 
-.k2b-ui .k2b-toast__action[data-variant="ghost"]:hover {
-  color: var(--k2b-action-hover);
-  background: var(--k2b-hover);
-}
-
-/* The close button: 24 px round over the top-left corner, the first control of
-   the toast. It shows while the stack is fanned out or holds focus, and always
-   on touch screens; its hit area is 32 px, 44 px on coarse pointers. */
+/* Keep the close button in the card, with separate room for its 44 px tap target. */
 .k2b-ui .k2b-toast__close {
   position: absolute;
   z-index: 1;
-  top: -0.5rem;
-  left: -0.5rem;
+  top: 50%;
+  right: 0.625rem;
+  transform: translateY(-50%);
   display: grid;
-  width: 1.5rem;
-  height: 1.5rem;
+  width: 1.625rem;
+  height: 1.75rem;
   box-sizing: border-box;
   place-items: center;
   padding: 0;
-  border: 1px solid var(--k2b-border-strong);
-  border-radius: 999px;
-  opacity: 0;
-  color: var(--k2b-text-muted);
-  background: var(--k2b-surface-elevated);
-  font-size: 0.75rem;
+  border: 0;
+  border-radius: 0.5rem;
+  color: #62666f;
+  background: transparent;
+  font-size: 0.9375rem;
   cursor: pointer;
-  transition:
-    opacity var(--k2b-motion-fast) var(--k2b-ease-out),
-    background-color var(--k2b-motion-fast) var(--k2b-ease-out);
 }
 
 .k2b-ui .k2b-toast__close::after {
@@ -1548,25 +1568,44 @@ html[data-k2b-mobile-shell]:not([data-k2b-mobile-shell-modal]) .k2b-ui [data-k2b
 }
 
 .k2b-ui .k2b-toast__close:hover {
-  color: var(--k2b-text);
-  background: var(--k2b-surface-muted);
+  color: #1b1e24;
+  background: #f0f2f5;
 }
 
-.k2b-ui [data-k2b-toast-container][data-expanded="true"] .k2b-toast__close,
-.k2b-ui .k2b-toast:focus-within .k2b-toast__close {
+/* Compact confirmations expose the close control in the glyph's place on keyboard focus. */
+.k2b-ui .k2b-toast[data-compact] > .k2b-toast__close {
+  right: auto;
+  left: 0.4375rem;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.k2b-ui .k2b-toast[data-compact] > .k2b-toast__close:focus {
   opacity: 1;
+  pointer-events: auto;
 }
 
-@media (hover: none), (pointer: coarse) {
-  .k2b-ui .k2b-toast__close {
-    opacity: 1;
-  }
+.k2b-ui .k2b-toast[data-compact]:focus-within > .k2b-toast__icon {
+  visibility: hidden;
+}
+
+.k2b-ui .k2b-toast[data-custom] > .k2b-toast__close {
+  top: -0.5rem;
+  right: auto;
+  left: -0.5rem;
+  transform: none;
+  width: 1.5rem;
+  height: 1.5rem;
+  border: 1px solid var(--k2b-border-strong);
+  border-radius: 999px;
+  color: var(--k2b-text-muted);
+  background: var(--k2b-surface-elevated);
 }
 
 .k2b-ui .k2b-toast__action:focus-visible,
 .k2b-ui .k2b-toast__link:focus-visible,
 .k2b-ui .k2b-toast__close:focus-visible {
-  outline: var(--k2b-focus-width) solid var(--k2b-focus-ring);
+  outline: var(--k2b-focus-width) solid #2563eb;
   outline-offset: var(--k2b-focus-offset);
 }
 
@@ -1598,7 +1637,7 @@ html[data-k2b-mobile-shell]:not([data-k2b-mobile-shell-modal]) .k2b-ui [data-k2b
   border: 0;
   border-radius: 999px;
   color: var(--k2b-action-solid);
-  background: var(--k2b-border);
+  background: #e8eaed;
   appearance: none;
 }
 
@@ -1676,9 +1715,13 @@ html[data-k2b-mobile-shell]:not([data-k2b-mobile-shell-modal]) .k2b-ui [data-k2b
 
 /* Same touch-target rule as `.k2b-button`: a 2.75rem hit area around the
    action and the close button on coarse pointers, without changing the toast.
-   The close button's area reaches only into the rail's edge and the corner of
-   its own toast. */
+   Each target stays clear of neighbouring controls. */
 @media (any-pointer: coarse) {
+  .k2b-ui .k2b-toast__actions {
+    margin-top: 0.5rem;
+    gap: 0.875rem;
+  }
+
   .k2b-ui .k2b-toast__action {
     position: relative;
   }

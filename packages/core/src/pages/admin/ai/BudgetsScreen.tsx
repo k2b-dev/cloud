@@ -185,6 +185,7 @@ export default function BudgetsScreen(props: { nav: NavProps; data: AiBudgetsDat
               />
             </Field>
             <Table
+              virtual={{ lines: 1 }}
               label={t().rules}
               rows={config().rules}
               rowKey={(rule) => rule.scope}

@@ -54,9 +54,5 @@ export const chartShowcaseKinds: readonly ChartShowcaseKind[] = [...new Set(char
 export const chartShowcaseKind = (slugOrKind: string) =>
   chartShowcaseKinds.find((entry) => entry.slug === slugOrKind || entry.kind === slugOrKind);
 
-/** Planned kinds without an example yet, by question. */
-export const plannedChartSlots = (question: ChartShowcaseQuestion) =>
-  plannedChartKinds.filter((planned) => planned.question === question && !chartShowcaseKinds.some((entry) => entry.kind === planned.kind));
-
 export type { ChartShowcaseExample, ChartShowcaseQuestion };
 export { chartShowcaseQuestions };

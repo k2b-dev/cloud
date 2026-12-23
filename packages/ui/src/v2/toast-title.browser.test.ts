@@ -6,10 +6,8 @@ import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/bro
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-toast-action.client";
 
-// A toast with a head (`title`): 1–4 words in the weight of a title over the sentence, in the toast's ink, on the
-// bars' surface and on the error toast's own; assistive technology reads the head first, then the sentence. A toast
-// without one is its one sentence as before. Read from the boxes and colours as they are drawn, at 1440 and 390 px, in
-// light and dark and with forced colours.
+// Assistive technology reads the head first, then the sentence. Compare the rendered boxes and contrast at
+// 1440 and 390 px, in light and dark and with forced colours.
 
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
 // the symbols' font, so the status sign takes its width as in an app
@@ -99,9 +97,9 @@ const readToasts = (page: Page) =>
       const box = toast.getBoundingClientRect();
       const surface = rgb(getComputedStyle(toast).backgroundColor);
       const head = toast.querySelector<HTMLElement>(".k2-toast-title");
-      const sentence = toast.querySelector<HTMLElement>(".k2-toast-title + *");
+      const sentence = toast.querySelector<HTMLElement>(".k2-toast-description");
       const text = toast.querySelector<HTMLElement>(".k2-toast-text")!;
-      const button = toast.querySelector<HTMLElement>(":scope > .k2-btn");
+      const button = toast.querySelector<HTMLElement>(":scope > .k2-btn:not([data-icon-only])")?.getBoundingClientRect();
       const sign = toast.querySelector<HTMLElement>(":scope > .k2-icon")?.getBoundingClientRect();
       const words = (element: HTMLElement | null) => {
         if (!element) return undefined;
@@ -132,13 +130,13 @@ const readToasts = (page: Page) =>
         right: box.right,
         top: box.top,
         bottom: box.bottom,
-        middle: (box.top + box.bottom) / 2,
         /** The vertical centre of the status sign. */
         sign: sign ? (sign.top + sign.bottom) / 2 : undefined,
         overflows: toast.scrollWidth > toast.clientWidth || text.scrollWidth > text.clientWidth,
         head: words(head),
         sentence: words(sentence ?? (head ? null : text)),
-        button: button ? { left: button.getBoundingClientRect().left, right: button.getBoundingClientRect().right } : undefined,
+        button: button && { left: button.left, right: button.right, top: button.top },
+        textLeft: text.getBoundingClientRect().left,
         name: labelled("aria-labelledby"),
         description: labelled("aria-describedby"),
       };
@@ -146,11 +144,11 @@ const readToasts = (page: Page) =>
     return { region: { top: region.top, bottom: region.bottom, height: region.height }, toasts, width: innerWidth, height: innerHeight };
   });
 
-test("a toast without a head is its one sentence, as before", async () => {
+test("a compact confirmation and a retry each announce their sentence once", async () => {
   await open(1440, {}, async (page) => {
     const ids = await page.evaluate(() => [
       window.__k2Toast("Gespeichert", { status: "ok" }),
-      window.__k2Toast("Speichern fehlgeschlagen", { status: "bad", retry: () => {} }),
+      window.__k2Toast("Fehler beim Laden", { status: "bad", retry: () => {} }),
     ]);
     await page.locator(".k2-toast[data-type='error']").waitFor();
     await drawn(page);
@@ -160,18 +158,21 @@ test("a toast without a head is its one sentence, as before", async () => {
     ).toEqual([
       {
         type: "error",
-        parts: ["k2-icon", "k2-toast-text", "k2-btn"],
-        height: 44,
+        parts: ["k2-icon", "k2-toast-text", "k2-btn", "k2-btn"],
+        height: 80,
         head: undefined,
-        name: "Speichern fehlgeschlagen",
+        name: "Fehler beim Laden",
         description: "",
       },
-      { type: "success", parts: ["k2-icon", "k2-toast-text"], height: 44, head: undefined, name: "Gespeichert", description: "" },
+      { type: "success", parts: ["k2-icon", "k2-toast-text"], height: 38, head: undefined, name: "Gespeichert", description: "" },
     ]);
     for (const toast of found.toasts) {
-      expect({ weight: toast.sentence?.weight, lineHeight: toast.sentence?.lineHeight }).toEqual({ weight: "400", lineHeight: "20px" });
-      // its sign stands in the middle of the toast, as before
-      expect({ type: toast.type, sign: Math.abs(toast.sign! - toast.middle) <= 0.5 }).toEqual({ type: toast.type, sign: true });
+      expect({ weight: toast.sentence?.weight, lineHeight: toast.sentence?.lineHeight }).toEqual({
+        weight: toast.type === "success" ? "500" : "400",
+        lineHeight: "20px",
+      });
+      // The sign remains aligned with the message when an action adds a second row.
+      expect(Math.abs(toast.sign! - (toast.sentence!.top + 10))).toBeLessThanOrEqual(0.5);
     }
     await clear(page, ids);
   });
@@ -209,14 +210,20 @@ for (const width of [1440, 390])
             ...at,
             parts: ["k2-toast-text"],
           });
-          // the head in the weight of a title over the sentence, in the same line height; words 4.5:1 on either surface
+          // the sentence is smaller than the head, with at least 4.5:1 contrast for both
           expect({
             ...at,
             weights: [toast.head?.weight, toast.sentence?.weight],
             lineHeights: [toast.head?.lineHeight, toast.sentence?.lineHeight],
             order: toast.head!.bottom <= toast.sentence!.top,
             contrast: Math.min(toast.head!.contrast, toast.sentence!.contrast) >= 4.5,
-          }).toEqual({ ...at, weights: ["600", "400"], lineHeights: ["20px", "20px"], order: true, contrast: true });
+          }).toEqual({
+            ...at,
+            weights: ["600", "400"],
+            lineHeights: ["20px", "16px"],
+            order: true,
+            contrast: true,
+          });
           // a sign stands on the head's line: centred on its first line box, also where the head takes two lines
           if (toast.sign !== undefined)
             expect({
@@ -226,12 +233,12 @@ for (const width of [1440, 390])
               ...at,
               sign: true,
             });
-          // whole in the window, 16 px from its sides at most as wide as it lets, the button inside the toast
+          const inset = width === 390 ? 10 : 16;
           expect({
             ...at,
             overflows: toast.overflows,
-            inside: toast.left >= 16 - 0.5 && toast.right <= found.width - 16 + 0.5,
-            button: toast.button ? toast.button.left >= toast.left && toast.button.right <= toast.right : true,
+            inside: toast.left >= inset - 0.5 && Math.abs(found.width - inset - toast.right) < 0.5,
+            button: toast.button?.left === toast.textLeft && toast.button.top > toast.sentence!.bottom && toast.button.right <= toast.right,
           }).toEqual({ ...at, overflows: false, inside: true, button: true });
         }
         // the stack is its toasts and their 8 px gaps, whole in the window

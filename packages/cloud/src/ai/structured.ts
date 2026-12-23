@@ -8,7 +8,7 @@ import { trace } from "../services/logging";
 import type { AiModelRequest, AiResolvedModelRef } from "../shared/ai-models";
 import { taskReasoningEffort } from "./provider";
 import { AiProviderError } from "./provider-errors";
-import { inferenceProvider } from "./quota-provider";
+import { aiRequestFailure, inferenceProvider } from "./quota-provider";
 import { resolveAiModel } from "./settings";
 import { type AiUsageAttribution, safelyRecordStructuredRun } from "./structured-runs";
 import { runStructuredTools } from "./structured-tools";
@@ -45,6 +45,7 @@ export type RunAiStructuredInput<TOutput extends z.ZodType> = {
   usageSubject?: AccessSubject;
   /** Metadata-only attribution, supplied by the authorized caller. */
   attribution?: AiUsageAttribution;
+  beforeInference?: () => Promise<import("./automation-budget").AiAutomationBudget>;
   /** Observe each provider attempt's canonical measured/estimated accounting, including failed repairs. No second charge. */
   onUsage?: (call: { model: AiResolvedModelRef; usage: { input: number; output: number; estimated?: boolean } | undefined }) => void;
   /** Model resolution seam — tests inject a fake so they never touch shared settings. */
@@ -68,8 +69,8 @@ export const structuredProviderFailure = (error: unknown): unknown => {
     "cause" in error.details &&
     Object.hasOwn(error.details, "cause")
   )
-    return error.details.cause;
-  return error;
+    return aiRequestFailure(error.details.cause);
+  return aiRequestFailure(error);
 };
 
 /**
@@ -115,6 +116,7 @@ export const runAiStructured = async <TOutput extends z.ZodType>(
             appId: input.appId,
             traceId: span.traceId,
             ...input.attribution,
+            beforeInference: input.beforeInference,
             onUsage: input.onUsage ? (usage) => input.onUsage?.({ model: modelRef, usage }) : undefined,
           }),
           systemPrompt: input.systemPrompt,

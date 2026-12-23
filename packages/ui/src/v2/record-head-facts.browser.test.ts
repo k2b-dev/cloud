@@ -28,7 +28,7 @@ afterAll(async () => {
   await browser?.close();
 });
 
-const withPage = async (width: number, run: (page: Page) => Promise<void>) => {
+const withPage = async (width: number, run: (page: Page) => Promise<void>, search = "") => {
   const page = await browser.newPage({ viewport: { width, height: 900 } });
   page.setDefaultTimeout(2000);
   const errors = pageErrors(page);
@@ -43,7 +43,7 @@ const withPage = async (width: number, run: (page: Page) => Promise<void>) => {
           })
         : route.fulfill({ path: resolve(dist, `.${path}`) });
     });
-    await page.goto("http://record-head-facts.test/");
+    await page.goto(`http://record-head-facts.test/${search}`);
     await page.addScriptTag({ content: client });
     await page.waitForFunction(() => window.__k2Mounted === true);
     await page.evaluate(() => document.fonts.ready);
@@ -99,6 +99,47 @@ const place = (page: Page) =>
     const head = pane.querySelector<HTMLElement>('[data-k2-part="RecordHead"]')!.getBoundingClientRect();
     const first = pane.querySelector<HTMLElement>(".k2-scroll > :not([data-slot='head'])")!.getBoundingClientRect();
     return { head: Math.round(head.height), content: Math.round(first.top) };
+  });
+
+for (const width of [320, 390, 1440])
+  test(`${width} px: every fact and the timestamp fit, including the text inside each chip`, async () => {
+    await withPage(
+      width,
+      async (page) => {
+        const head = page.locator(".k2-ohead");
+        const chips = head.locator(".k2-ohead-fact .k2-chip-text");
+        expect(await chips.count()).toBe(3);
+        for (const chip of await chips.all()) {
+          expect(await chip.evaluate((el) => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight)).toBe(true);
+        }
+        const meta = head.locator(".k2-ohead-meta");
+        expect(
+          await meta.evaluate((el) => {
+            const range = document.createRange();
+            range.selectNodeContents(el);
+            const lines = new Set([...range.getClientRects()].filter((r) => r.width > 0).map((r) => Math.round(r.top)));
+            return el.scrollWidth <= el.clientWidth && lines.size > 1;
+          }),
+        ).toBe(true);
+        const amounts = head.locator('.k2-chip[data-kind="amount"]');
+        expect(await amounts.count()).toBe(2);
+        for (const amount of await amounts.all()) {
+          expect(
+            await amount.evaluate((el) => {
+              const text = el.querySelector(".k2-chip-text")!;
+              const range = document.createRange();
+              range.selectNodeContents(text);
+              const arrow = el.querySelector(".k2-icon")!.getBoundingClientRect();
+              const line = text.getBoundingClientRect();
+              return range.getClientRects().length === 1 && arrow.bottom > line.top && arrow.top < line.bottom;
+            }),
+          ).toBe(true);
+        }
+        expect(await facts(page)).toMatchObject({ whole: true, inside: true, overlaps: false });
+        if (shots) await page.screenshot({ path: `${shots}/record-head-amount-light-${width}.png` });
+      },
+      "?amounts",
+    );
   });
 
 const all = ["Stand", "Zuständig", "Verknüpft", "Tags", "Liest mit"];

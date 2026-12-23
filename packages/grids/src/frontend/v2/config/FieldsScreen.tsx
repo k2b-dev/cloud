@@ -1,3 +1,4 @@
+import { type LinkNavigateEvent, listenPopState, navigate, swapPage } from "@k2b/ssr/nav";
 import { dnd } from "@k2b/stdlib/solid";
 import { Button, Canvas, createDraft, Dialog, Menu, type MenuEntry, Pane, UnsavedBar, useLocale, useToast } from "@k2b/ui/v2";
 import { createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
@@ -63,17 +64,15 @@ export default function FieldsScreen(props: FieldsScreenProps) {
   const href = (field?: string) => v2Paths.config(base().id, config().id, "felder", field);
 
   // the open field belongs to the address: a click opens it in place, back and forward follow
-  const go = (field: string | undefined, event?: MouseEvent) => {
-    if (event && (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)) return;
-    event?.preventDefault();
+  const go = (field: string | undefined, navigation?: LinkNavigateEvent) => {
     if (field === open()) return;
-    history.pushState(null, "", href(field));
+    if (navigation) navigation.push(undefined, { scroll: "manual" });
+    else navigate(href(field), { scroll: "manual", viewTransition: false });
     setOpen(field);
   };
   onMount(() => {
     const back = () => setOpen(new URLSearchParams(location.search).get("field") ?? undefined);
-    window.addEventListener("popstate", back);
-    onCleanup(() => window.removeEventListener("popstate", back));
+    onCleanup(listenPopState(back));
   });
 
   const typeEntries = (pick: (type: Field["type"]) => void): MenuEntry[] =>
@@ -202,7 +201,7 @@ export default function FieldsScreen(props: FieldsScreenProps) {
                 ]);
                 if (!read.ok) {
                   if (read.missing) {
-                    location.assign(v2Paths.base(base().id));
+                    void swapPage(v2Paths.base(base().id));
                     return;
                   }
                   throw new Error(read.reason);
@@ -227,7 +226,7 @@ export default function FieldsScreen(props: FieldsScreenProps) {
         wideOnly={configOnPhone(locale(), base().id, config().id)}
       >
         <Canvas label={t().configTitle({ table: config().name })}>
-          <div class="gv-cfg" data-open={openField() ? "" : undefined}>
+          <div class="gv-cfg">
             <ConfigHead
               locale={locale()}
               base={base()}
@@ -254,46 +253,58 @@ export default function FieldsScreen(props: FieldsScreenProps) {
                 </>
               }
             />
-            <div class="gv-tset" data-open={openField() ? "" : undefined}>
-              <div class="gv-content">
-                <FieldList
-                  t={t()}
-                  fields={fields()}
-                  open={open()}
-                  href={href}
-                  onOpen={(field, event) => go(field, event)}
-                  over={sortable.activeId() === sortable.overId() ? undefined : (sortable.overId() ?? undefined)}
-                  sortable={(element, field) => {
-                    sortable.droppable(element, () => ({ id: field, meta: field }));
-                    sortable.draggable(element, () => ({
-                      id: field,
-                      meta: field,
-                      keyboard: true,
-                      focusable: false,
-                      handleSelector: ".gv-grip",
-                      touchAction: "none",
-                    }));
-                  }}
-                />
-              </div>
-              <Show when={openField()}>
-                {(field) => (
-                  <FieldEditor
-                    field={field()}
-                    tables={tables()}
-                    examples={config().examples}
-                    onChange={update}
-                    types={typeEntries}
-                    onChangeType={(type) => update(retyped(field(), type, tables()))}
-                    onDelete={() => void remove(field())}
-                    closeHref={href()}
-                    onClose={(event) => go(undefined, event)}
-                  />
-                )}
-              </Show>
-            </div>
           </div>
         </Canvas>
+        <Pane.Split>
+          <Pane label={t().fields}>
+            <Canvas label={t().configTitle({ table: config().name })}>
+              <div class="gv-cfg gv-fields">
+                <div class="gv-content">
+                  <FieldList
+                    t={t()}
+                    fields={fields()}
+                    open={open()}
+                    href={href}
+                    onOpen={go}
+                    over={sortable.activeId() === sortable.overId() ? undefined : (sortable.overId() ?? undefined)}
+                    sortable={(element, field) => {
+                      sortable.droppable(element, () => ({ id: field, meta: field }));
+                      sortable.draggable(element, () => ({
+                        id: field,
+                        meta: field,
+                        keyboard: true,
+                        focusable: false,
+                        handleSelector: ".gv-grip",
+                        touchAction: "none",
+                      }));
+                    }}
+                  />
+                </div>
+              </div>
+            </Canvas>
+          </Pane>
+          <Show when={openField()}>
+            {(field) => (
+              <Pane label={t().field} width={{ min: 320, default: 380 }}>
+                <Canvas label={t().field}>
+                  <div class="gv-cfg gv-fields">
+                    <FieldEditor
+                      field={field()}
+                      tables={tables()}
+                      examples={config().examples}
+                      onChange={update}
+                      types={typeEntries}
+                      onChangeType={(type) => update(retyped(field(), type, tables()))}
+                      onDelete={() => void remove(field())}
+                      closeHref={href()}
+                      onClose={(navigation) => go(undefined, navigation)}
+                    />
+                  </div>
+                </Canvas>
+              </Pane>
+            )}
+          </Show>
+        </Pane.Split>
         <Show when={pending()}>
           {(state) => (
             <SchemaChangeDialog

@@ -116,8 +116,6 @@
   .k2b-ui .k2b-run-log__older { min-height: 2.75rem; }
 }
 
-.k2b-ui .k2b-lightbox button:focus-visible,
-.k2b-ui .k2b-lightbox a:focus-visible,
 .k2b-ui .k2b-content-file-tree [role="treeitem"]:focus-visible {
   outline: var(--k2b-focus-width) solid var(--k2b-focus-ring);
   outline-offset: min(var(--k2b-focus-offset), 0px);
@@ -2376,6 +2374,9 @@
 
 .k2b-ui .k2b-calendar-days__day {
   position: relative;
+}
+
+.k2b-ui .k2b-calendar-days__day:not([data-empty]) {
   padding-bottom: 0.75rem;
 }
 
@@ -2388,32 +2389,19 @@
   align-items: center;
   gap: 0.75rem;
   background: var(--k2b-surface);
-  box-shadow: 0 1px 0 var(--k2b-border);
+  box-shadow: 0 1px 0 var(--k2b-calendar-line);
 }
 
-/* Each day start is a line; while the reader crosses it, it fills. */
-.k2b-ui .k2b-calendar-days__head::before,
+/* The sticky heading's hairline fills as the day reaches the top. */
 .k2b-ui .k2b-calendar-days__head::after {
   content: "";
   position: absolute;
-  top: 0;
-  right: 0;
-  left: 0;
-  height: 2px;
-}
-
-.k2b-ui .k2b-calendar-days__head::before {
-  background: var(--k2b-border-strong);
-}
-
-.k2b-ui .k2b-calendar-days__head::after {
+  bottom: -1px;
+  inset-inline: 0;
+  height: 1px;
   background: var(--k2b-action-solid);
   transform: scaleX(var(--k2b-calendar-cross, 0));
   transform-origin: left;
-}
-
-.k2b-ui .k2b-calendar-days__day:first-child > .k2b-calendar-days__head::before {
-  display: none;
 }
 
 .k2b-ui .k2b-calendar-days__title {
@@ -2604,12 +2592,6 @@
   --k2b-calendar-inset-start: var(--k2b-calendar-gutter);
   position: relative;
   margin-top: 0.875rem;
-  transition: background-color 150ms ease;
-}
-
-.k2b-ui .k2b-calendar-days__day[data-selected="true"] .k2b-calendar-days__body {
-  border-radius: 0.75rem;
-  background: color-mix(in srgb, var(--k2b-action) 3%, transparent);
 }
 
 .k2b-ui .k2b-calendar-days__line {
@@ -2661,38 +2643,67 @@
 .k2b-ui .k2b-calendar-days__empty {
   box-sizing: border-box;
   display: flex;
-  width: calc(100% - var(--k2b-calendar-gutter));
-  height: 2.5rem;
+  width: calc(100% + 1rem);
+  margin-inline: -0.5rem;
+  min-width: 0;
+  min-height: 2.75rem;
   align-items: center;
-  justify-content: space-between;
-  margin: 0.5rem 0 0 var(--k2b-calendar-gutter);
-  padding: 0 0.75rem;
+  gap: 0.75rem;
+  padding: 0 0.5rem;
   border: 0;
-  border-radius: var(--k2b-radius-surface);
-  color: var(--k2b-text-muted);
-  background: var(--k2b-surface-muted);
+  border-radius: var(--k2b-radius-control);
+  color: inherit;
+  background: transparent;
   font: inherit;
-  font-size: 0.75rem;
-  font-weight: 500;
+  white-space: nowrap;
   cursor: pointer;
-  transition: background-color 150ms ease, box-shadow 150ms ease;
+  transition: background-color 150ms ease;
 }
 
-.k2b-ui .k2b-calendar-days__empty:hover {
-  color: var(--k2b-text-secondary);
+.k2b-ui .k2b-calendar-days__collapse {
+  display: inline-flex;
+  flex: none;
+  min-width: 2.75rem;
+  height: 100%;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 0.5rem;
+  margin-inline-end: -0.5rem;
+  padding: 0 0.5rem;
+  border: 0;
+  border-radius: var(--k2b-radius-control);
+  color: var(--k2b-text-muted);
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
+
+.k2b-ui .k2b-calendar-days__empty:is(:hover, :focus-visible),
+.k2b-ui .k2b-calendar-days__collapse:is(:hover, :focus-visible) {
   background: var(--k2b-hover);
 }
 
-.k2b-ui .k2b-calendar-days__empty-action {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.25rem;
-  opacity: 0;
-  transition: opacity 150ms ease;
+.k2b-ui .k2b-calendar-days__badges {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  gap: 0.75rem;
+  overflow: hidden;
 }
 
-.k2b-ui .k2b-calendar-days__empty:is(:hover, :focus-visible) .k2b-calendar-days__empty-action {
-  opacity: 1;
+.k2b-ui .k2b-calendar-days__empty-status {
+  color: var(--k2b-text-muted);
+  font-size: 0.75rem;
+  font-weight: 400;
+}
+
+.k2b-ui .k2b-calendar-days__empty > i {
+  color: var(--k2b-text-muted);
+  font-size: 1rem;
+}
+
+.k2b-ui .k2b-calendar-days__empty:is(:hover, :focus-visible) > i {
+  color: var(--k2b-action);
 }
 
 .k2b-ui .k2b-calendar-days[data-dragging="external"] .k2b-calendar-days__empty:hover {
@@ -4661,7 +4672,8 @@
     padding: 0 0.75rem 1.5rem;
   }
 
-  .k2b-ui .k2b-calendar-days__head {
+  .k2b-ui .k2b-calendar-days__head,
+  .k2b-ui .k2b-calendar-days__empty {
     gap: 0.5rem;
   }
 
@@ -4688,10 +4700,6 @@
   .k2b-ui .k2b-calendar-night__bar {
     gap: 0.375rem;
     padding: 0 0.5rem;
-  }
-
-  .k2b-ui .k2b-calendar-days__empty-action {
-    opacity: 1;
   }
 
   .k2b-ui .k2b-calendar-fold__toggle > span {
@@ -5754,8 +5762,7 @@
 .k2b-ui .k2b-content-file-tree__select:focus-visible,
 .k2b-ui .k2b-content-file-tree__actions:focus-visible,
 .k2b-ui .k2b-content-file-view__action:focus-visible,
-.k2b-ui .k2b-content-structured-data__action:focus-visible,
-.k2b-ui .k2b-lightbox__edge:focus-visible {
+.k2b-ui .k2b-content-structured-data__action:focus-visible {
   outline: var(--k2b-focus-width) solid var(--k2b-focus-ring);
   outline-offset: min(var(--k2b-focus-offset), 0px);
 }
@@ -6041,375 +6048,6 @@
 
 .k2b-ui .k2b-content-file-view :is(audio, iframe) {
   width: 100%;
-}
-
-/* Lightbox */
-
-/* The page stays visible behind a veil: light in the light theme, dark in the dark theme. The file has the whole
-   screen; the pills float above it, 7 px from every edge. `--k2b-lightbox-top` and `--k2b-lightbox-bottom` are the
-   room the head and the pills at the bottom take, so a document starts and ends clear of them and scrolls under them. */
-.k2b-ui .k2b-lightbox {
-  position: fixed;
-  inset: 0;
-  box-sizing: border-box;
-  width: 100dvw;
-  height: 100dvh;
-  max-width: none;
-  max-height: none;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  color: var(--k2b-text);
-  background: transparent;
-  outline: none;
-  --k2b-lightbox-pull: 0;
-  --k2b-lightbox-top: 3.5rem;
-  --k2b-lightbox-bottom: 3.5rem;
-}
-/* The film strip adds its 44 px and 7 px below the zoom pill. */
-.k2b-ui .k2b-lightbox:has(> .k2b-lightbox__strip) {
-  --k2b-lightbox-bottom: 6.75rem;
-}
-/* Over a document's text the floating pills are solid; glass stays for pictures and video. */
-.k2b-ui .k2b-lightbox:is([data-kind="pdf"], [data-kind="office"], [data-kind="text"]) .k2b-overlay-surface {
-  background: var(--k2b-overlay-solid);
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-}
-.k2b-ui .k2b-lightbox[open] {
-  display: flex;
-  flex-direction: column;
-}
-.k2b-ui .k2b-lightbox::backdrop {
-  background: color-mix(in srgb, var(--k2b-surface-muted) 94%, transparent);
-  -webkit-backdrop-filter: blur(14px);
-  backdrop-filter: blur(14px);
-}
-/* A large surface: it only fades in, with its veil, over the base time. It leaves at once: its owner removes it the
-   moment it closes, so the owner can open the next file right away. A pull follows the finger without a transition. */
-.k2b-ui .k2b-lightbox[open],
-.k2b-ui .k2b-lightbox[open]::backdrop {
-  opacity: 1;
-  transition: opacity var(--k2b-motion-base) var(--k2b-ease-out);
-}
-@starting-style {
-  .k2b-ui .k2b-lightbox[open],
-  .k2b-ui .k2b-lightbox[open]::backdrop {
-    opacity: 0;
-  }
-}
-.k2b-ui .k2b-lightbox[style*="--k2b-lightbox-pull"] {
-  opacity: calc(1 - var(--k2b-lightbox-pull) * 0.5);
-  transition: none;
-}
-.k2b-ui .k2b-lightbox__head {
-  position: absolute;
-  z-index: 3;
-  top: 7px;
-  right: 7px;
-  left: 7px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 7px;
-  pointer-events: none;
-}
-.k2b-ui .k2b-lightbox__head > * {
-  pointer-events: auto;
-}
-/* The name pill has the height of the pills of small controls beside it and below (`k2b-pill`). */
-.k2b-ui .k2b-lightbox__name {
-  display: flex;
-  flex: 0 1 auto;
-  min-width: 0;
-  height: calc(var(--k2b-pill-control) + 2 * var(--k2b-pill-inset) + 2px);
-  align-items: baseline;
-  gap: 0.5rem;
-  margin: 0;
-  padding: 0 0.875rem;
-  border-radius: 999px;
-  font-size: 0.8125rem;
-  line-height: calc(var(--k2b-pill-control) + 2 * var(--k2b-pill-inset) + 2px);
-  white-space: nowrap;
-}
-.k2b-ui .k2b-lightbox__name b {
-  min-width: 0;
-  overflow: hidden;
-  font-weight: 600;
-  text-overflow: ellipsis;
-}
-.k2b-ui .k2b-lightbox__name span {
-  flex: none;
-  color: var(--k2b-text-muted);
-}
-/* A pill of small controls (`k2b-pill`): the blue Open keeps the same space to the edge as the round icons. */
-.k2b-ui .k2b-lightbox__actions {
-  flex: none;
-}
-/* Open and the app's commands keep their width; the name pill gives way first. */
-.k2b-ui :is(.k2b-lightbox__open, .k2b-lightbox__action) {
-  flex: none;
-}
-.k2b-ui .k2b-lightbox__separator {
-  width: 1px;
-  height: 1.125rem;
-  margin: 0 3px;
-  background: var(--k2b-border);
-}
-.k2b-ui .k2b-lightbox__separator:first-child {
-  display: none;
-}
-.k2b-ui .k2b-lightbox__main {
-  position: absolute;
-  inset: 0;
-}
-/* Content the page already holds, such as a chart or table, stands on its own surface in the middle of the stage. */
-.k2b-ui .k2b-lightbox__view {
-  box-sizing: border-box;
-  width: min(72rem, 100%);
-  max-height: 100%;
-  overflow: auto;
-  padding: 1.25rem;
-  border-radius: var(--k2b-radius-surface);
-  background: var(--k2b-surface);
-  box-shadow: var(--k2b-island-shadow);
-}
-/* The view's surface is the island: a frame inside it drops its own edge, so there is no box in a box. */
-.k2b-ui .k2b-lightbox__view .k2b-dashboard-frame {
-  padding: 0;
-  border-color: transparent;
-  box-shadow: none;
-}
-/* Text, video and notices sit between the pills, 84 px from the sides for the edge buttons, and scroll under them.
-   A picture and a PDF take the whole stage. */
-.k2b-ui .k2b-lightbox__stage {
-  container-type: size;
-  position: absolute;
-  inset: 0;
-  display: grid;
-  overflow: auto;
-  box-sizing: border-box;
-  place-items: center;
-  padding: var(--k2b-lightbox-top) 84px var(--k2b-lightbox-bottom);
-  outline: none;
-}
-.k2b-ui .k2b-lightbox:is([data-kind="image"], [data-kind="pdf"], [data-kind="office"]) .k2b-lightbox__stage {
-  padding: 0;
-}
-/* A zoomed picture pans by its drag, never by scroll bars. */
-.k2b-ui .k2b-lightbox[data-kind="image"] .k2b-lightbox__stage {
-  overflow: hidden;
-}
-.k2b-ui .k2b-lightbox__edge {
-  position: absolute;
-  z-index: 2;
-  top: 50%;
-  display: grid;
-  width: 3rem;
-  height: 3rem;
-  place-items: center;
-  padding: 0;
-  border: 0;
-  border-radius: 999px;
-  color: var(--k2b-text-secondary);
-  font-size: 1.5rem;
-  transform: translateY(-50%);
-  cursor: pointer;
-}
-.k2b-ui .k2b-lightbox__edge:hover {
-  background: var(--k2b-overlay-surface-hover);
-}
-.k2b-ui .k2b-lightbox__edge[data-direction="previous"] {
-  left: 12px;
-}
-.k2b-ui .k2b-lightbox__edge[data-direction="next"] {
-  right: 12px;
-}
-/* The pills at the bottom float above the file; only the pills themselves take a press. */
-.k2b-ui .k2b-lightbox__bar {
-  position: relative;
-  z-index: 3;
-  display: flex;
-  justify-content: center;
-  margin: auto 7px 7px;
-  pointer-events: none;
-}
-.k2b-ui .k2b-lightbox__bar > * {
-  pointer-events: auto;
-}
-.k2b-ui .k2b-lightbox__tools {
-  font-variant-numeric: tabular-nums;
-}
-.k2b-ui .k2b-lightbox__percent {
-  min-width: 3.25rem;
-  justify-content: center;
-}
-.k2b-ui .k2b-lightbox__page {
-  min-width: 5.75rem;
-  justify-content: center;
-}
-.k2b-ui .k2b-lightbox__strip {
-  position: relative;
-  z-index: 3;
-  align-self: center;
-  max-width: calc(100% - 3rem);
-  margin: 0 0 7px;
-}
-/* Every file sits in the same box, so a placeholder, a failure and the file share one place and nothing moves. The
-   one cell is exactly the box: a placeholder taller than the screen never stretches it, nor the file in it. */
-.k2b-ui .k2b-lightbox__content {
-  position: relative;
-  display: grid;
-  width: 100%;
-  height: 100%;
-  min-height: 0;
-  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
-  place-items: center;
-}
-/* A document scrolls inside its viewer; its page-sized placeholder runs past the screen's bottom without making the
-   stage scroll, so no scroll bar comes and goes while it loads. */
-.k2b-ui .k2b-lightbox:is([data-kind="pdf"], [data-kind="office"]) .k2b-lightbox__content {
-  overflow: hidden;
-}
-.k2b-ui .k2b-lightbox__content[data-state="loading"] > :not(.k2b-lightbox__placeholder) {
-  visibility: hidden;
-}
-.k2b-ui .k2b-lightbox__content > * {
-  grid-area: 1 / 1;
-}
-/* A document's placeholder is its first A4 page where that page will be: as wide as the area up to its natural
-   793 px, 12 px from the sides, below the head (`.k2b-pdf-viewer__stack` in the Lightbox). Text starts at the top. */
-.k2b-ui .k2b-lightbox__placeholder {
-  display: grid;
-  align-self: start;
-  width: min(calc(100% - 24px), 793px);
-  aspect-ratio: 1 / 1.4142;
-  place-items: end center;
-  padding-bottom: 1rem;
-  border-radius: 2px;
-}
-.k2b-ui .k2b-lightbox__placeholder:is([data-kind="pdf"], [data-kind="office"]) {
-  margin-top: var(--k2b-lightbox-top);
-}
-/* With a mouse the pages keep the shared 0.5rem scroll track at their end (`.k2b-pdf-viewer__pages`), so the page
-   stands that much narrower and half of it further left. */
-@media (pointer: fine) and (forced-colors: none) {
-  @supports selector(::-webkit-scrollbar) {
-    .k2b-ui .k2b-lightbox__placeholder:is([data-kind="pdf"], [data-kind="office"]) {
-      width: min(calc(100% - 24px - 0.5rem), 793px);
-      translate: -0.25rem 0;
-    }
-  }
-}
-.k2b-ui .k2b-lightbox__placeholder:is([data-kind="image"], [data-kind="video"]) {
-  align-self: center;
-  width: min(100%, 60rem, calc(100cqh * 4 / 3));
-  aspect-ratio: 4 / 3;
-  border-radius: var(--k2b-radius-control);
-}
-.k2b-ui .k2b-lightbox__placeholder[data-kind="audio"] {
-  align-self: center;
-  width: min(100%, 28rem);
-  aspect-ratio: 4 / 1;
-}
-.k2b-ui .k2b-lightbox__converting {
-  color: var(--k2b-text-secondary);
-  font-size: 0.8125rem;
-}
-.k2b-ui .k2b-lightbox__image {
-  display: block;
-  max-width: 100%;
-  max-height: 100cqh;
-  object-fit: contain;
-  transition: transform 120ms ease;
-  user-select: none;
-}
-.k2b-ui .k2b-lightbox__stage[data-zoomed] .k2b-lightbox__image {
-  cursor: grab;
-  touch-action: none;
-}
-.k2b-ui .k2b-lightbox__image[data-dragging] {
-  cursor: grabbing;
-  transition: none;
-}
-/* The pages scroll across the whole screen, on the veil; they start below the head and end above the pills. */
-.k2b-ui .k2b-lightbox__pdf {
-  --k2b-pdf-viewer-top: var(--k2b-lightbox-top);
-  --k2b-pdf-viewer-bottom: var(--k2b-lightbox-bottom);
-  width: 100%;
-  height: 100%;
-  border-radius: 0;
-  background: transparent;
-}
-/* The player keeps its 16:9 frame between the pills, so its own controls stay free. */
-.k2b-ui .k2b-lightbox__video {
-  width: min(100%, calc(100cqh * 16 / 9));
-}
-.k2b-ui .k2b-lightbox__audio {
-  display: grid;
-  width: min(100%, 28rem);
-  justify-items: center;
-  gap: 1.25rem;
-}
-.k2b-ui .k2b-lightbox__audio audio {
-  width: 100%;
-}
-.k2b-ui .k2b-lightbox__text {
-  align-self: start;
-  width: min(100%, 46rem);
-  box-sizing: border-box;
-  padding: 2rem 2.5rem;
-  border-radius: var(--k2b-radius-surface);
-  background: var(--k2b-surface);
-  --k2b-lightbox-text-scale: 1;
-}
-/* The renderers set their own sizes, so zoom scales what they draw: text, line height, tables and code alike. */
-.k2b-ui .k2b-lightbox__text > * {
-  zoom: var(--k2b-lightbox-text-scale);
-}
-.k2b-ui .k2b-lightbox__notice {
-  display: grid;
-  max-width: 28rem;
-  justify-items: center;
-  gap: 0.375rem;
-  color: var(--k2b-text-secondary);
-  font-size: 0.875rem;
-  text-align: center;
-}
-.k2b-ui .k2b-lightbox__notice b {
-  color: var(--k2b-text);
-  font-size: 0.9375rem;
-}
-.k2b-ui .k2b-lightbox__notice-icon {
-  color: var(--k2b-text-muted);
-  font-size: 2.5rem;
-}
-.k2b-ui .k2b-lightbox__notice-actions {
-  display: flex;
-  justify-content: center;
-  gap: 0.5rem;
-  margin-top: 0.75rem;
-}
-/* A phone shows the file across the whole screen; a swipe steps, so the edge buttons step back. */
-@media (max-width: 63.999rem) {
-  .k2b-ui .k2b-lightbox__stage {
-    padding-inline: 0;
-  }
-  .k2b-ui .k2b-lightbox__edge {
-    display: none;
-  }
-  .k2b-ui :is(.k2b-lightbox__name span, .k2b-lightbox__action-label) {
-    display: none;
-  }
-  .k2b-ui .k2b-lightbox__text {
-    padding: 1.25rem;
-    border-radius: 0;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .k2b-ui :is(.k2b-lightbox__image, .k2b-lightbox) {
-    transition: none;
-  }
 }
 
 /* ThumbnailStrip: 44 px high; it fades only on the side where more images follow (data-scroll-fade). */
@@ -7043,7 +6681,7 @@
   width: max-content;
   min-width: 100%;
   box-sizing: border-box;
-  /* a frame around the viewer, such as a Lightbox, keeps the first and the last page clear of its bars */
+  /* The host can keep the first and last pages clear of its controls. */
   padding: var(--k2b-pdf-viewer-top, 0.75rem) 0.75rem var(--k2b-pdf-viewer-bottom, 3.5rem);
 }
 
@@ -7480,8 +7118,6 @@
 }
 
 @media (forced-colors: active) {
-  .k2b-ui .k2b-lightbox button:focus-visible,
-  .k2b-ui .k2b-lightbox a:focus-visible,
   .k2b-ui .k2b-content-file-tree [role="treeitem"]:focus-visible,
   .k2b-ui .k2b-content-calendar a:focus-visible,
   .k2b-ui .k2b-content-calendar button:focus-visible,
@@ -7490,8 +7126,7 @@
   .k2b-ui .k2b-content-file-tree__select:focus-visible,
   .k2b-ui .k2b-content-file-tree__actions:focus-visible,
   .k2b-ui .k2b-content-file-view__action:focus-visible,
-  .k2b-ui .k2b-content-structured-data__action:focus-visible,
-  .k2b-ui .k2b-lightbox__edge:focus-visible {
+  .k2b-ui .k2b-content-structured-data__action:focus-visible {
     outline: var(--k2b-focus-width) solid CanvasText;
     outline-offset: calc(-1 * var(--k2b-focus-width));
   }
@@ -8419,123 +8054,6 @@
 .k2b-ui .k2b-steps > li { position: relative; min-height: 2rem; margin: 0; padding: 0.1875rem 0 0 2.875rem; counter-increment: k2b-step; }
 .k2b-ui .k2b-steps > li::before { content: counter(k2b-step); position: absolute; top: 0; left: 0; display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: 999px; background: color-mix(in srgb, var(--app-accent, var(--k2b-action)) 14%, transparent); color: color-mix(in srgb, var(--app-accent, var(--k2b-action)) 70%, var(--k2b-text)); font-size: 1rem; font-weight: 700; font-variant-numeric: tabular-nums; }
 
-/* ProgressPath: the stages of one thing in order. Side by side in a wide
-   container, one below the other in a narrow one, such as a phone sheet. A done
-   step carries a check and a green line to the next step; its word says the same. */
-.k2b-ui .k2b-progress-path {
-  container-type: inline-size;
-  min-width: 0;
-}
-
-.k2b-ui .k2b-progress-path__list {
-  display: grid;
-  grid-template-columns: repeat(var(--k2b-progress-path-count, 1), minmax(0, 1fr));
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.k2b-ui .k2b-progress-path__step {
-  position: relative;
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  margin: 0;
-  padding-inline-end: 0.5rem;
-}
-
-.k2b-ui .k2b-progress-path__step:not(:last-child)::before {
-  content: "";
-  position: absolute;
-  top: calc(0.8125rem - 1px);
-  inset-inline: 2rem 0.25rem;
-  height: 2px;
-  border-radius: 1px;
-  background: var(--k2b-border);
-}
-
-.k2b-ui .k2b-progress-path__step[data-done]:not(:last-child)::before {
-  background: color-mix(in srgb, var(--k2b-success-500) 55%, transparent);
-}
-
-.k2b-ui .k2b-progress-path__marker {
-  display: grid;
-  width: 1.625rem;
-  height: 1.625rem;
-  flex: none;
-  place-items: center;
-  margin-bottom: 0.375rem;
-  border: 2px solid var(--k2b-border-strong);
-  border-radius: 999px;
-  color: var(--k2b-text-muted);
-  background: var(--k2b-surface-elevated);
-  font-size: 0.875rem;
-  line-height: 1;
-}
-
-.k2b-ui .k2b-progress-path__step[data-done] .k2b-progress-path__marker {
-  border-color: var(--k2b-success-500);
-  color: var(--k2b-success-text);
-  background: var(--k2b-success-surface);
-}
-
-.k2b-ui .k2b-progress-path__label {
-  color: var(--k2b-text);
-  font-size: 0.8125rem;
-  font-weight: 600;
-  line-height: 1.125rem;
-}
-
-.k2b-ui .k2b-progress-path__step:not([data-done]) .k2b-progress-path__label {
-  color: var(--k2b-text-muted);
-  font-weight: 500;
-}
-
-.k2b-ui .k2b-progress-path__detail {
-  color: var(--k2b-text-muted);
-  font-size: 0.75rem;
-  line-height: 1rem;
-}
-
-@container (max-width: 25.999rem) {
-  .k2b-ui .k2b-progress-path__list {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .k2b-ui .k2b-progress-path__step {
-    display: grid;
-    grid-template-columns: 1.625rem minmax(0, 1fr);
-    column-gap: 0.625rem;
-    padding: 0 0 0.75rem;
-  }
-
-  .k2b-ui .k2b-progress-path__step:last-child {
-    padding-bottom: 0;
-  }
-
-  .k2b-ui .k2b-progress-path__marker {
-    grid-row: span 2;
-    margin: 0;
-  }
-
-  .k2b-ui .k2b-progress-path__label {
-    padding-top: 0.25rem;
-  }
-
-  .k2b-ui .k2b-progress-path__label,
-  .k2b-ui .k2b-progress-path__detail {
-    grid-column: 2;
-  }
-
-  .k2b-ui .k2b-progress-path__step:not(:last-child)::before {
-    top: 2rem;
-    bottom: 0.25rem;
-    inset-inline: calc(0.8125rem - 1px) auto;
-    width: 2px;
-    height: auto;
-  }
-}
-
 /* MapView: shared static geometry and the progressively loaded map image. */
 .k2b-ui .k2b-map-view {
   /* The map image palette; mapPalette in map-palette.ts carries the same values, and a test keeps them equal. */
@@ -8681,6 +8199,20 @@
 .k2b-ui .k2b-map-view__foot { position: absolute; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; pointer-events: none; }
 .k2b-ui .k2b-map-view__info { box-sizing: border-box; margin-inline: 10px; max-width: min(22rem, calc(100% - 20px)); border-radius: 12px; pointer-events: auto; }
 .k2b-ui .k2b-map-view__info:not(:empty) { padding: 12px 14px; }
+.k2b-ui .k2b-map-view__footer {
+  align-self: stretch;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  padding: 6px 10px;
+  background: color-mix(in srgb, var(--k2b-map-surface) 90%, transparent);
+  color: var(--k2b-text-secondary);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  pointer-events: auto;
+}
+.k2b-ui .k2b-map-view__footer > :is(a, button):last-child { margin-inline-start: auto; }
 .k2b-ui .k2b-map-view__foot-row { align-self: stretch; display: flex; align-items: flex-end; gap: 10px; }
 .k2b-ui .k2b-map-view__scale { flex: none; margin: 0 0 8px 10px; color: var(--k2b-map-line-muted); font-size: 11px; line-height: 1.2; pointer-events: none; }
 .k2b-ui .k2b-map-view__scale span { white-space: nowrap; }
@@ -8912,296 +8444,6 @@
 .k2b-ui .k2b-balance__part { white-space: nowrap; }
 .k2b-ui .k2b-balance__part b { color: var(--k2b-text); font-variant-numeric: tabular-nums; font-weight: 600; }
 .k2b-ui .k2b-balance__op { color: var(--k2b-text-muted); font-weight: 600; }
-
-/* ActivityList: inset rows like the Mail list, using the shared control radius and row fills.
-   44px is Mail's single-line row height; the content padding matches FileGrid's list rows.
-   Embedded lists align the avatar with the surrounding heading. Sentences wrap; compact actor names ellipsize.
-   --k2b-activity-bleed is how far the row surface reaches past the content edge: the list's outer margin, the row's
-   inline padding, the rail and the day line follow it, so the avatar stays on the title's edge. Embedded timelines
-   (sections, panels, dialogs) bleed 0.5rem, which keeps the surface at least 6px inside a framed section's 0.875rem
-   padding; Mail's feed rows stand outside a list and keep 0.75rem. */
-.k2b-ui :is(.k2b-activity, .k2b-activity-dialog__list) { --k2b-activity-bleed: 0.5rem; }
-.k2b-ui .k2b-activity {
-  margin: 0 calc(-1 * var(--k2b-activity-bleed));
-  padding: 0;
-  list-style: none;
-}
-.k2b-ui .k2b-activity > li { position: relative; }
-.k2b-ui .k2b-activity > li::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: calc(var(--k2b-activity-bleed) + 11px);
-  width: 2px;
-  background: var(--k2b-border);
-}
-.k2b-ui .k2b-activity__day {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  padding: 0.5rem var(--k2b-activity-bleed);
-  color: var(--k2b-text-muted);
-  font-size: 13px;
-  line-height: 18px;
-  white-space: nowrap;
-}
-.k2b-ui .k2b-activity__day::after {
-  content: "";
-  flex: 1;
-  border-top: 1px dashed var(--k2b-border-strong);
-}
-.k2b-ui .k2b-activity__day-line {
-  width: 24px;
-  flex: none;
-  border-top: 1px dashed var(--k2b-border-strong);
-}
-.k2b-ui .k2b-activity > .k2b-activity__day:first-child { padding-top: 0; }
-.k2b-ui .k2b-activity > .k2b-activity__day:first-child::before { display: none; }
-.k2b-ui .k2b-activity__entry {
-  display: grid;
-  grid-template-columns: 24px minmax(0, 1fr) auto;
-  align-items: start;
-  column-gap: 0.75rem;
-  min-height: 2.75rem;
-  margin: 0;
-  padding: 0.5rem var(--k2b-activity-bleed, 0.75rem);
-  border-radius: var(--k2b-radius-control);
-}
-.k2b-ui .k2b-activity__entry:where(:hover) {
-  --k2b-activity-row-surface: var(--k2b-app-workspace-hover);
-  background: var(--k2b-app-workspace-hover);
-}
-.k2b-ui .k2b-activity__entry[data-clickable] { cursor: pointer; }
-.k2b-ui .k2b-activity__entry[data-selected] {
-  --k2b-activity-row-surface: var(--k2b-row-selected);
-  background: var(--k2b-row-selected);
-}
-/* Neighbouring selected rows read as one surface, without notches at the shared edge. */
-.k2b-ui .k2b-activity__entry[data-selected] + .k2b-activity__entry[data-selected] {
-  border-start-start-radius: 0;
-  border-start-end-radius: 0;
-}
-.k2b-ui .k2b-activity__entry[data-selected]:has(+ .k2b-activity__entry[data-selected]) {
-  border-end-start-radius: 0;
-  border-end-end-radius: 0;
-}
-/* The rail pauses behind the avatar and its optional status mark, on every surface. */
-.k2b-ui .k2b-activity > li.k2b-activity__entry::before {
-  bottom: auto;
-  height: 0.5rem;
-}
-.k2b-ui .k2b-activity > li.k2b-activity__entry::after {
-  content: "";
-  position: absolute;
-  top: 2rem;
-  bottom: 0;
-  left: calc(var(--k2b-activity-bleed) + 11px);
-  width: 2px;
-  background: var(--k2b-border);
-}
-.k2b-ui .k2b-activity > li.k2b-activity__entry[data-first]::before,
-.k2b-ui .k2b-activity > li.k2b-activity__entry[data-end="last"]::after { display: none; }
-.k2b-ui .k2b-activity > li.k2b-activity__entry[data-end="more"]::after {
-  bottom: -12px;
-  background: linear-gradient(var(--k2b-border) 30%, transparent);
-}
-.k2b-ui .k2b-activity__avatar {
-  position: relative;
-  display: block;
-  width: 24px;
-  height: 24px;
-}
-.k2b-ui .k2b-activity__icon {
-  position: absolute;
-  inset: auto -6px -4px auto;
-  display: grid;
-  width: 12px;
-  height: 12px;
-  place-items: center;
-  border-radius: 50%;
-  color: var(--k2b-text-muted);
-  outline: 2px solid var(--k2b-activity-row-surface, transparent);
-  font-size: 12px;
-  line-height: 1;
-}
-.k2b-ui .k2b-activity__icon[data-tone="success"] { color: var(--k2b-success-text); }
-.k2b-ui .k2b-activity__icon[data-tone="warning"] { color: var(--k2b-warning-text); }
-.k2b-ui .k2b-activity__icon[data-tone="danger"] { color: var(--k2b-danger-text); }
-.k2b-ui .k2b-activity__avatar .k2b-avatar > i { font-size: 14px; }
-.k2b-ui .k2b-activity__avatar[data-placeholder] { border-radius: 50%; background: var(--k2b-surface-muted); }
-
-.k2b-ui .k2b-activity__body { min-width: 0; padding-top: 2px; }
-.k2b-ui .k2b-activity__text {
-  color: var(--k2b-text);
-  font-size: 14px;
-  line-height: 20px;
-  overflow-wrap: anywhere;
-}
-.k2b-ui .k2b-activity__entry :is(.k2b-activity__detail, .k2b-activity__meta, .k2b-activity__action) {
-  font-size: 13px;
-  line-height: 18px;
-}
-.k2b-ui .k2b-activity__detail {
-  margin-top: 2px;
-  color: var(--k2b-text-secondary);
-  overflow-wrap: anywhere;
-  white-space: pre-line;
-}
-.k2b-ui .k2b-activity__entry[data-tone="danger"] .k2b-activity__detail { color: var(--k2b-danger-text); }
-.k2b-ui .k2b-activity__entry[data-tone="warning"] .k2b-activity__detail { color: var(--k2b-warning-text); }
-.k2b-ui .k2b-activity[data-density="compact"] .k2b-activity__actor {
-  display: inline-flex;
-  max-width: 100%;
-  vertical-align: bottom;
-  white-space: pre;
-}
-.k2b-ui .k2b-activity[data-density="compact"] .k2b-activity__actor-name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.k2b-ui .k2b-activity__actor > :last-child { flex: none; }
-.k2b-ui .k2b-activity__before { color: var(--k2b-text-muted); }
-.k2b-ui .k2b-activity__entry .k2b-activity__meta {
-  padding-top: 2px;
-  line-height: 20px;
-  text-align: right;
-  color: var(--k2b-text-muted);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-.k2b-ui .k2b-activity__entry :where(a:not(.k2b-activity__action, .k2b-activity__text-link)) {
-  color: var(--k2b-action);
-  text-decoration: none;
-}
-.k2b-ui .k2b-activity__entry :where(a:not(.k2b-activity__action, .k2b-activity__text-link)):hover { color: var(--k2b-action-hover); }
-.k2b-ui .k2b-activity__action {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  margin-top: 4px;
-  padding: 0;
-  border: 0;
-  border-radius: 4px;
-  color: var(--k2b-action);
-  background: none;
-  font-family: inherit;
-  font-weight: 500;
-  text-decoration: none;
-  cursor: pointer;
-}
-.k2b-ui .k2b-activity__action:hover { color: var(--k2b-action-hover); }
-.k2b-ui .k2b-activity__action:disabled {
-  color: var(--k2b-text-muted);
-  cursor: default;
-}
-.k2b-ui .k2b-activity__action i { font-size: 15px; }
-.k2b-ui .k2b-activity__text-button {
-  display: inline;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  border-radius: 4px;
-  color: inherit;
-  background: none;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-/* Link and actor keep one text colour; the row surface signals the pointer target. */
-.k2b-ui .k2b-activity__text-link {
-  border-radius: 4px;
-  color: inherit;
-  text-decoration: none;
-}
-.k2b-ui .k2b-activity__details {
-  margin-top: 6px;
-  cursor: auto;
-}
-.k2b-ui :is(.k2b-activity__action, .k2b-activity__text-button, .k2b-activity__text-link, .k2b-activity__reload):focus-visible {
-  outline: var(--k2b-focus-width) solid var(--k2b-focus-ring);
-  outline-offset: var(--k2b-focus-offset);
-}
-
-/* Both densities keep the time on the right; it stays aligned while sentences wrap. */
-.k2b-ui .k2b-activity[data-density="wide"] { max-width: 80rem; }
-
-/* Focus after a reload (such as after "Send again"): visible with the keyboard only, inside the row. */
-.k2b-ui .k2b-activity__entry:focus { outline: none; }
-.k2b-ui .k2b-activity__entry:focus-visible {
-  outline: var(--k2b-focus-width) solid var(--k2b-focus-ring);
-  outline-offset: calc(-1 * var(--k2b-focus-width));
-}
-
-/* Loading: three quiet rows on the rail. */
-.k2b-ui .k2b-activity__placeholder {
-  display: flex;
-  align-items: center;
-  min-width: 0;
-  height: 24px;
-}
-.k2b-ui .k2b-activity__placeholder > div { max-width: 100%; }
-.k2b-ui .k2b-activity__placeholder-line {
-  height: 10px;
-  border-radius: 5px;
-}
-.k2b-ui .k2b-activity__placeholder-meta {
-  height: 8px;
-  border-radius: 5px;
-}
-
-.k2b-ui .k2b-activity-empty {
-  margin: 0;
-  color: var(--k2b-text-secondary);
-  font-size: 13.5px;
-}
-.k2b-ui .k2b-activity__reload {
-  padding: 0;
-  border: 0;
-  border-radius: 4px;
-  color: var(--k2b-action);
-  background: none;
-  font: inherit;
-  cursor: pointer;
-}
-.k2b-ui .k2b-activity__reload:hover { color: var(--k2b-action-hover); }
-
-/* ActivityCard: the history as a section; "All N" at the end of its heading. */
-.k2b-ui .k2b-activity-card__body {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-}
-.k2b-ui .k2b-activity-card__alert { margin-bottom: 8px; }
-.k2b-ui .k2b-section__actions .k2b-button.k2b-activity-card__all {
-  color: var(--k2b-action);
-  font-size: 13.5px;
-  font-weight: 600;
-}
-.k2b-ui .k2b-section__actions .k2b-button.k2b-activity-card__all:not(:disabled, [aria-disabled="true"]):hover {
-  color: var(--k2b-action-hover);
-}
-
-/* The "All N" dialog: the object under the title, the filter, the list in the wide density. */
-.k2b-ui .k2b-activity-dialog {
-  display: flex;
-  min-width: 0;
-  min-height: 0;
-  height: min(40rem, 70dvh);
-  flex-direction: column;
-  gap: 16px;
-}
-/* The ScrollArea owns the same two insets as a workspace list, including its scroll track; it reaches out by that
-   0.5rem inset plus the bleed, so the avatar keeps the title's edge and the surface keeps the bleed's distance. */
-.k2b-ui .k2b-activity-dialog__list { flex: 1 1 0; margin-inline: calc(-0.5rem - var(--k2b-activity-bleed)); }
-.k2b-ui .k2b-activity-dialog__list > .k2b-activity { margin-inline: 0; padding-inline: 0; }
-.k2b-ui .k2b-activity-dialog__filters { flex: none; min-width: 0; }
-.k2b-ui .k2b-activity-dialog__subtitle {
-  margin: 0;
-  color: var(--k2b-text-muted);
-  font-size: 13px;
-}
 
 .k2b-ui .k2b-calendar-day-list__skeleton {
   width: 100%;

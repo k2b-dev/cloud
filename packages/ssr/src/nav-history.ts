@@ -1,4 +1,5 @@
 import type { EnhancedNavigateOptions, PopStateNavigationEvent, ScrollSnapshot } from "./nav";
+import { cancelIntent, cancelPreparation, type NavigationIntent, startIntent } from "./nav-intent";
 
 const SCROLL_PRESERVE_SELECTOR = "[data-scroll-preserve]";
 
@@ -67,15 +68,18 @@ export const currentPathWithQuery = (): string => {
 /**
  * Shows the current page again from the server. With an installed page swap and the page in its scope, this is a soft
  * refresh: the column updates in place and keeps scroll, focus, open dialogs and unsaved input. Otherwise it is a full
- * document navigation to the current path + query. The promise settles once the page shows the server's state, or the
+ * reload of the current document. The promise settles once the page shows the server's state, or the
  * document load started, with how it ended.
  */
 export const refreshCurrentPath = (): Promise<RefreshOutcome> => {
   const shared: SharedSwap = globalThis;
   const soft = shared[swapKey]?.refresh?.();
   if (soft) return soft;
+  cancelIntent();
   cancelPageSwap();
-  window.location.assign(currentPathWithQuery());
+  // Reload the same entry even with a fragment. Assigning the path can just move the anchor
+  // or start a cross-document view transition while the current document is still updating.
+  window.location.reload();
   return Promise.resolve("loaded");
 };
 
@@ -83,9 +87,16 @@ export const refreshCurrentPath = (): Promise<RefreshOutcome> => {
  * Navigates with a full document navigation.
  */
 export const navigateTo = (href: string): void => {
+  cancelIntent();
   cancelPageSwap();
   window.location.assign(href);
 };
+
+/** A menu in a portal can live outside the shell that opened it. */
+export const captureEnabled = (link?: Element) =>
+  (link?.closest("[data-nav-transition]") ?? document.querySelector("[data-nav-shell][data-nav-transition]"))?.getAttribute(
+    "data-nav-transition",
+  ) !== "none";
 
 export const startViewTransition = (callback: () => void | Promise<void>): void => {
   const doc = document as ViewTransitionDocument;
@@ -155,6 +166,7 @@ export const listenPopState = (handler: (navigation: PopStateNavigationEvent) =>
     if (shared[swapKey]?.decide?.(event) === "nav") return;
     handler({
       event,
+      beginNavigation: () => startIntent({ fromHistory: true }),
       url: new URL(window.location.href),
       state: event.state,
       deferScrollRestore: () => shared[swapKey]?.deferScrollRestore?.(event) ?? (() => {}),
@@ -167,6 +179,23 @@ export const listenPopState = (handler: (navigation: PopStateNavigationEvent) =>
 
 export const resolveNavigationUrl = (href: string): URL => new URL(href, document.baseURI || window.location.href);
 
+/** For a query whose source the island changes itself. Finish when that source is shown or the change fails. */
+export function beginNavigation(): NavigationIntent {
+  cancelPreparation();
+  cancelPageSwap();
+  return startIntent();
+}
+
+/** Reflect already applied search or filter state. This is not a new navigation and cannot change pages. */
+export function replaceUrl(href: string | URL): void {
+  const current = new URL(window.location.href);
+  const target = new URL(href, current);
+  if (target.origin !== current.origin || target.pathname !== current.pathname || target.username || target.password) {
+    throw new TypeError("replaceUrl only changes the query and fragment of the current page");
+  }
+  if (target.href !== current.href) window.history.replaceState(window.history.state, "", target.href);
+}
+
 /**
  * Updates browser history without a document reload.
  *
@@ -175,7 +204,12 @@ export const resolveNavigationUrl = (href: string): URL => new URL(href, documen
  * data, or re-render server pages.
  */
 export const navigate = (href: string, options: EnhancedNavigateOptions = {}): void => {
+  cancelIntent();
   cancelPageSwap();
+  commitHistory(href, options);
+};
+
+export const commitHistory = (href: string, options: EnhancedNavigateOptions): void => {
   const overtaken = swapOvertakes();
   const url = resolveNavigationUrl(href);
   if (url.origin !== window.location.origin) {
@@ -216,14 +250,22 @@ export const navigate = (href: string, options: EnhancedNavigateOptions = {}): v
     window.scrollTo(0, 0);
   };
 
-  if (options.viewTransition === false) {
+  if (!(options.viewTransition ?? captureEnabled())) {
     commit();
     return;
   }
-  startViewTransition(commit);
+  const intent = startIntent();
+  startViewTransition(() => {
+    try {
+      if (!intent.signal.aborted) commit();
+    } finally {
+      intent.finish();
+    }
+  });
 };
 
 export const documentNavigate = (href: string, options: { replace?: boolean } = {}): void => {
+  cancelIntent();
   cancelPageSwap();
   if (options.replace) window.location.replace(href);
   else window.location.assign(href);

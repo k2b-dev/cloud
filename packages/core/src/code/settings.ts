@@ -217,13 +217,13 @@ export const CODE_SETTINGS = {
     min: 1,
     max: Number.MAX_SAFE_INTEGER,
     default: 300 * 1024 * 1024,
-    label: "File download bytes per run",
-    description: "Maximum generated file bytes. Default budget: 1 MiB/s for the default five-minute wall clock.",
+    label: "File size limit (bytes)",
+    description: "Maximum bytes for a generated file or page upload. Uploads also have an 8 MiB limit.",
     presentation: {
       translations: {
         de: {
-          label: "Dateidownload je Lauf (Bytes)",
-          description: "Maximale Dateigröße. Standardbudget: 1 MiB/s für fünf Minuten Laufzeit.",
+          label: "Maximale Dateigröße (Bytes)",
+          description: "Maximale Größe für erzeugte Dateien und Seiten-Uploads. Für Uploads gelten höchstens 8 MiB.",
         },
       },
     },
@@ -283,15 +283,15 @@ export const CODE_SETTINGS = {
     min: 0,
     max: 100,
     default: CODE_AI_DEFAULT_ATTEMPT_BUDGET_USD,
-    label: "AI reference budget per attempt (USD)",
+    label: "AI reference budget per attempt",
     description:
-      "Reference allowance for text AI calls (generate/decide) in one Code attempt; zero disables those calls. Chat turns reserve their maximum against the daily budgets and settle measured cost.",
+      "Reference budget for generate and decide in the configured accounting unit. Zero disables these calls. Each request can use the full remaining technical allowance.",
     presentation: {
       translations: {
         de: {
-          label: "KI-Referenzbudget je Versuch (USD)",
+          label: "KI-Referenzbudget je Versuch",
           description:
-            "Referenzbudget für Text-KI (generate/decide) je Code-Versuch; 0 sperrt diese Aufrufe. Chat-Züge reservieren ihren Höchstbetrag gegen die Tagesbudgets und rechnen danach den Verbrauch ab.",
+            "Budget für Texterzeugung und Entscheidungen in der eingestellten Recheneinheit. Bei null sind beide gesperrt. Laufende Aufrufe können das Budget überschreiten.",
         },
       },
     },
@@ -301,15 +301,15 @@ export const CODE_SETTINGS = {
     min: 0,
     max: 100,
     default: CODE_AI_DEFAULT_DAILY_BUDGET_USD,
-    label: "Daily AI reference budget per Code (USD)",
+    label: "Daily AI reference budget per Code",
     description:
-      "Aggregate reference allowance across attempts, including whole-turn reservations and settled Code-started chat costs, per installation calendar day; zero disables AI.",
+      "Daily budget for all runs of this Code, including chat, in the configured accounting unit. Zero disables AI. Running requests can exceed the limit.",
     presentation: {
       translations: {
         de: {
-          label: "KI-Tagesbudget je Code (USD)",
+          label: "KI-Tagesbudget je Code",
           description:
-            "Referenzbudget aller Versuche eines Codes einschließlich reservierter Höchstbeträge und abgerechneter Chat-Kosten je Kalendertag der Installation; 0 sperrt KI.",
+            "Tagesbudget in der eingestellten Recheneinheit für alle Läufe dieses Codes einschließlich Chat. Null sperrt KI. Laufende Aufrufe können das Budget überschreiten.",
         },
       },
     },
@@ -319,15 +319,15 @@ export const CODE_SETTINGS = {
     min: 0,
     max: 100,
     default: CODE_AI_DEFAULT_DAILY_BUDGET_USD,
-    label: "Daily AI reference budget per owner (USD)",
+    label: "Daily AI reference budget per owner",
     description:
-      "Aggregate reference allowance across all Code of one exact owner, including whole-turn reservations and settled Code-started chat costs, per installation calendar day; zero disables AI.",
+      "Shared daily budget for all Code of the same owner, including chat, in the configured accounting unit. Zero disables AI. Running requests can exceed the limit.",
     presentation: {
       translations: {
         de: {
-          label: "KI-Tagesbudget je Besitzer (USD)",
+          label: "KI-Tagesbudget je Besitzer",
           description:
-            "Referenzbudget aller Codes eines exakten Besitzers einschließlich reservierter Höchstbeträge und abgerechneter Chat-Kosten je Kalendertag der Installation; 0 sperrt KI.",
+            "Gemeinsames Tagesbudget in der eingestellten Recheneinheit für alle Codes eines Besitzers einschließlich Chat. Null sperrt KI. Laufende Aufrufe können das Budget überschreiten.",
         },
       },
     },

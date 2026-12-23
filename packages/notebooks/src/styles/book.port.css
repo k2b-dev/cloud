@@ -1,15 +1,68 @@
-/* Book's reading surface, ported from cloud-dev/notebooks-v2-mockup v1, screen 6 ("Buch"): the mockup's `.bookart`,
-   `.crumb`, `.pn` and article type, scoped under `.nb-book` (BookReader.tsx, BookPager.tsx). Values map to @k2b/ui v2
-   tokens where one exists; the mockup's own numbers stay where none does:
-   - column 680 px, padding 44/48/32 px (phone 22/16 px), title 30/38 (phone 26/33) with -0.01em, body 16/1.7,
-     heading 19 px with 28/8 px around it, chapter line 12.5 px, choice cards radius 10 px, padding 10/14 px, gap 12 px,
-     line above them 28/20 px. */
-
+/* Keep the reading actions over the cover, with the text at the same measure below it. */
+.nb-book-host {
+  position: relative;
+  container: book-pane / inline-size;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+.nb-book-host .nb-book-actions {
+  width: max-content;
+  max-width: calc(100% - 24px);
+}
+[data-nb-book-byline],
+[data-nb-book-changed] {
+  display: inline-flex;
+  gap: 8px;
+  min-width: 0;
+  max-width: min(28rem, calc(100cqi - 264px));
+  align-items: center;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.nb-book-host .notebook-book-main {
+  container-type: inline-size;
+}
+.nb-book-host .nb-look[data-book] .nb-cover-wrap {
+  width: 100cqi;
+  margin-inline: calc(50% - 50cqi);
+}
+.nb-book-host .nb-book-col:not(:has(.nb-look[data-cover])) {
+  padding-top: 64px;
+}
+.nb-book-host .nb-book-col:has(.nb-look[data-cover]) {
+  padding-top: 0;
+}
+.nb-book-col:has(.nb-look[data-cover]) .nb-book-crumb {
+  position: absolute;
+  top: 14px;
+  left: 16px;
+  z-index: 1;
+  max-width: 40%;
+  background: var(--k2-surface);
+  padding: 4px 8px;
+  border-radius: var(--k2-r-control);
+}
+@container k2b-app-area (max-width: 60rem) {
+  .nb-book-col:has(.nb-look[data-cover]) .nb-book-crumb {
+    position: static;
+    max-width: none;
+    padding-top: 60px;
+  }
+}
+@media print {
+  .nb-book-actions {
+    display: none;
+  }
+}
+/* Keep the chapter navigation and pager of the Book mockup. The reading column and
+   text scale follow the rich editor, including one blank line between blocks. */
 .nb-book .nb-book-col {
   width: 100%;
-  max-width: calc(680px + 2 * 48px);
+  max-width: calc(var(--notebook-measure) + 32px);
   margin-inline: auto;
-  padding: 44px 48px 32px;
+  padding: 20px 16px 32px;
 }
 /* Full width lets the page take the pane, as before the port. */
 .nb-book[data-full-width] .nb-book-col {
@@ -21,7 +74,7 @@
   margin: 0;
   padding: 0;
   font-size: 16px;
-  line-height: 1.7;
+  line-height: 1.6;
 }
 .nb-book .nb-book-crumb {
   margin: 0 0 8px;
@@ -29,93 +82,38 @@
   line-height: 1.45;
   color: var(--k2-n500);
 }
-.nb-book .notebook-book-content > h1:first-child {
-  margin-top: 0;
+/* Keep the gap at the body line height even between two differently sized headings. */
+.nb-book .notebook-book-content > :is(h1, h2, h3, h4, h5, h6, p, pre, blockquote, ul, ol, .md-table-wrap) {
+  margin-block: 0 1.6rem;
 }
-.nb-book .notebook-book-content h1 {
-  margin-bottom: 16px;
-  font-size: 30px;
-  line-height: 38px;
-  font-weight: 600;
-  letter-spacing: -0.01em;
-  color: var(--k2-n950);
+.nb-book .notebook-book-content > :is(h1,h2,h3,h4,h5,h6) {
+  white-space: pre-wrap;
 }
-.nb-book .notebook-book-content h2 {
-  margin: 28px 0 8px;
-  font-size: 19px;
-  line-height: 1.4;
-  font-weight: 600;
+.nb-book .notebook-book-content > pre {
+  padding: 1.6rem 0;
+  font-family: var(--font-sans);
+  font-size: 1rem;
+  line-height: 1.6;
+  border: none;
 }
-.nb-book .notebook-book-content p {
-  margin-block: 0 14px;
-  color: var(--k2-n800);
-}
-
-/* The info boxes, ported from the mockup's `.call`: a tint without an edge, radius 10, padding 12/14, gap 10, text
-   14.5/1.55, sign 18 px in the tone's ink, 6 px above and 16 px below. The mockup draws the info box; the other types
-   take the same box in their tone. Its ground (#f3f7ff) is three parts of the v2 tint on the surface, so dark follows. */
-.k2b-ui .nb-book .notebook-book-content .k2b-notice-card.k2b-callout {
-  --nb-call-ink: var(--k2-n600);
-  --nb-call-tint: var(--k2-n100);
-  grid-template-columns: 18px minmax(0, 1fr);
-  column-gap: 10px;
-  margin-block: 6px 16px;
-  padding: 12px 14px;
-  border: 0;
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--nb-call-tint) 75%, var(--k2-surface));
-  color: var(--k2-n800);
-  font-size: 14.5px;
-  line-height: 1.55;
-}
-/* The dark tints are saturated; the box takes a lighter share of them, so it stays as calm as on white. */
-:is(.k2b-ui[data-theme="dark"], .k2b-ui.k2b-dark, .dark .k2b-ui) .nb-book .notebook-book-content .k2b-notice-card.k2b-callout {
-  background: color-mix(in srgb, var(--nb-call-tint) 50%, var(--k2-surface));
-}
-.k2b-ui .nb-book .notebook-book-content .k2b-callout :is(h1, h2, h3, h4, h5, h6) {
-  margin-block: 12px 4px;
-  font-size: 15.5px;
-  line-height: 1.4;
-}
-.k2b-ui .nb-book .notebook-book-content .k2b-callout[data-tone="info"] {
-  --nb-call-ink: var(--k2-blue-ink);
-  --nb-call-tint: var(--k2-blue-tint);
-}
-.k2b-ui .nb-book .notebook-book-content .k2b-callout[data-tone="success"] {
-  --nb-call-ink: var(--k2-ok);
-  --nb-call-tint: var(--k2-ok-tint);
-}
-.k2b-ui .nb-book .notebook-book-content .k2b-callout[data-tone="warning"] {
-  --nb-call-ink: var(--k2-warn-ink);
-  --nb-call-tint: var(--k2-warn-tint);
-}
-.k2b-ui .nb-book .notebook-book-content .k2b-callout[data-tone="danger"] {
-  --nb-call-ink: var(--k2-bad);
-  --nb-call-tint: var(--k2-bad-tint);
-}
-.k2b-ui .nb-book .notebook-book-content .k2b-callout > .k2b-callout__icon {
-  width: 18px;
-  color: var(--nb-call-ink);
-}
-.k2b-ui .nb-book .notebook-book-content .k2b-callout > .k2b-notice-card__title {
-  margin: 0;
-  color: var(--nb-call-ink);
-}
-.k2b-ui .nb-book .notebook-book-content .k2b-callout > .k2b-notice-card__title + .k2b-notice-card__body {
-  margin-top: 2px;
-}
-
-/* Below the mockup's heading (19 px) the next levels step down to the text's size. */
-.nb-book .notebook-book-content h3 {
-  margin: 24px 0 6px;
-  font-size: 17px;
-}
-.nb-book .notebook-book-content :is(h4, h5, h6) {
-  margin: 20px 0 4px;
-  font-size: 16px;
+.nb-book .notebook-book-content > pre > code {
+  font-family: var(--font-mono);
+  font-size: 0.85em;
 }
 .nb-book .notebook-book-content li {
   color: var(--k2-n800);
+}
+.nb-book .notebook-book-content :not(pre) > code {
+  /* Leave room for the backticks visible in the rich editor. */
+  padding-inline: 0.55em;
+}
+.k2b-ui .nb-book .notebook-book-content .k2b-notice-card.k2b-callout {
+  margin-block: 0 1.6rem;
+  font-size: inherit;
+  line-height: 26px;
+}
+.nb-book .notebook-book-content .k2b-callout > .k2b-notice-card__body > p {
+  margin: 0;
 }
 .nb-book .notebook-book-content blockquote p {
   color: var(--k2-n600);
@@ -271,16 +269,6 @@
   text-align: right;
 }
 
-@container k2b-app-area (max-width: 47.99rem) {
-  .nb-book .nb-book-col {
-    padding: 22px 16px;
-  }
-  .nb-book .notebook-book-content h1 {
-    font-size: 26px;
-    line-height: 33px;
-  }
-}
-
 /* A writer's head: who changed the page last, in words, only where the head has room for them beside the views. */
 @container k2b-app-area (max-width: 79.99rem) {
   [data-nb-book-changed] {
@@ -315,5 +303,42 @@
   .nb-book .nb-book-col {
     max-width: none;
     padding: 0;
+  }
+}
+
+/* Match the editor's reading measure and margin on wide pages. The cover still spans the whole pane. */
+.nb-book .notebook-book-main {
+  position: relative;
+}
+.nb-book .nb-margin-contents {
+  display: none;
+}
+@container book-pane (min-width: 69.5rem) {
+  .nb-book:not([data-full-width]) .nb-margin-contents {
+    display: block;
+    position: absolute;
+    top: 6rem;
+    left: calc(50% + 13.25rem);
+    width: 16.5rem;
+  }
+  .nb-book:not([data-full-width]) .notebook-book-main:has(.nb-look[data-cover]) .nb-margin-contents {
+    top: calc(200px + 4rem);
+  }
+  .nb-book:not([data-full-width]) .nb-book-col {
+    margin-inline: calc(50% - 34.25rem) auto;
+  }
+  .nb-book:not([data-full-width]) .nb-look[data-book] .nb-cover-wrap {
+    margin-inline: calc(50% - 50cqi + 11.25rem) auto;
+  }
+}
+@container book-pane (min-width: 90rem) {
+  .nb-book:not([data-full-width]) .nb-margin-contents {
+    left: calc(50% + 24.5rem);
+  }
+  .nb-book:not([data-full-width]) .nb-book-col {
+    margin-inline: auto;
+  }
+  .nb-book:not([data-full-width]) .nb-look[data-book] .nb-cover-wrap {
+    margin-inline: calc(50% - 50cqi);
   }
 }

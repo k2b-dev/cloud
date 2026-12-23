@@ -23,7 +23,7 @@ decides.
    one exists (a small chart beside it: about 32 px high in a list column,
    up to 56 px in a statement across the page); no chart that answers
    nothing. When its data failed to load
-   it says so ("–", "Stand unbekannt"), never an old number.
+   it says so ("–", "State unknown"), never an old number.
 3. **Identity.** The app's colour where it means something (hero, the
    open object's tinted head, the selected row, the active nav entry);
    every thing has its sign (a mark in its kind's colour, a person's
@@ -95,7 +95,7 @@ decides.
    differ in height by more than 1 px (rows marked `data-v2="Row"`). No box in a
    box, no shadow except on what floats, no coloured stripe at a box's
    edge, no gradient. The state colours (green, amber, red) only for
-   state, the filled blue only for the one primary action, the app colour
+   state, the blue tint for the one primary action, the app colour
    only for identity (point 3):
    OK standing on its own is normal: a quiet grey dot and its word (inside a chip with a ground the dot keeps the
    chip's green; an unread or new mark is a signal, not a state); a problem has a coloured dot with its word in
@@ -110,8 +110,9 @@ decides.
    and views in ONE 44 px head (look rule 11). Long nav folds rare entries
    per group, keeps the active child visible and never repeats entry names;
    group labels have no description or worded action (look "Long navigation").
-   Creating several kinds uses a contextual `Nav primary` label without
-   an `items` chooser; change the kind inside the draft. 1920 uses the room
+   Creating several kinds of one draft uses a contextual `Nav primary`
+   label without an `items` chooser; change the kind inside the draft.
+   `items` only lists actions that create different resources. 1920 uses the room
    for a second detail column or a context column, never a wider list.
    Section tabs precede link tabs, with one quiet divider (`Tabs links`
    draws it). A link's explicit
@@ -162,12 +163,12 @@ and preview) and the edge on the open row.
 ![Mail mailbox at 1440 px](../gold/mail-mailbox-1440.png)
 ![Mail mailbox at 390 px](../gold/mail-mailbox-390.png)
 
-- **The hero answers the question.** "5 brauchen dich heute" with the
+- **The hero answers the question.** "5 need you today" with the
   incoming mail of 14 days as a small chart. That is the first thing the
   eye lands on, and it is a number the person acts on.
 - **Rows carry identity and only the exceptions.** An avatar in the
   sender's colour, a bold name for unread mail, a quiet preview, and a
-  word at the end only where it matters ("Wartet 2 T.", "Entwurf").
+  word at the end only where it matters ("Waiting 2 days", "Draft").
 - **The open item has a tinted head with facts.** State, assignee, link
   and tags stand as label and value pairs, with the actions in reach. The
   AI summary and the internal note are quiet toned boxes, not cards in
@@ -183,7 +184,7 @@ and preview) and the edge on the open row.
   as one connected choice. The page reads in seconds.
 - **The default is one connected row of choices with hints.** Exceptions
   per group are one quiet line with a link, not a second form.
-- **The side column earns its place.** "Zuletzt geändert" says who changed
+- **The side column earns its place.** "Recently changed" says who changed
   what and when; sections are split by one line, and nothing is boxed.
 
 ### A note: room for the content, one floating tool

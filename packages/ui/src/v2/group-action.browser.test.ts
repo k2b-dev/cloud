@@ -91,6 +91,12 @@ for (const width of [1440, 390])
           // it has become this case's (seen on CI: "#people" still reported after Enter on "Show workshops").
           await page.evaluate(() => history.replaceState(null, "", location.pathname + location.search));
           await page.keyboard.press("Tab");
+          if (!geometry.list) {
+            const fold = page.getByRole("button", { name: "Open", exact: true });
+            expect(await fold.evaluate((element) => element === document.activeElement)).toBe(true);
+            expect(await fold.getAttribute("aria-expanded")).toBe("true");
+            await page.keyboard.press("Tab");
+          }
           expect(await action.evaluate((element) => element === document.activeElement)).toBe(true);
           await page.keyboard.press("Enter");
           await page.waitForFunction((expected) => location.hash === expected, hash);

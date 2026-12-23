@@ -32,7 +32,7 @@ const providers: ReadonlyArray<{
   {
     appId: "grids",
     definitions: gridsCapabilities,
-    types: ["base"],
+    types: ["base", "base-record", "base-table"],
     searches: ["base.search"],
   },
   {
@@ -123,6 +123,19 @@ describe("Capability v2 provider conformance", () => {
     });
   }
 
+  test("Mail exposes one internal note creation action over HTTP and in Code", () => {
+    const manifest = compileCapabilityManifest("mail", mailCapabilities);
+    const ids = manifest.actions.map((action) => action.localId);
+    expect(ids).toContain("conversation.note.create");
+    expect(ids).not.toContain("conversation.comment.create");
+    expect(ids).not.toContain("conversation.summary.write");
+    const sdk = generateCodeSdk([manifest], { mode: "personal" });
+    const operations = sdk.manifest.operations.map((operation) => operation.capability);
+    expect(operations).toContain("mail.conversation.note.create");
+    expect(operations).not.toContain("mail.conversation.comment.create");
+    expect(operations).not.toContain("mail.conversation.summary.write");
+  });
+
   test("Mail status aliases remain in the manifest while only the set paths appear in the SDK", () => {
     const manifest = compileCapabilityManifest("mail", mailCapabilities);
     const sdk = generateCodeSdk([manifest], { mode: "personal" });
@@ -152,13 +165,12 @@ describe("Capability v2 provider conformance", () => {
       "grids.record.create",
       "grids.record.finalize",
       "grids.record.update",
-      "mail.conversation.comment.create",
       "mail.conversation.comment.delete",
       "mail.conversation.keep.release",
       "mail.conversation.mark",
       "mail.conversation.move",
+      "mail.conversation.note.create",
       "mail.conversation.reference.ensure",
-      "mail.conversation.summary.write",
       "mail.delivery.cancel",
       "mail.draft.attachment.add",
       // A retry must reuse the durable reservation and cannot attach a second copy.
@@ -186,8 +198,6 @@ describe("Capability v2 provider conformance", () => {
       "pulse.base.create",
       "pulse.base.delete",
       "pulse.ingest.write",
-      "pulse.saved_query.delete",
-      "pulse.saved_query.save",
       "pulse.source.create",
       "pulse.source.update",
       "spaces.comment.create",
@@ -257,7 +267,6 @@ describe("Capability v2 Assistant discovery", () => {
     ["edit note content", "notebooks", "notebooks.note.edit"],
     ["search bases", "pulse", "pulse.base.search"],
     ["run Pulse SQL", "pulse", "pulse.sql.run"],
-    ["list saved Pulse queries", "pulse", "pulse.saved_query.list"],
     ["list comments", "spaces", "spaces.comment.list"],
     ["create a task", "spaces", "spaces.task.create"],
     ["create calendar event", "spaces", "spaces.event.create"],

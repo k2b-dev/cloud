@@ -5,9 +5,9 @@ import { hasPanelLeaveGuard, panelLinkDestination } from "../browser/panel-leave
 import { watchUserSignOut } from "../browser/user-storage";
 import { syncTimezoneCookie } from "./timezone-cookie";
 
-export default function PanelRuntime(props: { provider?: string; scope?: string }) {
+export default function PanelRuntime(props: { renderedTimeZone?: string; provider?: string; scope?: string }) {
   onMount(() => {
-    syncTimezoneCookie(true);
+    syncTimezoneCookie(true, props.renderedTimeZone);
     onCleanup(watchUserSignOut());
     const disposeInput = installInputModeController();
     // The SSR body hands workspace controller ownership to the page runtime, as Layout's ShellRuntime does. A panel
@@ -31,12 +31,8 @@ export default function PanelRuntime(props: { provider?: string; scope?: string 
       if (!url) return;
       const scope = props.scope?.replace(/\/$/, "");
       const internal = scope !== undefined && (url.pathname === scope || url.pathname.startsWith(`${scope}/`));
-      if (!hasPanelLeaveGuard()) {
-        if (internal) return;
-        event.preventDefault();
-        window.parent.location.assign(url.href);
-        return;
-      }
+      // Only the host knows whether a destination can keep the current shell and its open panel.
+      if (internal && !hasPanelLeaveGuard()) return;
       event.preventDefault();
       window.parent.postMessage({ type: "cloud.panel.navigate", v: 1, href: url.href }, location.origin);
     };

@@ -762,8 +762,9 @@ const parsedListBlocks = (
   }
 };
 
-const moveListItem =
-  (direction: Direction): Command =>
+/** Move a whole sibling or duplicate it with its nested items and local numbering. */
+export const editListItem =
+  (direction: Direction | "duplicate"): Command =>
   (view) => {
     const { state } = view;
     const head = state.selection.main.head;
@@ -784,6 +785,19 @@ const moveListItem =
     const end = state.doc.lineAt(item.to).to;
     if (state.readOnly) return true;
     if (state.selection.ranges.some((range) => range.from < item.from || range.to > end)) return false;
+    if (direction === "duplicate") {
+      const insert = "\n" + state.sliceDoc(item.from, end);
+      view.dispatch({
+        changes: { from: end, insert },
+        selection: EditorSelection.create(
+          state.selection.ranges.map((range) => EditorSelection.range(range.anchor + insert.length, range.head + insert.length)),
+          state.selection.mainIndex,
+        ),
+        scrollIntoView: true,
+        userEvent: "input.copyline",
+      });
+      return true;
+    }
     const sibling = siblingIndex(structure, index, direction);
     if (sibling < 0) return true;
     const upperIndex = direction < 0 ? sibling : index;
@@ -1114,10 +1128,10 @@ export const listCommandsExtension = (options: ListCommandsOptions = {}): Extens
     keymap.of([
       { key: "Mod-]", run: isolatedCommand(indentListItems) },
       { key: "Mod-[", run: isolatedCommand(outdentListItems) },
-      { key: "Alt-ArrowUp", run: moveListItem(-1) },
-      { key: "Alt-ArrowDown", run: moveListItem(1) },
-      { win: "Ctrl-Shift-ArrowUp", linux: "Ctrl-Shift-ArrowUp", run: moveListItem(-1) },
-      { win: "Ctrl-Shift-ArrowDown", linux: "Ctrl-Shift-ArrowDown", run: moveListItem(1) },
+      { key: "Alt-ArrowUp", run: editListItem(-1) },
+      { key: "Alt-ArrowDown", run: editListItem(1) },
+      { win: "Ctrl-Shift-ArrowUp", linux: "Ctrl-Shift-ArrowUp", run: editListItem(-1) },
+      { win: "Ctrl-Shift-ArrowDown", linux: "Ctrl-Shift-ArrowDown", run: editListItem(1) },
     ]),
   ),
   renumber(options),

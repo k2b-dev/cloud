@@ -2,6 +2,7 @@ import { beforeAll, expect, spyOn, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { clickhouseAdminQuery as admin, clickhouseTestAdmin } from "../../../../scripts/fixtures/test-clickhouse";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
+import { userScope } from "../service/access.test-fixture";
 import { requireBaseWritable } from "../service/access-control";
 import { adminBaseAction, deleteOrphan, listAdminBases, listOrphans, retryBase } from "../service/base-admin";
 import * as lifecycle from "../service/base-lifecycle";
@@ -112,7 +113,7 @@ suite("Pulse accounting and restore checkpoints", () => {
       const original = (await loadStoreRow(base.id))!.checkpoint_id;
       await sql`UPDATE pulse.base_stores SET checkpoint_id='99999999-9999-4999-8999-999999999999' WHERE base_id=${base.id}::uuid`;
       expect(await verifyBaseCheckpoint(base.id, store)).toBe(false);
-      expect(await clearBaseData({ baseId: base.id, user: { id: user!.id } })).toMatchObject({
+      expect(await clearBaseData({ baseId: base.id, user: userScope(user!.id) })).toMatchObject({
         ok: false,
         error: {
           status: 409,
@@ -238,8 +239,8 @@ suite("Pulse accounting and restore checkpoints", () => {
       }
       await sql`UPDATE pulse.bases SET deletion_started_at='2026-10-17T12:00:00Z' WHERE id=${base.id}::uuid`;
       await sql`UPDATE pulse.base_stores SET state='failed',operation='delete',attempts=5,last_error='STORE_UNREACHABLE' WHERE base_id=${base.id}::uuid`;
-      const admin = { id: adminUser.id },
-        reader = { id: readerUser.id };
+      const admin = userScope(adminUser.id),
+        reader = userScope(readerUser.id);
       const listed = await listDeletingBases(admin);
       expect(listed.ok && listed.data.map((item) => [item.id, item.store.state, item.store.operation])).toEqual([
         [base.id, "failed", "delete"],

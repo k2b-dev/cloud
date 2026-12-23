@@ -1,5 +1,6 @@
+import { publishPageContext } from "@k2b/cloud/browser/panel";
 import { registerSearchNavigation } from "@k2b/cloud/browser/search";
-import type { AccessMember } from "@k2b/cloud/contracts";
+import { listenPopState, navigate, trackNavigation } from "@k2b/ssr/nav";
 import { query } from "@k2b/stdlib/solid";
 import { createEffect, createSignal, onCleanup, onMount } from "solid-js";
 import { apiClient } from "@/api/client";
@@ -8,7 +9,6 @@ import { readResponseError } from "../../../lib/response";
 import { useSpaceMessages } from "../../messages";
 import {
   publishSpacesDetailState,
-  requestSpacesDetailPosition,
   requestSpacesDetailStep,
   requestSpacesRouteNavigation,
   SPACES_DETAIL_NAVIGATION_EVENT,
@@ -19,15 +19,13 @@ import {
 import type { SpaceItemDetail } from "../workspace/workspace-types";
 
 export type ItemDetailRouteProps = {
+  owns?: (url: URL) => boolean;
+  onSelect?: () => void;
   spaceId: string;
   initialSource: string;
   wormholes: SpaceWormhole[];
   initialDetail: SpaceItemDetail | null;
   canWrite: boolean;
-  /** Whether the person may read who has access to the space; decided on the server. */
-  accessVisible: boolean;
-  /** Who has access, when the server opened an item: the list then needs no load after the first picture. */
-  initialAccess?: AccessMember[] | null;
 };
 
 type DetailHistory = "push" | "replace" | "none";
@@ -86,9 +84,8 @@ const detailState = (detail: SpaceItemDetail | null) => {
 };
 
 const writeHistory = (href: string, history: DetailHistory) => {
-  if (history === "replace") window.history.replaceState(null, "", href);
-  else if (history === "push") window.history.pushState(null, "", href);
-  else if (`${window.location.pathname}${window.location.search}` !== href) window.history.replaceState(null, "", href);
+  if (history === "none" && `${window.location.pathname}${window.location.search}` === href) return;
+  navigate(href, { replace: history !== "push", scroll: "manual", viewTransition: false });
 };
 
 /**
@@ -101,8 +98,19 @@ export function useItemDetailRoute(props: ItemDetailRouteProps, onError: (messag
   const initialRequest = detailRequest(props.initialSource);
   const [source, setSource] = createSignal(initialSource);
   const [pending, setPending] = createSignal<PendingNavigation | null>(null);
+  trackNavigation(() => pending() !== null);
   let nextNavigationId = 0;
   let committedSource = initialSource;
+  const [shownItem, setShownItem] = createSignal(props.initialDetail?.item.id);
+  // A pending (or refused) address cannot change the item a panel would use.
+  publishPageContext(() => {
+    const id = shownItem();
+    return { open: id ? [{ type: "spaces.item", id }] : [] };
+  });
+  const publishDetail = (detail: SpaceItemDetail | null) => {
+    setShownItem(detail?.item.id);
+    publishSpacesDetailState(detailState(detail));
+  };
   let disposed = false;
   onCleanup(() => {
     disposed = true;
@@ -120,20 +128,6 @@ export function useItemDetailRoute(props: ItemDetailRouteProps, onError: (messag
     },
     subscribe: ({ invalidate }) =>
       subscribeToSpacesDataInvalidation(["wormholes"], (invalidation) => (props.canWrite ? invalidate(invalidation) : Promise.resolve())),
-  });
-
-  // Who has access belongs to the space, not the item: an item the server opened brings it; otherwise it loads once,
-  // when the first item opens after the first paint.
-  const [accessWanted, setAccessWanted] = createSignal(false);
-  const accessQuery = query.create<string, AccessMember[]>({
-    source: () => props.spaceId,
-    initial: props.initialAccess ? { source: props.spaceId, data: props.initialAccess } : undefined,
-    enabled: () => props.accessVisible && accessWanted(),
-    load: async (spaceId, { abortSignal }) => {
-      const response = await apiClient[":id"].access.members.$get({ param: { id: spaceId } }, { init: { signal: abortSignal } });
-      if (!response.ok) throw new Error(await readResponseError(response, t.loadAccessFailed));
-      return response.json();
-    },
   });
 
   const detailQuery = query.create<string, DetailSnapshot, { cursor: string | null }>({
@@ -189,7 +183,7 @@ export function useItemDetailRoute(props: ItemDetailRouteProps, onError: (messag
     if (pending()?.id !== request.id) return;
     setPending(null);
     setSource(committedSource);
-    if (request.history === "none") window.history.replaceState(null, "", committedSource);
+    if (request.history === "none") writeHistory(committedSource, "replace");
     if (request.settled) request.settled(error);
     else if (error instanceof DetailAccessChangedError) window.location.reload();
     else onError(error.message);
@@ -214,7 +208,7 @@ export function useItemDetailRoute(props: ItemDetailRouteProps, onError: (messag
       setPending(null);
       committedSource = href;
       writeHistory(href, request.history);
-      publishSpacesDetailState(detailState(snapshot.detail));
+      publishDetail(snapshot.detail);
       request.settled?.();
       return;
     }
@@ -230,15 +224,25 @@ export function useItemDetailRoute(props: ItemDetailRouteProps, onError: (messag
         const baseHref = detailBaseHref(source());
         committedSource = baseHref;
         setSource(baseHref);
-        window.history.replaceState(null, "", baseHref);
-        publishSpacesDetailState(detailState(null));
+        writeHistory(baseHref, "replace");
+        publishDetail(null);
       } else {
-        publishSpacesDetailState(detailState(snapshot.detail));
+        publishDetail(snapshot.detail);
       }
     }
   });
 
+  // Once a different tab owns the next navigation, a late detail response cannot reopen the panel.
+  const cancelPending = () => {
+    const selection = pending();
+    if (!selection) return;
+    setPending(null);
+    setSource(committedSource);
+    selection.settled?.();
+  };
+
   const navigateDetail = (href: string, history: DetailHistory, settled?: (error?: Error) => void) => {
+    if (history !== "none") props.onSelect?.();
     const previous = pending();
     // A step that replaces an open still loading keeps its push, so Back closes the panel.
     const effectiveHistory = history === "replace" && previous?.history === "push" ? "push" : history;
@@ -250,7 +254,7 @@ export function useItemDetailRoute(props: ItemDetailRouteProps, onError: (messag
       setSource(href);
       committedSource = href;
       writeHistory(href, effectiveHistory);
-      publishSpacesDetailState(detailState(request.itemId ? current : null));
+      publishDetail(request.itemId ? current : null);
       settled?.();
       return;
     }
@@ -277,9 +281,9 @@ export function useItemDetailRoute(props: ItemDetailRouteProps, onError: (messag
     const initial = currentDetail();
     if (initial) {
       writeHistory(initialSource, "none");
-      publishSpacesDetailState(detailState(initial));
+      publishDetail(initial);
     } else {
-      publishSpacesDetailState(detailState(null));
+      publishDetail(null);
     }
 
     const onNavigate = (event: Event) => {
@@ -303,19 +307,19 @@ export function useItemDetailRoute(props: ItemDetailRouteProps, onError: (messag
       }
       navigateDetail(request.href, request.history ?? "push");
     };
-    const onPopState = () => navigateDetail(`${window.location.pathname}${window.location.search}`, "none");
+    onCleanup(
+      listenPopState(({ url }) => {
+        if (!props.owns || props.owns(url)) navigateDetail(url.pathname + url.search, "none");
+        else cancelPending();
+      }),
+    );
     window.addEventListener(SPACES_DETAIL_NAVIGATION_EVENT, onNavigate);
-    window.addEventListener("popstate", onPopState);
     onCleanup(() => {
       window.removeEventListener(SPACES_DETAIL_NAVIGATION_EVENT, onNavigate);
-      window.removeEventListener("popstate", onPopState);
     });
   });
 
   const detail = currentDetail;
-  createEffect(() => {
-    if (detail()) setAccessWanted(true);
-  });
   const scrollKey = () =>
     `spaces-detail-${props.spaceId}-${detail()?.item.id ?? "empty"}-${detail()?.recurringContext?.recurrenceId ?? "series"}`;
 
@@ -324,23 +328,14 @@ export function useItemDetailRoute(props: ItemDetailRouteProps, onError: (messag
     detail,
     /** Whether the address names an item. */
     open: hasDetailSelection,
+    cancelPending,
     error: detailQuery.error,
     retry: () => void detailQuery.refresh(),
     /** The address of the view without the open item: where closing and the way back lead. */
     baseHref: () => detailBaseHref(source()),
     close: () => requestSpacesRouteNavigation(detailBaseHref(source()), { scroll: "preserve" }),
     step: (direction: 1 | -1) => requestSpacesDetailStep(direction, detailRequest(source())),
-    /** Where the open item stands among the rows the step goes through ("4 of 12"); null where the view does not step. */
-    position: () => requestSpacesDetailPosition(detailRequest(source())),
     wormholes: () => wormholesQuery.data() ?? props.wormholes,
-    access: () =>
-      props.accessVisible
-        ? {
-            members: accessQuery.data() ?? [],
-            state: accessQuery.error() ? ("error" as const) : accessQuery.data() ? ("ready" as const) : ("loading" as const),
-            retry: () => void accessQuery.refresh(),
-          }
-        : null,
     scrollKey,
   };
 }

@@ -69,7 +69,7 @@ Selection keeps its fill independently of unread emphasis.
 Everything a person fills in or chooses shares one thin edge: text fields,
 number fields, selects, comboboxes, tag and date fields, colour fields, input
 buttons, the Markdown editor, the signature pad, choice cards, filter chips,
-segments, and secondary buttons. The field is white, and its edge is always
+segments, and subtle buttons. The field is white, and its edge is always
 `--k2b-edge-width` (1 px) wide, drawn inside the box as one border. A second
 source inside it, such as an inset shadow, leaves a lighter seam at
 fractional zoom. Parts inside the field, such as number steppers, fill up to
@@ -117,7 +117,8 @@ control casts a shadow.
 | `FilterChip`, `FilterToggle` | the field edge, as a 1 px inset | `--k2b-edge-hover` edge, `--k2b-edge-hover-bg` | selected edge and fill in the app ink | `--k2b-edge-focus` edge and ring |
 | `SegmentedControl` option | none until selected; options sit on `--k2b-tray` | light tint | 1 px selected edge and fill in the app ink | `--k2b-edge-focus` edge and ring |
 | `Tabs` tab, `ViewTabs` view | none | light tint | selected fill in the app ink, no edge | `--k2b-edge-focus` edge, the band inside (the strip clips) |
-| Secondary and subtle `Button` | 1 px `--k2b-edge` (the field edge) | `--k2b-edge-hover` edge, `--k2b-edge-hover-bg` | | focus ring with a gap |
+| Secondary `Button` | Neutral fill and matching edge | Darker neutral fill in light mode, lighter in dark mode | | focus ring with a gap |
+| Subtle `Button` | 1 px `--k2b-edge` (the field edge) | `--k2b-edge-hover` edge, `--k2b-edge-hover-bg` | | focus ring with a gap |
 | Interactive `Paper` | 1 px `--k2b-border-strong`, never darker | `--k2b-edge-hover-bg` | | focus ring |
 
 A chosen control (an active chip, the selected segment, a chosen card or
@@ -166,7 +167,6 @@ sidebar row also turns semibold; its label reserves that width in advance.
 | --- | --- | --- |
 | Selected sidebar row, object chip, or sidebar icon action | `AppWorkspace.SidebarItem` | `k2b-app-workspace` |
 | Selected navigation row | `Navigation` | `k2b-navigation` |
-| Selected settings category | `SettingsModal` | `k2b-settings` |
 | Open page in a touch app's sidebar, and the one that is loading | `MobileShell.Sidebar` | `k2b-mobile-shell` |
 
 ### Selected tabs, segments, and filters
@@ -197,7 +197,7 @@ the main action.
 | --- | --- | --- |
 | Selected file tile or list row | `FileGrid` | `k2b-file-grid` |
 | Selected file tree row | `FileTree` | `k2b-content-file-tree` |
-| Activity row for the open object | `ActivityList.Row` | `k2b-activity` |
+| Activity row for the open object | `Digest.Event` from `@k2b/ui/v2` | `selected` |
 
 A selected table row (`DataTable`) is a stronger fill of the same app ink and
 never a coloured line or bar; see [Tables](/en/ui/content/tables#presentation).
@@ -219,7 +219,6 @@ and checked cards.
 | Checked card | `CheckboxCard` | `k2b-checkbox-card` |
 | Keyboard-active or selected option | `Select`, `Combobox`, `MultiSelectInput` | `k2b-choice-option` |
 | Checked choice chip in a field or picker filter | `ChoiceChips`, `Select` | `k2b-choice-groups` |
-| Chosen tile with a preview | `ChoiceTiles` | `k2b-choice-tiles` |
 | Chosen card or compact framed row | `ChoiceList` | `k2b-choice-list` |
 | Chosen icon of a few | `IconChoices` | `k2b-icon-choices` |
 | Keyboard-active suggestion | `AutocompleteEditor` | `k2b-autocomplete` |
@@ -230,9 +229,11 @@ and checked cards.
 | Selected period preset | `PeriodPicker` | `k2b-period-picker` |
 | Selected tone or emoji group | `EmojiPicker` | `k2b-emoji-picker` |
 | Pressed toolbar button | `Toolbar` | `k2b-toolbar` |
-| Pressed formatting tool | `MarkdownEditor` | `k2b-markdown-editor` |
 | Selected table size | `TableSizePicker` | `k2b-ste-size-row` |
 | Enabled table header | `TextEditor` | `k2b-ste-header-choice` |
+
+In `MarkdownEditor`, only the pressed tool's lettering or icon turns blue.
+The toolbar stays transparent. In forced colors, a line marks the pressed tool.
 
 Choice cards (`ChoiceList` and `CheckboxCard`) are cards on the field edge:
 a 1 px grey edge at rest, the `--k2b-edge-hover` edge and

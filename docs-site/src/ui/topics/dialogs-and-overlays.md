@@ -4,11 +4,11 @@ thumbnail: dialogs
 
 # Dialogs and overlays
 
-What stands above the page for a moment: a dialog for a short task, a question before something that cannot be taken back, and a toast that reports a deed with a way back. Each one closes the same way and gives the focus back to where it came from.
+What stands above the page for a moment: a dialog for a short task, a question before something that cannot be taken back, and a toast that reports an action with a way back. Each one closes the same way and gives the focus back to where it came from.
 
 ## A dialog, a question, a toast
 
-The members of a space. "Einladen" opens a dialog with its fields and its own one primary; on the phone it is a sheet from the bottom. While the invitation is sent the dialog is busy, and an address it cannot send to is said in its foot. Removing a member asks first with `Dialog.confirm` and then answers with a toast and "Rückgängig". Sending an invitation again answers with a toast that says whether it worked. Switch the state to see each one open.
+The members of a space. "Invite" opens a dialog with its fields and its own one primary; on the phone it is a sheet from the bottom. While the invitation is sent the dialog is busy, and an address it cannot send to is said in its foot. Removing a member asks first with `Dialog.confirm` and then answers with a toast and "Undo". Sending an invitation again answers with a toast that says whether it worked. Switch the state to see each one open.
 
 <Example recipe="dialogs" height="560" default="Members" />
 
@@ -17,10 +17,10 @@ Everything above the page keeps these rules:
 - **Focus on open.** A dialog puts the focus on its first field, else on the first action of its foot. On the phone's sheet it skips text fields, so the keyboard does not cover the sheet. `Dialog.confirm` starts on the button that says no.
 - **Escape closes.** Escape closes a dialog, a menu and a popover, also a dialog with `dismissible={false}`. The one exception is a dialog that is `busy`: while its main action runs (a base being made, an invitation sent), nothing closes it, not Escape, its close button, a press outside or a swipe, so its result has a place to show; the screen keeps its Cancel disabled as long. In `Dialog.confirm`, Escape answers no.
 - **What a person works in stays.** From the first press or key in a dialog, it keeps its top: content that grows or shrinks after that, such as the part a choice shows, does not centre it again, so what stands above the change stays where it is and the dialog grows down, as far as its air allows, and only then up. Content that arrives before anyone works in it (it loads) still centres it. A sheet stands on the window's bottom and a `stage` has one size, so neither moves.
-- **Destroying says so.** A question before a deed that cannot be taken back, such as "Endgültig löschen", passes `danger: true` to `Dialog.confirm`: its agreeing button is red.
+- **Destroying says so.** A question before an action that cannot be taken back, such as "Delete permanently", passes `danger: true` to `Dialog.confirm`: its agreeing button is red.
 - **The focus returns.** When it closes, the focus goes back to the button that opened it.
 - **Dismissible.** A press outside and a swipe down on the sheet close a dialog. With `dismissible={false}` they do not, so nothing is lost by a stray touch (a secret shown once); Escape, the close button and the buttons of the foot still close it. `Dialog.confirm` never closes on a press outside.
-- **No stacking surprises.** One dialog at a time, with its own one primary. Toasts stand above any dialog, at the bottom in the middle, at most three, the newest on top, and nothing on the page moves when one comes. They stand 16 px above the window's bottom. At every width they never stand on what stands at the bottom of a column (a pane's `foot`, a `SelectionBar` with entries chosen, an `UnsavedBar`): when such a bar under them reaches into their place, they rise to 8 px above it, and above the next one that reaches them there, as it is drawn, also in a narrow column, with several toasts, and while the page scrolls. A bar in a column beside them leaves them where they are. Toasts never leave the window: where the lifted toasts would not stand whole in it, 16 px below its top, they stay 16 px above its bottom and stand over the bar. The app sets no offset for this.
+- **Stacking.** One dialog opens at a time. Up to three toasts stack above it at the bottom right, newest closest to the bottom. The page stays in place. On a wide screen the stack rests 16 px above the bottom and moves up to clear the foot of a pane, a `SelectionBar` or an `UnsavedBar` by 8 px when they overlap. A bar beside the stack leaves it in place. When there is too little height for both, the stack stays over the bar. On phones the stack makes room for floating controls, the keyboard and the safe area.
 
 ## Inside a dialog
 
@@ -32,9 +32,85 @@ The dialog draws its own room, so a screen never adds padding or margins to its 
 
 Write a dialog with as few words as it needs:
 
-- **No head that repeats the reason.** A head, band or notice that only says why the dialog is open, such as "Für 214 Posten fehlt die Erlaubnis zum Entsorgen", goes. The title and the button that opened it say that already.
-- **A state is a sentence.** "Darf ab 16.03.2027 entsorgt werden." is a state. A list of fields with bare values, such as "Erlaubnis: keine" and "Entsorgen: geht", is not.
+- **No head that repeats the reason.** A head, band or notice that only says why the dialog is open, such as "Permission to dispose of 214 items is missing", goes. The title and the button that opened it say that already.
+- **A state is a sentence.** "Can be disposed of from 16 Mar 2027." is a state. A list of fields with bare values, such as "Permission: none" and "Disposal: allowed", is not.
 - **Say it once.** What a button already shows is not written again above it.
+
+## Settings in one window
+
+Use `SettingsDialog` for several sections of one resource. Its `title` and
+`meta` identify the dialog for assistive technology. On desktop, the section
+list fills the left side. The selected label heads the form on the right
+unless the tab supplies a longer `heading`.
+On a phone, a section picker takes the place of both the list and the heading.
+Give every section a distinct label that makes sense without its group.
+Put fields directly in the panel or give groups distinct `Section` titles.
+
+Render the dialog when the user opens settings and unmount it in `onClose`.
+It provides its own window. Give each tab a unique, stable `id` of up to
+64 characters. Start with an ASCII letter, then use ASCII letters, digits,
+hyphens or underscores. Use `initialTab` for the opening section. If the ID is
+missing or unknown, the first available section opens. Arrow keys move between
+categories, and Home and End go to the first and last.
+
+For a shortcut inside a panel, read `const dialog = useSettingsDialog()`
+in the component. Call `dialog?.openTab(id)` in the click handler to focus
+the target tab or the phone picker. The dialog ignores a missing category
+and keeps the current panel open during a save, confirmation or detail view.
+
+Visited panels keep their inputs and scroll positions. Discard and Save appear
+at the bottom right of the form when any section has changes. A failed save
+keeps the draft and the error visible across section changes. The close button
+and Escape ask before discarding changes. Closing returns focus to the opener.
+Use `settings.openDetail` for a separate item editor and `settings.ask` for an
+inline question.
+
+When permissions change, remove the unavailable tab from `tabs`. This
+unmounts its panel. If it was selected, the first available tab takes its
+place. Adding a tab keeps the current category selected. Register a
+category's save inside its component when the save must
+end with that category. Other sections keep their drafts.
+
+A linked settings page can keep its own navigation and place `SettingsBar` last
+in its pane. Below an `h2` on that page,
+wrap a group of fields and sections in `SettingsContent`. It keeps the same
+compact spacing and puts section titles at level three. The page still owns
+scrolling. Inside a dialog tab, the tab already provides that layout.
+
+```tsx
+const settings = createSettings();
+const draft = createDraft({ name: project.name });
+settings.add({
+  changes: () => describeChanges(draft, { name: "Name" }),
+  invalid: () => !draft.value().name.trim(),
+  discard: draft.discard,
+  save: async () => {
+    const sent = draft.value();
+    draft.saved(await storeName(sent), sent);
+  },
+});
+
+return (
+  <SettingsDialog title="Project settings" meta={draft.stored().name} settings={settings} onClose={close}
+    tabs={[{
+      id: "general", label: "General", icon: "id",
+      content: () => (
+        <Field name="name" label="Name" required>
+          <Input value={draft.value().name} onInput={name => draft.set("name", name)} />
+        </Field>
+      ),
+    }, {
+      id: "access", label: "Access", icon: "shield",
+      content: () => <ProjectAccess settings={settings} project={project} />,
+    }]}
+  />
+);
+```
+
+Register one part for each independent save. Each part acknowledges its saved
+values before returning. If a later part throws, the earlier values stay saved
+and a retry skips them. Give `describeChanges` labels only for values safe to
+display. Describe a password change by its field name alone.
 
 ## Dialog or a page of its own?
 
@@ -43,7 +119,7 @@ Write a dialog with as few words as it needs:
 - A short task that belongs to the page behind it: invite a person, save as a template.
 - A few fields; the page stays where it was when it closes.
 - On the phone the same dialog is a sheet.
-- A dialog about one thing carries that thing's sign and one line of facts in its head (`mark`, `meta`): "Werkstatt exportieren" with the base's sign, "Neue Base aus einer Datei" with the file's name and size.
+- A dialog about one thing carries that thing's sign and one line of facts in its head (`mark`, `meta`): "Export workshop" with the base's sign, "New base from a file" with the file's name and size.
 
 ### A page of its own
 
@@ -57,41 +133,108 @@ Each part in one line. Props are generated from the types of `@k2b/ui/v2`, so th
 
 ### Dialog
 
-The one dialog: 480 px in the middle of the window (560 px by itself when its form puts the labels beside the controls with `Field.Beside`; 720 px with `wide`, for a list, a table or settings in sections; 1120 × 720 px with `stage`, for a whole task in columns such as choosing files, one size that never moves), a sheet from the bottom below 1024 px, with a grip on its top edge (a swipe down closes it) and its close button in the head. Head, content and foot are parts of one thing; the content scrolls, and a hairline shows where more of it lies. `status` puts one quiet line before the buttons of the foot, such as how much of a limit a choice takes, or, in `Text tone="bad"`, why the main action failed: said there, a failure moves nothing, and a long failure wraps as plain words do. `footStart` puts a quiet way to another task at the start of the foot, such as "Aus einer Datei" beside the buttons of "Neue Base"; while the status has words they take its place, and the phone's sheet leaves it out, so the screen offers that task another way there. The status is a live region from the dialog's opening on, so its first words are announced. On the phone's sheet the status always stands on a line of its own above the buttons, which keep their 48 px, size and place whether it comes or goes. A status too long to stand beside the buttons, such as what is left of a payment, takes a line of its own above them and wraps there; the buttons keep their place at the end of the line under it, and a short status brings the foot back to one line. A status that changes while the dialog is open, such as what is left of a payment as a person types, never moves what the person works in: the dialog keeps its top and is not centred again, so the content and its fields stay where they are, and it grows down by the status's lines while it has air under it. Only then does the content give room and scroll, never past the end of the field that has the focus, which stays whole in sight; where even that does not fit, the dialog moves up as far as it must, and only then does the content scroll as little as shows the whole field. A sheet is the one exception to growing: it stands on the window's bottom, so growing would move its top and the field under the finger. Its box stays, and its content gives the room, down to that field, then scrolls as little as shows it; the sheet grows up only where the field itself would not fit. Both protect the field. A short status gives everything back. A window that changes size while the status is long lays the dialog out anew inside it, with the field whole in sight.
+Use a dialog for one short task that belongs to the page behind it, such as inviting a person. A form with more than about six fields deserves a page of its own.
+
+- Keep the open state in your component and pass it as `open` with `onOpenChange`.
+- Put the buttons in `foot`, the main action last.
+- Set `busy` while the main action runs. Nothing closes the dialog until you clear it.
+- Show a failed save with `status`, right beside the button that failed.
+- For a yes-or-no question use [`Dialog.confirm`](/en/ui/v2/dialogs-and-overlays/dialog-confirm), for several groups of settings use [`SettingsDialog`](/en/ui/v2/dialogs-and-overlays#settings-in-one-window).
+
+#### Details
+
+- **Focus.** It starts on the first field, or on the first button in `foot` when there is none. On a phone it skips text fields, so the keyboard does not cover the dialog. When the dialog closes, the focus returns to what opened it.
+- **Closing.** Escape, the close button, a press outside and a swipe down on a phone all call `onOpenChange(false)`. With `dismissible={false}` a press outside and a swipe do nothing; use it when something would be lost, such as a secret shown once.
+- **While `busy`.** The close button is disabled for you. Disable your own Cancel button yourself.
+- **Width.** The default fits a form. Take `wide` for a list or a table, and `stage` for a task in several columns, such as choosing files. A stage keeps one size, and its columns scroll on their own.
+- **Phone.** Below 1024 px the dialog comes up from the bottom. `footStart` is not shown there, so offer that action in another place as well.
+- **Status.** Screen readers announce it whenever its words change. Write a failure as `<Text tone="bad">…</Text>`. While `status` has words, it takes the place of `footStart`.
+- **Headings.** The title is a level 2 heading, and a `Section` inside starts at level 3.
+- **Spacing.** The dialog pads its content. Do not add margins of your own.
 
 <Props of="Dialog" />
 
 ### Dialog.confirm
 
-`await Dialog.confirm({ title, confirm })` asks before something that cannot be taken back and resolves `true` when the person agrees. An alert dialog without a close button, never a sheet.
+Ask only before something that cannot be undone. For everything else, act at once and offer `undo` in a [toast](/en/ui/v2/dialogs-and-overlays/toast).
+
+`Dialog.confirm` is a function you call, not a component you render. It returns a promise: `true` when the person agrees, `false` for every other way out.
+
+```tsx
+const remove = async () => {
+  const agreed = await Dialog.confirm({
+    title: "Delete invoice IN-1840?",
+    confirm: "Delete invoice",
+    danger: true,
+  });
+  if (agreed) await deleteInvoice("IN-1840");
+};
+```
+
+Put the question in `title`, and name the action on the button: “Delete invoice”, not “OK”. Set `danger` when agreeing destroys something.
+
+#### Details
+
+- **Focus.** It starts on the button that says no, so Enter never agrees by accident. Escape says no. A press outside does nothing.
+- **From a menu.** Do not return the promise from a menu entry, or the menu stays open while the question waits. Write `onClick: () => void remove()`.
+- **From a popover.** The popover and what was typed in it stay open. After the answer the focus returns to it.
+- **Leaving the page.** If the `Workspace` that shows the question is removed, the promise resolves to `false`.
 
 <Props of="ConfirmOptions" />
 
-A question opened from a native popover keeps that popover and its draft open; answering or Escape returns focus to the control inside it, and a second Escape closes the popover.
+### SearchDialog
+
+Use it for one search across the whole app. To filter the list on the current page, use a [`FilterBar`](/en/ui/v2/filter-sort-group) or a search field in the head.
+
+The dialog is only the frame. You supply the search field, the results and a visible close button. Keep the field mounted while results load, and show a failed search where the results stand.
+
+#### Details
+
+- **Focus.** It starts in the first text field and returns to the opener when the dialog closes.
+- **Closing.** Escape and a press outside close it. On a phone it fills the screen, so nobody can press outside: the close button is the way out.
+- **A step inside.** If a result opens a preview in the dialog, handle Escape there and call `event.preventDefault()`. The first Escape then returns to the results, the next one closes the dialog.
+- **Name.** The dialog has no title of its own. `label` is what screen readers say.
+
+<Props of="SearchDialog" />
 
 ### Toast
 
-`const toast = useToast()` in the component, then `toast("„Regal Archiv“ gelöscht", { undo })`. One sentence for five seconds; `undo` adds "Rückgängig", `retry` adds "Erneut versuchen" for a deed that failed, `status` adds a sign, and `bad` is announced at once. `action` offers a deed in words of its own (`{ label: "Anzeigen", onClick }`) or a link to what the deed made (`{ label: "Zum Ziel", href }` after a move to another space). The link is a real link, so it opens in a new tab and shows its address. Pressing either closes the toast. A toast has one button: `retry` comes first, then `undo`, then `action`.
+Use a toast to say that something just happened, and offer the way back. Get the function once in your component, then call it after the action:
 
-While a toast with `undo` stands, Ctrl+Z (⌘Z on a Mac) presses its "Rückgängig", as a click would. With several, the newest one answers. The key does nothing while the person types in a field, in editable text, or in a dialog, where the field or the dialog keeps its own Undo, and nothing once the toast has gone. The app adds no key handler of its own.
+```tsx
+const toast = useToast();
+toast("Invoice archived", { undo: () => restore(invoice) });
+```
 
-`title` puts a short head over the sentence: `toast("Ein Rest steht oben.", { title: "2 Paare zugeordnet", status: "ok" })`. The head is 1–4 words without a full stop and says what happened; the sentence then says what follows from it or what is left to do. The head stands in the weight of a title, the sentence in the toast's normal weight, both in the toast's ink. Assistive technology reads the head first, then the sentence. Give a head only when the deed has a result and a consequence worth two lines, such as a match that left a rest. A deed that one sentence says completely stays one sentence ("Jonas Wolf entfernt"), and without `title` a toast looks and reads as it always has. On the phone a long sentence wraps under its head, and a head beside a long button can take two lines.
+- A plain confirmation is one short sentence: `toast("Link copied", { status: "ok" })`.
+- After an action that failed, set `status: "bad"` and offer `retry`.
+- A problem that stays belongs in the page: use a [`Notice`](/en/ui/v2/states-and-notices/notice), or [`Failed`](/en/ui/v2/states-and-notices/failed) when content did not load.
 
-`keep` holds a toast with `retry` or `undo` until it is closed (its close button, or Escape after F6 reaches it, or a swipe on the phone; closing runs nothing) or its button is pressed, instead of five seconds. Use it when the deed carries input the person would otherwise lose, such as a text whose dialog has closed. Without `retry` or `undo` it does nothing: a report alone never stays. A kept toast still goes with the page's Workspace, so it never stays across a page change.
+#### Details
 
-A toast floats at the bottom as the floating bars do and has their look: the page's primary blue with white words, sign and button, in every app and in light and dark. A toast with `status: "bad"` keeps the look it had before, in no app's colour: the strongest ink of the theme as its surface (near-black in light, near-white in dark) with the red sign, so a failure never looks like a success. A toast reached with F6 shows a focus ring that stands off its surface.
+- **How long.** A toast stays for five seconds. Hovering or focusing it pauses the time. `keep` holds it until someone closes it or presses its button, but only together with `undo` or `retry`. Use it when the person would lose something they typed.
+- **One button.** A toast shows one action. If you pass several, `retry` wins over `undo`, and `undo` over `action`. Pressing it closes the toast. Closing the toast never runs it.
+- **Links.** `action: { label: "Open folder", href }` is a real link and opens in a new tab as usual.
+- **Title.** Set `title` only when the message needs a second line. Use one to four words without a full stop.
+- **Undo by keyboard.** Ctrl+Z, or ⌘Z on a Mac, presses the newest “Undo”, except while the person types in a field or works in a dialog. Do not add a key handler of your own.
+- **Focus.** A toast never takes the focus. F6 moves to the toasts, Escape closes the focused one.
+- **Several toasts.** At most three show at a time. A plain report that repeats replaces the earlier one.
+- **Page change.** Toasts belong to the page’s `Workspace` and leave with it. Without a `Workspace` they leave with the component that called `useToast`.
+- **Closing from code.** The call returns an id. `toast.dismiss(id)` closes that toast without running its action, and ignores an id that is gone.
 
-News that no element shows as it happens, such as a run that changed its state, is only said: `announce("Lauf 3 ist fertig.")` puts it in the live region that every `Workspace` brings; with several Workspaces the first one shown takes it. The same news twice is said twice, a burst is said as its last news and at least once a second, and said news leaves the region after five seconds. `{ assertive: true }` is for news that cannot wait, such as a run that failed.
-
-Pending news stays with its document. Removing a Workspace during a burst lets another region in that document take the news; closing the document cancels it.
+For screen readers, a toast announces itself, and `status: "bad"` is read at once. When something changes that neither a toast nor the focused control reports, call `announce("Run 3 is complete.")`. Add `{ assertive: true }` only for something urgent, such as a failed run. When updates follow each other quickly, only the latest is read, at least once a second.
 
 <Props of="ToastOptions" />
 
-The call returns an id; `toast.dismiss(id)` closes just that toast without running its action, also before the Workspace's live parts load; gone or unknown ids do nothing.
-
 ### Popover
 
-A panel or a hint behind a button; its parts and props are in [Actions and menus](/en/ui/v2/actions-and-menus).
+Use a popover for a closer look at one thing next to its button: a few facts, a short explanation, some boxes to tick. The page behind it stays usable.
+
+- For a list of actions or choices use a [`Menu`](/en/ui/v2/actions-and-menus/menu).
+- For a form that is saved or cancelled use a [`Dialog`](/en/ui/v2/dialogs-and-overlays/dialog).
+- With `tip` instead of `content` it is a short hint on one element. Never put anything in a hint that people must know: it shows on hover and keyboard focus only.
+
+Its props are listed in [Actions and menus](/en/ui/v2/actions-and-menus/popover).
 
 ## Not in v2 yet
 
@@ -104,7 +247,7 @@ A dialog with steps (a wizard) is not there either; write `// k2b-ui gap: dialog
 - Give a dialog its own one primary in its foot, the main one last.
 - Ask with `Dialog.confirm` only before what cannot be taken back; for the rest, do it and offer `undo` in the toast.
 - Keep the open state of a dialog in the screen (`open` and `onOpenChange`).
-- Write a toast as one sentence about the deed: "Jonas Wolf entfernt". When it also says what follows, give it a `title` of 1–4 words: "2 Paare zugeordnet" over "Ein Rest steht oben.".
+- Write a toast as one sentence about the action: "Jonas Wolf removed". When it also says what follows, give it a `title` of 1–4 words: "2 pairs matched" over "The remaining item is shown above.".
 
 ### Don't
 
@@ -115,4 +258,4 @@ A dialog with steps (a wizard) is not there either; write `// k2b-ui gap: dialog
 
 ## Next
 
-[States and notices](/en/ui/v2/states-and-notices)
+[Record and detail](/en/ui/v2/record-and-detail)

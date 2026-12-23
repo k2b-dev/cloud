@@ -436,6 +436,21 @@ describe("v2 primitives keep the numbers of the mockup", () => {
         const layout = await measureV2Layout(page, { root: "[data-k2-workspace]" });
         expect(layout.cut).toEqual([]);
         expect(layout.problems).toEqual([]);
+        const outline = () => describeV2Page(page, "[data-k2-workspace]");
+        expect(await outline()).not.toContain("cuts its label");
+        const back = page.getByRole("link", { name, exact: true });
+        await back.evaluate((link) => link.removeAttribute("title"));
+        expect(await outline()).toContain("cuts its label");
+        await back.evaluate((link, name) => link.setAttribute("title", name), name);
+        await back.locator(".k2-btn-label").evaluate((label) => {
+          label.style.textOverflow = "clip";
+        });
+        expect(await outline()).toContain("cuts its label");
+        await back.locator(".k2-btn-label").evaluate((label) => {
+          label.style.textOverflow = "ellipsis";
+          label.style.maxWidth = "1px";
+        });
+        expect(await outline()).toContain("cuts its label");
       } finally {
         await page.close();
       }
@@ -762,7 +777,7 @@ describe("v2 primitives keep the numbers of the mockup", () => {
             return {
               width: Math.round(row.getBoundingClientRect().width),
               buttons: [...row.querySelectorAll(".k2-btn")].map((button) => ({
-                name: button.textContent?.trim(),
+                name: button.textContent?.trim() ?? "",
                 inside: button.getBoundingClientRect().right <= right + 0.5,
                 whole: button.scrollWidth <= button.clientWidth,
                 words: button.querySelector(".k2-btn-label")!.getBoundingClientRect().width > 1,
@@ -776,10 +791,12 @@ describe("v2 primitives keep the numbers of the mockup", () => {
           expect(bar.buttons.map((button) => button.words)).toEqual(
             column >= 600 ? [true, true, true, true] : column >= 400 ? [false, false, false, true] : [false, false, false, false],
           );
-          // every button keeps its name, and a hint under the pointer for when only its symbol shows
-          expect(await page.getByRole("button", { name: "Archivieren" }).count()).toBe(1);
-          expect(await page.getByRole("button", { name: "Auswahl aufheben" }).count()).toBe(1);
-          for (const button of bar.buttons) expect(button.title).toBe(button.name);
+          // The server keeps every name without a native tooltip. The live hint is tested in row-select.
+          for (const button of bar.buttons) {
+            expect(button.name).not.toBe("");
+            expect(button.title).toBeNull();
+            expect(await page.getByRole("button", { name: button.name, exact: true }).count()).toBe(1);
+          }
         } finally {
           await page.close();
         }

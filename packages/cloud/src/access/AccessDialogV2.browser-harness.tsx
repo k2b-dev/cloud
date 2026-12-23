@@ -1,8 +1,19 @@
 import { LocaleProvider } from "@k2b/ui";
-import { Facts, Section } from "@k2b/ui/v2";
+import {
+  createDraft,
+  createSettings,
+  describeChanges,
+  Facts,
+  Field,
+  Input,
+  openDialog,
+  Section,
+  type Settings,
+  SettingsDialog,
+} from "@k2b/ui/v2";
 import { render } from "solid-js/web";
 import type { AccessEntry, Principal } from "../contracts/shared";
-import { AccessSummary, openAccessDialog, ResourceApiKeys } from "./v2";
+import { type AccessDialogProps, AccessEditor, AccessSummary, openAccessDialog, ResourceApiKeys } from "./v2";
 
 /**
  * The v2 access dialog for a browser test: invented people, groups and agents; the directory answers searches and
@@ -134,6 +145,11 @@ globalThis.fetch = Object.assign(
   async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input), location.href);
     if (url.pathname !== "/api/accounts/entities") return originalFetch(input, init);
+    if (url.searchParams.has("member_of_group_id"))
+      return Response.json({
+        items: [directory[0]],
+        pagination: { page: 1, per_page: 20, total: 1, total_pages: 1, has_next: false },
+      });
     const search = url.searchParams.get("search")?.toLowerCase();
     if (search !== undefined)
       return Response.json({
@@ -157,7 +173,9 @@ page.calls = [];
 let next = 100;
 page.openShare = () => {
   page.result = undefined;
-  void openAccessDialog({
+  let host: Settings | undefined;
+  let rejectUpdate = params.has("retry");
+  const props: AccessDialogProps = {
     resourceName: params.has("notebook") ? "Protokolle Vorstand" : params.has("inherited") ? "Bestellungen" : "Lager Nord",
     // a subtitle only where it adds something: the app is named by the page behind
     subtitle: params.has("notebook") ? undefined : params.has("inherited") ? "App in der Base Einkauf" : "Gemeinsamer Bereich der Logistik",
@@ -176,6 +194,12 @@ page.openShare = () => {
       : params.has("loading")
         ? { loadEntries: () => new Promise<AccessEntry[]>(() => {}) }
         : { initialEntries: entries }),
+    ...(params.has("conflict")
+      ? {
+          loadEntries: async () =>
+            entries.map((entry) => (entry.displayName === "Jonas Weber" ? { ...entry, permission: "admin" as const } : entry)),
+        }
+      : {}),
     inherited,
     entryDetail: (entry) => (entry.principal.type === "group" ? groupSizes[entry.displayName ?? ""] : undefined),
     canEdit: !params.has("readonly"),
@@ -187,12 +211,19 @@ page.openShare = () => {
       next += 1;
       return { id: `00000000-0000-4000-8000-000000000${next}`, principal, permission, createdAt: "2026-11-26T00:00:00.000Z" };
     },
-    updateAccess: async (accessId, permission) => void page.calls.push({ update: accessId, permission }),
+    updateAccess: async (accessId, permission) => {
+      page.calls.push({ update: accessId, permission });
+      if (rejectUpdate) {
+        rejectUpdate = false;
+        throw new Error("offline");
+      }
+    },
     revokeAccess: async (accessId) => void page.calls.push({ revoke: accessId }),
     // The dialog reads this getter inside its render owner.
     get extraSections() {
       return params.has("keys") ? (
         <ResourceApiKeys
+          settings={host}
           initialKeys={[
             {
               id: "50000000-0000-4000-8000-000000000001",
@@ -226,7 +257,55 @@ page.openShare = () => {
         />
       ) : undefined;
     },
-  }).then((saved) => {
+  };
+  if (params.has("embedded")) {
+    void openDialog<void>((close) => {
+      const settings = createSettings();
+      host = settings;
+      const draft = createDraft({ name: props.resourceName });
+      settings.add({
+        changes: () => describeChanges(draft, { name: "Name" }),
+        discard: draft.discard,
+        save: async () => {
+          page.calls.push({ name: draft.value().name });
+          draft.saved(draft.value());
+        },
+      });
+      return (
+        <SettingsDialog
+          settings={settings}
+          title="Notebook settings"
+          meta={draft.stored().name}
+          onClose={close}
+          tabs={[
+            {
+              id: "general",
+              group: "Notebook",
+              label: "General",
+              icon: "id",
+              content: () => (
+                <Field name="name" label="Name">
+                  <Input value={draft.value().name} onInput={(name) => draft.set("name", name)} />
+                </Field>
+              ),
+            },
+            {
+              id: "access",
+              group: "Sharing",
+              label: "Access",
+              icon: "shield",
+              content: () => <AccessEditor {...props} extraSections={undefined} settings={settings} />,
+            },
+            ...(params.has("keys")
+              ? [{ id: "keys", group: "Sharing", label: "Keys", icon: "key", content: () => props.extraSections }]
+              : []),
+          ]}
+        />
+      );
+    });
+    return;
+  }
+  void openAccessDialog(props).then((saved) => {
     page.result = saved;
   });
 };

@@ -5,7 +5,7 @@ section: Platform services
 order: 558
 description: Let people add files from any Cloud application with one chooser, save copies into applications such as Files, and implement the file-provider contract so your application can offer its files.
 tags: [capabilities, files, contracts, streams, upload]
-updated: 2026-12-12
+updated: 2026-12-18
 ---
 
 # Offer and choose files across applications
@@ -177,7 +177,10 @@ import { Chat, FileDropzone } from "@k2b/ui";
 Both call `choose` inside the click or menu activation, so the device's dialog
 still opens directly when an earlier file action found no providers.
 On the first action, the chooser opens while providers load. When a dialog
-holds the dropzone, the chooser opens over it and returns to it when it closes.
+holds the dropzone, the chooser opens over it by default. In a v2
+`SettingsDialog`, pass `openDetail: settings.openDetail` to `chooseFiles`.
+The chooser then replaces the current panel inside the same window. Picking
+files or cancelling restores the panel and its focus.
 
 ### Take dropped files too
 
@@ -203,6 +206,23 @@ specific target inside, such as a folder row, wins under the pointer. While the
 chooser is open it takes dropped files itself, like files picked from this
 device, and the page behind it does not. Keep the upload button; dropping
 needs a pointer.
+
+## Preview files
+
+Use `Lightbox` from `@k2b/ui/v2` to preview an attachment or a file from
+a provider. Keep each file's item stable so the reader can return to the
+same PDF page and zoom level. Pass the loader's abort signal to `fetch`.
+The provider checks access each time it serves the file.
+
+For a receipt beside a form, give the containing pane a height and use
+`embedded`. Set `initialPages="closed"` to hide the page thumbnails at
+first and `initialFit="page"` to show the whole page. The reader can
+expand the preview and return to the form without reopening the file.
+
+For an overlay, mount the viewer when the reader opens a file and remove
+it in `onClose`. Use `renderers={lightboxRenderers}` from `@k2b/ui` on
+Cloud pages that preview text, Markdown, or code. A PDF-only view can
+pass `renderers={null}`. Keep dedicated editors for files people can edit.
 
 ## Save files into providers
 

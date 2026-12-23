@@ -50,6 +50,18 @@ test("grouped by group, a person stands in each of their groups, groups by name,
   expect(userRows(page, undefined, "de").map((row) => row.key)).toEqual(["ada", "milan", "vera", "bot"]);
 });
 
+test("group sizes count a repeated membership once and include later accounts without changing their order", () => {
+  const people = [entry("zoe", [sales, office, sales]), entry("alex", [sales]), agent, entry("vera", [])];
+  const grouped = userRows(people, "member-of", "de");
+  expect(grouped.map((row) => [row.key, row.members])).toEqual([
+    ["g-office:zoe", 1],
+    ["g-sales:zoe", 2],
+    ["g-sales:alex", 2],
+    ["none:bot", 2],
+    ["none:vera", 2],
+  ]);
+});
+
 test("grouped by address, accounts that share one stand together, compared trimmed and in any case", () => {
   const page = [
     entry("jonas", [], "j.hartwig@example.test"),

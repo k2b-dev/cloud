@@ -1,10 +1,10 @@
 /* MOCKUP PORT: the global search, ported from the approved mockup cloud-dev/v2-global-search v9 (head `.q`, filters
    `.fl`, list `.list .gh .row`, seam, preview `.pv .pvh .pvb .fab`, footer `.ft`); styles/search-dialog.port.css.
    One change from the mockup: the footer has no "n Apps haben geantwortet". @k2b/ui gives the frame and behaviour
-   (SearchDialog, Seam with useGrip, ActionBar, Menu); the search itself is `createResourceSearch`. */
+   (SearchDialog, Seam with useGrip, Button, Menu); the search itself is `createResourceSearch`. */
 import { dates } from "@k2b/stdlib";
 import { formatShortcut, toast } from "@k2b/ui";
-import { ActionBar, type ActionBarAction, Seam, usePhone } from "@k2b/ui/v2";
+import { Button, Menu, Seam, usePhone } from "@k2b/ui/v2";
 import { createEffect, createMemo, createSignal, For, type JSX, Match, on, onCleanup, onMount, Show, Switch } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { SEARCH_LIST_MIN_PX } from "../_internal/app-workspace-state";
@@ -250,8 +250,8 @@ export default function GlobalSearchPort(props: GlobalSearchPortProps) {
   const [asking, setAsking] = createSignal<Asking>();
   const [Approval, setApproval] = createSignal<typeof import("./global-search-approval").default>();
   let previewBody: HTMLDivElement | undefined;
-  // Cloud's approval stands at the end of the preview, under the floating bar: it opens in view, with the bar after
-  // it, and stays there while its lines settle (fonts, the row's own width), until the person scrolls themselves
+  // The approval scrolls into view at the end of the preview, above the footer. Keep
+  // it visible as fonts load and lines wrap, until the person scrolls.
   createEffect(
     on(
       () => asking()?.phase === "open" && Approval() && asking()?.key,
@@ -358,53 +358,33 @@ export default function GlobalSearchPort(props: GlobalSearchPortProps) {
         : headTime(entry.value));
     return [item.appName, placeOf(item), date].filter(Boolean).join(" · ");
   };
-  const actions = (item: SearchItem): ActionBarAction[] => {
-    // while Cloud's approval of the main Action is open, its answers are the one way on: the bar does not repeat it
-    const primary = waitingOn(item) ? undefined : primaryOf(item);
-    const busy = (action: ResultAction) => running() === action.action;
-    return [
-      ...(primary
-        ? [
-            {
-              label: primary.label,
-              icon: iconName(primary.icon),
-              primary: true,
-              keys: shortcut("mod+enter"),
-              busy: busy(primary),
-              disabled: !s.selectable(item),
-              onClick: () => void runAction(item, primary),
-            },
-          ]
-        : []),
-      ...(item.actions ?? [])
-        .filter((action) => !action.primary)
-        .map((action) => ({
-          label: action.label,
-          icon: iconName(action.icon),
-          folds: true,
-          busy: busy(action),
-          disabled: !s.selectable(item),
-          onClick: () => void runAction(item, action),
-        })),
-      {
-        label: tt().openInApp({ app: item.appName }),
-        short: tt().open,
-        icon: "arrow-up-right",
-        // the main deed only for a hit without an Action of its own, also while that Action's approval asks
-        primary: !primaryOf(item),
-        keys: "↵",
-        disabled: !s.selectable(item),
-        onClick: (event) => (event && (event.metaKey || event.ctrlKey) ? s.openNewTab(item) : props.onOpen(item)),
-      },
-    ];
-  };
+  // Give the first action a visible button even without a designated primary. Only the app can assign the shortcut.
+  const featured = (item: SearchItem) => primaryOf(item) ?? item.actions?.[0];
+  const offered = (item: SearchItem) => (asking()?.key === resultKey(item) ? undefined : featured(item));
+  const moreActions = (item: SearchItem) => [
+    ...(item.actions ?? [])
+      .filter((action) => action !== featured(item) || (phone() && offered(item) === action))
+      .map((action) => ({
+        label: action.label,
+        icon: iconName(action.icon),
+        disabled: !!running() || !s.selectable(item) || waitingOn(item),
+        onClick: () => void runAction(item, action),
+      })),
+    {
+      label: tt().keyNewTab,
+      icon: "external-link",
+      keys: "shift+mod+enter",
+      disabled: !s.selectable(item),
+      onClick: () => s.openNewTab(item),
+    },
+  ];
 
   // ── keys ──
   const shortcut = (keys: string) => formatShortcut(keys, { locale: s.locale() }).label;
   const spinning = () =>
     s.commandMode() ? props.commandsLoading : s.canSearch() && !s.choosingTag() && (s.waiting() || s.pendingApps().length > 0);
   const onRootKey = (event: KeyboardEvent) => {
-    if (event.target === s.refs.input) return;
+    if (event.defaultPrevented || event.target === s.refs.input) return;
     if (event.key === "Escape" || (event.key === "Enter" && (event.metaKey || event.ctrlKey))) s.handleKeyDown(event);
   };
 
@@ -970,7 +950,6 @@ export default function GlobalSearchPort(props: GlobalSearchPortProps) {
                       />
                     )}
                   </Show>
-                  <ActionBar label={tt().actionsFor({ title: item().title })} actions={actions(item())} />
                 </div>
               </>
             )}
@@ -978,38 +957,53 @@ export default function GlobalSearchPort(props: GlobalSearchPortProps) {
         </section>
       </div>
 
-      <div class="gs-ft" aria-hidden="true">
-        <span>
-          <kbd>↑</kbd>
-          <kbd>↓</kbd>
-          {tt().keySelect}
-        </span>
-        <span>
-          <kbd>↵</kbd>
-          {tt().keyOpen}
-        </span>
-        <Show when={previewIsHit() && !waitingOn(previewIsHit()!) && primaryOf(previewIsHit()!)}>
-          {(action) => (
-            <span>
-              <kbd>{shortcut("mod+enter")}</kbd>
-              {action().label}
+      <div class="gs-ft">
+        <Show when={!phone()}>
+          <Button variant="ghost" onClick={props.onClose}>
+            <kbd aria-hidden="true">Esc</kbd> {tt().keyClose}
+          </Button>
+          <Show when={s.scope()}>
+            <span class="gs-hint-key" aria-hidden="true">
+              <kbd>⌫</kbd>
+              {tt().keyRemoveScope}
             </span>
+          </Show>
+        </Show>
+        <Show when={previewIsHit()}>
+          {(item) => (
+            <div class="gs-actions" role="group" aria-label={tt().actionsFor({ title: item().title })}>
+              <Show when={!phone() && offered(item())}>
+                {(action) => (
+                  <Button
+                    variant="ghost"
+                    icon={iconName(action().icon)}
+                    busy={running() === action().action}
+                    disabled={!s.selectable(item()) || !!running()}
+                    onClick={() => void runAction(item(), action())}
+                  >
+                    {action().label}
+                    <Show when={action().primary}>
+                      <kbd aria-hidden="true">{shortcut("mod+enter")}</kbd>
+                    </Show>
+                  </Button>
+                )}
+              </Show>
+              <Menu icon="dots" label={tt().more} items={moreActions(item())} />
+              <Button
+                variant="primary"
+                icon="arrow-up-right"
+                label={tt().openInApp({ app: item().appName })}
+                disabled={!s.selectable(item())}
+                onClick={(event) => (event.metaKey || event.ctrlKey ? s.openNewTab(item()) : props.onOpen(item()))}
+              >
+                {phone() ? tt().open : tt().openInApp({ app: item().appName })}
+                <Show when={!phone()}>
+                  <kbd aria-hidden="true">↵</kbd>
+                </Show>
+              </Button>
+            </div>
           )}
         </Show>
-        <span>
-          <kbd>{shortcut("shift+mod+enter")}</kbd>
-          {tt().keyNewTab}
-        </span>
-        <Show when={s.scope()}>
-          <span>
-            <kbd>⌫</kbd>
-            {tt().keyRemoveScope}
-          </span>
-        </Show>
-        <span>
-          <kbd>Esc</kbd>
-          {tt().keyClose}
-        </span>
       </div>
     </div>
   );

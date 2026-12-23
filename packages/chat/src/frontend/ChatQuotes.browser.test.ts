@@ -300,11 +300,15 @@ for (const answer of ["Retry", "Send without quote", "Back to draft"] as const) 
       await row.getByRole("button", { name: "Message actions", exact: true }).click();
       await page.getByRole("menuitem", { name: "Quote", exact: true }).click();
       await page.waitForFunction(() => document.activeElement?.matches(".k2b-chat-composer textarea") === true);
+      const notice = page.locator("[data-k2b-toast]:not([data-closing])", { hasText: "Part of this page could not load" });
+      if (answer === "Send without quote") await notice.waitFor();
       await page.keyboard.type("Thanks!");
       await page.keyboard.press("Enter");
       const sent = page.locator(".k2b-message-row[data-own]", { hasText: "Thanks!" });
       await sent.and(page.locator("[data-status='failed']")).waitFor();
       expect(await sent.locator(".k2b-message-row__line").innerText()).toContain("The quote could not load");
+      // The message now owns recovery. A persistent reload notice would cover “Send without quote”.
+      expect(await notice.count()).toBe(0);
       expect(harness.posted.some((message) => message.body === "Thanks!")).toBe(false);
       fail = false;
       if (answer === "Back to draft") {
@@ -328,7 +332,6 @@ for (const answer of ["Retry", "Send without quote", "Back to draft"] as const) 
         expect(harness.posted.at(-1)?.body).toBe("Thanks!");
         expect(harness.posted.at(-1)?.quotes ?? []).toEqual([]);
       }
-      // The failed load shows Cloud's reload notice; nothing else fails on the page.
       expect(errors).toEqual([]);
     } finally {
       await page.context().close();

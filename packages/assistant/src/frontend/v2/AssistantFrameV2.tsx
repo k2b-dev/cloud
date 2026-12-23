@@ -26,7 +26,7 @@ export type AssistantFrameV2Props = {
   /** The chat the page shows (its details dialog reads it); null on a view or a Project. */
   openChat: Accessor<AssistantSidebarChat | null>;
   /** Opens what belongs to the open chat (files, results, sources) beside it, under the given title. */
-  openContext: (title: string) => void;
+  openContext: () => void;
   newChat: Accessor<Action>;
   /** A list screen (My apps, a Project): on the phone New chat floats as the page's main action (B, look rules). */
   fab?: Accessor<boolean>;
@@ -62,7 +62,7 @@ export default function AssistantFrameV2(props: AssistantFrameV2Props) {
       setDetailsOf(conversation.id);
     },
     // The open chat's "In diesem Chat" stands in its row's menu, now that no head holds the chat's deeds.
-    openContext: () => props.openContext(v2().inThisChat),
+    openContext: props.openContext,
   });
   // Cloud's search with Gustav (or the open Project) as its scope: a symbol at the top of the sidebar, never a field.
   const copy = useAssistantCopy();
@@ -164,8 +164,8 @@ export default function AssistantFrameV2(props: AssistantFrameV2Props) {
           />
         }
       >
-        <Show when={props.view()} fallback={<ChatColumns />}>
-          {(view) => view()()}
+        <Show when={props.view()} keyed fallback={<ChatColumns />}>
+          {(view) => view()}
         </Show>
       </Workspace>
       <Show when={detailsChat()}>

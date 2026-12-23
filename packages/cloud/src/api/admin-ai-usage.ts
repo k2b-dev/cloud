@@ -23,6 +23,21 @@ export const createAdminAiUsageRoutes = (
       },
     )
     .get(
+      "/report/:table",
+      describeRoute({ summary: "Load one table of an AI usage report", tags: ["Admin AI usage"] }),
+      v("param", z.object({ table: z.enum(["users", "models", "apps", "workflows", "launches", "feedback", "runs"]) })),
+      v("query", AiUsageQuerySchema.strict()),
+      async (c) => {
+        const { table } = c.req.valid("param");
+        const query = c.req.valid("query");
+        const parts = service.parts(query.range, query);
+        if (table === "runs") return c.json({ table, ...(await parts.runs()) } as const);
+        if (table === "feedback") return c.json({ table, ...(await parts.feedback()) } as const);
+        if (table === "launches") return c.json({ table, ...(await parts.launches()) } as const);
+        return c.json({ table, ...(await parts.groups(table)) } as const);
+      },
+    )
+    .get(
       "/facets",
       describeRoute({ summary: "Find AI usage filter values", tags: ["Admin AI usage"] }),
       v("query", AiUsageQuerySchema.extend({ field: z.enum(["userId", "modelId", "providerModel", "appId", "task"]) }).strict()),

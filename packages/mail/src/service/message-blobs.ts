@@ -1,9 +1,17 @@
 import { randomUUID } from "node:crypto";
 import { Readable } from "node:stream";
 import { sql } from "@k2b/cloud";
+import {
+  BLOB_CHUNK_SIZE as DEFAULT_CHUNK_SIZE,
+  type MailObject,
+  mailWriteBucket,
+  objectFile,
+  readableMailObject,
+  retentionDays,
+  storeObjectBlob,
+  unavailableMailStorage,
+} from "./blob-objects";
 import { sha256Text } from "./canonical";
-
-const DEFAULT_CHUNK_SIZE = 1024 * 1024;
 
 export type StoredBlob = {
   id: string;
@@ -11,6 +19,7 @@ export type StoredBlob = {
   byteLength: number;
   chunkSize: number;
   chunkCount: number;
+  object?: MailObject;
 };
 
 export const getStoredBlob = async (blobId: string): Promise<StoredBlob> => {
@@ -21,9 +30,12 @@ export const getStoredBlob = async (blobId: string): Promise<StoredBlob> => {
       byte_length: string | number;
       chunk_size: number;
       chunk_count: number;
+      object_id: string | null;
+      object_bucket: string | null;
+      copy_error: string | null;
     }[]
   >`
-    SELECT id, content_hash, byte_length, chunk_size, chunk_count
+    SELECT id, content_hash, byte_length, chunk_size, chunk_count, object_id, object_bucket, copy_error
     FROM mail.message_part_blobs
     WHERE id = ${blobId}::uuid AND complete = true
   `;
@@ -34,6 +46,7 @@ export const getStoredBlob = async (blobId: string): Promise<StoredBlob> => {
     byteLength: Number(blob.byte_length),
     chunkSize: blob.chunk_size,
     chunkCount: blob.chunk_count,
+    object: readableMailObject(blob),
   };
 };
 
@@ -42,17 +55,29 @@ export const createBlobReadable = (source: string | StoredBlob): Readable =>
     (async function* () {
       const blob = typeof source === "string" ? await getStoredBlob(source) : source;
       let byteLength = 0;
-      for (let position = 0; position < blob.chunkCount; position += 1) {
-        const [chunk] = await sql<{ bytes: Uint8Array }[]>`
+      if (blob.object) {
+        try {
+          for await (const bytes of objectFile(blob.object).stream({ maxBytes: Math.max(1, blob.byteLength) })) {
+            byteLength += bytes.byteLength;
+            yield Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+          }
+          if (byteLength !== blob.byteLength) throw unavailableMailStorage();
+        } catch {
+          throw unavailableMailStorage();
+        }
+      } else
+        for (let position = 0; position < blob.chunkCount; position += 1) {
+          const [chunk] = await sql<{ bytes: Uint8Array }[]>`
           SELECT bytes
           FROM mail.message_part_chunks
           WHERE blob_id = ${blob.id}::uuid AND position = ${position}
         `;
-        if (!chunk) throw Object.assign(new Error("Stored mail blob is incomplete"), { code: "MAIL_BLOB_INCOMPLETE" });
-        const bytes = Buffer.from(chunk.bytes.buffer, chunk.bytes.byteOffset, chunk.bytes.byteLength);
-        byteLength += bytes.length;
-        yield bytes;
-      }
+          if (!chunk || chunk.bytes.byteLength !== Math.min(blob.chunkSize, blob.byteLength - byteLength))
+            throw Object.assign(new Error("Stored mail blob is incomplete"), { code: "MAIL_BLOB_INCOMPLETE" });
+          const bytes = Buffer.from(chunk.bytes.buffer, chunk.bytes.byteOffset, chunk.bytes.byteLength);
+          byteLength += bytes.length;
+          yield bytes;
+        }
       if (byteLength !== blob.byteLength) {
         throw Object.assign(new Error("Stored mail blob length does not match its metadata"), { code: "MAIL_BLOB_INCOMPLETE" });
       }
@@ -64,12 +89,17 @@ export const createBlobReadable = (source: string | StoredBlob): Readable =>
 export const readStoredBlobPrefix = async (
   blobId: string,
   maxBytes: number,
+  signal?: AbortSignal,
 ): Promise<{ blob: StoredBlob; bytes: Uint8Array; truncated: boolean }> => {
   const boundedMaxBytes = Math.min(Math.max(Math.floor(maxBytes), 1), 4 * 1024 * 1024);
   const blob = await getStoredBlob(blobId);
   if (blob.byteLength === 0) return { blob, bytes: new Uint8Array(), truncated: false };
 
   const requiredBytes = Math.min(blob.byteLength, boundedMaxBytes);
+  if (blob.object) {
+    const bytes = await new Response(objectFile(blob.object).stream({ signal, range: { start: 0, endExclusive: requiredBytes } })).bytes();
+    return { blob, bytes, truncated: blob.byteLength > requiredBytes };
+  }
   const requiredChunks = Math.ceil(requiredBytes / blob.chunkSize);
   const chunks = await sql<{ position: number; bytes: Uint8Array }[]>`
     SELECT position, bytes
@@ -126,7 +156,9 @@ const storeSingleChunk = async (bytes: Buffer, contentHash: string): Promise<Sto
   return { id: blob.id, contentHash, byteLength: Number(blob.byte_length), chunkSize: blob.chunk_size, chunkCount: blob.chunk_count };
 };
 
-export const storeReadableBlob = async (stream: Readable, expectedSize?: number | null): Promise<StoredBlob> => {
+export const storeReadableBlob = async (stream: Readable, expectedSize?: number | null, signal?: AbortSignal): Promise<StoredBlob> => {
+  const bucket = mailWriteBucket();
+  if (bucket) return storeObjectBlob(bucket, stream, expectedSize != null && expectedSize >= 0 ? expectedSize : undefined, signal);
   let uploadId: string | null = null;
   const writeChunk = async (position: number, bytes: Buffer): Promise<void> => {
     if (uploadId === null) {
@@ -260,9 +292,13 @@ export const deleteAbandonedBlobUploads = async (olderThanMinutes = 30): Promise
 
 export const deleteOrphanedBlobs = async (olderThanMinutes = 60): Promise<number> => {
   const boundedMinutes = Math.min(Math.max(Math.floor(olderThanMinutes), 5), 24 * 60);
-  const result = await sql`
-    DELETE FROM mail.message_part_blobs blob
+  const days = await retentionDays();
+  const [result] = await sql<{ removed: number }[]>`
+    WITH unused AS (
+    SELECT blob.id FROM mail.message_part_blobs blob
     WHERE blob.complete = true
+      AND (blob.copy_claim IS NULL OR blob.copy_after <= now())
+      AND NOT EXISTS (SELECT 1 FROM mail.mailbox_logo_versions logo WHERE logo.blob_id = blob.id)
       AND blob.completed_at < now() - (${boundedMinutes}::text || ' minutes')::interval
       AND NOT EXISTS (
         SELECT 1 FROM mail.message_parts part WHERE part.blob_id = blob.id
@@ -298,6 +334,150 @@ export const deleteOrphanedBlobs = async (olderThanMinutes = 60): Promise<number
           AND link.revoked_at IS NULL
           AND (link.expires_at IS NULL OR link.expires_at > now())
       )
+      ORDER BY blob.completed_at,blob.id
+      LIMIT 500 FOR UPDATE OF blob SKIP LOCKED
+    ), retired AS (
+      DELETE FROM mail.message_part_blobs blob USING unused
+      WHERE blob.id=unused.id RETURNING blob.object_id,blob.object_bucket
+    ), queued AS (
+      INSERT INTO mail.object_cleanup (object_id,bucket_id,retired_at,due_at)
+      SELECT object_id,object_bucket,now(),now()+make_interval(days=>${days}::integer)
+      FROM retired WHERE object_id IS NOT NULL
+    )
+    SELECT count(*)::integer AS removed FROM retired
   `;
-  return result.count;
+  return result?.removed ?? 0;
+};
+
+export const createAttachmentStream = (params: {
+  blobId: string;
+  chunkSize: number;
+  chunkCount: number;
+  object?: MailObject;
+  total?: number;
+  signal?: AbortSignal;
+  start: number;
+  endExclusive: number;
+  /** Runs before each chunk; `last` is true before the final one. */
+  assertCurrentAccess?: (last: boolean) => Promise<void>;
+}): ReadableStream<Uint8Array> => {
+  const firstPosition = Math.floor(params.start / params.chunkSize);
+  const lastPosition = params.endExclusive > params.start ? Math.floor((params.endExclusive - 1) / params.chunkSize) : firstPosition - 1;
+  let nextPosition = firstPosition;
+  let buffered: Array<{ position: number; bytes: Uint8Array }> = [];
+  let cancelled = false;
+  const abort = new AbortController();
+  const signal = params.signal ? AbortSignal.any([params.signal, abort.signal]) : abort.signal;
+  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+  let pending: Uint8Array = new Uint8Array();
+  let object = params.object;
+  const stop = () => {
+    cancelled = true;
+    buffered = [];
+    abort.abort();
+    void reader?.cancel().catch(() => undefined);
+  };
+
+  return new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      if (cancelled) return;
+      if (nextPosition > lastPosition) {
+        controller.close();
+        return;
+      }
+      try {
+        signal.throwIfAborted();
+        await params.assertCurrentAccess?.(nextPosition === lastPosition);
+        signal.throwIfAborted();
+        // Legacy callers can supply only an ID and chunk counts. Normal downloads
+        // already carry the private location from the access-checked metadata read.
+        if (!object && params.chunkCount === 0) object = (await getStoredBlob(params.blobId)).object;
+        if (object) {
+          const { start, endExclusive } = params;
+          reader ??= objectFile(object)
+            .stream({
+              range: start === 0 && endExclusive === params.total ? undefined : { start, endExclusive },
+              maxBytes: endExclusive - start,
+              signal,
+            })
+            .getReader();
+          // Authorize by logical block, independent of how the network fragments it.
+          const first = Math.max(start, nextPosition * params.chunkSize);
+          const length = Math.min(endExclusive, (nextPosition + 1) * params.chunkSize) - first;
+          const bytes = new Uint8Array(length);
+          let offset = 0;
+          while (offset < length) {
+            if (!pending.byteLength) {
+              const result = await reader.read();
+              if (result.done) throw new Error("Attachment blob is incomplete");
+              pending = result.value;
+              continue;
+            }
+            const count = Math.min(length - offset, pending.byteLength);
+            bytes.set(pending.subarray(0, count), offset);
+            pending = pending.subarray(count);
+            offset += count;
+          }
+          if (nextPosition === lastPosition && (pending.byteLength || !(await reader.read()).done))
+            throw new Error("Attachment blob exceeds its recorded length");
+          signal.throwIfAborted();
+          nextPosition++;
+          controller.enqueue(bytes);
+          return;
+        }
+        if (buffered.length === 0) {
+          const batchEnd = Math.min(lastPosition, nextPosition + 7);
+          buffered = await sql<{ position: number; bytes: Uint8Array }[]>`
+          SELECT position, bytes
+          FROM mail.message_part_chunks
+          WHERE blob_id = ${params.blobId}::uuid
+            AND position BETWEEN ${nextPosition} AND ${batchEnd}
+          ORDER BY position
+        `;
+        }
+        const chunk = buffered.shift();
+        if (!chunk || chunk.position !== nextPosition || chunk.position >= params.chunkCount) {
+          controller.error(new Error("Attachment blob is incomplete"));
+          return;
+        }
+        const chunkStart = chunk.position * params.chunkSize;
+        const startInChunk = Math.max(0, params.start - chunkStart);
+        const endInChunk = Math.min(chunk.bytes.byteLength, params.endExclusive - chunkStart);
+        const bytes = chunk.bytes.subarray(startInChunk, endInChunk);
+        nextPosition += 1;
+        signal.throwIfAborted();
+        if (bytes.byteLength !== Math.min(params.endExclusive, chunkStart + params.chunkSize) - Math.max(params.start, chunkStart))
+          throw new Error("Attachment blob is incomplete");
+        controller.enqueue(bytes);
+      } catch (error) {
+        stop();
+        throw error;
+      }
+    },
+    cancel: stop,
+  });
+};
+
+export const readAttachmentPrefix = async (blobId: string, byteLength = 16, signal?: AbortSignal): Promise<Uint8Array> => {
+  const size = Math.min(Math.max(Math.floor(byteLength), 1), 64);
+  const [row] = await sql<
+    {
+      object_id: string | null;
+      object_bucket: string | null;
+      copy_error: string | null;
+      byte_length: string | number;
+      bytes: Uint8Array | null;
+    }[]
+  >`
+    SELECT b.object_id, b.object_bucket,b.copy_error,b.byte_length,substring(c.bytes FROM 1 FOR ${size}) AS bytes
+    FROM mail.message_part_blobs b
+    LEFT JOIN mail.message_part_chunks c ON b.object_id IS NULL AND c.blob_id = b.id AND c.position=0
+    WHERE b.id=${blobId}::uuid AND b.complete
+  `;
+  if (!row || !Number(row.byte_length)) return new Uint8Array();
+  const object = readableMailObject(row);
+  if (!object) return row.bytes ?? new Uint8Array();
+  return new Response(
+    objectFile(object).stream({ range: { start: 0, endExclusive: Math.min(size, Number(row.byte_length)) }, signal }),
+  ).bytes();
 };

@@ -1,5 +1,5 @@
-import { DocCode } from "@k2b/ui";
 import { For, type JSX, Show } from "solid-js";
+import { Preview } from "./showcase/Preview";
 
 export type DemoChip = {
   kind: "component" | "asset";
@@ -31,8 +31,14 @@ export function DemoCard(props: {
         </div>
         <Show when={props.description}>{(description) => <p>{description()}</p>}</Show>
       </header>
-      <div class="ui-demo-card__preview">{props.children}</div>
-      <DocCode title="TSX" code={props.code} language="tsx" copy />
+      <Preview
+        title={chips()
+          .map((chip) => chip.name)
+          .join(", ")}
+        source={() => props.code}
+      >
+        <div class="ui-demo-card__preview">{props.children}</div>
+      </Preview>
     </article>
   );
 }

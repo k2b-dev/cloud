@@ -4,10 +4,11 @@ import { type Accessor, createMemo, createSignal, For, Match, mapArray, Show, Sw
 import type { ShareAccessCounts, ShareAccessPeriod } from "../activity-contracts";
 import type { ShareView } from "../contracts";
 import { useBrowserMessages } from "./browser-messages";
+import { FilesApiError } from "./file-preview";
 import HistoryUnavailable, { isHistoryUnavailable } from "./HistoryUnavailable";
-import { formatDate, formatTime, type HistoryEnvironment, type MetaPart } from "./history-actions";
-import { type HistoryMessages, useHistoryMessages } from "./history-messages";
-import { HistoryAvatar, MetaLine } from "./history-rows";
+import { formatDate, type HistoryEnvironment } from "./history-actions";
+import { useHistoryMessages } from "./history-messages";
+import ShareNetworks, { NETWORK_PREVIEW } from "./ShareNetworks";
 
 export type ShareAccessRequest = { shareId: string; networkAfter?: string; timelineAfter?: string };
 
@@ -20,7 +21,9 @@ export type ShareAccessLoad = (request: ShareAccessRequest, signal: AbortSignal)
 export type ShareAccess = {
   share: ShareView;
   creatorName: string | null;
-  access: InfiniteQueryResult<ShareAccessCounts>;
+  access: InfiniteQueryResult<ShareAccessCounts> & {
+    networks: (cursor: string, signal: AbortSignal) => Promise<ShareAccessCounts["networks"]>;
+  };
 };
 
 /**
@@ -40,23 +43,63 @@ export function createShareAccess(options: {
     mapArray(ids, (shareId) => {
       const source = () => JSON.stringify([shareId, options.period().from, options.period().to]);
       const initial = options.initial?.[shareId];
+      // The totals, the item timeline and the network list share one permission check.
+      // Suppress a denied page even when the query would keep it during a retry.
+      const [denied, setDenied] = createSignal<{ first: ShareAccessCounts; error: FilesApiError }>();
+      const read = async (request: ShareAccessRequest, signal: AbortSignal): Promise<ShareAccessCounts> => {
+        try {
+          return await options.load(request, signal);
+        } catch (error) {
+          const first = access.pages()[0];
+          if (
+            !signal.aborted &&
+            first?.source === source() &&
+            error instanceof FilesApiError &&
+            (error.code === "not_found" || error.code === "forbidden" || isHistoryUnavailable(error))
+          ) {
+            setDenied({ first: first.page, error });
+          }
+          throw error;
+        }
+      };
       const access = query.createInfinite({
         source,
-        initial: initial ? { source: source(), pages: [{ source: source(), page: initial }] } : undefined,
+        initial:
+          initial && initial.from === options.period().from && initial.to === options.period().to
+            ? { source: source(), pages: [{ source: source(), page: initial }] }
+            : undefined,
         loadPage: async (key, { cursor, abortSignal }) => ({
           source: key,
-          page: await options.load(cursor ? { shareId, timelineAfter: cursor } : { shareId }, abortSignal),
+          page: await read(cursor ? { shareId, timelineAfter: cursor } : { shareId }, abortSignal),
         }),
         getNextCursor: (result: { source: string; page: ShareAccessCounts }) => result.page.timeline.next,
       });
-      // Facts, timeline rows and cursors must all describe the current counted window.
+      const refusal = () => {
+        const first = access.pages()[0];
+        return first?.source === source() && first.page === denied()?.first ? denied()?.error : undefined;
+      };
       const pages = createMemo(() =>
-        access
-          .pages()
-          .filter((result) => result.source === source())
-          .map((result) => result.page),
+        refusal()
+          ? []
+          : access
+              .pages()
+              .filter((result) => result.source === source())
+              .map((result) => result.page),
       );
-      return [shareId, { ...access, pages, hasMore: () => pages().at(-1)?.timeline.next != null }] as const;
+      const networks = async (cursor: string, signal: AbortSignal) => {
+        try {
+          return (await read({ shareId, networkAfter: cursor }, signal)).networks;
+        } catch (error) {
+          if (!signal.aborted && error instanceof FilesApiError && error.code === "share_access_cursor_expired") {
+            await access.refresh();
+          }
+          throw error;
+        }
+      };
+      return [
+        shareId,
+        { ...access, pages, networks, error: () => refusal() ?? access.error(), hasMore: () => pages().at(-1)?.timeline.next != null },
+      ] as const;
     }),
   );
   return createMemo(() => {
@@ -73,17 +116,9 @@ export type ShareHistoryProps = {
   shares: readonly ShareAccess[];
   /** Calendar dates of the counted window, inclusive. */
   period: { from: string; to: string };
-  /** Further network pages of one link. */
-  load: ShareAccessLoad;
   /** Existing revoke action; without it the button is not shown. */
   onRevoke?: (share: ShareView) => Promise<void>;
 };
-
-/** "203.0.113.0/24" reads "203.0.113.x"; "2001:db8:4f2::/48" reads "2001:db8:4f2::". A network is never a person. */
-export const networkLabel = (network: string) =>
-  network.endsWith(".0/24") ? `${network.slice(0, -5)}.x` : network.endsWith("/48") ? network.slice(0, -3) : network;
-
-const NETWORK_ROWS = 3;
 
 /** Public link facts for its creator and administrators: page views, released downloads and shortened networks. */
 export default function ShareHistory(props: ShareHistoryProps) {
@@ -101,7 +136,6 @@ export default function ShareHistory(props: ShareHistoryProps) {
                   access={item.access}
                   env={props.env}
                   period={props.period}
-                  load={props.load}
                   onRevoke={props.onRevoke}
                 />
               )}
@@ -113,32 +147,23 @@ export default function ShareHistory(props: ShareHistoryProps) {
   );
 }
 
-type Network = ShareAccessCounts["networks"]["items"][number];
-
 function ShareFacts(props: {
   share: ShareView;
   creatorName: string | null;
   access: ShareAccess["access"];
   env: HistoryEnvironment;
   period: { from: string; to: string };
-  load: ShareAccessLoad;
   onRevoke?: ShareHistoryProps["onRevoke"];
 }) {
   const h = useHistoryMessages();
   const b = useBrowserMessages();
   const locale = useLocale();
-  const source = () => JSON.stringify([props.share.id, props.period.from, props.period.to]);
   // The first page holds the facts; older timeline pages only extend the item's history.
   const facts = {
     data: () => props.access.pages()[0],
     error: () => props.access.error(),
     refresh: () => props.access.refresh(),
   };
-  // Further network pages, most used first as the reader orders them; a network is never a person.
-  const [more, setMore] = createSignal<{ source: string; items: Network[]; next: string | null } | null>(null);
-  const [moreLoading, setMoreLoading] = createSignal(false);
-  const [moreFailed, setMoreFailed] = createSignal(false);
-  const [expanded, setExpanded] = createSignal(false);
   const [revoking, setRevoking] = createSignal(false);
   const [revokeError, setRevokeError] = createSignal<string | null>(null);
   const days = () => Math.round((Date.parse(props.period.to) - Date.parse(props.period.from)) / 86_400_000) + 1;
@@ -148,27 +173,6 @@ function ShareFacts(props: {
     return props.share.expiresAt ? h().validUntil.replace("{date}", formatDate(props.share.expiresAt, locale(), props.env)) : h().noExpiry;
   };
   const byline = () => [props.creatorName ? h().byCreator.replace("{name}", props.creatorName) : null, state()].filter(Boolean).join(" · ");
-  const extra = () => (more()?.source === source() ? more() : null);
-  const loaded = (): Network[] => [...(facts.data()?.networks.items ?? []), ...(extra()?.items ?? [])];
-  const next = () => (extra() ? extra()!.next : (facts.data()?.networks.next ?? null));
-  const shown = () => (expanded() ? loaded() : loaded().slice(0, NETWORK_ROWS));
-  const unseen = () => Math.max((facts.data()?.networks.known ?? 0) - NETWORK_ROWS, 0);
-  const loadMore = async () => {
-    const cursor = next();
-    if (!cursor || moreLoading()) return;
-    const key = source();
-    setMoreLoading(true);
-    try {
-      const page = await props.load({ shareId: props.share.id, networkAfter: cursor }, new AbortController().signal);
-      if (key !== source()) return;
-      setMoreFailed(false);
-      setMore({ source: key, items: [...(extra()?.items ?? []), ...page.networks.items], next: page.networks.next });
-    } catch {
-      if (key === source()) setMoreFailed(true);
-    } finally {
-      setMoreLoading(false);
-    }
-  };
   const revoke = async () => {
     if (!props.onRevoke || revoking()) return;
     const confirmed = await prompts.confirm(b().revokeQuestion, { title: h().revokeLink, variant: "danger", confirmText: b().revoke });
@@ -242,38 +246,29 @@ function ShareFacts(props: {
               <Show when={data().passwordFailed > 0}>
                 <p class="filesv2-share-facts__note">{h().wrongPasswords.replace("{count}", String(data().passwordFailed))}</p>
               </Show>
-              <Show when={shown().length > 0}>
-                <ul class="filesv2-share-facts__networks">
-                  <For each={shown()}>
-                    {(row, index) => (
-                      <li>
-                        <code>{networkLabel(row.network)}</code>
-                        <span>
-                          {(index() === 0 ? h().netSince : h().netCount)
-                            .replace("{date}", formatDate(row.firstSeen, locale(), props.env))
-                            .replace("{count}", String(row.pages))}
-                        </span>
-                      </li>
-                    )}
-                  </For>
-                </ul>
-                <Show when={!expanded() && unseen() > 0}>
-                  <Button size="xs" variant="text" class="filesv2-history-link" aria-expanded="false" onClick={() => setExpanded(true)}>
-                    {h().moreNetworks.replace("{count}", String(unseen()))}
-                  </Button>
-                </Show>
-                <Show when={expanded() && (next() || moreFailed())}>
-                  <Button size="xs" variant="link" loading={moreLoading()} onClick={() => void loadMore()}>
-                    {moreFailed() ? h().retry : h().loadMoreNetworks}
-                    <i class={moreFailed() ? "ti ti-refresh" : "ti ti-chevron-down"} aria-hidden="true" />
-                  </Button>
-                </Show>
-                <Show when={moreFailed()}>
-                  <p class="filesv2-item-history__line" role="alert">
-                    <i class="ti ti-alert-triangle" aria-hidden="true" />
-                    {h().accessFailed}
-                  </p>
-                </Show>
+              <Show when={data().networks.items.length > 0 ? data().networks : undefined} keyed>
+                {(first) => {
+                  const [expanded, setExpanded] = createSignal(false);
+                  const unseen = first.known - NETWORK_PREVIEW;
+                  return (
+                    <>
+                      <div class="filesv2-share-facts__networks k2-ui" data-expanded={expanded() ? "" : undefined}>
+                        <ShareNetworks first={first} expanded={expanded()} env={props.env} load={props.access.networks} />
+                      </div>
+                      <Show when={unseen > 0}>
+                        <Button
+                          size="xs"
+                          variant="text"
+                          class="filesv2-history-link"
+                          aria-expanded={expanded()}
+                          onClick={() => setExpanded(!expanded())}
+                        >
+                          {expanded() ? h().showLess : h().moreNetworks.replace("{count}", String(unseen))}
+                        </Button>
+                      </Show>
+                    </>
+                  );
+                }}
               </Show>
             </>
           )}
@@ -298,56 +293,5 @@ function ShareFacts(props: {
   );
 }
 
-/** "18.10., 22:00 to 23:00" for an hourly bucket; a rolled-up day names the whole day. Never a request time. */
-export function periodLabel(period: ShareAccessPeriod, h: HistoryMessages, locale: string, env: HistoryEnvironment) {
-  const date = formatDate(period.date, locale, env);
-  if (period.granularity === "day") return h.periodDay.replace("{date}", date);
-  const end = new Date(Date.parse(period.date) + 3_600_000).toISOString();
-  return h.periodHour
-    .replace("{date}", date)
-    .replace("{from}", formatTime(period.date, locale, env))
-    .replace("{to}", formatTime(end, locale, env));
-}
-
 /** Whether a period holds anything to say; empty buckets stay out of the history. */
 export const periodHasAccess = (period: ShareAccessPeriod) => period.pages + period.downloads + period.passwordFailed > 0;
-
-/**
- * One access period of a public link as a history row: the link avatar, what visitors did, the bucket's time range and
- * the link. Counts and shortened networks only; a network is never a person, and the row has no action.
- */
-export function AccessRow(props: { share: ShareView; period: ShareAccessPeriod; env: HistoryEnvironment }) {
-  const h = useHistoryMessages();
-  const locale = useLocale();
-  const text = () => {
-    const period = props.period;
-    if (period.pages > 0) {
-      const count = period.pageNetworks;
-      return count === null ? h().accessPages(period.pages) : h().accessPagesNetworks({ pages: period.pages, networks: count });
-    }
-    if (period.downloads > 0) return h().accessDownloads.replace("{count}", String(period.downloads));
-    return h().accessPasswords.replace("{count}", String(period.passwordFailed));
-  };
-  const meta = (): MetaPart[] => {
-    const period = props.period;
-    const parts: MetaPart[] = [
-      { kind: "time", iso: period.date, text: periodLabel(period, h(), locale(), props.env) },
-      { kind: "text", text: props.share.title ? h().linkNamed.replace("{title}", props.share.title) : h().publicLink },
-    ];
-    if (period.pages > 0 && period.downloads > 0)
-      parts.push({ kind: "text", text: h().periodDownloads.replace("{count}", String(period.downloads)) });
-    if ((period.pages > 0 || period.downloads > 0) && period.passwordFailed > 0)
-      parts.push({ kind: "text", text: h().periodPasswords.replace("{count}", String(period.passwordFailed)) });
-    return parts;
-  };
-  return (
-    <article class="filesv2-history-row" data-variant="detail" data-kind="link-access">
-      <HistoryAvatar actor={{ kind: "visitor", label: h().linkVisitor, person: null, agent: null, icon: "ti ti-link" }} size="xs" />
-      <div class="filesv2-history-row__text">
-        <p class="filesv2-history-row__sentence">{text()}</p>
-        <MetaLine parts={meta()} />
-      </div>
-      <div class="filesv2-history-row__action" />
-    </article>
-  );
-}

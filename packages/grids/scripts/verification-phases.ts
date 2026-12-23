@@ -1,13 +1,13 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { listTestFiles } from "../../../scripts/run-tests";
+import { listBrowserFiles, listTestFiles } from "../../../scripts/run-tests";
 
 export type VerificationPhase = { name: string; files: string[]; flags: string[] };
 
 /**
  * Every certification phase in run order, with absolute file paths. Grids test files that need
- * a process of their own are listed by name; every other Grids test file runs in
- * `database-and-standard`. Throws when a Grids test file would run in no phase or in several.
+ * a process of their own are listed by name. The two browser phases use the same
+ * discovery as the workspace runner. Throws when a Grids test file would run in no phase or in several.
  * Kept apart from ./verification.ts, which tests and crash workers import, so they do not load the test runner.
  */
 export const verificationPhases = async (root: string): Promise<VerificationPhase[]> => {
@@ -19,7 +19,16 @@ export const verificationPhases = async (root: string): Promise<VerificationPhas
   const transfers = grids("src/v2/transfers.integration.test.ts");
   const destructions = grids("src/v2/destruction-jobs.integration.test.ts");
   const all = (await listTestFiles(packageRoot)).map((file) => join(packageRoot, file));
-  const separate = new Set([...viewsRoute, ...entryRoute, ...ownSync, ...transfers, ...destructions]);
+  // The three-job matrix assigns phases by position. Keep the two long browser phases on jobs 1 and 2,
+  // away from the long database tests on job 3. Group by surface, not by file count: the import,
+  // trash, record and table flows together took about half the browser time in the JUnit reports.
+  // The navigation harness compiles its own island registry. Other browser fixtures import
+  // the same page modules with a different transform, which would reuse their cached island ids.
+  const navigation = "src/frontend/v2/page-swap.browser.test.ts";
+  const browser = (await listBrowserFiles(packageRoot)).filter((file) => file !== navigation);
+  const dataFlow = (file: string) => /^src\/frontend\/v2\/(table|record|transfer|trash)\//.test(file);
+  const separate = new Set([...viewsRoute, ...entryRoute, ...ownSync, ...transfers, ...destructions, ...grids(navigation, ...browser)]);
+  const standardFlags = ["--timeout", "30000", "--preload", "./packages/grids/scripts/verify-sync-preload.ts"];
   const phases: VerificationPhase[] = [
     // The page route through a real session: it starts Core identity (authorization preload) and owns its process Sync.
     { name: "views-route", files: viewsRoute, flags: ["--timeout", "30000"] },
@@ -30,12 +39,15 @@ export const verificationPhases = async (root: string): Promise<VerificationPhas
       files: all.filter((file) => !separate.has(file)),
       // These suites include multi-step migrations and history baselines;
       // their timeout is not a single-request latency budget.
-      flags: ["--timeout", "30000", "--preload", "./packages/grids/scripts/verify-sync-preload.ts"],
+      flags: [...standardFlags],
     },
-    // File sweeps and file capabilities bind and drain their own Sync.
-    { name: "files", files: ownSync, flags: ["--timeout", "30000"] },
+    { name: "browser-navigation", files: grids(navigation), flags: [...standardFlags] },
     // Transfer tests bind and drain their own Sync; the standard preload must not own that process.
     { name: "transfers", files: transfers, flags: ["--timeout", "30000"] },
+    // File sweeps and file capabilities bind and drain their own Sync.
+    { name: "files", files: ownSync, flags: ["--timeout", "30000"] },
+    { name: "browser-data", files: grids(...browser.filter(dataFlow)), flags: [...standardFlags] },
+    { name: "browser-workspace", files: grids(...browser.filter((file) => !dataFlow(file))), flags: [...standardFlags] },
     // Destruction jobs own their worker and Sync lifecycle, including queue-outage fixtures.
     { name: "destruction", files: destructions, flags: ["--timeout", "30000"] },
   ];

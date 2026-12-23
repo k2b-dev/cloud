@@ -1,23 +1,14 @@
 import { chooseFiles } from "@k2b/cloud/browser/files";
 import { toBase64 } from "@k2b/stdlib";
 import { mutation as mutations, query } from "@k2b/stdlib/solid";
-import {
-  Button,
-  FileDropzone,
-  InlineGuidance,
-  NumberInput,
-  Paper,
-  Placeholder,
-  prompts,
-  SettingsGroup,
-  TextInput,
-  toast,
-  useLocale,
-} from "@k2b/ui";
-import { createEffect, createMemo, createSignal, createUniqueId, Match, on, onCleanup, Show, Switch } from "solid-js";
+import { Button, FileDropzone, InlineGuidance, NumberInput, Paper, Placeholder, toast, useLocale } from "@k2b/ui";
+import { Canvas, createDraft, describeChanges, Field, Input, Section, useSettingsDialog } from "@k2b/ui/v2";
+import { batch, createEffect, createMemo, createSignal, createUniqueId, Match, on, onCleanup, Show, Switch } from "solid-js";
+import { isServer } from "solid-js/web";
 import { apiClient } from "../../api/client";
 import { type MailboxComposeLogo, mailboxLogoDisplayHeight } from "../../contracts";
 import { readApiError } from "./api-response";
+import { useMailSettings } from "./MailSettingsControls";
 import { mailSettingsMessages } from "./mail-settings-messages";
 
 type Logo = NonNullable<MailboxComposeLogo["logo"]>;
@@ -35,18 +26,16 @@ const storedContent = (logo: Logo): string => logo.dataUrl.slice(logo.dataUrl.in
  * The mailbox logo that `{{ mailbox.logo }}` places in signatures. Mailbox admins upload, replace, adjust, and remove it;
  * people with write access see the same values with every control disabled. The server checks the file and the right.
  */
-export default function MailboxLogoSettings(props: {
-  mailboxId: string;
-  canManage: boolean;
-  /** Reports unsaved width or alt text, so closing the settings asks before discarding them. */
-  onDirtyChange?: (dirty: boolean) => void;
-}) {
+export default function MailboxLogoSettings(props: { mailboxId: string; canManage: boolean }) {
+  const settings = useMailSettings();
+  const host = useSettingsDialog();
   const locale = useLocale();
   const messages = createMemo(() => mailSettingsMessages.resolve([locale()]).t);
   const id = createUniqueId();
   const dropzoneId = `mail-logo-file-${id}`;
-  const altTextId = `mail-logo-alt-${id}`;
+  let altInput: HTMLInputElement | HTMLTextAreaElement | undefined;
   const logoQuery = query.create({
+    enabled: () => !isServer,
     source: () => props.mailboxId,
     load: async (mailboxId, { abortSignal }) => {
       const response = await apiClient.mailboxes[":mailboxId"]["compose-logo"].$get(
@@ -60,14 +49,18 @@ export default function MailboxLogoSettings(props: {
   // `undefined` until the first load answers; `null` when the mailbox has no logo.
   const [logo, setLogo] = createSignal<Logo | null | undefined>(undefined);
   const [conflict, setConflict] = createSignal(false);
-  const [displayWidth, setDisplayWidth] = createSignal<number | null>(DEFAULT_DISPLAY_WIDTH);
-  const [altText, setAltText] = createSignal("");
+  const draft = createDraft<{ displayWidth: number | null; altText: string }>({ displayWidth: DEFAULT_DISPLAY_WIDTH, altText: "" });
+  const displayWidth = () => draft.value().displayWidth;
+  const setDisplayWidth = (width: number | null) => draft.set("displayWidth", width);
+  const altText = () => draft.value().altText;
+  const setAltText = (text: string) => draft.set("altText", text);
   const adoptLogo = (current: Logo | null, preserveDetails = false) => {
-    setLogo(current);
-    if (!preserveDetails) {
-      setDisplayWidth(current?.displayWidth ?? DEFAULT_DISPLAY_WIDTH);
-      setAltText(current?.altText ?? "");
-    }
+    const fields = { displayWidth: current?.displayWidth ?? DEFAULT_DISPLAY_WIDTH, altText: current?.altText ?? "" };
+    // Validate the new logo with its own text. A transient missing-text error also moves a scrolled panel in WebKit.
+    batch(() => {
+      setLogo(current);
+      draft.saved(fields, preserveDetails && current ? draft.stored() : draft.value());
+    });
   };
   createEffect(
     on(logoQuery.data, (data) => {
@@ -84,7 +77,7 @@ export default function MailboxLogoSettings(props: {
   const [detailsError, setDetailsError] = createSignal<string>();
 
   // Saving disables the control that started it; focus returns to a control that stays.
-  const focusControl = (controlId: string) => queueMicrotask(() => document.getElementById(controlId)?.focus());
+  const focusControl = (controlId: string) => queueMicrotask(() => document.getElementById(controlId)?.focus({ preventScroll: true }));
 
   const putLogo = async (json: LogoUpload, abortSignal: AbortSignal) => {
     const response = await apiClient.mailboxes[":mailboxId"]["compose-logo"].$put(
@@ -118,11 +111,11 @@ export default function MailboxLogoSettings(props: {
     onSuccess: (next) => {
       adoptLogo(next);
       toast.success(messages().logoDetailsSaved);
-      focusControl(altTextId);
+      queueMicrotask(() => altInput?.focus({ preventScroll: true }));
     },
     onError: (error) => {
       if (!conflict()) setDetailsError(error.message);
-      focusControl(altTextId);
+      queueMicrotask(() => altInput?.focus({ preventScroll: true }));
     },
   });
   const remove = mutations.create<void, string>({
@@ -145,14 +138,13 @@ export default function MailboxLogoSettings(props: {
       focusControl(dropzoneId);
     },
     onError: (error) => {
-      if (!conflict()) void prompts.error(error.message);
+      if (!conflict()) void toast.error(error.message);
     },
   });
   // A file read that finishes after the settings closed must not start an upload.
   let disposed = false;
   onCleanup(() => {
     disposed = true;
-    props.onDirtyChange?.(false);
     upload.abort();
     saveDetails.abort();
     remove.abort();
@@ -166,13 +158,6 @@ export default function MailboxLogoSettings(props: {
   const editable = () => props.canManage && loaded() && !busy();
   const detailsEditable = () => editable() && Boolean(logo());
   const trimmedAlt = () => altText().trim();
-  const detailsDirty = () => {
-    const current = logo();
-    return Boolean(current) && (displayWidth() !== current?.displayWidth || trimmedAlt() !== current?.altText);
-  };
-
-  createEffect(() => props.onDirtyChange?.(detailsDirty()));
-
   const chooseFile = async (file: File | undefined) => {
     if (!file) return;
     setUploadError();
@@ -200,47 +185,51 @@ export default function MailboxLogoSettings(props: {
     );
   };
 
-  const submitDetails = async () => {
-    const current = logo();
-    const width = displayWidth();
-    if (!current || width === null) return;
-    if (!trimmedAlt()) {
-      setDetailsError(messages().logoAltTextRequired);
-      return;
-    }
-    setDetailsError();
-    // Versions are immutable: a new width or alt text stores the same bytes again.
-    await saveDetails.mutate({
-      expectedVersionId: current.versionId,
-      content: storedContent(current),
-      displayWidth: width,
-      altText: trimmedAlt(),
-    });
-  };
+  host?.add({
+    changes: () => describeChanges(draft, { displayWidth: messages().logoDisplayWidth, altText: messages().logoAltText }),
+    invalid: () => !props.canManage || !logo() || !trimmedAlt() || displayWidth() === null || uploading() || remove.loading() || conflict(),
+    discard: () => {
+      draft.discard();
+      setDetailsError();
+    },
+    save: async () => {
+      const current = logo();
+      const width = displayWidth();
+      if (!current || width === null) throw new Error(messages().failedSaveLogo);
+      setDetailsError();
+      // Versions are immutable: a new width or alt text stores the same bytes again.
+      const result = await saveDetails.mutate({
+        expectedVersionId: current.versionId,
+        content: storedContent(current),
+        displayWidth: width,
+        altText: trimmedAlt(),
+      });
+      if (result !== "success") throw saveDetails.error();
+    },
+  });
 
   const confirmRemove = async () => {
     const current = logo();
     if (!current) return;
-    const confirmed = await prompts.confirm(messages().removeLogoDescription, {
+    const confirmed = await settings.confirm(messages().removeLogoDescription, {
       title: messages().removeLogoTitle,
       confirmText: messages().removeLogo,
-      variant: "danger",
     });
     if (confirmed) await remove.mutate(current.versionId);
   };
 
   return (
-    <SettingsGroup title={messages().logo} description={messages().logoDescription}>
-      <div class="flex flex-col gap-3">
-        <Show when={conflict()}>
-          <InlineGuidance tone="warning" icon="ti ti-alert-triangle" role="alert">
-            {messages().logoChanged}{" "}
-            <Button variant="text" size="xs" type="button" disabled={logoQuery.loading()} onClick={() => void logoQuery.refresh()}>
-              {messages().loadCurrentLogo}
-            </Button>
-            <Show when={logoQuery.error() && !logoQuery.loading()}> {messages().failedLoadLogo}</Show>
-          </InlineGuidance>
-        </Show>
+    <Section title={messages().logo} summary={messages().logoDescription}>
+      <Show when={conflict()}>
+        <InlineGuidance tone="warning" icon="ti ti-alert-triangle" role="alert">
+          {messages().logoChanged}{" "}
+          <Button variant="text" size="xs" type="button" disabled={logoQuery.loading()} onClick={() => void logoQuery.refresh()}>
+            {messages().loadCurrentLogo}
+          </Button>
+          <Show when={logoQuery.error() && !logoQuery.loading()}> {messages().failedLoadLogo}</Show>
+        </InlineGuidance>
+      </Show>
+      <Canvas label={messages().logoPreview}>
         <div class="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,15rem)]">
           {/* One fixed box for every state; the logo's box comes from its stored size, so nothing moves while it loads. */}
           {/* The logo sits on the white paper recipients see, also in dark mode. */}
@@ -299,54 +288,37 @@ export default function MailboxLogoSettings(props: {
             disabled={!editable()}
             error={uploadError}
             // This device or any Cloud app that offers files, such as Files.
-            choose={() => chooseFiles({ accept: LOGO_ACCEPT, maxBytes: MAX_LOGO_BYTES })}
+            choose={() => chooseFiles({ accept: LOGO_ACCEPT, maxBytes: MAX_LOGO_BYTES, openDetail: host?.openDetail })}
             onDrop={([file]) => chooseFile(file)}
           />
         </div>
-        <div class="grid gap-3 sm:grid-cols-2">
-          <NumberInput
-            label={messages().logoDisplayWidth}
-            description={messages().logoDisplayWidthDescription}
-            value={displayWidth}
-            onValueChange={setDisplayWidth}
-            min={1}
-            max={600}
-            allowNegative={false}
-            suffix="px"
-            disabled={!detailsEditable()}
-          />
-          <TextInput
-            id={altTextId}
-            label={messages().logoAltText}
-            description={messages().logoAltTextDescription}
-            value={altText}
-            onValueChange={setAltText}
-            maxLength={200}
-            required
-            disabled={!detailsEditable()}
-            error={detailsError}
-          />
-        </div>
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          {props.canManage ? <span /> : <InlineGuidance icon="ti ti-lock">{messages().logoAdminOnly}</InlineGuidance>}
-          <div class="flex items-center gap-2">
-            <Button variant="ghost" size="sm" type="button" disabled={!detailsEditable()} onClick={() => void confirmRemove()}>
-              <i class={`ti ${remove.loading() ? "ti-loader-2 animate-spin" : "ti-trash"}`} aria-hidden="true" />
-              {messages().removeLogo}
-            </Button>
-            <Button
-              variant="secondary"
-              size="sm"
-              type="button"
-              disabled={!detailsEditable() || !detailsDirty() || displayWidth() === null}
-              onClick={() => void submitDetails()}
-            >
-              <i class={`ti ${saveDetails.loading() ? "ti-loader-2 animate-spin" : "ti-device-floppy"}`} aria-hidden="true" />
-              {messages().saveLogoDetails}
-            </Button>
-          </div>
-        </div>
-      </div>
-    </SettingsGroup>
+      </Canvas>
+      <NumberInput
+        label={messages().logoDisplayWidth}
+        description={messages().logoDisplayWidthDescription}
+        value={displayWidth}
+        onValueChange={setDisplayWidth}
+        min={1}
+        max={600}
+        allowNegative={false}
+        suffix="px"
+        disabled={!detailsEditable()}
+      />
+      <Field
+        name="mail-logo-alt"
+        label={messages().logoAltText}
+        hint={messages().logoAltTextDescription}
+        required
+        error={logo() && !trimmedAlt() ? messages().logoAltTextRequired : detailsError()}
+      >
+        <Input ref={altInput} value={altText()} onInput={setAltText} maxLength={200} disabled={!detailsEditable()} />
+      </Field>
+      <Show when={!props.canManage}>
+        <InlineGuidance icon="ti ti-lock">{messages().logoAdminOnly}</InlineGuidance>
+      </Show>
+      <Button variant="ghost" size="sm" type="button" disabled={!detailsEditable()} onClick={() => void confirmRemove()}>
+        {messages().removeLogo}
+      </Button>
+    </Section>
   );
 }

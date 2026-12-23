@@ -1,5 +1,5 @@
 // Recipe: a form whose main action stands in the page's head on a wide screen and in the fixed foot on the phone. On a
-// wide screen "Speichern" stays at the top right whatever scrolls (`Button wideOnly`); on the phone the head has no
+// wide screen "Save" stays at the top right whatever scrolls (`Button wideOnly`); on the phone the head has no
 // room for it, so the pane's foot holds it at the bottom of the window (`Pane footPhoneOnly footFixed`). Each width shows the
 // action once, and the stylesheet chooses, so nothing moves when the page comes alive or the window crosses 1024 px.
 import { Band, Bar, Button, Field, Input, Pane, Select, Text, Workspace } from "@k2b/ui/v2";
@@ -9,9 +9,9 @@ type Props = { saving?: boolean };
 export default function ArticleEdit(props: Props) {
   const actions = (
     <>
-      <Button href="#">Abbrechen</Button>
+      <Button href="#">Cancel</Button>
       <Button variant="primary" type="submit" busy={props.saving}>
-        Speichern
+        Save
       </Button>
     </>
   );
@@ -19,38 +19,38 @@ export default function ArticleEdit(props: Props) {
     <Workspace
       head={
         <Bar
-          start={<Text type="body">Artikel bearbeiten</Text>}
+          start={<Text type="body">Edit item</Text>}
           end={
             <>
               <Button href="#" wideOnly>
-                Abbrechen
+                Cancel
               </Button>
               <Button variant="primary" type="submit" busy={props.saving} wideOnly>
-                Speichern
+                Save
               </Button>
             </>
           }
         />
       }
     >
-      <Pane label="Artikel bearbeiten" foot={actions} footPhoneOnly footFixed>
+      <Pane label="Edit item" foot={actions} footPhoneOnly footFixed>
         <Band>
-          <Field name="title" label="Titel" required>
-            <Input value="Biedermeier-Kommode, Kirsche" />
+          <Field name="title" label="Title" required>
+            <Input value="Workstation Pro 32" />
           </Field>
           <Field.Row>
-            <Field name="category" label="Kategorie">
-              <Select options={["Möbel", "Uhren", "Porzellan"]} value="Möbel" />
+            <Field name="category" label="Category">
+              <Select options={["Computers", "Displays", "Audio"]} value="Computers" />
             </Field>
-            <Field name="price" label="Preis">
+            <Field name="price" label="Price">
               <Input type="number" value="1450" min={0} align="end" end="€" />
             </Field>
           </Field.Row>
-          <Field name="location" label="Lagerort" hint="Halle, Reihe und Fach, wie auf dem Etikett.">
+          <Field name="location" label="Storage location" hint="Hall, row and bin, as on the label.">
             <Input value="H2-R04-F3" />
           </Field>
-          <Field name="note" label="Notiz">
-            <Input multiline value="Furnier an der linken Seite ausgebessert; Schlüssel liegt in der obersten Schublade." />
+          <Field name="note" label="Note">
+            <Input multiline value="Veneer on the left side repaired. The key is in the top drawer." />
           </Field>
         </Band>
       </Pane>

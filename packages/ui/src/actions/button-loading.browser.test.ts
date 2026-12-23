@@ -160,6 +160,28 @@ const boxes = (page: Page) =>
     }),
   );
 
+test("copy feedback follows the clipboard result and never repeats a visible label", async () => {
+  const page = await load(viewports.desktop!);
+  try {
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async () => {} } });
+    });
+    const [label, icon] = await page.locator("#app .k2b-copy-button").all();
+    await label!.click();
+    await label!.getByText("Copied", { exact: true }).waitFor();
+    expect(await page.locator(".k2b-toast").count()).toBe(0);
+    await icon!.click();
+    await page.locator('.k2b-toast[data-tone="success"]').getByText("Copied", { exact: true }).waitFor();
+    expect(await page.locator(".k2b-toast").count()).toBe(1);
+    await page.evaluate(() => Object.defineProperty(navigator, "clipboard", { value: undefined }));
+    await icon!.click();
+    await page.locator('.k2b-toast[data-tone="danger"]').getByText("Not copied", { exact: true }).waitFor();
+    expect(await icon!.getAttribute("aria-label")).toBe("Copy");
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
 describe("@k2b/ui a busy button keeps its box", () => {
   test("link actions use regular action ink, surface-free hover and visible keyboard focus in both themes", async () => {
     const page = await load(viewports.desktop!);

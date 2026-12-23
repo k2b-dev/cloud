@@ -36,11 +36,9 @@ A mockup ports mechanically when it already speaks the library's language.
   `--k2-warn-ink`), the edge `--k2-edge`, the heights `--k2-h-head` (56),
   `--k2-h-status` (52), `--k2-h-bar` (40), `--k2-h-row` (40), the widths
   `--k2-w-side` and `--k2-w-list`, the radii `--k2-r-control`,
-  `--k2-r-round`. Since 0.67.0 also `--k2-t-figure`, `--k2-line-subtle`,
-  `--k2-hairline-subtle`, `--k2-h-row-mark` and `--k2-font-mono`; for an
-  older version read them with their value as fallback
-  (`var(--k2-t-figure, 600 30px/34px var(--k2-font))`). Check a name in the
-  package's `dist/v2.css` before you use it.
+  `--k2-r-round`, `--k2-t-figure`, `--k2-line-subtle`,
+  `--k2-hairline-subtle`, `--k2-h-row-mark` and `--k2-font-mono`. Check a
+  name in the package's `dist/v2.css` before you use it.
 - **The system's numbers.** Five type steps (12/16, 13/20, 14/20, 18/24,
   30/34 once per screen), weights 400, 500 and 600, 1 px lines in two
   weights. A number without a token stays a number: list it with its reason
@@ -120,7 +118,8 @@ A mockup ports mechanically when it already speaks the library's language.
   `data-v2="Chip amount=out direction-language"` (also `in`) on the chip,
   or `data-v2="Table direction-language"` on its enclosing table. The
   mockup sets `--k2-amount-in` / `--k2-amount-out` and draws out as a mark;
-  a port sets the same tokens and uses `Chip amount variant="mark"`. The
+  a port uses `Chip amount variant="mark"` and sets no token: the host
+  sets them on its v2 scope (look rule 4). The
   opt-in records approval; it does not grant
   it or check the colours, size or weight. At phone widths it warns
   on stacked head `Bar`s or two full-width 44 px rows before the content
@@ -241,7 +240,7 @@ A mockup ports mechanically when it already speaks the library's language.
   each with a title of a few words (at most 60 characters) and at most one
   sentence (at most 160). Where the gallery reads a `captions.txt`, it is
   one block per frame, blocks split by a blank line:
-  `01-list: Liste heute` on the first line, the sentence on the second.
+  `01-list: List today` on the first line, the sentence on the second.
 
 Start from the kit beside the skill, not from an empty file:
 
@@ -252,9 +251,7 @@ Start from the kit beside the skill, not from an empty file:
   `#worst-detail` for its worst case). It loads the
   styles and fonts from a CDN at a pinned version, so it works in any
   project; point the links at `node_modules/@k2b/ui/dist/` instead when the
-  package is installed. A token that a published version does not have
-  yet is read with its value as fallback (`var(--k2-t-figure, 600 30px/34px
-  var(--k2-font))`).
+  package is installed.
 - `mockup/shoot.mjs`: `node shoot.mjs screen.html shots --states
   01-list=default,02-empty=empty,03-loading=loading,04-failed=failed,05-worst=worst`
   takes every state at 390, 1024, 1440 and 1920 px after
@@ -297,11 +294,13 @@ Before you show it, clear [the 12/10 bar](gold.md) and run its self-review.
 
 ## 3. Port it
 
-The port needs `@k2b/ui` 0.67.0 or later (`Mark`, `Menu`,
-`Dialog`, `attachWorkspaces`, `Chip quiet`, `@k2b/ui/v2/list-query`). Run
-`node <skill>/port/check.mjs` in the app's folder first: it says "Ready to
-port" or names what the installed version lacks, instead of compile errors
-later. Until then the mockup is the work.
+Run `node node_modules/@k2b/ui/skills/k2b-ui/port/check.mjs` in the app's
+folder first (in the Cloud repository, from the application's package:
+`node ../ui/skills/k2b-ui/port/check.mjs`). It says "Ready to port", or it
+names the earliest version that the port and the recipes need and the
+names that it did not find. It compares the version and searches the
+declaration files for names; it proves no export and compiles no recipe.
+Until then the mockup is the work.
 
 The approved version is the specification. Take its structure, density and
 values as they are; reinterpret nothing and improve nothing on the way. A
@@ -310,10 +309,10 @@ change you think is better goes back into the mockup and through review.
 - **Frame from primitives:** `Workspace`, `Nav`, `Pane`, the head `Bar` or
   `Tabs`, `Pane status`. One rule wins over a mockup: a head that only says
   where you are (a path, a search) is left out; the active sidebar entry
-  shows the place. Where the main actions stand is one rule in SKILL.md
-  ("The main actions"): creating is the `Nav primary`, the open object's
-  deed the filled button in its head, and `Workspace primary` floats on the
-  phone.
+  shows the place. Follow the [rules for main actions](rules.md#the-main-actions).
+  Use `Nav primary` to create an entry. Put the open record's main action
+  in its header as a tinted primary button. On the phone, pass the current
+  action to `Workspace primary` so it floats above the content.
 - **The body is a `Canvas`** with the mockup's markup as JSX, in
   `<screen>.port.tsx` (or the screen's file), and its CSS in
   `<screen>.port.css`. The CSS starts with a comment that names the mockup
@@ -321,10 +320,14 @@ change you think is better goes back into the mockup and through review.
   under the scope class; it reads `--k2-` tokens only, never names a `k2-`
   class and never sets a `--k2-` token (the repository's checks fail
   otherwise).
-- **Marked blocks become primitives:** `Button`, `Menu`, `Popover`,
-  `Dialog`, the fields, `Avatar`, `Mark`, `Icon`, `Chip`.
-  Keyboard, focus and screen-reader behaviour come from them, never from
-  the port.
+- **A mark that names an exported part becomes that part:** `Button`,
+  `Menu`, `Popover`, `Dialog`, the fields, `Avatar`, `Mark`, `Icon`,
+  `Chip`. Keyboard, focus and screen-reader behaviour come from them,
+  never from the port. A mark with a dotted role (`Row.Title`,
+  `Table.Column`, `Thread.Composer`) is a measurement mark for
+  `shoot.mjs`: it names no part and stays markup.
+- **The root of each component that a port file exports carries
+  `data-port`**, and the screen places it inside a `Canvas`.
 - **The server renders the first view** with its data: no loading indicator
   on first render, no layout shift, the same page after a reload or back.
   Run axe at 1440 and 390 px: no violations.

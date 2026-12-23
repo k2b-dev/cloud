@@ -9,6 +9,7 @@ import { switcherOf } from "../bases/page";
 import { v2Paths } from "../paths";
 import { belowBase } from "../titles";
 import Automations from "./Automations.island";
+import BasePage from "./BasePage.island";
 import { baseCodeRef, startBaseCode } from "./code-nav";
 import { codeMessages } from "./messages";
 
@@ -52,6 +53,25 @@ export const automationsPage = ssr<AuthContext>(async (c) => {
   return () => (
     <Layout c={c} fullWidth ui="v2" title={belowBase(base.data, codeMessages.resolve([getLocale(c)]).t.codeOf({ base: base.data.name }))}>
       <Automations base={base.data} bases={bases} code={page} nav={nav} templateCode={templateCode} />
+    </Layout>
+  );
+});
+
+/** Only a link in Core's current list for this base may become a frame source. Unlike the
+ * optional sidebar, the selected page waits for the bounded owner read before settling. */
+export const basePage = ssr<AuthContext>(async (c) => {
+  const caller = baseCaller(auth.getAuthority(c));
+  const base = await getBase(c.req.param("baseId") ?? "", caller, { activity: false });
+  if (!base.ok) return ssr.error(c, base.error.status);
+  const code = startBaseCode(c, base.data.id);
+  if (!(await code.pages)) return ssr.error(c, 503);
+  const nav = await code.settle(base.data.permission === "admin");
+  const page = nav?.pages.find((item) => item.href === c.req.query("page"));
+  if (!page || !nav) return ssr.error(c, 404);
+  const bases = await switcherOf(caller);
+  return () => (
+    <Layout c={c} fullWidth ui="v2" title={belowBase(base.data, page.title)}>
+      <BasePage base={base.data} bases={bases} nav={nav} page={page} />
     </Layout>
   );
 });

@@ -60,12 +60,14 @@ export type ConversationCollaboration = {
 };
 
 export type ConversationComment = {
+  /** Only present on immutable summary entries in the combined internal timeline. */
+  summary?: { source: "person" | "automation" | null; generatedAt: string | null };
   id: string;
   conversationId: string;
   body: string | null;
   author: {
-    kind: CommentActorKind;
-    id: string;
+    kind: CommentActorKind | "unknown";
+    id: string | null;
     displayName: string;
     avatarHash: string | null;
   };
@@ -117,6 +119,7 @@ type WorkflowConversationCollaborationInput = Omit<UpdateConversationCollaborati
 type AppliedConversationCollaborationInput = UpdateConversationCollaboration | WorkflowConversationCollaborationInput;
 
 type CommentRow = {
+  summary_metadata: Partial<import("./conversation-summary").SummaryMetadata> | null;
   id: string;
   conversation_id: string;
   body_markdown: string;
@@ -1142,6 +1145,7 @@ const commentColumns = (access?: MailboxAccess) => sql`
   comment.id,
   comment.conversation_id,
   comment.body_markdown,
+  comment.summary_metadata,
   comment.author_kind,
   comment.author_id,
   COALESCE(
@@ -1176,17 +1180,26 @@ const canMutateComment = (
   );
 
 const mapComment = (row: CommentRow, actor?: { kind: CommentActorKind; id: string }): ConversationComment => {
-  const canMutate = canMutateComment(row, actor);
+  const summary = row.summary_metadata;
+  const canMutate = !summary && canMutateComment(row, actor);
   return {
+    ...(summary ? { summary: { source: summary.source ?? null, generatedAt: summary.generatedAt ?? null } } : {}),
     id: row.id,
     conversationId: row.conversation_id,
     body: row.deleted_at ? null : row.body_markdown,
-    author: {
-      kind: row.author_kind,
-      id: row.author_id,
-      displayName: row.author_display_name,
-      avatarHash: row.author_avatar_hash,
-    },
+    author: summary
+      ? {
+          kind: summary.author?.kind ?? "unknown",
+          id: summary.author?.id ?? null,
+          displayName: summary.author?.name ?? "",
+          avatarHash: null,
+        }
+      : {
+          kind: row.author_kind,
+          id: row.author_id,
+          displayName: row.author_display_name,
+          avatarHash: row.author_avatar_hash,
+        },
     referencedMessageId: row.referenced_message_id,
     revision: Number(row.revision),
     canEdit: canMutate,
@@ -1213,7 +1226,7 @@ const loadComment = async (params: {
     LEFT JOIN auth.users author_user ON comment.author_kind = 'user' AND author_user.id = comment.author_id
     LEFT JOIN auth.service_accounts author_service
       ON comment.author_kind = 'service_account' AND author_service.id = comment.author_id
-    WHERE comment.id = ${params.commentId}::uuid
+    WHERE comment.id = ${params.commentId}::uuid AND comment.summary_metadata IS NULL
       AND comment.conversation_id = ${params.conversationId}::uuid
       AND conversation.mailbox_id = ${params.mailboxId}::uuid
   `;
@@ -1264,7 +1277,7 @@ const lockCommentForMutation = async (params: {
     SELECT comment.referenced_message_id, comment.revision, comment.body_markdown, comment.author_kind, comment.author_id, comment.deleted_at, comment.created_at
     FROM mail.conversation_comments comment
     JOIN mail.conversations conversation ON conversation.id = comment.conversation_id
-    WHERE comment.id = ${params.commentId}::uuid
+    WHERE comment.id = ${params.commentId}::uuid AND comment.summary_metadata IS NULL
       AND comment.conversation_id = ${params.conversationId}::uuid
       AND conversation.mailbox_id = ${params.mailboxId}::uuid
     FOR UPDATE OF comment
@@ -1296,6 +1309,7 @@ export const listConversationComments = async (params: {
   cursor?: string;
   limit?: number;
   order?: "oldest" | "newest";
+  includeSummaries?: boolean;
 }): Promise<Result<{ items: ConversationComment[]; nextCursor: string | null }>> => {
   const allowed = await requireMailboxAccess(params.context, params.mailboxId, "read");
   if (!allowed.ok) return allowed;
@@ -1319,6 +1333,7 @@ export const listConversationComments = async (params: {
       ON comment.author_kind = 'service_account' AND author_service.id = comment.author_id
     WHERE comment.conversation_id = ${params.conversationId}::uuid
       AND conversation.mailbox_id = ${params.mailboxId}::uuid
+      AND (comment.summary_metadata IS NULL OR (${params.includeSummaries === true} AND comment.id IS DISTINCT FROM conversation.summary_entry_id))
       AND (
         ${cursor.data?.id ?? null}::uuid IS NULL
         OR ${cursorPredicate}

@@ -1,4 +1,4 @@
-import { refreshCurrentPath } from "@k2b/ssr/nav";
+import { refreshCurrentPath, replaceUrl } from "@k2b/ssr/nav";
 import { text } from "@k2b/stdlib";
 import { mutation, query } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
@@ -34,7 +34,7 @@ import { filesUrl } from "../urls";
 import { entrySign, pictureOf } from "../v2/entry-sign";
 import { createAction, FilesNav } from "../v2/files-nav";
 import { useSharesMessages } from "./shares-messages";
-import { ACCESS_DAYS, CONTENT_SHOWN, type FilesSharesProps } from "./shares-model";
+import { ACCESS_DAYS, CONTENT_SHOWN, type FilesSharesProps, hasShareStorage } from "./shares-model";
 
 const DAY = 86_400_000;
 /** Links that end within this many days stand in the line above the list. */
@@ -83,7 +83,7 @@ export default function FilesShares(props: FilesSharesProps) {
     const url = new URL(window.location.href);
     if (value) url.searchParams.set("q", value);
     else url.searchParams.delete("q");
-    window.history.replaceState(window.history.state, "", url);
+    replaceUrl(url);
   };
   const matches = (share: ShareView) => {
     const words = search().trim().toLocaleLowerCase(locale());
@@ -114,15 +114,22 @@ export default function FilesShares(props: FilesSharesProps) {
     if (days <= SOON_DAYS) return <Text tone="warn">{t().inDays(days)}</Text>;
     return shortDate(share.expiresAt);
   };
+  const author = (share: ShareView) => {
+    if (share.createdByKind === "standalone") return t().byService(share.createdBy);
+    if (share.createdByKind === "agent") return t().byAgent(share.createdBy);
+    return t().byYou;
+  };
+  const retry = () => ({ label: t().retry, onClick: () => void refreshCurrentPath() });
   const kindWord = (share: ShareView) => (share.kind === "inbox" ? t().uploadLink : t().downloadLink);
+  /** Paths are relative to the storage. Current file information only belongs to the open link. */
+  const readNow = (share: ShareView, path: string) =>
+    share.id === props.open?.id ? props.openEntries.find((entry) => entry.path === path) : undefined;
   /**
    * Whether a shared thing is a folder, from the data only: as it is now where it was read, else as recorded when the
    * link was made; an inbox fills a folder. undefined where neither says (older links): it then has no link.
    */
-  /** A shared thing as it was read now, by its path; a list, so no path can reach an inherited property. */
-  const readNow = (path: string) => props.openEntries.find((entry) => entry.path === path);
   const isFolder = (share: ShareView, path: string): boolean | undefined =>
-    readNow(path)?.directory ??
+    readNow(share, path)?.directory ??
     share.targets?.find((target) => target.path === path)?.directory ??
     (share.kind === "inbox" ? true : undefined);
   /** What a link shares in one line: its one file or folder, several entries, or the folder an inbox fills. */
@@ -132,6 +139,7 @@ export default function FilesShares(props: FilesSharesProps) {
     return { name: nameOf(path, share.base.name), directory: isFolder(share, path) ?? false };
   };
   const contentHref = (share: ShareView, path: string) => {
+    if (!hasShareStorage(props.bases, share)) return undefined;
     const folder = isFolder(share, path);
     if (folder === undefined) return undefined;
     const parent = path.split("/").slice(0, -1).join("/");
@@ -197,7 +205,7 @@ export default function FilesShares(props: FilesSharesProps) {
       width: { min: 200, default: 240 },
       mark: (share) => ({ icon: kindIcon(share), color: kindColor(share) }),
       cell: (share) => ({
-        lines: [titled(share), `${kindWord(share)} · ${t().byYou}`],
+        lines: [titled(share), `${kindWord(share)} · ${author(share)}`],
       }),
     },
     {
@@ -241,7 +249,7 @@ export default function FilesShares(props: FilesSharesProps) {
         <RecordHead
           name={share.title}
           mark={{ icon: kindIcon(share), color: kindColor(share) }}
-          meta={`${kindWord(share)} · ${t().madeBy(date(share.createdAt))}`}
+          meta={`${kindWord(share)} · ${t().madeBy({ author: author(share), date: date(share.createdAt) })}`}
           facts={[
             { label: t().validUntil, value: share.expiresAt ? date(share.expiresAt) : t().never },
             { label: t().calls, value: calls(share) },
@@ -260,7 +268,14 @@ export default function FilesShares(props: FilesSharesProps) {
       }
     >
       <Section title={t().accessesTitle} level={3} meta={t().accessesDays}>
-        <Show when={props.access} fallback={<Text muted>{t().accessesFailed}</Text>}>
+        <Show
+          when={props.access}
+          fallback={
+            <Notice tone="warn" actions={[retry()]}>
+              {t().accessesFailed}
+            </Notice>
+          }
+        >
           <Inline>
             <Spark values={accessDays()} label={t().accessesLabel(accessDays().reduce((sum, value) => sum + value, 0))} />
           </Inline>
@@ -270,7 +285,7 @@ export default function FilesShares(props: FilesSharesProps) {
         <For each={pathsOf(share).slice(0, CONTENT_SHOWN)}>
           {(path) => {
             // the thing as it is now, with its picture and size where the server could read it
-            const found = readNow(path);
+            const found = readNow(share, path);
             const sign = entrySign({ name: nameOf(path, share.base.name), directory: isFolder(share, path) ?? false });
             return (
               <Row
@@ -298,8 +313,8 @@ export default function FilesShares(props: FilesSharesProps) {
 
   return (
     <Workspace
-      sidebar={<FilesNav bases={props.bases} shareCount={props.shareCount} current="shares" />}
-      primary={createAction(props.bases, s().create)}
+      sidebar={<FilesNav bases={props.bases ?? []} shareCount={props.shareCount} current="shares" />}
+      primary={createAction(props.bases ?? [], s().create)}
       // the open link stands beside the list; without one the list has the whole width
       detail={props.open ? 400 : undefined}
     >
@@ -354,6 +369,11 @@ export default function FilesShares(props: FilesSharesProps) {
             ) : undefined
           }
         >
+          <Show when={props.bases === null}>
+            <Notice tone="warn" actions={[retry()]}>
+              {t().storageFailed}
+            </Notice>
+          </Show>
           <For each={props.issues}>
             {(issue) => <Notice tone="warn">{issue.area === "freeipa" ? s().freeipaUnavailable : s().cloudUnavailable}</Notice>}
           </For>

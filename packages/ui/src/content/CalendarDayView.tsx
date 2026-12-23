@@ -12,6 +12,8 @@ import {
   untrack,
 } from "solid-js";
 import { Dynamic } from "solid-js/web";
+import { Button } from "../actions/Button";
+import { useUiMessages } from "../intl/messages";
 import { prefersReducedMotion } from "../motion";
 import { brakedScroll, GESTURE_GAP_MS, SETTLE_RADIUS, settleTarget, stopCrossing, stopIndexAt, wheelPixels } from "./calendar-day-scroll";
 import {
@@ -28,7 +30,7 @@ import {
   termsCss,
 } from "./calendar-days";
 import { CalendarDayOverflow } from "./calendar-overflow";
-import { EventChip, eventHref } from "./calendar-shared";
+import { EventChip, eventHref, followCalendarHref } from "./calendar-shared";
 import {
   AllDayChips,
   createTimeView,
@@ -62,14 +64,14 @@ import {
 const groupFirst = (group: DayGroup) => (group.kind === "day" ? group.key : group.keys[0]!);
 
 /**
- * The day view with `dayHours`: the loaded days one below the other in a single scroll, each with its heading kept on
- * top while it is in view. Runs of empty days fold into one row. The view slows down and settles at each day start,
- * and a line at the top of the heading fills while a day start passes.
+ * The day view with `dayHours`: the loaded days in a single scroll. Each open day keeps its heading on top while
+ * in view. Runs of empty days fold into one row per week.
  */
 export const CalendarDayView = (props: TimeViewProps) => {
   const view = createTimeView(props);
   const [mounted, setMounted] = createSignal(false);
-  const [unfolded, setUnfolded] = createSignal<ReadonlySet<string>>(new Set());
+  // Remember which days were opened together. A following week or a separately opened day is independent.
+  const [unfolded, setUnfolded] = createSignal<ReadonlyMap<string, readonly string[]>>(new Map());
   const [topKey, setTopKey] = createSignal(untrack(view.anchorKey));
   const [hover, setHover] = createSignal<{ key: string; minute: number } | null>(null);
   /** Where today's day lies from the view, kept current while scrolling for the Today button's arrow. */
@@ -86,18 +88,25 @@ export const CalendarDayView = (props: TimeViewProps) => {
     const from = mounted() || anchor < first || anchor > last ? first : anchor;
     return dayKeyRange(from, last);
   });
-  // Today and the day the reader opened never fold, so a day opened from the month shows its hours to create in.
+  // The host can echo the first visible day into the URL. Only a navigation pins a new day open.
+  const pinned = createMemo<string>((previous) => {
+    const key = view.anchorKey();
+    return previous && key === untrack(topKey) ? previous : key;
+  });
+  const empty = (key: string) => {
+    const omitted = props.owner.omittedByDay?.[key] ?? 0;
+    return view.dayOf(key).empty && !(Number.isInteger(omitted) && omitted > 0);
+  };
   const groups = createMemo(() =>
-    dayGroups(
-      keys(),
-      (key) => {
-        const omitted = props.owner.omittedByDay?.[key] ?? 0;
-        return view.dayOf(key).empty && !(Number.isInteger(omitted) && omitted > 0);
-      },
-      new Set([view.nowKey(), view.anchorKey(), ...unfolded()]),
-    ),
+    dayGroups(keys(), empty, new Set([view.nowKey(), pinned(), ...unfolded().keys()]), view.dateConfig().firstDayOfWeek),
   );
-  const unfold = (keys: readonly string[]) => setUnfolded((value) => new Set([...value, ...keys]));
+  const foldable = (key: string) => {
+    const run = unfolded().get(key);
+    if (!run) return [];
+    // A live update can bring entries, including omitted ones, into a previously empty week.
+    const days = run.filter((day) => unfolded().get(day) === run && loaded(day) && day !== pinned() && day !== view.nowKey() && empty(day));
+    return days.includes(key) ? days : [];
+  };
   let runs = 0;
   // Keep a run's identity so focus on its button survives days joining it at either end.
   const entries = createMemo<Array<{ id: string; group: DayGroup }>>((previous) => {
@@ -118,13 +127,24 @@ export const CalendarDayView = (props: TimeViewProps) => {
   // Where each group starts in the scroll, measured after every change of the groups and on resize.
   let sections: HTMLElement[] = [];
   let tops: number[] = [];
+  // A folded row is shorter than the wheel's braking zone. Only open days slow and settle the scroll.
+  let dayStarts: number[] = [];
   const measure = () => {
     if (!track) return;
     sections = [...track.querySelectorAll<HTMLElement>(":scope > [data-calendar-group]")];
     tops = sections.map((section) => section.offsetTop);
+    dayStarts = tops.filter((_, index) => !sections[index]!.hasAttribute("data-empty"));
   };
   const keysOf = (section: HTMLElement | undefined) => (section?.dataset.calendarKeys ?? "").split(",").filter(Boolean);
   const sectionOf = (key: string) => sections.find((section) => keysOf(section).includes(key));
+
+  const unfold = (keys: readonly string[], focused = false) => {
+    const next = new Map(unfolded());
+    for (const key of keys) next.set(key, keys);
+    setUnfolded(next);
+    // The row button leaves the page. Tab should continue in the first day it opened.
+    if (focused) sectionOf(keys[0]!)?.querySelector<HTMLButtonElement>(".k2b-calendar-days__title-button")?.focus({ preventScroll: true });
+  };
 
   /** The group at the top of the view and how far into it the view is, kept across changes above it. */
   let anchor: { key: string; delta: number } | null = null;
@@ -147,6 +167,27 @@ export const CalendarDayView = (props: TimeViewProps) => {
     const top = tops[index]! + Math.min(saved.delta, sections[index]!.offsetHeight - 1);
     if (Math.abs(scroller.scrollTop - top) > 0.5) scroller.scrollTop = top;
     lastScrollTop = scroller.scrollTop;
+  };
+
+  const fold = (key: string, button: HTMLButtonElement) => {
+    const days = foldable(key);
+    if (!scroller || !days.length) return;
+    const focused = document.activeElement === button;
+    const top = button.getBoundingClientRect().top;
+    const next = new Map(unfolded());
+    for (const day of days) next.delete(day);
+    if (days.includes(view.selection()?.key ?? "")) view.setSelection(null);
+    if (days.includes(view.touchDraft()?.key ?? "")) view.setTouchDraft(null);
+    if (days.includes(hover()?.key ?? "")) setHover(null);
+    glideTarget = null;
+    setUnfolded(next);
+    // A sticky heading can be many hours into the day. Keep its replacement in the same place.
+    const row = sectionOf(key)?.querySelector<HTMLButtonElement>("[data-calendar-unfold]");
+    if (!row) return;
+    scroller.scrollTop += row.getBoundingClientRect().top - top;
+    lastScrollTop = scroller.scrollTop;
+    rememberAnchor();
+    if (focused) row.focus({ preventScroll: true });
   };
 
   /** The scroll position of a minute of a day, or of the day's start without a minute. */
@@ -235,7 +276,7 @@ export const CalendarDayView = (props: TimeViewProps) => {
   let lastWheel = 0;
   const settle = () => {
     if (!scroller || fingers > 0 || settling || glideTarget !== null || view.dragging()) return;
-    const target = settleTarget(tops.slice(1), scroller.scrollTop, lastInput === "touch" ? SETTLE_RADIUS.touch : SETTLE_RADIUS.wheel);
+    const target = settleTarget(dayStarts, scroller.scrollTop, lastInput === "touch" ? SETTLE_RADIUS.touch : SETTLE_RADIUS.wheel);
     if (target === undefined) return;
     settling = true;
     scroller.scrollTo({ top: target, behavior: prefersReducedMotion() ? "instant" : "smooth" });
@@ -250,14 +291,14 @@ export const CalendarDayView = (props: TimeViewProps) => {
     const max = scroller.scrollHeight - scroller.clientHeight;
     // At the ends the wheel asks for more days instead.
     if ((delta > 0 && top >= max - 1) || (delta < 0 && top <= 1)) {
-      loadMore(delta > 0 ? "later" : "earlier");
+      void (delta > 0 ? later : earlier).load();
       return;
     }
     if (event.timeStamp - lastWheel > GESTURE_GAP_MS) carry = 0;
     // A gesture that goes on takes over from a glide onto a day start; the view settles again once it rests.
     settling = false;
     lastWheel = event.timeStamp;
-    const next = brakedScroll(tops, top + carry, delta);
+    const next = brakedScroll(dayStarts, top + carry, delta);
     lastInput = "wheel";
     if (next === undefined) {
       carry = 0;
@@ -271,22 +312,71 @@ export const CalendarDayView = (props: TimeViewProps) => {
     carry = bounded - scroller.scrollTop;
   };
 
-  // Loading: each end asks once per range, and only after the view settled at its first position.
-  let askedEarlier = "";
-  let askedLater = "";
-  const loadMore = (edge: "earlier" | "later") => {
-    // Days that come in above move the view, so they wait for a glide to arrive; days below move nothing.
-    if (!ready || view.dragging() || (edge === "earlier" && glideTarget !== null)) return;
-    const { first, last } = view.range();
-    if (edge === "earlier" && props.owner.onLoadEarlier && askedEarlier !== first) {
-      askedEarlier = first;
-      void props.owner.onLoadEarlier();
-    }
-    if (edge === "later" && props.owner.onLoadLater && askedLater !== last) {
-      askedLater = last;
-      void props.owner.onLoadLater();
-    }
+  // Scroll and the button share one request per edge. A short list may have no scroll events at all.
+  const ui = useUiMessages();
+  const createEnd = (edge: "earlier" | "later") => {
+    const earlier = edge === "earlier";
+    const loader = () => (earlier ? props.owner.onLoadEarlier : props.owner.onLoadLater);
+    const boundary = () => (earlier ? view.range().first : view.range().last);
+    const [request, setRequest] = createSignal<{ key: string; state: "loading" | "stopped" | "failed" }>();
+    const state = () => (request()?.key === boundary() ? request()?.state : undefined);
+    const adjacent = () => addDayKeys(boundary(), earlier ? -1 : 1);
+    const canOpen = () => state() === "stopped" && (props.owner.getDateHref || props.owner.onDateChange);
+    const load = async (button?: HTMLButtonElement) => {
+      const read = loader();
+      if (!ready || !read || view.dragging() || state() === "loading" || (!button && state())) return;
+      // Like the month view, use host navigation when a bounded range cannot grow further.
+      if (canOpen()) {
+        const date = view.parseKey(adjacent());
+        const href = props.owner.getDateHref?.(date, "day");
+        if (href) followCalendarHref(props.owner, href);
+        else props.owner.onDateChange?.(date, "day");
+        return;
+      }
+      if (earlier && glideTarget !== null && !button) return;
+      const key = boundary();
+      const pending = { key, state: "loading" } as const;
+      setRequest(pending);
+      try {
+        await read();
+        if (request() !== pending) return;
+        setRequest(boundary() === key ? { key, state: "stopped" } : undefined);
+        // Keep keyboard focus in sight after an explicit load. This movement must not request the next week.
+        if (button && document.activeElement === button && scroller && boundary() !== key) {
+          scroller.scrollTop = earlier ? 0 : scroller.scrollHeight;
+          lastScrollTop = scroller.scrollTop;
+          rememberAnchor();
+        }
+      } catch {
+        if (request() === pending) setRequest({ key, state: "failed" });
+      }
+    };
+    const label = () => {
+      if (state() === "loading") return ui().loading;
+      if (canOpen()) return view.messages().openDate({ label: longDay(view, adjacent()) });
+      if (state()) return ui().retry;
+      const day = shortDay(view, boundary(), true);
+      return earlier ? view.messages().calendarLoadEarlier({ day }) : view.messages().calendarLoadLater({ day });
+    };
+    const control = () => (
+      <Show when={loader() && (!earlier || mounted())}>
+        <div class="k2b-calendar-days__more" aria-live="polite">
+          <Button
+            size="sm"
+            variant="subtle"
+            aria-disabled={state() === "loading" || undefined}
+            onClick={(event) => void load(event.currentTarget)}
+          >
+            <i class={earlier ? "ti ti-chevron-up" : "ti ti-chevron-down"} aria-hidden="true" />
+            {label()}
+          </Button>
+        </div>
+      </Show>
+    );
+    return { load, control };
   };
+  const earlier = createEnd("earlier");
+  const later = createEnd("later");
 
   let reportTimer = 0;
   let reported = "";
@@ -309,6 +399,7 @@ export const CalendarDayView = (props: TimeViewProps) => {
     if (key && key !== untrack(topKey)) setTopKey(key);
     reportVisible();
     for (const [position, section] of sections.entries()) {
+      if (section.hasAttribute("data-empty")) continue;
       const head = section.firstElementChild as HTMLElement | null;
       if (!head) continue;
       const crossing = position > 0 ? stopCrossing(tops[position]!, top) : 0;
@@ -320,10 +411,14 @@ export const CalendarDayView = (props: TimeViewProps) => {
     // days are short, so asking whenever the view is near an end would load one empty week after the other.
     const direction = Math.sign(top - lastScrollTop);
     lastScrollTop = top;
-    if (direction > 0 && top + scroller.clientHeight > scroller.scrollHeight - 2 * scroller.clientHeight) loadMore("later");
-    else if (direction < 0 && top < scroller.clientHeight) loadMore("earlier");
+    // Tabbing through the last few empty weeks must reach the end button instead of adding another tab stop each time.
+    if (!tabbing() && (!settling || atEnd(scroller))) {
+      if (direction > 0 && top + scroller.clientHeight > scroller.scrollHeight - 2 * scroller.clientHeight) void later.load();
+      else if (direction < 0 && top < scroller.clientHeight) void earlier.load();
+    }
     rememberAnchor();
   };
+  const atEnd = (element: HTMLElement) => element.scrollTop <= 1 || element.scrollTop + element.clientHeight >= element.scrollHeight - 1;
   const onScroll = () => {
     if (!scroller) return;
     if (glideTarget !== null && Math.abs(scroller.scrollTop - glideTarget) < 2) glideTarget = null;
@@ -333,7 +428,8 @@ export const CalendarDayView = (props: TimeViewProps) => {
         updateChrome();
       });
     window.clearTimeout(restTimer);
-    restTimer = window.setTimeout(settle, lastInput === "touch" ? 90 : 160);
+    // A scroll that reached an end is already at rest. New rows must not turn it into a glide to another week.
+    if (!atEnd(scroller)) restTimer = window.setTimeout(settle, lastInput === "touch" ? 90 : 160);
   };
 
   onMount(() => {
@@ -512,6 +608,7 @@ export const CalendarDayView = (props: TimeViewProps) => {
 
   /** Tab into the stream lands on the first stop on screen, not on the first loaded day weeks above. */
   let tabbedAt = -1e9;
+  const tabbing = () => performance.now() - tabbedAt <= 400;
   onMount(() => {
     const note = (event: KeyboardEvent) => {
       if (event.key === "Tab") {
@@ -526,7 +623,7 @@ export const CalendarDayView = (props: TimeViewProps) => {
   const onFocusIn = (event: FocusEvent) => {
     if (!scroller) return;
     const from = event.relatedTarget instanceof Node ? event.relatedTarget : null;
-    if (performance.now() - tabbedAt > 400 || (from && scroller.contains(from))) {
+    if (!tabbing() || (from && scroller.contains(from))) {
       restingTop = scroller.scrollTop;
       return;
     }
@@ -572,6 +669,7 @@ export const CalendarDayView = (props: TimeViewProps) => {
         onFocusIn={onFocusIn}
       >
         <div ref={track} class="k2b-calendar-days__track">
+          {earlier.control()}
           <For each={groupIds()}>
             {(id) => {
               const group = () => groupsById().get(id);
@@ -579,7 +677,15 @@ export const CalendarDayView = (props: TimeViewProps) => {
                 <Show when={group()}>
                   {(current) =>
                     current().kind === "day" ? (
-                      <DaySection view={view} dayKey={groupFirst(current())} hover={hover} setHover={setHover} scroller={() => scroller} />
+                      <DaySection
+                        view={view}
+                        dayKey={groupFirst(current())}
+                        foldCount={foldable(groupFirst(current())).length}
+                        onFold={fold}
+                        hover={hover}
+                        setHover={setHover}
+                        scroller={() => scroller}
+                      />
                     ) : (
                       <EmptyRun view={view} keys={(current() as Extract<DayGroup, { kind: "empty" }>).keys} onUnfold={unfold} />
                     )
@@ -588,9 +694,7 @@ export const CalendarDayView = (props: TimeViewProps) => {
               );
             }}
           </For>
-          <Show when={props.owner.onLoadLater}>
-            <p class="k2b-calendar-days__more">{view.messages().calendarMoreDays}</p>
-          </Show>
+          {later.control()}
         </div>
       </div>
       <p class="k2b-calendar-sr" id={helpId}>
@@ -606,6 +710,8 @@ export const CalendarDayView = (props: TimeViewProps) => {
 const DaySection = (props: {
   view: TimeView;
   dayKey: string;
+  foldCount: number;
+  onFold: (key: string, button: HTMLButtonElement) => void;
   hover: () => { key: string; minute: number } | null;
   setHover: (value: { key: string; minute: number } | null) => void;
   scroller: () => HTMLElement | undefined;
@@ -619,6 +725,10 @@ const DaySection = (props: {
   const selectedDay = () => {
     const current = view.selection();
     return Boolean(current && current.key === props.dayKey && current.start === undefined);
+  };
+  const selectionHint = () => {
+    if (selectedDay()) return view.messages().calendarClearSelection;
+    return view.canCreate() ? view.messages().calendarSelectForCreate : view.messages().calendarSelectDay;
   };
   const soon = () => soonNote(view, props.dayKey);
   const wake = () => view.wake();
@@ -704,6 +814,8 @@ const DaySection = (props: {
             type="button"
             class="k2b-calendar-days__title-button"
             aria-pressed={selectedDay() ? "true" : "false"}
+            title={selectionHint()}
+            aria-description={selectionHint()}
             onClick={() => {
               view.setTouchDraft(null);
               view.setSelection(selectedDay() ? null : { key: props.dayKey });
@@ -718,6 +830,10 @@ const DaySection = (props: {
         </Dynamic>
         <span class="k2b-calendar-days__note" data-cheer={view.cheered() === props.dayKey ? "true" : undefined}>
           <span class="k2b-calendar-days__soon">
+            <Show when={selectedDay()}>
+              <i class="ti ti-check" aria-hidden="true" />
+              <span>{view.messages().calendarDaySelected}</span>
+            </Show>
             <Show when={soon()}>
               <i class="ti ti-clock" aria-hidden="true" />
               <span>{soon()}</span>
@@ -748,7 +864,18 @@ const DaySection = (props: {
             ]),
           ]}
         />
-        <span class="k2b-calendar-days__summary">{daySummary(view, props.dayKey)}</span>
+        <Show when={props.foldCount > 0} fallback={<span class="k2b-calendar-days__summary">{daySummary(view, props.dayKey)}</span>}>
+          <button
+            type="button"
+            class="k2b-calendar-days__collapse"
+            aria-expanded="true"
+            aria-label={view.messages().calendarFoldDays({ count: props.foldCount })}
+            onClick={(event) => props.onFold(props.dayKey, event.currentTarget)}
+          >
+            <span class="k2b-calendar-days__summary">{view.messages().calendarFoldDays({ count: props.foldCount })}</span>
+            <i class="ti ti-chevron-up" aria-hidden="true" />
+          </button>
+        </Show>
       </header>
       {/* Always one line, also while empty, so an all-day entry that arrives later moves nothing in the common case;
           more entries still add lines. */}
@@ -974,12 +1101,15 @@ const dayHeightTermsNight = (wake: number) => {
   return [0, total[1], total[2], 0] as const;
 };
 
-const EmptyRun = (props: { view: TimeView; keys: string[]; onUnfold: (keys: readonly string[]) => void }) => {
+const EmptyRun = (props: { view: TimeView; keys: string[]; onUnfold: (keys: readonly string[], focused: boolean) => void }) => {
   const view = props.view;
   const headingId = createUniqueId();
   const first = () => props.keys[0]!;
   const last = () => props.keys[props.keys.length - 1]!;
-  const title = () => (props.keys.length === 1 ? longDay(view, first()) : `${shortDay(view, first())} – ${shortDay(view, last(), true)}`);
+  const range = () => {
+    const crossesMonth = first().slice(0, 7) !== last().slice(0, 7);
+    return `${shortDay(view, first(), crossesMonth)} – ${shortDay(view, last(), true)}`;
+  };
   return (
     <section
       class="k2b-calendar-days__day"
@@ -989,36 +1119,44 @@ const EmptyRun = (props: { view: TimeView; keys: string[]; onUnfold: (keys: read
       data-past={last() < view.nowKey() ? "true" : undefined}
       aria-labelledby={headingId}
     >
-      <header class="k2b-calendar-days__head">
-        <Dynamic component={`h${view.props.owner.headingLevel ?? 2}` as const} class="k2b-calendar-days__title" id={headingId}>
-          <span class="k2b-calendar-days__run">{title()}</span>
-        </Dynamic>
-        <span class="k2b-calendar-days__note" />
-        <For each={props.keys.filter((key) => view.props.owner.dayBadges?.[key])}>
-          {(key) => {
-            const badge = view.props.owner.dayBadges![key]!;
-            return (
-              <span class="k2b-calendar-days__badge" data-run="true">
-                <Show when={props.keys.length > 1}>
-                  <span class="k2b-calendar-days__badge-day">{shortDay(view, key).split(/[\s,.]/)[0]}</span>
-                </Show>
-                <Show when={badge.icon}>{(icon) => <i class={`ti ti-${icon()}`} aria-hidden="true" />}</Show>
-                {badge.label}
-              </span>
-            );
-          }}
-        </For>
-        <span class="k2b-calendar-days__summary">
-          {props.keys.length > 1 ? view.messages().calendarDayCount({ count: props.keys.length }) : ""}
-        </span>
-      </header>
-      <button type="button" class="k2b-calendar-days__empty" data-calendar-unfold="" onClick={() => props.onUnfold(props.keys)}>
-        <span>{view.messages().calendarNothingPlannedShort}</span>
-        <span class="k2b-calendar-days__empty-action">
-          <i class="ti ti-arrows-vertical" aria-hidden="true" />
-          {view.messages().calendarUnfoldDays({ count: props.keys.length })}
-        </span>
-      </button>
+      <Dynamic component={`h${view.props.owner.headingLevel ?? 2}` as const} class="k2b-calendar-days__title" id={headingId}>
+        <button
+          type="button"
+          class="k2b-calendar-days__empty"
+          data-calendar-unfold=""
+          aria-expanded="false"
+          onClick={(event) => props.onUnfold(props.keys, document.activeElement === event.currentTarget)}
+        >
+          <span class="k2b-calendar-days__run">
+            <Show when={props.keys.length === 1} fallback={range()}>
+              <span class="k2b-calendar-days__long">{longDay(view, first())}</span>
+              <span class="k2b-calendar-days__short">{shortDay(view, first(), true)}</span>
+            </Show>
+          </span>
+          <Show when={props.keys.length > 1}>
+            <span class="k2b-calendar-days__summary">{view.messages().calendarDayCount({ count: props.keys.length })}</span>
+          </Show>
+          <span class="k2b-calendar-days__badges">
+            <For each={props.keys.filter((key) => view.props.owner.dayBadges?.[key])}>
+              {(key) => {
+                const badge = view.props.owner.dayBadges![key]!;
+                return (
+                  <span class="k2b-calendar-days__badge" data-run="true">
+                    <Show when={props.keys.length > 1}>
+                      <span class="k2b-calendar-days__badge-day">{shortDay(view, key).split(/[\s,.]/)[0]}</span>
+                    </Show>
+                    <Show when={badge.icon}>{(icon) => <i class={`ti ti-${icon()}`} aria-hidden="true" />}</Show>
+                    {badge.label}
+                  </span>
+                );
+              }}
+            </For>
+          </span>
+          <span class="k2b-calendar-days__empty-status">{view.messages().calendarNothingPlannedShort}</span>
+          <i class="ti ti-chevron-down" aria-hidden="true" />
+          <span class="k2b-calendar-sr">{view.messages().calendarUnfoldDays({ count: props.keys.length })}</span>
+        </button>
+      </Dynamic>
     </section>
   );
 };

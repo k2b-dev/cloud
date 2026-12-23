@@ -32,6 +32,11 @@ describe("Image Converter", () => {
     const html = renderConverter();
 
     expect(html).toContain("Add images");
+    expect(html).toContain('data-name="upload"');
+    expect(html).not.toContain('class="k2-state-inline"');
+    expect(html).toContain('data-k2-part="Empty" data-fill');
+    expect(html).not.toContain('data-k2-part="StatusRow"');
+    expect(html).not.toContain("{action}");
     expect(html).toContain("stay in this browser");
     expect(html).not.toContain("Convert and export");
     expect(html).not.toMatch(/Export \d+ image/);

@@ -1,12 +1,13 @@
 import { reloadOnce } from "@k2b/cloud/browser/reload";
-import { documentNavigate, listenPopState, navigate } from "@k2b/ssr/nav";
+import { listenPopState, navigate, swapPage, trackNavigation } from "@k2b/ssr/nav";
 import { query } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
-import { createEffect, createMemo, createSignal, onCleanup, onMount, untrack } from "solid-js";
+import { createEffect, createMemo, createSignal, onCleanup, onMount, untrack, useContext } from "solid-js";
 import type { RetryToast } from "../../../lib/feedback";
 import { useSpaceMessages } from "../../messages";
 import { CALENDAR_COLOR_PARAM, parseCalendarColorBy, parseCalendarRoute } from "../calendar/filter";
 import type { CalendarRange } from "../calendar/range";
+import { ActiveView } from "./view-navigation";
 import { loadSpacesViewSnapshot, SpacesViewUnavailableError } from "./view-query";
 import {
   reconcileSpacesDetailRoute,
@@ -59,6 +60,7 @@ export const useSpacesCalendarQuery = (params: {
   /** Tells the reader that a navigation failed and the calendar stayed where it was; Retry starts it again. */
   retryToast: RetryToast;
 }) => {
+  const active = useContext(ActiveView);
   const locale = useLocale();
   const t = useSpaceMessages();
   const expectedPath = `/app/spaces/${params.spaceId}`;
@@ -67,6 +69,7 @@ export const useSpacesCalendarQuery = (params: {
   const [source, setSource] = createSignal(initialSource);
   const [preview, setPreview] = createSignal<CalendarSnapshot>(params.initialSnapshot);
   const [pending, setPending] = createSignal<PendingNavigation | null>(null);
+  trackNavigation(() => pending() !== null);
   // The committed color choice: it changes with the URL alone and never waits for, or reloads, calendar data.
   const [colorBy, setColorBy] = createSignal(params.initialSnapshot.filter.colorBy);
   let committedSource = initialSource;
@@ -98,6 +101,7 @@ export const useSpacesCalendarQuery = (params: {
 
   const view = query.create<string, { source: string; snapshot: CalendarSnapshot }, { cursor: string | null }>({
     source,
+    enabled: active.enabled,
     initial: { source: initialSource, data: { source: initialSource, snapshot: params.initialSnapshot } },
     load: async (href, { abortSignal }) => {
       const snapshot = await loadSpacesViewSnapshot(
@@ -203,11 +207,13 @@ export const useSpacesCalendarQuery = (params: {
   });
 
   const start = (rawHref: string, history: PendingNavigation["history"]) => {
+    if (!active.owns(new URL(window.location.href))) return;
+    if (history !== "popstate") active.cancel();
     // A day scrolled to belongs to the navigation that loaded meanwhile; a new one names its own day.
     scrolledWhilePending = null;
     const href = normalize(rawHref);
     if (!href) {
-      documentNavigate(rawHref, { replace: history !== "push" });
+      void swapPage(rawHref, { replace: history !== "push" });
       return;
     }
     const nextSource = calendarViewSource(href);
@@ -261,7 +267,9 @@ export const useSpacesCalendarQuery = (params: {
     };
     window.addEventListener(SPACES_DETAIL_STATE_EVENT, rememberDetailSelection);
     onCleanup(() => window.removeEventListener(SPACES_DETAIL_STATE_EVENT, rememberDetailSelection));
-    const stopPopState = listenPopState(({ url }) => start(pathWithQuery(url), "popstate"));
+    const stopPopState = listenPopState(({ url }) => {
+      if (active.owns(url)) start(pathWithQuery(url), "popstate");
+    });
     onCleanup(stopPopState);
   });
 
@@ -281,6 +289,7 @@ export const useSpacesCalendarQuery = (params: {
      * it. A navigation to another day names its own.
      */
     follow: (rawHref: string) => {
+      if (!active.enabled() || !active.owns(new URL(window.location.href))) return;
       const href = normalize(rawHref);
       if (!href) return;
       if (pending()) {

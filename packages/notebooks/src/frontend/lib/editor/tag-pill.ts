@@ -13,15 +13,9 @@ import { syntaxTree } from "@codemirror/language";
 import type { EditorState, Extension, Range, Transaction } from "@codemirror/state";
 import { RangeSet } from "@codemirror/state";
 import { Decoration, EditorView, WidgetType } from "@codemirror/view";
-import {
-  type CursorZoneState,
-  cursorZoneStateField,
-  makeOpener,
-  revealedSelection,
-  selectionIntersectsRange,
-  TAG_REGEX,
-} from "@k2b/editor/markdown";
-import { notebookWorkspaceMessages } from "../../[id]/messages";
+import { type CursorZoneState, cursorZoneStateField, revealedSelection, selectionIntersectsRange } from "@k2b/editor/markdown";
+import { addTagButton, inlineTag, tagOccurrences } from "./tag-inline";
+import { tagPicker } from "./tag-picker";
 
 class TagWidget extends WidgetType {
   constructor(
@@ -32,16 +26,7 @@ class TagWidget extends WidgetType {
   }
 
   override toDOM(view: EditorView) {
-    const el = document.createElement("a");
-    el.className =
-      "cm-tag-pill inline-flex items-center px-1.5 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 cursor-pointer hover:bg-emerald-100 dark:hover:bg-emerald-900/50 no-underline";
-    el.href = `/app/notebooks/${this.notebookId}/tags/${encodeURIComponent(this.tag)}`;
-    el.title = notebookWorkspaceMessages.resolve([document.documentElement.lang]).t.showNotesWithTag({ tag: this.tag });
-    el.textContent = `#${this.tag}`;
-
-    // Same press handling as the note and file pills: a click opens the tag and keeps the cursor, a drag selects.
-    makeOpener(el, view, () => window.location.assign(el.href));
-    return el;
+    return inlineTag(this.notebookId, this.tag, undefined, view);
   }
 
   override eq(other: WidgetType) {
@@ -50,6 +35,32 @@ class TagWidget extends WidgetType {
 
   override ignoreEvent(event: Event) {
     return event.type !== "mousedown";
+  }
+}
+
+/** Keep the action in place when the last tag reveals its source for typing. */
+class GroupEnd extends WidgetType {
+  constructor(
+    private notebookId: string,
+    private names: string[],
+  ) {
+    super();
+  }
+
+  override toDOM(view: EditorView) {
+    const span = document.createElement("span");
+    span.className = "k2-ui nb-inline-tag";
+    span.append(
+      addTagButton(this.notebookId, this.names, () => {
+        if (!span.isConnected) return;
+        return { view, to: view.posAtDOM(span) };
+      }),
+    );
+    return span;
+  }
+
+  override eq(other: WidgetType) {
+    return other instanceof GroupEnd && this.notebookId === other.notebookId && this.names.join(" ") === other.names.join(" ");
   }
 }
 
@@ -83,44 +94,41 @@ const findTags = (state: EditorState, notebookId: string): CursorZoneState => {
   const cursor = revealedSelection(state)?.main;
   const excluded = collectExcludedRanges(state);
   const text = state.doc.toString();
-  let hasSyntax = false;
-
-  for (const m of text.matchAll(TAG_REGEX)) {
-    // The match captures the leading whitespace (or empty for line-start)
-    // in group 1, then the tag name in group 2. The `#tag` token starts
-    // after the leading whitespace.
-    const matchStart = m.index!;
-    const leadingLen = m[1]!.length;
-    const from = matchStart + leadingLen;
-    const to = from + 1 + m[2]!.length; // `#` + tag chars
-
-    if (isInsideExcluded(excluded, from, to)) continue;
-    hasSyntax = true;
+  const tags = tagOccurrences(text, (from, to) => isInsideExcluded(excluded, from, to));
+  for (const { from, to, name, group } of tags) {
     ranges.push({ from, to });
-    // Hide widget while cursor is inside its range so the user can edit
-    // the literal `#tag` text without the pill swallowing clicks.
-    if (selectionIntersectsRange(cursor, from, to)) continue;
-
-    decorations.push(Decoration.replace({ widget: new TagWidget(notebookId, m[2]!.toLowerCase()) }).range(from, to));
+    if (!selectionIntersectsRange(cursor, from, to)) {
+      decorations.push(Decoration.replace({ widget: new TagWidget(notebookId, name) }).range(from, to));
+    }
+    if (group) decorations.push(Decoration.widget({ widget: new GroupEnd(notebookId, group), side: 1 }).range(to));
   }
   return {
     decorations: decorations.length > 0 ? RangeSet.of(decorations, true) : Decoration.none,
     ranges,
-    hasSyntax,
+    hasSyntax: tags.length > 0,
   };
 };
 
-/** Predicate for the incremental cursor-zone mode. Plain-prose
- *  keystrokes (no `#` in the inserted text or its ±2 char window)
- *  skip the full doc.toString + matchAll rescan. False positives
- *  (e.g. typing `#` in a URL fragment) just fall back to baseline. */
+/** Keep edits away from code, tag markers and gaps between tags on the incremental path. */
 const changesMightAffectTags = (tr: Transaction): boolean => {
   let might = false;
-  tr.changes.iterChanges((_fromA, _toA, fromB, toB, inserted) => {
+  tr.changes.iterChanges((fromA, toA, fromB, toB, inserted) => {
     if (might) return;
-    if (inserted.toString().includes("#")) {
+    if (/[#`~]/.test(inserted.toString()) || /[#`~]/.test(tr.startState.doc.sliceString(fromA, toA))) {
       might = true;
       return;
+    }
+    // Joining or splitting a run through whitespace can change its add button.
+    for (const [doc, pos] of [
+      [tr.startState.doc, fromA],
+      [tr.state.doc, fromB],
+    ] as const) {
+      const line = doc.lineAt(pos);
+      const offset = pos - line.from;
+      if (line.text.lastIndexOf("#", offset) >= 0 && line.text.indexOf("#", offset) >= 0) {
+        might = true;
+        return;
+      }
     }
     const from = Math.max(0, fromB - 2);
     const to = Math.min(tr.state.doc.length, toB + 2);
@@ -132,12 +140,5 @@ const changesMightAffectTags = (tr: Transaction): boolean => {
 export const tagPillExtension = (notebookId: string): Extension => {
   const stateField = cursorZoneStateField((state) => findTags(state, notebookId), { changesMightAffectSyntax: changesMightAffectTags });
 
-  const theme = EditorView.theme({
-    ".cm-tag-pill": {
-      verticalAlign: "baseline",
-      transition: "background-color 0.15s",
-    },
-  });
-
-  return [stateField, theme];
+  return [stateField, tagPicker, EditorView.editorAttributes.of((view) => (view.state.readOnly ? { "data-tags-readonly": "" } : null))];
 };

@@ -1,3 +1,8 @@
+import type { PanelPageContext } from "@k2b/cloud/contracts";
+
+/** Discuss the open item, falling back to the place only when there is no item. */
+export const discussionTarget = (page: PanelPageContext | null) => page?.open?.[0] ?? page?.scope ?? null;
+
 /**
  * The discussion about the host page's resource: `id` and `thread` stay null until someone writes there; `item` says
  * whether the resource is an item, whose discussion is its thread in its container's chat.

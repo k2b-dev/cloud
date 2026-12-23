@@ -8,20 +8,17 @@ export type PulseSettingsTab = (typeof PULSE_SETTINGS_TABS)[number];
 export type WorkspaceRouteState = {
   view: WorkspaceView;
   sourceId: string;
-  queryId?: string;
   /** On `sources`: the fired alert the list marks. On `sql`: the alert whose SQL the console opens. */
   alertId?: string;
   /** On `sources`: where the shown page of the list starts (`?offset=`), so reload and back show the same rows. */
   offset?: number;
-  /** On `sql`: where the shown page of the saved queries beside the console starts (`?queries=`). */
-  queriesOffset?: number;
   sql?: string;
   params?: Record<string, string>;
   settings?: PulseSettingsTab;
 };
 export type WorkspaceHrefOptions = { baseId: string; state: Omit<WorkspaceRouteState, "sourceId"> & { sourceId?: string } };
 // Same 4,000-character workspace-href budget as Mail. Omit console payloads atomically,
-// never truncate SQL or values into a different query. Saved query identity always survives.
+// never truncate SQL or values into a different query.
 export const MAX_PULSE_WORKSPACE_HREF_LENGTH = 4_000;
 const bytes = (value: string) => new TextEncoder().encode(value).length;
 const decode = (value: string) => {
@@ -57,16 +54,12 @@ export const readWorkspacePathState = (path: string, baseId: string): WorkspaceR
     if (!state.sourceId && validAlert) state.alertId = validAlert;
     const offset = Number(url.searchParams.get("offset") ?? 0);
     if (Number.isSafeInteger(offset) && offset > 0) state.offset = offset;
-  } else if (view === "sql") {
-    state = { view: "sql", sourceId: "", queryId: decode(id ?? ""), sql: undefined, params: {} };
-    const queriesOffset = Number(url.searchParams.get("queries") ?? 0);
-    if (Number.isSafeInteger(queriesOffset) && queriesOffset > 0) state.queriesOffset = queriesOffset;
-    if (!state.queryId && validAlert) state.alertId = validAlert;
-    if (!state.queryId && !state.alertId) state.sql = "";
+  } else if (view === "sql" && !id) {
+    state = { view: "sql", sourceId: "", sql: "", params: {} };
+    if (validAlert) state.alertId = validAlert;
     if (`${url.pathname}${url.search}`.length <= MAX_PULSE_WORKSPACE_HREF_LENGTH) {
       const sql = url.searchParams.get("sql");
       if (sql !== null && bytes(sql) <= SQL_MAX_BYTES) state.sql = sql;
-      else if (!state.queryId && !state.alertId) state.sql = "";
       try {
         state.params = readConsoleParams(JSON.parse(url.searchParams.get("params") ?? "{}")) ?? {};
       } catch {
@@ -83,16 +76,10 @@ export const readWorkspacePathState = (path: string, baseId: string): WorkspaceR
 export const buildPulseWorkspaceHref = ({ baseId, state }: WorkspaceHrefOptions): string => {
   if (!baseId) return "/app/pulse";
   const base = `/app/pulse/${encodeURIComponent(baseId)}`;
-  const path =
-    state.view === "sql"
-      ? `${base}/sql${state.queryId ? `/${encodeURIComponent(state.queryId)}` : ""}`
-      : state.sourceId
-        ? `${base}/sources/${encodeURIComponent(state.sourceId)}`
-        : base;
+  const path = state.view === "sql" ? `${base}/sql` : state.sourceId ? `${base}/sources/${encodeURIComponent(state.sourceId)}` : base;
   const search = new URLSearchParams();
   if (state.settings) search.set("settings", state.settings);
-  if (state.view === "sql" && state.queriesOffset) search.set("queries", String(state.queriesOffset));
-  if (state.view === "sql" && state.alertId && !state.queryId) search.set("alert", state.alertId);
+  if (state.view === "sql" && state.alertId) search.set("alert", state.alertId);
   if (state.view === "sources" && state.alertId && !state.sourceId) search.set("alert", state.alertId);
   const fallback = `${path}${search.size ? `?${search}` : ""}`;
   if (state.view === "sql" && !state.alertId) {

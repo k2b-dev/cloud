@@ -162,7 +162,7 @@ suite("mail conversation actions", () => {
     await addFolder("Archive", "archive");
 
     questionId = await addMessage({ folderId: inboxId, subject: "Delivery question", minutesAgo: 60 });
-    const replyId = await addMessage({ folderId: sentId, subject: "Re: Delivery question", minutesAgo: 5 });
+    const replyId = await addMessage({ folderId: sentId, subject: "Re: Delivery question", minutesAgo: 5, flags: ["\\Flagged"] });
     const [conversation] = await sql<{ id: string }[]>`
       INSERT INTO mail.conversations (short_id, mailbox_id, subject, participant_summary, latest_message_at, work_status)
       VALUES (${newShortId()}, ${mailboxId}::uuid, 'Delivery question', 'customer@example.test', now(), 'needs_action')
@@ -190,7 +190,14 @@ suite("mail conversation actions", () => {
     const inbox = await listConversations({ context, mailboxId, folderId: inboxId });
     if (!inbox.ok) throw new Error(inbox.error.message);
     const [row] = inbox.data.items;
-    expect(row).toMatchObject({ id: conversationId, folderId: inboxId, activeFolderIds: [inboxId] });
+    expect(row).toMatchObject({
+      id: conversationId,
+      folderId: inboxId,
+      activeFolderIds: [inboxId],
+      unreadFolderIds: [],
+      unread: false,
+      flagged: false,
+    });
 
     // A view across folders names a source only when the conversation sits in one folder.
     const all = await listConversations({ context, mailboxId });
@@ -198,6 +205,19 @@ suite("mail conversation actions", () => {
     expect(all.data.items.find((item) => item.id === conversationId)).toMatchObject({
       folderId: null,
       activeFolderIds: [inboxId, sentId].sort(),
+      unreadFolderIds: [sentId],
+      unread: true,
+      flagged: true,
+    });
+
+    const withoutSent = await listConversations({ context, mailboxId, excludedFolderIds: [sentId] });
+    if (!withoutSent.ok) throw new Error(withoutSent.error.message);
+    expect(withoutSent.data.items.find((item) => item.id === conversationId)).toMatchObject({
+      folderId: inboxId,
+      activeFolderIds: [inboxId],
+      unreadFolderIds: [],
+      unread: false,
+      flagged: false,
     });
 
     const archived = await createConversationTriageCommands({

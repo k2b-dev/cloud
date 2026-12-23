@@ -99,9 +99,9 @@ const named = (item: EntityListItem, locale: string): [string, Named] =>
 /**
  * The group's last changes (administrators, who may read the audit log), newest first: one statement, rows only, of the
  * group itself and the changes the side column tells, so the newest five show even when other events came after them.
- * A failure leaves the activity out.
+ * A failed read is distinct from a group with no changes and can be retried.
  */
-const readEvents = async (groupId: string): Promise<AuditEvents> => {
+const readEvents = async (groupId: string): Promise<AuditEvents | null> => {
   try {
     return await audit.latest({
       target: { type: "group", id: groupId },
@@ -110,7 +110,7 @@ const readEvents = async (groupId: string): Promise<AuditEvents> => {
       limit: ACTIVITY_SIZE,
     });
   } catch {
-    return [];
+    return null;
   }
 };
 
@@ -166,6 +166,7 @@ const sentences = (events: AuditEvents, people: Map<string, Named>, locale: stri
     const by = event.actor.userId ? people.get(event.actor.userId) : undefined;
     return {
       id: String(event.id),
+      at: event.createdAt,
       action: ACTIVITY_ACTIONS[event.action]!,
       actor: { name: by?.name ?? event.actor.uid ?? "?", image: by?.image },
       subject: subject ? { kind: subject.kind, name: subject.name } : null,
@@ -268,9 +269,9 @@ export default ssr<AuthContext>(async (c) => {
   });
   // The names of the activity: the page's rows and the managers' faces name most; one read names the rest.
   const wanted: Wanted = { user: new Set(), group: new Set(), service_account: new Set() };
-  eventIds(events, wanted);
+  if (events) eventIds(events, wanted);
   const known = new Map([...entries.items, ...managersRead.items].map((item) => named(item, locale)));
-  const activity = sentences(events, await nameAll(accountsActor, known, wanted, locale), locale);
+  const activity = events ? sentences(events, await nameAll(accountsActor, known, wanted, locale), locale) : null;
   const figures = { members: people + agents, mix: { people, agents }, subGroups };
   const parentCount = tab === "member-of" ? entries.total : parents;
 

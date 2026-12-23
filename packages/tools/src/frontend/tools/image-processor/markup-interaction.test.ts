@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import {
+  erasedMarkupIds,
   findMarkupAtPoint,
   markupBounds,
   markupElementsEqual,
   markupHandles,
   resizeMarkupElement,
-  strokeIdsAtPoint,
   translateMarkupElement,
   translateMarkupElementInCanvas,
 } from "./markup-interaction";
@@ -36,6 +36,8 @@ const text: MarkupElement = {
   kind: "text",
   position: { x: 0.4, y: 0.4 },
   text: "Review",
+  font: "sans",
+  widthEm: 3.72,
   color: "#00f",
   size: 0.05,
 };
@@ -47,9 +49,25 @@ describe("markup interaction geometry", () => {
     expect(findMarkupAtPoint([stroke], { x: 0.4, y: 0.3 }, 1_000, 1_000)).toBeNull();
   });
 
-  test("finds only strokes for the object eraser", () => {
-    expect(strokeIdsAtPoint([rectangle, stroke], { x: 0.4, y: 0.2 }, 1_000, 1_000)).toEqual(["stroke"]);
-    expect(strokeIdsAtPoint([rectangle], { x: 0.4, y: 0.4 }, 1_000, 1_000)).toEqual([]);
+  test("the eraser follows painted strokes, fills, text and redactions, not the empty inside of an outline", () => {
+    const cover: MarkupElement = { id: "cover", kind: "redaction", start: rectangle.start, end: rectangle.end, color: "#000" };
+    const highlight: MarkupElement = { ...stroke, id: "highlighter", opacity: 0.4 };
+    const filled: MarkupElement = { ...rectangle, id: "fill", fill: "#ff0000" };
+    const arrow: MarkupElement = { ...rectangle, id: "arrow", shape: "arrow" };
+    const circle: MarkupElement = { ...rectangle, id: "circle", shape: "circle", start: { x: 0.5, y: 0.5 }, end: { x: 0.8, y: 0.5 } };
+    const marks = [stroke, highlight, rectangle, filled, cover, text, arrow, circle];
+    const hit = (x: number, y: number) => erasedMarkupIds(marks, { x, y }, 1_000, 1_000);
+    expect(hit(0.5, 0.2)).toEqual(["stroke", "highlighter", "circle"]);
+    expect(hit(0.4, 0.3)).toEqual(["rectangle", "fill", "cover"]);
+    expect(hit(0.41, 0.41)).toEqual(["fill", "cover", "text"]);
+    expect(hit(0.4, 0.5)).toEqual(["fill", "cover", "arrow"]);
+    expect(hit(0.92, 0.95)).toEqual([]);
+    expect(erasedMarkupIds([{ ...circle, fill: "#0000ff" }], { x: 0.5, y: 0.5 }, 1_000, 1_000)).toEqual(["circle"]);
+  });
+
+  test("text face and shape fill are part of the edit", () => {
+    expect(markupElementsEqual(rectangle, { ...rectangle, fill: "#0000ff" })).toBe(false);
+    expect(markupElementsEqual(text, { ...text, font: "mono" })).toBe(false);
   });
 
   test("translates every geometry kind without mutating the original", () => {

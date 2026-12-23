@@ -16,24 +16,31 @@ const TITLE_MAX = 200;
  */
 export const CODE_FRAME_SANDBOX = "allow-scripts allow-forms";
 
-/** The kit Cloud loads into a page's frame, an optional stylesheet, as an absolute URL below `<origin>/public/code-kit/`. */
-export type CodeFrameKit = { origin: string; css: string };
+/** The kit Cloud loads into a page's frame, styles and an optional component bundle, as an absolute URL below `<origin>/public/code-kit/`. */
+export type CodeFrameKit = { origin: string; css: string; html?: string; elements?: string; script?: string };
 const KIT_PATH = "/public/code-kit/";
+const kitAsset = (origin: string | null, url: string | undefined, pattern: RegExp) => {
+  if (!origin || !url) return;
+  const prefix = origin + KIT_PATH;
+  return url.startsWith(prefix) && pattern.test(url.slice(prefix.length)) ? url : undefined;
+};
+const bundleName = /^elements-[a-f0-9]{12}\.js$/;
 
 /** Cloud's script in the frame's head, named by its hash: without a script grant it is the only script that runs. */
 export const CODE_FRAME_CLIENT_HASH = `'sha256-${createHash("sha256").update(CODE_FRAME_CLIENT).digest("base64")}'`;
 
 /**
  * The policy inside the frame. Nothing reaches the network: no fetch, image, font, style or script from anywhere but
- * the page itself and, with the kit, Cloud's kit stylesheet and typeface, so data enters and leaves only through the
+ * the page itself and, with the kit, Cloud's UI assets and typeface, so data enters and leaves only through the
  * Cloud page around it. The page's own scripts and event handlers run only on a route with an approved script grant
  * (`page_scripts`); otherwise Cloud's script alone runs, and the page is HTML and CSS.
  */
-export function codeFramePolicy(origin: string | null, scripts = false): string {
+export function codeFramePolicy(origin: string | null, scripts = false, bundle?: string): string {
+  const script = kitAsset(origin, bundle, bundleName);
   const kit = origin ? ` ${origin}${KIT_PATH}` : "";
   return [
     "default-src 'none'",
-    `script-src ${scripts ? "'unsafe-inline'" : CODE_FRAME_CLIENT_HASH}`,
+    `script-src ${scripts ? (script ? `'unsafe-inline' ${script}` : "'unsafe-inline'") : CODE_FRAME_CLIENT_HASH}`,
     `style-src 'unsafe-inline'${kit}${origin ? ` ${origin}/public/fonts.css` : ""}`,
     "img-src data: blob:",
     `font-src data:${origin ? ` ${origin}/public/fonts/` : ""}`,
@@ -119,13 +126,27 @@ export function codeFrameDocument(input: {
 }): string {
   const lang = /^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*$/.test(input.locale) ? input.locale : "en";
   const kit = checkedKit(input.kit);
+  // A loading hint only. The approved grant, never a marker in page HTML, controls script execution.
+  const interactive =
+    input.scripts === true && /<k2-[a-z]|\bui\.(?:confirm|prompt|toast|dismiss)\s*\(|<meta\s+name=["']?k2-ui\b/i.test(input.body);
+  const origin = kit?.origin ?? null;
+  const script = interactive ? kitAsset(origin, kit?.script, bundleName) : undefined;
+  const css = script
+    ? kitAsset(origin, kit?.elements, /^elements-[a-f0-9]{12}\.css$/)
+    : /\bclass\s*=\s*(?:["'][^"'<>]*?)?\bk2-/i.test(input.body)
+      ? kitAsset(origin, kit?.html, /^html-[a-f0-9]{12}\.css$/)
+      : undefined;
+  const classes = css ? ` class="k2-ui${input.theme === "dark" ? " dark" : ""}"` : "";
   return (
-    `<!doctype html><html lang="${lang}" data-theme="${input.theme}" style="color-scheme:${input.theme}"><head>` +
-    `<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${codeFramePolicy(kit?.origin ?? null, input.scripts === true)}">` +
+    `<!doctype html><html lang="${lang}"${classes} data-theme="${input.theme}" style="color-scheme:${input.theme}"><head>` +
+    `<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${codeFramePolicy(origin, input.scripts === true, script)}">` +
     `<meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer">` +
     (kit
       ? `<link rel="stylesheet" href="${attribute(`${kit.origin}/public/fonts.css`)}"><link rel="stylesheet" href="${attribute(kit.css)}">`
       : "") +
-    `<script>${CODE_FRAME_CLIENT}</script></head><body>${withoutDeclarativeShadowRoots(input.body)}</body></html>`
+    (css ? `<link rel="stylesheet" href="${attribute(css)}">` : "") +
+    `<script>${CODE_FRAME_CLIENT}</script>` +
+    (script ? `<script crossorigin="anonymous" src="${attribute(script)}"></script>` : "") +
+    `</head><body>${withoutDeclarativeShadowRoots(input.body)}</body></html>`
   );
 }

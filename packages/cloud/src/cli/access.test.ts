@@ -371,7 +371,7 @@ for (const reason of ["no target", "empty target-scoped result (not a manager, m
         { serviceAccount: "code-7k2q9m4xwt" },
         reason === "no target" ? {} : { target: { type: "spaces.space", id: "space-1" } },
       ),
-    ).rejects.toThrow("Kein Dienstkonto mit dieser Kennung, oder du kannst es hier nicht hinzufügen.");
+    ).rejects.toThrow("Kein Dienstkonto mit dieser Kennung gefunden oder keine Berechtigung, es hier hinzuzufügen.");
     expect(lookups).toBe(reason === "no target" ? 0 : 1);
   });
 }

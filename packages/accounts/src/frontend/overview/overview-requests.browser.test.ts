@@ -200,6 +200,14 @@ describe("the Accounts overview on v2", () => {
         const { context, tab, errors } = await open(view, "/app/accounts", state);
         try {
           await expectClean(tab);
+          if (name === "overview-admin") {
+            const changes = tab.locator('[data-k2-part="Digest.Entry"]');
+            expect(await changes.count()).toBe(8);
+            expect(await changes.first().getByRole("link").getAttribute("href")).toBe(
+              "/app/accounts/groups/33333333-3333-4333-8333-000000000001",
+            );
+            expect(await changes.first().locator("time").getAttribute("datetime")).toBe("2026-11-20T08:42:00.000Z");
+          }
           await shoot(tab, `${name}-light-${view.name}`);
           expect(errors).toEqual([]);
         } finally {

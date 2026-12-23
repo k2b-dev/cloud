@@ -19,6 +19,12 @@ export const mailV2MessageTime = (value: string, config: DateContext, now = Date
     : `${day}, ${time}`;
 };
 
+/** Today the thread shows just the time. Older messages keep the date and time together. */
+export const mailV2ThreadTime = (value: string, config: DateContext, now = Date.now()) => {
+  if (dayOf(new Date(value), config.timeZone) !== dayOf(new Date(now), config.timeZone)) return mailV2MessageTime(value, config, now);
+  return new Intl.DateTimeFormat(config.locale, { hour: "2-digit", minute: "2-digit", timeZone: config.timeZone }).format(new Date(value));
+};
+
 /** The day of a moment in the reader's time zone, as `YYYY-MM-DD`. */
 const dayOf = (value: Date, timeZone: string | undefined) =>
   new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(value);

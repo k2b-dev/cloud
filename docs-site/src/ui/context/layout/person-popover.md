@@ -17,7 +17,7 @@ owns the layout, the loading, partial, and error states, and the keyboard.
 ## Content
 
 - **Head:** `Avatar` with initials or the `avatar` image, the `name`, and one
-  `detail` line, such as "Lindqvist Holzbau · Owner". Without a `name`, the
+  `detail` line, such as "Lindqvist Timber · Owner". Without a `name`, the
   address heads the card and has the copy button.
 - **Contact rows:** `email` with a copy button, and each of `phones` as a
   `tel:` link with an optional label, such as "Office".

@@ -1,5 +1,5 @@
 import { expect, mock, test } from "bun:test";
-import { defineTool, type Provider } from "@k2b/nessi";
+import { defineTool, type Provider, RequestBlockedError } from "@k2b/nessi";
 import type { GenerateRequest } from "@k2b/nessi/ai";
 import { z } from "zod";
 import { streamAnswer } from "./answer-stream.test-fixture";
@@ -7,7 +7,7 @@ import { aiModelFixture } from "./model-fixture";
 import { type AiRunFileRef, AiRunReadInput, createAiRunFiles } from "./run-files";
 import { runStructuredTools } from "./structured-tools";
 
-function fixture(turns: Array<Array<{ name: string; args: Record<string, unknown> }>>) {
+function fixture(turns: Array<Array<{ name: string; args: Record<string, unknown> }>>, snapshots = false) {
   const requests: GenerateRequest[] = [];
   const provider: Provider = {
     name: "fixture",
@@ -18,6 +18,7 @@ function fixture(turns: Array<Array<{ name: string; args: Record<string, unknown
     async *stream(request) {
       requests.push(request);
       const calls = turns[requests.length - 1] ?? [];
+      if (snapshots) yield { type: "usage", usage: { input: 8, output: 2, total: 10 } };
       yield* streamAnswer({
         message: {
           role: "assistant",
@@ -47,6 +48,18 @@ function fixture(turns: Array<Array<{ name: string; args: Record<string, unknown
     });
   return { requests, execute, run, provider };
 }
+
+test("a policy stop in a structured tool loop neither retries nor masquerades as invalid output", async () => {
+  const f = fixture([]);
+  let attempts = 0;
+  f.provider.stream = async function* () {
+    attempts++;
+    throw new RequestBlockedError({ reason: "quota_exhausted", private: "provider metadata" });
+  };
+  await expect(f.run()).rejects.toMatchObject({ code: "quota_exhausted" });
+  expect(attempts).toBe(1);
+  expect(f.execute).not.toHaveBeenCalled();
+});
 
 test("structured loop executes typed tools and injects acquired images into the next model turn", async () => {
   const f = fixture([[{ name: "bound", args: {} }], [{ name: "submit_result", args: { answer: "ok" } }]]);
@@ -108,4 +121,9 @@ test("the model sees foreign-ref and owning-app refusals, while only the admitte
   expect(read.mock.calls[0]![0]).toEqual(known);
   expect(JSON.stringify(f.requests[1]!.messages)).toContain("code_file_not_in_run");
   expect(JSON.stringify(f.requests[2]!.messages)).toContain("code_file_source_refused (403)");
+});
+
+test("structured loops keep only the latest usage snapshot per provider turn", async () => {
+  const f = fixture([[{ name: "bound", args: {} }], [{ name: "submit_result", args: { answer: "ok" } }]], true);
+  expect((await f.run()).usage).toEqual({ input: 20, output: 4, total: 24 });
 });

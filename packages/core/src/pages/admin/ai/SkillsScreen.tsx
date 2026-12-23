@@ -1,7 +1,7 @@
 import type { AiAppSkillIssue } from "@k2b/cloud/ai";
 import { coreClient } from "@k2b/cloud/clients/core";
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
-import { navigateTo } from "@k2b/ssr/nav";
+import { swapPage } from "@k2b/ssr/nav";
 import { mutation, query } from "@k2b/stdlib/solid";
 import {
   Bar,
@@ -28,14 +28,14 @@ import {
   useToast,
 } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, onCleanup, Show } from "solid-js";
-import { leavePage } from "../../leave-page";
 import { StateDot } from "../_area/StateWord";
 import { settingsMessages } from "../settings/_components/messages";
 import { diffSkillVersions } from "../settings/_components/skill-diff";
+import AiStateScreen from "./AiStateScreen";
 import { openSkillAccess, readError } from "./content-access";
 import type { AiSkillRow, AiSkillsData } from "./content-data";
 import { aiContentMessages } from "./content-messages";
-import { type ContentAddress, ContentPager, ContentSearch, contentHref } from "./content-parts";
+import { type ContentAddress, ContentSearch, ContentStart, contentHref, createContentTable } from "./content-parts";
 import { aiAreaLink, aiSectionLabel } from "./frame";
 import SkillDiff from "./SkillDiff";
 
@@ -51,12 +51,15 @@ export default function SkillsScreen(props: { nav: NavProps; data: AiSkillsData 
   const toast = useToast();
   const data = () => props.data;
   const address = (): ContentAddress => ({ sec: "skills", search: data().search, page: data().page, open: data().open });
-  const pages = () => Math.max(1, Math.ceil(data().total / data().perPage));
+  const table = createContentTable(props.data, props.data.skills, async (query, signal) => {
+    const response = await coreClient.admin.core["ai-skills"].$get({ query }, { init: { signal } });
+    return response.ok ? response.json() : { status: response.status };
+  });
   const open = () => data().skills.find((skill) => skill.shortId === data().open);
   const appName = (source: { appId: string; appName: string }) => data().appNames[source.appId] ?? source.appName;
   const sourceApp = (skill: AiSkillRow) => (skill.source ? appName(skill.source) : "");
   const listHref = () => contentHref({ ...address(), open: null });
-  const reload = () => leavePage(() => navigateTo(window.location.pathname + window.location.search));
+  const reload = () => swapPage(window.location.pathname + window.location.search);
 
   // A loading access list shows on its button; leaving the page drops the answer instead of opening a dialog over it.
   const loading = new AbortController();
@@ -85,7 +88,7 @@ export default function SkillsScreen(props: { nav: NavProps; data: AiSkillsData 
       const response = await coreClient.admin.core["ai-skills"][":skillId"]
         .$delete({ param: { skillId: skill.shortId } }, { init: { signal: abortSignal } })
         .catch(() => null);
-      if (response?.ok) return leavePage(() => navigateTo(intent.listHref));
+      if (response?.ok) return swapPage(intent.listHref);
 
       if (abortSignal.aborted) throw new DOMException("Aborted", "AbortError");
       const message = response ? await readError(response, s().deleteSkillFailed) : s().deleteSkillFailed;
@@ -149,11 +152,8 @@ export default function SkillsScreen(props: { nav: NavProps; data: AiSkillsData 
               ? t().matches({ count: data().summary.total, search: data().search })
               : t().skillsLead({ count: data().summary.total })
           }
-          facts={[
-            { value: data().summary.totalAccess.toLocaleString(locale()), after: t().accessAfter },
-            ...(pages() > 1 ? [{ value: t().pageOf({ page: data().page, pages: pages() }) }] : []),
-          ]}
-          filters={<ContentPager address={address()} pages={pages()} t={t()} />}
+          facts={[{ value: data().summary.totalAccess.toLocaleString(locale()), after: t().accessAfter }]}
+          filters={<ContentStart address={address()} t={t()} />}
         />
       }
     >
@@ -163,11 +163,13 @@ export default function SkillsScreen(props: { nav: NavProps; data: AiSkillsData 
         </Notice>
       </Show>
       <Table
+        virtual={{ lines: 1 }}
         label={t().skillsList}
-        rows={data().skills}
+        rows={table.rows()}
+        paging={table.paging}
         rowKey={(skill) => skill.shortId}
         current={data().open ?? undefined}
-        open={(skill) => ({ href: contentHref({ ...address(), open: skill.shortId }) })}
+        open={(skill) => ({ href: contentHref({ ...address(), page: table.pageOf(skill), open: skill.shortId }) })}
         empty={
           data().search
             ? {
@@ -294,42 +296,46 @@ export default function SkillsScreen(props: { nav: NavProps; data: AiSkillsData 
   );
 
   return (
-    <AdminWorkspace
-      nav={props.nav}
-      // a detail column only while a Skill is open: no empty half (identity rule 5)
-      detail={open() ? 440 : undefined}
-      head={
-        <Bar
-          start={<Path label={aiAreaLink(locale()).label} items={[aiAreaLink(locale()), { label: aiSectionLabel(locale(), "skills") }]} />}
-          end={<ContentSearch address={address()} label={s().searchAiSkills} placeholder={t().searchPlaceholder} />}
-        />
-      }
-    >
-      <Show when={open()} fallback={listPane(false)}>
-        {(skill) => (
-          <Pane.Split>
-            {listPane(true)}
-            {detailPane(skill())}
-          </Pane.Split>
-        )}
-      </Show>
-      <Show when={comparing()}>
-        {(skill) => (
-          <AppVersionDialog
-            open={comparing() !== null}
-            skill={skill()}
-            appName={sourceApp(skill())}
-            onClose={() => setComparing(null)}
-            onReset={reload}
+    <Show when={!table.denied()} fallback={<AiStateScreen nav={props.nav} section="skills" kind="noPermission" />}>
+      <AdminWorkspace
+        nav={props.nav}
+        // a detail column only while a Skill is open: no empty half (identity rule 5)
+        detail={open() ? 440 : undefined}
+        head={
+          <Bar
+            start={
+              <Path label={aiAreaLink(locale()).label} items={[aiAreaLink(locale()), { label: aiSectionLabel(locale(), "skills") }]} />
+            }
+            end={<ContentSearch address={address()} label={s().searchAiSkills} placeholder={t().searchPlaceholder} />}
           />
-        )}
-      </Show>
-    </AdminWorkspace>
+        }
+      >
+        <Show when={open()} fallback={listPane(false)}>
+          {(skill) => (
+            <Pane.Split>
+              {listPane(true)}
+              {detailPane(skill())}
+            </Pane.Split>
+          )}
+        </Show>
+        <Show when={comparing()}>
+          {(skill) => (
+            <AppVersionDialog
+              open={comparing() !== null}
+              skill={skill()}
+              appName={sourceApp(skill())}
+              onClose={() => setComparing(null)}
+              onReset={reload}
+            />
+          )}
+        </Show>
+      </AdminWorkspace>
+    </Show>
   );
 }
 
 /** The app Skills Cloud does not install again on its own, each with the way back where one exists. */
-function AppSkillIssues(props: { issues: AiAppSkillIssue[]; appName: (issue: AiAppSkillIssue) => string; reload: () => Promise<never> }) {
+function AppSkillIssues(props: { issues: AiAppSkillIssue[]; appName: (issue: AiAppSkillIssue) => string; reload: () => Promise<void> }) {
   const locale = useLocale();
   const s = () => settingsMessages.resolve([locale()]).t;
   const t = () => aiContentMessages.resolve([locale()]).t;
@@ -422,13 +428,7 @@ function AppSkillIssues(props: { issues: AiAppSkillIssue[]; appName: (issue: AiA
 }
 
 /** The Skill beside its app's version: the differences per file, and the way back to the app's version. */
-function AppVersionDialog(props: {
-  open: boolean;
-  skill: AiSkillRow;
-  appName: string;
-  onClose: () => void;
-  onReset: () => Promise<never>;
-}) {
+function AppVersionDialog(props: { open: boolean; skill: AiSkillRow; appName: string; onClose: () => void; onReset: () => Promise<void> }) {
   const locale = useLocale();
   const s = () => settingsMessages.resolve([locale()]).t;
   const t = () => aiContentMessages.resolve([locale()]).t;

@@ -7,6 +7,8 @@ export const filesAdminMessages = i18n.define({
     en: {
       // the views in the admin bar
       storages: "Storages",
+      historyAccessDenied: "You no longer have permission to read the activity history.",
+      storageAccessDenied: "You no longer have permission to manage storage.",
       shares: "Shares",
       activity: "Activity",
       templates: "Templates",
@@ -132,6 +134,7 @@ export const filesAdminMessages = i18n.define({
       versionsFailed: "The versions could not be loaded.",
       saved: "Saved",
       comment: "Comment",
+      commentBy: ({ name }: { name: string }) => `Comment by ${name}`,
       pinned: "Pinned",
       noVersions: "This file has no saved versions.",
       deleteVersion: ({ when }: { when: string }) => `Delete the version of ${when} for good`,
@@ -169,6 +172,7 @@ export const filesAdminMessages = i18n.define({
       openSettings: "Open settings",
       tryAgain: "Try again",
       // shares
+      shareAccessDenied: "You no longer have permission to manage shares.",
       publicLinks: "Public links",
       unresolvedUploads: "Unresolved uploads",
       shareTabs: "Shares",
@@ -220,7 +224,9 @@ export const filesAdminMessages = i18n.define({
       accessCount: ({ count }: { count: string }) => `${count} accesses`,
       expiresIn: ({ when }: { when: string }) => `expires ${when}`,
       // templates
-      templateCount: ({ count }: { count: number }) => (count === 1 ? "1 template" : `${count} templates`),
+      templateAccessDenied: "You no longer have permission to manage templates.",
+      templateCount: ({ count, more }: { count: number; more: boolean }) =>
+        more ? `${count}+ templates` : count === 1 ? "1 template" : `${count} templates`,
       templateLimit: ({ size }: { size: string }) => `one file each, up to ${size}`,
       searchTemplates: "Search templates",
       newTemplate: "New template",
@@ -244,6 +250,8 @@ export const filesAdminMessages = i18n.define({
       templateTooLarge: ({ size }: { size: string }) => `The file is larger than ${size}.`,
       editAccess: "Edit access",
       accessHint: "To make a file from it, one also needs write access to the target folder.",
+      templateGrantHint:
+        "Without an access entry, this template is only visible in administration. Using it also requires write access to the destination folder.",
       useLevel: "Use",
       save: "Save",
       saved2: "Saved",
@@ -350,6 +358,8 @@ export const filesAdminMessages = i18n.define({
     },
     de: {
       storages: "Ablagen",
+      historyAccessDenied: "Du hast keine Berechtigung mehr, den Verlauf zu lesen.",
+      storageAccessDenied: "Du hast keine Berechtigung mehr, Ablagen zu verwalten.",
       shares: "Freigaben",
       activity: "Aktivität",
       templates: "Vorlagen",
@@ -471,6 +481,7 @@ export const filesAdminMessages = i18n.define({
       versionsFailed: "Die Versionen konnten nicht geladen werden.",
       saved: "Gespeichert",
       comment: "Kommentar",
+      commentBy: ({ name }) => `Kommentar von ${name}`,
       pinned: "Angeheftet",
       noVersions: "Für diese Datei gibt es keine gespeicherten Versionen.",
       deleteVersion: ({ when }) => `Version vom ${when} endgültig löschen`,
@@ -505,6 +516,7 @@ export const filesAdminMessages = i18n.define({
       areaOff: "Dieser Bereich ist ausgeschaltet",
       openSettings: "Einstellungen öffnen",
       tryAgain: "Erneut versuchen",
+      shareAccessDenied: "Du hast keine Berechtigung mehr, Freigaben zu verwalten.",
       publicLinks: "Öffentliche Links",
       unresolvedUploads: "Ungeklärte Uploads",
       shareTabs: "Freigaben",
@@ -555,7 +567,8 @@ export const filesAdminMessages = i18n.define({
       uploadsEmptyText: "Jede Upload-Sitzung hat einen bekannten Ausgang.",
       accessCount: ({ count }) => `${count} Zugriffe`,
       expiresIn: ({ when }) => `läuft ab ${when}`,
-      templateCount: ({ count }) => (count === 1 ? "1 Vorlage" : `${count} Vorlagen`),
+      templateAccessDenied: "Du hast keine Berechtigung mehr, Vorlagen zu verwalten.",
+      templateCount: ({ count, more }) => (more ? `${count}+ Vorlagen` : count === 1 ? "1 Vorlage" : `${count} Vorlagen`),
       templateLimit: ({ size }) => `je eine Datei bis ${size}`,
       searchTemplates: "Vorlagen durchsuchen",
       newTemplate: "Neue Vorlage",
@@ -579,6 +592,8 @@ export const filesAdminMessages = i18n.define({
       templateTooLarge: ({ size }) => `Die Datei ist größer als ${size}.`,
       editAccess: "Zugriff bearbeiten",
       accessHint: "Zum Erstellen braucht man außerdem Schreibrecht im Zielordner.",
+      templateGrantHint:
+        "Ohne Freigabe ist die Vorlage nur in der Verwaltung sichtbar. Wer sie verwendet, braucht auch Schreibrechte im Zielordner.",
       useLevel: "Verwenden",
       save: "Speichern",
       saved2: "Gespeichert",

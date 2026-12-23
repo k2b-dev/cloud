@@ -71,6 +71,7 @@ suiteFor("database", "valkey")("Pulse page loads", () => {
         .use("*", async (c, next) => {
           c.set("actor", identity.actor);
           c.set("accessSubject", identity.accessSubject);
+          c.set("credentialKind", "session");
           await next();
         })
         .get(pattern, async (c) => {
@@ -96,9 +97,8 @@ suiteFor("database", "valkey")("Pulse page loads", () => {
       sql: await measure("/app/pulse/:baseId/sql", `/app/pulse/${base}/sql`, loadPulseWorkspacePageData),
       settings: await measure("/app/pulse/:baseId/settings", `/app/pulse/${base}/settings`, (c) => loadPulseSettingsPageData(c, "general")),
     };
-    // the statements of one load with warm caches (29.11.2026: SQL reads the saved queries beside the console, a page
-    // and its total); a new read per row or a repeated read shows up here
-    const pinned: Record<keyof typeof pages, number> = { sources: 22, open: 30, push: 31, sql: 13, settings: 10 };
+    // Warm loads. SQL needs only its limit snapshot and no list of queries or authors.
+    const pinned: Record<keyof typeof pages, number> = { sources: 21, open: 29, push: 30, sql: 10, settings: 9 };
     for (const [name, page] of Object.entries(pages)) {
       expect({ name, kind: (page.result as { kind?: string } | undefined)?.kind ?? "ok" }).toEqual({ name, kind: "ok" });
       if (page.statements.length !== pinned[name as keyof typeof pages])
@@ -106,7 +106,7 @@ suiteFor("database", "valkey")("Pulse page loads", () => {
       // what the island receives stays small: the first view, never whole lists
       expect(page.bytes).toBeLessThan(16_000);
       // every service checks access, the page load reads the grant on its base once (the admin faces read their own)
-      expect({ name, grantReads: page.statements.filter((text) => text.startsWith("SELECT MAX(a.permission)")).length }).toEqual({
+      expect({ name, grantReads: page.statements.filter((text) => text.includes("MAX(a.permission)")).length }).toEqual({
         name,
         grantReads: 1,
       });
@@ -164,6 +164,7 @@ suiteFor("database", "valkey")("Pulse page loads", () => {
           .use("*", async (c, next) => {
             c.set("actor", identity.actor);
             c.set("accessSubject", identity.accessSubject);
+            c.set("credentialKind", "session");
             await next();
           })
           .get(pattern, async (c) => {

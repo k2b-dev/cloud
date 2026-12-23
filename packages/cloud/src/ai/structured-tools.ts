@@ -2,6 +2,7 @@ import {
   defineTool,
   estimateTokens,
   memoryStore,
+  mergeUsage,
   nessi,
   type Provider,
   type ServerTool,
@@ -10,6 +11,7 @@ import {
 } from "@k2b/nessi";
 import type { GenerateRequest } from "@k2b/nessi/ai";
 import type { z } from "zod";
+import { blockedAiCall } from "./quota-provider";
 import type { RunAiStructuredInput } from "./structured";
 
 /** Bounded tools plus a schema-checked terminal tool. All domain authority remains in the supplied server tools. */
@@ -24,6 +26,7 @@ export async function runStructuredTools<T extends z.ZodType>(
   let output: z.output<T> | undefined;
   let submitted = false;
   let usage: Usage | undefined;
+  const turnUsage = new Map<string, Usage>();
   let attempts = 0;
   let providerFailure: unknown;
   const prepare = async (request: GenerateRequest): Promise<GenerateRequest> => {
@@ -95,7 +98,7 @@ export async function runStructuredTools<T extends z.ZodType>(
     store: memoryStore(),
     maxTurns: input.maxTurns,
     maxParallelToolCalls: 1,
-    maxToolResultChars: 100_000,
+    context: { maxToolResultChars: 100_000 },
     signal: input.signal,
     reasoningEffort: input.reasoningEffort,
     temperature: input.temperature ?? 0,
@@ -103,12 +106,10 @@ export async function runStructuredTools<T extends z.ZodType>(
   });
   try {
     for await (const event of loop) {
+      if (event.type === "loop_end" && event.reason === "blocked") throw blockedAiCall(event.meta);
       if (event.type === "usage") {
-        usage = {
-          input: (usage?.input ?? 0) + event.usage.input,
-          output: (usage?.output ?? 0) + event.usage.output,
-          total: (usage?.total ?? 0) + event.usage.total,
-        };
+        turnUsage.set(event.turnId, event.usage);
+        usage = [...turnUsage.values()].reduce<Usage | undefined>(mergeUsage, undefined);
       }
       // nessi completes the tool before asking for another model turn. Stop here without paying for an acknowledgement.
       if (submitted && event.type === "tool_execution_end") break;

@@ -4,7 +4,7 @@ import type { Browser, Page } from "playwright";
 import { launchBrowser, pageErrors, settled } from "../../../../../ui/test/browser";
 import { paneStartsAtTop } from "../head-rule.test-fixture";
 import { codeAreaBrowserFixture } from "./CodeArea.browser-fixture";
-import { FIXTURE_NOW, FIXTURE_VERSIONS, fixtureApprovalDetail } from "./CodeArea.fixture-data";
+import { FIXTURE_NOW, FIXTURE_VERSIONS, fixtureApprovalDetail, fixtureHistory } from "./CodeArea.fixture-data";
 
 // Administration › Code on v2: every section keeps the layout rules at every width with the worst case included, the
 // sections stand nested in the admin bar, a review is decided with its dialogs and recoveries, comments are written at
@@ -47,7 +47,7 @@ const allowSharedWithoutAsking = async () => {
 };
 const tab = (name: string) =>
   main()
-    .getByRole("navigation", { name: "Ansichten" })
+    .getByRole("navigation", { name: name === "Änderungen" ? "Änderungen" : "Ansichten" })
     .getByRole("link", { name: new RegExp(`^${name}\\b`) });
 
 beforeAll(async () => {
@@ -97,71 +97,91 @@ test("every section keeps the v2 rules at every width, the worst case included, 
       expect({ path, width, problems }).toEqual({ path, width, problems: [] });
       expect(await page.locator('main [data-k2-part="Loading"], main [aria-busy="true"]').count()).toBe(0);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-      // head rule: the places without a list beside an open entry draw no head that only names them; the lists with one
-      // keep theirs, since an open entry turns the admin bar into a drawer at 1024 px and its button needs the head
-      if (/sec=(cleanup|databases|runners|limits|effective|history)/.test(path))
+      // The admin sidebar already names the section, including when a detail is open.
+      if (/sec=(code|approvals|cleanup|databases|runners|limits|effective|history)/.test(path))
         expect({ path, width, top: await paneStartsAtTop(page) }).toEqual({ path, width, top: true });
     }
 }, 240_000);
 
-test("the list's title row is read whole with a usual count: the count leads uncut, the figures beside it give way whole", async () => {
-  for (const state of ["", "&state=worst", "&state=huge"])
-    for (const width of [1440, 1024, 390]) {
-      // k2b-ui gap: in a row below 600 px the figures keep 40 % of the start even where they give way whole, so a count
-      // of five digits and more beside them is still cut on the phone (coordinator decides the StatusRow rule)
-      if (state && width === 390) continue;
-      await goto(`sec=code${state}`, { width, height: 900 });
-      const row = main().locator('[data-k2-part="StatusRow"]').filter({ visible: true }).first();
-      // the words of each part of the row in sight that "…" cuts: wider than their room
-      const cut = await row.evaluate((node) =>
-        [node, ...node.querySelectorAll("*")]
-          .filter(
-            (part) =>
-              part instanceof HTMLElement &&
-              !part.closest("button, a") &&
-              part.getClientRects().length > 0 &&
-              getComputedStyle(part).textOverflow === "ellipsis" &&
-              part.scrollWidth > part.clientWidth + 1,
-          )
-          .map((part) => part.textContent?.replace(/\s+/g, " ").trim()),
-      );
-      expect({ state, width, cut }).toEqual({ state, width, cut: [] });
-    }
-  // the figures that stand on the row's line beside the count: the open report first, the owners where there is room
-  const beside = async (width: number) => {
-    await goto("sec=code", { width, height: 900 });
-    return main()
-      .locator('[data-k2-part="StatusRow"]')
-      .first()
-      .evaluate((row) => {
-        const line = row.querySelector(".k2-status-lead")!.getBoundingClientRect();
-        return [...row.querySelectorAll<HTMLElement>(".k2-fact")]
-          .filter((fact) => Math.abs(fact.getBoundingClientRect().top - line.top) < line.height / 2 + 4)
-          .map((fact) => fact.innerText.replace(/\s+/g, " ").trim());
-      });
-  };
-  expect(await beside(1440)).toEqual(["1 offene Meldung", "7 Besitzer"]);
-  expect(await beside(390)).toEqual(["1 offene Meldung"]);
-  // one baseline in the row: "+ Filter" stands on the count's (a zero-size mark after the first words of each)
-  for (const width of [1440, 1024]) {
-    await goto("sec=code", { width, height: 900 });
-    const lines = await page.evaluate(() =>
-      ['main [data-k2-part="StatusRow"] .k2-status-lead', "main .k2-fbar-add .k2-btn"].map((selector) => {
-        const walker = document.createTreeWalker(document.querySelector(selector)!, NodeFilter.SHOW_TEXT);
-        let at = walker.nextNode();
-        while (at && !at.textContent?.trim()) at = walker.nextNode();
-        const wrap = document.createElement("span");
-        const mark = document.createElement("span");
-        mark.style.cssText = "display:inline-block;width:0;height:0;vertical-align:baseline";
-        at!.parentNode!.replaceChild(wrap, at!);
-        wrap.append(at!, mark);
-        const y = mark.getBoundingClientRect().bottom;
-        wrap.replaceWith(at!);
-        return y;
-      }),
+test("one automation list searches, sorts, filters reports and opens the right version", async () => {
+  await goto("sec=code");
+  const toolbar = main().locator(".ca-toolbar");
+  const rows = main().locator(".ca-all tbody tr");
+  await toolbar.getByRole("searchbox").fill("Buchhaltung");
+  expect(await rows.count()).toBe(1);
+  await toolbar.getByRole("searchbox").fill("");
+  await main().getByRole("button", { name: "Automation", exact: true }).click();
+  expect(await main().locator('th[aria-sort="descending"]').count()).toBe(1);
+  await toolbar.getByRole("link", { name: /Meldungen/ }).click();
+  await reload();
+  expect(await rows.count()).toBe(1);
+  await rows.first().getByRole("link").click();
+  await reload();
+  await tab("Versionen").click();
+  await reload();
+  const history = main().getByRole("region", { name: /^(Versionen|Aufrufe)$/ });
+  await history.getByRole("button", { name: "Suchen" }).click();
+  await history.getByRole("searchbox").fill("Version 2");
+  expect(await history.getByRole("listitem").filter({ visible: true }).count()).toBe(1);
+  expect(await history.getByRole("link").getAttribute("href")).toContain(FIXTURE_VERSIONS.rechnungen2);
+  await tab("Aufrufe").click();
+  await reload();
+  await history.getByRole("button", { name: "Suchen" }).click();
+  await history.getByRole("searchbox").fill("Fehlgeschlagen");
+  expect(await history.getByRole("listitem").filter({ visible: true }).count()).toBe(1);
+  await tab("Freigabe").click();
+  await reload();
+  expect(new URL(page.url()).searchParams.get("id")).toBe(FIXTURE_VERSIONS.rechnungen2);
+  expect(await toolbar.locator("nav [aria-current]").innerText()).toContain("Meldungen");
+  await tab("Code").click();
+  await page.waitForURL(/tab=code/);
+  expect(new URL(page.url()).searchParams.get("view")).toBe("reports");
+});
+
+test("automation version and run histories keep their links, dates and searchable exceptions on the phone", async () => {
+  for (const kind of ["versions", "runs"]) {
+    await goto(`sec=code&id=c_rechn&tab=${kind}`, { width: 390, height: 844 });
+    const versions = kind === "versions";
+    const history = main().getByRole("region", { name: versions ? "Versionen" : "Aufrufe", exact: true });
+    const events = history.getByRole("listitem").filter({ visible: true });
+    expect(await events.count()).toBe(2);
+    expect(await events.first().locator("time").getAttribute("datetime")).toBe(
+      versions ? "2026-10-31T15:42:00.000Z" : "2026-11-01T07:42:00.000Z",
     );
-    expect({ width, off: Math.abs(lines[0]! - lines[1]!) <= 1, lines }).toEqual({ width, off: true, lines });
+    expect(await events.evaluateAll((rows) => rows.every((row) => row.clientWidth && row.scrollWidth <= row.clientWidth))).toBe(true);
+    await history.getByRole("button", { name: "Suchen" }).click();
+    const search = history.getByRole("searchbox");
+    await search.fill("kein Treffer 12345");
+    expect(await events.count()).toBe(0);
+    await search.fill(versions ? "Version 2" : "Fehlgeschlagen");
+    expect(await events.count()).toBe(1);
+    if (versions) expect(await history.getByRole("link").getAttribute("href")).toContain(FIXTURE_VERSIONS.rechnungen2);
+    else expect(await events.first().innerText()).toContain("Fehlgeschlagen");
+    await search.press("Escape");
+    expect(await events.count()).toBe(2);
+    expect(await history.getByRole("button", { name: "Suchen" }).evaluate((node) => node === document.activeElement)).toBe(true);
   }
+}, 60_000);
+
+test("switching between version and automation details preserves the selected row in either list", async () => {
+  await goto("sec=code");
+  await main()
+    .locator(".ca-all")
+    .getByRole("link", { name: /Rückruf/ })
+    .click();
+  await reload();
+  expect(await main().locator(".ca-all tr[data-current]").innerText()).toContain("Rückruf");
+  expect(await tab("Freigabe").getAttribute("aria-current")).toBeTruthy();
+  await goto(review);
+  await tab("Übersicht").click();
+  await reload();
+  expect(await main().locator(".ca-list tr[data-current]").innerText()).toContain("Rückruf");
+  await tab("Aufrufe").click();
+  await reload();
+  await tab("Freigabe").click();
+  await reload();
+  expect(new URL(page.url()).searchParams.get("id")).toBe(FIXTURE_VERSIONS.rueckruf3);
+  expect(await main().locator(".ca-list tr[data-current]").innerText()).toContain("Rückruf");
 });
 
 test("the sections stand nested under Code in the admin bar,with the waiting approvals counted and the open one current", async () => {
@@ -169,8 +189,7 @@ test("the sections stand nested under Code in the admin bar,with the waiting app
   const nav = page.locator('[data-k2-part="Nav"]').first();
   // the sections of Code only: "Anmeldung › Gruppen" stands in the same bar
   for (const label of [
-    "Freigaben",
-    "Alle Automationen",
+    "Automationen",
     "Richtlinie",
     "Gruppen",
     "Wirksame Rechte",
@@ -186,11 +205,11 @@ test("the sections stand nested under Code in the admin bar,with the waiting app
       .waitFor();
   // a screen reader tells Code's "Gruppen" from the people's "Gruppen" by its area
   expect(await nav.getByRole("link", { name: /^Gruppen, Code/ }).count()).toBe(1);
-  expect(await nav.getByRole("link", { name: /^Freigaben/ }).innerText()).toContain("4");
-  expect(await nav.getByRole("link", { name: /^Alle Automationen/ }).getAttribute("aria-current")).toBe("page");
+  expect(await nav.getByRole("link", { name: /^Automationen/ }).innerText()).toContain("4");
+  expect(await nav.getByRole("link", { name: /^Automationen/ }).getAttribute("aria-current")).toBe("page");
   // The notification links still land on the open entry.
   await goto(`sec=approvals&id=${FIXTURE_VERSIONS.rueckruf3}`);
-  await main().getByText("Version 3 von Rückruf bestätigen freigeben?").waitFor();
+  await main().getByRole("heading", { name: "Rückruf bestätigen" }).waitFor();
   await goto("sec=code&id=c_rechn");
   await main().getByText("Eine Version wartet auf die Freigabe.", { exact: false }).waitFor();
 });
@@ -261,7 +280,7 @@ test("a failed reply keeps its text with Try again, and only the author deletes"
 test("requesting changes asks for a text that names who gets it, keeps the draft, and sends the outcome", async () => {
   await goto(review);
   await settled(page);
-  await button("Ablehnen oder ändern …").click();
+  await button("Änderungen anfordern …").click();
   const dialog = page.getByRole("dialog");
   await dialog.getByText("Lea Muster bekommt deine Nachricht.", { exact: false }).waitFor();
   await dialog.getByText("3 Kommentare am Code gehen mit.").waitFor();
@@ -272,7 +291,7 @@ test("requesting changes asks for a text that names who gets it, keeps the draft
   expect(fixture.requests).toEqual([]);
   await dialog.getByRole("textbox").fill("Bitte nur Rückrufwünsche.");
   await dialog.getByRole("button", { name: "Abbrechen" }).click();
-  await button("Ablehnen oder ändern …").click();
+  await button("Änderungen anfordern …").click();
   expect(await page.getByRole("dialog").getByRole("textbox").inputValue()).toBe("Bitte nur Rückrufwünsche.");
   await page.getByRole("dialog").getByRole("button", { name: "Änderungen anfordern" }).click();
   await reload();
@@ -295,9 +314,9 @@ test("requesting changes asks for a text that names who gets it, keeps the draft
 
 test("a refused decision keeps the dialog with its text; approving sends the binding and reloads into the result", async () => {
   await goto(`${review}&state=dialogfail`);
-  await button("Ablehnen oder ändern …").click();
+  await button("Ablehnen …").click();
   const dialog = page.getByRole("dialog");
-  await dialog.getByRole("radio", { name: "Ablehnen …", exact: true }).click();
+  expect(await dialog.getByRole("radio", { name: "Ablehnen …", exact: true }).isChecked()).toBe(true);
   await dialog.getByRole("textbox").fill("Nicht bei uns.");
   await dialog.getByRole("button", { name: "Version 3 ablehnen" }).click();
   await dialog.getByText("Nicht entschieden. Dein Text bleibt hier.", { exact: false }).waitFor();
@@ -316,7 +335,7 @@ test("a refused decision keeps the dialog with its text; approving sends the bin
     await page
       .locator('[data-k2-part="Nav"]')
       .first()
-      .getByRole("link", { name: /^Freigaben/ })
+      .getByRole("link", { name: /^Automationen/ })
       .innerText(),
   ).toContain("3");
 });
@@ -369,18 +388,44 @@ for (const [code, german] of [
 
 test("a review opens as its own page on the phone, with the way back to the list", async () => {
   await goto(review, { width: 390, height: 844 });
-  await main().getByText("Version 3 von Rückruf bestätigen freigeben?").waitFor();
+  await main().getByRole("heading", { name: "Rückruf bestätigen" }).waitFor();
   const back = main().getByRole("link", { name: "Freigaben" }).filter({ visible: true }).first();
   expect(await back.getAttribute("href")).toBe("/admin/code?sec=approvals");
   // The decisions stand at the review's foot on the phone too (mockup code-admin v13): both, the approve once on the page.
   const deck = main().locator(".ca-deck");
-  await deck.getByRole("button", { name: "Ablehnen oder ändern …", exact: true }).waitFor();
+  await deck.getByRole("button", { name: "Änderungen anfordern …", exact: true }).waitFor();
   expect(await main().getByRole("button", { name: "Version 3 freigeben" }).filter({ visible: true }).count()).toBe(1);
   await deck.getByRole("button", { name: "Version 3 freigeben" }).waitFor();
   await back.click();
   await reload();
-  await main().getByText("4 Freigaben warten").waitFor();
+  await main()
+    .getByRole("link", { name: /^Freigaben 4/ })
+    .waitFor();
 });
+
+test("the policy preview and full history keep the same author and dates while the full history shows every change", async () => {
+  for (const width of [1440, 390]) {
+    for (const section of ["policy", "history"]) {
+      await goto(`sec=${section}`, { width, height: 900 });
+      const entries = main().locator('[data-k2-part="Digest.Entry"]');
+      const times = await entries.locator("time").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("datetime")));
+      expect(times).toEqual(fixtureHistory().map((entry) => entry.at));
+      const first = await entries.first().innerText();
+      expect(first.match(/Jana Probe/g)).toHaveLength(1);
+      expect(first).toContain("Sendet (Praktikum)");
+      if (section === "policy") {
+        expect(first).toContain("2 Änderungen");
+        const more = main().getByRole("region", { name: "Zuletzt geändert", exact: true }).getByRole("link", { name: "Verlauf" }).first();
+        await more.scrollIntoViewIfNeeded();
+        await more.click({ trial: true });
+        expect(await more.getAttribute("href")).toBe("/admin/code?sec=history");
+      } else expect(first).toContain("wie Standard");
+      expect(await entries.evaluateAll((rows) => rows.every((row) => row.clientWidth > 0 && row.scrollWidth <= row.clientWidth))).toBe(
+        true,
+      );
+    }
+  }
+}, 60_000);
 
 test("a policy change names what changes and what pauses before saving, and saves at the read revision", async () => {
   await goto("sec=policy");
@@ -437,6 +482,7 @@ test("choosing a group opens its rules by address", async () => {
 
 test("filtering all automations writes the address with the old parameter names and loads that list", async () => {
   await goto("sec=code");
+  await button("Liste filtern").click();
   await button("Filter").click();
   await page
     .getByRole("menuitem", { name: /Status/ })
@@ -453,14 +499,14 @@ test("filtering all automations writes the address with the old parameter names 
 
 test("an approved version's approval is taken back after asking, for exactly that version", async () => {
   await goto(`${review}&state=approved`);
-  await button("Zurücknehmen …").click();
+  await button("Freigabe zurücknehmen …").click();
   const dialog = page.getByRole("alertdialog").or(page.getByRole("dialog"));
   await dialog.getByText("Freigabe von Version 3 zurücknehmen?").waitFor();
   // Cancelling sends nothing.
   await dialog.getByRole("button", { name: "Abbrechen" }).click();
   await dialog.waitFor({ state: "hidden" });
   expect(fixture.requests).toEqual([]);
-  await button("Zurücknehmen …").click();
+  await button("Freigabe zurücknehmen …").click();
   await Promise.all([page.waitForEvent("load"), dialog.getByRole("button", { name: "Freigabe zurücknehmen" }).click()]);
   expect(fixture.requests).toEqual([{ path: "revoke", body: { codeId: "c_rueck", versionId: FIXTURE_VERSIONS.rueckruf3 } }]);
 });
@@ -502,12 +548,183 @@ test("deleting an unused database asks first, cancelling keeps it, and a confirm
   await button("Neu laden").first().waitFor();
 });
 
-test("the huge Cloud keeps its pages bounded: one page of rows with Load more, ready at once", async () => {
-  const started = performance.now();
-  await goto("sec=code&state=huge");
-  const ready = performance.now() - started;
-  expect(await main().getByRole("row").count()).toBeLessThanOrEqual(21);
-  await main().getByRole("link", { name: "Weitere laden" }).waitFor();
-  await main().locator('[data-k2-part="StatusRow"]').getByText("25.000 Automationen", { exact: true }).waitFor();
-  expect(ready).toBeLessThan(5000);
+for (const width of [1440, 390]) {
+  test(`the huge Cloud at ${width}px loads the next automations and opens the right page`, async () => {
+    await goto("sec=code&state=huge", { width, height: 640 });
+    const list = main().locator(".ca-all");
+    expect(await list.getByRole("link", { name: "Weitere laden" }).count()).toBe(0);
+    await main()
+      .locator(".ca-toolbar")
+      .getByRole("link", { name: /Alle 25.000/ })
+      .waitFor();
+    await list.evaluate((element) => {
+      element.scrollTop = element.scrollHeight;
+    });
+    await page.waitForFunction(() => document.querySelector(".ca-all table")?.getAttribute("aria-rowcount") === "41");
+    await list.evaluate((element) => {
+      element.scrollTop = element.scrollHeight;
+    });
+    const last = list.locator('a[href*="c_h00039"]');
+    await last.waitFor();
+    expect(await last.count()).toBe(1);
+    expect(await list.getByRole("row").count()).toBeLessThan(41);
+    expect(fixture.requests).toEqual([{ path: "list", body: { list: "code", cursor: "eyJ0IjoiSCJ9" } }]);
+    await last.click();
+    await reload();
+    const url = new URL(page.url());
+    expect(url.searchParams.get("id")).toBe("c_h00039");
+    expect(url.searchParams.get("after")).toBe("eyJ0IjoiSCJ9");
+  });
+}
+
+test("a failed subsequent page keeps the automations and retries only that cursor", async () => {
+  await goto("sec=code&state=huge&retry=yes&app=mail&status=paused", { width: 1440, height: 480 });
+  const list = main().locator(".ca-all");
+  await list.evaluate((element) => {
+    element.scrollTop = element.scrollHeight;
+  });
+  const failure = list.locator('[data-k2-part="Failed"]');
+  await failure.waitFor();
+  expect(await failure.innerText()).toContain("Die nächste Seite konnte nicht geladen werden.");
+  expect(await list.locator("tbody a").count()).toBeGreaterThan(0);
+  expect(fixture.requests).toEqual([{ path: "list", body: { list: "code", cursor: "eyJ0IjoiSCJ9", app: "mail", status: "paused" } }]);
+  await failure.getByRole("button").click();
+  await page.waitForFunction(() => document.querySelector(".ca-all table")?.getAttribute("aria-rowcount") === "41");
+  expect(fixture.requests).toHaveLength(2);
+  expect(fixture.requests[1]).toEqual(fixture.requests[0]);
+  expect(await failure.count()).toBe(0);
 });
+
+for (const width of [390, 1440]) {
+  test(`review access evidence at ${width} reaches the last source and searches the whole version`, async () => {
+    await goto(`${review}&state=huge`, { width, height: 760 });
+    const table = main().getByRole("table", { name: "Zugriffe" });
+    await table.scrollIntoViewIfNeeded();
+    expect(await table.locator("tbody tr").count()).toBeLessThan(100);
+    expect(Number(await table.getAttribute("aria-rowcount"))).toBeGreaterThan(200);
+    await table.evaluate((element) => element.scrollIntoView({ block: "end" }));
+    await table.getByRole("cell", { name: /Beleg 199 lesen/ }).waitFor();
+    expect(await table.locator("tbody tr").count()).toBeLessThan(100);
+    const search = main().getByRole("searchbox", { name: "Zugriff suchen" });
+    await search.fill("Beleg 177 lesen");
+    expect(await table.innerText()).toContain("Beleg 177 lesen");
+    expect(await table.getAttribute("aria-rowcount")).toBe("2");
+    await search.fill("code.ts:5");
+    await table.getByRole("button", { name: "code.ts:5" }).click();
+    await main().locator('[data-marked="true"]').first().waitFor();
+    expect(new URL(page.url()).searchParams.get("tab")).toBe("code");
+  });
+}
+
+test("review search, source anchors, explanation and the optional exact replacement", async () => {
+  await goto("sec=approvals");
+  await main().getByRole("searchbox").fill("Rückruf");
+  expect(await main().locator(".ca-list tbody tr").count()).toBe(1);
+  await goto(`${review}&update=yes`);
+  await button("Mit Gustav erklären").click();
+  await main().getByText("Legt werktags um 8 Uhr", { exact: false }).first().waitFor();
+  expect(fixture.requests).toEqual([]);
+  await button("Mit Gustav erklären").click();
+  await main().getByRole("searchbox", { name: "Zugriff suchen" }).fill("code.ts:5");
+  await main().getByRole("button", { name: "code.ts:5" }).click();
+  await page.locator(".k2b-code-diff").waitFor();
+  expect(new URL(page.url()).searchParams.get("tab")).toBe("code");
+  await main().locator('[data-marked="true"]').first().waitFor();
+  const fileSearch = main().getByRole("searchbox", { name: "Dateien und Code durchsuchen" });
+  await fileSearch.fill(".test.");
+  await main().getByText("code.test.ts", { exact: true }).first().waitFor();
+  await fileSearch.fill("owner.message.list");
+  await main().locator('[data-marked="true"]').filter({ hasText: "owner.message.list" }).first().waitFor();
+  await fileSearch.fill("owner.");
+  await fileSearch.press("Enter");
+  await main().locator('[data-marked="true"]').filter({ hasText: "owner.conversation.tag" }).first().waitFor();
+  await fileSearch.fill("");
+  const check = main().getByRole("checkbox", { name: /V2 durch V3/ });
+  await check.uncheck();
+  await button("Nur freigeben").waitFor();
+  await check.check();
+  await button("Freigeben und aktualisieren").click();
+  await reload();
+  expect(fixture.requests).toEqual([
+    { path: "approve-and-update", body: { binding: fixtureApprovalDetail().binding, replaceVersionId: FIXTURE_VERSIONS.rueckruf2 } },
+  ]);
+});
+test("an unsuccessful replacement never asks for approval twice", async () => {
+  await goto(`${review}&update=fail`);
+  await button("Freigeben und aktualisieren").click();
+  await reload();
+  await main().getByText("Aktualisierung fehlgeschlagen", { exact: false }).waitFor();
+  expect(await button("Freigeben und aktualisieren").count()).toBe(0);
+});
+
+test("the approval rail keeps search below the tabs and shows selected version and area on one row", async () => {
+  for (const width of [1024, 1440]) {
+    await goto(review, { width, height: 900 });
+    const rail = main().locator(".ca-toolbar").first();
+    expect(
+      await rail.evaluate((head) => {
+        const tabs = head.querySelector("nav")!.getBoundingClientRect();
+        const search = head.closest("[data-k2-part=Pane]")!.querySelector("input[type=search]")!.getBoundingClientRect();
+        return search.top - tabs.bottom;
+      }),
+    ).toBeGreaterThanOrEqual(10);
+    const row = main().locator(".ca-list tr[data-current]");
+    expect((await row.boundingBox())!.height).toBeLessThanOrEqual(72);
+    await row.locator("small").waitFor();
+    expect(await row.locator(".ca-pill").innerText()).toBe("V3 offen");
+  }
+});
+
+test("the automation detail starts at the top and gives its title room above and below", async () => {
+  for (const width of [390, 1024, 1440]) {
+    await goto(review, { width, height: 900 });
+    expect(await paneStartsAtTop(page)).toBe(true);
+    expect(await main().locator('[data-port="automation-title"]').count()).toBe(0);
+    const space = await main()
+      .locator(".ca-qhead")
+      .evaluate((head) => {
+        const style = getComputedStyle(head);
+        return Math.min(parseFloat(style.paddingTop), parseFloat(style.paddingBottom));
+      });
+    expect(space).toBeGreaterThanOrEqual(14);
+  }
+}, 60000);
+
+test("empty admin panes center one illustration and sentence in their free space", async () => {
+  const illustrations = {
+    cleanup: "done",
+    databases: "done",
+    groups: "welcome",
+    effective: "search",
+    history: "folder",
+    approvals: "done",
+    code: "welcome",
+  };
+  for (const width of [390, 1440]) {
+    for (const [sec, name] of Object.entries(illustrations)) {
+      await goto("sec=" + sec + "&state=empty", { width, height: 840 });
+      const empty = main().locator('[data-k2-part="Empty"]');
+      await empty.waitFor();
+      expect(await empty.locator('[data-k2-part="Illustration"]').getAttribute("data-name")).toBe(name);
+      if (["groups", "effective", "approvals", "code"].includes(sec)) {
+        const action = empty.locator("a, button");
+        expect(await action.evaluate((el) => getComputedStyle(el).textDecorationLine)).toContain("underline");
+      }
+      const position = await empty.evaluate((state) => {
+        const pane = state.closest('[data-k2-part="Pane"]')!;
+        const box = (state.closest(".k2-scroll") ?? pane).getBoundingClientRect();
+        const first = state.firstElementChild!.getBoundingClientRect();
+        const last = state.lastElementChild!.getBoundingClientRect();
+        return {
+          x: Math.round((first.left + first.right - box.left - box.right) / 2),
+          y: Math.round((first.top + last.bottom - box.top - box.bottom) / 2),
+        };
+      });
+      if (Math.abs(position.x) > 3 || Math.abs(position.y) > 3) throw Error(JSON.stringify({ sec, width, position }));
+      if (sec === "cleanup" || sec === "databases") {
+        const message = sec === "cleanup" ? "Es warten keine Löschaufträge für Code." : "Keine ungenutzten Datenbanken";
+        expect((await main().locator('[data-k2-part="Pane"]').last().innerText()).trim()).toBe(message);
+      }
+    }
+  }
+}, 90000);

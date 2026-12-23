@@ -52,15 +52,15 @@ const catalog = i18n.define({
       deadlineExceeded: "Das Zeitlimit der Capability wurde überschritten",
       idempotencyConflict: "Dieser Idempotency-Key wurde bereits mit anderen Eingaben verwendet",
       idempotencyInProgress:
-        "Ein identischer Aufruf mit diesem Idempotency-Key läuft noch; prüfe das Ergebnis mit einer Query, bevor du erneut aufrufst",
+        "Ein identischer Aufruf mit diesem Idempotency-Key läuft noch. Vor einem erneuten Aufruf das Ergebnis mit einer Query prüfen",
       idempotencyInvalid: "Der Idempotency-Key ist ungültig",
       idempotencyNotAllowed: "Diese Action unterstützt keine idempotenten Wiederholungen; Idempotency-Key weglassen",
       idempotencyOnlyActions: "Ein Idempotency-Key ist nur für Actions gültig, die ihn voraussetzen",
       idempotencyRequired: "Diese Action benötigt einen Idempotency-Key",
       idempotencyResultNotRetained:
-        "Diese Action war bereits erfolgreich, ihr Ergebnis war jedoch zu groß zum Aufbewahren; lies den aktuellen Stand mit einer Query",
+        "Diese Action war bereits erfolgreich, ihr Ergebnis war jedoch zu groß zum Aufbewahren. Den aktuellen Stand mit einer Query lesen",
       idempotencyUncertain:
-        "Ein früherer Aufruf mit diesem Idempotency-Key endete mit unbekanntem Ergebnis; prüfe den aktuellen Stand mit einer Query",
+        "Ein früherer Aufruf mit diesem Idempotency-Key endete mit unbekanntem Ergebnis. Den aktuellen Stand mit einer Query prüfen",
       inputNotSerializable: "Die Capability-Eingabe muss als JSON serialisierbar sein",
       inputSchemaMismatch: "Die Capability-Eingabe entspricht nicht dem registrierten Schema",
       invalidCapabilityError: ({ appId }) => `App ${appId} hat einen ungültigen Capability-Fehler zurückgegeben`,

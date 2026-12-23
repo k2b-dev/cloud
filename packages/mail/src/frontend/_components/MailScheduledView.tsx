@@ -1,6 +1,6 @@
 import type { LinkNavigateEvent } from "@k2b/ssr/nav";
 import { type DateContext, dates } from "@k2b/stdlib";
-import { Button, ButtonLink, Placeholder, prompts, ScrollArea, useLocale } from "@k2b/ui";
+import { Button, ButtonLink, Illustration, Placeholder, prompts, ScrollArea, useLocale } from "@k2b/ui";
 import { createMemo, For, Show } from "solid-js";
 import type { ScheduledSendPage } from "../../contracts";
 import { mailConversationUiMessages } from "./mail-conversation-ui-messages";
@@ -44,6 +44,7 @@ export default function MailScheduledView(props: {
   loading: boolean;
   onNavigate: (event: LinkNavigateEvent) => void | Promise<void>;
   onRefresh: () => Promise<void>;
+  onRetry: () => void;
 }) {
   const locale = useLocale();
   const t = createMemo(() => mailConversationUiMessages.resolve([locale()]).t);
@@ -57,10 +58,27 @@ export default function MailScheduledView(props: {
     <section class="flex h-full min-h-0 flex-1 flex-col overflow-hidden" aria-busy={props.loading}>
       <h1 class="sr-only">{t().scheduled}</h1>
       <ScrollArea class="flex-1 p-3">
-        <Show when={!props.error} fallback={<Placeholder state="error" title={t().scheduledUnavailable} description={props.error!} />}>
+        <Show
+          when={!props.error}
+          fallback={
+            <Placeholder
+              state="error"
+              title={t().scheduledUnavailable}
+              description={props.error!}
+              illustration={<Illustration name="error" />}
+              inlineAction={{ label: t().retry, busy: props.loading, onClick: props.onRetry }}
+            />
+          }
+        >
           <Show
             when={props.page.items.length > 0}
-            fallback={<Placeholder icon="ti ti-calendar-check" title={t().noScheduled} description={t().noScheduledDescription} />}
+            fallback={
+              <Placeholder
+                title={t().noScheduled}
+                description={t().noScheduledDescription}
+                illustration={<Illustration name="calendar" />}
+              />
+            }
           >
             <div class="flex flex-col gap-2">
               <For each={props.page.items}>

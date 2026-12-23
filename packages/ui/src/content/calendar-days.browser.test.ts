@@ -53,7 +53,7 @@ const base = [
 const [from, setFrom] = createSignal("2026-10-02");
 const [to, setTo] = createSignal("2026-10-31");
 const [date, setDate] = createSignal(options.date ?? "2026-10-09");
-const [items, setItems] = createSignal(base);
+const [items, setItems] = createSignal(options.empty ? [] : base);
 window.loads = [];
 window.slots = [];
 window.drops = [];
@@ -83,6 +83,7 @@ if (options.hiddenPeer) {
 }
 window.setDate = setDate;
 window.setRange = (from, to) => batch(() => { setFrom(from); setTo(to); });
+window.addEvent = (id, day) => setItems((current) => [...current, event(id, "New meeting", day + "T11:00", day + "T12:00")]);
 window.removeEvent = (id) => setItems((current) => current.filter((event) => event.id !== id));
 const dateKey = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Berlin", year: "numeric", month: "2-digit", day: "2-digit" });
 let gates = [];
@@ -105,6 +106,7 @@ window.dispose = render(
       dayHours: [6, 22],
       getDateHref: (date, view) => "?view=" + view + "&date=" + date.toISOString(),
       getViewHref: (view) => "?view=" + view,
+      ...(options.bounded ? { onNavigateHref: (href) => { window.opened = href; } } : {}),
       onSlotActivate: (slot) => window.slots.push([slot.start.toISOString(), slot.end.toISOString()]),
       onEventActivate: () => {},
       onEventCheck: (event, checked) => { window.checks.push([event.id, checked]); },
@@ -127,13 +129,14 @@ window.dispose = render(
           }
         : {}),
       onVisibleDateChange: (date) => window.visible.push(dateKey.format(date)),
+      onSelectionChange: (range) => { window.selection = range && dateKey.format(range.start); },
       controller: (value) => (window.controller = value),
       onLoadEarlier: () => {
         window.loads.push("earlier");
         return gate(() => {
           earlier++;
           batch(() => {
-            setItems((current) => [...week(-7 * earlier, "-" + earlier, true), ...current]);
+            if (!options.empty) setItems((current) => [...week(-7 * earlier, "-" + earlier, true), ...current]);
             const date = new Date(from() + "T12:00:00Z");
             date.setUTCDate(date.getUTCDate() - 7);
             setFrom(date.toISOString().slice(0, 10));
@@ -142,6 +145,12 @@ window.dispose = render(
       },
       onLoadLater: () => {
         window.loads.push("later");
+        if (options.bounded) return window.loads.length === 1 ? Promise.reject(new Error("offline")) : Promise.resolve();
+        if (options.empty) return gate(() => {
+          const date = new Date(to() + "T12:00:00Z");
+          date.setUTCDate(date.getUTCDate() + 7);
+          setTo(date.toISOString().slice(0, 10));
+        });
       },
     }),
   document.getElementById("host"),
@@ -189,6 +198,8 @@ type Options = {
   view?: "day" | "week";
   date?: string;
   events?: CalendarEvent[];
+  empty?: boolean;
+  bounded?: boolean;
   runningClock?: boolean;
   hiddenPeer?: boolean;
   todayOnMount?: boolean;
@@ -203,7 +214,9 @@ type Fixture = {
   fixtureOptions: Options;
   dispose: () => void;
   loads: string[];
+  opened?: string;
   slots: string[][];
+  selection: string | null;
   drops: string[][];
   moves: [string, string, string, boolean][];
   copies: [string, string, string, boolean][];
@@ -216,6 +229,8 @@ type Fixture = {
   setHiddenRange: (value: { from: string; to: string }) => void;
   setDate: (value: string) => void;
   setRange: (from: string, to: string) => void;
+  addEvent: (id: string, day: string) => void;
+  controller: { createTarget: () => { start: Date } };
   removeEvent: (id: string) => void;
   release: () => number;
 };
@@ -413,6 +428,19 @@ test("a previously visible week opens a date chosen while it was hidden", async 
   }
 }, 10_000);
 
+const loadIcons = async (page: Page) => {
+  const assets = "http://k2b-ui.test/";
+  await page.route(`${assets}**`, (route) =>
+    route.fulfill({ path: resolve(packageRoot, "dist", new URL(route.request().url()).pathname.slice(1)) }),
+  );
+  await page.addStyleTag({
+    content: readFileSync(resolve(packageRoot, "dist/tabler.css"), "utf8").replace(
+      /url\((["']?)(?:\.\/)?(?!data:|https?:)/g,
+      `url($1${assets}`,
+    ),
+  });
+  expect(await page.evaluate(async () => (await document.fonts.load("16px tabler-icons")).length)).toBeGreaterThan(0);
+};
 const scrollTop = (page: Page, selector: string) => page.evaluate((value) => document.querySelector(value)!.scrollTop, selector);
 /** A box on screen to the pixel: scroll positions snap to device pixels, layout boxes do not. */
 const place = async (page: Page, selector: string) => {
@@ -474,14 +502,202 @@ const dayStart = (page: Page, key: string) =>
   );
 
 describe(`Calendar day and week views in ${browserName}`, () => {
+  for (const [name, context] of [
+    ["desktop", desktop],
+    ["phone", { ...phone, colorScheme: "dark" }],
+  ] as const)
+    test(`folded days and weeks are single full-width buttons on a ${name}`, async () => {
+      const page = await open(context);
+      try {
+        await loadIcons(page);
+        if (name === "phone") await page.evaluate(() => document.body.setAttribute("data-theme", "dark"));
+        await page.evaluate(() => (window as unknown as Fixture).setRange("2026-10-02", "2026-11-09"));
+        for (const key of ["2026-10-08", "2026-10-28", "2026-11-02"]) {
+          const row = page.locator(`[data-empty][data-calendar-keys*="${key}"]`);
+          const button = row.getByRole("button", { name: /Nothing planned.*Show day/ });
+          const box = await row.boundingBox();
+          expect(box!.height).toBe(44);
+          const hit = (await button.boundingBox())!;
+          expect(hit.x).toBeLessThan(box!.x);
+          expect(hit.x + hit.width).toBeGreaterThan(box!.x + box!.width);
+          expect(hit.height).toBe(box!.height);
+          expect(await button.getAttribute("aria-expanded")).toBe("false");
+          expect((await button.locator(".k2b-calendar-days__run").boundingBox())!.x).toBeCloseTo(box!.x);
+          expect(hit.x).toBeGreaterThan(0);
+          expect(hit.x + hit.width).toBeLessThan(page.viewportSize()!.width);
+          expect(await button.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+          await button.locator(".k2b-calendar-days__run").waitFor({ state: "visible" });
+          await button.locator(".ti-chevron-down").waitFor({ state: "visible" });
+        }
+        const first = name === "phone" ? "2026-11-02" : "2026-10-08";
+        const button = page.locator(`[data-empty][data-calendar-keys*="${first}"] button`);
+        if (name === "phone") await button.tap();
+        else await button.press("Enter");
+        const day = page.locator(`[data-calendar-keys="${first}"]`);
+        await day.locator("[data-calendar-body]").waitFor();
+        if (name === "desktop") expect(await day.locator("button:focus").count()).toBe(1);
+        else expect(await page.locator('[data-calendar-body="2026-11-08"]').count()).toBe(1);
+        const head = day.locator(".k2b-calendar-days__head");
+        expect(await head.evaluate((element) => getComputedStyle(element, "::before").content)).toBe("none");
+        expect(await head.evaluate((element) => getComputedStyle(element, "::after").height)).toBe("1px");
+        const close = head.getByRole("button", { name: name === "phone" ? "Collapse 7 days" : "Collapse day" });
+        expect(await close.getAttribute("aria-expanded")).toBe("true");
+        if (name === "phone") await close.tap();
+        else await close.press("Space");
+        await button.waitFor();
+        expect(await page.locator(`[data-calendar-body="${first}"]`).count()).toBe(0);
+        if (name === "desktop") expect(await button.evaluate((element) => document.activeElement === element)).toBe(true);
+        else expect(await page.locator('[data-calendar-body="2026-11-08"]').count()).toBe(0);
+      } finally {
+        await page.close();
+      }
+    }, 30_000);
+
+  test("the heading selects the target for new entries, folding from a later day keeps a newly arrived event", async () => {
+    const page = await open(desktop);
+    try {
+      const row = page.locator('[data-empty][data-calendar-keys*="2026-10-16"] button');
+      await row.click();
+      const head = page.locator('[data-calendar-keys="2026-10-16"] .k2b-calendar-days__head');
+      const select = head.locator(".k2b-calendar-days__title-button");
+      await select.click();
+      expect(await select.getAttribute("aria-pressed")).toBe("true");
+      await head.getByText("Selected", { exact: true }).waitFor({ state: "visible" });
+      expect(await page.evaluate(() => (window as unknown as Fixture).controller.createTarget().start.toISOString())).toBe(
+        "2026-10-16T07:00:00.000Z",
+      );
+      await select.click();
+      expect(await select.getAttribute("aria-pressed")).toBe("false");
+      await select.click();
+      await page.evaluate(() => (window as unknown as Fixture).addEvent("meeting", "2026-10-15"));
+      const dayWithEvent = page.locator('[data-calendar-keys="2026-10-15"]');
+      expect(await dayWithEvent.locator("[data-calendar-body]").count()).toBe(1);
+      expect(await dayWithEvent.locator('[aria-expanded="true"].k2b-calendar-days__collapse').count()).toBe(0);
+      // Scroll until the heading sticks, then let the host reflect the first visible date in the URL.
+      await settled(page);
+      await head.evaluate((element) => {
+        const scroller = element.closest(".k2b-calendar-days__scroll")!;
+        scroller.scrollTop += element.parentElement!.getBoundingClientRect().top - scroller.getBoundingClientRect().top + 290;
+      });
+      await page.waitForFunction(() => (window as unknown as Fixture).visible.at(-1) === "2026-10-16");
+      await page.evaluate(() => (window as unknown as Fixture).setDate("2026-10-16"));
+      expect(await page.evaluate(() => (window as unknown as Fixture).selection)).toBe("2026-10-16");
+      await head.locator(".k2b-calendar-days__collapse").press("Enter");
+      expect(await page.evaluate(() => (window as unknown as Fixture).selection)).toBeNull();
+      expect(await row.evaluate((element) => document.activeElement === element)).toBe(true);
+      expect(await dayWithEvent.locator("[data-calendar-body]").count()).toBe(1);
+      expect(await page.locator('[data-calendar-body="2026-10-09"]').count()).toBe(1);
+      expect(await page.locator('[data-calendar-body="2026-10-18"]').count()).toBe(0);
+      await settled(page);
+      expect(
+        await row.evaluate((element) => {
+          const bounds = element.closest(".k2b-calendar-days__scroll")!.getBoundingClientRect();
+          const rect = element.getBoundingClientRect();
+          return rect.top >= bounds.top - 1 && rect.bottom <= bounds.bottom + 1;
+        }),
+      ).toBe(true);
+      // A reopened row is independent of the still open day even after its meeting disappears.
+      await row.press("Enter");
+      await page.evaluate(() => (window as unknown as Fixture).removeEvent("meeting"));
+      await dayWithEvent.getByRole("button", { name: "Collapse day" }).press("Enter");
+      expect(await page.locator('[data-calendar-body="2026-10-16"]').count()).toBe(1);
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
+
+  test("an empty week adds scroll room at either end without requesting another week", async () => {
+    const page = await open(desktop, { empty: true });
+    try {
+      // The 240 empty days after October 9 used to collapse into a single row of constant height.
+      await page.evaluate(() => (window as unknown as Fixture).setRange("2026-10-02", "2027-06-07"));
+      await settled(page);
+      const days = page.locator(DAYS);
+      // A small wheel step between empty weeks must scroll freely instead of snapping back to the same row.
+      await days.evaluate(
+        (element, top) => {
+          element.scrollTop = top;
+        },
+        await dayStart(page, "2027-01-11"),
+      );
+      await settled(page);
+      expect(
+        await days.evaluate((element) => element.dispatchEvent(new WheelEvent("wheel", { deltaY: 20, bubbles: true, cancelable: true }))),
+      ).toBe(true);
+      const requested: string[] = [];
+      for (const edge of ["later", "later", "earlier", "earlier"] as const) {
+        const before = await days.evaluate((element, edge) => {
+          element.scrollTop = edge === "later" ? element.scrollHeight : 0;
+          return element.scrollHeight;
+        }, edge);
+        await settled(page);
+        requested.push(edge);
+        expect(await loads(page)).toEqual(requested);
+        await gesture(page, DAYS, 0, edge === "later" ? 100 : -100, 3);
+        expect(await page.evaluate(() => (window as unknown as Fixture).release())).toBe(1);
+        await settled(page);
+        expect(await days.evaluate((element) => element.scrollHeight)).toBe(before + 44);
+        expect(await loads(page)).toEqual(requested);
+      }
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
+
+  test("both ends of a day view that fits on screen load once by keyboard and touch", async () => {
+    const page = await open({ ...phone, viewport: { width: 390, height: 2400 }, colorScheme: "dark" }, { empty: true });
+    try {
+      expect(await page.locator(DAYS).evaluate((element) => element.scrollHeight === element.clientHeight)).toBe(true);
+      expect(await loads(page)).toEqual([]);
+      const buttons = page.locator(".k2b-calendar-days__more button");
+      for (const edge of ["earlier", "later"] as const) {
+        const button = edge === "earlier" ? buttons.first() : buttons.last();
+        const label = await button.innerText();
+        expect(label).toContain(edge === "earlier" ? "Load days before" : "Load days after");
+        if (edge === "earlier") {
+          await button.focus();
+          await page.keyboard.press("Enter");
+          await page.keyboard.press("Enter");
+        } else await button.tap();
+        expect(await button.getAttribute("aria-disabled")).toBe("true");
+        expect(await page.evaluate(() => (window as unknown as Fixture).release())).toBe(1);
+        await settled(page);
+        expect(await button.innerText()).not.toBe(label);
+        expect(await button.getAttribute("aria-disabled")).toBeNull();
+        if (edge === "earlier") expect(await button.evaluate((element) => element === document.activeElement)).toBe(true);
+      }
+      expect(await loads(page)).toEqual(["earlier", "later"]);
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
+
+  test("a failed week waits for retry and a bounded range offers the next day without loading again", async () => {
+    const page = await open(desktop, { empty: true, bounded: true });
+    try {
+      await page.locator(DAYS).evaluate((element) => {
+        element.scrollTop = element.scrollHeight;
+      });
+      const retry = page.getByRole("button", { name: "Retry" });
+      await retry.waitFor();
+      await gesture(page, DAYS, 0, 100, 3);
+      expect(await loads(page)).toEqual(["later"]);
+      await retry.click();
+      await page.getByRole("button", { name: "Open Saturday, October 31" }).click();
+      expect(await page.evaluate(() => (window as unknown as Fixture).opened)).toBe("?view=day&date=2026-10-30T23:00:00.000Z");
+      expect(await loads(page)).toEqual(["later", "later"]);
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
+
   test("the day view keeps the focus on a run of empty days while days join it at either end", async () => {
     const page = await open(desktop);
     try {
       // The fixture starts with October 2–4 empty and ends with October 28–30 empty.
       for (const edge of ["later", "earlier"] as const) {
-        const runs = page.locator("[data-calendar-group][data-empty]");
-        const run = edge === "later" ? runs.last() : runs.first();
-        expect(await run.getAttribute("data-calendar-keys")).toContain(edge === "later" ? "2026-10-30" : "2026-10-02");
+        const key = edge === "later" ? "2026-10-30" : "2026-10-02";
+        const run = page.locator(`[data-calendar-group][data-empty][data-calendar-keys*="${key}"]`);
         const title = await run.locator(".k2b-calendar-days__run").textContent();
         const button = run.locator(".k2b-calendar-days__empty");
         await button.focus();
@@ -505,7 +721,8 @@ describe(`Calendar day and week views in ${browserName}`, () => {
               : `${active?.tagName}.${active?.className}: ${active?.textContent?.slice(0, 100)}`;
           }, edge),
         ).toBe("the run's button");
-        expect(await run.locator(".k2b-calendar-days__summary").textContent()).toBe("10 days");
+        // Oct 28–Nov 1 and Sep 28–Oct 4. The rest of the new week has its own row.
+        expect(await run.locator(".k2b-calendar-days__summary").textContent()).toBe(edge === "later" ? "5 days" : "7 days");
         expect(await run.locator(".k2b-calendar-days__run").textContent()).not.toBe(title);
       }
     } finally {
@@ -922,17 +1139,7 @@ describe(`Calendar day and week views in ${browserName}`, () => {
     const page = await open(desktop);
     try {
       // The real icon font: the dot and the arrow are glyphs of their own width.
-      const assets = "http://k2b-ui.test/";
-      await page.route(`${assets}**`, (route) =>
-        route.fulfill({ path: resolve(packageRoot, "dist", new URL(route.request().url()).pathname.slice(1)) }),
-      );
-      await page.addStyleTag({
-        content: readFileSync(resolve(packageRoot, "dist/tabler.css"), "utf8").replace(
-          /url\((["']?)(?:\.\/)?(?!data:|https?:)/g,
-          `url($1${assets}`,
-        ),
-      });
-      expect(await page.evaluate(async () => (await document.fonts.load("16px tabler-icons")).length)).toBeGreaterThan(0);
+      await loadIcons(page);
       const today = page.locator(".k2b-calendar-header__today");
       expect(await today.getAttribute("data-direction")).toBe("here");
       const before = await place(page, ".k2b-calendar-header__today");
@@ -1003,12 +1210,12 @@ describe(`Calendar day and week views in ${browserName}`, () => {
       const start = await dayStart(page, "2026-10-13");
       await page.locator(DAYS).evaluate((element, top) => {
         element.scrollTop = top;
-      }, start - 160);
+      }, start - 80);
       await page.waitForTimeout(400);
-      // Eight wheel steps toward the day start would move 160 px; near the start they move much less.
-      await gesture(page, DAYS, 0, 20, 8);
+      // Four wheel steps toward the day start would move 80 px; near the start they move much less.
+      await gesture(page, DAYS, 0, 20, 4);
       const braked = await scrollTop(page, DAYS);
-      expect(braked).toBeGreaterThan(start - 160 + 40);
+      expect(braked).toBeGreaterThan(start - 80 + 40);
       expect(braked).toBeLessThan(start);
       // Resting close to the start glides onto it.
       await page.locator(DAYS).evaluate((element, top) => {
@@ -1349,6 +1556,7 @@ describe(`Calendar day and week views in ${browserName}`, () => {
       expect(await gap.evaluate((element) => getComputedStyle(element).opacity)).toBe("0");
       await page.touchscreen.tap(area.x + area.width / 2, area.y + area.height * 0.72);
       expect(await saturday.getAttribute("data-active")).toBe("true");
+      await settled(page);
       expect(await gap.evaluate((element) => getComputedStyle(element).opacity)).toBe("1");
       await page.touchscreen.tap(area.x + area.width / 2, area.y + area.height * 0.72);
       const draft = saturday.locator(".k2b-calendar-draft__open");

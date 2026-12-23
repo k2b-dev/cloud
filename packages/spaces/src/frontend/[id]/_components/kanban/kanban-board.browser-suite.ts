@@ -1135,8 +1135,7 @@ describePart("board", "Spaces Kanban board in a browser", () => {
     }, 30_000);
   }
 
-  // Approved mockup v6 (frame "kanban"): Done stands as a folded strip until the person unfolds it, and the head counts
-  // the open items ("41 open"), as the list does.
+  // Done starts folded. The selected tab counts open items, just as on the list.
   test("with no fold choice yet the done columns stand folded, from the server on; a choice wins; the head counts the open items", async () => {
     const open_ = unfiltered()
       .filter((bucket) => bucket.kind === "column" && !bucket.isDone)
@@ -1155,7 +1154,9 @@ describePart("board", "Spaces Kanban board in a browser", () => {
         // the other columns stay open: their head holds the v2 fold button
         for (const key of ["column:Col001", "column:Col002", "column:Col003"])
           expect(await page.locator(`[data-spaces-kanban-fold="${key}"] > button`).count()).toBe(1);
-        await page.getByText(`${open_} open`, { exact: true }).waitFor();
+        const tab = page.locator('[data-k2-part="Tabs"][aria-label="Views"] [aria-current="page"]');
+        expect((await tab.innerText()).trim().match(/\d+$/)?.[0]).toBe(String(open_));
+        expect(await page.locator('[data-k2-part="FilterBar"]').getByRole("status").count()).toBe(0);
       } finally {
         await page.context().close();
       }
@@ -1639,18 +1640,12 @@ describePart("head", "Spaces Kanban board in a browser", () => {
     }
   }, 30_000);
 
-  /** Adds a filter from the bar's "+ Filter": the field, then its value; the bar writes the address and the board loads. */
+  /** Choose a field and its value. Applying the filter updates the address and the board. */
   const addFilter = async (page: Page, field: RegExp, value: string, touch = false) => {
     if (touch) {
-      // On the phone the bar's first button opens its sheet: the field's row, then its value; Escape closes it again.
-      // its name: the funnel's symbol while none is set, the count once one is
-      await page
-        .locator('[data-k2-part="FilterBar"]')
-        .getByRole("button", { name: /^Filter\s*\d*$/ })
-        .filter({ visible: true })
-        .first()
-        .tap();
-      const sheet = page.getByRole("dialog", { name: "Filter" });
+      // The funnel beside search opens the combined view sheet. Applied filters stay in the bar below it.
+      await filterBar(page).getByRole("button", { name: "Filter", exact: true }).tap();
+      const sheet = page.getByRole("dialog", { name: "Ansicht" });
       await sheet.waitFor();
       // the sheet slides up; it takes a tap once it stands
       let top = Number.NaN;
@@ -1707,20 +1702,16 @@ describePart("head", "Spaces Kanban board in a browser", () => {
           const controls = bar.locator("button:visible");
           expect(await controls.count()).toBeGreaterThan(0);
           for (const control of await controls.all()) {
-            // From 768 px the statements wrap; on the phone the bar is one line that scrolls to every control.
+            // Check every visible control, including the phone sheet trigger.
             await control.scrollIntoViewIfNeeded();
             const box = (await control.boundingBox())!;
             expect(box.x).toBeGreaterThanOrEqual(clip.x - 0.5);
             expect(box.x + box.width).toBeLessThanOrEqual(clip.x + clip.width + 0.5);
           }
-          // From 768 px Reset follows the statements; below, the bar's sheet button holds them and Reset.
-          const reset =
-            width < 1024
-              ? bar
-                  .locator("button:visible")
-                  .filter({ hasText: /^\s*Filter\s*\d+\s*$/ })
-                  .first()
-              : bar.getByRole("button", { name: locale === "de" ? "Zurücksetzen" : "Reset", exact: true });
+          // All five conditions and Reset stay below the search even in a narrow pane.
+          const statements = bar.locator('[data-slot="statements"]');
+          expect(await statements.locator(".k2-stmt:visible").count()).toBe(5);
+          const reset = statements.getByRole("button", { name: locale === "de" ? "Zurücksetzen" : "Reset", exact: true });
           await reset.focus();
           expect(await reset.evaluate((element) => document.activeElement === element)).toBe(true);
           expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
@@ -1752,13 +1743,13 @@ describePart("head", "Spaces Kanban board in a browser", () => {
         await page.waitForURL((url) => url.searchParams.get("assignedTo") === "me");
         await page.keyboard.press("Escape");
         await page.getByRole("dialog").waitFor({ state: "detached" });
-        // The filter shows in the bar: on the phone as its statement, or as the count where the line has no room for it
-        // (never both); from 768 px as its statement, with Reset after it.
-        if (view.touch) await filterBar(page).locator(".k2-stmt, .k2-fbar > .k2-btn").filter({ visible: true }).first().waitFor();
-        else {
-          await filterBar(page).locator(".k2-stmt").first().waitFor();
-          await filterBar(page).getByRole("button", { name: "Zurücksetzen", exact: true }).waitFor();
-        }
+        await filterBar(page).locator(".k2-stmt").first().waitFor();
+        await filterBar(page).getByRole("button", { name: "Zurücksetzen", exact: true }).waitFor();
+        expect(
+          await filterBar(page)
+            .getByRole("button", { name: /^Filter\s*\d+$/ })
+            .count(),
+        ).toBe(0);
         expect(await positions()).toEqual(before);
       } finally {
         await page.context().close();
@@ -2458,7 +2449,7 @@ describePart("columns", "Spaces Kanban board in a browser", () => {
     }
   }, 30_000);
 
-  test("a column's + opens the v2 create menu for a task in that column", async () => {
+  test("a column's + opens the task form directly in that column", async () => {
     const page = await open(desktop, { locale: "en" });
     try {
       const column = page.locator('[data-spaces-kanban-column="column:Col002"]');
@@ -2466,9 +2457,8 @@ describePart("columns", "Spaces Kanban board in a browser", () => {
       expect(await create.count()).toBe(1);
       expect(await create.evaluate((button) => button.closest("[data-spaces-kanban-column-create]") !== null)).toBe(true);
       await create.click();
-      await page.getByRole("menuitem", { name: /^Blank task/ }).waitFor();
-      await page.keyboard.press("Escape");
-      await page.getByRole("menuitem", { name: /^Blank task/ }).waitFor({ state: "detached" });
+      await page.getByRole("dialog").getByRole("textbox", { name: "Title" }).waitFor();
+      expect(await page.getByRole("menuitem", { name: /^Blank task/ }).count()).toBe(0);
     } finally {
       await page.context().close();
     }

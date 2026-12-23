@@ -46,8 +46,16 @@ const page = (
 });
 
 const originalFetch = globalThis.fetch;
-beforeAll(() => setSystemTime(new Date(NOW)));
-afterAll(() => setSystemTime());
+let dom: ReturnType<typeof createDomTestHarness>;
+beforeAll(() => {
+  setSystemTime(new Date(NOW));
+  dom = createDomTestHarness();
+  dom.document.documentElement.lang = "de";
+});
+afterAll(async () => {
+  setSystemTime();
+  await dom.cleanup();
+});
 afterEach(() => {
   globalThis.fetch = originalFetch;
 });
@@ -59,9 +67,12 @@ const renderFeed = async (input: {
   filter?: MailEventsFilter;
   selectedConversationId?: string | null;
 }) => {
-  const dom = createDomTestHarness();
-  dom.document.documentElement.lang = "de";
-  const [{ MailEventsFeed, createMailEventsFeed }, { LocaleProvider }] = await Promise.all([import("./MailEventsFeed"), import("@k2b/ui")]);
+  const [{ createMailEventsFeed }, { LocaleProvider }, { default: MailEventsList }, { mailV2Messages }] = await Promise.all([
+    import("./mail-event-pages"),
+    import("@k2b/ui"),
+    import("./v2/MailEventsListV2"),
+    import("./v2/mail-v2-messages"),
+  ]);
   const hrefs: string[] = [];
   const opened: Array<[string, string, string]> = [];
   let retries = 0;
@@ -74,8 +85,8 @@ const renderFeed = async (input: {
       createComponent(LocaleProvider, {
         locale: "de",
         get children() {
-          return createComponent(MailEventsFeed, {
-            mailboxId: "Box001",
+          return createComponent(MailEventsList, {
+            text: mailV2Messages.resolve(["de"]).t,
             requestPath: mailEventsHref("/app/mail/Box001", { filter: input.filter ?? input.page?.filter ?? EMPTY_MAIL_EVENTS_FILTER }),
             feed,
             page: input.page,
@@ -87,7 +98,9 @@ const renderFeed = async (input: {
             dateConfig: { timeZone: "UTC", locale: "de" },
             localTags: [],
             onOpenHref: (href) => hrefs.push(href),
-            onOpenConversation: (...args) => opened.push(args),
+            onOpenConversation: async (nav, id, subject) => {
+              opened.push([nav.href, id, subject]);
+            },
             onRetry: () => {
               retries += 1;
             },
@@ -104,11 +117,11 @@ const renderFeed = async (input: {
     opened,
     retries: () => retries,
     text,
-    rows: () => Array.from(dom.root.querySelectorAll<HTMLElement>("[data-mail-event]")),
+    rows: () => Array.from(dom.root.querySelectorAll<HTMLElement>('[data-k2-part="Digest.Entry"]')),
     cleanup: () => {
       dispose();
       disposeFeed();
-      dom.cleanup();
+      dom.root.replaceChildren();
     },
   };
 };
@@ -130,62 +143,24 @@ test.skipIf(isServer)("lists events under their day, opens a conversation in pla
   });
   try {
     expect(feed.text()).toContain("Heute");
-    expect(feed.dom.root.querySelectorAll(".k2b-activity__entry")).toHaveLength(3);
-    expect(feed.dom.root.querySelectorAll("[data-mail-event] [title]")).toHaveLength(0);
-    expect(feed.dom.root.querySelector(".mail-events__person")?.classList.contains("k2b-filter-chip")).toBe(true);
-    expect(feed.rows().map((row) => row.dataset.tone)).toEqual(["error", "draft", "automation"]);
+    expect(feed.dom.root.querySelectorAll(".k2-event")).toHaveLength(3);
+    expect(feed.dom.root.querySelectorAll(".k2-event [title]")).toHaveLength(0);
+    expect(feed.rows()[0]?.querySelector(".ti-alert-circle")).not.toBeNull();
     expect(feed.rows()[0]?.querySelector("img")?.getAttribute("src")).toBe(`/api/accounts/users/${MIRA}/avatar?rev=fixture-picture`);
     expect(feed.rows()[0]?.textContent).toContain("Details in der Unterhaltung.");
     expect(feed.rows()[1]?.querySelector("a")).toBeNull();
-    expect(feed.rows()[2]?.querySelector(".k2b-activity__avatar .ti-robot")).not.toBeNull();
+    expect(feed.rows()[2]?.querySelector(".k2-row-lead .ti-robot")).not.toBeNull();
     const link = feed.rows()[0]!.querySelector<HTMLAnchorElement>("a")!;
     expect(link.getAttribute("href")).toBe("/app/mail/Box001?view=events&conversation=Conv01");
     link.click();
+    await settle();
     expect(feed.opened).toEqual([["/app/mail/Box001?view=events&conversation=Conv01", "Conv01", "Invoice 4711"]]);
     // A modified click keeps the link for a new tab.
     link.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, metaKey: true }));
+    await settle();
     expect(feed.opened).toHaveLength(1);
   } finally {
     feed.cleanup();
-  }
-});
-
-test.skipIf(isServer)("kind, person and concerns-me chips put the filter in the URL, and Reset clears it", async () => {
-  const feed = await renderFeed({ page: page([event("1")]) });
-  try {
-    expect(feed.text()).not.toContain("Zurücksetzen");
-    const mine = Array.from(feed.dom.root.querySelectorAll<HTMLElement>("a,button")).find((element) =>
-      element.textContent?.includes("Betrifft mich"),
-    )!;
-    mine.click();
-    expect(feed.hrefs.at(-1)).toBe("/app/mail/Box001?view=events&eventMine=1");
-
-    feed.dom.root.querySelector<HTMLButtonElement>("[data-mail-events-filters] button[aria-haspopup]")!.click();
-    await settle();
-    const kinds = Array.from(feed.dom.document.querySelectorAll<HTMLElement>("[role='menuitemradio'],[role='menuitemcheckbox']"));
-    expect(kinds.map((item) => item.textContent?.trim())).toEqual([
-      "Zuweisungen",
-      "Gesendet",
-      "Entwürfe",
-      "Erledigt",
-      "Kommentare",
-      "Automationen",
-    ]);
-    kinds[4]!.click();
-    expect(feed.hrefs.at(-1)).toBe("/app/mail/Box001?view=events&eventKind=comment");
-  } finally {
-    feed.cleanup();
-  }
-  const filtered = await renderFeed({ page: page([event("1")], { kind: "comment", actorId: MIRA, mine: false }) });
-  try {
-    expect(filtered.text()).toContain("Art: Kommentare");
-    expect(filtered.text()).toContain("Person: Mira Schulz");
-    Array.from(filtered.dom.root.querySelectorAll<HTMLButtonElement>("button"))
-      .find((button) => button.textContent?.trim() === "Zurücksetzen")!
-      .click();
-    expect(filtered.hrefs.at(-1)).toBe("/app/mail/Box001?view=events");
-  } finally {
-    filtered.cleanup();
   }
 });
 
@@ -199,21 +174,17 @@ test.skipIf(isServer)("shows the empty, filtered empty, loading and error states
   const none = await renderFeed({ page: page([], { kind: "sent", actorId: null, mine: true }) });
   try {
     expect(none.text()).toContain("Keine Ereignisse für diesen Filter");
-    Array.from(none.dom.root.querySelectorAll<HTMLButtonElement>("button"))
-      .find((button) => button.textContent?.trim() === "Filter zurücksetzen")!
-      .click();
+    none.dom.root.querySelector<HTMLButtonElement>('[data-k2-part="Empty"] button')!.click();
+    await settle();
     expect(none.hrefs.at(-1)).toBe("/app/mail/Box001?view=events");
   } finally {
     none.cleanup();
   }
   const loading = await renderFeed({ page: page([event("1")]), loading: true });
   try {
-    expect(loading.dom.root.querySelector(".mail-events__skeleton [role='status']")?.getAttribute("aria-label")).toContain(
-      "Ereignisse werden geladen",
-    );
+    expect(loading.dom.root.querySelector("[role='status']")).not.toBeNull();
+    expect(loading.dom.root.querySelectorAll('[data-k2-part="Loading"] [data-timeline]')).toHaveLength(6);
     expect(loading.rows()).toHaveLength(0);
-    // The chips stay in place while the feed loads.
-    expect(loading.dom.root.querySelector("[data-mail-events-filters]")).not.toBeNull();
   } finally {
     loading.cleanup();
   }
@@ -246,13 +217,14 @@ test.skipIf(isServer)("loads older events with the feed's filter, and a failed l
   const feed = await renderFeed({ page: page([event("5")], { kind: "comment", actorId: null, mine: false }, "cursor-5") });
   try {
     // The list's end is within reach of a short list, so the next page loads by itself.
-    const more = () => feed.dom.root.querySelector<HTMLButtonElement>(".k2b-load-more button");
+    const more = () => feed.dom.root.querySelector<HTMLButtonElement>('[data-k2-part="Band"] button');
+    more()!.click();
     await settle();
     expect(requests).toHaveLength(1);
     expect(new URL(requests[0]!, "http://localhost").searchParams.get("kind")).toBe("comment");
     expect(new URL(requests[0]!, "http://localhost").searchParams.get("cursor")).toBe("cursor-5");
     expect(feed.rows()).toHaveLength(1);
-    expect(feed.dom.root.querySelector(".k2b-load-more [role='alert']")?.textContent).toContain(
+    expect(feed.dom.root.querySelector('[data-k2-part="Notice"]')?.textContent).toContain(
       "Ältere Ereignisse konnten nicht geladen werden.",
     );
     // A failed page waits for the reader instead of asking again.
@@ -262,16 +234,19 @@ test.skipIf(isServer)("loads older events with the feed's filter, and a failed l
       .find((button) => button.textContent?.trim() === "Erneut versuchen")!
       .click();
     await settle();
-    expect(feed.rows().map((row) => row.dataset.mailEvent)).toEqual(["5", "1"]);
+    expect(feed.rows().map((row) => row.querySelector("a")?.getAttribute("href")?.split("conversation=").at(-1))).toEqual([
+      "Conv01",
+      "Conv09",
+    ]);
     expect(more()).toBeNull();
     // Day headings come from the list itself: one per day, also for the page that loaded later.
-    expect(feed.dom.root.querySelectorAll(".k2b-virtual-feed__item .k2b-virtual-feed__separator").length).toBeGreaterThan(0);
+    expect(feed.dom.root.querySelectorAll("[data-k2-part=Section]").length).toBeGreaterThan(0);
   } finally {
     feed.cleanup();
   }
 });
 
-test.skipIf(isServer)("joins neighbouring rows of the selected conversation within one day", async () => {
+test.skipIf(isServer)("marks the open conversation across day groups without selecting neighbours", async () => {
   const feed = await renderFeed({
     selectedConversationId: "Conv01",
     page: page([
@@ -283,15 +258,7 @@ test.skipIf(isServer)("joins neighbouring rows of the selected conversation with
     ]),
   });
   try {
-    expect(feed.rows().map((row) => row.dataset.selectedJoin ?? null)).toEqual(["below", "both", "above", null, null]);
-    // The joined edge loses its corners.
-    const css = await Bun.file(new URL("../../styles/app.css", import.meta.url)).text();
-    expect(css).toMatch(
-      /\[data-selected-join="above"\], \[data-selected-join="both"\]\) > \.mail-events__row \{\s*border-start-start-radius: 0;\s*border-start-end-radius: 0;/,
-    );
-    expect(css).toMatch(
-      /\[data-selected-join="below"\], \[data-selected-join="both"\]\) > \.mail-events__row \{\s*border-end-start-radius: 0;\s*border-end-end-radius: 0;/,
-    );
+    expect(feed.rows().map((row) => !!row.querySelector("[data-selected]"))).toEqual([true, true, true, false, true]);
   } finally {
     feed.cleanup();
   }

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { Page } from "playwright";
-import { launchHookMs } from "../../../../../ui/test/browser";
+import { launchHookMs, settled } from "../../../../../ui/test/browser";
 import { WERKSTATT_ACCESS, WERKSTATT_BASE } from "../_fixtures/bases";
 import { WERKSTATT_CODE_ACCOUNT } from "../_fixtures/code";
 import { v2Paths } from "../paths";
@@ -8,6 +8,7 @@ import {
   axeViolations,
   buildV2Browser,
   expectClean,
+  expectResizableColumn,
   openV2,
   origin,
   phone,
@@ -47,7 +48,8 @@ const seiten = async (tab: Page) =>
     .evaluateAll((links) =>
       links
         .filter(
-          (link) => (link.getAttribute("href") ?? "").includes("/code/") || (link.getAttribute("href") ?? "").endsWith("/-/automationen"),
+          (link) =>
+            (link.getAttribute("href") ?? "").includes("/-/seiten?") || (link.getAttribute("href") ?? "").endsWith("/-/automationen"),
         )
         .map((link) => ({
           name: link.getAttribute("aria-label") ?? (link.textContent ?? "").trim(),
@@ -58,6 +60,16 @@ const seiten = async (tab: Page) =>
 
 describe("Grids v2 › Automationen", () => {
   // One page per test: both widths in one test took 4.7 s of its 5 s in WebKit on the test VM and timed out in CI.
+  test("the context column has a full-height draggable separator", async () => {
+    const { context, tab, errors } = await openV2(wide, PAGE);
+    try {
+      await expectResizableColumn(tab, ".cp-ctx");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
   for (const view of [wide, phone])
     test(`long event fallback labels stay inside the overview column at ${view.name} px`, async () => {
       const { context, tab } = await openV2(view, PAGE);
@@ -133,8 +145,8 @@ describe("Grids v2 › Automationen", () => {
     const { context, tab, errors } = await openV2(wide, PAGE);
     try {
       expect(await seiten(tab)).toEqual([
-        { name: "Rechnung ausstellen", href: "/code/c_w7f3a9/rechnung", current: null },
-        { name: "Mahnliste", href: "/code/c_w7f3a9/mahnliste", current: null },
+        { name: "Rechnung ausstellen", href: v2Paths.codePage(WERKSTATT_BASE.id, "/code/c_w7f3a9/rechnung"), current: null },
+        { name: "Mahnliste", href: v2Paths.codePage(WERKSTATT_BASE.id, "/code/c_w7f3a9/mahnliste"), current: null },
         { name: "Automationen", href: PAGE, current: "page" },
       ]);
       expect(await tab.getByRole("heading", { level: 1 }).first().innerText()).toContain("Werkstatt");
@@ -143,6 +155,55 @@ describe("Grids v2 › Automationen", () => {
       await context.close();
     }
   }, 60_000);
+
+  for (const view of [wide, phone]) {
+    test(`a base page stays selected through navigation and opens separately at ${view.name}`, async () => {
+      const href = "/code/c_w7f3a9/rechnung";
+      const address = v2Paths.codePage(WERKSTATT_BASE.id, href);
+      const table = v2Paths.table(WERKSTATT_BASE.id, "auftraege");
+      const { context, tab, errors } = await openV2(view, PAGE, async (tab) => {
+        const reply = { contentType: "text/html", body: "<main>Rechnung</main>" };
+        await tab.route(origin + href, (route) => route.fulfill(reply));
+        await tab.context().route(origin + href, (route) => route.fulfill(reply));
+        await tab.route(origin + table, (route) => route.fulfill({ contentType: "text/html", body: "<main>Orders</main>" }));
+      });
+      try {
+        if (view === wide) await tab.getByRole("navigation").getByRole("link", { name: "Rechnung ausstellen" }).click();
+        else await tab.goto(origin + address);
+        const frame = tab.frameLocator("iframe[title='Rechnung ausstellen']");
+        await frame.getByText("Rechnung").waitFor();
+        expect(tab.url()).toBe(origin + address);
+        if (view === wide) expect((await seiten(tab)).find((link) => link.href === address)?.current).toBe("page");
+        await expectClean(tab);
+        const popup = context.waitForEvent("page", { timeout: 5000 });
+        await tab.getByRole("link", { name: "Separat öffnen" }).click();
+        const separate = await popup;
+        await separate.waitForURL(origin + href);
+        await separate.close();
+        await tab.reload();
+        await frame.getByText("Rechnung").waitFor();
+        await settled(tab);
+        await tab.goBack();
+        await tab.waitForURL(origin + PAGE);
+        await tab.locator(".cp-tb").nth(1).waitFor();
+        await settled(tab);
+        await tab.goForward();
+        await frame.getByText("Rechnung").waitFor();
+        await settled(tab);
+        if (view === wide) {
+          await tab
+            .getByRole("link", { name: /Aufträge/ })
+            .first()
+            .click();
+          await tab.waitForURL(origin + table);
+          expect(await tab.getByRole("main").innerText()).toBe("Orders");
+        }
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60000);
+  }
 
   test("a Code that needs someone marks Automationen with a dot and says so to a screen reader", async () => {
     const { context, tab, errors } = await openV2(wide, `${PAGE}?dot`);

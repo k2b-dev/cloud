@@ -16,6 +16,7 @@ declare global {
     __k2Background?: string[];
     __k2Edge?: string[];
     __k2Declined?: string[];
+    __k2FillEvents?: string[];
     __k2OpenDialog?: () => void;
     __k2DialogOpen?: () => boolean;
   }
@@ -36,6 +37,9 @@ window.__k2Background = [];
 const [edge, setEdge] = createSignal("");
 window.__k2Edge = [];
 window.__k2Declined = [];
+const paint = [{ value: "#111827", label: "Schwarz" }, { value: "#ef4444", label: "Rot" }, "#f59e0b", "#22c55e", "#3b82f6", "#ffffff"];
+const [fill, setFill] = createSignal("");
+window.__k2FillEvents = [];
 // a colour that may be none in a dialog: Escape on its code first cancels the edit, then closes the dialog
 const [dialog, setDialog] = createSignal(false);
 window.__k2OpenDialog = () => setDialog(true);
@@ -123,6 +127,31 @@ render(
                 }}
               />
             </fieldset>
+          </Field>
+        </Section>
+        <Section title="Markierungen">
+          <Field label="Fläche">
+            <ColorInput
+              compact
+              none
+              name="flaeche"
+              swatches={paint}
+              value={fill()}
+              onChange={(value) => {
+                window.__k2FillEvents?.push(`change:${value}`);
+                setFill(value);
+              }}
+              onCommit={(value) => window.__k2FillEvents?.push(`commit:${value}`)}
+            />
+          </Field>
+          <Field label="Stift">
+            <ColorInput compact name="stift" value="#ef4444" swatches={paint} />
+          </Field>
+          <Field label="Pinsel">
+            <ColorInput compact swatches={paint} custom={false} none />
+          </Field>
+          <Field label="Schatten">
+            <ColorInput compact label="Schattenton" disabled />
           </Field>
         </Section>
         <Dialog

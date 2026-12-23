@@ -1,8 +1,10 @@
 import { EditorView } from "@codemirror/view";
 import PanelRuntime from "@k2b/cloud/ssr/PanelRuntime.island";
+import { encoding } from "@k2b/stdlib";
 import { LocaleProvider, type PanesLayout } from "@k2b/ui";
 import { type ComponentProps, createSignal, Show } from "solid-js";
 import { render } from "solid-js/web";
+import * as Y from "yjs";
 import { z } from "zod";
 import {
   type ComposeFormattingWarning,
@@ -14,6 +16,7 @@ import {
   materializeDraftSeedInputSchema,
   type SenderIdentity,
 } from "../../contracts";
+import { createDraftDocument } from "../../lib/draft-document";
 import { openMailUserDraftStorage } from "../../lib/mail-user-draft-storage";
 import MailComposer from "./MailComposer";
 import MailComposerEditor from "./MailComposerEditor";
@@ -31,6 +34,7 @@ export type MailComposerHarnessOptions = {
   intent: DraftIntent;
   signatureTemplateId: string | null;
   seed?: boolean;
+  sharedSeed?: boolean;
   /** Write and preview side by side, as a person arranges the panes. */
   split?: boolean;
   serverTransport?: boolean;
@@ -234,6 +238,7 @@ window.mountComposer = (options) => {
     expired = true;
   };
   const originalFetch = window.fetch;
+  let sharedContent: ReturnType<typeof draftEditableContentInputSchema.parse> | undefined;
   window.fetch = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const request = input instanceof Request ? input : new Request(new URL(String(input), location.href), init);
@@ -242,7 +247,25 @@ window.mountComposer = (options) => {
       if (expired) return Response.json({ code: "UNAUTHORIZED" }, { status: 401 });
       if (path.endsWith("/draft-seeds/materialize")) {
         const json = materializeDraftSeedInputSchema.parse(await request.json());
+        if (options.sharedSeed) {
+          sharedContent = json.draft;
+          return Response.json({ ...draft, ...json.draft, editMode: "shared", generation: "1" });
+        }
         return Response.json({ ...draft, ...json.draft });
+      }
+      if (path.endsWith("/document") && sharedContent) {
+        const doc = createDraftDocument(sharedContent);
+        const snapshot = { state: encoding.toBase64(Y.encodeStateAsUpdate(doc)), cursor: "s6t.fixture.1", content: sharedContent };
+        doc.destroy();
+        return Response.json({
+          generation: "1",
+          revision: 1,
+          lifecycle: "draft",
+          historyComplete: true,
+          fresh: snapshot,
+          durable: snapshot,
+          frozen: null,
+        });
       }
       if (path.endsWith("/lease"))
         return Response.json({

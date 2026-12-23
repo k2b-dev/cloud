@@ -18,6 +18,7 @@ import { apiClient } from "../../api/client";
 import { type MessageInspector, type MessageSourcePreview, messageInspectorSchema, messageSourcePreviewSchema } from "../../contracts";
 import type { MailWorkspaceMessage } from "../../service/workspace";
 import { readApiError } from "./api-response";
+import { HeaderRows, MimePartRows, PlacementRows } from "./MailMessageInspectorRows";
 import { mailRemainingMessages } from "./mail-remaining-messages";
 
 type InspectorTab = "overview" | "headers" | "source";
@@ -268,7 +269,11 @@ function MailMessageInspectorDialog(props: {
                   <Show when={current().placements.length > 0}>
                     <PanelDialog.Section title={messages().providerPlacements}>
                       <div class="overflow-x-auto">
-                        <table class="w-full min-w-[36rem] border-separate border-spacing-x-3 border-spacing-y-1 text-left text-xs">
+                        <table
+                          aria-label={messages().providerPlacements}
+                          aria-rowcount={current().placements.length + 1}
+                          class="w-full min-w-[36rem] table-fixed border-separate border-spacing-x-3 border-spacing-y-0 text-left text-xs [overflow-wrap:anywhere] [&_td:not([colspan])]:py-0.5 [&_tr]:align-top"
+                        >
                           <thead>
                             <tr>
                               <th>{messages().folder}</th>
@@ -280,19 +285,7 @@ function MailMessageInspectorDialog(props: {
                               <th>{messages().providerKeywords}</th>
                             </tr>
                           </thead>
-                          <tbody>
-                            <For each={current().placements}>
-                              {(placement) => (
-                                <tr>
-                                  <td title={placement.remotePath}>{placement.folderName}</td>
-                                  <td class="font-mono">{"remoteId" in placement ? placement.remoteId : placement.uid}</td>
-                                  <td class="font-mono">{"remoteId" in placement ? messages().notApplicable : placement.uidValidity}</td>
-                                  <td>{placement.flags.join(", ") || messages().none}</td>
-                                  <td>{placement.keywords.join(", ") || messages().none}</td>
-                                </tr>
-                              )}
-                            </For>
-                          </tbody>
+                          <PlacementRows message={current()} notApplicable={messages().notApplicable} none={messages().none} />
                         </table>
                       </div>
                     </PanelDialog.Section>
@@ -301,7 +294,11 @@ function MailMessageInspectorDialog(props: {
                   <Show when={current().parts.length > 0}>
                     <PanelDialog.Section title={messages().mimeParts}>
                       <div class="overflow-x-auto">
-                        <table class="w-full min-w-[42rem] border-separate border-spacing-x-3 border-spacing-y-1 text-left text-xs">
+                        <table
+                          aria-label={messages().mimeParts}
+                          aria-rowcount={current().parts.length + 1}
+                          class="w-full min-w-[42rem] table-fixed border-separate border-spacing-x-3 border-spacing-y-0 text-left text-xs [overflow-wrap:anywhere] [&_td:not([colspan])]:py-0.5 [&_tr]:align-top"
+                        >
                           <thead>
                             <tr>
                               <th>{messages().part}</th>
@@ -311,19 +308,7 @@ function MailMessageInspectorDialog(props: {
                               <th>{messages().state}</th>
                             </tr>
                           </thead>
-                          <tbody>
-                            <For each={current().parts}>
-                              {(part) => (
-                                <tr>
-                                  <td class="font-mono">{part.partPath}</td>
-                                  <td>{part.contentType}</td>
-                                  <td>{part.disposition ?? messages().inline}</td>
-                                  <td>{formatFileViewSize(part.sizeBytes)}</td>
-                                  <td>{part.hydrationStatus}</td>
-                                </tr>
-                              )}
-                            </For>
-                          </tbody>
+                          <MimePartRows message={current()} inline={messages().inline} />
                         </table>
                       </div>
                     </PanelDialog.Section>
@@ -339,16 +324,17 @@ function MailMessageInspectorDialog(props: {
                       when={current().headers.length > 0}
                       fallback={<Placeholder state="empty" variant="compact" title={messages().noExactHeaders} />}
                     >
-                      <dl class="grid grid-cols-[minmax(7rem,12rem)_minmax(0,1fr)] gap-x-3 gap-y-2 text-xs">
-                        <For each={current().headers}>
-                          {(header) => (
-                            <>
-                              <dt class="break-all font-medium text-primary">{header.name}</dt>
-                              <dd class="break-all font-mono text-secondary">{header.value}</dd>
-                            </>
-                          )}
-                        </For>
-                      </dl>
+                      <table
+                        class="w-full table-fixed border-collapse break-all text-left text-xs [&_tr]:align-top [&_th]:py-1 [&_th]:pr-3 [&_th]:font-medium [&_th]:text-primary [&_td:not([colspan])]:py-1 [&_td]:text-secondary"
+                        aria-label={messages().allHeaders}
+                        aria-rowcount={current().headers.length}
+                      >
+                        <colgroup>
+                          <col class="w-[min(38%,12rem)]" />
+                          <col />
+                        </colgroup>
+                        <HeaderRows message={current()} />
+                      </table>
                     </Show>
                     <Show when={current().rawHeaders}>
                       <details class="mt-4">

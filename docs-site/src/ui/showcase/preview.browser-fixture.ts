@@ -1,0 +1,69 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { type launchBrowser, pageErrors, settled } from "../../../../packages/ui/test/browser";
+import type { AnyShowcase } from "./showcase";
+import { variantSlug, variantValues } from "./values";
+
+type Browser = Awaited<ReturnType<typeof launchBrowser>>;
+type Page = Awaited<ReturnType<Browser["newPage"]>>;
+
+// Network idle can precede the island replacing the server DOM. Its props comment disappears on mount.
+// Wait before reading boxes or pressing controls. A detached header still has text but every box is zero.
+export const showcaseMounted = () =>
+  [...document.querySelectorAll("solid-island")].every((island) => island.firstChild?.nodeType !== Node.COMMENT_NODE);
+
+export async function visitPreview(page: Page, address: string) {
+  await page.goto(address, { waitUntil: "domcontentloaded" });
+  await page.waitForFunction(showcaseMounted);
+}
+
+// The two suites run on separate workers. Select from the same registry so a new example always runs once.
+export function testVariants(
+  group: "charts" | "components",
+  showcases: Readonly<Record<string, AnyShowcase>>,
+  scene: () => { browser: Browser; origin: string },
+) {
+  // Each variant gets a new document at both widths. Reuse the two windows to bound the number of browser contexts.
+  describe("every variant renders wide and on a phone", () => {
+    const widths = [1440, 390];
+    let pages: Page[];
+    beforeAll(async () => {
+      pages = await Promise.all(
+        widths.map((width) => scene().browser.newPage({ viewport: { width, height: 900 }, reducedMotion: "reduce" })),
+      );
+    });
+    afterAll(async () => {
+      await Promise.all(pages.map((page) => page.close()));
+    });
+    for (const [slug, item] of Object.entries(showcases)) {
+      if (slug.startsWith("chart-") !== (group === "charts")) continue;
+      test(slug, async () => {
+        const problems = await Promise.all(
+          pages.map(async (page, index) => {
+            const errors = pageErrors(page);
+            const problems: string[] = [];
+            for (const name of Object.keys(item.variants)) {
+              const found: string[] = [];
+              try {
+                await visitPreview(page, `${scene().origin}/en/ui/stage/${slug}?variant=${variantSlug(name)}`);
+                const values = variantValues(item, name);
+                // The stage opens its dialog or menu after mount. Measure once that transition has finished.
+                if (item.opens === true) await page.locator(".k2-dialog, .k2-search-dialog").first().waitFor({ timeout: 10_000 });
+                else if (item.opens && values.open) await page.locator('[aria-expanded="true"]').first().waitFor({ timeout: 10_000 });
+                await settled(page);
+                const parts = await page.locator(".ui-stage").evaluate((element) => element.querySelectorAll("*").length);
+                if (parts < 2) found.push("draws nothing");
+                const beyond = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+                if (beyond) found.push(`scrolls sideways by ${beyond} px`);
+              } catch (error) {
+                found.push(String(error));
+              }
+              for (const problem of [...found, ...errors.splice(0)]) problems.push(`${name} at ${widths[index]} px: ${problem}`);
+            }
+            return problems;
+          }),
+        );
+        expect(problems.flat()).toEqual([]);
+      }, 60_000);
+    }
+  });
+}

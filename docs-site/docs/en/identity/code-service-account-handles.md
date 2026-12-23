@@ -5,7 +5,7 @@ section: Identity and access
 order: 359
 description: Find Code accounts by their copyable handle and show owner titles only within managed target resources.
 tags: [code, identity, permissions, service-accounts]
-updated: 2026-12-08
+updated: 2026-12-16
 ---
 
 # Find a Code service account
@@ -185,8 +185,8 @@ and neither proves that a version can run. This lookup grants nothing.
 
 For an explicit grant, pass the active account to the dialog's
 [pending entries](/en/docs/identity/authorization#start-with-proposed-grants).
-Saving resolves the target's `PermissionSet` once at entry and passes it to
-the ordinary grant service.
+The ordinary grant service checks the caller’s authority on the target
+inside the grant transaction.
 
 The `filesv2.template` and `filesv2.storage` Types use `template.read` and
 `storage.read` to check the same administration authority as their share editors.

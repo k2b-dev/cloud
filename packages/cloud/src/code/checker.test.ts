@@ -28,6 +28,7 @@ import { capabilityHash } from "../_internal/capability-schemas";
 import { compileCapabilityManifest } from "../capabilities/testing";
 import type { CloudCliContext } from "../cli";
 import { CapabilityManifestSchema } from "../contracts/capabilities";
+import { CodeCheckedVersionManifestSchema } from "../contracts/code-version";
 import { requireCodeCapabilityDeclared } from "./capability-set";
 import { type CodeCheckHost, checkCode } from "./checker";
 import { CODE_CHECK_LIMITS, type CodeCheckRequest, CodeVersionManifestSchema } from "./checker-contract";
@@ -317,8 +318,8 @@ app.get("/", c => c.json({
     invoice: { ok: true, data: { netAmount: "100.00", taxAmount: "19.00", grossAmount: "119.00" } },
   });
   console.log(`Code stdlib with finance: ${Buffer.byteLength(first.bundle)} bundled bytes`);
-  // Measured on 2026-12-04. Library/SDK growth must be reviewed against the existing 1 MiB budget.
-  expect(Buffer.byteLength(first.bundle)).toBeLessThanOrEqual(968498);
+  // Measured with incoming UBL on 2026-12-20. Keep reviewing growth against the unchanged 1 MiB budget.
+  expect(Buffer.byteLength(first.bundle)).toBeLessThanOrEqual(980168);
   const oversized = await check(source, { sdk, limits: { ...CODE_CHECK_LIMITS, bundleBytes: Buffer.byteLength(first.bundle) - 1 } });
   expect(oversized.ok).toBe(false);
   if (oversized.ok) throw new Error("Expected bundle limit refusal");
@@ -1980,4 +1981,107 @@ test("event titles are checked plain literals for both owner and explicit places
     ok: false,
     diagnostics: expect.arrayContaining([expect.objectContaining({ code: "code_static_title" })]),
   });
+});
+
+test("the documented photo upload forwards its handle and streams the result in bounded parts", async () => {
+  const docs = await Bun.file(resolve(import.meta.dir, "../../../../docs-site/docs/en/platform/code-files-and-pages.md")).text();
+  const source = docs.split("<!-- code-photo-upload -->")[1]!.split("```ts\n")[1]!.split("```")[0]!.trim();
+  const result = await check(source, { sdk: generateCodeSdk([], { mode: "personal" }) });
+  if (!result.ok) throw new Error(JSON.stringify(result.diagnostics));
+  expect(result.manifest.internet).toEqual(["https://photos.example"]);
+  expect(result.manifest.entrypoints.find((entry) => entry.route?.path === "/jobs")?.route).toMatchObject({
+    method: "POST",
+    scripts: true,
+    public: false,
+  });
+  const input = {
+    method: "POST",
+    path: "/jobs",
+    query: "",
+    params: {},
+    contentType: "application/octet-stream",
+    body: "",
+    user: { id: "alice", groupIds: [], groupNames: [] },
+  };
+  const upload = { uploadId: "56565656-5656-4656-8656-565656565656", size: 101 };
+  const bytes = Buffer.alloc(65537, 255);
+  bytes[65536] = 123;
+  const http = {
+    call: async (operation: string, request: { url: string; headers: Record<string, string>; upload?: unknown }) => {
+      expect(operation).toBe("http.fetch");
+      const { pathname, searchParams } = new URL(request.url);
+      const reply = (status: number, body: Buffer | string) => ({ status, headers: {}, body: Buffer.from(body).toString("base64") });
+      if (request.headers["x-viewer"] !== "alice") return reply(404, "");
+      if (pathname === "/jobs") {
+        expect(request.upload).toEqual(upload);
+        return reply(202, "photo_1");
+      }
+      expect(pathname).toBe("/jobs/photo_1");
+      if (!searchParams.has("offset")) return reply(200, String(bytes.length));
+      const offset = Number(searchParams.get("offset"));
+      return reply(200, bytes.subarray(offset, offset + 65536));
+    },
+  };
+  const run = () => importGenerated(directory, "photo", result.bundle);
+  const accepted = await (await run())["route:POST:/jobs"]({ ...input, upload }, http);
+  expect(accepted).toMatchObject({ status: 202, body: "photo_1" });
+  const query = { ...input, method: "GET", path: "/result", query: "?id=photo_1" };
+  const other = await (await run())["route:GET:/result"]({ ...query, user: { ...input.user, id: "bob" } }, http);
+  expect(other.status).toBe(404);
+  const file = await (await run())["route:GET:/result"](query, http);
+  expect(file).toMatchObject({ kind: "file", name: "result.png", type: "image/png" });
+  expect(Buffer.from(await new Response(file.body).arrayBuffer()).equals(bytes)).toBe(true);
+});
+
+test.each([false, true])("the delivery kit checks as private pages with the normal script approval (next version: %j)", async (next) => {
+  const docs = await Bun.file(resolve(import.meta.dir, "../../../../docs-site/docs/en/platform/code-files-and-pages.md")).text();
+  const block = (name: string) => docs.split(`<!-- code-delivery-${name} -->`)[1]!.split("```ts\n")[1]!.split("```")[0]!;
+  const extra = next ? block("hint") : "";
+  const source = block("kit").replace("export default app;", extra + "\nexport default app;");
+  const fixture: unknown = await import(new URL("../../../grids/src/code-acceptance.test-fixture.ts", import.meta.url).href);
+  const { provider } = z.object({ provider: z.object({ manifest: CapabilityManifestSchema }) }).parse(fixture);
+  const sdk = generateCodeSdk([compileCapabilityManifest("core", aiCapabilities), provider.manifest], {
+    mode: "resource",
+    owner: { kind: "resource", ref: { type: "grids.base", id: "11111111-1111-4111-8111-111111111111" } },
+  });
+  const result = await check(source, { sdk });
+  if (!result.ok) throw new Error(JSON.stringify(result.diagnostics));
+  const manifest = { ...result.manifest, entry: "code.ts" };
+  expect(CodeCheckedVersionManifestSchema.safeParse({ ...manifest, policyRows: [] }).success).toBe(false);
+  expect(CodeCheckedVersionManifestSchema.safeParse({ ...manifest, policyRows: ["page_scripts"] }).success).toBe(true);
+  expect(result.manifest.entrypoints.filter((entry) => entry.route?.scripts).map((entry) => entry.route?.path)).toEqual([
+    "/lieferung",
+    "/beleg",
+    ...(extra ? ["/hinweis"] : []),
+  ]);
+  expect(result.manifest.entrypoints.every((entry) => entry.route?.public === false)).toBe(true);
+  // Each invocation binds a fresh SDK. The form needs no capabilities.
+  const load = () => importGenerated(directory, "delivery", result.bundle);
+  const run = await load();
+  const bridge = {
+    call: async () => {
+      throw new Error("Unexpected capability call");
+    },
+  };
+  const input = {
+    method: "GET",
+    path: "/lieferung",
+    query: "",
+    params: {},
+    body: "",
+    contentType: "text/plain",
+    user: { id: "alice", groupIds: [], groupNames: [] },
+  };
+  expect(await run["route:GET:/lieferung"](input, bridge)).toMatchObject({ kind: "html", body: expect.stringContaining("<k2-tabs") });
+  const submit = async (body: string) =>
+    (await load())["route:POST:/annahme"](
+      { ...input, method: "POST", path: "/annahme", contentType: "application/x-www-form-urlencoded", body },
+      bridge,
+    );
+  expect(await submit("site=")).toMatchObject({ status: 400 });
+  expect(await submit("site=S&items=Tasse&items=Teller")).toMatchObject({
+    kind: "html",
+    body: expect.stringContaining("Tasse, Teller · Lager S"),
+  });
+  expect(typeof run["route:GET:/hinweis"]).toBe(extra ? "function" : "undefined");
 });

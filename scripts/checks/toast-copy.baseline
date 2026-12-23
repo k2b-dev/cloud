@@ -4,21 +4,16 @@
 packages/assistant/src/frontend/AssistantChatSidebar.tsx | untitled | error instanceof Error ? error.message : String(error)
 packages/assistant/src/frontend/AssistantChatSidebar.tsx | untitled | error instanceof Error ? error.message : String(error)
 packages/assistant/src/frontend/AssistantChatSidebar.tsx | untitled | error instanceof Error ? error.message : String(error)
-packages/assistant/src/frontend/AssistantProjectSettingsDialog.tsx | untitled | text("Project saved")
 packages/assistant/src/frontend/AssistantProjectView.tsx | untitled | error instanceof Error ? error.message : String(error)
 packages/assistant/src/frontend/AssistantProjectView.tsx | untitled | success
 packages/assistant/src/frontend/AssistantProjectsDialog.tsx | untitled | text("Project created")
+packages/assistant/src/frontend/assistant-dictation.tsx | untitled | t().alreadyInserted
 packages/assistant/src/frontend/assistant-workspace.tsx | untitled | contextText("Failed to dismiss the suggestion")
 packages/assistant/src/frontend/assistant-workspace.tsx | untitled | t().tabsNotSaved
-packages/assistant/src/frontend/assistant-dictation.tsx | untitled | message
-packages/assistant/src/frontend/assistant-dictation.tsx | untitled | t().alreadyInserted
 packages/assistant/src/frontend/lazy-action.ts | untitled | t.partLoadFailed
-packages/chat/src/frontend/ChatConversation.tsx | tone-icon | "ti ti-alert-circle"
 packages/chat/src/frontend/ChatConversation.tsx | tone-icon | "ti ti-info-circle"
 packages/chat/src/frontend/ChatConversation.tsx | tone-icon | "ti ti-info-circle"
 packages/chat/src/frontend/ChatConversation.tsx | tone-icon | "ti ti-info-circle"
-packages/chat/src/frontend/ChatConversation.tsx | tone-icon | "ti ti-info-circle"
-packages/chat/src/frontend/ChatConversation.tsx | untitled | states.includes("failed") ? t().attachmentsFailed : t().attachmentsUploading
 packages/chat/src/frontend/ChatConversation.tsx | untitled | t().attachmentFileTooLarge({ name: file.name })
 packages/chat/src/frontend/ChatConversation.tsx | untitled | t().tooManyAttachments
 packages/chat/src/frontend/ChatConversation.tsx | untitled | t().tooManyResources({ count: MAX_MESSAGE_REFS })
@@ -73,22 +68,17 @@ packages/cloud/src/ssr/profile-actions.ts | title | messages().markedTitle
 packages/cloud/src/ssr/profile-actions.ts | untitled | messages().failed
 packages/cloud/src/ssr/profile-actions.ts | untitled | messages().unmarked
 packages/cloud/src/ssr/profile-actions.ts | untitled | preferences.messages().signOutFailed
-packages/contacts/src/frontend/_components/AdminBookActions.island.tsx | untitled | error.message
 packages/contacts/src/frontend/_components/BookSettingsForm.tsx | untitled | successMessage
-packages/contacts/src/frontend/_components/BookSettingsForm.tsx | untitled | t().bookSettingsSaved
 packages/contacts/src/frontend/_components/ContactDetailPanel.actions.tsx | untitled | error instanceof Error ? error.message : t().moveContactFailed
 packages/contacts/src/frontend/_components/ContactDetailPanel.actions.tsx | untitled | error instanceof Error ? error.message : t().removeMemberFailed
 packages/contacts/src/frontend/_components/ContactDetailPanel.actions.tsx | untitled | error.message
 packages/contacts/src/frontend/_components/ContactFavoriteButton.tsx | untitled | error.message
 packages/contacts/src/frontend/_components/ContactNotesSection.tsx | untitled | err.message
 packages/contacts/src/frontend/_components/ContactNotesSection.tsx | untitled | t().commentSavedReloadFailed
-packages/contacts/src/frontend/_components/ContactsBulkActions.tsx | untitled | error instanceof Error ? error.message : t().couldNotPrepareBulkAction
-packages/contacts/src/frontend/_components/ContactsBulkActions.tsx | untitled | error.message
 packages/contacts/src/frontend/_components/ContactsLiveEvents.island.tsx | untitled | t().liveUpdatesStopped
 packages/editor/src/markdown/mermaid-viewport.tsx | untitled | t().exportFailed
 packages/editor/src/markdown/notebook-charts.tsx | untitled | t().copyFailed
 packages/filesv2/src/frontend/Browser.tsx | untitled | [b().opCreated(result.entry.name), operation.summary].filter(Boolean).join(" · ")
-packages/filesv2/src/frontend/Browser.tsx | untitled | b().cursorReset
 packages/filesv2/src/frontend/Browser.tsx | untitled | b().hiddenLeftOut(input.hidden)
 packages/filesv2/src/frontend/Browser.tsx | untitled | b().opUndone
 packages/filesv2/src/frontend/Browser.tsx | untitled | b().uploadUnavailable
@@ -102,14 +92,8 @@ packages/filesv2/src/frontend/Browser.tsx | untitled | message(succeeded)
 packages/filesv2/src/frontend/FavoritesPage.tsx | untitled | error instanceof Error && error.message ? error.message : h().actionFailed
 packages/filesv2/src/frontend/FileInspector.tsx | untitled | error instanceof Error ? error.message : f().downloadFailed
 packages/filesv2/src/frontend/FileInspector.tsx | untitled | error instanceof Error ? error.message : f().unavailable
-packages/filesv2/src/frontend/FileInspector.tsx | untitled | error instanceof Error ? error.message : f().unavailable
-packages/filesv2/src/frontend/FileInspector.tsx | untitled | h().versionsFailed
 packages/filesv2/src/frontend/ShareDialog.tsx | untitled | b().quotaInvalid
 packages/filesv2/src/frontend/ShareDialog.tsx | untitled | error instanceof Error ? error.message : b().shareCreateFailed
-packages/filesv2/src/frontend/SharesOverview.tsx | untitled | error instanceof Error ? error.message : b().revokeFailed
-packages/filesv2/src/frontend/SharesOverview.tsx | untitled | error instanceof Error ? error.message : b().revokeFailed
-packages/filesv2/src/frontend/Templates.tsx | untitled | error instanceof Error ? error.message : t().failed
-packages/filesv2/src/frontend/Templates.tsx | untitled | error instanceof Error ? error.message : t().failed
 packages/filesv2/src/frontend/TrashView.tsx | untitled | error instanceof Error ? error.message : t().unavailable
 packages/filesv2/src/frontend/Workspace.island.tsx | untitled | error instanceof Error && error.message ? error.message : h().actionFailed
 packages/filesv2/src/frontend/Workspace.island.tsx | untitled | error instanceof Error && error.message ? error.message : h().actionFailed
@@ -139,7 +123,6 @@ packages/mail/src/frontend/_components/MailSubscriptionDialog.tsx | untitled | e
 packages/mail/src/frontend/_components/MailSubscriptionDialog.tsx | untitled | error instanceof Error ? error.message : messages().mailingListsRefreshFailed
 packages/mail/src/frontend/_components/MailSubscriptionDialog.tsx | untitled | messages().unsubscribeRequestedFor({ name: item.name })
 packages/mail/src/frontend/_components/MailSubscriptionDialog.tsx | untitled | result.commandCount === 0 ? messages().noMessagesNeededMoving({ name: item.name }) : messages().messageMovesQueued({ count: result.commandCount })
-packages/mail/src/frontend/_components/MailboxMenu.tsx | untitled | messages().syncQueued
 packages/mail/src/frontend/_components/MailboxSettings.tsx | untitled | messages().mailboxSettingsSaved
 packages/mail/src/frontend/_components/mail-cloud-id.tsx | untitled | copied
 packages/mail/src/frontend/_components/mail-cloud-id.tsx | untitled | copied
@@ -181,7 +164,6 @@ packages/notebooks/src/frontend/[id]/_components/detail/duplicate-note.ts | unti
 packages/notebooks/src/frontend/[id]/_components/editor/page-templates.ts | untitled | error instanceof Error ? error.message : messages(locale).failedApplyTemplate
 packages/notebooks/src/frontend/[id]/_components/editor/sync-ended.tsx | untitled | t().contentCopied
 packages/notebooks/src/frontend/[id]/_components/editor/sync-ended.tsx | untitled | t().contentCopyFailed
-packages/notebooks/src/frontend/[id]/_components/settings/DangerZone.tsx | untitled | t().nameMismatch
 packages/notebooks/src/frontend/[id]/_components/settings/TemplatesSection.tsx | untitled | error.message
 packages/notebooks/src/frontend/[id]/_components/settings/TemplatesSection.tsx | untitled | error.message
 packages/notebooks/src/frontend/[id]/_components/sidebar/NoteTree.tsx | untitled | err.message

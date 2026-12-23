@@ -1,5 +1,23 @@
+import { Show } from "solid-js";
 import { render } from "solid-js/web";
-import { Bar, Button, Dialog, Done, Empty, Field, Input, List, Notice, Pane, Row, Section, StatusRow, Text, Workspace } from "../src/v2";
+import {
+  Bar,
+  Button,
+  Dialog,
+  Done,
+  Empty,
+  Field,
+  Illustration,
+  Input,
+  List,
+  Notice,
+  Pane,
+  Row,
+  Section,
+  StatusRow,
+  Text,
+  Workspace,
+} from "../src/v2";
 
 // The placeholders every app shares (placeholders.browser.test.ts), one screen per `body[data-case]`:
 // - `detail`: a list beside a declared detail that is not open, so the workspace's own "Nichts ausgewählt" stands there;
@@ -74,9 +92,37 @@ const dialog = () => (
   </Workspace>
 );
 
+const emptyPane = () => (
+  <Pane label="Dokumente">
+    <Empty fill illustration={<Illustration name="upload" />} text="Ziehe ein Dokument hierher oder wähle eine Datei aus." />
+  </Pane>
+);
+const empty = (split: boolean, primary: boolean) => (
+  <Workspace primary={primary ? { label: "Datei auswählen", icon: "upload", href: "#choose" } : undefined}>
+    {split ? (
+      <Pane.Split>
+        {emptyPane()}
+        <Show when={false}>
+          <Pane label="Vorschau">Details</Pane>
+        </Show>
+      </Pane.Split>
+    ) : (
+      emptyPane()
+    )}
+  </Workspace>
+);
+
 const root = document.getElementById("root");
 if (!root) throw new Error("placeholders: #root is missing");
-const screens = { detail, done, "done-split": doneSplit, dialog } as const;
+const screens = {
+  detail,
+  done,
+  "done-split": doneSplit,
+  dialog,
+  empty: () => empty(false, true),
+  "empty-split": () => empty(true, true),
+  "empty-no-action": () => empty(true, false),
+} as const;
 const name = document.body.dataset.case as keyof typeof screens;
 render(screens[name], root);
 window.__k2Mounted = true;

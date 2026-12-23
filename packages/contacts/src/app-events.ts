@@ -62,7 +62,7 @@ export const contactEventStates = async (tx: SQL, ids: string[]): Promise<Contac
   await tx`SELECT id FROM contacts.contacts WHERE id = ANY(${toPgUuidArray(ids)}::uuid[]) ORDER BY id FOR NO KEY UPDATE`;
   return tx<ContactEventState[]>`
     SELECT c.id, c.short_id AS subject, b.short_id AS place, jsonb_build_object(
-      'profile', (to_jsonb(c) - ARRAY['id','short_id','book_id','parent_contact_id','created_at','updated_at'])::text,
+      'profile', ((to_jsonb(c) || jsonb_build_object('photo',(SELECT p.id FROM contacts.photos p WHERE p.contact_id=c.id))) - ARRAY['id','short_id','book_id','parent_contact_id','created_at','updated_at','email_count','phone_count'])::text,
       'parent', COALESCE(c.parent_contact_id::text, ''), 'book', c.book_id::text,
       'emails', COALESCE((SELECT jsonb_agg(to_jsonb(v) - ARRAY['id','short_id','contact_id','created_at','updated_at'] ORDER BY (to_jsonb(v) - ARRAY['id','short_id','contact_id','created_at','updated_at'])) FROM contacts.contact_emails v WHERE v.contact_id = c.id), '[]'::jsonb)::text,
       'phones', COALESCE((SELECT jsonb_agg(to_jsonb(v) - ARRAY['id','short_id','contact_id','created_at','updated_at'] ORDER BY (to_jsonb(v) - ARRAY['id','short_id','contact_id','created_at','updated_at'])) FROM contacts.contact_phones v WHERE v.contact_id = c.id), '[]'::jsonb)::text,

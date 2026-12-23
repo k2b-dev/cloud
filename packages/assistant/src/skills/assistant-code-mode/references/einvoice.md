@@ -150,10 +150,12 @@ date, account or business reference merely to satisfy input validation.
 
 ## Reading received invoices
 
-`{mode: "incoming"}` (plus the same limits) reads a broader separate model:
-also XRechnung 3.0/2.3 CII, other currencies, discounts, prepayments, all
-payment means and optional references. `data` is
-`{format: "cii-en16931", profile, xml, invoice, unmapped, filename?}`.
+`{mode: "incoming"}` uses the same XML limits and reads CII including
+XRechnung 3.0/2.3 and XRechnung 3.0 UBL Invoice XML. Read `data.invoice`,
+`data.profile` and `data.unmapped` for either format. The original XML is
+`data.xml`. For `data.format === "ubl-en16931"`, `data.pdfAttachments` contains
+the embedded PDFs as `{ id, filename?, bytes }`. Never treat the filename as a
+path. CII returns `format: "cii-en16931"`.
 Amounts are declared strings, never recalculated; O lines have no `taxRate`.
 `unmapped` lists supplementary XML elements and attributes with their paths; review it before
 accounting. Do not pass this `invoice` to `validate` or `serialize`.

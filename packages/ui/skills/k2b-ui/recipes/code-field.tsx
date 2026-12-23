@@ -18,21 +18,21 @@ import {
 } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, Show } from "solid-js";
 
-const query = `SELECT nummer, titel, schaetzpreis
-FROM objekte
-WHERE eingang >= '2026-11-01' -- seit November
-ORDER BY schaetzpreis DESC
+const query = `SELECT number, title, budget
+FROM projects
+WHERE received >= '2026-11-01' -- since November
+ORDER BY budget DESC
 LIMIT 50;`;
 
 type Word = { label: string; detail: string };
 const WORDS: readonly Word[] = [
-  { label: "COUNT", detail: "Funktion" },
-  { label: "COALESCE", detail: "Funktion" },
-  { label: "objekte", detail: "Tabelle" },
-  { label: "einlieferer", detail: "Tabelle" },
-  { label: "eingang", detail: "Spalte" },
-  { label: "schaetzpreis", detail: "Spalte" },
-  { label: "titel", detail: "Spalte" },
+  { label: "COUNT", detail: "Function" },
+  { label: "COALESCE", detail: "Function" },
+  { label: "projects", detail: "Table" },
+  { label: "teams", detail: "Table" },
+  { label: "received", detail: "Column" },
+  { label: "budget", detail: "Column" },
+  { label: "title", detail: "Column" },
 ];
 const KEYWORDS = new Set(["SELECT", "FROM", "WHERE", "AND", "OR", "ORDER", "BY", "DESC", "ASC", "LIMIT", "JOIN", "ON", "AS"]);
 
@@ -101,28 +101,28 @@ export default function QueryConsole(props: Props) {
     setOpen(undefined);
   };
   return (
-    <Workspace head={<Bar start={<Text type="lead">Abfrage</Text>} />}>
+    <Workspace head={<Bar start={<Text type="lead">Query</Text>} />}>
       <Pane
-        label="Abfrage"
+        label="Query"
         // the query is a form: its one deed ends the pane, fixed in reach on the phone, never over the text
         footFixed
         foot={
           <Button variant="primary" icon="player-play">
-            Ausführen
+            Run
           </Button>
         }
         status={
           <StatusRow
-            lead={`${value().split("\n").length} Zeilen`}
+            lead={`${value().split("\n").length} lines`}
             facts={[
-              { before: "Zeile", value: caret().line },
-              { before: "Zeichen", value: caret().column },
+              { before: "Line", value: caret().line },
+              { before: "Column", value: caret().column },
             ]}
           />
         }
       >
         <Band>
-          <Field label="SQL" hint="Tab rückt ein; Escape und dann Tab verlässt das Feld." error={props.error?.text}>
+          <Field label="SQL" hint="Tab indents. Press Escape, then Tab, to leave the field." error={props.error?.text}>
             <CodeField
               value={value()}
               onInput={(next, at, input) => {
@@ -194,10 +194,10 @@ export default function QueryConsole(props: Props) {
 
 // The worst case: a line far wider than the field, more lines than it shows, emoji, and words that read from the right.
 const worst = [
-  `SELECT nummer, titel, schaetzpreis, COALESCE(zuschlag, 0) AS zuschlag, einlieferer.name, einlieferer.ort, einlieferer.telefon, objekte.beschreibung_lang_mit_einem_sehr_langen_spaltennamen FROM objekte JOIN einlieferer ON einlieferer.id = objekte.einlieferer_id`,
-  "WHERE titel = 'Spiegel 🪞 mit Rahmen 👨‍👩‍👧' -- Emoji zählen als ein Zeichen",
-  "  OR titel = 'مرآة قديمة' OR titel = 'מראה עתיקה'",
-  ...Array.from({ length: 28 }, (_, index) => `  OR nummer = ${4100 + index}`),
+  `SELECT number, title, budget, COALESCE(effort, 0) AS effort, teams.name, teams.location, teams.phone, projects.long_description_with_a_very_long_column_name FROM projects JOIN teams ON teams.id = projects.team_id`,
+  "WHERE title = 'Website 🌐 for families 👨‍👩‍👧' -- emoji count as one character",
+  "  OR title = 'موقع جديد' OR title = 'אתר חדש'",
+  ...Array.from({ length: 28 }, (_, index) => `  OR number = ${4100 + index}`),
   "LIMIT 500;",
 ].join("\n");
 
@@ -205,10 +205,10 @@ const worst = [
 export const states = {
   failed: () => (
     <QueryConsole
-      value={query.replace("schaetzpreis\nFROM", "preis\nFROM")}
-      error={{ line: 1, word: "preis", text: "Die Spalte „preis“ gibt es nicht. Gemeint ist vielleicht „schaetzpreis“." }}
+      value={query.replace("budget\nFROM", "price\nFROM")}
+      error={{ line: 1, word: "price", text: "There is no column “price”. Did you mean “budget”?" }}
     />
   ),
-  suggestions: () => <QueryConsole value={query.replace("FROM objekte", "FROM ob")} suggest="FROM ob" />,
+  suggestions: () => <QueryConsole value={query.replace("FROM projects", "FROM pr")} suggest="FROM pr" />,
   worst: () => <QueryConsole value={worst} />,
 };

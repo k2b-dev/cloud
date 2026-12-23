@@ -97,3 +97,8 @@ type InfoProps = ComponentProps<typeof import("./ChatInfoV2").default>;
 const loadInfo = () => import("./ChatInfoV2").then((module) => module.default);
 /** The chat's info in its pane, loaded when it opens, as v1's is. */
 export const ChatInfoPaneV2 = (props: InfoProps) => <DeferredV2 load={loadInfo} contentProps={props} />;
+
+// Load the results while the first query runs. The search field itself stays mounted in the frame.
+type SearchProps = ComponentProps<typeof import("./ChatSearchV2").default>;
+const loadSearch = () => import("./ChatSearchV2").then((module) => module.default);
+export const ChatSearchV2 = (props: SearchProps) => <DeferredV2 load={loadSearch} contentProps={props} />;

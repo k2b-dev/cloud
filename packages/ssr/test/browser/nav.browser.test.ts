@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { createSignal } from "solid-js";
 import { render } from "solid-js/web";
-import { Link, type LinkProps } from "../../src/nav";
+import { beginNavigation, getFormUrl, Link, type LinkProps, linkClick, navigate, replaceUrl } from "../../src/nav";
+import { islandOwnsLink } from "../../src/nav-prefetch";
 
 const disposers: Array<() => void> = [];
 
@@ -39,6 +40,233 @@ afterEach(() => {
 });
 
 describe("@k2b/ssr/nav browser behavior", () => {
+  test("press and click agree when a persistent row gains or loses its island handler", () => {
+    const [owns, setOwns] = createSignal(false);
+    const open = mock(() => {});
+    const link = mountLink({
+      href: "/target",
+      viewTransition: false,
+      get onNavigate() {
+        return owns() ? open : undefined;
+      },
+    });
+    expect(islandOwnsLink(link)).toBe(false);
+    setOwns(true);
+    expect(islandOwnsLink(link)).toBe(true);
+    expect(click(link).defaultPrevented).toBe(true);
+    expect(open).toHaveBeenCalledTimes(1);
+    setOwns(false);
+    expect(islandOwnsLink(link)).toBe(false);
+  });
+
+  test("an enclosing sheet can finish Back before a link starts, and a later click still wins", async () => {
+    const follow = mock(() => {});
+    const opening = Promise.withResolvers<boolean>();
+    const reading = Promise.withResolvers<void>();
+    const link = mountLink({
+      href: "/target",
+      viewTransition: false,
+      beforeNavigate: () => opening.promise,
+      onNavigate: async ({ push }) => {
+        follow();
+        await reading.promise;
+        push();
+      },
+    });
+    expect(click(link).defaultPrevented).toBe(true);
+    expect(document.documentElement.hasAttribute("data-nav-pending")).toBe(true);
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    expect(document.documentElement.hasAttribute("data-nav-pending")).toBe(true);
+    opening.resolve(true);
+    await flushPromises();
+    expect(follow).toHaveBeenCalledTimes(1);
+    expect(document.documentElement.hasAttribute("data-nav-pending")).toBe(true);
+    reading.resolve();
+    await flushPromises();
+    expect(location.pathname).toBe("/target");
+    expect(document.documentElement.hasAttribute("data-nav-pending")).toBe(false);
+
+    const closed = Promise.withResolvers<boolean>();
+    const later = mountLink({ href: "/late", beforeNavigate: () => closed.promise, onNavigate: follow });
+    click(later);
+    click(mountLink({ href: "/later", viewTransition: false, onNavigate: ({ push }) => push() }));
+    closed.resolve(true);
+    await flushPromises();
+    expect(follow).toHaveBeenCalledTimes(1);
+    expect(location.pathname).toBe("/later");
+    expect(document.documentElement.hasAttribute("data-nav-pending")).toBe(false);
+    click(mountLink({ href: "/blocked", beforeNavigate: () => false, onNavigate: follow }));
+    await flushPromises();
+    expect(follow).toHaveBeenCalledTimes(1);
+    expect(document.documentElement.hasAttribute("data-nav-pending")).toBe(false);
+  });
+
+  test("leaving the page releases a menu selection even when the overlay has not closed", async () => {
+    const closing = Promise.withResolvers<boolean>();
+    const follow = mock(() => {});
+    click(mountLink({ href: "/late", beforeNavigate: () => closing.promise, onNavigate: follow }));
+    expect(document.documentElement.hasAttribute("data-nav-pending")).toBe(true);
+    window.dispatchEvent(new Event("pagehide"));
+    expect(document.documentElement.hasAttribute("data-nav-pending")).toBe(false);
+    closing.resolve(true);
+    await flushPromises();
+    expect(follow).not.toHaveBeenCalled();
+  });
+
+  test("a link in an overlay runs only when the page is back at the address of the click", async () => {
+    const follow = mock(() => {});
+    for (const [returned, calls] of [
+      ["https://example.test/menu?view=open", 0],
+      ["https://example.test/menu?view=favorites", 1],
+    ] as const) {
+      setUrl("https://example.test/menu?view=favorites");
+      const closing = Promise.withResolvers<boolean>();
+      click(mountLink({ href: "/note", viewTransition: false, beforeNavigate: () => closing.promise, onNavigate: follow }));
+      setUrl(returned);
+      closing.resolve(true);
+      await flushPromises();
+      expect(follow).toHaveBeenCalledTimes(calls);
+      expect(window.location.href).toBe(returned);
+      expect(document.documentElement.hasAttribute("data-nav-pending")).toBe(false);
+    }
+  });
+
+  test("an explicit query started while a menu closes owns the pending state, even on the same URL", async () => {
+    setUrl("https://example.test/menu");
+    const closing = Promise.withResolvers<boolean>();
+    const follow = mock(() => {});
+    click(mountLink({ href: "/late", beforeNavigate: () => closing.promise, onNavigate: follow }));
+    const current = beginNavigation();
+    closing.resolve(true);
+    await flushPromises();
+    expect(follow).not.toHaveBeenCalled();
+    expect(current.signal.aborted).toBe(false);
+    expect(document.documentElement.hasAttribute("data-nav-pending")).toBe(true);
+    current.finish();
+  });
+
+  test("a second link owns the result and the pending indicator even when the first ignores abort", async () => {
+    setUrl("https://example.test/app?view=alpha");
+    const first = Promise.withResolvers<void>();
+    const second = Promise.withResolvers<void>();
+    const assign = spyOn(window.location, "assign");
+    const signals: AbortSignal[] = [];
+    const link = (href: string, ready: Promise<void>) =>
+      mountLink({
+        href,
+        onNavigate: async ({ signal, push, fallback }) => {
+          signals.push(signal);
+          await ready;
+          push();
+          if (href === "/older") {
+            fallback();
+            throw new Error("superseded");
+          }
+        },
+      });
+    try {
+      click(link("/older", first.promise));
+      expect(document.documentElement.hasAttribute("data-nav-pending")).toBe(true);
+      click(link("/newer", second.promise));
+      expect(signals.map((signal) => signal.aborted)).toEqual([true, false]);
+      first.resolve();
+      await flushPromises();
+      expect(window.location.pathname).toBe("/app");
+      expect(assign).not.toHaveBeenCalled();
+      expect(document.documentElement.hasAttribute("data-nav-pending")).toBe(true);
+      second.resolve();
+      await flushPromises();
+      expect(window.location.pathname).toBe("/newer");
+      expect(document.documentElement.hasAttribute("data-nav-pending")).toBe(false);
+    } finally {
+      assign.mockRestore();
+    }
+  });
+
+  test("navigation can skip document capture and still respects native links", async () => {
+    const capture = mock(() => ({}));
+    Object.defineProperty(document, "startViewTransition", { configurable: true, value: capture });
+    const onNavigate = mock(() => {});
+    click(mountLink({ href: "/immediate", viewTransition: false, onNavigate }));
+    expect(onNavigate).toHaveBeenCalledTimes(1);
+    expect(capture).not.toHaveBeenCalled();
+    for (const props of [{ rel: "external" }, { download: "" }, { target: "_blank" }]) {
+      expect(click(mountLink({ ...props, href: "/native", onNavigate })).defaultPrevented).toBe(false);
+    }
+    expect(onNavigate).toHaveBeenCalledTimes(1);
+    await flushPromises();
+  });
+
+  test("replaceUrl changes only local state and does not supersede a query", () => {
+    window.history.replaceState({ selection: 2 }, "", "/app?view=alpha");
+    const length = window.history.length;
+    const request = beginNavigation();
+    replaceUrl("?view=beta#chosen");
+    expect(window.history.state).toEqual({ selection: 2 });
+    expect(window.history.length).toBe(length);
+    expect(window.location.href).toBe("https://example.test/app?view=beta#chosen");
+    expect(request.signal.aborted).toBe(false);
+    expect(() => replaceUrl("/another")).toThrow(TypeError);
+    expect(() => replaceUrl("https://other.example/app")).toThrow(TypeError);
+    navigate("/newer", { viewTransition: false });
+    expect(request.signal.aborted).toBe(true);
+    expect(document.documentElement.hasAttribute("data-nav-pending")).toBe(false);
+  });
+
+  test("a host can skip view capture for all its enhanced links", async () => {
+    const capture = mock(() => ({}));
+    Object.defineProperty(document, "startViewTransition", { configurable: true, value: capture });
+    const onNavigate = mock(() => {});
+    const link = mountLink({ href: "/immediate", onNavigate });
+    link.parentElement!.setAttribute("data-nav-transition", "none");
+    click(link);
+    expect(onNavigate).toHaveBeenCalledTimes(1);
+    expect(capture).not.toHaveBeenCalled();
+    await flushPromises();
+  });
+
+  test("a link in a menu mounted beside the shell respects its transition setting", async () => {
+    const shell = document.createElement("main");
+    shell.setAttribute("data-nav-shell", "example");
+    shell.setAttribute("data-nav-transition", "none");
+    document.body.append(shell);
+    const capture = mock(() => ({}));
+    Object.defineProperty(document, "startViewTransition", { configurable: true, value: capture });
+    const onNavigate = mock(() => {});
+    click(mountLink({ href: "/menu", onNavigate }));
+    expect(onNavigate).toHaveBeenCalledTimes(1);
+    expect(capture).not.toHaveBeenCalled();
+    await flushPromises();
+  });
+
+  test("a delayed view capture cannot write history over a newer navigation", () => {
+    let update: (() => void) | undefined;
+    Object.defineProperty(document, "startViewTransition", {
+      configurable: true,
+      value: (callback: () => void) => {
+        update = callback;
+      },
+    });
+    navigate("/slow");
+    expect(update).toBeDefined();
+    navigate("/chosen", { viewTransition: false });
+    update?.();
+    expect(window.location.pathname).toBe("/chosen");
+    expect(document.documentElement.hasAttribute("data-nav-pending")).toBe(false);
+  });
+
+  test("a traversal or pagehide cancels an outstanding island navigation", () => {
+    const first = beginNavigation();
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    expect(first.signal.aborted).toBe(true);
+    const second = beginNavigation();
+    first.finish();
+    expect(document.documentElement.hasAttribute("data-nav-pending")).toBe(true);
+    window.dispatchEvent(new Event("pagehide"));
+    expect(second.signal.aborted).toBe(true);
+    expect(document.documentElement.hasAttribute("data-nav-pending")).toBe(false);
+  });
+
   test("keeps reactive anchor props synchronized with island state", async () => {
     const [view, setView] = createSignal<"alpha" | "beta">("alpha");
     const alpha = mountLink({
@@ -207,12 +435,84 @@ describe("@k2b/ssr/nav browser behavior", () => {
   });
 
   test("preserves native behavior for modified, targeted, and download clicks", () => {
-    const modified = mountLink({ href: "/modified", children: "modified" });
-    const targeted = mountLink({ href: "/targeted", target: "_blank", children: "targeted" });
-    const download = mountLink({ href: "/download", download: "download.txt", children: "download" });
+    const onNavigate = mock(() => {});
+    const modified = mountLink({ href: "/modified", onNavigate });
+    const targeted = mountLink({ href: "/targeted", target: "_blank", onNavigate });
+    const download = mountLink({ href: "/download", download: "download.txt", onNavigate });
 
     expect(click(modified, { metaKey: true }).defaultPrevented).toBe(false);
     expect(click(targeted).defaultPrevented).toBe(false);
     expect(click(download).defaultPrevented).toBe(false);
+    expect(onNavigate).not.toHaveBeenCalled();
+  });
+
+  test("Link respects the document target unless its own target overrides it", () => {
+    const calls: string[] = [];
+    const anchor = mountLink({
+      href: "/note",
+      viewTransition: false,
+      onNavigate: ({ href }) => {
+        calls.push(href);
+      },
+    });
+    document.head.innerHTML = '<base target="_blank">';
+    expect(click(anchor).defaultPrevented).toBe(false);
+    expect(calls).toEqual([]);
+    anchor.target = "_SELF";
+    expect(click(anchor).defaultPrevented).toBe(true);
+    anchor.target = "";
+    expect(click(anchor).defaultPrevented).toBe(true);
+    expect(calls).toEqual(["/note", "/note"]);
+  });
+
+  test("delegated clicks distinguish leave checks from local navigation without taking the event", () => {
+    const anchor = document.createElement("a");
+    anchor.href = "/note";
+    anchor.innerHTML = "<span>Open</span>";
+    document.body.append(anchor);
+    const clicks: boolean[] = [];
+    const leaving: boolean[] = [];
+    anchor.addEventListener("click", (event) => {
+      clicks.push(linkClick(event) === anchor);
+      leaving.push(linkClick(event, { includeDocument: true }) === anchor);
+      expect(event.defaultPrevented).toBe(false);
+      event.preventDefault();
+    });
+    const label = anchor.querySelector("span")!;
+    label.click();
+    anchor.rel = "nofollow EXTERNAL";
+    label.click();
+    anchor.target = "_parent";
+    label.click();
+    anchor.target = " _self ";
+    label.click();
+    expect(clicks).toEqual([true, false, false, false]);
+    expect(leaving).toEqual([true, true, false, false]);
+  });
+
+  test("GET replaces an action's query, keeps repeated values in order and leaves the submitter in control", () => {
+    const form = document.createElement("form");
+    form.setAttribute("action", "results?old=1#heading");
+    form.innerHTML = '<input name="tag" value="a b"><input disabled name="skip"><input name="tag" value="c">';
+    document.body.append(form);
+    const actions: string[] = [];
+    const urls: Array<string | undefined> = [];
+    form.addEventListener("submit", (event) => {
+      const url = getFormUrl(event, (action) => {
+        actions.push(action.pathname);
+        return action.pathname === "/results";
+      });
+      urls.push(url?.href);
+      expect(event.defaultPrevented).toBe(false);
+      event.preventDefault();
+    });
+    const submit = () => form.dispatchEvent(new SubmitEvent("submit", { bubbles: true, cancelable: true }));
+    submit();
+    form.action = "/other";
+    submit();
+    form.action = "https://elsewhere.test/results";
+    submit();
+    expect(actions).toEqual(["/results", "/other"]);
+    expect(urls).toEqual(["https://example.test/results?tag=a+b&tag=c#heading", undefined, undefined]);
   });
 });

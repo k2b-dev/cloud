@@ -1,4 +1,4 @@
-import { Link, type LinkNavigateEvent } from "@k2b/ssr/nav";
+import { Link, type LinkNavigateEvent, linkClick } from "@k2b/ssr/nav";
 import { dates as calendar, type DateContext } from "@k2b/stdlib";
 import type { JSX, ParentProps } from "solid-js";
 import {
@@ -269,14 +269,14 @@ export type CalendarProps<V extends string = never> = {
   range?: CalendarRange;
   /**
    * Called once when the reader nears the first loaded day, again once `range.from` moved.
-   * May return a promise that settles once the range has grown; when it settles without moving that end, the
-   * continuous month treats the end as reached, and Next/Previous past it go through the host's navigation.
+   * Return a promise for an asynchronous load. If it resolves without moving that end, the day view's load button
+   * offers to open the adjacent day and the continuous month's Next/Previous use the host's navigation.
    */
   onLoadEarlier?: () => unknown;
   /**
    * Called once when the reader nears the last loaded day, again once `range.to` moved.
-   * May return a promise that settles once the range has grown; when it settles without moving that end, the
-   * continuous month treats the end as reached, and Next/Previous past it go through the host's navigation.
+   * Return a promise for an asynchronous load. If it resolves without moving that end, the day view's load button
+   * offers to open the adjacent day and the continuous month's Next/Previous use the host's navigation.
    */
   onLoadLater?: () => unknown;
   /**
@@ -570,51 +570,26 @@ type CalendarNavigationLinkProps = ParentProps<{
   };
 }>;
 
-const plainClick = (event: MouseEvent) =>
-  !event.defaultPrevented && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
-
-/** A real anchor is the baseline; the optional handler only enhances it after hydration. */
+/** All calendar links keep their native target, including steps the calendar can take by scrolling. */
 const CalendarNavigationLink = (props: CalendarNavigationLinkProps): JSX.Element => {
   const preload = () => props.owner.onPrefetch?.(props.href);
-  const intercepted = (event: MouseEvent) => {
-    if (!props.intercept || !plainClick(event) || !props.intercept()) return false;
-    event.preventDefault();
-    return true;
-  };
-  const navigateHref: JSX.EventHandler<HTMLAnchorElement, MouseEvent> = (event) => {
-    if (intercepted(event)) return;
-    const anchor = event.currentTarget;
-    if (
-      !plainClick(event) ||
-      (anchor.target && anchor.target !== "_self") ||
-      anchor.hasAttribute("download") ||
-      new URL(anchor.href).origin !== window.location.origin
-    ) {
-      return;
-    }
-    event.preventDefault();
-    props.owner.onNavigateHref?.(props.href);
-  };
-  return props.owner.onNavigateHref ? (
-    <a {...props.anchorProps} href={props.href} onClick={navigateHref} onPointerEnter={preload} onFocus={preload}>
-      {props.children}
-    </a>
-  ) : props.owner.onNavigate ? (
+  const navigateHref = ({ href }: LinkNavigateEvent) => props.owner.onNavigateHref?.(href);
+  const navigation = () => (props.owner.onNavigateHref ? navigateHref : props.owner.onNavigate);
+  return (
     <Link
       {...props.anchorProps}
       href={props.href}
       scroll="preserve"
-      onNavigate={props.owner.onNavigate}
-      onClick={(event) => void intercepted(event)}
+      viewTransition={props.owner.onNavigateHref ? false : undefined}
+      onNavigate={navigation()}
+      onClick={(event) => {
+        if (props.intercept && linkClick(event) && props.intercept()) event.preventDefault();
+      }}
       onPointerEnter={preload}
       onFocus={preload}
     >
       {props.children}
     </Link>
-  ) : (
-    <a {...props.anchorProps} href={props.href} onClick={(event) => void intercepted(event)} onPointerEnter={preload} onFocus={preload}>
-      {props.children}
-    </a>
   );
 };
 
@@ -985,7 +960,7 @@ const CalendarHeader = <V extends string>(props: {
       return;
     }
     const href = props.owner.getViewHref?.(view);
-    if (href) window.location.href = href;
+    if (href) followCalendarHref(props.owner, href);
   };
   /**
    * Where the title zooms out (#924): the day and the week to the month, the month to the year, each the next larger

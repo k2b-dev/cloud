@@ -1,4 +1,4 @@
-import { beforeAll, expect, setDefaultTimeout, test } from "bun:test";
+import { beforeAll, expect, setDefaultTimeout, setSystemTime, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import type { CapabilityExecutionContext, CapabilityQueryDefinition, CloudRuntime, User } from "@k2b/cloud/contracts";
 import type { AuthContext } from "@k2b/cloud/server";
@@ -6,6 +6,7 @@ import { settings } from "@k2b/cloud/services";
 import { createTestSession } from "@k2b/cloud/services/session/session.test-fixture";
 import { Hono } from "hono";
 import { uniqueCallerAddress } from "../../../scripts/fixtures/caller-address";
+import { meterSql } from "../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../scripts/fixtures/test-infra";
 import { withAuthority } from "./permissions.test-fixture";
 import "../../../scripts/fixtures/authorization-preload";
@@ -297,6 +298,40 @@ suite("Venue feedback and hidden sections", () => {
         expect({ name, outcome }).toEqual({ name, outcome: internal ? { count: 1 } : { code: "FORBIDDEN", status: 403 } });
       }
 
+      // Scrolling sends only the next anonymous entries. A dashboard reader still cannot read the comments.
+      const list = `/api/venue/venues/${venueId}/dashboard/feedback`;
+      for (const [name, { caller, internal }] of Object.entries(callers)) {
+        const response = await send("GET", list, caller);
+        const text = await expectStatus(response, internal ? 200 : 403, `${name} feedback page`);
+        expect(text.includes(comment)).toBe(internal);
+      }
+      await expectStatus(await send("GET", `${list}?feedbackPage=0`, owner), 400, "invalid feedback page");
+      // Coffee 0 arrived after the first page. It must not push Coffee 50 onto page two.
+      const now = new Date();
+      setSystemTime(now);
+      await sql`INSERT INTO venue.feedback_entries (venue_id, rating, comment, created_at)
+        SELECT v.id, 4, 'Coffee ' || n, ${now}::timestamptz - n * interval '1 second'
+        FROM venue.venues v CROSS JOIN generate_series(0,51) n WHERE v.short_id = ${venueId}`;
+      const meter = await meterSql();
+      try {
+        const statements = await meter.during(async () => {
+          const page = await send(
+            "GET",
+            `${list}?feedbackDays=7&feedbackSearch=Coffee&feedbackComments=true&feedbackPage=2&initialTotal=51`,
+            callers.staff.caller,
+          );
+          expect(page.status).toBe(200);
+          expect(await page.json()).toEqual({
+            feedbackEntries: [{ venueId, rating: 4, comment: "Coffee 51", createdAt: expect.any(String) }],
+            feedbackEntriesPage: { page: 2, pageSize: 50, total: 51 },
+          });
+        });
+        expect(statements.filter((statement) => statement.includes("feedback_entries"))).toHaveLength(2);
+        expect(statements.some((statement) => statement.includes("shift_assignments"))).toBe(false);
+      } finally {
+        await meter.close();
+      }
+
       // With the public page switched off, readers see no sections at all, like visitors.
       const update = await send("PATCH", `/api/venue/venues/${venueId}`, owner, { name: "Harbor Cafe", slug, publicEnabled: false });
       await expectStatus(update, 200, "switch the public page off");
@@ -309,6 +344,7 @@ suite("Venue feedback and hidden sections", () => {
         expect({ name, sections: (JSON.parse(text) as VenueDashboard).sections.length }).toEqual({ name, sections: internal ? 2 : 0 });
       }
     } finally {
+      setSystemTime();
       const owned = await sql<{ id: string }[]>`
         SELECT va.venue_id::text AS id FROM venue.venue_access va JOIN auth.access a ON a.id = va.access_id WHERE a.user_id = ${admin.id}::uuid
       `;

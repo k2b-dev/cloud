@@ -83,8 +83,9 @@ describe.skipIf(isServer)("Mail draft windows", () => {
     m.ui.toast.dismissAll();
     mocked.mockRestore();
     globalThis.fetch = originalFetch;
-    await dom.window.happyDOM.waitUntilComplete();
-    dom.cleanup();
+    // Let pending focus work finish. The document owns announcement timers and cancels them on close.
+    await dom.settlePopupTimers();
+    await dom.cleanup();
   });
 
   const mount = (mailboxId = "Box001") => {

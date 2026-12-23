@@ -29,7 +29,6 @@ packages/cloud/src/ssr/privacy-screen.browser.test.ts | 6
 packages/cloud/src/ssr/shared-workstation.browser.test.ts | 4
 packages/cloud/src/ssr/shell-focus.browser.test.ts | 12
 packages/cloud/src/ssr/theme-cycle.browser.test.ts | 1
-packages/cloud/test/island-errors/island-errors.browser-suite.ts | 1
 packages/contacts/src/frontend/_components/ContactAddressGeo.browser.test.ts | 15
 packages/core/src/pages/admin/ai/AiContent.browser.test.ts | 5
 packages/core/src/pages/admin/ai/AiInsight.browser.test.ts | 1
@@ -50,13 +49,12 @@ packages/mail/src/frontend/_components/MailDraftCollaborationDialog.browser.test
 packages/mail/src/frontend/_components/MailMessageBody.browser.test.ts | 2
 packages/mail/src/frontend/_components/MailRemoteImages.browser.test.ts | 1
 packages/mail/src/frontend/mail-v2-later.browser.test.ts | 5
-packages/mail/src/frontend/mail-v2.browser.test.ts | 1
 packages/notebooks/src/frontend/_components/AdminNotebooksAppSettings.browser.test.ts | 2
-packages/notebooks/src/frontend/[id]/_components/editor/EditorToolbar.browser.test.ts | 9
+packages/notebooks/src/frontend/[id]/_components/editor/EditorToolbar.browser.test.ts | 7
 packages/notebooks/src/frontend/[id]/_components/editor/note-preview.browser.test.ts | 2
 packages/notebooks/src/frontend/[id]/_components/editor/shared-text-editor.browser.test.ts | 5
-packages/notebooks/src/frontend/[id]/_components/full-width.browser.test.ts | 10
-packages/notebooks/src/frontend/[id]/_components/graph/notebook-graph.browser.test.ts | 9
+packages/notebooks/src/frontend/[id]/_components/full-width.browser.test.ts | 8
+packages/notebooks/src/frontend/[id]/_components/graph/notebook-graph.browser.test.ts | 6
 packages/notebooks/src/frontend/lib/notebook-charts.browser.test.ts | 6
 packages/notebooks/src/frontend/lib/notebook-maps.browser.test.ts | 5
 packages/proxy-auth/src/frontend/_components/ProxyAuthScreen.browser.test.ts | 5

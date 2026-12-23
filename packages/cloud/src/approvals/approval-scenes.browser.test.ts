@@ -230,10 +230,10 @@ describe("Approval scenes", () => {
           // Administration's review is a page for administrators (mockup code-admin v13), not an inline approval card:
           // the question is its head and both decisions stand at its foot. Inline cards in chat, lists and panels keep
           // Cloud's one ApprovalFrame (approval-parity.browser.test.ts).
-          await page.getByText("Version 5 von Eingänge ordnen freigeben?", { exact: true }).waitFor();
+          await page.getByRole("heading", { name: "Eingänge ordnen", exact: true }).waitFor();
           expect(await page.locator(".scene--review-admin .cloud-approval-frame").count()).toBe(0);
           const admin = page.locator(".ca-deck");
-          const secondary = admin.getByRole("button", { name: "Ablehnen oder ändern …", exact: true });
+          const secondary = admin.getByRole("button", { name: "Änderungen anfordern …", exact: true });
           await secondary.waitFor();
           const approve = admin.getByRole("button", { name: "Version 5 freigeben", exact: true });
           await approve.waitFor();
@@ -257,7 +257,7 @@ describe("Approval scenes", () => {
           const errorBefore = await error.boundingBox();
           await shot(page, `review-error-before-${theme}-${width}`);
           await dialog.getByRole("button", { name: "Zurückziehen", exact: true }).click();
-          await error.getByText("Deine Antwort konnte nicht gespeichert werden. Versuch es noch einmal.", { exact: true }).waitFor();
+          await error.getByText("Die Antwort konnte nicht gespeichert werden. Bitte erneut versuchen.", { exact: true }).waitFor();
           const after = await dialog.boundingBox();
           expect(Math.abs(after!.height - before!.height)).toBeLessThanOrEqual(1);
           expect(Math.abs((await error.boundingBox())!.height - errorBefore!.height)).toBeLessThanOrEqual(1);
@@ -467,8 +467,8 @@ describe("Approval scenes", () => {
       try {
         const opener = page.getByRole("button", { name: "Maximieren" }).first();
         await opener.click();
-        const lightbox = page.locator(".k2b-lightbox[open]");
-        await lightbox.locator(`.k2b-lightbox__view ${content}`).first().waitFor();
+        const lightbox = page.locator(".k2-lightbox[open]");
+        await lightbox.locator(`.k2-lightbox-view ${content}`).first().waitFor();
         await settled(page);
         expect(await lightbox.textContent()).not.toContain("nicht mehr verfügbar");
         if (scene === "gustav" && process.env.CAPBLOCKS_SHOTS)
@@ -671,8 +671,8 @@ describe("Approval scenes", () => {
       await page.locator(".cloud-block-figures").waitFor();
       await settled(page);
       await page.locator(".cloud-capability-view .k2b-dashboard-frame").first().getByRole("button", { name: "Maximieren" }).click();
-      const lightbox = page.locator(".k2b-lightbox[open]");
-      await lightbox.locator(".k2b-lightbox__name", { hasText: "PayPal-Buchungen im November" }).waitFor();
+      const lightbox = page.locator(".k2-lightbox[open]");
+      await lightbox.locator(".k2-lightbox-name", { hasText: "PayPal-Buchungen im November" }).waitFor();
       // The film strip names the blocks as they stand: figures, table, chart; never in the order they arrived.
       const strip = await lightbox
         .locator("button[aria-label]")
@@ -680,10 +680,10 @@ describe("Approval scenes", () => {
           buttons.map((button) => button.getAttribute("aria-label") ?? "").filter((label) => /Kennzahlen|PayPal-/.test(label)),
         );
       expect(strip).toEqual(["Kennzahlen", "PayPal-Buchungen im November, aktuell", "PayPal-Umsatz"]);
-      await lightbox.locator(".k2b-lightbox__stage").focus();
-      await page.waitForFunction(() => document.activeElement?.classList.contains("k2b-lightbox__stage") === true);
+      await lightbox.locator(".k2-lightbox-stage").focus();
+      await page.waitForFunction(() => document.activeElement?.classList.contains("k2-lightbox-stage") === true);
       await page.keyboard.press("ArrowLeft");
-      await lightbox.locator(".k2b-lightbox__name", { hasText: "Kennzahlen" }).waitFor();
+      await lightbox.locator(".k2-lightbox-name", { hasText: "Kennzahlen" }).waitFor();
     } finally {
       await page.close();
     }
@@ -696,9 +696,9 @@ describe("Approval scenes", () => {
       await settled(page);
       const opener = page.locator(".cloud-capability-view .k2b-dashboard-frame").first().getByRole("button", { name: "Maximieren" });
       await opener.click();
-      const lightbox = page.locator(".k2b-lightbox[open]");
-      await lightbox.locator(".k2b-lightbox__view .k2b-dashboard-frame__content table").first().waitFor();
-      const name = () => lightbox.locator(".k2b-lightbox__name").textContent();
+      const lightbox = page.locator(".k2-lightbox[open]");
+      await lightbox.locator(".k2-lightbox-view .k2b-dashboard-frame__content table").first().waitFor();
+      const name = () => lightbox.locator(".k2-lightbox-name").textContent();
       expect(await name()).toContain("PayPal-Buchungen im November");
       expect(await name()).toContain("Mail · Tabelle · Stand");
       // Only a picture needs the Lightbox at rest: under its blur a frame takes about two seconds in WebKit without a GPU.
@@ -707,16 +707,16 @@ describe("Approval scenes", () => {
         await page.screenshot({ path: resolve(process.env.CAPBLOCKS_SHOTS, "5-lightbox-light-1440.png") });
       }
       // Typing in the table's search belongs to the field: the arrows move the caret, never to the next block.
-      const search = lightbox.locator(".k2b-lightbox__view").getByRole("searchbox");
+      const search = lightbox.locator(".k2-lightbox-view").getByRole("searchbox");
       await search.fill("Holz");
       await search.press("ArrowRight");
       await search.press("ArrowLeft");
       expect(await name()).toContain("PayPal-Buchungen im November");
       // From the stage the arrows step through the blocks of this answer: figures, table, chart. WebKit delivers a key
       // to the page after `press` returns, so each step waits for the name it shows, and the keys wait for the focus.
-      await lightbox.locator(".k2b-lightbox__stage").focus();
-      await page.waitForFunction(() => document.activeElement?.classList.contains("k2b-lightbox__stage") === true);
-      const shows = (text: string) => lightbox.locator(".k2b-lightbox__name", { hasText: text }).waitFor();
+      await lightbox.locator(".k2-lightbox-stage").focus();
+      await page.waitForFunction(() => document.activeElement?.classList.contains("k2-lightbox-stage") === true);
+      const shows = (text: string) => lightbox.locator(".k2-lightbox-name", { hasText: text }).waitFor();
       await page.keyboard.press("ArrowRight");
       await shows("PayPal-Umsatz");
       expect(await name()).toContain("Gustav · Diagramm");
@@ -735,19 +735,19 @@ describe("Approval scenes", () => {
       await page.locator(".cloud-capability-view .k2b-dashboard-frame__content table").first().waitFor();
       const opener = page.locator(".cloud-capability-view .k2b-dashboard-frame").first().getByRole("button", { name: "Maximieren" });
       await opener.click();
-      const lightbox = page.locator(".k2b-lightbox[open]");
-      await lightbox.locator(".k2b-lightbox__name", { hasText: "PayPal-Buchungen im November" }).waitFor();
+      const lightbox = page.locator(".k2-lightbox[open]");
+      await lightbox.locator(".k2-lightbox-name", { hasText: "PayPal-Buchungen im November" }).waitFor();
       // As in the block's head: its sign turns into a check, its width stays.
       await useClipboard(page);
-      const copy = lightbox.locator(".k2b-lightbox__action", { hasText: "Kopieren" });
+      const copy = lightbox.locator(" .k2-lightbox-wide button", { hasText: "Kopieren" });
       await settled(page);
       const before = await copy.boundingBox();
       await copy.click();
       await copy.locator("i.ti-check").waitFor();
       expect(await copy.boundingBox()).toEqual(before);
-      expect(await lightbox.locator(".k2b-lightbox__view [role=status]").first().textContent()).toBe("Kopiert");
+      expect(await lightbox.locator(".k2-lightbox-view [role=status]").first().textContent()).toBe("Kopiert");
       // No zoom pill for a block.
-      expect(await lightbox.locator(".k2b-lightbox__bar").evaluate((bar) => getComputedStyle(bar).visibility)).toBe("hidden");
+      expect(await lightbox.locator(".k2-lightbox-bar").evaluate((bar) => getComputedStyle(bar).visibility)).toBe("hidden");
       await page.keyboard.press("Escape");
       await lightbox.waitFor({ state: "detached" });
       expect(await opener.evaluate((button) => button === document.activeElement)).toBe(true);

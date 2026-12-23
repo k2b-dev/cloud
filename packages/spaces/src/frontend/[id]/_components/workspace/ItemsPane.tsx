@@ -1,27 +1,40 @@
 import type { DateContext } from "@k2b/stdlib";
 import { useLocale } from "@k2b/ui";
-import { Bar, Button, Canvas, Empty, FilterBar, ListOrder, Notice, Pane, Text, useToast } from "@k2b/ui/v2";
-import { createEffect, createMemo, createSignal, type JSX, onCleanup, onMount, Show } from "solid-js";
+import {
+  Bar,
+  Button,
+  Canvas,
+  Empty,
+  FilterBar,
+  Illustration,
+  ListOrder,
+  Notice,
+  Pane,
+  type RowsHandle,
+  Text,
+  tableOrder,
+  useToast,
+} from "@k2b/ui/v2";
+import { createEffect, createMemo, createSignal, type JSX, on, onCleanup, onMount, Show } from "solid-js";
 import type { ItemListResult, SpaceDetail, SpaceItem } from "@/contracts";
 import { subscribeToDetailSelection } from "../../../lib/detail";
 import { useSpaceMessages } from "../../messages";
 import { listStateOf, type SpaceListState, type SpaceTableState, spaceListQuery, spaceTableQuery, tableStateOf } from "../filter/query";
-import { type FilterState, hasActiveFilters, QueryParams } from "../filter/types";
+import { type FilterState, hasActiveFilters, parseFilterFromUrl, QueryParams } from "../filter/types";
 import ItemList from "../list/ItemList.port";
 import { createLeavingItems } from "../shared/leaving";
 import ItemsTable from "../table/ItemsTable";
 import { useSpacesRouteQuery } from "./route-query";
-import { announceSpacesDetailPositions, subscribeToSpacesDetailStep } from "./workspace-events";
+import { WorkspaceSearch } from "./WorkspaceSearch";
+import { subscribeToSpacesDetailStep } from "./workspace-events";
 
 type Props = {
-  /** The Space's head: the pane's toolbar joins it as one block. */
-  head: JSX.Element;
-  /** Hands the head its search: it writes `q` into the address of this view and loads it. */
-  onSearchReady?: (run: (text: string) => void) => void;
+  head: (count: () => number | undefined) => JSX.Element;
   space: SpaceDetail;
   currentView: "list" | "table";
   filter: FilterState;
   initialItemsResult: ItemListResult;
+  registerRows: (read: (target: URL) => ItemListResult | undefined) => void;
   itemLinkBaseUrl: string;
   selectedItemId: string;
   dateConfig?: DateContext;
@@ -35,17 +48,42 @@ type Props = {
  */
 export default function ItemsPane(props: Props) {
   const t = useSpaceMessages();
+  // Keep the tabs mounted and focused when only the presentation changes.
+  const content = createMemo(
+    on(
+      () => props.currentView,
+      (view) => createItemsContent(props, view),
+    ),
+  );
+  return (
+    <Pane
+      head={props.head(() => content().count())}
+      label={props.currentView === "table" ? t.table : t.list}
+      scrollKey={`spaces-${props.currentView}-${props.space.id}`}
+      status={content().status()}
+    >
+      {content().body((list) => (
+        <Canvas label={t.list}>
+          <ItemList {...list} />
+        </Canvas>
+      ))}
+    </Pane>
+  );
+}
+
+function createItemsContent(props: Props, currentView: Props["currentView"]) {
+  const t = useSpaceMessages();
   const locale = useLocale();
   // The list groups (by day unless the address says otherwise); the table has no groups, so its order stands alone.
   const listQuery = createMemo(() => spaceListQuery(locale(), props.space));
   const tableQuery = createMemo(() => spaceTableQuery(locale(), props.space));
-  const isTable = () => props.currentView === "table";
+  const isTable = currentView === "table";
   const view = useSpacesRouteQuery({
     initialSource: props.itemLinkBaseUrl,
     initialData: { itemsResult: props.initialItemsResult },
-    currentView: props.currentView,
-    read: (snapshot) =>
-      snapshot.kind === "list" && snapshot.currentView === props.currentView ? { itemsResult: snapshot.itemsResult } : null,
+    currentView,
+    nextPage: isTable ? ({ itemsResult: page }) => (page.page < page.totalPages ? page.page + 1 : null) : undefined,
+    read: (snapshot) => (snapshot.kind === "list" && snapshot.currentView === currentView ? { itemsResult: snapshot.itemsResult } : null),
     domains: ["view"],
   });
   const filter = () => view.filter();
@@ -57,6 +95,32 @@ export default function ItemsPane(props: Props) {
   const listBase = (): SpaceListState => ({ ...listQuery().reset(), ...viewOf() });
   const tableBase = (): SpaceTableState => ({ ...tableQuery().reset(), ...viewOf() });
   const result = () => view.current().itemsResult;
+  const tableRows = createMemo(() => {
+    const items = new Map<string, SpaceItem>();
+    const pages = new Map<string, number>();
+    if (isTable)
+      for (const { itemsResult: page } of view.pages()) {
+        for (const row of page.items) {
+          items.set(row.id, row);
+          pages.set(row.id, page.page);
+        }
+      }
+    return { items: [...items.values()], pages };
+  });
+  let handle: RowsHandle | undefined;
+  const rowsHandle = (next: RowsHandle) => {
+    handle = next;
+  };
+  // The server pages a grouped list in a different order. Only ungrouped rows with the same
+  // filters, sort and page are identical to the table, and stale rows must be read again.
+  props.registerRows((target) => {
+    if (view.busy() || view.error() || view.source() !== view.current().source) return;
+    const from = filter();
+    const to = parseFilterFromUrl(target);
+    if ((isTable ? to : from).groupBy !== "none") return;
+    if (JSON.stringify({ ...from, groupBy: "none" }) !== JSON.stringify({ ...to, groupBy: "none" })) return;
+    return result();
+  });
   const [selectedItemId, setSelectedItemId] = createSignal(props.selectedItemId);
   /** Rows a tick just took out of the list stay a moment, so the list does not empty under the pointer. */
   const leaving = createLeavingItems<SpaceItem>();
@@ -72,13 +136,29 @@ export default function ItemsPane(props: Props) {
   };
   /** The shown state's address, as the list or the table writes it. */
   const params = () =>
-    isTable() ? tableQuery().serialize(tableState(), window.location.search) : listQuery().serialize(listState(), window.location.search);
+    isTable ? tableQuery().serialize(tableState(), window.location.search) : listQuery().serialize(listState(), window.location.search);
   const changeList = (next: SpaceListState) => view.open(hrefOf(listQuery().serialize(next, window.location.search)));
   const changeTable = (next: SpaceTableState) => view.open(hrefOf(tableQuery().serialize(next, window.location.search)));
-  props.onSearchReady?.((text) =>
-    isTable() ? changeTable({ ...tableState(), search: text || undefined }) : changeList({ ...listState(), search: text || undefined }),
-  );
-  const clearFilters = () => (isTable() ? changeTable(tableBase()) : changeList(listBase()));
+  const pendingSort = createMemo(() => {
+    if (!isTable || !view.busy() || view.source() === view.current().source) return;
+    const shown = tableState().sort;
+    const next = tableStateOf(view.requestedFilter(), props.space, chosenView()).sort;
+    if (next.field !== shown.field || next.direction !== shown.direction) return next;
+  });
+  const loading = () => view.busy() && !pendingSort();
+  const order = tableOrder({
+    query: tableQuery(),
+    state: tableState,
+    pending: pendingSort,
+    href: (next) => {
+      const url = new URL(view.current().source, "http://spaces.local");
+      const params = tableQuery().serialize(next, url.searchParams);
+      params.delete(QueryParams.PAGE);
+      return url.pathname + (params.size ? "?" + params : "");
+    },
+    onChange: changeTable,
+  });
+  const clearFilters = () => (isTable ? changeTable(tableBase()) : changeList(listBase()));
   const icons = {
     type: "category",
     status: "circle-check",
@@ -94,10 +174,14 @@ export default function ItemsPane(props: Props) {
     onCleanup(subscribeToDetailSelection(({ itemId }) => setSelectedItemId(itemId ?? "")));
     // J and K step through the rows the pane shows, in their order.
     onCleanup(
-      subscribeToSpacesDetailStep(() =>
-        [...(pane()?.querySelectorAll<HTMLAnchorElement>('a[href*="item="]') ?? [])].filter((link) =>
-          link.closest('[data-k2-part="Row"], tr, .sl-it'),
-        ),
+      subscribeToSpacesDetailStep(
+        isTable
+          ? {
+              rows: () => (view.failedElsewhere() ? [] : tableRows().items),
+              reveal: (id) => handle?.reveal(id),
+              focused: () => pane()?.querySelector("[data-virtual-index] :focus") != null,
+            }
+          : () => [...(pane()?.querySelectorAll<HTMLAnchorElement>('a[href*="item="]') ?? [])].filter((link) => link.closest(".sl-it")),
       ),
     );
     // Moving the pointer over the list, maybe towards the next task, keeps rows that left in place a while longer.
@@ -108,12 +192,10 @@ export default function ItemsPane(props: Props) {
     onCleanup(() => document.removeEventListener("pointermove", postpone));
   });
 
-  // An open item's head says where it stands among the rows ("4 of 12"): once changed rows are drawn, it asks again.
+  // The detail can cover the whole table on a phone. Keep stepping possible even when no scrollport is visible.
   createEffect(() => {
-    result();
-    leaving.held();
-    const frame = requestAnimationFrame(announceSpacesDetailPositions);
-    onCleanup(() => cancelAnimationFrame(frame));
+    if (!isTable || !selectedItemId() || !view.paging.hasMore() || view.paging.error() || view.busy()) return;
+    if (tableRows().items.at(-1)?.id === selectedItemId()) void view.paging.loadMore();
   });
 
   const empty = () => result().items.length === 0 && leaving.held().size === 0;
@@ -129,72 +211,88 @@ export default function ItemsPane(props: Props) {
         : t.itemCount({ count: total() });
   const pages = () => result().totalPages;
 
-  return (
-    <Pane
-      head={props.head}
-      label={props.currentView === "table" ? t.table : t.list}
-      scrollKey={`spaces-${props.currentView}-${props.space.id}`}
-      // The one row under the head (rule 9): the filters, then the count, the order and the grouping at its end.
-      // k2b-ui gap: the bar has no loading mark yet; while a change loads, the rows stay until the new ones arrive.
-      status={
-        // The list's order and grouping are its ListOrder (#4671): "Due ↑" and "By day" in words, as quiet as the
-        // count; the table's order stands alone.
-        <Show
-          when={isTable()}
-          fallback={
-            <FilterBar
-              query={listQuery()}
-              state={listState()}
-              onChange={changeList}
-              base={listBase()}
-              icons={icons}
-              results={results()}
-              end={<ListOrder query={listQuery()} state={listState()} onChange={changeList} />}
-            />
-          }
-        >
+  return {
+    count: () => (loading() || view.error() ? undefined : total()),
+    status: () => (
+      // The list orders and groups by menu. The table sorts from the head, or from the view sheet on a phone.
+      <Show
+        when={isTable}
+        fallback={
           <FilterBar
-            query={tableQuery()}
-            state={tableState()}
-            onChange={changeTable}
-            base={tableBase()}
+            statements="below"
+            history="manual"
+            search={<WorkspaceSearch source={view.source()} open={view.open} />}
+            resultsState={view.error() ? "error" : view.busy() ? "loading" : undefined}
+            query={listQuery()}
+            state={listState()}
+            onChange={changeList}
+            base={listBase()}
             icons={icons}
             results={results()}
-            end={<ListOrder query={tableQuery()} state={tableState()} onChange={changeTable} />}
+            end={<ListOrder history="manual" query={listQuery()} state={listState()} onChange={changeList} />}
           />
-        </Show>
-      }
-    >
-      {/* A failed load stands once, red, at the head of the rows; rows of another address leave instead of passing for its result. */}
-      <Show when={view.error()}>
-        {(error) => (
-          <Notice tone="bad" actions={[{ label: t.retry, icon: "refresh", onClick: () => void view.refresh() }]}>
-            {error().message}
-          </Notice>
-        )}
+        }
+      >
+        <FilterBar
+          statements="below"
+          history="manual"
+          search={<WorkspaceSearch source={view.source()} open={view.open} />}
+          resultsState={view.error() ? "error" : loading() ? "loading" : undefined}
+          query={tableQuery()}
+          state={tableState()}
+          onChange={changeTable}
+          base={tableBase()}
+          icons={icons}
+          results={results()}
+        />
       </Show>
-      <Show when={!view.failedElsewhere()}>
-        <Show
-          when={!empty()}
-          fallback={
-            hasActiveFilters(filter()) ? (
-              <Empty
-                icon="filter-off"
-                text={t.noMatchingItemsDescription}
-                action={{ label: t.clearFiltersButton, icon: "filter-off", onClick: clearFilters }}
-              />
-            ) : (
-              // The page's one "New task" (head, and the floating button on the phone) creates the first task; a second one
-              // here would say the same twice (design review 26.11.).
-              // k2b-ui gap: Empty stands at the text edge; an empty list with nothing else on the page wants it centred.
-              <Empty icon="checkbox" text={props.canWrite ? t.noItemsWritableDescription : t.noItemsReadonlyDescription} />
-            )
-          }
-        >
-          {/* The list is ported from the approved mockup (space-list.port.css): its drawing stands in the pane's Canvas. */}
-          <Show when={props.currentView !== "table"}>
-            <Canvas label={t.list}>
-              <ItemList
+    ),
+    body: (List: typeof ItemList) => (
+      <>
+        {/* A failed load stands once, red, at the head of the rows; rows of another address leave instead of passing for its result. */}
+        <Show when={view.error()}>
+          {(error) => (
+            <Notice tone="bad" actions={[{ label: t.retry, icon: "refresh", onClick: () => void view.refresh() }]}>
+              {error().message}
+            </Notice>
+          )}
+        </Show>
+        <Show when={!view.failedElsewhere()}>
+          <Show when={isTable && page() > 1}>
+            <Bar
+              start={
+                <Button icon="arrow-up" onClick={() => view.open(hrefOf(params()))}>
+                  {t.fromStart}
+                </Button>
+              }
+            />
+          </Show>
+          <Show
+            when={!empty()}
+            fallback={
+              hasActiveFilters(filter()) ? (
+                <Empty
+                  illustration={<Illustration name="filter" />}
+                  title={t.noMatchingItems}
+                  text={t.noMatchingItemsDescription}
+                  fill
+                  inlineAction={{ label: t.resetActiveFilters, onClick: clearFilters }}
+                />
+              ) : (
+                // The page's one "New task" (head, and the floating button on the phone) creates the first task; a second one
+                // here would say the same twice (design review 26.11.).
+                <Empty
+                  fill
+                  illustration={<Illustration name="welcome" />}
+                  title={t.noItems}
+                  text={props.canWrite ? t.noItemsWritableDescription : t.noItemsReadonlyDescription}
+                />
+              )
+            }
+          >
+            {/* The list is ported from the approved mockup (space-list.port.css): its drawing stands in the pane's Canvas. */}
+            <Show when={!isTable}>
+              <List
                 items={result().items}
                 groupCounts={result().groupCounts}
                 columns={props.space.columns}
@@ -211,35 +309,40 @@ export default function ItemsPane(props: Props) {
                 color={props.space.color}
                 toast={toast}
               />
-            </Canvas>
-          </Show>
-          <Show when={props.currentView === "table"}>
-            <ItemsTable
-              items={result().items}
-              columns={props.space.columns}
-              selectedItemId={selectedItemId()}
-              baseUrl={view.current().source}
-              dateConfig={props.dateConfig}
-              color={props.space.color}
-            />
-          </Show>
-          <Show when={pages() > 1}>
-            <Bar
-              start={<Text type="meta">{t.pageOf({ page: number(page()), pages: number(pages()) })}</Text>}
-              end={
-                <>
-                  <Button icon="chevron-left" disabled={page() <= 1} onClick={() => view.open(hrefOf(params(), page() - 1))}>
-                    {t.previousPage}
-                  </Button>
-                  <Button forward disabled={page() >= pages()} onClick={() => view.open(hrefOf(params(), page() + 1))}>
-                    {t.nextPage}
-                  </Button>
-                </>
-              }
-            />
+            </Show>
+            <Show when={isTable}>
+              <ItemsTable
+                sortBy={order.by}
+                spaceId={props.space.id}
+                items={tableRows().items}
+                pageOf={(id) => tableRows().pages.get(id)}
+                paging={view.paging}
+                rowsHandle={rowsHandle}
+                columns={props.space.columns}
+                selectedItemId={selectedItemId()}
+                baseUrl={view.current().source}
+                dateConfig={props.dateConfig}
+                color={props.space.color}
+              />
+            </Show>
+            <Show when={!isTable && pages() > 1}>
+              <Bar
+                start={<Text type="meta">{t.pageOf({ page: number(page()), pages: number(pages()) })}</Text>}
+                end={
+                  <>
+                    <Button icon="chevron-left" disabled={page() <= 1} onClick={() => view.open(hrefOf(params(), page() - 1))}>
+                      {t.previousPage}
+                    </Button>
+                    <Button forward disabled={page() >= pages()} onClick={() => view.open(hrefOf(params(), page() + 1))}>
+                      {t.nextPage}
+                    </Button>
+                  </>
+                }
+              />
+            </Show>
           </Show>
         </Show>
-      </Show>
-    </Pane>
-  );
+      </>
+    ),
+  };
 }

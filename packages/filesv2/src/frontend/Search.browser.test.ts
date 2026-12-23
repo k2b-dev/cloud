@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
 import { appHostCss } from "../../../ui/test/app-host-fixture";
-import { launchBrowser, pageErrors } from "../../../ui/test/browser";
+import { launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
 
 // The real Browser in its search states, with fictional data; marks, chips and row geometry need a layout engine.
 const ui = new URL("../../../ui/", import.meta.url).pathname;
@@ -120,7 +120,7 @@ describe("Files search in a browser", () => {
             .getByRole("button")
             .count(),
         ).toBe(3);
-        // The list, grid and tree switch has no meaning for results.
+        // The list and grid switch has no meaning for results.
         expect(await tab.getByRole("radiogroup", { name: lang === "de" ? "Ansicht" : "View" }).isVisible()).toBe(false);
         expect(await tab.locator(".filesv2-toolbar").getByText(loadingLabel, { exact: true }).isVisible()).toBe(false);
         expect(await tab.getByRole("button", { name: selectLabel, exact: true }).isVisible()).toBe(true);
@@ -168,7 +168,11 @@ describe("Files search in a browser", () => {
       await show(tab, "empty?kind=pdf&modified=week");
       const message = tab.getByText("Nothing below this folder matches the search and its filters.");
       await message.waitFor();
-      await tab.getByRole("button", { name: "Reset filters" }).last().click();
+      const filtered = tab.locator('.k2b-placeholder[data-state="no-results"]');
+      expect(await filtered.locator('svg[data-name="filter"]').count()).toBe(1);
+      const reset = filtered.getByRole("button", { name: "Reset filters" });
+      expect(await reset.evaluate((el) => getComputedStyle(el).textDecorationLine)).toBe("underline");
+      await reset.click();
       const next = await requested(tab);
       expect(next).toMatchObject({ q: "rechnung" });
       expect(next.kind).toBeUndefined();
@@ -191,7 +195,9 @@ describe("Files search in a browser", () => {
       expect(await tab.getByRole("searchbox").inputValue()).toBe("rechnung");
       await show(tab, "error");
       await tab.getByText("The search failed").waitFor();
-      await tab.getByRole("button", { name: "Try again" }).click();
+      const failure = tab.getByRole("alert").filter({ hasText: "The search failed" });
+      expect(await failure.locator('svg[data-name="error"]').count()).toBe(1);
+      await failure.getByRole("button", { name: "Try again" }).click();
       expect(await tab.getAttribute("#root", "data-retried")).toBe("true");
     } finally {
       await tab.context().close();
@@ -315,3 +321,270 @@ describe("Files search field while answers arrive", () => {
     }
   });
 });
+
+// The regular Browser, including the details query, the tag editor and the exact search.
+const tagBase = { id: "cloud:groups:nordlicht", name: "Team Nordlicht", area: "cloud", kind: "groups", stableIds: true };
+const tagEntry = {
+  path: "Rechnungen",
+  name: "Rechnungen",
+  resourceId: "n:example:folder",
+  directory: true,
+  size: 0,
+  modified: "2026-03-01T10:00:00Z",
+  actions: { write: true },
+};
+
+for (const [device, options] of [
+  ["desktop", desktop],
+  ["phone", phone],
+] as const) {
+  test(`${device}: shared tags load on demand, save one change, and open the result in its original folder`, async () => {
+    const { tab, errors } = await open(options, "results", "de");
+    tab.setDefaultTimeout(7500);
+    try {
+      const base = tagBase,
+        entry = tagEntry;
+      const changes: unknown[] = [];
+      const searches: string[] = [];
+      let denied = false;
+      let attempts = 0;
+      let first = true;
+      await tab.route("**/api/filesv2/**", (route) => {
+        const req = route.request(),
+          url = new URL(req.url());
+        if (url.pathname.endsWith("/entry")) {
+          if (denied) return route.fulfill({ status: 404, json: { code: "not_found", message: "Nicht gefunden" } });
+          return route.fulfill({ json: { base, entry, tags: ["Archiv"] } });
+        }
+        if (url.pathname.endsWith("/tags")) {
+          if (req.method() === "POST") {
+            changes.push(req.postDataJSON());
+            if (denied) return route.fulfill({ status: 403, json: { code: "forbidden", message: "Kein Zugriff" } });
+            if (first) {
+              first = false;
+              return route.fulfill({ status: 503, json: {} });
+            }
+            return route.fulfill({ json: { tags: changes.length === 2 ? ["Archiv", "Neue Rechnung"] : ["Neue Rechnung"] } });
+          }
+          const tag = url.searchParams.get("tag");
+          if (!tag) {
+            attempts++;
+            return route.fulfill({ json: { suggestions: ["Frühling", "Archiv", "Jahresende"], items: [], next: null } });
+          }
+          searches.push(tag);
+          const file = { ...entry, path: "Angebote/Plan.txt", name: "Plan.txt", resourceId: "n:example:plan", directory: false };
+          return route.fulfill({
+            json: url.searchParams.has("cursor")
+              ? {
+                  suggestions: [],
+                  items: [
+                    { base, entry: file },
+                    { base, entry },
+                  ],
+                  next: null,
+                }
+              : { suggestions: [], items: [], next: "next" },
+          });
+        }
+        return route.fulfill({ json: { base, path: "Rechnungen", entries: [], items: [], next: null } });
+      });
+      const search = tab.getByRole("button", { name: "Nach Tag suchen", exact: true });
+      await search.waitFor({ state: "visible" });
+      expect(await tab.locator(".filesv2-browser__header").evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+      await tab.locator(".filesv2-list__info").first().click();
+      const tags = tab.locator("[data-file-tags]");
+      const edit = tags.getByRole("button", { name: "Tags bearbeiten" });
+      await edit.waitFor();
+      // The detail group already supplies the inset for the preview and properties.
+      const edges = await tab.evaluate(() => {
+        const labels = document.querySelector("[data-file-tags] > :first-child");
+        const facts = document.querySelector(".filesv2-inspector-info");
+        if (!(labels instanceof HTMLElement && facts instanceof HTMLElement)) throw new Error("Missing file details");
+        return [labels.getBoundingClientRect().x, facts.getBoundingClientRect().x].map(Math.round);
+      });
+      expect(edges[0]).toBe(edges[1]);
+      expect(attempts).toBe(0);
+      await edit.click();
+      const field = tags.getByRole("combobox");
+      const done = tags.getByRole("button", { name: "Fertig", exact: true });
+      await done.waitFor();
+      await settled(tab);
+      const edge = await done.evaluate((button) => {
+        const field = button.closest('[data-k2-part="TagsInput"]');
+        if (!field || !(button instanceof HTMLButtonElement)) return null;
+        const bounds = field.getBoundingClientRect();
+        const mark = button.getBoundingClientRect();
+        return {
+          trailing: mark.right <= bounds.right + 1 && mark.left >= bounds.left + bounds.width / 2,
+          inside: mark.top + mark.height / 2 >= bounds.top && mark.top + mark.height / 2 <= bounds.bottom,
+          icon: !!button.querySelector(".ti-check"),
+          text: button.innerText.trim(),
+        };
+      });
+      expect(edge).toEqual({ trailing: true, inside: true, icon: true, text: "" });
+      await field.fill("Früh");
+      await tab.getByText("Frühling", { exact: true }).filter({ visible: true }).first().waitFor();
+      expect(attempts).toBe(1);
+      expect(await field.evaluate((input) => document.activeElement === input)).toBeTrue();
+      expect(changes).toEqual([]);
+      await field.fill("Neue    Rechnung");
+      // The check takes pending text first. Even a failed write leaves the editor and its retry action open.
+      await done.click();
+      await tags.getByText("Neue Rechnung", { exact: false }).first().waitFor();
+      expect((await field.inputValue()).replace(/\s+/g, " ")).toBe("Neue Rechnung");
+      await tags.getByRole("button", { name: "Erneut versuchen" }).click();
+      await tags.getByText("Neue Rechnung", { exact: true }).first().waitFor();
+      expect(await field.inputValue()).toBe("");
+      expect(changes).toEqual([
+        { tag: "Neue Rechnung", attached: true },
+        { tag: "Neue Rechnung", attached: true },
+      ]);
+      await tags
+        .getByRole("button", { name: /Archiv/ })
+        .first()
+        .click();
+      await done.click();
+      await edit.waitFor();
+      expect(await edit.evaluate((el) => el === document.activeElement)).toBe(true);
+      expect(changes.at(-1)).toEqual({ tag: "Archiv", attached: false });
+      await tags.getByRole("button", { name: "Neue Rechnung" }).click();
+      const dialog = tab.getByRole("dialog", { name: "Nach Tag suchen" });
+      // The first page may contain only entries that have since become unreadable. The cursor still continues.
+      const result = dialog.getByRole("link", { name: /Plan.txt/ });
+      await result.waitFor();
+      expect(searches).toEqual(["Neue Rechnung", "Neue Rechnung"]);
+      const href = new URL((await result.getAttribute("href")) ?? "", tab.url());
+      expect(href.searchParams.get("path")).toBe("Angebote");
+      expect(href.searchParams.get("file")).toBe("Angebote/Plan.txt");
+      expect(await dialog.getByRole("link", { name: /Rechnungen/ }).getAttribute("href")).not.toContain("file=");
+      expect(await dialog.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+      await result.click();
+      await dialog.waitFor({ state: "hidden" });
+      expect(await tab.getAttribute("#root", "data-navigated")).toBe(href.pathname + href.search);
+      await edit.click();
+      denied = true;
+      await field.fill("Geheim");
+      await field.press("Enter");
+      await tags.waitFor({ state: "hidden" });
+      expect(await tab.getByText("Neue Rechnung", { exact: true }).count()).toBe(0);
+      expect(errors).toEqual([]);
+    } finally {
+      await tab.context().close();
+    }
+  }, 60_000);
+}
+
+test("shared tags cannot be removed by entering an assigned label a second time", async () => {
+  const { tab, errors } = await open(desktop, "results");
+  try {
+    const changes: unknown[] = [];
+    await tab.route("**/api/filesv2/**", (route) => {
+      const req = route.request();
+      if (new URL(req.url()).pathname.endsWith("/entry"))
+        return route.fulfill({ json: { base: tagBase, entry: tagEntry, tags: ["Archiv"] } });
+      if (req.method() === "POST") {
+        changes.push(req.postDataJSON());
+        return route.fulfill({ json: { tags: ["Archiv", "Planung"] } });
+      }
+      return route.fulfill({ json: { suggestions: ["Frühling", "Archiv", "Jahresende"], items: [], next: null } });
+    });
+    await tab.locator(".filesv2-list__info").first().click();
+    const tags = tab.locator("[data-file-tags]");
+    await tags.getByRole("button", { name: "Edit tags" }).click();
+    const field = tags.getByRole("combobox");
+    await field.fill("Früh");
+    await tab.getByText("Frühling", { exact: true }).filter({ visible: true }).first().waitFor();
+    await field.fill("ARCHIV");
+    await field.press("Enter");
+    await field.fill("Planung");
+    const done = tags.getByRole("button", { name: "Done", exact: true });
+    await done.press("Enter");
+    await tags.getByText("Planung", { exact: true }).first().waitFor();
+    await done.press("Enter");
+    await tags.getByRole("button", { name: "Edit tags" }).waitFor();
+    expect(changes).toEqual([{ tag: "Planung", attached: true }]);
+    expect(errors).toEqual([]);
+  } finally {
+    await tab.context().close();
+  }
+}, 60_000);
+
+test("shared tags are searchable by readers after a failed lookup, without a write control or a request per letter", async () => {
+  const { tab, errors } = await open(desktop, "results");
+  try {
+    const calls: string[] = [];
+    await tab.route("**/api/filesv2/**", (route) => {
+      const req = route.request();
+      const url = new URL(req.url());
+      if (url.pathname.endsWith("/entry"))
+        return route.fulfill({ json: { base: tagBase, entry: { ...tagEntry, actions: { write: false } }, tags: ["Archiv"] } });
+      if (!url.pathname.endsWith("/tags")) return route.fulfill({ json: { items: [], next: null } });
+      const tag = url.searchParams.get("tag");
+      calls.push(req.method() + " " + (tag ?? "list"));
+      if (calls.length === 1) return route.fulfill({ status: 503, json: {} });
+      return route.fulfill({ json: { suggestions: tag ? [] : ["Archiv", "Jahresende"], items: [], next: null } });
+    });
+    const search = tab.getByRole("button", { name: "Search by tag" });
+    await search.click();
+    const dialog = tab.getByRole("dialog", { name: "Search by tag" });
+    await dialog.getByRole("button", { name: "Retry" }).click();
+    await dialog.getByRole("button", { name: "Jahresende" }).waitFor();
+    const input = dialog.getByRole("searchbox");
+    await input.pressSequentially("arc");
+    expect(await dialog.getByRole("button", { name: "Jahresende" }).count()).toBe(0);
+    expect(calls).toEqual(["GET list", "GET list"]);
+    await dialog.getByRole("button", { name: "Archiv" }).click();
+    await dialog.getByText("No files or folders tagged “Archiv”.").waitFor();
+    await tab.keyboard.press("Escape");
+    await dialog.waitFor({ state: "hidden" });
+    await tab.locator(".filesv2-list__info").first().click();
+    const tags = tab.locator("[data-file-tags]");
+    await tags.getByRole("button", { name: "Archiv" }).waitFor();
+    expect(await tags.getByRole("button").count()).toBe(1);
+    expect(calls).toEqual(["GET list", "GET list", "GET Archiv"]);
+    expect(errors).toEqual([]);
+  } finally {
+    await tab.context().close();
+  }
+}, 60_000);
+
+test("shared tags continue a sparse suggestion page on demand and submit one selected spelling", async () => {
+  const { tab, errors } = await open(phone, "results");
+  tab.setDefaultTimeout(7500);
+  try {
+    const changes: unknown[] = [];
+    const pages: (string | null)[] = [];
+    await tab.route("**/api/filesv2/**", (route) => {
+      const req = route.request();
+      const url = new URL(req.url());
+      if (url.pathname.endsWith("/entry")) return route.fulfill({ json: { base: tagBase, entry: tagEntry, tags: ["Archiv"] } });
+      if (req.method() === "POST") {
+        changes.push(req.postDataJSON());
+        return route.fulfill({ json: { tags: ["Archiv", "Planung"] } });
+      }
+      if (!url.pathname.endsWith("/tags")) return route.fulfill({ json: { items: [], next: null } });
+      const cursor = url.searchParams.get("cursor");
+      pages.push(cursor);
+      return route.fulfill({
+        json: cursor
+          ? { suggestions: ["ARCHIV", "Planung", "PLANUNG"], items: [], next: null }
+          : { suggestions: [], items: [], next: "continue" },
+      });
+    });
+    await tab.locator(".filesv2-list__info").first().click();
+    const tags = tab.locator("[data-file-tags]");
+    await tags.getByRole("button", { name: "Edit tags" }).click();
+    const browse = tags.getByRole("button", { name: "Browse tags" });
+    await browse.waitFor();
+    expect(pages).toEqual([null]);
+    await browse.click();
+    const dialog = tab.getByRole("dialog", { name: "Browse tags" });
+    await dialog.getByRole("button", { name: /^Planung$/i }).click();
+    await tags.getByText("Planung", { exact: true }).first().waitFor();
+    expect(pages).toEqual([null, "continue"]);
+    expect(changes).toEqual([{ tag: "Planung", attached: true }]);
+    expect(errors).toEqual([]);
+  } finally {
+    await tab.context().close();
+  }
+}, 60_000);

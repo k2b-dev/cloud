@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
@@ -108,10 +108,14 @@ let browser: Browser;
 let page: Page;
 beforeAll(async () => {
   browser = await launchBrowser();
-  page = await browser.newPage();
 }, 30_000);
-afterAll(async () => {
+beforeEach(async () => {
+  page = await browser.newPage();
+});
+afterEach(async () => {
   await page?.close();
+});
+afterAll(async () => {
   await browser?.close();
 });
 
@@ -217,42 +221,48 @@ test("a shortcut is one flat chip without a ground or a raised edge, light and d
 // The chip's words are never larger than the words around it, share their baseline, and the chip never makes a line
 // taller: in reading text and in the small footers and hint rows (10 px, 11.5 px) that hold shortcuts.
 test("a shortcut keeps the line's height and baseline, and never outgrows its words, from 10 to 16 px", async () => {
-  for (const fontSize of [16, 14, 13, 12, 11.5, 10])
-    for (const lineHeight of [1.6, 1.5, 1.25, 1.2]) {
-      await page.setContent(
-        `<style>${css}</style><div class="k2b-ui" style="font-size:${fontSize}px;line-height:${lineHeight}"><p id="plain">Press now</p><p id="keys">Press ${serverCaps.other} now</p></div>`,
-      );
-      await settled(page);
-      const found = await page.evaluate(() => {
-        // an empty inline-block's bottom edge is the baseline of the line it stands in
-        const baseline = (host: Element) => {
-          const probe = document.createElement("span");
-          probe.style.cssText = "display: inline-block; width: 0; height: 0";
-          host.append(probe);
-          const at = probe.getBoundingClientRect().bottom;
-          probe.remove();
-          return at;
-        };
-        const plain = document.getElementById("plain")!;
-        const keys = document.getElementById("keys")!;
-        const chip = keys.querySelector(".k2b-kbd")!;
-        const key = chip.querySelector(".k2b-kbd__key")!;
-        return {
-          plain: plain.getBoundingClientRect().height,
-          keys: keys.getBoundingClientRect().height,
-          chip: chip.getBoundingClientRect().height,
-          line: Number.parseFloat(getComputedStyle(keys).lineHeight),
-          drift: Math.abs(baseline(key) - keys.getBoundingClientRect().top - (baseline(plain) - plain.getBoundingClientRect().top)),
-          size: Number.parseFloat(getComputedStyle(key).fontSize),
-          host: Number.parseFloat(getComputedStyle(keys).fontSize),
-        };
-      });
-      const at = `${fontSize}px/${lineHeight}`;
-      expect([at, found.keys]).toEqual([at, found.plain]);
-      expect([at, found.chip <= found.line]).toEqual([at, true]);
-      expect([at, found.drift <= 1]).toEqual([at, true]);
-      expect([at, found.size <= found.host, found.size <= 12]).toEqual([at, true, true]);
-    }
+  const samples = [16, 14, 13, 12, 11.5, 10].flatMap((fontSize) =>
+    [1.6, 1.5, 1.25, 1.2].map(
+      (lineHeight) =>
+        `<div class="k2b-ui" data-sample="${fontSize}px/${lineHeight}" style="font-size:${fontSize}px;line-height:${lineHeight}"><p>Press now</p><p>Press ${serverCaps.other} now</p></div>`,
+    ),
+  );
+  await page.setContent(`<style>${css}</style>${samples.join("")}`);
+  await settled(page);
+  const measurements = await page.locator("[data-sample]").evaluateAll((examples) => {
+    // An empty inline block ends at the baseline of its line.
+    const baseline = (host: Element) => {
+      const probe = document.createElement("span");
+      probe.style.cssText = "display: inline-block; width: 0; height: 0";
+      host.append(probe);
+      const at = probe.getBoundingClientRect().bottom;
+      probe.remove();
+      return at;
+    };
+    return examples.map((example) => {
+      const plain = example.querySelector("p")!;
+      const keys = example.querySelector("p + p")!;
+      const chip = keys.querySelector(".k2b-kbd")!;
+      const key = chip.querySelector(".k2b-kbd__key")!;
+      return {
+        at: example.getAttribute("data-sample"),
+        plain: plain.getBoundingClientRect().height,
+        keys: keys.getBoundingClientRect().height,
+        chip: chip.getBoundingClientRect().height,
+        line: Number.parseFloat(getComputedStyle(keys).lineHeight),
+        drift: Math.abs(baseline(key) - keys.getBoundingClientRect().top - (baseline(plain) - plain.getBoundingClientRect().top)),
+        size: Number.parseFloat(getComputedStyle(key).fontSize),
+        host: Number.parseFloat(getComputedStyle(keys).fontSize),
+      };
+    });
+  });
+  expect(measurements).toHaveLength(samples.length);
+  for (const { at, ...found } of measurements) {
+    expect([at, found.keys]).toEqual([at, found.plain]);
+    expect([at, found.chip <= found.line]).toEqual([at, true]);
+    expect([at, found.drift <= 1]).toEqual([at, true]);
+    expect([at, found.size <= found.host, found.size <= 12]).toEqual([at, true, true]);
+  }
 });
 
 // A menu entry (Dropdown) with a shortcut at its end: the shortcut's words share the label's baseline and the chip is
