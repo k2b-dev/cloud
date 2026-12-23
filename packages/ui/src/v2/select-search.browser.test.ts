@@ -177,6 +177,7 @@ test("people are searched: nothing opens or loads before the first letter, and a
     await list(page).waitFor({ state: "detached" });
     expect(await chips(page, "Zuständig")).toEqual(["Clara Haas", "Ada Conrad"]);
     expect(await people.inputValue()).toBe("");
+    expect(await people.evaluate((input) => input === document.activeElement)).toBe(true);
     expect(await data(page, "assignees")).toEqual(["p27", "p02"]);
     // found again, a second press takes it back
     await search(page, "Zuständig", "ada c", "Ada Conrad");
@@ -294,6 +295,7 @@ test("one person: typing takes the name's place, Escape puts it back, a choice c
     await page.keyboard.press("Enter");
     await list(page).waitFor({ state: "detached" });
     expect(await deputy.inputValue()).toBe("Greta Brandt");
+    expect(await deputy.evaluate((input) => input === document.activeElement)).toBe(true);
     expect(await data(page, "deputy")).toEqual(["p61"]);
     await box(page, "Vertretung").getByRole("button", { name: "Leeren" }).click();
     expect(await deputy.inputValue()).toBe("");

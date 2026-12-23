@@ -129,20 +129,22 @@ export const SearchField = (props: {
   );
   const End = () => (
     <>
-      <Show when={clearable() || !searched}>
-        <span class="k2-input-end">
-          <Show
-            when={clearable()}
-            fallback={
+      {/* Stands even with nothing in it: as the last child the text would be put in again, and lose the focus, when a
+          chip or a face comes before it. */}
+      <span class="k2-input-end" hidden={searched && !clearable()}>
+        <Show
+          when={clearable()}
+          fallback={
+            <Show when={!searched}>
               <parts.Trigger class="k2-select-open" aria-hidden="true" tabindex="-1" disabled={select.disabled}>
                 <Icon name={props.failed ? "alert-circle" : "chevron-down"} />
               </parts.Trigger>
-            }
-          >
-            <Button variant="ghost" icon="x" label={t().clearText} onClick={model.clear} />
-          </Show>
-        </span>
-      </Show>
+            </Show>
+          }
+        >
+          <Button variant="ghost" icon="x" label={t().clearText} onClick={model.clear} />
+        </Show>
+      </span>
       <Show when={props.failed}>
         <span class="k2-hidden-text" id={failure}>
           {t().listFailed}
@@ -238,13 +240,13 @@ export const SearchField = (props: {
             );
           }}
         </For>
-        <Text />
-        <End />
         <Show when={values().length}>
           <span class="k2-hidden-text" id={chosenId}>
             {t().chosenCount({ count: values().length })}
           </span>
         </Show>
+        <Text />
+        <End />
       </parts.Chips>
     </Show>
   );
