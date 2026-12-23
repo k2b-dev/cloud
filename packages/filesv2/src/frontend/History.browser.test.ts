@@ -54,7 +54,9 @@ const inspectorHistory = historyPage(
 const ui = new URL("../../../ui/", import.meta.url).pathname;
 const appCss =
   readFileSync(new URL("../styles/app.css", import.meta.url), "utf8").replace(/^@(import|source|custom-variant)[^\n]*\n/gm, "") +
-  readFileSync(new URL("../styles/history.css", import.meta.url), "utf8");
+  ["history.css", "folder.port.css", "details.css"]
+    .map((sheet) => readFileSync(new URL(`../styles/${sheet}`, import.meta.url), "utf8"))
+    .join("");
 const buildHarness = async (server = false): Promise<string> => {
   const { transformAsync } = await import(Bun.resolveSync("@babel/core", ui));
   const typescript = (await import(Bun.resolveSync("@babel/preset-typescript", ui))).default;
