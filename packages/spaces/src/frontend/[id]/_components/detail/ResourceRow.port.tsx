@@ -1,6 +1,6 @@
 import type { fileIcons } from "@k2b/stdlib";
 import { Icon } from "@k2b/ui/v2";
-import { type JSX, Show } from "solid-js";
+import { createSignal, createUniqueId, type JSX, onMount, Show } from "solid-js";
 
 /** What stands before the name: a picture or the first frame of a video, else the sign of the thing on its tint. */
 export type ResourceArt = {
@@ -25,6 +25,12 @@ export default function ResourceRow(props: {
   onOpen?: () => void;
   end?: JSX.Element;
 }) {
+  // A press target says the name, and what stands under it as its description: "Plan.pdf", then "PDF · 12 KB".
+  const id = createUniqueId();
+  const words = () => ({ "aria-labelledby": `${id}-name`, "aria-describedby": props.meta ? `${id}-meta` : undefined });
+  // A video in the server's markup would start a load that the page cuts off as it comes alive.
+  const [alive, setAlive] = createSignal(false);
+  onMount(() => setAlive(true));
   const body = () => (
     <>
       <span class="it-art" data-kind={props.art.kind}>
@@ -33,14 +39,18 @@ export default function ResourceRow(props: {
           {/* The sign lies under the picture and shows while it loads and when it fails. */}
           {(image) => <img src={image()} alt="" loading="lazy" decoding="async" onError={(event) => event.currentTarget.remove()} />}
         </Show>
-        <Show when={props.art.video}>
+        <Show when={alive() && props.art.video}>
           {(video) => <video src={`${video()}#t=0.1`} muted playsinline preload="metadata" tabIndex={-1} aria-hidden="true" />}
         </Show>
       </span>
       <span class="it-rtext">
-        <span class="it-rname">{props.name}</span>
+        <span id={`${id}-name`} class="it-rname">
+          {props.name}
+        </span>
         <Show when={props.meta}>
-          <span class="it-rmeta">{props.meta}</span>
+          <span id={`${id}-meta`} class="it-rmeta">
+            {props.meta}
+          </span>
         </Show>
       </span>
     </>
@@ -51,14 +61,20 @@ export default function ResourceRow(props: {
         when={props.href}
         fallback={
           <Show when={props.onOpen} fallback={<span class="it-rmain">{body()}</span>}>
-            <button type="button" class="it-rmain" onClick={() => props.onOpen?.()}>
+            <button type="button" class="it-rmain" {...words()} onClick={() => props.onOpen?.()}>
               {body()}
             </button>
           </Show>
         }
       >
         {(href) => (
-          <a class="it-rmain" href={href()} target={props.external ? "_blank" : undefined} rel={props.external ? "noreferrer" : undefined}>
+          <a
+            class="it-rmain"
+            {...words()}
+            href={href()}
+            target={props.external ? "_blank" : undefined}
+            rel={props.external ? "noreferrer" : undefined}
+          >
             {body()}
           </a>
         )}

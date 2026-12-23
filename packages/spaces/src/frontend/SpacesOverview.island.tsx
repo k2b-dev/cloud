@@ -23,7 +23,7 @@ import {
 import { createMemo, createRenderEffect, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import { apiClient } from "@/api/client";
-import { MY_WORK_ACTIVITY_PAGE, type OverviewView } from "../overview-contracts";
+import { MY_WORK_ACTIVITY_PAGE, type OverviewView, type SpaceActivityAction } from "../overview-contracts";
 import { SPACE_MARK_ICON } from "./_components/space-mark";
 import SpacesNav, { useSpacesNav } from "./_components/spaces-nav";
 import { releaseTask } from "./[id]/_components/shared/claim/claim";
@@ -413,7 +413,7 @@ export default function SpacesOverview(props: Props) {
   const spaceStyle = (color: string | undefined) => ({ "--xp-c": hex(color) });
 
   // ── the activity ──
-  const actionLabels = createMemo<Record<string, string>>(() => ({
+  const actionLabels = createMemo<Record<SpaceActivityAction, string>>(() => ({
     "space.created": t().activityCreatedSpace,
     "space.updated": t().activityUpdatedSpace,
     "task.created": t().activityCreatedTask,
@@ -441,30 +441,30 @@ export default function SpacesOverview(props: Props) {
     "checklist.completed": t().activityChecklistCompleted,
     "checklist.reopened": t().activityChecklistReopened,
     "checklist.deleted": t().activityChecklistDeleted,
+    "attachment.added": t().activityAttachmentAdded,
+    "attachment.deleted": t().activityAttachmentDeleted,
   }));
   const activityEntry = (entry: ActivityItem) => {
     const { actor, item, space, metadata } = entry;
-    const labels = actionLabels();
-    const label = Object.hasOwn(labels, entry.action) ? labels[entry.action] : undefined;
+    const labels: Record<string, string> = actionLabels();
+    // an entry of a kind this version no longer records still says what it is about
+    const label = Object.hasOwn(labels, entry.action) ? labels[entry.action]! : t().activityUpdatedTask;
     const title = entry.action.startsWith("space.") ? space.name : (item?.title ?? String(metadata.itemTitle ?? space.name));
     const from = typeof metadata.fromName === "string" ? metadata.fromName : t().activityFormerHolder;
     // Split only the catalog template. Names can contain any of its words or placeholders.
-    const [before, after] = label?.split("{object}") ?? [];
+    const [before, after = ""] = label.split("{object}");
     return {
       id: entry.id,
       actor: actor.kind === "system" ? null : actor.displayName,
       person: actor.kind === "user" ? { name: actor.displayName, image: avatarOf(actor) } : undefined,
       icon: "code",
-      text:
-        after === undefined ? (
-          entry.action.replaceAll(".", " ")
-        ) : (
-          <>
-            {before}
-            <strong>{title}</strong>
-            {after.replace("{from}", () => from)}
-          </>
-        ),
+      text: (
+        <>
+          {before}
+          <strong>{title}</strong>
+          {after.replace("{from}", () => from)}
+        </>
+      ),
       href: item ? `/app/spaces/${space.id}?item=${item.id}` : `/app/spaces/${space.id}`,
       tag: entry.occurrenceCount > 1 ? `×${number(entry.occurrenceCount)}` : undefined,
       time: dates.formatDateTimeRelative(entry.lastOccurredAt, { ...props.dateConfig, base: props.now }),

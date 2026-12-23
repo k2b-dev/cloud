@@ -96,7 +96,9 @@
   height: 16px;
   cursor: pointer;
 }
+/* 1 px up: on a dense screen the line sets its capitals up to 1.6 px above the middle of a box that starts with it */
 .it-tick.it-tick-title {
+  top: -1px;
   width: 22px;
   height: 22px;
 }

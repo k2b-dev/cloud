@@ -1,6 +1,7 @@
 import { sql } from "@k2b/cloud";
 import type { AccessSubject } from "@k2b/cloud/server";
 import { toPgUuidArray } from "@k2b/cloud/services";
+import type { SpaceActivityAction } from "../overview-contracts";
 import { buildSpacePrincipalCondition, mayReadAcrossSpaces } from "./access";
 import { changeFacts, type ItemChanges, ItemChangesSchema, listDifference } from "./activity-metadata";
 import { listReachableSpaceIds, type ReachableSpaceIds, reachableIdsForSql } from "./reach";
@@ -114,7 +115,7 @@ export const record = async (
     spaceId: string;
     itemId?: string | null;
     actor: SpaceActivityIdentity;
-    action: string;
+    action: SpaceActivityAction;
     metadata?: Record<string, unknown>;
     bucketStartedAt?: Date | null;
     occurredAt?: Date;
