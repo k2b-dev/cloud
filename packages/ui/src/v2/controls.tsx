@@ -778,7 +778,7 @@ export type SelectOption = {
 };
 
 type SelectShared = {
-  /** Show a settled choice as plain text beside its arrow, as a subtle Input, until focus or opening. */
+  /** Show a settled choice like a subtle Input until hover, focus or opening. */
   variant?: "subtle";
   /** A stable id on the visible control, before and after the list behaviour loads. */
   id?: string;

@@ -1602,8 +1602,7 @@ screens. Compact buttons keep 28 px.
 - `Select`: `options` (strings or `{ value, label, disabled, description?, meta? }`), `value`,
   `onChange`, `placeholder`, `disabled` (a grey well, the value still
   shown, while it cannot be changed). A single chosen label wraps. Addresses keep their start and domain.
-  Use `variant="subtle"` to show a settled choice as plain text beside its
-  arrow until focus or opening.
+  Use `variant="subtle"` to underline a settled choice until hover, focus or opening.
   An option leads with an `icon`, the dot of a `color` or a `face` (an avatar
   or a mark), in the list and in the closed field. It can show a quiet
   `description` under its label and short `meta` at the end, like a menu
