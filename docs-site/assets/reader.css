@@ -80,11 +80,3 @@
   background: var(--reader-quiet);
 }
 .fibel-reader .fibel-prose code { font-family: var(--c-mono); }
-
-/* Until Fibel 0.12.1: columns stay as wide as their longest word, the sticky API details lie outside the header's scroll
-   padding so focus in them never moves the page, and only a wide page keeps room for the scrollbar. */
-.fibel-reader .fibel-prose :is(th, td) { overflow-wrap: break-word; }
-html:has(.api-ref) { scroll-padding-top: var(--fibel-nav-compact); }
-@media (width < 75rem) {
-  html:has(.fibel-reader) { scrollbar-gutter: auto; }
-}
