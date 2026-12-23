@@ -1,7 +1,7 @@
 import type { CapabilityCaller } from "@k2b/cloud/capabilities/server";
 import { authorizedId } from "@k2b/cloud/server";
-import { Placeholder } from "@k2b/ui";
-import { renderToString } from "solid-js/web";
+import { Illustration, Placeholder } from "@k2b/ui";
+import { createComponent, renderToString } from "solid-js/web";
 import { type BookSnapshot, bookNavigationTarget } from "../frontend/[id]/_components/book/book-state";
 import { bookMessages } from "../frontend/[id]/_components/book/messages";
 import { parseQueryPages, QUERY_PAGES_PARAM } from "../lib/query-blocks";
@@ -67,11 +67,13 @@ export const loadBookRoute = async ({
       locked: false,
       historyIncomplete: false,
       openComments: 0,
-      // the state BookReader draws for the same place; the icon only names its motif
+      // the state BookReader draws for the same place
       html: renderToString(() =>
-        Placeholder(
-          count > 0 ? { variant: "panel", icon: "ti ti-click", description: t.selectNote } : { variant: "panel", description: t.empty },
-        ),
+        Placeholder({
+          variant: "panel",
+          illustration: createComponent(Illustration, { name: count > 0 ? "preview" : "welcome" }),
+          description: count > 0 ? t.selectNote : t.empty,
+        }),
       ),
     };
     return { kind: "ok" as const, snapshot };

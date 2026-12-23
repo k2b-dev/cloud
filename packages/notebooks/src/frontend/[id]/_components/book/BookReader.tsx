@@ -1,4 +1,4 @@
-import { NoticeCard, Placeholder, useLocale } from "@k2b/ui";
+import { Illustration, NoticeCard, Placeholder, useLocale } from "@k2b/ui";
 import { notebookWorkspaceMessages } from "../../messages";
 import BookCharts from "./BookCharts.island";
 import BookController from "./BookController.island";
@@ -59,10 +59,10 @@ export default function BookReader(props: BookReaderProps) {
             />
           ) : (
             <article id="notebook-book-content" class="notebook-book-content" tabIndex={-1}>
-              {/* nothing chosen, or no page yet; the icon only names the motif */}
+              {/* nothing chosen, or no page yet */}
               <Placeholder
                 variant="panel"
-                icon={props.initial.hasNotes ? "ti ti-click" : undefined}
+                illustration={<Illustration name={props.initial.hasNotes ? "preview" : "welcome"} />}
                 description={props.initial.hasNotes ? t().selectNote : t().empty}
               />
             </article>
