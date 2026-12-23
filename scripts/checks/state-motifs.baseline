@@ -31,7 +31,6 @@ packages/cloud/src/ai/chat/visual-tools.tsx | line | fallback p
 packages/cloud/src/ai/chat/web-tools.tsx | line | fallback p
 packages/cloud/src/ai/model-chooser.tsx | line | fallback div
 packages/cloud/src/blocks/BlockTree.tsx | line | fallback p
-packages/cloud/src/browser/CloudResourceSearch.tsx | line | fallback p
 packages/cloud/src/ssr/code-page/CodeChatChooser.tsx | line | fallback p
 packages/cloud/src/ssr/code-page/CodeOverview.tsx | line | fallback div
 packages/cloud/src/ssr/code-page/CodeOverview.tsx | line | fallback p
@@ -49,7 +48,6 @@ packages/cloud/src/ssr/code-page/CodeVersions.tsx | state | cloud-code__quiet-li
 packages/cloud/src/ssr/code-page/v2/CodeProjectRuns.tsx | line | fallback p
 packages/cloud/src/ssr/code-page/v2/CodeProjectRuns.tsx | line | fallback p
 packages/cloud/src/ssr/code-page/v2/parts.tsx | state | cp-empty
-packages/cloud/src/ssr/global-search.port.tsx | line | fallback p
 packages/filesv2/src/frontend/FileInspector.tsx | line | fallback p
 packages/filesv2/src/frontend/FileInspector.tsx | state | filesv2-details-none
 packages/filesv2/src/frontend/FileTags.tsx | line | fallback Text

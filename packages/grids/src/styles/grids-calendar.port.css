@@ -155,7 +155,7 @@
   padding-bottom: 88px;
 }
 /* a week without dates: its state stands in the middle of what the phone has left */
-.gc-agenda-empty {
+.gc-room {
   display: flex;
   flex-direction: column;
   min-height: 60svh;

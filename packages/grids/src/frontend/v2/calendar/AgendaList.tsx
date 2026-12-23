@@ -39,7 +39,7 @@ export default function AgendaList(props: AgendaListProps) {
           <span class="gc-sr">{props.week.next.label}</span>
         </a>
       </div>
-      <Show when={props.entries.length > 0} fallback={<div class="gc-agenda-empty">{props.empty}</div>}>
+      <Show when={props.entries.length > 0} fallback={props.empty}>
         <For each={agendaDays(props.entries, props.timeZone)}>
           {(day) => (
             <section aria-label={dayName(day.day)}>

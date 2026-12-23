@@ -147,7 +147,11 @@ export default function CalendarScreen(props: CalendarScreenProps) {
               locale={locale()}
               today={dayOf(props.now, props.timeZone)}
               words={{ today: t().todayHeading, list: props.table.name, allDay: t().allDay }}
-              empty={<Empty illustration={<Illustration name="calendar" />} text={t().noDates} />}
+              empty={
+                <div class="gc-room">
+                  <Empty illustration={<Illustration name="calendar" />} text={t().noDates} />
+                </div>
+              }
               week={{
                 number: t().weekNumber({ week: weekNumber() }),
                 range: `${short(props.week)} – ${short(shift(6))}`,
