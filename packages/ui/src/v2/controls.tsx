@@ -2905,7 +2905,6 @@ export type PresetsProps = {
 export const Presets = (props: PresetsProps) => (
   <div class="k2-presets" data-k2-part="Presets">
     {props.children}
-    {/* biome-ignore lint/a11y/useSemanticElements: a fieldset brings a border and a legend this small row does not need */}
     <div class="k2-presets-row" role="group" aria-label={props.label}>
       <For each={props.options}>
         {(option) => (

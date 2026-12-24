@@ -9913,8 +9913,9 @@
   font: var(--k2-t-meta);
   color: var(--k2-subtle);
 }
+/* the message takes the room under the quick values along, so what follows keeps its distance */
 .k2-ui .k2-presets + .k2-field-message {
-  margin-top: 2px;
+  margin-block: 2px 4px;
 }
 .k2-ui .k2-field-message[data-error] {
   display: grid;
