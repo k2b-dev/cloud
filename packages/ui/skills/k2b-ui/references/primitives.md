@@ -2098,7 +2098,8 @@ Use `quota={<NavQuota label="Storage" value={38} of={100} text="38 of 100 GB" />
 
 - `Tabs`: `label`, `items: { label, icon?, count?, endIcon?, iconLabel?, href?, onClick?,
   current?, menu? }[]`. In a head `Bar start` they share the bar with actions; as a `Pane`
-  head they are their own 44 px bar. `menu` takes the entries of a `Menu`:
+  head they are their own 44 px bar. In a `Pane`'s `status` (the areas of an open entry) they
+  are 44 px high too, on the text edge, their words centred. `menu` takes the entries of a `Menu`:
   the tab ("More +8") opens the views that have no tab of their own; it
   stands at the end and its `count` counts its own entries. A tab is never
   cut: one without room hides whole and joins that menu (and its count),
