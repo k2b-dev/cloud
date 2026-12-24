@@ -179,13 +179,25 @@ describe("tag", () => {
     expect(JSON.parse(outputs.released)).toContain(product);
   });
 
-  test("the next run finishes a release whose own run was dropped or stopped between two tags", () => {
+  test("the next push finishes a release whose own run was dropped", () => {
     const commit = release({ "@k2b/ssr": "patch" });
-    tag(`npm-ssr-v${repository.versions()["@k2b/ssr"]}`, commit);
-    const before = repository.git("rev-parse", "HEAD");
+    const tags = tagsOf(plan())?.toSorted();
     repository.commit("next push");
-    expect(plan(before)?.commit).toBe(commit);
-    expect(tagsOf(plan(before))).not.toContain(`npm-ssr-v${repository.versions()["@k2b/ssr"]}`);
+    expect(plan(commit)?.commit).toBe(commit);
+    expect(tagsOf(plan(commit))?.toSorted()).toEqual(tags);
+  });
+
+  test("the next push finishes a release that stopped between two tags with everything it contains", () => {
+    const commit = release({ "@k2b/ssr": "patch" });
+    const tags = tagsOf(plan()) ?? [];
+    const version = repository.versions()[product];
+    tag(`cloud-v${version}`, commit);
+    const head = repository.commit("next push");
+    const found = plan(commit);
+    expect(found?.commit).toBe(commit);
+    expect(tagsOf(found)).toEqual(tags);
+    // Without the product, this run would build neither its images nor its CLI.
+    expect(releaseOutputs(found, head, version ?? "", false)).toMatchObject({ sha: commit, version, tags: `["v${version}"]` });
   });
 
   test("the same push finds its tagged release again; a later push leaves it alone", () => {

@@ -89,21 +89,22 @@ export type ReleaseState = {
 };
 
 /**
- * The release this run has to finish. A version without a tag is due. So is one whose tag sits on a commit of this
- * push, which makes a repeated run of the same push resume instead of doing nothing. The release belongs to the
- * commit that introduced the version: the merge queue can land later commits in the same push, and a run that
- * GitHub dropped from the queue is caught up by the next one.
+ * The release this run has to finish. All versions that one commit introduced are one release. It is due while one
+ * of them has no tag, and it stays due for every run of the push that brought it, so a repeated run resumes instead
+ * of doing nothing. The release belongs to the commit that introduced the versions: the merge queue can land later
+ * commits in the same push, and a run that GitHub dropped from the queue is caught up by the next one.
  */
 export const dueRelease = ({ units, tags, introduced, pushed, oldestFirst }: ReleaseState): ReleasePlan | undefined => {
   const byCommit = new Map<string, Release[]>();
   for (const unit of units) {
     const tag = `${unit.tagPrefix}${unit.version}`;
     const commit = introduced(unit);
-    const tagged = tags.get(tag);
-    if (tagged !== undefined && (tagged !== commit || !pushed(commit))) continue;
+    // A moved package introduces its version again. Its tag stays at the release it came from.
+    if ((tags.get(tag) ?? commit) !== commit) continue;
     byCommit.set(commit, [...(byCommit.get(commit) ?? []), { name: unit.name, dir: unit.dir, tag, version: unit.version }]);
   }
-  const [commit, ...later] = oldestFirst([...byCommit.keys()]);
+  const due = [...byCommit].filter(([commit, releases]) => pushed(commit) || releases.some(({ tag }) => !tags.has(tag)));
+  const [commit, ...later] = oldestFirst(due.map(([commit]) => commit));
   if (later.length > 0) console.error(`::warning::More releases are due at ${later.join(", ")}. Run main.yml again after this one.`);
   return commit === undefined ? undefined : { commit, releases: byCommit.get(commit) ?? [] };
 };
