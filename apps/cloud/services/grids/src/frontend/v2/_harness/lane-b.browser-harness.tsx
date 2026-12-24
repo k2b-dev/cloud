@@ -239,7 +239,8 @@ const RealTilesPage = () => {
       ]}
       view="1"
       // `quiet`: a view that saves no filter, so all 642 records match and the head holds "+ Filter" in its row;
-      // `search`: an address with a full-text search, which a view has no field for
+      // `search`: an address with a full-text search, which a view has no field for;
+      // `paged`: more records of "Regal B" than the first page holds
       viewQuery={variant === "quiet" ? "sort=name.asc" : "lagerort=Regal+B&sort=name.asc"}
       query={
         variant === "quiet"
@@ -252,9 +253,10 @@ const RealTilesPage = () => {
       writable
       tiles={{
         records: rows.map((row) => tileOf(row, realContext(PARTS, PARTS_DISPLAY))),
-        matching: variant === "quiet" ? 642 : rows.length,
+        matching: variant === "quiet" ? 642 : variant === "paged" ? 60 : rows.length,
         total: 642,
-        size: 48,
+        size: rows.length,
+        ...(variant === "paged" ? { next: { field: "name", direction: "asc" as const, sort: "Schlauch", id: 8 } } : {}),
       }}
     />
   );
@@ -288,6 +290,8 @@ const LoansCalendarPage = () => (
     }}
   />
 );
+/** `filtered`, `nomatch`: the week of an address that names a customer, two of whose appointments lie in it, or none. */
+const customer = variant === "filtered" ? "Lindqvist" : variant === "nomatch" ? "Vogelsang" : "";
 const TermineCalendarPage = () => (
   <ViewScreen
     base={WERKSTATT}
@@ -300,16 +304,16 @@ const TermineCalendarPage = () => (
     ]}
     view="1"
     viewQuery=""
-    query=""
+    query={customer && `kunde=${customer}`}
     kind="calendar"
     writable
     calendar={{
       week: "2026-11-30",
       now: "2026-11-30T09:18:00.000Z",
       timeZone: "Europe/Berlin",
-      entries: (variant === "empty" ? [] : APPOINTMENT_ROWS).flatMap(
-        (row) => entryOf(row, realContext(APPOINTMENTS, APPOINTMENTS_DISPLAY)) ?? [],
-      ),
+      entries: (variant === "empty" ? [] : APPOINTMENT_ROWS)
+        .filter((row) => String(row.kunde).includes(customer))
+        .flatMap((row) => entryOf(row, realContext(APPOINTMENTS, APPOINTMENTS_DISPLAY)) ?? []),
     }}
   />
 );

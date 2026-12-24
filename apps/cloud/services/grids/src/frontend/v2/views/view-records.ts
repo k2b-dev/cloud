@@ -175,19 +175,21 @@ export function entryOf(row: Row, ctx: RecordsContext): CalendarEntry | null {
   const until = endField ? row[endField.name] : null;
   const allDay = begin.length <= 10;
   const end = typeof until === "string" && until >= begin ? until : undefined;
-  const meta = ctx.display.tiles.fields
+  const further = ctx.display.tiles.fields
     .flatMap((name) => {
       const f = fieldOf(ctx.table, name);
-      return f && f.type !== "date" ? [valueText(f, row[f.name], ctx)] : [];
+      const text = f && f.type !== "date" ? valueText(f, row[f.name], ctx) : "";
+      return text ? [{ name, text }] : [];
     })
-    .filter(Boolean)
-    .slice(0, 2)
-    .join(" · ");
+    .slice(0, 2);
+  const category =
+    colorField && further.every((entry) => entry.name !== colorField.name) ? valueText(colorField, row[colorField.name], ctx) : "";
   return {
     id: String(row.id),
     title: titleOf(row, ctx),
-    meta,
+    meta: further.map((entry) => entry.text).join(" · "),
     ...entryColor(colorField, colorField ? row[colorField.name] : null),
+    ...(category ? { category } : {}),
     start: begin,
     ...(end ? { end } : {}),
     ...(allDay ? { allDay } : {}),

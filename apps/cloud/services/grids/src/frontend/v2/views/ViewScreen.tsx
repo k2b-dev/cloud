@@ -7,7 +7,7 @@ import {
   replaceUrl,
   swapPage,
 } from "@k2b/ssr/nav";
-import { type FilterBarViews, ListOrder, useLocale, useToast } from "@k2b/ui/v2";
+import { FilterBar, type FilterBarViews, ListOrder, useLocale, useToast } from "@k2b/ui/v2";
 import type { SavedListView, ViewStore } from "@k2b/ui/v2/list-query";
 import { createMemo, createSignal, onCleanup, onMount } from "solid-js";
 import type { Row } from "../../../engine/base";
@@ -42,7 +42,7 @@ import {
 import { viewMessages } from "./messages";
 import ViewBar, { ColumnsMenu } from "./ViewBar";
 import { viewAddress } from "./view-address";
-import { kindIcon, type ViewKind, type ViewSummary } from "./view-kind";
+import { kindMenu, unavailableKinds, type ViewKind, type ViewSummary } from "./view-kind";
 import type { V2Display } from "./view-model";
 import { entryOf, legendOf, movedValues, type RecordsContext, tileOf } from "./view-records";
 import { weekOf, weekWindow } from "./week";
@@ -106,7 +106,7 @@ export default function ViewScreen(props: ViewScreenProps) {
   });
   const [tiles, setTiles] = createSignal(props.tiles?.records ?? []);
   const [matching, setMatching] = createSignal(props.tiles?.matching ?? props.board?.matching ?? 0);
-  const total = () => props.tiles?.total ?? props.board?.total ?? 0;
+  const [total, setTotal] = createSignal(props.tiles?.total ?? props.board?.total);
   // the board while the state groups the tiles by a choice; plain tiles once a state without one was read
   const [board, setBoard] = createSignal(props.board?.board);
   const [marked, setMarked] = createSignal<string>();
@@ -136,6 +136,17 @@ export default function ViewScreen(props: ViewScreenProps) {
     viewAddress(list(), next, { path: tablePath, view: props.view, savedKind: savedKind(), kind, extra });
   const viewHref = (id: string) => (id ? `${tablePath}?view=${id}` : tablePath);
   const kindHref = (kind: ViewKind) => address(state(), {}, kind);
+  const unavailable = unavailableKinds(props.display.calendar.start !== null);
+  /**
+   * The views with the counts of the last read, as the server counts them (`viewTabs`): the open one by what it matches,
+   * one without a filter and the whole table by all records.
+   */
+  const views = () =>
+    props.views.map((view) => {
+      const all = total();
+      if (view.count === undefined || all === undefined) return view;
+      return { ...view, count: view.id && view.id === props.view ? matching() : all };
+    });
 
   const context = (people: RecordsContext["people"], titles: RecordsContext["titles"]): RecordsContext => ({
     baseId: props.base.id,
@@ -156,6 +167,7 @@ export default function ViewScreen(props: ViewScreenProps) {
     const titles: RecordsContext["titles"] = {};
     let after = opts.after;
     let matching = 0;
+    let total = 0;
     let more = true;
     while (more && rows.length < opts.wanted) {
       const page = await viewsApi.page(
@@ -169,11 +181,12 @@ export default function ViewScreen(props: ViewScreenProps) {
       Object.assign(people, page.people);
       for (const [field, named] of Object.entries(page.titles)) titles[field] = { ...titles[field], ...named };
       matching = page.matching;
+      total = page.total;
       const last = page.rows.at(-1);
       after = last ? cursorOf(query, last) : undefined;
       more = last !== undefined && page.rows.length === Math.min(opts.step, opts.wanted - (rows.length - page.rows.length));
     }
-    return { rows, matching, context: context(people, titles), next: more ? after : undefined };
+    return { rows, matching, total, context: context(people, titles), next: more ? after : undefined };
   };
 
   // the tiles: a state's first page, the pages after it, and a live change reads again as many as show
@@ -199,6 +212,7 @@ export default function ViewScreen(props: ViewScreenProps) {
       opts.after ? [...current, ...records.filter((tile) => !current.some((shown) => shown.id === tile.id))] : records,
     );
     setMatching(read.matching);
+    setTotal(read.total);
     setNext(read.next);
     setBoard(undefined);
     setFailed(undefined);
@@ -278,6 +292,7 @@ export default function ViewScreen(props: ViewScreenProps) {
     nextBoard();
     setBoard(read);
     setMatching(page.matching);
+    setTotal(page.total);
     setFailed(undefined);
   };
   /** The board read again where it shows (`keep`); a failure is a toast, the board that shows stays. */
@@ -291,7 +306,8 @@ export default function ViewScreen(props: ViewScreenProps) {
     const query = boardQuery(state());
     const key = column.key ?? "";
     const read = query && columnQuery(query, column);
-    if (!query || !read || columnsLoading().has(key)) return;
+    // while another state is read, a column's cursor still belongs to the one that shows
+    if (!query || !read || reading() || columnsLoading().has(key)) return;
     const at = generation;
     const controller = new AbortController();
     const stop = () => controller.abort();
@@ -471,7 +487,7 @@ export default function ViewScreen(props: ViewScreenProps) {
     remove: (key) => viewsApi.remove(props.base.id, props.table.name, key, t().saveFailed),
   };
   const current = props.views.find((view) => view.id === props.view);
-  const views: FilterBarViews = {
+  const saved: FilterBarViews = {
     stores: [store],
     ...(current ? { current: { key: current.id, label: current.name, query: props.viewQuery, scope: "app" as const } } : {}),
     onSaved: (view) => void swapPage(viewHref(view.key)),
@@ -518,6 +534,7 @@ export default function ViewScreen(props: ViewScreenProps) {
     const found = read.rows.flatMap((row) => entryOf(row, read.context) ?? []);
     setEntries((items) => (opts.more ? [...items, ...found.filter((entry) => !items.some((item) => item.id === entry.id))] : found));
     setWeekMatching(read.matching);
+    setTotal(read.total);
     setWeekNext(read.next);
   };
   /** One week load at a time: a second "Weitere laden" while one runs waits for it and then reads after it. */
@@ -547,7 +564,13 @@ export default function ViewScreen(props: ViewScreenProps) {
   };
 
   const record = props.table.record ?? props.table.label;
-  const viewBar = () => <ViewBar views={props.views} view={props.view} record={record} paths={paths} />;
+  const viewBar = () => <ViewBar views={views()} view={props.view} record={record} paths={paths} />;
+  // a calendar has no "+ Filter" in its head; filters that came with the address or the view show all the same, also
+  // once the view's own were taken away, with the way back to them
+  const filtered = Object.keys(state().filters).length > 0;
+  const weekFilters = filtered || Object.keys(viewState().filters).length > 0;
+  // the days order a calendar, so its bar offers no sort; the address keeps the one the table and the tiles show
+  const unsorted = () => ({ ...list(), sort: { fixed: { ...state().sort, label: "" } } });
   const paths = {
     view: viewHref,
     kind: kindHref,
@@ -568,7 +591,7 @@ export default function ViewScreen(props: ViewScreenProps) {
       sum: (column) => sumText(sums(), column.sum),
       direction: boardQuery(state())?.sort?.direction ?? "desc",
       marked: marked(),
-      loading: columnsLoading(),
+      loading: reading() ? new Set(shown.columns.map((column) => column.key ?? "")) : columnsLoading(),
       moving: moving(),
       ...(props.writable
         ? {
@@ -585,19 +608,15 @@ export default function ViewScreen(props: ViewScreenProps) {
       base={props.base}
       current={props.table.name}
       primary={{ label: record, icon: "plus", href: paths.newRecord }}
-      // the phone's head names the table; the kind switch it lets go waits in the phone bar's "…" (the settings stay in the head)
+      // the phone's head names the table; the kind switch it lets go waits in the phone bar's "…"
       menu={{
         label: t().tableMenu({ table: props.table.label }),
-        items: [
-          ...(["table", "tiles", "calendar"] as const)
-            // the other kinds this table can show
-            .filter((kind) => kind !== props.kind && (kind !== "calendar" || props.display.calendar.start))
-            .map((kind) => ({
-              label: { table: t().kindTable, tiles: t().kindTiles, calendar: t().kindCalendar }[kind],
-              icon: kindIcon[kind],
-              href: kindHref(kind),
-            })),
-        ],
+        items: kindMenu({
+          kind: props.kind,
+          unavailable,
+          labels: { table: t().kindTable, tiles: t().kindTiles, calendar: t().kindCalendar },
+          href: kindHref,
+        }),
       }}
       live={
         props.liveCursor === undefined
@@ -632,20 +651,21 @@ export default function ViewScreen(props: ViewScreenProps) {
           // "+ Filter", and set filters take their row with them
           tools={{
             // the count of a state that could not be read is not known
-            count: failed() === undefined ? { shown: matching(), total: total() } : undefined,
+            count: failed() === undefined ? { shown: matching(), total: total() ?? 0 } : undefined,
             kind: "tiles",
             href: kindHref,
+            unavailable,
           }}
           columns={<ColumnsMenu query={list()} state={state()} onChange={change} />}
           order={<ListOrder history="manual" sort="icon" query={list()} state={state()} onChange={change} grouping={false} />}
-          table={{ name: props.table.label, record, total: total() }}
+          table={{ name: props.table.label, record, total: total() ?? 0 }}
           view={props.view || "alle"}
           newRecord={props.writable ? paths.newRecord : undefined}
           query={list()}
           state={state()}
           viewState={viewState()}
           onQueryChange={change}
-          views={views}
+          views={saved}
           tiles={tiles()}
           board={boardProps()}
           failed={(() => {
@@ -660,6 +680,7 @@ export default function ViewScreen(props: ViewScreenProps) {
               : undefined;
           })()}
           onMore={() => void loadMore(next())}
+          moreWaits={reading()}
         />
       ) : (
         <CalendarScreen
@@ -670,6 +691,19 @@ export default function ViewScreen(props: ViewScreenProps) {
           now={props.calendar?.now ?? ""}
           paths={{ kind: kindHref, week: (day) => address(state(), { woche: day }) }}
           entries={entries()}
+          filtered={filtered}
+          filters={
+            weekFilters ? (
+              <FilterBar
+                history="manual"
+                query={unsorted()}
+                state={state()}
+                base={viewState()}
+                views={saved}
+                onChange={(next) => void swapPage(address(next, { woche: props.calendar?.week ?? "" }))}
+              />
+            ) : undefined
+          }
           legend={legendOf(props)}
           more={(() => {
             const left = weekMatching();

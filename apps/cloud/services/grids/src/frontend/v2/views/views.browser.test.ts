@@ -80,6 +80,9 @@ describe("a real table's views", () => {
             .locator(".gc-agenda .gc-row .gc-dot")
             .evaluateAll((all) => all.slice(0, 3).map((dot) => getComputedStyle(dot).backgroundColor));
           expect(dots).toEqual([KINDS.Annahme, KINDS.Abholung, KINDS.Reparatur].map(rgb));
+          // and in words, as the phone shows no legend
+          const lines = (await tab.locator(".gc-agenda .gc-row .gc-meta").allInnerTexts()).slice(0, 3).map(words);
+          expect(lines).toEqual(["Annahme · Mia Lindqvist · Jonas", "Abholung · Küche Lindqvist", "Reparatur · Campus-Café Nord · Sami"]);
         }
         await shoot(tab, `grids-v2-view-calendar-light-${view.name}`);
         await expectClean(tab);
@@ -177,6 +180,99 @@ describe("a real table's views", () => {
         await context.close();
       }
     }, 90_000);
+
+  for (const view of [wide, phone])
+    test(`a calendar shows the filters that leave out appointments, and the way to take them away (${view.name})`, async () => {
+      const { context, tab, errors } = await open(view, "/app/grids/werkstatt/termine/view-calendar?variant=filtered");
+      try {
+        const entries = tab.locator(view === wide ? ".gc-week a[href*='/termine/']" : ".gc-agenda .gc-row");
+        await entries.first().waitFor({ state: "visible" });
+        expect(await entries.count()).toBe(2);
+        const status = tab.locator('.k2-pane [data-slot="status"]');
+        await status.getByText("Lindqvist").filter({ visible: true }).first().waitFor();
+        // the days order a calendar: its bar offers no sort
+        expect(await status.getByText("ID ↓").count()).toBe(0);
+        await shoot(tab, `grids-v2-view-calendar-filtered-light-${view.name}`);
+        await expectClean(tab);
+        expect(await axeViolations(tab, "[data-k2-workspace]")).toEqual([]);
+        // without it: the same week again, with every appointment
+        await tab.getByRole("button", { name: "Filter Kunde entfernen" }).filter({ visible: true }).click();
+        await tab.waitForURL((url) => !url.searchParams.has("kunde"));
+        const search = new URL(tab.url()).searchParams;
+        expect([search.get("view"), search.get("stand"), search.get("woche")]).toEqual(["1", "eigen", "2026-11-30"]);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+
+  test("a week no appointment of which matches the filters says so; one without filters keeps its quiet head", async () => {
+    const none = await open(phone, "/app/grids/werkstatt/termine/view-calendar?variant=nomatch");
+    try {
+      await none.tab.getByText("Kein Termin dieser Woche passt zu den Filtern.").filter({ visible: true }).waitFor();
+      await shoot(none.tab, "grids-v2-view-calendar-nomatch-light-390");
+      expect(none.errors).toEqual([]);
+    } finally {
+      await none.context.close();
+    }
+    const plain = await open(phone, "/app/grids/werkstatt/termine/view-calendar?variant=empty");
+    try {
+      await plain.tab.getByText("Keine Termine in dieser Woche.").filter({ visible: true }).waitFor();
+      expect(await plain.tab.locator(".k2-fbar").count()).toBe(0);
+      expect(plain.errors).toEqual([]);
+    } finally {
+      await plain.context.close();
+    }
+  }, 60_000);
+
+  test("the kinds a table cannot show are no links: tiles without a calendar", async () => {
+    const { context, tab, errors } = await open(wide, "/app/grids/werkstatt/ersatzteile/view-tiles");
+    try {
+      const kinds = tab.getByRole("navigation", { name: "Art der Ansicht" });
+      await kinds.waitFor({ state: "visible" });
+      expect(await kinds.getByRole("link").allInnerTexts()).toEqual(["Tabelle", "Kacheln"]);
+      expect(await kinds.locator("[aria-disabled]").innerText()).toBe("Kalender");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 30_000);
+
+  test("“Weitere zeigen” waits while another filter is read, then goes on after its records; the counts are that read's", async () => {
+    const { context, tab, errors } = await open(wide, "/app/grids/werkstatt/ersatzteile/view-tiles?variant=paged");
+    try {
+      const asked: { after?: { id: number } }[] = [];
+      const held = Promise.withResolvers<void>();
+      // other records than the first eight, of a table that has grown to 700 since the page was made
+      const rows = PART_ROWS.map((row) => ({ ...row, id: Number(row.id) + 100 }));
+      await tab.route("**/api/grids/bases/**", async (route) => {
+        asked.push(route.request().postDataJSON());
+        if (asked.length === 1) await held.promise;
+        return route.fulfill({ json: { rows, total: 700, matching: 700, groups: [], titles: {}, people: {} } });
+      });
+      const cards = tab.locator("[data-k2-canvas] .gk-grid .gk-card");
+      const more = tab.locator(".k2-pane a.k2-btn", { hasText: "Weitere zeigen" });
+      expect(await more.getAttribute("href")).toContain("nach=");
+      await tab.getByRole("button", { name: "Filter Lagerort entfernen" }).click();
+      // the tiles that show still belong to "Regal B": their cursor leads nowhere under the new filter
+      await tab.locator(".k2-pane a.k2-btn[aria-disabled=true]", { hasText: "Weitere zeigen" }).waitFor();
+      expect(await more.getAttribute("href")).toBeNull();
+      await more.click({ force: true });
+      held.resolve();
+      await tab.waitForFunction(() => document.querySelector(".gk-grid .gk-card")?.getAttribute("href")?.endsWith("/101"));
+      expect(asked).toHaveLength(1);
+      expect(words(await tab.locator(".gw-count").first().textContent())).toBe("700");
+      expect(await tab.locator(".k2-tabs-nav .k2-tab-count:visible").allInnerTexts()).toEqual(["700", "700"]);
+      const page = tab.waitForResponse("**/api/grids/bases/**");
+      await more.click();
+      await page;
+      expect(asked[1]!.after?.id).toBe(Number(rows.at(-1)!.id));
+      expect(await cards.count()).toBe(8);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
 
   test("a refused move in the calendar puts the entry back where it was, with the rule's words", async () => {
     const asked: string[] = [];

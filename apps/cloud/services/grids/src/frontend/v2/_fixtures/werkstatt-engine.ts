@@ -231,8 +231,15 @@ export async function tableProps(engine: GridsBase, path: string, search: string
   const table = viewTable(t, engine.schema.tables, engine.schema.version, true);
   const { state } = tableQuery(BASE, table, "de").parse(new URLSearchParams(search));
   const page = await tablePage(engine, name, pageQueryOf(table, state));
-  const { titleField } = await readTableViews(engine, t);
-  return { table, titleField, state, page: { ...page, people: PEOPLE }, today: "2026-12-01", timeZone: "Europe/Berlin" };
+  // the table has no saved view, so its one tab is the whole table (`viewTabs`)
+  const { titleField, display } = await readTableViews(engine, t);
+  const views = {
+    tabs: [{ id: "", name: "Alle", kind: "table" as const, count: page.total }],
+    open: "",
+    query: "",
+    calendar: display.calendar.start !== null,
+  };
+  return { table, titleField, views, state, page: { ...page, people: PEOPLE }, today: "2026-12-01", timeZone: "Europe/Berlin" };
 }
 
 /** The props of the record page, as `frontend/v2/record/page.tsx` renders them; `neu` is a new record. */

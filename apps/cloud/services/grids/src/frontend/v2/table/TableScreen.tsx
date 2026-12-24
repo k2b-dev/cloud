@@ -36,7 +36,7 @@ import { recordsMessages } from "../records-messages";
 import KindSwitch from "../views/KindSwitch";
 import { viewMessages } from "../views/messages";
 import { viewAddress, viewParams } from "../views/view-address";
-import { kindIcon, type ViewKind, type ViewSummary } from "../views/view-kind";
+import { kindIcon, kindMenu, unavailableKinds, type ViewKind, type ViewSummary } from "../views/view-kind";
 import { nameOf, pageQueryOf, type TableListState, tableQuery } from "./query";
 import { createRecordColumns } from "./record-columns";
 import type { CellWrite } from "./record-editor";
@@ -416,6 +416,17 @@ export default function TableScreen(props: TableScreenProps) {
   const filtered = () => first().matching !== first().total;
   const count = () => (filtered() ? `${number(first().matching)} ${t().ofTotal({ total: number(first().total) })}` : first().total);
   const newRecord = () => v2Paths.record(props.base.id, props.table.id, "neu");
+  const kinds = {
+    kind: "table",
+    unavailable: props.views ? unavailableKinds(props.views.calendar) : (["tiles", "calendar"] as const),
+    href: (kind: ViewKind) => href(state(), kind),
+  } as const;
+  const kindLabels = () => ({ group: k().kindGroup, table: k().kindTable, tiles: k().kindTiles, calendar: k().kindCalendar });
+  // the kind switch leaves the head on the phone: the other kinds wait in the phone bar's "…", as in tiles and calendar
+  const menu = () => {
+    const items = kindMenu({ ...kinds, labels: kindLabels() });
+    return items.length > 0 ? { label: k().tableMenu({ table: props.table.name }), items } : undefined;
+  };
   return (
     <Show
       when={!unavailable()}
@@ -437,6 +448,7 @@ export default function TableScreen(props: TableScreenProps) {
             : { cursor: props.liveCursor, records: props.table.id, refresh: () => records.invalidate() }
         }
         primary={canWrite() ? { label: props.table.recordName, icon: "plus", href: newRecord() } : undefined}
+        menu={menu()}
       >
         <Pane
           label={props.table.name}
@@ -515,13 +527,7 @@ export default function TableScreen(props: TableScreenProps) {
                   <ColumnMenu layout={columns.layout} />
                   {/* the kind of the view (mockup `.kindsw`), the same part as the tiles and calendar views */}
                   <Canvas label={k().kindGroup}>
-                    <KindSwitch
-                      kind="table"
-                      // tiles always, a calendar once the table chose a begin (Darstellung)
-                      unavailable={props.views ? (props.views.calendar ? [] : ["calendar"]) : ["tiles", "calendar"]}
-                      href={(kind) => href(state(), kind)}
-                      labels={{ group: k().kindGroup, table: k().kindTable, tiles: k().kindTiles, calendar: k().kindCalendar }}
-                    />
+                    <KindSwitch kind={kinds.kind} unavailable={kinds.unavailable} href={kinds.href} labels={kindLabels()} />
                   </Canvas>
                 </>
               }

@@ -922,6 +922,45 @@ describe("Tabelle", () => {
     }
   }, 60_000);
 
+  test("on the phone the bar's “…” leads to the kinds the table can show, with its filters; a wide screen has the switch", async () => {
+    // the shell is marked as the table's server render marks it (phone-page-menu.render.test)
+    const onPhone = (address: string) =>
+      openV2(phone, address, (tab) => serveWerkstatt(tab, werkstatt.engine), shellOf(address), { pageMenu: true });
+    const { context, tab, errors } = await onPhone(`${TABLE}?state=draft`);
+    try {
+      await tab.locator(".layout-header").getByRole("button", { name: "Mehr zu Rechnungen", exact: true }).click();
+      const kinds = tab.getByRole("menuitem");
+      await kinds.first().waitFor({ state: "visible" });
+      expect((await kinds.allInnerTexts()).map((text) => text.trim())).toEqual(["Kacheln", "Kalender"]);
+      expect(await kinds.evaluateAll((all) => all.map((entry) => entry.getAttribute("href")))).toEqual([
+        `${TABLE}?state=draft&art=kacheln`,
+        `${TABLE}?state=draft&art=kalender`,
+      ]);
+      await shoot(tab, "table-kinds-light-390");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+    // a table without a date has nothing to begin an entry at: no calendar, in the menu as in the switch
+    const plain = await onPhone(CUSTOMERS);
+    try {
+      await plain.tab.locator(".layout-header").getByRole("button", { name: "Mehr zu Kunden", exact: true }).click();
+      await plain.tab.getByRole("menuitem").first().waitFor({ state: "visible" });
+      expect((await plain.tab.getByRole("menuitem").allInnerTexts()).map((text) => text.trim())).toEqual(["Kacheln"]);
+    } finally {
+      await plain.context.close();
+    }
+    const desk = await open(CUSTOMERS, wide);
+    try {
+      const kinds = desk.tab.getByRole("navigation", { name: "Art der Ansicht" });
+      await kinds.waitFor({ state: "visible" });
+      expect(await kinds.getByRole("link").allInnerTexts()).toEqual(["Tabelle", "Kacheln"]);
+      expect(await desk.tab.getByRole("button", { name: "Mehr zu Kunden" }).filter({ visible: true }).count()).toBe(0);
+    } finally {
+      await desk.context.close();
+    }
+  }, 60_000);
+
   test("a table is set up on a computer: no settings on the phone, and its configuration says so there", async () => {
     for (const view of [wide, phone]) {
       const { context, tab, errors } = await open(ALLE, view);
