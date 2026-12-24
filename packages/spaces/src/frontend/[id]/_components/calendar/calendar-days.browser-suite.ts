@@ -254,8 +254,7 @@ const serverBody = (options: { canWrite: boolean; items: CalendarItem[]; tray: C
     return renderToString(() =>
       createComponent(CalendarFixture, {
         locale: "de",
-        spaceId: "Space1",
-        spaceColor: "#15803d",
+        space: { id: "Space1", name: "Project", color: "#15803d" },
         baseUrl: options.href,
         columns,
         tags,

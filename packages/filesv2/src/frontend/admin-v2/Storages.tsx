@@ -442,11 +442,10 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
   const settingsHref = () => adminHref({ ...location(), view: "settings" }, { open: undefined, q: undefined, status: undefined });
   /** The area answers nothing: it is off, it has no connection yet, or Filegate is away. */
   const Unavailable = () => (
-    <Switch fallback={<Failed title={t().unreachable} text={s().againText} retryLabel={s().again} onRetry={refreshCurrentPath} />}>
+    <Switch fallback={<Failed text={t().unreachable} onRetry={refreshCurrentPath} />}>
       <Match when={issue() === "area_disabled"}>
         <Empty
           illustration={<Illustration name="offline" />}
-          title={t().areaOff}
           text={t().areaOffText}
           inlineAction={{ label: t().areaOffAction, href: settingsHref() }}
         />
@@ -454,15 +453,13 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
       <Match when={areaOff()}>
         <Empty
           illustration={<Illustration name="offline" />}
-          title={t().areaOff}
           text={issue() === "freeipa_disabled" ? fm().freeipaDisabled : fm().linuxDisabled}
         />
       </Match>
       <Match when={issue() === "not_configured" || issue() === "configuration_unreadable"}>
         <Empty
           illustration={<Illustration name="offline" />}
-          title={issue() === "not_configured" ? t().noConnection : t().unreadableTitle}
-          text={s().can}
+          text={issue() === "not_configured" ? t().noConnection : t().configUnreadable}
           inlineAction={{ label: t().noConnectionAction, href: settingsHref() }}
         />
       </Match>
@@ -474,8 +471,7 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
       <Match when={location().status}>
         <Empty
           illustration={<Illustration name="filter" />}
-          title={t().noEntries}
-          text={location().q ? s().resetKeepsSearch : s().can}
+          text={t().noEntries}
           inlineAction={{ label: s().resetFilters, href: href({ status: undefined, after: undefined, open: undefined }) }}
         />
       </Match>
@@ -483,8 +479,7 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
         {(q) => (
           <Empty
             illustration={<Illustration name="search" />}
-            title={t().noEntriesSearch({ search: q() })}
-            text={s().can}
+            text={t().noEntriesSearch({ search: q() })}
             inlineAction={{ label: s().clearSearch, href: href({ q: undefined, after: undefined, open: undefined }) }}
           />
         )}
@@ -743,7 +738,6 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
                         fallback={
                           <Empty
                             illustration={<Illustration name="welcome" />}
-                            title={t().machinesEmpty}
                             text={t().machinesEmptyText}
                             inlineAction={{ label: t().machinesEmptyAction, onClick: () => setCreatingMachine(true) }}
                           />
@@ -879,8 +873,7 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
                             {(q) => (
                               <Empty
                                 illustration={<Illustration name="search" />}
-                                title={t().noArchiveSearch({ search: q() })}
-                                text={s().can}
+                                text={t().noArchiveSearch({ search: q() })}
                                 inlineAction={{
                                   label: s().clearSearch,
                                   href: href({ q: undefined, after: undefined, open: undefined }),

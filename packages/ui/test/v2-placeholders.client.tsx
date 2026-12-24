@@ -85,7 +85,7 @@ const dialog = () => (
       <Notice tone="warn">Darf ab 16.03.2027 entsorgt werden.</Notice>
       <Text type="lead">Lager Nord</Text>
       <Section title="Posten">
-        <Empty icon="package" title="Keine Posten" text="Alle Posten sind schon erlaubt." />
+        <Empty title="Keine Posten" text="Alle Posten sind schon erlaubt." />
       </Section>
       <Field name="reason" label="Grund">
         <Input value="Frist abgelaufen" />

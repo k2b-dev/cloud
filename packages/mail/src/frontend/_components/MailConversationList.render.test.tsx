@@ -107,11 +107,11 @@ describe("Mail conversation list", () => {
   test("a clear inbox has its own illustration and a search has a real link in the sentence", () => {
     const complete = renderList({ doneToday: { done: 3, open: 0, automated: 1 } });
     expect(complete).toContain('data-name="done"');
-    expect(complete).toMatch(/<h2[^>]*>All done\.<\/h2>/);
+    expect(complete).not.toContain("k2b-placeholder__title");
     const search = renderList({ requestUrl: "/app/mail/Box001?q=topic", query: "topic" });
     expect(search).toContain('data-name="search"');
     expect(search).toContain("data-nav-replace");
-    expect(search.replace(/<[^>]+>/g, "")).toContain("Try another phrase or clear the search.");
+    expect(search.replace(/<[^>]+>/g, "")).toContain("No message matches. Try another phrase or clear the search.");
     expect(search).not.toContain("{action}");
   });
 
@@ -124,7 +124,6 @@ describe("Mail conversation list", () => {
 
   test("explains a failed search instead of showing service text", () => {
     const html = renderList({ error: "search_failed" });
-    expect(html).toContain("Could not load conversations");
     expect(html).toContain("The search could not run. Try again, and change the search conditions if it keeps failing.");
     expect(html).toContain("Retry");
   });
@@ -136,7 +135,6 @@ describe("Mail Assigned to me groups", () => {
 
   test("nothing open assigned: names it calmly and still offers the done conversations", () => {
     const html = renderList({ ...mine, hiddenDone: done });
-    expect(html).toContain("Nothing open is assigned to you");
     expect(html).toContain("New assignments appear here and in your notifications.");
     expect(html).toContain('data-name="done"');
     expect(html).not.toContain('data-name="inbox"');

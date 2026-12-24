@@ -37,7 +37,7 @@ const still: FieldParts = {
 
 /** The behaviour of every searching Select, loaded once: when the page is idle, or when someone reaches for one first. */
 let searchLive: Promise<typeof import("./select-search-live")> | undefined;
-const loadSearchLive = () =>
+export const loadSearchLive = () =>
   (searchLive ??= import("./select-search-live").catch((error: unknown) => {
     // the next press asks again
     searchLive = undefined;
@@ -45,7 +45,11 @@ const loadSearchLive = () =>
   }));
 
 /** A `Select` with `search` or `load` (see `Select` in controls.tsx). */
-export const SelectSearch = (props: { select: SelectSearchProps; field?: FieldIds }) => {
+export const SelectSearch = (props: {
+  select: SelectSearchProps;
+  field?: FieldIds;
+  picker?: typeof import("./select-search-live").SelectSearchLive;
+}) => {
   const { select, field } = props;
   const t = useControlMessages();
   const given = (): readonly string[] => (select.multiple ? (select.value ?? []) : select.value ? [select.value] : []);
@@ -109,6 +113,8 @@ export const SelectSearch = (props: { select: SelectSearchProps; field?: FieldId
     },
   };
 
+  if (props.picker) return <props.picker model={model} carry={{ focused: true, open: true }} picker />;
+
   // Before the behaviour is there the field already takes text, a press and the keys, and hands them on.
   const [Live, setLive] = createSignal<typeof import("./select-search-live").SelectSearchLive>();
   const [typed, setTyped] = createSignal<string>();
@@ -161,7 +167,7 @@ export const SelectSearch = (props: { select: SelectSearchProps; field?: FieldId
     if (input && document.activeElement === input && input.value !== label()) {
       setTyped(input.value);
       reach();
-    }
+    } else if (select.openOnFocus && input && document.activeElement === input) reach();
     whenIdle(() => void loadSearchLive().then(takeOver, () => undefined));
     const reset = (event: Event) => {
       if (event.defaultPrevented || !(event.target instanceof HTMLFormElement) || form?.form !== event.target) return;
@@ -172,6 +178,9 @@ export const SelectSearch = (props: { select: SelectSearchProps; field?: FieldId
     onCleanup(() => document.removeEventListener("reset", reset));
   });
   const keys = (box: HTMLElement) => {
+    const enter = (event: FocusEvent) => {
+      if (select.openOnFocus && event.target === input && !Live()) reach();
+    };
     const press = (event: KeyboardEvent) => {
       if (event.target !== input || isComposingKey(event)) return;
       const last = values().at(-1);
@@ -200,11 +209,13 @@ export const SelectSearch = (props: { select: SelectSearchProps; field?: FieldId
       afterwards = undefined;
       if (run) setTimeout(run);
     };
+    box.addEventListener("focusin", enter);
     box.addEventListener("keydown", press);
     box.addEventListener("focusout", leave);
     box.addEventListener("compositionstart", start);
     box.addEventListener("compositionend", stop);
     onCleanup(() => {
+      box.removeEventListener("focusin", enter);
       box.removeEventListener("keydown", press);
       box.removeEventListener("focusout", leave);
       box.removeEventListener("compositionstart", start);

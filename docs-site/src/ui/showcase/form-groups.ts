@@ -1,14 +1,14 @@
 /** The same order in the index, the sidebar and the search results. */
 export const formGroups = [
   { id: "text", title: "Text and numbers", names: ["Input", "Textarea", "Number input", "TagsInput", "CodeInput", "CodeField"] },
-  { id: "selection", title: "Selection", names: ["Check", "Switch", "Select", "Combobox", "Choice", "SegmentedControl"] },
+  { id: "selection", title: "Selection", names: ["Check", "Switch", "Select", "Picker", "Combobox", "Choice", "SegmentedControl"] },
   { id: "date-and-time", title: "Date and time", names: ["DateInput", "TimeInput", "DateTimeInput", "DatePicker"] },
   {
     id: "values",
     title: "Values and media",
     names: ["Slider", "Rating", "ColorInput", "IconInput", "ImageInput", "SignatureInput", "QrScanner"],
   },
-  { id: "layout", title: "Form layout and actions", names: ["Field", "Setting", "RowBox", "UnsavedBar", "DangerZone"] },
+  { id: "layout", title: "Form layout and actions", names: ["Field", "Presets", "Setting", "RowBox", "UnsavedBar", "DangerZone"] },
 ] as const;
 
 export type FormName = (typeof formGroups)[number]["names"][number];

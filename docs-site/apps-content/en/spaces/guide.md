@@ -18,8 +18,9 @@ you become its manager.
 
 1. Open **Spaces → New space**. On a phone, open **Spaces ⌄** first.
 2. Choose **Task board**, enter **Product** as the name and choose **Create**.
-3. Choose **New task** (the round **+** on phones). Enter **Review the homepage**,
-   select yourself under **Assigned**, and save.
+3. Choose **New task** (the round **+** on phones). Enter **Review the homepage**.
+   Choose **More options**, select yourself under **Assignees** and choose
+   **Create Task**.
 4. Open **My work → For me**. Your new task appears there as well as in Product.
 5. Open the task and choose **Mark complete**. It disappears from **For me**.
    To undo the change, open the completed task in **Product** and choose
@@ -80,12 +81,25 @@ Tasks also have a checklist, attachments, work notes and dependencies. A checkli
 entry has a label and completion state. It has no separate assignee or date.
 Descriptions and comments support Markdown.
 
-Task deadlines start as all-day dates. **Add time** sets a timed deadline.
-**Remove time** restores an all-day date. An all-day task becomes overdue the
-following day in the application timezone.
+Choose **… → Edit** to change everything in one form. **Enter** in the title
+saves it. If something is missing or a save fails, the form stays open with your
+input and says what to do.
 
-Use an event when you need a start and end, location, or meeting link. When
-editing a repeating event, choose how far the change applies:
+A task's **Due** date lasts the whole day while its time is empty. Enter a time to
+set a timed deadline, and clear it to return to the whole day. An all-day task
+becomes overdue the following day in the application timezone.
+
+Use an event when you need a start and end, location, or meeting link:
+
+- When you move the start, the end moves with it. Choose a length, such as
+  **1.5 h**, to set the end from the start.
+- **All day** replaces the times with a first and a last day. Turn it off to get
+  the earlier times back.
+- Choose under **Repeat** how often the event takes place, and under **Ends** when
+  the series stops. The sentence below the fields says the whole series, such as
+  "Every two weeks on Thursday, last on March 25, 2027".
+
+When you edit a repeating event, choose how far the change applies:
 
 - **This occurrence** changes one instance.
 - **This and future** splits the series from that instance onward.
@@ -150,8 +164,10 @@ same search and page.
 ## Templates
 
 For repeated work, choose a template from a **+** menu or the create form's
-**Template** choices. Edit the proposed date and fields before saving. Creating an item from a template does not make it
-repeat automatically.
+**Template** choices. The dates the template proposes stand below **Due** or
+**Start**, for a task with **No date** as well. **More options** shows every field
+the template filled in. Edit them before saving. Creating an item from a template
+does not make it repeat automatically.
 
 To reuse an existing item, choose **… → Save as template**. With Edit access,
 manage templates under **Space settings → Workflow → Templates**. Each Space
@@ -171,6 +187,10 @@ select a value to change it. A value that is not set says what you can add;
 people who can only read see the values that are set. Only open dependencies
 count as outstanding. Events show the location beside the date when
 there is room. In a narrow pane the location follows the date.
+
+Select the people, tags or dependencies to open a list. Type to narrow it
+down. Select an entry to add it or select it again to remove it. Each change
+saves immediately. Press **Escape** or click outside the list to close it.
 
 Select the title of a task or an event to change it where it stands. **Enter**
 or a click elsewhere saves it, **Escape** keeps the old one. An empty title is

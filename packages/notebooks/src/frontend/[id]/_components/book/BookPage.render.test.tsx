@@ -229,7 +229,7 @@ describe("Book on v2", () => {
     expect(bookMessages.check()).toEqual([]);
     expect(render(true, false, "de-CH")).toContain("Zur Notiz");
     const none = render(false, false, "de", null);
-    expect((await selectHtml(none, "h2.k2b-placeholder__title")).map((title) => title.text)).toEqual(["Keine Seite geöffnet"]);
+    expect(await selectHtml(none, ".k2b-placeholder__title")).toEqual([]);
     expect((await selectHtml(none, ".k2b-placeholder__description")).map((sentence) => sentence.text)).toEqual([
       "Wähle eine Seite aus, um sie zu lesen.",
     ]);

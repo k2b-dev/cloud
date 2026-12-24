@@ -266,7 +266,6 @@ export default function ExpiredScreen(props: ExpiredScreenProps) {
                 fallback={
                   <Empty
                     illustration={<Illustration name="done" />}
-                    title={t().expiredEmptyTitle}
                     text={t().expiredEmpty}
                     inlineAction={{ label: t().toRetention, href: v2Paths.settings(props.base.id) }}
                   />

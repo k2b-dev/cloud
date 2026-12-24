@@ -29,7 +29,7 @@ export const detailMessages = i18n.define({
       // Detail panel states
       selectContactHint: "Select a contact to see details",
       loadingContact: "Loading contact",
-      couldNotLoadContact: "Could not load contact",
+      couldNotLoadContact: "The contact could not be loaded.",
       refreshContactFailed: "Failed to refresh contact",
       loadFavoriteFailed: "Failed to load favorite state",
 
@@ -180,9 +180,8 @@ export const detailMessages = i18n.define({
       reviewDuplicates: "Review duplicates",
       reviewDuplicatesSubtitle: "Exact matches inside this address book. Nothing is changed until you choose which record to keep.",
       checkingContacts: "Checking contacts...",
-      couldNotCheckDuplicates: "Could not check duplicates",
-      duplicatesErrorRecovery: "No contacts were changed.",
-      noDuplicatesFound: "No duplicates found",
+      couldNotCheckDuplicates: "The contacts could not be checked for duplicates.",
+      noDuplicatesFound: "No duplicates found.",
       keepThisRecord: "Keep this record",
       noAdditionalContactDetails: "No additional contact details",
       reasonSameEmail: "same email",
@@ -242,7 +241,7 @@ export const detailMessages = i18n.define({
       // Detail panel states
       selectContactHint: "Wähle einen Kontakt, um Details zu sehen",
       loadingContact: "Kontakt wird geladen",
-      couldNotLoadContact: "Kontakt konnte nicht geladen werden",
+      couldNotLoadContact: "Der Kontakt konnte nicht geladen werden.",
       refreshContactFailed: "Kontakt konnte nicht aktualisiert werden",
       loadFavoriteFailed: "Favoritenstatus konnte nicht geladen werden",
 
@@ -393,9 +392,8 @@ export const detailMessages = i18n.define({
       reviewDuplicates: "Duplikate prüfen",
       reviewDuplicatesSubtitle: "Exakte Treffer in diesem Adressbuch. Kontakte werden erst nach deiner Auswahl zusammengeführt.",
       checkingContacts: "Kontakte werden geprüft…",
-      couldNotCheckDuplicates: "Duplikate konnten nicht geprüft werden",
-      duplicatesErrorRecovery: "Es wurden keine Kontakte geändert.",
-      noDuplicatesFound: "Keine Duplikate gefunden",
+      couldNotCheckDuplicates: "Die Kontakte konnten nicht auf Duplikate geprüft werden.",
+      noDuplicatesFound: "Keine Duplikate gefunden.",
       keepThisRecord: "Diesen Eintrag behalten",
       noAdditionalContactDetails: "Keine weiteren Kontaktdaten",
       reasonSameEmail: "gleiche E-Mail-Adresse",

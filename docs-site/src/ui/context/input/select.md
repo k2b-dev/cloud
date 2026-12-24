@@ -1,5 +1,11 @@
 # Select inputs
 
+For several values edited right on the page, use
+[Picker](/en/ui/v2/forms-and-input/picker). Its button shows the current
+value. Opening lists the first entries, including for an empty search.
+Each change goes to the caller at once. Use `Select multiple` for a form
+field and `Lookup` for a list that stays visible.
+
 In `@k2b/ui/v2`, `SelectOption.description` adds quiet words under the option
 label and `meta` adds short supporting words at its end. Assistive technology
 reads them as the option’s description; the selected value and typeahead

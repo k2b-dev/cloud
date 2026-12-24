@@ -313,10 +313,10 @@ describe("Approvals in a browser", () => {
       });
     }
 
-  test("an empty list says you are all set", async () => {
+  test("an empty list says what will stand here", async () => {
     const { tab, close } = await live(1280, []);
     try {
-      await tab.getByText("You're all set.").waitFor();
+      await tab.getByText("When an Action needs your approval, it appears here and in the chat it comes from.").waitFor();
     } finally {
       await close();
     }

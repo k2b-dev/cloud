@@ -99,16 +99,14 @@ export default function TeamList(props: { address?: string } = {}) {
                 <Empty
                   fill
                   illustration={<Illustration name="filter" />}
-                  title="No matches"
-                  text="You can {action} to see more results."
+                  text="No colleagues match these filters. You can {action}."
                   inlineAction={{ label: "clear the filters", onClick: clearFilters }}
                 />
               ) : (
                 <Empty
                   fill
                   illustration={<Illustration name="search" />}
-                  title={`No matches for “${search().trim()}”`}
-                  text="You can {action} or enter another term."
+                  text={`No results for “${search().trim()}”. You can {action}.`}
                   inlineAction={{ label: "clear the search", onClick: () => setSearch("") }}
                 />
               )

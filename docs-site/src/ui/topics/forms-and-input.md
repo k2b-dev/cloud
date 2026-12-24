@@ -90,7 +90,7 @@ The positions of an offer: each row is one box in field height, quiet vertical l
 - Inside a `Field` the field's label is its question.
 - People to choose show their face: give an option a `person`; the option is still named by its words.
 - With `multiple` several options can be chosen, as boxes; the form sends one entry for each.
-- With `multiple inline` a few short options stand as one row of chips to press, such as the days of a week. A chosen chip stands in the accent, with its tint and its edge. Give each option a `short` form ("Mon"), and its `label` ("Monday") still names it. The row wraps on a narrow column.
+- With `inline` a few short options stand as one row of chips to press: one of a few templates, or with `multiple` the days of a week. A chosen chip stands in the accent, with its tint and its edge. Give each option a `short` form ("Mon"), and its `label` ("Monday") still names it. The row wraps on a narrow column; with `wide` it stays one line that fills the width in equal parts.
 
 ### SegmentedControl
 
@@ -287,6 +287,7 @@ Give it a `placeholder` such as “Choose a customer” when nothing is chosen a
 
 - **Where the options come from.** `search` with `options` searches a list the page already has. `load` asks the server. It gets the typed text, a `signal` that ends an older request, and a `limit`. Filter and limit on the server and never load all people.
 - **A search, not a list.** With `load` a magnifier leads the field and nothing opens or loads before the first letter. A choice closes the list and empties the text; the placeholder stays behind the chips and says that people can add more. `minChars` waits for more than one letter, and a line asks for them. With `search` and `options` the field keeps the arrow of every select, and its list opens at once. Near the end of a dialog or a pane, either list opens above the field, so it never covers the buttons below.
+- **A list that is there at once.** For a set people know, such as the members of one team or its tags, add `openOnFocus`. The list opens as soon as someone enters the field, by pointer or with Tab. With `load` the first page comes for the empty text, so answer an empty query too; the field shows an arrow instead of the magnifier, and with `multiple` the list stays open after a choice. Leave it out for a whole directory, where a first page helps nobody.
 - **Names of chosen values.** Pass `known` with the names the page already has, so the server-rendered field shows them. `resolve` finds the names that are missing.
 - **How many.** A search with `load` shows 8 matches, a list of `options` up to 50; `limit` changes both, up to 50. `load` is asked for one more, so the list can say that there are others.
 - **One value.** `""` means none. Typing replaces the shown name; Escape or leaving the field puts it back. A field that is not `required` has a button that clears it.
@@ -304,6 +305,18 @@ Give it a `placeholder` such as “Choose a customer” when nothing is chosen a
 - **Your own label.** `id` stays on the visible control while its list code loads, so a separate label can point at it. `DateInput` and `Choice` take an `id` as well.
 
 <Props of="Select SelectOption" />
+
+### Picker
+
+Use `Picker` to change several values right where you read them. Its children show the current value on a button. Press it to search and toggle entries. Each change calls `onChange` immediately. The chips follow `value`, so you can decline a change or undo a failed save. Use `Select multiple` in a form and `Lookup` when the list should always be visible.
+
+Choose the **Picker** state in [A form on its own page](#a-form-on-its-own-page) to try the team list.
+
+Pass `options` for a list you already have. For a directory, pass the same `load`, `known`, `resolve` and `limit` as a searching Select. Opening calls `load("", { signal, limit })`. Return a limited first page even when the query is empty. A choice clears the search and keeps the list open. On phones the field and list open in a sheet.
+
+Use the arrows to move, Enter to toggle, Backspace in the empty input to remove the last chip and Escape to return to the button.
+
+<Props of="Picker" />
 
 ### Combobox
 
@@ -579,12 +592,31 @@ The value, such as `2026-12-15T09:30`, has no time zone. Store the zone with it,
 #### Details
 
 - **One part missing.** The value is an empty string until both parts are there. The part people already typed stays.
+- **A day without a time.** For a deadline set `timeOptional`. A day alone is then a value too, such as `2026-12-15`, and the empty time says “Time”. A time typed first takes today, and without its day the time goes too.
 - **Required.** `required` on the `Field` has no effect here. Check for the empty string before saving and set `error`.
 - **Today.** `timeZone` only decides which day “today” is. It does not convert the value.
 - **Locked.** There is no `disabled`. Put the field in a `<fieldset disabled>`.
 - **A span.** Use two fields, “Starts” and “Ends”, and check the order yourself.
 
 <Props of="DateTimeInput" />
+
+### Presets
+
+Use it to put the three to five most usual values under a control, such as “Today” and “Tomorrow” under a due date or “30 min” and “1 h” under a duration. One press fills the control. Any other value is typed there as before.
+
+- A fixed set where nothing else can be typed: [Choice](/en/ui/v2/forms-and-input/choice) with `inline`, or a [SegmentedControl](/en/ui/v2/forms-and-input/segmented-control).
+- Text people start from and then complete: a [Combobox](/en/ui/v2/forms-and-input/combobox).
+
+Put it inside the `Field`, around its one control. The hint or the error of the field stands under the quick values.
+
+#### Details
+
+- **Value.** You hold the value of the control. Set it in `onPick`, and pass it as `value`, so the quick value it matches stays marked. When people type something else, no button is marked.
+- **Part of a value.** `value` may be a part of what the control holds. Under a date with a time pass only the day, and keep the time when someone picks another day.
+- **Name.** `label` names the row for assistive technology, such as “Duration”. It is not visible.
+- **Words.** Keep them short. The row wraps when it does not fit.
+
+<Props of="Presets" />
 
 ### DatePicker
 
@@ -625,13 +657,14 @@ Use a choice when people should see and compare all options, usually two to four
 - More options, or options from data: [Select](/en/ui/v2/forms-and-input/select).
 - A single yes or no: [Check](/en/ui/v2/forms-and-input/check).
 
-`multiple` turns the options into boxes and lets people choose several. Add `inline` for a row of short chips, such as the days of a week.
+`multiple` turns the options into boxes and lets people choose several. Add `inline` for a row of short chips, one to choose or several, such as the days of a week.
 
 #### Details
 
 - **Name.** `name` is required here and the `name` of the `Field` is not used. Give each choice on a page its own name; otherwise the browser treats two of them as one group.
 - **Several.** `value` and `onChange` use arrays, in the order of the options. A form gets one entry for each value. With `required` on the `Field`, at least one has to be chosen.
 - **Short words.** In a row of chips, `short` is what people see (“Mon”) and `label` what assistive technology reads (“Monday”).
+- **A full line.** `wide` keeps the chips on one line and makes them all as wide as each other. Use it for the seven days of a week, not for words of different length.
 - **Cards.** `cards` shows two tiles beside each other and one per row below 1024 px. Each can have a `mark` and a line in `meta`. For a picture in a tile or a layout of your own, use one [TileButton](/en/ui/v2/actions-and-menus/tile-button) with `type="radio"` per option.
 
 <Props of="Choice" />

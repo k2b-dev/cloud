@@ -105,8 +105,7 @@ export const loadMailDraftReader = async (
     ...view(draft, [], {}),
     facts: [],
     changed: {
-      title: t.reviewChanged,
-      text: t.reviewChangedDescription,
+      text: t.reviewChanged,
       current: { label: t.openCurrentDraftInline, href: mailDraftViewHref(mailboxShortId, null, draftShortId) },
     },
   });

@@ -1,6 +1,6 @@
 import { createMemo, createSignal } from "solid-js";
 import { isServer } from "solid-js/web";
-import { Bar, Button, Chip, FilterBar, HeadSearch, ListOrder, Pane, StatusRow, Table, Tabs, Workspace } from "../src/v2";
+import { Bar, Button, Chip, FilterBar, HeadSearch, Illustration, ListOrder, Pane, StatusRow, Table, Tabs, Workspace } from "../src/v2";
 import { defineListQuery, field, type ListQueryStateOf, type LookupItem, type SavedListView, type ViewStore } from "../src/v2/list-query";
 
 // The Artikel list of the approved filter concept on invented data: fixed values, a range, a lookup that loads, a
@@ -390,7 +390,7 @@ export function Demo(props: { search?: string; stores?: boolean }) {
                 }
               : undefined
           }
-          empty={{ icon: "filter-off", text: "Kein Artikel passt zu diesen Filtern." }}
+          empty={{ illustration: <Illustration name="filter" />, text: "Kein Artikel passt zu diesen Filtern." }}
           phone={(row) => ({
             lines: [row.title, `${row.nr} · ${label(CATEGORIES, row.category)} · ${label(LOCATIONS, row.location)}`],
             time: `${row.price.toLocaleString("de-DE")} €`,

@@ -134,7 +134,9 @@ export default function TrashView(props: {
         >
           <Show
             when={visible()?.length}
-            fallback={<Placeholder class="flex-1" variant="panel" title={b().trashEmpty} illustration={<Illustration name="done" />} />}
+            fallback={
+              <Placeholder class="flex-1" variant="panel" description={b().trashEmpty} illustration={<Illustration name="done" />} />
+            }
           >
             <div class="filesv2-list" role="list">
               <For each={visible()}>

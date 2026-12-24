@@ -44,7 +44,7 @@ for combinations, [look](references/look.md) for measurements and
 - Render authorized initial data on the server and keep the first client
   view identical. Derive reloadable state from the URL. Preserve Back and
   Forward. Bind interaction to the smallest component that needs it.
-- Centre a shared motif, title and one sentence in every empty content area, including sections.
+- Centre a shared motif and one sentence, without a title, in every empty content area, including sections.
   For no matches use `search` or `filter` with an underlined `inlineAction`.
   Keep controls. Remove the preview and divider.
 - Page growing lists and window long results with `VirtualList` or `Table`

@@ -168,10 +168,7 @@ function SearchIndex(props: { conversationId: string }) {
           // every few seconds, and only a person's own retry puts the loading lines in its place
           <Show when={!unconfirmed()}>
             <Failed
-              title={text("Index status not loaded")}
-              titleLevel={4}
-              text={text("You can {action}.")}
-              retryLabel={text("try again")}
+              text={text("Could not load the index status.")}
               onRetry={() => {
                 setState("loading");
                 void load();
@@ -185,12 +182,7 @@ function SearchIndex(props: { conversationId: string }) {
           <Show
             when={runs().length > 0}
             fallback={
-              <Empty
-                illustration={<Illustration name="welcome" />}
-                title={text("No index runs yet")}
-                titleLevel={4}
-                text={text("Once this chat has been indexed, the run appears here.")}
-              />
+              <Empty illustration={<Illustration name="welcome" />} text={text("Once this chat has been indexed, the run appears here.")} />
             }
           >
             <List label={text("Index runs")}>

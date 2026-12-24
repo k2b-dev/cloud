@@ -327,10 +327,7 @@ describe("Mail admin continuation", () => {
         .check();
       await settled(page);
       await scrollToEnd(page);
-      await page.getByRole("heading", { name: "Zugriff erforderlich", exact: true }).waitFor();
-      await page
-        .getByText("Du hast keinen Zugriff mehr auf die Mail-Verwaltung. Du kannst es erneut versuchen.", { exact: true })
-        .waitFor();
+      await page.getByText("Du hast keinen Zugriff mehr auf die Mail-Verwaltung. Erneut versuchen", { exact: true }).waitFor();
       expect(await page.locator("[data-virtual-index]").count()).toBe(0);
       expect(await page.getByRole("button", { name: "Auswahl als JSON herunterladen" }).count()).toBe(0);
     } finally {
@@ -422,7 +419,6 @@ describe("Admin › Mail › Kept on v2", () => {
   test("says when nothing is kept, when nothing matches, and when the list failed", async () => {
     const empty = await open(desktop, list({ rows: [], total: 0, nextCursor: null }));
     try {
-      await empty.getByRole("heading", { name: "Keine aufbewahrten Unterhaltungen", exact: true }).waitFor();
       await empty.getByText("Wenn jemand in Mail eine Unterhaltung aufbewahrt, erscheint sie hier.").waitFor();
       await empty.locator('[data-k2-part="Illustration"][data-name="folder"]').waitFor();
       expect(await empty.getByRole("checkbox", { name: "Alle geladenen Unterhaltungen auswählen" }).count()).toBe(0);
@@ -431,8 +427,7 @@ describe("Admin › Mail › Kept on v2", () => {
     }
     const none = await open(desktop, list({ rows: [], total: 214, query: "Nordpol", nextCursor: null }));
     try {
-      await none.getByRole("heading", { name: "Keine Treffer für „Nordpol“", exact: true }).waitFor();
-      await none.getByText("Du kannst die Suche leeren oder einen anderen Begriff eingeben.", { exact: true }).waitFor();
+      await none.getByText("Keine Treffer für „Nordpol“. Du kannst die Suche leeren.", { exact: true }).waitFor();
       await none.locator('[data-k2-part="Illustration"][data-name="search"]').waitFor();
       expect(await none.getByRole("link", { name: "die Suche leeren", exact: true }).getAttribute("href")).toBe("/admin/mail/kept");
     } finally {
@@ -448,10 +443,10 @@ describe("Admin › Mail › Kept on v2", () => {
       }),
     );
     try {
-      await failed.getByRole("heading", { name: "Unterhaltungen nicht geladen", exact: true }).waitFor();
-      await failed.getByText("Zeitüberschreitung. Du kannst es erneut versuchen.", { exact: true }).waitFor();
+      await failed.getByText("Die aufbewahrten Unterhaltungen konnten nicht geladen werden. Erneut versuchen", { exact: true }).waitFor();
+      expect(await failed.locator(".k2-state-title").count()).toBe(0);
       await failed.locator('[data-k2-part="Illustration"][data-name="error"]').waitFor();
-      await failed.getByRole("button", { name: "erneut versuchen", exact: true }).waitFor();
+      await failed.getByRole("button", { name: "Erneut versuchen", exact: true }).waitFor();
       expect(failed.errors).toEqual([]);
     } finally {
       await failed.context().close();
@@ -533,9 +528,8 @@ describe("Admin › Mail › Kept on v2", () => {
     }
     const gone = await open(desktop, record({ record: undefined, missing: { notFound: true } }));
     try {
-      await gone.getByRole("heading", { name: "Unterhaltung nicht verfügbar", exact: true }).waitFor();
       await gone
-        .getByText("Sie wird nicht aufbewahrt oder existiert nicht mehr. Du kannst zur Liste zurückkehren.", { exact: true })
+        .getByText("Diese Unterhaltung wird nicht aufbewahrt oder existiert nicht mehr. Du kannst zur Liste zurückkehren.", { exact: true })
         .waitFor();
       expect(await gone.getByRole("link", { name: "zur Liste zurückkehren", exact: true }).getAttribute("href")).toBe("/admin/mail/kept");
       expect(gone.errors).toEqual([]);
@@ -621,8 +615,7 @@ describe("Admin › Mail › Mailboxes on v2", () => {
   test("says when nothing matches, and keeps the page when a part could not load", async () => {
     const none = await open(desktop, mailboxes({ rows: [], query: "Nordpol" }));
     try {
-      await none.getByRole("heading", { name: "Keine Treffer für „Nordpol“", exact: true }).waitFor();
-      await none.getByText("Du kannst die Suche leeren oder einen anderen Begriff eingeben.", { exact: true }).waitFor();
+      await none.getByText("Keine Treffer für „Nordpol“. Du kannst die Suche leeren.", { exact: true }).waitFor();
       expect(await none.getByRole("link", { name: "die Suche leeren", exact: true }).getAttribute("href")).toBe("/admin/mail");
     } finally {
       await none.context().close();
@@ -692,10 +685,7 @@ describe("Mail security continuation", () => {
         expect(await link.getAttribute("href")).toContain(`${view}=Nord`);
         expect(await page.locator("[data-virtual-index]:visible").count()).toBeLessThan(50);
         await scrollToEnd(page);
-        await page.getByRole("heading", { name: "Zugriff erforderlich", exact: true }).waitFor();
-        await page
-          .getByText("Du hast keinen Zugriff mehr auf die Mail-Verwaltung. Du kannst es erneut versuchen.", { exact: true })
-          .waitFor();
+        await page.getByText("Du hast keinen Zugriff mehr auf die Mail-Verwaltung. Erneut versuchen", { exact: true }).waitFor();
         expect(reads.map((url) => ["q", "offset", "limit"].map((key) => url.searchParams.get(key)))).toEqual([
           ["Nord", "50", "51"],
           ["Nord", "100", "51"],
@@ -927,7 +917,7 @@ describe("Admin › Mail at its limits (break-ui)", () => {
   const states: [string, KeptHarnessOptions, string][] = [
     ["mailboxes at their limits", { locale: "de", mailboxes: mailboxesWorstProps() }, "客户服务 · 售后支持"],
     ["500 mailboxes, a full page", { locale: "de", mailboxes: mailboxesHugeProps() }, "IT-Service 12"],
-    ["no mailbox", { locale: "de", mailboxes: mailboxesEmptyProps() }, "Noch kein Postfach"],
+    ["no mailbox", { locale: "de", mailboxes: mailboxesEmptyProps() }, "Sobald jemand ein Postfach anlegt, steht es hier."],
     ["security reports at their limits", { locale: "de", security: securityWorstProps("reports") }, "j@x.de"],
     ["security rules at their limits", { locale: "de", security: securityWorstProps("rules") }, "312 Regeln pausiert"],
     [

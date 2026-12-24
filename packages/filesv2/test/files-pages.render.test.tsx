@@ -302,9 +302,9 @@ describe("the trash and the shares on v2", () => {
 
   test("a first page of links the server could not read waits for the browser instead of claiming a failure", () => {
     const html = de(FilesShares, { ...pages.sharesStates.freigaben!(), page: null });
-    expect(html).not.toContain("Freigaben nicht geladen");
+    expect(html).not.toContain("konnten nicht geladen werden");
     const trash = de(FilesTrash, { ...pages.trashStates.papierkorb!(), page: null });
-    expect(trash).not.toContain("Papierkorb nicht geladen");
+    expect(trash).not.toContain("konnte nicht geladen werden");
   });
 
   test("the sidebar of both pages names its place current and leads to the trash of every storage", () => {

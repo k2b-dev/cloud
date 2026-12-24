@@ -117,7 +117,7 @@ export default function BoardPane(props: Props) {
         <Show when={!view.failedElsewhere() && view.current()} keyed>
           {(current) => (
             <KanbanBoard
-              spaceId={props.space.id}
+              space={props.space}
               baseUrl={current.source}
               columns={props.space.columns}
               tags={props.space.tags}

@@ -276,7 +276,7 @@ export function App(props: { preferences: Preferences }) {
           when={auth.bindings().length > 0}
           fallback={
             <section class="auth-welcome">
-              <Placeholder illustration={<Illustration name="welcome" />} title={t().emptyTitle} description={t().emptyDescription} />
+              <Placeholder illustration={<Illustration name="welcome" />} description={t().emptyDescription} />
               <Button
                 onClick={() => {
                   void showPairing();

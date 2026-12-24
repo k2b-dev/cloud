@@ -44,7 +44,7 @@ test("busy actions send their state, original name and spinner without native di
     createComponent(Notice, { tone: "bad", children: "Delivery updates could not load.", primary: action }),
     createComponent(Notice, { tone: "bad", children: "Delivery updates could not load.", actions: [{ ...action, icon: undefined }] }),
     createComponent(Row, { lines: ["Delivery 1042"], action }),
-    createComponent(Empty, { icon: "inbox", text: "No delivery updates loaded.", action }),
+    createComponent(Empty, { text: "No delivery updates loaded.", action }),
     createComponent(ActionButton, { action, iconOnly: true }),
   ]);
   expect(markup.match(/aria-busy="true"/g)).toHaveLength(5);
@@ -638,9 +638,7 @@ test("a meter carries its state only when it has one", async () => {
 });
 
 test("an empty state that went wrong shows the motif of an error, and no retry: it is not `Failed`", () => {
-  const failed = renderToString(() =>
-    createComponent(Empty, { icon: "clock", text: "Die Seite konnte nicht geöffnet werden.", tone: "bad" }),
-  );
+  const failed = renderToString(() => createComponent(Empty, { text: "Die Seite konnte nicht geöffnet werden.", tone: "bad" }));
   expect(failed).toContain('data-name="error"');
   expect(failed).not.toContain("k2-state-inline");
 });

@@ -296,10 +296,9 @@ describe("Files administration on UI v2", () => {
   test("an area that is switched off says so and leads to the settings, without a browse request or a retry", async () => {
     const dom = await storages({ issue: "area_disabled", root: null, location: { view: "archive" } });
     expect(requests).toHaveLength(0);
-    expect(text(dom)).toContain("This area is switched off");
-    expect(text(dom)).toContain("You can switch it on in the settings.");
+    expect(text(dom)).toContain("This area is off, but you can switch it on in the settings.");
     expect(text(dom)).not.toContain("Filegate cannot be reached");
-    expect(buttonNamed(dom.root, "try again")).toBeUndefined();
+    expect(buttonNamed(dom.root, "Try again")).toBeUndefined();
     expect(dom.root.querySelector('a[href*="view=settings"]')).not.toBeNull();
   });
 
@@ -412,7 +411,7 @@ describe("Files administration on UI v2", () => {
 
   test.each(["s3:next", ""])("a filtered page without matches keeps its continuation %p instead of an empty answer", async (next) => {
     const dom = await storages({ items: [], next, location: { status: "orphaned" } });
-    expect(text(dom)).not.toContain("No storage in this state");
+    expect(text(dom)).not.toContain("No storage is in this state");
     expect(dom.root.querySelectorAll('[aria-rowcount="-1"], [aria-setsize="-1"]').length).toBeGreaterThan(0);
   });
 

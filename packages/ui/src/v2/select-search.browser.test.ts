@@ -6,7 +6,7 @@ import type { Browser, Page } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled, touchTargetMin } from "../../test/browser";
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type { Scene } from "../../test/v2-select-search.fixture";
-import { measureV2Layout } from "./testing";
+import { measureV2Layout, visibleCount } from "./testing";
 
 // A Select that searches (select-search.tsx, test/v2-select-search.fixture.tsx): the field itself is the search. It
 // loads a few of a hundred people, keeps each chosen one as a chip or as its text, and is a form control like any
@@ -51,8 +51,13 @@ const withPage = async ({ scene = "form", width = 1440, dark, asleep, touch }: O
     await settled(page);
     await asleep?.(page);
     await page.addScriptTag({ content: client });
+    if (scene === "entered") await page.getByRole("button", { name: "Neue Aufgabe" }).click();
     // the behaviour takes over once the browser is idle
-    await page.waitForFunction(() => document.querySelectorAll("[data-search-select] input[id^=ui-sdk]").length >= 7);
+    if (scene !== "picker")
+      await page.waitForFunction(
+        (count) => document.querySelectorAll("[data-search-select] input[id^=ui-sdk]").length >= count,
+        scene === "entered" ? 3 : 7,
+      );
     await settled(page);
     await run(page);
     expect(errors).toEqual([]);
@@ -219,6 +224,114 @@ test("Enter on a name that is chosen already never takes it out: the next match 
     await list(page).waitFor({ state: "detached" });
     expect(await chips(page, "Zuständig")).toEqual(["Ada Brandt"]);
     await said("Ada Alt entfernt");
+  });
+}, 30_000);
+
+for (const width of [1440, 390])
+  test(`${width} px: a list that opens with the focus shows its first page at once, stays for more, and Escape ends it`, async () => {
+    await withPage({ scene: "entered", width, touch: width === 390 }, async (page) => {
+      const people = field(page, "Zuständig");
+      const topics = field(page, "Themen");
+      const height = (await box(page, "Zuständig").boundingBox())!.height;
+      // a list, not a search: the arrow at its end and no magnifier, with a chip and without one
+      for (const name of ["Zuständig", "Themen", "Leitung"]) {
+        expect(await box(page, name).locator(".ti-search").count()).toBe(0);
+        expect(await box(page, name).locator(".ti-chevron-down").count()).toBe(1);
+      }
+      expect(await list(page).count()).toBe(0);
+      expect(await page.evaluate(() => window.__k2Loads)).toBeUndefined();
+      await people.click();
+      await page.getByRole("option", { name: "Ada Alt", exact: true }).waitFor();
+      await settled(page);
+      expect(await page.evaluate(() => window.__k2Loads)).toEqual(["|9"]);
+      expect((await rows(page)).length).toBe(8);
+      expect(await page.getByRole("option", { name: "Ada Brandt", exact: true }).getAttribute("aria-selected")).toBe("true");
+      await shot(page, `entered-people-${width}`);
+      // several at once, with an empty search again after each
+      await page.getByRole("option", { name: "Ada Conrad", exact: true }).click();
+      expect(await chips(page, "Zuständig")).toEqual(["Ada Brandt", "Ada Conrad"]);
+      await list(page).waitFor();
+      await search(page, "Zuständig", "clara h", "Clara Haas");
+      await page.keyboard.press("Enter");
+      await page.getByRole("option", { name: "Ada Alt", exact: true }).waitFor();
+      expect(await people.inputValue()).toBe("");
+      expect(await chips(page, "Zuständig")).toEqual(["Ada Brandt", "Ada Conrad", "Clara Haas"]);
+      // nothing is marked now, so a second Enter changes nothing
+      await page.keyboard.press("Enter");
+      expect((await chips(page, "Zuständig")).length).toBe(3);
+      // Escape ends only the list, and the field stays closed until someone asks again
+      await page.keyboard.press("Escape");
+      await list(page).waitFor({ state: "detached" });
+      await settled(page);
+      await page.getByRole("dialog", { name: "Neue Aufgabe" }).waitFor();
+      expect(await people.evaluate((input) => input === document.activeElement)).toBe(true);
+      expect(await list(page).count()).toBe(0);
+      await page.keyboard.press("ArrowDown");
+      await opened(page);
+      // another field takes its place: one list at a time (the open one may lie over it, so the keys go there)
+      await page.keyboard.press("Shift+Tab");
+      expect(await topics.evaluate((input) => input === document.activeElement)).toBe(true);
+      await page.getByRole("option", { name: "Papierlieferanten", exact: true }).waitFor();
+      await settled(page);
+      expect(await list(page).count()).toBe(1);
+      expect(await rows(page)).toEqual(["Markteinführung", "Papierlieferanten", "Café im Erdgeschoss"]);
+      await page.getByRole("option", { name: "Papierlieferanten", exact: true }).click();
+      expect(await chips(page, "Themen")).toEqual(["Papierlieferanten"]);
+      // a chip on the first line leaves the field its height
+      await settled(page);
+      expect((await box(page, "Themen").boundingBox())!.height).toBe(height);
+      await shot(page, `entered-topics-${width}`);
+    });
+  }, 30_000);
+
+test("a list that opens with the focus: Tab opens the next field's, the arrow closes and opens it, one choice closes it", async () => {
+  await withPage({ scene: "entered" }, async (page) => {
+    const active = (name: string) => field(page, name).evaluate((input) => input === document.activeElement);
+    await page.getByRole("textbox", { name: "Titel" }).focus();
+    await page.keyboard.press("Tab");
+    await page.getByRole("option", { name: "Papierlieferanten", exact: true }).waitFor();
+    // nothing is marked, so Tab and Enter choose nothing unasked
+    expect(await visibleCount(page.locator("[role='option'][data-highlighted]"))).toBe(0);
+    await page.keyboard.press("Tab");
+    await page.getByRole("option", { name: "Ada Alt", exact: true }).waitFor();
+    expect(await active("Zuständig")).toBe(true);
+    expect(await chips(page, "Themen")).toEqual([]);
+    await page.keyboard.press("Tab");
+    expect(await active("Leitung")).toBe(true);
+    await page.getByRole("option", { name: "Ada Alt", exact: true }).waitFor();
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Enter");
+    await list(page).waitFor({ state: "detached" });
+    await settled(page);
+    expect(await field(page, "Leitung").inputValue()).toBe("Ada Alt");
+    expect(await list(page).count()).toBe(0);
+    // the arrow of a field nobody is in opens it; pressed again it closes
+    const arrow = box(page, "Themen").locator(".k2-select-open");
+    await arrow.click();
+    await page.getByRole("option", { name: "Papierlieferanten", exact: true }).waitFor();
+    await settled(page);
+    expect(await list(page).count()).toBe(1);
+    await arrow.click();
+    await list(page).waitFor({ state: "detached" });
+    await settled(page);
+    expect(await list(page).count()).toBe(0);
+  });
+}, 30_000);
+
+test("a list that opens with the focus says that it failed, and one press asks again", async () => {
+  await withPage({ scene: "entered" }, async (page) => {
+    await page.evaluate(() => {
+      window.__k2LoadFails = true;
+    });
+    await field(page, "Zuständig").click();
+    const retry = list(page).getByRole("button", { name: "Erneut versuchen" });
+    await retry.waitFor();
+    await page.evaluate(() => {
+      window.__k2LoadFails = false;
+    });
+    await retry.click();
+    await page.getByRole("option", { name: "Ada Alt", exact: true }).waitFor();
+    expect(await field(page, "Zuständig").evaluate((input) => input === document.activeElement)).toBe(true);
   });
 }, 30_000);
 
@@ -527,4 +640,106 @@ test("what a person types before the page wakes is kept and searched", async () 
       expect(await field(page, "Zuständig").evaluate((input) => input === document.activeElement)).toBe(true);
     },
   );
+}, 30_000);
+
+test("Picker opens on the value, keeps its list in place and returns focus", async () => {
+  await withPage({ scene: "picker" }, async (page) => {
+    const trigger = page.getByRole("button", { name: /Team/ });
+    const face = await trigger.locator(".k2-av").boundingBox();
+    await trigger.click();
+    const panel = page.locator(".k2-picker");
+    const input = panel.getByRole("combobox");
+    const rows = panel.getByRole("option");
+    await rows.first().waitFor();
+    await settled(page);
+    expect(await page.evaluate(() => window.__k2Loads)).toEqual(["|9"]);
+    expect(await input.evaluate((el) => document.activeElement === el)).toBe(true);
+    const chip = await panel.locator(".k2-chip .k2-av").boundingBox();
+    expect(Math.abs(chip!.x - face!.x)).toBeLessThanOrEqual(1);
+    expect(Math.abs(chip!.y + chip!.height / 2 - face!.y - face!.height / 2)).toBeLessThanOrEqual(1);
+    const first = await rows.first().boundingBox();
+    // What each frame shows, read once it is painted: the chips take new lines, the list under the pointer never moves.
+    await page.evaluate(() => {
+      const tops: number[] = [];
+      const painted = new MessageChannel();
+      painted.port1.onmessage = () => {
+        const row = document.querySelector(".k2-picker [role=option]");
+        if (row) tops.push(row.getBoundingClientRect().top);
+        requestAnimationFrame(() => painted.port2.postMessage(0));
+      };
+      painted.port2.postMessage(0);
+      Object.assign(window, { __k2Tops: tops });
+    });
+    for (const index of [2, 3, 4]) await rows.nth(index).click();
+    await settled(page);
+    const tops = await page.evaluate(() => (window as typeof window & { __k2Tops: number[] }).__k2Tops);
+    expect(tops.length).toBeGreaterThan(3);
+    expect(Math.max(...tops) - Math.min(...tops)).toBeLessThanOrEqual(1);
+    expect(await panel.locator(".k2-chip").count()).toBe(4);
+    expect(Math.abs((await rows.first().boundingBox())!.y - first!.y)).toBeLessThanOrEqual(1);
+    await page.keyboard.press("Backspace");
+    expect(await panel.locator(".k2-chip").count()).toBe(3);
+    await input.fill("Finn");
+    await rows.first().filter({ hasText: "Finn Alt" }).waitFor();
+    await page.keyboard.press("Enter");
+    expect(await input.inputValue()).toBe("");
+    expect(await panel.locator(".k2-chip").last().textContent()).toContain("Finn Alt");
+    await page.keyboard.press("Escape");
+    await panel.waitFor({ state: "hidden" });
+    await settled(page);
+    expect(await trigger.evaluate((el) => document.activeElement === el)).toBe(true);
+    await trigger.evaluate((el) => {
+      if (el.parentElement) el.parentElement.style.left = "90%";
+    });
+    await trigger.click();
+    await rows.first().waitFor();
+    await settled(page);
+    const box = await panel.boundingBox();
+    expect(box!.width).toBe(360);
+    expect(box!.x + box!.width).toBeLessThanOrEqual(1432);
+    // A shadow does not part two dark surfaces: there the panel draws the hairline of every menu, at the same width.
+    const edge = () =>
+      panel.evaluate((el) => {
+        const line = document.createElement("i");
+        line.style.color = "var(--k2-line)";
+        el.append(line);
+        const color = getComputedStyle(line).color;
+        line.remove();
+        return getComputedStyle(el).boxShadow.includes(`${color} 0px 0px 0px 1px`);
+      });
+    expect(await edge()).toBe(false);
+    await page.evaluate(() => document.documentElement.classList.add("dark"));
+    expect(await edge()).toBe(true);
+    expect((await panel.boundingBox())!.width).toBe(360);
+    await page.mouse.click(10, 10);
+    await panel.waitFor({ state: "hidden" });
+  });
+}, 30_000);
+
+test("Picker retries in a phone sheet that keeps its height", async () => {
+  await withPage({ scene: "picker", width: 390, touch: true }, async (page) => {
+    await page.evaluate(() => {
+      window.__k2LoadFails = true;
+    });
+    await page.getByRole("button", { name: /Team/ }).tap();
+    const panel = page.locator(".k2-picker");
+    const retry = panel.getByRole("button", { name: "Erneut versuchen" });
+    await retry.waitFor();
+    await settled(page);
+    const height = (await panel.boundingBox())!.height;
+    await page.evaluate(() => {
+      window.__k2LoadFails = false;
+    });
+    await retry.tap();
+    await panel.getByRole("option").first().waitFor();
+    await settled(page);
+    expect((await panel.boundingBox())!.height).toBe(height);
+    expect((await panel.getByRole("option").first().boundingBox())!.height).toBe(44);
+    for (const index of [2, 3, 4]) await panel.getByRole("option").nth(index).tap();
+    await settled(page);
+    expect((await panel.boundingBox())!.height).toBe(height);
+    await panel.getByRole("combobox").fill("missing");
+    await panel.getByText("Niemand gefunden").waitFor();
+    expect((await panel.boundingBox())!.height).toBe(height);
+  });
 }, 30_000);

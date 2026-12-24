@@ -40,6 +40,7 @@ export default showcase(Select, {
     multiple: false,
     icons: false,
     search: false,
+    openOnFocus: false,
     answer: "matches",
     hint: false,
     error: false,
@@ -52,6 +53,7 @@ export default showcase(Select, {
     "multiple",
     { name: "icons", label: "Icons" },
     { name: "search", label: "Search people" },
+    { name: "openOnFocus", label: "Opens with the focus" },
     { name: "answer", label: "The search", values: { matches: "Finds people", nothing: "Finds nothing", failed: "Fails" } },
     "hint",
     "error",
@@ -63,6 +65,7 @@ export default showcase(Select, {
     "With icons": { open: true, label: "Priority", icons: true, value: "high" },
     Several: { open: true, label: "Working days", multiple: true },
     "Search several": { open: true, label: "Assignees", placeholder: "Search people", search: true, multiple: true },
+    "A list at once": { open: true, label: "Assignees", placeholder: "Search people", search: true, multiple: true, openOnFocus: true },
     "Search one": { label: "Contact", placeholder: "Search people", search: true, value: "Nora Lind" },
     "Nobody found": { open: true, label: "Contact", placeholder: "Search people", search: true, value: "", answer: "nothing" },
     "Search failed": { open: true, label: "Contact", placeholder: "Search people", search: true, value: "", answer: "failed" },
@@ -89,6 +92,7 @@ export default showcase(Select, {
             placeholder={p.placeholder}
             noResults="Nobody found"
             load={p.answer === "nothing" ? findNobody : p.answer === "failed" ? fails : findPeople}
+            openOnFocus={p.openOnFocus}
             known={people}
             value={team()}
             onChange={setTeam}
@@ -100,6 +104,7 @@ export default showcase(Select, {
             placeholder={p.placeholder}
             noResults="Nobody found"
             load={p.answer === "nothing" ? findNobody : p.answer === "failed" ? fails : findPeople}
+            openOnFocus={p.openOnFocus}
             known={people}
             value={choice()}
             onChange={setChoice}

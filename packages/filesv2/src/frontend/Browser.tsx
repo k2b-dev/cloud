@@ -227,10 +227,9 @@ export default function Browser(props: {
     <Show
       when={filtered()}
       fallback={
-        <Show when={canCreate()} fallback={<Placeholder illustration={<Illustration name="folder" />} title={b().emptyTitle} />}>
+        <Show when={canCreate()} fallback={<Placeholder illustration={<Illustration name="folder" />} description={b().emptyFolder} />}>
           <Placeholder
             illustration={<Illustration name="folder" />}
-            title={b().emptyTitle}
             description={b().emptyAdd}
             inlineAction={{ label: b().emptyChoose, onClick: () => filePicker?.click() }}
           />
@@ -1553,9 +1552,8 @@ export default function Browser(props: {
               class="flex-1"
               variant="panel"
               state="error"
-              title={b().searchFailedTitle}
-              description={code() === "search_busy" ? b().searchBusy : issueMessage(code(), t)}
-              inlineAction={props.onRetry ? { label: code() === "search_busy" ? s().again : b().retry, onClick: props.onRetry } : undefined}
+              description={code() === "search_busy" ? b().searchBusy : b().searchFailed}
+              inlineAction={props.onRetry ? { label: s().again, onClick: props.onRetry } : undefined}
               illustration={<Illustration name="error" />}
             />
           }
@@ -1563,7 +1561,6 @@ export default function Browser(props: {
           <Placeholder
             class="flex-1"
             variant="panel"
-            title={b().searchLimitedTitle}
             description={
               !props.directory.base.indexEnabled
                 ? b().searchLimitedScan
@@ -2018,10 +2015,7 @@ export default function Browser(props: {
                             class="flex-1"
                             variant="panel"
                             state="no-results"
-                            title={current().q ? h().emptySearchTitle(current().q) : b().noResultsTitle}
-                            description={
-                              !searchFiltered(current()) ? b().noResultsDescription : current().q ? s().resetKeepsSearch : s().can
-                            }
+                            description={searchFiltered(current()) ? s().noneFiltered : b().noResults(current().q)}
                             illustration={<Illustration name={searchFiltered(current()) ? "filter" : "search"} />}
                             inlineAction={
                               searchFiltered(current())
@@ -2039,8 +2033,7 @@ export default function Browser(props: {
                             class="flex-1"
                             variant="panel"
                             state="no-results"
-                            title={h().emptySearchTitle(current().q)}
-                            description={h().emptySearchText}
+                            description={h().emptySearch(current().q)}
                             inlineAction={{ label: h().searchInHistory, onClick: () => searchHistory()(current().q) }}
                             illustration={<Illustration name="search" />}
                           />

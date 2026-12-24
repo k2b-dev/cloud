@@ -7,7 +7,6 @@ import { apiClient } from "../../api/client";
 import type { MailboxSettingsContext } from "../../settings-context";
 import { readApiError } from "./api-response";
 import MailOperationalSettings from "./MailOperationalSettings";
-import { mailRetry } from "./mail-failure-text";
 import { mailSettingsMessages } from "./mail-settings-messages";
 
 export default function MailboxStatus(props: {
@@ -33,14 +32,7 @@ export default function MailboxStatus(props: {
       when={health.data()}
       fallback={
         <Show when={health.error()} fallback={<Loading rows={4} />}>
-          {(error) => (
-            <Failed
-              title={messages().mailboxStatusFailedTitle}
-              titleLevel={4}
-              {...mailRetry(locale(), error().message, messages().failedLoadMailboxHealth)}
-              onRetry={() => void health.refresh()}
-            />
-          )}
+          <Failed text={messages().failedLoadMailboxHealth} onRetry={() => void health.refresh()} />
         </Show>
       }
     >

@@ -206,12 +206,12 @@ test("a failed read shows the error with a way to retry, never the empty state",
       const response = await request("?view=waiting", "Box001");
       expect(response.status).toBe(200);
       const html = await response.text();
-      expect(html).toMatch(/<h2\b[^>]*k2-state-title[^>]*>Mailboxes not loaded<\/h2>/);
-      expect(html).not.toContain("No mailbox yet");
+      expect(html).toContain("The mailboxes could not be loaded.");
+      expect(html).not.toContain("ask someone to share theirs with you");
       expect(html).not.toContain("connection reset");
       expect(await selectHtml(html, ".mail-landing-workspace .mail-sidebar")).toHaveLength(0);
       // Retry asks for the same view again: the server already shows it, and the page hands it that same address.
-      expect((await selectHtml(html, '[data-k2-part="Failed"] button')).map((button) => button.text.trim())).toEqual(["try again"]);
+      expect((await selectHtml(html, '[data-k2-part="Failed"] button')).map((button) => button.text.trim())).toEqual(["Retry"]);
       expect(html).toMatch(/retryHref[^/]*\/app\/mail\?view=waiting/);
     } finally {
       list.mockRestore();
@@ -226,8 +226,7 @@ test("the German page names the error and the retry in German", async () => {
     spyOn(mailboxPreferences, "listMailboxPreferences").mockResolvedValue({ pinnedMailboxIds: [], hiddenMailboxIds: [] }),
   );
   const html = await (await request("", null, "de")).text();
-  expect(html).toMatch(/<h2\b[^>]*k2-state-title[^>]*>Postfächer nicht geladen<\/h2>/);
-  expect(html).toMatch(/Du kannst es .*<button [^>]*>erneut versuchen<\/button>/);
+  expect(html).toMatch(/Die Postfächer konnten nicht geladen werden\..*<button [^>]*>Erneut versuchen<\/button>/);
 });
 
 test("the page without a mailbox offers to create one on UI v2", async () => {
@@ -236,12 +235,12 @@ test("the page without a mailbox offers to create one on UI v2", async () => {
   expect(response.status).toBe(200);
   const html = await response.text();
   expect(await selectHtml(html, '[data-k2-part="Empty"]')).toHaveLength(1);
-  expect(html).toContain("No mailbox yet");
+  expect(html).not.toContain("k2-state-title");
   expect(html).toMatch(/You can .*<button [^>]*>create a mailbox<\/button>.* or ask someone to share theirs with you\./);
   expect(await selectHtml(html, '[data-k2-part="Illustration"][data-name="welcome"]')).toHaveLength(1);
   expect(html).toContain("New mailbox");
   expect(await selectHtml(html, ".mail-sidebar")).toHaveLength(0);
-  expect(html).not.toContain("Mailboxes not loaded");
+  expect(html).not.toContain("The mailboxes could not be loaded.");
 });
 
 test("on UI v2 a failed read shows the error with a way to retry, never the empty state", async () => {
@@ -250,8 +249,8 @@ test("on UI v2 a failed read shows the error with a way to retry, never the empt
   expect(response.status).toBe(200);
   const html = await response.text();
   expect(await selectHtml(html, '[data-k2-part="Failed"]')).toHaveLength(1);
-  expect(html).toMatch(/<h2\b[^>]*k2-state-title[^>]*>Mailboxes not loaded<\/h2>/);
-  expect(html).toMatch(/You can .*<button [^>]*>try again<\/button>/);
-  expect(html).not.toContain("No mailbox yet");
+  expect(html).toContain("The mailboxes could not be loaded.");
+  expect(html).toMatch(/<button [^>]*k2-state-inline[^>]*>Retry<\/button>/);
+  expect(html).not.toContain("ask someone to share theirs with you");
   expect(await selectHtml(html, '[data-k2-part="Illustration"][data-name="error"]')).toHaveLength(1);
 });

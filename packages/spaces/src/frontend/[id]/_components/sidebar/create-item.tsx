@@ -11,11 +11,11 @@ import { openTemplateDialog } from "../edit/TemplateDialog";
 import type { CreateMenuChoice } from "../shared/create-menu";
 import { createSpaceItem } from "../shared/editItem";
 import ItemForm from "../shared/ItemForm";
-import type { ItemType } from "../shared/item-form/types";
+import type { ItemType, SpaceSign } from "../shared/item-form/types";
 import { invalidateSpacesData } from "../workspace/workspace-events";
 
 export type CreateItemProps = {
-  spaceId: string;
+  space: SpaceSign;
   columns: SpaceColumn[];
   tags: SpaceTag[];
   templates?: SpaceItemTemplate[];
@@ -50,14 +50,14 @@ export function createItemController(props: CreateItemProps) {
     if (pending()) return;
     setPending(true);
     // The Space is the one the dialog opened for, even when a compose command selects another while it is open.
-    const spaceId = props.spaceId;
+    const space = props.space;
     const template = options.templateId ? props.templates?.find((candidate) => candidate.id === options.templateId) : undefined;
     if (options.templateId && !template) toast(t.templateGone, { status: "bad" });
     try {
       // The dialog stays open until the create answers, so a failure shows in it with the input still there.
       const item = await openDialog<SpaceItem | null>(locale(), (close) => (
         <ItemForm
-          spaceId={spaceId}
+          space={space}
           columns={props.columns}
           tags={props.tags}
           templates={props.templates}
@@ -69,7 +69,7 @@ export function createItemController(props: CreateItemProps) {
             title: options.title,
             templateId: template?.id,
           }}
-          onSubmit={async (data, signal) => close(await createSpaceItem(spaceId, data, t.createItemFailed, signal))}
+          onSubmit={async (data, signal) => close(await createSpaceItem(space.id, data, t.createItemFailed, signal))}
           onCancel={() => close(null)}
           dateConfig={props.dateConfig}
         />
@@ -86,7 +86,7 @@ export function createItemController(props: CreateItemProps) {
   };
   const createTemplate = async (kind: SpaceItemTemplate["kind"]) => {
     const saved = await openTemplateDialog({
-      spaceId: props.spaceId,
+      spaceId: props.space.id,
       kind,
       tags: props.tags,
       templates: props.templates ?? [],

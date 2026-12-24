@@ -14,11 +14,10 @@ export default showcase(Failed, {
   options: ["text", "retryLabel", { name: "drawing", label: "Illustration" }, "title", { name: "retrying", label: "Trying again" }],
   variants: {
     "In a list": {},
-    "Whole page": { drawing: true, title: "The invoices could not be loaded", text: "Nothing is lost." },
+    "Whole page": { drawing: true, title: "Invoices unavailable", text: "They could not be loaded. Nothing is lost." },
     "Own words": {
       drawing: true,
-      title: "No connection to the archive",
-      text: "Wait a moment and {action}.",
+      text: "The archive does not answer. Wait a moment and {action}.",
       retryLabel: "load the archive again",
     },
     "Trying again": { retrying: true },

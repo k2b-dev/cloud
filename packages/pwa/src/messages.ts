@@ -61,7 +61,6 @@ export const shellMessages = i18n.define({
       start: "Start",
       apps: "Apps",
       settings: "Settings",
-      noApps: "No apps for your device yet.",
       noAppsDescription: "Apps that offer a page in the app appear here.",
       alreadyConnected: ({ name }: { name: string }) =>
         `This app is already connected as ${name}. To connect another account, sign out of the app in Settings first.`,
@@ -134,7 +133,6 @@ export const shellMessages = i18n.define({
       start: "Start",
       apps: "Apps",
       settings: "Einstellungen",
-      noApps: "Noch keine Apps für dein Gerät.",
       noAppsDescription: "Apps mit einem Bereich für die App erscheinen hier.",
       alreadyConnected: ({ name }: { name: string }) =>
         `Diese App ist schon als ${name} verbunden. Um ein anderes Konto zu verbinden, melde dich zuerst in den Einstellungen von der App ab.`,

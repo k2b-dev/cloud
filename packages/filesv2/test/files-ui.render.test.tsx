@@ -49,7 +49,7 @@ describe("Filesv2 server-rendered feedback", () => {
       </LocaleProvider>
     ));
     expect(html).toContain("This folder has moved");
-    expect(html).not.toContain("Files could not be loaded");
+    expect(html).not.toContain("The files could not be loaded.");
     expect(html).not.toContain("Try again");
   });
 

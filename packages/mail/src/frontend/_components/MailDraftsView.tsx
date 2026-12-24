@@ -80,8 +80,7 @@ export default function MailDraftsView(props: {
             <Placeholder
               state="error"
               variant="panel"
-              title={t().draftsUnavailable}
-              description={props.error!}
+              description={t().draftsUnavailable}
               illustration={<Illustration name="error" />}
               inlineAction={{ label: t().retry, busy: props.loading, onClick: props.onRetry }}
             />
@@ -89,14 +88,7 @@ export default function MailDraftsView(props: {
         >
           <Show
             when={items().length > 0}
-            fallback={
-              <Placeholder
-                variant="panel"
-                title={t().noDrafts}
-                description={t().noDraftsDescription}
-                illustration={<Illustration name="welcome" />}
-              />
-            }
+            fallback={<Placeholder variant="panel" description={t().noDraftsDescription} illustration={<Illustration name="welcome" />} />}
           >
             <div
               class="flex flex-col gap-0.5"

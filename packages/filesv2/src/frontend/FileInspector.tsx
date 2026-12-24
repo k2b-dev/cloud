@@ -458,13 +458,19 @@ function FolderContents(props: {
       <Show
         when={!contents.error()}
         fallback={
-          <Placeholder state="error" variant="compact" align="left" title={t().contentsFailed} onRetry={() => void contents.refresh()} />
+          <Placeholder
+            state="error"
+            variant="compact"
+            align="left"
+            description={t().contentsFailed}
+            onRetry={() => void contents.refresh()}
+          />
         }
       >
         <Show when={page()} fallback={<Placeholder state="loading" align="left" class="px-0 py-1" description={t().loadingDetails} />}>
           <Show
             when={rows().length > 0}
-            fallback={<Placeholder variant="inline" align="left" class="px-0 py-1" description={t().emptyTitle} />}
+            fallback={<Placeholder variant="inline" align="left" class="px-0 py-1" description={t().emptyFolder} />}
           >
             <FileGrid
               rows={rows()}

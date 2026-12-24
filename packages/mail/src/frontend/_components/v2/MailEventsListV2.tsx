@@ -10,7 +10,6 @@ import type { MailEventsPage } from "../../../service/workspace";
 import type { MailEventsFeedState } from "../mail-event-pages";
 import { mailEventsMessages } from "../mail-events-messages";
 import { type PresentedMailEvent, presentMailEvents } from "../mail-events-presentation";
-import { mailRetry } from "../mail-failure-text";
 import type { MailV2Text } from "./mail-v2-messages";
 
 const cloudAvatarSource = (userId: string | null, avatarHash: string | null): string | undefined =>
@@ -222,12 +221,7 @@ export default function MailEventsListV2(props: {
         props.loading ? (
           <Loading rows={6} lines={2} lead="timeline" />
         ) : (
-          <Failed
-            illustration={<Illustration name="error" />}
-            title={t().loadFailedTitle}
-            {...mailRetry(locale(), props.error || undefined, t().loadFailed)}
-            onRetry={props.onRetry}
-          />
+          <Failed illustration={<Illustration name="error" />} text={t().loadFailed} onRetry={props.onRetry} />
         )
       }
     >
@@ -236,12 +230,11 @@ export default function MailEventsListV2(props: {
         fallback={
           <Show
             when={mailEventsFiltered(props.filter)}
-            fallback={<Empty illustration={<Illustration name="done" />} title={t().emptyTitle} text={t().emptyText} />}
+            fallback={<Empty illustration={<Illustration name="done" />} text={t().emptyText} />}
           >
             <Empty
               illustration={<Illustration name="filter" />}
-              title={t().filteredEmptyTitle}
-              text={t().resetSentence}
+              text={t().filteredEmpty}
               inlineAction={{ label: t().resetInline, onClick: reset }}
             />
           </Show>

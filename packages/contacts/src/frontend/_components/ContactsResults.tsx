@@ -615,7 +615,6 @@ export default function ContactsResults(props: Props) {
                 selectedIds={selectedIds()}
                 onToggleSelection={toggleSelection}
                 emptyIllustration={emptyState().illustration}
-                emptyTitle={emptyState().title}
                 emptyDescription={emptyState().description}
                 emptyAction={emptyState().action === "createBook" ? createBookAction : undefined}
               />

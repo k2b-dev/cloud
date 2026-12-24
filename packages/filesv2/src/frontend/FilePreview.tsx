@@ -1,6 +1,6 @@
 import { SmallViewer } from "@k2b/cloud/browser/files";
 import { query } from "@k2b/stdlib/solid";
-import { Button, MarkdownView, Placeholder } from "@k2b/ui";
+import { MarkdownView, Placeholder } from "@k2b/ui";
 import { Show } from "solid-js";
 import type { FileEntry } from "../contracts";
 import { useBrowserMessages } from "./browser-messages";
@@ -80,17 +80,11 @@ function ReadmeText(props: { baseId: string; entry: FileEntry }) {
       when={readme.data() === undefined ? null : { text: readme.data()! }}
       fallback={
         <Show when={readme.error()}>
-          {(error) => (
-            <Placeholder
-              state="error"
-              title={error().message}
-              action={
-                <Button size="sm" variant="secondary" onClick={() => readme.refresh()}>
-                  {b().retry}
-                </Button>
-              }
-            />
-          )}
+          <Placeholder
+            state="error"
+            description={b().readmeFailed}
+            inlineAction={{ label: b().retry, onClick: () => void readme.refresh() }}
+          />
         </Show>
       }
     >

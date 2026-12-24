@@ -581,8 +581,7 @@ export default function Workspace(props: {
                   <Placeholder
                     state="error"
                     variant="panel"
-                    title={b().editorFailed}
-                    description={workspace.failure()?.message ?? issueMessage(snapshot().errorCode, t)}
+                    description={b().editorFailed}
                     inlineAction={{ href: retryHref(), replace: true, label: t().refresh, onNavigate }}
                     illustration={<Illustration name="error" />}
                   />
@@ -621,7 +620,7 @@ export default function Workspace(props: {
       people={peopleOptions()}
       initial={snapshot().activity}
       load={async (request, signal) => {
-        const loaded = await loadActivity(request, signal, h().errorTitle);
+        const loaded = await loadActivity(request, signal, h().activityFailed);
         notePeople(loaded.items);
         return loaded;
       }}
@@ -660,7 +659,6 @@ export default function Workspace(props: {
     centered(() => (
       <Placeholder
         variant="panel"
-        title={t().noStorage}
         // each area that does not answer says why in its one sentence; without one the administration has to act
         description={
           snapshot()
@@ -689,8 +687,7 @@ export default function Workspace(props: {
             <Placeholder
               state="error"
               variant="panel"
-              title={t().loadFailed}
-              description={workspace.failure()?.message ?? issueMessage(snapshot().errorCode, t)}
+              description={workspace.failure() ? t().loadFailed : issueMessage(snapshot().errorCode, t)}
               inlineAction={{ href: retryHref(), replace: true, label: t().refresh, onNavigate }}
               illustration={<Illustration name="error" />}
             />
@@ -708,7 +705,6 @@ export default function Workspace(props: {
                       <Placeholder
                         variant="panel"
                         state={base().status === "conflict" || base().status === "unknown" ? "error" : "empty"}
-                        title={t()[base().status]}
                         description={issueMessage(base().reason ?? base().status, t)}
                         inlineAction={{ href: retryHref(), replace: true, label: t().refresh, onNavigate }}
                         illustration={<Illustration name={base().status === "missing" ? "missing" : "error"} />}

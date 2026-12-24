@@ -31,12 +31,7 @@ export default showcase(Done, {
         when={open().length}
         fallback={
           p.words ? (
-            <Empty
-              illustration={<Illustration name="done" />}
-              title="All payments are assigned"
-              text="New ones arrive every morning."
-              fill
-            />
+            <Empty illustration={<Illustration name="done" />} text="All payments are assigned. New ones arrive every morning." fill />
           ) : (
             <Done label="All payments are assigned." />
           )

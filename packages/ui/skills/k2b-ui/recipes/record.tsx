@@ -116,12 +116,7 @@ export default function CustomerOverview(props: Props) {
           <Pane label="Overview">
             <Section title="Upcoming" actions={[{ label: "Add to-do", icon: "plus" }]}>
               {props.empty ? (
-                <Empty
-                  illustration={<Illustration name="done" />}
-                  title="Nothing due"
-                  titleLevel={3}
-                  text="Add a to-do to schedule a follow-up."
-                />
+                <Empty illustration={<Illustration name="done" />} text="Nothing is due. Add a to-do to schedule a follow-up." />
               ) : (
                 <>
                   <Row
@@ -140,20 +135,13 @@ export default function CustomerOverview(props: Props) {
               {props.failed ? (
                 <Failed
                   illustration={<Illustration name="error" />}
-                  title="Activity not loaded"
-                  titleLevel={3}
-                  text="{action} to see recent visits and payments."
+                  text="The activity could not be loaded."
                   onRetry={() => location.reload()}
                 />
               ) : props.loading ? (
                 <Loading rows={2} lines={2} lead="timeline" />
               ) : props.empty ? (
-                <Empty
-                  illustration={<Illustration name="welcome" />}
-                  title="No activity yet"
-                  titleLevel={3}
-                  text="Service visits and payments appear here."
-                />
+                <Empty illustration={<Illustration name="welcome" />} text="Service visits and payments appear here." />
               ) : (
                 <Digest
                   timeline

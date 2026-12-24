@@ -107,9 +107,8 @@ The working surface of an app: one per screen.
   of the theme).
 - `detail` (`true` or the detail's minimum, default 400) when a detail opens
   beside the columns. With rows but no selection, `Workspace` centres
-  `preview` and “Nothing selected”. The built-in preview falls short of
-  the [state rules](rules.md#before-building-a-screen) because `detailEmpty`
-  has no `title` prop. For no matches omit the detail pane
+  `preview` and “Nothing selected”. Say in `detailEmpty.text` what a person can choose.
+  For no matches omit the detail pane
   and set `detailEmpty={{ widen: true }}`. The list takes its width and
   the divider disappears.
   `detailEmpty.hero` stands above that sentence: a picture of the place as
@@ -861,7 +860,7 @@ from its mockup (its own markup in a `Canvas`, the root marked
 that column's edge, text and line, as the mockups draw rows in a column; in
 a v2 `List`, `Section`, `Band` or `Group` inside the port it keeps that
 primitive's edge. `Facts`, an inline `Disclosure` and a whole `Section`
-start at the port's edge. `Empty` and `Failed` centre their motif, title and
+start at the port's edge. `Empty` and `Failed` centre their motif and
 sentence in the column. A `Notice` spans the column with its words at least
 12 px inside its tint. A `Digest timeline` needs no `data-port`: in your
 own markup its icons start at that markup's own padding, in a v2 part at
@@ -1050,7 +1049,7 @@ const previousRows = createMemo(() => new Set(q.pages().flatMap(page => page.ite
       when={q.error() && !q.refreshing()}
       fallback={<Table label="Entries" rows={[]} columns={columns} loading={previousRows() ? { rows: previousRows() } : false} empty={empty} />}
     >
-      <Failed title={t().failedTitle} text={t().failed} retryLabel={t().retry} onRetry={() => void q.refresh()} />
+      <Failed text={t().failed} onRetry={() => void q.refresh()} />
     </Show>
   }
 >
@@ -1178,7 +1177,7 @@ or picture, time, and marks to the loading shape, with or without groups.
 With `select`, the box replaces an avatar and sits beside a product picture.
 Extra loading rows repeat the last row's shape. Before the first page
 arrives, the table reserves two text lines and any selection box.
-`Table.empty` accepts `EmptyProps`, including `title`, `text`, `illustration`, `inlineAction`
+`Table.empty` accepts `EmptyProps`, including `text`, `illustration`, `inlineAction`
 and `fill`. For no matches use the [search or filter state](#states).
 Keep the search and filter controls above the table.
 
@@ -1676,12 +1675,15 @@ For mutation outcomes follow [Changes](data.md#changes).
 - `Select` with a search: the one way to choose people, groups or any
   other entry of a long list in a form. With `multiple` each chosen value
   is a chip in the field, with its face or on its `color`, and its remove
-  button. Two shapes: `load(query, { signal, limit })` asks the server,
+  button. Three shapes: `load(query, { signal, limit })` asks the server,
   which filters and limits (`limit` is one more than the list shows). It is
   a search, not a list: a magnifier leads the field, nothing opens before
   the first letter, a choice closes the list. `search` with `options` is a
   list the page has (tags): the arrow, the list opens at once, typing
-  narrows it, with `multiple` it stays open.
+  narrows it, with `multiple` it stays open. `openOnFocus` with either is
+  for a set people know, such as the people and tags of one space: the list
+  opens as soon as someone enters the field, `load` brings its first page
+  for the empty text, and the arrow takes the place of the magnifier.
   `placeholder` is required and says what is searched ("Search people").
   `known` names the chosen values for the first picture, `resolve` finds
   missing names, `limit` (8, with `options` 50, at most 50) and `minChars` (1) shape the
@@ -1689,6 +1691,12 @@ For mutation outcomes follow [Changes](data.md#changes).
   found"). One value uses `""` for none and has a clear button unless its
   `Field` is `required`. Never put a `Lookup` into a `Field` or a dialog's
   form: its open list takes the room of ten rows.
+- `Picker` edits several values where they stand on the page. Its children
+  show the current value on the button. Give it a `label`, `placeholder`,
+  `noResults`, an array of IDs as `value` and an `onChange` that updates
+  that array. Each press toggles one entry and keeps the list open. Use
+  `options` for a local list or the same `load`, `known`, `resolve` and
+  `limit` as a searching Select. Opening calls `load` with an empty query.
 - `Combobox`: a free text with suggestions while typing (a maker, a
   brand): `value` (the text), `onChange(text, item?)` (on typing, on a
   chosen suggestion with its item, `""` on "Clear"), `load` (the
@@ -1853,6 +1861,14 @@ For mutation outcomes follow [Changes](data.md#changes).
   `onInput` as "YYYY-MM-DDTHH:MM" ("" while a part is missing; the other
   part stays), `timeZone` (which day is "today"), `name`, `label`. The
   field's label names the pair; "Day" and "Time" name its parts.
+  `timeOptional` is for a deadline: a day alone is a value too
+  ("YYYY-MM-DD"), and the empty time says "Time".
+- `Presets`: three to five usual values as quiet buttons under the one
+  control they fill, inside its `Field`: `label` (names the group),
+  `options: { value, label }[]`, `value` (the one the control holds now, it
+  stays marked), `onPick`, and the control as `children`. "Today, Tomorrow"
+  under a `DateTimeInput`, "30 min, 1 h" under a number. The control stays
+  the place for any other value. The error of the field stands under them.
 
 ### PeriodPanel
 
@@ -1885,11 +1901,13 @@ For mutation outcomes follow [Changes](data.md#changes).
 - `Choice`: a few visible options, one chosen: `name`, `options`, `value`,
   `label`, `onChange`, `disabled` (every option dimmed). With a `label` and no `Field` around it, it shows
   that label as a field of its own; inside a `Field` the field's label is
-  its question. `multiple` chooses several (boxes); `multiple inline` shows
-  a few short options as one row of 36 px chips to press, such as the days
+  its question. `multiple` chooses several (boxes); `inline` shows
+  a few short options as one row of 36 px chips to press, one or with
+  `multiple` several, such as the days
   of a week, a chosen one in the accent (tint and edge): each option can give a `short` form
   ("Mon") while its `label` ("Monday") names it. The row wraps on a narrow
-  column; the chips stay checkboxes for keys, forms and assistive
+  column; with `wide` it is one line that fills the width in equal parts.
+  The chips stay points or checkboxes for keys, forms and assistive
   technology. `cards` (one to choose) shows options that need a line each
   to tell them apart, such as the template of a new base, as cards two to
   a row: an option adds `mark` (`{ icon, color }`, 28 px) and `meta` (a
@@ -2761,21 +2779,21 @@ spacing and level-three section headings.
 Follow [screen states](rules.md#before-building-a-screen) and
 [failed loads](data.md#failed-loads). Use `Empty` for a successful read with
 nothing to show. Use `fill` when the state occupies the whole area.
-Pass `title` and `text` to both `Empty` and `Failed` in free space.
-The heading defaults to level 2. Use `titleLevel` for a nested heading.
+Pass one sentence as `text` and leave `title` out. The sentence says alone
+what is the matter or what a person can do there. `title` (level 2, or
+`titleLevel`) is for a state that is a whole page without a heading.
 
 ```tsx
 <Empty
   fill
   illustration={<Illustration name="search" />}
-  title={`No matches for “${term}”`}
-  text="You can {action} or enter another term."
+  text={`No results for “${term}”. You can {action}.`}
   inlineAction={{ label: "clear the search", onClick: clearSearch }}
 />
 ```
 
 When filters hide all rows, use `illustration={<Illustration name="filter" />}`
-with `title="No matching items"` and `text="You can {action} to see more results."`.
+with `text="No items match these filters. You can {action}."`.
 Label the action “clear the filters”. Clearing the search keeps active filters. Clearing
 the filters keeps the order and grouping.
 
@@ -2792,11 +2810,9 @@ that keeps its empty days.
 In the list of a `Nav` an `Empty` with an `illustration` stands in the middle
 of the room down to the foot.
 
-`icon` and `tone` are deprecated for empty states on `Empty`, `Placeholder`,
-`empty` and `detailEmpty`. They draw no icon. Never add a
-grey or coloured circle.
-Use `illustration` to name the situation. The workspace supplies its own
-detail motif. Leave quiet lines to the shared controls.
+Use `illustration` to name the situation; without it the motif is `welcome`.
+Never add a grey or coloured circle. `tone` on `Empty` is deprecated.
+The workspace supplies its own detail motif. Leave quiet lines to the shared controls.
 
 - `ErrorScreen`: `code`, `title`, `text`, `actions` (the primary `Button`, then
   one secondary), `foot` (a quiet invitation: `ErrorScreen.Invite` with `icon`,
@@ -2806,7 +2822,7 @@ detail motif. Leave quiet lines to the shared controls.
   that could not open: the code large as an outline, alone, centred, no head;
   stand it alone in a `Pane`. `compact` for a narrow column of words (a visitor page): at its start, smaller, the ways out at full width.
 - Use `Done` immediately after the last task. Only screen readers hear
-  its `label`. For a visible completion title and sentence use
+  its `label`. For a visible completion sentence use
   `Empty` with `<Illustration name="done" />`.
 - `Loading` takes `rows`. Follow [later loads](data.md#later-loads) for counts,
   `lines` (1, 2 or 3 text slots, as `Row.lines`), `lead` (`icon`, `mark`,
@@ -2839,10 +2855,10 @@ detail motif. Leave quiet lines to the shared controls.
   hidden from assistive technology; `said` on the first bar of one load says
   "loading" once. Rows of `Row` load with `Loading`, a `Table` with its own
   `loading`.
-- `Failed` shows the motif `error` by default. Name what failed in `title`,
-  for example `title="Items not loaded"`. Bind `onRetry` to the read.
-  Pair `text="You can {action} with the same filters."` with
-  `retryLabel="try again"`. Use `fill` where it is all that a page-high `Canvas` holds. Use
+- `Failed` shows the motif `error` by default. Pass one sentence as `text`
+  that names what failed, for example `text="The items could not be loaded."`.
+  Bind `onRetry` to the read; “Retry” follows the sentence. Use
+  `retryLabel` for the words at an `{action}`. Use `fill` where it is all that a page-high `Canvas` holds. Use
   `quiet` only for a failed action beside visible content or a failed next page:
   it hides the motif. Use `Failed` only for data that never loaded. Beside
   content that stays, use a `Notice` strip with a retry

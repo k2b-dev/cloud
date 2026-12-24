@@ -1,5 +1,5 @@
 import { LocaleProvider } from "@k2b/ui";
-import { Button, Empty, ListOrder, Pane } from "@k2b/ui/v2";
+import { Button, Empty, Illustration, ListOrder, Pane } from "@k2b/ui/v2";
 import { createSignal, type JSX } from "solid-js";
 import { render } from "solid-js/web";
 import { DISPLAY_CONFIGS, DISPLAY_SETTINGS, PREVIEW_RECORDS } from "../_fixtures/display";
@@ -53,7 +53,7 @@ const screen = location.pathname.split("/").pop() ?? "";
 const Behind = (props: { children: JSX.Element }) => (
   <HarnessFrame current="ersatzteile">
     <Pane label="Ersatzteile">
-      <Empty icon="layout-grid" text="Ersatzteile" />
+      <Empty text="Ersatzteile" />
     </Pane>
     {props.children}
   </HarnessFrame>
@@ -323,14 +323,14 @@ const templateView: { kind: "calendar"; props: ViewScreenProps } | { kind: "tabl
 
 const screens: Record<string, () => JSX.Element> = {
   "view-tiles": () => <RealTilesPage />,
-  "view-board": () => (boardView ? <ViewScreen {...boardView} /> : <Empty icon="alert-circle" text="No board" />),
+  "view-board": () => (boardView ? <ViewScreen {...boardView} /> : <Empty illustration={<Illustration name="error" />} text="No board" />),
   "view-template": () =>
     templateView?.kind === "table" ? (
       <TableScreen {...templateView.props} />
     ) : templateView ? (
       <ViewScreen {...templateView.props} />
     ) : (
-      <Empty icon="alert-circle" text="No template view" />
+      <Empty illustration={<Illustration name="error" />} text="No template view" />
     ),
   "view-calendar": () => <RealCalendarPage />,
   darstellung: () => (
@@ -350,7 +350,9 @@ const screens: Record<string, () => JSX.Element> = {
 
 render(
   () => (
-    <LocaleProvider locale="de">{(screens[screen] ?? (() => <Empty icon="alert-circle" text={`No screen ${screen}`} />))()}</LocaleProvider>
+    <LocaleProvider locale="de">
+      {(screens[screen] ?? (() => <Empty illustration={<Illustration name="error" />} text={`No screen ${screen}`} />))()}
+    </LocaleProvider>
   ),
   host,
 );

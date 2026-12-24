@@ -76,11 +76,11 @@ describe("the shares on v2 with their island", () => {
     asked[0]!.resolve(Response.json({ code: "unavailable", message: "Die Freigaben sind gerade nicht erreichbar." }, { status: 503 }));
     await flush();
     const failed = dom.root.querySelector('[data-k2-part="Failed"]')!;
-    expect(failed.textContent).toBe("Freigaben nicht geladenDu kannst es erneut versuchen.");
+    expect(failed.textContent).toBe("Die Freigaben konnten nicht geladen werden. Erneut versuchen");
     expect(failed.querySelectorAll('[data-k2-part="Illustration"]')).toHaveLength(1);
     expect(dom.root.textContent).not.toContain("Front für Kundin");
     [...dom.document.querySelectorAll<HTMLButtonElement>("button")]
-      .find((button) => button.textContent?.trim() === "erneut versuchen")!
+      .find((button) => button.textContent?.trim() === "Erneut versuchen")!
       .click();
     await flush();
     expect(asked).toHaveLength(2);

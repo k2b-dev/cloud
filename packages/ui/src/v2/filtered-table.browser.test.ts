@@ -104,7 +104,7 @@ test(
       await search.fill("x".repeat(LIST_QUERY_MAX_LENGTH + 1));
       expect(await search.inputValue()).toBe("A-1175");
       await search.fill("Stainless steel");
-      await page.getByRole("heading", { name: "No matches for “Stainless steel”" }).waitFor();
+      await page.getByText("No results for “Stainless steel”.").waitFor();
       await button(page, "Clear search").click();
       expect(await links(page).count()).toBe(34);
       expect(await search.evaluate((node) => node === document.activeElement)).toBe(true);

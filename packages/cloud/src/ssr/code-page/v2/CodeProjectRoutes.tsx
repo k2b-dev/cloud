@@ -136,15 +136,10 @@ export function CodeProjectRoutes(props: { state: CodePageReady; text: CodeProje
     <Switch>
       {/* The manifest could not be read: not loaded, never "no routes". */}
       <Match when={props.state.automations === null}>
-        <Empty
-          motif="error"
-          title={v().routesFailed}
-          text={v().filesFailedHint}
-          retry={{ label: v().tryAgain, onClick: () => void refreshCurrentPath() }}
-        />
+        <Empty motif="error" text={v().routesFailed} retry={{ label: v().tryAgain, onClick: () => void refreshCurrentPath() }} />
       </Match>
       <Match when={routes().length === 0}>
-        <Empty motif="welcome" title={v().routesNone} text={null} />
+        <Empty motif="welcome" text={v().routesNone} />
       </Match>
       <Match when={true}>
         <div class="cp-main">

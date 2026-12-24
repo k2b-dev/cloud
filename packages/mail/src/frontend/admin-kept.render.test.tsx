@@ -123,8 +123,9 @@ test("a list the service cannot load says so, and a refused one is a 403", async
   spies.push(spyOn(kept, "listKeptConversations").mockResolvedValue(fail(err.internal("timeout"))));
   const page = await html(await server.request("/admin/mail/kept", { headers: { "Accept-Language": "de" } }));
   expect(page).toContain('data-k2-part="Failed"');
-  expect(page).toMatch(/<h2\b[^>]*k2-state-title[^>]*>Unterhaltungen nicht geladen<\/h2>/);
-  expect(page).toMatch(/Du kannst es .*<button [^>]*>erneut versuchen<\/button>/);
+  expect(page).not.toContain("k2-state-title");
+  expect(page).toContain("Die aufbewahrten Unterhaltungen konnten nicht geladen werden.");
+  expect(page).toMatch(/<button [^>]*k2-state-inline[^>]*>Erneut versuchen<\/button>/);
   for (const spy of spies.splice(0)) spy.mockRestore();
   const refused = app();
   spies.push(spyOn(kept, "listKeptConversations").mockResolvedValue(fail(err.forbidden("no"))));
@@ -175,7 +176,7 @@ test("the record renders its messages, figures and history, and an unknown one s
   const missing = app();
   spies.push(spyOn(publicResources, "resolvePublicId").mockResolvedValue(null));
   const gone = await html(await missing.request("/admin/mail/kept/Box999/Con999", { headers: { "Accept-Language": "de" } }));
-  expect(gone).toMatch(/<h2\b[^>]*k2-state-title[^>]*>Unterhaltung nicht verfügbar<\/h2>/);
-  expect(gone).toContain("Sie wird nicht aufbewahrt oder existiert nicht mehr. Du kannst ");
+  expect(gone).not.toContain("k2-state-title");
+  expect(gone).toContain("Diese Unterhaltung wird nicht aufbewahrt oder existiert nicht mehr. Du kannst ");
   expect(gone).toMatch(/<a [^>]*k2-state-inline[^>]*href="\/admin\/mail\/kept"[^>]*>zur Liste zurückkehren<\/a>/);
 });
