@@ -171,11 +171,11 @@ describe("the frame", () => {
         await list(false);
         await shown.click();
         await list(true);
-        await stageOf(page)
-          .locator(".ui-stage")
-          .click({ position: { x: 2, y: 2 } });
+        // The sheet shows the middle of a wide page, so the press goes to the part that is on screen.
+        await page.locator(".ui-demo__sheet").click({ position: { x: 12, y: 12 } });
         await focusItself();
         expect(await focusedInPage()).toBe("IFRAME");
+        expect(await stageOf(page).locator("[aria-expanded]:focus").count()).toBe(1);
         expect(errors).toEqual([]);
       } finally {
         await page.close();
