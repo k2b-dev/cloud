@@ -301,7 +301,9 @@ suite("Files S3 root against Postgres and S3", () => {
       const rows = await sql.begin(async (tx) => {
         await tx`SET LOCAL enable_seqscan = off`;
         await tx`SET LOCAL plan_cache_mode = force_generic_plan`;
-        await tx.unsafe(`PREPARE subtree_plan(text, text, text, text) AS SELECT id FROM filesv2.s3_entries WHERE root = $1 AND ${predicate}`).simple();
+        await tx
+          .unsafe(`PREPARE subtree_plan(text, text, text, text) AS SELECT id FROM filesv2.s3_entries WHERE root = $1 AND ${predicate}`)
+          .simple();
         try {
           return await tx.unsafe(`EXPLAIN (COSTS OFF) EXECUTE subtree_plan(NULL, NULL, NULL, NULL)`).simple();
         } finally {
