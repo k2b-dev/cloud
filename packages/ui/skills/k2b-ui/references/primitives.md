@@ -2337,6 +2337,10 @@ Give the visible search field a useful placeholder.
 
 Follow [record alignment](look.md#5-the-open-object-has-a-tinted-head).
 
+Its name takes focus from a script, never from the Tab key, and draws no
+ring. Once the keyboard opens a detail (J/K in the list, Back on the phone),
+move focus to `h1[data-k2-name]`, so a screen reader says what opened.
+
 - `RecordHead` as a pane's `head` is the record's own head (the default for a
   record's page): on the app's tint, the sign of 40 px, `name` in 18/600 and
   `meta` (wraps in the expanded head), `actions` at the end, `facts: { label, value,

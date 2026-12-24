@@ -2133,6 +2133,8 @@ export type RecordHeadProps = {
  * object): on a tint of the app, its sign of 40 px, the name in 18/600 with one quiet line under it, the deeds at the
  * end, the facts that sum it up (label over value, usually up to four; more wrap), its way (`steps`), its one problem or note, and its tabs as the last line on the head's bottom edge.
  * In the start of a head `Bar` it is the identity in the bar's line: avatar or mark, name, kinds, identifiers.
+ * In both, its name (`h1[data-k2-name]`) takes focus from a script and never from the Tab key: move focus there once
+ * the keyboard opened a detail, so a screen reader says what opened.
  */
 export const RecordHead = (props: RecordHeadProps) => {
   // Resolve the slot once, even when a scrolling head also needs its plain text in the summary.
@@ -2405,7 +2407,7 @@ const RecordHeadBlock = (
         <Show when={props.avatar}>{(person) => <Avatar {...person()} decorative />}</Show>
         <Show when={props.mark}>{(mark) => <RecordMark {...mark()} />}</Show>
         <div class="k2-ohead-name">
-          <h1 class="k2-record-title" title={props.name} data-clamp={props.clampName ? "" : undefined}>
+          <h1 class="k2-record-title" data-k2-name="" tabindex="-1" title={props.name} data-clamp={props.clampName ? "" : undefined}>
             {props.name}
           </h1>
           <Show when={props.meta}>{(value) => <span class="k2-ohead-meta">{value()}</span>}</Show>
@@ -2509,6 +2511,8 @@ const RecordLine = (props: RecordHeadProps) => {
           <h1
             class="k2-record-name"
             data-k2-part="RecordHead"
+            data-k2-name=""
+            tabindex="-1"
             title={props.name}
             data-clamp={props.clampName ? "" : undefined}
             data-wrap={wraps() ? "" : undefined}
@@ -2520,7 +2524,14 @@ const RecordLine = (props: RecordHeadProps) => {
       >
         {(meta) => (
           <div class="k2-record-name" data-meta="" data-wrap={wraps() ? "" : undefined} data-compact={props.compact ? "" : undefined}>
-            <h1 class="k2-record-title" data-k2-part="RecordHead" title={props.name} data-clamp={props.clampName ? "" : undefined}>
+            <h1
+              class="k2-record-title"
+              data-k2-part="RecordHead"
+              data-k2-name=""
+              tabindex="-1"
+              title={props.name}
+              data-clamp={props.clampName ? "" : undefined}
+            >
               {props.name}
             </h1>
             <span class="k2-record-meta">{meta()}</span>

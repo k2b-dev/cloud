@@ -73,6 +73,7 @@ Give a person an `avatar`, and a thing or a place a `mark`. Show up to about fou
 - **Problems:** `note` has a title, a sentence and one action. `problem` is a single line. Use one of them.
 - **Paging:** `pager` adds “previous” and “next” for a record opened from a list. Leave out `prev` on the first record and `next` on the last.
 - **Side panels:** `compact` brings the parts closer together.
+- **Focus:** when the keyboard opens a detail, move focus to its name, so a screen reader says what opened: `document.querySelector<HTMLElement>("h1[data-k2-name]")?.focus()`. The Tab key never stops at the name, and it draws no focus ring. This also works for a head in a bar.
 
 **While scrolling**
 

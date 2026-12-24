@@ -14323,7 +14323,11 @@
   --k2-table-offset: calc(-1 * var(--k2-away-stack));
 }
 
-/* Record: the identity in a head */
+/* Record: the identity in a head. Its name takes focus from a script once a detail opens; as no control it draws no
+   ring, neither after a key nor after a click. */
+.k2-ui [data-k2-name]:focus {
+  outline: none;
+}
 .k2-ui .k2-record-name {
   font: var(--k2-t-lead);
   white-space: nowrap;
