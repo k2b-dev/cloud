@@ -2682,8 +2682,10 @@ spacing and level-three section headings.
   its "…". Not for a page's own actions (head) or a form's save
   (`UnsavedBar`).
 - `SelectionBar`: `count`, `actions: { label, icon, primary?, onClick,
-  disabled?, busy? }[]`, `more?` (menu entries), `onClear`, `all?: {
+  disabled?, reason?, busy? }[]`, `more?` (menu entries), `onClear`, `all?: {
   total, selected, onSelect }`, `failure?: { title, reason, onRetry }`.
+  A `disabled` action says why in `reason` ("One entry is locked"), as a
+  `Button` does; in "…" the reason stands under its words.
   Never put a `SelectionBar` inside a `Dialog`. Put the count in `status` and the actions in `foot`.
   What is chosen in a list or table: the count, its deeds, "…" and
   "Clear selection" (Escape) on a floating card at the bottom of the pane, in the

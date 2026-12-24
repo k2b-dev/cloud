@@ -18360,7 +18360,7 @@
     color: var(--k2-bar-quiet);
   }
   @media (hover: hover) and (pointer: fine) {
-    :scope .k2-btn.k2-btn.k2-btn:not([data-variant="primary"], [data-variant="ai"], :disabled):hover {
+    :scope .k2-btn.k2-btn.k2-btn:not([data-variant="primary"], [data-variant="ai"], :disabled, [aria-disabled="true"]:not([aria-busy])):hover {
       background: var(--k2-bar-hover);
     }
   }
