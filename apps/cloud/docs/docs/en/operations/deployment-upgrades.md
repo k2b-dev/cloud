@@ -46,8 +46,13 @@ time, with new and empty volumes. Step 3 keeps the old name.
    docker compose ls --all
    ```
 
-   After `docker compose down`, this list is empty. `docker volume ls` still shows
-   the volumes, such as `cloud_postgres`. The part before the `_` is the name.
+   After `docker compose down`, your installation is missing from this list. Its
+   volumes still carry the name, in the first column of:
+
+   ```bash
+   docker volume ls --format '{{.Label "com.docker.compose.project"}}  {{.Name}}'
+   ```
+
 2. Check out the new release. Then move `.env`, `secrets/` and your own Compose
    files from the top folder to `apps/cloud/deploy`:
 
@@ -84,9 +89,16 @@ Compose then uses another name than your installation. Find the right one with
 `docker compose ls --all`, set it as `COMPOSE_PROJECT_NAME` in `.env` and list the
 containers again.
 
-If you removed the containers with `docker compose down`, both lists are empty. Set
-the name that `docker volume ls` shows before the `_`, such as `cloud` for
-`cloud_postgres`.
+If you removed the containers with `docker compose down`, the list stays empty, also
+under the right name. Compare two names instead. The first command shows the one
+that Compose uses, the second one the project of each volume in its first column:
+
+```bash
+docker compose -f compose.prod.yml config --no-interpolate | grep '^name:'
+docker volume ls --format '{{.Label "com.docker.compose.project"}}  {{.Name}}'
+```
+
+If the volumes of your installation carry the name that Compose uses, you can start.
 
 In a checkout with Bun, a command looks for the same mistake. Run it in the top
 folder and name every Compose file that you start, with its path from there. In
@@ -98,8 +110,10 @@ bun run release:preflight --project-only \
   --compose apps/cloud/deploy/compose.infra.yml
 ```
 
-It stops when Cloud already runs under another name, and when it cannot tell which
-installation you mean. The list of containers above stays the proof.
+It stops when Cloud is on this host under another name and nothing sets the name of
+these files, or when the name you set has no containers or volumes yet. When both
+names have some, it only tells you. It does not see data in a folder or in a volume
+with a fixed name. What you compared above stays the proof.
 
 Then start with your usual command. Compose replaces the existing containers.
 Afterwards, `docker compose ls` shows your installation once and under its old

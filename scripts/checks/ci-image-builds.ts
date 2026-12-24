@@ -81,8 +81,15 @@ export const rule: Rule = {
           const commands = (step.run ?? "").replace(/\\\r?\n/g, " ");
           for (const build of commands.matchAll(/(?:^|[\n;&|])[ \t]*docker[ \t]+(?:build|buildx[ \t]+build)\b([^\n;&|]*)/g)) {
             const options = build[1] ?? "";
-            const dockerfile = /(?:^|[ \t])(?:--file|-f)(?:=|[ \t]+)["']?([^ \t"']+)/.exec(options)?.[1] ?? "Dockerfile";
-            if (!existsSync(join(workspaceRoot, dockerfile))) {
+            const named = /(?:^|[ \t])(?:--file|-f)(?:=|[ \t]+)["']?([^ \t"']+)/.exec(options)?.[1];
+            // Without a name, Docker reads the Dockerfile of the build context, which is the last argument.
+            const context = options
+              .trim()
+              .split(/[ \t]+/)
+              .findLast((word) => existsSync(join(workspaceRoot, word)));
+            const dockerfile = named ?? join(context ?? ".", "Dockerfile");
+            // The rule does not know the value of a variable, and `-` reads the Dockerfile from the input.
+            if (!/^-$|\$/.test(dockerfile) && !existsSync(join(workspaceRoot, dockerfile))) {
               findings.push({ file, message: `${job}: docker build reads ${dockerfile}, which does not exist; name one with --file` });
             }
             const args = [...options.matchAll(/--build-arg(?:=|[ \t]+)(?:"([^"]*)"|'([^']*)'|([^ \t]+))/g)]

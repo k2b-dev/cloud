@@ -174,83 +174,105 @@ describe("the Compose project of an installation", () => {
     folder: "/srv/cloud",
   });
   const assessProject = (overrides: Partial<Parameters<typeof assessComposeProject>[0]>) =>
-    assessComposeProject({ project: "deploy", configuredVolumes: ["postgres"], containers: [], volumes: [], ...overrides });
+    assessComposeProject({ project: "deploy", named: false, configuredVolumes: ["postgres"], containers: [], volumes: [], ...overrides });
+  const volumesOf = (...projects: string[]) => projects.map((project) => ({ project, volume: "postgres" }));
 
-  test("stops before a second, empty installation and names the one that is there", () => {
-    const [failure, ...more] = assessProject({ containers: [container("cloud")] });
-    expect(more).toEqual([]);
-    expect(failure).toContain('Starting "deploy" would create a second, empty installation');
-    expect(failure).toContain('as "cloud"');
-    expect(failure).toContain("set COMPOSE_PROJECT_NAME to its name in the .env");
-    // Stopped containers are an installation too, and an `up` that failed under the new name is none.
-    expect(assessProject({ containers: [container("cloud", "exited")] })).toEqual([failure!]);
-    expect(assessProject({ containers: [container("cloud"), container("deploy", "created")] })).toEqual([failure!]);
+  test("stops when the name comes from the folder and Cloud is here under another one", () => {
+    // The seven states in which an earlier version passed: the empty installation runs, stands, was removed or never ran.
+    const states: [string, Partial<Parameters<typeof assessComposeProject>[0]>][] = [
+      ["the known one runs", { containers: [container("cloud")] }],
+      ["the known one stands", { containers: [container("cloud", "exited")] }],
+      ["the known one was removed", { volumes: volumesOf("cloud") }],
+      ["the known one stands, the empty one runs", { containers: [container("cloud", "exited"), container("deploy")] }],
+      ["the known one was removed, the empty one runs", { containers: [container("deploy")], volumes: volumesOf("cloud", "deploy") }],
+      ["both stand", { containers: [container("cloud", "exited"), container("deploy", "exited")], volumes: volumesOf("cloud", "deploy") }],
+      ["both run, the gateway of the empty one stands", { containers: [container("cloud"), container("deploy", "exited")] }],
+      ["both were removed", { volumes: volumesOf("cloud", "deploy") }],
+      [
+        "the known one was removed, the empty one never ran",
+        { containers: [container("deploy", "created")], volumes: volumesOf("cloud", "deploy") },
+      ],
+      [
+        "the known one was removed, other software has the name of the folder",
+        { containers: [container("deploy", "running", "postgres:17")], volumes: volumesOf("cloud", "deploy") },
+      ],
+    ];
+    for (const [state, input] of states) {
+      const { failure } = assessProject(input);
+      expect(failure, state).toContain('Nothing sets the name of this Compose project, so Compose takes "deploy" from the folder.');
+      expect(failure, state).toContain('"cloud"');
+      expect(failure, state).toContain("set COMPOSE_PROJECT_NAME in the .env");
+    }
   });
 
-  test("finds an installation by its volumes after docker compose down", () => {
-    const volumes = [
-      { project: "cloud", volume: "postgres" },
-      { project: "wiki", volume: "data" },
-    ];
-    expect(assessProject({ volumes })[0]).toContain('"cloud" already has the volumes postgres of these files');
-    expect(assessProject({ volumes: [volumes[1]!] })).toEqual([]);
+  test("stops when the name is set, but only another project has an installation", () => {
+    const wrong = (input: Partial<Parameters<typeof assessComposeProject>[0]>) =>
+      assessProject({ project: "cluod", named: true, ...input });
+    for (const input of [
+      { containers: [container("cloud")] },
+      { containers: [container("cloud", "exited"), container("cluod", "created")] },
+      { volumes: volumesOf("cloud") },
+    ]) {
+      const { failure } = wrong(input);
+      expect(failure).toContain('Starting "cluod" would create a second, empty installation');
+      expect(failure).toContain('"cloud"');
+    }
+  });
+
+  test("passes a set name that has an installation, and names the other one", () => {
+    const kept = (input: Partial<Parameters<typeof assessComposeProject>[0]>) => assessProject({ project: "cloud", named: true, ...input });
+    for (const input of [
+      // After an `up` by mistake was put right, and beside other software with a volume of the same name.
+      { containers: [container("cloud"), container("deploy", "exited")] },
+      { containers: [container("deploy", "created")], volumes: volumesOf("cloud", "deploy") },
+      { volumes: volumesOf("cloud", "deploy") },
+    ]) {
+      const { failure, note } = kept(input);
+      expect(failure).toBeUndefined();
+      expect(note).toContain('"deploy"');
+      expect(note).toContain("If your data is there, do not start; set COMPOSE_PROJECT_NAME");
+    }
+    expect(kept({ volumes: volumesOf("cloud") })).toEqual({});
   });
 
   test("says so when the files name no volumes and it cannot tell", () => {
-    const volumes = [{ project: "cloud", volume: "postgres" }];
-    expect(assessProject({ configuredVolumes: [], volumes })[0]).toContain('cannot tell whether the volumes of "cloud" belong');
-    expect(assessProject({ configuredVolumes: [] })).toEqual([]);
-    expect(assessProject({ configuredVolumes: [], volumes, project: "cloud", containers: [container("cloud")] })).toEqual([]);
+    const volumes = volumesOf("traefik");
+    for (const named of [true, false]) {
+      const { failure } = assessProject({ named, configuredVolumes: [], volumes });
+      expect(failure).toContain('cannot tell whether the volumes of "traefik" belong');
+      expect(failure).toContain('if "deploy" is your installation or a new one, start it without this check');
+    }
+    expect(assessProject({ configuredVolumes: [] })).toEqual({});
+    expect(assessProject({ configuredVolumes: [], volumes, containers: [container("deploy", "exited")] })).toEqual({});
   });
 
   test("knows an installation with image names of its own", () => {
     const own = (project: string, service: string) => ({ ...container(project, "running", "registry.example.com/my:1"), service });
-    expect(assessProject({ containers: [own("cloud", "app-core"), own("cloud", "gateway")] })[0]).toContain('as "cloud"');
+    expect(assessProject({ containers: [own("cloud", "app-core"), own("cloud", "gateway")] }).failure).toContain('as "cloud"');
     // A gateway without Core beside it is other software.
-    expect(assessProject({ containers: [own("shop", "gateway")] })).toEqual([]);
-  });
-
-  test("does not take a second installation that was started and stopped for the known one", () => {
-    const volumes = ["cloud", "deploy"].map((project) => ({ project, volume: "postgres" }));
-    for (const state of ["exited", "restarting"]) {
-      const [failure] = assessProject({ containers: [container("cloud"), container("deploy", state)], volumes });
-      expect(failure).toContain('"deploy" was started here before and does not run now, but Cloud also runs or ran here as "cloud"');
-      expect(failure).toContain('If your data is in "cloud", set COMPOSE_PROJECT_NAME');
-    }
-  });
-
-  test("does not call the volumes of the known installation empty after docker compose down", () => {
-    const volumes = ["cloud", "wiki"].map((project) => ({ project, volume: "postgres" }));
-    expect(assessProject({ project: "cloud", volumes })).toEqual([]);
-    // Beside another installation nobody but the operator knows which one is meant.
-    const [failure] = assessProject({ project: "cloud", volumes, containers: [container("staging")] });
-    expect(failure).not.toContain("empty installation beside it");
-    expect(failure).toContain('If "cloud" is the installation you want, start it without this check.');
+    expect(assessProject({ containers: [own("shop", "gateway")] })).toEqual({});
   });
 
   test("passes when the name was kept, for copied files, and on a new host", () => {
     for (const project of ["cloud", "my-copied-folder"])
       for (const state of ["running", "exited"])
-        expect(assessProject({ project, containers: [container(project, state)], volumes: [{ project, volume: "postgres" }] })).toEqual([]);
-    expect(assessProject({})).toEqual([]);
+        expect(assessProject({ project, containers: [container(project, state)], volumes: volumesOf(project) })).toEqual({});
+    expect(assessProject({})).toEqual({});
     // Other software and Cloud's standalone sites are no installation.
     const notes = container("notes", "running", "ghcr.io/k2b-dev/cloud-notes:v1.2.3");
-    expect(assessProject({ containers: [notes, container("db", "running", "postgres:17")] })).toEqual([]);
+    expect(assessProject({ containers: [notes, container("db", "running", "postgres:17")] })).toEqual({});
   });
 
   test("reports two installations that serve the same address, and accepts two separate ones", () => {
     const other = container("cloud");
-    expect(assessProject({ containers: [other, container("deploy")] })[0]).toContain(
+    expect(assessProject({ named: true, containers: [other, container("deploy")] }).failure).toContain(
       `Compose projects "deploy" and "cloud" both serve ${route}`,
     );
-    expect(assessProject({ containers: [{ ...other, route: "Host(`staging.example.com`)" }, container("deploy")] })).toEqual([]);
-    expect(
-      assessProject({
-        containers: [
-          { ...other, route: "" },
-          { ...container("deploy"), route: "" },
-        ],
-      }),
-    ).toEqual([]);
+    const staging = { ...other, route: "Host(`staging.example.com`)" };
+    for (const named of [true, false])
+      for (const state of ["running", "exited"])
+        expect(assessProject({ named, containers: [staging, container("deploy", state)], volumes: volumesOf("cloud", "deploy") })).toEqual(
+          {},
+        );
   });
 });

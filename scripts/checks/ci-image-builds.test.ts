@@ -142,6 +142,9 @@ test.each([
   "docker buildx build -f apps/cloud/Dockerfile --build-arg 'INSTALL_LIMIT_SECONDS=120' .",
   "for app in core mail; do\n  docker build --file apps/cloud/Dockerfile --build-arg APP_ID=$app \\\n    --build-arg INSTALL_LIMIT_SECONDS=120 --tag cloud-$app:nightly .\ndone",
   "# docker build .\necho 'docker build .'",
+  "docker build --build-arg INSTALL_LIMIT_SECONDS=120 --tag core apps/cloud",
+  'docker build -f "$FOLDER/Dockerfile" --build-arg INSTALL_LIMIT_SECONDS=120 .',
+  "docker build -f - --build-arg INSTALL_LIMIT_SECONDS=120 .",
 ])("accepts bounded run-step builds and ignores comments/data: %s", async (command) => {
   expect(await messages(all.map((file) => build(file)).join("") + runBuild(command))).toEqual([]);
 });
