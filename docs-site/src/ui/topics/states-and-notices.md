@@ -110,7 +110,7 @@ Use `Empty` when the data has loaded and there is nothing to show. If loading fa
 - **Names in the sentence.** If the sentence quotes something a person typed, put it before `{action}`. Only the last `{action}` becomes the link.
 - **Link or button.** Pass `href` when the action leads to another page and `onClick` when it changes this one. Set `busy` on it while it runs.
 - **Place.** The state stands in the middle of the free space of its page, pane or section. `fill` lets it take all of that space where nothing else stands.
-- **Old calls.** `icon` and `tone` still work and only choose the motif that fits them. Do not use them in new code.
+- **Old calls.** `tone="bad"` still chooses the motif `error`. Do not use `tone` in new code.
 - **Heading.** `title` is a level 2 heading. Set `titleLevel` when the state stands below another heading.
 
 <Props of="Empty" />

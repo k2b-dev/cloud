@@ -2798,11 +2798,9 @@ that keeps its empty days.
 In the list of a `Nav` an `Empty` with an `illustration` stands in the middle
 of the room down to the foot.
 
-`icon` and `tone` are deprecated for empty states on `Empty`, `Placeholder`,
-`empty` and `detailEmpty`. They draw no icon. Never add a
-grey or coloured circle.
-Use `illustration` to name the situation. The workspace supplies its own
-detail motif. Leave quiet lines to the shared controls.
+Use `illustration` to name the situation; without it the motif is `welcome`.
+Never add a grey or coloured circle. `tone` on `Empty` is deprecated.
+The workspace supplies its own detail motif. Leave quiet lines to the shared controls.
 
 - `ErrorScreen`: `code`, `title`, `text`, `actions` (the primary `Button`, then
   one secondary), `foot` (a quiet invitation: `ErrorScreen.Invite` with `icon`,

@@ -1,8 +1,6 @@
 import { Link } from "@k2b/ssr/nav";
 import { createEffect, createMemo, For, type JSX, onCleanup, onMount, children as resolveChildren, Show } from "solid-js";
 import { isServer } from "solid-js/web";
-import { DefaultIllustration } from "../internal/illustration";
-import { motifFor } from "../internal/motif-for";
 import { bindLongPress, dressDragCopies, useBoardOrder, useSizeChoice } from "./behavior/board";
 import { useBehaviorMessages } from "./behavior/messages";
 import { useBoardMessages } from "./board-messages";

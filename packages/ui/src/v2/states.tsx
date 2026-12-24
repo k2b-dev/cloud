@@ -1,7 +1,6 @@
 import { For, Index, type JSX, children as resolveChildren, Show } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { DefaultIllustration } from "../internal/illustration";
-import { motifFor } from "../internal/motif-for";
 import { type InlineStateAction, StateAction } from "../internal/state-action";
 import { StateSentence } from "../internal/state-sentence";
 import { useUiMessages } from "../intl/messages";
@@ -51,17 +50,12 @@ export type EmptyProps = {
   fill?: boolean;
   /** One quiet line without a motif, where content stays in sight: a calendar that keeps its empty days. */
   quiet?: boolean;
-  /**
-   * @deprecated Nothing draws the icon any more: it only chooses the motif that fits it. Pass an `illustration`, or
-   * leave both out.
-   */
-  icon?: string;
   /** @deprecated `bad` chooses the motif `error`. Data that failed to load is `Failed`. */
   tone?: "bad" | "warn" | "app";
 };
 
 /** `Empty` around a picture it is given (internal): a part that draws one motif only loads no other. */
-export const EmptyFrame = (props: Omit<EmptyProps, "illustration" | "icon" | "tone"> & { picture: JSX.Element }) => (
+export const EmptyFrame = (props: Omit<EmptyProps, "illustration" | "tone"> & { picture: JSX.Element }) => (
   <div class="k2-state" data-k2-part="Empty" data-fill={props.fill ? "" : undefined} data-quiet={props.quiet ? "" : undefined}>
     {!props.quiet && props.picture}
     {props.title && (
@@ -94,7 +88,7 @@ export const EmptyFrame = (props: Omit<EmptyProps, "illustration" | "icon" | "to
  */
 export const Empty = (props: EmptyProps) => (
   // the illustration is read once, in one place (it is JSX); the stylesheet sees it through `:has(> .k2-ill)`
-  <EmptyFrame {...props} picture={props.illustration ?? <DefaultIllustration name={motifFor(props.icon, props.tone)} />} />
+  <EmptyFrame {...props} picture={props.illustration ?? <DefaultIllustration name={props.tone === "bad" ? "error" : "welcome"} />} />
 );
 
 /** One quiet line in the middle of a menu or a list of suggestions that found nothing (internal). */

@@ -1,4 +1,4 @@
-import { Button, FilterBar, Input, Table, tableOrder } from "@k2b/ui/v2";
+import { Button, FilterBar, Illustration, Input, Table, tableOrder } from "@k2b/ui/v2";
 import { defineListQuery, field, type ListQueryStateOf, resolvePeriod } from "@k2b/ui/v2/list-query";
 import { createSignal } from "solid-js";
 import { showcase } from "../showcase";
@@ -154,7 +154,7 @@ export default showcase(FilterBar<typeof query.fields, "due" | "amount", never>,
           label="Orders"
           rows={rows()}
           rowKey={(row) => row.id}
-          empty={{ icon: "filter-off", text: "No order matches these filters." }}
+          empty={{ illustration: <Illustration name="filter" />, text: "No order matches these filters." }}
           columns={[
             { title: "Order", cell: (row) => row.title, rest: true },
             { title: "Customer", cell: (row) => row.customer },
