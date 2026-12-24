@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { Page } from "playwright";
-import { browserName, waitInPage } from "../../../../../../packages/ui/test/browser";
+import { browserName, settled, waitInPage } from "../../../../../../packages/ui/test/browser";
 import { DRAFT_BODY } from "../lib/draft-document";
 import { answerDraftRoom, storedDraftContent } from "./mail-draft-room.test-fixture";
 import { MAIL_V2_PATH, mailV2Suite, startReply } from "./mail-v2-suite.test-fixture";
@@ -41,6 +41,34 @@ const written = (page: Page, scope: string) =>
       })
       .join("\n"),
   );
+/** Every place the frame, its recipients, its subject and its text took, frame by frame, until `stop`. */
+const watchPlaces = async (page: Page, scope: string) => {
+  await settled(page);
+  const watch = await page.evaluateHandle((scope) => {
+    const parts = [scope, `${scope} .mail-inline-draft-recipients`, `${scope} .mail-compose-frame-subject`, `${scope} .cm-content`];
+    const seen = new Set<string>();
+    let next = 0;
+    const look = () => {
+      seen.add(
+        parts
+          .map((part) => {
+            const place = document.querySelector(part)?.getBoundingClientRect();
+            return place ? [place.x, place.y, place.width, place.height].map(Math.round).join(" ") : "none";
+          })
+          .join(" | "),
+      );
+      next = requestAnimationFrame(look);
+    };
+    look();
+    return {
+      stop: () => {
+        cancelAnimationFrame(next);
+        return [...seen];
+      },
+    };
+  }, scope);
+  return { stop: () => watch.evaluate((watch) => watch.stop()) };
+};
 const untilStored = async (room: Room, expected: Partial<ReturnType<typeof storedDraftContent>>) => {
   const deadline = performance.now() + 10_000;
   while (performance.now() < deadline) {
@@ -97,6 +125,7 @@ for (const mode of ["shared", "lock"] as const)
         await page.keyboard.type("Guten Tag");
         await created.reached;
         await page.keyboard.type(" Herr Brandt,");
+        const places = await watchPlaces(page, REPLY);
         created.release();
         await ready.reached;
         await page.keyboard.type(" KW 49 passt");
@@ -104,6 +133,7 @@ for (const mode of ["shared", "lock"] as const)
         await page.keyboard.type(" uns gut.");
         expect(await written(page, REPLY)).toBe("Guten Tag Herr Brandt, KW 49 passt uns gut.");
         await untilStored(room, { body: "Guten Tag Herr Brandt, KW 49 passt uns gut." });
+        expect(await places.stop()).toEqual([expect.not.stringMatching(/^none|none$/)]);
         expect(errorsOf.get(page)).toEqual([]);
       } finally {
         created.release();
@@ -154,10 +184,12 @@ for (const mode of ["shared", "lock"] as const)
         await textOf(page, WINDOW).click();
         await page.keyboard.press("ControlOrMeta+End");
         await page.keyboard.type(" aus");
+        const places = await watchPlaces(page, WINDOW);
         held!.release();
         await page.keyboard.type(" Ulm");
         expect(await written(page, WINDOW)).toBe("Guten Tag,\n\nViele Grüße aus Ulm");
         await untilStored(room, { subject: "Lieferung", body: "Guten Tag,\n\nViele Grüße aus Ulm" });
+        expect(await places.stop()).toEqual([expect.not.stringMatching(/^none|none$/)]);
         expect(errorsOf.get(page)).toEqual([]);
       } finally {
         held?.release();
