@@ -26,7 +26,8 @@ containers: a test database name does not make a shared development server
 safe to reconfigure.
 
 Integration tests gate themselves on `CLOUD_TEST_*` variables through
-`scripts/fixtures/test-infra.ts`, which is loaded as a `bun test` preload:
+`scripts/fixtures/test-infra.ts`, which is loaded as a `bun test` preload. Set only
+the targets that the suite you run needs:
 
 | Variable | Example |
 | --- | --- |
@@ -490,8 +491,21 @@ and other cache-aside reads live in the Valkey that every integration file of a
 run shares, so another file's write can empty the cache inside your window:
 count such cache fills separately (or leave them out of the pin) and prove in
 their own test that a cold cache adds only those reads. Pin the
-number you measured, and name the issue when it is above the target. A fix
-lowers the number in the same pull request. Current budgets:
+number you measured, and name the issue when it is above the target. For a batch,
+also assert that every item was processed: a run that stops early needs few
+statements too. A fix lowers the number in the same pull request. Current budgets:
 `packages/cloud/src/server/middleware/request-budget.integration.test.ts`
 (2 per signed-in request) and
 `apps/cloud/services/notebooks/src/ws-edit-budget.integration.test.ts` (8 per edit, target 0).
+
+### Denied requests, shared rules, and upgrades
+
+- **Denied requests:** send the denied request to a target that exists. A request
+  for a missing target is refused as well, so it does not show that the permission
+  check works.
+- **Shared rules:** when you change a rule that several callers use, such as an
+  access policy, test each caller: page, API, capability, background job, and CLI.
+  Other workspaces can hold some of these tests.
+- **Upgrades:** run a migration on a database that already holds rows, with work
+  still in the queue. An empty database does not show whether existing data
+  survives.

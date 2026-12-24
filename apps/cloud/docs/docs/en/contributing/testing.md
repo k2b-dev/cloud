@@ -183,6 +183,9 @@ test checks. `apps/cloud/cli/src/served-plugins.test.ts` and
 a plugin from a directory reads the directory in place, so every test can use
 the same build.
 
+Give every process that a test starts, and its cleanup, a deadline of its own.
+Otherwise a process that hangs holds the test shard until the job ends.
+
 A test file that runs the real Code checker sets a longer default instead.
 One check takes 1 to 3 s, so a test that checks twice and imports the bundle
 does not fit in 5 s on a loaded runner. Such a file imports its isolate from
@@ -529,6 +532,10 @@ See [Fixture short IDs](/en/docs/contributing/testing-integration#fixture-short-
 ### Statement budgets for hot paths
 
 See [Statement budgets for hot paths](/en/docs/contributing/testing-integration#statement-budgets-for-hot-paths).
+
+### Denied requests, shared rules, and upgrades
+
+See [Denied requests, shared rules, and upgrades](/en/docs/contributing/testing-integration#denied-requests-shared-rules-and-upgrades).
 
 ## Measure the public-site example
 

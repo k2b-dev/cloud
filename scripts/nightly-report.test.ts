@@ -68,10 +68,10 @@ test("the report waits for every other nightly job and may only write issues", (
   expect(report?.permissions).toEqual({ issues: "write" });
 });
 
-test("a red run opens an issue that names the red jobs and the run", async () => {
+test("a red run opens an issue with the labels of a new bug that names the red jobs and the run", async () => {
   const { calls } = await report(red, [{ number: 3, title: "Another topic" }]);
   expect(calls).toStartWith(
-    "issue create --title Nightly is red --body These jobs failed in the [nightly run](https://ci.test/runs/7) of 0123456789ab:",
+    "issue create --title Nightly is red --label new --label bug --body These jobs failed in the [nightly run](https://ci.test/runs/7) of 0123456789ab:",
   );
   expect(calls).toContain("- `integration`: cancelled\n- `dependencies`: failure");
   expect(calls).not.toContain("grids");
