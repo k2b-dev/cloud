@@ -450,6 +450,13 @@ handling. A modeless window has no native backdrop. Escape respects handled
 keyboard events and the same dismissal guard. Nested dialogs start modal and
 restore the parent's mode when closed.
 
+A dialog can open above an open `Dialog` of `@k2b/ui/v2`, such as a file
+chooser above a form. A press in the upper dialog or beside it never reaches the
+one below, and Escape closes the upper one first. The dialog below keeps its
+values, and the focus returns to the button that opened the upper one. A window
+set to `setModal(false)` lies below an open v2 dialog instead, which then takes
+Escape and the press beside it.
+
 `setPosition({ x, y })` uses viewport coordinates and fixed positioning;
 `setPosition(null)` restores the panel stylesheet's positioning. Mode and
 position belong to each stack entry. The caller owns dragging, responsive

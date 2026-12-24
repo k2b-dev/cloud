@@ -1,6 +1,7 @@
 import { createComponent, type JSX, onCleanup } from "solid-js";
 import { render } from "solid-js/web";
 import { returnFocus } from "../internal/focus-return";
+import { standAbove } from "../internal/open-layers";
 import { getK2bPortalRoot } from "../internal/portal";
 import { applyUiScope, readUiScope } from "../internal/portal-scope";
 import { RenderErrorBoundary } from "../internal/render-error";
@@ -855,6 +856,9 @@ export const createDialogCore = () => {
           onCleanup(() => {
             for (const type of acts) document.removeEventListener(type, act, { capture: true });
           });
+          // A v2 dialog below takes no press in this level for one outside itself, and leaves Escape to it (#6691). A
+          // modeless level blocks nothing and lies below that dialog's backdrop, so it is no layer above it.
+          onCleanup(standAbove(dialog, () => entry.modal && state.stack.includes(entry)));
           return createComponent(RenderErrorBoundary, {
             content: () =>
               view(closeTyped, {

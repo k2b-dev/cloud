@@ -1,5 +1,41 @@
 # Changelog
 
+## 0.99.1
+
+### Patch Changes
+
+- c023f1d: The line items of a finalised Grids record keep the same distance to the edge of their column as in a draft. Long names wrap, so the amounts stay in view. In a draft, a name that does not fit ends with "…" until you click it. In `@k2b/ui`, this applies to every `Input` with `variant="subtle"`.
+- 0db463e: A click, a tap or Escape in the file chooser or another dialog above a form no longer closes the form and loses what you typed into it.
+- 3be210e: Mail keeps every character you type in a message, a reply, or a draft you just opened, also while its lock or its shared document is still loading. The caret stays where it was, also while a menu is open and when the draft moves into the large window. Subject and recipients keep their input too. If someone else wrote in the draft meanwhile, both texts stay. If a shared draft fails to open, "Retry saving" now opens it again and saves what you typed.
+- 3cb5adc: Update the bundled libraries, among them Hono, DOMPurify, sanitize-html and Papa Parse.
+- 8b64855: An open panel, menu, dialog, list or calendar takes the mouse wherever it was opened. In a Spaces list, "Save" in the due date panel of a task saves the date again. Before, the click went through the panel and opened the task underneath. The cause was a row whose hidden actions take no clicks: what opened from them took none either.
+- 9017041: A dialog never saves another date than its field shows. When a typed date or time is none, such as 31.11.2026, the button saves nothing, the field says why and takes the focus. Before, the earlier date was stored, or none, so an API key could end up without an expiry. This affects API keys, account expiry, new and edited people, shifts and opening hours, due dates in Spaces, records in Grids, metrics tokens, alarms, the export of the file history and the choice of older mail for a Code. The example in the message is written as the field writes a date. An emptied field still means no date. In `@k2b/ui`, `createTypedFields` asks all date and time fields before a button outside a form saves, and a `DatePicker` or `DateRangePicker` with refused text now stops a native form.
+- 3cb5adc: Every app can build its missing database indexes in the background again. Before, only the first app that built an index could take the shared lock, and the others kept running with slower queries.
+- 7d1a39b: Saving no longer drops a date with a time when only its day or only its time is filled in. In Grids, emptying the time and saving deleted the stored date, and a new record was created without it. Now the button saves nothing. The field asks for the missing part and puts the focus there. If both parts are empty, that still means no date. "Discard" in a Grids record also takes back a day without a time and text that is no date. The same rule applies to events in Spaces, free shifts in Venue and date fields on Code pages. Spaces shows a date or time that does not exist at its field. In `@k2b/ui`, `DateTimeInput` with only one part makes `createTypedFields().check()` return `false` and stops a native form.
+- 3cb5adc: While an app adds, restarts or stops replicas, requests no longer fail with "app unavailable" as long as one replica accepts connections. This includes saving and uploads.
+- 3cb5adc: Mail says over the list when a mailbox cannot reach its mail server or its sign-in was refused. An administrator of the mailbox opens the matching settings from there.
+- 1d6607a: The activity log of Accounts keeps its distance to both edges again. Search, day headings, events and page controls start and end on the same lines, on a wide screen and on a phone. The quick filters for failed and automatic entries stand whole beside the search. Before, a wide screen cut them off.
+- c023f1d: In a new message, To, Cc and Bcc grow with their recipients and move the subject down. Before, the second line of recipients lay over the subject, and a tap on the subject could remove a recipient. After four lines the field scrolls, so there is always room to write. A tap on the subject now also counts right after you empty a recipient you were changing. In `@k2b/editor`, the label and the end of a `Composer` field stay beside the first line when its value needs several.
+- Updated dependencies [788f86c]
+- Updated dependencies [b90ddb1]
+- Updated dependencies [0643347]
+- Updated dependencies [b90ddb1]
+- Updated dependencies [c023f1d]
+- Updated dependencies [3930ec7]
+- Updated dependencies [0db463e]
+- Updated dependencies [3cb5adc]
+- Updated dependencies [0643347]
+- Updated dependencies [8b64855]
+- Updated dependencies [9017041]
+- Updated dependencies [0643347]
+- Updated dependencies [3cb5adc]
+- Updated dependencies [7d1a39b]
+- Updated dependencies [c023f1d]
+  - @k2b/ui@0.80.0
+  - @k2b/cloud@0.90.1
+  - @k2b/ssr@0.26.2
+  - @k2b/editor@0.22.5
+
 ## 0.99.0
 
 ### Minor Changes
