@@ -29,8 +29,13 @@ export const relayPublicOrigin = async (context: BrowserContext, { baseUrl, appO
     async (route) => {
       const request = route.request();
       if (["GET", "HEAD", "OPTIONS"].includes(request.method())) return route.fallback();
-      const response = await route.fetch({ headers: { ...(await request.allHeaders()), origin: appOrigin }, maxRedirects: 0 });
-      await route.fulfill({ response });
+      try {
+        const response = await route.fetch({ headers: { ...(await request.allHeaders()), origin: appOrigin }, maxRedirects: 0 });
+        await route.fulfill({ response });
+      } catch {
+        // A page that closes drops what it still sends, and Playwright's error would print the session cookie.
+        await route.abort().catch(() => undefined);
+      }
     },
   );
   await context.routeWebSocket(
