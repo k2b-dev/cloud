@@ -74,8 +74,10 @@ const blocks = [
 const modes = {
   controls: controls.map((name) => `[data-k2-part="${name}"]`).join(", "),
   blocks: blocks.map((name) => `[data-k2-part="${name}"]`).join(", "),
-  // A row that is one island in its list (an HTML parser moves an element out of a table, so no table row).
-  rows: '[data-k2-part="Row"], [data-k2-part="Digest.Entry"], [data-k2-part="Field"], [data-k2-part="Cells.Cell"]',
+  // A row that is one island in its list (an HTML parser moves an element out of a table, so no table row). The row
+  // before a marked one stays in the page: from an island of its own it could not see its neighbour and would keep its
+  // quiet line, the one case scripts/v2-island-css.ts does not support. A list and its rows share an island.
+  rows: '[data-k2-part="Row"]:not(:has(+ :is([data-current], [data-selected]))), [data-k2-part="Digest.Entry"], [data-k2-part="Field"], [data-k2-part="Cells.Cell"]',
 };
 
 /**
