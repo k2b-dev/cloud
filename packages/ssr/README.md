@@ -1,6 +1,7 @@
 # @k2b/ssr
 
-Minimal SSR + islands framework for SolidJS on Bun.
+Minimal SSR + islands framework for SolidJS on Bun, developed in the
+[k2b monorepo](https://github.com/k2b-dev/cloud).
 
 ## Overview
 
@@ -88,9 +89,9 @@ Current source size (`packages/ssr/src`):
 
 | Component | Lines | Raw | Gzipped |
 | --- | ---: | ---: | ---: |
-| Core (`index`, `transform`, `build`, island ID + resolver) | ~750 | 26.2 KB | 8.3 KB |
-| Dev client (overlay + reload, dev only) | ~421 | 11.9 KB | 3.5 KB |
-| Adapters (`bun`, `hono`, `elysia`, shared utils) | ~465 | 14.4 KB | 4.8 KB |
+| Core (`index`, `transform`, `build`, island ID + resolver) | ~1,100 | 46.1 KB | 14.1 KB |
+| Dev client (overlay + reload, dev only) | ~395 | 11.4 KB | 3.3 KB |
+| Adapters (`bun`, `hono`, `elysia`, shared utils) | ~570 | 20.5 KB | 6.6 KB |
 
 Important: these sizes describe framework source code that runs at build time and on the server.
 The browser receives only:
@@ -1002,11 +1003,11 @@ per-tab connections as a compatibility fallback.
 ## Development
 
 `@k2b/ssr` is developed in [`packages/ssr`](https://github.com/k2b-dev/cloud/tree/main/packages/ssr)
-of the Cloud repository, which also releases it to npm. Report issues there.
+of the k2b monorepo, which also releases it to npm. Report issues there.
 Releases up to v0.15.0, their history, and the example app live in the
 former [k2b-dev/ssr](https://github.com/k2b-dev/ssr) repository.
 
-From the Cloud repository root:
+From the repository root:
 
 ```bash
 bun install --frozen-lockfile

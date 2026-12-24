@@ -1,6 +1,8 @@
 # Cloud website
 
-One Bun service exposes the complete public website:
+This is the source of [cloud.k2b.dev](https://cloud.k2b.dev/en), the website and
+documentation for [Cloud](../README.md) and `@k2b/ui`. It is part of the
+[k2b monorepo](../../../README.md). One Bun service serves these addresses:
 
 - `/en` — marketing homepage
 - `/en/docs` — Fibel developer documentation
