@@ -2,7 +2,7 @@ import { Dot, Table, Text } from "@k2b/ui/v2";
 import { createSignal } from "solid-js";
 import { showcase } from "../showcase";
 
-type Invoice = { id: string; customer: string; due: string; status: "Open" | "Part paid" | "Paid"; amount: number; note?: string };
+type Invoice = { id: string; customer: string; due: string; status: "Open" | "Part paid" | "Paid"; amount: number; note: string };
 
 const invoices: Invoice[] = [
   {
@@ -13,7 +13,7 @@ const invoices: Invoice[] = [
     amount: 1240,
     note: "Delivery to the back entrance, please ring twice",
   },
-  { id: "IN-1839", customer: "Galerie Spree", due: "14 Dec", status: "Part paid", amount: 389.5 },
+  { id: "IN-1839", customer: "Galerie Spree", due: "14 Dec", status: "Part paid", amount: 389.5, note: "Second half due in January" },
   {
     id: "IN-1838",
     customer: "Henrik Vogel",
@@ -22,10 +22,17 @@ const invoices: Invoice[] = [
     amount: 72,
     note: "Asked for a copy by post after the holidays",
   },
-  { id: "IN-1836", customer: "Lena Weber", due: "20 Dec", status: "Paid", amount: 3740 },
-  { id: "IN-1835", customer: "Haus am Park", due: "20 Dec", status: "Open", amount: 907.5 },
-  { id: "IN-1833", customer: "Jonas Roth", due: "21 Dec", status: "Paid", amount: 89 },
-  { id: "IN-1831", customer: "Clara Brandt", due: "23 Dec", status: "Part paid", amount: 1884 },
+  { id: "IN-1836", customer: "Lena Weber", due: "20 Dec", status: "Paid", amount: 3740, note: "Paid by transfer" },
+  {
+    id: "IN-1835",
+    customer: "Haus am Park",
+    due: "20 Dec",
+    status: "Open",
+    amount: 907.5,
+    note: "Four rooms on the second floor, one bill for all of them",
+  },
+  { id: "IN-1833", customer: "Jonas Roth", due: "21 Dec", status: "Paid", amount: 89, note: "Paid in cash" },
+  { id: "IN-1831", customer: "Clara Brandt", due: "23 Dec", status: "Part paid", amount: 1884, note: "Pays in three parts" },
 ];
 const tones = { Open: "warn", "Part paid": "app", Paid: "new" } as const;
 const euro = (amount: number) => amount.toLocaleString("en-GB", { style: "currency", currency: "EUR" });
@@ -132,7 +139,7 @@ export default showcase(Table<Invoice>, {
         open={(invoice) => ({ onOpen: () => setCurrent(invoice.id) })}
         phone={(invoice) => ({
           avatar: p.avatar ? person(invoice) : undefined,
-          lines: [invoice.customer, [invoice.id, invoice.due, p.notes && invoice.note].filter(Boolean).join(" · ")],
+          lines: [invoice.customer, p.notes ? invoice.note : `${invoice.id} · ${invoice.due}`],
           time: euro(invoice.amount),
           marks: p.status ? <Dot status={tones[invoice.status]} /> : undefined,
         })}
