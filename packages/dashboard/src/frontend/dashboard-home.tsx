@@ -537,7 +537,6 @@ export default function DashboardHome(props: DashboardHomeProps) {
           arrange={editing() ? { onOrder: reorder, onSize: resize, onRemove: remove, disabled: saving() } : undefined}
           empty={{
             illustration: <Illustration name="welcome" />,
-            title: t().emptyBoard,
             text: t().emptyBoardText,
             inlineAction: { label: t().emptyBoardAct, onClick: openGallery },
           }}
