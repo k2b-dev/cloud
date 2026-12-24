@@ -121,7 +121,7 @@ export function AppOverview(props: Ctx & { app: AppPageData }) {
     return `${entry.release ?? t.unknown}${entry.instances !== null ? ` · ${t.instances({ count: entry.instances })}` : ""}`;
   };
   const access = () => {
-    if (neverStarted) return t.removeOffNever;
+    if (neverStarted) return t.accessNever;
     if (providerOnly) return "–";
     if (!entry.live && !entry.accessKind) return t.accessUnknown;
     if (entry.accessKind === "grants") {
@@ -280,7 +280,7 @@ export function AppOverview(props: Ctx & { app: AppPageData }) {
         <For each={links}>{(link) => <Row lines={[link.label, t.open]} icon="external-link" href={link.href} />}</For>
         <Show when={!entry.removable || neverStarted}>
           <Text type="meta" muted>
-            {neverStarted ? t.removeOffNever : t.removeOffValue}
+            {neverStarted ? t.removeAfterStart : t.removeWhileStopped}
           </Text>
         </Show>
       </Section>
