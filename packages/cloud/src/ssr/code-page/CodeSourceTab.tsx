@@ -210,7 +210,6 @@ export function CodeSourceTab(props: {
       fallback={
         <Placeholder
           state="empty"
-          title={t().noneTitle}
           description={t().noneText}
           illustration={<Illustration name="preview" />}
           inlineAction={{ label: t().noneAction, href: props.versionsHref }}

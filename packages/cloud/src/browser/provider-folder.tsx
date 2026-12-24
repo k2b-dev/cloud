@@ -221,12 +221,12 @@ export const createProviderFolder = (props: {
     if (!value) return null;
     const t = props.t();
     const app = location()?.provider.name ?? "";
-    if (value.status === 0) return { motif: "offline" as const, title: t.offline, description: t.offlineHint, retry: true };
-    if (value.status === 403) return { motif: "lock" as const, title: t.noAccess, description: t.backHint, retry: false };
-    if (value.status === 404) return { motif: "missing" as const, title: t.notFound, description: t.backHint, retry: false };
+    if (value.status === 0) return { motif: "offline" as const, text: t.offline, retry: true };
+    if (value.status === 403) return { motif: "lock" as const, text: t.noAccess, retry: false };
+    if (value.status === 404) return { motif: "missing" as const, text: t.notFound, retry: false };
     if (value.status >= 502 || value.code === "APP_UNAVAILABLE")
-      return { motif: "offline" as const, title: t.unavailable({ app }), description: t.unavailableHint, retry: true };
-    return { motif: "error" as const, title: t.loadFailed, description: value.message || undefined, retry: true };
+      return { motif: "offline" as const, text: t.unavailable({ app }), retry: true };
+    return { motif: "error" as const, text: t.loadFailed, retry: true };
   });
 
   return {
@@ -333,18 +333,9 @@ export function FolderContents(props: {
             variant="panel"
             class="cloud-file-chooser__state"
             illustration={<Illustration name={view().motif} />}
-            title={view().title}
-            description={view().description}
-            action={
-              view().retry ? (
-                <Button size="sm" variant="secondary" onClick={() => void folder.load()}>
-                  {props.t().retry}
-                </Button>
-              ) : (
-                <Button size="sm" variant="secondary" onClick={folder.up}>
-                  <i class="ti ti-arrow-up" aria-hidden="true" /> {props.t().up}
-                </Button>
-              )
+            description={view().text}
+            inlineAction={
+              view().retry ? { label: props.t().retry, onClick: () => void folder.load() } : { label: props.t().up, onClick: folder.up }
             }
           />
         )}
@@ -360,7 +351,7 @@ export function FolderContents(props: {
                   variant="panel"
                   class="cloud-file-chooser__state"
                   illustration={<Illustration name="folder" />}
-                  title={props.t().emptyFolder}
+                  description={props.t().emptyFolder}
                 />
               }
             >
@@ -368,7 +359,7 @@ export function FolderContents(props: {
                 variant="panel"
                 class="cloud-file-chooser__state"
                 illustration={<Illustration name="search" />}
-                title={props.noMatchingFiles ?? props.t().noMatchingFiles}
+                description={props.noMatchingFiles ?? props.t().noMatchingFiles}
               />
             </Show>
           }
@@ -378,12 +369,13 @@ export function FolderContents(props: {
             variant="panel"
             class="cloud-file-chooser__state"
             illustration={<Illustration name={folder.searchesTree() ? "search" : "filter"} />}
-            title={
-              folder.searchesTree() && !folder.incomplete()
-                ? props.t().noMatchesBelow({ query: folder.query() })
-                : props.t().noMatches({ query: folder.query() })
+            description={
+              folder.incomplete()
+                ? `${props.t().noMatches({ query: folder.query() })} ${props.t().subfoldersSkipped}`
+                : folder.searchesTree()
+                  ? props.t().noMatchesBelow({ query: folder.query() })
+                  : props.t().noMatches({ query: folder.query() })
             }
-            description={folder.incomplete() ? props.t().subfoldersSkipped : undefined}
           />
         </Show>
       </Match>
@@ -401,7 +393,7 @@ export function FolderContents(props: {
           {props.children}
           <div class="cloud-file-chooser__more">
             <Show when={folder.error()}>
-              <Placeholder state="error" variant="inline" align="left" description={folder.errorView()?.title} />
+              <Placeholder state="error" variant="inline" align="left" description={folder.errorView()?.text} />
             </Show>
             <Show when={folder.next()}>
               <Show

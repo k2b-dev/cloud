@@ -2,10 +2,10 @@
 import { Empty, Failed, Illustration } from "@k2b/ui/v2";
 import { Show } from "solid-js";
 
-/** No hit for the words: the title says so, the sentence offers the way out (`way`) in the middle of the dialog. */
-export const NothingFound = (props: { title?: string; text: string; way?: { label: string; onClick: () => void } }) => (
+/** No hit for the words: one sentence says so and offers the way out (`way`) in the middle of the dialog. */
+export const NothingFound = (props: { text: string; way?: { label: string; onClick: () => void } }) => (
   <div class="gs-none" role="status">
-    <Empty illustration={<Illustration name="search" />} title={props.title} text={props.text} inlineAction={props.way} />
+    <Empty illustration={<Illustration name="search" />} text={props.text} inlineAction={props.way} />
   </div>
 );
 

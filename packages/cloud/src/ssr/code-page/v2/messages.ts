@@ -183,10 +183,8 @@ export const codeProjectMessages = i18n.define({
       zipFailed: "The files could not be downloaded.",
       fileCopied: "File copied",
       filesFailed: "The files cannot be loaded right now.",
-      filesFailedHint: "The Code keeps running. Try again.",
       filesNone: "No version is switched on yet, so there are no files to show.",
       tryAgain: "Try again",
-      emptyTitle: "No Code yet.",
       emptyText: ({ name }: { name: string }) =>
         `Tell ${name} what should happen for you regularly or which page you need. ${name} writes the Code, you switch it on.`,
       emptyExample1: "“Summarise my open offers every Monday”",
@@ -365,10 +363,8 @@ export const codeProjectMessages = i18n.define({
       zipFailed: "Die Dateien konnten nicht heruntergeladen werden.",
       fileCopied: "Datei kopiert",
       filesFailed: "Die Dateien lassen sich gerade nicht laden.",
-      filesFailedHint: "Der Code läuft weiter. Bitte erneut versuchen.",
       filesNone: "Noch keine Version ist eingeschaltet, darum gibt es keine Dateien zu zeigen.",
       tryAgain: "Erneut versuchen",
-      emptyTitle: "Noch kein Code.",
       emptyText: ({ name }: { name: string }) =>
         `Die gewünschte Automation oder Seite beschreiben. ${name} schreibt den Code. Anschließend den Code selbst einschalten.`,
       emptyExample1: "„Fasse mir jeden Montag meine offenen Angebote zusammen“",

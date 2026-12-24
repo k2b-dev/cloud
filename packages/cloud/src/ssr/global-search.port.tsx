@@ -838,11 +838,7 @@ export default function GlobalSearchPort(props: GlobalSearchPortProps) {
             </Show>
             <Show when={s.noMatches()}>
               <Show when={s.commandMode() || s.unknownTags().length === 0} fallback={<NothingFound text={t().unsupportedTags} />}>
-                <NothingFound
-                  title={s.commandMode() ? tt().noActions : tt().noMatchesFor({ query: s.textQuery() })}
-                  text={tt().noMatchesWays}
-                  way={way()}
-                />
+                <NothingFound text={s.commandMode() ? tt().noActions : tt().noMatchesFor({ query: s.textQuery() })} way={way()} />
               </Show>
             </Show>
           </Show>

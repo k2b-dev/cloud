@@ -82,7 +82,6 @@ describe("Code tab", () => {
   test("without a version that is switched on the tab says so and leads to the versions", () => {
     const markup = html("none");
     const words = text("none");
-    expect(words).toContain("Es ist noch keine Version eingeschaltet.");
     expect(words).toContain("Sobald eine Version eingeschaltet ist, steht ihr Code hier.");
     expect(markup).toMatch(/href="\/mail\/m_info\/code\?tab=versions"[^>]*>(?:(?!<\/a>).)*Zu den Versionen/);
     expect(markup).not.toContain("k2b-code-diff");

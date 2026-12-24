@@ -268,7 +268,7 @@ domTest("matching invoices list files and successful lazy context is reused acro
     await waitForChooser(() => Boolean(view.row("Invoice c1.pdf")));
     view.row("Archive")!.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
     await waitForChooser(() => Boolean(view.dom.root.textContent?.includes("This folder is empty")));
-    expect(view.dom.root.textContent).not.toContain("No matching files");
+    expect(view.dom.root.textContent).not.toContain("There is no matching file here.");
     view.button("Drive")!.click();
     await waitForChooser(() => view.calls.length === 4);
     view.button("Invoices")!.click();
@@ -285,11 +285,11 @@ domTest("matching invoices list files and successful lazy context is reused acro
   }
 });
 
-domTest("contextual empty roots use the custom, default, and German titles, with the other sources beside them", async () => {
+domTest("contextual empty roots use the custom, default, and German words, with the other sources beside them", async () => {
   for (const [locale, title, custom] of [
     ["en", "No matching files for these recipients", true],
-    ["en", "No matching files", false],
-    ["de", "Keine passenden Dateien", false],
+    ["en", "There is no matching file here.", false],
+    ["de", "Hier gibt es keine passende Datei.", false],
   ] as const) {
     const view = await contextualChooser(
       { context: { refs: [{ ...customer, id: "other" }] }, ...(custom ? { noMatchingFiles: title } : {}) },
@@ -319,7 +319,8 @@ domTest("failed lazy context shows Try again and retries resolution before listi
     view.button("Invoices")!.click();
     await waitForChooser(() => Boolean(view.button("Try again")));
     expect(view.dom.root.textContent).toContain("This folder could not be loaded");
-    expect(view.dom.root.textContent).toContain("Lookup failed");
+    // the caller's own error stays out of the sentence
+    expect(view.dom.root.textContent).not.toContain("Lookup failed");
     expect(resolutions).toBe(1);
     expect(view.calls).toHaveLength(0);
     view.button("Try again")!.click();
@@ -357,7 +358,7 @@ domTest("without caller context an empty supporting provider keeps the ordinary 
     view.button("Invoices")!.click();
     await waitForChooser(() => Boolean(view.dom.root.textContent?.includes("This folder is empty")));
     expect(view.calls[0]!.input).not.toHaveProperty("context");
-    expect(view.dom.root.textContent).not.toContain("No matching files");
+    expect(view.dom.root.textContent).not.toContain("There is no matching file here.");
   } finally {
     await settle();
     view.cleanup();
@@ -1032,14 +1033,14 @@ domTest("a search that left out unreadable subfolders shows its hits with one ca
     filter.value = "plan";
     filter.dispatchEvent(new Event("input", { bubbles: true }));
     await until(() => Boolean(view.row("plan.txt")));
-    expect(view.status().textContent).toBe("Some subfolders could not be searched");
+    expect(view.status().textContent).toBe("Some subfolders could not be searched.");
     // The note uses the status's fixed place, so nothing moves; it is no error.
     expect(view.status().dataset.error).toBeUndefined();
     // A selection takes the status back; the note returns without it.
     view.row("plan.txt")!.click();
     await until(() => view.status().textContent === "1 file selected");
     view.row("plan.txt")!.click();
-    await until(() => view.status().textContent === "Some subfolders could not be searched");
+    await until(() => view.status().textContent === "Some subfolders could not be searched.");
     // Without hits, the empty state names this folder only and repeats the note.
     filter.value = "zzz";
     filter.dispatchEvent(new Event("input", { bubbles: true }));
