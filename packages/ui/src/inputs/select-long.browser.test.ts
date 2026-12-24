@@ -29,7 +29,8 @@ window.listAnswers = [];
 const [count, setCount] = createSignal(7);
 window.grow = () => setCount(count() + 2);
 const stops = (list) => list.map((number) => ({ value: "stop-" + number, label: "Halt " + number }));
-const [line] = createSignal(stops(Array.from({ length: 60 }, (_, index) => index + 1)));
+const [line, setLine] = createSignal(stops(Array.from({ length: 60 }, (_, index) => index + 1)));
+window.prepend = () => setLine([...stops([0]), ...line()]);
 const field = (label, options, props = {}) => {
   const [value, setValue] = createSignal(null);
   return createComponent(Select, {
@@ -73,6 +74,7 @@ declare global {
   interface Window {
     listAnswers?: string[];
     grow?: () => void;
+    prepend?: () => void;
   }
 }
 
@@ -204,6 +206,21 @@ test("the arrows keep the marked option in view, also in a narrowed list", async
     await open(page, "Linie");
     expect(await marked.textContent()).toBe("Halt 59");
     expect(await inView(marked)).toBe(true);
+  });
+}, 30_000);
+
+test("options that change while the list is open leave the marked one marked", async () => {
+  await withPage({}, async (page) => {
+    const marked = list(page).locator("[data-focused]");
+    await open(page, "Linie");
+    await search(page).fill("halt");
+    for (let step = 0; step < 3; step += 1) await page.keyboard.press("ArrowDown");
+    expect(await marked.textContent()).toBe("Halt 4");
+    await page.evaluate(() => window.prepend!());
+    expect(await options(page).first().textContent()).toBe("Halt 0");
+    expect(await marked.textContent()).toBe("Halt 4");
+    await page.keyboard.press("Enter");
+    expect(await page.evaluate(() => window.listAnswers)).toEqual(["Linie|stop-4"]);
   });
 }, 30_000);
 

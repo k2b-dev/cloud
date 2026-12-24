@@ -1,5 +1,5 @@
 import { isComposingKey } from "@k2b/stdlib/browser";
-import { createMemo, createSignal, For, type JSX, onMount, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, type JSX, on, onMount, Show } from "solid-js";
 import { cssColor } from "../internal/color";
 import { createFieldMeta, Field, fieldControlAria, fieldDescribedBy } from "../internal/field";
 import { noteTouch, touchedLast } from "../internal/last-touch";
@@ -198,6 +198,13 @@ export function Select(props: SelectProps): JSX.Element {
     setFocusedIndex(index);
     reveal();
   };
+  // Options that change under the open list move the mark with its option. Enter would take another one otherwise.
+  createEffect(
+    on(listOptions, (now, before) => {
+      const marked = before?.[focusedIndex()];
+      if (marked && popover.open() && !isAsync()) setFocusedIndex(now.findIndex((option) => option.value === marked.value));
+    }),
+  );
   const move = (direction: 1 | -1) => focus(nextEnabledChoiceIndex(listOptions(), focusedIndex(), direction));
   const chooseGroup = (group: string | null) => {
     groupChosen = true;
