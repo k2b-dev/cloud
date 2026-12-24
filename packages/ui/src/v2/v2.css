@@ -12160,7 +12160,9 @@
   font: var(--k2-t-body);
   white-space: nowrap;
   min-width: 0;
-  overflow: hidden;
+  /* cuts what does not fit; the 3 px focus ring of a place or of "…" stays whole. No `overflow`: WebKit has no
+     `overflow-clip-margin`, and focus or a jump would scroll the path. */
+  clip-path: inset(-3px);
 }
 /* Beside other content of the start, such as a lead title, the path keeps its least (`--k2-path-least`, from its
    words, the same on the server's page and the live one; never more than the start): the title gives way first. */
