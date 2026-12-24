@@ -5,7 +5,7 @@ section: Platform
 order: 311
 description: Find the source of group access, change membership, and resolve account requests and duplicate addresses.
 tags: [accounts, groups, access, guide]
-updated: 2026-12-13
+updated: 2026-12-24
 ---
 
 # Check groups and manage accounts
@@ -114,7 +114,9 @@ person, agent, or resource account to check its **API keys**. Verify the owner
 and the exact key before revoking it. Clients using that key will lose access.
 
 Open **Activity** to review the **Audit log**, **Notifications**, **Reminders**,
-or **Deleted accounts**. For expired accounts, use **Expired** in the account
+or **Deleted accounts**. The audit log counts up to 50,000 entries. If more
+match, the count shows a plus sign, such as **50,000+**. Choose a shorter time
+range for an exact count. For expired accounts, use **Expired** in the account
 list. For UID, primary GID, home directory, and shell, see
 [Linux identities](/en/docs/operations/linux-identities). Administrators can
 set defaults and fill in missing local values in Administration. FreeIPA
