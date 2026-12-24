@@ -22,12 +22,14 @@ export const settled = async (page: Page): Promise<void> => {
     await document.fonts.ready;
     // MutationObserver can schedule the next frame; ResizeObserver reports after layout and schedules the frame
     // after that. Include that first observation wave, once, before the snapshot. Later animation starts still fail.
+    // Observe in a frame: the fonts can become ready inside another observer's delivery, and the page's outermost box,
+    // first observed there, stays undelivered, which the page would report as its own "ResizeObserver loop" error.
     await new Promise<void>((resolve) => {
       const sizes = new ResizeObserver(() => {
         sizes.disconnect();
         frame(() => resolve());
       });
-      sizes.observe(document.documentElement);
+      frame(() => sizes.observe(document.documentElement));
     });
     const running = () =>
       document
