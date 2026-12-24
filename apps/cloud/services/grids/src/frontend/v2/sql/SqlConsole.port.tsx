@@ -229,8 +229,11 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
     return s?.outcome === "rows" && !outdated() ? s.rows.length : null;
   };
 
+  const [saving, setSaving] = createSignal(false);
   const save = async () => {
+    if (saving()) return;
     const current = open();
+    setSaving(true);
     try {
       if (current && changed()) {
         const next = await sqlApi.change(props.data.baseId, current.id, { sql: text(), rows: rowsOfShown() });
@@ -255,6 +258,8 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
       remember(made.id);
     } catch (error) {
       toast(error instanceof SqlCallError && error.status === 409 ? t().full : t().saveFailed, { status: "bad" });
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -1031,12 +1036,13 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
         mark={{ icon: "star" }}
         open={naming()}
         onOpenChange={setNaming}
+        busy={saving()}
         foot={
           <>
-            <Button variant="ghost" onClick={() => setNaming(false)}>
+            <Button variant="ghost" disabled={saving()} onClick={() => setNaming(false)}>
               {t().cancel}
             </Button>
-            <Button variant="primary" disabled={!name().trim()} onClick={() => void save()}>
+            <Button variant="primary" busy={saving()} disabled={!name().trim()} onClick={() => void save()}>
               {t().save}
             </Button>
           </>

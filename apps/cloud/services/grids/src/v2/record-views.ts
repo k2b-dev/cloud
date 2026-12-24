@@ -3,6 +3,7 @@ import type { GridsBase, Row } from "../engine/base";
 import type { Table } from "../engine/model";
 import { type PageQuery, tablePage, titleSql } from "../engine/page";
 import { GridsDbError } from "../engine/store";
+import { namingOf, type RecordNaming } from "../frontend/v2/views/view-model";
 import type { BaseCaller } from "./access";
 import { getBase, openBase, openEngine, type V2Base } from "./bases";
 import { people, type V2Person } from "./people";
@@ -87,8 +88,10 @@ export type V2RecordView = {
   record: Row | null;
   /** Titles of the records the record's references point to, by field. */
   titles: Record<string, string>;
-  /** The field the table's display names its records by, as stored (`V2Display.title`); null without one. */
+  /** The field the table's display names its records by (`V2Display.title`); null without a stored one. */
   titleField: string | null;
+  /** The fields the display shows beside the record's name (`V2Display.facts`); null while none is chosen. */
+  factFields: string[] | null;
   people: Record<string, V2Person>;
   /** The latest writes of the record, newest first, and how many there are in all. */
   history: V2RecordChange[];
@@ -131,11 +134,17 @@ const frame = (open: { base: V2Base; engine: GridsBase; table: Table }) => ({
 });
 
 /** What a record's page shows from the base alone: everything but the names of the people. */
-export type RecordRead = Pick<V2RecordView, "titles" | "titleField" | "history" | "changes"> & { record: Row };
+export type RecordRead = Pick<V2RecordView, "titles" | "titleField" | "factFields" | "history" | "changes"> & { record: Row };
+
+/** How the table's display names a record that does not exist yet. */
+export const readNaming = async (engine: GridsBase, t: Table): Promise<RecordNaming> => {
+  const [row] = await engine.store.query("SELECT value FROM grids_meta WHERE key = ?", [displayKey(t.name)]);
+  return namingOf(t, row ? JSON.parse(String(row.value)) : null);
+};
 
 /**
  * A record with what its page shows beside its values, in two reads of the base: the record, then in one statement
- * the titles its references point to, the field its table's display names it by, its latest writes from the audit (by
+ * the titles its references point to, its table's display (`namingOf`), its latest writes from the audit (by
  * its index on table and record) and their count. Null when the table has no such record.
  */
 export async function readRecord(engine: GridsBase, t: Table, id: number): Promise<RecordRead | null> {
@@ -162,19 +171,19 @@ export async function readRecord(engine: GridsBase, t: Table, id: number): Promi
     'history', ${changesPart(bind, table, id, { limit: HISTORY })},
     'changes', (SELECT count(*) FROM grids_audit WHERE table_name = ${bind(table)} AND row_id = ${bind(id)}),
     'titles', json_object(${titles().join(", ")}),
-    'titleField', (SELECT json_extract(value, '$.title') FROM grids_meta WHERE key = ${bind(displayKey(table))})
+    'display', (SELECT json(value) FROM grids_meta WHERE key = ${bind(displayKey(table))})
   ) AS view`;
   const [raw] = (await engine.store.query(sql, params)).map((r) => r.view);
   const view = JSON.parse(String(raw)) as {
     history: V2RecordChange[];
     changes: number;
     titles: Record<string, string | null>;
-    titleField: unknown;
+    display: unknown;
   };
   return {
     record: row,
     titles: Object.fromEntries(Object.entries(view.titles).filter((entry): entry is [string, string] => typeof entry[1] === "string")),
-    titleField: typeof view.titleField === "string" ? view.titleField : null,
+    ...namingOf(t, view.display),
     history: view.history,
     changes: Number(view.changes),
   };
@@ -263,8 +272,9 @@ export const recordView = async (
   const open = await opened(baseId, table, caller);
   if (!open.ok) return open;
   const { engine, table: t } = open.data;
-  if (record === null) return ok({ ...frame(open.data), record: null, titles: {}, titleField: null, people: {}, history: [], changes: 0 });
   try {
+    if (record === null)
+      return ok({ ...frame(open.data), ...(await readNaming(engine, t)), record: null, titles: {}, people: {}, history: [], changes: 0 });
     const read = await readRecord(engine, t, Number(record));
     if (!read) return fail(err.notFound("Record"));
     const named = await people(

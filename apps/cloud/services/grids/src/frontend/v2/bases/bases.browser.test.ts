@@ -367,6 +367,84 @@ describe("Grids v2 › bases", () => {
     }
   }, 60_000);
 
+  test("a table on its way holds its dialog until the base answers, and a refusal lets it go again", async () => {
+    const answer = Promise.withResolvers<void>();
+    const { context, tab, errors } = await openV2(wide, `${HOME}?new=table`, async (tab) => {
+      await tab.route("**/api/grids/bases/*/tables", async (route) => {
+        await answer.promise;
+        await route.fulfill({ status: 409, json: { code: "CONFLICT" } });
+      });
+    });
+    try {
+      const dialog = tab.getByRole("dialog", { name: "Neue Tabelle" });
+      await dialog.getByRole("textbox", { name: "Name der Tabelle" }).fill("Lieferanten");
+      await Promise.all([tab.waitForRequest("**/api/grids/bases/*/tables"), dialog.getByRole("button", { name: "Anlegen" }).click()]);
+      const cancel = dialog.getByRole("button", { name: "Abbrechen" });
+      expect(await cancel.isDisabled()).toBe(true);
+      await tab.keyboard.press("Escape");
+      await settled(tab);
+      await dialog.waitFor({ state: "visible" });
+      answer.resolve();
+      await dialog.getByRole("alert").waitFor();
+      await cancel.click();
+      await dialog.waitFor({ state: "hidden" });
+      expect(errors).toEqual([]);
+    } finally {
+      answer.resolve();
+      await context.close();
+    }
+  }, 60_000);
+
+  test("Neu › Seiten asks the assistant once; without a panel for it the base's Code page says how to start", async () => {
+    const asked = () => (window as unknown as { asked: string[] }).asked;
+    /** The shell's panel, which takes the question; without it the shell of this page offers none. */
+    const panel = async (tab: Page) => {
+      await tab.addInitScript(() => {
+        const providers: string[] = [];
+        Object.assign(window, { asked: providers });
+        window.addEventListener("cloud.panel.request", (event) => {
+          const { detail } = event as CustomEvent<{ provider: string; accepted: boolean }>;
+          detail.accepted = true;
+          providers.push(detail.provider);
+        });
+      });
+    };
+    const { context, tab, errors } = await openV2(wide, `${HOME}?new=page`, panel);
+    try {
+      expect(await tab.evaluate(asked)).toEqual(["assistant"]);
+      // the address asked once: a reload shows the home alone
+      expect(tab.url()).toBe(`${origin}${HOME}`);
+      await tab.reload();
+      await tab.getByRole("button", { name: /^Base wechseln/ }).waitFor();
+      await settled(tab);
+      expect(await tab.evaluate(asked)).toEqual([]);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+    const without = await openV2(wide, `${HOME}?new=page`);
+    try {
+      await without.tab.waitForURL(`${origin}${HOME}/-/automationen`);
+      expect(without.errors).toEqual([]);
+    } finally {
+      await without.context.close();
+    }
+  }, 60_000);
+
+  test("Neu says what is missing to a person who may not make tables or pages here", async () => {
+    for (const what of ["table", "page"]) {
+      const { context, tab, errors } = await openV2(wide, `${HOME}?new=${what}&as=read`);
+      try {
+        await tab.getByRole("region", { name: "Benachrichtigungen" }).getByText("Dafür musst du die Base verwalten.").waitFor();
+        expect(tab.url()).toBe(`${origin}${HOME}?as=read`);
+        expect(await tab.getByRole("dialog").count()).toBe(0);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 60_000);
+
   test("Neu › Tabelle opens the dialog from the address; a name the base has is said before anything is sent", async () => {
     const { context, tab, errors } = await openV2(wide, `${HOME}?new=table`);
     try {

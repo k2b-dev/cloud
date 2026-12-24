@@ -1,4 +1,5 @@
 import type { FieldsStore } from "../config/fields-store";
+import { removedColumns } from "../config/schema-change";
 import type { V2Words } from "../messages";
 import type { SchemaVersion, TableConfig } from "../model";
 import { dryRunFixture } from "./werkstatt";
@@ -21,7 +22,18 @@ export const fixtureFieldsStore = (
     },
     async check(_version, _fields, changes) {
       const retype = changes.find((change) => change.kind === "type");
-      return { ok: true, dryRun: retype?.kind === "type" ? dryRunFixture(config.id, retype.before, retype.after) : { kind: "none" } };
+      const removes = changes.some(
+        (change) =>
+          change.kind === "remove" ||
+          (change.kind === "edit" &&
+            change.before.type === "list" &&
+            change.after.type === "list" &&
+            removedColumns(change.before, change.after).length > 0),
+      );
+      return {
+        ok: true,
+        dryRun: retype?.kind === "type" ? dryRunFixture(config.id, retype.before, retype.after) : { backup: removes, conversions: [] },
+      };
     },
     async save(version, fields, changes) {
       const made = version + 1;

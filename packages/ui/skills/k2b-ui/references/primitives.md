@@ -1666,7 +1666,7 @@ For mutation outcomes follow [Changes](data.md#changes).
   `onChange`, `placeholder`, `disabled` (a grey well, the value still
   shown, while it cannot be changed). A single chosen label wraps. Addresses keep their start and domain.
   Use `variant="subtle"` to show a settled choice as plain text beside its
-  arrow until focus or opening.
+  arrow until focus or opening. Directly in a table cell it fits a dense row on one line.
   An option leads with an `icon`, the dot of a `color` or a `face` (an avatar
   or a mark), in the list and in the closed field. It can show a quiet
   `description` under its label and short `meta` at the end, like a menu

@@ -150,20 +150,19 @@ export type TableConfig = {
  */
 export type FormulaExample = { expression: string; factors: [string, string]; pairs: [string, string][] };
 
-/**
- * What a dry run of a change to one field found: how many values convert, are empty or fail, a few of them as an
- * example, or why the change cannot be made at all.
- */
-export type DryRun =
-  | {
-      kind: "convert";
-      convertible: number;
-      empty: number;
-      failing: number;
-      /** A few records with their value now and after; `after` is undefined where the value fails. */
-      samples: { id: string; title: string; now: string; after?: string }[];
-      /** The failing values as a phrase for the phone's list ("„zehn“ ist keine Zahl"). */
-      failingWord: string;
-    }
-  | { kind: "blocked"; finalised: number }
-  | { kind: "none" };
+/** What a change to a table's fields does to the stored records, read from them before anything changes. */
+export type DryRun = {
+  /** Stored values go or change their type: Grids makes a backup before the change, and only then. */
+  backup: boolean;
+  /** Finalised records hold a value the change would touch, or a new computed field would write one (`adds`). */
+  blocked?: { field: string; finalised: number; adds?: boolean };
+  /** Every field whose values convert: how many do, are empty or fail, and a few of them as an example. */
+  conversions: {
+    field: string;
+    convertible: number;
+    empty: number;
+    failing: number;
+    /** A few records with their value now and after; `after` is undefined where the value fails. */
+    samples: { id: string; title: string; now: string; after?: string }[];
+  }[];
+};

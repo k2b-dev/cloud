@@ -344,7 +344,10 @@ export default function TrashScreen(props: TrashScreenProps) {
                   </For>
                 </List>
                 <Show when={!page().entries.length}>
-                  <Empty illustration={<Illustration name="done" />} text={t().empty} />
+                  <Empty
+                    illustration={<Illustration name="done" />}
+                    text={props.after ? t().emptyPage : props.table ? t().emptyTable : t().emptyBases}
+                  />
                 </Show>
                 <Show when={props.after || page().next}>
                   <Bar

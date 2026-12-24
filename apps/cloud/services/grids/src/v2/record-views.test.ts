@@ -3,8 +3,8 @@ import { GridsBase } from "../engine/base";
 import { MemoryHost } from "../engine/memory-store";
 import type { BaseSchema } from "../engine/model";
 import { recordTitle, viewTable } from "../frontend/v2/record-values";
-import { defaultDisplay } from "../frontend/v2/views/view-model";
-import { readRecord } from "./record-views";
+import { defaultDisplay, type V2Display } from "../frontend/v2/views/view-model";
+import { readNaming, readRecord } from "./record-views";
 
 // What a record's page reads beside the record, on an engine in process: the titles of the records it points to.
 
@@ -88,5 +88,45 @@ describe("a record named by a reference", () => {
     expect(recordTitle(shown, read!.record, titles, read!.titleField)).toBe("Akkuschrauber");
     // a title it could not read leaves the head as before
     expect(recordTitle(shown, read!.record, {}, read!.titleField)).toBe("bis Freitag");
+  });
+
+  test("a chosen second text names the record, and the chosen facts come in their order; nothing chosen stays open", async () => {
+    const goods: BaseSchema = {
+      version: 1,
+      tables: [
+        {
+          name: "artikel",
+          label: "Artikel",
+          fields: [
+            { name: "kennung", label: "Kennung", type: "text" },
+            { name: "name", label: "Name", type: "text" },
+            { name: "preis", label: "Preis", type: "money", currency: "EUR" },
+            { name: "lager", label: "Lager", type: "text" },
+          ],
+          rules: {},
+        },
+      ],
+    };
+    const engine = await GridsBase.create(new MemoryHost(), "b", goods, () => "2026-12-03T10:00:00.000Z");
+    const table = engine.schema.tables[0]!;
+    const id = await engine.insert(anna, table.name, { kennung: "A-17", name: "Speiche", preis: 120, lager: "Regal 4" });
+    const shown = viewTable(table, engine.schema.tables, 1, true);
+    const naming = async () => {
+      const read = (await readRecord(engine, table, id))!;
+      expect(await readNaming(engine, table)).toEqual({ titleField: read.titleField, factFields: read.factFields });
+      return { title: recordTitle(shown, read.record, {}, read.titleField), facts: read.factFields };
+    };
+    const store = (value: Partial<V2Display>) =>
+      engine.writeOwn(anna, [{ kind: "display.set", table: table.name, value: { ...defaultDisplay(table), ...value } }]);
+
+    expect(await naming()).toEqual({ title: "A-17", facts: null });
+    await store({ title: "name", facts: ["lager", "preis"] });
+    expect(await naming()).toEqual({ title: "Speiche", facts: ["lager", "preis"] });
+    // saving another setting stores an empty list of facts: that chose none
+    await store({ title: "name" });
+    expect(await naming()).toEqual({ title: "Speiche", facts: null });
+    // a chosen field that is empty leaves the name to the next one that holds something
+    await engine.update(anna, table.name, id, { name: "" });
+    expect((await naming()).title).toBe("A-17");
   });
 });

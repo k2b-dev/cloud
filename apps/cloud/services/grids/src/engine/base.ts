@@ -873,8 +873,9 @@ export function personLabel(id: string, directory: Map<string, string>): string 
   return directory.get(id) ?? (id.startsWith("group:") ? "Gelöschte Gruppe" : "Gelöschte Person");
 }
 
+/** A list row with its computed columns. A column without a value is left out: the row rules read a stored null as one. */
 function computeItem(fields: ListField[], input: Row): Row {
-  const item: Row = { ...input };
+  const item: Row = Object.fromEntries(Object.entries({ ...input }).filter(([, value]) => value !== null && value !== undefined));
   for (const f of fields) if ("formula" in f && f.formula) item[f.name] = compute(f, item, fields);
   return item;
 }
