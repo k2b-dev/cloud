@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.98.0
+
+### Minor Changes
+
+- 6aa9649: People, tags and dependencies of a task change right on their value, in a list that opens at once. `@k2b/ui` has the new `Picker` for this.
+
+### Patch Changes
+
+- d7eb3b7: Empty and failed places say in one sentence what is the matter and offer at most one underlined action. The titles above these sentences are gone.
+- Updated dependencies [d7eb3b7]
+- Updated dependencies [6aa9649]
+- Updated dependencies [d7eb3b7]
+  - @k2b/ui@0.78.0
+  - @k2b/cloud@0.89.1
+  - @k2b/editor@0.22.3
+
 ## [0.97.0](https://github.com/k2b-dev/cloud/compare/cloud-v0.96.0...cloud-v0.97.0) (2026-12-24)
 
 
