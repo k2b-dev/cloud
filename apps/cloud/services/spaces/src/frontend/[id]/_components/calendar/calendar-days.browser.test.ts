@@ -13,7 +13,9 @@ if (process.env.SPACES_CALENDAR_DAYS_BROWSER_CHILD === "1") {
         env: { ...process.env, SPACES_CALENDAR_DAYS_BROWSER_CHILD: "1" },
         stdout: "pipe",
         stderr: "pipe",
-        timeout: 55_000,
+        // Every step has its own limit of 10 s. This one, and those of the cases, only end a run that hangs: they leave
+        // a WebKit runner twice the time of a usual one, on which the longest group takes 36 s and the longest case 15 s.
+        timeout: 110_000,
       });
       const [stdout, stderr, code] = await Promise.all([
         new Response(child.stdout).text(),
@@ -23,6 +25,6 @@ if (process.env.SPACES_CALENDAR_DAYS_BROWSER_CHILD === "1") {
       // Keep case names and timings visible even when the child succeeds.
       process.stderr.write(stderr);
       expect({ code, output: code === 0 ? "passed" : `${stdout}\n${stderr}` }).toEqual({ code: 0, output: "passed" });
-    }, 60_000);
+    }, 120_000);
   }
 }
