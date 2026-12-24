@@ -28,10 +28,11 @@ import {
   RecordHead,
   Select,
   Text,
+  type TypedFieldHandle,
   UnsavedBar,
   useLocale,
 } from "@k2b/ui/v2";
-import { batch, createMemo, createSignal, For, Match, Show, Switch } from "solid-js";
+import { batch, createMemo, createSignal, For, Match, onCleanup, Show, Switch } from "solid-js";
 import type { Row } from "../../../engine/base";
 import type { Field as EngineField, ListField } from "../../../engine/model";
 import { scaleOf } from "../../../engine/model";
@@ -266,6 +267,7 @@ export default function RecordScreen(props: RecordScreenProps) {
   const field = (name: string) => props.table.fields.find((entry) => entry.name === name);
   /** The fields of a day with a time: their controls keep the last moment while they refuse what was typed. */
   const moments = createTypedFields();
+  const momentFields = new Set<TypedFieldHandle>();
   const setTypedFor = (key: string, text: string | undefined) => {
     const next = { ...typed() };
     if (text === undefined) delete next[key];
@@ -514,6 +516,8 @@ export default function RecordScreen(props: RecordScreenProps) {
     for (const entry of Object.values(uploads())) entry.stop();
     batch(() => {
       draft.discard();
+      // refused text, and a day without its time, are no change of the draft: the fields drop them themselves
+      for (const moment of momentFields) moment.reset();
       setRefusal(undefined);
       setTriedSave(false);
       setLeft(new Set<string>());
@@ -607,7 +611,7 @@ export default function RecordScreen(props: RecordScreenProps) {
    */
   const prepare = (): Values | false => {
     setTriedSave(true);
-    // a moment that refuses its text says why itself and has the focus
+    // a moment that refuses its text, or has only its day or its time, says why itself and has the focus
     if (!moments.check()) return false;
     // what was typed and still reads as a value is taken as if the field had been left
     for (const [key, text] of Object.entries(typed())) {
@@ -942,6 +946,10 @@ export default function RecordScreen(props: RecordScreenProps) {
             <moments.Fields>
               <Field>
                 <DateTimeInput
+                  ref={(moment) => {
+                    momentFields.add(moment);
+                    onCleanup(() => momentFields.delete(moment));
+                  }}
                   label={labelOf(cell.field)}
                   timeZone={props.timeZone}
                   value={typeof value() === "string" ? wallOf(value() as string, props.timeZone) : ""}
