@@ -112,14 +112,31 @@ Use the current branch if the maintainer explicitly requests it.
   worktree with `git worktree remove "../cloud-wt/$slug"` from the main checkout.
 
 The PR title becomes the squash commit and must be a Conventional Commit of
-the form `type(scope): outcome`. `feat` produces a minor release, `fix` a
-patch. Both `!` and a `BREAKING CHANGE:` footer require explicit maintainer
-approval for a major release. Avoid HTML-like placeholders in PR titles and
-bodies. Follow [Branch and merge](docs-site/docs/en/contributing/release-process.md#branch-and-merge).
+the form `type(scope): outcome`. Follow [Branch and merge](docs-site/docs/en/contributing/release-process.md#branch-and-merge).
 Use demo data for screenshots. Use light mode unless reviewing dark rendering.
 
-Never edit `version` fields, `CHANGELOG.md`, or `.release-please-manifest.json`;
-release-please owns them.
+A change to shipped code adds a release entry, a new file `.changeset/NAME.md`:
+
+```markdown
+---
+"@k2b/cloud-product": patch
+---
+
+Mail keeps list subscriptions after a provider restart.
+```
+
+Name the published package you changed (`@k2b/cloud`, `ui`, `ssr`, `stdlib`,
+`editor`); everything else ships as `@k2b/cloud-product`. Use `patch` for a fix
+and `minor` for a new feature. A breaking change is `minor` below 1.0, starts
+its text with `**Breaking:**` and requires explicit maintainer approval. Write
+the text for the person who uses the change. Tests, scripts, workflows and
+contributor pages need no entry. If something else ships nothing, leave out the
+package line and give the reason. Check your commits with
+`bun scripts/check-changeset.ts`; see
+[Describe the change](docs-site/docs/en/contributing/release-process.md#describe-the-change).
+
+Never edit `version` fields or a `CHANGELOG.md`; the release pull request owns
+them.
 
 ## Track work
 
@@ -197,8 +214,8 @@ Before calling a change complete, decide which of these apply:
 - **Application set:** the application list is derived from the workspace
   through `scripts/workspace.ts`; the `app-set` check fails on drift between
   the workspace, Compose files, and CI.
-- **Release surface:** a runtime-contract change needs a `feat` or `feat!`
-  title and an operations documentation note, because it lands in the next
+- **Release surface:** a runtime-contract change needs a `minor` release entry
+  and an operations documentation note, because it lands in the next
   `cloud-vX.Y.Z` automatically.
 - **Knowledge:** observable public behavior, examples, tests, Fibel pages, and
   the published skill tell one story.
@@ -236,7 +253,7 @@ Before calling a change complete, decide which of these apply:
 - `skills/ssr` — building applications with `@k2b/ssr`;
 - `skills/stdlib` — using `@k2b/stdlib`;
 - `.github/workflows` — `ci.yml` (PR gate), `nightly.yml`, `main.yml`
-  (sha images and release-please), `release.yml`, `build-images.yml`,
+  (sha images, release PR and tags), `release.yml`, `build-images.yml`,
   `codeql.yml` (main and weekly; outside `gate`);
 - `scripts/checks` — repository rules;
 - `scripts/workspace.ts` — the application list.
