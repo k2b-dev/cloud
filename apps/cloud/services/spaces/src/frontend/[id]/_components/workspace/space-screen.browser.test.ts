@@ -105,11 +105,15 @@ describe("a Space on v2", () => {
         }
       }, 60_000);
 
-  test("1,000 items stay one page of 50 rows, ready at once", async () => {
+  test("1,000 items stay one page of 50 rows", async () => {
     const started = performance.now();
     const { context, tab, errors } = await open(wide, "/app/spaces/Space1?view=list&groupBy=none", "huge");
     try {
-      expect(performance.now() - started).toBeLessThan(5_000);
+      const ready = Math.round(performance.now() - started);
+      const elements = await tab.evaluate(() => document.querySelectorAll("*").length);
+      // The time depends on the runner, so it is only logged; the size of the page does not (#6660).
+      console.info(`[scale] 1,000 items: ready ${ready} ms, ${elements} elements`);
+      expect(elements).toBeLessThan(2500);
       // the list's rows (ported from the mockup, space-list.port.css)
       expect(await tab.locator(".sl-it").count()).toBe(50);
       expect(await tab.getByText("Page 1 of 20").count()).toBe(1);

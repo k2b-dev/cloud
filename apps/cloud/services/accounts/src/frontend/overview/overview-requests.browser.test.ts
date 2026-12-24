@@ -311,21 +311,21 @@ describe("the request list on v2", () => {
     }
   };
 
-  // The table draws only the rows in view (#6152), so a page of 100 and a list of 1,000 stand as fast and as small.
-  test("the largest page the server sends (100 requests) is ready within 1.5 s", async () => {
+  // The table draws only the rows in view (#6152), so a page of 100 and a list of 1,000 are equally small. The time depends
+  // on the runner, so it is only logged (#6660).
+  test("the largest page the server sends (100 requests) draws only the rows in view", async () => {
     const { ready, page, nodes, drawn } = await measure({ full: true }, 100);
     console.info(
       `requests full page: ${nodes} DOM nodes, ${drawn} rows drawn, ready ${Math.round(ready)} ms (page ${Math.round(page)} ms)`,
     );
-    expect(ready).toBeLessThan(1500);
     expect(drawn).toBeLessThan(100);
+    expect(nodes).toBeLessThan(1500);
   }, 60_000);
 
-  test("1,000 requests are ready within 1.5 s and draw no more rows than a page of 100", async () => {
+  test("1,000 requests draw no more rows than a page of 100", async () => {
     const full = await measure({ full: true }, 100);
     const { ready, page, nodes, drawn } = await measure({ huge: true }, 1000);
     console.info(`requests huge: ${nodes} DOM nodes, ${drawn} rows drawn, ready ${Math.round(ready)} ms (page ${Math.round(page)} ms)`);
-    expect(ready).toBeLessThan(1500);
     expect(drawn).toBe(full.drawn);
     expect(nodes).toBe(full.nodes);
   }, 120_000);

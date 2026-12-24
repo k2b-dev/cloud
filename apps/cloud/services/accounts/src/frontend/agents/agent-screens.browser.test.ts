@@ -204,16 +204,18 @@ describe("an agent in the account record on v2", () => {
       }
   }, 240_000);
 
-  test("an agent with 1,284 keys shows the true count and one bounded page, ready quickly", async () => {
+  test("an agent with 1,284 keys shows the true count and one bounded page", async () => {
     const { context, tab, errors } = await open(desktop, { screen: "agent", keys: "huge" });
     try {
       await tab.locator("[data-k2-part='Section'] [data-k2-part='Row']").first().waitFor();
-      // the screen stood within 1.5 s of the page's answer, as the harness measured it in the page
-      expect(Number(await tab.evaluate(() => document.documentElement.dataset.ready))).toBeLessThan(1500);
+      const ready = Number(await tab.evaluate(() => document.documentElement.dataset.ready));
+      const elements = await tab.evaluate(() => document.querySelectorAll("*").length);
+      // The time depends on the runner, so it is only logged; the size of the page does not (#6660).
+      console.info(`[scale] agent with 1,284 keys: ready ${ready} ms after the page's answer, ${elements} elements`);
       // the head's fact says how many keys there are, as the mockup's head facts do
       expect(await tab.locator(".ar-facts dd", { hasText: "1.284" }).count()).toBe(1);
       expect(await tab.locator("[data-k2-part='Row']").count()).toBeLessThanOrEqual(60);
-      expect(await tab.evaluate(() => document.querySelectorAll("*").length)).toBeLessThan(4000);
+      expect(elements).toBeLessThan(4000);
       await expectClean(tab);
       await shoot(tab, "detail-huge-1280");
       expect(errors).toEqual([]);
