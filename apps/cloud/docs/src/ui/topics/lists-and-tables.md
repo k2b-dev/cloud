@@ -377,6 +377,7 @@ Use a `Table` when people compare values across rows: amounts, dates, states. Fo
 **Long tables.** `virtual={{ restoreKey }}` draws only the rows in view. `restoreKey`, `initialKey`, `paging` and `ref` work as in [`VirtualList`](/en/ui/v2/lists-and-tables/virtual-list).
 
 - Add `lines: 2` to `virtual` when the cells have two lines, and `initialKey` to open at one row.
+- On the phone every row is 56 px high, and a longer line is cut. With `phoneRowHeight: "auto"` in `virtual` the lines wrap, and each row is as high as its text. A number, such as `phoneRowHeight: 76` for a third line, is the exact height of every row.
 - If the rows start with a person, set `loadingShape={{ lead: "avatar" }}`.
 - Content above the table, such as a summary, goes into the same `Pane` and scrolls away. The column headings and the current group stay in view.
 

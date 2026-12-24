@@ -420,7 +420,8 @@ stacked one under the other.
 - The main action floats at the bottom right (48 px high); the end of
   every scrolling column keeps 72 px free, so the last row stands above it.
 - Provide `phone(row)` for a compact table. Standard rows are 56 px.
-  Row selection uses 68 px. Personal layouts switch below 660 px.
+  Row selection uses 68 px. `virtual.phoneRowHeight` changes them only where
+  the text needs it. Personal layouts switch below 660 px.
   See [Table](primitives.md#table) for width rules and rule 1 for figures.
 - An open object is the page, with its way back.
 

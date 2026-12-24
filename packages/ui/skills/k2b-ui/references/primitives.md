@@ -1152,6 +1152,9 @@ selection. The app removes selected keys that become unavailable.
 
 Provide `phone(row)` when the table needs a compact view. The switch
 depends on pane width, columns and layout. See [phone sizes](look.md#11-the-phone-is-dense-too).
+In a `virtual` table every phone row stands at 56 px and cuts its lines. `virtual={{ phoneRowHeight: "auto" }}`
+wraps them and makes each row as high as its text (at least 56 px); a number is the exact height of every row,
+such as 76 for a third line. Loading rows and the restored place go by it.
 `open(row)` also opens a phone row. Keep its actions reachable there.
 
 Rows in levels (folders, a page tree): `tree: { children(row), branch(row),
