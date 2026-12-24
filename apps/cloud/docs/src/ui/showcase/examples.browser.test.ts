@@ -37,10 +37,16 @@ afterAll(async () => {
 
 const stageOf = (page: Page) => page.frameLocator('.ui-demo__sheet iframe[title$="preview"]');
 const newPage = (width: number) => browser!.newPage({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
-const open = async (path: string, width = 1440) => {
+/** `late`: every script comes that many milliseconds later, as on a slow machine. */
+const open = async (path: string, width = 1440, late = 0) => {
   const page = await newPage(width);
   const errors = pageErrors(page);
   try {
+    if (late)
+      await page.route(/\.js(\?|$)/, async (route) => {
+        await Bun.sleep(late);
+        await route.continue();
+      });
     await visitPreview(page, origin + path);
     if (!path.startsWith("/en/ui/stage/")) await stageOf(page).locator(".ui-stage").waitFor({ state: "attached" });
     await settled(page);
@@ -134,16 +140,23 @@ describe("the frame", () => {
     }
   }, 30_000);
 
-  for (const [path, option] of [
-    ["select?variant=search-several", "List open"],
-    ["picker?p.open=true", "Open"],
-  ])
-    test(`the switch beside a field closes its list and opens it again (${path})`, async () => {
-      const { page, errors } = await open(`/en/ui/v2/forms-and-input/${path}`);
+  for (const [path, option, late] of [
+    ["select?variant=search-several", "List open", 0],
+    ["select?variant=search-several", "List open", 300],
+    ["select?variant=several", "List open", 0],
+    ["select?variant=several", "List open", 300],
+    ["picker?p.open=true", "Open", 0],
+  ] as const)
+    test(`the switch beside a field closes its list and opens it again (${path}, scripts ${late} ms late)`, async () => {
+      const { page, errors } = await open(`/en/ui/v2/forms-and-input/${path}`, 1440, late);
       try {
         const list = (shown: boolean) => stageOf(page).locator(`[aria-expanded=${shown}]`).first().waitFor();
         const shown = page.locator(".ui-demo__row label", { hasText: option });
         await list(true);
+        // It opened by itself, so nothing may close it but the switch: not the focus that goes back to the page either.
+        await page.waitForTimeout(400);
+        await list(true);
+        expect(await page.evaluate(() => document.activeElement?.tagName)).not.toBe("IFRAME");
         await shown.click();
         await list(false);
         await shown.click();

@@ -19,24 +19,42 @@ const openDialog = ".k2-dialog, .k2-search-dialog";
 /** After the last keystroke or click, a component that opens by itself opens again. */
 const OPEN_AFTER_MS = 140;
 
+/** The longest wait for a component that loads its behaviour on the first use. */
+const LOADED_WITHIN_MS = 5000;
+
+/** Ends the quiet phase that still runs. */
+let loudAgain: (() => void) | undefined;
+
 /**
- * Opens a component without taking the focus: it stays with the reader, who may be typing in an option, and the open
- * component does not close because the focus moves on.
+ * Opens or closes a component without taking the focus: it stays with the reader, who may be typing in an option. A
+ * component that loads its behaviour on the first use focuses itself only then, so the quiet lasts until it is `done`.
  */
-const quietly = (open: () => void) => {
+const quietly = (act: () => void, done: () => boolean) => {
+  loudAgain?.();
   const { focus } = HTMLElement.prototype;
   const page = window.parent === window ? undefined : window.parent.document;
   const focused = page?.activeElement;
-  HTMLElement.prototype.focus = () => {};
-  open();
-  setTimeout(() => {
+  const until = performance.now() + LOADED_WITHIN_MS;
+  let timer: ReturnType<typeof setTimeout>;
+  loudAgain = () => {
+    clearTimeout(timer);
     HTMLElement.prototype.focus = focus;
-    // The browser itself moves the focus into a dialog.
-    if (!page || document.activeElement === document.body) return;
-    (document.activeElement as HTMLElement | null)?.blur();
-    if (focused instanceof window.parent.HTMLElement && focused !== page.body && focused.tagName !== "IFRAME")
-      focused.focus({ preventScroll: true });
-  }, 100);
+    loudAgain = undefined;
+  };
+  const giveBack = () => {
+    loudAgain?.();
+    // The browser itself moves the focus into a dialog. It goes back to the page and is not just dropped: a list closes
+    // when its field loses the focus within this window, and stays open when another window takes it.
+    if (!page || document.activeElement === document.body || focused?.tagName === "IFRAME") return;
+    if (focused instanceof window.parent.HTMLElement && focused !== page.body) focused.focus({ preventScroll: true });
+    else window.parent.focus();
+  };
+  const wait = () => {
+    timer = done() || performance.now() > until ? setTimeout(giveBack, 100) : setTimeout(wait, 20);
+  };
+  HTMLElement.prototype.focus = () => {};
+  act();
+  wait();
 };
 
 /**
@@ -82,27 +100,39 @@ export default function Stage(props: { slug: string; values: Chosen }) {
     });
     if (!opens) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    // Asked anew each time: the loaded behaviour puts its own field or button in the place of the first one.
+    const fieldNow = () => host.querySelector<HTMLInputElement>("input[role=combobox]:not(:disabled)");
+    const triggerNow = () =>
+      host.querySelector<HTMLElement>("button[aria-haspopup],button[aria-expanded]") ?? host.querySelector<HTMLElement>("button");
+    const expanded = (element: Element | null) => element?.getAttribute("aria-expanded") === "true";
     const open = () => {
-      const field = host.querySelector<HTMLInputElement>("input[role=combobox]:not(:disabled)");
+      const field = fieldNow();
       if (field) {
-        const isOpen = field.getAttribute("aria-expanded") === "true";
-        if (isOpen === (values.open === true)) return;
-        // A field that searches opens with a letter, any other one with a press. Escape closes the list again.
-        if (isOpen) quietly(() => field.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })));
-        else if (!field.closest("[data-searched]")) quietly(() => field.click());
-        else
-          quietly(() => {
-            field.focus();
-            field.value = "a";
-            field.dispatchEvent(new InputEvent("input", { bubbles: true }));
-          });
+        const wanted = values.open === true;
+        const isOpen = expanded(field);
+        if (isOpen === wanted) return;
+        quietly(
+          () => {
+            // A field that searches opens with a letter, any other one with a press. Escape closes the list again.
+            if (isOpen) field.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+            else if (!field.closest("[data-searched]")) field.click();
+            else {
+              field.value = "a";
+              field.dispatchEvent(new InputEvent("input", { bubbles: true }));
+            }
+          },
+          () => expanded(fieldNow()) === wanted,
+        );
         return;
       }
-      const trigger = host.querySelector<HTMLElement>("button[aria-haspopup],button[aria-expanded]") ?? host.querySelector("button");
       const wanted = opens === true || values.open === true;
-      const isOpen = opens === true ? !!document.querySelector(openDialog) : trigger?.getAttribute("aria-expanded") === "true";
-      if (!trigger || isOpen === wanted) return;
-      quietly(() => trigger.click());
+      const isOpen = () => (opens === true ? !!document.querySelector(openDialog) : expanded(triggerNow()));
+      const trigger = triggerNow();
+      if (!trigger || isOpen() === wanted) return;
+      quietly(
+        () => trigger.click(),
+        () => isOpen() === wanted,
+      );
     };
     createEffect(
       on(changes, () => {
@@ -110,7 +140,10 @@ export default function Stage(props: { slug: string; values: Chosen }) {
         timer = setTimeout(open, OPEN_AFTER_MS);
       }),
     );
-    onCleanup(() => clearTimeout(timer));
+    onCleanup(() => {
+      clearTimeout(timer);
+      loudAgain?.();
+    });
   });
   return (
     <main class="k2-ui ui-stage" ref={host}>
