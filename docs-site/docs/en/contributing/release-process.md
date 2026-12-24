@@ -223,9 +223,10 @@ as they are, and only missing ones are added.
   its run from the queue:** the `resume` job of the next run on `main` creates
   `cloud-vX.Y.Z` and starts the release on it. To avoid waiting, start `main.yml`
   without a version.
-- **The run cannot run again,** because it is older than 30 days or needs a fix in
-  `release.yml` that `main` has by now: start the release again. The new run works
-  on the tag, but takes `release.yml` from `main`:
+- **A re-run does not help,** because it needs a fix in `release.yml` that `main` has
+  by now, or because the files it hands from job to job are gone. GitHub keeps the
+  image parts for one day and the CLI files for seven. Start the release again. The
+  new run builds everything on the tag, but takes `release.yml` from `main`:
 
   ```bash
   gh workflow run main.yml --ref main -f version=X.Y.Z
