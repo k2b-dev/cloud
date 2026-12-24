@@ -1,6 +1,7 @@
 import { DatevCsvHeaderSchema, DatevPostingSchema, datevCsv } from "@k2b/stdlib/finance";
 import { z } from "zod";
 import { capabilityHash, projectSchema, stableJsonValue } from "../_internal/capability-schemas";
+import { textModule } from "../_internal/text-module";
 import {
   type CapabilityManifest,
   CLOUD_RESOURCE_ID_MAX_LENGTH,
@@ -160,12 +161,12 @@ export function generateCodeSdk(manifests: readonly CapabilityManifest[], option
     if (methodPaths.has(key)) throw new Error(`${operation.capability}: SDK path collision`);
     methodPaths.add(key);
   }
-  if (!("default" in authoringTypes) || typeof authoringTypes.default !== "string")
-    throw new Error("Expected Code SDK authoring type source");
   const declarations = [
     "// Generated from Cloud capability manifests. Do not edit.",
     "// Numbered InputN and DataN types are legacy aliases.",
-    authoringTypes.default.replace(/^import[^\n]*\n/gm, "").trim(),
+    textModule(authoringTypes, "the Code SDK authoring types")
+      .replace(/^import[^\n]*\n/gm, "")
+      .trim(),
   ];
   const methods = new Map<CodeSdkOperation, string>();
   const shapes = { types: new Map<string, string>(), names: new Set<string>() };

@@ -2,7 +2,7 @@ import { render } from "solid-js/web";
 import { LocaleProvider } from "../src/intl/locale";
 import { Button, Chip, Facts, Inline, Menu, Pane, Popover, Text, Workspace } from "../src/v2";
 
-// Ghost buttons with words that start a value (`flush`), as Cloud's people picker, Grids' record and Core's model
+// Ghost and text buttons with words that start a value (`flush`), as Cloud's people picker, Grids' record and Core's model
 // choice draw them: a value column with a line of text, a picker whose "Hinzufügen" wraps to the next line under its
 // chips, one that follows a chip on the same line, a "Datei hinzufügen" alone, a picker in a line inside a line (no
 // padding on either), a model menu as the value of `Facts`, the same right to left, and a button directly in the
@@ -43,6 +43,11 @@ render(
                 </Popover>
               </Inline>
             </div>
+            <div id="text">
+              <Button variant="text" flush>
+                Kontakt ändern
+              </Button>
+            </div>
             <div id="alone">
               <Button variant="ghost" flush icon="upload">
                 Datei hinzufügen
@@ -72,12 +77,25 @@ render(
                       </Menu>
                     ),
                   },
+                  {
+                    label: "Ansprechperson",
+                    value: (
+                      <Button variant="text" flush>
+                        Person wählen
+                      </Button>
+                    ),
+                  },
                 ]}
               />
             </div>
           </div>
           <div id="rtl" dir="rtl" style={{ width: "260px", display: "grid", gap: "12px", margin: "16px 24px" }}>
             <Text>آنا برگ</Text>
+            <div id="rtl-text">
+              <Button variant="text" flush>
+                تغییر نام
+              </Button>
+            </div>
             <div id="rtl-alone">
               <Inline wrap>
                 <Button variant="ghost" flush icon="upload">
@@ -101,11 +119,20 @@ render(
           <Button variant="ghost" flush icon="upload">
             Datei wählen
           </Button>
-          {["Selbstabholung", "DHL Paket International"].map((label) => (
+          <Button variant="text" flush>
+            Ordner öffnen
+          </Button>
+          {(
+            [
+              ["ghost", "Selbstabholung"],
+              ["ghost", "DHL Paket International"],
+              ["text", "DHL Paket International"],
+            ] as const
+          ).map(([variant, label]) => (
             <div class="shipping" style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;width:280px">
               <span>Versandart</span>
               <span>
-                <Menu variant="ghost" flush items={[{ title: "", choice: "x", onChoose: () => {}, items: [{ value: "x", label }] }]}>
+                <Menu variant={variant} flush items={[{ title: "", choice: "x", onChoose: () => {}, items: [{ value: "x", label }] }]}>
                   {label}
                 </Menu>
               </span>

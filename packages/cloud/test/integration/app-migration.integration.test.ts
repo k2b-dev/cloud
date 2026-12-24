@@ -4,6 +4,7 @@ import { createSync } from "@k2b/sync";
 import { SQL } from "bun";
 import { Hono } from "hono";
 import { createLocalJWKSet, exportJWK, generateKeyPair } from "jose";
+import { app as coreApp } from "../../../../apps/cloud/services/core/src/config";
 import { migrateAppMigration } from "../../../../apps/cloud/services/core/src/migrate/core/app-migration";
 import { migrate as migrateAudit } from "../../../../apps/cloud/services/core/src/migrate/core/audit";
 import { migrate as migrateAuth } from "../../../../apps/cloud/services/core/src/migrate/core/auth";
@@ -17,6 +18,9 @@ import { authenticateSignedAppRequest } from "../../src/api/authenticate-app-req
 import { type AppKey, formatAppKey } from "../../src/app-key";
 import { env } from "../../src/config/env";
 import { AppMigrationStatusSchema } from "../../src/contracts/app-migration";
+import { signAppProof } from "../../src/runtime/bootstrap-protocol";
+import { requireAppAccess } from "../../src/server/middleware/app-access";
+import type { AuthContext } from "../../src/server/middleware/auth";
 import { appKeys } from "../../src/services/app-keys";
 import { readAppMigrationStatus } from "../../src/services/app-migration";
 import { beginAppMigrationObservation, readAppMigrationObservation, recordLegacyAppUse } from "../../src/services/app-migration-evidence";
@@ -37,6 +41,7 @@ suiteFor(
   const stops: (() => void | Promise<void>)[] = [];
   let restoreSigning: (() => void) | undefined;
   let restoreEnv: (() => void) | undefined;
+  let coreOrigin: string;
   beforeAll(async () => {
     database = await useFreshDatabase("cloud_app_key_migration_r3");
     await migrateAuth();
@@ -65,13 +70,17 @@ suiteFor(
     const signing = spyOn(invocation, "signMigrationProbe").mockImplementation((input) => sign({ ...input, issuer, signer }));
     restoreSigning = () => signing.mockRestore();
     const admitted = async () => ({ limited: false, remaining: 1, resetIn: 1000 });
-    const core = new Hono().route(
-      APP_MIGRATION_RECEIPT_PATH,
-      createAppMigrationProbeRoutes((c, scope) =>
-        authenticateSignedAppRequest(c, scope, { db: replica, ingress: admitted, admit: admitted }),
-      ),
-    );
+    // The gate Core starts with stands in front, as in production: a probe carries a signed proof, never a session.
+    const core = new Hono<AuthContext>()
+      .use(requireAppAccess(coreApp.meta, async () => new Response("Core denied", { status: 403 })))
+      .route(
+        APP_MIGRATION_RECEIPT_PATH,
+        createAppMigrationProbeRoutes((c, scope) =>
+          authenticateSignedAppRequest(c, scope, { maxBodyBytes: 256, db: replica, ingress: admitted, admit: admitted }),
+        ),
+      );
     const coreServer = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: core.fetch });
+    coreOrigin = coreServer.url.origin;
     stops.push(() => coreServer.stop(true));
     const app = new Hono().route(
       APP_MIGRATION_TRIGGER_PATH,
@@ -149,11 +158,50 @@ suiteFor(
     const complete = await status();
     expect(complete.ok && complete.data.needsAttention).toBe(false);
   });
+  test("the probe route answers only its own signed, single-use proof and tells a stranger nothing", async () => {
+    const path = `${APP_MIGRATION_RECEIPT_PATH}/identity:invoke`;
+    const nonce = "55555555-5555-4555-8555-555555555555";
+    const body = JSON.stringify({ nonce });
+    const receipts = async () =>
+      (await replica`SELECT 1 FROM auth.app_migration_probes WHERE key_id = ${key.keyId}::uuid AND nonce = ${nonce}::uuid`).length;
+    const post = async (proof: string | null, input: { path?: string; body?: string } = {}) => {
+      const response = await fetch(`${coreOrigin}${input.path ?? path}`, {
+        method: "POST",
+        headers: { "content-type": "application/json", ...(proof === null ? {} : { authorization: `Bearer ${proof}` }) },
+        body: input.body ?? body,
+      });
+      return { status: response.status, text: await response.text() };
+    };
+    const sign = (signer: AppKey = key, signedBody = body) =>
+      signAppProof(signer, { method: "POST", path, body: new TextEncoder().encode(signedBody) });
+    const refused = { status: 401, text: JSON.stringify({ code: "invalid_proof", message: "App proof was rejected" }) };
+
+    // No proof, no proof at all, an unknown key, another key's signature, a proof for other content or another path:
+    // one answer, so nobody learns which key exists.
+    expect(await post(null)).toMatchObject({ status: 401, text: expect.stringContaining("invalid_proof") });
+    expect(await post("not-a-proof")).toEqual(refused);
+    expect(await post(await sign({ ...key, keyId: "66666666-6666-4666-8666-666666666666" }))).toEqual(refused);
+    expect(await post(await sign({ ...key, seed: APP_KEY_FIXTURES[1].seed }))).toEqual(refused);
+    expect(await post(await sign(key, "{}"))).toEqual(refused);
+    expect(await post(await sign(), { path: `${APP_MIGRATION_RECEIPT_PATH}/oauth:issue` })).toEqual(refused);
+    // The body is limited before the signature is checked.
+    expect((await post(await sign(), { body: "x".repeat(257) })).status).toBe(413);
+    expect(await receipts()).toBe(0);
+
+    const proof = await sign();
+    expect(await post(proof)).toEqual({ status: 204, text: "" });
+    expect(await receipts()).toBe(1);
+    const replayed = await post(proof);
+    expect(replayed.status).toBe(403);
+    expect(JSON.parse(replayed.text).code).toBe("replayed_proof");
+    // The neighbors keep Core's ordinary entry.
+    const neighbor = await post(await sign(), { path: `${path}/private` });
+    expect(neighbor).toEqual({ status: 401, text: JSON.stringify({ message: "Authentication required" }) });
+  });
   test("an explicit OAuth grant is required for the OAuth probe on the actual signed path", async () => {
     await sql`UPDATE auth.service_account_credentials SET oauth_issue_allowed = false WHERE id = ${key.keyId}::uuid`;
     const body = JSON.stringify({ nonce: "33333333-3333-4333-8333-333333333333" });
     const path = `${APP_MIGRATION_RECEIPT_PATH}/oauth:issue`;
-    const { signAppProof } = await import("../../src/runtime/bootstrap-protocol");
     const proof = await signAppProof(key, { method: "POST", path, body: new TextEncoder().encode(body) });
     const routes = createAppMigrationProbeRoutes((c, scope) =>
       authenticateSignedAppRequest(c, scope, { db: replica, ingress: async () => ({ limited: false, remaining: 1, resetIn: 1000 }) }),

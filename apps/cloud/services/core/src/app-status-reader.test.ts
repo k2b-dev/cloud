@@ -1,18 +1,12 @@
 import { describe, expect, spyOn, test } from "bun:test";
-import type { CapabilityCatalogApp, CapabilityInvocation } from "@k2b/cloud/capabilities/server";
-import { adminAuthority, appStatusManifest } from "../../../../../scripts/fixtures/app-status";
+import type { AppStatusProvider, CapabilityInvocation } from "@k2b/cloud/capabilities/server";
+import { adminAuthority } from "../../../../../scripts/fixtures/app-status";
 import { type AppStatusDependencies, createAppStatusReader } from "./app-status-reader";
 
-const provider = (appId: string): CapabilityCatalogApp => ({
+const provider = (appId: string): AppStatusProvider => ({
   appId,
   appName: appId,
-  appIcon: "box",
-  appDescription: "Monitor",
-  manifest: appStatusManifest(appId),
-});
-const catalog = (apps: CapabilityCatalogApp[]) => ({
-  ok: true as const,
-  data: { protocolVersion: 2 as const, apps, page: { hasMore: false as const, nextCursor: null } },
+  role: { summary: "status.summary", detail: "status.detail", forget: "status.forget" },
 });
 const summary = () => ({
   ok: true as const,
@@ -40,9 +34,10 @@ describe("request-local app-status reader", () => {
     const input = params();
     const seen: CapabilityInvocation[] = [];
     const reader = createAppStatusReader({
-      catalog: async (options) => {
-        expect(options.caller.authority).toBe(input.authority);
-        return catalog([provider("healthy"), provider("denied"), provider("invalid")]);
+      providers: async (caller) => {
+        expect(caller.authority).toBe(input.authority);
+        expect(caller.locale).toBe("de");
+        return [provider("healthy"), provider("denied"), provider("invalid")];
       },
       invoke: async (call, caller) => {
         seen.push(call);
@@ -65,9 +60,9 @@ describe("request-local app-status reader", () => {
     const now = spyOn(Date, "now").mockReturnValue(1_000);
     try {
       const reader = createAppStatusReader({
-        catalog: async () => {
+        providers: async () => {
           now.mockReturnValue(2_400);
-          return catalog([provider("slow")]);
+          return [provider("slow")];
         },
         invoke: async () => {
           now.mockReturnValue(2_501);
@@ -83,7 +78,7 @@ describe("request-local app-status reader", () => {
   });
   test("ends stalled discovery and aborts stalled providers without losing completed rows", async () => {
     const reader = createAppStatusReader({
-      catalog: async () => catalog([provider("healthy"), provider("slow")]),
+      providers: async () => [provider("healthy"), provider("slow")],
       invoke: async (call) => (call.appId === "healthy" ? summary() : new Promise(() => {})),
     });
     const result = await reader.readAppStatusSummaries(params());
@@ -92,7 +87,7 @@ describe("request-local app-status reader", () => {
   });
   test("counts oversized and invalid payloads against one cumulative budget", async () => {
     const deps: AppStatusDependencies = {
-      catalog: async () => catalog([provider("first"), provider("second"), provider("third")]),
+      providers: async () => [provider("first"), provider("second"), provider("third")],
       invoke: async (call) => ({ ok: true, data: { data: { padding: "x".repeat(call.appId === "first" ? 300_000 : 240_000) } } }),
     };
     const result = await createAppStatusReader(deps).readAppStatusSummaries(params());
@@ -102,11 +97,11 @@ describe("request-local app-status reader", () => {
     const input = params();
     let active = 0;
     let peak = 0;
-    let catalogCalls = 0;
+    let discoveries = 0;
     const reader = createAppStatusReader({
-      catalog: async () => {
-        catalogCalls++;
-        return catalog(Array.from({ length: 9 }, (_, n) => provider(`monitor-${n}`)));
+      providers: async () => {
+        discoveries++;
+        return Array.from({ length: 9 }, (_, n) => provider(`monitor-${n}`));
       },
       invoke: async (call) => {
         active++;
@@ -123,7 +118,7 @@ describe("request-local app-status reader", () => {
       reader.readAppStatusDetail({ ...input, appId: "mail" }),
     ]);
     expect(peak).toBeLessThanOrEqual(4);
-    expect(catalogCalls).toBe(1);
+    expect(discoveries).toBe(1);
     expect(summaries.byApp.get("mail")).toHaveLength(8);
     expect(details.results).toHaveLength(8);
     expect(summaries.failures).toContainEqual({ provider: { appId: "monitor-8", name: "monitor-8" }, reason: "unavailable" });
@@ -131,7 +126,7 @@ describe("request-local app-status reader", () => {
   test("reports request truncation and provider-only timestamps", async () => {
     let requested = 0;
     const result = await createAppStatusReader({
-      catalog: async () => catalog([provider("monitor")]),
+      providers: async () => [provider("monitor")],
       invoke: async (call) => {
         const input = call.input;
         if (input && typeof input === "object" && "appIds" in input && Array.isArray(input.appIds)) requested = input.appIds.length;
@@ -151,7 +146,7 @@ describe("request-local app-status reader", () => {
     const input = params();
     const seen: string[] = [];
     const reader = createAppStatusReader({
-      catalog: async () => catalog([provider("monitor")]),
+      providers: async () => [provider("monitor")],
       invoke: async (call) => {
         seen.push(call.appId);
         return call.kind === "action"
@@ -174,7 +169,7 @@ describe("request-local app-status reader", () => {
     const input = params();
     const controller = new AbortController();
     const reader = createAppStatusReader({
-      catalog: async () => catalog([provider("monitor")]),
+      providers: async () => [provider("monitor")],
       invoke: async (_call, caller) => {
         try {
           caller.consumeResponseBytes?.(512 * 1024 + 1);
@@ -188,7 +183,7 @@ describe("request-local app-status reader", () => {
     controller.abort();
     expect(
       (
-        await createAppStatusReader({ catalog: async () => catalog([]), invoke: async () => summary() }).readAppStatusSummaries({
+        await createAppStatusReader({ providers: async () => [], invoke: async () => summary() }).readAppStatusSummaries({
           ...input,
           signal: controller.signal,
         })
@@ -198,7 +193,9 @@ describe("request-local app-status reader", () => {
   test("fails closed for discovery errors and non-admin authority", async () => {
     let calls = 0;
     const deps: AppStatusDependencies = {
-      catalog: async () => ({ ok: false, error: { code: "APP_UNAVAILABLE", status: 503, message: "Unavailable" } }),
+      providers: async () => {
+        throw new Error("Registry unavailable");
+      },
       invoke: async () => {
         calls++;
         return summary();

@@ -144,7 +144,7 @@ Use a `List` for things people read and open: messages, tasks, files. Put one [`
 - When the number of entries has no limit, use a [`VirtualList`](/en/ui/v2/lists-and-tables/virtual-list).
 - To split one list into parts, such as days, put a `ListGroup` with a `label` and a `count` between the rows. Parts with their own title and actions are [`Section`](/en/ui/v2/record-and-detail/section)s.
 
-The list draws the lines between its rows. Never add your own.
+The list draws the lines between its rows. Never add your own. The open row and a chosen row stand on their tint alone, without a line above or below.
 
 #### Details
 

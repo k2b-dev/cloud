@@ -359,6 +359,18 @@ export const FactGrid = (props: FactGridProps) => (
   </div>
 );
 
+/** After a run of the signs that join the parts of a technical value (an address, a path, a dotted name, an ID). */
+const signRun = /(?<=[/.?&=#:,;_@+-])(?=[^/.?&=#:,;_@+-])/;
+/**
+ * A value read sign by sign may break after each run of its signs, so an address breaks between its parts and never
+ * inside a word. A part longer than its line still breaks within it (`overflow-wrap: anywhere`). `<wbr>` is no
+ * character: the value is selected and copied as it is. Other content stays as it is.
+ */
+const signBreaks = (value: JSX.Element): JSX.Element => {
+  const parts = typeof value === "string" ? value.split(signRun) : [];
+  return parts.length < 2 ? value : parts.flatMap((part, index) => (index === 0 ? [part] : [<wbr />, part]));
+};
+
 export type Fact = {
   /** The quiet label before the value. */
   label: string;
@@ -369,8 +381,8 @@ export type Fact = {
   /** Offers a copy button at the value; the text that is copied. */
   copy?: string;
   /**
-   * A value to be read sign by sign, such as a token, a key or an ID: monospace, it breaks at any sign instead of
-   * mid-word, and one click selects all of it for copying.
+   * A value to be read sign by sign, such as a token, a key, an ID or an address: monospace, a text breaks after its
+   * signs (`/`, `.`, `?`, `_` …) instead of inside a word, and one click selects all of it for copying.
    */
   mono?: boolean;
   /** A person's own words, such as a customer's wish: a quote with a quiet line at its start. */
@@ -471,7 +483,7 @@ export const Facts = (props: FactsProps) => {
                   )}
                 </Show>
                 <span class="k2-fact-value" data-mono={item.mono ? "" : undefined} data-quote={item.quote ? "" : undefined}>
-                  <HeldValue loading={props.loading}>{item.value}</HeldValue>
+                  <HeldValue loading={props.loading}>{item.mono ? signBreaks(item.value) : item.value}</HeldValue>
                   <Show when={item.hint}>
                     <small>{item.hint}</small>
                   </Show>

@@ -1,10 +1,4 @@
-import type {
-  CapabilityCaller,
-  CapabilityCatalogApp,
-  CapabilityCatalogClientResult,
-  CapabilityClientResult,
-  CapabilityInvocation,
-} from "@k2b/cloud/capabilities/server";
+import type { AppStatusProvider, CapabilityCaller, CapabilityClientResult, CapabilityInvocation } from "@k2b/cloud/capabilities/server";
 import {
   type AppStatusDetailData,
   AppStatusDetailDataSchema,
@@ -14,7 +8,6 @@ import {
   AppStatusSummaryDataSchema,
   AppStatusSummaryInputSchema,
   type AppStatusWindow,
-  appStatusIssues,
 } from "@k2b/cloud/contracts";
 import type { RequestAuthority } from "@k2b/cloud/server";
 import type { z } from "zod";
@@ -44,10 +37,10 @@ export type AppStatusDetails = {
   failures: ProviderFailure[];
 };
 export type AppStatusDependencies = {
-  catalog: (options: { cursor?: string; limit: number; caller: CapabilityCaller }) => Promise<CapabilityCatalogClientResult>;
+  providers: (caller: CapabilityCaller) => Promise<AppStatusProvider[]>;
   invoke: (invocation: CapabilityInvocation, caller: CapabilityCaller) => Promise<CapabilityClientResult<unknown>>;
 };
-type Provider = { ref: ProviderRef; role: NonNullable<CapabilityCatalogApp["manifest"]["appStatus"]> };
+type Provider = { ref: ProviderRef; role: AppStatusProvider["role"] };
 const discoveryRef: ProviderRef = { appId: "core", name: "App status discovery" };
 const MAX_BYTES = 512 * 1024;
 const MAX_PROVIDERS = 8;
@@ -160,32 +153,11 @@ export const createAppStatusReader = (dependencies: AppStatusDependencies) => {
       const providers: Provider[] = [];
       const failures: ProviderFailure[] = [];
       if (!admin(params.authority)) return { providers, failures: [{ provider: discoveryRef, reason: "denied" as const }] };
-      const seenApps = new Set<string>();
-      const cursors = new Set<string>();
-      let cursor: string | undefined;
       try {
-        for (;;) {
-          const page = await read(params, (caller) => dependencies.catalog({ caller, cursor, limit: 25 }));
-          if (!page.ok) throw new ReadFailure(failureReason(page.error));
-          for (const app of page.data.apps) {
-            const role = app.manifest.appStatus;
-            if (!role || seenApps.has(app.appId)) continue;
-            seenApps.add(app.appId);
-            const ref = { appId: app.appId, name: app.appName };
-            if (appStatusIssues(app.manifest).length) {
-              failures.push({ provider: ref, reason: "invalid" });
-              continue;
-            }
-            if (providers.length >= MAX_PROVIDERS) {
-              failures.push({ provider: ref, reason: "unavailable" });
-              continue;
-            }
-            providers.push({ ref, role });
-          }
-          if (!page.data.page.hasMore) break;
-          cursor = page.data.page.nextCursor;
-          if (!cursor || cursors.has(cursor)) throw new ReadFailure("invalid");
-          cursors.add(cursor);
+        for (const { appId, appName, role } of await read(params, dependencies.providers)) {
+          const ref = { appId, name: appName };
+          if (providers.length < MAX_PROVIDERS) providers.push({ ref, role });
+          else failures.push({ provider: ref, reason: "unavailable" });
         }
       } catch (error) {
         failures.push({ provider: discoveryRef, reason: error instanceof ReadFailure ? error.reason : "unavailable" });
@@ -232,7 +204,7 @@ export const createAppStatusReader = (dependencies: AppStatusDependencies) => {
         }
       }),
     );
-    // Keep the catalog's order when calls complete at different times.
+    // Keep the discovery's order when calls complete at different times.
     const order = new Map(providers.map((provider, index) => [provider.ref.appId, index]));
     results.sort((a, b) => (order.get(a.provider.appId) ?? 0) - (order.get(b.provider.appId) ?? 0));
     failures.sort((a, b) => (order.get(a.provider.appId) ?? 0) - (order.get(b.provider.appId) ?? 0));
