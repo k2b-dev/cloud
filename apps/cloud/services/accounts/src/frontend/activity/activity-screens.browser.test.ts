@@ -78,7 +78,7 @@ type View = { width: number; height: number; touch: boolean; name: string };
 const wide: View = { width: 1440, height: 900, touch: false, name: "1440" };
 const narrow: View = { width: 1024, height: 768, touch: false, name: "1024" };
 const phone: View = { width: 390, height: 844, touch: true, name: "390" };
-type State = { worst?: boolean; huge?: boolean; status?: "draft" | "running" | "completed_with_errors" };
+type State = { worst?: boolean; huge?: boolean; empty?: boolean; status?: "draft" | "running" | "completed_with_errors" };
 
 const page = (state: State) =>
   `<!doctype html><html lang="de" class="light" data-state='${JSON.stringify(state)}'><head><meta charset="utf-8">` +
@@ -208,6 +208,68 @@ describe("the activity page on v2", () => {
       }
     }
   }, 300_000);
+
+  // The log draws in a Canvas, whose inside `measureV2Layout` leaves to the page: only this test sees its edges.
+  for (const view of [wide, narrow, phone])
+    test(`${view.width} px: search, quick filters, days, events and pagination of the audit log share both edges`, async () => {
+      const edge = view.touch ? 16 : 20;
+      const states: Record<string, State> = { dense: {}, worst: { worst: true }, huge: { huge: true }, empty: { empty: true } };
+      for (const [name, state] of Object.entries(states)) {
+        const { context, tab, errors } = await open(view, "/app/accounts/activity", state);
+        try {
+          await tab.getByRole("link", { name: "Fehlgeschlagen", exact: true }).waitFor();
+          const seen = await tab.evaluate(() => {
+            const log = document.querySelector('[data-scroll-preserve="accounts-audit"]')!;
+            const start = log.getBoundingClientRect().left;
+            // a scroll bar that takes room (WebKit) stands beside the log, not in it
+            const end = start + log.clientWidth;
+            /** How far what the parts show stays from the start and the end of the log; each distance once. */
+            const insets = (parts: string) => {
+              const boxes = [...log.querySelectorAll(parts)].map((part) => {
+                const shown = document.createRange();
+                shown.selectNodeContents(part);
+                return shown.getBoundingClientRect();
+              });
+              return {
+                left: [...new Set(boxes.map((box) => Math.round(box.left - start)))],
+                right: [...new Set(boxes.map((box) => Math.round(end - box.right)))],
+              };
+            };
+            const quick = insets('a[href*="outcome=failed"], a[href*="automatic=yes"]');
+            const days = insets("h3");
+            const events = insets('[data-k2-part="Digest.Entry"] > .k2-row');
+            return {
+              search: insets(".k2-fbar-search").left,
+              quick: { count: quick.left.length, start: Math.min(...quick.left), end: Math.min(...quick.right) },
+              days: days.left,
+              signs: insets('[data-k2-part="Digest.Entry"] .k2-row-lead').left,
+              times: insets('[data-k2-part="Digest.Entry"] time').right,
+              pager: insets(':has(> a[href*="after="])'),
+              closest: Math.min(...[quick, days, events].flatMap((part) => [...part.left, ...part.right])),
+              sideways: log.scrollWidth - log.clientWidth,
+            };
+          });
+          const listed = state.empty ? [] : [edge];
+          const paged = state.worst || state.huge ? [edge] : [];
+          expect(seen, `${name} at ${view.width} px`).toEqual({
+            search: [edge],
+            // beside the search they end above the times; on the phone they start under it
+            quick: view.touch ? { count: 2, start: edge, end: expect.any(Number) } : { count: 2, start: expect.any(Number), end: edge },
+            days: listed,
+            signs: listed,
+            // on the phone the time follows the name under the sentence
+            times: view.touch ? expect.any(Array) : listed,
+            pager: { left: paged, right: paged },
+            closest: edge,
+            sideways: 0,
+          });
+          await shoot(tab, `audit-edges-${name}-light-${view.name}`);
+          expect(errors).toEqual([]);
+        } finally {
+          await context.close();
+        }
+      }
+    }, 60_000);
 
   test("lists of thousands of entries keep a bounded DOM and are ready within 1.5 s", async () => {
     for (const [address, most] of [

@@ -15,17 +15,19 @@
   border-radius: var(--k2-r-mark);
 }
 
-/* ── the filter row: the statements and "+ Filter" at the start, the quick filters and the count at the end ── */
+/* The page draws in a Canvas, which gives no edge. Filter row, day headings, events and pagination therefore all take
+   the text edge of the workspace, `--k2-edge` (20 px, 16 px on the phone), as the tabs above them do. */
+
+/* ── the filter row: search and filters at the start, the quick filters at the end of the search's line ── */
 .acp-tool {
   display: flex;
-  align-items: center;
-  gap: 8px;
+  align-items: flex-start;
   min-width: 0;
-  padding: 0 24px 0 0;
   border-bottom: var(--k2-hairline);
 }
-.acp-tool > :first-child {
-  flex: 1 1 auto;
+/* FilterBar brings its own edge, is as wide as its place and never shrinks: this box gives way to the quick filters */
+.acp-filter {
+  flex: 1;
   min-width: 0;
 }
 .acp-quick {
@@ -33,7 +35,13 @@
   align-items: center;
   gap: 14px;
   flex: none;
+  /* as high as the search's line in the FilterBar: its control and 8 px above and below */
+  height: calc(var(--k2-h-control) + 16px);
+  padding-right: var(--k2-edge);
   white-space: nowrap;
+}
+.acp-quick:empty {
+  display: none;
 }
 
 /* a quick filter: a state word with its dot, as the mockup's "● 2 fehlgeschlagen"; pressed while it filters */
@@ -76,9 +84,12 @@
   background: var(--k2-warn-dot);
 }
 
-/* ── day headings and pagination ── */
+/* ── the days with their events, and pagination ── */
+.acp-events {
+  padding-inline: var(--k2-edge);
+}
 .acp-day {
-  padding: 14px 32px 4px;
+  padding: 14px 0 4px;
   font: var(--k2-t-meta);
   font-weight: 600;
   color: var(--k2-n500);
@@ -91,7 +102,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 12px 32px;
+  padding: 12px var(--k2-edge);
   border-top: var(--k2-hairline);
 }
 .acp-pager > :first-child {
@@ -99,24 +110,19 @@
   color: var(--k2-muted);
 }
 
-/* ── compact filter strip and pagination ── */
+/* ── compact filter strip ── */
 @media (max-width: 1023px) {
   /* the quick filters take the line under the filter button, so neither is cut */
   .acp-tool {
-    flex-wrap: wrap;
-    padding: 0 16px 0 0;
+    flex-direction: column;
+    align-items: stretch;
   }
-  .acp-tool > :first-child {
-    flex-basis: 100%;
-  }
-  .acp-quick:not(:empty) {
-    padding: 0 0 10px 16px;
+  .acp-quick {
+    height: auto;
+    padding: 0 var(--k2-edge) 10px;
   }
   .acp-day {
-    padding: 12px 16px 4px;
-  }
-  .acp-pager {
-    padding: 12px 16px;
+    padding-top: 12px;
   }
 }
 

@@ -108,44 +108,46 @@ export default function AuditScreen(props: AuditScreenProps) {
         <Canvas label={t().auditLog} height="fill">
           <div class="acp acp-fill" data-scroll-preserve="accounts-audit">
             <div class="acp-tool">
-              <FilterBar
-                history="manual"
-                statements="below"
-                search={
-                  <Input
-                    type="search"
-                    icon="search"
-                    name="q"
-                    label={t().searchAudit}
-                    placeholder={t().searchAudit}
-                    value={state().search ?? ""}
-                    // Enter sends `q` with the rest of the address also without JavaScript; the island searches in place
-                    send={{
-                      action: AUDIT_PAGE_PATH,
-                      params: withKind("audit", query().serialize({ ...state(), search: undefined })),
-                      onSearch: search,
-                      clearOnEscape: true,
-                    }}
-                  />
-                }
-                resultsState={props.rows ? undefined : "error"}
-                query={query()}
-                state={state()}
-                onChange={change}
-                icons={{
-                  days: "calendar",
-                  outcome: "circle-check",
-                  action: "bolt",
-                  actor: "user-search",
-                  target: "target",
-                  serviceAccountId: "user-key",
-                  actionGroup: "category",
-                  provider: "building",
-                  automatic: "robot",
-                }}
-                names={props.names}
-                results={results()}
-              />
+              <div class="acp-filter">
+                <FilterBar
+                  history="manual"
+                  statements="below"
+                  search={
+                    <Input
+                      type="search"
+                      icon="search"
+                      name="q"
+                      label={t().searchAudit}
+                      placeholder={t().searchAudit}
+                      value={state().search ?? ""}
+                      // Enter sends `q` with the rest of the address also without JavaScript; the island searches in place
+                      send={{
+                        action: AUDIT_PAGE_PATH,
+                        params: withKind("audit", query().serialize({ ...state(), search: undefined })),
+                        onSearch: search,
+                        clearOnEscape: true,
+                      }}
+                    />
+                  }
+                  resultsState={props.rows ? undefined : "error"}
+                  query={query()}
+                  state={state()}
+                  onChange={change}
+                  icons={{
+                    days: "calendar",
+                    outcome: "circle-check",
+                    action: "bolt",
+                    actor: "user-search",
+                    target: "target",
+                    serviceAccountId: "user-key",
+                    actionGroup: "category",
+                    provider: "building",
+                    automatic: "robot",
+                  }}
+                  names={props.names}
+                  results={results()}
+                />
+              </div>
               {/* what needs a look narrows the log in one press; automatic app entries say that they are hidden */}
               <span class="acp-quick">
                 <Show when={narrowed("outcome", "failed")}>
@@ -200,7 +202,7 @@ export default function AuditScreen(props: AuditScreenProps) {
               >
                 <For each={days()}>
                   {(group) => (
-                    <section aria-label={group.day}>
+                    <section class="acp-events" aria-label={group.day}>
                       <h3 class="acp-day">
                         {group.day} <em>· {number(group.rows.length)}</em>
                       </h3>
