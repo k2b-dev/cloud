@@ -77,6 +77,11 @@ Arimo; without one the system font stands in. WebKit on Linux finds no bold
 local face, so 600 and 700 are measured in Chromium only. Geist Mono has no
 fallback face of its own. The licenses are in `dist/licenses`.
 
+The Onest preset also names the system's colour emoji `k2-emoji`, for the signs
+alone that Unicode draws in colour. The font stacks have it before the system
+fonts, so an emoji in running text never becomes a plain glyph of a text font.
+In a font stack of your own, put `"k2-emoji"` after your text font.
+
 A page written in plain HTML instead of Solid components can use the
 classless [Base stylesheet](./surfaces/base-stylesheet), `@k2b/ui/base.css`.
 It styles the document itself, so load it only into a page that it owns.

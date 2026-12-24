@@ -53,10 +53,13 @@ export default function ItemForm(props: ItemFormProps) {
   let form: HTMLDivElement | undefined;
   let title: HTMLInputElement | HTMLTextAreaElement | undefined;
   // A person starts with the title. The dialog places its own first focus, for a new item on its kind, so the title takes
-  // it afterwards; on the phone the dialog keeps the keyboard closed.
+  // it afterwards, unless the person went elsewhere by then; on the phone the dialog keeps the keyboard closed.
   onMount(() => {
     if (matchMedia(phoneQuery).matches) return;
-    requestAnimationFrame(() => requestAnimationFrame(() => focusTitle(title)));
+    requestAnimationFrame(() => {
+      const placed = document.activeElement;
+      requestAnimationFrame(() => document.activeElement === placed && focusTitle(title));
+    });
   });
   onMount(() => {
     const id = props.defaults?.templateId;

@@ -1,6 +1,8 @@
 # Cloud CLI
 
-`cld` is the first-party Cloud CLI for local operators and coding agents.
+`cld` is the command line program for a [Cloud](../README.md) installation. People,
+scripts, and coding agents use it to read and change what is in Cloud. It is part of
+the [k2b monorepo](../../../README.md).
 
 ## Install
 
@@ -127,7 +129,7 @@ fd0 example:
 bun run apps/cloud/cli/src/index.ts profile set local \
   --server http://localhost:3000 \
   --fd0 cloud-local-token \
-  --fd0-scope stuve
+  --fd0-scope example
 ```
 
 ## Notebooks

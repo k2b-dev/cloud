@@ -26,6 +26,40 @@ const declarations = (selector: string, media?: string): Map<string, string> => 
 const scope = declarations(".k2-ui");
 const phone = declarations(".k2-ui", "not all and (min-width: 1024px)");
 
+test("every hover style asks for a pointer that hovers, so a tap leaves none behind", () => {
+  // A touch browser keeps `:hover` on the part it tapped last (#5072). One query answers for the class: what shows only
+  // under the pointer stands in it, what must show without one in its exact opposite, so no device falls between.
+  const hovers = "(hover: hover) and (pointer: fine)";
+  const styles = (file: string) => postcss.parse(readFileSync(resolve(import.meta.dir, "../styles", file), "utf8"));
+  const sheets = {
+    "v2.css": root,
+    // the other sheets a v2 page shows: its charts, and the shared navigation in Cloud's phone menu
+    "chart.css": styles("chart.css"),
+    "index.css (navigation)": styles("index.css"),
+  };
+  const open: string[] = [];
+  let checked = 0;
+  for (const [name, sheet] of Object.entries(sheets)) {
+    const queries = (node: postcss.Node): string[] => {
+      const at = node.parent as postcss.AtRule | undefined;
+      return at ? [...(at.type === "atrule" && at.name === "media" ? [at.params] : []), ...queries(at as postcss.Node)] : [];
+    };
+    sheet.walkRules((rule) => {
+      if (!rule.selector.includes(":hover")) return;
+      if (name.startsWith("index.css") && !rule.selector.includes(".k2b-navigation__")) return;
+      checked += 1;
+      if (!queries(rule).includes(hovers)) open.push(`${name}:${rule.source?.start?.line} ${rule.selector}`);
+    });
+    if (name === "v2.css")
+      sheet.walkAtRules("media", (rule) => {
+        if (rule.params.includes("hover: hover") && rule.params !== hovers && rule.params !== `not all and ${hovers}`)
+          open.push(`${name}:${rule.source?.start?.line} @media ${rule.params}`);
+      });
+  }
+  expect(open).toEqual([]);
+  expect(checked).toBeGreaterThan(100);
+});
+
 test("the type roles in v2.css are the roles in tokens.ts", () => {
   for (const [role, { size, lineHeight, weight }] of Object.entries(typeRoles))
     expect(scope.get(`--k2-t-${role}`)).toBe(`${weight} ${size}px/${lineHeight}px var(--k2-font)`);

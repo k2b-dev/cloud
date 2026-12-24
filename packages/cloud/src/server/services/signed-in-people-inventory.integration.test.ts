@@ -100,12 +100,13 @@ databaseSuite()("a tier meant for people admits machines: pre-switch inventory",
         await db.unsafe("SET LOCAL search_path = auth, public");
         const [generated] = await db.unsafe<{ inventory_query: string; unlinked_query: string }[]>(generator);
         if (!generated) throw new Error("Inventory did not generate a query");
-        const found = await db.unsafe<{ service_account_id: string; link_table: string; resource_id: string[]; lost_permission: string }[]>(
-          generated.inventory_query,
-        );
-        // The query covers the whole installation, and other suites leave machine accounts in the shared test database.
-        const own = new Set([agent, standalone, disabled, bound].map((account) => account.id));
-        const rows = found.filter((row) => own.has(row.service_account_id));
+        // The inventory names every active machine. The database is shared: accounts of other tests are not part of this one.
+        const own = [agent, standalone, disabled, bound].map((account) => account.id);
+        const rows = (
+          await db.unsafe<{ service_account_id: string; link_table: string; resource_id: string[]; lost_permission: string }[]>(
+            generated.inventory_query,
+          )
+        ).filter((row) => own.includes(row.service_account_id));
         const matching = rows.filter((row) => row.link_table === "auth.rail_shortcut_access" && row.resource_id[0]?.startsWith(prefix));
         expect(matching.map((row) => `${row.service_account_id}:${row.resource_id[0]}:${row.lost_permission}`).sort()).toEqual(
           [

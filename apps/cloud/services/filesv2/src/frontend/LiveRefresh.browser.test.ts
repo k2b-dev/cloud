@@ -53,6 +53,18 @@ for (const width of [1440, 390])
       expect(scrollTop).toBeGreaterThan(0);
       await details.evaluate((element) => ((element as HTMLElement & { marked?: boolean }).marked = true));
 
+      // Every other row says the same as before, so its elements stay, its preview too.
+      await scroller.evaluate((element) => {
+        const redrawn: string[] = [];
+        (window as Window & { redrawn?: string[] }).redrawn = redrawn;
+        new MutationObserver((changes) => {
+          for (const { target } of changes) {
+            const row = (target as Element).closest(".filesv2-list__row");
+            if (row) redrawn.push(row.querySelector(".filesv2-list__name")?.textContent ?? "");
+          }
+        }).observe(element, { childList: true, subtree: true });
+      });
+
       let polled = 0;
       await tab.route("**/api/filesv2/bases/demo/entries?**", async (route) => {
         const url = new URL(route.request().url());
@@ -68,6 +80,7 @@ for (const width of [1440, 390])
       expect(await scroller.evaluate((element) => element.scrollTop)).toBe(scrollTop);
       expect(await tab.evaluate(() => (document.activeElement as HTMLElement & { marked?: boolean }).marked === true)).toBe(true);
       expect(await details.evaluate((element) => element === document.activeElement)).toBe(true);
+      expect(await tab.evaluate(() => (window as Window & { redrawn?: string[] }).redrawn)).toEqual([]);
       expect(errors).toEqual([]);
     });
   });

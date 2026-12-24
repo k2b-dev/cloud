@@ -85,7 +85,7 @@ test("enqueue delegates process identity, preserves quota and backlog details, a
   const record = spyOn(audit, "record").mockResolvedValue();
   try {
     expect(await mail.enqueue([message])).toEqual({ ok: true, data: accepted });
-    expect(accept).toHaveBeenCalledWith("inventory", [message]);
+    expect(accept.mock.calls[0]?.slice(0, 2)).toEqual(["inventory", [message]]);
     accept.mockRejectedValue(new MailQuotaError(10, 9, 2));
     expect(await mail.enqueue([message])).toMatchObject({ ok: false, error: { code: "quota_exceeded", limit: 10, used: 9, requested: 2 } });
     accept.mockRejectedValue(new OutgoingMailError("backlog_full", "Queue full.", 409));

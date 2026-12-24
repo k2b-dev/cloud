@@ -160,10 +160,14 @@ describe("root test orchestration", () => {
       "test",
       "--preload",
       preload,
+      "--timeout",
+      "30000",
       "src/styles/touch-targets.browser.test.ts",
     ]);
     // A behavior test that starts a browser keeps the browser conditions and the Solid DOM preload.
     expect(byName.get("@k2b/pwa-auth src/status-bar.behavior.test.ts")?.command).toContain("--conditions=browser");
+    // Many steps through a real page outlast Bun's 5 s on a slow runner (#6614).
+    for (const suite of suites) expect(suite.command.join(" ")).toContain(" --timeout 30000 ");
     expect(byName.has("@k2b/cloud-app-spaces src/frontend/[id]/_components/kanban/kanban-board.browser.test.ts")).toBeTrue();
     expect(suites.some((suite) => suite.name.includes("consent-browser.integration"))).toBeFalse();
     expect(suites.some((suite) => suite.name.includes("assistant src/artifacts/"))).toBeFalse();

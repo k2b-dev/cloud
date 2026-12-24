@@ -269,6 +269,9 @@ export type {
   MailStatus,
   MailPageParams,
   MailPage,
+  MailAcceptance,
+  MailEnqueueOptions,
+  MailSendOptions,
   MailServiceError,
 } from "../contracts/outgoing-mail";
 

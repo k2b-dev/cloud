@@ -14,7 +14,6 @@
   "sideEffects": [
     "**/*.css",
     "./src/_internal/define-app.ts",
-    "./src/_internal/web-vitals-asset.ts",
     "./src/ai/chat/chart-lazy.tsx",
     "./src/ai/live.ts",
     "./src/ai/readable-html.ts",

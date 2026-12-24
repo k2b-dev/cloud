@@ -309,6 +309,13 @@ bun run --cwd packages/ui build
 bun --no-env-file scripts/heavy.ts bun scripts/check-cloud-packed-consumer.ts --release
 ```
 
+`@k2b/cloud` publishes TypeScript sources, so an application author's compiler
+checks them, not ours. The nightly `dependencies` job runs the same consumer
+with `--newest-typescript`: it installs the newest TypeScript that the minimum
+release age allows and stops after the typecheck, without Docker. It does not
+gate pull requests, because a compiler release must not block them. When it
+fails, change the reported type so that it holds with both versions.
+
 Both the Cloud and UI packed-consumer installs inherit the repository's minimum
 release age. If Bun explicitly blocks dependency resolution on that policy, the
 check reports `PACKED_CONSUMER_RELEASE_AGE_BLOCKED` and retains Bun's original
