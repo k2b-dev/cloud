@@ -422,3 +422,110 @@ for (const width of [1440, 390])
       expect((await measureV2Layout(page, { root: ".k2-ws" })).problems).toEqual([]);
     });
   }, 30_000);
+
+// #6643: someone chooses five entries and finds "Etiketten drucken" greyed out: the action says why, as every Button
+// with its reason does, by every way in, also from "…" and in the status row that stands in for the bar.
+const why = "Ein Artikel ist gesperrt.";
+const tip = (page: Page) => page.locator(".k2-tip:visible", { hasText: why });
+
+test("a disabled action says why: by hover, by the keys, by a press and to assistive technology", async () => {
+  await withPage(1440, async (page) => {
+    await act(page, `window.__sel.choose(5); window.__sel.lock("Etiketten drucken", ${JSON.stringify(why)})`);
+    const bar = page.getByRole("toolbar");
+    const locked = bar.getByRole("button", { name: "Etiketten drucken", exact: true });
+    expect(
+      await locked.evaluate((button) => [button.ariaDisabled, button.getAttribute("aria-description"), button.hasAttribute("disabled")]),
+    ).toEqual(["true", why, false]);
+    const resting = await locked.evaluate((button) => getComputedStyle(button).backgroundColor);
+    await locked.hover();
+    await tip(page).waitFor();
+    // it takes no press, so it does not look as if it did
+    expect(await locked.evaluate((button) => getComputedStyle(button).backgroundColor)).toBe(resting);
+    await page.mouse.move(10, 10);
+    await tip(page).waitFor({ state: "hidden" });
+    // the arrows of the bar reach it, and the focus says why
+    await bar.getByRole("button", { name: "Verschieben", exact: true }).focus();
+    await page.keyboard.press("ArrowRight");
+    expect(await locked.evaluate((button) => button === document.activeElement)).toBe(true);
+    await tip(page).waitFor();
+    await page.keyboard.press("Enter");
+    await tip(page).waitFor();
+    expect(await page.evaluate(() => window.__sel.did)).toEqual([]);
+    // without the reason's cause it acts again, and says nothing
+    await act(page, "window.__sel.lock()");
+    await locked.click();
+    expect(await page.evaluate(() => window.__sel.did)).toEqual(["Etiketten drucken"]);
+    expect(await locked.getAttribute("aria-description")).toBeNull();
+    // while another deed runs it rests as the others do, without a reason
+    await act(page, "window.__sel.busy(true)");
+    expect(await locked.evaluate((button) => [button.hasAttribute("disabled"), button.getAttribute("aria-description")])).toEqual([
+      true,
+      null,
+    ]);
+  });
+}, 30_000);
+
+test("390: a tap on the symbol of a disabled action says why, inside the window", async () => {
+  await withPage(390, async (page) => {
+    await act(page, `window.__sel.choose(5); window.__sel.lock("Etiketten drucken", ${JSON.stringify(why)})`);
+    const before = await place(page);
+    await page.getByRole("toolbar").getByRole("button", { name: "Etiketten drucken", exact: true }).tap({ force: true });
+    await tip(page).waitFor();
+    await settled(page);
+    const box = (await tip(page).boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(8);
+    expect(box.x + box.width).toBeLessThanOrEqual(382);
+    expect(box.y + box.height).toBeLessThanOrEqual(before.bar![1]!);
+    expect(await place(page)).toEqual(before);
+    expect(await page.evaluate(() => window.__sel.did)).toEqual([]);
+  });
+}, 30_000);
+
+test("320: in '…' the reason stands under the action, and the arrows reach it", async () => {
+  await withPage(320, async (page) => {
+    await act(
+      page,
+      `window.__sel.words(true); window.__sel.choose(5); window.__sel.lock("Preis und Bestand gemeinsam ändern", ${JSON.stringify(why)})`,
+    );
+    await page.getByRole("toolbar").getByRole("button", { name: "Weitere Aktionen", exact: true }).click();
+    const entry = page.getByRole("menuitem", { name: /^Preis und Bestand gemeinsam ändern/ });
+    await entry.waitFor();
+    expect([await entry.getAttribute("aria-disabled"), await entry.locator(".k2-mi-desc").innerText()]).toEqual(["true", why]);
+    for (let press = 0; press < 8 && !(await entry.evaluate((element) => element === document.activeElement)); press++)
+      await page.keyboard.press("ArrowDown");
+    expect(await entry.evaluate((element) => element === document.activeElement)).toBe(true);
+    await page.keyboard.press("Enter");
+    expect(await page.evaluate(() => window.__sel.did)).toEqual([]);
+    // the entries that can be chosen say no reason
+    expect(await page.locator(".k2-mi-desc").count()).toBe(1);
+  });
+}, 30_000);
+
+// beside the head's views the action has no room and stands in the row's "…"; on the phone it is a symbol
+for (const [width, folded] of [
+  [1440, true],
+  [390, false],
+] as const)
+  test(`${width}: beside a save bar the status row says why too`, async () => {
+    await withPage(width, async (page) => {
+      const label = "Preis und Bestand gemeinsam ändern";
+      await act(
+        page,
+        `window.__sel.words(true); window.__sel.choose(5); window.__sel.unsaved(true); window.__sel.lock("${label}", ${JSON.stringify(why)})`,
+      );
+      const row = page.locator('[data-k2-part="StatusRow"][data-selecting]');
+      const button = row.locator(".k2-status-acts").getByRole("button", { name: label, exact: true });
+      expect(await button.count()).toBe(folded ? 0 : 1);
+      if (!folded) {
+        expect(await button.getAttribute("aria-description")).toBe(why);
+        await button.tap({ force: true });
+        await tip(page).waitFor();
+        expect(await page.evaluate(() => window.__sel.did)).toEqual([]);
+      } else {
+        await row.locator(".k2-bar-fold > .k2-btn").click();
+        const entry = page.getByRole("menuitem", { name: new RegExp(`^${label}`) });
+        await entry.waitFor();
+        expect([await entry.getAttribute("aria-disabled"), await entry.locator(".k2-mi-desc").innerText()]).toEqual(["true", why]);
+      }
+    });
+  }, 30_000);

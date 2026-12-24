@@ -1143,7 +1143,8 @@ Options include `select: { selected, onChange, all, row, unavailable? }` (a box
 column; pair it with a `SelectionBar`), `current` (the open row's key,
 tinted), `sticky` (first column stays while scrolling sideways), `group(row)
 => { key, head: () => JSX, meta?, count?, action? }` (36 px group rows on the surface;
-`action` is one quiet text action after the head and figures, also on the phone), `sort: { column,
+`action` is one quiet text action after the head and figures, also on the phone; `groupsFold={false}` for groups that are
+only headings, such as days: no arrow, the name on the text edge, always open), `sort: { column,
 direction }` (the column sorted now: an arrow and darker words in its head,
 `aria-sort` on it), `phone(row) => { lines, avatar?, mark?, time?, marks?
 }` (on the phone each row becomes a two-line row instead: `time` top right,
@@ -1156,6 +1157,9 @@ selection. The app removes selected keys that become unavailable.
 
 Provide `phone(row)` when the table needs a compact view. The switch
 depends on pane width, columns and layout. See [phone sizes](look.md#11-the-phone-is-dense-too).
+In a `virtual` table every phone row stands at 56 px and cuts its lines. `virtual={{ phoneRowHeight: "auto" }}`
+wraps them and makes each row as high as its text (at least 56 px); a number is the exact height of every row,
+such as 76 for a third line. Loading rows and the restored place go by it.
 `open(row)` also opens a phone row. Keep its actions reachable there.
 
 Rows in levels (folders, a page tree): `tree: { children(row), branch(row),
@@ -2685,8 +2689,10 @@ spacing and level-three section headings.
   its "…". Not for a page's own actions (head) or a form's save
   (`UnsavedBar`).
 - `SelectionBar`: `count`, `actions: { label, icon, primary?, onClick,
-  disabled?, busy? }[]`, `more?` (menu entries), `onClear`, `all?: {
+  disabled?, reason?, busy? }[]`, `more?` (menu entries), `onClear`, `all?: {
   total, selected, onSelect }`, `failure?: { title, reason, onRetry }`.
+  A `disabled` action says why in `reason` ("One entry is locked"), as a
+  `Button` does; in "…" the reason stands under its words.
   Never put a `SelectionBar` inside a `Dialog`. Put the count in `status` and the actions in `foot`.
   What is chosen in a list or table: the count, its deeds, "…" and
   "Clear selection" (Escape) on a floating card at the bottom of the pane, in the

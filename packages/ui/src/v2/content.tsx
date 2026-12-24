@@ -39,6 +39,7 @@ import {
   overflowsVertically,
   type RowsHandle,
   shows,
+  useDrawnHeights,
   useVirtualPaging,
   useVirtualRows,
   type VirtualOptions,
@@ -1638,7 +1639,18 @@ type TableBase<T> = {
   /** The rows. */
   rows: readonly T[];
   /** Window unbounded rows, keeping the native table and treegrid. Row height follows the declared line count. */
-  virtual?: VirtualOptions & { lines?: 1 | 2 };
+  virtual?: VirtualOptions & {
+    lines?: 1 | 2;
+    /**
+     * How high the rows of the phone form stand (`phone`); 56 px by default, 68 px with `select.mode="row"`. The
+     * loading rows and the place `restoreKey` keeps go by the same height.
+     *
+     * - A number is the exact height of every row, such as 76 for a third line. Each line stays one line, cut with "…".
+     * - `"auto"`: each row is as high as its lines, which wrap, and at least the default height. Use it where a line
+     *   may need two. The table measures the rows it draws; loading rows stand at the default height.
+     */
+    phoneRowHeight?: number | "auto";
+  };
   /** The app's createInfinite continuation state; rows stay app-owned. */
   paging?: VirtualPaging;
   /**
@@ -1731,6 +1743,12 @@ type KeyedTable<T> = {
   /** Rows of a group follow one another under a tinted group row of 36 px (no frame: it would cut the columns). */
   group?: (row: T) => TableGroup;
   /**
+   * `false`: the groups are only headings, such as the days of a list, and never fold. Their heads show the name, count,
+   * summary and action without the arrow, the name on the text edge, and `collapsed` of a group has no effect. By
+   * default a press on a head folds its group.
+   */
+  groupsFold?: boolean;
+  /**
    * Rows in levels, such as folders and their files (not with `group`). The table is then a treegrid that also takes the
    * focus itself and hands it to its stop row (`table.focus()`, a test's `getByRole("treegrid").press("ArrowDown")`).
    */
@@ -1745,6 +1763,7 @@ type PlainTable = {
   select?: undefined;
   current?: undefined;
   group?: undefined;
+  groupsFold?: undefined;
   tree?: undefined;
   expand?: undefined;
 };
@@ -2406,7 +2425,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     if (!row || row.querySelector(".k2-row-open") || !pressUnfolds(event, row)) return;
     row.querySelector<HTMLElement>(".k2-row-expand")?.click();
   };
-  const folds = createGroupFolds();
+  const folds = createGroupFolds(() => props.groupsFold !== false);
   const rowGroups = createMemo(() => {
     const out = new Map<T, TableGroup>();
     if (!treeConfig() && props.group)
@@ -2615,7 +2634,12 @@ export const Table = <T,>(incoming: TableProps<T>) => {
   const moreFailed = (more: { parent: string | null }) =>
     more.parent === null ? paging.failed() : failedMore().includes(`${MORE_ROW}${more.parent}`);
   // Keep the virtual window and the drawn row on one pitch in either layout.
-  const phoneRowHeight = () => (selectRow() ? 68 : 56);
+  const phoneRowHeight = () => {
+    const own = virtual()?.phoneRowHeight;
+    return typeof own === "number" && own > 0 ? own : selectRow() ? 68 : 56;
+  };
+  /** The phone's rows stand as high as their lines, at least `phoneRowHeight`, and the window measures them. */
+  const phoneMeasured = () => virtual()?.phoneRowHeight === "auto";
   const rowHeight = createMemo(() => (selectRow() ? 68 : lines() === "2" ? 52 : columns().some((column) => column.mark) ? 44 : 40));
   // a level's row of more keeps the room it held while loading when its load fails, so the rows below it stay where
   // they are; the table's own tail has nothing below it and takes the status height
@@ -2629,25 +2653,16 @@ export const Table = <T,>(incoming: TableProps<T>) => {
         : "detail" in item
           ? (detailHeights().desktop ?? 3 * rowHeight())
           : rowHeight();
-  // Drawn heights of rows and group heads, by item (an item stays the same object while its key stays): a row whose
-  // cells wrap (a narrow table) stands taller than its estimate, and the window places it by what it drew, so rows that
-  // leave the window above the view move nothing in it (#5962). A row not drawn yet takes its estimate scaled by how
-  // the drawn rows of the same estimate compare to it, as `VirtualTableBody` does. A new width measures again.
-  let drawn = new WeakMap<TableItem<T>, number>();
-  let drawnWidth: number | undefined;
-  const [drawnVersion, setDrawnVersion] = createSignal(0);
+  // Rows and group heads the window places by what they drew (useDrawnHeights): cells wrap in a narrow table.
   const measures = (item: TableItem<T>) => "row" in item || "group" in item;
-  const scale = createMemo(() => {
-    drawnVersion();
-    const sums = new Map<number, [number, number]>();
-    for (const item of items()) {
-      const height = drawn.get(item);
-      if (height === undefined) continue;
-      const estimate = itemHeight(item);
-      const sum = sums.get(estimate) ?? [0, 0];
-      sums.set(estimate, [sum[0] + height, sum[1] + estimate]);
-    }
-    return sums;
+  const { height: placedHeight, measure: measureDrawn } = useDrawnHeights<TableItem<T>>({
+    root: desktopRoot,
+    rows: ":scope > tr[data-virtual-index]:not([data-loading])",
+    items,
+    estimate: itemHeight,
+    measures,
+    enabled: virtualized,
+    scroller: scrollerOf,
   });
   /**
    * The window's names for the items, which a stored place keeps (a reload or Back comes back to the same row, not to
@@ -2665,53 +2680,6 @@ export const Table = <T,>(incoming: TableProps<T>) => {
       return `group:${item.group.key}:${run}`;
     });
   });
-  /** Where the window places an item: by its drawn height, else by its (scaled) estimate. */
-  const placedHeight = (item: TableItem<T>) => {
-    drawnVersion();
-    const estimate = itemHeight(item);
-    const sum = measures(item) && scale().get(estimate);
-    return drawn.get(item) ?? (sum ? (estimate * sum[0]) / sum[1] : estimate);
-  };
-  const measureDrawn = () => {
-    const root = desktopRoot();
-    if (!root || !virtualized()) return;
-    const width = root.getBoundingClientRect().width;
-    let changed = false;
-    if (width !== drawnWidth) {
-      changed = drawnWidth !== undefined;
-      drawn = new WeakMap();
-      drawnWidth = width;
-    }
-    const all = items();
-    /** How much taller the rows stand than they were placed: the page shows it already, the window not yet. */
-    let grown = 0;
-    for (const row of root.querySelectorAll<HTMLElement>(":scope > tr[data-virtual-index]:not([data-loading])")) {
-      const item = all[Number(row.dataset.virtualIndex)];
-      if (!item || !measures(item)) continue;
-      const height = row.getBoundingClientRect().height;
-      // a row out of the page's layout (hidden) says nothing about its height
-      if (!height) continue;
-      const placed = untrack(() => placedHeight(item));
-      drawn.set(item, height);
-      grown += height - placed;
-      // one that stands as it was placed moves nothing
-      if (Math.abs(placed - height) >= 0.5) changed = true;
-    }
-    if (!changed) return;
-    // A view at the end the window laid out, when the rows drawn there stand taller (a jump to the end): the end moves
-    // down by that, and the view goes with it once the window stands, as the window keeps its top row in place
-    const view = scrollerOf(root);
-    const ending = view && grown >= 0.5 && view.scrollTop + view.clientHeight >= view.scrollHeight - grown - 1;
-    setDrawnVersion((value) => value + 1);
-    // a microtask later than the window's own: it restores the offset it held once its new window stands, and it may
-    // queue that in the same flush after this one
-    if (ending)
-      queueMicrotask(() =>
-        queueMicrotask(() => {
-          view.scrollTop = view.scrollHeight;
-        }),
-      );
-  };
   const editing = createTableEditing<T>({
     keyed: () => !!props.rowKey,
     columns,
@@ -2782,11 +2750,32 @@ export const Table = <T,>(incoming: TableProps<T>) => {
         1,
     ),
   );
+  const phoneItemHeight = (item: TableItem<T>) =>
+    "more" in item
+      ? moreHeight(item.more, true)
+      : "group" in item
+        ? 36
+        : "detail" in item
+          ? (detailHeights().phone ?? 3 * phoneRowHeight())
+          : phoneRowHeight();
+  const phoneDrawn = useDrawnHeights<TableItem<T>>({
+    root: phoneRoot,
+    rows: ":scope > .k2-list > [data-virtual-index]",
+    items: phoneItems,
+    estimate: phoneItemHeight,
+    measures,
+    enabled: () => virtualized() && phoneMeasured(),
+    scroller: scrollerOf,
+  });
+  // placeholders hold the heights of the rows they stand for, so they say nothing new
+  const measurePhone = () => {
+    if (!retainingRows()) phoneDrawn.measure();
+  };
   const phoneMoreStart = createMemo(() => {
     let start = 0;
     for (const item of phoneItems()) {
       if ("more" in item) return start;
-      start += "group" in item ? 36 : "detail" in item ? (detailHeights().phone ?? 3 * phoneRowHeight()) : phoneRowHeight();
+      start += phoneDrawn.height(item);
     }
     return Number.POSITIVE_INFINITY;
   });
@@ -2802,20 +2791,12 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     editing: editing.keep,
     key: (index) => {
       const item = phoneItems()[index];
-      return item && "row" in item ? `row:${key(item.row, item.index)}` : item;
+      return item && itemKeys()[itemPositions().get(item)!];
     },
     initialKey: () => (virtual()?.initialKey === undefined ? undefined : `row:${virtual()?.initialKey}`),
     paging: continuation,
-    height: (index) => {
-      const item = phoneItems()[index]!;
-      return "more" in item
-        ? moreHeight(item.more, true)
-        : "group" in item
-          ? 36
-          : "detail" in item
-            ? (detailHeights().phone ?? 3 * phoneRowHeight())
-            : phoneRowHeight();
-    },
+    height: (index) => phoneDrawn.height(phoneItems()[index]!),
+    measure: measurePhone,
     endHeight: () => (!treeConfig() && continuation()?.hasMore() ? virtualTailHeight(phoneRowHeight(), paging.failed()) : 0),
     root: phoneRoot,
     enabled: virtualized,
@@ -2849,6 +2830,12 @@ export const Table = <T,>(incoming: TableProps<T>) => {
         if (next) loadMore(next.more);
       } else void paging.load();
     },
+  });
+  // rows that came into the window, or took the place of their placeholders, are measured once they stand
+  createEffect(() => {
+    phoneWindow.indices();
+    retainingRows();
+    untrack(measurePhone);
   });
   // The app's way to a row by its key: into view first (in a window, from wherever it is), then the focus as a row that
   // stays takes it.
@@ -4017,6 +4004,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
             data-k2-fit={fitPx() === undefined ? undefined : fitId}
             data-virtual={virtualized() ? "" : undefined}
             data-grouped={props.group && !treeConfig() ? "" : undefined}
+            style={virtualized() && virtual()?.phoneRowHeight ? { "--k2-phone-row": `${phoneRowHeight()}px` } : undefined}
             ref={(element) => {
               phoneBody = element;
               setPhoneRoot(element);
@@ -4211,8 +4199,13 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                                       data-last={ends(phonePositions().get(item), phoneItems()) ? "" : undefined}
                                       aria-posinset={item.tree ? places().get(key(current(), item.index))?.position : phonePosition(item)}
                                       aria-setsize={item.tree ? places().get(key(current(), item.index))?.size : phoneSize()}
+                                      data-row-height={phoneMeasured() ? "auto" : undefined}
                                       style={{
-                                        height: `${phoneRowHeight()}px`,
+                                        // a measured row is as high as its lines; its placeholder keeps that height
+                                        height:
+                                          phoneMeasured() && !retainingRows()
+                                            ? undefined
+                                            : `${phoneMeasured() ? phoneDrawn.height(item) : phoneRowHeight()}px`,
                                         "margin-top": `${phoneWindow.gap(phonePositions().get(item) ?? 0)}px`,
                                       }}
                                     >

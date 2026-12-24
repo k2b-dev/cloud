@@ -5078,8 +5078,9 @@
 }
 /* Fixed-height slots keep each line of a row to one line even when ordinary rows wrap: the title, the quiet second
    line (a chat's last message) and the third, cut with "…" at their end, never inside a word; the full text still
-   names the row. A `List cut` keeps its rows the same way, so rows of a kind keep one height. */
-.k2-ui .k2-virtual-item > .k2-row > .k2-row-l1 > .k2-row-title,
+   names the row. A `List cut` keeps its rows the same way, so rows of a kind keep one height. A slot as high as its row
+   (`data-row-height`, the phone form of a table with `virtual.phoneRowHeight="auto"`) cuts nothing. */
+.k2-ui .k2-virtual-item:where(:not([data-row-height])) > .k2-row > .k2-row-l1 > .k2-row-title,
 .k2-ui .k2-list[data-cut] > .k2-row > .k2-row-l1 > .k2-row-title {
   display: block;
   -webkit-line-clamp: 1;
@@ -5088,7 +5089,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.k2-ui .k2-virtual-item > .k2-row > :is(.k2-row-l2, .k2-row-l3),
+.k2-ui .k2-virtual-item:where(:not([data-row-height])) > .k2-row > :is(.k2-row-l2, .k2-row-l3),
 .k2-ui .k2-list[data-cut] > .k2-row > :is(.k2-row-l2, .k2-row-l3) {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -5099,8 +5100,8 @@
    `overflow-clip-margin`). */
 .k2-ui .k2-row[data-lines="3"] > .k2-row-l1 > .k2-row-title:has(:focus-visible),
 .k2-ui .k2-row[data-lines="3"] > :is(.k2-row-l2, .k2-row-l3):not([data-wrap]):has(:focus-visible),
-.k2-ui .k2-virtual-item > .k2-row > .k2-row-l1 > .k2-row-title:has(:focus-visible),
-.k2-ui .k2-virtual-item > .k2-row > :is(.k2-row-l2, .k2-row-l3):has(:focus-visible),
+.k2-ui .k2-virtual-item:where(:not([data-row-height])) > .k2-row > .k2-row-l1 > .k2-row-title:has(:focus-visible),
+.k2-ui .k2-virtual-item:where(:not([data-row-height])) > .k2-row > :is(.k2-row-l2, .k2-row-l3):has(:focus-visible),
 .k2-ui .k2-list[data-cut] > .k2-row > .k2-row-l1 > .k2-row-title:has(a:focus-visible, button:focus-visible),
 .k2-ui .k2-list[data-cut] > .k2-row > :is(.k2-row-l2, .k2-row-l3):has(a:focus-visible, button:focus-visible) {
   padding: 3px;
@@ -5113,8 +5114,8 @@
    space's width in the line's own type. */
 .k2-ui .k2-row[data-lines="3"] > .k2-row-l1 > .k2-row-title:has(> a),
 .k2-ui .k2-row[data-lines="3"] > :is(.k2-row-l2, .k2-row-l3):not([data-wrap]):has(> a),
-.k2-ui .k2-virtual-item > .k2-row > .k2-row-l1 > .k2-row-title:has(> a),
-.k2-ui .k2-virtual-item > .k2-row > :is(.k2-row-l2, .k2-row-l3):has(> a),
+.k2-ui .k2-virtual-item:where(:not([data-row-height])) > .k2-row > .k2-row-l1 > .k2-row-title:has(> a),
+.k2-ui .k2-virtual-item:where(:not([data-row-height])) > .k2-row > :is(.k2-row-l2, .k2-row-l3):has(> a),
 .k2-ui .k2-list[data-cut] > .k2-row > .k2-row-l1 > .k2-row-title:has(> a),
 .k2-ui .k2-list[data-cut] > .k2-row > :is(.k2-row-l2, .k2-row-l3):has(> a) {
   display: flex;
@@ -5123,8 +5124,8 @@
 }
 .k2-ui .k2-row[data-lines="3"] > .k2-row-l1 > .k2-row-title > a,
 .k2-ui .k2-row[data-lines="3"] > :is(.k2-row-l2, .k2-row-l3):not([data-wrap]) > a,
-.k2-ui .k2-virtual-item > .k2-row > .k2-row-l1 > .k2-row-title > a,
-.k2-ui .k2-virtual-item > .k2-row > :is(.k2-row-l2, .k2-row-l3) > a,
+.k2-ui .k2-virtual-item:where(:not([data-row-height])) > .k2-row > .k2-row-l1 > .k2-row-title > a,
+.k2-ui .k2-virtual-item:where(:not([data-row-height])) > .k2-row > :is(.k2-row-l2, .k2-row-l3) > a,
 .k2-ui .k2-list[data-cut] > .k2-row > .k2-row-l1 > .k2-row-title > a,
 .k2-ui .k2-list[data-cut] > .k2-row > :is(.k2-row-l2, .k2-row-l3) > a {
   min-width: 0;
@@ -5249,9 +5250,14 @@
     --k2-virtual-row: max(56px, var(--k2-h-row2));
   }
 }
+/* `virtual.phoneRowHeight` gives the rows of the phone form, also the loading ones, another height. The lists in a row's
+   details keep theirs. */
 .k2-ui .k2-table-phone[data-virtual] .k2-row {
-  height: 56px;
-  min-height: 56px;
+  height: var(--k2-phone-row, 56px);
+  min-height: var(--k2-phone-row, 56px);
+}
+.k2-ui .k2-table-phone[data-virtual] .k2-row-detail-item {
+  --k2-phone-row: initial;
 }
 .k2-ui .k2-table-phone[data-virtual] [data-group] {
   position: sticky;
@@ -18354,7 +18360,7 @@
     color: var(--k2-bar-quiet);
   }
   @media (hover: hover) and (pointer: fine) {
-    :scope .k2-btn.k2-btn.k2-btn:not([data-variant="primary"], [data-variant="ai"], :disabled):hover {
+    :scope .k2-btn.k2-btn.k2-btn:not([data-variant="primary"], [data-variant="ai"], :disabled, [aria-disabled="true"]:not([aria-busy])):hover {
       background: var(--k2-bar-hover);
     }
   }
@@ -24565,9 +24571,21 @@
   }
 }
 .k2-ui .k2-table-phone[data-virtual] .k2-row[data-select-row] {
-  height: 68px;
-  min-height: 68px;
+  height: var(--k2-phone-row, 68px);
+  min-height: var(--k2-phone-row, 68px);
   padding-block: 0;
+}
+/* `phoneRowHeight="auto"`: the slot is as high as its row's lines, and the row fills it (a grid's one track stretches to
+   it), also while a placeholder keeps the height the row had. */
+.k2-ui .k2-table-phone[data-virtual] .k2-virtual-item[data-row-height] {
+  display: grid;
+  height: auto;
+  min-height: var(--k2-phone-row);
+}
+.k2-ui .k2-table-phone[data-virtual] .k2-virtual-item[data-row-height] > .k2-row {
+  height: auto;
+  min-height: 0;
+  padding-block: 8px;
 }
 @container k2-pane (min-width: 480px) {
   .k2-ui .k2-ws[data-dock] > .k2-ws-main > .k2-pane > .k2-scroll:has(> .k2-table-scroll[data-grid]) {

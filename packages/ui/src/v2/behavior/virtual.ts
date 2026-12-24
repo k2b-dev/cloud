@@ -268,6 +268,93 @@ export const useRowHeights = (element: () => HTMLElement | undefined, positions:
   return { measure, get };
 };
 
+/**
+ * Drawn heights of a table's rows and group heads, by item (an item stays the same object while its key stays): a row
+ * whose words wrap stands taller than its estimate, and the window places it by what it drew, so rows that leave the
+ * window above the view move nothing in it (#5962). A row not drawn yet takes its estimate scaled by how the drawn rows
+ * of the same estimate compare to it, as `VirtualTableBody` does. A new width measures again.
+ */
+export const useDrawnHeights = <Item extends object>(options: {
+  root: () => HTMLElement | undefined;
+  /** The drawn rows under the root, each with its index in `items` as `data-virtual-index`. */
+  rows: string;
+  items: () => readonly Item[];
+  estimate: (item: Item) => number;
+  measures: (item: Item) => boolean;
+  /** Whether rows are measured; otherwise each stands at its estimate. */
+  enabled: () => boolean;
+  /** The box that scrolls the root now. */
+  scroller: (root: HTMLElement) => Element | undefined;
+}) => {
+  let drawn = new WeakMap<Item, number>();
+  let drawnWidth: number | undefined;
+  const [version, setVersion] = createSignal(0);
+  const scale = createMemo(() => {
+    version();
+    const sums = new Map<number, [number, number]>();
+    if (!options.enabled()) return sums;
+    for (const item of options.items()) {
+      const height = drawn.get(item);
+      if (height === undefined) continue;
+      const estimate = options.estimate(item);
+      const sum = sums.get(estimate) ?? [0, 0];
+      sums.set(estimate, [sum[0] + height, sum[1] + estimate]);
+    }
+    return sums;
+  });
+  /** Where the window places an item: by its drawn height, else by its (scaled) estimate. */
+  const height = (item: Item) => {
+    version();
+    const estimate = options.estimate(item);
+    if (!options.enabled()) return estimate;
+    const sum = options.measures(item) && scale().get(estimate);
+    return drawn.get(item) ?? (sum ? (estimate * sum[0]) / sum[1] : estimate);
+  };
+  const measure = () => {
+    const root = options.root();
+    if (!root || !options.enabled()) return;
+    const width = root.getBoundingClientRect().width;
+    // a form of the table out of the page's layout (hidden) keeps the heights it was last seen with
+    if (!width) return;
+    let changed = false;
+    if (width !== drawnWidth) {
+      changed = drawnWidth !== undefined;
+      drawn = new WeakMap();
+      drawnWidth = width;
+    }
+    const all = options.items();
+    /** How much taller the rows stand than they were placed: the page shows it already, the window not yet. */
+    let grown = 0;
+    for (const row of root.querySelectorAll<HTMLElement>(options.rows)) {
+      const item = all[Number(row.dataset.virtualIndex)];
+      if (!item || !options.measures(item)) continue;
+      const stands = row.getBoundingClientRect().height;
+      // a row out of the page's layout (hidden) says nothing about its height
+      if (!stands) continue;
+      const placed = untrack(() => height(item));
+      drawn.set(item, stands);
+      grown += stands - placed;
+      // one that stands as it was placed moves nothing
+      if (Math.abs(placed - stands) >= 0.5) changed = true;
+    }
+    if (!changed) return;
+    // A view at the end the window laid out, when the rows drawn there stand taller (a jump to the end): the end moves
+    // down by that, and the view goes with it once the window stands, as the window keeps its top row in place
+    const view = options.scroller(root);
+    const ending = view && grown >= 0.5 && view.scrollTop + view.clientHeight >= view.scrollHeight - grown - 1;
+    setVersion((value) => value + 1);
+    // a microtask later than the window's own: it restores the offset it held once its new window stands, and it may
+    // queue that in the same flush after this one
+    if (ending)
+      queueMicrotask(() =>
+        queueMicrotask(() => {
+          view.scrollTop = view.scrollHeight;
+        }),
+      );
+  };
+  return { height, measure };
+};
+
 export type VirtualOptions = {
   /** Show this loaded row below any sticky headings, unless a saved place takes precedence. */
   initialKey?: string;

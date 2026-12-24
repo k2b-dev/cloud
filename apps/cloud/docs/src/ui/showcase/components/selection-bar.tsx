@@ -13,12 +13,14 @@ const names = files.map((file) => file.name);
 
 export default showcase(SelectionBar, {
   lead: "Appears when rows are selected and offers what can be done with all of them.",
-  start: { count: 2, all: false, primary: false, more: true, busy: false, failed: false },
+  start: { count: 2, all: false, primary: false, more: true, disabled: false, reason: "Minutes.txt is locked", busy: false, failed: false },
   options: [
     { name: "count", label: "Selected", min: 0, max: 5 },
     { name: "all", label: "Offer the whole list" },
     { name: "primary", label: "Main action" },
     { name: "more", label: "Rare actions" },
+    { name: "disabled", label: "Move not possible" },
+    "reason",
     "busy",
     { name: "failed", label: "Failure" },
   ],
@@ -26,6 +28,7 @@ export default showcase(SelectionBar, {
     "Two selected": {},
     "Main action": { primary: true },
     "Whole list": { count: 5, all: true },
+    "Not possible, with a reason": { disabled: true },
     Busy: { busy: true },
     Failed: { failed: true },
     "Nothing selected": { count: 0 },
@@ -68,7 +71,15 @@ export default showcase(SelectionBar, {
           onClear={clear}
           all={p.all ? whole() : undefined}
           actions={[
-            { label: "Move", icon: "folder", primary: p.primary || undefined, busy: p.busy || undefined, onClick: () => {} },
+            {
+              label: "Move",
+              icon: "folder",
+              primary: p.primary || undefined,
+              disabled: p.disabled || undefined,
+              reason: p.disabled ? p.reason : undefined,
+              busy: p.busy || undefined,
+              onClick: () => {},
+            },
             { label: "Download", icon: "download", onClick: () => {} },
           ]}
           more={p.more ? [{ label: "Delete", icon: "trash", danger: true, onClick: clear }] : undefined}

@@ -259,7 +259,7 @@ describe("the frame", () => {
         page.locator('iframe[title="Table preview"]').evaluate((frame) => (frame as HTMLIFrameElement).contentWindow!.innerWidth);
       expect(await inside()).toBeGreaterThanOrEqual(1024);
       await stageOf(page).getByRole("columnheader", { name: "Customer" }).waitFor();
-      await page.getByRole("radio", { name: "Phone" }).click();
+      await page.getByRole("radio", { name: "Phone", exact: true }).click();
       await stageOf(page).getByText("IN-1840 · 12 Dec").waitFor();
       expect(await inside()).toBe(390);
       const grip = page.getByRole("slider", { name: "Preview width" }).last();

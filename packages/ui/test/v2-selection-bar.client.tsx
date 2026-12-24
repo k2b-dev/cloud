@@ -22,6 +22,8 @@ declare global {
       unsaved: (on: boolean) => void;
       fail: (on: boolean) => void;
       busy: (on: boolean) => void;
+      /** The action of this name cannot be taken, for this reason; without a name all can. */
+      lock: (label?: string, reason?: string) => void;
       did: string[];
     };
   }
@@ -56,6 +58,7 @@ render(() => {
   const [unsaved, setUnsaved] = createSignal(start?.unsaved ? 1 : 0);
   const [failed, setFailed] = createSignal(false);
   const [busy, setBusy] = createSignal(false);
+  const [locked, setLocked] = createSignal<{ label?: string; reason?: string }>({});
   const did: string[] = [];
   window.__sel = {
     choose: (count) => {
@@ -70,6 +73,7 @@ render(() => {
     unsaved: (on) => setUnsaved(on ? 1 : 0),
     fail: setFailed,
     busy: setBusy,
+    lock: (label, reason) => setLocked({ label, reason }),
     did,
   };
   const list = () => (
@@ -141,6 +145,8 @@ render(() => {
         actions={words().map((action, index) => ({
           ...action,
           primary: index === 0,
+          disabled: action.label === locked().label,
+          reason: action.label === locked().label ? locked().reason : undefined,
           busy: busy() && index === 0,
           onClick: () => did.push(action.label),
         }))}

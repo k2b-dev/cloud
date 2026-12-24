@@ -20,7 +20,14 @@ export type SelectionAction = {
    */
   danger?: boolean;
   onClick: () => void;
+  /** The action cannot be taken for what is chosen now: dimmed, not pressable. Say why in `reason`. */
   disabled?: boolean;
+  /**
+   * With `disabled`: why the action cannot be taken now, such as "An entry is locked", as `Action reason`. The button
+   * then keeps the focus: a press does nothing and shows the reason as its tip, as hover and the keyboard's focus do,
+   * and assistive technology hears it as the description. In "…" the reason stands under the entry's words.
+   */
+  reason?: string;
   /** The deed runs: its symbol turns, every other part of the bar rests. */
   busy?: boolean;
 };
@@ -45,6 +52,9 @@ export type SelectionBarProps = {
   /** A deed that failed: its title and reason stay in the bar with "Try again", and what is chosen stays. */
   failure?: { title: string; reason: string; onRetry: () => void };
 };
+
+/** Why an action rests by itself; while another deed runs every action rests, and that is no reason of its own. */
+const reasonOf = (action: SelectionAction) => (action.disabled ? action.reason : undefined);
 
 /** What Escape belongs to before the selection: an open dialog, menu or list, or a control that holds something open. */
 const ownedEscape = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [aria-expanded="true"]';
@@ -114,6 +124,7 @@ export const SelectionBar = (props: SelectionBarProps) => {
           icon: action.icon,
           danger: action.danger,
           disabled: action.disabled || busy(),
+          description: reasonOf(action),
           onClick: action.onClick,
         }));
     const rare = props.more ?? [];
@@ -139,10 +150,20 @@ export const SelectionBar = (props: SelectionBarProps) => {
         (): StatusSelection => ({
           count: count(),
           actions: [
-            ...props.actions.map((action) => ({ ...action, disabled: action.disabled || (busy() && !action.busy) })),
+            ...props.actions.map((action) => ({
+              ...action,
+              disabled: action.disabled || (busy() && !action.busy),
+              reason: reasonOf(action),
+            })),
             ...(props.more?.length ? [{ label: t().more, icon: "dots", items: props.more }] : []),
           ],
           clear: { label: t().clearSelection, onClick: clear, disabled: busy() },
+          // an entry of the row's "…" is made from its button, which holds no reason of its own
+          menu: (folded) =>
+            folded.map((entry) => {
+              const action = props.actions.find((each) => each.label === entry.label);
+              return action ? { ...entry, description: reasonOf(action) } : entry;
+            }),
         }),
       ),
     );
@@ -332,6 +353,7 @@ export const SelectionBar = (props: SelectionBarProps) => {
                     label={action.label}
                     tip={action.label}
                     disabled={action.disabled || (busy() && !action.busy)}
+                    reason={reasonOf(action)}
                     busy={action.busy}
                     onClick={() => action.onClick()}
                   >
