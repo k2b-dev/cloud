@@ -2249,7 +2249,8 @@ export const DateInput = (incoming: DateInputProps) => {
     {
       input: () => input,
       settle: () => {
-        if (text() !== shown(own())) commit(text());
+        // a refused text may since say again what the field holds
+        if (unreadable() || text() !== shown(own())) commit(text());
       },
       say: createRefusal(field, unreadable, refusal, () => input),
     },
@@ -2439,7 +2440,8 @@ export const TimeInput = (incoming: TimeInputProps) => {
     {
       input: () => input,
       settle: () => {
-        if (text() !== shown(own())) commit(text());
+        // a refused text may since say again what the field holds
+        if (unreadable() || text() !== shown(own())) commit(text());
       },
       say: createRefusal(field, unreadable, refusal, () => input),
     },

@@ -92,6 +92,22 @@ test("accepts a field that says itself whether its text is right, and one that a
   ).toEqual(["Panel.tsx:7"]);
 });
 
+test("reports a field in a form that a script sends, unless the save asks the fields", async () => {
+  const panel = (fields: string) => [
+    v2,
+    "export const Panel = () => {",
+    "  const typed = createTypedFields();",
+    "  let form;",
+    "  const save = () => { if (typed.check() && form.reportValidity()) send(); };",
+    "  return <form ref={(own) => { form = own; own.onkeydown = () => own.requestSubmit(); }} onSubmit={save}>",
+    `    ${fields}`,
+    "  </form>;",
+    "};",
+  ];
+  expect(await findings({ "Panel.tsx": panel("<DateInput />") })).toEqual(["Panel.tsx:7"]);
+  expect(await findings({ "Panel.tsx": panel("<typed.Fields><DateInput /></typed.Fields>") })).toEqual([]);
+});
+
 test("never reports a field in a native form, also from a helper, a component or another file", async () => {
   expect(
     await findings({

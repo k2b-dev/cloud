@@ -373,6 +373,19 @@ test("a shortcut that saves while the text is still being typed refuses it, and 
     await field(page, "Läuft ab").fill("30.11.2026");
     await field(page, "Läuft ab").press("Control+s");
     expect(await heard(page)).toEqual(["saved - 2026-11-30 2026-11-02T09:30 08:00"]);
+    // refused, then typed again as what the field still holds
+    for (const [name, wrong, held] of [
+      ["Läuft ab", "31.11.2026", "30.11.2026"],
+      ["Weckzeit", "25:00", "08:00"],
+    ] as const) {
+      await field(page, name).fill(wrong);
+      await field(page, name).press("Control+s");
+      expect(await heard(page)).toEqual(["nothing saved"]);
+      await field(page, name).fill(held);
+      await field(page, name).press("Control+s");
+      expect(await heard(page)).toEqual(["saved - 2026-11-30 2026-11-02T09:30 08:00"]);
+      expect(await field(page, name).getAttribute("aria-invalid")).toBeNull();
+    }
   });
 }, 30_000);
 

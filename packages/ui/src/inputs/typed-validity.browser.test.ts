@@ -114,6 +114,10 @@ render(
     createComponent(Button, { children: "Absenden", type: "submit" }),
     createComponent(DatePicker, { label: "Stichtag", dateConfig, value: null }),
     createComponent(DateRangePicker, { label: "Auswertung", dateConfig, value: { start: null, end: null } }),
+    // their limits are the values of other fields
+    createComponent(DatePicker, { label: "Frist", dateConfig, get min() { return from.value(); }, value: null }),
+    createComponent(DateRangePicker, { label: "Laufzeit", dateConfig, get min() { return from.value(); }, value: { start: null, end: null } }),
+    createComponent(TimeInput, { label: "Anpfiff", get min() { return opens.value(); }, value: null }),
   ],
   form,
 );
@@ -353,15 +357,15 @@ for (const how of ["click", "tap"] as const)
       expect(await invalid()).toBe("31.11.2026");
       expect(await field(page, "Ablauf").getAttribute("aria-invalid")).toBe("true");
 
-      // refused for a limit that moved meanwhile: asked again, the field takes it
+      // refused for a limit: once that moved, the field takes the day by itself
       await field(page, "Ablauf").fill("5.11.2026");
       await field(page, "Von").fill("1.11.2026");
       await field(page, "Von").press("Enter");
-      await heard(page);
+      expect(await heard(page)).toEqual(['from "2026-11-01"', 'expiry "2026-11-05"']);
       await start.fill("2.11.2026");
       await end.fill("31.11.2026");
       await press(page, "Sichern", how);
-      expect(await heard(page)).toEqual(['expiry "2026-11-05"', "nothing saved"]);
+      expect(await heard(page)).toEqual(["nothing saved"]);
       expect(await invalid()).toBe("31.11.2026");
       await end.fill("30.11.2026");
       await press(page, "Sichern", how);
@@ -389,5 +393,24 @@ test("a form that the browser sends stops at a refused day and at a refused end 
     await end.fill("3.11.2026");
     await press(page, "Absenden");
     expect(await heard(page)).toEqual(["submitted"]);
+  });
+}, 30_000);
+
+test("a form that stopped at a limit is sent once the limit moved and allows the text", async () => {
+  await withPage("click", async (page) => {
+    const end = page.getByRole("combobox", { name: /^Laufzeit.*Ende|Ende.*Laufzeit/ });
+    const start = page.getByRole("combobox", { name: /^Laufzeit/ }).first();
+    await field(page, "Frist").fill("5.11.2026");
+    await start.fill("5.11.2026");
+    await end.fill("6.11.2026");
+    await time(page, "Anpfiff").fill("09:00");
+    await press(page, "Absenden");
+    expect(await heard(page)).toEqual([]);
+    await field(page, "Von").fill("1.11.2026");
+    await field(page, "Von").press("Enter");
+    await time(page, "Öffnet").fill("08:00");
+    await time(page, "Öffnet").press("Enter");
+    await press(page, "Absenden");
+    expect(await heard(page)).toEqual(['from "2026-11-01"', 'opens "08:00"', "submitted"]);
   });
 }, 30_000);

@@ -1429,6 +1429,44 @@ test("saving an unchanged deadline keeps it and an invalid time cannot write", a
   }
 }, 60000);
 
+test("Enter in the Due panel saves the day and time in the fields, and nothing while one refuses its text", async () => {
+  const writes: unknown[] = [];
+  const { tab, context, errors } = await open(wide, "/app/spaces/Space1?view=list&item=Item05", "usual", {
+    api: (_url, route) => {
+      if (route.request().method() !== "PATCH") return undefined;
+      writes.push(route.request().postDataJSON());
+      return {};
+    },
+  });
+  try {
+    await fact(tab, "Due").getByRole("button").click();
+    const panel = tab.locator('[data-k2-part="Popover"]');
+    const day = panel.locator('[data-k2-part="DateInput"] input[type="text"]');
+    const time = panel.locator('[data-k2-part="TimeInput"] input[type="text"]');
+    const refused = async (input: typeof day, text: string) => {
+      await input.fill(text);
+      await input.press("Enter");
+      await settled(tab);
+      expect({ text, writes }).toEqual({ text, writes: [] });
+      expect(await input.evaluate((element) => element === document.activeElement)).toBe(true);
+      expect(await input.getAttribute("aria-invalid")).toBe("true");
+    };
+    // the panel holds a day by now, which Enter must not save in place of the text
+    await day.fill("11/30/2026");
+    await day.press("Tab");
+    await refused(day, "11/31/2026");
+    await day.fill("12/05/2026");
+    await refused(time, "99:99");
+    await time.fill("11:15");
+    await time.press("Enter");
+    await panel.waitFor({ state: "detached" });
+    expect(writes).toEqual([{ deadline: "2026-12-05T10:15:00.000Z" }]);
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+}, 60_000);
+
 test("all-day detail stops on the last included day", async () => {
   const { tab, context } = await open(wide, "/app/spaces/Space1?view=list&item=Cal002");
   try {

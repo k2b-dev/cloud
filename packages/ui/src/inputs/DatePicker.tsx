@@ -615,12 +615,12 @@ function DateTextField(props: { owner: DatePickerProps; value: () => string | nu
   // A form that validates does not submit a refused text.
   createEffect(() => input?.setCustomValidity(failure() ?? ""));
   // A limit that moved, such as the other day of a period, may allow the refused text now. It is read again as on leaving
-  // the field: a page that waits for "right" would wait for good otherwise.
+  // the field: a form or a page that waits for "right" would wait for good otherwise.
   createEffect(
     on(
       [limits, () => props.owner.required],
       () => {
-        if (props.owner.onValidityChange && failure() && !dirty()) commit();
+        if (failure() && !dirty()) commit();
       },
       { defer: true },
     ),
@@ -1027,7 +1027,7 @@ function DateRangeTextField(props: {
     on(
       [limits, () => props.owner.required],
       () => {
-        if (props.owner.onValidityChange && failure() && !dirty()) commit();
+        if (failure() && !dirty()) commit();
       },
       { defer: true },
     ),

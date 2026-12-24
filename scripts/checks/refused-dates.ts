@@ -10,7 +10,8 @@ import type { Finding, Rule } from "./rule";
  * stores a date nobody sees. Every such field is asked before the save, in one of these ways:
  *
  * - `createTypedFields` of `@k2b/ui`: the field stands in its `<typed.Fields>`, and the save uses `typed.check()`;
- * - a native `form`, which the browser does not send (one with `noValidate` does not count);
+ * - a native `form`, which the browser does not send (one with `noValidate`, or one that a script sends with
+ *   `requestSubmit()`, does not count);
  * - its component asks the browser itself with `reportValidity()` or `checkValidity()`;
  * - `onValidityChange`, for a page that has something of its own to do with the answer.
  *
@@ -185,7 +186,11 @@ const isAsked = (project: ReturnType<typeof createProject>, module: Module, node
   for (let at: ts.Node | undefined = node.parent; at; at = at.parent) {
     if (ts.isJsxElement(at)) {
       const tag = tagOf(at);
-      if (tag === "form" && !hasAttribute(at, "noValidate")) return true;
+      if (tag === "form" && !hasAttribute(at, "noValidate")) {
+        // A key listener of its own that sends the form runs before the field has read its text, so the browser finds
+        // nothing to refuse: here the fields must be asked inside the form.
+        return !some(at, (call) => isMethodCall(call, "requestSubmit"));
+      }
       if (tag.endsWith(".Fields")) {
         const owner = tag.slice(0, -".Fields".length);
         const asks = (call: ts.Node) =>
