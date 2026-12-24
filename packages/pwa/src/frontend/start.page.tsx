@@ -62,7 +62,7 @@ export default ssr<AuthContext>(async (c) => {
           {parts.length > 0 ? (
             <StartParts parts={starts} label={t.apps} endpoints={endpoints} />
           ) : (
-            <Placeholder illustration={<Illustration name="welcome" />} title={t.noApps} description={t.noAppsDescription} />
+            <Placeholder illustration={<Illustration name="welcome" />} description={t.noAppsDescription} />
           )}
         </div>
         <PairingNotice name={user.displayName || user.uid} />
