@@ -979,28 +979,29 @@ describe("Venue on v2", () => {
     }
   }, 60_000);
 
-  test("the schedule dialogs save no time and no day that is none, and say which field it is", async () => {
-    const { context, tab, errors, calls } = await open(desktop, "/app/venue/Cafe01/settings/schedule");
-    try {
-      const dialog = tab.getByRole("dialog");
-      for (const [button, field, text, words] of [
-        ["Zeiten", "Ende", "25:00", /^Keine gültige Uhrzeit/],
-        ["Abweichung", "Datum", "31.11.2026", /^Kein gültiges Datum/],
-      ] as const) {
-        await tab.getByRole("button", { name: button, exact: true }).click();
+  test("the dialogs of the schedule and of the public page save no time and no day that is none, and say which field it is", async () => {
+    for (const [page, button, choice, field, text, words] of [
+      ["settings/schedule", "Zeiten", undefined, "Ende", "25:00", /^Keine gültige Uhrzeit/],
+      ["settings/schedule", "Abweichung", undefined, "Datum", "31.11.2026", /^Kein gültiges Datum/],
+      ["settings/schedule", "Schicht", "Einmalig", "Datum", "31.11.2026", /^Kein gültiges Datum/],
+      ["public", "Abschnitt hinzufügen", "Speisekarte", "Verfügbar ab", "31.11.2026", /^Kein gültiges Datum/],
+    ] as const) {
+      const { context, tab, errors, calls } = await open(desktop, `/app/venue/Cafe01/${page}`);
+      try {
+        await tab.getByRole("button", { name: button, exact: true }).first().click();
+        const dialog = tab.getByRole("dialog");
+        if (choice) await dialog.getByText(choice, { exact: true }).click();
         const input = dialog.getByRole("textbox", { name: field }).first();
         await input.fill(text);
-        await dialog.getByRole("button", { name: "Hinzufügen" }).click();
+        await dialog.getByRole("button", { name: /^(Abschnitt h|H)inzufügen$/ }).click();
         await settled(tab);
         expect(writes(calls)).toEqual([]);
         await dialog.getByText(words).waitFor();
         expect(await input.evaluate((element) => element === document.activeElement)).toBe(true);
-        await tab.keyboard.press("Escape");
-        await dialog.waitFor({ state: "hidden" });
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
       }
-      expect(errors).toEqual([]);
-    } finally {
-      await context.close();
     }
   }, 60_000);
 
