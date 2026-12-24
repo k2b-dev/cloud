@@ -777,7 +777,7 @@ for (const status of [403, 404]) {
     try {
       await page.route("**/directory/Book01/Cont02", (route) => route.fulfill({ status }));
       await page.getByRole("link", { name: "Jonas Bach", exact: true }).click();
-      await page.getByRole("alert").filter({ hasText: "Kontakt nicht verfügbar" }).waitFor();
+      await page.getByRole("alert").filter({ hasText: "Dieser Kontakt ist nicht verfügbar." }).waitFor();
       expect(await context(page)).toEqual([{ scope: null, open: [] }]);
       expect(await page.locator("html").getAttribute("data-nav-pending")).toBeNull();
       expect(errors).toEqual([]);
@@ -1261,7 +1261,7 @@ for (const width of [1440, 390])
       expect(await edit.count()).toBe(0);
       expect(await page.getByText(malin.memo!).count()).toBe(0);
       allow.resolve();
-      await page.getByText("Kontakt nicht verfügbar").waitFor();
+      await page.getByText("Dieser Kontakt ist nicht verfügbar.").waitFor();
       expect(await edit.count()).toBe(0);
       expect(errors).toEqual([]);
     } finally {
