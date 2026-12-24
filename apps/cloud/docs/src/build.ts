@@ -45,7 +45,7 @@ try {
     throw error;
   }
   await rm(previous, { recursive: true, force: true });
-  console.log("Built Cloud website into docs-site/dist.");
+  console.log("Built Cloud website into apps/cloud/docs/dist.");
 } finally {
   await rm(staging, { recursive: true, force: true });
 }

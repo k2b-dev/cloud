@@ -8,7 +8,7 @@ import {
   PLACE_FIXTURE_APP_ID,
   PLACE_FIXTURE_PEOPLE,
   PLACE_FIXTURE_TYPE,
-} from "../../../../scripts/fixtures/assistant-place";
+} from "../../../../../../scripts/fixtures/assistant-place";
 import { createRuntimeCapabilities } from "./capability-runtime";
 import * as chatAccess from "./chat-access";
 import { codeRunSdk } from "./runtime/code-run-sdk";

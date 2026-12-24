@@ -16,7 +16,7 @@ const catalog = [
 const findings = async (source: string, file = "Run.tsx") => {
   const root = await mkdtemp(join(tmpdir(), "cloud-ai-button-words-"));
   try {
-    const path = join(root, "packages/demo/src", file);
+    const path = join(root, "apps/cloud/services/demo/src", file);
     await mkdir(dirname(path), { recursive: true });
     await writeFile(join(dirname(path), "card-messages.ts"), catalog);
     await writeFile(path, source);
@@ -45,7 +45,7 @@ test("reports plum buttons whose words name the assistant or AI", async () => {
         ");",
       ].join("\n"),
     ),
-  ).toEqual([3, 4, 5, 6, 7, 8, 9, 10].map((line) => `packages/demo/src/Run.tsx:${line}`));
+  ).toEqual([3, 4, 5, 6, 7, 8, 9, 10].map((line) => `apps/cloud/services/demo/src/Run.tsx:${line}`));
 });
 
 test("accepts the verb alone, a label that names the assistant or AI, and buttons that are not plum", async () => {
@@ -87,5 +87,5 @@ test("follows action objects and their maker into the catalog the file imports",
       ].join("\n"),
       "card-state.ts",
     ),
-  ).toEqual([4, 7, 8].map((line) => `packages/demo/src/card-state.ts:${line}`));
+  ).toEqual([4, 7, 8].map((line) => `apps/cloud/services/demo/src/card-state.ts:${line}`));
 });

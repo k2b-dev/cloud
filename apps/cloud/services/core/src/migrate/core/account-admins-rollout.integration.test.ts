@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { encryptValue } from "@k2b/cloud/services/settings/crypto";
 import { SQL } from "bun";
-import { createMigratedDatabase, databaseSuite } from "../../../../../scripts/fixtures/test-infra";
+import { createMigratedDatabase, databaseSuite } from "../../../../../../../scripts/fixtures/test-infra";
 import { migrateAccountAdmins } from "./account-admins";
 import { migrate as migrateRoomAccess } from "./room-access-events";
 

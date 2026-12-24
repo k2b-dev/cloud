@@ -2,7 +2,7 @@ import { afterEach, expect, spyOn, test } from "bun:test";
 import type { AiTurnBlock } from "@k2b/cloud/ai";
 import { createSignal } from "solid-js";
 import { render } from "solid-js/web";
-import { createDomTestHarness } from "../../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../../packages/ui/test/dom";
 import type { SecretCardScene } from "./secret-card.fixture";
 
 // The UI library needs a document when it loads.

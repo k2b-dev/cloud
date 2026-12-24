@@ -6,7 +6,7 @@ import { accounts, oauthTokens } from "@k2b/cloud/services";
 import { unwrap } from "@k2b/stdlib";
 import { jetstreamManager } from "@nats-io/jetstream";
 import * as Y from "yjs";
-import { connectTestNats, suiteFor } from "../../../../scripts/fixtures/test-infra";
+import { connectTestNats, suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import api from "../api";
 import { mailCapabilities } from "../capabilities";
 import { DraftCreateInputSchema, DraftSwitchIntentInputSchema } from "../capability-contracts";

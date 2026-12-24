@@ -823,7 +823,7 @@ export const migrate = async (): Promise<void> => {
     $$
   `.simple();
   // Old targeted ON CONFLICT writers must be retired before this cutover.
-  // See docs-site/docs/en/reference/deprecations-and-migrations.md.
+  // See apps/cloud/docs/docs/en/reference/deprecations-and-migrations.md.
   await sql.begin(async (tx) => {
     await tx`
       CREATE UNIQUE INDEX IF NOT EXISTS uq_mandates_confirmed_owner_workload

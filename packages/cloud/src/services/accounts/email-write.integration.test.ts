@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, mock, spyOn, test }
 import { suiteFor } from "../../../../../scripts/fixtures/test-infra";
 import { sql } from "../../runtime/clients";
 import "../../../../../scripts/fixtures/authorization-preload";
-import { migrate as migrateAuth } from "../../../../core/src/migrate/core/auth";
+import { migrate as migrateAuth } from "../../../../../apps/cloud/services/core/src/migrate/core/auth";
 import { freeipa } from "../../server/services";
 import { addIpa, updateProfile } from "../ipa/users";
 import * as local from "../providers/local/users";

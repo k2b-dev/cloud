@@ -1,11 +1,11 @@
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { serviceAccountCredentials } from "@k2b/cloud/services";
-import { withAdminOAuth } from "../../../../scripts/fixtures/admin-oauth";
-import { uniqueCallerAddress } from "../../../../scripts/fixtures/caller-address";
-import { personalApiKeys } from "../../../../scripts/fixtures/personal-api-keys";
-import { suiteFor } from "../../../../scripts/fixtures/test-infra";
-import "../../../../scripts/fixtures/authorization-preload";
+import { withAdminOAuth } from "../../../../../../scripts/fixtures/admin-oauth";
+import { uniqueCallerAddress } from "../../../../../../scripts/fixtures/caller-address";
+import { personalApiKeys } from "../../../../../../scripts/fixtures/personal-api-keys";
+import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
+import "../../../../../../scripts/fixtures/authorization-preload";
 import mailApi from "../api";
 import { type ConnectorVerification, mailCommandSchema, unavailableProviderLimitSnapshot } from "../contracts";
 import { newShortId } from "../lib/short-id";

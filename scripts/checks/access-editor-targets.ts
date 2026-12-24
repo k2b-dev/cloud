@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { resolve } from "node:path";
 import ts from "@typescript/typescript6";
-import { isTestFile, listFiles, parseSource } from "./files";
+import { isTestFile, listPackageFiles, parseSource } from "./files";
 import type { Finding, Rule } from "./rule";
 
 /** Resource editors supply identity, never their own account-search transport. */
@@ -136,7 +136,7 @@ export const rule: Rule = {
   name: "access-editor-targets",
   description: "Resource share editors supply their target for the built-in service-account lookup",
   run: async ({ workspaceRoot }) =>
-    listFiles(join(workspaceRoot, "packages"), /\.tsx$/)
+    listPackageFiles(workspaceRoot, /\.tsx$/)
       .sort()
       .flatMap((file) => checkSource(file, readFileSync(file, "utf8"))),
 };

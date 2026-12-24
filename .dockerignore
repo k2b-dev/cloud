@@ -13,8 +13,8 @@ dist
 **/dist
 build
 **/build
-!docs-site/docs/en/build
-!docs-site/docs/en/build/**
+!apps/cloud/docs/docs/en/build
+!apps/cloud/docs/docs/en/build/**
 _ssr
 **/_ssr
 # workspace-root public/ is a dev runtime artefact
@@ -42,4 +42,4 @@ tests
 skills
 
 # Notes server bundle is rebuilt inside its image.
-pwas/notes/server-dist
+apps/notes/server-dist

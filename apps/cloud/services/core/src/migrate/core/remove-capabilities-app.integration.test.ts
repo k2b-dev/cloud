@@ -3,7 +3,7 @@ import { sql } from "@k2b/cloud";
 import { migrateWorkflowAi } from "@k2b/cloud/ai/tasks";
 import { mandatePolicyAllows, parseMandatePolicy } from "@k2b/cloud/services/mandates";
 import { SQL } from "bun";
-import { suiteFor, useFreshDatabase } from "../../../../../scripts/fixtures/test-infra";
+import { suiteFor, useFreshDatabase } from "../../../../../../../scripts/fixtures/test-infra";
 import { migrate } from "./remove-capabilities-app";
 
 const retired = "capabilities";

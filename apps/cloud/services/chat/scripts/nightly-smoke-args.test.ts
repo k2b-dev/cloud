@@ -10,7 +10,7 @@ test("Nightly supplies Chat with the configured public origin", async () => {
         "browser-smoke": z.object({ steps: z.array(z.object({ name: z.string().optional(), run: z.string().optional() })) }),
       }),
     })
-    .parse(Bun.YAML.parse(readFileSync(resolve(import.meta.dir, "../../../.github/workflows/nightly.yml"), "utf8")));
+    .parse(Bun.YAML.parse(readFileSync(resolve(import.meta.dir, "../../../../../.github/workflows/nightly.yml"), "utf8")));
   const run = workflow.jobs["browser-smoke"].steps.find((step) => step.name === "Run the Mail and Chat browser smokes")?.run;
   if (!run) throw new Error("Nightly browser-smoke step missing");
   const start = run.indexOf("failed=()");
@@ -35,7 +35,7 @@ test("Nightly supplies Chat with the configured public origin", async () => {
   expect(errors).toBe("");
   expect(code).toBe(0);
   const args = output.split("\n").filter((line) => line.startsWith("ARGS"));
-  expect(args.find((line) => line.includes("packages/chat/"))).toContain("<--app-url> <https://cloud.nightly-smoke.test>");
-  expect(args.find((line) => line.includes("packages/chat/"))).toContain("<--webkit-endpoint> <ws://127.0.0.1:3333/>");
-  expect(args.find((line) => line.includes("packages/mail/"))).not.toContain("<--app-url>");
+  expect(args.find((line) => line.includes("apps/cloud/services/chat/"))).toContain("<--app-url> <https://cloud.nightly-smoke.test>");
+  expect(args.find((line) => line.includes("apps/cloud/services/chat/"))).toContain("<--webkit-endpoint> <ws://127.0.0.1:3333/>");
+  expect(args.find((line) => line.includes("apps/cloud/services/mail/"))).not.toContain("<--app-url>");
 });

@@ -2,7 +2,7 @@ import { describe, expect, mock, test } from "bun:test";
 import { createComponent } from "solid-js";
 import { isServer, render } from "solid-js/web";
 import type { SpaceColumn } from "@/contracts";
-import { createDomTestHarness, type DomTestHarness } from "../../ui/test/dom";
+import { createDomTestHarness, type DomTestHarness } from "../../../../../packages/ui/test/dom";
 import { installV2Globals, menuEntry } from "./v2-dom";
 
 const SPACE_ID = "11111111-1111-4111-8111-111111111111";

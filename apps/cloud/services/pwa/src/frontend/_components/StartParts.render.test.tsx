@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
-import { registerSsrTestPlugin } from "../../../../ui/test/ssr-test-plugin";
+import { registerSsrTestPlugin } from "../../../../../../../packages/ui/test/ssr-test-plugin";
 
 const root = mkdtempSync(join(tmpdir(), "pwa-start-summary-"));
 registerSsrTestPlugin({ dev: true, rootDir: root });

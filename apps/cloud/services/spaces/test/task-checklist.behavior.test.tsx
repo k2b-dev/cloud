@@ -1,7 +1,7 @@
 import { describe, expect, mock, test } from "bun:test";
 import { createComponent, createSignal } from "solid-js";
 import { isServer, render } from "solid-js/web";
-import { createDomTestHarness } from "../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../packages/ui/test/dom";
 
 let entries = [
   {

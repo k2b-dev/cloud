@@ -2,7 +2,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 
 const fixture = join(import.meta.dir, "echo-plugin");
-const packScript = resolve(import.meta.dir, "../../../cloud/scripts/cli-pack.ts");
+const packScript = resolve(import.meta.dir, "../../../../../packages/cloud/scripts/cli-pack.ts");
 
 const pack = async (cwd: string, entry: string, references: string, target: string): Promise<string> => {
   const child = Bun.spawn([process.execPath, "run", packScript, entry, "--references", references, "--out", target], {

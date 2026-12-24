@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
-import { launchBrowser, pageErrors, settled } from "../../../../ui/test/browser";
+import { launchBrowser, pageErrors, settled } from "../../../../../../../packages/ui/test/browser";
 import type { ComposeFormattingWarning } from "../../contracts";
 import { renderComposeContent } from "../../service/compose-renderer";
 import type { MailComposerEditorHarnessOptions, MailComposerHarnessOptions } from "./MailComposerEditor.browser-harness";
@@ -9,7 +9,7 @@ import type { MailComposerEditorHarnessOptions, MailComposerHarnessOptions } fro
 // Whether the hint about removed HTML leaves the previewed message in place and stays on screen on a phone is a
 // layout question, which only a real engine answers.
 const buildHarness = async (): Promise<string> => {
-  const ui = new URL("../../../../ui/", import.meta.url).pathname;
+  const ui = new URL("../../../../../../../packages/ui/", import.meta.url).pathname;
   const { transformAsync } = await import(Bun.resolveSync("@babel/core", ui));
   const typescript = (await import(Bun.resolveSync("@babel/preset-typescript", ui))).default;
   const solid = (await import(Bun.resolveSync("babel-preset-solid", ui))).default;
@@ -41,7 +41,9 @@ const buildHarness = async (): Promise<string> => {
 
 const buildCss = async (entry: string): Promise<string> => {
   // The production stylesheets compile through Cloud's Tailwind plugin.
-  const tailwind = (await import(Bun.resolveSync("bun-plugin-tailwind", new URL("../../../../cloud/", import.meta.url).pathname))).default;
+  const tailwind = (
+    await import(Bun.resolveSync("bun-plugin-tailwind", new URL("../../../../../../../packages/cloud/", import.meta.url).pathname))
+  ).default;
   const build = await Bun.build({ entrypoints: [entry], plugins: [tailwind] });
   if (!build.success) throw new AggregateError(build.logs, `Could not compile ${entry}`);
   return build.outputs[0]!.text();
@@ -53,9 +55,9 @@ const harness = await buildHarness();
 const css =
   "@layer properties, theme, base, components, utilities;" +
   (await buildCss(resolve(import.meta.dir, "../../styles/app.css"))) +
-  (await buildCss(resolve(import.meta.dir, "../../../../../styles.css")));
+  (await buildCss(resolve(import.meta.dir, "../../../../../../../styles.css")));
 // The icon font gives icon-only buttons their real width.
-const uiDist = new URL("../../../../ui/dist/", import.meta.url).pathname;
+const uiDist = new URL("../../../../../../../packages/ui/dist/", import.meta.url).pathname;
 const server = Bun.serve({
   port: 0,
   hostname: "127.0.0.1",

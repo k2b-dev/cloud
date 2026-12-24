@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { createComponent } from "solid-js";
 import { delegateEvents, isServer, render } from "solid-js/web";
-import { createDomTestHarness } from "../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../packages/ui/test/dom";
 import type { SpaceItemAttachment } from "../src/contracts";
 
 /** The row of the named attachment. */

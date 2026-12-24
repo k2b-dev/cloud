@@ -7,8 +7,8 @@ import type { Browser, Locator, Page } from "playwright";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
 import type { CalendarItem, SpaceColumn, SpaceItemAssignee, SpaceTag } from "@/contracts";
-import { browserName, hoverInPlace, launchBrowser, settled } from "../../../../../../ui/test/browser";
-import { registerSsrTestPlugin } from "../../../../../../ui/test/ssr-test-plugin";
+import { browserName, hoverInPlace, launchBrowser, settled } from "../../../../../../../../../packages/ui/test/browser";
+import { registerSsrTestPlugin } from "../../../../../../../../../packages/ui/test/ssr-test-plugin";
 import { defaultFilter } from "../filter/types";
 import { buildSpacesItemLinkBaseUrl } from "../workspace/workspace-types";
 import { calendarPersonColor } from "./colors";
@@ -27,10 +27,10 @@ registerSsrTestPlugin({ dev: false, verbose: false, rootDir: root, componentRoot
 process.once("exit", () => rmSync(root, { recursive: true, force: true }));
 const { default: CalendarFixture, calendarItemDetail } = await import("./calendar.browser-fixture");
 
-const ui = resolve(import.meta.dir, "../../../../../../ui/dist");
+const ui = resolve(import.meta.dir, "../../../../../../../../../packages/ui/dist");
 const styleEntries = [
   resolve(import.meta.dir, "../../../../styles/app.css"),
-  resolve(import.meta.dir, "../../../../../../cloud/src/styles/global.css"),
+  resolve(import.meta.dir, "../../../../../../../../../packages/cloud/src/styles/global.css"),
 ];
 /** Light screenshots of the scenarios, kept for review like the Kanban suite's. */
 const shots = join(tmpdir(), "spaces-calendar-colors", browserName);

@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { toPgTextArray } from "@k2b/cloud/services";
-import { databaseSuite } from "../../../../scripts/fixtures/test-infra";
-import "../../../../scripts/fixtures/authorization-preload";
+import { databaseSuite } from "../../../../../../scripts/fixtures/test-infra";
+import "../../../../../../scripts/fixtures/authorization-preload";
 import { newShortId } from "../lib/short-id";
 import { create as createComment, list, remove as removeComment, update as updateComment } from "./comments";
 import { create, splitRecurring, update } from "./items";

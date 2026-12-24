@@ -2,9 +2,9 @@ import { afterAll, beforeAll, expect } from "bun:test";
 import { bindProcessSync, sql, unbindProcessSync } from "@k2b/cloud";
 import type { CapabilityExecutionContext, DashboardWidgetSize, User } from "@k2b/cloud/contracts";
 import { createSync } from "@k2b/sync";
-import { meterSql } from "../../../scripts/fixtures/sql-meter";
-import { connectTestNats, testFor, testInfra, testSyncNamespace } from "../../../scripts/fixtures/test-infra";
-import { timingUser } from "../../../scripts/fixtures/widget-timing";
+import { meterSql } from "../../../../../scripts/fixtures/sql-meter";
+import { connectTestNats, testFor, testInfra, testSyncNamespace } from "../../../../../scripts/fixtures/test-infra";
+import { timingUser } from "../../../../../scripts/fixtures/widget-timing";
 import { gatewayOpsCapabilities } from "./capabilities";
 
 // What the platform health tile costs: the same few statements in every size and for every call (DATA-13).

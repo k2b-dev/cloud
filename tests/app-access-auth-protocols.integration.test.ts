@@ -3,6 +3,7 @@ import { Hono } from "hono";
 import { sql } from "../packages/cloud/src/runtime/clients";
 import { suiteFor } from "../scripts/fixtures/test-infra";
 import "../scripts/fixtures/authorization-preload";
+import { app as core } from "../apps/cloud/services/core/src/config";
 import { createAppApprovalRoutes } from "../packages/cloud/src/api/app-approval";
 import { createPwaPhoneRoutes } from "../packages/cloud/src/api/pwa-phone";
 import {
@@ -23,7 +24,6 @@ import { invalidateIdentityRuntimeConfig } from "../packages/cloud/src/services/
 import { pairingSecret } from "../packages/cloud/src/services/pairing-secret";
 import { createTestBrowserSignIn } from "../packages/cloud/src/services/session/session.test-fixture";
 import * as settings from "../packages/cloud/src/services/settings";
-import { app as core } from "../packages/core/src/config";
 
 const issuer = "https://cloud.example.test";
 const appOrigin = "https://authenticator.example.test";
@@ -61,7 +61,7 @@ suiteFor(
   let previousRate: number;
   beforeAll(async () => {
     for (const name of ["auth", "settings", "audit", "logging", "device-trust", "app-approval", "pwa"])
-      await (await import(`../packages/core/src/migrate/core/${name}.ts`)).migrate();
+      await (await import(`../apps/cloud/services/core/src/migrate/core/${name}.ts`)).migrate();
     previousUrl = await settings.get<string>("app.url");
     previousRate = await settings.get<number>("security.rate_limit_per_second");
     await settings.set("app.url", issuer);

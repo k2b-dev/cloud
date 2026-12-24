@@ -312,7 +312,7 @@ minutes. `--exclude <name>` leaves out suites whose name or path matches, and
 any of the given names or workspace paths, each suite once:
 
 ```bash
-bun run test --filter packages/core --filter packages/cloud
+bun run test --filter apps/cloud/services/core --filter packages/cloud
 ```
 
 `--exclude` removes matches from that union before sharding. Run
@@ -336,7 +336,7 @@ bun:test does not stop a timed-out test body. An integration test ends the
 work it starts: teardown cancels and awaits every sync, job, or loop the test
 started before it restores shared stand-ins. A stand-in shared by several
 tests routes calls to the test that owns them and rejects calls from an ended
-test; see `packages/mail/src/service/remote-changes-fixture.ts`.
+test; see `apps/cloud/services/mail/src/service/remote-changes-fixture.ts`.
 
 Keep a test that needs one of these targets out of the Playwright suites
 (`*.browser.test.ts`): the nightly browser job sets no `CLOUD_TEST_*`
@@ -349,7 +349,7 @@ list. The `integration-discovery` check rejects package scripts that name
 individual `*.integration.test.*` files and substring filters such as
 `health.integration` or `health.integration.test`. Packages that need no
 special setup, including Gateway Ops, use the root runner directly with
-`bun run test --integration --filter packages/gateway-ops`.
+`bun run test --integration --filter apps/cloud/services/gateway-ops`.
 
 A package whose script also accepts one of its files can add a
 `test:integration:list` script that prints the files without starting
@@ -364,8 +364,8 @@ selected files run with `--isolate`, so the Mail preload gives each file its own
 database clone and Sync runtime;
 unit and browser files run through the normal test jobs instead. Inspect the
 selection without starting infrastructure with
-`bun run --cwd packages/mail test:integration:list`; run one file with
-`bun run --cwd packages/mail test:integration src/service/sent-projection.integration.test.ts`.
+`bun run --cwd apps/cloud/services/mail test:integration:list`; run one file with
+`bun run --cwd apps/cloud/services/mail test:integration src/service/sent-projection.integration.test.ts`.
 The root runner runs Mail this way, one file per suite.
 
 Mail's `jmap-stalwart.integration.test.ts` runs in the gate against the CI
@@ -373,7 +373,7 @@ Stalwart server to verify Session handling and folder discovery.
 The opt-in suite remains available for other real JMAP servers.
 
 Mail also has a read-only JMAP conformance suite at
-`packages/mail/src/service/connectors/jmap-conformance.integration.test.ts`.
+`apps/cloud/services/mail/src/service/connectors/jmap-conformance.integration.test.ts`.
 It is skipped unless `MAIL_JMAP_CONFORMANCE_CONFIG` points to a private JSON
 file with `origin` (a public HTTPS origin), `username` and `password`.
 It verifies the primary Mail account and reads all folders, including their
@@ -383,7 +383,7 @@ test account; normal tests use an in-process server and no real credentials.
 
 ```bash
 MAIL_JMAP_CONFORMANCE_CONFIG=/path/to/private-jmap-config.json \
-  bun run --cwd packages/mail test:integration src/service/connectors/jmap-conformance.integration.test.ts
+  bun run --cwd apps/cloud/services/mail test:integration src/service/connectors/jmap-conformance.integration.test.ts
 ```
 
 
@@ -494,4 +494,4 @@ number you measured, and name the issue when it is above the target. A fix
 lowers the number in the same pull request. Current budgets:
 `packages/cloud/src/server/middleware/request-budget.integration.test.ts`
 (2 per signed-in request) and
-`packages/notebooks/src/ws-edit-budget.integration.test.ts` (8 per edit, target 0).
+`apps/cloud/services/notebooks/src/ws-edit-budget.integration.test.ts` (8 per edit, target 0).

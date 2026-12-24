@@ -1,14 +1,14 @@
 import { afterAll, beforeAll, setDefaultTimeout, spyOn } from "bun:test";
 import { resolve } from "node:path";
 import { Hono } from "hono";
+import { launchHookMs } from "../../../../../../packages/ui/test/browser";
 import {
   installSsrTransform,
   type PageSwapApp,
   type PageSwapEnvironment,
   pageSwapContract,
   startPageSwapApp,
-} from "../../../../scripts/fixtures/page-swap-app";
-import { launchHookMs } from "../../../ui/test/browser";
+} from "../../../../../../scripts/fixtures/page-swap-app";
 import type { NatsInventorySummary } from "./nats/service";
 
 setDefaultTimeout(60_000);

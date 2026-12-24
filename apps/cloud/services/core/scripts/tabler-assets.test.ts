@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { readPwaStaticAssets } from "../../cloud/src/_internal/pwa-assets";
+import { readPwaStaticAssets } from "../../../../../packages/cloud/src/_internal/pwa-assets";
 import { buildTablerIconAssets } from "./tabler-assets";
 
 test("shipped icon CSS names every font file by its content and the verified catalog includes them", async () => {

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { createComponent, type JSX } from "solid-js";
 import { renderToString } from "solid-js/web";
-import { registerSsrTestPlugin } from "../../../../ui/test/ssr-test-plugin";
+import { registerSsrTestPlugin } from "../../../../../../../packages/ui/test/ssr-test-plugin";
 
 const root = mkdtempSync(resolve(tmpdir(), "gateway-ops-services-v2-"));
 registerSsrTestPlugin({ dev: true, rootDir: root });

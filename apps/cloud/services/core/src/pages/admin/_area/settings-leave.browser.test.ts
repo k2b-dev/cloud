@@ -2,14 +2,14 @@ import { afterAll, beforeAll, expect, setDefaultTimeout, spyOn, test } from "bun
 import { resolve } from "node:path";
 import { coreSettings, settingsService } from "@k2b/cloud/services";
 import { Hono } from "hono";
+import { launchHookMs, pageErrors } from "../../../../../../../../packages/ui/test/browser";
 import {
   columnMounted,
   installSsrTransform,
   type PageSwapApp,
   type PageSwapEnvironment,
   startPageSwapApp,
-} from "../../../../../../scripts/fixtures/page-swap-app";
-import { launchHookMs, pageErrors } from "../../../../../ui/test/browser";
+} from "../../../../../../../../scripts/fixtures/page-swap-app";
 import { user } from "../people/directory-shell.test-fixture";
 
 // A settings form in the real admin shell: leaving it is a page swap, which the browser's own dialog never sees.

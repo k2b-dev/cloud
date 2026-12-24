@@ -1,10 +1,10 @@
 /** Isolated real-service browser fixture. Never starts against development data. */
 import { sql } from "bun";
-import { Hono } from "../../../packages/cloud/node_modules/hono";
-import { createAppApprovalRoutes } from "../../../packages/cloud/src/api/app-approval";
-import { appApproval } from "../../../packages/cloud/src/browser/app-approval";
-import { APP_APPROVAL_PATH } from "../../../packages/cloud/src/contracts/app-approval";
-import { createAppApprovalService } from "../../../packages/cloud/src/services/app-approval";
+import { Hono } from "../../../../../packages/cloud/node_modules/hono";
+import { createAppApprovalRoutes } from "../../../../../packages/cloud/src/api/app-approval";
+import { appApproval } from "../../../../../packages/cloud/src/browser/app-approval";
+import { APP_APPROVAL_PATH } from "../../../../../packages/cloud/src/contracts/app-approval";
+import { createAppApprovalService } from "../../../../../packages/cloud/src/services/app-approval";
 
 const db = new URL(process.env.DATABASE_URL ?? "http://invalid");
 const cache = new URL(process.env.REDIS_URL ?? "http://invalid");

@@ -1,5 +1,5 @@
-import { testFor } from "../../../../scripts/fixtures/test-infra";
-import { timeWidgetHandler, timingUser } from "../../../../scripts/fixtures/widget-timing";
+import { testFor } from "../../../../../../scripts/fixtures/test-infra";
+import { timeWidgetHandler, timingUser } from "../../../../../../scripts/fixtures/widget-timing";
 import { quoteWidgetHandler } from "./widgets";
 
 // The time of the dashboard widget for the quote, against the test Postgres: data for the dashboard's server-render

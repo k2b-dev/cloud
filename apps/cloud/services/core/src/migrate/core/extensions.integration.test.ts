@@ -1,5 +1,5 @@
 // biome-ignore assist/source/organizeImports: Resolve test targets before runtime imports.
-import { requireDatabaseUrl, suiteFor } from "../../../../../scripts/fixtures/test-infra";
+import { requireDatabaseUrl, suiteFor } from "../../../../../../../scripts/fixtures/test-infra";
 import { expect, test } from "bun:test";
 import { SQL } from "bun";
 import { migrate } from "./extensions";

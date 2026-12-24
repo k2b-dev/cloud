@@ -5,7 +5,7 @@ import type { AuthContext } from "@k2b/cloud/server";
 import { serviceAccountCredentials, session } from "@k2b/cloud/services";
 import * as settings from "@k2b/cloud/services/settings";
 import { Hono } from "hono";
-import { databaseSuite } from "../../../../scripts/fixtures/test-infra";
+import { databaseSuite } from "../../../../../../scripts/fixtures/test-infra";
 import { app } from "../config";
 import { newShortId } from "../lib/short-id";
 import { storeAdmin } from "../store/service";

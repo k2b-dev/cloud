@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { isServer } from "solid-js/web";
-import { createDomTestHarness } from "../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../packages/ui/test/dom";
 
 // The deeds of a user's record against the API: each targets the person's own entry, and a refusal carries the
 // server's message or the deed's own sentence. The question before each deed and the page shown again after it are

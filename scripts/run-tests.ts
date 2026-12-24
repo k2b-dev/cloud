@@ -6,7 +6,7 @@
  *   bun run test --browser          only non-integration files that start a browser through packages/ui/test/browser
  *   bun run test --filter gateway   suites whose name or path contains "gateway" (repeat for a union)
  *   bun run test --exclude grids    everything except suites matching "grids"
- *   bun run test --workspaces "packages/mail packages/chat"
+ *   bun run test --workspaces "apps/cloud/services/mail apps/cloud/services/chat"
  *                                   only these workspace directories and the workspace root suites; `all` selects every suite
  *   bun run test --shard 2/4        slice balanced by measured suite time in scripts/test-weights.json
  *   bun run test --list             print the selected suite names without running or connecting
@@ -46,6 +46,7 @@ import { closeMigratedDatabaseTemplate, integrationSchemaHash, retainMigratedDat
 import { applyTestRuntimeEnv, dotenvLeak, hasIntegrationTarget, noEnvFile, readTestTarget } from "./fixtures/test-infra-env";
 import { runUnderHeavyLock } from "./heavy-lock";
 import committedWeights from "./test-weights.json";
+import { workspacePackages } from "./workspace";
 
 type PackageJson = {
   name?: string;
@@ -194,8 +195,6 @@ export const discoverTestSuites = async (workspaceRoot: string, options: Options
   const browser = ["--isolate", "--conditions=browser", "--preload", join(workspaceRoot, "packages", "ui", "test", "solid-dom-preload.ts")];
   // Integration files migrate schemas and wait on brokers in their hooks; 5 s is too short on a slow runner.
   const integrationTimeout = "30000";
-  const rootPackage = readPackageJson(join(workspaceRoot, "package.json"));
-  const workspaces = rootPackage.workspaces?.packages ?? [];
   const suites: TestSuite[] = [];
 
   const behaviorCommand = (paths: string[]) => ["bun", "--no-env-file", `--cwd=${workspaceRoot}`, "test", ...preload, ...browser, ...paths];
@@ -247,7 +246,7 @@ export const discoverTestSuites = async (workspaceRoot: string, options: Options
     }
   };
 
-  for (const workspace of workspaces.toSorted()) {
+  for (const workspace of workspacePackages(workspaceRoot)) {
     const cwd = join(workspaceRoot, workspace);
     const pkg = readPackageJson(join(cwd, "package.json"));
     await add(
@@ -562,7 +561,7 @@ const run = async (): Promise<void> => {
   --max-minutes <n>     Fail when the run exceeds n minutes.
   --help                Show this help without running tests.
 
-Example: bun run test --filter packages/core --filter packages/cloud`);
+Example: bun run test --filter apps/cloud/services/core --filter packages/cloud`);
     return;
   }
   const options = parseArgs(Bun.argv.slice(2));

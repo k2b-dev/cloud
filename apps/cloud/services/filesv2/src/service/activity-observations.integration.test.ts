@@ -4,7 +4,7 @@ import { resolveDisplayNames } from "@k2b/cloud/server";
 import { accountIdentities } from "@k2b/cloud/services";
 import { Filegate, FilegateError, type Node } from "@k2b/filegate";
 import { DirectSession } from "@k2b/filegate/utils";
-import { suiteFor } from "../../../../scripts/fixtures/test-infra";
+import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { activityFilegate } from "../../test/activity-filegate";
 import { testActor, testCall } from "../../test/files-call";
 import { assertPrivateDatabase } from "../../test/private-database";

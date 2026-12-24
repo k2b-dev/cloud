@@ -9,19 +9,20 @@ import { accountsAppService, coreSettings } from "@k2b/cloud/services";
 import tailwind from "bun-plugin-tailwind";
 import { Hono } from "hono";
 import type { Page } from "playwright";
-import { stubRailSnapshot } from "../../../../../tests/fixtures/rail-snapshot";
-import { buildIslands } from "../../../../ssr/src/build";
-import { launchBrowser, launchHookMs, pageErrors } from "../../../../ui/test/browser";
-import { registerSsrTestPlugin } from "../../../../ui/test/ssr-test-plugin";
+import { buildIslands } from "../../../../../../../packages/ssr/src/build";
+import { launchBrowser, launchHookMs, pageErrors } from "../../../../../../../packages/ui/test/browser";
+import { registerSsrTestPlugin } from "../../../../../../../packages/ui/test/ssr-test-plugin";
+import { stubRailSnapshot } from "../../../../../../../tests/fixtures/rail-snapshot";
 
 // The group list's head search on a running page: the real page with the real `Layout`, its islands and the shell's
 // page swap (`installPageSwap()`), at 390 px on a touch phone, where search stays above the filters, and at
 // 1280 px. Enter searches through a page swap; the person goes on typing while the list loads, and the field keeps
 // those words, the caret and the focus on the page that arrives, so a second Enter sends them.
 setDefaultTimeout(60_000);
-const packages = resolve(import.meta.dir, "../../../..");
-// Island ids follow each file's path from `packages`, the same root for the server's markup and the browser build.
-registerSsrTestPlugin({ dev: true, rootDir: packages, componentRoots: [] });
+const repository = resolve(import.meta.dir, "../../../../../../..");
+const accounts = resolve(import.meta.dir, "../../..");
+// Island ids follow each file's path from the repository, the same root for the server's markup and the browser build.
+registerSsrTestPlugin({ dev: true, rootDir: repository, componentRoots: [] });
 const { default: handler } = await import("./page");
 
 /** Invented member who opens the list. */
@@ -115,14 +116,14 @@ beforeAll(async () => {
   output = mkdtempSync(join(tmpdir(), "accounts-groups-search-"));
   await buildIslands({
     pattern: "**/*.{island,client}.tsx",
-    cwd: packages,
-    componentRoots: [resolve(packages, "cloud/src"), resolve(packages, "accounts/src/frontend")],
+    cwd: repository,
+    componentRoots: [resolve(repository, "packages/cloud/src"), resolve(accounts, "src/frontend")],
     outdir: output,
     // Solid's development build, which warns about a computation without an owner (the launcher's guard, #5338)
     dev: true,
     verbose: false,
   });
-  const styles = [resolve(packages, "../styles.css"), resolve(packages, "accounts/src/styles/app.css")];
+  const styles = [resolve(repository, "styles.css"), resolve(accounts, "src/styles/app.css")];
   const built = await Promise.all(styles.map((entry) => Bun.build({ entrypoints: [entry], plugins: [tailwind] })));
   for (const build of built) if (!build.success) throw new AggregateError(build.logs, "Could not compile the stylesheets.");
   const css = [

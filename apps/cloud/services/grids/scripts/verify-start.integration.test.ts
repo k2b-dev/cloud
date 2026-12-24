@@ -1,12 +1,12 @@
 import { expect } from "bun:test";
 import { resolve } from "node:path";
 import { SQL } from "bun";
-import { createDisposableDatabase, testFor } from "../../../scripts/fixtures/test-infra";
+import { createDisposableDatabase, testFor } from "../../../../../scripts/fixtures/test-infra";
 
 testFor("database")(
   "verification bootstrap accepts its inherited infrastructure preload",
   async () => {
-    const root = resolve(import.meta.dir, "../../..");
+    const root = resolve(import.meta.dir, "../../../../..");
     const isolated = await createDisposableDatabase("grids_verify");
     try {
       const child = Bun.spawn([process.execPath, resolve(import.meta.dir, "verify.ts"), "--bootstrap"], {

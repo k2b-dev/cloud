@@ -10,9 +10,9 @@ import { useTestSettings } from "@k2b/cloud/services/settings/settings.test-fixt
 import { Hono } from "hono";
 import * as jose from "jose";
 import { z } from "zod";
-import { uniqueCallerAddress } from "../../../../scripts/fixtures/caller-address";
-import { databaseSuite } from "../../../../scripts/fixtures/test-infra";
-import "../../../../scripts/fixtures/authorization-preload";
+import { uniqueCallerAddress } from "../../../../../../scripts/fixtures/caller-address";
+import { databaseSuite } from "../../../../../../scripts/fixtures/test-infra";
+import "../../../../../../scripts/fixtures/authorization-preload";
 import adminApiRoutes from "../api";
 import { type OAuthAllowedProfile, type OAuthClient, type OAuthScope, OAuthScopeSchema } from "../contracts";
 import { ConsentDecisionSchema, completeConsent } from "../frontend/consent-action";

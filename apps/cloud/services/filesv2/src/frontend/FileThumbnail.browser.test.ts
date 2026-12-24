@@ -1,10 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
-import { launchBrowser, settled } from "../../../ui/test/browser";
+import { launchBrowser, settled } from "../../../../../../packages/ui/test/browser";
 
 // Fixed tile boxes, the delayed placeholder and the fade-in need a real layout engine and real image loading.
-const ui = new URL("../../../ui/", import.meta.url).pathname;
+const ui = new URL("../../../../../../packages/ui/", import.meta.url).pathname;
 const appCss = readFileSync(new URL("../styles/app.css", import.meta.url), "utf8")
   // Tailwind directives; the list uses only its own classes and @k2b/ui.
   .replace(/^@(import|source|custom-variant)[^\n]*\n/gm, "");

@@ -65,7 +65,7 @@ beforeAll(async () => {
     buildHarness(),
     buildHarness(resolve(import.meta.dir, "../../../../tests/approval-review-admin.browser-harness.tsx")),
     Bun.build({ entrypoints: [resolve(import.meta.dir, "../../../../styles.css")], plugins: [tailwind] }),
-    Bun.build({ entrypoints: [resolve(import.meta.dir, "../../../core/src/styles/app.css")], plugins: [tailwind] }),
+    Bun.build({ entrypoints: [resolve(import.meta.dir, "../../../../apps/cloud/services/core/src/styles/app.css")], plugins: [tailwind] }),
   ]);
   if (!styles.success) throw new AggregateError(styles.logs, "Could not compile the global stylesheet.");
   if (!coreStyles.success) throw new AggregateError(coreStyles.logs, "Could not compile Core styles.");

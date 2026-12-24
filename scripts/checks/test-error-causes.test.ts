@@ -26,23 +26,27 @@ test("reports a Playwright test that throws a new error in place of the one it c
   expect(
     await findings({
       // #4121's shape: the `.catch` names no error, so Playwright's reason is gone.
-      "packages/demo/hydrate.browser.test.ts": `${head}await page.waitForFunction(ready).catch(() => {\n  throw new Error("did not hydrate");\n});\n`,
-      "packages/demo/bare.browser.test.ts": `${head}try { await load(); } catch {\n  throw new Error("no load");\n}\n`,
-      "packages/demo/unused.browser.test.ts": `${head}try { await load(); } catch (error) {\n  throw new Error("no load");\n}\n`,
+      "apps/cloud/services/demo/hydrate.browser.test.ts": `${head}await page.waitForFunction(ready).catch(() => {\n  throw new Error("did not hydrate");\n});\n`,
+      "apps/cloud/services/demo/bare.browser.test.ts": `${head}try { await load(); } catch {\n  throw new Error("no load");\n}\n`,
+      "apps/cloud/services/demo/unused.browser.test.ts": `${head}try { await load(); } catch (error) {\n  throw new Error("no load");\n}\n`,
     }),
-  ).toEqual(["packages/demo/bare.browser.test.ts:3", "packages/demo/hydrate.browser.test.ts:3", "packages/demo/unused.browser.test.ts:3"]);
+  ).toEqual([
+    "apps/cloud/services/demo/bare.browser.test.ts:3",
+    "apps/cloud/services/demo/hydrate.browser.test.ts:3",
+    "apps/cloud/services/demo/unused.browser.test.ts:3",
+  ]);
 });
 
 test("accepts an error kept as cause, in the message, rethrown, or carried by a local; ignores tests without Playwright", async () => {
   const head = `import type { Page } from "playwright";\n`;
   expect(
     await findings({
-      "packages/demo/cause.browser.test.ts": `${head}try { await load(); } catch (cause) {\n  throw new Error("no load", { cause });\n}\n`,
-      "packages/demo/message.browser.test.ts": `${head}await wait().catch((error) => {\n  throw new Error(\`no load: \${String(error)}\`);\n});\n`,
-      "packages/demo/rethrow.browser.test.ts": `${head}try { await load(); } catch (error) {\n  await close();\n  throw error;\n}\n`,
-      "packages/demo/carrier.browser.test.ts": `${head}try { await load(); } catch (error) {\n  const report = new Error("no load", { cause: error });\n  throw report;\n}\n`,
-      "packages/demo/silent.browser.test.ts": `${head}await close().catch(() => {});\n`,
-      "packages/demo/unit.test.ts": `try { parse(); } catch {\n  throw new Error("redacted: no secret in the message");\n}\n`,
+      "apps/cloud/services/demo/cause.browser.test.ts": `${head}try { await load(); } catch (cause) {\n  throw new Error("no load", { cause });\n}\n`,
+      "apps/cloud/services/demo/message.browser.test.ts": `${head}await wait().catch((error) => {\n  throw new Error(\`no load: \${String(error)}\`);\n});\n`,
+      "apps/cloud/services/demo/rethrow.browser.test.ts": `${head}try { await load(); } catch (error) {\n  await close();\n  throw error;\n}\n`,
+      "apps/cloud/services/demo/carrier.browser.test.ts": `${head}try { await load(); } catch (error) {\n  const report = new Error("no load", { cause: error });\n  throw report;\n}\n`,
+      "apps/cloud/services/demo/silent.browser.test.ts": `${head}await close().catch(() => {});\n`,
+      "apps/cloud/services/demo/unit.test.ts": `try { parse(); } catch {\n  throw new Error("redacted: no secret in the message");\n}\n`,
     }),
   ).toEqual([]);
 });

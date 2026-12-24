@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import * as server from "@k2b/cloud/server";
-import { useUnitClients } from "../../../../scripts/fixtures/unit-clients";
+import { useUnitClients } from "../../../../../../scripts/fixtures/unit-clients";
 import { testPermissions } from "../permissions.test-fixture";
 import * as activity from "./activity";
 import * as notebooks from "./notebooks";

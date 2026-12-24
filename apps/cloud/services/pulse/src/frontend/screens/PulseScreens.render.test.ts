@@ -5,8 +5,8 @@ import { resolve } from "node:path";
 import { LocaleProvider } from "@k2b/ui";
 import { createComponent, type JSX } from "solid-js";
 import { renderToString } from "solid-js/web";
-import { createDomTestHarness } from "../../../../ui/test/dom";
-import { registerSsrTestPlugin } from "../../../../ui/test/ssr-test-plugin";
+import { createDomTestHarness } from "../../../../../../../packages/ui/test/dom";
+import { registerSsrTestPlugin } from "../../../../../../../packages/ui/test/ssr-test-plugin";
 
 const root = mkdtempSync(resolve(tmpdir(), "pulse-screens-"));
 registerSsrTestPlugin({ dev: true, rootDir: root });

@@ -1,6 +1,6 @@
 import { afterEach, mock, spyOn, test } from "bun:test";
-import { assertAdminReadAuthorization } from "../../../../../../scripts/fixtures/admin-read";
-import { useUnitClients } from "../../../../../../scripts/fixtures/unit-clients";
+import { assertAdminReadAuthorization } from "../../../../../../../../scripts/fixtures/admin-read";
+import { useUnitClients } from "../../../../../../../../scripts/fixtures/unit-clients";
 import * as status from "../../../app-status";
 import { createAdminAppStatusRoutes } from "./status-api";
 

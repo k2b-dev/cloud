@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, expect, spyOn, test } from "bun:test";
 import { sql } from "@k2b/cloud";
-import { suiteFor } from "../../../../scripts/fixtures/test-infra";
+import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { buildRuntimeHistoryIndexes, migrate } from "../migrate";
 import { cleanupMailRuntimeHistory, runtimeHistoryBatches } from "./runtime-history-retention";
 

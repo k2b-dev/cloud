@@ -1,18 +1,18 @@
 /**
  * Generates `.env.example`, `.env.prod.example` and the configuration
  * reference from the environment registries: `packages/cloud/src/config/env.ts`,
- * every `packages/<app>/src/env.ts` and the Cloud Login server's `pwas/pwa-auth/server/env.ts`.
+ * every `apps/cloud/services/<app>/src/env.ts` and the Cloud Login server's `apps/cloud/pwas/pwa-auth/server/env.ts`.
  *
  *   bun scripts/generate-config-docs.ts          write the three files
  *   bun scripts/generate-config-docs.ts --check  exit 1 when they are stale
  */
 import { existsSync } from "node:fs";
-import { Glob } from "bun";
+import { basename } from "node:path";
 import { z } from "zod";
 import { type EnvScope, type EnvSpec, type EnvSpecs, envBoolean, envList, envString } from "../packages/cloud/src/config/define-env";
 import { env } from "../packages/cloud/src/config/env";
 
-import { appIds } from "./workspace";
+import { appIds, packageDir, siteRoots, workspacePackages } from "./workspace";
 
 const root = new URL("..", import.meta.url).pathname;
 const check = process.argv.includes("--check");
@@ -30,17 +30,16 @@ const registrySchema = z.object({
 
 const loadRegistries = async (): Promise<Registry[]> => {
   const registries: Registry[] = [{ name: "Platform", source: "packages/cloud/src/config/env.ts", specs: env.$specs }];
-  const paths = [
-    ...appIds(root)
-      .map((id) => `packages/${id}/src/env.ts`)
-      .filter((path) => existsSync(`${root}${path}`)),
-    ...new Glob("pwas/*/server/env.ts").scanSync({ cwd: root }),
-  ].sort();
-  for (const path of paths) {
-    if (path.startsWith("packages/cloud/")) continue;
+  const sites = workspacePackages(root).filter((dir) => siteRoots.some((site) => dir === site || dir.startsWith(`${site}/`)));
+  const apps = appIds(root).map((id) => ({ name: id, path: `${packageDir(id)}/src/env.ts` }));
+  const servers = sites.map((dir) => ({ name: basename(dir), path: `${dir}/server/env.ts` }));
+  const paths = [apps, servers]
+    .flatMap((group) => group.toSorted((a, b) => (`${a.name}/` < `${b.name}/` ? -1 : 1)))
+    .filter(({ path }) => existsSync(`${root}${path}`));
+  for (const { name, path } of paths) {
     const parsed = registrySchema.safeParse(await import(`${root}${path}`));
     if (!parsed.success) throw new Error(`${path} must export \`appEnv = defineEnv({...})\``);
-    registries.push({ name: path.split("/")[1]!, source: path, specs: parsed.data.appEnv.$specs });
+    registries.push({ name, source: path, specs: parsed.data.appEnv.$specs });
   }
   const seen = new Map<string, string>();
   for (const registry of registries) {
@@ -244,7 +243,7 @@ const referencePage = (registries: Registry[], updated: string): string => {
 
 const outputs = async (): Promise<Record<string, string>> => {
   const registries = await loadRegistries();
-  const referencePath = "docs-site/docs/en/operations/configuration.md";
+  const referencePath = "apps/cloud/docs/docs/en/operations/configuration.md";
   const existing = await Bun.file(`${root}${referencePath}`)
     .text()
     .catch(() => "");

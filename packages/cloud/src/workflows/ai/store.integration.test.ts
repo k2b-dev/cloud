@@ -1,8 +1,8 @@
 import { expect, spyOn } from "bun:test";
 import { StructuredOutputError } from "@k2b/nessi";
 import type { z } from "zod";
+import { migrate as migrateWorkflows } from "../../../../../apps/cloud/services/core/src/migrate/core/workflows";
 import { databaseSuite, testFor } from "../../../../../scripts/fixtures/test-infra";
-import { migrate as migrateWorkflows } from "../../../../core/src/migrate/core/workflows";
 import { openSync } from "../../../test/integration/sync-contracts/harness";
 import { createWorkflowIntegrationFixture } from "../../../test/workflows/integration-fixture";
 import { bindProcessSync, unbindProcessSync } from "../../_internal/process-sync";

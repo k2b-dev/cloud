@@ -7,8 +7,8 @@ import type { RuntimeContext } from "@k2b/cloud/ssr";
 import { Hono } from "hono";
 import { createComponent } from "solid-js";
 import { Dynamic } from "solid-js/web";
-import { stubRailSnapshot } from "../../../../../tests/fixtures/rail-snapshot";
-import { registerSsrTestPlugin } from "../../../../ui/test/ssr-test-plugin";
+import { registerSsrTestPlugin } from "../../../../../../../packages/ui/test/ssr-test-plugin";
+import { stubRailSnapshot } from "../../../../../../../tests/fixtures/rail-snapshot";
 
 /** One step of a page title, as `Layout` takes it. */
 export type Crumb = { title: string; href?: string };

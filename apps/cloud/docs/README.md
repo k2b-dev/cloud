@@ -14,18 +14,18 @@ One Bun service exposes the complete public website:
 From the repository root, start the same Linux container on macOS or Linux:
 
 ```bash
-bun run --cwd docs-site dev:docker
+bun run --cwd apps/cloud/docs dev:docker
 ```
 
 Development defaults to [http://localhost:4187/en](http://localhost:4187/en).
 The command returns after `/health` is ready. The container rebuilds the local
 Cloud UI stylesheet when it starts, and Bun reloads it when mounted TypeScript
-or component source changes. Run `bun run --cwd docs-site dev:docker` again to re-index Markdown;
+or component source changes. Run `bun run --cwd apps/cloud/docs dev:docker` again to re-index Markdown;
 the cached image is reused and the command waits for the replacement container.
 
 ```bash
-bun run --cwd docs-site dev:docker:logs
-bun run --cwd docs-site dev:docker:down
+bun run --cwd apps/cloud/docs dev:docker:logs
+bun run --cwd apps/cloud/docs dev:docker:down
 ```
 
 Set `FIBEL_PORT=4199` on the start command when port `4187` is occupied.
@@ -68,7 +68,7 @@ Build the deployable container from the repository root:
 ```bash
 docker build \
   --build-arg CLOUD_DOCS_SITE_URL=https://cloud.k2b.dev \
-  -f docs-site/Dockerfile \
+  -f apps/cloud/docs/Dockerfile \
   -t cloud-website .
 docker run --rm \
   -e CLOUD_DOCS_SITE_URL=https://cloud.k2b.dev \

@@ -9,7 +9,7 @@ const findings = async (files: Record<string, string>) => {
   try {
     await writeFile(
       join(root, "package.json"),
-      JSON.stringify({ workspaces: { packages: ["packages/example", "packages/gateway", "packages/cloud"] } }),
+      JSON.stringify({ workspaces: { packages: ["apps/cloud/services/example", "apps/cloud/services/gateway", "packages/cloud"] } }),
     );
     for (const [path, source] of Object.entries(files)) {
       await mkdir(dirname(join(root, path)), { recursive: true });
@@ -144,13 +144,13 @@ test("only server code of quiescing packages is in scope", async () => {
   const timer = "setInterval(() => void scan(), 1_000);\n";
   expect(
     await findings({
-      "packages/example/src/service/runtime.ts": timer,
-      "packages/example/src/frontend/Clock.ts": timer,
-      "packages/example/src/service/runtime.test.ts": timer,
-      "packages/example/src/Widget.tsx": timer,
-      "packages/gateway/src/runtime.ts": timer,
+      "apps/cloud/services/example/src/service/runtime.ts": timer,
+      "apps/cloud/services/example/src/frontend/Clock.ts": timer,
+      "apps/cloud/services/example/src/service/runtime.test.ts": timer,
+      "apps/cloud/services/example/src/Widget.tsx": timer,
+      "apps/cloud/services/gateway/src/runtime.ts": timer,
       "packages/cloud/src/_internal/process-sync.ts": "sync = createSync({ connection });\n",
-      "packages/example/src/own-sync.ts": "const sync = createSync({ connection });\n",
+      "apps/cloud/services/example/src/own-sync.ts": "const sync = createSync({ connection });\n",
     }),
-  ).toEqual(["packages/example/src/own-sync.ts:1", "packages/example/src/service/runtime.ts:1"]);
+  ).toEqual(["apps/cloud/services/example/src/own-sync.ts:1", "apps/cloud/services/example/src/service/runtime.ts:1"]);
 });

@@ -67,7 +67,7 @@ export const rule: Rule = {
           file,
           line,
           message:
-            "connect through connectTestNats() (scripts/fixtures/test-infra) so the test uses the TEST account; see docs-site/docs/en/contributing/testing.md",
+            "connect through connectTestNats() (scripts/fixtures/test-infra) so the test uses the TEST account; see apps/cloud/docs/docs/en/contributing/testing.md",
         });
       }
     }

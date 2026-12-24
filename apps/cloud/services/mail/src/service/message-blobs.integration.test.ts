@@ -1,9 +1,9 @@
 import { afterEach, expect, test } from "bun:test";
 import { Readable } from "node:stream";
 import { sql } from "@k2b/cloud";
-import { meterSql } from "../../../../scripts/fixtures/sql-meter";
-import { initializeTestPlatform, suiteFor } from "../../../../scripts/fixtures/test-infra";
-import { testShortId } from "../../../../scripts/fixtures/test-short-id";
+import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
+import { initializeTestPlatform, suiteFor } from "../../../../../../scripts/fixtures/test-infra";
+import { testShortId } from "../../../../../../scripts/fixtures/test-short-id";
 import { createBlobReadable, storeReadableBlob } from "./message-blobs";
 
 const chunkSize = 1024 * 1024;

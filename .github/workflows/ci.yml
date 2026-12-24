@@ -113,23 +113,23 @@ jobs:
           changed=$(git diff --name-only --no-renames "$BASE" "$TARGET") || { all; exit 0; }
           printf '%s\n' "$changed"
           match() { grep -qE "$1" <<<"$changed" && echo true || echo false; }
-          shared='^(packages/cloud/|packages/core/|packages/gateway/|packages/ssr/|packages/editor/|packages/stdlib/|scripts/|patches/|package\.json|bun\.lock|bunfig\.toml|tsconfig|styles\.css|Dockerfile|\.dockerignore|\.github/(workflows/|actions/|Dockerfile|nats-ci\.conf|pull-images\.sh|retry\.sh|psql\.sh|start-playwright\.sh|process-crashes\.sh|poppler\.sh|mirror-images\.(txt|sh)))'
+          shared='^(packages/cloud/|apps/cloud/services/core/|apps/cloud/services/gateway/|packages/ssr/|packages/editor/|packages/stdlib/|scripts/|patches/|package\.json|bun\.lock|bunfig\.toml|tsconfig|styles\.css|Dockerfile|\.dockerignore|\.github/(workflows/|actions/|Dockerfile|nats-ci\.conf|pull-images\.sh|retry\.sh|psql\.sh|start-playwright\.sh|process-crashes\.sh|poppler\.sh|mirror-images\.(txt|sh)))'
           # An application's production bundle depends on its package, the shared inputs, and the
-          # non-application packages: @k2b/ui, and packages/cloud-cli, whose install script core bundles.
+          # non-application packages: @k2b/ui, and apps/cloud/cli, whose install script core bundles.
           bundles=()
           for app in $apps; do
-            if [[ "$(match "$shared|^packages/(ui|cloud-cli)/|^packages/$app/")" == true ]]; then bundles+=("$app"); fi
+            if [[ "$(match "$shared|^packages/ui/|^apps/cloud/cli/|^apps/cloud/services/$app/")" == true ]]; then bundles+=("$app"); fi
           done
           {
             echo "cloud=$(match "$shared")"
-            echo "grids=$(match '^packages/grids/')"
-            echo "mail=$(match "$shared|^packages/mail/")"
+            echo "grids=$(match '^apps/cloud/services/grids/')"
+            echo "mail=$(match "$shared|^apps/cloud/services/mail/")"
             echo "stdlib=$(match '^packages/stdlib/')"
             echo "ui=$(match '^(packages/ui/|packages/ssr/|packages/stdlib/|fixtures/ui-ssr/)')"
-            echo "docs=$(match '^(docs-site/|skills/)')"
-            echo "images=$(match '^(packages/speedtest/|Dockerfile|\.dockerignore|docs-site/Dockerfile|packages/runner/|pwas/|compose[^/]*\.yml)')"
-            echo "runner=$(match "$shared|^packages/runner/|^compose[^/]*\.yml$")"
-            echo "packed=$(match '^(packages/cloud/|packages/gateway/src/config\.ts|packages/ui/|packages/ssr/|packages/editor/|packages/stdlib/|packages/core/src/|scripts/check-cloud-packed-consumer\.ts|scripts/fixtures/packed-consumer-)')"
+            echo "docs=$(match '^(apps/cloud/docs/|skills/)')"
+            echo "images=$(match '^(apps/speedtest/|Dockerfile|\.dockerignore|apps/cloud/docs/Dockerfile|apps/cloud/services/runner/|apps/cloud/pwas/|apps/notes/|compose[^/]*\.yml)')"
+            echo "runner=$(match "$shared|^apps/cloud/services/runner/|^compose[^/]*\.yml$")"
+            echo "packed=$(match '^(packages/cloud/|apps/cloud/services/gateway/src/config\.ts|packages/ui/|packages/ssr/|packages/editor/|packages/stdlib/|apps/cloud/services/core/src/|scripts/check-cloud-packed-consumer\.ts|scripts/fixtures/packed-consumer-)')"
             # Only a release edits the changelog; moving the file is no release.
             echo "release=$(git diff --quiet --diff-filter=M "$BASE" "$TARGET" -- apps/cloud/CHANGELOG.md && echo false || echo true)"
             echo "bundles=${bundles[*]}"
@@ -263,13 +263,13 @@ jobs:
           name: ui-dist
           path: packages/ui/dist
       - name: Install the Playwright browser used by the unit tests that launch Chromium
-        run: ./packages/assistant/node_modules/.bin/playwright install chromium
+        run: ./apps/cloud/services/assistant/node_modules/.bin/playwright install chromium
       - name: Fetch the Bun runtime that the standalone CLI test compiles into cld
         # `bun build --compile` downloads the release target's runtime (37 MB)
         # on first use. Retry the prefetch here, outside the test's 60 s budget;
         # the test then reuses Bun's cached target runtime.
         timeout-minutes: 7
-        run: CLD_TARGETS=linux_x64 CLD_OUTPUT_DIR="$RUNNER_TEMP/cld-runtime" .github/retry.sh timeout 120s bun run packages/cloud-cli/scripts/build.ts
+        run: CLD_TARGETS=linux_x64 CLD_OUTPUT_DIR="$RUNNER_TEMP/cld-runtime" .github/retry.sh timeout 120s bun run apps/cloud/cli/scripts/build.ts
       - run: bun run test --shard ${{ matrix.shard }}/${{ strategy.job-total }} --workspaces "${{ needs.changes.outputs.workspaces }}" --max-minutes 20
         env:
           # Unit tests of encrypted settings and grants derive keys from the application secret.
@@ -373,8 +373,8 @@ jobs:
             -c 'CREATE EXTENSION pg_textsearch' -c "SELECT extversion FROM pg_extension WHERE extname = 'pg_textsearch'"
       - name: Exercise Mail BM25 build, repair, startup serialization and retired Help cleanup
         run: |
-          bun run --cwd packages/mail test:integration src/migrate.integration.test.ts src/index-startup.integration.test.ts
-          bun --no-env-file test --preload ./scripts/fixtures/test-infra.ts --timeout 30000 ./packages/core/src/migrate/core/remove-help-schema.integration.test.ts
+          bun run --cwd apps/cloud/services/mail test:integration src/migrate.integration.test.ts src/index-startup.integration.test.ts
+          bun --no-env-file test --preload ./scripts/fixtures/test-infra.ts --timeout 30000 ./apps/cloud/services/core/src/migrate/core/remove-help-schema.integration.test.ts
       - name: Print BM25 PostgreSQL logs and remove containers
         if: always()
         timeout-minutes: 1
@@ -492,7 +492,7 @@ jobs:
           name: ui-dist
           path: packages/ui/dist
       - name: Install the Playwright browser used by the Assistant code host
-        run: ./packages/assistant/node_modules/.bin/playwright install chromium
+        run: ./apps/cloud/services/assistant/node_modules/.bin/playwright install chromium
       # Grids certification runs in its own sharded job below.
       - name: Start Postgres storage and host pressure sampler
         env:
@@ -667,8 +667,8 @@ jobs:
           path: packages/ui/dist
       # Certification runs every Grids test file, including the table layout test that launches Chromium.
       - name: Install the Playwright browser used by the Grids browser tests
-        run: ./packages/grids/node_modules/.bin/playwright install chromium
-      - run: bun run --cwd packages/grids test:all --shard ${{ matrix.shard }}/3
+        run: ./apps/cloud/services/grids/node_modules/.bin/playwright install chromium
+      - run: bun run --cwd apps/cloud/services/grids test:all --shard ${{ matrix.shard }}/3
         env:
           GRIDS_VERIFY_REPORTS_DIR: ${{ runner.temp }}/grids-certification
       - name: Print Gotenberg container state on failure
@@ -751,7 +751,7 @@ jobs:
         with:
           name: ui-dist
           path: packages/ui/dist
-      - run: bun run --cwd docs-site verify:docs
+      - run: bun run --cwd apps/cloud/docs verify:docs
       - name: Smoke-test the built site
         env:
           NODE_ENV: production
@@ -760,18 +760,18 @@ jobs:
           CLOUD_UI_CATALOG_URL: http://127.0.0.1:4187
         run: |
           set -euo pipefail
-          bun run --cwd docs-site start > "$RUNNER_TEMP/docs-site.log" 2>&1 &
+          bun run --cwd apps/cloud/docs start > "$RUNNER_TEMP/apps/cloud/docs.log" 2>&1 &
           server_pid=$!
           trap 'kill "$server_pid"' EXIT
           for _attempt in {1..30}; do
             if curl --fail --silent http://127.0.0.1:4187/health > /dev/null; then
-              bun run --cwd docs-site check:ui-catalog:http
+              bun run --cwd apps/cloud/docs check:ui-catalog:http
               exit 0
             fi
             kill -0 "$server_pid" 2>/dev/null || break
             sleep 1
           done
-          cat "$RUNNER_TEMP/docs-site.log"
+          cat "$RUNNER_TEMP/apps/cloud/docs.log"
           exit 1
       # The website image typechecks and builds the site from its own narrow COPY
       # set; a file the site needs outside that set only fails here, not above.
@@ -782,7 +782,7 @@ jobs:
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
-          file: docs-site/Dockerfile
+          file: apps/cloud/docs/Dockerfile
           platforms: linux/amd64
           build-args: |
             INSTALL_LIMIT_SECONDS=120
@@ -927,7 +927,7 @@ jobs:
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
-          file: pwas/pwa-auth/Dockerfile
+          file: apps/cloud/pwas/pwa-auth/Dockerfile
           platforms: linux/amd64
           build-args: |
             INSTALL_LIMIT_SECONDS=120
@@ -938,7 +938,7 @@ jobs:
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
-          file: pwas/notes/Dockerfile
+          file: apps/notes/Dockerfile
           build-args: |
             INSTALL_LIMIT_SECONDS=120
           platforms: linux/amd64
@@ -949,7 +949,7 @@ jobs:
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
-          file: packages/runner/Dockerfile
+          file: apps/cloud/services/runner/Dockerfile
           build-args: |
             INSTALL_LIMIT_SECONDS=120
           platforms: linux/amd64
@@ -960,10 +960,10 @@ jobs:
           cache-to: type=gha,mode=max,scope=ci-runner,ignore-error=true
       - name: Exercise the compiled runner under its container restrictions
         run: |
-          sudo apparmor_parser -r packages/runner/apparmor.profile
+          sudo apparmor_parser -r apps/cloud/services/runner/apparmor.profile
           runner_limits=(--rm --init --network none --read-only --cap-drop ALL
             --cap-add SETUID --cap-add SETGID --cap-add KILL --cap-add CHOWN --cap-add DAC_OVERRIDE
-            --security-opt no-new-privileges --security-opt seccomp=packages/runner/seccomp.json
+            --security-opt no-new-privileges --security-opt seccomp=apps/cloud/services/runner/seccomp.json
             --security-opt apparmor=cloud-code-runner --security-opt systempaths=unconfined --memory 1g --pids-limit 256
             --tmpfs /tmp:rw,nosuid,nodev,noexec,size=16m,mode=1777)
           if docker run "${runner_limits[@]}" --init=false cloud-runner:ci > "$RUNNER_TEMP/runner-no-init.log" 2>&1; then
@@ -979,16 +979,16 @@ jobs:
           # Local Compose secrets keep the host user's UID and mode. Exercise that
           # exact mount path, including a 0600 file not owned by container root.
           # RFC 8032 public test vector, never an installation credential.
-          install -m 0600 packages/runner/test/runner-key.fixture "$RUNNER_TEMP/runner-smoke.key"
+          install -m 0600 apps/cloud/services/runner/test/runner-key.fixture "$RUNNER_TEMP/runner-smoke.key"
           docker run "${runner_limits[@]}" \
             --env CLOUD_APP_KEY_FILE=/run/runner-key/source \
             --volume "$RUNNER_TEMP/runner-smoke.key:/run/runner-key/source:ro" \
-            --volume "$GITHUB_WORKSPACE/packages/runner/test/image-smoke.ts:/smoke.ts:ro" \
+            --volume "$GITHUB_WORKSPACE/apps/cloud/services/runner/test/image-smoke.ts:/smoke.ts:ro" \
             cloud-runner:ci bun --no-env-file /smoke.ts
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
-          file: packages/speedtest/Dockerfile
+          file: apps/speedtest/Dockerfile
           build-args: |
             INSTALL_LIMIT_SECONDS=120
           platforms: linux/amd64
@@ -1154,7 +1154,7 @@ jobs:
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
-          file: packages/runner/Dockerfile
+          file: apps/cloud/services/runner/Dockerfile
           build-args: |
             INSTALL_LIMIT_SECONDS=120
           platforms: linux/amd64
@@ -1165,14 +1165,14 @@ jobs:
       - name: Attack the workerd shell and native process boundary
         run: |
           set -euo pipefail
-          sudo apparmor_parser -r packages/runner/apparmor.profile
-          bun build packages/runner/test/hostile.test.ts --target=bun --external=bun:test --outfile="$RUNNER_TEMP/hostile.test.js"
+          sudo apparmor_parser -r apps/cloud/services/runner/apparmor.profile
+          bun build apps/cloud/services/runner/test/hostile.test.ts --target=bun --external=bun:test --outfile="$RUNNER_TEMP/hostile.test.js"
           # Public RFC 8032 vector; 0444 deliberately tests protection of the mount's parent.
-          install -m 0444 packages/runner/test/runner-key.fixture "$RUNNER_TEMP/runner-attacks.key"
+          install -m 0444 apps/cloud/services/runner/test/runner-key.fixture "$RUNNER_TEMP/runner-attacks.key"
           trap 'docker rm --force code-c14-native >/dev/null 2>&1 || true' EXIT
           timeout --kill-after=5s --signal=TERM 90s docker run --rm --init --name code-c14-native --network host --read-only --cap-drop ALL \
             --cap-add SETUID --cap-add SETGID --cap-add KILL --cap-add CHOWN --cap-add DAC_OVERRIDE \
-            --security-opt no-new-privileges --security-opt seccomp=packages/runner/seccomp.json \
+            --security-opt no-new-privileges --security-opt seccomp=apps/cloud/services/runner/seccomp.json \
             --security-opt apparmor=cloud-code-runner --security-opt systempaths=unconfined --memory 1g --pids-limit 256 \
             --tmpfs /tmp:rw,nosuid,nodev,noexec,size=16m,mode=1777 \
             --env CLOUD_APP_KEY_FILE=/run/runner-key/source \
@@ -1188,7 +1188,7 @@ jobs:
           set -euo pipefail
           test -n "$CLOUD_TEST_DATABASE_URL"
           test -n "$CLOUD_TEST_VALKEY_URL"
-          timeout --kill-after=5s --signal=TERM 180s bun --no-env-file test ./packages/runner/attacks/bridge.ts 2>&1 | tee "$RUNNER_TEMP/runner-bridge.log"
+          timeout --kill-after=5s --signal=TERM 180s bun --no-env-file test ./apps/cloud/services/runner/attacks/bridge.ts 2>&1 | tee "$RUNNER_TEMP/runner-bridge.log"
           ! grep -qE '\(skip\)|[1-9][0-9]* skip' "$RUNNER_TEMP/runner-bridge.log"
       - name: Remove only C14 attack containers after cancellation
         if: always()

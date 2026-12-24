@@ -1,10 +1,10 @@
 import { beforeAll, expect, spyOn, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { err, fail } from "@k2b/cloud/server";
-import { meterSql } from "../../../../scripts/fixtures/sql-meter";
-import { clickhouseTestPrefix } from "../../../../scripts/fixtures/test-clickhouse";
-import { suiteFor } from "../../../../scripts/fixtures/test-infra";
-import { testShortId } from "../../../../scripts/fixtures/test-short-id";
+import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
+import { clickhouseTestPrefix } from "../../../../../../scripts/fixtures/test-clickhouse";
+import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
+import { testShortId } from "../../../../../../scripts/fixtures/test-short-id";
 import { baseStore } from "../store/base-store";
 import { installFixtureStore } from "../store/base-store.test-fixture";
 import { userScope } from "./access.test-fixture";

@@ -3,7 +3,7 @@ import { createSignal, type JSX } from "solid-js";
 import { useAccountMessages } from "./AccountWorkspace";
 import { createMcpSetupSnippets } from "./mcp-setup";
 
-const MCP_GUIDE = "https://github.com/k2b-dev/cloud/blob/main/docs-site/docs/en/platform/mcp.md";
+const MCP_GUIDE = "https://github.com/k2b-dev/cloud/blob/main/apps/cloud/docs/docs/en/platform/mcp.md";
 
 /** How to connect the Cloud CLI and agents (MCP) to this Cloud: the commands to copy, behind one deed. */
 export const useConnectSetup = (props: { mcpEndpoint: string; cloudUrl: string }) => {

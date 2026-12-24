@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { settleBackgroundIndexBuilds } from "@k2b/cloud/services/concurrent-index";
 import { SQL } from "bun";
-import { requireDatabaseUrl, testFor } from "../../../../scripts/fixtures/test-infra";
+import { requireDatabaseUrl, testFor } from "../../../../../../scripts/fixtures/test-infra";
 
 // This suite never migrates the configured development database. The parent
 // creates a unique database and runs the real global Bun.sql migration there.

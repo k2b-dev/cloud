@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import type { AiConversation } from "@k2b/cloud/ai";
 import { delegateEvents, render } from "solid-js/web";
-import { createDomTestHarness } from "../../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../../packages/ui/test/dom";
 
 const load = async () => {
   const dom = createDomTestHarness();

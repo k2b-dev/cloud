@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import { relative } from "node:path";
 import ts from "@typescript/typescript6";
-import { isTestFile, listFiles, parseSource, sourceFilePattern } from "./files";
+import { isTestFile, listPackageFiles, parseSource, sourceFilePattern } from "./files";
 import type { Finding, Rule } from "./rule";
 
 /** File-local guard for menu actions that keep their menu pending while a confirmation is open. */
@@ -156,7 +156,7 @@ export const rule: Rule = {
   name: "menu-confirm-promise",
   description: "Menu confirmations close their menu before awaiting the dialog",
   run: async ({ workspaceRoot }) =>
-    listFiles(join(workspaceRoot, "packages"), sourceFilePattern)
+    listPackageFiles(workspaceRoot, sourceFilePattern)
       .filter((file) => !isTestFile(file))
       .flatMap((file) => menuConfirmFindings(relative(workspaceRoot, file), readFileSync(file, "utf8"))),
 };

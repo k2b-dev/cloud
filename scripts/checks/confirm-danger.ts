@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
-import { join, relative, sep } from "node:path";
+import { join } from "node:path";
 import ts from "@typescript/typescript6";
+import { packageRoots, siteRoots, workspacePackages } from "../workspace";
 import { isTestFile, listFiles, parseSource, sourceFilePattern } from "./files";
 import type { Finding, Rule } from "./rule";
 
@@ -289,12 +290,17 @@ export const rule: Rule = {
   description:
     'Questions, buttons, menu entries and actions as data that delete, remove, revoke or discard something are red (a quiet "Discard" beside Save, what only closes and a link to the trash are not)',
   run: async ({ workspaceRoot }) => {
-    const roots = [join(workspaceRoot, "packages"), join(workspaceRoot, "pwas"), join(workspaceRoot, "docs-site", "src")];
+    const workspaces = workspacePackages(workspaceRoot);
+    const roots = [...packageRoots, ...siteRoots, "apps/cloud/docs/src"].map((dir) => join(workspaceRoot, dir));
     const files = roots
       .flatMap((root) => listFiles(root, sourceFilePattern))
       .filter((file) => !isTestFile(file) && !file.endsWith(".d.ts"))
       .sort()
-      .map((file) => ({ file, source: readFileSync(file, "utf8"), owner: relative(workspaceRoot, file).split(sep).slice(0, 2).join("/") }));
+      .map((file) => ({
+        file,
+        source: readFileSync(file, "utf8"),
+        owner: workspaces.find((dir) => file.startsWith(join(workspaceRoot, dir, ""))),
+      }));
     const catalogs = new Map<string, Messages>();
     for (const { file, source, owner } of files) {
       const messages = catalogs.get(owner) ?? new Map();

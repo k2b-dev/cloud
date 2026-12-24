@@ -1,6 +1,6 @@
 import { afterAll, expect, test } from "bun:test";
 import { RedisClient } from "bun";
-import { requireInfraUrl, suiteFor } from "../../../../scripts/fixtures/test-infra";
+import { requireInfraUrl, suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { ALERT_CHECKS_PER_HOUR } from "../alert-contracts";
 import { validateSqlInput } from "../sql-params";
 import { createSqlAdmission, LEASE_MS, WAIT_MS } from "./sql-admission";

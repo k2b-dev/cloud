@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { networkTransportFixture } from "../../../../scripts/fixtures/network-transport";
+import { networkTransportFixture } from "../../../../../../scripts/fixtures/network-transport";
 import type { resolvePublicEndpoint } from "./connectors/endpoint-policy";
 import { __test, matchesRemoteImageSignature, matchRemoteContentRules, normalizeRemoteContentRule } from "./remote-content";
 

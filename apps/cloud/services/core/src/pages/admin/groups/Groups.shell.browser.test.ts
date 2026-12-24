@@ -9,9 +9,9 @@ import { openShellPage, type ShellAssets } from "@k2b/cloud/ssr/shell-page.test-
 import { measureV2Layout } from "@k2b/ui/v2/testing";
 import { Hono } from "hono";
 import type { Browser, Locator, Page } from "playwright";
-import { stubRailSnapshot } from "../../../../../../tests/fixtures/rail-snapshot";
-import { launchBrowser, launchHookMs, settled } from "../../../../../ui/test/browser";
-import { registerSsrTestPlugin } from "../../../../../ui/test/ssr-test-plugin";
+import { launchBrowser, launchHookMs, settled } from "../../../../../../../../packages/ui/test/browser";
+import { registerSsrTestPlugin } from "../../../../../../../../packages/ui/test/ssr-test-plugin";
+import { stubRailSnapshot } from "../../../../../../../../tests/fixtures/rail-snapshot";
 import { axeViolations, buildHarness, openAlive, places, runtime, shellAssets, user } from "../people/directory-shell.test-fixture";
 import type { GroupsScreenProps } from "./GroupsScreen";
 import {

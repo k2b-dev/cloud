@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { createComponent } from "solid-js";
 import { delegateEvents, isServer, render } from "solid-js/web";
 import type { SpaceColumn, SpaceItem } from "@/contracts";
-import { createDomTestHarness } from "../../../../../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../../../../../packages/ui/test/dom";
 import { installV2Globals, sendDialog } from "../../../../../test/v2-dom";
 import type { ItemFormData, ItemFormProps } from "./item-form/types";
 

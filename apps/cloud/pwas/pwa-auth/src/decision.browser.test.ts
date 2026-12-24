@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { Browser, BrowserContext, BrowserContextOptions, Page } from "playwright";
-import { launchBrowser } from "../../../packages/ui/test/browser";
+import { launchBrowser } from "../../../../../packages/ui/test/browser";
 import { type DecisionAnswer, type DecisionState, decisionPage } from "./decision.browser-harness";
 
 // The request and its ending share one grid cell, so the sign-in sheet keeps its height when an ending replaces

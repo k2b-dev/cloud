@@ -8,8 +8,8 @@ test("allows only hidden scrollbars and the shared rule; every own width, colour
   const root = await mkdtemp(join(tmpdir(), "cloud-scrollbars-rule-"));
   try {
     const files = {
-      "package.json": JSON.stringify({ workspaces: { packages: ["packages/demo", "packages/ui"] } }),
-      "packages/demo/src/app.css": [
+      "package.json": JSON.stringify({ workspaces: { packages: ["apps/cloud/services/demo", "packages/ui"] } }),
+      "apps/cloud/services/demo/src/app.css": [
         ".strip { overflow-x: auto; scrollbar-width: none; }",
         ".strip::-webkit-scrollbar { display: none; }",
         ".table::-webkit-scrollbar { width: 0; height: 0; }",
@@ -30,7 +30,7 @@ test("allows only hidden scrollbars and the shared rule; every own width, colour
         ".nested::-webkit-scrollbar { @media (hover: hover) { display: none; } }",
         "@supports selector(::-webkit-scrollbar) { .track { overflow-y: scroll; } }",
       ].join("\n"),
-      "packages/demo/src/page.tsx": [
+      "apps/cloud/services/demo/src/page.tsx": [
         '<div class="overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" />',
         '<div style={{ "scrollbar-width": "none" }} />',
         '<div class="[scrollbar-width:thin]" />',
@@ -38,7 +38,7 @@ test("allows only hidden scrollbars and the shared rule; every own width, colour
         '<div class="[&::-webkit-scrollbar]:w-2" />',
         "// scrollbar-width: thin explains a choice here",
       ].join("\n"),
-      "packages/demo/src/page.test.tsx": '<div class="[scrollbar-width:thin]" />',
+      "apps/cloud/services/demo/src/page.test.tsx": '<div class="[scrollbar-width:thin]" />',
       "packages/ui/src/styles/index.css": [
         "/* scrollbars: central rule begin */",
         ":where(.k2b-ui *)::-webkit-scrollbar { width: 0.5rem; }",
@@ -59,16 +59,16 @@ test("allows only hidden scrollbars and the shared rule; every own width, colour
     }
     const findings = await rule.run({ workspaceRoot: root, fix: false, flags: new Set() });
     expect(findings.map((finding) => `${relative(root, finding.file ?? "")}:${finding.line}`).sort()).toEqual([
-      "packages/demo/src/app.css:26",
-      "packages/demo/src/app.css:27",
-      "packages/demo/src/app.css:28",
-      "packages/demo/src/app.css:6",
-      "packages/demo/src/app.css:7",
-      "packages/demo/src/app.css:8",
-      "packages/demo/src/app.css:9",
-      "packages/demo/src/page.tsx:3",
-      "packages/demo/src/page.tsx:4",
-      "packages/demo/src/page.tsx:5",
+      "apps/cloud/services/demo/src/app.css:26",
+      "apps/cloud/services/demo/src/app.css:27",
+      "apps/cloud/services/demo/src/app.css:28",
+      "apps/cloud/services/demo/src/app.css:6",
+      "apps/cloud/services/demo/src/app.css:7",
+      "apps/cloud/services/demo/src/app.css:8",
+      "apps/cloud/services/demo/src/app.css:9",
+      "apps/cloud/services/demo/src/page.tsx:3",
+      "apps/cloud/services/demo/src/page.tsx:4",
+      "apps/cloud/services/demo/src/page.tsx:5",
       "packages/ui/src/styles/index.css:5",
       "packages/ui/src/v2/v2.css:4",
     ]);

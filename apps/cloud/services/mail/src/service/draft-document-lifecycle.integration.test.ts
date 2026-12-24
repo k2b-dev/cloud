@@ -5,8 +5,8 @@ import { captureTableAction, fromBase64, toBase64 } from "@k2b/cloud/shared-text
 import type { Result } from "@k2b/stdlib";
 import { findTables, gridLine, inspectTableStructure } from "@k2b/ui/text-editor/model";
 import * as Y from "yjs";
-import { meterSql } from "../../../../scripts/fixtures/sql-meter";
-import { suiteFor } from "../../../../scripts/fixtures/test-infra";
+import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
+import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { prepareDraftSendBinding } from "../../test/fixtures/draft-send";
 import { draftContentInputSchema } from "../contracts";
 import { newShortId } from "../lib/short-id";

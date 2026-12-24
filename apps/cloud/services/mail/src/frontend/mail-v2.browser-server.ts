@@ -6,7 +6,7 @@ import { createConfig } from "@k2b/ssr";
 import { foldScript, popupPropertiesScript } from "@k2b/ui/v2";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
-import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
+import { registerSsrTestPlugin } from "../../../../../../packages/ui/test/ssr-test-plugin";
 
 /**
  * Serves Mail's mailbox on the v2 with the mockup's data (mail-v2.browser-fixture.tsx): server render, the real
@@ -51,8 +51,9 @@ const { default: Fixture, mailV2Data, mailV2ReceivedPerDay, MAIL_V2_SIGNATURE } 
 const { default: LayoutRail } = await import("@k2b/cloud/ssr/LayoutRail");
 const { ShellDataProvider } = await import("@k2b/cloud/ssr/shell-data");
 const { default: LayoutHeader } = await import("@k2b/cloud/ssr/LayoutHeader");
-const ui = resolve(import.meta.dir, "../../../ui/dist");
-const tailwind = (await import(Bun.resolveSync("bun-plugin-tailwind", resolve(import.meta.dir, "../../../cloud")))).default;
+const ui = resolve(import.meta.dir, "../../../../../../packages/ui/dist");
+const tailwind = (await import(Bun.resolveSync("bun-plugin-tailwind", resolve(import.meta.dir, "../../../../../../packages/cloud"))))
+  .default;
 
 export const MAIL_V2_PATH = "/app/mail/Box001";
 
@@ -81,7 +82,7 @@ export const startMailV2Server = async (
 ): Promise<MailV2Server> => {
   const ssr = await buildIslands(options.islands ?? "development");
   const builds = await Promise.all(
-    [resolve(import.meta.dir, "../../../../styles.css"), resolve(import.meta.dir, "../styles/app.css")].map((entry) =>
+    [resolve(import.meta.dir, "../../../../../../styles.css"), resolve(import.meta.dir, "../styles/app.css")].map((entry) =>
       Bun.build({ entrypoints: [entry], plugins: [tailwind] }),
     ),
   );

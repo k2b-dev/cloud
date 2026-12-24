@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, setDefaultTimeout } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { assertResourceOpenLink, compileCapabilityManifest } from "@k2b/cloud/capabilities/testing";
 import { type CapabilityExecutionContext, type CapabilityQueryDefinition, capabilityResultSchema, type User } from "@k2b/cloud/contracts";
-import { testFor } from "../../../scripts/fixtures/test-infra";
+import { testFor } from "../../../../../scripts/fixtures/test-infra";
 import { pulseCapabilities } from "./capabilities";
 import { newShortId } from "./lib/short-id";
 import { withAuthority } from "./service/access.test-fixture";
@@ -238,7 +238,7 @@ postgresTest("reads only bases and sources visible to the current access subject
 
 postgresTest("G1 provider half: the old sql.run form names its base, and the base reader answers as the visitor", async () => {
   // Core resolves `baseId` of sql.run through the compiled manifest's inputRefs and asks the type's reader as the
-  // visitor (packages/core/src/code/page-reads.ts). This checks Pulse's side of that chain against real grants.
+  // visitor (apps/cloud/services/core/src/code/page-reads.ts). This checks Pulse's side of that chain against real grants.
   const manifest = compileCapabilityManifest("pulse", pulseCapabilities);
   expect(manifest.queries.find((query) => query.localId === "sql.run")?.inputRefs).toEqual({ baseId: "base" });
   expect(manifest.queries.find((query) => query.localId === "sql.run")?.code).toBeUndefined();

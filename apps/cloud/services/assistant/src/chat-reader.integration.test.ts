@@ -2,9 +2,9 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { aiConversations, aiProjects } from "@k2b/cloud/ai";
 import { bindView, validateBlocks } from "@k2b/cloud/blocks";
-import { meterSql } from "../../../scripts/fixtures/sql-meter";
-import { suiteFor, useMigratedDatabase } from "../../../scripts/fixtures/test-infra";
-import { testShortId } from "../../../scripts/fixtures/test-short-id";
+import { meterSql } from "../../../../../scripts/fixtures/sql-meter";
+import { suiteFor, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
+import { testShortId } from "../../../../../scripts/fixtures/test-short-id";
 import { assistantCapabilities } from "./capabilities";
 import { testIdentity } from "./chat-code/test-identity";
 

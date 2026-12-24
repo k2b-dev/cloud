@@ -12,7 +12,7 @@
  */
 import { cp } from "node:fs/promises";
 import { resolve } from "node:path";
-import tailwind from "../../cloud/scripts/tailwind";
+import tailwind from "../../../../../packages/cloud/scripts/tailwind";
 import { buildCodeKitAssets } from "./code-kit-assets";
 import { buildFontAssets } from "./font-assets";
 import { buildTablerIconAssets } from "./tabler-assets";

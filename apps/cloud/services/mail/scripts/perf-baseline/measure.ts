@@ -2,9 +2,9 @@ import { brotliCompressSync } from "node:zlib";
 import type { SQL } from "bun";
 import { fromJSON } from "seroval";
 import { z } from "zod";
-import { islandPropsTexts, validatePage } from "../../../../scripts/perf-baseline/model";
-import { command, type Runtime, waitFor } from "../../../../scripts/perf-baseline/runtime";
-import type { Api } from "../../../../scripts/perf-baseline/seed";
+import { islandPropsTexts, validatePage } from "../../../../../../scripts/perf-baseline/model";
+import { command, type Runtime, waitFor } from "../../../../../../scripts/perf-baseline/runtime";
+import type { Api } from "../../../../../../scripts/perf-baseline/seed";
 import { type DatabaseMeasurement, planSchema, type RequestMeasurement, type Sample, type Scenario } from "./model";
 
 export const postgresLog = "/var/lib/postgresql/data/perf-logs/mail-perf.json";

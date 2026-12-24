@@ -1,13 +1,13 @@
 import { afterAll } from "bun:test";
-import { describeDatabaseActivity } from "../../../scripts/fixtures/database-activity";
+import { closePlatformClients } from "../../../../../packages/cloud/src/runtime/clients";
+import { describeDatabaseActivity } from "../../../../../scripts/fixtures/database-activity";
 import {
   createDisposableDatabase,
   initializeTestPlatform,
   ownTestDatabase,
   requireDatabaseUrl,
   testInfra,
-} from "../../../scripts/fixtures/test-infra";
-import { closePlatformClients } from "../../cloud/src/runtime/clients";
+} from "../../../../../scripts/fixtures/test-infra";
 import { withTeardownDiagnostics } from "./teardown-diagnostics";
 
 /**

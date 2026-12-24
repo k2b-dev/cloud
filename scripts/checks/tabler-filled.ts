@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join, relative } from "node:path";
+import { packageRoots } from "../workspace";
 import { isTestFile, listFiles } from "./files";
 import type { Finding, Rule } from "./rule";
 
@@ -28,7 +29,7 @@ export const rule: Rule = {
   description: "Shipped code names no Tabler *-filled icon, because the icon preset carries only the outline font",
   run: async ({ workspaceRoot }) => {
     const findings: Finding[] = [];
-    const roots = [join(workspaceRoot, "packages"), join(workspaceRoot, "docs-site", "src")];
+    const roots = [...packageRoots, "apps/cloud/docs/src"].map((dir) => join(workspaceRoot, dir));
     for (const root of roots)
       for (const path of listFiles(root, /\.(?:ts|tsx|css)$/)) {
         if (isTestFile(path) || !/\/src\//.test(path) || path.includes("/node_modules/")) continue;

@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { measureV2Layout, visibleCount } from "@k2b/ui/v2/testing";
 import type { Locator, Page, Route } from "playwright";
-import { publishedDetails } from "../../../../scripts/fixtures/panel-references";
-import { browserName, hoverInPlace, pageErrors, settled } from "../../../ui/test/browser";
+import { browserName, hoverInPlace, pageErrors, settled } from "../../../../../../packages/ui/test/browser";
+import { publishedDetails } from "../../../../../../scripts/fixtures/panel-references";
 import { health, operations } from "./_components/mail-operations.test-fixture";
 import { context as mailboxContext } from "./_components/mailbox-settings.test-fixture";
 import { MAIL_V2_NOW, pinPageClock } from "./mail-v2.browser-clock";

@@ -9,7 +9,7 @@ const root = resolve(import.meta.dir, "../..");
 const check = async (property: string, uiCss = "", appOverrides: Record<string, string> = {}, entryCss = "", portCss = "") => {
   const fixture = await mkdtemp(join(tmpdir(), "cloud-css-check-"));
   try {
-    for (const directory of ["packages/cloud/src", "packages/cloud/scripts", "packages/ui/src", "packages/example/src/styles"])
+    for (const directory of ["packages/cloud/src", "packages/cloud/scripts", "packages/ui/src", "apps/cloud/services/example/src/styles"])
       await mkdir(join(fixture, directory), { recursive: true });
     for (const path of ["packages/cloud/src/styles", "packages/ui/src/styles", "packages/ui/src/fonts", "packages/ui/src/v2"])
       await cp(join(root, path), join(fixture, path), { recursive: true });
@@ -17,7 +17,12 @@ const check = async (property: string, uiCss = "", appOverrides: Record<string, 
       join(fixture, "package.json"),
       JSON.stringify({
         workspaces: {
-          packages: ["packages/cloud", "packages/ui", "packages/example", ...Object.keys(appOverrides).map((name) => `packages/${name}`)],
+          packages: [
+            "packages/cloud",
+            "packages/ui",
+            "apps/cloud/services/example",
+            ...Object.keys(appOverrides).map((name) => `apps/cloud/services/${name}`),
+          ],
         },
       }),
     );
@@ -26,7 +31,7 @@ const check = async (property: string, uiCss = "", appOverrides: Record<string, 
     await writeFile(join(fixture, "packages/ui/src/styles/fixture.css"), uiCss);
     await appendFile(join(fixture, "packages/ui/src/styles/index.css"), `\n${entryCss}\n`);
     await writeFile(
-      join(fixture, "packages/example/src/styles/app.css"),
+      join(fixture, "apps/cloud/services/example/src/styles/app.css"),
       `@import "tailwindcss/utilities.css" layer(utilities);
 @source "../**/*.{ts,tsx}";
 @custom-variant dark (&:where(.dark, .dark *));
@@ -35,11 +40,11 @@ const check = async (property: string, uiCss = "", appOverrides: Record<string, 
     );
     // a screen ported from its mockup keeps its CSS beside it (accounts) or under styles (tools)
     if (portCss) {
-      await mkdir(join(fixture, "packages/example/src/frontend/overview"), { recursive: true });
-      await writeFile(join(fixture, "packages/example/src/frontend/overview/overview.port.css"), portCss);
+      await mkdir(join(fixture, "apps/cloud/services/example/src/frontend/overview"), { recursive: true });
+      await writeFile(join(fixture, "apps/cloud/services/example/src/frontend/overview/overview.port.css"), portCss);
     }
     for (const [name, css] of Object.entries(appOverrides)) {
-      const directory = join(fixture, "packages", name, "src/styles");
+      const directory = join(fixture, "apps/cloud/services", name, "src/styles");
       await mkdir(directory, { recursive: true });
       await writeFile(
         join(directory, "app.css"),
@@ -108,7 +113,9 @@ test("application-owned tokens still need a single owner", async () => {
       first: ".preview { --example-ink: black; }",
       second: ".selected { --example-ink: gray; }",
     }),
-  ).toContain("--example-ink has multiple owner files: packages/first/src/styles/app.css, packages/second/src/styles/app.css");
+  ).toContain(
+    "--example-ink has multiple owner files: apps/cloud/services/first/src/styles/app.css, apps/cloud/services/second/src/styles/app.css",
+  );
 });
 
 test("CSS check still rejects undeclared UI tokens", async () => {
@@ -124,17 +131,20 @@ test("CSS comments do not declare a token owner", async () => {
 test("CSS check rejects removed detail utilities in application JSX", async () => {
   const fixture = await mkdtemp(join(tmpdir(), "cloud-css-check-"));
   try {
-    for (const directory of ["packages/cloud/src/styles", "packages/cloud/scripts", "packages/ui/src", "packages/example/src"])
+    for (const directory of ["packages/cloud/src/styles", "packages/cloud/scripts", "packages/ui/src", "apps/cloud/services/example/src"])
       await mkdir(join(fixture, directory), { recursive: true });
     for (const path of ["packages/cloud/src/styles", "packages/ui/src/styles", "packages/ui/src/fonts", "packages/ui/src/v2"])
       await cp(join(root, path), join(fixture, path), { recursive: true });
     await writeFile(
       join(fixture, "package.json"),
-      JSON.stringify({ workspaces: { packages: ["packages/cloud", "packages/ui", "packages/example"] } }),
+      JSON.stringify({ workspaces: { packages: ["packages/cloud", "packages/ui", "apps/cloud/services/example"] } }),
     );
     for (const name of ["build.ts", "preload.ts"])
       await writeFile(join(fixture, "packages/cloud/scripts", name), "// src/styles/app.css plugins: [tailwind]\n");
-    await writeFile(join(fixture, "packages/example/src/Page.tsx"), 'export const Page = () => <div class="detail-stack">x</div>;\n');
+    await writeFile(
+      join(fixture, "apps/cloud/services/example/src/Page.tsx"),
+      'export const Page = () => <div class="detail-stack">x</div>;\n',
+    );
     const findings = await rule.run({ workspaceRoot: fixture, fix: false, flags: new Set() });
     expect(findings.map((finding) => finding.message)).toContain("removed detail-* utility at line 1");
   } finally {
@@ -145,18 +155,18 @@ test("CSS check rejects removed detail utilities in application JSX", async () =
 test("CSS check accepts --ui-focus only as a box-shadow", async () => {
   const fixture = await mkdtemp(join(tmpdir(), "cloud-css-check-"));
   try {
-    for (const directory of ["packages/cloud/src/styles", "packages/cloud/scripts", "packages/ui/src", "packages/example/src"])
+    for (const directory of ["packages/cloud/src/styles", "packages/cloud/scripts", "packages/ui/src", "apps/cloud/services/example/src"])
       await mkdir(join(fixture, directory), { recursive: true });
     for (const path of ["packages/cloud/src/styles", "packages/ui/src/styles", "packages/ui/src/fonts", "packages/ui/src/v2"])
       await cp(join(root, path), join(fixture, path), { recursive: true });
     await writeFile(
       join(fixture, "package.json"),
-      JSON.stringify({ workspaces: { packages: ["packages/cloud", "packages/ui", "packages/example"] } }),
+      JSON.stringify({ workspaces: { packages: ["packages/cloud", "packages/ui", "apps/cloud/services/example"] } }),
     );
     for (const name of ["build.ts", "preload.ts"])
       await writeFile(join(fixture, "packages/cloud/scripts", name), "// src/styles/app.css plugins: [tailwind]\n");
     await writeFile(
-      join(fixture, "packages/example/src/Page.tsx"),
+      join(fixture, "apps/cloud/services/example/src/Page.tsx"),
       `export const Page = (props: { color: string }) => (
   <div class="focus-visible:outline-none focus-visible:[box-shadow:var(--ui-focus)] focus-visible:shadow-[var(--ui-focus)]">
     <div style={\`border-color:\${props.color};box-shadow:var(--ui-focus),inset 0 2px 5px black\`} />
@@ -169,7 +179,7 @@ test("CSS check accepts --ui-focus only as a box-shadow", async () => {
 `,
     );
     await writeFile(
-      join(fixture, "packages/example/src/ring.ts"),
+      join(fixture, "apps/cloud/services/example/src/ring.ts"),
       `// Focus: var(--ui-focus) stays a box-shadow.
 const palette = { color: "red" };
 export const ring = "var(--ui-focus)";
@@ -180,9 +190,9 @@ export const paint = (element: HTMLElement) => {
 };
 `,
     );
-    await writeFile(join(fixture, "packages/example/src/Page.test.tsx"), 'expect(style).toStartWith("var(--ui-focus),");\n');
+    await writeFile(join(fixture, "apps/cloud/services/example/src/Page.test.tsx"), 'expect(style).toStartWith("var(--ui-focus),");\n');
     await writeFile(
-      join(fixture, "packages/example/src/focus.css"),
+      join(fixture, "apps/cloud/services/example/src/focus.css"),
       ".row:focus-visible {\n  box-shadow:\n    var(--ui-shadow-surface),\n    var(--ui-focus);\n}\n.marquee { border: 1px solid var(--ui-focus); }\n/* Focus: keep var(--ui-focus) as box-shadow */\n",
     );
     const findings = await rule.run({ workspaceRoot: fixture, fix: false, flags: new Set() });
@@ -191,12 +201,12 @@ export const paint = (element: HTMLElement) => {
       .map((finding) => `${finding.file!.slice(fixture.length + 1)}:${finding.line} ${finding.message.split(" ")[0]}`)
       .toSorted();
     expect(misuses).toEqual([
-      "packages/example/src/Page.tsx:5 bg",
-      "packages/example/src/Page.tsx:5 border",
-      "packages/example/src/Page.tsx:6 outline",
-      "packages/example/src/Page.tsx:7 outline-color",
-      "packages/example/src/focus.css:6 border",
-      "packages/example/src/ring.ts:7 borderColor",
+      "apps/cloud/services/example/src/Page.tsx:5 bg",
+      "apps/cloud/services/example/src/Page.tsx:5 border",
+      "apps/cloud/services/example/src/Page.tsx:6 outline",
+      "apps/cloud/services/example/src/Page.tsx:7 outline-color",
+      "apps/cloud/services/example/src/focus.css:6 border",
+      "apps/cloud/services/example/src/ring.ts:7 borderColor",
     ]);
   } finally {
     await rm(fixture, { recursive: true, force: true });

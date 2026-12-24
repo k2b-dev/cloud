@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { guardedServerRoots, rule } from "./network-guard";
 
-const findings = async (source: string, file = "packages/demo/src/outbound.ts", missing?: string) => {
+const findings = async (source: string, file = "apps/cloud/services/demo/src/outbound.ts", missing?: string) => {
   const root = await mkdtemp(join(tmpdir(), "cloud-network-guard-"));
   try {
     await writeFile(
@@ -12,14 +12,14 @@ const findings = async (source: string, file = "packages/demo/src/outbound.ts", 
       JSON.stringify({
         workspaces: {
           packages: [
-            "packages/demo",
-            "packages/speedtest",
-            "packages/pulse",
-            "packages/notebooks",
+            "apps/cloud/services/demo",
+            "apps/speedtest",
+            "apps/cloud/services/pulse",
+            "apps/cloud/services/notebooks",
             "packages/cloud",
-            "packages/assistant",
-            "packages/gateway-ops",
-            "packages/gateway",
+            "apps/cloud/services/assistant",
+            "apps/cloud/services/gateway-ops",
+            "apps/cloud/services/gateway",
           ],
         },
       }),
@@ -104,10 +104,10 @@ test("keeps fetch() away from files that check hosts with the platform guard", a
 });
 
 test("Pulse server fetch requires its guarded transport; browser fetch stays allowed", async () => {
-  expect(await lines("await fetch(url);", "packages/pulse/src/service/x.ts")).toEqual([1]);
-  expect(await lines("await fetch(url);", "packages/pulse/src/frontend/client.ts")).toEqual([]);
-  expect(await lines("await fetch(url);", "packages/pulse/src/widget.tsx")).toEqual([]);
-  expect(await lines("await fetch(url);", "packages/pulse/src/cli/client.ts")).toEqual([]);
+  expect(await lines("await fetch(url);", "apps/cloud/services/pulse/src/service/x.ts")).toEqual([1]);
+  expect(await lines("await fetch(url);", "apps/cloud/services/pulse/src/frontend/client.ts")).toEqual([]);
+  expect(await lines("await fetch(url);", "apps/cloud/services/pulse/src/widget.tsx")).toEqual([]);
+  expect(await lines("await fetch(url);", "apps/cloud/services/pulse/src/cli/client.ts")).toEqual([]);
 });
 
 test("reports qualified global fetch in Pulse server code but allows application methods", async () => {
@@ -118,21 +118,24 @@ test("reports qualified global fetch in Pulse server code but allows application
     "await app.fetch(url);",
     "await client.fetch(url);",
   ].join("\n");
-  expect(await lines(source, "packages/pulse/src/service/x.ts")).toEqual([1, 2, 3]);
+  expect(await lines(source, "apps/cloud/services/pulse/src/service/x.ts")).toEqual([1, 2, 3]);
   expect(await lines(source)).toEqual([]);
 });
 
 test("requires a pinned lookup for node:http imports only in Pulse server code", async () => {
   const source = 'import { request } from "node:http";';
-  expect(await lines(source, "packages/pulse/src/service/x.ts")).toEqual([1]);
+  expect(await lines(source, "apps/cloud/services/pulse/src/service/x.ts")).toEqual([1]);
   expect(
-    await lines(`${source}\nrequest({ lookup: pinnedNetworkLookup(addresses), agent: false });`, "packages/pulse/src/service/x.ts"),
+    await lines(
+      `${source}\nrequest({ lookup: pinnedNetworkLookup(addresses), agent: false });`,
+      "apps/cloud/services/pulse/src/service/x.ts",
+    ),
   ).toEqual([]);
-  expect(await lines(source, "packages/demo/src/outbound.ts")).toEqual([]);
+  expect(await lines(source, "apps/cloud/services/demo/src/outbound.ts")).toEqual([]);
 });
 
 test("Notebooks server requests require the guard, including S3 SDK I/O", async () => {
-  const file = "packages/notebooks/src/service/snapshots.ts";
+  const file = "apps/cloud/services/notebooks/src/service/snapshots.ts";
   expect(await lines("new Bun.S3Client(options).write(key, body);", file)).toEqual([1]);
   expect(await lines("await fetch(url);", file)).toEqual([1]);
   for (const source of [
@@ -191,12 +194,12 @@ for (const client of [
     ]) {
       expect(await lines(`import { guard } from "${path}";\n${client}`)).toEqual([]);
     }
-    expect(await lines(client, "packages/demo/src/mail.test.ts")).toEqual([]);
+    expect(await lines(client, "apps/cloud/services/demo/src/mail.test.ts")).toEqual([]);
   });
 }
 for (const missing of guardedServerRoots) {
   test(`reports missing guard coverage ${missing}`, async () => {
-    const result = await findings("", "packages/demo/src/other.ts", missing);
+    const result = await findings("", "apps/cloud/services/demo/src/other.ts", missing);
     expect(result).toHaveLength(1);
     expect(result[0]?.file.endsWith(missing)).toBe(true);
     expect(result[0]?.message).toContain("no longer exists");
@@ -221,14 +224,14 @@ test("mail constructor coverage also includes workspace scripts", async () => {
 
 test("standalone UDP CLI resolves locally while server and other app resolvers stay guarded", async () => {
   const source = 'import { lookup } from "node:dns/promises";';
-  expect(await lines(source, "packages/speedtest/src/udp-client.ts")).toEqual([]);
-  expect(await lines(source, "packages/speedtest/src/server.ts")).toEqual([1]);
-  expect(await lines(source, "packages/demo/src/cli.ts")).toEqual([1]);
+  expect(await lines(source, "apps/speedtest/src/udp-client.ts")).toEqual([]);
+  expect(await lines(source, "apps/speedtest/src/server.ts")).toEqual([1]);
+  expect(await lines(source, "apps/cloud/services/demo/src/cli.ts")).toEqual([1]);
 });
 
 test("only the gateway registry transport resolves internal origins without the public-address guard", async () => {
   const source = 'await Bun.dns.lookup("service.internal");';
-  expect(await lines(source, "packages/gateway/src/upstream.ts")).toEqual([]);
-  expect(await lines(source, "packages/gateway/src/other.ts")).toEqual([1]);
-  expect(await lines(source, "packages/gateway-ops/src/upstream.ts")).toEqual([1]);
+  expect(await lines(source, "apps/cloud/services/gateway/src/upstream.ts")).toEqual([]);
+  expect(await lines(source, "apps/cloud/services/gateway/src/other.ts")).toEqual([1]);
+  expect(await lines(source, "apps/cloud/services/gateway-ops/src/upstream.ts")).toEqual([1]);
 });

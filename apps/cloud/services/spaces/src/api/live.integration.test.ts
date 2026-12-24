@@ -6,9 +6,9 @@ import { createTestAppSession, createTestSession } from "@k2b/cloud/services/ses
 import { publicCloudOrigin } from "@k2b/cloud/shared";
 import { Hono } from "hono";
 import { websocket } from "hono/bun";
-import { uniqueCallerAddress } from "../../../../scripts/fixtures/caller-address";
-import { suiteFor, testInfra } from "../../../../scripts/fixtures/test-infra";
-import "../../../../scripts/fixtures/authorization-preload";
+import { uniqueCallerAddress } from "../../../../../../scripts/fixtures/caller-address";
+import { suiteFor, testInfra } from "../../../../../../scripts/fixtures/test-infra";
+import "../../../../../../scripts/fixtures/authorization-preload";
 import { newShortId } from "../lib/short-id";
 import { spacesService } from "../service";
 import api from ".";

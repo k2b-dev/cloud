@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { isCodeInference } from "../../../core/src/code/ai-budget";
+import { isCodeInference } from "../../../../apps/cloud/services/core/src/code/ai-budget";
 import { AiAutomationBudgetError } from "../ai/automation-budget";
 import { blockedAiCall } from "../ai/quota-provider";
 

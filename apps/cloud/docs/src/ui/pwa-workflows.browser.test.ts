@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { qr } from "@k2b/stdlib/qr";
-import { measureV2Layout } from "../../../packages/ui/src/v2/testing";
-import { settled } from "../../../packages/ui/test/browser";
+import { measureV2Layout } from "../../../../../packages/ui/src/v2/testing";
+import { settled } from "../../../../../packages/ui/test/browser";
 import { button, type Page, pwaFixture } from "./pwa-fixture";
 
 const open = pwaFixture();

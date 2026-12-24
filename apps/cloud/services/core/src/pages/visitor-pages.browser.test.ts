@@ -10,10 +10,10 @@ import { measureV2Layout } from "@k2b/ui/v2/testing";
 import tailwind from "bun-plugin-tailwind";
 import { Hono } from "hono";
 import type { Browser } from "playwright";
-import { launchBrowser, settled } from "../../../ui/test/browser";
-import { paintedContrast } from "../../../ui/test/painted-contrast";
-import { plexPreloads } from "../../../ui/test/plex-preloads";
-import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
+import { launchBrowser, settled } from "../../../../../../packages/ui/test/browser";
+import { paintedContrast } from "../../../../../../packages/ui/test/painted-contrast";
+import { plexPreloads } from "../../../../../../packages/ui/test/plex-preloads";
+import { registerSsrTestPlugin } from "../../../../../../packages/ui/test/ssr-test-plugin";
 import { authMessages } from "./auth/messages";
 import { corePageMessages } from "./messages";
 
@@ -101,7 +101,7 @@ beforeAll(async () => {
   // As the page template links them on a v2 visitor page: Core's own stylesheet, then Core's v2.css.
   const built = await Promise.all([
     Bun.build({ entrypoints: [resolve(import.meta.dir, "../styles/app.css")], plugins: [tailwind] }),
-    Bun.build({ entrypoints: [resolve(import.meta.dir, "../../../cloud/src/styles/v2-page.css")] }),
+    Bun.build({ entrypoints: [resolve(import.meta.dir, "../../../../../../packages/cloud/src/styles/v2-page.css")] }),
   ]);
   for (const build of built) if (!build.success) throw new AggregateError(build.logs, "Could not compile the stylesheets.");
   css = (await Promise.all(built.map((build) => build.outputs[0]!.text()))).join("\n");
@@ -182,7 +182,7 @@ const measure = async (name: Name, width: number, locale: Locale, theme: "light"
     const plex = plexPreloads(`${origin}/public/fonts/`);
     await tab.route(`${origin}/public/**`, (route) => plex.fulfill(route, join(root, new URL(route.request().url()).pathname)));
     await tab.route(`${origin}/branding/logo`, (route) =>
-      route.fulfill({ path: resolve(import.meta.dir, "../../../cloud/public/logo.svg") }),
+      route.fulfill({ path: resolve(import.meta.dir, "../../../../../../packages/cloud/public/logo.svg") }),
     );
     const page = await render(pages[name], locale);
     await plex.show(

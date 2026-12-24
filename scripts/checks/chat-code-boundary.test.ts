@@ -6,7 +6,7 @@ import { rule } from "./chat-code-boundary";
 
 test("chat code rejects Studio imports, reexports, dynamic loads and indirect browser hosts", async () => {
   const workspaceRoot = await mkdtemp(join(tmpdir(), "cloud-chat-boundary-"));
-  const source = join(workspaceRoot, "packages/assistant/src");
+  const source = join(workspaceRoot, "apps/cloud/services/assistant/src");
   await mkdir(join(source, "chat-code/runtime"), { recursive: true });
   await mkdir(join(source, "frontend"), { recursive: true });
   await writeFile(

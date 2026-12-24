@@ -1,8 +1,8 @@
 {
-  "extends": "../../tsconfig.base.json",
+  "extends": "../../../../tsconfig.base.json",
   "compilerOptions": {
     "paths": {
-      "@k2b/cloud/services/*": ["../cloud/src/services/*"]
+      "@k2b/cloud/services/*": ["../../../../packages/cloud/src/services/*"]
     }
   },
   "include": ["src/**/*.ts", "test/**/*.ts", "scripts/**/*.ts", "attacks/**/*.ts"]

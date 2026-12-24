@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, Page } from "playwright";
-import { launchBrowser } from "../../../../../ui/test/browser";
+import { launchBrowser } from "../../../../../../../../packages/ui/test/browser";
 import { placesAndMapsBrowserFixture } from "./PlacesAndMaps.browser-fixture";
 
 // Places & maps on v2 inside the Base settings area: the key is checked before it applies, a lost answer is settled by

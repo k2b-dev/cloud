@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { Page } from "playwright";
-import { pageErrors, settled } from "../../../ui/test/browser";
+import { pageErrors, settled } from "../../../../../../packages/ui/test/browser";
 import { mailSharedDraftMessages } from "../lib/draft-document-client";
 import { summaryState } from "./_components/mail-summary-fixtures";
 import { context as mailboxContext } from "./_components/mailbox-settings.test-fixture";

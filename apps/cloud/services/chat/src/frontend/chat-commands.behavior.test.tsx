@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { createComponent } from "solid-js";
 import { isServer, render } from "solid-js/web";
-import { createDomTestHarness, type DomTestHarness } from "../../../ui/test/dom";
+import { createDomTestHarness, type DomTestHarness } from "../../../../../../packages/ui/test/dom";
 import type { ChosenMember } from "./MemberPicker";
 
 const userId = "22222222-2222-4222-8222-222222222222";

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, setSystemTime, test } from "bun:test";
 import type { Browser, CDPSession, Page, Route } from "playwright";
-import { browserName, launchBrowser, pageErrors, settled, viewTransitionEnded } from "../../../ui/test/browser";
+import { browserName, launchBrowser, pageErrors, settled, viewTransitionEnded } from "../../../../../../packages/ui/test/browser";
 import { MAIL_V2_NOW, pinPageClock } from "./mail-v2.browser-clock";
 import { mailV2Page, waitForMailV2 } from "./mail-v2-ready.test-fixture";
 

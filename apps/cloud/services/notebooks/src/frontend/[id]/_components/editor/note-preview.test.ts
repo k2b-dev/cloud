@@ -4,7 +4,7 @@ import { frontMatterLength, LIGATURES } from "@k2b/editor/markdown/lib/ligatures
 import { PERSON_COLORS, PERSON_COLORS_DARK } from "@k2b/ui";
 import { NOTE_PREVIEW_BUDGET, type NotePreviewPart, notePreviewChart, notePreviewLines } from "./note-preview";
 
-const repositoryRoot = resolve(import.meta.dir, "../../../../../../..");
+const repositoryRoot = resolve(import.meta.dir, "../../../../../../../../..");
 
 const text = (parts: NotePreviewPart[]): string => parts.map((part) => (typeof part === "string" ? part : text(part.children))).join("");
 const lines = (markdown: string, mode: "rich" | "source" = "rich") => notePreviewLines(markdown, mode).map((line) => text(line.parts));
@@ -189,7 +189,7 @@ test("budgeted previews keep the whole parse's lines for fixtures and block boun
   expect(notePreviewLines("```\n$$\n\na\n\n$$\n```\n\nTail", "rich", { lines: 2, characters: 1024 })).toHaveLength(1);
 });
 
-const docsPaths = Array.from(new Bun.Glob("docs-site/docs/en/**/*.md").scanSync({ cwd: repositoryRoot })).sort();
+const docsPaths = Array.from(new Bun.Glob("apps/cloud/docs/docs/en/**/*.md").scanSync({ cwd: repositoryRoot })).sort();
 // Each document has its own test budget; the growing docs corpus must not share one 5-second timeout.
 const docsBudgets = [
   [3, NOTE_PREVIEW_BUDGET.lines],

@@ -4,15 +4,15 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, BrowserContext, Page } from "playwright";
-import { renderCloudShell } from "../../../../../../tests/fixtures/cloud-shell";
-import { launchBrowser, pageErrors, settled } from "../../../../../ui/test/browser";
+import { launchBrowser, pageErrors, settled } from "../../../../../../../../packages/ui/test/browser";
+import { renderCloudShell } from "../../../../../../../../tests/fixtures/cloud-shell";
 
 // The page of a browser test of lane B's Grids v2 screens: the real Cloud shell (icon rail, page title, phone bar)
 // around the screen, Cloud's and Grids' styles compiled as they ship, the real type (Onest) and icons, and the
 // harness (`lane-b.browser-harness.tsx`) that mounts the screen from invented fixtures. The test stands in for the
 // server. A test that passes a folder to `start` (its `GRIDS_V2_SHOTS`) keeps a picture of each view there.
 
-const ui = resolve(import.meta.dir, "../../../../../ui");
+const ui = resolve(import.meta.dir, "../../../../../../../../packages/ui");
 export const origin = "https://cloud.example.test";
 /** Where the pictures go, as the test file passed it to `start`; none without it. */
 let shots: string | undefined;
@@ -62,7 +62,9 @@ const buildHarness = async (): Promise<{ entry: string; scripts: Map<string, str
 };
 
 const buildCss = async (entry: string): Promise<string> => {
-  const tailwind = (await import(Bun.resolveSync("bun-plugin-tailwind", resolve(import.meta.dir, "../../../../../cloud")))).default;
+  const tailwind = (
+    await import(Bun.resolveSync("bun-plugin-tailwind", resolve(import.meta.dir, "../../../../../../../../packages/cloud")))
+  ).default;
   const build = await Bun.build({ entrypoints: [entry], plugins: [tailwind] });
   if (!build.success) throw new AggregateError(build.logs, `Could not compile ${entry}`);
   return build.outputs[0]!.text();
@@ -93,7 +95,7 @@ export const start = async (pictures?: string) => {
   const v2Css = readFileSync(fileURLToPath(import.meta.resolve("@k2b/ui/v2.css")), "utf8");
   const css = [
     "@layer properties, theme, base, components, utilities;",
-    await buildCss(resolve(import.meta.dir, "../../../../../../styles.css")),
+    await buildCss(resolve(import.meta.dir, "../../../../../../../../styles.css")),
     await buildCss(resolve(import.meta.dir, "../../../styles/app.css")),
     v2Css,
   ].join("\n");

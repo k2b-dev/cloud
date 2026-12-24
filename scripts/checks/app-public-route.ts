@@ -1,6 +1,7 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import ts from "@typescript/typescript6";
+import { packageFolders } from "./files";
 import type { Finding, Rule } from "./rule";
 
 const PAGE_ROUTE = /^\/(?:app|admin)\//;
@@ -15,13 +16,9 @@ export const rule: Rule = {
   description: "Apps with SSR pages declare the /public/<id> prefix that serves their stylesheet",
   run: async ({ workspaceRoot }) => {
     const findings: Finding[] = [];
-    const packages = join(workspaceRoot, "packages");
-    const configs = existsSync(packages)
-      ? readdirSync(packages)
-          .map((name) => join(packages, name, "src", "config.ts"))
-          .filter(existsSync)
-          .sort()
-      : [];
+    const configs = packageFolders(workspaceRoot)
+      .map((folder) => join(folder, "src", "config.ts"))
+      .filter(existsSync);
     for (const file of configs) {
       const source = readFileSync(file, "utf8");
       if (!source.includes("defineApp(")) continue;

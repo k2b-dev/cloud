@@ -5,7 +5,7 @@ import { type CodeRouteRequest, type CodeSdkBridge, codeFrameDocument, generateC
 import { CapabilityManifestSchema } from "@k2b/cloud/contracts";
 import type { Browser } from "playwright";
 import { z } from "zod";
-import { launchBrowser, launchHookMs, settled } from "../../ui/test/browser";
+import { launchBrowser, launchHookMs, settled } from "../../../../../packages/ui/test/browser";
 import { codeKitTokens } from "../scripts/code-kit-assets";
 
 const origin = "https://inventory-layout.test";

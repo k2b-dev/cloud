@@ -5,8 +5,8 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-const ui = resolve(import.meta.dir, "../../../ui");
-const cloud = resolve(import.meta.dir, "../../../cloud");
+const ui = resolve(import.meta.dir, "../../../../../../packages/ui");
+const cloud = resolve(import.meta.dir, "../../../../../../packages/cloud");
 
 /** Pin fixture dates without replacing real timers or animation frames. */
 export const pinAssistantPwaClock = (timestamp: number) => {
@@ -56,7 +56,7 @@ export async function startAssistantPwaHarness(options: { port?: number; accent?
         },
       ],
     }),
-    Bun.build({ entrypoints: [resolve(import.meta.dir, "../../../../styles.css")], plugins: [tailwind] }),
+    Bun.build({ entrypoints: [resolve(import.meta.dir, "../../../../../../styles.css")], plugins: [tailwind] }),
     Bun.build({ entrypoints: [resolve(import.meta.dir, "../styles/app.css")], plugins: [tailwind] }),
   ]);
   if (!build.success) throw new AggregateError(build.logs, "Assistant part harness build failed");
@@ -114,7 +114,7 @@ if (import.meta.main) {
   } else if (command === "--shoot" && out && planFile) {
     const harness = await startAssistantPwaHarness({ accent: Bun.argv[5] });
     const plan = JSON.parse(readFileSync(planFile, "utf8")) as Shot[];
-    const { launchBrowser } = await import("../../../ui/test/browser");
+    const { launchBrowser } = await import("../../../../../../packages/ui/test/browser");
     const browser = await launchBrowser();
     try {
       for (const shot of plan) {

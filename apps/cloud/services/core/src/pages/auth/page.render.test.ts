@@ -8,7 +8,7 @@ import { auth } from "@k2b/cloud/server";
 import * as services from "@k2b/cloud/services";
 import { Hono } from "hono";
 import { fromJSON } from "seroval";
-import { registerSsrTestPlugin } from "../../../../ui/test/ssr-test-plugin";
+import { registerSsrTestPlugin } from "../../../../../../../packages/ui/test/ssr-test-plugin";
 import { FREEIPA_APP_SIGN_IN_COOKIE } from "../app-approval/availability";
 
 const root = mkdtempSync(join(tmpdir(), "core-login-page-tests-"));

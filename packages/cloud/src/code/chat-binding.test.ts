@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { z } from "zod";
-import { chatCapabilities } from "../../../chat/src/capabilities";
-import { aiGenerationQuery } from "../../../core/src/ai-generation-capability";
+import { chatCapabilities } from "../../../../apps/cloud/services/chat/src/capabilities";
+import { aiGenerationQuery } from "../../../../apps/cloud/services/core/src/ai-generation-capability";
 import { compileCapabilityManifest } from "../capabilities/testing";
 import { defineCapabilities } from "../contracts/capabilities";
 import { codeAiToolCovered, createCodeAiTools } from "./ai-tools";

@@ -1,6 +1,6 @@
 import { expect, spyOn, test } from "bun:test";
 import { sql } from "@k2b/cloud";
-import { useUnitClients } from "../../../../scripts/fixtures/unit-clients";
+import { useUnitClients } from "../../../../../../scripts/fixtures/unit-clients";
 import { adminFixtureIdentity } from "../store/admin-identity.test-fixture";
 import { baseStore } from "../store/base-store";
 import {

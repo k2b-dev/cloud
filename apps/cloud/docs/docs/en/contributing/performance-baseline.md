@@ -49,7 +49,7 @@ Like the Dockerfile, the harness first rebuilds `@k2b/ui` and then runs the
 application build command, both with `NODE_ENV=production`, plus the
 selected `APP_ID`, `CLOUD_VERSION=0.0.0-perf`, and `CLOUD_RELEASE=perf` for
 the application. The builds run in this checkout, not in the Docker build
-context, so Tailwind's scan for `global.css` also sees `docs-site`, PWAs,
+context, so Tailwind's scan for `global.css` also sees `apps/cloud/docs`, PWAs,
 fixtures, and scripts. That adds a few hundred bytes of CSS compared with an
 image build. Each bundle moves from root `dist/` into
 `.local/perf-baseline/build/<app>/dist`. An existing root `dist/` blocks the
@@ -460,14 +460,14 @@ the reported range as inconclusive.
 
 ## Measure Mail at mailbox scale
 
-`packages/mail/scripts/perf-baseline.ts` measures the Mail server and its APIs
+`apps/cloud/services/mail/scripts/perf-baseline.ts` measures the Mail server and its APIs
 at a realistic mailbox size. It reuses this page's isolated production stack.
 With `--browser`, it also measures client cost and interaction times in
 Chromium and WebKit on the same two seeded mailboxes:
 
 ```bash
-bun --no-env-file packages/mail/scripts/perf-baseline.ts --runs 5
-bun --no-env-file packages/mail/scripts/perf-baseline.ts --browser chromium,webkit
+bun --no-env-file apps/cloud/services/mail/scripts/perf-baseline.ts --runs 5
+bun --no-env-file apps/cloud/services/mail/scripts/perf-baseline.ts --browser chromium,webkit
 ```
 
 The script needs Docker and takes the machine-wide heavy lock. It creates and
@@ -486,7 +486,7 @@ pilot, these rows record full document loads as the current baseline.
 For a focused run with the same seeded fixture:
 
 ```bash
-bun --no-env-file packages/mail/scripts/perf-baseline.ts \
+bun --no-env-file apps/cloud/services/mail/scripts/perf-baseline.ts \
   --browser chromium,webkit --browser-runs 3 --browser-only \
   --page-changes --loads none --interactions none \
   --compare <earlier-mail-result.json>
@@ -566,7 +566,7 @@ pilot or hydration go decision.
 The runner creates two readable mailboxes, A and B, for the same user through
 `POST /api/mail/mailboxes`; B appears in A's sidebar. Both are always seeded,
 even when browser measurements are filtered.
-`packages/mail/test/fixtures/large-mailbox.ts` builds each mailbox from a fixed
+`apps/cloud/services/mail/test/fixtures/large-mailbox.ts` builds each mailbox from a fixed
 seed and a frozen anchor date (`2026-10-01T00:00:00Z`), so two runs with the
 same flags seed the same rows. The defaults per mailbox are 20,000 messages, 3,000
 conversations, and 30 folders; `--messages` (up to 100,000),
@@ -632,7 +632,7 @@ These flags leave server scenarios and seeding unchanged. For a focused
 before/after run:
 
 ```bash
-bun --no-env-file packages/mail/scripts/perf-baseline.ts --runs 3 \
+bun --no-env-file apps/cloud/services/mail/scripts/perf-baseline.ts --runs 3 \
   --browser chromium,webkit --browser-runs 5 \
   --interactions mailbox-switch,folder-switch --loads none
 ```
@@ -976,7 +976,7 @@ samples per interaction/profile, and this command:
 
 ```bash
 export CLOUD_HEAVY_SLOTS=3
-bun --no-env-file packages/mail/scripts/perf-baseline.ts --runs 3 --browser chromium --browser-runs 5 --interactions mailbox-switch,folder-switch-full,folder-switch --loads none --out .local/mail-perf/fair-calm-base
+bun --no-env-file apps/cloud/services/mail/scripts/perf-baseline.ts --runs 3 --browser chromium --browser-runs 5 --interactions mailbox-switch,folder-switch-full,folder-switch --loads none --out .local/mail-perf/fair-calm-base
 ```
 
 Repeat with `--out .local/mail-perf/fair-calm-fixes` after applying the fixes.
@@ -1020,7 +1020,7 @@ load logs are retained with the local measurement report.
 After a run, rank candidate bottlenecks against its result:
 
 ```bash
-bun --no-env-file packages/mail/scripts/perf-baseline.ts \
+bun --no-env-file apps/cloud/services/mail/scripts/perf-baseline.ts \
   --rank .local/mail-perf/<run>/result.json --bottlenecks candidates.json
 ```
 
@@ -1070,15 +1070,15 @@ no lock.
 
 ## Measure Mail memory under hydration load
 
-Use `packages/mail/scripts/memory-load.ts` to measure overlapping hydration,
+Use `apps/cloud/services/mail/scripts/memory-load.ts` to measure overlapping hydration,
 attachment extraction, API reads and folder sync. Export the integration-test
 targets `CLOUD_TEST_DATABASE_URL` (database name ending in `_test`),
 `CLOUD_TEST_NATS_SERVERS`, and `CLOUD_TEST_VALKEY_URL`; include
 `CLOUD_TEST_NATS_CREDS_FILE` when the test broker requires it.
 
 ```bash
-bun --no-env-file packages/mail/scripts/memory-load.ts --profile guard --json
-bun --no-env-file packages/mail/scripts/memory-load.ts --profile incident --seed 1549
+bun --no-env-file apps/cloud/services/mail/scripts/memory-load.ts --profile guard --json
+bun --no-env-file apps/cloud/services/mail/scripts/memory-load.ts --profile incident --seed 1549
 ```
 
 The script takes the machine-wide heavy lock and creates a disposable
@@ -1121,7 +1121,7 @@ State counts include the warm-up mailbox; correctness counts cover measured
 fixtures. API traffic uses the real Hono app in process. IMAP is simulated:
 these results include neither browser cost nor HTTP socket or provider latency.
 
-`packages/mail/src/service/processing-memory.integration.test.ts` runs the
+`apps/cloud/services/mail/src/service/processing-memory.integration.test.ts` runs the
 `guard` profile with hydration and API traffic in a child process, with a
 300-second test timeout. It requires database, NATS and Valkey test targets
 and uses its own disposable database. It checks that every generated message

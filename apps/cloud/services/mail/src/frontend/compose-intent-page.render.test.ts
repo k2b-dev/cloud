@@ -8,7 +8,7 @@ import * as services from "@k2b/cloud/services";
 import * as rail from "@k2b/cloud/services/rail-snapshot";
 import { ok } from "@k2b/stdlib";
 import { Hono } from "hono";
-import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
+import { registerSsrTestPlugin } from "../../../../../../packages/ui/test/ssr-test-plugin";
 import { composeSafetyConfigSchema, type SenderIdentity } from "../contracts";
 import * as mailboxes from "../service/mailboxes";
 import * as publicResources from "../service/public-resources";

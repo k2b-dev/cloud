@@ -377,7 +377,7 @@ export default await app.start({ fetch: router.fetch, port: Number(process.env.P
   // Gateway shares these scripts but provides its plugin without defineApp().
   // Copy config.ts with every local module it imports.
   for (const file of ["config.ts", "env.ts", "client-address.ts"]) {
-    await Bun.write(join(consumer, "src", file), await Bun.file(join(root, "packages/gateway/src", file)).text());
+    await Bun.write(join(consumer, "src", file), await Bun.file(join(root, "apps/cloud/services/gateway/src", file)).text());
   }
   await Bun.write(join(consumer, "src/index.ts"), `export default { fetch: () => new Response("ok") };\n`);
   await run(

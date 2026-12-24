@@ -1,12 +1,12 @@
 import { join } from "node:path";
 import { Hono } from "hono";
 import { z } from "zod";
-import { httpAppIds, workspaceRoot } from "../../../scripts/workspace";
+import { httpAppIds, packageDir, workspaceRoot } from "../../../../../scripts/workspace";
 
 // Each application owns its config, process identity and path aliases. Import its router in isolation,
 // without reading a deployment's environment, invoking start(), or dispatching a request.
 async function exportApp(id: string) {
-  const src = join(workspaceRoot, "packages", id, "src");
+  const src = join(workspaceRoot, packageDir(id), "src");
   const config = await import(join(src, "config.ts"));
   const meta = z.object({ name: z.string(), description: z.string().optional(), openapi: z.string().optional() }).parse(config.app.meta);
   if (!meta.openapi) return;

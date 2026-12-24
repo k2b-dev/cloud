@@ -1,7 +1,7 @@
 import { expect, spyOn, test } from "bun:test";
 import * as zlib from "node:zlib";
 import { toJSON } from "seroval";
-import { Api } from "../../../../scripts/perf-baseline/seed";
+import { Api } from "../../../../../../scripts/perf-baseline/seed";
 import type { MailDetailErrors } from "../../src/service/workspace";
 import {
   assertRunUrl,

@@ -3,7 +3,7 @@ import { sql } from "@k2b/cloud";
 import { aiConversations } from "@k2b/cloud/ai";
 import * as aiServer from "@k2b/cloud/ai/server";
 import { createPanesLayout } from "@k2b/ui";
-import { databaseSuite, useMigratedDatabase } from "../../../scripts/fixtures/test-infra";
+import { databaseSuite, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
 import { migrateChatCode } from "./chat-code/migrate";
 import { testIdentity } from "./chat-code/test-identity";
 import { loadAssistantChatContextSnapshot } from "./chat-context";

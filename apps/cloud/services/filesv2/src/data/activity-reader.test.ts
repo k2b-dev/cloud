@@ -2,7 +2,7 @@ import { expect, mock, spyOn, test } from "bun:test";
 import * as platform from "@k2b/cloud";
 import { sql } from "@k2b/cloud";
 import { type ReservedSQL, SQL } from "bun";
-import { useUnitClients } from "../../../../scripts/fixtures/unit-clients";
+import { useUnitClients } from "../../../../../../scripts/fixtures/unit-clients";
 import { type ActivityReadBudget, withActivityReadBudget } from "../service/activity-read-budget";
 import { activityReaderData } from "./activity-reader";
 

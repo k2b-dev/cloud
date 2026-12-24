@@ -1,8 +1,8 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { ok } from "@k2b/stdlib";
 import { z } from "zod";
+import { migrate as migrateAuth } from "../../../../../apps/cloud/services/core/src/migrate/core/auth";
 import { databaseSuite, useFreshDatabase } from "../../../../../scripts/fixtures/test-infra";
-import { migrate as migrateAuth } from "../../../../core/src/migrate/core/auth";
 import { compileCapabilityManifest } from "../../capabilities/testing";
 import { defineCapabilities } from "../../contracts/capabilities";
 import { sql } from "../../runtime/clients";

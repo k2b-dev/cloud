@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { toJSON } from "seroval";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
-import { registerSsrTestPlugin } from "../../../../../ui/test/ssr-test-plugin";
+import { registerSsrTestPlugin } from "../../../../../../../../packages/ui/test/ssr-test-plugin";
 
 // KI › Providers as the server renders it: a provider with a thousand models hands its island only what the view shows.
 const root = mkdtempSync(join(tmpdir(), "core-ai-providers-render-"));

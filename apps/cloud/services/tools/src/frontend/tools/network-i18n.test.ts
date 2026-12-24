@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { err } from "@k2b/stdlib";
-import { registerSsrTestPlugin } from "../../../../ui/test/ssr-test-plugin";
+import { registerSsrTestPlugin } from "../../../../../../../packages/ui/test/ssr-test-plugin";
 import { sendErrorMessage, webhookApiMessages } from "../../api/webhooks-messages";
 import { webhookMessages } from "./webhook-messages";
 

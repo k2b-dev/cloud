@@ -176,7 +176,7 @@ const startMockServer = (state: MockServerState) =>
 
 const startCli = (configPath: string, args: string[], extraEnv: Record<string, string> = {}, preload?: string) =>
   Bun.spawn({
-    cmd: [process.execPath, "run", ...(preload ? ["--preload", preload] : []), "packages/cloud-cli/src/index.ts", ...args],
+    cmd: [process.execPath, "run", ...(preload ? ["--preload", preload] : []), "apps/cloud/cli/src/index.ts", ...args],
     cwd: process.cwd(),
     env: {
       ...process.env,

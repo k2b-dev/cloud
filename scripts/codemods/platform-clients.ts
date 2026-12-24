@@ -2,6 +2,7 @@ import { readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, relative, resolve } from "node:path";
 import ts from "@typescript/typescript6";
 import { listFiles, sourceFilePattern } from "../checks/files";
+import { packagePath as packagePathOf } from "../workspace";
 
 type Edit = { start: number; end: number; text: string };
 const testSource = /(?:\.(?:test|spec|test-fixture)\.[cm]?[jt]sx?$|(?:^|\/)(?:test|tests|fixtures|bench)\/)/;
@@ -208,9 +209,10 @@ export const migrateSource = (source: string, file: string, migratePools = !test
 export const migratePackage = (workspaceRoot: string, packagePath: string, dryRun = false) => {
   const root = realpathSync(workspaceRoot);
   const target = realpathSync(resolve(root, packagePath));
-  const name = relative(resolve(root, "packages"), target);
-  if (name.startsWith(".") || isAbsolute(name) || name.includes("/") || !name || !Bun.file(resolve(target, "package.json")).size)
-    throw new Error("Expected exactly one package directory under packages/");
+  const owner = packagePathOf(relative(root, target));
+  if (!owner || owner.file || !Bun.file(resolve(target, "package.json")).size)
+    throw new Error("Expected exactly one package directory, such as apps/cloud/services/mail");
+  const name = owner.id;
   let files = 0,
     pools = 0;
   for (const file of listFiles(target, sourceFilePattern)) {
@@ -233,7 +235,7 @@ if (import.meta.main) {
   const args = process.argv.slice(2);
   if (args.includes("--help")) {
     console.log(
-      "Usage: bun scripts/codemods/platform-clients.ts packages/<package> [--dry-run]\nMigrates Bun sql/redis values and owned SQL pools in exactly one package. Review explicit Redis URLs, test constructor spies, and standalone/subprocess startup manually. Native constructors in tests/fixtures remain test-owned. Idempotent; symlinks cannot escape the selected package.",
+      "Usage: bun scripts/codemods/platform-clients.ts <package directory> [--dry-run]\nMigrates Bun sql/redis values and owned SQL pools in exactly one package. Review explicit Redis URLs, test constructor spies, and standalone/subprocess startup manually. Native constructors in tests/fixtures remain test-owned. Idempotent; symlinks cannot escape the selected package.",
     );
   } else {
     const paths = args.filter((arg) => !arg.startsWith("--"));

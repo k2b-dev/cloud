@@ -1,8 +1,8 @@
 import { afterAll, afterEach, beforeAll, beforeEach, expect, spyOn, test } from "bun:test";
+import { migrate as migrateAudit } from "../../../../../apps/cloud/services/core/src/migrate/core/audit";
+import { migrate } from "../../../../../apps/cloud/services/core/src/migrate/core/outgoing-mail";
 import { smtpSink } from "../../../../../scripts/fixtures/smtp-sink";
 import { suiteFor, useFreshDatabase } from "../../../../../scripts/fixtures/test-infra";
-import { migrate as migrateAudit } from "../../../../core/src/migrate/core/audit";
-import { migrate } from "../../../../core/src/migrate/core/outgoing-mail";
 import { bindProcessApplicationId, clearProcessApplicationId } from "../../_internal/process-identity";
 import * as registry from "../../_internal/registry";
 import type { AppRegistryEntry } from "../../contracts/registry";

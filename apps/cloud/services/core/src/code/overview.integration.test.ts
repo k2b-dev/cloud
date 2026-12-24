@@ -22,9 +22,9 @@ import {
 import { invalidateIdentityRuntimeConfig } from "@k2b/cloud/services/identity/runtime-config";
 import { useTestSettings } from "@k2b/cloud/services/settings/settings.test-fixture";
 import { Hono } from "hono";
-import { bindProcessApplicationId, clearProcessApplicationId } from "../../../../scripts/fixtures/platform";
-import { meterSql } from "../../../../scripts/fixtures/sql-meter";
-import { suiteFor, useFreshDatabase } from "../../../../scripts/fixtures/test-infra";
+import { bindProcessApplicationId, clearProcessApplicationId } from "../../../../../../scripts/fixtures/platform";
+import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
+import { suiteFor, useFreshDatabase } from "../../../../../../scripts/fixtures/test-infra";
 import { createCodeOverviewRoutes } from "../api/code-overview";
 import { migrate as migrateAuth } from "../migrate/core/auth";
 import { migrate as migrateCode } from "../migrate/core/code";

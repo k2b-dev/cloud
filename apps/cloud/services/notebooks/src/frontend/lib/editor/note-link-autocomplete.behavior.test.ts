@@ -3,7 +3,7 @@ import { autocompletion, completionStatus, currentCompletions } from "@codemirro
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { isServer } from "solid-js/web";
-import { createDomTestHarness } from "../../../../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../../../../packages/ui/test/dom";
 
 // The extension barrel includes UI browser exports, which need the DOM at load time.
 const loading = createDomTestHarness();

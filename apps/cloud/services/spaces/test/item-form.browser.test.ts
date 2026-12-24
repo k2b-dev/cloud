@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import { describeV2Page, visibleCount } from "@k2b/ui/v2/testing";
 import type { Page } from "playwright";
-import { launchHookMs, settled } from "../../ui/test/browser";
+import { launchHookMs, settled } from "../../../../../packages/ui/test/browser";
 import { FORM_NOW, findPeople } from "./item-form-data";
 import { createScreenBrowser, phone, type View, wide } from "./v2-screen-browser";
 

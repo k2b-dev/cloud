@@ -1,6 +1,6 @@
 import { expect, spyOn, test } from "bun:test";
 import { sql } from "@k2b/cloud";
-import { databaseSuite } from "../../../../scripts/fixtures/test-infra";
+import { databaseSuite } from "../../../../../../scripts/fixtures/test-infra";
 import { migrateCodeAccountHandles } from "../migrate/core/code-account-handles";
 import * as handles from "./service-account";
 import { createCodeServiceAccount } from "./service-account";

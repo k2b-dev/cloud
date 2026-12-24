@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
-import { registerSsrTestPlugin } from "../../../../../ui/test/ssr-test-plugin";
+import { registerSsrTestPlugin } from "../../../../../../../../packages/ui/test/ssr-test-plugin";
 
 // Navigation, a section of Apps on v2, as the server renders it: the shortcuts, their audiences, and the open one.
 const root = mkdtempSync(join(tmpdir(), "core-navigation-render-tests-"));

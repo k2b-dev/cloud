@@ -7,8 +7,8 @@ import type { RobotAvatar } from "@k2b/cloud/contracts/avatar";
 import { renderAvatarSvg } from "@k2b/cloud/shared";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, Page } from "playwright";
-import { launchBrowser, settled } from "../../../../ui/test/browser";
-import "../../../../ui/test/solid-ssr-preload";
+import { launchBrowser, settled } from "../../../../../../../packages/ui/test/browser";
+import "../../../../../../../packages/ui/test/solid-ssr-preload";
 import { accountsMessages } from "../messages";
 
 const { profilePictureMessages } = await import("@k2b/cloud/account/ui");
@@ -17,7 +17,7 @@ const { profilePictureMessages } = await import("@k2b/cloud/account/ui");
 // which offers Photo and Robot, never a bare symbol, and saves through the administration API.
 const root = mkdtempSync(join(tmpdir(), "accounts-agent-picture-browser-"));
 process.once("exit", () => rmSync(root, { recursive: true, force: true }));
-const ui = resolve(import.meta.dir, "../../../../ui");
+const ui = resolve(import.meta.dir, "../../../../../../../packages/ui");
 const origin = "https://cloud.example.test";
 const AGENT = "0b2f5c7e-0000-4000-8000-0000000000bb";
 const shots = process.env.CLOUD_PROFILE_PICTURE_SHOTS;
@@ -75,7 +75,7 @@ beforeAll(async () => {
   const fontAsset = iconCss.match(/url\((\.\/[^)"']+\.woff2(?:[?#][^)"']*)?)\)/)?.[1];
   if (!fontAsset) throw new Error("@k2b/ui Tabler preset does not reference a WOFF2 asset");
   icons = { css: iconCss.replace(fontAsset, "/tabler-icons.woff2"), font: fileURLToPath(new URL(fontAsset, iconCssUrl)) };
-  const styles = [resolve(import.meta.dir, "../../styles/app.css"), resolve(import.meta.dir, "../../../../../styles.css")];
+  const styles = [resolve(import.meta.dir, "../../styles/app.css"), resolve(import.meta.dir, "../../../../../../../styles.css")];
   const built = await Promise.all(styles.map((entry) => Bun.build({ entrypoints: [entry], plugins: [tailwind] })));
   for (const build of built) if (!build.success) throw new AggregateError(build.logs, "Could not compile the stylesheets.");
   const [appCss, globalCss] = await Promise.all(built.map((build) => build.outputs[0]!.text()));

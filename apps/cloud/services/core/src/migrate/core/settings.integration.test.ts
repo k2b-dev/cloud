@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { accountRequestsEnabled } from "@k2b/cloud/services/accounts/request-policy";
 import { encryptValue } from "@k2b/cloud/services/settings/crypto";
 import { SQL } from "bun";
-import { databaseSuite, useFreshDatabase } from "../../../../../scripts/fixtures/test-infra";
+import { databaseSuite, useFreshDatabase } from "../../../../../../../scripts/fixtures/test-infra";
 import { migrate } from "./settings";
 
 const suite = databaseSuite();

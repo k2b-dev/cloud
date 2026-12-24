@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { connections, getProcessSync, sql } from "@k2b/cloud";
-import { suiteFor } from "../../../scripts/fixtures/test-infra";
+import { suiteFor } from "../../../../../scripts/fixtures/test-infra";
 
 suiteFor("database", "nats")("Mail platform startup", () => {
   test("initializes native connections only after selecting the cloned database and private namespace", async () => {

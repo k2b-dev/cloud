@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
 import { settleBackgroundIndexBuilds } from "@k2b/cloud/services/concurrent-index";
 import { SQL } from "bun";
-import { databaseSuite, useMigratedDatabase } from "../../../scripts/fixtures/test-infra";
+import { databaseSuite, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
 import { fillDirectoryCounts } from "./directory-counts";
 import { newShortId } from "./lib/short-id";
 import { migrate } from "./migrate";

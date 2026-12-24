@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { Page } from "playwright";
-import { launchHookMs, settled } from "../../../../../ui/test/browser";
+import { launchHookMs, settled } from "../../../../../../../../packages/ui/test/browser";
 import { BASE_CREATE_MS, BASE_CREATE_WAIT_MS } from "../../../v2/create-budget";
 import { EMPTY_BASE, FIXTURE_NOW, WERKSTATT_ACCESS, WERKSTATT_BASE, WERKSTATT_RETENTION } from "../_fixtures/bases";
 import { templatesFixture } from "../_fixtures/templates";

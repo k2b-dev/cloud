@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import type { Page } from "playwright";
-import { launchHookMs, settled } from "../../../ui/test/browser";
+import { launchHookMs, settled } from "../../../../../../packages/ui/test/browser";
 import { createScreenBrowser, phone, type View } from "../../test/v2-screen-browser";
 import { colleague, inbox, row, summerFair, task } from "./pwa-layout.browser-fixture";
 
@@ -387,7 +387,9 @@ describe("a new task on the phone survives a refusal (#6359, #6360, #6361)", () 
       await refused.getByText("The stage is already booked.", { exact: true }).waitFor();
       await settled(tab);
       if (process.env.SPACES_SCREENSHOTS)
-        await tab.screenshot({ path: resolve(import.meta.dir, "../../../..", process.env.SPACES_SCREENSHOTS, "phone-refused-task.png") });
+        await tab.screenshot({
+          path: resolve(import.meta.dir, "../../../../../..", process.env.SPACES_SCREENSHOTS, "phone-refused-task.png"),
+        });
       // both ways out stay on the screen and are large enough to hit
       for (const name of ["Edit", "Discard"]) {
         const box = await refused.getByRole("button", { name, exact: true }).boundingBox();

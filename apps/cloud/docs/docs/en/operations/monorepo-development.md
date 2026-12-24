@@ -160,7 +160,7 @@ set -a
 set +a
 export CLOUD_TEST_CLICKHOUSE_URL="http://${CLICKHOUSE_USER}:${CLICKHOUSE_PASSWORD}@127.0.0.1:${CLOUD_DEV_CLICKHOUSE_PORT:-8123}"
 unset CLICKHOUSE_USER CLICKHOUSE_PASSWORD CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT
-bun run test --integration --filter packages/pulse
+bun run test --integration --filter apps/cloud/services/pulse
 unset CLOUD_TEST_CLICKHOUSE_URL
 ```
 
@@ -261,8 +261,8 @@ the boundary changed by the task:
 
 | Changed source | Refresh |
 | --- | --- |
-| `packages/<app>/src` or `packages/core/src` | Restart the owning application |
-| `packages/gateway/src` | Restart `gateway` and `gateway-ops` |
+| `apps/cloud/services/<app>/src` | Restart the owning application |
+| `apps/cloud/services/gateway/src` | Restart `gateway` and `gateway-ops` |
 | `packages/cloud/src`, `packages/cloud/scripts`, or root `styles.css` | Restart all running Cloud services |
 | `packages/ui/src`, `packages/ssr/src`, or `packages/stdlib/src` | Rebuild only the consumers needed for the task |
 | Dependencies, package manifests, or Dockerfiles | Rebuild affected applications |
@@ -286,7 +286,7 @@ bun run dev:cld -- apps list --json
 bun run dev:cld -- notebooks ls
 ```
 
-The alias executes `packages/cloud-cli/src/index.ts` and targets
+The alias executes `apps/cloud/cli/src/index.ts` and targets
 `http://localhost:3000` by default. Pass another `--server` when the development
 gateway uses a different origin.
 
@@ -312,7 +312,7 @@ bun run dev:cld -- admin app-sign-in config set --config '{"enabled":true,"origi
 ```
 
 Reuse the authenticator server if it is running, or start it with
-`bun run --cwd pwas/pwa-auth dev`. Follow [Pair a device](/en/docs/accounts/devices#pair-a-device)
+`bun run --cwd apps/cloud/pwas/pwa-auth dev`. Follow [Pair a device](/en/docs/accounts/devices#pair-a-device)
 and [Sign in with the app](/en/docs/accounts/app-sign-in#sign-in-with-the-app).
 Use a separate browser profile for the login being approved, and keep your
 working recovery method.
@@ -328,11 +328,11 @@ The documentation development server uses Bun hot reloading. After startup,
 transient source errors keep the last working HTTP handler available until a
 successful reload. The UI build marker still gates initial asset loading.
 
-Start or refresh the local Fibel server from `docs-site/compose.yml` and point
+Start or refresh the local Fibel server from `apps/cloud/docs/compose.yml` and point
 your development Cloud at it:
 
 ```bash
-docker compose -f docs-site/compose.yml up --build -d --wait --renew-anon-volumes
+docker compose -f apps/cloud/docs/compose.yml up --build -d --wait --renew-anon-volumes
 bun run dev:cld -- admin documentation set --url http://localhost:4187 --yes
 ```
 
@@ -403,7 +403,7 @@ default 75% of the free disk space of its volume at startup. Keep about
 `insufficient storage resources available`.
 
 The seeds and `test.creds` stay outside Git. Before invoking infrastructure
-Compose directly, run `bun packages/gateway-ops/scripts/dev-nats.ts`.
+Compose directly, run `bun apps/cloud/services/gateway-ops/scripts/dev-nats.ts`.
 
 Application streams used to live in the global `$G` account. The first start
 of the NATS container with these accounts moves the existing JetStream store
@@ -411,9 +411,10 @@ into `DEV`, so the streams keep their data.
 
 ## Add a built-in application
 
-A new application has three source inputs: the `workspaces.packages` list
-in the root `package.json`, its service in `scripts/templates/compose.dev.yml`,
-and its service in `scripts/templates/compose.prod.yml`. Run
+A new application has three source inputs: its folder under
+`apps/cloud/services`, its service in `scripts/templates/compose.dev.yml`,
+and its service in `scripts/templates/compose.prod.yml`. The root `package.json`
+lists every folder there as a workspace. Run
 `bun scripts/generate-app-deployments.ts` and include the generated Compose
 files and development key fixtures in the change. The generator preserves
 existing development identities and creates fixtures for new workspace apps;
@@ -483,8 +484,8 @@ in one more process with browser conditions and the Solid DOM preload; see
 For a focused package:
 
 ```bash
-bun run --cwd packages/grids typecheck
-bun run test --filter packages/grids
+bun run --cwd apps/cloud/services/grids typecheck
+bun run test --filter apps/cloud/services/grids
 ```
 
 See [Frontend testing](/en/docs/frontend/testing) for browser-facing checks.
@@ -531,7 +532,7 @@ Files (`filesv2`), Grids PDF rendering, and Assistant chat suites additionally r
 [Testing](/en/docs/contributing/testing) lists every variable and what the pull
 request gate and the nightly run execute.
 
-Mail's initial schema comes from `packages/mail/src/schema.sql` and records
+Mail's initial schema comes from `apps/cloud/services/mail/src/schema.sql` and records
 `1 (baseline)`. The account-assignment upgrade also records the compatibility
 marker `2 (principal_assignees)`. The previous baseline-only image refuses this
 marker at startup; stop every older Mail process before migrating. See the
@@ -559,7 +560,7 @@ With the full development stack running, verify the fleet inventory, Sync
 resources, schedules, authorization, and admin pages over HTTP:
 
 ```bash
-docker compose -f compose.dev.yml exec -T app-core bun packages/core/scripts/sync-dev-smoke.ts
+docker compose -f compose.dev.yml exec -T app-core bun apps/cloud/services/core/scripts/sync-dev-smoke.ts
 ```
 
 This local-only check creates a temporary test account and session and removes

@@ -3,7 +3,7 @@ import { sql } from "@k2b/cloud";
 import { createAccess } from "@k2b/cloud/server";
 import { serviceAccountCredentials } from "@k2b/cloud/services";
 import { z } from "zod";
-import { suiteFor } from "../../../../scripts/fixtures/test-infra";
+import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import {
   ChatLiveEventSchema,
   ChatSnapshotSchema,

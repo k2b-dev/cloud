@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { browserName } from "../../../../../../ui/test/browser";
+import { browserName } from "../../../../../../../../../packages/ui/test/browser";
 
 // The suite registers the SSR island plugin for its whole process. Run alone, no other test file's
 // plugin can transform its fixture first and give the island an ID the browser bundle does not know.

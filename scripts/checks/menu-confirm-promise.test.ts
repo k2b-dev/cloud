@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { menuConfirmFindings } from "./menu-confirm-promise";
 
 const check = (body: string) =>
-  menuConfirmFindings("packages/example/src/Menu.tsx", `import { Menu, Dialog, confirm as ask } from "@k2b/ui/v2";\n${body}`);
+  menuConfirmFindings("apps/cloud/services/example/src/Menu.tsx", `import { Menu, Dialog, confirm as ask } from "@k2b/ui/v2";\n${body}`);
 
 test("rejects direct, named and transitive confirmation promises returned by menu entries", () => {
   for (const handler of [

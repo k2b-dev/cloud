@@ -5,16 +5,16 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createContext, runInContext } from "node:vm";
 import { z } from "zod";
-import { ChunkName, chunkSource } from "../../packages/assistant/src/chat-code/runtime/chunks";
-import { compileScript } from "../../packages/assistant/src/chat-code/runtime/compile";
-import { createServiceCalls, type RuntimeSdkCallOptions } from "../../packages/assistant/src/chat-code/runtime/services";
+import { ChunkName, chunkSource } from "../../apps/cloud/services/assistant/src/chat-code/runtime/chunks";
+import { compileScript } from "../../apps/cloud/services/assistant/src/chat-code/runtime/compile";
+import { createServiceCalls, type RuntimeSdkCallOptions } from "../../apps/cloud/services/assistant/src/chat-code/runtime/services";
+import { acceptanceChecker } from "../../apps/cloud/services/core/src/code/acceptance.test-fixture";
 import { compileCapabilities } from "../../packages/cloud/src/_internal/capabilities";
 import { CODE_CHECK_LIMITS, CodeDatabaseRequestSchema, CodeRouteResponseSchema, generateCodeSdk } from "../../packages/cloud/src/code";
 import { CodeHttpRequestSchema } from "../../packages/cloud/src/contracts";
 import type { CapabilityDefinitions, CapabilityManifest } from "../../packages/cloud/src/contracts/capabilities";
-import { acceptanceChecker } from "../../packages/core/src/code/acceptance.test-fixture";
 import { CHECKER_TEST_TIMEOUT } from "../fixtures/checker-isolate";
-import { packageIds } from "../workspace";
+import { packageDir, packageIds } from "../workspace";
 import { declarationOf } from "./capability-presentation";
 
 setDefaultTimeout(CHECKER_TEST_TIMEOUT);
@@ -22,7 +22,7 @@ setDefaultTimeout(CHECKER_TEST_TIMEOUT);
 const workspaceRoot = resolve(import.meta.dir, "../..");
 const manifests: CapabilityManifest[] = [];
 for (const appId of packageIds(workspaceRoot)) {
-  const declaration = declarationOf(join(workspaceRoot, "packages", appId, "src"));
+  const declaration = declarationOf(join(workspaceRoot, packageDir(appId), "src"));
   if (!declaration) continue;
   if (declaration instanceof Error) throw declaration;
   const loaded: Record<string, CapabilityDefinitions | undefined> = await import(declaration.file);
@@ -89,7 +89,7 @@ contacts.contact();
 
 // Real application catalogs are loaded here, never from another application's tests.
 test("the documented Gustav export compiles and runs against the built-in catalog", async () => {
-  const docs = await Bun.file(join(workspaceRoot, "docs-site/docs/en/platform/gustav-code-tools.md")).text();
+  const docs = await Bun.file(join(workspaceRoot, "apps/cloud/docs/docs/en/platform/gustav-code-tools.md")).text();
   const code = docs.split("<!-- gustav-code-export -->")[1]!.split("```ts\n")[1]!.split("```")[0]!.trim();
   const sdk = generateCodeSdk(manifests, { mode: "code_run" });
   expect(sdk.declarations).not.toContain("export declare const app");
@@ -229,7 +229,7 @@ test("built-in SDK paths use camelCase and the Files export while preserving cap
 // Read the published Fibel example itself, then run its checked bundle with real
 // SQLite. Only the remote service and task provider are replaced.
 test("the Fibel webhook keeps shipment claims after receipts expire and fences uncertain task outcomes", async () => {
-  const markdown = await Bun.file(join(workspaceRoot, "docs-site/code-content/en/use-cases.md")).text();
+  const markdown = await Bun.file(join(workspaceRoot, "apps/cloud/docs/code-content/en/use-cases.md")).text();
   const source = markdown.split("## Receive a webhook")[1]!.match(/```ts\n([\s\S]*?)```/)![1]!;
   const checker = await acceptanceChecker();
   const database = new Database(":memory:");

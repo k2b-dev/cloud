@@ -103,7 +103,7 @@ if (!testInfra.database) {
       process.env.CLOUD_IDENTITY_KEY_ENCRYPTION_KEY = "31".repeat(32);
       delete process.env.CLOUD_IDENTITY_PREVIOUS_KEY;
       delete process.env.CLOUD_IDENTITY_NEXT_KEY;
-      await (await import("../../../packages/core/src/runtime-helpers")).runCoreSetup();
+      await (await import("../../../apps/cloud/services/core/src/runtime-helpers")).runCoreSetup();
       await pool`INSERT INTO settings.entries (key, value) VALUES ('app.url', ${JSON.stringify(issuer)})`;
       const [user] = await pool<
         { id: string }[]

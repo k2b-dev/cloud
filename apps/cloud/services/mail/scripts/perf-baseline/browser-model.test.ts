@@ -2,7 +2,7 @@ import { afterEach, expect, setSystemTime, test } from "bun:test";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createDomTestHarness } from "../../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../../packages/ui/test/dom";
 import { errorsKey, installInteractionProbe, watchKey } from "./browser";
 import {
   type BrowserSection,
@@ -30,7 +30,7 @@ import { exampleResult } from "./example-result";
 import { parseArgs, parsePrevious, renderSummary, resultSchema } from "./model";
 import { rankFromFiles } from "./rank";
 
-const repository = join(import.meta.dir, "../../../..");
+const repository = join(import.meta.dir, "../../../../../..");
 afterEach(() => setSystemTime());
 
 test("browser flags: engines, runs and the rank mode", () => {
@@ -551,7 +551,7 @@ test("interaction traces and main requests survive result parsing, render once a
   expect(parsePrevious({ ...exampleResult(), browser: browserSection() }).browser?.interactions[0]!.profiles[0]!.trace).toBeUndefined();
 });
 
-const candidate = (title: string, metric: string, location = "packages/mail/scripts/perf-baseline/browser-model.ts:1") => ({
+const candidate = (title: string, metric: string, location = "apps/cloud/services/mail/scripts/perf-baseline/browser-model.ts:1") => ({
   title,
   location,
   anchor: 'import { existsSync, readFileSync } from "node:fs";',
@@ -584,17 +584,17 @@ test("bottlenecks rank by the measured number and refuse entries without file:li
   const markdown = renderBottlenecks(ranked);
   expect(markdown).toContain("## Top 5 bottlenecks");
   expect(markdown).toContain(
-    "| 1 | B | 900 ms | `b` | `packages/mail/scripts/perf-baseline/browser-model.ts:1` | measured | mail-perf-fix |",
+    "| 1 | B | 900 ms | `b` | `apps/cloud/services/mail/scripts/perf-baseline/browser-model.ts:1` | measured | mail-perf-fix |",
   );
   const four = ["a", "b", "c", "d"].map((id) => candidate(id, id));
-  expect(() => rankBottlenecks(metrics, [...four, candidate("no line", "e", "packages/mail/src/index.ts")], repository)).toThrow(
+  expect(() => rankBottlenecks(metrics, [...four, candidate("no line", "e", "apps/cloud/services/mail/src/index.ts")], repository)).toThrow(
     "needs a file:line location",
   );
-  expect(() => rankBottlenecks(metrics, [...four, candidate("missing", "e", "packages/mail/nope.ts:3")], repository)).toThrow(
+  expect(() => rankBottlenecks(metrics, [...four, candidate("missing", "e", "apps/cloud/services/mail/nope.ts:3")], repository)).toThrow(
     "does not exist",
   );
   expect(() =>
-    rankBottlenecks(metrics, [...four, candidate("too far", "e", "packages/mail/scripts/perf-baseline.ts:100000")], repository),
+    rankBottlenecks(metrics, [...four, candidate("too far", "e", "apps/cloud/services/mail/scripts/perf-baseline.ts:100000")], repository),
   ).toThrow("outside");
   expect(() => rankBottlenecks(metrics, [...four, candidate("outside", "e", "../etc/passwd:1")], repository)).toThrow(
     "repository-relative",

@@ -18,8 +18,8 @@ import { createLiveEngine, type LiveEnvelope, liveTopicConfig } from "@k2b/cloud
 import { accounts, coreSettings } from "@k2b/cloud/services";
 import { createSync, type Sync } from "@k2b/sync";
 import { generateKeyPair } from "jose";
-import { meterSql } from "../../../../scripts/fixtures/sql-meter";
-import { connectTestNats, suiteFor, testSyncNamespace, useFreshDatabase } from "../../../../scripts/fixtures/test-infra";
+import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
+import { connectTestNats, suiteFor, testSyncNamespace, useFreshDatabase } from "../../../../../../scripts/fixtures/test-infra";
 import { RunnerOutput, runnerOutputLimits } from "../../../runner/src/output";
 import { aiCapabilities } from "../capabilities";
 import { migrate as migrateAuth } from "../migrate/core/auth";

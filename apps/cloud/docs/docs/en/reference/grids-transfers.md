@@ -119,7 +119,7 @@ On RSQL 1.3.0, five measured imports with one varied-text search table at
 96.04 seconds and full installation times of 106.97 seconds. The longest
 transaction's p50/p95/max was 1.71/1.74/1.74 seconds. The 30-second limit is
 17.25 times the measured maximum, with 28.26 seconds unused. Reproduce this
-case with `packages/grids/scripts/measure-import-search.ts --single-table`.
+case with `apps/cloud/services/grids/scripts/measure-import-search.ts --single-table`.
 The rebuild is sized for the default 1 GiB quota; larger bases with dense
 search indexes can reach the timeout. The single-call timings above measure
 write transactions; boundary queries and namespace cleanup are outside that metric.
@@ -328,7 +328,7 @@ The subprocess shares the
 container's memory limit with the application. Memory still
 depends on the largest row, schema and SQLite work, so measure representative
 data before increasing the base budget. Reproduce the measured memory peak with
-`bun packages/grids/scripts/transfer-memory.ts` (default 1 GiB fixture;
+`bun apps/cloud/services/grids/scripts/transfer-memory.ts` (default 1 GiB fixture;
 `--bytes N` selects a smaller diagnostic budget). The benchmark reports
 the sum of parent and rebuild-subprocess RSS, sampled every 10 ms on Linux,
 plus elapsed time and main-thread sampler ticks. Postgres also needs space

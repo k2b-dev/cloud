@@ -4,9 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { sql } from "@k2b/cloud";
 import type { User } from "@k2b/cloud/contracts";
-import { tinyPng } from "../../../scripts/fixtures/image-metadata";
-import { connectTestNats, testFor, testSyncNamespace } from "../../../scripts/fixtures/test-infra";
-import { installFirstPartyModules } from "../../cloud-cli/test/fixtures/first-party";
+import { tinyPng } from "../../../../../scripts/fixtures/image-metadata";
+import { connectTestNats, testFor, testSyncNamespace } from "../../../../../scripts/fixtures/test-infra";
+import { installFirstPartyModules } from "../../../cli/test/fixtures/first-party";
 
 /** The notebooks module as a package plugin in a private config home; cld loads it like any installed module. */
 const cliHome = await mkdtemp(join(tmpdir(), "cld-notebooks-cli-"));
@@ -38,7 +38,7 @@ if (process.env.NOTEBOOKS_CLI_CHILD !== "1") {
     240_000,
   );
 } else {
-  const cliEntry = new URL("../../cloud-cli/src/index.ts", import.meta.url).pathname;
+  const cliEntry = new URL("../../../cli/src/index.ts", import.meta.url).pathname;
   let home = "";
   let serverUrl = "";
   let cleanup: () => Promise<void> = async () => undefined;
@@ -399,7 +399,7 @@ for f in $(find . -name '*.md'); do cld notebooks write ~/docs-mirror/\${f#./} -
       const file = join(mirror, "docs/handbook/uebersicht-groesse.md");
       await cldJson(["notebooks", "edit", file, "--append", "--content", `\n${attached.markdown}\n`]);
       const local = await readFile(file, "utf8");
-      expect(local).toContain(`](../../_attachments/${attached.attachment.id}-diagram.png)`);
+      expect(local).toContain(`](../../../../../packages/_attachments/${attached.attachment.id}-diagram.png)`);
       expect(await exists(join(mirror, `_attachments/${attached.attachment.id}-diagram.png`))).toBe(true);
 
       await writeFile(file, local.replace("De.", "Deutsch."));

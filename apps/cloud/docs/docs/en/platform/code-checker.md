@@ -182,7 +182,7 @@ network access. Use the SDK's authorized bridge operations for external effects.
 ## Use the Core runner host
 
 Core consumers import `createCodeCheckRequest` and `createRunnerCodeCheckHost`
-from `packages/core/src/code/index.ts`. First build the request with
+from `apps/cloud/services/core/src/code/index.ts`. First build the request with
 `await createCodeCheckRequest(codeId, files, entry, context)`; this authorizes
 editing and generates SDK metadata from the current catalog. Then call
 `checkCode(request, createRunnerCodeCheckHost(context), signal)` or the host's

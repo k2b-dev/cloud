@@ -1,8 +1,8 @@
 import { beforeAll, beforeEach, expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { createPermissionContext, type Principal, type RequestActor } from "@k2b/cloud/server";
-import { meterSql } from "../../../../scripts/fixtures/sql-meter";
-import { suiteFor } from "../../../../scripts/fixtures/test-infra";
+import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
+import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { migrate as migrateAudit } from "../../../core/src/migrate/core/audit";
 import { migrateCodeAccountHandles } from "../../../core/src/migrate/core/code-account-handles";
 import { migrateGroupLabels } from "../../../core/src/migrate/core/group-labels";

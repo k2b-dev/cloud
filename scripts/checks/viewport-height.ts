@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { packageIds } from "../workspace";
+import { packageDir, packageIds } from "../workspace";
 import { isTestFile, listFiles } from "./files";
 import type { Finding, Rule } from "./rule";
 
@@ -10,7 +10,7 @@ export const rule: Rule = {
   run: async ({ workspaceRoot }) => {
     const findings: Finding[] = [];
     for (const name of packageIds(workspaceRoot)) {
-      for (const file of listFiles(join(workspaceRoot, "packages", name, "src"), /\.tsx$/)) {
+      for (const file of listFiles(join(workspaceRoot, packageDir(name), "src"), /\.tsx$/)) {
         if (isTestFile(file)) continue;
         const source = readFileSync(file, "utf8");
         for (const match of source.matchAll(/(?<![\w-])(?:min-)?h-screen(?![\w-])/g)) {

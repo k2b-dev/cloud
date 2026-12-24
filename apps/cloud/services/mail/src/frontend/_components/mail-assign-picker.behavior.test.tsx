@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { isServer } from "solid-js/web";
-import { createDomTestHarness } from "../../../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../../../packages/ui/test/dom";
 
 test.skipIf(isServer)(
   "the assignee picker offers adding or removing me and removing everyone first, searches the mailbox, and works by keyboard",

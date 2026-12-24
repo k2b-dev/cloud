@@ -8,7 +8,7 @@ import tailwind from "bun-plugin-tailwind";
 import { Hono } from "hono";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
-import { registerSsrTestPlugin } from "../../../../../ui/test/ssr-test-plugin";
+import { registerSsrTestPlugin } from "../../../../../../../../packages/ui/test/ssr-test-plugin";
 import { adminNavFixture } from "../admin-v2.fixture";
 import { adminShellRuntime } from "../admin-v2.shell-fixture";
 import { defaultEnd } from "./time";
@@ -85,7 +85,7 @@ export async function maintenanceBrowserFixture() {
   const { AdminLayout } = await import("@k2b/cloud/ssr");
   const { default: Maintenance } = await import("./Maintenance");
   const { maintenanceAdminMessages } = await import("./messages");
-  const ui = resolve(import.meta.dir, "../../../../../ui");
+  const ui = resolve(import.meta.dir, "../../../../../../../../packages/ui");
   const { transformAsync } = await import(Bun.resolveSync("@babel/core", `${ui}/`));
   const typescript = (await import(Bun.resolveSync("@babel/preset-typescript", `${ui}/`))).default;
   const solid = (await import(Bun.resolveSync("babel-preset-solid", `${ui}/`))).default;
@@ -114,7 +114,7 @@ export async function maintenanceBrowserFixture() {
   if (!bundle.success) throw new AggregateError(bundle.logs, "Could not compile the maintenance page");
   const script = await bundle.outputs[0]!.text();
   const styles = await Promise.all(
-    [resolve(import.meta.dir, "../../../styles/app.css"), resolve(import.meta.dir, "../../../../../../styles.css")].map((entry) =>
+    [resolve(import.meta.dir, "../../../styles/app.css"), resolve(import.meta.dir, "../../../../../../../../styles.css")].map((entry) =>
       Bun.build({ entrypoints: [entry], plugins: [tailwind] }),
     ),
   );
@@ -224,7 +224,7 @@ export async function maintenanceBrowserFixture() {
     fetch(request) {
       const url = new URL(request.url);
       if (url.pathname === "/branding/logo")
-        return new Response(Bun.file(resolve(import.meta.dir, "../../../../../cloud/public/logo.svg")));
+        return new Response(Bun.file(resolve(import.meta.dir, "../../../../../../../../packages/cloud/public/logo.svg")));
       if (url.pathname === "/fixture.js") return new Response(script, { headers: { "Content-Type": "text/javascript" } });
       if (url.pathname.startsWith("/public/")) {
         const path = resolve(root, `.${url.pathname}`);

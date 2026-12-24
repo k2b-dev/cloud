@@ -1,7 +1,7 @@
 import { expect, spyOn, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { RedisClient, SQL } from "bun";
-import { requireInfra, requireInfraUrl, suiteFor, testInfra } from "../../../../scripts/fixtures/test-infra";
+import { requireInfra, requireInfraUrl, suiteFor, testInfra } from "../../../../../../scripts/fixtures/test-infra";
 import { app } from "../config";
 import { CLICKHOUSE_UUID_CHUNK_SIZE } from "../store/client";
 import { fanoutBaseNotices } from "./base-notifications";

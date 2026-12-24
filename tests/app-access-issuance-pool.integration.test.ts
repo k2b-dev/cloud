@@ -109,7 +109,7 @@ if (!testInfra.database) {
       delete process.env.CLOUD_IDENTITY_PREVIOUS_KEY;
       delete process.env.CLOUD_IDENTITY_NEXT_KEY;
       for (const name of ["auth", "rail-preferences", "rail-shortcuts", "audit", "settings"])
-        await (await import(`../packages/core/src/migrate/core/${name}.ts`)).migrate();
+        await (await import(`../apps/cloud/services/core/src/migrate/core/${name}.ts`)).migrate();
       await migrateCloudCapabilities();
       await pool`INSERT INTO settings.entries (key, value)
         VALUES ('app.url', ${await encryptValue(issuer)})`;

@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { bindProcessSync, unbindProcessSync } from "@k2b/cloud";
 import { createSync, type Worker } from "@k2b/sync";
 import { jetstreamManager } from "@nats-io/jetstream";
-import { connectTestNats, testFor, testSyncNamespace } from "../../../../scripts/fixtures/test-infra";
+import { connectTestNats, testFor, testSyncNamespace } from "../../../../../../scripts/fixtures/test-infra";
 import { SNAPSHOT_JOB_CONFIG, yjsSnapshotWorker } from "./yjs-snapshot-worker";
 import { createYjsTopic } from "./yjs-sync";
 

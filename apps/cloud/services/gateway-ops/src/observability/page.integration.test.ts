@@ -5,10 +5,10 @@ import { join } from "node:path";
 import type { CloudRuntime, User } from "@k2b/cloud/contracts";
 import type { AuthContext } from "@k2b/cloud/server";
 import { Hono } from "hono";
-import { meterSql } from "../../../../scripts/fixtures/sql-meter";
-import { testFor } from "../../../../scripts/fixtures/test-infra";
-import { stubRailSnapshot } from "../../../../tests/fixtures/rail-snapshot";
-import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
+import { registerSsrTestPlugin } from "../../../../../../packages/ui/test/ssr-test-plugin";
+import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
+import { testFor } from "../../../../../../scripts/fixtures/test-infra";
+import { stubRailSnapshot } from "../../../../../../tests/fixtures/rail-snapshot";
 
 const root = mkdtempSync(join(tmpdir(), "observability-overview-meter-"));
 registerSsrTestPlugin({ dev: true, rootDir: root });

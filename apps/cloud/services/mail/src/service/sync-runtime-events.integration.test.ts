@@ -6,7 +6,7 @@ import type { AppEventEnvelope } from "@k2b/cloud/events";
 import { appEventFixture, createAppEventTestHarness, deliverAppEvent } from "@k2b/cloud/events/testing";
 import { accounts } from "@k2b/cloud/services";
 import { createAppEventBroker } from "@k2b/cloud/services/app-events";
-import { suiteFor } from "../../../../scripts/fixtures/test-infra";
+import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { mailCapabilities } from "../capabilities";
 import { newShortId } from "../lib/short-id";
 import { migrate } from "../migrate";

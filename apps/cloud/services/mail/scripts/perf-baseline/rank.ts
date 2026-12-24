@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { repository } from "../../../../scripts/perf-baseline/runtime";
+import { repository } from "../../../../../../scripts/perf-baseline/runtime";
 import { rankBottlenecks, renderBottlenecks, timeMetrics } from "./browser-model";
 import { parsePrevious } from "./model";
 

@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 
-import { createDomTestHarness } from "../../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../../packages/ui/test/dom";
 
 const loading = createDomTestHarness();
 const { basicExtensions, markdownExtension } = await import("@k2b/editor/markdown");

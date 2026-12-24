@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import ts from "@typescript/typescript6";
+import { packageRoots } from "../workspace";
 import type { Finding } from "./rule";
 
 const skippedDirectories = new Set(["node_modules", "dist", "build", "_ssr", ".local"]);
@@ -18,6 +19,21 @@ export const listFiles = (dir: string, pattern: RegExp, out: string[] = []): str
   }
   return out;
 };
+
+/** Every file of the libraries, services and tools whose name matches `pattern`; the docs and the PWAs are not part of it. */
+export const listPackageFiles = (root: string, pattern: RegExp): string[] =>
+  packageRoots.flatMap((dir) => listFiles(join(root, dir), pattern));
+
+/** The folder of every library, service and tool on disk, whether or not the workspace list names it. */
+export const packageFolders = (root: string): string[] =>
+  packageRoots
+    .flatMap((dir) => {
+      const path = join(root, dir);
+      if (existsSync(join(path, "package.json"))) return [path];
+      return isDirectory(path) ? readdirSync(path).map((name) => join(path, name)) : [];
+    })
+    .filter(isDirectory)
+    .sort();
 
 export const sourceFilePattern = /\.(?:ts|tsx)$/;
 

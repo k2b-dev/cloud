@@ -63,7 +63,7 @@ let peakRss = 0,
   peakHeap = 0;
 const initialMemory = process.memoryUsage();
 try {
-  const { requireInfra, createDisposableDatabase } = await import("../../../../scripts/fixtures/test-infra");
+  const { requireInfra, createDisposableDatabase } = await import("../../../../../../scripts/fixtures/test-infra");
   await requireInfra("database", "nats", "valkey");
   const shared:
     | {
@@ -80,13 +80,13 @@ try {
   process.env.DATABASE_URL = shared?.databaseUrl ?? database!.url;
   const namespace = shared?.namespace ?? `test-mail-draft-load-${crypto.randomUUID()}`;
   process.env.SYNC_NAMESPACE = namespace;
-  const { initializeTestPlatform } = await import("../../../../scripts/fixtures/platform");
-  const { closePlatformClients } = await import("../../../cloud/src/runtime/clients");
+  const { initializeTestPlatform } = await import("../../../../../../scripts/fixtures/platform");
+  const { closePlatformClients } = await import("../../../../../../packages/cloud/src/runtime/clients");
   cleanup.push(closePlatformClients);
   const { stopDraftDocumentCancellation } = await import("../../src/service/draft-document-socket-sql");
   cleanup.push(stopDraftDocumentCancellation);
   await initializeTestPlatform("mail");
-  const { deleteTestNamespace } = await import("../../../../scripts/fixtures/test-sync");
+  const { deleteTestNamespace } = await import("../../../../../../scripts/fixtures/test-sync");
   if (!shared) {
     cleanup.push(() => deleteTestNamespace(namespace));
     // This node owns the shared DB/namespace, but its own failure can stop it
@@ -113,7 +113,7 @@ try {
   const { mailCapabilities } = await import("../../src/capabilities");
   createAppEventTestHarness("mail", mailCapabilities);
   await sql`INSERT INTO mail.draft_document_log_policy (log_id) VALUES ('cloud:mail:draft-documents') ON CONFLICT DO NOTHING`;
-  const { appRegistry } = await import("../../../cloud/src/_internal/registry");
+  const { appRegistry } = await import("../../../../../../packages/cloud/src/_internal/registry");
   await appRegistry().upsert({
     key: "apps/mail",
     value: {
@@ -461,7 +461,7 @@ try {
   const port = server.port;
   if (!port) throw new Error("Missing socket server port");
   cleanup.push(transport.stopMailDraftConnections);
-  const { connectTestNats } = await import("../../../../scripts/fixtures/test-nats");
+  const { connectTestNats } = await import("../../../../../../scripts/fixtures/test-nats");
   const broker = await connectTestNats();
   cleanup.push(() => broker.close());
   const readState = () =>

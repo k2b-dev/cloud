@@ -9,7 +9,7 @@ import type { ChatMention } from "@k2b/ui";
 import { batch, createMemo, createSignal } from "solid-js";
 import { delegateEvents, render } from "solid-js/web";
 import { z } from "zod";
-import { createDomTestHarness } from "../../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../../packages/ui/test/dom";
 
 const picker = mock<(options?: CloudResourcePickerOptions) => Promise<CloudResourcePickerItem | undefined>>(async () => undefined);
 mock.module("@k2b/cloud/browser/resource-picker", () => ({ openCloudResourcePicker: picker }));

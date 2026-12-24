@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { ImageMetadataError, stripImageMetadata } from "@k2b/cloud/services/image-metadata";
-import { imageBytes, imageText, pngChunk, tinyJpeg, tinyPng, withCameraMetadata } from "../../../../scripts/fixtures/image-metadata";
+import { imageBytes, imageText, pngChunk, tinyJpeg, tinyPng, withCameraMetadata } from "../../../../../../scripts/fixtures/image-metadata";
 import { messagePreview } from "../system-messages";
 import { attachmentHeaders, prepareAttachmentContent } from "./attachment-content";
 import { AttachmentViewSchema, MAX_MESSAGE_ATTACHMENTS, SendMessageSchema, UploadAttachmentSchema } from "./contracts";

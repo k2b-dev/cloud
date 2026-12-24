@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, Page } from "playwright";
-import { launchBrowser, pageErrors, settled } from "../../../../../ui/test/browser";
+import { launchBrowser, pageErrors, settled } from "../../../../../../../../packages/ui/test/browser";
 import { baseAreaBrowserFixture } from "../base/BaseArea.browser-fixture";
 
 // The Sign-in & security area on v2: a registry section saves like every other, and Linux identities save their setup

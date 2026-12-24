@@ -24,9 +24,9 @@ suite("managed rail persistence and transactional invalidation", () => {
   });
   beforeAll(async () => {
     db = new SQL(requireDatabaseUrl());
-    await (await import("../../../core/src/migrate/core/auth")).migrate();
-    await (await import("../../../core/src/migrate/core/rail-preferences")).migrate(db);
-    const { migrate } = await import("../../../core/src/migrate/core/rail-shortcuts");
+    await (await import("../../../../apps/cloud/services/core/src/migrate/core/auth")).migrate();
+    await (await import("../../../../apps/cloud/services/core/src/migrate/core/rail-preferences")).migrate(db);
+    const { migrate } = await import("../../../../apps/cloud/services/core/src/migrate/core/rail-shortcuts");
     await migrate(db);
     await migrate(db);
     service = createRailShortcutsService(db);

@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import ts from "@typescript/typescript6";
+import { packageRoots, siteRoots } from "../workspace";
 import { isTestFile, listFiles } from "./files";
 import type { Finding, Rule } from "./rule";
 
@@ -11,7 +12,7 @@ export const rule: Rule = {
   name: "page-size",
   description: "Paginate-backed services page through collections within paginate()'s 1000 cap",
   run: async ({ workspaceRoot }) => {
-    const roots = [join(workspaceRoot, "packages"), join(workspaceRoot, "pwas"), join(workspaceRoot, "docs-site", "src")];
+    const roots = [...packageRoots, ...siteRoots, "apps/cloud/docs/src"].map((dir) => join(workspaceRoot, dir));
     const findings: Finding[] = [];
     for (const file of roots.flatMap((root) => listFiles(root, /\.tsx?$/)).sort()) {
       if (isTestFile(file)) continue;

@@ -1,7 +1,7 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { join, relative } from "node:path";
 import ts from "@typescript/typescript6";
-import { parseSource } from "./files";
+import { packageFolders, parseSource } from "./files";
 import type { Finding, Rule } from "./rule";
 
 /** Consumer scripts use the bounded wrappers; any direct Bun launch needs its own native deadline. */
@@ -42,7 +42,9 @@ export const rule: Rule = {
   description: "Packed-consumer commands cannot block a shard without a deadline",
   run: async ({ workspaceRoot }) =>
     [
-      ...new Bun.Glob("packages/*/scripts/check-packed-consumer.ts").scanSync(workspaceRoot),
+      ...packageFolders(workspaceRoot)
+        .map((folder) => relative(workspaceRoot, join(folder, "scripts/check-packed-consumer.ts")))
+        .filter((file) => existsSync(join(workspaceRoot, file))),
       "scripts/fixtures/packed-consumer-command.ts",
       "scripts/fixtures/packed-consumer-infrastructure.ts",
       "scripts/check-cloud-packed-consumer.ts",

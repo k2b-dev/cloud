@@ -5,7 +5,7 @@ ARG INSTALL_LIMIT_SECONDS
 USER root
 WORKDIR /app
 RUN apt-get update && apt-get install --no-install-recommends -y gcc libc6-dev
-COPY packages/runner/native /app/native
+COPY apps/cloud/services/runner/native /app/native
 RUN cc -O2 -Wall -Wextra -Werror /app/native/isolate.c -o /app/runner-isolate \
     && cc -O2 -Wall -Wextra -Werror /app/native/entrypoint.c -o /app/runner-entrypoint \
     && cc -O2 -Wall -Wextra -Werror /app/native/job-isolate.c -o /app/job-isolate \
@@ -13,7 +13,7 @@ RUN cc -O2 -Wall -Wextra -Werror /app/native/isolate.c -o /app/runner-isolate \
 COPY package.json bun.lock bunfig.toml ./
 COPY patches/ patches/
 COPY scripts/ci-install.ts scripts/
-COPY --parents apps/*/package.json packages/*/package.json pwas/*/package.json fixtures/*/package.json docs-site/package.json ./
+COPY --parents packages/*/package.json apps/*/package.json apps/cloud/*/package.json apps/cloud/pwas/*/package.json apps/cloud/services/*/package.json fixtures/*/package.json ./
 RUN bun scripts/ci-install.ts --image --ignore-scripts
 # The checker consumes the editor chart schema and its public, browser-free UI core.
 # Build the same public package exports as the application images.
@@ -26,13 +26,13 @@ COPY packages/cloud/src packages/cloud/src
 COPY packages/editor/src/chart-schema.ts packages/editor/src/chart-locale.ts packages/editor/src/charts.ts packages/editor/src/
 COPY packages/cloud/scripts/code-check*.ts packages/cloud/scripts/
 RUN bun packages/cloud/scripts/code-check-stdlib.ts /app/code-stdlib
-COPY packages/runner/src packages/runner/src
-COPY packages/runner/scripts packages/runner/scripts
+COPY apps/cloud/services/runner/src apps/cloud/services/runner/src
+COPY apps/cloud/services/runner/scripts apps/cloud/services/runner/scripts
 # workerd's JS launcher needs Node. Copy the pinned native binary directly instead.
-RUN bun -e 'import binary from "./packages/runner/node_modules/workerd/lib/main.js"; await Bun.write("/app/workerd", Bun.file(binary));' \
+RUN bun -e 'import binary from "./apps/cloud/services/runner/node_modules/workerd/lib/main.js"; await Bun.write("/app/workerd", Bun.file(binary));' \
     && chmod 755 /app/workerd && /app/workerd --version
-RUN bun build packages/runner/src/index.ts --target=bun --outfile=/app/runner.js \
-    && bun build packages/runner/scripts/code-test.ts --target=bun --outfile=/app/code-test.js \
+RUN bun build apps/cloud/services/runner/src/index.ts --target=bun --outfile=/app/runner.js \
+    && bun build apps/cloud/services/runner/scripts/code-test.ts --target=bun --outfile=/app/code-test.js \
     && bun build packages/cloud/scripts/code-check.ts --target=bun --outfile=/app/checker.js \
     && bun build packages/cloud/scripts/code-check-worker.ts --target=bun --external=@typescript/typescript6 --outfile=/app/check-worker.js \
     && bun build packages/cloud/scripts/code-check-analysis.ts --target=bun --external=@typescript/typescript6 --outfile=/app/check-analysis.js \
@@ -55,8 +55,8 @@ COPY --from=build /runner-libs/node_modules/@typescript /app/node_modules/@types
 COPY --from=build /app/job-isolate /app/job-isolate
 COPY --from=build /app/checker-isolate /app/checker-isolate
 COPY --from=build /app/workerd /app/workerd
-COPY packages/runner/src/assets/host.js /app/assets/host.js
-COPY packages/runner/src/assets/console.js /app/assets/console.js
+COPY apps/cloud/services/runner/src/assets/host.js /app/assets/host.js
+COPY apps/cloud/services/runner/src/assets/console.js /app/assets/console.js
 COPY --from=build /app/runner-isolate /app/runner-isolate
 COPY --from=build /app/runner-entrypoint /app/runner-entrypoint
 RUN mkdir /run/runner-key && chmod 0700 /run/runner-key
@@ -67,18 +67,18 @@ CMD ["bun", "/app/runner.js"]
 
 # CI exercises every native engine test in the same privilege envelope as production.
 FROM build AS test-build
-COPY packages/runner/test packages/runner/test
-COPY packages/assistant/src/chat-code packages/assistant/src/chat-code
+COPY apps/cloud/services/runner/test apps/cloud/services/runner/test
+COPY apps/cloud/services/assistant/src/chat-code apps/cloud/services/assistant/src/chat-code
 COPY packages/editor/src/charts.ts packages/editor/src/charts.ts
 COPY packages/ui/src packages/ui/src
 COPY packages/cloud/scripts/code-check-worker.ts packages/cloud/scripts/
 RUN bun build packages/ui/src/charts.ts packages/ui/src/chart-inspection.ts --target=browser --outdir=packages/ui/dist/browser \
-    && bun packages/runner/test/build-code-fixture.ts /app/test-kit-checked.json \
-    && bun packages/runner/test/build-chat-fixture.ts /app/chat-fixture.json \
-    && bun build packages/runner/test/job-probe.ts --target=bun --outfile=/app/job-probe.js
+    && bun apps/cloud/services/runner/test/build-code-fixture.ts /app/test-kit-checked.json \
+    && bun apps/cloud/services/runner/test/build-chat-fixture.ts /app/chat-fixture.json \
+    && bun build apps/cloud/services/runner/test/job-probe.ts --target=bun --outfile=/app/job-probe.js
 COPY scripts/fixtures/app-key-fixtures.ts scripts/fixtures/app-key-fixtures.ts
-RUN cc -O2 -Wall -Wextra -Werror packages/runner/test/isolation-probe.c -o /app/isolation-probe
-RUN bun build packages/runner/test/engine.test.ts packages/runner/test/isolation.test.ts packages/runner/test/shutdown.test.ts packages/runner/test/entrypoint.test.ts --target=bun --outdir=/app/tests --external=bun:test
+RUN cc -O2 -Wall -Wextra -Werror apps/cloud/services/runner/test/isolation-probe.c -o /app/isolation-probe
+RUN bun build apps/cloud/services/runner/test/engine.test.ts apps/cloud/services/runner/test/isolation.test.ts apps/cloud/services/runner/test/shutdown.test.ts apps/cloud/services/runner/test/entrypoint.test.ts --target=bun --outdir=/app/tests --external=bun:test
 
 FROM runtime AS test
 COPY --from=test-build /app/tests/ /app/
@@ -86,7 +86,7 @@ COPY --from=test-build /app/isolation-probe /app/isolation-probe
 COPY --from=test-build /app/test-kit-checked.json /app/test-kit-checked.json
 COPY --from=test-build /app/chat-fixture.json /app/chat-fixture.json
 COPY --from=test-build /app/job-probe.js /app/job-probe.js
-COPY packages/runner/test/fixed-clock.ts /app/fixed-clock.ts
+COPY apps/cloud/services/runner/test/fixed-clock.ts /app/fixed-clock.ts
 
 # The default production target does not contain test fixtures.
 FROM runtime AS production

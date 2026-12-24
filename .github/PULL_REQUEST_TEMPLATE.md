@@ -6,11 +6,11 @@ Closes #
 
 ## How do we prevent this next time? (guard: check/test/convention, or why none)
 
-<!-- A fix also adds its own docs-site/docs/en/contributing/lessons/YYYY-MM-DD-<unique-slug>.md. Do not edit the shared lessons-learned.md page. -->
+<!-- A fix also adds its own apps/cloud/docs/docs/en/contributing/lessons/YYYY-MM-DD-<unique-slug>.md. Do not edit the shared lessons-learned.md page. -->
 
 ## Checklist
 
 - [ ] The title is a Conventional Commit: `type(scope): outcome`
 - [ ] A `.changeset/` entry names what the change ships and says what changes for its users (`bun scripts/check-changeset.ts` tells whether one is needed; a breaking change only with maintainer approval)
 - [ ] Each touched package's typecheck and `bun run test --filter <package>` pass (integration with `CLOUD_TEST_*` when server code changed; full `bun run check` and `bun run test` when repository checks, the build or test system, or many packages changed)
-- [ ] Documentation updated under `docs-site/docs/en`, or `docs: n/a`
+- [ ] Documentation updated under `apps/cloud/docs/docs/en`, or `docs: n/a`

@@ -3,16 +3,16 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import ts from "@typescript/typescript6";
-import { exampleRegistrySource } from "../../docs-site/src/ui/demo-sections/charts/examples/generate";
-import { showcaseIndexSource } from "../../docs-site/src/ui/showcase/components/generate";
+import { exampleRegistrySource } from "../../apps/cloud/docs/src/ui/demo-sections/charts/examples/generate";
+import { showcaseIndexSource } from "../../apps/cloud/docs/src/ui/showcase/components/generate";
 import { rule } from "./showcase-registry";
 
-const folder = "docs-site/src/ui/demo-sections/charts/examples";
-const components = "docs-site/src/ui/showcase/components";
-const topics = "docs-site/src/ui/topics";
+const folder = "apps/cloud/docs/src/ui/demo-sections/charts/examples";
+const components = "apps/cloud/docs/src/ui/showcase/components";
+const topics = "apps/cloud/docs/src/ui/topics";
 
 test("default-budget showcase geometry tests use the server-only loader", async () => {
-  const source = await readFile(new URL("../../docs-site/src/ui/charts-showcase.browser.test.ts", import.meta.url), "utf8");
+  const source = await readFile(new URL("../../apps/cloud/docs/src/ui/charts-showcase.browser.test.ts", import.meta.url), "utf8");
   const ast = ts.createSourceFile("charts-showcase.browser.test.ts", source, ts.ScriptTarget.Latest, true);
   let guarded = 0;
   const visit = (node: ts.Node): void => {

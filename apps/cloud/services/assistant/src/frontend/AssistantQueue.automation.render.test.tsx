@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import "../../../ui/test/solid-ssr-preload";
+import "../../../../../../packages/ui/test/solid-ssr-preload";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
 import type { AssistantQueueEntry } from "./AssistantQueue";

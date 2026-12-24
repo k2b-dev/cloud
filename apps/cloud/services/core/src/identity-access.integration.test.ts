@@ -6,9 +6,9 @@ import { requireAppAccess } from "@k2b/cloud/server/middleware/app-access";
 import { serviceAccountCredentials } from "@k2b/cloud/services/service-account-credentials";
 import { serviceAccounts } from "@k2b/cloud/services/service-accounts";
 import { Hono } from "hono";
-import { withAdminOAuth, withPersonalApiKey } from "../../../scripts/fixtures/admin-oauth";
-import { suiteFor } from "../../../scripts/fixtures/test-infra";
-import "../../../scripts/fixtures/authorization-preload";
+import { withAdminOAuth, withPersonalApiKey } from "../../../../../scripts/fixtures/admin-oauth";
+import { suiteFor } from "../../../../../scripts/fixtures/test-infra";
+import "../../../../../scripts/fixtures/authorization-preload";
 import { app } from "./config";
 
 const unexpectedNotification = async (): Promise<never> => {

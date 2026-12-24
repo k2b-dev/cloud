@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { LIST_QUERY_MAX_LENGTH } from "@k2b/ui/v2/list-query";
-import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../packages/ui/test/browser";
-import { registerSsrTestPlugin } from "../../../../packages/ui/test/ssr-test-plugin";
+import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../../../packages/ui/test/browser";
+import { registerSsrTestPlugin } from "../../../../../../packages/ui/test/ssr-test-plugin";
 
 // All tests importing this server share its module cache. Compile and serve its islands with the same site config.
 registerSsrTestPlugin(await import("../../ssr"));

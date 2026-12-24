@@ -6,7 +6,7 @@ import type { ServerWebSocket } from "bun";
 import type { Browser, Page } from "playwright";
 import { Awareness, encodeAwarenessUpdate } from "y-protocols/awareness";
 import * as Y from "yjs";
-import { launchBrowser, pageErrors, settled } from "../../../../ui/test/browser";
+import { launchBrowser, pageErrors, settled } from "../../../../../../../packages/ui/test/browser";
 import type { DraftEditableContent, MailDraft } from "../../contracts";
 import { createDraftDocument, DRAFT_BODY, readDraftDocument, writeLocalDraftHeaders } from "../../lib/draft-document";
 import { mailDraftDocumentMessages, mailDraftDocumentRequestSchema } from "../../lib/draft-document-protocol";
@@ -99,7 +99,7 @@ const publish = (bytes: Uint8Array) => {
     });
 };
 const buildHarness = async () => {
-  const ui = new URL("../../../../ui/", import.meta.url).pathname;
+  const ui = new URL("../../../../../../../packages/ui/", import.meta.url).pathname;
   const { transformAsync } = await import(Bun.resolveSync("@babel/core", ui));
   const typescript = (await import(Bun.resolveSync("@babel/preset-typescript", ui))).default;
   const solid = (await import(Bun.resolveSync("babel-preset-solid", ui))).default;
@@ -135,11 +135,13 @@ const buildHarness = async () => {
   );
 };
 const harness = await buildHarness();
-const tailwind = (await import(Bun.resolveSync("bun-plugin-tailwind", new URL("../../../../cloud/", import.meta.url).pathname))).default;
+const tailwind = (
+  await import(Bun.resolveSync("bun-plugin-tailwind", new URL("../../../../../../../packages/cloud/", import.meta.url).pathname))
+).default;
 // The shared styles and Mail's own, so the hint under the text renders as in the app.
 const cssBuilds = await Promise.all(
-  [new URL("../../../../../styles.css", import.meta.url).pathname, new URL("../../styles/app.css", import.meta.url).pathname].map((entry) =>
-    Bun.build({ entrypoints: [entry], plugins: [tailwind] }),
+  [new URL("../../../../../../../styles.css", import.meta.url).pathname, new URL("../../styles/app.css", import.meta.url).pathname].map(
+    (entry) => Bun.build({ entrypoints: [entry], plugins: [tailwind] }),
   ),
 );
 for (const build of cssBuilds) if (!build.success) throw new AggregateError(build.logs, "Mail shared CSS failed");

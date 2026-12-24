@@ -3,8 +3,8 @@ import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { z } from "zod";
-import { suiteFor } from "../../../../scripts/fixtures/test-infra";
-import { applyTestRuntimeEnv } from "../../../../scripts/fixtures/test-infra-env";
+import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
+import { applyTestRuntimeEnv } from "../../../../../../scripts/fixtures/test-infra-env";
 import { GUARD_LOADS, GUARD_PEAK_ABOVE_BASELINE_MIB, MiB } from "../../scripts/memory-load/model";
 import { MAIL_PROCESSING_MEMORY_BUDGET_BYTES } from "./processing-memory-budget";
 
@@ -36,7 +36,7 @@ suiteFor(
   "valkey",
 )("Mail processing memory guard", () => {
   test("bounds the guard workload peak without losing messages or attachments", async () => {
-    const root = resolve(import.meta.dir, "../../../..");
+    const root = resolve(import.meta.dir, "../../../../../..");
     const directory = await mkdtemp(join(tmpdir(), "mail-memory-guard-"));
     // The runner requires a fresh output directory and retains its artifacts for diagnostics.
     const out = join(directory, "load");
@@ -49,7 +49,7 @@ suiteFor(
       [
         process.execPath,
         "--no-env-file",
-        join(root, "packages/mail/scripts/memory-load.ts"),
+        join(root, "apps/cloud/services/mail/scripts/memory-load.ts"),
         "--profile",
         "guard",
         "--only",

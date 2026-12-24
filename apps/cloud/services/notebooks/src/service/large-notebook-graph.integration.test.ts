@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
-import { testFor, testInfra } from "../../../../scripts/fixtures/test-infra";
+import { testFor, testInfra } from "../../../../../../scripts/fixtures/test-infra";
 import { migrate } from "../migrate";
 import { type InsertedFixtureNotebook, insertFixtureNotebook } from "./large-notebook.test-fixture";
 import { buildNotebookGraph, buildNotebookGraphView, GRAPH_AROUND_NOTES } from "./links";

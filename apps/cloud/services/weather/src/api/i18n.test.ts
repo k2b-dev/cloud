@@ -3,7 +3,7 @@ import { weatherService } from "@k2b/cloud/services";
 import { session } from "@k2b/cloud/services/session";
 import { buildProjectedUser } from "@k2b/cloud/services/session/user";
 import { fail } from "@k2b/stdlib";
-import { databaseSuite } from "../../../../scripts/fixtures/test-infra";
+import { databaseSuite } from "../../../../../../scripts/fixtures/test-infra";
 import app from ".";
 
 afterEach(() => mock.restore());

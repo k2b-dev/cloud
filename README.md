@@ -25,12 +25,12 @@ the workspace with `bun scripts/workspace.ts apps`.
 
 | Group | Apps |
 |---|---|
-| **Platform** | [`gateway`](packages/gateway) — routing and app registry &nbsp;•&nbsp; [`core`](packages/core) — auth, profile, settings, legal pages, transactional email &nbsp;•&nbsp; [`dashboard`](packages/dashboard) — personal start page with app widgets |
-| **Identity & access** | [`accounts`](packages/accounts) — users and groups, FreeIPA and local &nbsp;•&nbsp; [`oauth`](packages/oauth) — OAuth2 issuer &nbsp;•&nbsp; [`proxy-auth`](packages/proxy-auth) — Traefik forward-auth &nbsp;•&nbsp; [`ipa-hosts`](packages/ipa-hosts) — FreeIPA host management |
-| **Operations** | [`gateway-ops`](packages/gateway-ops) — app registry, routes, logs, webhooks, notifications &nbsp;•&nbsp; [`pulse`](packages/pulse) — metrics, events, states, and dashboards |
-| **Productivity** | [`assistant`](packages/assistant) — AI chat with code mode &nbsp;•&nbsp; [`mail`](packages/mail) — collaborative email &nbsp;•&nbsp; [`notebooks`](packages/notebooks) — collaborative notes &nbsp;•&nbsp; [`spaces`](packages/spaces) — kanban, list, and calendar with iCal &nbsp;•&nbsp; [`grids`](packages/grids) — structured data with bases, views, forms, documents, and workflows &nbsp;•&nbsp; [`filesv2`](packages/filesv2) — Cloud and FreeIPA storage through Filegate &nbsp;•&nbsp; [`contacts`](packages/contacts) — directory views |
-| **Content & misc** | [`venue`](packages/venue) &nbsp;•&nbsp; [`weather`](packages/weather) &nbsp;•&nbsp; [`quotes`](packages/quotes) &nbsp;•&nbsp; [`tools`](packages/tools) |
-| **Development** | [`api-docs`](packages/api-docs) — Scalar UI aggregating every running app's OpenAPI spec |
+| **Platform** | [`gateway`](apps/cloud/services/gateway) — routing and app registry &nbsp;•&nbsp; [`core`](apps/cloud/services/core) — auth, profile, settings, legal pages, transactional email &nbsp;•&nbsp; [`dashboard`](apps/cloud/services/dashboard) — personal start page with app widgets |
+| **Identity & access** | [`accounts`](apps/cloud/services/accounts) — users and groups, FreeIPA and local &nbsp;•&nbsp; [`oauth`](apps/cloud/services/oauth) — OAuth2 issuer &nbsp;•&nbsp; [`proxy-auth`](apps/cloud/services/proxy-auth) — Traefik forward-auth &nbsp;•&nbsp; [`ipa-hosts`](apps/cloud/services/ipa-hosts) — FreeIPA host management |
+| **Operations** | [`gateway-ops`](apps/cloud/services/gateway-ops) — app registry, routes, logs, webhooks, notifications &nbsp;•&nbsp; [`pulse`](apps/cloud/services/pulse) — metrics, events, states, and dashboards |
+| **Productivity** | [`assistant`](apps/cloud/services/assistant) — AI chat with code mode &nbsp;•&nbsp; [`mail`](apps/cloud/services/mail) — collaborative email &nbsp;•&nbsp; [`notebooks`](apps/cloud/services/notebooks) — collaborative notes &nbsp;•&nbsp; [`spaces`](apps/cloud/services/spaces) — kanban, list, and calendar with iCal &nbsp;•&nbsp; [`grids`](apps/cloud/services/grids) — structured data with bases, views, forms, documents, and workflows &nbsp;•&nbsp; [`filesv2`](apps/cloud/services/filesv2) — Cloud and FreeIPA storage through Filegate &nbsp;•&nbsp; [`contacts`](apps/cloud/services/contacts) — directory views |
+| **Content & misc** | [`venue`](apps/cloud/services/venue) &nbsp;•&nbsp; [`weather`](apps/cloud/services/weather) &nbsp;•&nbsp; [`quotes`](apps/cloud/services/quotes) &nbsp;•&nbsp; [`tools`](apps/cloud/services/tools) |
+| **Development** | [`api-docs`](apps/cloud/services/api-docs) — Scalar UI aggregating every running app's OpenAPI spec |
 
 The release set also contains the website image (`cloud-website`), the Cloud
 Login PWA image (`cloud-pwa-auth`), the standalone Notes image (`cloud-notes`),
@@ -46,9 +46,9 @@ a to-do app with SSR, live updates, permissions, and a `@k2b/ui` workspace.
 Choose **Use this template** on GitHub and follow its README to connect it to
 your development stack.
 
-Follow [Create the first application](docs-site/docs/en/build/getting-started.md)
+Follow [Create the first application](apps/cloud/docs/docs/en/build/getting-started.md)
 for the package setup, application declaration, and first verified endpoint.
-Then use [Standalone development](docs-site/docs/en/operations/standalone-development.md)
+Then use [Standalone development](apps/cloud/docs/docs/en/operations/standalone-development.md)
 to connect it to the gateway and shared services.
 
 ## How it works
@@ -117,23 +117,23 @@ token field.
 | `bun run format` | Format the workspace |
 | `bun run release:preflight` | Check a running fleet against a release |
 
-See [Monorepo development](docs-site/docs/en/operations/monorepo-development.md)
-and [Testing](docs-site/docs/en/contributing/testing.md).
+See [Monorepo development](apps/cloud/docs/docs/en/operations/monorepo-development.md)
+and [Testing](apps/cloud/docs/docs/en/contributing/testing.md).
 
 ## Deploy
 
 Releases publish `ghcr.io/k2b-dev/cloud-<image>:vX.Y.Z` for every app plus a
 `release.json` with digests. See
-[Deployment requirements](docs-site/docs/en/operations/deployment-requirements.md),
-[Build and deploy](docs-site/docs/en/operations/build-and-deploy.md), and the
-[Release process](docs-site/docs/en/contributing/release-process.md).
+[Deployment requirements](apps/cloud/docs/docs/en/operations/deployment-requirements.md),
+[Build and deploy](apps/cloud/docs/docs/en/operations/build-and-deploy.md), and the
+[Release process](apps/cloud/docs/docs/en/contributing/release-process.md).
 
 ## Agent-assisted development
 
 Start the documentation site from the checkout:
 
 ```bash
-docker compose -f docs-site/compose.yml up --build -d --wait --renew-anon-volumes
+docker compose -f apps/cloud/docs/compose.yml up --build -d --wait --renew-anon-volumes
 ```
 
 Agents search and read it by HTTP; `http://localhost:4187/llms.txt` names the
@@ -150,7 +150,7 @@ claude mcp add --transport http cloud-dev-mcp http://localhost:4187/_fibel/mcp
 
 If port `4187` is occupied, set `FIBEL_PORT=4199` for the Compose command and
 replace the port in the URLs. See
-[Document Cloud core changes](docs-site/docs/en/contributing/document-cloud-core-changes.md)
+[Document Cloud core changes](apps/cloud/docs/docs/en/contributing/document-cloud-core-changes.md)
 for the full setup.
 
 Repository-wide agent instructions live in [`AGENTS.md`](AGENTS.md); Claude

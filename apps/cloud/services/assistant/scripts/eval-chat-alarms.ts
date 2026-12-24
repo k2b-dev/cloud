@@ -7,7 +7,7 @@ const { values } = parseArgs({
 });
 const names = CHAT_ALARM_CASES.map((item) => item.name).join("|");
 if (values.help) {
-  console.log(`Usage: bun packages/assistant/scripts/eval-chat-alarms.ts --case <${names}> [--trace <file>]
+  console.log(`Usage: bun apps/cloud/services/assistant/scripts/eval-chat-alarms.ts --case <${names}> [--trace <file>]
 
 Without --trace, prints the case clock, time zone, trigger, existing alarms, request and review rubric.
 Run the request in an isolated Gustav evaluation chat at that clock, capture tool calls and answer

@@ -7,7 +7,7 @@ import { jetstreamManager } from "@nats-io/jetstream";
 import type { NatsConnection } from "@nats-io/transport-node";
 import { SQL } from "bun";
 import webpush from "web-push";
-import { connectTestNats, createDisposableDatabase, suiteFor, testSyncNamespace } from "../../../scripts/fixtures/test-infra";
+import { connectTestNats, createDisposableDatabase, suiteFor, testSyncNamespace } from "../../../../../scripts/fixtures/test-infra";
 import { createPushService, migrate, type PushMessage, type PushService } from "./push";
 import { createPushRoutes } from "./routes";
 

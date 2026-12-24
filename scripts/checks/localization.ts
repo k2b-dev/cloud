@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import ts from "@typescript/typescript6";
+import { packageRoots, siteRoots } from "../workspace";
 import { isTestFile, listFiles, sourceFilePattern } from "./files";
 import type { Finding, Rule } from "./rule";
 
@@ -29,7 +30,7 @@ const directKeys = (object: ts.ObjectLiteralExpression): Set<string> =>
  * Application frontends whose visible text comes only from message catalogs. Hard-coded prose there
  * fails the check; single words such as product names or protocol labels ("Mail", "Cc", "UID") stay allowed.
  */
-const CATALOG_ONLY_FRONTENDS = ["packages/mail/src/frontend"];
+const CATALOG_ONLY_FRONTENDS = ["apps/cloud/services/mail/src/frontend"];
 const HUMAN_TEXT_ATTRIBUTES = new Set(["alt", "aria-label", "description", "label", "placeholder", "title"]);
 const FEEDBACK_CALLEES = new Set(["prompts", "toast"]);
 const LOGICAL_OPERATORS = new Set([ts.SyntaxKind.QuestionQuestionToken, ts.SyntaxKind.BarBarToken, ts.SyntaxKind.AmpersandAmpersandToken]);
@@ -86,7 +87,7 @@ export const rule: Rule = {
   name: "localization",
   description: "Shipped i18n catalogs declare complete inline EN/DE messages; catalog-only frontends hard-code no prose",
   run: async ({ workspaceRoot }) => {
-    const sourceRoots = [join(workspaceRoot, "packages"), join(workspaceRoot, "pwas"), join(workspaceRoot, "docs-site", "src")];
+    const sourceRoots = [...packageRoots, ...siteRoots, "apps/cloud/docs/src"].map((dir) => join(workspaceRoot, dir));
     const findings: Finding[] = [];
 
     for (const file of sourceRoots.flatMap((root) => listFiles(root, sourceFilePattern)).sort()) {

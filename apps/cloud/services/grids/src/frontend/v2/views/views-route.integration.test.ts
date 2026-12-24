@@ -8,12 +8,12 @@ import type { AuthContext } from "@k2b/cloud/server";
 import { createTestSession } from "@k2b/cloud/services/session/session.test-fixture";
 import { invalidateSettingsCache, writeKey } from "@k2b/cloud/services/settings/store";
 import { Hono } from "hono";
-import { bindProcessApplicationId, clearProcessApplicationId } from "../../../../../../scripts/fixtures/platform";
-import { requireInfraUrl, testFor, testInfra, useMigratedDatabase } from "../../../../../../scripts/fixtures/test-infra";
+import { bindProcessApplicationId, clearProcessApplicationId } from "../../../../../../../../scripts/fixtures/platform";
+import { requireInfraUrl, testFor, testInfra, useMigratedDatabase } from "../../../../../../../../scripts/fixtures/test-infra";
 import { testCaller } from "../../../v2/access.test-fixture";
-import "../../../../../../scripts/fixtures/authorization-preload";
-import { stubRailSnapshot } from "../../../../../../tests/fixtures/rail-snapshot";
-import { registerSsrTestPlugin } from "../../../../../ui/test/ssr-test-plugin";
+import "../../../../../../../../scripts/fixtures/authorization-preload";
+import { registerSsrTestPlugin } from "../../../../../../../../packages/ui/test/ssr-test-plugin";
+import { stubRailSnapshot } from "../../../../../../../../tests/fixtures/rail-snapshot";
 
 const root = mkdtempSync(join(tmpdir(), "grids-views-route-"));
 registerSsrTestPlugin({ dev: true, rootDir: root });

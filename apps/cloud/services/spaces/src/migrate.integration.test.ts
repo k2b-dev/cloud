@@ -2,8 +2,8 @@ import { afterAll, expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { settleBackgroundIndexBuilds } from "@k2b/cloud/services/concurrent-index";
 import { SQL } from "bun";
-import { meterSql } from "../../../scripts/fixtures/sql-meter";
-import { databaseSuite, testInfra, useMigratedDatabase } from "../../../scripts/fixtures/test-infra";
+import { meterSql } from "../../../../../scripts/fixtures/sql-meter";
+import { databaseSuite, testInfra, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
 import { migrate } from "./migrate";
 import { readCalendarSourcePage } from "./service/items";
 

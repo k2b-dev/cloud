@@ -1,10 +1,10 @@
 import { expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { toPgUuidArray } from "@k2b/cloud/services";
-import { databaseSuite } from "../../../../scripts/fixtures/test-infra";
+import { databaseSuite } from "../../../../../../scripts/fixtures/test-infra";
 import { machineScope, userScope } from "./access.test-fixture";
 import { seedActiveBaseStore } from "./base-store.test-fixture";
-import "../../../../scripts/fixtures/authorization-preload";
+import "../../../../../../scripts/fixtures/authorization-preload";
 import { newShortId } from "../lib/short-id";
 import { authorizeBase, baseLevel, listBaseIdsVisibleTo, type ResourceScope } from "./access-control";
 import { grantBaseAccess, listBaseAccess } from "./base-management";

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import type { Page } from "playwright";
-import { hoverInPlace, launchHookMs, settled } from "../../../../../../ui/test/browser";
+import { hoverInPlace, launchHookMs, settled } from "../../../../../../../../../packages/ui/test/browser";
 import { createScreenBrowser, phone, type View, wide } from "../../../../../test/v2-screen-browser";
 import { spaceOpener } from "./space-screen.browser-open";
 import { spaceScreenProps } from "./space-screen.fixture";
@@ -13,7 +13,7 @@ const open = spaceOpener(screen);
 /** Keeps a picture under SPACES_SCREENSHOTS (a path from the repository root) when it is set. */
 const shoot = async (tab: Page, name: string) => {
   if (process.env.SPACES_SCREENSHOTS)
-    await tab.screenshot({ path: resolve(import.meta.dir, "../../../../../../..", process.env.SPACES_SCREENSHOTS, name) });
+    await tab.screenshot({ path: resolve(import.meta.dir, "../../../../../../../../..", process.env.SPACES_SCREENSHOTS, name) });
 };
 
 const PANE = '[data-k2-part="Pane"][data-detail]';

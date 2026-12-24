@@ -90,7 +90,7 @@ const MAX_SKILL_LINES = 260;
 const MAX_PUBLISHED_SKILL_LINES = 180;
 
 /** Paths in documentation examples that intentionally do not exist on disk. */
-const isPlaceholderPath = (path: string): boolean => /^packages\/(?:my-app|inventory)(?:\/|$)/.test(path) || path.startsWith("packages/<");
+const isPlaceholderPath = (path: string): boolean => /^(?:packages|apps\/cloud\/services)\/(?:my-app|inventory|<)/.test(path);
 
 const parseFrontmatter = (source: string): Record<string, string> | null => {
   const match = source.match(/^---\n([\s\S]*?)\n---\n?/);
@@ -152,10 +152,10 @@ const referencedDocs = (source: string): string[] => {
   return [...names];
 };
 
-/** Repo-relative packages/* paths cited as evidence in a document. */
+/** Repo-relative packages/* and apps/* paths cited as evidence in a document. */
 const citedRepoPaths = (source: string): string[] => {
   const paths = new Set<string>();
-  for (const match of source.matchAll(/packages\/[a-zA-Z0-9._/-]+/g)) {
+  for (const match of source.matchAll(/(?<![\w/-])(?:packages|apps)\/[a-zA-Z0-9._/-]+/g)) {
     paths.add(match[0].replace(/[.,)`]+$/, ""));
   }
   return [...paths];
@@ -211,7 +211,7 @@ export const rule: Rule = {
   description: "The skills in skills/ and the package skills stay valid",
   run: async ({ workspaceRoot }) => {
     const skillsRoot = join(workspaceRoot, "skills");
-    const publishedEvalsRoot = join(workspaceRoot, "docs-site", "evals");
+    const publishedEvalsRoot = join(workspaceRoot, "apps/cloud/docs", "evals");
     const violations: Finding[] = [];
 
     if (!isDirectory(skillsRoot)) return [{ file: skillsRoot, message: "Missing skills directory at cloud/skills." }];

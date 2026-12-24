@@ -4,7 +4,7 @@ import { sql } from "@k2b/cloud";
 import type { CapabilityExecutionContext, User } from "@k2b/cloud/contracts";
 import { notifications } from "@k2b/cloud/services";
 import { type Result, unwrap } from "@k2b/stdlib";
-import { suiteFor } from "../../../../scripts/fixtures/test-infra";
+import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { reviewedDraftContentHash } from "../../test/fixtures/send-content";
 import { mailCapabilities } from "../capabilities";
 import { DEFAULT_MAIL_CONTACT_DIRECTORY } from "../contact-directory-settings";

@@ -2,7 +2,7 @@ import { describe, expect, spyOn, test } from "bun:test";
 import { type ImgData, images as imageTools } from "@k2b/stdlib/browser";
 import { createComponent } from "solid-js";
 import { isServer, render } from "solid-js/web";
-import { createDomTestHarness } from "../../../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../../../packages/ui/test/dom";
 import { defaultDeps } from "./image-intake/intake";
 import { DEFAULT_ADJ } from "./image-processor/constants";
 import type { ImageEntry } from "./image-processor/types";

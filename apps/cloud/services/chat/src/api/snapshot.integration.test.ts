@@ -1,6 +1,6 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
 import { sql } from "@k2b/cloud";
-import { suiteFor } from "../../../../scripts/fixtures/test-infra";
+import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { loadChatView } from "../service";
 import { ChatSnapshotSchema, ConversationPageSchema, ConversationSchema, MessagePageSchema, MessageViewSchema } from "../service/contracts";
 import { appendMessage } from "../service/message-store";

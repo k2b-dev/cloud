@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import type { Page } from "playwright";
-import { hoverInPlace, launchHookMs, settled } from "../../ui/test/browser";
+import { hoverInPlace, launchHookMs, settled } from "../../../../../packages/ui/test/browser";
 import type { SpaceItemReaction } from "../src/contracts";
 import { SPACE_NOW, spaceScreenProps } from "../src/frontend/[id]/_components/workspace/space-screen.fixture";
 import { initialReactions } from "./reactions-browser-data";

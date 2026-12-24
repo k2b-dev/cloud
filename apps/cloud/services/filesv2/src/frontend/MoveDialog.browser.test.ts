@@ -1,11 +1,11 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
-import { launchBrowser, settled } from "../../../ui/test/browser";
+import { launchBrowser, settled } from "../../../../../../packages/ui/test/browser";
 import { statePlaces } from "../../test/state-place";
 
 // Where the folder picker sits and how high it opens are layout; only a real engine shows them.
-const ui = new URL("../../../ui/", import.meta.url).pathname;
+const ui = new URL("../../../../../../packages/ui/", import.meta.url).pathname;
 const appCss = readFileSync(new URL("../styles/app.css", import.meta.url), "utf8").replace(
   /^@(import|source|custom-variant)[^\n]*\n/gm,
   "",

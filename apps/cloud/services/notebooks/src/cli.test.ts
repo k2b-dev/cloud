@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { CloudCliContext, CloudCliFlags } from "@k2b/cloud/cli";
-import { installFirstPartyModules } from "../../cloud-cli/test/fixtures/first-party";
+import { installFirstPartyModules } from "../../../cli/test/fixtures/first-party";
 import notebooksCli from "./cli";
 import { renderMirrorFile, writeManifest } from "./cli-mirror";
 import { noteContentHash } from "./lib/note-edit";
@@ -21,7 +21,7 @@ afterEach(() => {
 
 const runCli = async (server: string, args: string[]) => {
   const proc = Bun.spawn({
-    cmd: [process.execPath, "run", "../cloud-cli/src/index.ts", "--server", server, "--token", "test-token", ...args],
+    cmd: [process.execPath, "run", "../../cli/src/index.ts", "--server", server, "--token", "test-token", ...args],
     cwd: new URL("..", import.meta.url).pathname,
     env: { ...process.env, CLD_LOCALE: "en", XDG_CONFIG_HOME: cliHome },
     stdout: "pipe",
@@ -795,7 +795,7 @@ test("write reads stdin from --from - and adds the current title when the conten
     cmd: [
       process.execPath,
       "run",
-      "../cloud-cli/src/index.ts",
+      "../../cli/src/index.ts",
       "--server",
       `http://127.0.0.1:${server.port}`,
       "--token",

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
-import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
+import { registerSsrTestPlugin } from "../../../../../../packages/ui/test/ssr-test-plugin";
 
 // The mailbox's automations on UI v2 (mockup cloud-dev/code-ueberall v4, Mail), as the server renders it: Mail's
 // sidebar with "Automationen" open under the mailbox's folders, the shared Code view with its head and tabs, Mail's own

@@ -16,21 +16,21 @@ Each topic in the UI showcase groups related components. Choose a component to s
 
 ```tree The files of the UI section
 packages/ui/skills/k2b-ui/recipes/   # one whole screen per file: code, preview, picture
-docs-site/src/ui/topics/
+apps/cloud/docs/src/ui/topics/
   lists-and-tables.md                # a topic page (the reference page)
   screens.md                         # one section per example screen
   recipes.ts                         # every recipe, one import line each
   topics.ts                          # the topics in their order
   topics.test.ts                     # shape, Markdown twin, props
   topics.browser.test.ts             # every recipe and state live in a browser
-docs-site/src/ui/showcase/
+apps/cloud/docs/src/ui/showcase/
   Preview.tsx                        # shared toolbar, device sizes and source tabs
   collections.ts                     # component pages, sidebar branches and screen ownership
   form-groups.ts                     # field order and variants that share a component
   form-samples.tsx                   # standalone controls and their variants
   form-source.ts                     # labels for the variant picker and generated code
-docs-site/src/ui/pwa/pages.tsx       # iPad preview, component index and workflows
-docs-site/assets/pwa/catalog.json    # touch samples and their shareable links
+apps/cloud/docs/src/ui/pwa/pages.tsx       # iPad preview, component index and workflows
+apps/cloud/docs/assets/pwa/catalog.json    # touch samples and their shareable links
 ```
 
 Each topic file belongs to whoever writes it. Change only your own topic files and recipes.
@@ -126,8 +126,8 @@ Search, `read_doc` and llms.txt get a Markdown twin of the page. Each `Example` 
 $ bun test src/ui/topics/topics.test.ts
 $ bun test src/ui/topics/topics.browser.test.ts
 $ bun test src/ui/showcase/showcase.browser.test.ts
-$ bun test ../packages/ui/src/v2/skill-recipes.browser.test.ts
+$ bun test ../../../packages/ui/src/v2/skill-recipes.browser.test.ts
 $ bun run check:docs
 ```
 
-Run the commands in `docs-site`. The browser test opens every recipe and state on its live route, so a new recipe needs no new test line.
+Run the commands in `apps/cloud/docs`. The browser test opens every recipe and state on its live route, so a new recipe needs no new test line.

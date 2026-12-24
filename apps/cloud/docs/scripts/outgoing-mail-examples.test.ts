@@ -69,7 +69,7 @@ describe("outgoing mail worked examples", () => {
 });
 
 test("invoice content checks source, actual ref, scopes, resource binding and domain visibility before releasing data", async () => {
-  const { buildProjectedUser } = await import("../../packages/cloud/src/services/session/user");
+  const { buildProjectedUser } = await import("../../../../packages/cloud/src/services/session/user");
   const user = buildProjectedUser({ id: "14180000-0000-4000-8000-000000000001", uid: "reader", provider: "local", profile: "user" });
   const authority: import("@k2b/cloud/server").RequestAuthority = {
     actor: { kind: "user", user },

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { isServer } from "solid-js/web";
-import { createDomTestHarness } from "../../../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../../../packages/ui/test/dom";
 
 // "Confirm identity" before new access (a passkey, an API key, an SSH key): ask once, keep the draft in this tab, sign
 // in again, and come back to the page that opens its dialog once with the draft. The question is v2's `confirm`.

@@ -16,16 +16,16 @@ test("a gate imported by its full path is found; a relative path the runner miss
 test("reports integration file lists and partial paths in package scripts and accepts discovery commands", async () => {
   const root = await mkdtemp(join(tmpdir(), "cloud-integration-discovery-"));
   try {
-    await mkdir(join(root, "packages/demo"), { recursive: true });
+    await mkdir(join(root, "apps/cloud/services/demo"), { recursive: true });
     await writeFile(
       join(root, "package.json"),
       JSON.stringify({
-        workspaces: { packages: ["packages/demo"] },
+        workspaces: { packages: ["apps/cloud/services/demo"] },
         scripts: { integration: "bun test './tests/nested/health.integration.test.tsx'" },
       }),
     );
     await writeFile(
-      join(root, "packages/demo/package.json"),
+      join(root, "apps/cloud/services/demo/package.json"),
       JSON.stringify({
         scripts: {
           "test:integration": "FLAG=1 bun test src/health.integration.test.ts && bun test src/other.integration.test.ts",
@@ -42,9 +42,9 @@ test("reports integration file lists and partial paths in package scripts and ac
     const findings = await rule.run({ workspaceRoot: root, fix: false, flags: new Set() });
     expect(findings.map((finding) => relative(root, finding.file!))).toEqual([
       "package.json",
-      "packages/demo/package.json",
-      "packages/demo/package.json",
-      "packages/demo/package.json",
+      "apps/cloud/services/demo/package.json",
+      "apps/cloud/services/demo/package.json",
+      "apps/cloud/services/demo/package.json",
     ]);
     expect(findings[0]?.message).toContain("scripts.integration names integration test files");
     expect(findings[1]?.message).toContain("scripts.test:integration names integration test files");

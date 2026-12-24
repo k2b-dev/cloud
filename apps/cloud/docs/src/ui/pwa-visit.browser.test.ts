@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { settled } from "../../../packages/ui/test/browser";
+import { settled } from "../../../../../packages/ui/test/browser";
 import { button, type Page, pwaFixture } from "./pwa-fixture";
 
 const open = pwaFixture();

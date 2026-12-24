@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
-import { launchBrowser, pageErrors, settled } from "../../../packages/ui/test/browser";
+import { launchBrowser, pageErrors, settled } from "../../../../../packages/ui/test/browser";
 import { solid } from "../scripts/build";
 import { iconStyles } from "../scripts/icons";
 import type { CardOptions, CardScenario } from "./cards-fixture.browser-harness";

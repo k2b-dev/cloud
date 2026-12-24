@@ -40,7 +40,7 @@ export const checkSource = (file: string, source: string): Finding[] => {
             file,
             line: sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1,
             message:
-              "Scroll-driven animations, such as the navigation label fade, never finish: filter `animation.timeline === document.timeline` before waiting on page animations; see docs-site/docs/en/contributing/testing.md",
+              "Scroll-driven animations, such as the navigation label fade, never finish: filter `animation.timeline === document.timeline` before waiting on page animations; see apps/cloud/docs/docs/en/contributing/testing.md",
           });
         }
       }

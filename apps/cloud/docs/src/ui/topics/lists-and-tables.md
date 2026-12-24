@@ -537,7 +537,7 @@ Reorder by dragging. Until it ships, use the nearest part and write `// k2b-ui g
 
 ### Don't
 
-- Repeat the rows above them: no summary such as "4 of 4 classes assigned · Off: Live dictation, Decision" or a count of each state, and no group head over one row with the same name ("Standard" over the row "Standard"); keep one list and mark that row. Core's browser tests catch an echo group with `echoGroups` from `packages/core/src/pages/admin/head-rule.test-fixture.ts`.
+- Repeat the rows above them: no summary such as "4 of 4 classes assigned · Off: Live dictation, Decision" or a count of each state, and no group head over one row with the same name ("Standard" over the row "Standard"); keep one list and mark that row. Core's browser tests catch an echo group with `echoGroups` from `apps/cloud/services/core/src/pages/admin/head-rule.test-fixture.ts`.
 - Draw your own lines between rows or around a table, or end a pane with a line: the last section and a bar that ends a pane draw none, and a group that opens and closes is a `Section` with `open` and `onOpenChange`, not a `Bar` with a text button. Core's browser tests catch a line under the last part with `trailingLines`.
 - Open entries with `onClick` when they have an address, or put `Failed` beside rows that stay; a `Notice` with a retry says that a refresh or the next page failed.
 - Shrink columns on the phone; `drop` them.

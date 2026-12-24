@@ -5,8 +5,8 @@ import { createLiveEngine, LIVE_LIMITS, type LiveEnvelope, liveOutbox, liveTopic
 import { accounts } from "@k2b/cloud/services";
 import { createSync, type Sync, type Topic } from "@k2b/sync";
 import { z } from "zod";
-import { meterSql } from "../../../../scripts/fixtures/sql-meter";
-import { connectTestNats, suiteFor, testSyncNamespace, useFreshDatabase } from "../../../../scripts/fixtures/test-infra";
+import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
+import { connectTestNats, suiteFor, testSyncNamespace, useFreshDatabase } from "../../../../../../scripts/fixtures/test-infra";
 
 /** The hint Core publishes on its `code` channel, as browsers parse it. */
 // The hint's whole shape: identity, state and times, never content.

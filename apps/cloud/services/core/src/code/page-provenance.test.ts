@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, expect, spyOn, test } from "bun:test";
 import { type CodeCheckedVersionManifest, UserSchema } from "@k2b/cloud/contracts";
 import * as server from "@k2b/cloud/server";
 import { Hono } from "hono";
-import { stubConnections } from "../../../../scripts/fixtures/platform";
+import { stubConnections } from "../../../../../../scripts/fixtures/platform";
 import { createCodePageRoutes } from "../api/code-pages";
 import { CODE_PAGE_LABEL_BUDGET_MS, codePageLabel } from "./page-provenance";
 import { codePageProvenanceRoutes } from "./page-provenance-contracts";

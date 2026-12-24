@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, Page } from "playwright";
-import { launchBrowser, settled } from "../../../../../ui/test/browser";
+import { launchBrowser, settled } from "../../../../../../../../packages/ui/test/browser";
 import { cutStatusWords, trailingLines } from "../head-rule.test-fixture";
 import { adminAppsBrowserFixture } from "./AdminApps.browser-fixture";
 import { FIXTURE_NOW } from "./AdminApps.fixture-data";

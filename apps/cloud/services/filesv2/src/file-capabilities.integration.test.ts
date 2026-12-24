@@ -2,7 +2,7 @@ import { expect, mock, spyOn } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { CAPABILITY_MAX_RESULT_BYTES, type CapabilityExecutionContext, type CapabilityResult } from "@k2b/cloud/contracts";
 import * as settingsCache from "@k2b/cloud/services/request-cache-redis";
-import { requireInfra, testFor } from "../../../scripts/fixtures/test-infra";
+import { requireInfra, testFor } from "../../../../../scripts/fixtures/test-infra";
 import { migrate as migrateSettings } from "../../core/src/migrate/core/settings";
 import { assertPrivateDatabase } from "../test/private-database";
 import type { FileEntry } from "./contracts";

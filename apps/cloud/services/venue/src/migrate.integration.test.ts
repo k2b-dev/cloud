@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
-import { databaseSuite, testFor } from "../../../scripts/fixtures/test-infra";
+import { databaseSuite, testFor } from "../../../../../scripts/fixtures/test-infra";
 import { shortIdsFinalized } from "./lib/short-id";
 import { migrate } from "./migrate";
 import { venueTestPermissions } from "./permissions.test-fixture";

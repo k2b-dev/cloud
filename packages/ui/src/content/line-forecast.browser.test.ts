@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
-import { lineExamples } from "../../../../docs-site/src/ui/demo-sections/charts/examples/line";
+import { lineExamples } from "../../../../apps/cloud/docs/src/ui/demo-sections/charts/examples/line";
 import { launchBrowser, pageErrors, settled } from "../../test/browser";
 import { lineForecastFixture } from "../../test/line-forecast-fixture";
 
@@ -51,7 +51,7 @@ beforeAll(async () => {
   baseCss = await Bun.file(resolve(import.meta.dir, "../../dist/base.css")).text();
   css = await Bun.file(resolve(import.meta.dir, "../../dist/styles.css")).text();
   css += `\n${await Bun.file(resolve(import.meta.dir, "../../../editor/src/styles.css")).text()}`;
-  css += `\n${await Bun.file(resolve(import.meta.dir, "../../../../docs-site/assets/ui-catalog.css")).text()}`;
+  css += `\n${await Bun.file(resolve(import.meta.dir, "../../../../apps/cloud/docs/assets/ui-catalog.css")).text()}`;
   browser = await launchBrowser();
   const { default: ServerChart } = await import(resolve(import.meta.dir, "../../dist/ssr/content/Chart.js"));
   const { LocaleProvider } = await import(resolve(import.meta.dir, "../../dist/ssr/intl/locale.js"));

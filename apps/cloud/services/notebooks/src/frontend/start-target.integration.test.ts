@@ -1,8 +1,8 @@
 import { afterAll, beforeAll, expect } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { notebooksService } from "@/service";
-import { meterSql } from "../../../../scripts/fixtures/sql-meter";
-import { testFor, testInfra } from "../../../../scripts/fixtures/test-infra";
+import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
+import { testFor, testInfra } from "../../../../../../scripts/fixtures/test-infra";
 import { migrate } from "../migrate";
 import { testPermissions } from "../permissions.test-fixture";
 import { startTarget } from "./start-target";

@@ -61,7 +61,7 @@ export const rule: Rule = {
   description: "Chat discovers providers without knowing other application IDs",
   run: async ({ workspaceRoot }) => {
     const apps = appIds(workspaceRoot);
-    return listFiles(join(workspaceRoot, "packages/chat/src"), /\.tsx?$/).flatMap((file) =>
+    return listFiles(join(workspaceRoot, "apps/cloud/services/chat/src"), /\.tsx?$/).flatMap((file) =>
       checkSource(file, readFileSync(file, "utf8"), apps),
     );
   },

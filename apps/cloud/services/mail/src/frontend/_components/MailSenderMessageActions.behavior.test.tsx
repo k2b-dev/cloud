@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { isServer, render } from "solid-js/web";
-import { createDomTestHarness } from "../../../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../../../packages/ui/test/dom";
 import type { MessageDetail } from "../../service/messages";
 
 const now = "2026-09-24T10:00:00.000Z";

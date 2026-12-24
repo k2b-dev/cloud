@@ -46,7 +46,7 @@ cld pulse source-tokens create website --name backend --output-file ./website.to
 Sources and tokens need base admin access. Check the first events with SQL:
 
 ```sh
-cld pulse sql --file packages/pulse/examples/website.sql --param bucket=1d --format table
+cld pulse sql --file apps/cloud/services/pulse/examples/website.sql --param bucket=1d --format table
 ```
 
 ## Build the page
@@ -54,7 +54,7 @@ cld pulse sql --file packages/pulse/examples/website.sql --param bucket=1d --for
 Ask Gustav for a Code page that reads the Website base, for example: "Build a
 page with page views, sessions, and contact requests for the last seven days,
 page views per day, page views per country, and the top ten pages from my
-Website base." Gustav writes SQL like `packages/pulse/examples/website.sql`
+Website base." Gustav writes SQL like `apps/cloud/services/pulse/examples/website.sql`
 and reads it with `pulse.base(id).sql.run`.
 
 Cloud shows the page only to people who may read the Website base. Others get

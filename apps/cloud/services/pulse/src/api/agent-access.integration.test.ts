@@ -2,12 +2,12 @@ import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { serviceAccountCredentials } from "@k2b/cloud/services";
 import { createTestSession } from "@k2b/cloud/services/session/session.test-fixture";
-import { uniqueCallerAddress } from "../../../../scripts/fixtures/caller-address";
-import { databaseSuite, suiteFor } from "../../../../scripts/fixtures/test-infra";
+import { uniqueCallerAddress } from "../../../../../../scripts/fixtures/caller-address";
+import { databaseSuite, suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { resolvePulseMessages } from "../messages";
 import { seedActiveBaseStore } from "../service/base-store.test-fixture";
 import { settingsFixture } from "../store/settings.test-fixture";
-import "../../../../scripts/fixtures/authorization-preload";
+import "../../../../../../scripts/fixtures/authorization-preload";
 import { newShortId } from "../lib/short-id";
 import pulseApi from ".";
 

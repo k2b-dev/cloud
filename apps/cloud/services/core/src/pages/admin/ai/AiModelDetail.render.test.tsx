@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { LocaleProvider } from "@k2b/ui";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
-import { registerSsrTestPlugin } from "../../../../../ui/test/ssr-test-plugin";
+import { registerSsrTestPlugin } from "../../../../../../../../packages/ui/test/ssr-test-plugin";
 import { aiFixtureCatalog } from "./AiArea.fixture-data";
 
 const root = mkdtempSync(join(tmpdir(), "core-ai-model-price-render-"));

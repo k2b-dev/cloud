@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { checkSource, rule } from "./platform-clients";
 
-const path = "packages/example/src/data.ts";
+const path = "apps/cloud/services/example/src/data.ts";
 test.each([
   'import { sql } from "bun";',
   'import { redis as cache, type SQL } from "bun";',
@@ -53,15 +53,15 @@ test.each([
 ])("allows types, platform clients, unrelated configuration and comments: %s", (source) => expect(checkSource(path, source)).toEqual([]));
 
 test("native constructors and target reads are allowed in test fixtures and the handle module", () => {
-  expect(checkSource("packages/example/test/worker.ts", "new SQL(process.env.DATABASE_URL)")).toEqual([]);
+  expect(checkSource("apps/cloud/services/example/test/worker.ts", "new SQL(process.env.DATABASE_URL)")).toEqual([]);
   expect(checkSource("packages/cloud/src/runtime/clients.ts", "new SQL(options)")).toEqual([]);
   expect(checkSource("packages/cloud/src/runtime/resolve-connections.ts", "env.DATABASE_URL")).toEqual([]);
-  expect(checkSource("packages/example/src/data.test.ts", 'import { sql } from "bun";')).toHaveLength(1);
+  expect(checkSource("apps/cloud/services/example/src/data.test.ts", 'import { sql } from "bun";')).toHaveLength(1);
 });
 
 test("the repository guard includes root tests and skips standalone PWA services", async () => {
   const workspaceRoot = mkdtempSync(join(tmpdir(), "platform-clients-guard-"));
-  const paths = ["tests/client.test.ts", "pwas/example/server/data.ts"];
+  const paths = ["tests/client.test.ts", "apps/cloud/pwas/example/server/data.ts"];
   try {
     for (const path of paths) {
       const file = join(workspaceRoot, path);
@@ -109,10 +109,10 @@ test("deletion and assignment only write; nullish assignment also reads the prev
 test.each([
   "tests/integration.ts",
   "scripts/fixtures/setup.ts",
-  "packages/example/test/setup.ts",
-  "packages/example/bench/run.ts",
-  "packages/example/src/data.test.ts",
-  "packages/example/src/View.test.tsx",
+  "apps/cloud/services/example/test/setup.ts",
+  "apps/cloud/services/example/bench/run.ts",
+  "apps/cloud/services/example/src/data.test.ts",
+  "apps/cloud/services/example/src/View.test.tsx",
   "packages/cloud/scripts/platform-start.test-fixture.ts",
   "scripts/scale-acceptance.ts",
 ])("known test targets allow native pools and target reads: %s", (file) => {
@@ -120,12 +120,12 @@ test.each([
 });
 
 test.each([
-  "packages/example/src/fixtures/data.ts",
-  "packages/example/src/tests/data.ts",
-  "packages/example/src/test/data.ts",
-  "packages/example/src/bench/data.ts",
-  "packages/example/src/new.test-fixture.ts",
-  "packages/example/tests/data.ts",
+  "apps/cloud/services/example/src/fixtures/data.ts",
+  "apps/cloud/services/example/src/tests/data.ts",
+  "apps/cloud/services/example/src/test/data.ts",
+  "apps/cloud/services/example/src/bench/data.ts",
+  "apps/cloud/services/example/src/new.test-fixture.ts",
+  "apps/cloud/services/example/tests/data.ts",
   "fixtures/setup.ts",
   "test/setup.ts",
   "bench/run.ts",
@@ -169,7 +169,7 @@ test.each([
   expect(checkSource(path, source)).toEqual([]);
 });
 
-test.each(["packages/cloud/src/runtime/clients.ts", "packages/example/test/native.ts"])(
+test.each(["packages/cloud/src/runtime/clients.ts", "apps/cloud/services/example/test/native.ts"])(
   "constructor value access stays available to native owners: %s",
   (file) => {
     expect(

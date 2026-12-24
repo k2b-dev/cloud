@@ -306,7 +306,7 @@ and the remote form of `CodeCheckHost`. It also exports `CODE_BOUND_CHAT_ID`
 [Write to Gustav](/en/docs/platform/code-sdk#write-to-your-gustav-chat).
 Core consumers use
 `createCodeCheckRequest`, `createRunnerCodeCheckHost`, and
-`createRunnerCodeTestingHost` from `packages/core/src/code/index.ts`; see
+`createRunnerCodeTestingHost` from `apps/cloud/services/core/src/code/index.ts`; see
 [Code checker](/en/docs/platform/code-checker#use-the-core-runner-host) and
 [Test Code](/en/docs/platform/test-code#connect-cli-and-gustav-adapters).
 `@k2b/cloud/code/runner` exports `RunnerJobProofSchema`,

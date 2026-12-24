@@ -31,7 +31,7 @@ PUT to the same path with `{ state, revision }`. Success returns
 that snapshot before retrying. Closing every tab stores an empty state and keeps
 counting the revision, so an older device cannot bring closed tabs back.
 
-The contract in `packages/assistant/src/chat-workspace.ts` accepts at most 24
+The contract in `apps/cloud/services/assistant/src/chat-workspace.ts` accepts at most 24
 tabs and 32 KiB of serialized UTF-8 state. Each tab has a unique short `id`, a
 unique opaque `key`, a title and optional pinning. Layouts pass the public
 `parsePanesLayout` validator and contain every tab ID exactly once. Use IDs

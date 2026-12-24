@@ -1,8 +1,8 @@
 import { afterEach, beforeAll, expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { encryptSecret } from "@k2b/cloud/services";
-import { meterSql } from "../../../../scripts/fixtures/sql-meter";
-import { suiteFor } from "../../../../scripts/fixtures/test-infra";
+import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
+import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { migrate } from "../migrate";
 import baseline from "../schema.sql" with { type: "text" };
 import { callJmap, JMAP_CORE, JMAP_MAIL, JMAP_SUBMISSION, jmapBasicAuthorization } from "./connectors/jmap-client";

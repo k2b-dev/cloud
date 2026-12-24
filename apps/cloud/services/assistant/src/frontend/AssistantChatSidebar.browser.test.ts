@@ -5,8 +5,8 @@ import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
-import { browserName, hoverInPlace, launchBrowser } from "../../../ui/test/browser";
-import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
+import { browserName, hoverInPlace, launchBrowser } from "../../../../../../packages/ui/test/browser";
+import { registerSsrTestPlugin } from "../../../../../../packages/ui/test/ssr-test-plugin";
 import type { AssistantChatContextSnapshot } from "../chat-context";
 import { emptySidebarSnapshot, fileResult, minutesAgo, SIDEBAR_NOW, sidebarSnapshot, source, upload } from "./AssistantChatSidebar.fixture";
 
@@ -17,11 +17,11 @@ import { emptySidebarSnapshot, fileResult, minutesAgo, SIDEBAR_NOW, sidebarSnaps
 const root = mkdtempSync(resolve(tmpdir(), "assistant-chat-sidebar-browser-"));
 const serovalLink = resolve(import.meta.dir, "../../node_modules/seroval");
 const createdSerovalLink = !existsSync(serovalLink);
-if (createdSerovalLink) symlinkSync(resolve(import.meta.dir, "../../../cloud/node_modules/seroval"), serovalLink, "dir");
+if (createdSerovalLink) symlinkSync(resolve(import.meta.dir, "../../../../../../packages/cloud/node_modules/seroval"), serovalLink, "dir");
 registerSsrTestPlugin({ dev: true, rootDir: root });
 const { SidebarHarness } = await import("./AssistantChatSidebar.browser-fixture");
 
-const ui = resolve(import.meta.dir, "../../../ui");
+const ui = resolve(import.meta.dir, "../../../../../../packages/ui");
 const entry = resolve(import.meta.dir, "AssistantChatSidebar.browser-entry.tsx");
 const entrySource = `
 import { createSignal } from "solid-js";
@@ -115,9 +115,10 @@ beforeAll(async () => {
   if (!build.success) throw new AggregateError(build.logs, "Could not bundle the chat sidebar harness.");
   script = await build.outputs[0]!.text();
   // Cloud compiles app stylesheets; the Assistant reaches its Tailwind plugin through @k2b/cloud.
-  const tailwind = (await import(Bun.resolveSync("bun-plugin-tailwind", resolve(import.meta.dir, "../../../cloud")))).default;
+  const tailwind = (await import(Bun.resolveSync("bun-plugin-tailwind", resolve(import.meta.dir, "../../../../../../packages/cloud"))))
+    .default;
   // The page head's order: the app's stylesheet, then Cloud's global one.
-  const stylesheets = [resolve(import.meta.dir, "../styles/app.css"), resolve(import.meta.dir, "../../../../styles.css")];
+  const stylesheets = [resolve(import.meta.dir, "../styles/app.css"), resolve(import.meta.dir, "../../../../../../styles.css")];
   const outputs = await Promise.all(
     stylesheets.map(async (path) => {
       const output = await Bun.build({ entrypoints: [path], plugins: [tailwind] });

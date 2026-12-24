@@ -47,7 +47,7 @@ export const rule: Rule = {
   name: "grids-sql-expressions",
   description: "Grids SQL operator chains use the balanced compiler or document their enforced bound",
   run: async ({ workspaceRoot }) =>
-    listFiles(join(workspaceRoot, "packages/grids/src/engine"), /\.ts$/)
+    listFiles(join(workspaceRoot, "apps/cloud/services/grids/src/engine"), /\.ts$/)
       .filter((file) => !/\.(?:test|suite|test-fixture)\.ts$/.test(file))
       .flatMap((file) => checkGridsSqlExpressions(file, readFileSync(file, "utf8"))),
 };

@@ -6,7 +6,7 @@ import type { CloudRuntime, User } from "@k2b/cloud/contracts";
 import type { AuthContext } from "@k2b/cloud/server";
 import type { NotificationBatch, NotificationBatchRecipient } from "@k2b/cloud/services";
 import { Hono } from "hono";
-import { islandProps } from "../../../../../scripts/fixtures/island-props";
+import { islandProps } from "../../../../../../../scripts/fixtures/island-props";
 
 export const ADMIN = {
   id: "11111111-1111-4111-8111-111111111111",

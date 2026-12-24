@@ -1,8 +1,8 @@
 import { expect, spyOn, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import type { NotebookPresenceParticipant, User } from "@k2b/cloud/contracts";
-import { connectTestNats, testFor, testSyncNamespace } from "../../../scripts/fixtures/test-infra";
-import { testShortId } from "../../../scripts/fixtures/test-short-id";
+import { connectTestNats, testFor, testSyncNamespace } from "../../../../../scripts/fixtures/test-infra";
+import { testShortId } from "../../../../../scripts/fixtures/test-short-id";
 
 // Auth admission spies must not replace middleware imported by another suite.
 if (process.env.NOTEBOOKS_READER_PRESENCE_CHILD !== "1") {

@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, expect, setSystemTime, spyOn, test } from "bun:test";
-import { migratePasskeyRpIds } from "../../../../../packages/core/src/migrate/core/passkey-rp";
+import { migratePasskeyRpIds } from "../../../../../apps/cloud/services/core/src/migrate/core/passkey-rp";
 import { suiteFor, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
 import routes from "../../api/admin-core-settings";
 import { sql } from "../../runtime/clients";

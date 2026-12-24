@@ -4,10 +4,10 @@ import type { AuthContext } from "@k2b/cloud/server";
 import { toPgTextArray } from "@k2b/cloud/services";
 import { Hono } from "hono";
 import { z } from "zod";
-import { uniqueCallerAddress } from "../../../../scripts/fixtures/caller-address";
-import { tinyJpeg, tinyPng, withCameraMetadata } from "../../../../scripts/fixtures/image-metadata";
-import { suiteFor } from "../../../../scripts/fixtures/test-infra";
-import { testShortId } from "../../../../scripts/fixtures/test-short-id";
+import { uniqueCallerAddress } from "../../../../../../scripts/fixtures/caller-address";
+import { tinyJpeg, tinyPng, withCameraMetadata } from "../../../../../../scripts/fixtures/image-metadata";
+import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
+import { testShortId } from "../../../../../../scripts/fixtures/test-short-id";
 import * as attachmentContent from "../service/attachment-content";
 import {
   AttachmentViewSchema,

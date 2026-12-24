@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
-import { cameraExif, imageBytes, imageText, jpegSegment, tinyJpeg } from "../../../../scripts/fixtures/image-metadata";
-import { suiteFor } from "../../../../scripts/fixtures/test-infra";
+import { cameraExif, imageBytes, imageText, jpegSegment, tinyJpeg } from "../../../../../../scripts/fixtures/image-metadata";
+import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { logoPng } from "../../test/mailbox-logo-fixtures";
 import {
   type ComposeFormattingWarning,

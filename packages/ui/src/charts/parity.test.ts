@@ -56,7 +56,7 @@ test("the parity catalog has no open rows", () => {
 });
 
 test("published parity table is generated from the registry", () => {
-  const doc = readFileSync(resolve(root, "docs-site/docs/en/contributing/chart-renderer-parity.md"), "utf8");
+  const doc = readFileSync(resolve(root, "apps/cloud/docs/docs/en/contributing/chart-renderer-parity.md"), "utf8");
   expect(doc).toContain(chartParityMarkdown());
 });
 

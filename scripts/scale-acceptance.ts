@@ -6,10 +6,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { SQL } from "bun";
+// Reuse Notebooks' installed Yjs dependency; this harness adds no package dependency.
+import * as Y from "../apps/cloud/services/notebooks/node_modules/yjs";
 import { enrollAppKey } from "../packages/cloud/src/cli/admin/app-keys";
 import { DEVELOPMENT_APP_KEYS } from "../packages/cloud/src/runtime/development-keys";
-// Reuse Notebooks' installed Yjs dependency; this harness adds no package dependency.
-import * as Y from "../packages/notebooks/node_modules/yjs";
 import type { SmtpSinkMessage } from "./fixtures/smtp-sink";
 import { dotenvLeak } from "./fixtures/test-infra-env";
 import { runUnderHeavyLock } from "./heavy-lock";

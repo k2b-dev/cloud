@@ -5,7 +5,7 @@
 From the repository root:
 
 ```bash
-bun run --cwd packages/grids test:all
+bun run --cwd apps/cloud/services/grids test:all
 ```
 
 Use the Bun version in the root `packageManager` field. The command needs local
@@ -24,7 +24,7 @@ Gotenberg, rsql and a dedicated S3 bucket. Set the test variables explicitly.
 - `CLOUD_TEST_S3_ENDPOINT` and `CLOUD_TEST_S3_BUCKET` for a local bucket ending in
   `-test`, together with `CLOUD_TEST_S3_ACCESS_KEY_ID`, `CLOUD_TEST_S3_SECRET_ACCESS_KEY`
   and `CLOUD_TEST_S3_REGION` from the
-  [integration test setup](../../../docs-site/docs/en/contributing/testing-integration.md)
+  [integration test setup](../../../docs/docs/en/contributing/testing-integration.md)
 
 The runner rejects remote PostgreSQL, NATS, Gotenberg and S3 URLs. It checks service
 readiness and bucket access before creating the test database. Missing

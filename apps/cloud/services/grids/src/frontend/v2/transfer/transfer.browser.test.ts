@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { launchHookMs } from "../../../../../ui/test/browser";
+import { launchHookMs } from "../../../../../../../../packages/ui/test/browser";
 import { axeViolations, expectClean, open, phone, shoot, start, stop, wide } from "../_harness/lane-b.browser-page";
 
 // Exporting a base and a new base from a file (mockup cloud-dev/grids-v2-neu v19, part 7) in a real browser at 1440

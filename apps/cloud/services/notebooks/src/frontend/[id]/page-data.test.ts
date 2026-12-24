@@ -4,8 +4,8 @@ import type { AuthContext } from "@k2b/cloud/server";
 import * as server from "@k2b/cloud/server";
 import * as cloudServices from "@k2b/cloud/services";
 import { Hono } from "hono";
-import { useUnitClients } from "../../../../../scripts/fixtures/unit-clients";
-import { stubRailSnapshot } from "../../../../../tests/fixtures/rail-snapshot";
+import { useUnitClients } from "../../../../../../../scripts/fixtures/unit-clients";
+import { stubRailSnapshot } from "../../../../../../../tests/fixtures/rail-snapshot";
 import type { PresentationMode } from "../../lib/presentation-mode";
 import { notebooksService } from "../../service";
 

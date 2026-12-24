@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import * as server from "@k2b/cloud/server";
 import * as charts from "@k2b/editor/markdown/lib/chart-blocks";
-import { useUnitClients } from "../../../../scripts/fixtures/unit-clients";
+import { useUnitClients } from "../../../../../../scripts/fixtures/unit-clients";
 import { renderNotebookBook } from "../lib/book-renderer";
 import { testPermissions } from "../permissions.test-fixture";
 import { loadBookBlockPreview, loadBookNote, resolveBookQueries } from "./book";

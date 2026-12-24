@@ -1,7 +1,7 @@
 import { afterEach, expect, setSystemTime, test } from "bun:test";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
-import { registerSsrTestPlugin } from "../../ui/test/ssr-test-plugin";
+import { registerSsrTestPlugin } from "../../../../../packages/ui/test/ssr-test-plugin";
 import { SPACE_NOW, spaceScreenProps } from "../src/frontend/[id]/_components/workspace/space-screen.fixture";
 
 registerSsrTestPlugin({ dev: true, rootDir: import.meta.dir });

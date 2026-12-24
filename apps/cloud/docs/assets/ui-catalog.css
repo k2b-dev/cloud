@@ -1994,7 +1994,7 @@
 }
 
 /* ------------------------------------------------------------------ Chart showcase -- */
-/* Overview, kind pages and example dashboards (docs-site/src/ui/ChartsShowcase.tsx). Frames follow the catalog
+/* Overview, kind pages and example dashboards (apps/cloud/docs/src/ui/ChartsShowcase.tsx). Frames follow the catalog
  * mockup: one light frame per panel (F4), 1rem inside, title 14 px and one subtitle line, no shadows. */
 .ui-charts-page {
   display: flex;

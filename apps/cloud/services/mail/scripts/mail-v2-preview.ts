@@ -2,13 +2,13 @@
  * Serves Mail's mailbox on the @k2b/ui v2 with the invented data of the v2 mockup, for looking at it and for
  * screenshots: the real island and controller, server-rendered and hydrated, without a database.
  *
- *   bun packages/mail/scripts/mail-v2-preview.ts [--port 4321] [--host 127.0.0.1] [--now <ISO time>]
+ *   bun apps/cloud/services/mail/scripts/mail-v2-preview.ts [--port 4321] [--host 127.0.0.1] [--now <ISO time>]
  *
  * Open /app/mail/Box001 (the list) or /app/mail/Box001?conversation=Demo01 (list and reader). `?locale=en` for English.
  */
 if (process.argv.includes("--help")) {
   console.info(
-    "Usage: bun packages/mail/scripts/mail-v2-preview.ts [--port 4321] [--host 127.0.0.1] [--now <ISO time>]\nServes Mail's v2 with the mockup's invented data.",
+    "Usage: bun apps/cloud/services/mail/scripts/mail-v2-preview.ts [--port 4321] [--host 127.0.0.1] [--now <ISO time>]\nServes Mail's v2 with the mockup's invented data.",
   );
   process.exit(0);
 }

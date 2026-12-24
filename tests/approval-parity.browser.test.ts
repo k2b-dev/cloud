@@ -46,7 +46,7 @@ beforeAll(async () => {
   const script = await build.outputs[0]!.text();
   const tailwind = (await import(Bun.resolveSync("bun-plugin-tailwind", resolve(root, "packages/cloud")))).default;
   const styles: string[] = [];
-  for (const path of ["styles.css", "packages/assistant/src/styles/app.css", "packages/core/src/styles/app.css"]) {
+  for (const path of ["styles.css", "apps/cloud/services/assistant/src/styles/app.css", "apps/cloud/services/core/src/styles/app.css"]) {
     const output = await Bun.build({ entrypoints: [resolve(root, path)], plugins: [tailwind] });
     if (!output.success) throw new AggregateError(output.logs, `Could not compile ${path}`);
     styles.push(await output.outputs[0]!.text());

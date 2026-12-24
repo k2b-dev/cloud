@@ -1,9 +1,9 @@
 // biome-ignore assist/source/organizeImports: Gate test infrastructure before importing application services.
-import { testFor } from "../../../scripts/fixtures/test-infra";
+import { testFor } from "../../../../../scripts/fixtures/test-infra";
 import { expect } from "bun:test";
 import { sql } from "@k2b/cloud";
 import type { CapabilityExecutionContext, DashboardWidgetSize, User } from "@k2b/cloud/contracts";
-import { meterSql } from "../../../scripts/fixtures/sql-meter";
+import { meterSql } from "../../../../../scripts/fixtures/sql-meter";
 import { spacesCapabilities } from "./capabilities";
 import { newShortId } from "./lib/short-id";
 import { withAuthority } from "./permissions.test-fixture";

@@ -4,7 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Filegate, FilegateError, type RootClient } from "@k2b/filegate";
-import { suiteFor } from "../../../scripts/fixtures/test-infra";
+import { suiteFor } from "../../../../../scripts/fixtures/test-infra";
 
 // Disposable Linux roots in a private container: never attach existing application volumes.
 const dockerAvailable = (await Bun.$`docker info`.quiet().nothrow()).exitCode === 0;

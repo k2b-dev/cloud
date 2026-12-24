@@ -7,7 +7,7 @@ import type { Finding, Rule } from "./rule";
 
 const BASELINE = "scripts/checks/page-errors.baseline";
 const message =
-  "collect page errors with pageErrors(page) from packages/ui/test/browser.ts; an own pageerror listener fails at random in WebKit, which reports a refused load during a test's navigation as a page error; see docs-site/docs/en/contributing/testing.md";
+  "collect page errors with pageErrors(page) from packages/ui/test/browser.ts; an own pageerror listener fails at random in WebKit, which reports a refused load during a test's navigation as a page error; see apps/cloud/docs/docs/en/contributing/testing.md";
 const subscribe = new Set(["on", "once", "addListener", "prependListener", "prependOnceListener"]);
 const browserCode = /(?:\.browser-suite\.ts|\.browser-harness\.tsx)$/;
 /** The test of pageErrors() itself compares it with the raw reports. */

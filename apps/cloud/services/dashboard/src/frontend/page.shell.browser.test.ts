@@ -11,10 +11,10 @@ import { loadShellAssets, openShellPage, type ShellAssets } from "@k2b/cloud/ssr
 import { measureV2Layout, settled } from "@k2b/ui/v2/testing";
 import { Hono } from "hono";
 import type { Browser } from "playwright";
-import { cloudShellSheets } from "../../../../scripts/fixtures/cloud-shell-sheets";
-import { stubRailSnapshot } from "../../../../tests/fixtures/rail-snapshot";
-import { hoverInPlace, launchBrowser, launchHookMs } from "../../../ui/test/browser";
-import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
+import { hoverInPlace, launchBrowser, launchHookMs } from "../../../../../../packages/ui/test/browser";
+import { registerSsrTestPlugin } from "../../../../../../packages/ui/test/ssr-test-plugin";
+import { cloudShellSheets } from "../../../../../../scripts/fixtures/cloud-shell-sheets";
+import { stubRailSnapshot } from "../../../../../../tests/fixtures/rail-snapshot";
 import { dashboardSettingsService } from "../service";
 
 import type { DashboardBoardEntry, DashboardShortcut } from "../shared";
@@ -499,7 +499,7 @@ beforeAll(async () => {
     // Tailwind resolves from Cloud, as the dashboard's other browser test does: the dashboard does not depend on it
     await cloudShellSheets(
       { id: "dashboard", css: resolve(import.meta.dir, "../styles/app.css") },
-      resolve(import.meta.dir, "../../../cloud"),
+      resolve(import.meta.dir, "../../../../../../packages/cloud"),
     ),
   );
   if (shots) mkdirSync(shots, { recursive: true });

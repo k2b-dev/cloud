@@ -6,7 +6,7 @@ import { isolateYjsHistory } from "@k2b/editor/collab";
 import { isServer } from "solid-js/web";
 import { YSyncConfig, yCollab, ySyncAnnotation } from "y-codemirror.next";
 import * as Y from "yjs";
-import { createDomTestHarness } from "../../../../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../../../../packages/ui/test/dom";
 
 // Notebook block scanners load UI browser exports after DOM globals exist.
 const loading = createDomTestHarness();

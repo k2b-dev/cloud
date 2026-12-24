@@ -9,8 +9,8 @@ import * as iconSource from "@k2b/cloud/services/branding/app-icon-source";
 import * as staticAssets from "@k2b/cloud/services/pwa-assets";
 import { session } from "@k2b/cloud/services/session";
 import { Hono } from "hono";
-import { stubRailSnapshot } from "../../../../tests/fixtures/rail-snapshot";
-import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
+import { registerSsrTestPlugin } from "../../../../../../packages/ui/test/ssr-test-plugin";
+import { stubRailSnapshot } from "../../../../../../tests/fixtures/rail-snapshot";
 import serviceWorkerSource from "./service-worker.js" with { type: "text" };
 
 const root = mkdtempSync(join(tmpdir(), "pwa-shell-routes-"));

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, jest, mock, setSystemTime, spyOn, test }
 import { setImmediate } from "node:timers";
 import { createRoot } from "solid-js";
 import { render } from "solid-js/web";
-import { createDomTestHarness } from "../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../packages/ui/test/dom";
 import type { PublicShare } from "../src/contracts";
 import type { FilesUploadGroup, FilesUploads } from "../src/frontend/files-uploads";
 import type { UploadAnnouncement } from "../src/frontend/upload-batch";

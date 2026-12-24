@@ -4,8 +4,8 @@ import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Browser, Page } from "playwright";
-import { launchBrowser, launchHookMs, pageErrors, settled } from "../../ui/test/browser";
-import { plexPreloads } from "../../ui/test/plex-preloads";
+import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../../packages/ui/test/browser";
+import { plexPreloads } from "../../../../../packages/ui/test/plex-preloads";
 import { buildFontAssets } from "./font-assets";
 
 // The `fonts.css` Core serves, in a real engine, with the Latin Plex Sans faces preloaded as Cloud's page head preloads
@@ -13,7 +13,7 @@ import { buildFontAssets } from "./font-assets";
 // never move (S2: the dashboard's buttons got 11 px narrower once, when Plex replaced the fallback). A face that is
 // there in time is the one the page shows.
 
-const v2 = await readFile(resolve(import.meta.dir, "../../ui/src/v2/v2.css"), "utf8");
+const v2 = await readFile(resolve(import.meta.dir, "../../../../../packages/ui/src/v2/v2.css"), "utf8");
 const labels = ["Teilen", "Exportieren", "Bearbeiten", "Neues Widget"];
 const origin = "http://fonts.test";
 

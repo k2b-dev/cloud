@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { browserName } from "../../../../ui/test/browser";
+import { browserName } from "../../../../../../../packages/ui/test/browser";
 
 // The island plugin owns its child process so SSR IDs and browser bundles agree.
 if (process.env.SPACES_CLOUD_CALENDAR_BROWSER_CHILD === "1") {

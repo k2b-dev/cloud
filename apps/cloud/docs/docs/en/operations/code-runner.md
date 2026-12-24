@@ -344,7 +344,7 @@ the stall control; a native per-attempt CPU budget is not claimed.
 
 ## Probe real Core and the production runner
 
-Maintainers can run the explicit container probe from `packages/core`:
+Maintainers can run the explicit container probe from `apps/cloud/services/core`:
 
 ```bash
 bun --no-env-file test --timeout 240000 ./test/code-runtime.acceptance.ts
@@ -482,7 +482,7 @@ For the engine and test kit, a bundle exports named async entry functions.
 The loader calls the selected export as `entrypoint(input, cloud)`, discards
 its return value, and gives `cloud` only the `call` method. The SDK bundler
 must produce this module boundary. `RunnerEngine` (`load`, `run`, `kill`,
-`close`) and `SandboxCall` are exported from `packages/runner/src/engine.ts`
+`close`) and `SandboxCall` are exported from `apps/cloud/services/runner/src/engine.ts`
 for the attack tests and simulation kit; no application imports that package.
 
 When a running attempt ends, Core commits a dispatch wakeup for waiting work
@@ -530,17 +530,17 @@ limited to one page each; only `/tmp` receives the 16 MiB workspace budget.
 The job's separate lease key stays in the supervisor; no
 bridge token reaches the job or is issued for it.
 
-Before starting runners, obtain `packages/runner/apparmor.profile` and
-`packages/runner/seccomp.json` from the Cloud release tag matching the runner
+Before starting runners, obtain `apps/cloud/services/runner/apparmor.profile` and
+`apps/cloud/services/runner/seccomp.json` from the Cloud release tag matching the runner
 image. Install the AppArmor policy once on each Linux Docker host:
 
 ```sh
-sudo apparmor_parser -r packages/runner/apparmor.profile
+sudo apparmor_parser -r apps/cloud/services/runner/apparmor.profile
 ```
 
 Both Compose templates require that named policy and the checked-in seccomp
 profile. When copying a Compose template into a deployment directory, also copy
-`packages/runner/seccomp.json` to that same relative path, or update its
+`apps/cloud/services/runner/seccomp.json` to that same relative path, or update its
 `security_opt` path to the installed file. The templates remove Docker's locked
 system-path submounts so a job can mount
 its private procfs; the named policy preserves read-only kernel controls and

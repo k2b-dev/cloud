@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { createCodeMirror } from "solid-codemirror";
 import { isServer, render } from "solid-js/web";
-import { createDomTestHarness } from "../../../../../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../../../../../packages/ui/test/dom";
 import { TAB_KEY_PREFERENCE_EVENT } from "../detail/events";
 import { setTabMovesFocus } from "../settings/NotebookSettingsStore";
 

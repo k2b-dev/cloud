@@ -4,11 +4,11 @@ import { fileURLToPath } from "node:url";
 import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, Page } from "playwright";
-import { launchBrowser, pageErrors, settled } from "../../../../../ui/test/browser";
+import { launchBrowser, pageErrors, settled } from "../../../../../../../../packages/ui/test/browser";
 
 // Notebooks for a person without a notebook, on v2, and the same new-notebook dialog opened from a page that is not
 // v2 (the notebook switcher): the test answers the notebooks API itself and records what the page asked.
-const ui = `${resolve(import.meta.dir, "../../../../../ui")}/`;
+const ui = `${resolve(import.meta.dir, "../../../../../../../../packages/ui")}/`;
 const created: { path: string; body: unknown }[] = [];
 for (const width of [1440, 390])
   test(`${width}: failed notebook creation keeps the form and its recovery`, async () => {
@@ -72,7 +72,7 @@ beforeAll(async () => {
   const css = [
     "@layer properties, theme, base, components, utilities;",
     await sheet(resolve(import.meta.dir, "../../../styles/app.css")),
-    await sheet(resolve(import.meta.dir, "../../../../../../styles.css")),
+    await sheet(resolve(import.meta.dir, "../../../../../../../../styles.css")),
     await Bun.file(fileURLToPath(import.meta.resolve("@k2b/ui/v2.css"))).text(),
   ].join("\n");
   httpServer = Bun.serve({

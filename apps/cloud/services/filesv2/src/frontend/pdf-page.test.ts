@@ -6,7 +6,7 @@ import type { User } from "@k2b/cloud/contracts";
 import { session } from "@k2b/cloud/services/session";
 import type { RuntimeContext } from "@k2b/cloud/ssr";
 import { Hono } from "hono";
-import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
+import { registerSsrTestPlugin } from "../../../../../../packages/ui/test/ssr-test-plugin";
 import { FilesError, filesService } from "../service";
 
 // Page errors render Solid on the server; the transform must be installed before the page module loads.

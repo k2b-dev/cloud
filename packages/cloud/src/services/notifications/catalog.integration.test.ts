@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { z } from "zod";
+import { migrate } from "../../../../../apps/cloud/services/core/src/migrate/core/notifications";
 import { databaseSuite } from "../../../../../scripts/fixtures/test-infra";
-import { migrate } from "../../../../core/src/migrate/core/notifications";
 import { bindNotificationDefinitions, notification } from "../../contracts/notification-types";
 import { sql } from "../../runtime/clients";
 import { registerNotificationDefinitions, startNotificationDefinitionRegistration } from "./catalog";

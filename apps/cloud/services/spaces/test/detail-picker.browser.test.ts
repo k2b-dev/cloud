@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { resolve } from "node:path";
-import { launchHookMs, settled } from "../../ui/test/browser";
+import { launchHookMs, settled } from "../../../../../packages/ui/test/browser";
 import { SPACE_NOW, spaceScreenProps } from "../src/frontend/[id]/_components/workspace/space-screen.fixture";
 import { createScreenBrowser, phone, wide } from "./v2-screen-browser";
 

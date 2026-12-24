@@ -7,7 +7,7 @@ import type { CapabilityDefinitions } from "../packages/cloud/src/contracts/capa
 import type { CapabilityRegistryEntry } from "../packages/cloud/src/contracts/registry";
 import type { RequestActor } from "../packages/cloud/src/server";
 import { declarationOf } from "../scripts/checks/capability-presentation";
-import { packageIds, workspaceRoot } from "../scripts/workspace";
+import { packageDir, packageIds, workspaceRoot } from "../scripts/workspace";
 
 // Nessi belongs to Cloud in this isolated-linker workspace.
 const { toolToSpec }: typeof import("@k2b/nessi") = await import(
@@ -41,7 +41,7 @@ describe("capability provider tool schemas", () => {
   test("every declared app operation serializes to the provider schema subset", async () => {
     const apps: CapabilityRegistryEntry[] = [];
     for (const appId of packageIds(workspaceRoot)) {
-      const declaration = declarationOf(join(workspaceRoot, "packages", appId, "src"));
+      const declaration = declarationOf(join(workspaceRoot, packageDir(appId), "src"));
       if (!declaration) continue;
       if (declaration instanceof Error) throw declaration;
       const loaded: Record<string, CapabilityDefinitions | undefined> = await import(declaration.file);

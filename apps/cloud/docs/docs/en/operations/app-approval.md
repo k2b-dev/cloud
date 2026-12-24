@@ -807,7 +807,7 @@ and `APP_APPROVAL_PROTOCOL`, `APP_APPROVAL_PATH`, `APP_APPROVAL_LIMITS`,
 digest helpers. These helpers hold no credentials and make no network calls.
 
 The compile-checked signing example is
-`docs-site/examples/cloud-docs/app-approval.ts` in the Cloud checkout.
+`apps/cloud/docs/examples/cloud-docs/app-approval.ts` in the Cloud checkout.
 
 A proof expires within 60 seconds of issuance, has a positive lifetime, and
 allows at most five seconds of future clock skew. Successful commands consume

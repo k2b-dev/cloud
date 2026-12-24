@@ -6,7 +6,7 @@ import { rootCertificates } from "node:tls";
 import * as settings from "@k2b/cloud/services/settings";
 import { toLegacySettingDefs, validateSettingValue } from "@k2b/cloud/services/settings/defaults";
 import { writeKey } from "@k2b/cloud/services/settings/store";
-import { stubConnections } from "../../../../../scripts/fixtures/platform";
+import { stubConnections } from "../../../../../../../scripts/fixtures/platform";
 import "../../config";
 import { natsMetricSamples } from "./metrics";
 import { getNatsClusterDiagnostics, type NatsDiagnosticsDependencies, natsDiagnosticsConfig } from "./service";

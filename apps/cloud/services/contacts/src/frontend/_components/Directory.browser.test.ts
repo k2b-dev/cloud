@@ -1,13 +1,13 @@
-/// <reference path="../../../../ui/test/babel.d.ts" />
+/// <reference path="../../../../../../../packages/ui/test/babel.d.ts" />
 
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
-import { tinyPng } from "../../../../../scripts/fixtures/image-metadata";
-import { appHostCss } from "../../../../ui/test/app-host-fixture";
-import { launchBrowser, pageErrors, settled } from "../../../../ui/test/browser";
-import { bundleV2Entry } from "../../../../ui/test/v2-bundle";
+import { appHostCss } from "../../../../../../../packages/ui/test/app-host-fixture";
+import { launchBrowser, pageErrors, settled } from "../../../../../../../packages/ui/test/browser";
+import { bundleV2Entry } from "../../../../../../../packages/ui/test/v2-bundle";
+import { tinyPng } from "../../../../../../../scripts/fixtures/image-metadata";
 import { feedbackContact } from "../../../test/fixtures/feedback-contact";
 import type { Contact } from "../../service";
 
@@ -123,11 +123,14 @@ let server: ReturnType<typeof Bun.serve>;
 let patch: unknown;
 const temp = mkdtempSync(resolve(tmpdir(), "contacts-directory-"));
 beforeAll(async () => {
-  const ui = resolve(import.meta.dir, "../../../../ui");
+  const ui = resolve(import.meta.dir, "../../../../../../../packages/ui");
   const file = resolve(temp, "server.js");
   await Bun.write(file, await bundleV2Entry(resolve(import.meta.dir, "Directory.browser-server.tsx"), "ssr"));
   const { render }: typeof import("./Directory.browser-server") = await import(file);
-  const shell = await bundleV2Entry(resolve(import.meta.dir, "../../../../cloud/src/ssr/workspace-search.browser-harness.tsx"), "dom");
+  const shell = await bundleV2Entry(
+    resolve(import.meta.dir, "../../../../../../../packages/cloud/src/ssr/workspace-search.browser-harness.tsx"),
+    "dom",
+  );
   const bundle = await bundleV2Entry(resolve(import.meta.dir, "Directory.browser-harness.tsx"), "dom");
   const css = await appHostCss(resolve(import.meta.dir, "../../styles/app.css"));
   server = Bun.serve({

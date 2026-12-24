@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { Browser, Page } from "playwright";
-import { launchBrowser, pageErrors, settled } from "../../../../ui/test/browser";
+import { launchBrowser, pageErrors, settled } from "../../../../../../../packages/ui/test/browser";
 import type { MailSidebarHarnessOptions } from "./MailSidebar.browser-harness";
 
 // The mailbox list's quiet rows: Hidden, and the Mailboxes menu with New mailbox and Deleted mailboxes. Set
@@ -10,7 +10,7 @@ import type { MailSidebarHarnessOptions } from "./MailSidebar.browser-harness";
 const screenshots = process.env.MAIL_SIDEBAR_SCREENSHOTS;
 
 const buildHarness = async (): Promise<string> => {
-  const ui = new URL("../../../../ui/", import.meta.url).pathname;
+  const ui = new URL("../../../../../../../packages/ui/", import.meta.url).pathname;
   const { transformAsync } = await import(Bun.resolveSync("@babel/core", ui));
   const typescript = (await import(Bun.resolveSync("@babel/preset-typescript", ui))).default;
   const solid = (await import(Bun.resolveSync("babel-preset-solid", ui))).default;
@@ -41,7 +41,9 @@ const buildHarness = async (): Promise<string> => {
 };
 
 const buildCss = async (entry: string): Promise<string> => {
-  const tailwind = (await import(Bun.resolveSync("bun-plugin-tailwind", new URL("../../../../cloud/", import.meta.url).pathname))).default;
+  const tailwind = (
+    await import(Bun.resolveSync("bun-plugin-tailwind", new URL("../../../../../../../packages/cloud/", import.meta.url).pathname))
+  ).default;
   const build = await Bun.build({ entrypoints: [entry], plugins: [tailwind] });
   if (!build.success) throw new AggregateError(build.logs, `Could not compile ${entry}`);
   return build.outputs[0]!.text();
@@ -49,9 +51,9 @@ const buildCss = async (entry: string): Promise<string> => {
 
 const harness = await buildHarness();
 const css =
-  (await buildCss(resolve(import.meta.dir, "../../../../../styles.css"))) +
+  (await buildCss(resolve(import.meta.dir, "../../../../../../../styles.css"))) +
   (await buildCss(resolve(import.meta.dir, "../../styles/app.css")));
-const ui = resolve(import.meta.dir, "../../../../ui/dist");
+const ui = resolve(import.meta.dir, "../../../../../../../packages/ui/dist");
 
 const visible = ["Studio", "Support", "Rechnungen", "Presse", "Vereinsvorstand", "Newsletter"];
 const hidden = [

@@ -1,5 +1,5 @@
 import { expect, spyOn, test } from "bun:test";
-import { createDomTestHarness } from "../../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../../packages/ui/test/dom";
 import { followVisualViewport } from "./follow-viewport";
 
 test("reads one viewport snapshot before changing keyboard attributes or CSS", () => {

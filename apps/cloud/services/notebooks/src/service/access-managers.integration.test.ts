@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { accounts } from "@k2b/cloud/services";
-import { suiteFor } from "../../../../scripts/fixtures/test-infra";
-import "../../../../scripts/fixtures/authorization-preload";
-import { testShortId } from "../../../../scripts/fixtures/test-short-id";
+import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
+import "../../../../../../scripts/fixtures/authorization-preload";
+import { testShortId } from "../../../../../../scripts/fixtures/test-short-id";
 import { grantNotebookAccess, listNotebookAccess, removeNotebookAccess, updateNotebookAccess } from "./access";
 
 const suite = suiteFor("database", "nats", "valkey");

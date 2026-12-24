@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { rule } from "./placeholder-states";
 
-const findings = async (source: string, file = "packages/demo/src/Panel.tsx") => {
+const findings = async (source: string, file = "apps/cloud/services/demo/src/Panel.tsx") => {
   const root = await mkdtemp(join(tmpdir(), "cloud-placeholder-states-"));
   try {
     const path = join(root, file);
@@ -35,7 +35,7 @@ test("reports literal status glyphs, expressions, templates, and elements with c
   );
   expect(found).toEqual(
     Array.from({ length: 9 }, (_, index) => ({
-      file: "packages/demo/src/Panel.tsx",
+      file: "apps/cloud/services/demo/src/Panel.tsx",
       line: index + 2,
       message:
         'Placeholder shows a loading or error glyph without state="loading" or state="error": the default empty state puts its icon in the app-colour chip, and status needs its role and colour.',
@@ -72,17 +72,21 @@ test("accepts empty-state glyphs and ignores status text outside Placeholder ico
   ).toEqual([]);
 });
 
-test("scans packages, pwas, and docs-site/src only", async () => {
-  for (const file of ["packages/demo/Panel.tsx", "pwas/demo/Panel.tsx", "docs-site/src/Panel.tsx"]) {
+test("scans packages, services, sites, and apps/cloud/docs/src only", async () => {
+  for (const file of ["apps/cloud/services/demo/Panel.tsx", "apps/cloud/pwas/demo/Panel.tsx", "apps/cloud/docs/src/Panel.tsx"]) {
     expect(await findings('<Placeholder icon="ti ti-alert-circle" />', file)).toHaveLength(1);
   }
-  for (const file of ["scripts/Panel.tsx", "docs-site/examples/Panel.tsx", "packages/demo/Panel.ts"]) {
+  for (const file of ["scripts/Panel.tsx", "apps/cloud/docs/examples/Panel.tsx", "apps/cloud/services/demo/Panel.ts"]) {
     expect(await findings('<Placeholder icon="ti ti-alert-circle" />', file)).toEqual([]);
   }
 });
 
 test("skips test files", async () => {
-  for (const file of ["packages/demo/Panel.test.tsx", "pwas/demo/Panel.behavior.test.tsx", "docs-site/src/Panel.spec.tsx"]) {
+  for (const file of [
+    "apps/cloud/services/demo/Panel.test.tsx",
+    "apps/cloud/pwas/demo/Panel.behavior.test.tsx",
+    "apps/cloud/docs/src/Panel.spec.tsx",
+  ]) {
     expect(await findings('<Placeholder icon="ti ti-loader-2" />', file)).toEqual([]);
   }
 });

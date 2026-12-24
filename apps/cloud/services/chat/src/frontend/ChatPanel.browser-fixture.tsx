@@ -6,10 +6,10 @@ import type { User } from "@k2b/cloud/contracts";
 import type { RuntimeContext } from "@k2b/cloud/ssr";
 import { Hono } from "hono";
 import { createComponent } from "solid-js";
-import { buildIslandClosure } from "../../../../scripts/fixtures/island-closure";
-import { stubRailSnapshot } from "../../../../tests/fixtures/rail-snapshot";
+import { registerSsrTestPlugin } from "../../../../../../packages/ui/test/ssr-test-plugin";
+import { buildIslandClosure } from "../../../../../../scripts/fixtures/island-closure";
+import { stubRailSnapshot } from "../../../../../../tests/fixtures/rail-snapshot";
 import { assistantPanelFixture } from "../../../assistant/src/frontend/AssistantPanel.test-fixture";
-import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
 import { startChatHarness, viewer } from "./ChatWorkspace.browser-fixture";
 import { panelResourceChat } from "./panel-resource";
 
@@ -45,7 +45,8 @@ export async function startConversationPanelFixture() {
   const assistant = assistantPanelFixture();
   let contextAllowed = false;
   let chatContextAllowed = false;
-  const tailwind = (await import(Bun.resolveSync("bun-plugin-tailwind", resolve(import.meta.dir, "../../../cloud")))).default;
+  const tailwind = (await import(Bun.resolveSync("bun-plugin-tailwind", resolve(import.meta.dir, "../../../../../../packages/cloud"))))
+    .default;
   const cssBuild = await Bun.build({
     entrypoints: [resolve(import.meta.dir, "../../../assistant/src/styles/app.css")],
     plugins: [tailwind],

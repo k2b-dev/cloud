@@ -12,10 +12,10 @@ import {
   toolToSpec,
 } from "@k2b/nessi";
 import { z } from "zod";
-import authoringSkill from "../../../assistant/src/skills/code-authoring/SKILL.md" with { type: "text" };
-import { codeChatSdkView } from "../../../core/src/code/chat-sdk";
-import { createCodeAuthoringChatTools } from "../../../core/src/code/chat-tools";
-import { describeCodeTestWords } from "../../../core/src/code/read-model/chat-words";
+import authoringSkill from "../../../../apps/cloud/services/assistant/src/skills/code-authoring/SKILL.md" with { type: "text" };
+import { codeChatSdkView } from "../../../../apps/cloud/services/core/src/code/chat-sdk";
+import { createCodeAuthoringChatTools } from "../../../../apps/cloud/services/core/src/code/chat-tools";
+import { describeCodeTestWords } from "../../../../apps/cloud/services/core/src/code/read-model/chat-words";
 import { capabilityToolInputSchema } from "../capabilities/calls";
 import type { CodeTestResult } from "../code/test-contract";
 import type { CapabilityDefinitions } from "../contracts/capabilities";
@@ -276,7 +276,7 @@ test("ordinary chats and one-off Code Mode keep their context and existing polic
 });
 
 test("a representative authoring loop pins per-step context and releases SDK evidence only after its own successful check", async () => {
-  const modulePath = join(import.meta.dir, "../../../spaces/src/capabilities.ts");
+  const modulePath = join(import.meta.dir, "../../../../apps/cloud/services/spaces/src/capabilities.ts");
   const { spacesCapabilities }: Record<string, CapabilityDefinitions> = await import(modulePath);
   const manifest = compileCapabilityManifest("spaces", spacesCapabilities!);
   const sdk = codeChatSdkView([manifest], { mode: "personal" }, ["spaces"]);

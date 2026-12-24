@@ -3,8 +3,8 @@ import { sql } from "@k2b/cloud";
 import { assertResourceOpenLink } from "@k2b/cloud/capabilities/testing";
 import { type CapabilityExecutionContext, UniversalSearchDataSchema, UniversalSearchInputSchema, type User } from "@k2b/cloud/contracts";
 import { createAccess } from "@k2b/cloud/server";
-import { meterSql } from "../../../../scripts/fixtures/sql-meter";
-import { testFor, testInfra, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
+import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
+import { testFor, testInfra, useMigratedDatabase } from "../../../../../../scripts/fixtures/test-infra";
 import { gridsCapabilities } from "../capabilities";
 
 // Global search reaches Grids through base.search: a base its reader may read, found by part of its name, and the

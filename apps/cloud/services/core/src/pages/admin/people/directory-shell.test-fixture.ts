@@ -4,12 +4,12 @@ import { resolve } from "node:path";
 import type { CloudRuntime, User } from "@k2b/cloud/contracts";
 import { loadShellAssets, openShellPage, type ShellAssets } from "@k2b/cloud/ssr/shell-page.test-fixture";
 import type { Browser, Page } from "playwright";
-import { cloudShellSheets } from "../../../../../../scripts/fixtures/cloud-shell-sheets";
+import { cloudShellSheets } from "../../../../../../../../scripts/fixtures/cloud-shell-sheets";
 
 // What the browser tests of Personen and Gruppen share: the person at the screen, the apps of the shell, the screens
 // alive inside the real page, and what axe and the layout say about it.
 
-const ui = resolve(import.meta.dir, "../../../../../ui");
+const ui = resolve(import.meta.dir, "../../../../../../../../packages/ui");
 
 export const user = {
   id: "11111111-1111-4111-8111-111111111111",
