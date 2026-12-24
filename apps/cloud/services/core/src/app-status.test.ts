@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import * as capabilities from "@k2b/cloud/capabilities/server";
-import type { AppRegistryEntry, CapabilityRegistryEntry } from "@k2b/cloud/contracts";
-import * as registry from "../../../../../packages/cloud/src/_internal/registry";
+import type { CapabilityRegistryEntry } from "@k2b/cloud/contracts";
+import { useTestCapabilityRegistry } from "../../../../../scripts/fixtures/app-registry";
 import { adminAuthority, appStatusManifest } from "../../../../../scripts/fixtures/app-status";
 import { createAppStatusReader } from "./app-status";
 import * as knownApps from "./known-apps";
@@ -31,22 +31,12 @@ const entries: CapabilityRegistryEntry[] = Array.from({ length: FULL_INSTALLATIO
     },
   };
 });
-const apps: AppRegistryEntry[] = entries.map((entry) => ({
-  id: entry.appId,
-  name: entry.appName,
-  icon: entry.appIcon,
-  description: entry.appDescription,
-  baseUrl: entry.endpoint,
-  routes: [`/${entry.appId}`],
-  capabilities: { protocolVersion: 2, manifestHash: entry.manifest.manifestHash },
-}));
+useTestCapabilityRegistry(entries);
+
 let spies: { mockRestore: () => void }[] = [];
 
 beforeEach(() => {
   spies = [
-    spyOn(registry, "listApps").mockResolvedValue(apps),
-    spyOn(registry, "listCapabilities").mockResolvedValue(entries),
-    spyOn(registry, "getCapability").mockImplementation(async (appId) => entries.find((entry) => entry.appId === appId) ?? null),
     spyOn(knownApps, "rememberAppStatusReports").mockResolvedValue(undefined),
     spyOn(capabilities, "invokeCapability").mockResolvedValue({
       ok: true,
