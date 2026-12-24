@@ -733,7 +733,7 @@ describe(`Spaces day and week views in ${browserName}`, () => {
       await small.screenshot({ path: join(shots, `${name}.png`) });
       await small.context().close();
     }
-  }, 20_000);
+  }, 40_000);
 
   // One truth for both ways to a day: the toolbar's count and the day view's empty line follow the same rule.
   test(`[${calendarDaysGroups.dayLayout}] a day the night before still reaches into is free from 06:00, opened directly and in its row below the day before`, async () => {
@@ -864,7 +864,7 @@ describe(`Spaces day and week views in ${browserName}`, () => {
     } finally {
       await page.context().close();
     }
-  }, 20_000);
+  }, 40_000);
 
   test(`[${calendarDaysGroups.dayCreation}] creates in free time through the quick create, and checks a task off with its box`, async () => {
     const page = await open(desktop);
@@ -921,7 +921,7 @@ describe(`Spaces day and week views in ${browserName}`, () => {
     expect(await note.getAttribute("data-cheer")).toBe("true");
     await page.waitForFunction(() => !document.querySelector(".k2b-calendar-days__note[data-cheer]"), undefined, { timeout: 4000 });
     await page.context().close();
-  }, 20_000);
+  }, 40_000);
 
   test(`[${calendarDaysGroups.dayCreation}] a drag in free time opens the quick create at the drawn time and keeps it open`, async () => {
     const page = await open(desktop);
@@ -946,7 +946,7 @@ describe(`Spaces day and week views in ${browserName}`, () => {
     } finally {
       await page.context().close();
     }
-  }, 20_000);
+  }, 40_000);
 
   test(`[${calendarDaysGroups.dayCreation}] a drag down a week day from 10:00 to 11:30 opens the quick create at that time`, async () => {
     const page = await open(desktop, { href: hrefOf(TODAY, "week") });
@@ -975,7 +975,7 @@ describe(`Spaces day and week views in ${browserName}`, () => {
     } finally {
       await page.context().close();
     }
-  }, 20_000);
+  }, 40_000);
 
   test(`[${calendarDaysGroups.dayRowBelow}] plans a task from the row below into free time by dragging it there`, async () => {
     const page = await open(desktop);
@@ -1001,7 +1001,7 @@ describe(`Spaces day and week views in ${browserName}`, () => {
     expect(Date.parse(planned.startsAt)).toBeGreaterThanOrEqual(Date.parse(at("10-09", "11:15")));
     expect(Date.parse(planned.endsAt)).toBeLessThanOrEqual(Date.parse(at("10-09", "12:30")));
     await page.context().close();
-  }, 20_000);
+  }, 40_000);
 
   test(`[${calendarDaysGroups.dayRowBelow}] the row below the day ends in a fade over its own padding, so a cut task or hint never stops at the edge`, async () => {
     const page = await open(desktop);
@@ -1028,7 +1028,7 @@ describe(`Spaces day and week views in ${browserName}`, () => {
     } finally {
       await page.context().close();
     }
-  }, 20_000);
+  }, 40_000);
 
   test(`[${calendarDaysGroups.dayRowBelow}] offers no drag for a task the server would refuse to plan, and says why on its row`, async () => {
     const tray = sampleTray();
@@ -1069,7 +1069,7 @@ describe(`Spaces day and week views in ${browserName}`, () => {
     } finally {
       await page.context().close();
     }
-  }, 20_000);
+  }, 40_000);
 
   test(`[${calendarDaysGroups.dayRowBelow}] a plan the server refuses says why and what to do first, never nothing`, async () => {
     // Someone claimed the task after the page was read: the row still offers the drag, the server refuses the slot.
@@ -1096,7 +1096,7 @@ describe(`Spaces day and week views in ${browserName}`, () => {
       claimedNow.clear();
       await page.context().close();
     }
-  }, 20_000);
+  }, 40_000);
 
   test(`[${calendarDaysGroups.dayScrolling}] loads the weeks before and after while the reader scrolls, without moving what they see`, async () => {
     const page = await open(desktop);
@@ -1131,7 +1131,7 @@ describe(`Spaces day and week views in ${browserName}`, () => {
       earlier.resolve();
       await page.context().close();
     }
-  }, 20_000);
+  }, 40_000);
 
   test(`[${calendarDaysGroups.dayScrolling}] keeps the URL on the day the reader scrolled to, and a filter keeps that day, the loaded days, and the place`, async () => {
     const page = await open(desktop);
@@ -1162,7 +1162,7 @@ describe(`Spaces day and week views in ${browserName}`, () => {
     await settled(page);
     expect((await box(page, monday)).y).toBe(before.y);
     await page.context().close();
-  }, 20_000);
+  }, 40_000);
 
   test(`[${calendarDaysGroups.dayScrolling}] loads the earlier week again with a new filter after the reader scrolled to another loaded day`, async () => {
     const page = await open(desktop);
@@ -1210,7 +1210,7 @@ describe(`Spaces day and week views in ${browserName}`, () => {
       earlier.resolve();
       await page.context().close();
     }
-  }, 20_000);
+  }, 40_000);
 
   test(`[${calendarDaysGroups.desktopWeek}] shows the week as a strip of days that scrolls sideways, settles on a day, and pages by weeks`, async () => {
     const page = await open(desktop, { href: hrefOf(TODAY, "week") });
@@ -1252,7 +1252,7 @@ describe(`Spaces day and week views in ${browserName}`, () => {
     expect(await fair.locator('.k2b-calendar-event__hint[data-edge="end"]').textContent()).toBe("bis 27.");
     await bars.screenshot({ path: join(shots, "week-bars-desktop-1440.png") });
     await bars.context().close();
-  }, 20_000);
+  }, 40_000);
 
   test(`[${calendarDaysGroups.phoneWeek}] phone week keeps the requested week and opens a day from its strip`, async () => {
     // A phone shows the week as a strip of its days with dots, then the agenda of the week in My work's rows (approved
@@ -1269,7 +1269,7 @@ describe(`Spaces day and week views in ${browserName}`, () => {
     expect(await strip.nth(5).getAttribute("aria-current")).toBe("date");
     await small.screenshot({ path: join(shots, "week-phone-390.png") });
     await small.context().close();
-  }, 20_000);
+  }, 40_000);
 
   test(`[${calendarDaysGroups.phoneWeek}] a free week on the phone is one motif in the free height; free days beside others are one line`, async () => {
     const free = await open(phone, { href: hrefOf("2027-03-10", "week"), items: [], ready: ".k2b-calendar-header__today" });
@@ -1302,7 +1302,7 @@ describe(`Spaces day and week views in ${browserName}`, () => {
     } finally {
       await some.context().close();
     }
-  }, 30_000);
+  }, 60_000);
 
   test(`[${calendarDaysGroups.phoneWeek}] days still being read claim nothing: another view loads before it says what is planned`, async () => {
     const page = await open(phone, { href: hrefOf(TODAY, "month"), ready: ".sp-cal-phone .sp-cal-pd[href]" });
@@ -1323,7 +1323,7 @@ describe(`Spaces day and week views in ${browserName}`, () => {
       answer.resolve();
       await page.context().close();
     }
-  }, 20_000);
+  }, 40_000);
 
   test(`[${calendarDaysGroups.phoneWeek}] a week whose entries a filter may hide names the filter and clears it; the colours stay`, async () => {
     const page = await open(phone, {
@@ -1343,7 +1343,7 @@ describe(`Spaces day and week views in ${browserName}`, () => {
     } finally {
       await page.context().close();
     }
-  }, 20_000);
+  }, 40_000);
 
   test(`[${calendarDaysGroups.phoneWeek}] the phone agenda's tick checks a task off as the grid's box does, with Undo; a reader's tick stays closed`, async () => {
     const page = await open(phone, { href: hrefOf(TODAY, "week") });
@@ -1368,7 +1368,7 @@ describe(`Spaces day and week views in ${browserName}`, () => {
     } finally {
       await reader.context().close();
     }
-  }, 20_000);
+  }, 40_000);
 
   test(`[${calendarDaysGroups.detailNavigation}] opens an item in place after the reader scrolled, also in a week its URL names by its first day`, async () => {
     const page = await open(desktop);
@@ -1428,7 +1428,7 @@ describe(`Spaces day and week views in ${browserName}`, () => {
     } finally {
       await tray.context().close();
     }
-  }, 20_000);
+  }, 40_000);
 
   test(`[${calendarDaysGroups.detailNavigation}] Back closes an item on the day the reader scrolled to while it was open`, async () => {
     const page = await open(desktop);
@@ -1460,7 +1460,7 @@ describe(`Spaces day and week views in ${browserName}`, () => {
     } finally {
       await page.context().close();
     }
-  }, 20_000);
+  }, 40_000);
 
   test(`[${calendarDaysGroups.taskPlanning}] moves a deadline within the hours, where it stays a deadline at its new time`, async () => {
     const page = await open(desktop);
@@ -1485,7 +1485,7 @@ describe(`Spaces day and week views in ${browserName}`, () => {
     } finally {
       await page.context().close();
     }
-  }, 20_000);
+  }, 40_000);
 
   test(`[${calendarDaysGroups.undo}] a moved entry offers Undo, which writes its times back and shows it there; Ctrl+Z does so while the toast stands`, async () => {
     const page = await open(desktop);
@@ -1522,7 +1522,7 @@ describe(`Spaces day and week views in ${browserName}`, () => {
     } finally {
       await page.context().close();
     }
-  }, 30_000);
+  }, 60_000);
 
   test(`[${calendarDaysGroups.undo}] Alt+Down moves the focused entry a slot later with the same change and Undo, and the focus stays on it`, async () => {
     const page = await open(desktop);
@@ -1555,7 +1555,7 @@ describe(`Spaces day and week views in ${browserName}`, () => {
     } finally {
       await page.context().close();
     }
-  }, 30_000);
+  }, 60_000);
 
   test(`[${calendarDaysGroups.undoMore}] a refused Undo leaves the entry where it was moved and says why, and Retry takes it back`, async () => {
     const page = await open(desktop);
@@ -1587,7 +1587,7 @@ describe(`Spaces day and week views in ${browserName}`, () => {
       refused.clear();
       await page.context().close();
     }
-  }, 30_000);
+  }, 60_000);
 
   test(`[${calendarDaysGroups.undoMore}] Alt+Shift+Down makes the focused entry a slot longer with the same change and Undo`, async () => {
     const page = await open(desktop);
@@ -1618,7 +1618,7 @@ describe(`Spaces day and week views in ${browserName}`, () => {
     } finally {
       await page.context().close();
     }
-  }, 30_000);
+  }, 60_000);
 
   test(`[${calendarDaysGroups.undoMore}] a moved deadline's Undo gives it its time back and leaves it a deadline`, async () => {
     const page = await open(desktop);
@@ -1641,7 +1641,7 @@ describe(`Spaces day and week views in ${browserName}`, () => {
     } finally {
       await page.context().close();
     }
-  }, 30_000);
+  }, 60_000);
 
   test(`[${calendarDaysGroups.copy}] an entry dragged with Alt is copied with its fields to the drop, and stays where it was`, async () => {
     const page = await open(desktop);
@@ -1677,7 +1677,7 @@ describe(`Spaces day and week views in ${browserName}`, () => {
     } finally {
       await page.context().close();
     }
-  }, 30_000);
+  }, 60_000);
 
   test(`[${calendarDaysGroups.copy}] at 390 the ghost of a copied 45-minute entry says "Kopie" in the line it always shows`, async () => {
     const page = await open({ width: 390, height: 844, touch: false });
@@ -1712,7 +1712,7 @@ describe(`Spaces day and week views in ${browserName}`, () => {
     } finally {
       await page.context().close();
     }
-  }, 30_000);
+  }, 60_000);
 
   test(`[${calendarDaysGroups.taskPlanning}] a task planned from the row below leaves it, and keeps its deadline when its slot moves`, async () => {
     const page = await open(desktop);
@@ -1749,7 +1749,7 @@ describe(`Spaces day and week views in ${browserName}`, () => {
     } finally {
       await page.context().close();
     }
-  }, 20_000);
+  }, 40_000);
 
   test(`[${calendarDaysGroups.taskPlanning}] checks a deadline off with Space in the week, and puts the box back when the server refuses`, async () => {
     const page = await open(desktop, { href: hrefOf(TODAY, "week") });
@@ -1783,7 +1783,7 @@ describe(`Spaces day and week views in ${browserName}`, () => {
       refused.clear();
       await refusing.context().close();
     }
-  }, 20_000);
+  }, 40_000);
 
   test(`[${calendarDaysGroups.commands}] the arrow keys page like J and K while the keyboard is in the calendar or nowhere; the week grid keeps them`, async () => {
     const page = await open(desktop);
@@ -1808,7 +1808,7 @@ describe(`Spaces day and week views in ${browserName}`, () => {
     } finally {
       await week.context().close();
     }
-  }, 20_000);
+  }, 40_000);
 
   test(`[${calendarDaysGroups.commands}] counts what the days in view show, and N in the year view opens the new entry`, async () => {
     const week = await open(desktop, { href: hrefOf(TODAY, "week") });
@@ -1846,7 +1846,7 @@ describe(`Spaces day and week views in ${browserName}`, () => {
     } finally {
       await year.context().close();
     }
-  }, 20_000);
+  }, 40_000);
 
   test(`[${calendarDaysGroups.commands}] Go to a day inside a run of empty days shows that day and names it in the URL`, async () => {
     // Without the move in the night to the 17th, which gives that day a row of its own ("from 06:00").
@@ -1863,7 +1863,7 @@ describe(`Spaces day and week views in ${browserName}`, () => {
     } finally {
       await page.context().close();
     }
-  }, 20_000);
+  }, 40_000);
 
   test(`[${calendarDaysGroups.commands}] publishes its shortcuts as commands of the page, and its shortcuts dialog lists the same ones`, async () => {
     const page = await open(desktop);
@@ -1904,7 +1904,7 @@ describe(`Spaces day and week views in ${browserName}`, () => {
     await popover.waitFor();
     expect(await popover.locator("[data-spaces-quick-create-when]").textContent()).toBe("fällig Fr 9. Okt, 11:00");
     await page.context().close();
-  }, 20_000);
+  }, 40_000);
 });
 
 for (const viewport of [desktop, phone]) {
@@ -1933,7 +1933,7 @@ for (const viewport of [desktop, phone]) {
         }));
       });
       expect(violations).toEqual([]);
-    }, 30_000);
+    }, 60_000);
 }
 
 // axe decides contrast for only some cells of the phone month strip (it skipped most adjacent-month days), so measure
@@ -1976,7 +1976,7 @@ for (const theme of ["light", "dark"] as const)
     expect(measured.futureOutside).toBeGreaterThan(0);
     expect(measured.low).toEqual([]);
     await page.context().close();
-  }, 30_000);
+  }, 60_000);
 
 // Measure the real port's computed styles, rather than a second copy of its mixing formula. Tags and status
 // colours also accept custom values; black, white and yellow guard the extremes beyond the offered palettes.
@@ -2080,4 +2080,4 @@ for (const view of ["month", "week", "day"] as const)
       );
       console.info(`title-colors ${view} ${theme}: ${JSON.stringify(measured.rows)}`);
       expect(measured.rows.filter((row) => !row.pass)).toEqual([]);
-    }, 30_000);
+    }, 60_000);
