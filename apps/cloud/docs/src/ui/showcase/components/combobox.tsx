@@ -1,8 +1,20 @@
-import { Combobox, Field } from "@k2b/ui/v2";
+import { Combobox, Field, type LookupLoad } from "@k2b/ui/v2";
 import { createSignal } from "solid-js";
 import { showcase } from "../showcase";
 
-const customers = ["Clara Brandt", "Henrik Vogel", "Jonas Roth", "Lea Brandt", "Lena Weber", "Mira Kaya"].map((name, index) => ({
+const customers = [
+  "Clara Brandt",
+  "Henrik Vogel",
+  "Jonas Roth",
+  "Lea Brandt",
+  "Lena Weber",
+  "Mira Kaya",
+  "Paul Fischer",
+  "Peter Lang",
+  "Selma Berg",
+  "Tom Adler",
+  "Vera Lindner",
+].map((name, index) => ({
   value: `C-${1040 + index}`,
   label: name,
   meta: `C-${1040 + index}`,
@@ -11,8 +23,10 @@ const customers = ["Clara Brandt", "Henrik Vogel", "Jonas Roth", "Lea Brandt", "
 const brands = ["Acme", "Falk & Sons", "Northwind", "Southwind", "Westfalia"].map((name) => ({ value: name, label: name }));
 
 const has = (text: string, query: string) => text.toLowerCase().includes(query.trim().toLowerCase());
-const findCustomers = async (query: string) => ({ items: customers.filter((item) => has(`${item.label} ${item.meta}`, query)) });
-const findBrands = async (query: string) => ({ items: brands.filter((item) => has(item.label, query)) });
+const findCustomers: LookupLoad = async (query, { limit }) => ({
+  items: customers.filter((item) => has(`${item.label} ${item.meta}`, query)).slice(0, limit),
+});
+const findBrands: LookupLoad = async (query, { limit }) => ({ items: brands.filter((item) => has(item.label, query)).slice(0, limit) });
 const failToFind = async () => {
   throw new Error("No connection");
 };

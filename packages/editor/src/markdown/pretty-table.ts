@@ -7,6 +7,7 @@ import {
   evaluateFormula,
   evaluateTableCell,
   formatValue,
+  formulaErrorText,
   isFormula,
   isTotalRow,
   type ProgressValue,
@@ -129,6 +130,14 @@ const errorSubject = (error: EvalError): string | undefined => {
 
 export const formatFormulaError = (error: EvalError, locale?: string): string => {
   const t = prettyTableMessages.resolve(locale ? [locale] : []).t;
+  if (error.unread) {
+    const { text, column, row, either } = error.unread;
+    const cell = column === undefined || row === undefined ? t.unreadText({ text }) : t.unreadCell({ text, column, row: String(row) });
+    if (!either) return t.notOneNumber({ cell });
+    const [thousands, decimal] = either.map((value) => formatFormulaValue(value, locale));
+    // With one more decimal nobody can take the second value for thousands.
+    return t.ambiguousNumber({ cell, thousands: thousands!, decimal: decimal!, written: `${decimal}0` });
+  }
   const name = errorSubject(error) ?? t.formulaName;
   const message = (() => {
     switch (error.code) {
@@ -171,7 +180,7 @@ const renderBodyCellContent = (
     return `<span class="md-table-cell md-formula-ok${alignCls}" title="${escapeHtml(cell)}"><i class="ti ti-math-function"></i>${escapeHtml(formatFormulaValue(result.value, locale))}</span>`;
   }
   const tooltip = formatFormulaError(result, locale);
-  return `<span class="md-table-cell md-formula-error${alignCls}" title="${escapeHtml(tooltip)}">⚠ ${escapeHtml(cell)}</span>`;
+  return `<span class="md-table-cell md-formula-error${alignCls}" title="${escapeHtml(tooltip)}">⚠ ${escapeHtml(formulaErrorText(cell, result))}</span>`;
 };
 
 export type PrettyTableOptions = {

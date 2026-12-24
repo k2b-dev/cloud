@@ -8,7 +8,7 @@ import { formatNumber } from "@k2b/cloud/shared";
 import { dates } from "@k2b/stdlib";
 import AuditScreen from "../audit/AuditScreen";
 import { auditQuery, parseAuditAddress } from "../audit/query";
-import { AUDIT_EVENTS, denseAuditEvents } from "../audit/render-fixture";
+import { AUDIT_EVENTS, denseAuditEvents, FIRST_ENTRY, LAST_ENTRY } from "../audit/render-fixture";
 import { auditRows } from "../audit/rows";
 import DeletedAccountsScreen from "../deleted-accounts/DeletedAccountsScreen";
 import { deletedQuery, parseDeletedAddress } from "../deleted-accounts/query";
@@ -56,11 +56,14 @@ export const AuditFixture = (props: { worst?: boolean; huge?: boolean }) => {
     <AuditScreen
       state={address.state}
       page={1}
-      pages={props.huge ? 125 : props.worst ? 3 : 1}
-      total={props.huge ? 12_480 : props.worst ? 2_480 : events.length}
+      pages={props.huge ? 100 : props.worst ? 25 : 1}
+      morePages={Boolean(props.huge)}
+      cursors={{ first: FIRST_ENTRY, last: LAST_ENTRY }}
+      total={props.huge ? 10_000 : props.worst ? 2_480 : events.length}
+      moreEvents={Boolean(props.huge)}
       rows={auditRows(events, { t, locale, timeZone, names: [], now: NOW, today: "Heute", yesterday: "Gestern" })}
       names={{ actor: [], target: [], serviceAccountId: [], action: [] }}
-      automatic={{ shown: address.automatic, hidden: 32, href: `${location.pathname}?automatic=yes` }}
+      automatic={{ shown: address.automatic, hidden: props.huge ? 40_000 : 32, href: `${location.pathname}?automatic=yes` }}
       ignored={null}
       pendingRequests={2}
     />

@@ -5,7 +5,7 @@ section: Operations
 order: 1126
 description: Prepare shared services, proxy headers, and service configuration before starting Cloud.
 tags: [deployment, dependencies, infrastructure, configuration, bootstrap]
-updated: 2026-12-12
+updated: 2026-12-24
 ---
 
 # Prepare deployment infrastructure
@@ -17,7 +17,7 @@ Continue from [Deployment requirements](/en/docs/operations/deployment-requireme
 | Requirement | Used for | Operator responsibility |
 | --- | --- | --- |
 | `linux/amd64` hosts | Published Cloud container images | Before upgrading an ARM host, build from source or stay on an earlier ARM64 release; see [Container architectures](/en/docs/operations/build-and-deploy#container-architectures). |
-| Bun application images | One independently running service per app | Pull the `vX.Y.Z` release images or pin the digests from the release's `release.json`; `sha-*` tags are main-branch builds for staging. Every image reports its `CLOUD_VERSION` through `/_cloud/ready` and the app registry; see [Build and deploy](/en/docs/operations/build-and-deploy#choose-an-image-tag). |
+| Bun application images | One independently running service per app | Pull the `vX.Y.Z` release images or pin the digests from the release's `release.json`; `sha-*` tags are main-branch builds for staging. Core and every application report their `CLOUD_VERSION` through `/_cloud/ready` and the app registry. The gateway and the runner do not; read the `org.opencontainers.image.version` label of their images instead. See [Build and deploy](/en/docs/operations/build-and-deploy#choose-an-image-tag). |
 | PostgreSQL 15 to 17 (17 recommended) | Identity, encrypted settings, app records, files, audit and workflow state | Supply `DATABASE_URL`, persistent storage, backups, and permissions for the release's migrations. Built-in apps share the database; Core and OAuth require this explicitly. Transaction pooling (PgBouncer `pool_mode=transaction`) is supported: Cloud holds no session-level advisory locks; migrations coordinate through transaction-scoped locks, setup runs on one replica of an application at a time through a NATS lease, and runtime work uses NATS leases. The pull request gate tests on 17 and the nightly run on 15. Once optional BM25 ranking is enabled, every server that runs the database, including replicas, restore targets and upgraded clusters, must keep `pg_textsearch` preloaded; see [Keep the library loaded](/en/docs/operations/deployment-requirements#keep-the-library-loaded-while-bm25-indexes-exist). |
 | NATS JetStream 2.14.3+ | Registry, coordination, durable jobs, schedules and live events | Supply `NATS_SERVERS` and one `SYNC_NAMESPACE` shared by the deployment. Use persistent storage on three nodes (default `SYNC_REPLICAS=3`) and `max_payload: 16MB` for notebook updates. The JetStream account must fit every stream's configured byte limit times its replicas; see [Reserve JetStream storage](/en/docs/operations/deployment-requirements#reserve-jetstream-storage) for the budget per application. Production can use mounted credentials and TLS through `NATS_CREDS_FILE` and `NATS_TLS_CA_FILE`; both are optional in `compose.prod.yml`. The supplied Compose wires one shared credentials path into every application service; per-application NATS credentials or a separate system credential need per-service overrides of that shared environment. |
 | Valkey / Redis-compatible service | Rate limits, caches and short-lived authentication flows | Supply `REDIS_URL`. JWT browser sessions do not use Redis session storage. |
@@ -54,6 +54,15 @@ the pooler so that its server connections are recreated.
 There is no universal CPU, memory, disk or database-connection sizing guarantee.
 Size for your app set, data volume, replicas and workload, and verify headroom
 with representative traffic before production exposure.
+
+Set the Postgres connection limit before the first start. Each process keeps a
+pool of up to 10 connections, so plan 10 connections per container plus a
+reserve for backups and administration. The complete application set of
+`compose.prod.yml` held about 220 connections with one replica each and no
+traffic. The Postgres default of `max_connections=100` is too small for it:
+applications fail with `sorry, too many clients already` and restart. A limit
+of 300 was enough for that set. To run with fewer connections, lower the
+[SQL pool size](/en/docs/operations/runtime-configuration#sql-pool-size).
 
 ### File previews
 

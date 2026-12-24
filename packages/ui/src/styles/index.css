@@ -8570,6 +8570,7 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
   z-index: 1000;
   inset: unset;
   max-width: calc(100vw - 1rem);
+  min-height: min(var(--k2b-choice-min-height, 0px), calc(100dvh - 1rem));
   max-height: min(20rem, calc(100dvh - 1rem));
   flex-direction: column;
   gap: 0.25rem;

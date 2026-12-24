@@ -16,9 +16,20 @@ type AccessApp = Pick<AppMeta, "id" | "access"> & { name?: string };
 export const APP_ACCESS_RECHECK_MS = 50_000;
 export const APP_ACCESS_CHECK_TIMEOUT_MS = 10_000;
 const connections = new Set<() => void>();
-/** app.start() closes sockets and SSE before draining the process's shared services. */
+let stopped = false;
+/** app.start() accepts sockets and SSE again after an application stopped in this process. */
+export const acceptAppAccessConnections = (): void => {
+  stopped = false;
+};
+/** app.start() closes sockets and SSE before it waits for HTTP, whose drain waits for every open connection. */
 export const stopAppAccessConnections = (): void => {
+  stopped = true;
   for (const close of [...connections]) close();
+};
+/** A connection whose handshake ends only after the stop closes at once. */
+const closeOnStop = (close: () => void): void => {
+  if (stopped) close();
+  else connections.add(close);
 };
 
 export const appAccessDeniedBody = (app: AccessApp) => ({
@@ -218,6 +229,25 @@ const identitySubject = (c: Context<AuthContext>) => {
     sid: proof?.kind === "session" ? proof.sid : undefined,
   };
 };
+/** A socket without app access checks still closes when the application stops. */
+const unguardedSocket = (events: WSEvents): WSEvents => {
+  let shutdown = () => {};
+  return {
+    ...events,
+    onOpen: (event, ws) => {
+      shutdown = () => {
+        connections.delete(shutdown);
+        ws.close(1012, "server_restarting");
+      };
+      closeOnStop(shutdown);
+      if (!stopped) return events.onOpen?.(event, ws);
+    },
+    onClose: (event, ws) => {
+      connections.delete(shutdown);
+      return events.onClose?.(event, ws);
+    },
+  };
+};
 export const guardAppAccessSocket = async (
   c: Context<AuthContext>,
   appId: string,
@@ -233,7 +263,7 @@ export const guardAppAccessSocket = async (
   } catch {
     app = null;
   }
-  if (app && (!app.access || appPublicRouteMatcher(app)(c.req.path))) return events;
+  if (app && (!app.access || appPublicRouteMatcher(app)(c.req.path))) return unguardedSocket(events);
   const authority = appAccessAuthority(c);
   if (!app || !(await canUseApp(authority, app))) {
     if (app) recordAppAccessDenied(app.id);
@@ -263,7 +293,8 @@ export const guardAppAccessSocket = async (
         denied = true;
         ws.close(1012, "server_restarting");
       };
-      connections.add(shutdown);
+      closeOnStop(shutdown);
+      if (denied) return;
       if (expiresAt !== undefined)
         stopExpiry = watchCredentialExpiry(expiresAt, () => {
           denied = true;
@@ -328,7 +359,8 @@ const guardSse = async (c: Context<AuthContext>, app: AccessApp, response: Respo
   const body = new ReadableStream<Uint8Array>({
     start(controller) {
       streamController = controller;
-      connections.add(abort);
+      closeOnStop(abort);
+      if (ended) return;
       stop = watchAppAccess({
         check: appAccessRevalidator(c, app),
         subscribe,

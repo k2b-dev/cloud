@@ -1901,11 +1901,21 @@ export const Steps = (props: StepsProps) => {
     Object.assign(element, { k2Alive: true });
     const fold = () => element.toggleAttribute("data-fold", !props.vertical && !measureSteps(element));
     fold();
-    const sizes = typeof ResizeObserver === "function" ? new ResizeObserver(fold) : undefined;
+    // Folding changes the height of the box it watches, so it waits for the next frame: inside the observer's own delivery
+    // the new height would stay undelivered, which the browser reports as an error of the page.
+    let frame = 0;
+    const later = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(fold);
+    };
+    const sizes = typeof ResizeObserver === "function" ? new ResizeObserver(later) : undefined;
     sizes?.observe(element);
     void document.fonts?.ready.then(() => element.isConnected && fold());
     createEffect(on(() => [props.vertical, ...props.items.map((step) => `${step.state} ${step.label}`)], fold, { defer: true }));
-    onCleanup(() => sizes?.disconnect());
+    onCleanup(() => {
+      cancelAnimationFrame(frame);
+      sizes?.disconnect();
+    });
   });
   return (
     <ol

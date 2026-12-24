@@ -1,8 +1,10 @@
 import { isComposingKey } from "@k2b/stdlib/browser";
-import { createMemo, createSignal, For, type JSX, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, type JSX, on, onMount, Show } from "solid-js";
 import { cssColor } from "../internal/color";
 import { createFieldMeta, Field, fieldControlAria, fieldDescribedBy } from "../internal/field";
+import { noteTouch, touchedLast } from "../internal/last-touch";
 import { optionDescription } from "../internal/option-description";
+import { opensWithSearch } from "../internal/option-search";
 import { useUiMessages } from "../intl/messages";
 import { ChoiceGroups } from "./ChoiceGroups";
 import { type ChoiceOption, createChoiceLoader, createChoicePopover, filterChoiceOptions, nextEnabledChoiceIndex } from "./choice";
@@ -50,6 +52,11 @@ export type SelectProps = ValueFieldProps<string | null> &
     selectedLabel?: () => string | undefined;
     fetchDebounceMs?: number;
     debounceMs?: number;
+    /**
+     * A search at the top of the open list. Left out, the list has one from 8 options on, which matches labels and
+     * descriptions; an entry that clears the choice does not count. It is decided when the list opens. `true` matches
+     * values too. A loader always searches.
+     */
     searchable?: boolean;
     /** Optional synchronous filter for static options. */
     filterOptions?: (options: readonly SelectOption[], query: string) => readonly SelectOption[];
@@ -97,7 +104,6 @@ export function Select(props: SelectProps): JSX.Element {
   // Whether the person picked the group, rather than seeing the default one.
   let groupChosen = false;
   let searchRef: HTMLInputElement | undefined;
-  let optionRefs: HTMLButtonElement[] = [];
   const value = () => resolveMaybeAccessor(props.value) ?? null;
   const error = () => resolveMaybeAccessor(props.error);
   const activeGroup = createMemo(() => {
@@ -117,8 +123,15 @@ export function Select(props: SelectProps): JSX.Element {
     () => props.fetchDebounceMs ?? props.debounceMs ?? 200,
   );
   const isAsync = () => Boolean(props.fetchData || props.loadOptions);
-  const isSearchable = () => isAsync() || Boolean(props.searchable);
   const sourceOptions = createMemo(() => (isAsync() ? loader.options() : (props.options ?? []).map(normalize)));
+  const popover = createChoicePopover(
+    () => Boolean(props.disabled),
+    () => ({ holdHeight: isSearchable() }),
+  );
+  onMount(noteTouch);
+  // Decided when the list opens and kept until it closes, so the search neither comes nor goes while someone uses it.
+  const searches = createMemo<boolean>((before) => (popover.open() ? before : opensWithSearch(sourceOptions(), props.searchable)), false);
+  const isSearchable = () => isAsync() || searches();
   const groupedOptions = createMemo(() => {
     const group = activeGroup();
     return !isAsync() && group ? sourceOptions().filter((option) => option.groups?.includes(group)) : sourceOptions();
@@ -126,11 +139,11 @@ export function Select(props: SelectProps): JSX.Element {
   // Remote loaders filter server-side; a static list has to be filtered here or
   // the search field would render but do nothing.
   const options = createMemo(() =>
-    isAsync() || !props.searchable
+    isAsync() || !isSearchable()
       ? groupedOptions()
       : props.filterOptions
         ? [...props.filterOptions(groupedOptions(), query())]
-        : filterChoiceOptions(groupedOptions(), query()),
+        : filterChoiceOptions(groupedOptions(), query(), props.searchable === true),
   );
   const plain = () => props.appearance === "plain";
   // A plain select has no room for a clear button beside its value, so
@@ -179,12 +192,20 @@ export function Select(props: SelectProps): JSX.Element {
   const hasClearAction = () => Boolean(props.clearable && selected() && !props.disabled && !plain());
   const accessibleLabel = () =>
     props["aria-label"] ?? (typeof props.label === "string" ? undefined : (props.placeholder ?? selectMessages().selectOption));
-  const popover = createChoicePopover(() => Boolean(props.disabled));
   const focusedOption = () => listOptions()[focusedIndex()];
+  // By its id, which follows the row: a list that is narrowed or changes keeps the elements of the rows that stay.
+  const reveal = () => document.getElementById(`${listboxId}-${focusedIndex()}`)?.scrollIntoView({ block: "nearest" });
   const focus = (index: number) => {
     setFocusedIndex(index);
-    optionRefs[index]?.scrollIntoView({ block: "nearest" });
+    reveal();
   };
+  // Options that change under the open list move the mark with its option. Enter would take another one otherwise.
+  createEffect(
+    on(listOptions, (now, before) => {
+      const marked = before?.[focusedIndex()];
+      if (marked && popover.open() && !isAsync()) setFocusedIndex(now.findIndex((option) => option.value === marked.value));
+    }),
+  );
   const move = (direction: 1 | -1) => focus(nextEnabledChoiceIndex(listOptions(), focusedIndex(), direction));
   const chooseGroup = (group: string | null) => {
     groupChosen = true;
@@ -203,7 +224,9 @@ export function Select(props: SelectProps): JSX.Element {
     const selectedIndex = listOptions().findIndex((option) => option.value === (value() ?? CLEAR_VALUE));
     focus(selectedIndex >= 0 ? selectedIndex : nextEnabledChoiceIndex(listOptions(), -1, 1));
     popover.show();
-    if (isSearchable()) queueMicrotask(() => searchRef?.focus());
+    // A closed list has no height to scroll in.
+    reveal();
+    if (isSearchable() && !touchedLast()) queueMicrotask(() => searchRef?.focus());
   };
   const close = (restoreFocus = false) => {
     // Hide the top-layer surface before any reactive cleanup or consumer
@@ -235,9 +258,11 @@ export function Select(props: SelectProps): JSX.Element {
     } else if ((event.key === "Enter" || event.key === " ") && !popover.open()) {
       event.preventDefault();
       open();
-    } else if (event.key === "Enter" && focusedOption()) {
+    } else if (event.key === "Enter" && (focusedOption() || event.target === searchRef)) {
+      // Enter in the search never sends the form around the field, also when nothing matches.
       event.preventDefault();
-      select(focusedOption()!);
+      const option = focusedOption();
+      if (option) select(option);
     } else if (event.key === "Escape" && popover.open()) {
       // Only swallow Escape while the list is open — a closed select must let
       // the key bubble to an enclosing dialog or drawer.
@@ -410,7 +435,6 @@ export function Select(props: SelectProps): JSX.Element {
               >
                 {(option, index) => (
                   <button
-                    ref={(element) => (optionRefs[index()] = element)}
                     type="button"
                     id={`${listboxId}-${index()}`}
                     class="k2b-choice-option"

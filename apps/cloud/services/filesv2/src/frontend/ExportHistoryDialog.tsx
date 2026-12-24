@@ -113,6 +113,8 @@ export const openAdminBasePicker = (options: {
             value={options.selected ?? ""}
             selectedLabel={selectedLabel}
             options={[{ id: "", label: a().allBases }, ...choices()]}
+            // the field above searches every location; this list holds only the page it found
+            searchable={false}
             onValueChange={(value) => close(value || "")}
             disabled={loading()}
           />
@@ -356,6 +358,8 @@ function ExportHistoryDialog(
         value={baseId}
         onValueChange={(value) => void chooseBase(value)}
         options={[{ id: "", label: a().allBases }, ...baseOptions(), { id: "search-bases", label: a().baseSearchMore }]}
+        // the list holds only the first locations; its last entry searches all of them
+        searchable={false}
         selectedLabel={() => baseOptions().find((base) => base.value === baseId())?.label ?? a().unknownBase}
         disabled={downloading()}
       />

@@ -12,6 +12,7 @@ import { useControlMessages } from "./control-messages";
 import type { SelectOption } from "./controls";
 import { type LookupLoad, useLookupSearch } from "./lookup-search";
 import { Icon } from "./marks";
+import { optionMatches } from "./option-match";
 import { isSearched, type SearchCarry, SearchField, type SearchModel } from "./select-search-field";
 import { choiceOf, describedBy, hasFace, OptionBody, optionOf } from "./select-values";
 
@@ -41,9 +42,6 @@ const sideOf = (box: HTMLElement | undefined, wanted: number): "top" | undefined
   const below = Math.min(room.bottom, top + (screen?.height ?? window.innerHeight)) - field.bottom;
   return below < wanted && above > below && above >= 120 ? "top" : undefined;
 };
-
-/** Letters compared as people type them: without case and accents. */
-const plain = (text: string) => text.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase();
 
 const nothing: LookupLoad = async () => ({ items: [] });
 
@@ -77,15 +75,7 @@ export const SelectSearchLive = (props: { model: SearchModel; carry: SearchCarry
 
   const settled = (options: readonly SelectOption[], more: boolean): View =>
     options.length ? { kind: "list", options: options.slice(0, limit()), more } : { kind: "none" };
-  const matches = createMemo(() => {
-    const needles = plain(text()).split(/\s+/).filter(Boolean);
-    const all = (select.options ?? []).map(optionOf);
-    if (needles.length === 0) return all;
-    return all.filter((option) => {
-      const hay = plain(`${option.label} ${option.meta ?? ""} ${option.description ?? ""}`);
-      return needles.every((needle) => hay.includes(needle));
-    });
-  });
+  const matches = createMemo(() => (select.options ?? []).map(optionOf).filter((option) => optionMatches(option, text())));
   // The last answer stays while the next search waits and loads, until its placeholders show. A list that opens starts
   // with nothing: what an earlier search found is no answer to this one.
   let fresh = true;

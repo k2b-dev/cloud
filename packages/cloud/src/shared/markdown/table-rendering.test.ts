@@ -27,6 +27,14 @@ describe("markdown tables", () => {
     expect(html).toContain(">400</span>");
   });
 
+  test("sums a decimal comma and shows the text a formula cannot read", () => {
+    const table = (cell: string) => markdown.renderSync(`| Amount |\n|---:|\n| 89,40 |\n| ${cell} |\n| =SUM(Amount) |`);
+    expect(table("1.234,50")).toContain("</i>1323.9</span>");
+    const failed = table("10-20");
+    expect(failed).toContain("⚠ =SUM(Amount): 10-20?</span>");
+    expect(failed).toContain('title="&quot;10-20&quot; in column &quot;Amount&quot;, row 2, is not one number"');
+  });
+
   test("keeps email rendering isolated from default formula, math and table presentation", () => {
     const source = "| Item | Amount | Formula |\n| :--- | :---: | ---: |\n| Flour | 400 | =SUM(Amount) |";
     const baseline = markdown.renderSync(source);

@@ -11,7 +11,7 @@ import { CAPABILITY_WIDGET_SIZE_HEADER, CapabilityInvocationBodySchema } from ".
 import { isDashboardWidgetSize } from "../contracts/widgets";
 import { startAppEventDelivery } from "../events/app-event-delivery";
 import { bindAppEvents } from "../events/app-events";
-import { startLiveOutbox } from "../events/live";
+import { startLiveOutbox, stopLiveEngines } from "../events/live";
 import { sql } from "../runtime/clients";
 import { appCatalogExists, usesLegacyCatalogRenewal } from "../services/app-catalog-store";
 import { applyCapabilityRevisions } from "../services/mandates/capability-revisions";
@@ -81,7 +81,7 @@ import type { ScreenPreferences } from "../contracts/screen-preferences";
 import type { AppSettingsMap, KindToType } from "../contracts/settings-types";
 import type { Role } from "../contracts/shared";
 import { getLocale, resolveLocale } from "../server/locale";
-import { requireAppAccess, stopAppAccessConnections } from "../server/middleware/app-access";
+import { acceptAppAccessConnections, requireAppAccess, stopAppAccessConnections } from "../server/middleware/app-access";
 import { type AuthContext, auth } from "../server/middleware/auth";
 import { requireInvocation } from "../server/middleware/invocation";
 import { sessionOriginGuard } from "../server/middleware/session-origin";
@@ -1265,6 +1265,7 @@ export const defineApp = <
       cleanup.push(bindResourceAppAccess(meta.id, opts.access));
       server.route(RESOURCE_ACCESS_PATH, createResourceAppAccessRoutes(meta));
       if (meta.id !== "core" && meta.id !== "gateway") server.route(APP_MIGRATION_TRIGGER_PATH, createAppMigrationTriggerRoutes(meta.id));
+      acceptAppAccessConnections();
       cleanup.push(() => stopAppAccessConnections());
       if (meta.access?.kind === "grants") {
         server.route(appAccessManagementPath(meta), createOwnedAppAccessRoutes(meta, opts.access?.canManage));
@@ -1405,10 +1406,13 @@ export const defineApp = <
       // Graceful shutdown
       shutdown = () =>
         (shutdownPromise ??= (async () => {
-          const drained = http.stop();
           log.info(`Stopping: ${meta.id}`);
           try {
-            await drained;
+            // Bun's stop waits for open WebSockets, so they close first. Live delivery and every
+            // dependency stay up until the accepted requests have finished.
+            stopLiveEngines();
+            stopAppAccessConnections();
+            await http.stop();
           } finally {
             await stopStartedResources();
           }
