@@ -2083,6 +2083,27 @@ const areaPercents = (attrs: Record<string, unknown>) => {
   return { saturation: Math.round(fraction("x") * 100), brightness: Math.round(fraction("y") * 100) };
 };
 
+/** What a `ref` of a `DateInput`, `TimeInput` or `DateTimeInput` can do. */
+export type TypedFieldHandle = {
+  /**
+   * Shows `value` again, in place of text the field did not take. Call it where a button of your own sets the value:
+   * the field cannot see that the page set the one it already had. A button of `Presets` does this by itself.
+   */
+  reset: () => void;
+};
+
+type TypedFieldRef = TypedFieldHandle | ((handle: TypedFieldHandle) => void);
+
+/** Counts the quick values pressed in the `Presets` around a control. */
+const PickedContext = createContext<() => number>();
+
+/** The two ways a page says that its `value` counts although it is the one from before: a quick value, and the `ref`. */
+const hearReset = (ref: TypedFieldRef | undefined, reset: () => void) => {
+  if (typeof ref === "function") ref({ reset });
+  const picked = useContext(PickedContext);
+  if (picked) createEffect(on(picked, reset, { defer: true }));
+};
+
 export type DateInputProps = {
   /** The id of the visible text input, for links and validation targets. */
   id?: string;
@@ -2095,10 +2116,13 @@ export type DateInputProps = {
   onInput?: (value: string) => void;
   /**
    * `false` when typed text is no date and is therefore not applied, `true` once it is right again: a date was typed or
-   * picked, the field was emptied, another `value` replaced the text, or the field went away. It comes with Enter or
-   * when the field is left, before the click on a button acts. An empty field is right, also a required one.
+   * picked, the field was emptied, another `value` or `reset` of the `ref` replaced the text, or the field went away. It
+   * comes with Enter or when the field is left, before the click on a button acts. An empty field is right, also a
+   * required one.
    */
   onValidityChange?: (valid: boolean) => void;
+  /** The field's `reset`, for a button that sets the value the field already has. */
+  ref?: TypedFieldRef;
   /** Show the short weekday beside a valid date. Editing and form submission stay numeric. */
   weekday?: boolean;
   /** A quiet example date while the field is empty. */
@@ -2142,6 +2166,11 @@ export const DateInput = (incoming: DateInputProps) => {
   // Another date takes the place of the text, also of one that was no date.
   createRenderEffect(() => {
     setText(shown(own()));
+    setUnreadable(false);
+  });
+  hearReset(props.ref, () => {
+    setOwn(props.value);
+    setText(shown(props.value));
     setUnreadable(false);
   });
   reportValidity(
@@ -2260,6 +2289,8 @@ export type TimeInputProps = {
    * A disabled field is right.
    */
   onValidityChange?: (valid: boolean) => void;
+  /** The field's `reset`, for a button that sets the value the field already has. */
+  ref?: TypedFieldRef;
   /**
    * The end of a span of a day, such as opening hours until midnight: "24" or "24:00" is the midnight that ends the
    * day and applies as "24:00". Without it a time runs from 00:00 to 23:59.
@@ -2320,6 +2351,11 @@ export const TimeInput = (incoming: TimeInputProps) => {
   // Another time takes the place of the text, also of one that was no time.
   createRenderEffect(() => {
     setText(shown(own()));
+    setUnreadable(false);
+  });
+  hearReset(props.ref, () => {
+    setOwn(props.value ?? "");
+    setText(shown(props.value));
     setUnreadable(false);
   });
   reportValidity(
@@ -2411,6 +2447,8 @@ export type DateTimeInputProps = {
    * right again, as in `DateInput`. A part that is missing is not wrong: `onInput` says "" for it.
    */
   onValidityChange?: (valid: boolean) => void;
+  /** The field's `reset`, for a button that sets the value the field already has, also "" while a part is missing. */
+  ref?: TypedFieldRef;
   /**
    * The time may stay open, as in a deadline: a day alone is a value too, "YYYY-MM-DD", and the empty time says "Time".
    * A time typed without a day takes today; without its day a time goes too.
@@ -2448,6 +2486,13 @@ export const DateTimeInput = (incoming: DateTimeInputProps) => {
   createRenderEffect(() => {
     const value = props.value ?? "";
     if (value !== untrack(joined)) setParts(split(value));
+  });
+  let dayField: TypedFieldHandle | undefined;
+  let timeField: TypedFieldHandle | undefined;
+  hearReset(props.ref, () => {
+    setParts(split(props.value));
+    dayField?.reset();
+    timeField?.reset();
   });
   const [dayRight, setDayRight] = createSignal(true);
   const [timeRight, setTimeRight] = createSignal(true);
@@ -2487,6 +2532,7 @@ export const DateTimeInput = (incoming: DateTimeInputProps) => {
     >
       <FieldContext.Provider value={day}>
         <DateInput
+          ref={dayField}
           value={parts().date}
           onInput={(date) => set({ date })}
           onValidityChange={setDayRight}
@@ -2496,6 +2542,7 @@ export const DateTimeInput = (incoming: DateTimeInputProps) => {
       </FieldContext.Provider>
       <FieldContext.Provider value={time}>
         <TimeInput
+          ref={timeField}
           value={parts().time}
           onInput={(time) => set({ time })}
           onValidityChange={setTimeRight}
@@ -2957,20 +3004,32 @@ export type PresetsProps = {
  * value is typed. It stands inside a `Field`, whose hint or error comes after the quick values. The row wraps on a
  * narrow column, and a value that is chosen moves nothing.
  */
-export const Presets = (props: PresetsProps) => (
-  <div class="k2-presets" data-k2-part="Presets">
-    {props.children}
-    <div class="k2-presets-row" role="group" aria-label={props.label}>
-      <For each={props.options}>
-        {(option) => (
-          <button type="button" class="k2-preset" aria-pressed={props.value === option.value} onClick={() => props.onPick(option.value)}>
-            {option.label}
-          </button>
-        )}
-      </For>
+export const Presets = (props: PresetsProps) => {
+  const [picked, setPicked] = createSignal(0);
+  return (
+    <div class="k2-presets" data-k2-part="Presets">
+      <PickedContext.Provider value={picked}>{props.children}</PickedContext.Provider>
+      <div class="k2-presets-row" role="group" aria-label={props.label}>
+        <For each={props.options}>
+          {(option) => (
+            <button
+              type="button"
+              class="k2-preset"
+              aria-pressed={props.value === option.value}
+              onClick={() => {
+                props.onPick(option.value);
+                // a date field drops text it refused, also when the page held this value already
+                setPicked((count) => count + 1);
+              }}
+            >
+              {option.label}
+            </button>
+          )}
+        </For>
+      </div>
     </div>
-  </div>
-);
+  );
+};
 
 export type RatingProps =
   | {

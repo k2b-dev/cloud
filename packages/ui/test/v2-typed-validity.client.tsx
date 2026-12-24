@@ -1,7 +1,19 @@
-import { createSignal, Show } from "solid-js";
+import { createSignal, type JSX, Match, Show, Switch } from "solid-js";
 import { render } from "solid-js/web";
 import { LocaleProvider } from "../src/intl/locale";
-import { Button, DateInput, DateTimeInput, Field, Pane, Section, Text, TimeInput, Workspace } from "../src/v2";
+import {
+  Button,
+  DateInput,
+  DateTimeInput,
+  Field,
+  Pane,
+  Presets,
+  Section,
+  Text,
+  TimeInput,
+  type TypedFieldHandle,
+  Workspace,
+} from "../src/v2";
 
 // Pages that send without a form and ask each typed field whether it holds text it did not apply. `__k2Log` holds what
 // the fields said and what the page sent, in order: "from right false", "from 2026-11-30", "sent 2026-11-02 …".
@@ -129,15 +141,107 @@ const Shift = () => {
   );
 };
 
+/** The page sets the value a field already holds: by a quick value under it, and by a button of its own. */
+const Again = () => {
+  const due = typed("due", "2026-12-24");
+  const start = typed("start", "2026-12-24T09:30");
+  const day = typed("day", "2026-12-24");
+  const time = typed("time", "09:00");
+  const moment = typed("moment", "2026-12-24T14:00");
+  const fields: { day?: TypedFieldHandle; time?: TypedFieldHandle; moment?: TypedFieldHandle } = {};
+  const Days = (props: { onPick: (day: string) => void; value: string; children: JSX.Element }) => (
+    <Presets
+      label="Tag"
+      value={props.value}
+      options={[
+        { value: "2026-12-24", label: "Heiligabend" },
+        { value: "2026-12-31", label: "Silvester" },
+      ]}
+      onPick={props.onPick}
+    >
+      {props.children}
+    </Presets>
+  );
+  return (
+    <Pane label="Lieferung">
+      <Section title="Lieferung">
+        <Field label="Fällig" name="due">
+          <Days value={due.value()} onPick={due.setValue}>
+            <DateInput value={due.value()} onInput={due.onInput} onValidityChange={due.onValidityChange} />
+          </Days>
+        </Field>
+        <Field label="Beginn" name="start">
+          <Days value={start.value().slice(0, 10)} onPick={(next) => start.setValue(`${next}${start.value().slice(10)}`)}>
+            <DateTimeInput value={start.value()} onInput={start.onInput} onValidityChange={start.onValidityChange} />
+          </Days>
+        </Field>
+        <Field label="Liefertag" name="day">
+          <DateInput
+            ref={(handle) => {
+              fields.day = handle;
+            }}
+            value={day.value()}
+            onInput={day.onInput}
+            onValidityChange={day.onValidityChange}
+          />
+        </Field>
+        <Field label="Uhrzeit ab" name="time">
+          <TimeInput
+            ref={(handle) => {
+              fields.time = handle;
+            }}
+            value={time.value()}
+            onInput={time.onInput}
+            onValidityChange={time.onValidityChange}
+          />
+        </Field>
+        <Field label="Abholung" name="moment">
+          <DateTimeInput
+            ref={(handle) => {
+              fields.moment = handle;
+            }}
+            value={moment.value()}
+            onInput={moment.onInput}
+            onValidityChange={moment.onValidityChange}
+          />
+        </Field>
+        <Button
+          onClick={() => {
+            day.setValue("2026-12-24");
+            time.setValue("09:00");
+            moment.setValue("2026-12-24T14:00");
+            for (const field of Object.values(fields)) field.reset();
+          }}
+        >
+          Verwerfen
+        </Button>
+        <Button
+          onClick={() => {
+            moment.setValue("");
+            fields.moment?.reset();
+          }}
+        >
+          Abholung leeren
+        </Button>
+      </Section>
+    </Pane>
+  );
+};
+
 const root = document.getElementById("root");
 if (!root) throw new Error("typed validity: #root is missing");
 render(
   () => (
     <LocaleProvider locale="de">
       <Workspace>
-        <Show when={root.dataset.scene === "shift"} fallback={<Absence />}>
-          <Shift />
-        </Show>
+        <Switch fallback={<Absence />}>
+          <Match when={root.dataset.scene === "shift"}>
+            <Shift />
+          </Match>
+          <Match when={root.dataset.scene === "again"}>
+            <Again />
+          </Match>
+        </Switch>
       </Workspace>
     </LocaleProvider>
   ),

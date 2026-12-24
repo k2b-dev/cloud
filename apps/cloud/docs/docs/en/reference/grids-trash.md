@@ -5,7 +5,7 @@ section: Reference
 order: 547
 description: Recover deleted drafts and bases, and check holds before removal from trash.
 tags: [grids, sqlite, trash, retention]
-updated: 2026-12-05
+updated: 2026-12-24
 ---
 
 # Grids v2 trash contract
@@ -100,6 +100,10 @@ Lists, multiple-person values and booleans retain their saved types even after
 a field changes type. Incompatible values refuse restoration without changing
 the saved snapshot. Removing a table with trash returns `SCHEMA_TRASH_SCHEMA`
 (409); schema preview lists its trash count in `trashed`.
+Removing a field or a list column removes its values from the table's deleted
+drafts too, in the same change and with their file references. A restored draft
+therefore brings no value into a later field with the same name. Values of
+fields that an earlier version of Grids removed stay in the saved draft.
 
 Schema previews validate active records. Trashed records can become incompatible
 with later field or rule changes; restoration checks the saved values against

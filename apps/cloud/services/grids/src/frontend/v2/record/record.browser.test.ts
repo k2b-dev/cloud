@@ -345,7 +345,7 @@ describe("Datensatz", () => {
             [...list.querySelectorAll(":scope > dt")].flatMap((label) => {
               const value = label.nextElementSibling;
               const [own, its] = [baseline(label), value ? baseline(value) : undefined];
-              // a list of rows has no first line: it stands whole beside its label
+              // a list of rows has no first line: it stands whole under its label
               return own === undefined || its === undefined || value?.matches(".gv-blk")
                 ? []
                 : [{ label: label.textContent, off: Math.round((own - its) * 10) / 10 }];
@@ -694,6 +694,50 @@ describe("Datensatz", () => {
       await context.close();
     }
   }, 60_000);
+
+  test("the rows of a list stand under their label over the whole record, and every amount reads in full", async () => {
+    const own = await werkstattEngine();
+    await own.engine.update({ id: "account:anna" }, "rechnungen", own.ids.get("re-mia")!, {
+      positionen: [
+        { bezeichnung: "Montage Förderband Halle 3", menge: 2_500, einzelpreis: 123_456_789, ust_satz: 1_900 },
+        { bezeichnung: "Steuerung mit Schaltschrank", menge: 1_000, einzelpreis: 480_375_000, ust_satz: 1_900 },
+        { bezeichnung: "Kabelbinder schwarz", menge: 3_000, einzelpreis: 3_333, ust_satz: 1_900 },
+        { bezeichnung: "Fachbuch Fördertechnik", menge: 12_000, einzelpreis: 1_084_112, ust_satz: 700 },
+      ],
+    });
+    const pictures = [];
+    for (const view of [wide, { ...wide, width: 1280 }, { ...wide, width: 1024 }, phone]) {
+      const { context, tab, errors } = await open(mia(own.ids), view, own.engine);
+      try {
+        await tab.locator(".gv-fl .gv-blk").waitFor();
+        await settled(tab);
+        await shoot(tab, `record-rows-light-${view.width}`);
+        const { text, ...picture } = await tab.locator(".gv-fl .gv-blk").evaluate((block) => {
+          const list = block.parentElement!.getBoundingClientRect();
+          const label = block.previousElementSibling!.getBoundingClientRect();
+          const rows = block.getBoundingClientRect();
+          const inputs = [...block.querySelectorAll<HTMLInputElement>("tbody input")].filter((input) => input.checkVisibility());
+          return {
+            under: rows.top >= label.bottom - 0.5,
+            wide: Math.abs(rows.left - list.left) <= 0.5 && Math.abs(rows.right - list.right) <= 0.5,
+            scrolls: block.scrollWidth > block.clientWidth,
+            cut: inputs
+              .filter((input) => input.inputMode === "decimal" && input.scrollWidth > input.clientWidth)
+              .map((input) => input.value),
+            text: Math.min(...inputs.filter((input) => input.inputMode !== "decimal").map((input) => input.clientWidth)),
+          };
+        });
+        // the text keeps room for some words; the phone has a list of its own
+        pictures.push({ width: view.width, ...picture, words: view === phone || text >= 112 });
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+    expect(pictures).toEqual(
+      [1440, 1280, 1024, 390].map((width) => ({ width, under: true, wide: true, scrolls: false, cut: [], words: true })),
+    );
+  }, 90_000);
 
   test("a number with more places than its field is refused with the reason, never rounded", async () => {
     const { context, tab, errors } = await open(mia());
