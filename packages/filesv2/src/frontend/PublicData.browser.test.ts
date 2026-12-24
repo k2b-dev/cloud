@@ -111,7 +111,9 @@ const mountErrors = new WeakMap<Page, string[]>();
  * (their end is in view), so `prepare` routes the API before the page exists.
  */
 const open = async (state: string, width = 1440, more?: (page: Page) => Promise<unknown>) => {
-  const page = await browser.newPage({ viewport: { width, height: 900 } });
+  // None of these tests is about motion. The viewer's module arrives after the page and then fades in, which `settled`
+  // would report as a page that keeps animating.
+  const page = await browser.newPage({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
   mountErrors.set(page, pageErrors(page));
   const reads: string[] = [];
   hydrationReads.set(page, reads);
