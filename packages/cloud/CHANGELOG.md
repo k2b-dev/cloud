@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.90.0](https://github.com/k2b-dev/cloud/compare/npm-cloud-v0.89.0...npm-cloud-v0.90.0) (2026-12-24)
+
+
+### Features
+
+* **ui:** change several values right where they stand ([#6598](https://github.com/k2b-dev/cloud/issues/6598)) ([51266c4](https://github.com/k2b-dev/cloud/commit/51266c42db6e2a3e2e792f73fa3abb11b9410fc6))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @k2b/ui bumped from 0.77.0 to 0.78.0
+    * @k2b/editor bumped from 0.22.2 to 0.22.3
+
 ## [0.89.0](https://github.com/k2b-dev/cloud/compare/npm-cloud-v0.88.0...npm-cloud-v0.89.0) (2026-12-24)
 
 

@@ -3,6 +3,20 @@
 release-please maintains this file from the next release on. Do not edit it by
 hand; entries come from squash-commit titles on `main`.
 
+## [0.98.0](https://github.com/k2b-dev/cloud/compare/cloud-v0.97.0...cloud-v0.98.0) (2026-12-24)
+
+
+### Features
+
+* **ui:** change several values right where they stand ([#6598](https://github.com/k2b-dev/cloud/issues/6598)) ([51266c4](https://github.com/k2b-dev/cloud/commit/51266c42db6e2a3e2e792f73fa3abb11b9410fc6))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @k2b/ui bumped to 0.78.0
+
 ## [0.97.0](https://github.com/k2b-dev/cloud/compare/cloud-v0.96.0...cloud-v0.97.0) (2026-12-24)
 
 

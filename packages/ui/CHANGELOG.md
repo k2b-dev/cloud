@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.78.0](https://github.com/k2b-dev/cloud/compare/npm-ui-v0.77.0...npm-ui-v0.78.0) (2026-12-24)
+
+
+### Features
+
+* **ui:** change several values right where they stand ([#6598](https://github.com/k2b-dev/cloud/issues/6598)) ([51266c4](https://github.com/k2b-dev/cloud/commit/51266c42db6e2a3e2e792f73fa3abb11b9410fc6))
+
 ## [0.77.0](https://github.com/k2b-dev/cloud/compare/npm-ui-v0.76.0...npm-ui-v0.77.0) (2026-12-24)
 
 
