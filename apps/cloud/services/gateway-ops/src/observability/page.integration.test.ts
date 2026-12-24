@@ -1,13 +1,14 @@
-import { expect, spyOn } from "bun:test";
+import { afterAll, beforeAll, expect, spyOn } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { sql } from "@k2b/cloud";
 import type { CloudRuntime, User } from "@k2b/cloud/contracts";
 import type { AuthContext } from "@k2b/cloud/server";
 import { Hono } from "hono";
 import { registerSsrTestPlugin } from "../../../../../../packages/ui/test/ssr-test-plugin";
 import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
-import { testFor } from "../../../../../../scripts/fixtures/test-infra";
+import { testFor, testInfra, useMigratedDatabase } from "../../../../../../scripts/fixtures/test-infra";
 import { stubRailSnapshot } from "../../../../../../tests/fixtures/rail-snapshot";
 
 const root = mkdtempSync(join(tmpdir(), "observability-overview-meter-"));
@@ -15,6 +16,17 @@ registerSsrTestPlugin({ dev: true, rootDir: root });
 process.once("exit", () => rmSync(root, { recursive: true, force: true }));
 
 const dbTest = testFor("database");
+
+// The counts below hold for an empty history. Other suites leave failed and stuck runs in the shared test database.
+let database: Awaited<ReturnType<typeof useMigratedDatabase>> | undefined;
+beforeAll(async () => {
+  if (testInfra.database) database = await useMigratedDatabase("operations_overview");
+}, 60_000);
+afterAll(async () => {
+  if (!database) return;
+  await sql.close();
+  await database.drop();
+}, 60_000);
 
 const user = {
   id: "11111111-1111-4111-8111-111111111111",
@@ -44,7 +56,7 @@ const user = {
  * statistics), each in its own read-only transaction of six framing statements (BEGIN, two SET LOCAL, SET TRANSACTION,
  * the backend check, COMMIT), plus the layout's screen preference: 8 × 6 + 8 + 1 = 57. Nothing repeats per app or per
  * route; adding a read changes this on purpose. Failed or stuck runs add one bounded read each (a count and at most 20
- * spans) to name whom their signals are about; the empty test database has none, so they stay out of this count.
+ * spans) to name whom their signals are about; this file's own database has none, so they stay out of this count.
  */
 const OVERVIEW_STATEMENTS = 57;
 const OVERVIEW_QUERIES = 9;

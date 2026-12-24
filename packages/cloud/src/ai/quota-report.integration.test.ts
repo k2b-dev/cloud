@@ -102,6 +102,8 @@ const explain = async () => {
         ? [[node["Node Type"], node["Index Name"] ?? "", node["Index Cond"] ?? node.Filter ?? ""].join(" · ")]
         : [],
     ),
+    /** The condition that bounds each index read; an index read without one walks the whole index. */
+    indexReads: all.flatMap((node) => (node["Index Name"]?.startsWith("inference_calls") ? [node["Index Cond"] ?? "unbounded"] : [])),
     executionMs: plan!["Execution Time"],
   };
 };
@@ -168,8 +170,12 @@ suite("AI quota report: the period it shows, not the history (integration)", () 
     const plan = await explain();
     console.log(JSON.stringify(plan));
     expect(plan.seqScans).not.toContain("inference_calls");
-    // The calls of the shown time by their start, each account's last use by its own index, never all calls of "no user".
-    expect(plan.callIndexes).toEqual(["inference_calls_service", "inference_calls_started", "inference_calls_user"]);
+    // Every read uses an index and a bound: the account for its last use, or the start for the calls of the shown time.
+    // Which index bounds the start is the planner's choice: PostgreSQL 18 can skip-scan the service account's one.
+    expect(plan.callIndexes).toEqual(expect.arrayContaining(["inference_calls_service", "inference_calls_user"]));
+    expect(plan.indexReads.filter((read) => !/user_id = |service_account_id = |started_at >= /.test(read))).toEqual([]);
+    expect(plan.indexReads.some((read) => /started_at >= /.test(read) && !/account_id = |user_id = /.test(read))).toBe(true);
+    // Never all calls of "no user".
     expect(plan.callReads.filter((read) => read.includes("user_id IS NULL"))).toEqual([]);
   });
 

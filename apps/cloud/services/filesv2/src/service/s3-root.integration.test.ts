@@ -296,10 +296,17 @@ suite("Files S3 root against Postgres and S3", () => {
   });
 
   test("a subtree is one index range also in a generic plan, which a LIKE pattern is not", async () => {
+    // EXPLAIN (GENERIC_PLAN) needs PostgreSQL 16; a prepared statement with this setting shows the same plan from 12 on.
     const plan = async (predicate: string) => {
       const rows = await sql.begin(async (tx) => {
         await tx`SET LOCAL enable_seqscan = off`;
-        return tx.unsafe(`EXPLAIN (GENERIC_PLAN, COSTS OFF) SELECT id FROM filesv2.s3_entries WHERE root = $1 AND ${predicate}`).simple();
+        await tx`SET LOCAL plan_cache_mode = force_generic_plan`;
+        await tx.unsafe(`PREPARE subtree_plan(text, text, text, text) AS SELECT id FROM filesv2.s3_entries WHERE root = $1 AND ${predicate}`).simple();
+        try {
+          return await tx.unsafe(`EXPLAIN (COSTS OFF) EXECUTE subtree_plan(NULL, NULL, NULL, NULL)`).simple();
+        } finally {
+          await tx.unsafe("DEALLOCATE subtree_plan").simple();
+        }
       });
       return (rows as { "QUERY PLAN": string }[]).map((row) => row["QUERY PLAN"]).join("\n");
     };
