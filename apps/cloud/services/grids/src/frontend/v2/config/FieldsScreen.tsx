@@ -170,7 +170,10 @@ export default function FieldsScreen(props: FieldsScreenProps) {
       return;
     }
     show(saved.config);
-    settle(draftOf(saved.config.fields, state.value), state);
+    const stored = draftOf(saved.config.fields, state.value);
+    // the base's live read may have ended the dialog before this answer: the draft takes what is stored all the same
+    if (pending() === state) settle(stored, state);
+    else draft.saved(stored, state.value);
     // A new field gets its lasting id when it is saved; its editor closes rather than point to the draft's id.
     if (open() && !saved.config.fields.some((field) => field.id === open())) go(undefined);
     const made = saved.config.schemaVersion;
