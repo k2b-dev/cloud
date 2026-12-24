@@ -173,11 +173,11 @@ line links to the Core page.
 
 ## A card without a decision
 
-When the person can only wait, the card offers no decision, only the way to the
-details. It says what is waiting and what stays in effect until then. The
-details add why the decision is needed and what happens next. Name the role,
-such as "the administrators", because any of them can decide. After the decision
-the card may name the person who made it.
+When the person can only wait, the card offers no decision. It can still open
+the details or withdraw the request. It says what is waiting. The card or its
+details also say why a decision is needed, what happens next and what stays in
+effect until then. Name the role, such as "the administrators", because any of
+them can decide. After the decision the card may name the person who made it.
 
 ## Navigation count
 
