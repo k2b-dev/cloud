@@ -575,3 +575,7 @@ jobs:
       - run: bun run --cwd packages/ui build
       - run: bun run check dependencies
       - run: bun audit --audit-level=high
+      # A new compiler must not block a pull request, but application authors may already use it.
+      - name: Typecheck the packed platform with the newest TypeScript
+        if: ${{ !cancelled() }}
+        run: bun scripts/check-cloud-packed-consumer.ts --newest-typescript
