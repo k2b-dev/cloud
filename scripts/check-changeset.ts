@@ -11,6 +11,9 @@
  * - an application, PWA, website or the CLI ships with Cloud and needs an entry that names @k2b/cloud-product;
  * - anything else, such as documentation, a Dockerfile, Compose or the lockfile, needs any entry; one without a
  *   package says in its text why nothing is released.
+ *
+ * Dependabot cannot write an entry, so its updates only get the finding as a note. If one changes a published
+ * package, add the entry in a pull request of its own: the packed consumer check refuses the release without it.
  */
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -28,7 +31,13 @@ const notShipped = [
   /\.(?:test|spec|bench|(?:[\w-]+-)?(?:fixture|harness|suite))\.[jt]sx?$/,
 ];
 
-const dependencyFile = /(?:^|\/)(?:package\.json|bun\.lock|Dockerfile|[\w-]+\.Dockerfile)$/;
+/** Build files of an application. They seldom change what it does, so an entry with a reason is enough. */
+const buildFile = /(?:^|\/)(?:package\.json|tsconfig[\w.]*\.json|(?:[\w-]+\.)?Dockerfile)$/;
+
+/** A Dependabot pull request that changes nothing but dependency files. */
+export const isDependencyUpdate = (author: string, changed: string[]): boolean =>
+  author === "dependabot[bot]" &&
+  changed.every((file) => /^\.github\/|(?:^|\/)(?:package\.json|bun\.lock|(?:[\w-]+\.)?Dockerfile)$/.test(file));
 
 export type Requirement = { file: string; owner: string } | { file: string; owner?: undefined };
 
@@ -38,7 +47,7 @@ export const requirement = (file: string, units: ReleaseUnit[], workspaces: stri
   const unit = units.find(({ dir, name }) => name !== productPackage && file.startsWith(`${dir}/`));
   if (unit) return { file, owner: unit.name };
   // The documentation site is a workspace too, but a text correction may wait for the next release.
-  const application = workspaces.some((dir) => dir !== "docs-site" && file.startsWith(`${dir}/`));
+  const application = workspaces.some((dir) => dir !== "docs-site" && file.startsWith(`${dir}/`)) && !buildFile.test(file);
   return application || file.startsWith("skills/cloud-cli/") ? { file, owner: productPackage } : { file };
 };
 
@@ -72,15 +81,11 @@ export type PullRequest = {
   entries: ReleaseEntry[];
   /** Entries it deletes. A revert of an unreleased change takes its entry back, which covers the same packages. */
   removed: ReleaseEntry[];
-  author?: string;
 };
 
-export const pullRequestFindings = ({ changed, units, workspaces, entries, removed, author }: PullRequest): string[] => {
+export const pullRequestFindings = ({ changed, units, workspaces, entries, removed }: PullRequest): string[] => {
   const findings = entries.flatMap((entry) => entryFindings(entry, units));
   const required = changed.flatMap((file) => requirement(file, units, workspaces) ?? []);
-  // Dependabot cannot write an entry. Its version updates ship with the next release, as they always have.
-  if (author === "dependabot[bot]" && required.every(({ file }) => dependencyFile.test(file))) return findings;
-
   const named = new Set([...entries, ...removed].flatMap(({ releases }) => Object.keys(releases)));
   const owners = Map.groupBy(
     required.filter((item) => item.owner !== undefined && !named.has(item.owner)),
@@ -156,29 +161,30 @@ export const checkChangesets = async ({ root = workspaceRoot, base = "origin/mai
     const release = newVersions(old, units);
     if (release.length > 0) {
       const planned = { expected: nextVersions(before), left: pendingEntries(after) };
-      return { release: true, findings: releaseFindings({ changed, units, ...planned }), next: release };
+      return { release: true, findings: releaseFindings({ changed, units, ...planned }), notes: [], next: release };
     }
-    // The merge queue tests a group that already passed this check on each pull request.
     const findings: string[] = [];
+    const notes: string[] = [];
+    // The merge queue tests a merge that already passed this part as a pull request.
     if (event === "pull_request") {
-      const touched = git("diff", "--name-only", "--no-renames", "--diff-filter=d", from, "HEAD", "--", ".changeset").split("\n");
-      const deleted = git("diff", "--name-only", "--no-renames", "--diff-filter=D", from, "HEAD", "--", ".changeset").split("\n");
-      const read = (commit: string, files: string[]) =>
-        files.filter(isEntryFile).map((file) => parseEntry(file, git("show", `${commit}:${file}`)));
-      findings.push(
-        ...pullRequestFindings({
-          changed,
-          units,
-          workspaces: workspacePackages(after),
-          entries: read("HEAD", touched),
-          removed: read(from, deleted),
-          author,
-        }),
-      );
+      const entries = (commit: string, filter: string) =>
+        git("diff", "--name-only", "--no-renames", `--diff-filter=${filter}`, from, "HEAD", "--", ".changeset")
+          .split("\n")
+          .filter(isEntryFile)
+          .flatMap((file) => {
+            try {
+              return parseEntry(file, git("show", `${commit}:${file}`));
+            } catch (error) {
+              findings.push(error instanceof Error ? error.message : String(error));
+              return [];
+            }
+          });
+      const change = { changed, units, workspaces: workspacePackages(after), entries: entries("HEAD", "d"), removed: entries(from, "D") };
+      (isDependencyUpdate(author, changed) ? notes : findings).push(...pullRequestFindings(change));
     }
     // Changesets must be able to read what lands on main, or the next release pull request cannot be written.
     const next = findings.length > 0 ? [] : newVersions(units, nextVersions(after));
-    return { release: false, findings, next };
+    return { release: false, findings, notes, next };
   } finally {
     await Promise.all([before, after].map((dir) => rm(dir, { recursive: true, force: true })));
   }
@@ -191,7 +197,7 @@ if (import.meta.main) {
     console.log("usage: bun scripts/check-changeset.ts [--base <commit>] [--event <github.event_name>] [--author <login>]");
     process.exit(0);
   }
-  const { release, findings, next } = await checkChangesets({
+  const { release, findings, notes, next } = await checkChangesets({
     base: option("--base"),
     event: option("--event"),
     author: option("--author"),
@@ -201,6 +207,7 @@ if (import.meta.main) {
     console.error("See docs-site/docs/en/contributing/release-process.md#describe-the-change.");
     process.exit(1);
   }
+  for (const note of notes) console.log(`Not required from Dependabot: ${note}\n`);
   const versions = next.map(({ name, version }) => `${name} ${version}`).join(", ") || "nothing";
   console.log(release ? `Release pull request: ${versions}.` : `Release entries pass. The next release contains ${versions}.`);
 }

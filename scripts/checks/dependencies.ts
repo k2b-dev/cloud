@@ -29,7 +29,7 @@ const exactVersion = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
  * published packages resolve to concrete versions. A concrete pin of a
  * catalog dependency matches the catalog, so the workspace installs one copy.
  * A peer range on another workspace package must accept the version in the
- * same checkout, including the versions proposed by release-please.
+ * same checkout, including the versions that a release pull request proposes.
  */
 export const rule: Rule = {
   name: "dependencies",
