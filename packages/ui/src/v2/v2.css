@@ -471,6 +471,17 @@
   }
 }
 /* scrollbars: central rule end */
+/* A surface that opens above the page (a popover, a menu, a dialog, the list or calendar of a field) lies in the top
+   layer but stays a child of the thing that opened it, and `pointer-events` is inherited. A row that takes no clicks for
+   its hidden actions gave the open panel `none` as soon as the pointer left the row, and a press on the panel reached
+   what lay under it (#6683). So every surface says itself that it takes the pointer: in the components layer, so one that
+   takes none on purpose (a hint, the frame around the toasts) says so in a plain rule or inline and keeps it. The
+   behaviour layer opens all of them as a `[popover]`; only the Lightbox is a `<dialog>`. */
+@layer components {
+  .k2-ui :is([popover], .k2-lightbox, .k2-lightbox-failed) {
+    pointer-events: auto;
+  }
+}
 .k2-ui .k2-icon {
   font-size: 16px;
   line-height: 1;
