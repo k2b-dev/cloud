@@ -603,7 +603,7 @@ describe("Grids v2 SQL console", () => {
       await tab.keyboard.press("Enter");
       await tab.keyboard.press("Escape");
       await settled(tab);
-      expect(await naming.isVisible()).toBe(true);
+      await naming.waitFor({ state: "visible" });
       expect(await cancel.isDisabled()).toBe(true);
       answer.resolve();
       await cancel.and(tab.locator(":enabled")).click();

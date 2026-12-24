@@ -383,7 +383,7 @@ describe("Grids v2 › bases", () => {
       expect(await cancel.isDisabled()).toBe(true);
       await tab.keyboard.press("Escape");
       await settled(tab);
-      expect(await dialog.isVisible()).toBe(true);
+      await dialog.waitFor({ state: "visible" });
       answer.resolve();
       await dialog.getByRole("alert").waitFor();
       await cancel.click();

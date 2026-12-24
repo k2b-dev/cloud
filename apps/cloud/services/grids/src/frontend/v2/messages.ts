@@ -150,7 +150,7 @@ export const v2Messages = i18n.define({
       backup: ({ base, version }: { base: string; version: number }) =>
         `Before the change, Grids makes the backup “${base}, before version ${version}”. It is kept until the next change that removes data.`,
       noValuesChange: "No stored value changes.",
-      checkAgain: "The fields changed while the dry run ran. Open the preview again.",
+      checkAgain: "The fields changed during the dry run, so open the preview again.",
       dryRunAgo: ({ seconds }: { seconds: number }) => (seconds < 5 ? "Dry run just now" : `Dry run ${seconds} seconds ago`),
       cancel: "Cancel",
       change: "Change",
@@ -365,7 +365,7 @@ export const v2Messages = i18n.define({
       backup: ({ base, version }: { base: string; version: number }) =>
         `Vorher legt Grids die Sicherung „${base}, vor Version ${version}“ an. Sie bleibt bis zur nächsten Änderung, die Daten entfernt.`,
       noValuesChange: "Kein gespeicherter Wert ändert sich.",
-      checkAgain: "Die Felder haben sich während des Probelaufs geändert. Öffne die Vorschau noch einmal.",
+      checkAgain: "Die Felder haben sich während des Probelaufs geändert, öffne die Vorschau noch einmal.",
       dryRunAgo: ({ seconds }: { seconds: number }) => (seconds < 5 ? "Probelauf gerade eben" : `Probelauf vor ${seconds} Sekunden`),
       cancel: "Abbrechen",
       change: "Ändern",

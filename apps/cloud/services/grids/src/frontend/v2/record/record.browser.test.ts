@@ -644,6 +644,7 @@ describe("Datensatz", () => {
       await tab.getByRole("option", { name: "Zeit" }).click();
       // the whole choice reads in its cell, and the cell keeps the row's height
       const cell = tab.getByRole("combobox", { name: "Art, Zeile 1" });
+      await settled(tab);
       expect(
         await cell.evaluate((control) =>
           [control, ...control.querySelectorAll("*")].some(
@@ -657,7 +658,6 @@ describe("Datensatz", () => {
           .first()
           .evaluate((row) => row.getBoundingClientRect().height),
       ).toBe(32);
-      await settled(tab);
       await shoot(tab, "record-list-choice-light-1440");
       await tab.setViewportSize({ width: 390, height: 844 });
       await tab.locator(".gv-pr").first().click();
