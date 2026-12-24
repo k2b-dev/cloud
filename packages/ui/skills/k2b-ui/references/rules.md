@@ -70,6 +70,7 @@ at the old entry. Follow [the approval process](mockups.md#from-brief-to-approve
 - Keep [history](primitives.md#digest) and [related details](recipes.md#list-detailtsx-a-list-beside-the-open-entry) open.
 - Keep optional [Add actions](recipes.md#list-detailtsx-a-list-beside-the-open-entry) alike on one left edge.
 - Use [`Select load`](recipes.md#owner-field) for people. A magnifier leads the field. Nothing opens on focus. Matches start with the first letter.
+  For the few people of one team or space give it `openOnFocus`: the first page is there at once, under an arrow.
   Use `Lookup` for an open picker, plain `Select` for short fixed choices and
   `Combobox` for suggested text. Give priority words their icon in choices and values.
   A status keeps its dot and word. Show all selected tags

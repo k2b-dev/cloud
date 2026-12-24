@@ -53,10 +53,13 @@ export const SelectSearchLive = (props: { model: SearchModel; carry: SearchCarry
   const t = useControlMessages();
   const words = useUiMessages();
   const many = select.multiple === true;
-  const remote = isSearched(select);
+  const remote = select.load !== undefined;
+  /** What `load` brings is there from the first page on, without a letter: a Picker, or a list that opens with the focus. */
+  const paged = remote && !isSearched(select);
+  const listed = picker || paged;
   // a list the page has is there to look through; a search shows its best matches
   const limit = () => Math.min(Math.max(select.limit ?? (remote ? 8 : 50), 1), 50);
-  const least = () => (!picker && select.load ? Math.max(select.minChars ?? 1, 1) : 0);
+  const least = () => (!listed && select.load ? Math.max(select.minChars ?? 1, 1) : 0);
   const found = useLookupSearch({
     load: () => select.load ?? nothing,
     // one more than the list shows, so it knows whether more match
@@ -101,7 +104,7 @@ export const SelectSearchLive = (props: { model: SearchModel; carry: SearchCarry
       const items = found.items();
       return settled(items.map(choiceOf), items.length > limit() || items.length >= 50);
     }
-    if (found.slow() || (picker && fresh)) return { kind: "loading" };
+    if (found.slow() || (listed && fresh)) return { kind: "loading" };
     return fresh ? undefined : before;
   });
   const shown = () => {
@@ -113,14 +116,14 @@ export const SelectSearchLive = (props: { model: SearchModel; carry: SearchCarry
   // one option with an icon gives every option its place, so the words of the list stand on one edge
   const room = () => options().some((option) => hasFace(option) && !option.face);
 
+  /** As high as the list can get (its rows and its edge, at most 320 px): what a search finds is not known yet. */
+  const height = () => Math.min((remote ? limit() : Math.min(Math.max(matches().length, 1), limit())) * 36 + 12, 320);
   const start = () => {
     // a field that searches opens with the first letter: focus, a press and the arrows open nothing
-    if (open() || select.disabled || (!picker && remote && !text())) return;
+    if (open() || select.disabled || (!listed && remote && !text())) return;
     fresh = true;
-    // as high as the list can get (its rows and its edge, at most 320 px): what a search finds is not known yet
-    const lines = remote ? limit() : Math.min(Math.max(matches().length, 1), limit());
-    if (picker && remote) found.run("");
-    if (!picker) setSide(sideOf(frame, Math.min(lines * 36 + 12, 320)));
+    if (listed && remote && !text()) found.run("");
+    if (!picker) setSide(sideOf(frame, height()));
     setOpen(true);
     // typing takes the place of the chosen value
     const input = model.input();
@@ -134,6 +137,14 @@ export const SelectSearchLive = (props: { model: SearchModel; carry: SearchCarry
       if (remote) found.reset();
     });
   model.onReset(end);
+  // An on-screen keyboard comes after the focus that opened the list, and takes room the list counted on.
+  createEffect(() => {
+    const screen = window.visualViewport;
+    if (picker || !select.openOnFocus || !open() || !screen) return;
+    const again = () => setSide(sideOf(frame, height()));
+    screen.addEventListener("resize", again);
+    onCleanup(() => screen.removeEventListener("resize", again));
+  });
   createEffect(() => {
     if (select.disabled) end();
   });
@@ -149,9 +160,13 @@ export const SelectSearchLive = (props: { model: SearchModel; carry: SearchCarry
     }
     // only a press or Enter on an option takes it, and only Backspace takes a chip; emptied text chooses nothing
     if (reason === "item-press" || reason === "remove-press") model.choose(next);
-    // A Picker returns to the first page. Other remote searches close with their answer.
-    if (picker && reason === "item-press") {
-      if (text() && remote) found.run("");
+    // A list that stays open returns to the first page. Other remote searches close with their answer.
+    if ((picker || (paged && many)) && reason === "item-press") {
+      if (text() && remote) {
+        found.run("");
+        // the list starts over with nothing marked: a second Enter changes nothing
+        if (!picker) combo.highlight(null);
+      }
       setDraft(undefined);
       model.input()?.focus({ preventScroll: true });
     } else if (remote && reason === "item-press") end();
@@ -190,7 +205,11 @@ export const SelectSearchLive = (props: { model: SearchModel; carry: SearchCarry
         if (reason === "input-change") {
           setDraft(next);
           if (!remote) return;
-          if (picker && !next.trim()) return found.run("");
+          if (listed && !next.trim()) {
+            if (open()) found.run("");
+            else start();
+            return;
+          }
           found.search(next);
           if (text()) start();
           else setOpen(false);
@@ -294,18 +313,38 @@ export const SelectSearchLive = (props: { model: SearchModel; carry: SearchCarry
         walking = false;
       }
     };
+    // the focus comes back, from another window or from the field before its behaviour was there: that opens nothing
+    let back = carry.focused;
+    const enter = (event: FocusEvent) => {
+      if (!select.openOnFocus || event.target !== model.input()) return;
+      const from = event.relatedTarget;
+      if (!back && !(from instanceof Node && (box.contains(from) || list?.contains(from)))) start();
+      back = false;
+    };
+    // The arrow puts the focus into the field and then opens the list itself; one that is open by then it would close.
+    const arrow = (event: MouseEvent) => {
+      if (!(event.target instanceof Element) || !event.target.closest(".k2-select-open")) return;
+      back = document.activeElement !== model.input();
+    };
     const leave = (event: FocusEvent) => {
       const to = event.relatedTarget;
       if (to instanceof Node && (box.contains(to) || list?.contains(to))) return;
       // another window took the focus: this field has it again when the person comes back
-      if (!to && !document.hasFocus()) return;
+      if (!to && !document.hasFocus()) {
+        back = true;
+        return;
+      }
       if (picker) return;
       if (open() || draft() !== undefined) end();
     };
     box.addEventListener("keydown", keys, true);
+    box.addEventListener("click", arrow, true);
+    box.addEventListener("focusin", enter);
     box.addEventListener("focusout", leave);
     onCleanup(() => {
       box.removeEventListener("keydown", keys, true);
+      box.removeEventListener("click", arrow, true);
+      box.removeEventListener("focusin", enter);
       box.removeEventListener("focusout", leave);
     });
   };
@@ -380,7 +419,7 @@ export const SelectSearchLive = (props: { model: SearchModel; carry: SearchCarry
       <combo.List option={Row} />
       <Show when={view()?.kind === "loading"}>
         <Show
-          when={!picker}
+          when={!listed}
           fallback={
             <div aria-hidden="true">
               <For each={[96, 112, 88, 104, 120]}>

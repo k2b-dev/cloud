@@ -51,9 +51,13 @@ const withPage = async ({ scene = "form", width = 1440, dark, asleep, touch }: O
     await settled(page);
     await asleep?.(page);
     await page.addScriptTag({ content: client });
+    if (scene === "entered") await page.getByRole("button", { name: "Neue Aufgabe" }).click();
     // the behaviour takes over once the browser is idle
     if (scene !== "picker")
-      await page.waitForFunction(() => document.querySelectorAll("[data-search-select] input[id^=ui-sdk]").length >= 7);
+      await page.waitForFunction(
+        (count) => document.querySelectorAll("[data-search-select] input[id^=ui-sdk]").length >= count,
+        scene === "entered" ? 3 : 7,
+      );
     await settled(page);
     await run(page);
     expect(errors).toEqual([]);
@@ -220,6 +224,113 @@ test("Enter on a name that is chosen already never takes it out: the next match 
     await list(page).waitFor({ state: "detached" });
     expect(await chips(page, "Zuständig")).toEqual(["Ada Brandt"]);
     await said("Ada Alt entfernt");
+  });
+}, 30_000);
+
+for (const width of [1440, 390])
+  test(`${width} px: a list that opens with the focus shows its first page at once, stays for more, and Escape ends it`, async () => {
+    await withPage({ scene: "entered", width, touch: width === 390 }, async (page) => {
+      const people = field(page, "Zuständig");
+      const topics = field(page, "Themen");
+      const height = (await box(page, "Zuständig").boundingBox())!.height;
+      // a list, not a search: the arrow at its end and no magnifier, with a chip and without one
+      for (const name of ["Zuständig", "Themen", "Leitung"]) {
+        expect(await box(page, name).locator(".ti-search").count()).toBe(0);
+        expect(await box(page, name).locator(".ti-chevron-down").count()).toBe(1);
+      }
+      expect(await list(page).count()).toBe(0);
+      expect(await page.evaluate(() => window.__k2Loads)).toBeUndefined();
+      await people.click();
+      await page.getByRole("option", { name: "Ada Alt", exact: true }).waitFor();
+      await settled(page);
+      expect(await page.evaluate(() => window.__k2Loads)).toEqual(["|9"]);
+      expect((await rows(page)).length).toBe(8);
+      expect(await page.getByRole("option", { name: "Ada Brandt", exact: true }).getAttribute("aria-selected")).toBe("true");
+      await shot(page, `entered-people-${width}`);
+      // several at once, with an empty search again after each
+      await page.getByRole("option", { name: "Ada Conrad", exact: true }).click();
+      expect(await chips(page, "Zuständig")).toEqual(["Ada Brandt", "Ada Conrad"]);
+      expect(await list(page).isVisible()).toBe(true);
+      await search(page, "Zuständig", "clara h", "Clara Haas");
+      await page.keyboard.press("Enter");
+      await page.getByRole("option", { name: "Ada Alt", exact: true }).waitFor();
+      expect(await people.inputValue()).toBe("");
+      expect(await chips(page, "Zuständig")).toEqual(["Ada Brandt", "Ada Conrad", "Clara Haas"]);
+      // nothing is marked now, so a second Enter changes nothing
+      await page.keyboard.press("Enter");
+      expect((await chips(page, "Zuständig")).length).toBe(3);
+      // Escape ends only the list, and the field stays closed until someone asks again
+      await page.keyboard.press("Escape");
+      await list(page).waitFor({ state: "detached" });
+      await settled(page);
+      expect(await page.getByRole("dialog", { name: "Neue Aufgabe" }).isVisible()).toBe(true);
+      expect(await people.evaluate((input) => input === document.activeElement)).toBe(true);
+      expect(await list(page).count()).toBe(0);
+      await page.keyboard.press("ArrowDown");
+      await opened(page);
+      // another field takes its place: one list at a time (the open one may lie over it, so the keys go there)
+      await page.keyboard.press("Shift+Tab");
+      expect(await topics.evaluate((input) => input === document.activeElement)).toBe(true);
+      await page.getByRole("option", { name: "Papierlieferanten", exact: true }).waitFor();
+      await settled(page);
+      expect(await list(page).count()).toBe(1);
+      expect(await rows(page)).toEqual(["Markteinführung", "Papierlieferanten", "Café im Erdgeschoss"]);
+      await page.getByRole("option", { name: "Papierlieferanten", exact: true }).click();
+      expect(await chips(page, "Themen")).toEqual(["Papierlieferanten"]);
+      // a chip on the first line leaves the field its height
+      expect((await box(page, "Themen").boundingBox())!.height).toBe(height);
+      await shot(page, `entered-topics-${width}`);
+    });
+  }, 30_000);
+
+test("a list that opens with the focus: Tab opens the next field's, the arrow closes and opens it, one choice closes it", async () => {
+  await withPage({ scene: "entered" }, async (page) => {
+    const active = (name: string) => field(page, name).evaluate((input) => input === document.activeElement);
+    await page.getByRole("textbox", { name: "Titel" }).focus();
+    await page.keyboard.press("Tab");
+    await page.getByRole("option", { name: "Papierlieferanten", exact: true }).waitFor();
+    // nothing is marked, so Tab and Enter choose nothing unasked
+    expect(await page.locator("[role='option'][data-highlighted]").count()).toBe(0);
+    await page.keyboard.press("Tab");
+    await page.getByRole("option", { name: "Ada Alt", exact: true }).waitFor();
+    expect(await active("Zuständig")).toBe(true);
+    expect(await chips(page, "Themen")).toEqual([]);
+    await page.keyboard.press("Tab");
+    expect(await active("Leitung")).toBe(true);
+    await page.getByRole("option", { name: "Ada Alt", exact: true }).waitFor();
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Enter");
+    await list(page).waitFor({ state: "detached" });
+    await settled(page);
+    expect(await field(page, "Leitung").inputValue()).toBe("Ada Alt");
+    expect(await list(page).count()).toBe(0);
+    // the arrow of a field nobody is in opens it; pressed again it closes
+    const arrow = box(page, "Themen").locator(".k2-select-open");
+    await arrow.click();
+    await page.getByRole("option", { name: "Papierlieferanten", exact: true }).waitFor();
+    await settled(page);
+    expect(await list(page).count()).toBe(1);
+    await arrow.click();
+    await list(page).waitFor({ state: "detached" });
+    await settled(page);
+    expect(await list(page).count()).toBe(0);
+  });
+}, 30_000);
+
+test("a list that opens with the focus says that it failed, and one press asks again", async () => {
+  await withPage({ scene: "entered" }, async (page) => {
+    await page.evaluate(() => {
+      window.__k2LoadFails = true;
+    });
+    await field(page, "Zuständig").click();
+    const retry = list(page).getByRole("button", { name: "Erneut versuchen" });
+    await retry.waitFor();
+    await page.evaluate(() => {
+      window.__k2LoadFails = false;
+    });
+    await retry.click();
+    await page.getByRole("option", { name: "Ada Alt", exact: true }).waitFor();
+    expect(await field(page, "Zuständig").evaluate((input) => input === document.activeElement)).toBe(true);
   });
 }, 30_000);
 

@@ -292,6 +292,10 @@
   margin-inline-end: 6px;
   vertical-align: -2px;
 }
+/* a failure said in one line keeps one colour, its sign too, as the message under a field */
+.k2-ui .k2-text[data-icon][data-tone="bad"] > .k2-icon {
+  color: inherit;
+}
 .k2-ui > .k2-text,
 .k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-board-body, .k2-dialog-body, .k2-dialog-body > :where(form), .k2-pop-body) > .k2-text {
   display: block;
@@ -9013,6 +9017,20 @@
 .k2-ui .k2-choice-chip[data-disabled] {
   opacity: 0.5;
 }
+/* the days of a week: one line that fills the width, every chip as wide as the others */
+.k2-ui .k2-choices[data-wide] {
+  flex-wrap: nowrap;
+  gap: 4px;
+}
+.k2-ui .k2-choices[data-wide] > .k2-choice-chip {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.k2-ui .k2-choices[data-wide] > .k2-choice-chip > .k2-chip {
+  flex: 1;
+  min-width: 0;
+  padding-inline: 0;
+}
 /* A moment: its day and its time side by side under one label, also on the phone; the time takes what "23:45" needs */
 .k2-ui .k2-dtinput {
   display: grid;
@@ -9022,6 +9040,62 @@
 }
 .k2-ui .k2-choice-chip[data-disabled] > .k2-mark-input {
   cursor: default;
+}
+/* Quick values under a control: 8 px below it and quieter than it, so the control stays the place to look. A chosen one
+   stands in the accent like a chosen chip, and takes no more room than before. */
+.k2-ui .k2-presets {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.k2-ui .k2-presets-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.k2-ui .k2-preset {
+  position: relative;
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--k2-r-control);
+  background: var(--k2-n50);
+  color: var(--k2-text-2);
+  font: var(--k2-t-meta);
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.k2-ui .k2-preset[aria-pressed="true"] {
+  background: var(--k2-blue-tint);
+  color: var(--k2-blue-ink);
+}
+.k2-ui .k2-preset:focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 1px;
+}
+@media (hover: hover) {
+  .k2-ui .k2-preset:not([aria-pressed="true"]):hover {
+    background: var(--k2-n100);
+    color: var(--k2-text);
+  }
+}
+@media not all and (min-width: 1024px) {
+  .k2-ui .k2-preset {
+    height: 36px;
+    padding: 0 12px;
+  }
+  /* 44 px to press */
+  .k2-ui .k2-preset::after {
+    content: "";
+    position: absolute;
+    inset: -4px -3px;
+  }
+}
+@media (forced-colors: active) {
+  .k2-ui .k2-preset[aria-pressed="true"] {
+    outline: 1px solid Highlight;
+  }
 }
 /* Choice owns its group layout. A TileButton is one cell, whether an action, a link or a native choice. */
 .k2-ui .k2-choices[data-cards] {
@@ -9838,6 +9912,9 @@
 .k2-ui .k2-field-message {
   font: var(--k2-t-meta);
   color: var(--k2-subtle);
+}
+.k2-ui .k2-presets + .k2-field-message {
+  margin-top: 2px;
 }
 .k2-ui .k2-field-message[data-error] {
   display: grid;
@@ -17006,7 +17083,7 @@
   height: 24px;
   font-size: 9px;
 }
-.k2-ui .k2-picker .k2-mi > .k2-skel:not(.k2-av) {
+.k2-ui :is(.k2-picker, .k2-menu[data-search-select]) .k2-mi > .k2-skel:not(.k2-av) {
   height: 8px;
 }
 .k2-ui .k2-picker :is(.k2-mi-tick, .k2-select-retry) {
