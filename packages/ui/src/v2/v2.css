@@ -12040,6 +12040,11 @@
   padding: 0 var(--k2-edge);
   box-shadow: inset 0 -1px 0 var(--k2-line);
 }
+/* in a pane's status (the areas of an open entry) they start on the text edge as well; in a head's block the bar
+   around them already keeps it */
+.k2-ui .k2-pane > [data-slot="status"] > .k2-tabs-nav {
+  padding-inline: var(--k2-edge);
+}
 /* beside a pane that starts with its status row (a list), the tabs take the status row's 52 px, so their line meets
    the list's (K1), as a detail's head does; on the phone the panes stand one at a time, and the tabs keep 44 px (in
    the phone's query below) */
