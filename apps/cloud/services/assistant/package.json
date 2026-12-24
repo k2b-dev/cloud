@@ -22,7 +22,7 @@
     "hono": "catalog:",
     "hucre": "1.1.0",
     "ibantools": "4.5.4",
-    "papaparse": "5.7.0",
+    "papaparse": "5.7.2",
     "pdfjs-dist": "6.5.438",
     "pdf-lib": "1.17.1",
     "read-excel-file": "9.3.14",
