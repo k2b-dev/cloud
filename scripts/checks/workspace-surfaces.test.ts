@@ -4,12 +4,12 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { rule } from "./workspace-surfaces";
 
-const findings = async (source: string, file = "packages/demo/src/Panel.tsx") => {
+const findings = async (source: string, file = "apps/cloud/services/demo/src/Panel.tsx") => {
   const root = await mkdtemp(join(tmpdir(), "cloud-workspace-surfaces-"));
   try {
     await writeFile(
       join(root, "package.json"),
-      JSON.stringify({ workspaces: { packages: ["packages/demo", "packages/ui", "packages/ssr", "pwas/demo"] } }),
+      JSON.stringify({ workspaces: { packages: ["apps/cloud/services/demo", "packages/ui", "packages/ssr", "apps/cloud/pwas/demo"] } }),
     );
     const path = join(root, file);
     await mkdir(dirname(path), { recursive: true });
@@ -37,7 +37,7 @@ test.each([
   ),
   '<div class="size-full rounded-3xl border-[0.125rem]" />',
 ])("reports a full-area card: %s", async (source) => {
-  expect(await findings(`export const Panel = () => (\n${source}\n);`)).toEqual(["packages/demo/src/Panel.tsx:2"]);
+  expect(await findings(`export const Panel = () => (\n${source}\n);`)).toEqual(["apps/cloud/services/demo/src/Panel.tsx:2"]);
 });
 
 test.each([
@@ -61,13 +61,16 @@ test.each([
 test.each(["Panel.test.tsx", "Panel.spec.tsx", "Panel.browser-harness.tsx", "Panel.browser-fixture.tsx"])(
   "ignores test and browser fixture files: %s",
   async (file) => {
-    expect(await findings('<Paper class="flex-1" />', `packages/demo/src/${file}`)).toEqual([]);
+    expect(await findings('<Paper class="flex-1" />', `apps/cloud/services/demo/src/${file}`)).toEqual([]);
   },
 );
 
-test.each(["packages/ui/src/Panel.tsx", "packages/ssr/src/Panel.tsx", "pwas/demo/src/Panel.tsx"])("checks source in %s", async (file) => {
-  expect(await findings('<Paper class="flex-1" />', file)).toEqual([`${file}:1`]);
-});
+test.each(["packages/ui/src/Panel.tsx", "packages/ssr/src/Panel.tsx", "apps/cloud/pwas/demo/src/Panel.tsx"])(
+  "checks source in %s",
+  async (file) => {
+    expect(await findings('<Paper class="flex-1" />', file)).toEqual([`${file}:1`]);
+  },
+);
 
 test("accepts a plain UI placeholder panel", async () => {
   expect(await findings('<Placeholder variant="panel" />', "packages/ui/src/Panel.tsx")).toEqual([]);
@@ -75,6 +78,6 @@ test("accepts a plain UI placeholder panel", async () => {
 
 test("a workspace inside a standalone page still owns its surface", async () => {
   expect(await findings('<main><AppWorkspace.Main><Placeholder surface="paper" variant="panel" /></AppWorkspace.Main></main>')).toEqual([
-    "packages/demo/src/Panel.tsx:1",
+    "apps/cloud/services/demo/src/Panel.tsx:1",
   ]);
 });

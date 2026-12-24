@@ -1,5 +1,5 @@
 import { afterEach, expect, mock, spyOn, test } from "bun:test";
-import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
+import { registerSsrTestPlugin } from "../../../../../../packages/ui/test/ssr-test-plugin";
 
 registerSsrTestPlugin({ dev: true, rootDir: process.cwd() });
 const { prompts } = await import("@k2b/ui");

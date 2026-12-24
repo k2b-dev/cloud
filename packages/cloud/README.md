@@ -80,7 +80,7 @@ A standard app declares four prefixes (`/api/<id>`, `/app/<id>`, `/admin/<id>`, 
 
 Application setup, public contracts, and deployment guidance:
 
-- **[Create the first application](https://github.com/k2b-dev/cloud/blob/main/docs-site/docs/en/build/getting-started.md)** — standalone project setup and a verified API endpoint
+- **[Create the first application](https://github.com/k2b-dev/cloud/blob/main/apps/cloud/docs/docs/en/build/getting-started.md)** — standalone project setup and a verified API endpoint
 - **[github.com/k2b-dev/cloud](https://github.com/k2b-dev/cloud)** — the platform monorepo (gateway, core, all platform apps)
 
 ## Security

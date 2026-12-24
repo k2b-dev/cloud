@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, jest, spyOn, test } f
 import type { AiInvalidation, AiInvalidationDomain } from "@k2b/cloud/ai/live-events";
 import { createRoot } from "solid-js";
 import { isServer } from "solid-js/web";
-import { createDomTestHarness } from "../../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../../packages/ui/test/dom";
 import { emptySidebarSnapshot } from "./AssistantChatSidebar.fixture";
 
 const change = (domains: AiInvalidationDomain[]): AiInvalidation => ({

@@ -1,6 +1,6 @@
 import type { CapabilityExecutionContext } from "@k2b/cloud/contracts";
-import { testFor } from "../../../../scripts/fixtures/test-infra";
-import { timeWidgetHandler, timingUser } from "../../../../scripts/fixtures/widget-timing";
+import { testFor } from "../../../../../../scripts/fixtures/test-infra";
+import { timeWidgetHandler, timingUser } from "../../../../../../scripts/fixtures/widget-timing";
 import { venueCapabilities } from "../capabilities";
 import { withAuthority } from "../permissions.test-fixture";
 

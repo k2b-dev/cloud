@@ -2,7 +2,7 @@ import { afterEach, expect, spyOn, test } from "bun:test";
 import type { AiConversationPage } from "@k2b/cloud/ai";
 import { createSignal } from "solid-js";
 import { delegateEvents, render } from "solid-js/web";
-import { createDomTestHarness } from "../../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../../packages/ui/test/dom";
 import { assistantApi } from "../api/client";
 import { FIXTURE_NOW, fixtureConversations } from "../frontend/v2/assistant-v2.fixture";
 

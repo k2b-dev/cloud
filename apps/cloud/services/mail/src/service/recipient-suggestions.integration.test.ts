@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
-import { suiteFor } from "../../../../scripts/fixtures/test-infra";
+import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { createRecipientMailboxFixture, recipientSuggestionNow as now, recipientContext } from "../../test/fixtures/recipient-suggestions";
 import { newShortId } from "../lib/short-id";
 import type { MailRequestContext } from "./auth";

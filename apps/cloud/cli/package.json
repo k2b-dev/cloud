@@ -8,7 +8,7 @@
   },
   "scripts": {
     "build": "bun run scripts/build.ts",
-    "test": "bun --cwd=../.. test packages/cloud-cli/src",
+    "test": "bun --cwd=../../.. test apps/cloud/cli/src",
     "typecheck": "tsc --checkers 2 -p tsconfig.json --noEmit --pretty false"
   },
   "dependencies": {

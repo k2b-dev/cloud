@@ -1,8 +1,8 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { sql } from "@k2b/cloud";
-import { testFor, testInfra } from "../../../../scripts/fixtures/test-infra";
-import { testShortId } from "../../../../scripts/fixtures/test-short-id";
-import "../../../../scripts/fixtures/authorization-preload";
+import { testFor, testInfra } from "../../../../../../scripts/fixtures/test-infra";
+import { testShortId } from "../../../../../../scripts/fixtures/test-short-id";
+import "../../../../../../scripts/fixtures/authorization-preload";
 import type { QueryBlock, QueryFilter } from "../lib/query-blocks";
 import { migrate } from "../migrate";
 import { resolveNoteQuery } from "./note-query";

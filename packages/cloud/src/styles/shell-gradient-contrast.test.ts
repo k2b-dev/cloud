@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { appIds } from "../../../../scripts/workspace";
+import { appIds, packageDir } from "../../../../scripts/workspace";
 
 const read = (path: string) => readFileSync(resolve(import.meta.dir, path), "utf8");
 const shell = read("global.css");
@@ -39,7 +39,7 @@ const token = (css: string, name: string, dark: boolean): string => {
 // Follow the workspace app set, including newly added apps. Reading declarations
 // avoids starting each application's database/services just to inspect its colors.
 const appearances = appIds().flatMap((id) => {
-  const path = resolve(import.meta.dir, `../../../${id}/src/config.ts`);
+  const path = resolve(import.meta.dir, `../../../../${packageDir(id)}/src/config.ts`);
   const source = existsSync(path) ? readFileSync(path, "utf8") : "";
   const appearance = source.match(/\bappearance:\s*\{([\s\S]*?)\}\s*[,}]/)?.[1];
   if (source.includes("appearance:") && !appearance) throw new Error(`Cannot parse ${id} appearance`);

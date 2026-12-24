@@ -58,7 +58,7 @@ try {
     [
       "bun",
       "test",
-      "packages/oauth/src/service/tokens.test.ts",
+      "apps/cloud/services/oauth/src/service/tokens.test.ts",
       "packages/cloud/src/ai/store.integration.test.ts",
       "packages/cloud/src/ai/retired-routines-migrate.integration.test.ts",
     ],

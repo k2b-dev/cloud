@@ -1,9 +1,9 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { toPgUuidArray } from "@k2b/cloud/services";
-import { suiteFor } from "../../../../scripts/fixtures/test-infra";
-import { testShortId } from "../../../../scripts/fixtures/test-short-id";
-import "../../../../scripts/fixtures/authorization-preload";
+import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
+import { testShortId } from "../../../../../../scripts/fixtures/test-short-id";
+import "../../../../../../scripts/fixtures/authorization-preload";
 import { migrate } from "../migrate";
 import { adminSummary, listAdmin } from "./books";
 import { list } from "./contacts";

@@ -3,6 +3,7 @@ import { ok } from "@k2b/stdlib";
 import { Hono } from "hono";
 import { generateKeyPair } from "jose";
 import { z } from "zod";
+import { app as core } from "../apps/cloud/services/core/src/config";
 import { compileCapabilities } from "../packages/cloud/src/_internal/capabilities";
 import * as registry from "../packages/cloud/src/_internal/registry";
 import { createAppAccessRoutes, createOwnedAppAccessRoutes } from "../packages/cloud/src/api/app-access";
@@ -30,7 +31,6 @@ import {
 import { session } from "../packages/cloud/src/services/session";
 import { buildProjectedUser } from "../packages/cloud/src/services/session/user";
 import * as settings from "../packages/cloud/src/services/settings";
-import { app as core } from "../packages/core/src/config";
 import { useUnitClients } from "../scripts/fixtures/unit-clients";
 
 useUnitClients();

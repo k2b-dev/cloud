@@ -4,7 +4,7 @@ import { sql } from "@k2b/cloud";
 import { registerNotificationDefinitions } from "@k2b/cloud/services/notifications/catalog";
 import * as platform from "@k2b/cloud/services/notifications/platform";
 import * as deliveryRuntime from "@k2b/cloud/services/notifications/runtime";
-import { suiteFor, useMigratedDatabase } from "../../../scripts/fixtures/test-infra";
+import { suiteFor, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
 import { createAiNotificationService } from "./ai-notifications";
 import { app } from "./config";
 

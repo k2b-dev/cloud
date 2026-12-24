@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { checkSettleReadsSource, formatBaseline, rule } from "./settle-reads";
 
-const file = "packages/demo/src/view.browser.test.ts";
+const file = "apps/cloud/services/demo/src/view.browser.test.ts";
 const baseline = "scripts/checks/settle-reads.baseline";
 const read = "await page.evaluate(() => getComputedStyle(document.body).opacity);";
 const dirtyRead = `await page.click("button");\n${read}`;
@@ -251,7 +251,7 @@ test("recursive helpers converge without descending into their bodies at call si
 const workspace = async (files: Record<string, string>, counts?: ReadonlyMap<string, number>) => {
   const root = await mkdtemp(join(tmpdir(), "cloud-settle-reads-"));
   const contents = {
-    "package.json": JSON.stringify({ workspaces: { packages: ["packages/demo", "pwas/demo", "docs-site"] } }),
+    "package.json": JSON.stringify({ workspaces: { packages: ["apps/cloud/services/demo", "apps/cloud/pwas/demo", "apps/cloud/docs"] } }),
     ...files,
     ...(counts ? { [baseline]: formatBaseline(counts) } : {}),
   };
@@ -268,20 +268,20 @@ const workspace = async (files: Record<string, string>, counts?: ReadonlyMap<str
 test("checks only browser tests, suites and harnesses in workspaces, scripts and tests", async () => {
   const included = [
     file,
-    "packages/demo/view.browser-suite.ts",
-    "packages/demo/view.browser-harness.tsx",
-    "pwas/demo/view.browser.test.ts",
-    "docs-site/src/view.browser.test.ts",
+    "apps/cloud/services/demo/view.browser-suite.ts",
+    "apps/cloud/services/demo/view.browser-harness.tsx",
+    "apps/cloud/pwas/demo/view.browser.test.ts",
+    "apps/cloud/docs/src/view.browser.test.ts",
     "scripts/view.browser.test.ts",
     "tests/view.browser.test.ts",
   ];
   const excluded = [
-    "packages/demo/view.test.ts",
-    "packages/demo/view.browser.test.tsx",
-    "packages/demo/view.ts",
+    "apps/cloud/services/demo/view.test.ts",
+    "apps/cloud/services/demo/view.browser.test.tsx",
+    "apps/cloud/services/demo/view.ts",
     "other/view.browser.test.ts",
-    "packages/demo/dist/view.browser.test.ts",
-    "packages/demo/node_modules/view.browser.test.ts",
+    "apps/cloud/services/demo/dist/view.browser.test.ts",
+    "apps/cloud/services/demo/node_modules/view.browser.test.ts",
   ];
   const { root, locations } = await workspace(Object.fromEntries([...included, ...excluded].map((path) => [path, dirtyRead])));
   try {
@@ -304,8 +304,8 @@ test("an excess reports all reads and fix never raises the baseline", async () =
 });
 
 test("lower counts fail until fix lowers them and removes empty or missing entries", async () => {
-  const empty = "packages/demo/empty.browser.test.ts";
-  const missing = "packages/demo/missing.browser.test.ts";
+  const empty = "apps/cloud/services/demo/empty.browser.test.ts";
+  const missing = "apps/cloud/services/demo/missing.browser.test.ts";
   const counts = new Map([
     [file, 2],
     [empty, 1],
@@ -330,7 +330,7 @@ test("lower counts fail until fix lowers them and removes empty or missing entri
 });
 
 test("fix lowers known counts without adding a new file or hiding its reads", async () => {
-  const other = "packages/demo/other.browser.test.ts";
+  const other = "apps/cloud/services/demo/other.browser.test.ts";
   const { root, locations } = await workspace({ [file]: dirtyRead, [other]: dirtyRead }, new Map([[file, 2]]));
   try {
     expect(await locations(true)).toEqual([`${other}:2`]);

@@ -220,7 +220,7 @@ policy row and actual-row approval coverage; its C2 operation is `runtime.http`.
 HTTP calls retain Action observations so recovery does not automatically repeat external effects.
 
 Core's `createCodeBridgeHost()` and `createCodeBridgeRoutes()` implement the
-storage and policy boundary in `packages/core/src/code/bridge.ts`.
+storage and policy boundary in `apps/cloud/services/core/src/code/bridge.ts`.
 `requireCodeRunFence(claims, db)` supplies the shared generation/lease check
 for the execution coordinator's bundle, heartbeat and completion handlers.
 Callers take locks in policy, Code, run order. Administrative budgets come

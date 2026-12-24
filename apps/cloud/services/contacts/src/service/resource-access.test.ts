@@ -1,7 +1,7 @@
 import { afterEach, expect, mock, spyOn, test } from "bun:test";
 import * as cloudAccess from "@k2b/cloud/server";
 import { err, fail } from "@k2b/stdlib";
-import { useUnitClients } from "../../../../scripts/fixtures/unit-clients";
+import { useUnitClients } from "../../../../../../scripts/fixtures/unit-clients";
 import { createBookContext } from "../permissions.test-fixture";
 import type { BookCaller } from ".";
 import { contactsService } from ".";

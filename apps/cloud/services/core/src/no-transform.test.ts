@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { type AuthContext, middleware } from "@k2b/cloud/server";
 import { Hono } from "hono";
-import { prepareNoTransformRouterTest } from "../../../scripts/fixtures/no-transform";
+import { prepareNoTransformRouterTest } from "../../../../../scripts/fixtures/no-transform";
 
 prepareNoTransformRouterTest();
 const { createPagesRouter } = await import("./pages/create");

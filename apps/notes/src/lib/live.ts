@@ -1,5 +1,5 @@
 /**
- * Browser side of the notes sync protocol (pwas/notes/protocol.ts): y-websocket frames 0–3 plus
+ * Browser side of the notes sync protocol (apps/notes/protocol.ts): y-websocket frames 0–3 plus
  * update(id, bytes) → ack(id) | reject(id, code) and identity(awarenessId). A change counts as saved
  * only after its ack; unconfirmed updates are kept and sent again after a reconnect. The whole note
  * always stays in the local store as well, so a lost socket never loses text.

@@ -3,11 +3,11 @@ import { readFileSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
-import { behaviorTest, discoverTestSuites, listTestFiles } from "../../../scripts/run-tests";
+import { behaviorTest, discoverTestSuites, listTestFiles } from "../../../../../scripts/run-tests";
 import { mailIntegrationCommand } from "./test-integration";
 
 const mailRoot = resolve(import.meta.dir, "..");
-const workspaceRoot = resolve(mailRoot, "../..");
+const workspaceRoot = resolve(mailRoot, "../../../..");
 
 test("Mail integration selects every real infrastructure suite, including gated files without an integration suffix", async () => {
   const command = await mailIntegrationCommand();
@@ -43,7 +43,7 @@ test("Mail isolates each file and keeps both preloads in their original order", 
     resolve(mailRoot, "test/integration-preload.ts"),
   ]);
   // The root runner runs each selected file through this entry point, so shards balance Mail by file (#2055).
-  const suites = await discoverTestSuites(workspaceRoot, { integration: true, filters: ["packages/mail"] });
+  const suites = await discoverTestSuites(workspaceRoot, { integration: true, filters: ["apps/cloud/services/mail"] });
   const files = (await mailIntegrationCommand()).slice(10).map((file) => relative(mailRoot, file));
   expect(suites).toEqual(
     files.map((file) => ({ name: `@k2b/cloud-app-mail ${file}`, cwd: mailRoot, command: ["bun", "run", "test:integration", file] })),
@@ -55,9 +55,9 @@ test("Mail isolates each file and keeps both preloads in their original order", 
 test("excluded Mail files retain normal CI coverage and the package entry point lists only concrete integration files", async () => {
   const packageJson = JSON.parse(readFileSync(resolve(mailRoot, "package.json"), "utf8"));
   expect(packageJson.scripts.test).toBe(
-    "bun --cwd=../.. test --path-ignore-patterns '**/*.behavior.test.*' packages/mail/src packages/mail/scripts packages/mail/test",
+    "bun --cwd=../../../.. test --path-ignore-patterns '**/*.behavior.test.*' apps/cloud/services/mail/src apps/cloud/services/mail/scripts apps/cloud/services/mail/test",
   );
-  const suites = await discoverTestSuites(workspaceRoot, { integration: false, filters: ["packages/mail"] });
+  const suites = await discoverTestSuites(workspaceRoot, { integration: false, filters: ["apps/cloud/services/mail"] });
   // CI runs the `test` script as its `test:part:*` parts; scripts/run-tests.test.ts checks that they cover the same files.
   expect(suites.filter((suite) => suite.name !== "@k2b/cloud-app-mail behavior").map((suite) => suite.command)).toEqual([
     ["bun", "run", "test:part:components"],

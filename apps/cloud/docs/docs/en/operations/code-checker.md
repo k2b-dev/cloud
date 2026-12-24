@@ -17,13 +17,13 @@ already queued without these fields retain deterministic `en`/`UTC` defaults;
 existing saved bundles are not rewritten.
 
 The [Code checker](/en/docs/platform/code-checker) is a separate, credential-free
-role under `packages/runner`. Build it from the repository root with
-`docker build -f packages/runner/checker.Dockerfile .`. It reads one trusted
+role under `apps/cloud/services/runner`. Build it from the repository root with
+`docker build -f apps/cloud/services/runner/checker.Dockerfile .`. It reads one trusted
 `CodeCheckRequest` JSON document from standard input and emits one
 `CodeCheckResult` JSON document. It does not need a runner app key, database,
 Core connection, or network access. Do not mount credentials into this role.
 
-`packages/runner/native/checker-isolate.c` is compiled into the image. It clears
+`apps/cloud/services/runner/native/checker-isolate.c` is compiled into the image. It clears
 the environment, disables core dumps, and installs a Linux seccomp filter that
 refuses IP sockets and io_uring setup/operations. There is no filesystem sandbox: the image must remain credential-free.
 The same launcher protects tsgo and the Bun analysis/build

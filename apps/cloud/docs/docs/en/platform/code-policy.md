@@ -218,7 +218,7 @@ An already accepted effect can finish; later calls need a fresh check.
 
 ## Maintainer contracts
 
-Core modules import the policy exports from `packages/core/src/code/index.ts`.
+Core modules import the policy exports from `apps/cloud/services/core/src/code/index.ts`.
 Other applications use the capabilities rather than Core imports or tables.
 
 - `CodePolicyRow`, `CodePolicyValue`, `CodePolicyRule`, `CodePolicyDefinition`

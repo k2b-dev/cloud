@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import { relative } from "node:path";
 import ts from "@typescript/typescript6";
-import { isTestFile, listFiles, parseSource } from "./files";
+import { inPackageFolder } from "../workspace";
+import { isTestFile, listPackageFiles, parseSource } from "./files";
 import type { Finding, Rule } from "./rule";
 
 // The phone is every window below 64rem (1024 px): the Cloud shell, @k2b/ui v1 and v2, and every app switch there
@@ -11,7 +12,7 @@ const old = String.raw`(?:48rem|47\.99\d*rem|768px|767(?:\.\d+)?px)`;
 const condition = new RegExp(String.raw`\(\s*(?:(?:min|max)-width\s*:\s*${old}|width\s*[<>]=?\s*${old})\s*\)`, "i");
 const withoutContainers = (text: string) => text.replace(/@container\b[^{]*/g, "");
 const inScope = (file: string) =>
-  /^packages\/[^/]+\/src\//.test(file) &&
+  inPackageFolder(file, "src") &&
   /\.(?:css|ts|tsx)$/.test(file) &&
   !isTestFile(file) &&
   !/\.(?:test|spec)\.css$/.test(file) &&
@@ -48,7 +49,7 @@ export const rule: Rule = {
   name: "phone-boundary",
   description: "Every viewport phone query uses the one phone boundary, 64rem (1024 px)",
   run: async ({ workspaceRoot }) =>
-    listFiles(join(workspaceRoot, "packages"), /\.(?:css|ts|tsx)$/)
+    listPackageFiles(workspaceRoot, /\.(?:css|ts|tsx)$/)
       .sort()
       .flatMap((path) => {
         const file = relative(workspaceRoot, path);

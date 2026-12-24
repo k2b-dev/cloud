@@ -7,8 +7,8 @@ import { withCoreStylesheet } from "@k2b/cloud/ssr/testing";
 import { measureV2Layout } from "@k2b/ui/v2/testing";
 import { createComponent, type JSX } from "solid-js";
 import { renderToString } from "solid-js/web";
-import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../../ui/test/browser";
-import { paintedContrast } from "../../../../../ui/test/painted-contrast";
+import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../../../../../packages/ui/test/browser";
+import { paintedContrast } from "../../../../../../../../packages/ui/test/painted-contrast";
 import "../../ssr-test-plugin";
 import { app } from "../../../config";
 import type { PublicStatus } from "../../../contracts";
@@ -32,7 +32,7 @@ type BrowserContext = Awaited<ReturnType<Browser["newContext"]>>;
 type Page = Awaited<ReturnType<BrowserContext["newPage"]>>;
 type Route = Parameters<Extract<Parameters<Page["route"]>[1], (...args: never[]) => unknown>>[0];
 
-const ui = resolve(import.meta.dir, "../../../../../ui");
+const ui = resolve(import.meta.dir, "../../../../../../../../packages/ui");
 const origin = "https://cloud.example.test";
 const shotsDir = process.env.CLOUD_VENUE_GUEST_SHOTS;
 const shots = shotsDir ? resolve(import.meta.dir, "../../../..", shotsDir) : undefined;
@@ -144,7 +144,7 @@ const buildIsland = async (): Promise<string> => {
 beforeAll(async () => {
   island = await buildIsland();
   const tailwind = (await import(Bun.resolveSync("bun-plugin-tailwind", ui))).default;
-  const styles = [resolve(import.meta.dir, "../../../styles/app.css"), resolve(import.meta.dir, "../../../../../../styles.css")];
+  const styles = [resolve(import.meta.dir, "../../../styles/app.css"), resolve(import.meta.dir, "../../../../../../../../styles.css")];
   const built = await Promise.all(styles.map((entry) => Bun.build({ entrypoints: [entry], plugins: [tailwind] })));
   for (const build of built) if (!build.success) throw new AggregateError(build.logs, "Could not compile the stylesheets.");
   const [appCss, globalCss] = await Promise.all(built.map((build) => build.outputs[0]!.text()));

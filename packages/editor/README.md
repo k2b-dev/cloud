@@ -31,7 +31,7 @@ The package builds on `@k2b/ui`'s text editor and does not depend on Cloud.
 It ships TypeScript and Solid JSX source; bundle it with a Solid compiler, as
 for `@k2b/ui` islands.
 
-Documentation: <https://github.com/k2b-dev/cloud/blob/main/docs-site/docs/en/frontend/editor.md>
+Documentation: <https://github.com/k2b-dev/cloud/blob/main/apps/cloud/docs/docs/en/frontend/editor.md>
 
 License: AGPL-3.0-or-later.
 

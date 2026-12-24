@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Filegate } from "@k2b/filegate";
-import { testInfra } from "../../../scripts/fixtures/test-infra";
+import { testInfra } from "../../../../../scripts/fixtures/test-infra";
 import { localFilegateToken } from "./private-database";
 
 export async function activityFilegateCommand(args: string[], signal: AbortSignal, allowMissing = false) {

@@ -4,7 +4,7 @@ import { EditorView } from "@codemirror/view";
 import type { PanesLayout } from "@k2b/ui";
 import { createSignal } from "solid-js";
 import { isServer, render } from "solid-js/web";
-import { createDomTestHarness } from "../../../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../../../packages/ui/test/dom";
 
 const waitFor = async (condition: () => boolean) => {
   // The test's own timeout bounds the wait.

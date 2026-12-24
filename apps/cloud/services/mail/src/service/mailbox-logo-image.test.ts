@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { stripImageMetadata } from "@k2b/cloud/services/image-metadata";
-import { cameraExif, imageBytes, jpegSegment, tinyJpeg } from "../../../../scripts/fixtures/image-metadata";
+import { cameraExif, imageBytes, jpegSegment, tinyJpeg } from "../../../../../../scripts/fixtures/image-metadata";
 import { logoJpeg, logoPng } from "../../test/mailbox-logo-fixtures";
 import { mailboxLogoDisplayHeight } from "../contracts";
 import { validateMailboxLogoImage } from "./mailbox-logo-image";

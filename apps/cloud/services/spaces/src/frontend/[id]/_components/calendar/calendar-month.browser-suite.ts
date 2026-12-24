@@ -8,8 +8,8 @@ import type { Browser, Page } from "playwright";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
 import type { CalendarItem, SpaceColumn, SpaceTag } from "@/contracts";
-import { browserName, launchBrowser, settled } from "../../../../../../ui/test/browser";
-import { registerSsrTestPlugin } from "../../../../../../ui/test/ssr-test-plugin";
+import { browserName, launchBrowser, settled } from "../../../../../../../../../packages/ui/test/browser";
+import { registerSsrTestPlugin } from "../../../../../../../../../packages/ui/test/ssr-test-plugin";
 import { parseCalendarRoute } from "./filter";
 import { planFirstPicture } from "./first-picture";
 import { CALENDAR_MAX_DAYS, calendarWindow } from "./range";
@@ -26,10 +26,10 @@ registerSsrTestPlugin({ dev: false, verbose: false, rootDir: root, componentRoot
 process.once("exit", () => rmSync(root, { recursive: true, force: true }));
 const { default: CalendarFixture } = await import("./calendar.browser-fixture");
 
-const ui = resolve(import.meta.dir, "../../../../../../ui/dist");
+const ui = resolve(import.meta.dir, "../../../../../../../../../packages/ui/dist");
 const styleEntries = [
   resolve(import.meta.dir, "../../../../styles/app.css"),
-  resolve(import.meta.dir, "../../../../../../cloud/src/styles/global.css"),
+  resolve(import.meta.dir, "../../../../../../../../../packages/cloud/src/styles/global.css"),
 ];
 // The page's shortcut dispatcher, as the Cloud layout mounts it, for the tests that press the calendar's keys.
 const dispatcherEntry = resolve(import.meta.dir, "command-dispatcher.browser-fixture.ts");

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { sql } from "@k2b/cloud";
-import { clickhouseAdminQuery } from "../../../../scripts/fixtures/test-clickhouse";
-import { suiteFor, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
+import { clickhouseAdminQuery } from "../../../../../../scripts/fixtures/test-clickhouse";
+import { suiteFor, useMigratedDatabase } from "../../../../../../scripts/fixtures/test-infra";
 import { ALERT_CHECKS_PER_HOUR } from "../alert-contracts";
 import { baseStore } from "../store/base-store";
 import { cleanupFixtureBase, fixtureBase, fixtureConnection, fixtureStore, installFixtureStore } from "../store/base-store.test-fixture";

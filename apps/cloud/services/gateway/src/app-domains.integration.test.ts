@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { APP_DOMAINS_DDL, readAppDomains } from "@k2b/cloud/contracts/app-domains";
 import { SQL } from "bun";
-import { createDisposableDatabase, suiteFor } from "../../../scripts/fixtures/test-infra";
+import { createDisposableDatabase, suiteFor } from "../../../../../scripts/fixtures/test-infra";
 import { cloudHostSet } from "./app-domains";
 import { createGatewayHandler } from "./handler";
 import { createProxyStats } from "./proxy";

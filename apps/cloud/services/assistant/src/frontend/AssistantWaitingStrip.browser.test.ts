@@ -4,15 +4,15 @@ import { resolve } from "node:path";
 import type { AiConversation, AiOpenQuestion, AiOpenQuestions, AiStoredMessage, AiTurnBlock } from "@k2b/cloud/ai";
 import { aiOpenQuestionFixture, aiQuestionFixtures } from "@k2b/cloud/ai/testing";
 import type { Browser, Page, Route } from "playwright";
-import { browserName, launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
+import { browserName, launchBrowser, pageErrors, settled } from "../../../../../../packages/ui/test/browser";
 import { emptySidebarSnapshot } from "./AssistantChatSidebar.fixture";
 
 // "Waiting for you" is layout and focus: its reserved row, whether it shows while a card's answers are in view, a
 // jump into another chat that lands on the sentence, and the slash list over it. The whole workspace runs here against
 // routes that answer like the Assistant's server, with live updates driven by the test.
 
-const ui = resolve(import.meta.dir, "../../../ui");
-const cloud = resolve(import.meta.dir, "../../../cloud");
+const ui = resolve(import.meta.dir, "../../../../../../packages/ui");
+const cloud = resolve(import.meta.dir, "../../../../../../packages/cloud");
 const entry = resolve(import.meta.dir, "AssistantWaitingStrip.browser-entry.tsx");
 const fakeLive = resolve(import.meta.dir, "AssistantWaitingStrip.browser-live.ts");
 const entrySource = `
@@ -313,7 +313,7 @@ beforeAll(async () => {
   if (!build.success) throw new AggregateError(build.logs, "Could not bundle the Assistant workspace harness.");
   script = await build.outputs[0]!.text();
   const tailwind = (await import(Bun.resolveSync("bun-plugin-tailwind", cloud))).default;
-  const stylesheets = [resolve(import.meta.dir, "../styles/app.css"), resolve(import.meta.dir, "../../../../styles.css")];
+  const stylesheets = [resolve(import.meta.dir, "../styles/app.css"), resolve(import.meta.dir, "../../../../../../styles.css")];
   const outputs = await Promise.all(
     stylesheets.map(async (path) => {
       const output = await Bun.build({ entrypoints: [path], plugins: [tailwind] });

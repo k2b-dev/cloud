@@ -2,7 +2,7 @@ import { afterAll, afterEach, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { installFirstPartyModules } from "../../cloud-cli/test/fixtures/first-party";
+import { installFirstPartyModules } from "../../../cli/test/fixtures/first-party";
 
 /** The mail module as a package plugin in a private config home; cld loads it like any installed module. */
 const cliHome = await mkdtemp(join(tmpdir(), "cld-mail-cli-"));
@@ -96,7 +96,7 @@ afterEach(async () => {
 
 const runCli = async (server: string, args: string[], input?: string) => {
   const proc = Bun.spawn({
-    cmd: [process.execPath, "run", "../cloud-cli/src/index.ts", "--server", server, "--token", "test-token", ...args],
+    cmd: [process.execPath, "run", "../../cli/src/index.ts", "--server", server, "--token", "test-token", ...args],
     cwd: new URL("..", import.meta.url).pathname,
     env: { ...process.env, CLD_LOCALE: "en", XDG_CONFIG_HOME: cliHome },
     stdin: input === undefined ? "ignore" : "pipe",

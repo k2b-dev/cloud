@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, mock, setSystemTime, test } from
 import { createComponent, createSignal, Show } from "solid-js";
 import { delegateEvents, isServer, render } from "solid-js/web";
 import type { SpaceColumn, SpaceItem } from "@/contracts";
-import { createDomTestHarness } from "../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../packages/ui/test/dom";
 import type { KanbanBucketInitial } from "../src/frontend/[id]/_components/kanban/types";
 
 // What the board shows after its own writes: a card that a write answered stays where the write put it, also when the

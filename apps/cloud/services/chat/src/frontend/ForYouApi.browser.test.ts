@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Browser } from "playwright";
-import { launchBrowser } from "../../../ui/test/browser";
+import { launchBrowser } from "../../../../../../packages/ui/test/browser";
 import type {} from "./for-you-api.browser-harness";
 
 let browser: Browser;

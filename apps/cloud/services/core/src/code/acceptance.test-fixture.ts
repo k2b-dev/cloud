@@ -23,8 +23,8 @@ import type { Queue } from "@k2b/sync";
 import { Hono } from "hono";
 import type { JWTVerifyGetKey } from "jose";
 import { z } from "zod";
-import { getCheckerIsolate } from "../../../../scripts/fixtures/checker-isolate";
-import type { AcceptanceProvider } from "../../../../scripts/fixtures/code-acceptance-provider";
+import { getCheckerIsolate } from "../../../../../../scripts/fixtures/checker-isolate";
+import type { AcceptanceProvider } from "../../../../../../scripts/fixtures/code-acceptance-provider";
 import type { RunnerEngine, SandboxCall } from "../../../runner/src/engine";
 import { Runner } from "../../../runner/src/runner";
 import { requireCodeRunFence } from "./bridge";
@@ -94,7 +94,7 @@ export async function acceptanceChecker() {
       ),
       "lib/tsc",
     ),
-    worker: resolve(import.meta.dir, "../../../cloud/scripts/code-check-worker.ts"),
+    worker: resolve(import.meta.dir, "../../../../../../packages/cloud/scripts/code-check-worker.ts"),
     bun: process.execPath,
   };
   return {

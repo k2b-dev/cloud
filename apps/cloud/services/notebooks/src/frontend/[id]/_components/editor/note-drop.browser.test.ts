@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import type { Browser } from "playwright";
-import { launchBrowser, pageErrors } from "../../../../../../ui/test/browser";
+import { launchBrowser, pageErrors } from "../../../../../../../../../packages/ui/test/browser";
 import { startOfflineNotebookFixture } from "../../../lib/yjs/offline.browser-fixture";
 
 // Files dropped straight onto the note's text upload and land at the cursor: the note's drop target takes them before

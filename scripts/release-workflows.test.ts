@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
 import { productPackage, releaseUnits, workspaceRoot } from "./workspace";
@@ -80,6 +81,25 @@ test("a run publishes its own commit with the release workflow of main", () => {
   // actionlint does not read a workflow with a repository in its name.
   expect(Object.keys(release!.with ?? {}).toSorted()).toEqual(Object.keys(parse("release.yml").on.workflow_call!.inputs).toSorted());
   expect(images!.with?.release).toBe("sha-${{ needs.release-plan.outputs.sha12 }}");
+});
+
+test("a release from before the folders moved builds the CLI from its old folder", () => {
+  const { jobs } = workflow.parse(Bun.YAML.parse(read("release.yml")));
+  const output = "needs.verify-tag.outputs.cli";
+  for (const [name, { needs = [], steps = [] }] of Object.entries(jobs)) {
+    // Each job checks out the commit of the release, so only the step that looks at that tree may name a folder.
+    const text = JSON.stringify(steps.filter((item) => item.id !== "tag"));
+    expect(text).not.toMatch(/apps\/cloud\/cli|packages\/cloud-cli/);
+    if (text.includes(output)) expect({ name, needs: [needs].flat() }).toEqual({ name, needs: expect.arrayContaining(["verify-tag"]) });
+  }
+  const script = jobs["verify-tag"]!.steps!.find((item) => item.id === "tag")!.run!;
+  const find = script.slice(script.indexOf("cli="), script.indexOf("\n", script.indexOf("|| cli=")));
+  const folder = (cwd: string) =>
+    Bun.spawnSync(["bash", "-c", `${find}\necho "$cli"`], { cwd })
+      .stdout.toString()
+      .trim();
+  expect(folder(workspaceRoot)).toBe("apps/cloud/cli");
+  expect(folder(tmpdir())).toBe("packages/cloud-cli");
 });
 
 test("Cloud ships every published package, so each of their releases also releases Cloud", () => {

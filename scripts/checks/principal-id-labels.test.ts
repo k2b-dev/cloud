@@ -19,13 +19,13 @@ for (const id of [
 ]) {
   test(`rejects ${id} as fallback or JSX text`, () => {
     for (const expression of [`name ?? row.${id}`, `label || ${id}`, `row.${id}`, `${id}!`]) {
-      expect(checkSource("packages/app/src/Row.tsx", `const row = <span>{${expression}}</span>;`)).toHaveLength(1);
+      expect(checkSource("apps/cloud/services/app/src/Row.tsx", `const row = <span>{${expression}}</span>;`)).toHaveLength(1);
     }
   });
 }
 
 test("CLI human output has the same fallback guard", () => {
-  expect(checkSource("packages/app/src/cli.ts", "ctx.print(name ?? person.userId);")).toHaveLength(1);
+  expect(checkSource("apps/cloud/services/app/src/cli.ts", "ctx.print(name ?? person.userId);")).toHaveLength(1);
 });
 
 test("rejects the original PermissionEditor and Grids label functions", () => {
@@ -96,8 +96,8 @@ test("rejects ID branches and template spans in text positions", () => {
       expect(checkSource("Row.tsx", source)).toHaveLength(1);
   expect(checkSource("Row.tsx", "const row = <span title={`by ${actorId}`} />;")).toHaveLength(1);
   for (const method of ["print", "error"])
-    expect(checkSource("packages/app/src/cli.ts", `ctx.${method}(\`by \${name ? name : row.userId}\`);`)).toHaveLength(1);
-  expect(checkSource("packages/app/src/cli.ts", "ctx.print({ userId });")).toEqual([]);
+    expect(checkSource("apps/cloud/services/app/src/cli.ts", `ctx.${method}(\`by \${name ? name : row.userId}\`);`)).toHaveLength(1);
+  expect(checkSource("apps/cloud/services/app/src/cli.ts", "ctx.print({ userId });")).toEqual([]);
 });
 
 test("data selection and principal label resolution are allowed", () => {

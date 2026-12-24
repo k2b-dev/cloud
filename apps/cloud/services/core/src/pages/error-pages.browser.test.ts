@@ -11,9 +11,9 @@ import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import tailwind from "bun-plugin-tailwind";
 import { Hono } from "hono";
 import type { Browser, Page } from "playwright";
-import { launchBrowser, settled } from "../../../ui/test/browser";
-import { plexPreloads } from "../../../ui/test/plex-preloads";
-import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
+import { launchBrowser, settled } from "../../../../../../packages/ui/test/browser";
+import { plexPreloads } from "../../../../../../packages/ui/test/plex-preloads";
+import { registerSsrTestPlugin } from "../../../../../../packages/ui/test/ssr-test-plugin";
 
 // Core's error pages on v2, as the server sends them, in the Cloud shell before any island runs: the 404 of every
 // unknown address (Core's words), and the shared error page of `ssr.error` for 403, a generic 404 and a failure, with
@@ -82,7 +82,7 @@ afterEach(() => {
 let browser: Browser;
 let pageCss: { app: string; global: string; v2: string };
 beforeAll(async () => {
-  const styles = [resolve(import.meta.dir, "../styles/app.css"), resolve(import.meta.dir, "../../../../styles.css")];
+  const styles = [resolve(import.meta.dir, "../styles/app.css"), resolve(import.meta.dir, "../../../../../../styles.css")];
   const built = await Promise.all(styles.map((entry) => Bun.build({ entrypoints: [entry], plugins: [tailwind] })));
   for (const build of built) if (!build.success) throw new AggregateError(build.logs, "Could not compile the stylesheets.");
   const [appCss, globalCss] = await Promise.all(built.map((build) => build.outputs[0]!.text()));

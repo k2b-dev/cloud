@@ -1,8 +1,8 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { logging } from "@k2b/cloud/services";
-import { meterSql, type SqlMeter } from "../../../../../scripts/fixtures/sql-meter";
-import { databaseSuite, useFreshDatabase } from "../../../../../scripts/fixtures/test-infra";
+import { meterSql, type SqlMeter } from "../../../../../../../scripts/fixtures/sql-meter";
+import { databaseSuite, useFreshDatabase } from "../../../../../../../scripts/fixtures/test-infra";
 import { loggingService } from "./service";
 
 const suite = databaseSuite();
@@ -15,7 +15,7 @@ suite("log list search", () => {
 
   beforeAll(async () => {
     database = await useFreshDatabase("gateway_ops_logs");
-    // The log table as core's migration creates it (packages/core/src/migrate/core/logging.ts).
+    // The log table as core's migration creates it (apps/cloud/services/core/src/migrate/core/logging.ts).
     await sql`CREATE SCHEMA logging`;
     await sql`
       CREATE TABLE logging.entries (

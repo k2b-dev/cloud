@@ -6,7 +6,7 @@ import * as capabilityServer from "@k2b/cloud/capabilities/server";
 import { type CapabilityExecutionContext, type CapabilityInvocationResult, capabilityResultSchema, type User } from "@k2b/cloud/contracts";
 import { err, fail, type Result } from "@k2b/stdlib";
 import { withAuthority } from "@/permissions.test-fixture";
-import { suiteFor } from "../../../../scripts/fixtures/test-infra";
+import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { newShortId } from "../../../mail/src/lib/short-id";
 import type { MailRequestContext } from "../../../mail/src/service/auth";
 import { createResponseDraft, importToSpace, preview } from "../../../mail/src/service/calendar-invitations";
@@ -25,7 +25,7 @@ import {
 import "../../../mail/test/integration-preload";
 
 const exchangeInvitation = readFileSync(
-  new URL("../../../../scripts/fixtures/exchange-invitation.ics", import.meta.url),
+  new URL("../../../../../../scripts/fixtures/exchange-invitation.ics", import.meta.url),
   "utf8",
 ).replaceAll("\n", "\r\n");
 

@@ -2,11 +2,11 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { solidTestPlugin } from "../../../ui/test/solid-test-plugin";
+import { solidTestPlugin } from "../../../../../../packages/ui/test/solid-test-plugin";
 
 // Bun 1.4.2 minifies a dynamic import of "bun" to `awaitPromise.resolve(globalThis.Bun)`,
 // which throws a ReferenceError at runtime (#137). Source runs never see it.
-const root = resolve(import.meta.dir, "../../../..");
+const root = resolve(import.meta.dir, "../../../../../..");
 const mangledBunImport = "Promise.resolve(globalThis.Bun)";
 const outdir = await mkdtemp(join(tmpdir(), "notebooks-note-refs-bundle-"));
 afterAll(() => rm(outdir, { recursive: true, force: true }));

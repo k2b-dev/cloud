@@ -10,7 +10,7 @@ import type ts from "@typescript/typescript6";
 import { compileExample } from "../showcase/code/compile";
 import type { Template } from "../showcase/code/template";
 
-const repositoryRoot = resolve(import.meta.dir, "../../../..");
+const repositoryRoot = resolve(import.meta.dir, "../../../../../..");
 const recipesDirectory = "packages/ui/skills/k2b-ui/recipes";
 const v2Entry = resolve(repositoryRoot, "packages/ui/src/v2/index.ts");
 /** The charts and the blocks around them are documented with v2 and live beside it: `Chart.Line`, `StatGrid`, … */

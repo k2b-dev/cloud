@@ -1,7 +1,7 @@
 import { afterEach, expect, setSystemTime, spyOn, test } from "bun:test";
 import { createComponent, type JSX } from "solid-js";
 import { isServer, render } from "solid-js/web";
-import { createDomTestHarness } from "../../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../../packages/ui/test/dom";
 import { approvalSnapshot } from "./code-version-card.test-fixture";
 
 // One moment of a Code reads the same in the chat's event line, on the version card and on the Code page.

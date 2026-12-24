@@ -1,6 +1,6 @@
 import { beforeAll, expect, test } from "bun:test";
-import { meterSql } from "../../../../scripts/fixtures/sql-meter";
-import { suiteFor, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
+import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
+import { suiteFor, useMigratedDatabase } from "../../../../../../scripts/fixtures/test-infra";
 import { createMailRuleBrokerRetirement } from "./retired-rule-broker";
 
 suiteFor("database")("Mail retirement query budget", () => {

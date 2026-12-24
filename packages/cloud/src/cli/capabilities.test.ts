@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { ok } from "@k2b/stdlib";
 import { z } from "zod";
-import { decisionInputFixture, decisionResultFixture } from "../../../core/src/ai-decision-capability.test-fixture";
+import { decisionInputFixture, decisionResultFixture } from "../../../../apps/cloud/services/core/src/ai-decision-capability.test-fixture";
 import { futureLibrary } from "../../test/future-capability-manifest";
 import { compileCapabilities } from "../_internal/capabilities";
 import { reviewFixture } from "../_internal/capability-review.test-fixture";

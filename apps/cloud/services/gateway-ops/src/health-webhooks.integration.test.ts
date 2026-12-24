@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, spyOn } from "bun:test";
 import * as settingsStore from "@k2b/cloud/services/settings/store";
-import { testFor } from "../../../scripts/fixtures/test-infra";
+import { testFor } from "../../../../../scripts/fixtures/test-infra";
 import type { GatewayHealth } from "./health";
 
 let targets: string[];

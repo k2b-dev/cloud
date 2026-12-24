@@ -42,7 +42,7 @@ through `TEST_BROWSER_ENDPOINT`. That browser sees none of the files of the
 machine that runs the test. Give it a page with `page.setContent()`, or serve
 pages, stylesheets, and fonts through `page.route()` from the test process;
 never open a `file://` address or another path of the test machine. A change
-to a package, a PWA, or `docs-site/src` with browser tests starts the WebKit
+to a package, a PWA, or `apps/cloud/docs/src` with browser tests starts the WebKit
 job.
 
 When a test times out, `bun test` stops every process the test file started,
@@ -184,7 +184,7 @@ moves content under a mouse pointer that an earlier click left in place, and
 WebKit then sends a `pointermove` without any mouse movement, up to about
 100 ms later. Do not mix clicks into a keyboard flow that scrolls: press the
 control by keyboard instead. See `showFirst` and the repeated enhancement case
-in `packages/notebooks/src/frontend/lib/notebook-charts.browser.test.ts`.
+in `apps/cloud/services/notebooks/src/frontend/lib/notebook-charts.browser.test.ts`.
 
 WebKit sends no `pointerleave` when the element under the pointer leaves the
 document, as when a row drops a line while the pointer rests on it. A state
@@ -194,7 +194,7 @@ with the next `pointerover` on the document: when its target is outside the
 container, the pointer has left. To test it, rest the mouse on the element that
 the change removes, make the change, and move the mouse away in the next step,
 before WebKit updates the hover. See `pointAt` in
-`packages/filesv2/src/frontend/UploadPanel.browser.test.ts` and the held toasts
+`apps/cloud/services/filesv2/src/frontend/UploadPanel.browser.test.ts` and the held toasts
 in `packages/ui/src/feedback/toast.ts`.
 
 A fake server started by a test records a request when it arrives. The page
@@ -202,14 +202,14 @@ may have changed already, as seen in WebKit on a loaded machine. Never read
 the newest recorded request after a click or key press. Note how many requests
 have arrived before the step, wait for the request it causes, and compare that
 one. See `requests.next` in
-`packages/dashboard/src/frontend/dashboard-home.browser.test.ts`. An assertion
+`apps/cloud/services/dashboard/src/frontend/dashboard-home.browser.test.ts`. An assertion
 that no request was sent can only cover what has already arrived.
 
 Use `keptThrough(locator, change)` from `packages/ui/test/browser.ts` to check
 that a mutation keeps an element and its height. Never read `boundingBox()`
 right after a change: it does not wait and returns `null` for an element that
 a refresh is replacing. See the claim test in
-`packages/spaces/src/frontend/[id]/_components/kanban/kanban-board.browser-suite.ts`.
+`apps/cloud/services/spaces/src/frontend/[id]/_components/kanban/kanban-board.browser-suite.ts`.
 
 Use `mostAtOnce(page, selector, change)` from `packages/ui/test/browser.ts` to
 check that Undo or a refresh never shows an entity twice and ends with exactly
@@ -224,7 +224,7 @@ and a next test that fails within milliseconds
 check enforces this rule. Await promises directly and assert on their values;
 for an expected rejection, capture the reason and assert on it.
 See the tray Undo test in
-`packages/spaces/src/frontend/[id]/_components/calendar/calendar-tray.browser-suite.ts`.
+`apps/cloud/services/spaces/src/frontend/[id]/_components/calendar/calendar-tray.browser-suite.ts`.
 
 When a Playwright test catches an error and throws its own, it keeps the
 caught one: pass it as `{ cause }`, put it in the message, or rethrow it.
@@ -356,7 +356,7 @@ with `record`, call `listen` with its URL, and `stop` when it stops. The
 navigation diagnosis then prints, under each request that is still open,
 whether the server never received it, received it without answering, or
 answered it. The Chat harness in
-`packages/chat/src/frontend/ChatWorkspace.browser-fixture.ts` does this.
+`apps/cloud/services/chat/src/frontend/ChatWorkspace.browser-fixture.ts` does this.
 
 ```bash
 sudo ss -tnoiepm state all '( sport = :PORT or dport = :PORT )'
@@ -548,7 +548,7 @@ The test file calls `installSsrTransform()` before it imports the page modules,
 starts the harness with `startPageSwapApp()` in `beforeAll`, and registers
 `pageSwapContract()` with two linked pages, a `ready` check, and optionally a
 page with URL state, a tour through the heaviest pages, and extra regions to
-compare. `packages/tools/src/frontend/page-swap.browser.test.ts` is the
+compare. `apps/cloud/services/tools/src/frontend/page-swap.browser.test.ts` is the
 example. The contract checks:
 
 - links, Back, and Forward without a document load;

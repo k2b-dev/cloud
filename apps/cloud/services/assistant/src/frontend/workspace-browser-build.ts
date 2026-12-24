@@ -1,4 +1,4 @@
-const ui = new URL("../../../ui/", import.meta.url).pathname;
+const ui = new URL("../../../../../../packages/ui/", import.meta.url).pathname;
 const { transformAsync } = await import(Bun.resolveSync("@babel/core", ui));
 const typescript = (await import(Bun.resolveSync("@babel/preset-typescript", ui))).default;
 const solid = (await import(Bun.resolveSync("babel-preset-solid", ui))).default;

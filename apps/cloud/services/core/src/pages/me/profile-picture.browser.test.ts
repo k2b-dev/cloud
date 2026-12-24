@@ -6,8 +6,8 @@ import { type PersonAvatar, robotAvatarFromSeed } from "@k2b/cloud/contracts/ava
 import { renderAvatarSvg } from "@k2b/cloud/shared";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, Page } from "playwright";
-import { launchBrowser, settled } from "../../../../ui/test/browser";
-import "../../../../ui/test/solid-ssr-preload";
+import { launchBrowser, settled } from "../../../../../../../packages/ui/test/browser";
+import "../../../../../../../packages/ui/test/solid-ssr-preload";
 import { accountMessages } from "./messages";
 
 const { profilePictureMessages } = await import("@k2b/cloud/account/ui");
@@ -16,7 +16,7 @@ const { profilePictureMessages } = await import("@k2b/cloud/account/ui");
 // saves in one step, keeps the choice when saving fails, and asks before it drops unsaved changes.
 const root = mkdtempSync(join(tmpdir(), "core-profile-picture-browser-"));
 process.once("exit", () => rmSync(root, { recursive: true, force: true }));
-const ui = resolve(import.meta.dir, "../../../../ui");
+const ui = resolve(import.meta.dir, "../../../../../../../packages/ui");
 const { buildFontAssets } = await import("../../../scripts/font-assets");
 const { buildTablerIconAssets } = await import("../../../scripts/tabler-assets");
 const origin = "https://cloud.example.test";
@@ -76,7 +76,7 @@ let css: string;
 let harness: string;
 beforeAll(async () => {
   harness = await buildHarness();
-  const styles = [resolve(import.meta.dir, "../../styles/app.css"), resolve(import.meta.dir, "../../../../../styles.css")];
+  const styles = [resolve(import.meta.dir, "../../styles/app.css"), resolve(import.meta.dir, "../../../../../../../styles.css")];
   const built = await Promise.all(styles.map((entry) => Bun.build({ entrypoints: [entry], plugins: [tailwind] })));
   for (const build of built) if (!build.success) throw new AggregateError(build.logs, "Could not compile the stylesheets.");
   const [appCss, globalCss] = await Promise.all(built.map((build) => build.outputs[0]!.text()));

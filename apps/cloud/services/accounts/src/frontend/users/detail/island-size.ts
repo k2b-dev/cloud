@@ -10,7 +10,7 @@ if (process.argv.includes("--help") || process.argv.length < 3) {
   console.log("Usage: bun island-size.ts <island entry>… — minified, split browser build; prints bytes per output and total.");
   process.exit(0);
 }
-const ui = resolve(import.meta.dir, "../../../../../ui");
+const ui = resolve(import.meta.dir, "../../../../../../../../packages/ui");
 const { transformAsync } = await import(Bun.resolveSync("@babel/core", ui));
 const typescript = (await import(Bun.resolveSync("@babel/preset-typescript", ui))).default;
 const solid = (await import(Bun.resolveSync("babel-preset-solid", ui))).default;

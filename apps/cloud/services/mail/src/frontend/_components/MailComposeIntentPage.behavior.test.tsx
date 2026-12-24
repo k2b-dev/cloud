@@ -1,6 +1,6 @@
 import { expect, mock, spyOn, test } from "bun:test";
 import { delegateEvents, isServer, render } from "solid-js/web";
-import { createDomTestHarness } from "../../../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../../../packages/ui/test/dom";
 import { DEFAULT_MAIL_CONTACT_DIRECTORY } from "../../contact-directory-settings";
 import type { MailDraft, MailDraftSeed, SenderIdentity } from "../../contracts";
 import type { MailComposeIntentProps } from "./mail-compose-intent-state";

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { createComponent } from "solid-js";
 import { isServer, render } from "solid-js/web";
-import { createDomTestHarness } from "../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../packages/ui/test/dom";
 
 // The trash on v2 with its island running: restoring where the old place is unknown or taken asks for a place, and a
 // first page the server could not read loads in the browser with a way to try again.

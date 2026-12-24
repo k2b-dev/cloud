@@ -2,7 +2,7 @@ import { afterEach, expect, spyOn, test } from "bun:test";
 import { UserSchema } from "@k2b/cloud/contracts";
 import type { LiveViewer } from "@k2b/cloud/events";
 import * as server from "@k2b/cloud/server";
-import { useUnitClients } from "../../../../scripts/fixtures/unit-clients";
+import { useUnitClients } from "../../../../../../scripts/fixtures/unit-clients";
 import { type CodeContext, CodeOwnerUnavailableError, codeLiveReaders, type readCodeOwner } from "./access";
 import { type Code, CodeSchema } from "./contracts";
 

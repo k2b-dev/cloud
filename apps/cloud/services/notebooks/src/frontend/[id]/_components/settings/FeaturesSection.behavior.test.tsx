@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { delegateEvents, isServer, render } from "solid-js/web";
-import { createDomTestHarness } from "../../../../../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../../../../../packages/ui/test/dom";
 import { FULL_WIDTH_PREFERENCE_EVENT, TAB_KEY_PREFERENCE_EVENT } from "../detail/events";
 import type { Notebook } from "../sidebar/types";
 

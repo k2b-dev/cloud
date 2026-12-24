@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { redis, sql } from "@k2b/cloud";
 import { get } from "@k2b/cloud/services/settings";
 import { encryptValue } from "@k2b/cloud/services/settings/crypto";
-import { suiteFor, useFreshDatabase } from "../../../../../scripts/fixtures/test-infra";
+import { suiteFor, useFreshDatabase } from "../../../../../../../scripts/fixtures/test-infra";
 import { migrate } from "./settings";
 
 const suite = suiteFor("database", "valkey");

@@ -1,6 +1,6 @@
 import { expect, mock, test } from "bun:test";
 import { render } from "solid-js/web";
-import { createDomTestHarness } from "../../../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../../../packages/ui/test/dom";
 
 // A chat's settings from its "…": a save hands the saved chat on and says so; asking to archive from them asks first,
 // as the menu's own archive does, and archives only on yes.

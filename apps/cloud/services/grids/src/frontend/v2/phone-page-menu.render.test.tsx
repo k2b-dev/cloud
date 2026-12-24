@@ -81,9 +81,9 @@ test('the shell\'s "…" and the heads that let theirs go share one breakpoint',
       ?.trim();
   };
   const shell = condition(
-    "../../../../cloud/src/styles/global.css",
+    "../../../../../../../packages/cloud/src/styles/global.css",
     ".layout-shell-content[data-page-menu] .layout-header .layout-header-page-menu",
   );
   expect(shell).toBe("not all and (min-width: 64rem)");
-  expect(condition("../../../../ui/src/v2/v2.css", ".k2-ui[data-k2-host-menu] [data-hosted]")).toBe(shell);
+  expect(condition("../../../../../../../packages/ui/src/v2/v2.css", ".k2-ui[data-k2-host-menu] [data-hosted]")).toBe(shell);
 });

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { redis, sql } from "@k2b/cloud";
-import { meterSql } from "../../../../scripts/fixtures/sql-meter";
-import { suiteFor } from "../../../../scripts/fixtures/test-infra";
+import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
+import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { newShortId } from "../lib/short-id";
 import type { MailRequestContext } from "./auth";
 import { cachedReadLoadLimit, cachedReadLoadsRunning } from "./cached-read-loads";

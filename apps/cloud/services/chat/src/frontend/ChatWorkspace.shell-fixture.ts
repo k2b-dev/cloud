@@ -7,8 +7,8 @@ import type { RuntimeContext } from "@k2b/cloud/ssr";
 import { Hono } from "hono";
 import { createComponent } from "solid-js";
 import { Dynamic } from "solid-js/web";
-import { stubRailSnapshot } from "../../../../tests/fixtures/rail-snapshot";
-import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
+import { registerSsrTestPlugin } from "../../../../../../packages/ui/test/ssr-test-plugin";
+import { stubRailSnapshot } from "../../../../../../tests/fixtures/rail-snapshot";
 import type { ChatWorkspaceProps } from "./ChatWorkspace.island";
 
 /** Invented shell account, matching the Chat fixture viewer without importing Cloud's own test harness. */

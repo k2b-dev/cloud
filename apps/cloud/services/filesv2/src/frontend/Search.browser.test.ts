@@ -2,12 +2,12 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
-import { appHostCss } from "../../../ui/test/app-host-fixture";
-import { launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
+import { appHostCss } from "../../../../../../packages/ui/test/app-host-fixture";
+import { launchBrowser, pageErrors, settled } from "../../../../../../packages/ui/test/browser";
 import { statePlaces } from "../../test/state-place";
 
 // The real Browser in its search states, with fictional data; marks, chips and row geometry need a layout engine.
-const ui = new URL("../../../ui/", import.meta.url).pathname;
+const ui = new URL("../../../../../../packages/ui/", import.meta.url).pathname;
 
 const buildHarness = async (): Promise<string> => {
   const { transformAsync } = await import(Bun.resolveSync("@babel/core", ui));

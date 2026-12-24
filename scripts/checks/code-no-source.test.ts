@@ -25,7 +25,7 @@ test("the visible-text guard catches code coordinates, identifiers, result paths
 });
 
 test("the source baseline admits only exact existing findings and never exchanges them for new ones", () => {
-  const known = { file: "packages/example/view.tsx", message: "de/overview: code.ts" };
+  const known = { file: "apps/cloud/services/example/view.tsx", message: "de/overview: code.ts" };
   const added = { ...known, message: "de/overview: code_new_diagnostic" };
   const key = JSON.stringify([known.file, known.message]);
   const baseline = new Map([[key, 2]]);
@@ -39,7 +39,7 @@ test("the source baseline admits only exact existing findings and never exchange
 });
 
 test("baseline fixes only lower or remove entries and keep reporting new findings", () => {
-  const known = { file: "packages/example/view.tsx", message: "de/overview: code.ts" };
+  const known = { file: "apps/cloud/services/example/view.tsx", message: "de/overview: code.ts" };
   const added = { ...known, message: "en/overview: code.ts" };
   const key = JSON.stringify([known.file, known.message]);
   const baseline = new Map([[key, 2]]);

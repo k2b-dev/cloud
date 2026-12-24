@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
-import { packageIds } from "../workspace";
+import { packageDir, packageIds } from "../workspace";
 import { listFiles, sourceFilePattern } from "./files";
 import type { Finding, Rule } from "./rule";
 
@@ -25,7 +25,7 @@ export const collectCoreFontFindings = (workspaceRoot: string): string[] => {
   const files: string[] = [];
   for (const id of packageIds(workspaceRoot)) {
     for (const dir of ["src", "scripts", "test"]) {
-      for (const file of listFiles(join(workspaceRoot, "packages", id, dir), sourceFilePattern)) {
+      for (const file of listFiles(join(workspaceRoot, packageDir(id), dir), sourceFilePattern)) {
         // the build scripts serve the faces to real pages, whose head preloads them (packages/cloud font-preloads)
         if (!/(?:\.test|[.-]fixture)\.tsx?$/.test(file)) continue;
         const source = readFileSync(file, "utf8");

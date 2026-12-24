@@ -5,7 +5,7 @@ import { session } from "@k2b/cloud/services/session";
 import { buildProjectedUser } from "@k2b/cloud/services/session/user";
 import * as settings from "@k2b/cloud/services/settings";
 import { SQL } from "bun";
-import { useUnitClients } from "../../../../scripts/fixtures/unit-clients";
+import { useUnitClients } from "../../../../../../scripts/fixtures/unit-clients";
 import { app } from "../config";
 import { weatherSettingsRouter } from "./settings";
 

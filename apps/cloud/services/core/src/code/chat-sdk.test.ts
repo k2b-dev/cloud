@@ -3,8 +3,8 @@ import { join, resolve } from "node:path";
 import { compileCapabilityManifest } from "@k2b/cloud/capabilities/testing";
 import { generateCodeSdk } from "@k2b/cloud/code";
 import type { CapabilityDefinitions, CapabilityManifest } from "@k2b/cloud/contracts";
-import { declarationOf } from "../../../../scripts/checks/capability-presentation";
-import { packageIds } from "../../../../scripts/workspace";
+import { declarationOf } from "../../../../../../scripts/checks/capability-presentation";
+import { packageDir, packageIds } from "../../../../../../scripts/workspace";
 import * as authoringCheck from "./authoring-check";
 import {
   CODE_CHAT_SDK_APPS,
@@ -19,10 +19,10 @@ import { testIdentity } from "./files/test-identity";
 import { createCodeResourceContext } from "./permissions";
 
 // The real catalog: every workspace app that declares capabilities, as Core lists them for the chat.
-const workspaceRoot = resolve(import.meta.dir, "../../../..");
+const workspaceRoot = resolve(import.meta.dir, "../../../../../..");
 const manifests: CapabilityManifest[] = [];
 for (const appId of packageIds(workspaceRoot)) {
-  const declaration = declarationOf(join(workspaceRoot, "packages", appId, "src"));
+  const declaration = declarationOf(join(workspaceRoot, packageDir(appId), "src"));
   if (!declaration) continue;
   if (declaration instanceof Error) throw declaration;
   const loaded: Record<string, CapabilityDefinitions | undefined> = await import(declaration.file);

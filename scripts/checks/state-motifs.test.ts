@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { checkStateMotifSource, formatBaseline, rule } from "./state-motifs";
 
-const tsx = "packages/example/src/Workspace.tsx";
+const tsx = "apps/cloud/services/example/src/Workspace.tsx";
 const keys = (source: string, file = tsx) => checkStateMotifSource(file, source).map(({ key }) => key.slice(file.length + 3));
 
 test("finds an app's own empty line and its icon in a circle", () => {
@@ -46,8 +46,8 @@ test("leaves the shared states, their wrappers and utility classes alone", () =>
 test("reads apps only, not the libraries, tests and harnesses", () => {
   const line = '<p class="ab-empty">{t.none}</p>';
   expect(keys(line, "packages/ui/src/v2/part.tsx")).toEqual([]);
-  expect(keys(line, "packages/example/src/Workspace.render.test.tsx")).toEqual([]);
-  expect(keys(line, "packages/example/src/Workspace.browser-harness.tsx")).toEqual([]);
+  expect(keys(line, "apps/cloud/services/example/src/Workspace.render.test.tsx")).toEqual([]);
+  expect(keys(line, "apps/cloud/services/example/src/Workspace.browser-harness.tsx")).toEqual([]);
 });
 
 test("the baseline keeps known places, a new one fails, and --fix removes what is resolved", async () => {

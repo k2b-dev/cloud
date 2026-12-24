@@ -8,8 +8,8 @@ import * as services from "@k2b/cloud/services";
 import * as avatars from "@k2b/cloud/services/accounts/avatar";
 import { directoryShares } from "@k2b/cloud/services/accounts/directory-shares";
 import { Hono } from "hono";
-import { stubRailSnapshot } from "../../../../../../tests/fixtures/rail-snapshot";
-import { registerSsrTestPlugin } from "../../../../../ui/test/ssr-test-plugin";
+import { registerSsrTestPlugin } from "../../../../../../../../packages/ui/test/ssr-test-plugin";
+import { stubRailSnapshot } from "../../../../../../../../tests/fixtures/rail-snapshot";
 
 const root = mkdtempSync(join(tmpdir(), "accounts-user-record-render-"));
 registerSsrTestPlugin({ dev: true, rootDir: root });

@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { sql } from "../../packages/cloud/src/runtime/clients";
 import { settleBackgroundIndexBuilds } from "../../packages/cloud/src/services/concurrent-index";
-import { appIds, workspaceRoot } from "../workspace";
+import { appIds, packageDir, workspaceRoot } from "../workspace";
 import { initializeTestPlatform, requireInfra } from "./test-infra";
 
 export const migrateIntegrationDatabase = async (): Promise<void> => {
@@ -11,7 +11,7 @@ export const migrateIntegrationDatabase = async (): Promise<void> => {
     if (!(await settleBackgroundIndexBuilds())) throw new Error("Migration index builds did not settle before the next migration phase");
   };
   await initializeTestPlatform();
-  const { runCoreSetup } = await import("../../packages/core/src/runtime-helpers");
+  const { runCoreSetup } = await import("../../apps/cloud/services/core/src/runtime-helpers");
   await runCoreSetup();
 
   /** Applications whose schema setup does not live in `src/migrate.ts`. */
@@ -27,11 +27,11 @@ export const migrateIntegrationDatabase = async (): Promise<void> => {
     await settleIndexes();
     const special = migrationModules[appId];
     if (special) {
-      const module = (await import(join(workspaceRoot, "packages", appId, special.path))) as Record<string, () => Promise<void>>;
+      const module = (await import(join(workspaceRoot, packageDir(appId), special.path))) as Record<string, () => Promise<void>>;
       await module[special.export]!();
       continue;
     }
-    const migratePath = join(workspaceRoot, "packages", appId, "src", "migrate.ts");
+    const migratePath = join(workspaceRoot, packageDir(appId), "src", "migrate.ts");
     if (existsSync(migratePath)) {
       const module = (await import(migratePath)) as { migrate?: () => Promise<void> };
       if (module.migrate) await module.migrate();

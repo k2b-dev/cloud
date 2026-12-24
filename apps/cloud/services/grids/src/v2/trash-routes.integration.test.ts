@@ -6,10 +6,16 @@ import { serviceAccountCredentials } from "@k2b/cloud/services";
 import { invalidateSettingsCache, writeKey } from "@k2b/cloud/services/settings/store";
 import { ok, type Result } from "@k2b/stdlib";
 import { Hono } from "hono";
-import { uniqueCallerAddress } from "../../../../scripts/fixtures/caller-address";
-import { bindProcessApplicationId, clearProcessApplicationId } from "../../../../scripts/fixtures/platform";
-import { meterSql } from "../../../../scripts/fixtures/sql-meter";
-import { initializeTestPlatform, requireInfraUrl, testFor, testInfra, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
+import { uniqueCallerAddress } from "../../../../../../scripts/fixtures/caller-address";
+import { bindProcessApplicationId, clearProcessApplicationId } from "../../../../../../scripts/fixtures/platform";
+import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
+import {
+  initializeTestPlatform,
+  requireInfraUrl,
+  testFor,
+  testInfra,
+  useMigratedDatabase,
+} from "../../../../../../scripts/fixtures/test-infra";
 import v2TrashApi from "../api/v2-trash";
 import { gridsCapabilities } from "../capabilities";
 import { GridsBase } from "../engine/base";

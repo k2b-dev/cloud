@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { measureV2Layout, visibleCount } from "@k2b/ui/v2/testing";
 import type { Browser, Page } from "playwright";
-import { launchBrowser, pageErrors, settled } from "../../../../../ui/test/browser";
+import { launchBrowser, pageErrors, settled } from "../../../../../../../../packages/ui/test/browser";
 import { outgoingMailBrowserFixture, outgoingMailStart } from "./OutgoingMail.browser-fixture";
 
 // Outgoing mail on v2: sender profiles open as a form beside the list and save the whole profile, an app's sending and

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Browser, Request } from "playwright";
-import { launchBrowser } from "../../../ui/test/browser";
+import { launchBrowser } from "../../../../../../packages/ui/test/browser";
 import { installInteractionProbe, interactionWindow, watchKey } from "./browser";
 
 // The click's handler asks for /api and shows #done with the answer: a request that the action starts.

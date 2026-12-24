@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { checkSource, checkStyles } from "./approval-card-calls";
 
-const place = "/repo/packages/assistant/src/frontend/Panel.tsx";
+const place = "/repo/apps/cloud/services/assistant/src/frontend/Panel.tsx";
 
 test("an approval card takes data and answers, never a look", () => {
   const plain = `<ApprovalCard card={card()} state="open" onConfirm={() => decide(true)} outcome={{ lines: lines(), current: "a" }} />`;

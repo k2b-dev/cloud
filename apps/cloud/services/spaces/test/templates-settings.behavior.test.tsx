@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { createComponent } from "solid-js";
 import { isServer, render } from "solid-js/web";
 import type { SpaceItemTemplate } from "@/contracts";
-import { createDomTestHarness } from "../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../packages/ui/test/dom";
 import { browserTimeZone } from "../src/frontend/[id]/_components/shared/item-form/templates";
 import { formatTemplateDate, localNow } from "../src/presentation/item-templates";
 import { installV2Globals } from "./v2-dom";

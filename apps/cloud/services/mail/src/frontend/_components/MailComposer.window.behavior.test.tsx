@@ -5,7 +5,7 @@ import { createSignal } from "solid-js";
 import { delegateEvents, isServer, render } from "solid-js/web";
 import { Awareness, encodeAwarenessUpdate } from "y-protocols/awareness";
 import * as Y from "yjs";
-import { createDomTestHarness, type DomTestHarness } from "../../../../ui/test/dom";
+import { createDomTestHarness, type DomTestHarness } from "../../../../../../../packages/ui/test/dom";
 import { draftEditableContentInputSchema, type MailDraft, type SenderIdentity } from "../../contracts";
 import { createDraftDocument, DRAFT_BODY } from "../../lib/draft-document";
 import type { MailComposerHost } from "./MailComposer";

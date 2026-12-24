@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { installFirstPartyModules } from "../../cloud-cli/test/fixtures/first-party";
+import { installFirstPartyModules } from "../../../cli/test/fixtures/first-party";
 import { SpaceItemResourceReferenceInputSchema } from "./contracts";
 
 /** The spaces module as a package plugin in a private config home; cld loads it like any installed module. */
@@ -311,7 +311,7 @@ afterAll(async () => {
 
 const cld = async (args: string[], stdin?: string) => {
   const proc = Bun.spawn({
-    cmd: [process.execPath, "run", "../cloud-cli/src/index.ts", "--server", base, "--token", "test-token", ...args],
+    cmd: [process.execPath, "run", "../../cli/src/index.ts", "--server", base, "--token", "test-token", ...args],
     cwd: new URL("..", import.meta.url).pathname,
     // Date-only input is read in the CLI user's timezone; pin one with a DST change.
     env: { ...process.env, CLD_LOCALE: "en", XDG_CONFIG_HOME: cliHome, TZ: "Europe/Berlin" },

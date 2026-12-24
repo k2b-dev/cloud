@@ -4,9 +4,9 @@ import { type CapabilityExecutionContext, UserSchema } from "@k2b/cloud/contract
 import { type RequestActor, resolveDisplayNames } from "@k2b/cloud/server";
 import { accountIdentities } from "@k2b/cloud/services";
 import { Filegate, FilegateError, type WriteOptions } from "@k2b/filegate";
-import { endLingeringTestWork, suiteFor } from "../../../scripts/fixtures/test-infra";
-import { bindPlatformClients, createSql, redis } from "../../cloud/src/runtime/clients";
-import { withRequestSql } from "../../cloud/src/runtime/request-sql";
+import { bindPlatformClients, createSql, redis } from "../../../../../packages/cloud/src/runtime/clients";
+import { withRequestSql } from "../../../../../packages/cloud/src/runtime/request-sql";
+import { endLingeringTestWork, suiteFor } from "../../../../../scripts/fixtures/test-infra";
 import { migrate as migrateAudit } from "../../core/src/migrate/core/audit";
 import { filesCapabilities } from "../src/capabilities";
 import type { Configuration } from "../src/contracts";

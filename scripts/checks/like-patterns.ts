@@ -54,7 +54,9 @@ export const unescapedPatterns = (text: string): { pattern: string; line: number
   });
 
 const sourceFiles = async (workspaceRoot: string) => {
-  const listed = Bun.spawnSync(["git", "ls-files", "--", "packages/*/src/**/*.ts", "packages/*/src/**/*.tsx"], { cwd: workspaceRoot });
+  // In a Git path pattern `*` also crosses folders, so `apps/*/src` reaches `apps/cloud/services/mail/src`.
+  const patterns = ["packages", "apps"].flatMap((dir) => [`${dir}/*/src/**/*.ts`, `${dir}/*/src/**/*.tsx`]);
+  const listed = Bun.spawnSync(["git", "ls-files", "--", ...patterns], { cwd: workspaceRoot });
   return listed.stdout
     .toString()
     .split("\n")

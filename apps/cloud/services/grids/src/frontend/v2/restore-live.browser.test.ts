@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { Page, WebSocketRoute } from "playwright";
-import { launchHookMs, settled } from "../../../../ui/test/browser";
+import { launchHookMs, settled } from "../../../../../../../packages/ui/test/browser";
 import type { SchemaPreview } from "../../engine/schema-change";
 import type { V2TableConfig } from "../../v2/tables";
 import { WERKSTATT_BASE } from "./_fixtures/bases";

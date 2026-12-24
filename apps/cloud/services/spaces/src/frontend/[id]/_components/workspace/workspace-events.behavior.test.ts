@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { createDomTestHarness, type DomTestHarness } from "../../../../../../ui/test/dom";
+import { createDomTestHarness, type DomTestHarness } from "../../../../../../../../../packages/ui/test/dom";
 import {
   requestSpacesDetailStep,
   SPACES_DETAIL_NAVIGATION_EVENT,

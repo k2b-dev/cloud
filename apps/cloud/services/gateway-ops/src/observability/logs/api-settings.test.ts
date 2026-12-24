@@ -3,8 +3,8 @@ import * as server from "@k2b/cloud/server";
 import * as services from "@k2b/cloud/services";
 import { session } from "@k2b/cloud/services/session";
 import { buildProjectedUser } from "@k2b/cloud/services/session/user";
-import { stubRouterInfrastructure } from "../../../../../scripts/fixtures/no-transform";
-import { useUnitClients } from "../../../../../scripts/fixtures/unit-clients";
+import { stubRouterInfrastructure } from "../../../../../../../scripts/fixtures/no-transform";
+import { useUnitClients } from "../../../../../../../scripts/fixtures/unit-clients";
 
 useUnitClients();
 

@@ -5,14 +5,14 @@ import { fileURLToPath } from "node:url";
 import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, BrowserContext, Page } from "playwright";
-import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../ui/test/browser";
-import { expectRowHover } from "../../../../ui/test/row-hover";
+import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../../../../packages/ui/test/browser";
+import { expectRowHover } from "../../../../../../../packages/ui/test/row-hover";
 
 // An operator opens Betrieb and sees what matters in the window: the server errors with their history, the key
 // figures, the signals with a way to each, the failing routes and the log severity, beside them the services and apps.
 // The screen is ported from the mockup (cloud-dev/v2-gwops-rest v7) and renders invented operations as the page does.
 // `CLOUD_OVERVIEW_V2_SHOTS=<dir>` also saves a light screenshot per data set and width.
-const ui = resolve(import.meta.dir, "../../../../ui");
+const ui = resolve(import.meta.dir, "../../../../../../../packages/ui");
 const origin = "https://cloud.example.test";
 const shots = process.env.CLOUD_OVERVIEW_V2_SHOTS;
 
@@ -67,7 +67,7 @@ beforeAll(async () => {
     const file = fileURLToPath(new URL(match.replace(/\?.*$/, ""), plexUrl));
     fonts = fonts.replaceAll(match, `data:font/woff2;base64,${Buffer.from(await Bun.file(file).arrayBuffer()).toString("base64")}`);
   }
-  const styles = [resolve(import.meta.dir, "../../styles/app.css"), resolve(import.meta.dir, "../../../../../styles.css")];
+  const styles = [resolve(import.meta.dir, "../../styles/app.css"), resolve(import.meta.dir, "../../../../../../../styles.css")];
   const built = await Promise.all(styles.map((entry) => Bun.build({ entrypoints: [entry], plugins: [tailwind] })));
   for (const build of built) if (!build.success) throw new AggregateError(build.logs, "Could not compile the stylesheets.");
   const [appCss, globalCss] = await Promise.all(built.map((build) => build.outputs[0]!.text()));

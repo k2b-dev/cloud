@@ -3,7 +3,7 @@ import { type ProcessSync, sql, startProcessSync } from "@k2b/cloud";
 import { type RequestActor, resolveDisplayNames } from "@k2b/cloud/server";
 import { accountIdentities, secrets } from "@k2b/cloud/services";
 import { Filegate, FilegateError, type Node } from "@k2b/filegate";
-import { suiteFor } from "../../../../scripts/fixtures/test-infra";
+import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { migrate as migrateAudit } from "../../../core/src/migrate/core/audit";
 import { migrateGroupLabels } from "../../../core/src/migrate/core/group-labels";
 import { migratePosix } from "../../../core/src/migrate/core/posix";

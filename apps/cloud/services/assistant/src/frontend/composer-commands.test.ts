@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AiProject, AiSkillSummary } from "@k2b/cloud/ai";
 import type { CloudResourcePickerItem } from "@k2b/cloud/browser/resource-picker";
-import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
+import { registerSsrTestPlugin } from "../../../../../../packages/ui/test/ssr-test-plugin";
 
 const root = mkdtempSync(join(tmpdir(), "assistant-slash-"));
 registerSsrTestPlugin({ dev: true, rootDir: root });
@@ -304,7 +304,7 @@ test("while recording, choose model narrows to the model list instead of opening
 });
 
 test("sections and bilingual scope words agree, with each locale's narrowing word first", async () => {
-  const { resolveChatCommandScope, chatCommandListModel } = await import("../../../ui/src/chat/command-search");
+  const { resolveChatCommandScope, chatCommandListModel } = await import("../../../../../../packages/ui/src/chat/command-search");
   for (const locale of ["en", "de"]) {
     const copy = assistantCopyFor(locale);
     const scopes = assistantCommandScopes(copy, locale);
@@ -405,7 +405,7 @@ test("assigned chats hide project assignment until searched and project scope ex
     hiddenUntilSearch: true,
     reason: "Gehört schon zu Projekt „Invoices“",
   });
-  const { chatCommandListModel } = await import("../../../ui/src/chat/command-search");
+  const { chatCommandListModel } = await import("../../../../../../packages/ui/src/chat/command-search");
   const input = { commands, searchResults: [], searchResultsFresh: true, searchSettled: true, searching: false };
   expect(chatCommandListModel({ ...input, query: "" }).rows.some((row) => row.command.id === "project")).toBe(false);
   expect(chatCommandListModel({ ...input, query: "projekt" }).rows[0]?.command.reason).toBe("Gehört schon zu Projekt „Invoices“");

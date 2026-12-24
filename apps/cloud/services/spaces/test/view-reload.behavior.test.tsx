@@ -1,7 +1,7 @@
 import { describe, expect, mock, spyOn, test } from "bun:test";
 import { createComponent } from "solid-js";
 import { isServer, render } from "solid-js/web";
-import { createDomTestHarness } from "../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../packages/ui/test/dom";
 import { invalidateSpacesData } from "../src/frontend/[id]/_components/workspace/workspace-events";
 
 const SPACE_ID = "11111111-1111-4111-8111-111111111111";

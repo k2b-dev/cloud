@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { SQL } from "bun";
-import { createDisposableDatabase, ownTestDatabase, suiteFor } from "../../../../scripts/fixtures/test-infra";
+import { createDisposableDatabase, ownTestDatabase, suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { buildCommandTargetIndex, buildProviderMessageIndex } from "../migrate";
 import { providerMessageLookupQuery } from "./provider-message-lookup";
 

@@ -1,6 +1,6 @@
 import { expect } from "bun:test";
 import { sql } from "@k2b/cloud";
-import { connectTestNats, testFor, testSyncNamespace } from "../../../../scripts/fixtures/test-infra";
+import { connectTestNats, testFor, testSyncNamespace } from "../../../../../../scripts/fixtures/test-infra";
 import { migrate } from "../migrate";
 
 const natsTest = testFor("database", "nats");

@@ -7,7 +7,7 @@ import * as identity from "@k2b/cloud/services/identity";
 import { getIdentityRuntimeConfig, invalidateIdentityRuntimeConfig } from "@k2b/cloud/services/identity/runtime-config";
 import { Hono } from "hono";
 import { z } from "zod";
-import { requireInvocation } from "../../cloud/src/server/middleware/invocation";
+import { requireInvocation } from "../../../../../packages/cloud/src/server/middleware/invocation";
 
 const Configuration = z.object({
   userId: z.string().uuid(),

@@ -83,7 +83,7 @@ export const chartParity: readonly ChartParityRow[] = [
     id: "notebooks-pdf-palette",
     feature: "Notebooks PDF and map-print figures and legends use the UI palette",
     proof: {
-      file: "packages/notebooks/src/service/note-pdf.test.ts",
+      file: "apps/cloud/services/notebooks/src/service/note-pdf.test.ts",
       test: "note PDF includes the chart, data fallback and Cloud light palette",
     },
     spec: pie,
@@ -93,7 +93,7 @@ export const chartParity: readonly ChartParityRow[] = [
     id: "notebooks-browser-print-palette",
     feature: "Notebooks browser print copy uses UI violet for the fourth series",
     proof: {
-      file: "packages/notebooks/src/frontend/[id]/_components/note-print-copy.browser.test.ts",
+      file: "apps/cloud/services/notebooks/src/frontend/[id]/_components/note-print-copy.browser.test.ts",
       test: "the Book copy prints the whole note; changes at print time replace the stale copy",
     },
     spec: pie,
@@ -103,7 +103,7 @@ export const chartParity: readonly ChartParityRow[] = [
     id: "notes-preview-palette",
     feature: "Notes share previews rasterize line and bar charts with the UI palette",
     proof: {
-      file: "pwas/notes/server/preview.test.ts",
+      file: "apps/notes/server/preview.test.ts",
       test: "%s standalone Notes preview rasterizes the UI blue instead of its old private palette",
     },
     spec: pie,
@@ -829,7 +829,7 @@ export const chartParity: readonly ChartParityRow[] = [
     id: "notebook-print",
     feature: "Notebooks: print SVG and table",
     proof: {
-      file: "packages/notebooks/src/frontend/lib/notebook-charts.browser.test.ts",
+      file: "apps/cloud/services/notebooks/src/frontend/lib/notebook-charts.browser.test.ts",
       test: "printing a chart switched to its table prints every row without overlap",
     },
     spec: bar,
@@ -838,7 +838,7 @@ export const chartParity: readonly ChartParityRow[] = [
     id: "cloud-chart",
     feature: "Chat native charts",
     proof: {
-      file: "packages/assistant/src/chat-code/runtime/views.test.ts",
+      file: "apps/cloud/services/assistant/src/chat-code/runtime/views.test.ts",
       test: "canonical chart forms pass through for every kind including gauge",
     },
     spec: line,
@@ -847,7 +847,7 @@ export const chartParity: readonly ChartParityRow[] = [
     id: "pulse",
     feature: "Pulse saved chart JSON",
     proof: {
-      file: "packages/pulse/src/frontend/workspace/sql-result-chart.test.ts",
+      file: "apps/cloud/services/pulse/src/frontend/workspace/sql-result-chart.test.ts",
       test: "adapts the first time column and numeric/Nullable series to Chart line props",
     },
     spec: line,
@@ -856,7 +856,7 @@ export const chartParity: readonly ChartParityRow[] = [
     id: "gateway-snapshot",
     feature: "gateway-ops snapshots",
     proof: {
-      file: "packages/gateway-ops/src/frontend/operational-charts.test.ts",
+      file: "apps/cloud/services/gateway-ops/src/frontend/operational-charts.test.ts",
       test: "snapshots preserve units, missing samples, zero and exact counts",
     },
     spec: line,
@@ -865,7 +865,7 @@ export const chartParity: readonly ChartParityRow[] = [
     id: "gateway-timeline",
     feature: "gateway-ops timelines",
     proof: {
-      file: "packages/gateway-ops/src/observability/jobs/timeline.test.ts",
+      file: "apps/cloud/services/gateway-ops/src/observability/jobs/timeline.test.ts",
       test: "gives a millisecond run a visible width without moving its start",
     },
     spec: timeline,
@@ -874,7 +874,7 @@ export const chartParity: readonly ChartParityRow[] = [
     id: "venue",
     feature: "Venue",
     proof: {
-      file: "packages/venue/src/frontend/_components/venue-workspace/feedback-chart-tooltips.test.ts",
+      file: "apps/cloud/services/venue/src/frontend/_components/venue-workspace/feedback-chart-tooltips.test.ts",
       test: "with the counts of the days the rating tooltip also says how many ratings came, as a whole number",
     },
     spec: line,
@@ -883,7 +883,7 @@ export const chartParity: readonly ChartParityRow[] = [
     id: "tools",
     feature: "Tools",
     proof: {
-      file: "packages/tools/src/frontend/tools/speed-test-format.test.ts",
+      file: "apps/cloud/services/tools/src/frontend/tools/speed-test-format.test.ts",
       test: "a sparkline sample names its metric and shows the reading with its unit",
     },
     spec: sparkline,
@@ -891,19 +891,19 @@ export const chartParity: readonly ChartParityRow[] = [
   {
     id: "core-usage",
     feature: "Core AI usage",
-    proof: { file: "packages/core/src/pages/admin/ai/insight-chart.tsx", test: "TimeChart", kind: "demo" },
+    proof: { file: "apps/cloud/services/core/src/pages/admin/ai/insight-chart.tsx", test: "TimeChart", kind: "demo" },
     spec: line,
   },
   {
     id: "core-quota",
     feature: "Core AI quota",
-    proof: { file: "packages/core/src/pages/admin/ai/insight-chart.tsx", test: "BarChart", kind: "demo" },
+    proof: { file: "apps/cloud/services/core/src/pages/admin/ai/insight-chart.tsx", test: "BarChart", kind: "demo" },
     spec: bar,
   },
   {
     id: "docs-demos",
     feature: "Fibel chart demos",
-    proof: { file: "docs-site/src/ui/demo-sections/charts.tsx", test: "ChartDemo", kind: "demo" },
+    proof: { file: "apps/cloud/docs/src/ui/demo-sections/charts.tsx", test: "ChartDemo", kind: "demo" },
     spec: line,
   },
   {
@@ -918,7 +918,7 @@ export const chartParity: readonly ChartParityRow[] = [
   {
     id: "docs-explorer",
     feature: "Fibel explorer demos",
-    proof: { file: "docs-site/src/ui/ChartExplorerShowcases.tsx", test: "ChartExplorerShowcases", kind: "demo" },
+    proof: { file: "apps/cloud/docs/src/ui/ChartExplorerShowcases.tsx", test: "ChartExplorerShowcases", kind: "demo" },
     spec: map,
   },
 ];

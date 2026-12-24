@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 import { parseArgs } from "node:util";
 import { createRsqlClient } from "@k2b/rsql";
-import { requireInfraUrl } from "../../../scripts/fixtures/test-infra";
+import { requireInfraUrl } from "../../../../../scripts/fixtures/test-infra";
 import { GridsBase } from "../src/engine/base";
 import { anna, frozenClock } from "../src/engine/engine.test-fixture";
 import type { BaseSchema } from "../src/engine/model";
@@ -17,7 +17,7 @@ const { values } = parseArgs({
 });
 if (values.help) {
   console.log(
-    "Usage: CLOUD_TEST_RSQL_URL=… bun --no-env-file packages/grids/scripts/measure-fts-writes.ts [--rows 100000] [--samples 20] [--protection on|off]\nMeasures engine writes with audit and a full-text index, protection on or off; deletes its own disposable namespaces.",
+    "Usage: CLOUD_TEST_RSQL_URL=… bun --no-env-file apps/cloud/services/grids/scripts/measure-fts-writes.ts [--rows 100000] [--samples 20] [--protection on|off]\nMeasures engine writes with audit and a full-text index, protection on or off; deletes its own disposable namespaces.",
   );
   process.exit(0);
 }

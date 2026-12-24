@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { join, resolve } from "node:path";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
-import { launchBrowser } from "../../../packages/ui/test/browser";
+import { launchBrowser } from "../../../../../packages/ui/test/browser";
 import { solid } from "../scripts/build";
 import { iconStyles } from "../scripts/icons";
 

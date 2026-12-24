@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { checkSource } from "./filegate-facade";
 
-const file = "packages/filesv2/src/service/other.ts";
+const file = "apps/cloud/services/filesv2/src/service/other.ts";
 
 test.each([
   'import { Filegate } from "@k2b/filegate";',
@@ -22,7 +22,7 @@ test.each([
   const findings = checkSource(file, source);
   expect(findings).toHaveLength(1);
   expect(findings[0]?.message).toContain("filegate-facade.ts");
-  expect(findings[0]?.message).toContain("docs-site/docs/en/operations/files-history.md");
+  expect(findings[0]?.message).toContain("apps/cloud/docs/docs/en/operations/files-history.md");
 });
 test.each([
   'import type { Filegate, RootClient } from "@k2b/filegate";',
@@ -34,10 +34,10 @@ test.each([
   'type Client = import("@k2b/filegate").Filegate;',
 ])("allows types, errors, and browser helpers: %s", (source) => expect(checkSource(file, source)).toEqual([]));
 test.each([
-  "packages/filesv2/src/service/filegate-facade.ts",
-  "packages/filesv2/src/service/facade.test.ts",
-  "packages/filesv2/test/fixture.ts",
-  "packages/filesv2/src/files.browser-harness.tsx",
-  "packages/filesv2/src/files.browser-suite.ts",
-  "packages/other/src/service.ts",
+  "apps/cloud/services/filesv2/src/service/filegate-facade.ts",
+  "apps/cloud/services/filesv2/src/service/facade.test.ts",
+  "apps/cloud/services/filesv2/test/fixture.ts",
+  "apps/cloud/services/filesv2/src/files.browser-harness.tsx",
+  "apps/cloud/services/filesv2/src/files.browser-suite.ts",
+  "apps/cloud/services/other/src/service.ts",
 ])("exempts %s", (path) => expect(checkSource(path, 'import { Filegate } from "@k2b/filegate";')).toEqual([]));

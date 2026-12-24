@@ -7,9 +7,9 @@ import type { CapabilityActionCallReview } from "@k2b/cloud/contracts/capabiliti
 import { notifications } from "@k2b/cloud/services";
 import { approvals, migrateApprovals } from "@k2b/cloud/services/approvals";
 import { registerNotificationDefinitions } from "@k2b/cloud/services/notifications/catalog";
-import { useTestAppRegistry } from "../../../scripts/fixtures/app-registry";
-import { databaseSuite, testFor } from "../../../scripts/fixtures/test-infra";
-import "../../../scripts/fixtures/authorization-preload";
+import { useTestAppRegistry } from "../../../../../scripts/fixtures/app-registry";
+import { databaseSuite, testFor } from "../../../../../scripts/fixtures/test-infra";
+import "../../../../../scripts/fixtures/authorization-preload";
 import { createAiNotificationService } from "./ai-notifications";
 import { app } from "./config";
 

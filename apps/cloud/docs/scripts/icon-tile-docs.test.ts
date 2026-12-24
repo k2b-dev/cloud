@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 
 test("Icon tile documentation matches the shared CSS rule and theme fill values", () => {
-  const css = readFileSync(new URL("../../packages/ui/src/styles/index.css", import.meta.url), "utf8");
+  const css = readFileSync(new URL("../../../../packages/ui/src/styles/index.css", import.meta.url), "utf8");
   const docs = readFileSync(new URL("../src/ui/context/surfaces/utilities.md", import.meta.url), "utf8");
   const section = docs.split(/^## Icon tile\r?\n/m)[1]?.split(/^## /m)[0];
   expect(section).toBeDefined();

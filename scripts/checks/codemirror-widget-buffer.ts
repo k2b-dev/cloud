@@ -26,7 +26,7 @@ export const rule: Rule = {
   description: "Browser tests never wait for a bare img inside CodeMirror content",
   run: async ({ workspaceRoot }) => {
     const findings: Finding[] = [];
-    for (const area of ["packages", "pwas", "docs-site"])
+    for (const area of ["packages", "apps"])
       for (const file of listFiles(join(workspaceRoot, area), /\.browser\.test\.tsx?$/))
         findings.push(...findBareContentImages(file, readFileSync(file, "utf8")));
     return findings;

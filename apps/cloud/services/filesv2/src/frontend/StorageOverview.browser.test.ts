@@ -1,10 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import type { Browser, BrowserContextOptions } from "playwright";
-import { hoverInPlace, launchBrowser } from "../../../ui/test/browser";
+import { hoverInPlace, launchBrowser } from "../../../../../../packages/ui/test/browser";
 
 // Card layout, touch targets and hover stability need a real layout engine.
-const ui = new URL("../../../ui/", import.meta.url).pathname;
+const ui = new URL("../../../../../../packages/ui/", import.meta.url).pathname;
 const appCss = readFileSync(new URL("../styles/app.css", import.meta.url), "utf8")
   // Tailwind directives; the overview uses app classes and @k2b/ui.
   .replace(/^@(import|source|custom-variant)[^\n]*\n/gm, "");

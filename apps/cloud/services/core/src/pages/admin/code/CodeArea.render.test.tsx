@@ -4,9 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
-import { islandProps } from "../../../../../../scripts/fixtures/island-props";
-import { renderedText } from "../../../../../../scripts/fixtures/rendered-markup";
-import { registerSsrTestPlugin } from "../../../../../ui/test/ssr-test-plugin";
+import { registerSsrTestPlugin } from "../../../../../../../../packages/ui/test/ssr-test-plugin";
+import { islandProps } from "../../../../../../../../scripts/fixtures/island-props";
+import { renderedText } from "../../../../../../../../scripts/fixtures/rendered-markup";
 
 const root = mkdtempSync(join(tmpdir(), "core-code-area-render-"));
 registerSsrTestPlugin({ dev: true, rootDir: root });

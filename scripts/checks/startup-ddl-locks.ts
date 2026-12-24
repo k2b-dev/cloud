@@ -1,6 +1,6 @@
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
-import { isDirectory, isTestFile, listFiles } from "./files";
+import { isTestFile, listFiles, packageFolders } from "./files";
 import type { Finding, Rule } from "./rule";
 
 /**
@@ -69,14 +69,13 @@ export const rule: Rule = {
   name: "startup-ddl-locks",
   description: "Startup migrations change tables through the catalog-first helpers, not DDL that locks on every start",
   run: async ({ workspaceRoot, fix }) => {
-    const packages = join(workspaceRoot, "packages");
-    if (!isDirectory(packages)) return [];
+    const folders = packageFolders(workspaceRoot);
+    if (folders.length === 0) return [];
     const baselinePath = join(workspaceRoot, BASELINE);
     const baseline = readBaseline(baselinePath);
     const counts = new Map<string, number[]>();
-    for (const entry of readdirSync(packages, { withFileTypes: true })) {
-      if (!entry.isDirectory()) continue;
-      for (const path of listFiles(join(packages, entry.name, "src"), FILES)) {
+    for (const folder of folders) {
+      for (const path of listFiles(join(folder, "src"), FILES)) {
         const file = relative(workspaceRoot, path);
         if (isTestFile(path) || file === HELPER) continue;
         const lines = lockingStatements(readFileSync(path, "utf8"));

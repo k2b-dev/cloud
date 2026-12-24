@@ -16,7 +16,7 @@ import {
   type WorkflowRun,
   writeRelease,
 } from "./release";
-import { releaseUnits, workspacePackages } from "./workspace";
+import { releaseUnits, workspaceManifests } from "./workspace";
 
 const product = "@k2b/cloud-product";
 let repository: ReturnType<typeof releaseRepository>;
@@ -94,11 +94,11 @@ test("only the product and the published packages have a version to release", ()
   expect(names.toSorted()).toEqual([product, "@k2b/cloud", "@k2b/editor", "@k2b/ssr", "@k2b/stdlib", "@k2b/ui"].toSorted());
   // A new workspace that Changesets does not ignore would appear in the release pull request.
   repository.commit("one entry for everything", { ".changeset/a.md": entry(Object.fromEntries(names.map((name) => [name, "patch"]))) });
-  const before = Object.fromEntries(workspacePackages(repository.root).map((dir) => [dir, manifest(dir).version]));
+  const before = Object.fromEntries(workspaceManifests(repository.root).map((dir) => [dir, manifest(dir).version]));
   applyVersions(repository.root);
   const versioned = Object.keys(before).filter((dir) => manifest(dir).version !== before[dir]);
   expect(versioned.map((dir) => manifest(dir).name).toSorted()).toEqual(names.toSorted());
-  expect(workspacePackages(repository.root).filter((dir) => existsSync(join(repository.root, dir, "CHANGELOG.md")))).toEqual(versioned);
+  expect(workspaceManifests(repository.root).filter((dir) => existsSync(join(repository.root, dir, "CHANGELOG.md")))).toEqual(versioned);
 });
 
 describe("parseEntry", () => {
@@ -333,10 +333,9 @@ describe("releases", () => {
 
   test("a moved package and a new product manifest release nothing", () => {
     const root = readFileSync(join(repository.root, "package.json"), "utf8");
-    push("move", {
-      "package.json": root.replace('"packages/ssr"', '"libraries/ssr"'),
-      "libraries/ssr/package.json": readFileSync(join(repository.root, "packages/ssr/package.json"), "utf8"),
-    });
+    const ssr = readFileSync(join(repository.root, "packages/ssr/package.json"), "utf8");
+    repository.git("rm", "--quiet", "packages/ssr/package.json");
+    push("move", { "package.json": root.replace('"packages/*"', '"packages/*", "libraries/*"'), "libraries/ssr/package.json": ssr });
     expect(releaseUnits(repository.root).find((unit) => unit.name === "@k2b/ssr")).toMatchObject({
       dir: "libraries/ssr",
       tagPrefix: "npm-ssr-v",

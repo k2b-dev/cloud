@@ -6,8 +6,8 @@ import { type CodeFrameKit, codeFrameDocument } from "@k2b/cloud/code";
 import type { Browser, Frame, Page, Route } from "playwright";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
-import { launchBrowser } from "../../../ui/test/browser";
-import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
+import { launchBrowser } from "../../../../../../packages/ui/test/browser";
+import { registerSsrTestPlugin } from "../../../../../../packages/ui/test/ssr-test-plugin";
 
 // The real host and bridge in Chromium: the server's page with its sandboxed frame, the bridge island that answers
 // the frame, and every request the frame makes through it. A second origin stands in for the internet.
@@ -67,7 +67,7 @@ const hostDocument = (body: string) => {
 };
 
 beforeAll(async () => {
-  const ui = resolve(import.meta.dir, "../../../ui");
+  const ui = resolve(import.meta.dir, "../../../../../../packages/ui");
   const { transformAsync } = await import(Bun.resolveSync("@babel/core", `${ui}/`));
   const typescript = (await import(Bun.resolveSync("@babel/preset-typescript", `${ui}/`))).default;
   const solid = (await import(Bun.resolveSync("babel-preset-solid", `${ui}/`))).default;

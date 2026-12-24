@@ -4,12 +4,12 @@ import type {} from "./draft-body-diff-search-profile";
 
 if (Bun.argv.includes("--help")) {
   console.log(
-    "Usage: bun packages/mail/scripts/measure-draft-body-diff.ts [--search-profile]\nDefault: five warmed CPU/wall samples per external-edit case at 4 Ki, 64 Ki and 2 Mi UTF-16 units. CPU includes GC/JIT threads. --search-profile: Chromium search-only measurements at 1x and 6x CPU slowdown for candidate step budgets. This is a simulated slow-phone profile, not a physical phone benchmark. No services or writes.",
+    "Usage: bun apps/cloud/services/mail/scripts/measure-draft-body-diff.ts [--search-profile]\nDefault: five warmed CPU/wall samples per external-edit case at 4 Ki, 64 Ki and 2 Mi UTF-16 units. CPU includes GC/JIT threads. --search-profile: Chromium search-only measurements at 1x and 6x CPU slowdown for candidate step budgets. This is a simulated slow-phone profile, not a physical phone benchmark. No services or writes.",
   );
   process.exit(0);
 }
 if (Bun.argv.includes("--search-profile")) {
-  const { launchBrowser } = await import("../../ui/test/browser");
+  const { launchBrowser } = await import("../../../../../packages/ui/test/browser");
   const build = await Bun.build({
     entrypoints: [new URL("./draft-body-diff-search-profile.ts", import.meta.url).pathname],
     target: "browser",

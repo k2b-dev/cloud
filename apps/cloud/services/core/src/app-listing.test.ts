@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { AppRegistryDetail } from "@k2b/cloud";
 import type { AuthContext } from "@k2b/cloud/server";
 import { Hono } from "hono";
-import { adminAuthority } from "../../../scripts/fixtures/app-status";
+import { adminAuthority } from "../../../../../scripts/fixtures/app-status";
 import { createAdminAppListingRoutes } from "./api/admin-app-listing";
 import { removeAppListing } from "./app-listing";
 import { appListingMessages } from "./app-listing-messages";

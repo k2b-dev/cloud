@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import ts from "@typescript/typescript6";
+import { packageRoots, siteRoots } from "../workspace";
 import { isTestFile, listFiles, parseSource } from "./files";
 import type { Finding, Rule } from "./rule";
 
@@ -44,7 +45,7 @@ export const rule: Rule = {
   name: "notice-cards",
   description: "NoticeCard content adds no decorative icon, text size, opacity, or palette colour",
   run: async ({ workspaceRoot }) => {
-    const sourceRoots = [join(workspaceRoot, "packages"), join(workspaceRoot, "pwas"), join(workspaceRoot, "docs-site", "src")];
+    const sourceRoots = [...packageRoots, ...siteRoots, "apps/cloud/docs/src"].map((dir) => join(workspaceRoot, dir));
     const findings: Finding[] = [];
 
     for (const file of sourceRoots.flatMap((root) => listFiles(root, /\.tsx$/)).sort()) {

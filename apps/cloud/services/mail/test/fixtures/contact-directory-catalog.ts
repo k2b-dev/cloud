@@ -1,6 +1,6 @@
 import { spyOn } from "bun:test";
 import type { CapabilityCatalogApp } from "@k2b/cloud/capabilities/server";
-import * as registry from "../../../cloud/src/_internal/registry";
+import * as registry from "../../../../../../packages/cloud/src/_internal/registry";
 
 /** Real catalog readers with only their live registry replaced. */
 export const contactDirectoryCatalogFixture = (catalog: CapabilityCatalogApp) => {

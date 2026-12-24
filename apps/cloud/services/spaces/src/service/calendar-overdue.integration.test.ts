@@ -1,8 +1,8 @@
 import { afterEach, expect, setSystemTime, test } from "bun:test";
 import { sql } from "@k2b/cloud";
-import "../../../../scripts/fixtures/authorization-preload";
-import { meterSql } from "../../../../scripts/fixtures/sql-meter";
-import { databaseSuite } from "../../../../scripts/fixtures/test-infra";
+import "../../../../../../scripts/fixtures/authorization-preload";
+import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
+import { databaseSuite } from "../../../../../../scripts/fixtures/test-infra";
 import { newShortId } from "../lib/short-id";
 import { countCalendarOverdue } from "./items";
 

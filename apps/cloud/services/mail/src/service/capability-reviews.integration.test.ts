@@ -6,7 +6,7 @@ import type { CapabilityActionCallReview, CapabilityExecutionContext } from "@k2
 import { accounts, encryptSecret } from "@k2b/cloud/services";
 import { approvalReviewDigest, approvals } from "@k2b/cloud/services/approvals";
 import { unwrap } from "@k2b/stdlib";
-import { suiteFor } from "../../../../scripts/fixtures/test-infra";
+import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { reviewedDraftContentHash } from "../../test/fixtures/send-content";
 import { mailCapabilities } from "../capabilities";
 import { draftEditableContentInputSchema } from "../contracts";

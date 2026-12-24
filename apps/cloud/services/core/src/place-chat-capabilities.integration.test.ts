@@ -3,8 +3,8 @@ import { sql } from "@k2b/cloud";
 import { aiConversations, migrateCloudAi } from "@k2b/cloud/ai";
 import { type CapabilityExecutionContext, capabilityResultSchema } from "@k2b/cloud/contracts";
 import { accounts } from "@k2b/cloud/services";
-import { databaseSuite } from "../../../scripts/fixtures/test-infra";
-import "../../../scripts/fixtures/authorization-preload";
+import { databaseSuite } from "../../../../../scripts/fixtures/test-infra";
+import "../../../../../scripts/fixtures/authorization-preload";
 import { aiCapabilities } from "./capabilities";
 
 databaseSuite()("Core reads newly created place chats", () => {

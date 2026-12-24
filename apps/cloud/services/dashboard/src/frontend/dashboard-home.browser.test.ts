@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import type { WidgetResponse, WidgetStreamLine } from "@k2b/cloud/contracts";
 import type { Browser, Page } from "playwright";
-import { launchBrowser, settled } from "../../../ui/test/browser";
+import { launchBrowser, settled } from "../../../../../../packages/ui/test/browser";
 import type { DashboardBoardEntry, DashboardCatalogWidget, DashboardSettings } from "../shared";
 
 import type { DashboardHomeProps } from "./dashboard-home";
@@ -11,7 +11,7 @@ import type { DashboardHomeProps } from "./dashboard-home";
 // the shipped cascade, so this runs the real dashboard island in a browser against a server that streams invented
 // widgets line by line and records what the board saves.
 
-const ui = resolve(import.meta.dir, "../../../ui");
+const ui = resolve(import.meta.dir, "../../../../../../packages/ui");
 const entry = resolve(import.meta.dir, "dashboard-home.browser-harness.tsx");
 
 const widget = (
@@ -200,9 +200,10 @@ beforeAll(async () => {
     ),
   );
   const entryPath = new URL(build.outputs.find((output) => output.kind === "entry-point")!.path, "http://harness.test/").pathname;
-  const tailwind = (await import(Bun.resolveSync("bun-plugin-tailwind", resolve(import.meta.dir, "../../../cloud")))).default;
+  const tailwind = (await import(Bun.resolveSync("bun-plugin-tailwind", resolve(import.meta.dir, "../../../../../../packages/cloud"))))
+    .default;
   // as a Cloud page links them: the app's own sheet first, the shared one after it (#4411)
-  const stylesheets = [resolve(import.meta.dir, "../styles/app.css"), resolve(import.meta.dir, "../../../../styles.css")];
+  const stylesheets = [resolve(import.meta.dir, "../styles/app.css"), resolve(import.meta.dir, "../../../../../../styles.css")];
   // the page's content is the v2 scope, as `Layout ui="v2"` makes it
   const v2 = await Bun.file(resolve(ui, "src/v2/v2.css")).text();
   const outputs = await Promise.all(

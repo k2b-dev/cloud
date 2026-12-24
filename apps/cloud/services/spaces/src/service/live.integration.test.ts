@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
-import { databaseSuite, testInfra } from "../../../../scripts/fixtures/test-infra";
+import { databaseSuite, testInfra } from "../../../../../../scripts/fixtures/test-infra";
 import { testRequest } from "../permissions.test-fixture";
 import * as itemDependencies from "./item-dependencies";
 import * as items from "./items";

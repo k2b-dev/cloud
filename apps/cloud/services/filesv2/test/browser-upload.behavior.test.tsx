@@ -3,7 +3,7 @@ import { setImmediate } from "node:timers";
 import { sha256 } from "@k2b/filegate/utils";
 import { createSignal } from "solid-js";
 import { render } from "solid-js/web";
-import { createDomTestHarness } from "../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../packages/ui/test/dom";
 import type { DirectoryResult } from "../src/contracts";
 import { menuButton } from "./browser-with-uploads";
 

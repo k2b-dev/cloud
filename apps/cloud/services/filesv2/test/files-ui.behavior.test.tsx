@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import { createComponent } from "solid-js";
 import { delegateEvents, isServer, render } from "solid-js/web";
-import { createDomTestHarness } from "../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../packages/ui/test/dom";
 import type { DirectoryResult, PublicConfiguration } from "../src/contracts";
 import { browserWithUploads, menuButton, openMenu } from "./browser-with-uploads";
 

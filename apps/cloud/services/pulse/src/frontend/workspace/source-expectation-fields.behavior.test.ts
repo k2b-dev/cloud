@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { createRoot } from "solid-js";
 import { isServer } from "solid-js/web";
-import { createDomTestHarness } from "../../../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../../../packages/ui/test/dom";
 
 test.skipIf(isServer)("expectation mode switches clear the other persisted mode without losing draft values", async () => {
   const dom = createDomTestHarness();

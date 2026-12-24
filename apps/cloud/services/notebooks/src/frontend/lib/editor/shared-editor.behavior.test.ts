@@ -4,7 +4,7 @@ import { EditorView } from "@codemirror/view";
 import type { TableHost } from "@k2b/ui/text-editor";
 import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate } from "y-protocols/awareness";
 import * as Y from "yjs";
-import { createDomTestHarness } from "../../../../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../../../../packages/ui/test/dom";
 
 // The public browser entry defines Solid controls at import time; install the DOM first.
 const bootstrap = createDomTestHarness();

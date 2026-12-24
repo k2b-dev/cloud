@@ -1,5 +1,5 @@
 // Dedicated CI entry: intentionally outside the ordinary *.test.ts discovery.
-// Run: bun --no-env-file test ./packages/runner/attacks/bridge.ts
+// Run: bun --no-env-file test ./apps/cloud/services/runner/attacks/bridge.ts
 import { afterAll, beforeAll, expect, setSystemTime, spyOn, test } from "bun:test";
 import { chmod, mkdtemp, rmdir, unlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -7,27 +7,31 @@ import { join, resolve } from "node:path";
 import { err } from "@k2b/stdlib";
 import { createLocalJWKSet, exportJWK, generateKeyPair, type JWTVerifyGetKey } from "jose";
 import { z } from "zod";
-import { APP_KEY_FIXTURES } from "../../../scripts/fixtures/app-key-fixtures";
-import { suiteFor, useFreshDatabase } from "../../../scripts/fixtures/test-infra";
-import { compileCapabilities, invokeCompiledCapability, serializeCapabilityProviderResult } from "../../cloud/src/_internal/capabilities";
-import { invokeCapabilityStream } from "../../cloud/src/_internal/capability-streams";
-import * as registry from "../../cloud/src/_internal/registry";
-import { type CapabilityDispatchDependencies, createCodeRunnerCallRoutes } from "../../cloud/src/api/capabilities";
-import { type AppKey, formatAppKey } from "../../cloud/src/app-key";
-import { migrateCloudCapabilities } from "../../cloud/src/capabilities/migrate";
-import { compileCapabilityManifest } from "../../cloud/src/capabilities/testing";
-import { type CodeRunTokenInput, signCodeRunToken } from "../../cloud/src/code/run-token";
-import { RUNNER_PATHS, RunnerCompleteRequestSchema, type RunnerLease } from "../../cloud/src/code/runner-protocol";
-import type { CodeCheckedVersionManifest } from "../../cloud/src/contracts";
-import { type CapabilityExecutionContext, CapabilityFileMetadataSchema } from "../../cloud/src/contracts/capabilities";
-import type { CapabilityRegistryEntry } from "../../cloud/src/contracts/registry";
-import { sql } from "../../cloud/src/runtime/clients";
-import { appKeys } from "../../cloud/src/services/app-keys";
-import { approvalArgsDigest } from "../../cloud/src/services/approvals";
-import { resolveInvocationAuthority } from "../../cloud/src/services/identity/invocation-actor";
-import { verifyInvocationToken } from "../../cloud/src/services/identity/invocation-token";
-import { issueInvocationToken } from "../../cloud/src/services/identity/issue-invocation";
-import { mandates } from "../../cloud/src/services/mandates";
+import {
+  compileCapabilities,
+  invokeCompiledCapability,
+  serializeCapabilityProviderResult,
+} from "../../../../../packages/cloud/src/_internal/capabilities";
+import { invokeCapabilityStream } from "../../../../../packages/cloud/src/_internal/capability-streams";
+import * as registry from "../../../../../packages/cloud/src/_internal/registry";
+import { type CapabilityDispatchDependencies, createCodeRunnerCallRoutes } from "../../../../../packages/cloud/src/api/capabilities";
+import { type AppKey, formatAppKey } from "../../../../../packages/cloud/src/app-key";
+import { migrateCloudCapabilities } from "../../../../../packages/cloud/src/capabilities/migrate";
+import { compileCapabilityManifest } from "../../../../../packages/cloud/src/capabilities/testing";
+import { type CodeRunTokenInput, signCodeRunToken } from "../../../../../packages/cloud/src/code/run-token";
+import { RUNNER_PATHS, RunnerCompleteRequestSchema, type RunnerLease } from "../../../../../packages/cloud/src/code/runner-protocol";
+import type { CodeCheckedVersionManifest } from "../../../../../packages/cloud/src/contracts";
+import { type CapabilityExecutionContext, CapabilityFileMetadataSchema } from "../../../../../packages/cloud/src/contracts/capabilities";
+import type { CapabilityRegistryEntry } from "../../../../../packages/cloud/src/contracts/registry";
+import { sql } from "../../../../../packages/cloud/src/runtime/clients";
+import { appKeys } from "../../../../../packages/cloud/src/services/app-keys";
+import { approvalArgsDigest } from "../../../../../packages/cloud/src/services/approvals";
+import { resolveInvocationAuthority } from "../../../../../packages/cloud/src/services/identity/invocation-actor";
+import { verifyInvocationToken } from "../../../../../packages/cloud/src/services/identity/invocation-token";
+import { issueInvocationToken } from "../../../../../packages/cloud/src/services/identity/issue-invocation";
+import { mandates } from "../../../../../packages/cloud/src/services/mandates";
+import { APP_KEY_FIXTURES } from "../../../../../scripts/fixtures/app-key-fixtures";
+import { suiteFor, useFreshDatabase } from "../../../../../scripts/fixtures/test-infra";
 import { createCodeBridgeHost } from "../../core/src/code/bridge";
 import { CODE_SETTINGS, codeSettings } from "../../core/src/code/settings";
 import { codeBundleHash, codeSourceHash } from "../../core/src/code/store";

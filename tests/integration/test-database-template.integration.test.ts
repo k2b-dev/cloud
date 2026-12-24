@@ -99,7 +99,7 @@ testFor("database")("concurrent builders publish once, reuse unchanged sources a
   const fixture = await schemaFixture();
   await writeFile(join(fixture.root, "bun.lock"), crypto.randomUUID());
   let builds = 0;
-  const source = join(fixture.root, "packages/mail/src/schema.sql");
+  const source = join(fixture.root, "apps/cloud/services/mail/src/schema.sql");
   const migrate = async (url: string) => {
     builds += 1;
     const db = new SQL(url);

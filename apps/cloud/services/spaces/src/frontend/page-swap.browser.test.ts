@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, setDefaultTimeout, spyOn, test } from "bun
 import { resolve } from "node:path";
 import { ok } from "@k2b/stdlib";
 import { Hono } from "hono";
+import { launchHookMs, pageErrors } from "../../../../../../packages/ui/test/browser";
 import {
   columnMounted,
   installSsrTransform,
@@ -9,8 +10,7 @@ import {
   type PageSwapEnvironment,
   pageSwapContract,
   startPageSwapApp,
-} from "../../../../scripts/fixtures/page-swap-app";
-import { launchHookMs, pageErrors } from "../../../ui/test/browser";
+} from "../../../../../../scripts/fixtures/page-swap-app";
 import { SPACE_NOW, spaceScreenProps } from "./[id]/_components/workspace/space-screen.fixture";
 import { overviewWork } from "./overview.fixture";
 

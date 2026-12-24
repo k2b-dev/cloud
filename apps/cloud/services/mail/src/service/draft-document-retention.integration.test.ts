@@ -6,7 +6,7 @@ import { ConflictError, ResourceDriftError, RetentionGapError, StoreFullError } 
 import { findTables } from "@k2b/ui/text-editor/model";
 import { DiscardPolicy, type JetStreamManager, jetstreamManager } from "@nats-io/jetstream";
 import * as Y from "yjs";
-import { connectTestNats, suiteFor } from "../../../../scripts/fixtures/test-infra";
+import { connectTestNats, suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { prepareDraftSendBinding } from "../../test/fixtures/draft-send";
 import { newShortId } from "../lib/short-id";
 import type { MailRequestContext } from "./auth";

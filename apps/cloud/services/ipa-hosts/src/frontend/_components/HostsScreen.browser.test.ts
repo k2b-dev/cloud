@@ -4,15 +4,15 @@ import { join, resolve } from "node:path";
 import { loadShellAssets, type ShellAssets } from "@k2b/cloud/ssr/shell-page.test-fixture";
 import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, BrowserContext, Page } from "playwright";
-import { cloudShellSheets } from "../../../../../scripts/fixtures/cloud-shell-sheets";
-import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../ui/test/browser";
-import { expectRowHover } from "../../../../ui/test/row-hover";
+import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../../../../packages/ui/test/browser";
+import { expectRowHover } from "../../../../../../../packages/ui/test/row-hover";
+import { cloudShellSheets } from "../../../../../../../scripts/fixtures/cloud-shell-sheets";
 import { DIRECTORY_ACCEPTED } from "../../contracts";
 
 // Hosts on v2, from invented hosts: the screen keeps the v2 layout rules at desktop, tablet and phone width with normal,
 // worst-case and no data; a group and a host open beside the list, and their deeds ask before they change anything.
 // `CLOUD_IPA_HOSTS_V2_SHOTS=<dir>` also saves a light screenshot per view, data set and width.
-const ui = resolve(import.meta.dir, "../../../../ui");
+const ui = resolve(import.meta.dir, "../../../../../../../packages/ui");
 const origin = "https://cloud.example.test";
 const shots = process.env.CLOUD_IPA_HOSTS_V2_SHOTS;
 

@@ -20,7 +20,7 @@ export const MiB = 1024 * 1024;
 export const loads = ["hydration", "extraction", "api", "folders"] as const;
 export type Load = (typeof loads)[number];
 export const help = `Measure Mail memory under hydration load (simulated IMAP, in-process API).
-Usage: bun --no-env-file packages/mail/scripts/memory-load.ts [options]
+Usage: bun --no-env-file apps/cloud/services/mail/scripts/memory-load.ts [options]
 Requires CLOUD_TEST_DATABASE_URL (name ending _test), CLOUD_TEST_NATS_SERVERS,
 CLOUD_TEST_VALKEY_URL; honors CLOUD_TEST_NATS_CREDS_FILE.
   --profile incident|guard   Default incident; guard targets <90 s, not a guarantee

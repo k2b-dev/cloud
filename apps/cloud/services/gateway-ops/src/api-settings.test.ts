@@ -6,8 +6,8 @@ import { SettingUnreadableError, settingsService } from "@k2b/cloud/services";
 import { session } from "@k2b/cloud/services/session";
 import { buildProjectedUser } from "@k2b/cloud/services/session/user";
 import { ok } from "@k2b/stdlib";
-import { stubRouterInfrastructure } from "../../../scripts/fixtures/no-transform";
-import { useUnitClients } from "../../../scripts/fixtures/unit-clients";
+import { stubRouterInfrastructure } from "../../../../../scripts/fixtures/no-transform";
+import { useUnitClients } from "../../../../../scripts/fixtures/unit-clients";
 import * as registeredApps from "./registered-apps";
 
 useUnitClients();

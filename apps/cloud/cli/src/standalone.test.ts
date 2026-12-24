@@ -13,10 +13,10 @@ test(
   "standalone CLI starts and runs offline without Cloud server configuration",
   traced(TIMEOUT, async (trace) => {
     const directory = await mkdtemp(join(tmpdir(), "cld-standalone-test-"));
-    const root = resolve(import.meta.dir, "../../..");
+    const root = resolve(import.meta.dir, "../../../..");
     const target = `${process.platform}_${process.arch}`;
     try {
-      const build = await trace.spawn("compile cld", [process.execPath, "run", "packages/cloud-cli/scripts/build.ts"], {
+      const build = await trace.spawn("compile cld", [process.execPath, "run", "apps/cloud/cli/scripts/build.ts"], {
         cwd: root,
         env: { ...process.env, CLD_TARGETS: target, CLD_OUTPUT_DIR: join(directory, "build"), CLD_VERSION: "1.2.3-test" },
       });

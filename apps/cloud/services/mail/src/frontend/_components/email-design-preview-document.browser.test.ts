@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { Browser } from "playwright";
-import { launchBrowser } from "../../../../ui/test/browser";
+import { launchBrowser } from "../../../../../../../packages/ui/test/browser";
 import { emailDesignPreviewDocument } from "./email-design-preview-document";
 
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC", "base64");

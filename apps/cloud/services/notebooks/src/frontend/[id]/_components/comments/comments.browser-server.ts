@@ -242,7 +242,7 @@ const snapshot = (text: string) => {
 type Call = { method: string; path: string; body: unknown };
 
 export const startCommentsServer = async () => {
-  const ui = `${resolve(import.meta.dir, "../../../../../../ui")}/`;
+  const ui = `${resolve(import.meta.dir, "../../../../../../../../../packages/ui")}/`;
   const { transformAsync } = await import(Bun.resolveSync("@babel/core", ui));
   const typescript = (await import(Bun.resolveSync("@babel/preset-typescript", ui))).default;
   const solid = (await import(Bun.resolveSync("babel-preset-solid", ui))).default;
@@ -271,7 +271,7 @@ export const startCommentsServer = async () => {
   if (!build.success) throw new AggregateError(build.logs, "Could not bundle the note editor with comments.");
   const bundle = await build.outputs[0]!.text();
   const outputs = await Promise.all(
-    [resolve(import.meta.dir, "../../../../styles/app.css"), resolve(import.meta.dir, "../../../../../../../styles.css")].map(
+    [resolve(import.meta.dir, "../../../../styles/app.css"), resolve(import.meta.dir, "../../../../../../../../../styles.css")].map(
       async (entry) => {
         const result = await Bun.build({ entrypoints: [entry], plugins: [tailwind] });
         if (!result.success) throw new AggregateError(result.logs, `Could not compile ${entry}.`);

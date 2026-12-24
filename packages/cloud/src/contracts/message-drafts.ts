@@ -6,7 +6,7 @@ import { CloudResourceRefSchema } from "./resource-reference";
 
 /*
  * Bounds of a drafted message. The field limits are those of Mail's public `draft.create` (`InlineAttachmentInputSchema`
- * and `DraftCreateInputSchema` in packages/mail/src/capability-contracts.ts), the provider that existed when the role
+ * and `DraftCreateInputSchema` in apps/cloud/services/mail/src/capability-contracts.ts), the provider that existed when the role
  * was introduced; the text counts UTF-8 bytes, which is within Mail's 64 Ki characters. The field limits alone can add
  * up to more than the capability request budget (`CAPABILITY_MAX_REQUEST_BYTES`, 256 KiB): 200 recipients with escaped
  * names reach about 300 KiB. So the whole input, as JSON in UTF-8, must also fit that budget less 1 KiB for the

@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parse } from "postcss";
-import { httpAppIds } from "../../../../scripts/workspace";
+import { httpAppIds, packageDir } from "../../../../scripts/workspace";
 import { appBarTokens } from "./app-appearance";
 import {
   appColorStyle,
@@ -102,7 +102,7 @@ describe("app colors", () => {
   test("all built-in and edge accents have AA ink against every theme and selection surface", () => {
     // Outbound workers belong to the deployment set but declare no shell appearance.
     const builtIn = httpAppIds().flatMap((id) => {
-      const config = readFileSync(resolve(workspaceRoot, `packages/${id}/src/config.ts`), "utf8");
+      const config = readFileSync(resolve(workspaceRoot, `${packageDir(id)}/src/config.ts`), "utf8");
       const accent = config.match(/\baccent:\s*["'](#[\da-f]{6})["']/i)?.[1];
       return accent ? [{ id, accent: `#${accent.slice(1)}` satisfies HexColor }] : [];
     });

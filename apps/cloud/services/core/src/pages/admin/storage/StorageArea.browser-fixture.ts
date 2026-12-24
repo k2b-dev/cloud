@@ -14,8 +14,8 @@ import {
 } from "@k2b/cloud/contracts/storage-buckets";
 import tailwind from "bun-plugin-tailwind";
 import { Hono } from "hono";
-import { plexPreloads } from "../../../../../ui/test/plex-preloads";
-import { registerSsrTestPlugin } from "../../../../../ui/test/ssr-test-plugin";
+import { plexPreloads } from "../../../../../../../../packages/ui/test/plex-preloads";
+import { registerSsrTestPlugin } from "../../../../../../../../packages/ui/test/ssr-test-plugin";
 import { adminShellRuntime } from "../admin-v2.shell-fixture";
 import type { SettingFieldDef } from "../settings/_components/setting-field";
 import type { StorageSelection } from "./StorageScreen";
@@ -203,7 +203,7 @@ export async function storageAreaBrowserFixture(options: { port?: number } = {})
   const { AdminLayout } = await import("@k2b/cloud/ssr");
   const { default: StorageScreen } = await import("./StorageScreen");
   const { adminNavFixture } = await import("../admin-v2.fixture");
-  const ui = resolve(import.meta.dir, "../../../../../ui");
+  const ui = resolve(import.meta.dir, "../../../../../../../../packages/ui");
   const { transformAsync } = await import(Bun.resolveSync("@babel/core", `${ui}/`));
   const typescript = (await import(Bun.resolveSync("@babel/preset-typescript", `${ui}/`))).default;
   const solid = (await import(Bun.resolveSync("babel-preset-solid", `${ui}/`))).default;
@@ -232,7 +232,7 @@ export async function storageAreaBrowserFixture(options: { port?: number } = {})
   if (!bundle.success) throw new AggregateError(bundle.logs, "Could not compile the storage area islands");
   const script = await bundle.outputs[0]!.text();
   const styles = await Promise.all(
-    [resolve(import.meta.dir, "../../../styles/app.css"), resolve(import.meta.dir, "../../../../../../styles.css")].map((entry) =>
+    [resolve(import.meta.dir, "../../../styles/app.css"), resolve(import.meta.dir, "../../../../../../../../styles.css")].map((entry) =>
       Bun.build({ entrypoints: [entry], plugins: [tailwind] }),
     ),
   );
@@ -404,7 +404,7 @@ export async function storageAreaBrowserFixture(options: { port?: number } = {})
     async fetch(request) {
       const url = new URL(request.url);
       if (url.pathname === "/branding/logo")
-        return new Response(Bun.file(resolve(import.meta.dir, "../../../../../cloud/public/logo.svg")));
+        return new Response(Bun.file(resolve(import.meta.dir, "../../../../../../../../packages/cloud/public/logo.svg")));
       if (url.pathname === "/fixture.js") return new Response(script, { headers: { "Content-Type": "text/javascript" } });
       if (url.pathname.startsWith("/public/")) {
         const path = resolve(root, `.${url.pathname}`);

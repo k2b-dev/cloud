@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { REQUEST_IDLE_TIMEOUT_SECONDS } from "@k2b/cloud/server";
-import { stubConnections } from "../../../../scripts/fixtures/platform";
+import { stubConnections } from "../../../../../../scripts/fixtures/platform";
 import { actorId, baseId, candidate, historyFixture, home, otherId, publicBaseId } from "../../test/activity-reader-fixture";
 import { testActor, testCall } from "../../test/files-call";
 import { ActivityPageSchema } from "../activity-transport";

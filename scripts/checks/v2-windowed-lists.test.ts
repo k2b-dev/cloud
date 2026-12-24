@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { rule, windowedListFindings } from "./v2-windowed-lists";
 
 const screen = 'import { Button, List, Row } from "@k2b/ui/v2";\n';
-const file = "packages/notes/src/frontend/Screen.tsx";
+const file = "apps/cloud/services/notes/src/frontend/Screen.tsx";
 const lines = (source: string) => windowedListFindings(file, source).map(({ line }) => line);
 
 test("a button that pages a list is a finding at its tag, by its handler or by its words (#5064)", () => {
@@ -122,29 +122,29 @@ const paged = `${screen}const a = <Button onClick={() => void pages.loadMore()}>
 test("only v2 screens count: no test, harness, fixture, @k2b/ui or screen without v2", async () => {
   const data = await fixture({
     [file]: paged,
-    "packages/notes/src/frontend/v2/Part.tsx": paged,
-    "packages/notes/src/frontend/Old.tsx": "const a = <Button onClick={loadMore}>More</Button>;",
-    "packages/notes/src/frontend/Screen.test.tsx": paged,
-    "packages/notes/src/frontend/v2/Screen.browser-harness.tsx": paged,
+    "apps/cloud/services/notes/src/frontend/v2/Part.tsx": paged,
+    "apps/cloud/services/notes/src/frontend/Old.tsx": "const a = <Button onClick={loadMore}>More</Button>;",
+    "apps/cloud/services/notes/src/frontend/Screen.test.tsx": paged,
+    "apps/cloud/services/notes/src/frontend/v2/Screen.browser-harness.tsx": paged,
     "packages/ui/src/v2/Table.tsx": paged,
   });
   try {
-    expect((await data.run()).map(({ file }) => file).sort()).toEqual([file, "packages/notes/src/frontend/v2/Part.tsx"]);
+    expect((await data.run()).map(({ file }) => file).sort()).toEqual([file, "apps/cloud/services/notes/src/frontend/v2/Part.tsx"]);
   } finally {
     await data.dispose();
   }
 });
 
 test("the baseline never rises, --fix only lowers and keeps a package's own notes", async () => {
-  const known = "packages/notes/src/frontend/Known.tsx";
-  const gone = "packages/notes/src/frontend/Gone.tsx";
+  const known = "apps/cloud/services/notes/src/frontend/Known.tsx";
+  const gone = "apps/cloud/services/notes/src/frontend/Gone.tsx";
   const note = "# note: not a v2 screen yet, so not counted: a reason.";
   const data = await fixture({ [file]: paged, [known]: paged }, `${note}\n${known} | 1\n${gone} | 1\n`);
   try {
     // a new file fails, a lower count asks for --fix
     expect((await data.run()).map(({ file, message }) => `${file} ${message.split(" ").slice(0, 4).join(" ")}`)).toEqual([
       `${file} more rows are added`,
-      "scripts/checks/v2-windowed-lists.baseline/notes packages/notes/src/frontend/Gone.tsx has 0 finding(s),",
+      "scripts/checks/v2-windowed-lists.baseline/notes apps/cloud/services/notes/src/frontend/Gone.tsx has 0 finding(s),",
     ]);
     // --fix removes the gone entry, never adds the new file, and keeps the note
     expect((await data.run(true)).map(({ file }) => file)).toEqual([file]);
@@ -169,8 +169,8 @@ test("a file in the baseline that gains a finding fails with all of its findings
 });
 
 test("--fix removes an emptied package list, keeps one with a note, and refuses another package's entry", async () => {
-  const mail = "packages/mail/src/frontend/Gone.tsx";
-  const files = "packages/files/src/frontend/Gone.tsx";
+  const mail = "apps/cloud/services/mail/src/frontend/Gone.tsx";
+  const files = "apps/cloud/services/files/src/frontend/Gone.tsx";
   const data = await fixture({}, undefined, {
     mail: `${mail} | 1\n`,
     files: `# an old header line\n# note: not a v2 screen yet: a reason.\n${files} | 1\n`,
@@ -185,7 +185,7 @@ test("--fix removes an emptied package list, keeps one with a note, and refuses 
   } finally {
     await data.dispose();
   }
-  const wrong = await fixture({}, "packages/mail/src/frontend/Mail.tsx | 1\n");
+  const wrong = await fixture({}, "apps/cloud/services/mail/src/frontend/Mail.tsx | 1\n");
   try {
     expect((await wrong.run())[0]?.message).toContain("baseline entry in notes");
   } finally {

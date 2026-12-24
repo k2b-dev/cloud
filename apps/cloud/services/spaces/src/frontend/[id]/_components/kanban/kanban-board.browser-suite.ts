@@ -15,8 +15,8 @@ import {
   pageErrors,
   storedCookie,
   waitInPage,
-} from "../../../../../../ui/test/browser";
-import { registerSsrTestPlugin } from "../../../../../../ui/test/ssr-test-plugin";
+} from "../../../../../../../../../packages/ui/test/browser";
+import { registerSsrTestPlugin } from "../../../../../../../../../packages/ui/test/ssr-test-plugin";
 import { kanbanBrowserPart as selectedPart } from "../../../../../test/kanban-browser";
 import type { KanbanBucketInitial } from "./types";
 
@@ -38,10 +38,10 @@ registerSsrTestPlugin({
 process.once("exit", () => rmSync(root, { recursive: true, force: true }));
 const { default: KanbanFixture } = await import("./kanban-board.browser-fixture");
 
-const ui = resolve(import.meta.dir, "../../../../../../ui/dist");
+const ui = resolve(import.meta.dir, "../../../../../../../../../packages/ui/dist");
 const styleEntries = [
   resolve(import.meta.dir, "../../../../styles/app.css"),
-  resolve(import.meta.dir, "../../../../../../cloud/src/styles/global.css"),
+  resolve(import.meta.dir, "../../../../../../../../../packages/cloud/src/styles/global.css"),
 ];
 
 const columns: SpaceColumn[] = [

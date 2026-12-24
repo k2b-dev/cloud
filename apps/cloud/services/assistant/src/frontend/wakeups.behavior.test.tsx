@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, expect, setSystemTime, spyOn, test } fr
 import type { AiWakeup } from "@k2b/cloud/ai";
 import { createSignal } from "solid-js";
 import { render } from "solid-js/web";
-import { createDomTestHarness } from "../../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../../packages/ui/test/dom";
 
 const bootstrap = createDomTestHarness();
 const { LocaleProvider } = await import("@k2b/ui");

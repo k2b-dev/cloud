@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
-import { hoverInPlace, launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
+import { hoverInPlace, launchBrowser, pageErrors, settled } from "../../../../../../packages/ui/test/browser";
 import type { AssistantQueueEntry } from "./AssistantQueue";
 
 // Queued messages (Gustav chat Feinschliff v6, 6b) are layout first: the row and its list lie over the timeline's free
@@ -10,8 +10,8 @@ import type { AssistantQueueEntry } from "./AssistantQueue";
 // their columns and change paint only. "Send now" runs here through the same reconciliation the workspace uses, with
 // Cloud's answer held by the test, so the ring, a refusal and a lost answer can be looked at.
 
-const ui = resolve(import.meta.dir, "../../../ui");
-const cloud = resolve(import.meta.dir, "../../../cloud");
+const ui = resolve(import.meta.dir, "../../../../../../packages/ui");
+const cloud = resolve(import.meta.dir, "../../../../../../packages/cloud");
 const entry = resolve(import.meta.dir, "AssistantQueue.browser-entry.tsx");
 const entrySource = `
 import { LocaleProvider } from "@k2b/ui";
@@ -170,7 +170,7 @@ beforeAll(async () => {
   if (!build.success) throw new AggregateError(build.logs, "Could not bundle the queue harness.");
   script = await build.outputs[0]!.text();
   const tailwind = (await import(Bun.resolveSync("bun-plugin-tailwind", cloud))).default;
-  const stylesheets = [resolve(import.meta.dir, "../styles/app.css"), resolve(import.meta.dir, "../../../../styles.css")];
+  const stylesheets = [resolve(import.meta.dir, "../styles/app.css"), resolve(import.meta.dir, "../../../../../../styles.css")];
   const outputs = await Promise.all(
     stylesheets.map(async (path) => {
       const output = await Bun.build({ entrypoints: [path], plugins: [tailwind] });

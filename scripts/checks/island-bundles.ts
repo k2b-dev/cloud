@@ -11,8 +11,8 @@ import type { Finding, Rule } from "./rule";
 // Dynamic imports are excluded, exactly as in the production SSR asset manifest.
 const budgets = [
   { file: "packages/cloud/src/ssr/PwaPartCount.island.tsx", kib: 96 },
-  { file: "packages/pwa/src/frontend/_components/PairingNotice.island.tsx", kib: 112 },
-  { file: "packages/pwa/src/frontend/_components/StartParts.island.tsx", kib: 230 },
+  { file: "apps/cloud/services/pwa/src/frontend/_components/PairingNotice.island.tsx", kib: 112 },
+  { file: "apps/cloud/services/pwa/src/frontend/_components/StartParts.island.tsx", kib: 230 },
   // The Assistant part renders a chat on its first frame, so the shared chat timeline is part of its closure; KaTeX
   // loads only for math. Measured 2026-11-05 with these roots: 2,155,527 B (with KaTeX 2,258,365 B and fewer roots).
   // Measured 2026-11-07 with first-use table controls: 2,210,862 B; original 2160 KiB cap restored.
@@ -23,7 +23,7 @@ const budgets = [
   // together: 2,444,118 B (budget before: 2,443,264 B); three more KiB, about 2 KB headroom.
   // Measured 2026-12-23 on the test VM after every delete turned red (#6582): 2,446,446 B (2,445,886 B before it, +560 B
   // for `danger` on actions and entries); one more KiB, 914 B headroom.
-  { file: "packages/assistant/src/pwa/AssistantPwa.island.tsx", kib: 2390 },
+  { file: "apps/cloud/services/assistant/src/pwa/AssistantPwa.island.tsx", kib: 2390 },
   // The web Assistant renders chat Markdown; KaTeX loads only for math, so it stays out of the static closure.
   // Measured 2026-11-07 with first-use table controls: 3,058,884 B (KaTeX remains on demand).
   // Measured 2026-11-07 with the model trigger's level indicator and its load-error card: 3,062,712 B.
@@ -61,14 +61,14 @@ const budgets = [
   // 3,459,123 B; two more KiB cover the shared contract and frame, with 973 B headroom.
   // Measured 2026-12-23 after app forms in chat (#6524): 3,455,471 B, and the searchable dropdown (#6529): 3,470,921 B;
   // about 0.9 % headroom for what lands with them. Making it smaller again is #6572.
-  { file: "packages/assistant/src/frontend/AssistantWorkspace.island.tsx", kib: 3420 },
+  { file: "apps/cloud/services/assistant/src/frontend/AssistantWorkspace.island.tsx", kib: 3420 },
   // The panel's own island: the same workspace in v2's panel frame (`PanelLayout ui="v2"`), with Waiting for you and Code.
   // Measured 2026-12-02 on the test VM: 2,830,303 B (the page's island 3,303,135 B); about 12 % headroom.
-  { file: "packages/assistant/src/frontend/AssistantPanel.island.tsx", kib: 3150 },
+  { file: "apps/cloud/services/assistant/src/frontend/AssistantPanel.island.tsx", kib: 3150 },
   // The Spaces part: "My tasks", a Space as a list per status, one task with its pickers (status, due date, people),
   // and the shared "+" menu of Spaces with its catalog; the quick add field loads when it opens.
   // Measured 2026-11-05: 1,079,170 B.
-  { file: "packages/spaces/src/pwa/SpacesPwa.island.tsx", kib: 1152 },
+  { file: "apps/cloud/services/spaces/src/pwa/SpacesPwa.island.tsx", kib: 1152 },
 ];
 const manifestSchema = z.object({ entries: z.record(z.string(), z.array(z.string())) });
 
@@ -82,11 +82,11 @@ export const rule: Rule = {
       await buildIslands({
         cwd,
         componentRoots: [
-          join(workspaceRoot, "packages/pwa/src"),
+          join(workspaceRoot, "apps/cloud/services/pwa/src"),
           join(workspaceRoot, "packages/cloud/src"),
-          join(workspaceRoot, "packages/assistant/src/frontend"),
-          join(workspaceRoot, "packages/assistant/src/pwa"),
-          join(workspaceRoot, "packages/spaces/src/pwa"),
+          join(workspaceRoot, "apps/cloud/services/assistant/src/frontend"),
+          join(workspaceRoot, "apps/cloud/services/assistant/src/pwa"),
+          join(workspaceRoot, "apps/cloud/services/spaces/src/pwa"),
         ],
         pattern: "**/*.{island,client}.tsx",
         outdir: output,

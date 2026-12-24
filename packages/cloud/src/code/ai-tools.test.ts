@@ -1,6 +1,6 @@
 import { expect, mock, test } from "bun:test";
 import { z } from "zod";
-import { aiGenerationQuery } from "../../../core/src/ai-generation-capability";
+import { aiGenerationQuery } from "../../../../apps/cloud/services/core/src/ai-generation-capability";
 import { compileCapabilityManifest } from "../capabilities/testing";
 import { CapabilityFileMetadataSchema } from "../contracts/capabilities";
 import { createCodeAiTools } from "./ai-tools";

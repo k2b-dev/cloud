@@ -13,7 +13,7 @@ import { migrate } from "@k2b/cloud/services/geo/migrate";
 import { createGeoService } from "@k2b/cloud/services/geo/service";
 import { RedisClient } from "bun";
 import { Hono } from "hono";
-import { initializeTestPlatform, suiteFor, testInfra, useFreshDatabase } from "../../../../scripts/fixtures/test-infra";
+import { initializeTestPlatform, suiteFor, testInfra, useFreshDatabase } from "../../../../../../scripts/fixtures/test-infra";
 import { app } from "../config";
 import { createAnonymousGeoRoutes } from "./geo-anonymous";
 

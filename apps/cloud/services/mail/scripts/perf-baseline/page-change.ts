@@ -1,7 +1,7 @@
 import type { Browser, CDPSession, Page } from "playwright";
 import { z } from "zod";
-import type { Browsers, Engine, Profile } from "../../../../scripts/perf-baseline/browser";
-import { validatePage } from "../../../../scripts/perf-baseline/model";
+import type { Browsers, Engine, Profile } from "../../../../../../scripts/perf-baseline/browser";
+import { validatePage } from "../../../../../../scripts/perf-baseline/model";
 import {
   type PageChangeId,
   type PageChanges,

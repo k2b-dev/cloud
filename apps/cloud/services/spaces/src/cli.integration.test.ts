@@ -5,8 +5,8 @@ import { join } from "node:path";
 import { sql } from "@k2b/cloud";
 import type { User } from "@k2b/cloud/contracts";
 import { dates } from "@k2b/stdlib";
-import { testFor } from "../../../scripts/fixtures/test-infra";
-import { installFirstPartyModules } from "../../cloud-cli/test/fixtures/first-party";
+import { testFor } from "../../../../../scripts/fixtures/test-infra";
+import { installFirstPartyModules } from "../../../cli/test/fixtures/first-party";
 import { newShortId } from "./lib/short-id";
 
 /** The spaces module as a package plugin in a private config home; cld loads it like any installed module. */
@@ -39,7 +39,7 @@ if (process.env.SPACES_CLI_CHILD !== "1") {
     240_000,
   );
 } else {
-  const cliEntry = new URL("../../cloud-cli/src/index.ts", import.meta.url).pathname;
+  const cliEntry = new URL("../../../cli/src/index.ts", import.meta.url).pathname;
   let serverUrl = "";
   let userId = "";
   let cleanup: () => Promise<void> = async () => undefined;

@@ -2,12 +2,12 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
-import { hoverInPlace, launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
-import { solidTestPlugin } from "../../../ui/test/solid-test-plugin";
+import { hoverInPlace, launchBrowser, pageErrors, settled } from "../../../../../../packages/ui/test/browser";
+import { solidTestPlugin } from "../../../../../../packages/ui/test/solid-test-plugin";
 import type { CodeDecisionPages } from "./code-decision-pages";
 
-const ui = resolve(import.meta.dir, "../../../ui");
-const cloud = resolve(import.meta.dir, "../../../cloud");
+const ui = resolve(import.meta.dir, "../../../../../../packages/ui");
+const cloud = resolve(import.meta.dir, "../../../../../../packages/cloud");
 const pageLink = (path: string, title: string) => ({
   entrypoint: `GET:${path}`,
   path,
@@ -56,7 +56,7 @@ beforeAll(async () => {
   script = await built.outputs[0]!.text();
   const tailwind = (await import(Bun.resolveSync("bun-plugin-tailwind", cloud))).default;
   const styles: string[] = [];
-  for (const path of [resolve(import.meta.dir, "../../../../styles.css"), resolve(import.meta.dir, "../styles/app.css")]) {
+  for (const path of [resolve(import.meta.dir, "../../../../../../styles.css"), resolve(import.meta.dir, "../styles/app.css")]) {
     const built = await Bun.build({ entrypoints: [path], plugins: [tailwind] });
     if (!built.success) throw new AggregateError(built.logs, "Could not build page handoff styles");
     styles.push(await built.outputs[0]!.text());

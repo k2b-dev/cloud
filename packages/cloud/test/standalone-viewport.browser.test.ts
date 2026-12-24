@@ -15,8 +15,10 @@ const root = mkdtempSync(resolve(tmpdir(), "cloud-standalone-viewport-tests-"));
 registerSsrTestPlugin({ dev: true, rootDir: root });
 process.once("exit", () => rmSync(root, { recursive: true, force: true }));
 
-const { default: weatherPage } = await import("../../weather/src/frontend/display/page");
-const { SimpleDisplayView, DetailDisplayView, DisplayUnavailable } = await import("../../weather/src/frontend/display/DisplayViews");
+const { default: weatherPage } = await import("../../../apps/cloud/services/weather/src/frontend/display/page");
+const { SimpleDisplayView, DetailDisplayView, DisplayUnavailable } = await import(
+  "../../../apps/cloud/services/weather/src/frontend/display/DisplayViews"
+);
 
 const server = new Hono().get("/weather/display", ...weatherPage);
 const weatherProps: Parameters<typeof SimpleDisplayView>[0] = {

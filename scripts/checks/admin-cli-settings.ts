@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import ts from "@typescript/typescript6";
-import { isTestFile, listFiles } from "./files";
+import { packagePath } from "../workspace";
+import { isTestFile, listPackageFiles } from "./files";
 import type { Finding, Rule } from "./rule";
 
 // Structured settings use their owning service, rather than bypassing hooks with a raw setting write.
@@ -51,8 +52,8 @@ const structured: Readonly<Record<string, { file: string; command: string }>> = 
     "default_max_state_keys",
     "base_creation",
     "default_profile",
-  ].map((key) => [`pulse.${key}`, { file: "packages/pulse/src/cli/admin.ts", command: "admin policy set" }]),
-  ["pulse.clickhouse_connection", { file: "packages/pulse/src/cli/admin.ts", command: "admin store set" }],
+  ].map((key) => [`pulse.${key}`, { file: "apps/cloud/services/pulse/src/cli/admin.ts", command: "admin policy set" }]),
+  ["pulse.clickhouse_connection", { file: "apps/cloud/services/pulse/src/cli/admin.ts", command: "admin store set" }],
   ...[
     "notebooks.reindex_cron",
     "notebooks.snapshot_cron",
@@ -60,7 +61,7 @@ const structured: Readonly<Record<string, { file: string; command: string }>> = 
     "tools.speedtest_server",
     "tools.speedtest_enabled",
   ].map((key) => [key, { file: "packages/cloud/src/cli/admin/settings.ts", command: "settings set" }]),
-  ["filesv2.configuration", { file: "packages/filesv2/src/cli-admin.ts", command: "admin configuration set" }],
+  ["filesv2.configuration", { file: "apps/cloud/services/filesv2/src/cli-admin.ts", command: "admin configuration set" }],
   ...["weather.default_lat", "weather.default_lon", "weather.cache_minutes"].map((key) => [
     key,
     { file: "packages/cloud/src/cli/admin/administration.ts", command: "weather config set" },
@@ -91,13 +92,11 @@ export const rule: Rule = {
     const findings: Finding[] = [];
     const cli = readFileSync(join(workspaceRoot, "packages/cloud/src/cli/admin/settings.ts"), "utf8");
     const ownerPaths = new Set([...cli.matchAll(/^\s*(?:"([\w-]+)"|(\w+)):\s*"\/api\//gm)].map((match) => match[1] ?? match[2]));
-    for (const file of listFiles(join(workspaceRoot, "packages"), /\.ts$/).filter(
-      (file) => !isTestFile(file) && !file.includes("test-fixture"),
-    )) {
+    for (const file of listPackageFiles(workspaceRoot, /\.ts$/).filter((file) => !isTestFile(file) && !file.includes("test-fixture"))) {
       const source = readFileSync(file, "utf8");
       if (!source.includes("kind:") || !source.includes("default:")) continue;
       const tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
-      const owner = relative(join(workspaceRoot, "packages"), file).split("/")[0]!;
+      const owner = packagePath(relative(workspaceRoot, file))!.id;
       const visit = (node: ts.Node): void => {
         if (
           ts.isPropertyAssignment(node) &&

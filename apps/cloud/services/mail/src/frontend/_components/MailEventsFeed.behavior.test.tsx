@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, expect, setSystemTime, test } from "bun:test";
 import { createComponent, createRoot } from "solid-js";
 import { isServer, render } from "solid-js/web";
-import { createDomTestHarness } from "../../../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../../../packages/ui/test/dom";
 import { EMPTY_MAIL_EVENTS_FILTER, type MailEventsFilter, mailEventsHref } from "../../mail-events-route";
 import type { MailActivityEvent } from "../../service/collaboration";
 import type { MailEventsPage } from "../../service/workspace";

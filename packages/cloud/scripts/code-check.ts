@@ -12,7 +12,7 @@ if (Bun.argv.includes("--help")) {
   const source = import.meta.path.endsWith(".ts");
   const host: CodeCheckHost = source
     ? {
-        isolate: resolve(import.meta.dir, "../../runner/checker-isolate"),
+        isolate: resolve(import.meta.dir, "../../../apps/cloud/services/runner/checker-isolate"),
         compiler: join(
           dirname(
             Bun.resolveSync(

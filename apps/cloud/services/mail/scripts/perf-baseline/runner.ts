@@ -13,8 +13,8 @@ import {
   repository,
   runtimeImage,
   worktreePath,
-} from "../../../../scripts/perf-baseline/runtime";
-import { Api, waitForRoutes } from "../../../../scripts/perf-baseline/seed";
+} from "../../../../../../scripts/perf-baseline/runtime";
+import { Api, waitForRoutes } from "../../../../../../scripts/perf-baseline/seed";
 import { anchor, digestPlan, fixtureShortIds, planLargeMailbox, seedLargeMailbox } from "../../test/fixtures/large-mailbox";
 import { Arrival } from "./arrival";
 import { measureBrowsers } from "./browser";

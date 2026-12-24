@@ -52,7 +52,7 @@ const waitsFor = async (holder: number) => {
 suite("first-login legal acceptance (isolated Postgres and Valkey)", () => {
   beforeAll(async () => {
     for (const name of ["auth", "app-approval", "audit", "settings", "logging"])
-      await (await import(`../../../core/src/migrate/core/${name}.ts`)).migrate();
+      await (await import(`../../../../apps/cloud/services/core/src/migrate/core/${name}.ts`)).migrate();
     await settings.set("app.url", issuer);
     await settings.set("legal.terms.content", "Fixture terms");
     await settings.set("legal.privacy.content", "Fixture privacy");
@@ -202,7 +202,7 @@ suite("first-login legal acceptance (isolated Postgres and Valkey)", () => {
   });
 
   test("the upgrade releases only sign-ins from before it that an acceptance unlocked, on every run and whatever the clocks say", async () => {
-    const migrate = async () => (await import("../../../core/src/migrate/core/auth.ts")).migrate();
+    const migrate = async () => (await import("../../../../apps/cloud/services/core/src/migrate/core/auth.ts")).migrate();
     userId = crypto.randomUUID();
     await sql`INSERT INTO auth.users (id, uid, provider, profile) VALUES (${userId}::uuid, ${`legacy-${userId}`}, 'local', 'user')`;
     const legacy = await issue();

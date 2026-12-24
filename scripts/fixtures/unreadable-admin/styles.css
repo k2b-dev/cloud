@@ -1,4 +1,4 @@
 @import "../../../packages/cloud/src/styles/global.css";
-@source "../../../packages/core/src/pages/admin/settings/_components/unreadable-admin.browser-harness.tsx";
-@source "../../../packages/mail/src/frontend/_components/MailContactDirectoryDialog.tsx";
-@source "../../../packages/gateway-ops/src/observability/logs/_components/LogFilterBar.tsx";
+@source "../../../apps/cloud/services/core/src/pages/admin/settings/_components/unreadable-admin.browser-harness.tsx";
+@source "../../../apps/cloud/services/mail/src/frontend/_components/MailContactDirectoryDialog.tsx";
+@source "../../../apps/cloud/services/gateway-ops/src/observability/logs/_components/LogFilterBar.tsx";

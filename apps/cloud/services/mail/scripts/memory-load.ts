@@ -6,7 +6,7 @@ if (import.meta.main) {
     const options = parseArgs(Bun.argv.slice(2));
     if (options.help) console.log(help);
     else {
-      const { runUnderHeavyLock } = await import("../../../scripts/heavy-lock");
+      const { runUnderHeavyLock } = await import("../../../../../scripts/heavy-lock");
       runUnderHeavyLock();
       const { run } = await import("./memory-load/runner");
       await run(options);

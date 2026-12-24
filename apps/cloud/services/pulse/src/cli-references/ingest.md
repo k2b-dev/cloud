@@ -37,7 +37,7 @@ Send `page_view` after serving a page and `contact_form_sent` after accepting
 a form. Use canonical `dimensions.path` without query strings and an opaque,
 pseudonymous `sessionId` from the website. Omit IP addresses, email addresses,
 and form content. Keep the source token on the backend; there is no Beacon.
-The executable repository example is `packages/pulse/examples/website-tracking.ts`
+The executable repository example is `apps/cloud/services/pulse/examples/website-tracking.ts`
 (`--help`), with `website-delivery.json` as a fictional persisted delivery.
 Read the [backend tracking guide](/en/apps/pulse/automation#track-a-website-from-its-backend)
 for setup, retry behavior and the expected day/path/session counts.

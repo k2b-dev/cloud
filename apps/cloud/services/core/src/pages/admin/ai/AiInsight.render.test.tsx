@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 import { toJSON } from "seroval";
 import { createComponent, type JSX } from "solid-js";
 import { renderToString } from "solid-js/web";
-import { registerSsrTestPlugin } from "../../../../../ui/test/ssr-test-plugin";
+import { registerSsrTestPlugin } from "../../../../../../../../packages/ui/test/ssr-test-plugin";
 
 // KI › Nutzung and Budgets › Nutzung je Person as the server renders them: names, figures and every drill-down link are
 // in the first picture, missing measurements stay distinct from zero, and nothing waits for a loader.

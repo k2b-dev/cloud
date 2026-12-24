@@ -1,6 +1,6 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import type { CapabilityCatalogApp, CapabilityInvocation } from "@k2b/cloud/capabilities/server";
-import { adminAuthority, appStatusManifest } from "../../../scripts/fixtures/app-status";
+import { adminAuthority, appStatusManifest } from "../../../../../scripts/fixtures/app-status";
 import { type AppStatusDependencies, createAppStatusReader } from "./app-status-reader";
 
 const provider = (appId: string): CapabilityCatalogApp => ({

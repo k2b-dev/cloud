@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { launchBrowser, pageErrors, settled } from "../../../packages/ui/test/browser";
-import { registerSsrTestPlugin } from "../../../packages/ui/test/ssr-test-plugin";
+import { launchBrowser, pageErrors, settled } from "../../../../../packages/ui/test/browser";
+import { registerSsrTestPlugin } from "../../../../../packages/ui/test/ssr-test-plugin";
 
 // The landing page from the real server: Fibel's header, search and footer around the ported mockup v7, every
 // choice rendered by the server, every link to a real page, and switches that never move the page.

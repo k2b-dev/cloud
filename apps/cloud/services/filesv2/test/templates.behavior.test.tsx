@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, mock, setSystemTime, test } from "bun:te
 import type { Principal } from "@k2b/cloud/contracts";
 import type { JSX } from "solid-js";
 import { delegateEvents, render } from "solid-js/web";
-import { createDomTestHarness } from "../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../packages/ui/test/dom";
 import type { FileTemplate } from "../src/template-contracts";
 
 const item = {

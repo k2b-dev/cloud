@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { text as streamText } from "node:stream/consumers";
 import type { Locator, Page } from "playwright";
-import { launchHookMs, settled } from "../../../../../ui/test/browser";
+import { launchHookMs, settled } from "../../../../../../../../packages/ui/test/browser";
 import { WERKSTATT_BASE } from "../_fixtures/bases";
 import {
   cutOutcome,

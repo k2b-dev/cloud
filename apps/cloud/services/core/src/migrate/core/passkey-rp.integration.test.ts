@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { encryptValue } from "@k2b/cloud/services/settings/crypto";
 import { SQL } from "bun";
-import { createDisposableDatabase, databaseSuite } from "../../../../../scripts/fixtures/test-infra";
+import { createDisposableDatabase, databaseSuite } from "../../../../../../../scripts/fixtures/test-infra";
 import { migratePasskeyRpIds } from "./passkey-rp";
 
 databaseSuite()("passkey RP migration", () => {

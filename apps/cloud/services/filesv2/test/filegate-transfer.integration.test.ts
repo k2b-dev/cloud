@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Filegate, FilegateError, type RootClient } from "@k2b/filegate";
 import { DirectSession, putDirect } from "@k2b/filegate/utils";
-import { suiteFor, testInfra } from "../../../scripts/fixtures/test-infra";
+import { suiteFor, testInfra } from "../../../../../scripts/fixtures/test-infra";
 import { apiError } from "../src/api/api-error";
 import { errorMessage } from "../src/api/messages";
 import { uploadFile } from "../src/cli-upload";

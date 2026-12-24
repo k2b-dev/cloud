@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import type { CloudResourceRef } from "@k2b/cloud/contracts";
 import type { Server, ServerWebSocket } from "bun";
 import { z } from "zod";
-import { recordTestServer } from "../../../ui/test/browser";
+import { recordTestServer } from "../../../../../../packages/ui/test/browser";
 import {
   AddMembersSchema,
   type AttachmentView,
@@ -129,7 +129,7 @@ export const tobias: Person = { id: "33333333-3333-4333-8333-333333333333", name
 
 const threadId = (chat: string, index: number) => `T${chat.slice(-3)}${index.toString(36).padStart(2, "0")}`;
 
-const ui = new URL("../../../ui/", import.meta.url).pathname;
+const ui = new URL("../../../../../../packages/ui/", import.meta.url).pathname;
 const buildHarness = async () => {
   const { transformAsync } = await import(Bun.resolveSync("@babel/core", ui));
   const typescript = (await import(Bun.resolveSync("@babel/preset-typescript", ui))).default;
@@ -173,7 +173,9 @@ const buildHarness = async () => {
   }
 };
 const buildCss = async (entry: string): Promise<string> => {
-  const tailwind = (await import(Bun.resolveSync("bun-plugin-tailwind", new URL("../../../cloud/", import.meta.url).pathname))).default;
+  const tailwind = (
+    await import(Bun.resolveSync("bun-plugin-tailwind", new URL("../../../../../../packages/cloud/", import.meta.url).pathname))
+  ).default;
   const build = await Bun.build({ entrypoints: [entry], plugins: [tailwind] });
   if (!build.success) throw new AggregateError(build.logs, `Could not compile ${entry}`);
   return build.outputs[0]!.text();
@@ -210,7 +212,7 @@ export const startChatHarness = async (
       // Production order (define-app.ts): the layer statement, the app's stylesheet, then Cloud's global one, so an
       // app selector that only ties with a shared one loses here as it does in production.
       buildCss(resolve(import.meta.dir, "../styles/app.css")),
-      buildCss(resolve(import.meta.dir, "../../../../styles.css")),
+      buildCss(resolve(import.meta.dir, "../../../../../../styles.css")),
     ]).then((parts) => ["@layer properties, theme, base, components, utilities;", ...parts].join("\n")),
     fonts(),
   ]);
@@ -887,7 +889,7 @@ export const startChatHarness = async (
       if (url.pathname === "/styles.css") return new Response(css, { headers: { "Content-Type": "text/css; charset=utf-8" } });
       // Cloud's own logo, as Core serves it, so the shell in the pictures is the real one.
       if (url.pathname === "/branding/logo")
-        return new Response(Bun.file(resolve(import.meta.dir, "../../../cloud/public/logo.svg")), {
+        return new Response(Bun.file(resolve(import.meta.dir, "../../../../../../packages/cloud/public/logo.svg")), {
           headers: { "Content-Type": "image/svg+xml" },
         });
       if (url.pathname === "/fonts.css") return new Response(fontAssets.css, { headers: { "Content-Type": "text/css; charset=utf-8" } });

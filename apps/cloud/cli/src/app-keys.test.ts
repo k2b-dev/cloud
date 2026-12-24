@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { formatAppKey, parseAppKey } from "@k2b/cloud/app-key";
-import { APP_KEY_FIXTURES, INSTALLATION_ID, KEY_ID } from "../../../scripts/fixtures/app-key-fixtures";
+import { APP_KEY_FIXTURES, INSTALLATION_ID, KEY_ID } from "../../../../scripts/fixtures/app-key-fixtures";
 import { bundleFirstPartyModule, installFirstPartyModules } from "../test/fixtures/first-party";
 
 const fixture = APP_KEY_FIXTURES[0];

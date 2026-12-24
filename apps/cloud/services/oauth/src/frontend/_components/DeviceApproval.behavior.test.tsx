@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { delegateEvents, isServer, render } from "solid-js/web";
-import { createDomTestHarness } from "../../../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../../../packages/ui/test/dom";
 import type { DeviceApprovalView } from "./DeviceApproval";
 
 const confirm: DeviceApprovalView = {

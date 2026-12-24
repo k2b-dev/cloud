@@ -5,7 +5,7 @@ import type { AppEventEnvelope } from "@k2b/cloud/events";
 import { appEventFixture, deliverAppEvent } from "@k2b/cloud/events/testing";
 import { createSync } from "@k2b/sync";
 import * as Y from "yjs";
-import { connectTestNats, suiteFor, testInfra, testSyncNamespace } from "../../../../scripts/fixtures/test-infra";
+import { connectTestNats, suiteFor, testInfra, testSyncNamespace } from "../../../../../../scripts/fixtures/test-infra";
 import * as producer from "../app-events";
 import { notebooksCapabilities } from "../capabilities";
 import { migrate } from "../migrate";

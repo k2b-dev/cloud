@@ -4,7 +4,7 @@ import type { MailStatus } from "@k2b/cloud/contracts";
 import * as logging from "@k2b/cloud/services/logging";
 import { applyOutgoingMailBounce, outgoingMailMessages } from "@k2b/cloud/services/outgoing-mail/messages";
 import { listImapMailProfiles, saveImapMailCheck } from "@k2b/cloud/services/outgoing-mail/store";
-import { databaseSuite, useFreshDatabase } from "../../../../scripts/fixtures/test-infra";
+import { databaseSuite, useFreshDatabase } from "../../../../../../scripts/fixtures/test-infra";
 import { migrate } from "../migrate/core/outgoing-mail";
 import { headers, report, status, structure } from "./fixtures";
 import { type BounceMailbox, pollProfileBounces } from "./poller";

@@ -5,7 +5,7 @@ import * as chartBlocks from "@k2b/editor/markdown/lib/chart-blocks";
 import { notebookChartTableHtml, parseNotebookChartBlocks, renderNotebookChartFigure } from "@k2b/editor/markdown/lib/chart-blocks";
 import { renderMarkdownInfoBlock } from "@k2b/ui";
 import katex from "katex";
-import { DOCUMENTED_IMAGE_FORMS } from "../../../editor/src/markdown/lib/markdown-image.fixtures";
+import { DOCUMENTED_IMAGE_FORMS } from "../../../../../../packages/editor/src/markdown/lib/markdown-image.fixtures";
 import type { NoteQueryResult } from "../service/note-query";
 import { renderNotebookBook, sanitizeNotebookBookHtml } from "./book-renderer";
 import { bookRendererMessages } from "./book-renderer-messages";

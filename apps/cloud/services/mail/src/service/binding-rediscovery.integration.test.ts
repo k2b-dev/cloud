@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, mock, setSystemTime, spyOn, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import type { User } from "@k2b/cloud/contracts";
-import { suiteFor } from "../../../../scripts/fixtures/test-infra";
+import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { type ConnectorVerification, unavailableProviderLimitSnapshot } from "../contracts";
 import type { MailRequestContext } from "./auth";
 import { rediscoverProviderBinding } from "./bindings";

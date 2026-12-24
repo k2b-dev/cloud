@@ -9,7 +9,7 @@ import {
 } from "@k2b/cloud/shared-text";
 import { deleteRow, findTables, gridLine } from "@k2b/ui/text-editor/model";
 import * as Y from "yjs";
-import { useUnitClients } from "../../../../scripts/fixtures/unit-clients";
+import { useUnitClients } from "../../../../../../scripts/fixtures/unit-clients";
 import type { Note } from "./notes";
 
 // Isolate module spies; no Sync connection, database, or service is started.

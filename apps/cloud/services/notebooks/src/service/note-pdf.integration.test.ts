@@ -3,8 +3,8 @@ import { geoMapSnapshotFingerprint, geoMapSnapshotPart } from "@k2b/cloud/contra
 import { serializeGeoDocument } from "@k2b/cloud/geo/document";
 import { type GotenbergConfig, prepareGeoMapSnapshotAssets, renderHtmlToPdfWithConfig } from "@k2b/cloud/services/pdf";
 import sharp from "sharp";
-import { pdfFonts, pdfImages, pdfLigatures, pdfText, pdfTitle } from "../../../../scripts/fixtures/pdf-info";
-import { requireInfraUrl, suiteFor } from "../../../../scripts/fixtures/test-infra";
+import { pdfFonts, pdfImages, pdfLigatures, pdfText, pdfTitle } from "../../../../../../scripts/fixtures/pdf-info";
+import { requireInfraUrl, suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { fictionalMap, fictionalRouteMap } from "../lib/map.test-fixture";
 import { notebookMapRevision, parseNotebookMapBlocks } from "../lib/map-blocks";
 import { buildNotePdfHtml } from "./note-pdf";

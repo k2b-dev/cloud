@@ -31,7 +31,8 @@ const attributes = (text: string) => Object.fromEntries([...text.matchAll(/(\w+)
 
 const exampleAttributes = (raw: Record<string, string>, line: string): ExampleAttributes => {
   const recipe = raw.recipe ?? "";
-  if (!isRecipeName(recipe)) throw new Error(`Topic placeholder ${line}: no recipe "${recipe}" in docs-site/src/ui/topics/recipes.ts`);
+  if (!isRecipeName(recipe))
+    throw new Error(`Topic placeholder ${line}: no recipe "${recipe}" in apps/cloud/docs/src/ui/topics/recipes.ts`);
   const width = raw.width === undefined ? undefined : Number(raw.width);
   if (width !== undefined && width !== 1440 && width !== 1024 && width !== 390)
     throw new Error(`Topic placeholder ${line}: width is 1440, 1024 or 390`);

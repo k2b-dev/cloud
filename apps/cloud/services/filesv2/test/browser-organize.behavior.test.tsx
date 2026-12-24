@@ -2,7 +2,7 @@ import { afterEach, describe, expect, mock, test } from "bun:test";
 import type { ContextAwareCommand } from "@k2b/cloud/browser/commands";
 import { createComponent, createSignal } from "solid-js";
 import { isServer, render } from "solid-js/web";
-import { createDomTestHarness } from "../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../packages/ui/test/dom";
 import type { BrowseOptions, DirectoryResult } from "../src/contracts";
 import { browserWithUploads, openMenu } from "./browser-with-uploads";
 

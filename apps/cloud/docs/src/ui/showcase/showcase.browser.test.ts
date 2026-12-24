@@ -1,8 +1,8 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { launchBrowser, pageErrors, settled } from "../../../../packages/ui/test/browser";
-import { registerSsrTestPlugin } from "../../../../packages/ui/test/ssr-test-plugin";
+import { launchBrowser, pageErrors, settled } from "../../../../../../packages/ui/test/browser";
+import { registerSsrTestPlugin } from "../../../../../../packages/ui/test/ssr-test-plugin";
 import pwa from "../../../assets/pwa/catalog.json" with { type: "json" };
 import { showcaseMounted } from "./preview.browser-fixture";
 
@@ -883,7 +883,7 @@ describe.if(Boolean(shots))("pictures for the mockup comparison", () => {
     for (const theme of ["light", "dark"] as const)
       for (const [width, height] of sizes)
         test(`${name} ${theme} ${width}`, async () => {
-          const folder = join(import.meta.dir, "../../../..", shots!);
+          const folder = join(import.meta.dir, "../../../../../..", shots!);
           mkdirSync(folder, { recursive: true });
           const page: Page = await browser!.newPage({ viewport: { width, height }, reducedMotion: "reduce" });
           try {

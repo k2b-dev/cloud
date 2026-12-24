@@ -4,8 +4,8 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { checkHostBreakpointSource, formatBaseline, rule } from "./host-breakpoints";
 
-const css = "packages/example/src/styles/app.css";
-const tsx = "packages/example/src/Workspace.tsx";
+const css = "apps/cloud/services/example/src/styles/app.css";
+const tsx = "apps/cloud/services/example/src/Workspace.tsx";
 const baseline = "scripts/checks/host-breakpoints.baseline";
 const widths = ["80rem", "79.99rem", "79.999rem", "1280px", "1279px"];
 
@@ -74,16 +74,16 @@ test("allows only the window-owned shell and panel files", () => {
   }
 });
 
-test("skips tests, browser fixtures, build outputs, and source outside packages/*/src", () => {
+test("skips tests, browser fixtures, build outputs, and source outside a package's src", () => {
   for (const file of [
-    "packages/example/src/app.browser.test.tsx",
-    "packages/example/src/app.spec.tsx",
-    "packages/example/src/app.test.css",
-    "packages/example/src/app.browser-harness.tsx",
-    "packages/example/src/app.browser-fixture.tsx",
-    "packages/example/src/__tests__/app.tsx",
-    "packages/example/src/dist/app.tsx",
-    "packages/example/dist/app.tsx",
+    "apps/cloud/services/example/src/app.browser.test.tsx",
+    "apps/cloud/services/example/src/app.spec.tsx",
+    "apps/cloud/services/example/src/app.test.css",
+    "apps/cloud/services/example/src/app.browser-harness.tsx",
+    "apps/cloud/services/example/src/app.browser-fixture.tsx",
+    "apps/cloud/services/example/src/__tests__/app.tsx",
+    "apps/cloud/services/example/src/dist/app.tsx",
+    "apps/cloud/services/example/dist/app.tsx",
     "scripts/example.tsx",
   ])
     expect(checkHostBreakpointSource(file, '<div class="xl:hidden" />')).toEqual([]);
@@ -129,7 +129,7 @@ test("baseline counts findings by file and occurrence; --fix only removes stale 
     // Two statements, so the file stays valid TSX and every line is checked.
     await writeFile(join(root, tsx), `${source};\n${source};`);
     expect(await run()).toEqual([`${tsx}:2`]);
-    const other = "packages/example/src/Other.tsx";
+    const other = "apps/cloud/services/example/src/Other.tsx";
     await writeFile(join(root, other), source);
     expect(await run(true)).toEqual([`${other}:1`, `${tsx}:2`]);
     expect(await readFile(join(root, baseline), "utf8")).toBe(formatBaseline([key]));

@@ -38,10 +38,10 @@ Use these words consistently:
 - **agent** means the coding agent reading this file and changing Cloud;
 - **platform** means the public application contracts and shared mechanisms in
   `packages/cloud`;
-- **Core** means the global Cloud product surfaces in `packages/core`;
-- **gateway** means registry-driven request routing in `packages/gateway`;
+- **Core** means the global Cloud product surfaces in `apps/cloud/services/core`;
+- **gateway** means registry-driven request routing in `apps/cloud/services/gateway`;
 - **application** means one independently deployed domain service under
-  `packages/*`;
+  `apps/cloud/services/*`;
 - **`@k2b/ui`** means the standalone SolidJS component library in
   `packages/ui`;
 - **`@k2b/ssr`** means the standalone SolidJS islands SSR framework in
@@ -50,7 +50,7 @@ Use these words consistently:
   `packages/editor`;
 - **`@k2b/stdlib`** means the standalone headless utility library (crypto,
   dates, i18n, finance, browser and SolidJS primitives) in `packages/stdlib`;
-- **documentation** means the canonical Fibel sources under `docs-site`;
+- **documentation** means the canonical Fibel sources under `apps/cloud/docs`;
 - **deployment** means placement, networking, configuration, and runtime
   infrastructure.
 
@@ -76,8 +76,8 @@ Use `list_collections`, `search_docs` and `read_doc`
 only on an MCP connection to this checkout's `/_fibel/mcp`.
 
 If the site does not answer, start it with
-`docker compose -f docs-site/compose.yml up --build -d --wait --renew-anon-volumes`. If that
-is not possible, say so clearly and read `docs-site/docs/en`, public exports,
+`docker compose -f apps/cloud/docs/compose.yml up --build -d --wait --renew-anon-volumes`. If that
+is not possible, say so clearly and read `apps/cloud/docs/docs/en`, public exports,
 types, and focused tests. Do not silently rely on an older checkout or rendered
 HTML.
 
@@ -112,7 +112,7 @@ Use the current branch if the maintainer explicitly requests it.
   worktree with `git worktree remove "../cloud-wt/$slug"` from the main checkout.
 
 The PR title becomes the squash commit and must be a Conventional Commit of
-the form `type(scope): outcome`. Follow [Branch and merge](docs-site/docs/en/contributing/release-process.md#branch-and-merge).
+the form `type(scope): outcome`. Follow [Branch and merge](apps/cloud/docs/docs/en/contributing/release-process.md#branch-and-merge).
 Use demo data for screenshots. Use light mode unless reviewing dark rendering.
 
 A change to shipped code adds a release entry, a new file `.changeset/NAME.md`:
@@ -134,7 +134,7 @@ the text for the person who uses the change. Tests, scripts, workflows and
 contributor pages need no entry. If something else ships nothing, leave out the
 package line and give the reason. Check your commits with
 `bun scripts/check-changeset.ts`; see
-[Describe the change](docs-site/docs/en/contributing/release-process.md#describe-the-change).
+[Describe the change](apps/cloud/docs/docs/en/contributing/release-process.md#describe-the-change).
 
 Never edit `version` fields or a `CHANGELOG.md`; the release pull request owns
 them.
@@ -160,7 +160,7 @@ issue.
 - Declare infrastructure variables in `packages/cloud/src/config/env.ts`
   or the application's `src/env.ts`. Run `bun scripts/generate-config-docs.ts`.
   Keep direct environment reads there. Leave generated files to the generators.
-- For a new application, update the root workspace list and both
+- For a new application, add its folder under `apps/cloud/services` and update both
   `scripts/templates/compose.dev.yml` and `scripts/templates/compose.prod.yml`.
   Run `bun scripts/generate-app-deployments.ts` before generating configuration docs.
 - Add a repository rule in `scripts/checks/<name>.ts`. Export `rule` with that
@@ -225,9 +225,9 @@ Before calling a change complete, decide which of these apply:
 
 - `packages/cloud` — public platform library and shared server/browser
   mechanisms;
-- `packages/core` — authentication, profile, settings, legal, and other global
+- `apps/cloud/services/core` — authentication, profile, settings, legal, and other global
   Cloud surfaces;
-- `packages/gateway` and `packages/gateway-ops` — routing, discovery, and
+- `apps/cloud/services/gateway` and `apps/cloud/services/gateway-ops` — routing, discovery, and
   operational visibility;
 - `packages/ui` — standalone `@k2b/ui` package with no Cloud or
   application-domain dependencies;
@@ -237,11 +237,11 @@ Before calling a change complete, decide which of these apply:
   bubble menu, slash menu) on `@k2b/ui`, with no Cloud dependencies;
 - `packages/stdlib` — standalone `@k2b/stdlib` library with no Cloud or UI
   dependencies, also used by projects outside Cloud;
-- `packages/cloud-cli` — the `cld` host. `packages/speedtest` is a separate tool.
+- `apps/cloud/cli` — the `cld` host. `apps/speedtest` is a separate tool.
   See `appIds()` in `scripts/workspace.ts` for deployable applications.
   `runner` consumes leases without an HTTP entry point.
-- `docs-site/docs/en` — canonical developer and operations documentation;
-- `docs-site/src/ui/context` and `docs-site/src/ui/demo-sections` — canonical
+- `apps/cloud/docs/docs/en` — canonical developer and operations documentation;
+- `apps/cloud/docs/src/ui/context` and `apps/cloud/docs/src/ui/demo-sections` — canonical
   UI guidance and representative live states;
 - `skills/cloud-dev` — portable server contract for Cloud
   applications, with the shared terms and documentation sources;
@@ -266,14 +266,14 @@ After a fresh clone or lockfile change, run `bun install --frozen-lockfile`.
 - `bun run dev` starts the infrastructure and core stack; use `dev:full` only
   when every optional application is needed.
 - Containers do not watch source files. Restart the owner of changed app
-  source with `bun run dev:restart ID`. For `packages/gateway/src`, run
+  source with `bun run dev:restart ID`. For `apps/cloud/services/gateway/src`, run
   `bun run dev:restart gateway gateway-ops`. For `packages/cloud/src`,
   `packages/cloud/scripts` or root `styles.css`, run `bun run dev:restart --running`.
 - Use `dev:rebuild` for affected consumers of UI, SSR, stdlib, dependency,
   manifest or Dockerfile changes. Check readiness with `dev:status`.
 - `dev:down` removes the app stack but keeps its infrastructure available.
-- The documentation service runs from `docs-site/compose.yml`; see
-  [Monorepo development](docs-site/docs/en/operations/monorepo-development.md).
+- The documentation service runs from `apps/cloud/docs/compose.yml`; see
+  [Monorepo development](apps/cloud/docs/docs/en/operations/monorepo-development.md).
 - Run `bun run dev:help` for the complete current command catalog.
 
 Integration files must import the gate through a path containing
@@ -282,7 +282,7 @@ Integration files must import the gate through a path containing
 `_test` and a test bucket ending in `-test`. Never use development data.
 `bun run test` reports skipped integration files without those targets.
 `bun run test --integration` selects integration files and requires a target.
-See [Integration testing](docs-site/docs/en/contributing/testing-integration.md)
+See [Integration testing](apps/cloud/docs/docs/en/contributing/testing-integration.md)
 for credentials, `connectTestNats()`, `testSyncNamespace()` and isolated fixtures.
 
 Reuse a healthy existing stack when possible. Start only what the task needs,
@@ -316,9 +316,9 @@ refactors with unchanged behavior need no public prose.
 Keep detailed API knowledge in canonical documentation. Change `cloud-dev`
 or `cloud-ui` only when the stable development workflow or a cross-cutting
 platform invariant changes. Read
-[Document Cloud core changes](docs-site/docs/en/contributing/document-cloud-core-changes.md)
-for exact ownership. Run `bun run --cwd docs-site verify:docs` for site changes.
-Update `docs-site/evals/<skill>/evals.json` when the public workflow changes.
+[Document Cloud core changes](apps/cloud/docs/docs/en/contributing/document-cloud-core-changes.md)
+for exact ownership. Run `bun run --cwd apps/cloud/docs verify:docs` for site changes.
+Update `apps/cloud/docs/evals/<skill>/evals.json` when the public workflow changes.
 Use `bun scripts/check.ts skills` for structure, required terms and local paths.
 
 ## Verify the seam you changed
@@ -329,8 +329,8 @@ widen to the owning package's typecheck, build, documentation checks, or root
 checks only when the boundary requires it.
 A fix pull request answers "How do we prevent this next time?" with a guard
 (check, test, or convention ID) or a reason why none, and adds one new file at
-`docs-site/docs/en/contributing/lessons/YYYY-MM-DD-<unique-slug>.md`.
-Follow [Add a lesson](docs-site/docs/en/contributing/lessons-learned.md#add-a-lesson);
+`apps/cloud/docs/docs/en/contributing/lessons/YYYY-MM-DD-<unique-slug>.md`.
+Follow [Add a lesson](apps/cloud/docs/docs/en/contributing/lessons-learned.md#add-a-lesson);
 never insert entries into the shared page, which Fibel assembles at runtime.
 
 Draft PRs run setup, `bun run check` and PR metadata checks. Their `gate`
@@ -344,20 +344,20 @@ In workflows use `./.github/actions/install`, `.github/psql.sh` and
 Use the pinned GHCR mirror for Docker Hub images. Install image dependencies
 with `bun scripts/ci-install.ts --image`. Set `INSTALL_LIMIT_SECONDS=120` in CI.
 
-Locally, run `bun run --cwd packages/<package> typecheck` and
-`bun run test --filter packages/<package>` for each package you touched; the
+Locally, run `bun run --cwd <package folder> typecheck` and
+`bun run test --filter <package folder>` for each package you touched; the
 focused run includes the package's behavior and Chromium browser tests. Add
-`bun run test --integration --filter packages/<package>` against the local
+`bun run test --integration --filter <package folder>` against the local
 test infrastructure when server code changed. Run the full `bun run check` and
 `bun run test` only when a change touches the repository checks, the build or
-test system, or many packages. See [What CI runs](docs-site/docs/en/contributing/testing-ci.md#what-ci-runs).
+test system, or many packages. See [What CI runs](apps/cloud/docs/docs/en/contributing/testing-ci.md#what-ci-runs).
 
-Read [Testing](docs-site/docs/en/contributing/testing.md) before adding tests.
+Read [Testing](apps/cloud/docs/docs/en/contributing/testing.md) before adding tests.
 Use `testShortId()` for short IDs and freeze clocks. Avoid `.only`, downloads
 at import time and module mocks outside isolated suites. Gate SQL in hooks.
 Call `.execute()` before passing lazy SQL to promise matchers.
 Name DOM tests `*.behavior.test.ts(x)`. Read SSR props with `islandProps()`.
-For [browser tests](docs-site/docs/en/contributing/testing-browsers.md), use
+For [browser tests](apps/cloud/docs/docs/en/contributing/testing-browsers.md), use
 `launchBrowser()`, at least `launchHookMs` for launch hooks and `pageErrors(page)`.
 Wait for observable state with a deadline.
 Bound child processes and cleanup. Split growing suites by measured CI times.

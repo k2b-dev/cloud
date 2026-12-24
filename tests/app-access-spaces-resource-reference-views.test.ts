@@ -1,14 +1,14 @@
 import { expect, spyOn, test } from "bun:test";
 import { ok } from "@k2b/stdlib";
 import { z } from "zod";
+import type { SpaceItemResourceReference } from "../apps/cloud/services/spaces/src/contracts";
+import { resolveReferenceViews } from "../apps/cloud/services/spaces/src/service/resource-reference-views";
 import * as registry from "../packages/cloud/src/_internal/registry";
 import type { CapabilityCaller } from "../packages/cloud/src/capabilities/server.ts";
 import * as capabilityServer from "../packages/cloud/src/capabilities/server.ts";
 import { compileCapabilityManifest } from "../packages/cloud/src/capabilities/testing.ts";
 import { defineCapabilities } from "../packages/cloud/src/index.ts";
 import type { RequestAuthority } from "../packages/cloud/src/server/index.ts";
-import type { SpaceItemResourceReference } from "../packages/spaces/src/contracts";
-import { resolveReferenceViews } from "../packages/spaces/src/service/resource-reference-views";
 
 const caller: CapabilityCaller = {
   cookie: "session=test",

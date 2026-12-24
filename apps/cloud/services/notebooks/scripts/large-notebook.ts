@@ -7,7 +7,7 @@ import { parseArgs } from "node:util";
 import { crc32, deflateSync } from "node:zlib";
 import { buildFixtureTree, FIXTURE_SHAPES, type FixtureShape, renderFixtureMarkdown } from "./large-notebook-fixture";
 
-export const HELP = `Usage: bun packages/notebooks/scripts/large-notebook.ts <seed|measure> [options]
+export const HELP = `Usage: bun apps/cloud/services/notebooks/scripts/large-notebook.ts <seed|measure> [options]
 
 Seed and measure fictional large notebooks on a development Cloud. Never point
 this at a production installation: it signs in with the development

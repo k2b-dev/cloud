@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, jest, mock, spyOn, test } from "bun:test";
-import { createDomTestHarness } from "../../../../../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../../../../../packages/ui/test/dom";
 import * as book from "../../../../lib/book-renderer";
 import { createNotePrintCopy } from "./note-print-copy";
 

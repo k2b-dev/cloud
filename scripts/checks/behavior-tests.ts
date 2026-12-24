@@ -23,7 +23,7 @@ export const rule: Rule = {
         .filter((suite) => suite.command.includes("--conditions=browser"))
         .flatMap((suite) => suite.command),
     );
-    const roots = ["packages", "pwas", "fixtures", "docs-site", "tests", "scripts"].map((dir) => join(workspaceRoot, dir));
+    const roots = ["packages", "apps", "fixtures", "tests", "scripts"].map((dir) => join(workspaceRoot, dir));
     for (const file of roots.flatMap((root) => listFiles(root, /\.(?:test|spec)\.tsx?$/))) {
       if (behaviorTest.test(file)) {
         if (!covered.has(file))

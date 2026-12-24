@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
 import { measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, BrowserContext, Page } from "playwright";
-import { browserName, launchBrowser, pageErrors } from "../../../../../ui/test/browser";
+import { browserName, launchBrowser, pageErrors } from "../../../../../../../../packages/ui/test/browser";
 import { aiAreaBrowserFixture, visibleLoaders } from "./AiArea.browser-fixture";
 
 // KI › Nutzung and Budgets › Nutzung je Person on v2: every view keeps the layout rules at every width with no loader

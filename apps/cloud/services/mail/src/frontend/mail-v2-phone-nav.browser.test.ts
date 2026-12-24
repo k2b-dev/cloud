@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, setSystemTime, test } from "bun:test";
 import { resolve } from "node:path";
 import type {} from "@k2b/cloud/ssr/workspace-navigation";
 import type { Browser } from "playwright";
-import { launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
+import { launchBrowser, pageErrors, settled } from "../../../../../../packages/ui/test/browser";
 import { MAIL_V2_NOW } from "./mail-v2.browser-clock";
 import { mailV2Page, waitForMailV2 } from "./mail-v2-ready.test-fixture";
 
@@ -15,7 +15,7 @@ const { startMailV2Server, MAIL_V2_PATH } = await import("./mail-v2.browser-serv
 
 type Entry = { id: string; label: string; href?: string; active?: boolean; children?: Entry[] };
 
-const ui = resolve(import.meta.dir, "../../../ui");
+const ui = resolve(import.meta.dir, "../../../../../../packages/ui");
 let server: Awaited<ReturnType<typeof startMailV2Server>>;
 let browser: Browser;
 let menu: string;

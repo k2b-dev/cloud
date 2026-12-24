@@ -4,8 +4,9 @@ import { dirname, resolve } from "node:path";
 import { isCloudCredentialCookie } from "@k2b/cloud/contracts/app-domains";
 import ts from "@typescript/typescript6";
 import { Glob } from "bun";
+import { packageDir, packageIds } from "../../../../../scripts/workspace";
 
-const root = new URL("../../../", import.meta.url).pathname;
+const root = new URL("../../../../../", import.meta.url).pathname;
 // Cookie values here are preferences or display state; none conveys access.
 const nonCredentials = new Map([
   ["theme", "Theme preference."],
@@ -139,7 +140,10 @@ test("every package's server cookies are resolved and explicitly classified", as
         failures.push(`${location}: classify ${name} as a Cloud credential or add a non-credential reason`);
     }
   };
-  for await (const path of new Glob("packages/*/src/**/*.{ts,tsx,js,jsx}").scan({ cwd: root })) {
+  const glob = new Glob("src/**/*.{ts,tsx,js,jsx}");
+  for (const path of packageIds().flatMap((id) =>
+    [...glob.scanSync({ cwd: `${root}${packageDir(id)}` })].map((file) => `${packageDir(id)}/${file}`),
+  )) {
     if (/\.(?:test|spec)\.[^.]+$/.test(path)) continue;
     const text = readFileSync(`${root}${path}`, "utf8");
     if (!/setCookie|setSignedCookie|setWebCookie|set-cookie/i.test(text)) continue;

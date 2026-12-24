@@ -11,7 +11,7 @@ import { preloadAdminCodeApprovals } from "@k2b/cloud/ssr/admin-status";
 import type { CodeAdminCounts } from "@k2b/cloud/ssr/code-admin-counts";
 import { Hono } from "hono";
 import { z } from "zod";
-import { databaseSuite, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
+import { databaseSuite, useMigratedDatabase } from "../../../../../../scripts/fixtures/test-infra";
 import { aiCapabilities } from "../capabilities";
 import type { CodeContext } from "./access";
 import * as access from "./access";

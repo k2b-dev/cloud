@@ -3,9 +3,9 @@ import { sql } from "@k2b/cloud";
 import { audit, oauthTokens, SETTINGS_MAP, settingsService } from "@k2b/cloud/services";
 import { buildProjectedUser } from "@k2b/cloud/services/session/user";
 import { ok } from "@k2b/stdlib";
-import { assertAdminWriteAuthorization } from "../../../../scripts/fixtures/admin-read";
-import { stubRouterInfrastructure } from "../../../../scripts/fixtures/no-transform";
-import { useUnitClients } from "../../../../scripts/fixtures/unit-clients";
+import { assertAdminWriteAuthorization } from "../../../../../../scripts/fixtures/admin-read";
+import { stubRouterInfrastructure } from "../../../../../../scripts/fixtures/no-transform";
+import { useUnitClients } from "../../../../../../scripts/fixtures/unit-clients";
 import { createToolsApiRouter } from ".";
 
 useUnitClients();

@@ -1,7 +1,7 @@
 import tailwind from "bun-plugin-tailwind";
 import { cp, mkdir, rm } from "fs/promises";
 import { dirname, join, resolve } from "path";
-import { dropVendorAnyCopiesIn } from "../../packages/cloud/scripts/css-vendor-any";
+import { dropVendorAnyCopiesIn } from "../../../../packages/cloud/scripts/css-vendor-any";
 import { exportApis } from "./api/export";
 import { writeExampleRegistry } from "./ui/demo-sections/charts/examples/generate";
 import { writeShowcaseIndex } from "./ui/showcase/components/generate";

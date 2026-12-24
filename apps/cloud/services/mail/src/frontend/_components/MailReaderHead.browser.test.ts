@@ -1,13 +1,13 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import type { Browser } from "playwright";
-import { launchBrowser } from "../../../../ui/test/browser";
+import { launchBrowser } from "../../../../../../../packages/ui/test/browser";
 import type { ReaderHeadHarnessOptions } from "./MailReaderHead.browser-harness";
 
 // The chip row under the subject with the shipped CSS and font: chip labels clip their overflow, so their line box
 // must hold descenders ("+ Tag" lost the bottom of its "g" in 0.82).
 const buildHarness = async (): Promise<string> => {
-  const ui = new URL("../../../../ui/", import.meta.url).pathname;
+  const ui = new URL("../../../../../../../packages/ui/", import.meta.url).pathname;
   const { transformAsync } = await import(Bun.resolveSync("@babel/core", ui));
   const typescript = (await import(Bun.resolveSync("@babel/preset-typescript", ui))).default;
   const solid = (await import(Bun.resolveSync("babel-preset-solid", ui))).default;
@@ -38,7 +38,9 @@ const buildHarness = async (): Promise<string> => {
 };
 
 const buildCss = async (entry: string): Promise<string> => {
-  const tailwind = (await import(Bun.resolveSync("bun-plugin-tailwind", new URL("../../../../cloud/", import.meta.url).pathname))).default;
+  const tailwind = (
+    await import(Bun.resolveSync("bun-plugin-tailwind", new URL("../../../../../../../packages/cloud/", import.meta.url).pathname))
+  ).default;
   const build = await Bun.build({ entrypoints: [entry], plugins: [tailwind] });
   if (!build.success) throw new AggregateError(build.logs, `Could not compile ${entry}`);
   return build.outputs[0]!.text();
@@ -48,8 +50,8 @@ const harness = await buildHarness();
 const css =
   "@layer properties, theme, base, components, utilities;" +
   (await buildCss(resolve(import.meta.dir, "../../styles/app.css"))) +
-  (await buildCss(resolve(import.meta.dir, "../../../../../styles.css")));
-const uiDist = new URL("../../../../ui/dist/", import.meta.url).pathname;
+  (await buildCss(resolve(import.meta.dir, "../../../../../../../styles.css")));
+const uiDist = new URL("../../../../../../../packages/ui/dist/", import.meta.url).pathname;
 const server = Bun.serve({
   port: 0,
   hostname: "127.0.0.1",

@@ -2,7 +2,7 @@ import { expect, spyOn, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { SQL } from "bun";
 import * as Y from "yjs";
-import { connectTestNats, requireDatabaseUrl, testFor, testSyncNamespace } from "../../../../scripts/fixtures/test-infra";
+import { connectTestNats, requireDatabaseUrl, testFor, testSyncNamespace } from "../../../../../../scripts/fixtures/test-infra";
 
 const databaseName = process.env.NOTEBOOKS_SNAPSHOT_PROJECTIONS_DB_CHILD;
 if (!databaseName) {

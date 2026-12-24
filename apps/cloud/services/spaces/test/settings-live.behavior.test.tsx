@@ -2,7 +2,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, mock, spyOn, test }
 import { createComponent } from "solid-js";
 import { delegateEvents, isServer, render } from "solid-js/web";
 import type { SpaceSettingsContext } from "@/settings-context";
-import { createDomTestHarness, type DomTestHarness } from "../../ui/test/dom";
+import { createDomTestHarness, type DomTestHarness } from "../../../../../packages/ui/test/dom";
 import { buttonNamed, installV2Globals } from "./v2-dom";
 
 // The settings page of a Space on v2 while the Space changes elsewhere, as main's settings did (v1's space-settings

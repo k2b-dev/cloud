@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { z } from "zod";
-import type { Runtime } from "../../../../scripts/perf-baseline/runtime";
+import type { Runtime } from "../../../../../../scripts/perf-baseline/runtime";
 import { anchor } from "../../test/fixtures/large-mailbox";
 import { assertRunUrl } from "./measure";
 

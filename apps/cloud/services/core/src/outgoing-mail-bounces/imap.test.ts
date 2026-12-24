@@ -6,7 +6,7 @@ import * as endpoint from "@k2b/cloud/services/outgoing-mail/resolve-host";
 import * as store from "@k2b/cloud/services/outgoing-mail/store";
 import { parseNetworkAllowlist } from "@k2b/cloud/shared";
 import { ImapFlow } from "imapflow";
-import { IMAP_SINK_CA, type ImapSinkMessage, imapSink } from "../../../../scripts/fixtures/imap-sink";
+import { IMAP_SINK_CA, type ImapSinkMessage, imapSink } from "../../../../../../scripts/fixtures/imap-sink";
 import { headers, status, structure, wireStructure } from "./fixtures";
 import { createImapBounceMailbox, IMAP_RESPONSE_BYTES } from "./imap";
 import { DSN_PART_BYTES } from "./parser";

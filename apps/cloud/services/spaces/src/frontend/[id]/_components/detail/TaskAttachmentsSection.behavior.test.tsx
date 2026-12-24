@@ -1,7 +1,7 @@
 import { expect, mock, spyOn, test } from "bun:test";
 import type { ChooseFilesOptions } from "@k2b/cloud/browser/files";
 import { isServer, render } from "solid-js/web";
-import { createDomTestHarness } from "../../../../../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../../../../../packages/ui/test/dom";
 import { MAX_TASK_ATTACHMENT_SIZE_BYTES, type SpaceItemAttachment } from "../../../../contracts";
 
 const domTest = isServer ? test.skip : test;

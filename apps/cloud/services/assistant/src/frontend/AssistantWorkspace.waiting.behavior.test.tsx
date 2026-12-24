@@ -4,7 +4,7 @@ import type { LiveSubscriptionHandlers } from "@k2b/cloud/browser/live";
 import { APPROVALS_PAGE_SIZE, type PendingApproval } from "@k2b/cloud/contracts/approvals";
 import { type AiOpenQuestionsCursor, aiOpenQuestionsPage, compareAiOpenQuestions } from "@k2b/cloud/contracts/open-questions";
 import { Dynamic, delegateEvents, render } from "solid-js/web";
-import { createDomTestHarness } from "../../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../../packages/ui/test/dom";
 
 // The live socket is the test's, so a question that opens or is decided elsewhere arrives as it does from Core.
 const subscriptions: LiveSubscriptionHandlers<unknown>[] = [];

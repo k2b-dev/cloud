@@ -4,8 +4,8 @@ import type { User } from "@k2b/cloud/contracts";
 import { Hono } from "hono";
 import { websocket } from "hono/bun";
 import { Awareness } from "y-protocols/awareness";
-import { connectTestNats, createMigratedDatabase, testFor, testSyncNamespace } from "../../../../scripts/fixtures/test-infra";
-import { testShortId } from "../../../../scripts/fixtures/test-short-id";
+import { connectTestNats, createMigratedDatabase, testFor, testSyncNamespace } from "../../../../../../scripts/fixtures/test-infra";
+import { testShortId } from "../../../../../../scripts/fixtures/test-short-id";
 
 /**
  * An agent reads and edits a note through the CLI's HTTP routes while the note

@@ -2,9 +2,9 @@ import { expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
-import { buildIslands } from "../../../ssr/src/build";
-import { islandIdFromFile } from "../../../ssr/src/island-id";
-import { transform } from "../../../ssr/src/transform";
+import { buildIslands } from "../../../../../../packages/ssr/src/build";
+import { islandIdFromFile } from "../../../../../../packages/ssr/src/island-id";
+import { transform } from "../../../../../../packages/ssr/src/transform";
 
 // No shared per-island budget mechanism exists on origin/main. The actual Chat
 // production graph fell from 1,656,362 bytes (entry 841,920) to 1,264,263
@@ -241,19 +241,19 @@ for (const island of ["ChatWorkspace.island.tsx", "ChatWorkspaceV2.island.tsx", 
 
 test("the production Chat island entry and its preload closure stay within their measured budget", async () => {
   const directory = await mkdtemp(join(tmpdir(), "chat-production-budget-"));
-  const root = resolve(import.meta.dir, "../../../..");
+  const root = resolve(import.meta.dir, "../../../../../..");
   try {
     await buildIslands({
       pattern: "**/*.{island,client}.tsx",
       outdir: directory,
       cwd: root,
-      componentRoots: [join(root, "packages/chat/src"), join(root, "packages/cloud/src")],
+      componentRoots: [join(root, "apps/cloud/services/chat/src"), join(root, "packages/cloud/src")],
       errorFallback: join(root, "packages/cloud/src/ssr/IslandError.tsx"),
       verbose: false,
     });
     const manifest = (await Bun.file(join(directory, "manifest.json")).json()) as { entries: Record<string, string[]> };
     const sizes = (island: string) => {
-      const files = manifest.entries[islandIdFromFile(join(root, `packages/chat/src/frontend/${island}`), root)];
+      const files = manifest.entries[islandIdFromFile(join(root, `apps/cloud/services/chat/src/frontend/${island}`), root)];
       if (!files?.length) throw new Error(`Production Chat island missing: ${island}`);
       return {
         entry: Bun.file(join(directory, files[0]!)).size,

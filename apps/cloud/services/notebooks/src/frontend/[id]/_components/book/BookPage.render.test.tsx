@@ -3,7 +3,7 @@ import { LocaleProvider } from "@k2b/ui";
 import { WorkspaceLayout } from "@k2b/ui/v2";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
-import { selectHtml } from "../../../../../../../tests/fixtures/select-html";
+import { selectHtml } from "../../../../../../../../../tests/fixtures/select-html";
 import { bookLookHtml } from "../../../../service/book";
 import { bookNavigationState } from "../sidebar/sidebar-tree.test-fixture";
 import { bookMessages } from "./messages";

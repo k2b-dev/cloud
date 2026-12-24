@@ -5,7 +5,7 @@ import { retiredStudioImports } from "./retired-studio";
 
 test("rejects Studio imports, browser fallbacks and build entrypoints while retaining chat code", () => {
   const root = "/fixture";
-  const file = root + "/packages/assistant/src/frontend/fixture.ts";
+  const file = root + "/apps/cloud/services/assistant/src/frontend/fixture.ts";
   const source = [
     'import "../artifacts/service";',
     'export * from "../artifacts/contracts";',
@@ -23,8 +23,8 @@ test("Assistant image has no browser installation or production Playwright packa
   const root = resolve(import.meta.dir, "../..");
   const prod = readFileSync(resolve(root, "Dockerfile"), "utf8");
   const dev = readFileSync(resolve(root, "Dockerfile.dev"), "utf8");
-  const extras = readFileSync(resolve(root, "packages/assistant/scripts/build-extras.ts"), "utf8");
-  const pkg = JSON.parse(readFileSync(resolve(root, "packages/assistant/package.json"), "utf8"));
+  const extras = readFileSync(resolve(root, "apps/cloud/services/assistant/scripts/build-extras.ts"), "utf8");
+  const pkg = JSON.parse(readFileSync(resolve(root, "apps/cloud/services/assistant/package.json"), "utf8"));
   expect(prod).not.toMatch(/chromium|CLOUD_CLI_CHROMIUM|playwright/i);
   expect(dev).not.toMatch(/chromium|INSTALL_CHROMIUM/i);
   expect(extras).not.toMatch(/playwright|code-host-process|artifacts\/html/);

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { Page } from "playwright";
-import { launchHookMs } from "../../../../../ui/test/browser";
+import { launchHookMs } from "../../../../../../../../packages/ui/test/browser";
 import { PART_ROWS } from "../_fixtures/views";
 import { axeViolations, expectClean, open, phone, shoot, start, stop, wide } from "../_harness/lane-b.browser-page";
 

@@ -1,7 +1,7 @@
 import type { AuthContext } from "@k2b/cloud/server";
 import { accounts } from "@k2b/cloud/services";
 import { Hono } from "hono";
-import { registerSsrTestPlugin } from "../../ui/test/ssr-test-plugin";
+import { registerSsrTestPlugin } from "../../../../../packages/ui/test/ssr-test-plugin";
 
 /** Host the real checked version after the framework has resolved the visitor's session authority. */
 export async function hostedTemplatePage(codeId: string, visitorId: string, options: RequestInit & { path?: string } = {}) {

@@ -4,7 +4,7 @@ import { pathToFileURL } from "node:url";
 import { CLOUD_CLI_API_VERSION, cloudCliPluginDigest, sha512Hex, validateCloudCliModule } from "@k2b/cloud/cli";
 import { readPackagePlugins, writePackagePlugins } from "../../src/plugins";
 
-const root = resolve(import.meta.dir, "../../../..");
+const root = resolve(import.meta.dir, "../../../../..");
 
 /**
  * Every first-party `cld` module and its source. Core serves the shared
@@ -31,7 +31,7 @@ export const FIRST_PARTY_MODULES: Readonly<Record<string, string>> = {
       "spaces",
       "tools",
       "venue",
-    ].map((app) => [app, `packages/${app}/src/cli.ts`]),
+    ].map((app) => [app, `apps/cloud/services/${app}/src/cli.ts`]),
   ),
 };
 

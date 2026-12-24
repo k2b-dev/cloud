@@ -3,7 +3,7 @@ import { mkdtemp, rmdir, unlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Browser } from "playwright";
-import { browserName, launchBrowser } from "../../../ui/test/browser";
+import { browserName, launchBrowser } from "../../../../../../packages/ui/test/browser";
 
 const partSize = 1024 * 1024;
 let browser: Browser;

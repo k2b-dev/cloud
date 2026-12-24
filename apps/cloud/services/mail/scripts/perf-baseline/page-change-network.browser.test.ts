@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import type { Browser } from "playwright";
-import { browserName, launchBrowser } from "../../../ui/test/browser";
+import { browserName, launchBrowser } from "../../../../../../packages/ui/test/browser";
 import { recordPageChangeNetwork } from "./page-change-network";
 import { installPageChangeProbe, pageChangeKey } from "./page-change-probe";
 

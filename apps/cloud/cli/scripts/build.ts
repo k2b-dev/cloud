@@ -2,9 +2,9 @@ import { chmod, mkdir, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 import { buildEnv } from "../src/config";
 
-const root = resolve(import.meta.dir, "../../..");
+const root = resolve(import.meta.dir, "../../../..");
 const env = buildEnv();
-const outputDir = resolve(env.outputDir ?? resolve(root, "packages/cloud-cli/dist"));
+const outputDir = resolve(env.outputDir ?? resolve(root, "apps/cloud/cli/dist"));
 const version = (env.version ?? "0.0.0-dev").replace(/^cli-v/, "");
 const commit =
   env.commit ?? (Bun.spawnSync(["git", "rev-parse", "--short=12", "HEAD"], { cwd: root }).stdout.toString().trim() || "unknown");
@@ -29,7 +29,7 @@ await mkdir(outputDir, { recursive: true });
 for (const target of selectedTargets) {
   const outfile = resolve(outputDir, `cld_${target.id}`);
   const result = await Bun.build({
-    entrypoints: [resolve(root, "packages/cloud-cli/src/index.ts")],
+    entrypoints: [resolve(root, "apps/cloud/cli/src/index.ts")],
     compile: {
       outfile,
       target: target.bunTarget,

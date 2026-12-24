@@ -349,15 +349,15 @@ out of the browser.
 The Cloud repository includes a Bun sender and a five-event fixture. Use
 an empty test base with the `Europe/Berlin` time zone and the HTTP source
 above. Run from the repository root. Replace the origin and token path.
-Copy `packages/pulse/examples/website-delivery.json` to a new `delivery.json`.
+Copy `apps/cloud/services/pulse/examples/website-delivery.json` to a new `delivery.json`.
 Check that its dates fall within retention before sending. If you change
 any dates, also choose a new delivery key.
 
 ```bash
-bun packages/pulse/examples/website-tracking.ts \
+bun apps/cloud/services/pulse/examples/website-tracking.ts \
   https://cloud.example/api/pulse/ingest /private/pulse.token ./delivery.json
 cld --profile work pulse sql --base Ops001 \
-  --file packages/pulse/examples/website.sql --param bucket=1d
+  --file apps/cloud/services/pulse/examples/website.sql --param bucket=1d
 ```
 
 Expect five accepted events. Replaying the same delivery within 24 hours

@@ -4,9 +4,9 @@ import { fileURLToPath } from "node:url";
 import { Hono } from "hono";
 import type { Browser } from "playwright";
 import { createComponent, type JSX } from "solid-js";
-import { stubRailSnapshot } from "../../../../../tests/fixtures/rail-snapshot";
-import { pageErrors, settled } from "../../../../ui/test/browser";
-import { registerSsrTestPlugin } from "../../../../ui/test/ssr-test-plugin";
+import { pageErrors, settled } from "../../../../../../../packages/ui/test/browser";
+import { registerSsrTestPlugin } from "../../../../../../../packages/ui/test/ssr-test-plugin";
+import { stubRailSnapshot } from "../../../../../../../tests/fixtures/rail-snapshot";
 
 // The pages of Files inside the real Cloud shell, for browser tests: the server's HTML of `Layout ui="v2"` with the
 // app's own styles, a stand-in for the preview service, and the page's island from a harness when a test mounts it.
@@ -50,7 +50,7 @@ type Env = { Variables: { runtime: { apps: unknown[] }; user: typeof person } };
 /** One address of Files in a test: the server's page for `state`, and the trail the shell shows above it. */
 export type ShellPage = { trail: string; content: () => JSX.Element };
 
-const ui = resolve(here, "../../../../ui");
+const ui = resolve(here, "../../../../../../../packages/ui");
 const uiDist = dirname(fileURLToPath(import.meta.resolve("@k2b/ui/fonts/onest.css")));
 
 /** A stand-in for a preview, drawn from the path: the same file looks the same in every picture. */
@@ -66,9 +66,11 @@ const standIn = (path: string) => {
 };
 
 const buildStyles = async (): Promise<{ css: string; fonts: string }> => {
-  const tailwind = (await import(Bun.resolveSync("bun-plugin-tailwind", new URL("../../../../cloud/", import.meta.url).pathname))).default;
+  const tailwind = (
+    await import(Bun.resolveSync("bun-plugin-tailwind", new URL("../../../../../../../packages/cloud/", import.meta.url).pathname))
+  ).default;
   const build = await Bun.build({
-    entrypoints: [resolve(here, "../../../../../styles.css"), resolve(here, "../../styles/app.css")],
+    entrypoints: [resolve(here, "../../../../../../../styles.css"), resolve(here, "../../styles/app.css")],
     plugins: [tailwind],
   });
   if (!build.success) throw new AggregateError(build.logs, "Could not compile the styles of Files.");
@@ -188,7 +190,7 @@ export async function createFilesShell(options: {
       if (path === "/branding/logo")
         return route.fulfill({
           contentType: "image/svg+xml",
-          body: Buffer.from(await Bun.file(resolve(here, "../../../../cloud/public/logo.svg")).arrayBuffer()),
+          body: Buffer.from(await Bun.file(resolve(here, "../../../../../../../packages/cloud/public/logo.svg")).arrayBuffer()),
         });
       if (path.startsWith("/fonts/") || path.startsWith("/tabler-icons"))
         return route.fulfill({ body: Buffer.from(await Bun.file(resolve(uiDist, `.${path}`)).arrayBuffer()) });

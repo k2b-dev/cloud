@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { FilegateError } from "@k2b/filegate";
-import { stubConnections } from "../../../../scripts/fixtures/platform";
+import { stubConnections } from "../../../../../../scripts/fixtures/platform";
 import { browsePage } from "./browsing";
 
 // continuations are sealed with a key of the platform's secret

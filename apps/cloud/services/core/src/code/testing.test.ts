@@ -3,7 +3,7 @@ import { dirname, join, resolve } from "node:path";
 import { compileCapabilityManifest } from "@k2b/cloud/capabilities/testing";
 import { type CodeCheckHost, type CodeTestCase, checkCode, generateCodeSdk } from "@k2b/cloud/code";
 import { z } from "zod";
-import { CHECKER_TEST_TIMEOUT, getCheckerIsolate } from "../../../../scripts/fixtures/checker-isolate";
+import { CHECKER_TEST_TIMEOUT, getCheckerIsolate } from "../../../../../../scripts/fixtures/checker-isolate";
 import { type CodeTestingHost, simulateCode, testCode } from "./testing";
 
 setDefaultTimeout(CHECKER_TEST_TIMEOUT);
@@ -11,7 +11,7 @@ const isolate = await getCheckerIsolate();
 const checker: CodeCheckHost = {
   isolate,
   bun: process.execPath,
-  worker: resolve(import.meta.dir, "../../../cloud/scripts/code-check-worker.ts"),
+  worker: resolve(import.meta.dir, "../../../../../../packages/cloud/scripts/code-check-worker.ts"),
   compiler: join(
     dirname(
       Bun.resolveSync(

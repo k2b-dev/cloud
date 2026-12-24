@@ -2,8 +2,8 @@ import { afterAll, beforeAll, expect, setSystemTime, spyOn, test } from "bun:tes
 import { sql } from "@k2b/cloud";
 import { AiWakeupBudgetError, aiConversations } from "@k2b/cloud/ai";
 import { coreSettings } from "@k2b/cloud/services";
-import { aiModelFixture } from "../../../scripts/fixtures/code-platform";
-import { suiteFor, useMigratedDatabase } from "../../../scripts/fixtures/test-infra";
+import { aiModelFixture } from "../../../../../scripts/fixtures/code-platform";
+import { suiteFor, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
 import { checkWakeupChatBudget } from "./ai-chat-budget";
 import { CodeChatBudgetError, checkAutomationChatBudget, installCodeChatBudget } from "./code/chat-turn-budget";
 import { CODE_AI_DEFAULT_DAILY_BUDGET_USD, CODE_SETTINGS, codeSettings } from "./code/settings";

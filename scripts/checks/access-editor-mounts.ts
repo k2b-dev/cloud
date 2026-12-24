@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import ts from "@typescript/typescript6";
+import { packageRoots, siteRoots } from "../workspace";
 import { isTestFile, listFiles, parseSource } from "./files";
 import type { Finding, Rule } from "./rule";
 
@@ -52,7 +53,7 @@ export const rule: Rule = {
   name: "access-editor-mounts",
   description: "Access editors stay mounted across refetches to preserve focus and open member lists",
   run: async ({ workspaceRoot }) =>
-    ["packages", "pwas", "docs-site/src"]
+    [...packageRoots, ...siteRoots, "apps/cloud/docs/src"]
       .flatMap((root) => listFiles(join(workspaceRoot, root), /\.tsx$/))
       .sort()
       .flatMap((file) => checkSource(file, readFileSync(file, "utf8"))),

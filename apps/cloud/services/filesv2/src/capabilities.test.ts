@@ -20,7 +20,7 @@ import {
 } from "@k2b/cloud/contracts";
 import * as cloudServices from "@k2b/cloud/services";
 import { FilegateError } from "@k2b/filegate";
-import { stubConnections } from "../../../scripts/fixtures/platform";
+import { stubConnections } from "../../../../../scripts/fixtures/platform";
 import { errorMessage } from "./api/messages";
 import type { DirectoryResult, FileEntry } from "./contracts";
 import { capabilityCall } from "./files-call";

@@ -3,7 +3,7 @@ import type { User } from "@k2b/cloud/contracts";
 import type { ServiceAccount } from "@k2b/cloud/services";
 import { toBase64 } from "@k2b/cloud/shared-text";
 import * as Y from "yjs";
-import { useUnitClients } from "../../../../scripts/fixtures/unit-clients";
+import { useUnitClients } from "../../../../../../scripts/fixtures/unit-clients";
 import { NoteTableActionErrorSchema, NoteTableActionResponseSchema } from "../lib/table-actions";
 import type { Notebook } from "../service/notebooks";
 

@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
-import { assertAdminMutationsRejectReadOAuth, withAdminOAuth, withPersonalApiKey } from "../../../../scripts/fixtures/admin-oauth";
-import { suiteFor } from "../../../../scripts/fixtures/test-infra";
-import "../../../../scripts/fixtures/authorization-preload";
+import { assertAdminMutationsRejectReadOAuth, withAdminOAuth, withPersonalApiKey } from "../../../../../../scripts/fixtures/admin-oauth";
+import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
+import "../../../../../../scripts/fixtures/authorization-preload";
 import routes from "./index";
 
 suiteFor(

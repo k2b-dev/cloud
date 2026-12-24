@@ -1,5 +1,5 @@
 /* The drawings of the shared block kinds `List` (agenda and shift rows), `Figure` and `Links`, ported from the approved
-   mockup cloud-dev/w8-rest v4 (start.css + taste.css) as the start page drew them (packages/dashboard start.port.css).
+   mockup cloud-dev/w8-rest v4 (start.css + taste.css) as the start page drew them (apps/cloud/services/dashboard start.port.css).
    Values map to @k2b/ui v2 tokens where one exists; the mockup's own numbers stay where none does: 30 px place height,
    24 px sign with 7 px corners, 44 px time column, 4 x 22 px stroke, 38 / 36 px rows, 6 x 16 px staff ticks, 7 % tint of
    the running row. It only reads tokens and never names a v2 class. Scope: `.cb-port`, inside each drawing's Canvas.

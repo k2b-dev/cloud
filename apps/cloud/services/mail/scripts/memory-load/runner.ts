@@ -136,7 +136,7 @@ export async function run(options: Options): Promise<void> {
   let measurementTimer: ReturnType<typeof setTimeout> | undefined;
   try {
     // The fixture guards the database suffix, maps credentials and probes the NATS test identity.
-    const { createDisposableDatabase, requireInfra } = await import("../../../../scripts/fixtures/test-infra");
+    const { createDisposableDatabase, requireInfra } = await import("../../../../../../scripts/fixtures/test-infra");
     await requireInfra("database", "nats", "valkey");
     check();
     const database = await createDisposableDatabase("mail");
@@ -144,10 +144,10 @@ export async function run(options: Options): Promise<void> {
     process.env.DATABASE_URL = database.url;
     const namespace = `test-mail-memory-${crypto.randomUUID()}`;
     process.env.SYNC_NAMESPACE = namespace;
-    const { initializeTestPlatform } = await import("../../../../scripts/fixtures/platform");
+    const { initializeTestPlatform } = await import("../../../../../../scripts/fixtures/platform");
     await initializeTestPlatform("mail");
     memoryBudget = await import("../../src/service/processing-memory-budget");
-    const { deleteTestNamespace } = await import("../../../../scripts/fixtures/test-sync");
+    const { deleteTestNamespace } = await import("../../../../../../scripts/fixtures/test-sync");
     cleanup.push(() => redis.close());
     cleanup.push(() => sql.close());
     cleanup.push(() => deleteTestNamespace(namespace));

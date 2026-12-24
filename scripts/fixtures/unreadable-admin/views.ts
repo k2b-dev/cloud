@@ -1,6 +1,6 @@
+import { MAIL_CONTACT_DIRECTORY_DEFAULTS } from "../../../apps/cloud/services/mail/src/contact-directory";
+import type { ContactDirectoryAdminView } from "../../../apps/cloud/services/mail/src/service/contact-directory";
 import { DEFAULT_LINUX_IDENTITY_CONFIGURATION } from "../../../packages/cloud/src/contracts/posix";
-import { MAIL_CONTACT_DIRECTORY_DEFAULTS } from "../../../packages/mail/src/contact-directory";
-import type { ContactDirectoryAdminView } from "../../../packages/mail/src/service/contact-directory";
 export const storageView = {
   fileMiB: 50,
   totalMiB: 250,

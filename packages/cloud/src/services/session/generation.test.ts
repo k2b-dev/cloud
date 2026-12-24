@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Hono } from "hono";
+import { packageDir, packageIds } from "../../../../../scripts/workspace";
 import { nextGeneration, SESSION_GENERATION_COOKIE, sessionGeneration } from "./generation";
 
 test("each new generation is a fresh random value in a readable, non-secret Lax cookie for the whole site", async () => {
@@ -26,17 +27,20 @@ test("a request belongs to the generation its cookie names", async () => {
 
 test("the session cookie changes only in the two helpers that start a new generation", () => {
   // Every sign-in, renewal, rotation, sign-out and account deletion goes through them, so none can skip the generation.
-  const root = join(import.meta.dir, "../../../..");
-  const glob = new Bun.Glob("*/src/**/*.{ts,tsx}");
+  const root = join(import.meta.dir, "../../../../..");
+  const glob = new Bun.Glob("src/**/*.{ts,tsx}");
   const writers: string[] = [];
-  for (const file of glob.scanSync({ cwd: root })) {
+  const files = packageIds().flatMap((id) =>
+    [...glob.scanSync({ cwd: join(root, packageDir(id)) })].map((file) => `${packageDir(id)}/${file}`),
+  );
+  for (const file of files) {
     if (/\.(test|integration\.test|test-fixture|browser-fixture)\.tsx?$/.test(file) || file.includes("node_modules")) continue;
     const source = readFileSync(join(root, file), "utf8");
     for (const match of source.matchAll(/(?:setCookie|deleteCookie)\([^)]*["']session_token["']/g)) writers.push(`${file}: ${match[0]}`);
   }
   expect(writers.map((writer) => writer.replace(/\s+/g, " "))).toEqual([
-    'cloud/src/services/session/index.ts: deleteCookie(c, "session_token"',
-    'cloud/src/services/session/index.ts: setCookie(c, "session_token"',
+    'packages/cloud/src/services/session/index.ts: deleteCookie(c, "session_token"',
+    'packages/cloud/src/services/session/index.ts: setCookie(c, "session_token"',
   ]);
   const session = readFileSync(join(import.meta.dir, "index.ts"), "utf8");
   for (const helper of ["const clearWebCookie = (c: Context): void => {", "const writeWebCookie = ("]) {

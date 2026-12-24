@@ -5,8 +5,8 @@ import { prepareIdentitySigner } from "@k2b/cloud/services/identity/key-ring";
 import { getIdentityRuntimeConfig } from "@k2b/cloud/services/identity/runtime-config";
 import { createTestSession } from "@k2b/cloud/services/session/session.test-fixture";
 import { SignJWT } from "jose";
-import { suiteFor } from "../../../../scripts/fixtures/test-infra";
-import "../../../../scripts/fixtures/authorization-preload";
+import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
+import "../../../../../../scripts/fixtures/authorization-preload";
 import routes from "./service-accounts";
 
 const suite = suiteFor("database", "nats", "valkey");

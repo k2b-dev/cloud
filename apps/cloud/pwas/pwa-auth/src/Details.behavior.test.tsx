@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { AppApprovalClientError } from "@k2b/cloud/browser/app-approval";
 import { createComponent } from "solid-js";
 import { render } from "solid-js/web";
-import { createDomTestHarness, type DomTestHarness } from "../../../packages/ui/test/dom";
+import { createDomTestHarness, type DomTestHarness } from "../../../../../packages/ui/test/dom";
 import type { Authenticator } from "./authenticator";
 import type { Preferences } from "./preferences";
 import type { Binding, CloudDetails } from "./storage";

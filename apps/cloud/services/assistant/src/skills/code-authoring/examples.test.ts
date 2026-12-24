@@ -19,7 +19,7 @@ import {
   capabilityActionPolicy,
 } from "@k2b/cloud/contracts";
 import { z } from "zod";
-import { CHECKER_TEST_TIMEOUT } from "../../../../../scripts/fixtures/checker-isolate";
+import { CHECKER_TEST_TIMEOUT } from "../../../../../../../scripts/fixtures/checker-isolate";
 import { acceptanceChecker } from "../../../../core/src/code/acceptance.test-fixture";
 import { codeOperationPolicyRow, codePolicyPreset, isCodeAiOperation } from "../../../../core/src/code/policy-contracts";
 
@@ -40,19 +40,20 @@ const APPS = [
   ["contacts", "contacts/src/capabilities.ts", "contactsCapabilities"],
   ["grids", "grids/src/capabilities.ts", "gridsCapabilities"],
 ] as const;
-const packages = resolve(import.meta.dir, "../../../..");
+const services = resolve(import.meta.dir, "../../../..");
+const platform = resolve(services, "../../../packages/cloud/src");
 const compile = Bun.spawnSync(
   [
     process.execPath,
     "-e",
-    `const { compileCapabilityManifest } = await import(${JSON.stringify(join(packages, "cloud/src/capabilities/testing.ts"))});
-const apps = ${JSON.stringify(APPS.map(([id, file, name]) => [id, join(packages, file), name]))};
+    `const { compileCapabilityManifest } = await import(${JSON.stringify(join(platform, "capabilities/testing.ts"))});
+const apps = ${JSON.stringify(APPS.map(([id, file, name]) => [id, join(services, file), name]))};
 const out = [];
 for (const [id, file, name] of apps) out.push(compileCapabilityManifest(id, (await import(file))[name]));
 // The fictional import app with a FileRef write stream, shared with the cloud checker test.
-out.push((await import(${JSON.stringify(join(packages, "cloud/src/code/file-ref.test-fixture.ts"))})).fileImportManifest());
+out.push((await import(${JSON.stringify(join(platform, "code/file-ref.test-fixture.ts"))})).fileImportManifest());
 // The fictional outbox of the review-before-sending pattern.
-out.push((await import(${JSON.stringify(join(packages, "cloud/src/code/review-gate.test-fixture.ts"))})).reviewGateManifest());
+out.push((await import(${JSON.stringify(join(platform, "code/review-gate.test-fixture.ts"))})).reviewGateManifest());
 process.stdout.write(JSON.stringify(out));`,
   ],
   { stdout: "pipe", stderr: "pipe" },
@@ -266,7 +267,7 @@ test("every fixture runs against the example above it with the fake bridge and m
     for (const [index, run] of fixture.runs.entries()) {
       bridge.begin();
       setSystemTime(new Date(run.now ?? fixture.now));
-      // The runner's seeded generator, reset for each invocation (packages/runner/src/test-kit.ts).
+      // The runner's seeded generator, reset for each invocation (apps/cloud/services/runner/src/test-kit.ts).
       let seed = fixture.seed >>> 0;
       Math.random = () => {
         seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
@@ -363,7 +364,7 @@ test("every recipe that writes text into a CSV guards cells as Core does, formul
   // Core's CSV writer (renderCsv) is the reference. Code may import @sdk, @k2b/stdlib,
   // @k2b/stdlib/finance and project files; none exports this Core helper, so the recipe repeats its rule.
   const guard = String.raw`/^[\s\uFEFF]*[=+\-@\t\r]/u`;
-  expect(await Bun.file(join(packages, "core/src/code/files/capabilities.ts")).text()).toContain(guard);
+  expect(await Bun.file(join(services, "core/src/code/files/capabilities.ts")).text()).toContain(guard);
   const rule = /^[\s\uFEFF]*[=+\-@\t\r]/u;
   for (const value of ["=1+1", "\t=1+1", " =1", "\uFEFF=1", "\r=1", "\n@x", "+1", "-1", "@SUM(A1)", "\tplain"])
     expect(rule.test(value)).toBe(true);

@@ -2,8 +2,8 @@ import { afterAll, beforeAll } from "bun:test";
 import { bindProcessSync, sql, unbindProcessSync } from "@k2b/cloud";
 import type { CapabilityExecutionContext } from "@k2b/cloud/contracts";
 import { createSync } from "@k2b/sync";
-import { connectTestNats, testFor, testInfra, testSyncNamespace } from "../../../scripts/fixtures/test-infra";
-import { timeWidgetHandler, timingUser } from "../../../scripts/fixtures/widget-timing";
+import { connectTestNats, testFor, testInfra, testSyncNamespace } from "../../../../../scripts/fixtures/test-infra";
+import { timeWidgetHandler, timingUser } from "../../../../../scripts/fixtures/widget-timing";
 import { gatewayOpsCapabilities } from "./capabilities";
 
 let connection: Awaited<ReturnType<typeof connectTestNats>> | undefined;

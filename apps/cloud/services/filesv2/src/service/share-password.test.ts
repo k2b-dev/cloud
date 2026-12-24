@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { secrets } from "@k2b/cloud/services";
-import { stubConnections } from "../../../../scripts/fixtures/platform";
+import { stubConnections } from "../../../../../../scripts/fixtures/platform";
 import { hashSharePassword, requireSharePassword, unlockSharePassword } from "./share-password";
 
 // Unlock grants are encrypted with the settings key; pin a test-only APP_SECRET instead of inheriting the shell's or CI's.

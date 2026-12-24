@@ -2,7 +2,7 @@ import { expect, jest, setSystemTime, spyOn, test } from "bun:test";
 import * as sharedText from "@k2b/cloud/browser/shared-text";
 import { encoding } from "@k2b/stdlib";
 import * as Y from "yjs";
-import { createDomTestHarness } from "../../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../../packages/ui/test/dom";
 import { type DraftEditableContent, draftEditableContentInputSchema, type MailDraft } from "../contracts";
 import { draftDocumentSessionSchema } from "../draft-document-contracts";
 import { createDraftDocument, readDraftDocument } from "./draft-document";

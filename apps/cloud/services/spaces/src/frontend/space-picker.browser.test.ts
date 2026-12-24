@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import { visibleCount } from "@k2b/ui/v2/testing";
-import { launchHookMs } from "../../../ui/test/browser";
+import { launchHookMs } from "../../../../../../packages/ui/test/browser";
 import { createScreenBrowser, phone, type View, wide } from "../../test/v2-screen-browser";
 import { OVERVIEW_NOW, overviewWorkFor } from "./overview.fixture";
 

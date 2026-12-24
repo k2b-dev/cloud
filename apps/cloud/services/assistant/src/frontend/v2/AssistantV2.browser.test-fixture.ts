@@ -9,7 +9,7 @@ import { sourceTabFixture } from "@k2b/cloud/ssr/code-page/source-tab.fixture";
 import { codeRunsFixture, codeRunsPage, type RunsFixtureVariant } from "@k2b/cloud/ssr/code-page/v2/runs.fixture";
 import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, Locator, Page, Route } from "playwright";
-import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../ui/test/browser";
+import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../../../../packages/ui/test/browser";
 import { myAppsFixture } from "../code-overview.fixture";
 import { installTestMicrophone } from "../recording.browser-fixture";
 import {
@@ -30,8 +30,8 @@ import {
 // The test stands in for the server: the page gets the props the server renders, the API answers from the same
 // invented data. Set ASSISTANT_V2_SHOTS=<dir> to keep the pictures for the design review.
 
-const ui = resolve(import.meta.dir, "../../../../ui");
-const cloud = resolve(import.meta.dir, "../../../../cloud");
+const ui = resolve(import.meta.dir, "../../../../../../../packages/ui");
+const cloud = resolve(import.meta.dir, "../../../../../../../packages/cloud");
 const entry = resolve(import.meta.dir, "AssistantV2.browser-harness.tsx");
 const fakeLive = resolve(import.meta.dir, "AssistantV2.browser-live.ts");
 declare global {
@@ -730,7 +730,7 @@ beforeAll(async () => {
   if (!build.success) throw new AggregateError(build.logs, "Could not bundle the Assistant v2 harness.");
   script = await build.outputs.find((output) => output.kind === "entry-point")!.text();
   const tailwind = (await import(Bun.resolveSync("bun-plugin-tailwind", cloud))).default;
-  const stylesheets = [resolve(import.meta.dir, "../../styles/app.css"), resolve(import.meta.dir, "../../../../../styles.css")];
+  const stylesheets = [resolve(import.meta.dir, "../../styles/app.css"), resolve(import.meta.dir, "../../../../../../../styles.css")];
   const outputs = await Promise.all(
     stylesheets.map(async (path) => {
       const output = await Bun.build({ entrypoints: [path], plugins: [tailwind] });

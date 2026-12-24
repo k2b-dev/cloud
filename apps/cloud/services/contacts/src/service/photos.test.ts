@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { tinyPng } from "../../../../scripts/fixtures/image-metadata";
+import { tinyPng } from "../../../../../../scripts/fixtures/image-metadata";
 import { decodePhoto, MAX_PHOTO_LENGTH } from "./photos";
 
 test("the avatar decoder verifies the declared format, rejects invalid inputs and bounds the stored WebP", async () => {

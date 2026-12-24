@@ -13,9 +13,9 @@ const PRESENTATION_ROOTS = [
   "packages/cloud/src/ai/chat",
   "packages/cloud/src/_internal/capability-sentences.ts",
   "packages/cloud/src/ai/tool-sentences.ts",
-  "packages/assistant/src/frontend",
-  "packages/assistant/src/cli",
-  "packages/assistant/src/chat-code/code-approval-message.ts",
+  "apps/cloud/services/assistant/src/frontend",
+  "apps/cloud/services/assistant/src/cli",
+  "apps/cloud/services/assistant/src/chat-code/code-approval-message.ts",
 ];
 
 const unwrap = (node: ts.Node): ts.Node =>

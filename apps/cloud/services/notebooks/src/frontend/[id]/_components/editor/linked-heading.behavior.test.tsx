@@ -3,7 +3,7 @@ import type { EditorView } from "@codemirror/view";
 import { createCodeMirror } from "solid-codemirror";
 import { type Accessor, createSignal } from "solid-js";
 import { isServer, render } from "solid-js/web";
-import { createDomTestHarness } from "../../../../../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../../../../../packages/ui/test/dom";
 import { createLinkedHeadingJump, type LinkedHeading } from "./linked-heading";
 
 const markdown = "# Guide\n\nIntro\n\n## Restore\n\nSteps";

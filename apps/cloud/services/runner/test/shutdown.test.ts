@@ -1,7 +1,7 @@
 import { test as bunTest, expect } from "bun:test";
 import { formatAppKey } from "@k2b/cloud/app-key";
 import { RUNNER_PATHS } from "@k2b/cloud/code/runner";
-import { APP_KEY_FIXTURES, INSTALLATION_ID, KEY_ID } from "../../../scripts/fixtures/app-key-fixtures";
+import { APP_KEY_FIXTURES, INSTALLATION_ID, KEY_ID } from "../../../../../scripts/fixtures/app-key-fixtures";
 import { config, lease, source } from "./fixtures";
 
 // UID changes require the production capability envelope. CI runs this entire file in

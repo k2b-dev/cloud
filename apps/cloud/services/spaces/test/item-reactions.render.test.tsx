@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { LocaleProvider } from "@k2b/ui";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
-import { registerSsrTestPlugin } from "../../ui/test/ssr-test-plugin";
+import { registerSsrTestPlugin } from "../../../../../packages/ui/test/ssr-test-plugin";
 import { createReactionToasts } from "../src/frontend/[id]/_components/shared/reactions/reaction-toasts";
 import { initialReactions } from "./reactions-browser-data";
 

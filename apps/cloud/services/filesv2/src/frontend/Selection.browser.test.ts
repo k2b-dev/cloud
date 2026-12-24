@@ -2,12 +2,12 @@ import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, BrowserContextOptions, Page, Route } from "playwright";
-import { appHostCss } from "../../../ui/test/app-host-fixture";
-import { launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
+import { appHostCss } from "../../../../../../packages/ui/test/app-host-fixture";
+import { launchBrowser, pageErrors, settled } from "../../../../../../packages/ui/test/browser";
 
 // The real Browser with its selection pill and PDF actions, on invented files; the pill, the dialogs and the rows of
 // files in the making need a layout engine and pdf.js.
-const ui = new URL("../../../ui/", import.meta.url).pathname;
+const ui = new URL("../../../../../../packages/ui/", import.meta.url).pathname;
 
 /** An ES module build with chunks, as in an app, so pdf.js and its worker arrive as files next to the entry. */
 const buildHarness = async (): Promise<Map<string, [string, Buffer]>> => {

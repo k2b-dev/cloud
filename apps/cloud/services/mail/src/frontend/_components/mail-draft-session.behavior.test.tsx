@@ -6,7 +6,7 @@ import { crypto as cryptoUtils, encoding } from "@k2b/stdlib";
 import { createRenderEffect, createSignal, createRoot as createSolidRoot } from "solid-js";
 import { isServer } from "solid-js/web";
 import * as Y from "yjs";
-import { createDomTestHarness, type DomTestHarness } from "../../../../ui/test/dom";
+import { createDomTestHarness, type DomTestHarness } from "../../../../../../../packages/ui/test/dom";
 import type { DraftEditableContent, DraftLease, MailDraft, MailDraftSeed } from "../../contracts";
 import { createDraftDocument } from "../../lib/draft-document";
 import { openMailUserDraftStorage } from "../../lib/mail-user-draft-storage";

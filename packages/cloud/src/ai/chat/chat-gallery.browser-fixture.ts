@@ -7,7 +7,7 @@ import { resolve } from "node:path";
 
 const ui = resolve(import.meta.dir, "../../../../ui");
 const cloud = resolve(import.meta.dir, "../../..");
-const assistantStyles = resolve(import.meta.dir, "../../../../assistant/src/styles/app.css");
+const assistantStyles = resolve(import.meta.dir, "../../../../../apps/cloud/services/assistant/src/styles/app.css");
 
 /** Serves the gallery on a free loopback port; `close` stops it. */
 export async function startChatGallery(options: { port?: number } = {}) {

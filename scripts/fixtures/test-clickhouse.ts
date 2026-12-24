@@ -1,6 +1,6 @@
 import { afterAll } from "bun:test";
-import { clickhouseQuery, type QueryOptions } from "../../packages/pulse/src/store/client";
-import { quoteIdentifier as q } from "../../packages/pulse/src/store/validation";
+import { clickhouseQuery, type QueryOptions } from "../../apps/cloud/services/pulse/src/store/client";
+import { quoteIdentifier as q } from "../../apps/cloud/services/pulse/src/store/validation";
 import { assertClickhouseTestPrefix, selectClickhouseTestNames } from "./test-clickhouse-selection";
 import { requireInfraUrl, testInfra } from "./test-infra";
 

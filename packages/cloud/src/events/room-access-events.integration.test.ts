@@ -1,11 +1,11 @@
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { SQL } from "bun";
+import { migrate as auth } from "../../../../apps/cloud/services/core/src/migrate/core/auth";
+import { migrate as events } from "../../../../apps/cloud/services/core/src/migrate/core/events";
+import { migrate } from "../../../../apps/cloud/services/core/src/migrate/core/room-access-events";
+import { migrate as settings } from "../../../../apps/cloud/services/core/src/migrate/core/settings";
 import { databaseSuite, useFreshDatabase } from "../../../../scripts/fixtures/test-infra";
-import { migrate as auth } from "../../../core/src/migrate/core/auth";
-import { migrate as events } from "../../../core/src/migrate/core/events";
-import { migrate } from "../../../core/src/migrate/core/room-access-events";
-import { migrate as settings } from "../../../core/src/migrate/core/settings";
 import { sharedWorkstationIdleSeconds } from "../services/session/shared-workstation";
 import * as settingService from "../services/settings";
 import { lockSettingChanges, resetChangedSettings, writeKey } from "../services/settings/store";

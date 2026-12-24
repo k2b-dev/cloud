@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, Page } from "playwright";
-import { browserName, launchBrowser } from "../../../../../../ui/test/browser";
+import { browserName, launchBrowser } from "../../../../../../../../../packages/ui/test/browser";
 import { bookNavigationState } from "../sidebar/sidebar-tree.test-fixture";
 import type { BookNavigatorProps } from "./BookNavigator.island";
 import { BOOK_SNAPSHOT_EVENT, type BookMetadata } from "./book-state";
@@ -16,7 +16,7 @@ const tree = [
 let browser: Browser;
 let server: ReturnType<typeof Bun.serve>;
 beforeAll(async () => {
-  const ui = `${resolve(import.meta.dir, "../../../../../../ui")}/`;
+  const ui = `${resolve(import.meta.dir, "../../../../../../../../../packages/ui")}/`;
   const { transformAsync } = await import(Bun.resolveSync("@babel/core", ui));
   const typescript = (await import(Bun.resolveSync("@babel/preset-typescript", ui))).default;
   const solid = (await import(Bun.resolveSync("babel-preset-solid", ui))).default;
@@ -45,7 +45,10 @@ beforeAll(async () => {
   if (!build.success) throw new AggregateError(build.logs, "Could not bundle the Book edit entry harness.");
   const bundle = await build.outputs[0]!.text();
   // Match the shipped page-head order, including the app's Book styles and Cloud's responsive sidebar rules.
-  const stylesheets = [resolve(import.meta.dir, "../../../../styles/app.css"), resolve(import.meta.dir, "../../../../../../../styles.css")];
+  const stylesheets = [
+    resolve(import.meta.dir, "../../../../styles/app.css"),
+    resolve(import.meta.dir, "../../../../../../../../../styles.css"),
+  ];
   const outputs = await Promise.all(
     stylesheets.map(async (entry) => {
       const build = await Bun.build({ entrypoints: [entry], plugins: [tailwind] });

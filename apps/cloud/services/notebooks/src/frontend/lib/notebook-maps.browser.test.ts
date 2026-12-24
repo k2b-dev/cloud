@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GeoMapSnapshotManifestSchema } from "@k2b/cloud/contracts/geo-snapshot";
 import type { Browser, Page } from "playwright";
-import { launchBrowser, settled } from "../../../../ui/test/browser";
+import { launchBrowser, settled } from "../../../../../../../packages/ui/test/browser";
 import { notebookMapRevision, parseNotebookMapBlocks } from "../../lib/map-blocks";
 import { createNotebookMapFixtureServer } from "./notebook-maps.browser-server";
 

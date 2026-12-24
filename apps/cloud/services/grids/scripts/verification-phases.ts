@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { listBrowserFiles, listTestFiles } from "../../../scripts/run-tests";
+import { listBrowserFiles, listTestFiles } from "../../../../../scripts/run-tests";
 
 export type VerificationPhase = { name: string; files: string[]; flags: string[] };
 
@@ -11,7 +11,7 @@ export type VerificationPhase = { name: string; files: string[]; flags: string[]
  * Kept apart from ./verification.ts, which tests and crash workers import, so they do not load the test runner.
  */
 export const verificationPhases = async (root: string): Promise<VerificationPhase[]> => {
-  const packageRoot = join(root, "packages/grids");
+  const packageRoot = join(root, "apps/cloud/services/grids");
   const grids = (...files: string[]) => files.map((file) => join(packageRoot, file));
   const viewsRoute = grids("src/frontend/v2/views/views-route.integration.test.ts");
   const entryRoute = grids("src/frontend/v2/bases/entry-route.integration.test.ts");
@@ -28,7 +28,7 @@ export const verificationPhases = async (root: string): Promise<VerificationPhas
   const browser = (await listBrowserFiles(packageRoot)).filter((file) => file !== navigation);
   const dataFlow = (file: string) => /^src\/frontend\/v2\/(table|record|transfer|trash)\//.test(file);
   const separate = new Set([...viewsRoute, ...entryRoute, ...ownSync, ...transfers, ...destructions, ...grids(navigation, ...browser)]);
-  const standardFlags = ["--timeout", "30000", "--preload", "./packages/grids/scripts/verify-sync-preload.ts"];
+  const standardFlags = ["--timeout", "30000", "--preload", "./apps/cloud/services/grids/scripts/verify-sync-preload.ts"];
   const phases: VerificationPhase[] = [
     // The page route through a real session: it starts Core identity (authorization preload) and owns its process Sync.
     { name: "views-route", files: viewsRoute, flags: ["--timeout", "30000"] },
@@ -51,7 +51,7 @@ export const verificationPhases = async (root: string): Promise<VerificationPhas
     // Destruction jobs own their worker and Sync lifecycle, including queue-outage fixtures.
     { name: "destruction", files: destructions, flags: ["--timeout", "30000"] },
   ];
-  for (const phase of phases) phase.flags.unshift("--preload", "./packages/grids/test/app-events-preload.ts");
+  for (const phase of phases) phase.flags.unshift("--preload", "./apps/cloud/services/grids/test/app-events-preload.ts");
   assertPhaseCoverage(all, phases);
   return phases;
 };

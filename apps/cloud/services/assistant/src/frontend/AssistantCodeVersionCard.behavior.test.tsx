@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, expect, setSystemTime, spyOn, test } from "bun:test";
 import { type CodeVersionCardSnapshot, codeVersionCardsContract } from "@k2b/cloud/contracts/code-version-cards";
 import { render } from "solid-js/web";
-import { createDomTestHarness } from "../../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../../packages/ui/test/dom";
 import { AssistantLiveProvider, createAssistantLiveHub } from "./assistant-live";
 import { approvalNow, approvalSnapshot, approvalVersionId } from "./code-version-card.test-fixture";
 import { createCodeVersionCardStore } from "./code-version-card-store";

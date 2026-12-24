@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { browserName, launchBrowser } from "../../../../../ui/test/browser";
+import { browserName, launchBrowser } from "../../../../../../../../packages/ui/test/browser";
 import { buildHarness } from "./browser-harness";
 import type {} from "./heif-decoder.browser-harness";
 

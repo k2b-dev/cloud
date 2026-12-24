@@ -1,10 +1,15 @@
 import { expect, test } from "bun:test";
 import { fileURLToPath } from "node:url";
+import { packageDir, packageIds } from "../../../../../scripts/workspace";
+
+const glob = new Bun.Glob("src/**/*.{ts,tsx}");
+const packageSources = (root: string) =>
+  packageIds().flatMap((id) => [...glob.scanSync(`${root}/${packageDir(id)}`)].map((file) => `${packageDir(id)}/${file}`));
 
 test("runtime account writers use source; provider is a compatibility read column", async () => {
   const root = fileURLToPath(new URL("../../../../../", import.meta.url));
   const violations: string[] = [];
-  for await (const path of new Bun.Glob("packages/*/src/**/*.{ts,tsx}").scan(root)) {
+  for (const path of packageSources(root)) {
     if (/\.(?:test|integration|browser|behavior)\.|(?:test-)?fixture/.test(path)) continue;
     const source = await Bun.file(`${root}/${path}`).text();
     if (
@@ -19,7 +24,7 @@ test("runtime account writers use source; provider is a compatibility read colum
 test("foreign administrator reports have one claim writer", async () => {
   const root = fileURLToPath(new URL("../../../../../", import.meta.url));
   const violations: string[] = [];
-  for await (const path of new Bun.Glob("packages/*/src/**/*.{ts,tsx}").scan(root)) {
+  for (const path of packageSources(root)) {
     if (/\.(?:test|integration|browser|behavior)\.|(?:test-)?fixture|\/migrate\//.test(path)) continue;
     const source = await Bun.file(`${root}/${path}`).text();
     if (/\badmin_claim\s*=/i.test(source) && !path.endsWith("/accounts/source-admins.ts")) violations.push(path);

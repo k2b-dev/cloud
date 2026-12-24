@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { basename, resolve } from "node:path";
 import type { GeoAddress } from "@k2b/cloud/contracts/geo";
 import { serializeGeoDocument } from "@k2b/cloud/geo/document";
-import { registerSsrTestPlugin } from "../../../../ui/test/ssr-test-plugin";
+import { registerSsrTestPlugin } from "../../../../../../../packages/ui/test/ssr-test-plugin";
 import { renderNotebookBook } from "../../lib/book-renderer";
 import { fictionalMap, fictionalRouteMap, mapProvenance } from "../../lib/map.test-fixture";
 import { buildNotePdfHtml } from "../../service/note-pdf";
@@ -25,7 +25,7 @@ export async function createNotebookMapFixtureServer(port = 0) {
   const requests: string[] = [];
   const uploads: FormData[] = [];
 
-  const ui = resolve(import.meta.dir, "../../../../ui");
+  const ui = resolve(import.meta.dir, "../../../../../../../packages/ui");
   const { transformAsync } = await import(Bun.resolveSync("@babel/core", ui));
   const typescript = (await import(Bun.resolveSync("@babel/preset-typescript", ui))).default;
   const solid = (await import(Bun.resolveSync("babel-preset-solid", ui))).default;
@@ -58,7 +58,7 @@ export async function createNotebookMapFixtureServer(port = 0) {
   assets = new Map(await Promise.all(built.outputs.map(async (asset) => [basename(asset.path), await asset.arrayBuffer()] as const)));
   const { default: tailwind } = await import("bun-plugin-tailwind");
   const styles = await Promise.all(
-    ["../../styles/app.css", "../../../../../styles.css"].map(async (entry) => {
+    ["../../styles/app.css", "../../../../../../../styles.css"].map(async (entry) => {
       const result = await Bun.build({ entrypoints: [resolve(import.meta.dir, entry)], plugins: [tailwind] });
       if (!result.success) throw new AggregateError(result.logs, "Notebook map CSS failed");
       return result.outputs[0]!.text();

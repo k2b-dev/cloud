@@ -3,14 +3,14 @@ import { resolve } from "node:path";
 import { notifications } from "@k2b/cloud/services";
 import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import { Hono } from "hono";
+import { launchHookMs, pageErrors } from "../../../../../../../packages/ui/test/browser";
 import {
   columnMounted,
   installSsrTransform,
   type PageSwapApp,
   type PageSwapEnvironment,
   startPageSwapApp,
-} from "../../../../../scripts/fixtures/page-swap-app";
-import { launchHookMs, pageErrors } from "../../../../ui/test/browser";
+} from "../../../../../../../scripts/fixtures/page-swap-app";
 import { axeViolations, user } from "../admin/people/directory-shell.test-fixture";
 import { notificationPreferences, pinPageClock, runtimeApps } from "./account-pages.test-fixture";
 

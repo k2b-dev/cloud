@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { extractZip } from "@k2b/stdlib/browser";
 import { documentTemplate } from "./document-template";
 
-const root = resolve(import.meta.dir, "../../../..");
+const root = resolve(import.meta.dir, "../../../../../..");
 const extensions = ["docx", "odp", "ods", "odt", "pptx", "xlsx"];
 
 /** The XML parts of a template, by entry name. */

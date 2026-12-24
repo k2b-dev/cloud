@@ -6,8 +6,8 @@ import type { AiConversation, AiConversationPage, AiProject } from "@k2b/cloud/a
 import type { Browser } from "playwright";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
-import { browserName, launchBrowser } from "../../../ui/test/browser";
-import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
+import { browserName, launchBrowser } from "../../../../../../packages/ui/test/browser";
+import { registerSsrTestPlugin } from "../../../../../../packages/ui/test/ssr-test-plugin";
 
 // Where the chat list's rows end next to its scroll track is a layout result of
 // the shipped cascade, which happy-dom does not model. A real engine lays out
@@ -16,7 +16,7 @@ import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
 const root = mkdtempSync(resolve(tmpdir(), "assistant-project-view-browser-"));
 const serovalLink = resolve(import.meta.dir, "../../node_modules/seroval");
 const createdSerovalLink = !existsSync(serovalLink);
-if (createdSerovalLink) symlinkSync(resolve(import.meta.dir, "../../../cloud/node_modules/seroval"), serovalLink, "dir");
+if (createdSerovalLink) symlinkSync(resolve(import.meta.dir, "../../../../../../packages/cloud/node_modules/seroval"), serovalLink, "dir");
 registerSsrTestPlugin({ dev: true, rootDir: root });
 const [{ default: AssistantProjectView }, { AssistantLiveProvider, createAssistantLiveHub }] = await Promise.all([
   import("./AssistantProjectView"),
@@ -71,10 +71,11 @@ let browser: Browser;
 const stylesheets: Record<"track" | "overlay", string> = { track: "", overlay: "" };
 beforeAll(async () => {
   // Cloud compiles app stylesheets; the Assistant reaches its Tailwind plugin through @k2b/cloud.
-  const tailwind = (await import(Bun.resolveSync("bun-plugin-tailwind", resolve(import.meta.dir, "../../../cloud")))).default;
+  const tailwind = (await import(Bun.resolveSync("bun-plugin-tailwind", resolve(import.meta.dir, "../../../../../../packages/cloud"))))
+    .default;
   // The page head's order: the app's stylesheet, then Cloud's global one.
   const outputs = await Promise.all(
-    [resolve(import.meta.dir, "../styles/app.css"), resolve(import.meta.dir, "../../../../styles.css")].map(async (path) => {
+    [resolve(import.meta.dir, "../styles/app.css"), resolve(import.meta.dir, "../../../../../../styles.css")].map(async (path) => {
       const output = await Bun.build({ entrypoints: [path], plugins: [tailwind] });
       if (!output.success) throw new AggregateError(output.logs, `Could not compile ${path}.`);
       return output.outputs[0]!.text();

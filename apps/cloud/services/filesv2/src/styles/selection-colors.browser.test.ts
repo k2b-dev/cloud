@@ -3,8 +3,8 @@ import { resolve } from "node:path";
 import { appAccentStyle } from "@k2b/cloud/ssr/app-appearance";
 import { appColors } from "@k2b/cloud/ssr/app-color";
 import type { Browser } from "playwright";
-import { appHostCss } from "../../../ui/test/app-host-fixture";
-import { launchBrowser, settled } from "../../../ui/test/browser";
+import { appHostCss } from "../../../../../../packages/ui/test/app-host-fixture";
+import { launchBrowser, settled } from "../../../../../../packages/ui/test/browser";
 
 let browser: Browser;
 let css: string;

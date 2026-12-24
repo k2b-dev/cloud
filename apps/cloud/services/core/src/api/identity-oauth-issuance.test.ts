@@ -5,7 +5,7 @@ import { createTestBrowserSignIn } from "@k2b/cloud/services/session/session.tes
 import * as settings from "@k2b/cloud/services/settings";
 import { decodeJwt, generateKeyPair, jwtVerify } from "jose";
 import { z } from "zod";
-import { databaseSuite, testInfra, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
+import { databaseSuite, testInfra, useMigratedDatabase } from "../../../../../../scripts/fixtures/test-infra";
 import { migrateSessionSignInMethods } from "../migrate/core/auth";
 import type { OAuthNewAccessNotice } from "../notifications";
 import { notifyPendingOAuthNewAccess } from "./identity-oauth-device-approval";

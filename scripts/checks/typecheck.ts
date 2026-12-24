@@ -8,7 +8,7 @@ import { capture, type Finding, type Rule } from "./rule";
 type PackageJson = { name?: string; scripts?: Record<string, string> };
 
 /** A diagnostic `tsc` reports at a position in an application's TypeScript source. */
-const PACKAGE_SOURCE_DIAGNOSTIC = /^packages\/[^(\s]+\.tsx?\(\d+,\d+\): error TS\d+: /;
+const PACKAGE_SOURCE_DIAGNOSTIC = /^(?:packages|apps)\/[^(\s]+\.tsx?\(\d+,\d+\): error TS\d+: /;
 
 /**
  * What `tsc -p tests/tsconfig.json` leaves for the rule to report, or `null` when the root tests pass.

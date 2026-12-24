@@ -1,5 +1,5 @@
 import { afterAll, expect, spyOn, test } from "bun:test";
-import * as assistant from "../../packages/assistant/src/migrate";
+import * as assistant from "../../apps/cloud/services/assistant/src/migrate";
 import { closePlatformClients, sql } from "../../packages/cloud/src/runtime/clients";
 import { connections } from "../../packages/cloud/src/runtime/connections";
 import * as concurrentIndexes from "../../packages/cloud/src/services/concurrent-index";

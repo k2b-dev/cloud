@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { type Browser, type BrowserContextOptions, type Page, devices as playwrightDevices } from "playwright";
-import { browserName, launchBrowser } from "../../../../../ui/test/browser";
-import { solidTestPlugin } from "../../../../../ui/test/solid-test-plugin";
+import { browserName, launchBrowser } from "../../../../../../../../packages/ui/test/browser";
+import { solidTestPlugin } from "../../../../../../../../packages/ui/test/solid-test-plugin";
 import type { ListMeasurements } from "./lists.browser-harness";
 
 // Where a click leaves the note depends on real focus, selection, and scrolling, so this runs in a real browser.
@@ -37,7 +37,7 @@ beforeAll(async () => {
   });
   if (!build.success) throw new AggregateError(build.logs, "Could not bundle the editor harness.");
   const bundle = await build.outputs[0]!.text();
-  const css = Bun.file(new URL("../../../../../ui/dist/styles.css", import.meta.url));
+  const css = Bun.file(new URL("../../../../../../../../packages/ui/dist/styles.css", import.meta.url));
   server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,

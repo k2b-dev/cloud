@@ -50,7 +50,7 @@ From the release checkout, supply `DATABASE_URL`, `REDIS_URL`, `NATS_SERVERS`, a
 system. Set `NATS_CREDS_FILE` and `NATS_TLS_CA_FILE` when required. Then run:
 
 ```sh
-bun packages/notebooks/scripts/snapshot-cutover-preflight.ts > notebooks-cutover.jsonl
+bun apps/cloud/services/notebooks/scripts/snapshot-cutover-preflight.ts > notebooks-cutover.jsonl
 ```
 
 The command performs reads only. It does not provision Sync resources, consume

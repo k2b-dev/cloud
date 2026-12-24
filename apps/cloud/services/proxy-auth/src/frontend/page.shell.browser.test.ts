@@ -9,10 +9,10 @@ import { loadShellAssets, openShellPage, type ShellAssets } from "@k2b/cloud/ssr
 import { measureV2Layout, settled } from "@k2b/ui/v2/testing";
 import { Hono } from "hono";
 import type { Browser } from "playwright";
-import { cloudShellSheets } from "../../../../scripts/fixtures/cloud-shell-sheets";
-import { stubRailSnapshot } from "../../../../tests/fixtures/rail-snapshot";
-import { launchBrowser, launchHookMs } from "../../../ui/test/browser";
-import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
+import { launchBrowser, launchHookMs } from "../../../../../../packages/ui/test/browser";
+import { registerSsrTestPlugin } from "../../../../../../packages/ui/test/ssr-test-plugin";
+import { cloudShellSheets } from "../../../../../../scripts/fixtures/cloud-shell-sheets";
+import { stubRailSnapshot } from "../../../../../../tests/fixtures/rail-snapshot";
 import { proxyAuthService } from "../service";
 import { fixtureClients, fixtureFigures, fixtureList, type ProxyAuthFixtureData } from "./_components/proxy-auth-fixture-data";
 
@@ -26,7 +26,7 @@ const { default: handler } = await import("./page");
 // after the compiler is registered: the navigation module renders JSX
 const { adminNavigation } = await import("@k2b/cloud/ssr");
 const shots = process.env.CLOUD_PROXY_AUTH_SHELL_SHOTS;
-const ui = resolve(import.meta.dir, "../../../ui");
+const ui = resolve(import.meta.dir, "../../../../../../packages/ui");
 
 const user = {
   id: "11111111-1111-4111-8111-111111111111",

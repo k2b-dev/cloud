@@ -2,7 +2,7 @@ import { expect, setSystemTime } from "bun:test";
 import { getProcessSync } from "@k2b/cloud";
 import { sharedText } from "@k2b/cloud/shared-text";
 import { jetstreamManager } from "@nats-io/jetstream";
-import { connectTestNats, testFor } from "../../../../scripts/fixtures/test-infra";
+import { connectTestNats, testFor } from "../../../../../../scripts/fixtures/test-infra";
 import { mailDraftDocumentLog } from "./draft-document-log";
 
 const NOW = new Date("2026-11-13T12:00:00Z");

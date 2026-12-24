@@ -3,7 +3,7 @@ import type { AppRegistryEntry } from "@k2b/cloud/contracts";
 import type { MaintenanceState } from "@k2b/cloud/contracts/maintenance";
 import * as services from "@k2b/cloud/services";
 import { MAINTENANCE_BYPASS_PARAM } from "@k2b/cloud/services/maintenance-bypass";
-import { useUnitClients } from "../../../scripts/fixtures/unit-clients";
+import { useUnitClients } from "../../../../../scripts/fixtures/unit-clients";
 import { cloudHostSet, type DomainSnapshot } from "./app-domains";
 import { createAvailability } from "./availability";
 import { DEFAULT_FRAME_ANCESTORS, defaultFraming } from "./framing";

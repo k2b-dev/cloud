@@ -1,7 +1,7 @@
 import { beforeAll, expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
-import { suiteFor } from "../../../scripts/fixtures/test-infra";
+import { suiteFor } from "../../../../../scripts/fixtures/test-infra";
 import { createIdentityOAuthIssuanceRoutes } from "../../core/src/api/identity-oauth-issuance";
 import { migrate as migrateAuth } from "../../core/src/migrate/core/auth";
 import { migrate as migrateSettings } from "../../core/src/migrate/core/settings";

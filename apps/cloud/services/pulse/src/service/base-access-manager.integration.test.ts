@@ -1,8 +1,8 @@
 import { afterEach, expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import type { PermissionLevel, Principal } from "@k2b/cloud/server";
-import { inLockOrder } from "../../../../scripts/fixtures/lock-order";
-import { databaseSuite } from "../../../../scripts/fixtures/test-infra";
+import { inLockOrder } from "../../../../../../scripts/fixtures/lock-order";
+import { databaseSuite } from "../../../../../../scripts/fixtures/test-infra";
 import { newShortId } from "../lib/short-id";
 import { machineScope, userScope } from "./access.test-fixture";
 import { checkBaseCreation, getBase, grantBaseAccess, revokeBaseAccess, updateBaseAccess } from "./base-management";

@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { accounts, serviceAccountCredentials, serviceAccounts } from "@k2b/cloud/services";
-import { meterSql } from "../../../../../scripts/fixtures/sql-meter";
-import { suiteFor } from "../../../../../scripts/fixtures/test-infra";
-import "../../../../../scripts/fixtures/authorization-preload";
+import { meterSql } from "../../../../../../../scripts/fixtures/sql-meter";
+import { suiteFor } from "../../../../../../../scripts/fixtures/test-infra";
+import "../../../../../../../scripts/fixtures/authorization-preload";
 import { KEYS_PER_PAGE } from "./account-keys";
 import { firstKeyPage } from "./account-keys.server";
 

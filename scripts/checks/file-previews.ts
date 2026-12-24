@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import ts from "@typescript/typescript6";
-import { packageIds } from "../workspace";
+import { packageDir, packageIds } from "../workspace";
 import { isTestFile, listFiles, parseSource } from "./files";
 import type { Finding, Rule } from "./rule";
 
@@ -24,7 +24,7 @@ export const rule: Rule = {
     const packages = packageIds(workspaceRoot);
     for (const name of packages) {
       if (LIBRARIES.has(name)) continue;
-      for (const file of listFiles(join(workspaceRoot, "packages", name, "src"), /\.tsx?$/)) {
+      for (const file of listFiles(join(workspaceRoot, packageDir(name), "src"), /\.tsx?$/)) {
         if (isTestFile(file) || /\.browser-harness\.tsx$/.test(file)) continue;
         const source = readFileSync(file, "utf8");
         if (!preview.test(source)) continue;

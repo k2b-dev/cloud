@@ -6,9 +6,9 @@ import { measureV2Layout } from "@k2b/ui/v2/testing";
 import { Hono } from "hono";
 import type { Browser } from "playwright";
 import { createComponent } from "solid-js";
-import { stubRailSnapshot } from "../../../../../tests/fixtures/rail-snapshot";
-import { launchBrowser, pageErrors, settled } from "../../../../ui/test/browser";
-import { registerSsrTestPlugin } from "../../../../ui/test/ssr-test-plugin";
+import { launchBrowser, pageErrors, settled } from "../../../../../../../packages/ui/test/browser";
+import { registerSsrTestPlugin } from "../../../../../../../packages/ui/test/ssr-test-plugin";
+import { stubRailSnapshot } from "../../../../../../../tests/fixtures/rail-snapshot";
 import { statePlaces } from "../../../test/state-place";
 
 // `/admin/filesv2` on v2 as the server sends it: the real `AdminLayout ui="v2"` with the Files administration, the
@@ -93,8 +93,10 @@ let browser: Browser;
 let css: string;
 let fonts: string;
 beforeAll(async () => {
-  const tailwind = (await import(Bun.resolveSync("bun-plugin-tailwind", new URL("../../../../cloud/", import.meta.url).pathname))).default;
-  const build = await Bun.build({ entrypoints: [resolve(import.meta.dir, "../../../../../styles.css")], plugins: [tailwind] });
+  const tailwind = (
+    await import(Bun.resolveSync("bun-plugin-tailwind", new URL("../../../../../../../packages/cloud/", import.meta.url).pathname))
+  ).default;
+  const build = await Bun.build({ entrypoints: [resolve(import.meta.dir, "../../../../../../../styles.css")], plugins: [tailwind] });
   if (!build.success) throw new AggregateError(build.logs, "Could not compile the global stylesheet.");
   // the screen's own stylesheet, as the app's styles bring it
   css = (await build.outputs[0]!.text()) + (await Bun.file(resolve(import.meta.dir, "../../styles/admin.port.css")).text());
@@ -215,7 +217,9 @@ for (const state of Object.keys(states))
           if (path === "/branding/logo")
             return route.fulfill({
               contentType: "image/svg+xml",
-              body: Buffer.from(await Bun.file(resolve(import.meta.dir, "../../../../cloud/public/logo.svg")).arrayBuffer()),
+              body: Buffer.from(
+                await Bun.file(resolve(import.meta.dir, "../../../../../../../packages/cloud/public/logo.svg")).arrayBuffer(),
+              ),
             });
           if (path.startsWith("/fonts/") || path.startsWith("/tabler-icons"))
             return route.fulfill({ body: Buffer.from(await Bun.file(resolve(uiDist, `.${path}`)).arrayBuffer()) });
@@ -223,7 +227,9 @@ for (const state of Object.keys(states))
         });
         await page.goto("https://files.test/admin/filesv2");
         await page.addStyleTag({ content: css });
-        await page.addStyleTag({ content: await Bun.file(resolve(import.meta.dir, "../../../../ui/src/v2/v2.css")).text() });
+        await page.addStyleTag({
+          content: await Bun.file(resolve(import.meta.dir, "../../../../../../../packages/ui/src/v2/v2.css")).text(),
+        });
         await page.addStyleTag({ content: fonts });
         await settled(page);
         if (shots) {

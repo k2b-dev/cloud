@@ -27,7 +27,7 @@ databaseSuite()("standalone app outbox installation", () => {
       await installLiveOutbox(db);
       expect(await schema(db)).toEqual(installed);
       // Execute the real production migration, without pulling Core's program into the package typecheck.
-      const corePath = "../../../core/src/migrate/core/events";
+      const corePath = "../../../../apps/cloud/services/core/src/migrate/core/events";
       const { migrate } = await import(corePath);
       await migrate(db);
       expect(await schema(db)).toEqual(installed);

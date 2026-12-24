@@ -1,8 +1,8 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { launchBrowser, pageErrors, settled } from "../../../../packages/ui/test/browser";
-import { registerSsrTestPlugin } from "../../../../packages/ui/test/ssr-test-plugin";
+import { launchBrowser, pageErrors, settled } from "../../../../../../packages/ui/test/browser";
+import { registerSsrTestPlugin } from "../../../../../../packages/ui/test/ssr-test-plugin";
 import { showcaseMounted, testVariants, visitPreview } from "./preview.browser-fixture";
 
 // Every example file at once: a new one needs no test of its own. Each variant renders on a wide screen and a phone

@@ -2,7 +2,7 @@ import { expect } from "bun:test";
 import { createSync } from "@k2b/sync";
 import { jetstreamManager } from "@nats-io/jetstream";
 import { SQL } from "bun";
-import { connectTestNats, natsServers, requireDatabaseUrl, testFor, testSyncNamespace } from "../../../scripts/fixtures/test-infra";
+import { connectTestNats, natsServers, requireDatabaseUrl, testFor, testSyncNamespace } from "../../../../../scripts/fixtures/test-infra";
 
 testFor("database", "nats")(
   "cutover preflight reads coverage and old backlog without provisioning resources",

@@ -1,7 +1,7 @@
 import { afterAll, expect, test } from "bun:test";
 import type { AiWakeup } from "@k2b/cloud/ai";
 import { render } from "solid-js/web";
-import { createDomTestHarness } from "../../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../../packages/ui/test/dom";
 
 // One document for the whole file: Solid delegates clicks to the document that existed when the component loaded.
 const dom = createDomTestHarness();

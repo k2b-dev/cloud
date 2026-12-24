@@ -2,8 +2,8 @@ import { expect, spyOn, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { SHARED_TEXT_NAME } from "@k2b/cloud/shared-text";
 import * as Y from "yjs";
-import { connectTestNats, testFor, testSyncNamespace } from "../../../../scripts/fixtures/test-infra";
-import { testShortId } from "../../../../scripts/fixtures/test-short-id";
+import { connectTestNats, testFor, testSyncNamespace } from "../../../../../../scripts/fixtures/test-infra";
+import { testShortId } from "../../../../../../scripts/fixtures/test-short-id";
 
 // Isolate the notes module's default SQL handle and process Sync binding.
 if (process.env.NOTEBOOKS_SHARED_TEXT_EDIT_CHILD !== "1") {

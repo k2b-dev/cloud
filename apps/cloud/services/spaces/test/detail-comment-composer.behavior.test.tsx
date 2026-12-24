@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { createComponent } from "solid-js";
 import { delegateEvents, isServer, render } from "solid-js/web";
-import { createDomTestHarness, type DomTestHarness } from "../../ui/test/dom";
+import { createDomTestHarness, type DomTestHarness } from "../../../../../packages/ui/test/dom";
 import { buttonNamed, installV2Globals, writeMarkdownField } from "./v2-dom";
 
 // The comment composer of the open item is the Markdown field of @k2b/editor: Ctrl or Cmd with Enter sends and empties

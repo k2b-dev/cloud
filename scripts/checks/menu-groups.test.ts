@@ -9,8 +9,8 @@ test("counts literal spreads and submenus once, skips choices, short lists and n
   const seven = Array(7).fill('{label:"Action", onClick: run}').join(",");
   try {
     const files = {
-      "package.json": JSON.stringify({ workspaces: { packages: ["packages/demo"] } }),
-      "packages/demo/src/menu.tsx": [
+      "package.json": JSON.stringify({ workspaces: { packages: ["apps/cloud/services/demo"] } }),
+      "apps/cloud/services/demo/src/menu.tsx": [
         `const menu: MenuEntry[] = [${seven}, ...[{label:"More", items:[]}]];`,
         `<Dropdown.Root items={[${seven}, {items:[{label:"Delete",action:run}]}]} />;`,
         `<Menu items={[${seven}, {title:"Links",items:[{label:"Copy"}]}]} />;`,
@@ -27,9 +27,9 @@ test("counts literal spreads and submenus once, skips choices, short lists and n
     }
     const findings = await rule.run({ workspaceRoot: root, fix: false, flags: new Set() });
     expect(findings.map((finding) => `${relative(root, finding.file ?? "")}:${finding.line}`)).toEqual([
-      "packages/demo/src/menu.tsx:1",
-      "packages/demo/src/menu.tsx:2",
-      "packages/demo/src/menu.tsx:6",
+      "apps/cloud/services/demo/src/menu.tsx:1",
+      "apps/cloud/services/demo/src/menu.tsx:2",
+      "apps/cloud/services/demo/src/menu.tsx:6",
     ]);
   } finally {
     await rm(root, { recursive: true, force: true });

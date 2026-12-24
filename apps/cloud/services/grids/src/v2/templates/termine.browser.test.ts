@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { launchHookMs } from "../../../../ui/test/browser";
+import { launchHookMs } from "../../../../../../../packages/ui/test/browser";
 import { GridsBase } from "../../engine/base";
 import { MemoryHost } from "../../engine/memory-store";
 import { tablePage } from "../../engine/page";

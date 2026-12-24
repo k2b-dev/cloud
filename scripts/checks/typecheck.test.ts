@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { rootTestsFailure } from "./typecheck";
 
 const packageDiagnostic =
-  "packages/spaces/src/service/items.ts(3,22): error TS2307: Cannot find module '@/contracts' or its corresponding type declarations.";
+  "apps/cloud/services/spaces/src/service/items.ts(3,22): error TS2307: Cannot find module '@/contracts' or its corresponding type declarations.";
 const rootDiagnostic = [
   "tests/integration/mail.integration.test.ts(210,50): error TS2345: Argument of type '{ requestId: null; }' is not assignable to parameter of type 'Context'.",
   "  Property 'authority' is missing in type '{ requestId: null; }' but required in type 'Context'.",

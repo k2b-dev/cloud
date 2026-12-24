@@ -1,8 +1,8 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { ServiceAccountSchema, UserSchema } from "@k2b/cloud/contracts";
-import { meterSql } from "../../../../scripts/fixtures/sql-meter";
-import { suiteFor, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
+import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
+import { suiteFor, useMigratedDatabase } from "../../../../../../scripts/fixtures/test-infra";
 import { gridsCapabilities } from "../capabilities";
 import { type BaseCaller, basePrincipalCondition, lookupManagedV2Bases, managedV2Bases, requireBase } from "./access";
 import { testCaller } from "./access.test-fixture";

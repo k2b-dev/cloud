@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, jest, setSystemTime, spyOn, test } from "bun:test";
 import { createSignal } from "solid-js";
 import { isServer, render } from "solid-js/web";
-import { createDomTestHarness, type DomTestHarness } from "../../../../../../ui/test/dom";
+import { createDomTestHarness, type DomTestHarness } from "../../../../../../../../../packages/ui/test/dom";
 import { installV2Globals } from "../../../../../test/v2-dom";
 import type { ItemGroupBy, SpaceColumn, SpaceItem, SpaceTag } from "../../../../contracts";
 import { COLLAPSE_MS, createLeavingItems, LEAVE_DELAY_MS, type LeavingItems } from "../shared/leaving";
