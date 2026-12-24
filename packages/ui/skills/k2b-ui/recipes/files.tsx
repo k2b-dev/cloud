@@ -379,24 +379,21 @@ export default function Folder(props: Props) {
             <Empty
               fill
               illustration={<Illustration name="search" />}
-              title={`No matches for “${state().search}”`}
-              text="You can {action} or enter another term."
+              text={`No results for “${state().search}”. You can {action}.`}
               inlineAction={{ label: "clear the search", onClick: () => change(fileQuery.set(state(), "q", "") ?? state()) }}
             />
           ) : !available().length ? (
             <Empty
               fill
               illustration={<Illustration name="folder" />}
-              title="This folder is empty"
-              text="You can {action} from your device."
+              text="Drop files here or {action}."
               inlineAction={{ label: "choose files", href: "?new=upload" }}
             />
           ) : !items().length ? (
             <Empty
               fill
               illustration={<Illustration name="filter" />}
-              title="No files match these filters"
-              text="You can {action} to see more results."
+              text="No files match these filters. You can {action}."
               inlineAction={{ label: "clear the filters", onClick: () => change({ ...state(), filters: fileQuery.reset().filters }) }}
             />
           ) : grid() ? (

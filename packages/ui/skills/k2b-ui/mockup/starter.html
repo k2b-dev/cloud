@@ -248,8 +248,7 @@
 
     /* ── states: #hash parts are tokens; each stands where the data would stand, nothing else moves ── */
     .state { display: none; flex: 1; min-height: min-content; flex-direction: column; align-items: center; justify-content: center; padding: var(--k2-edge); text-align: center; color: var(--k2-text-2); }
-    .state h2 { margin-top: 4px; font: var(--k2-t-lead); color: var(--k2-text); overflow-wrap: anywhere; }
-    .state p { margin-top: 6px; max-width: min(100%, 352px); font: var(--k2-t-body); text-wrap: balance; }
+    .state p { margin-top: 6px; max-width: min(100%, 352px); font: var(--k2-t-body); text-wrap: balance; overflow-wrap: anywhere; }
     .state.result:not([hidden]) { display: flex; }
     body[data-no-rows] .list { grid-column: 1 / -1; border-right: 0; overflow: auto; }
     body[data-no-rows] .detail { display: none; }
@@ -330,8 +329,7 @@
           <circle class="k2-ill-accent" cx="99" cy="73" r="18" />
           <path class="k2-ill-accent" d="M112 86l14 14" />
         </svg>
-        <h2 id="search-title"></h2>
-        <p>You can <button type="button" class="k2-state-inline" id="clear-search">clear the search</button> or enter another term.</p>
+        <p><span id="search-words"></span> You can <button type="button" class="k2-state-inline" id="clear-search">clear the search</button>.</p>
       </div>
       <div class="state result" id="filtered" data-v2="Empty" role="status" hidden>
         <svg class="k2-ill" data-v2="Illustration" data-name="filter" viewBox="0 0 160 120" width="160" height="120" aria-hidden="true">
@@ -342,8 +340,7 @@
           <rect class="k2-ill-front" x="79" y="81" width="12" height="12" rx="4" />
           <rect class="k2-ill-spark" x="91" y="59" width="14" height="14" rx="5" />
         </svg>
-        <h2>No requests match these filters</h2>
-        <p>You can <button type="button" class="k2-state-inline" id="clear-filters">clear the filters</button> to see more results.</p>
+        <p>No requests match these filters. You can <button type="button" class="k2-state-inline" id="clear-filters">clear the filters</button>.</p>
       </div>
       <ul class="rows" id="rows" data-v2-anchor="rows"></ul>
       <a class="btn primary fab list-only" href="#" data-v2="Button">
@@ -356,7 +353,6 @@
           <path transform="translate(119 87) scale(0.9)" class="k2-ill-dot" d="M0-10Q1-1 10 0Q1 1 0 10Q-1 1-10 0Q-1-1 0-10Z" />
           <circle class="k2-ill-dot" cx="58" cy="16" r="2.5" />
         </svg>
-        <h2>No open requests</h2>
         <p>New requests appear here until you close them.</p>
       </div>
       <div class="state failed" data-v2="Failed" role="alert">
@@ -370,8 +366,7 @@
           <rect class="k2-ill-edge" x="35" y="16" width="90" height="88" rx="8" />
           <path class="k2-ill-accent" d="M97 70a17 17 0 1 1-7-13.75M81 58l10-1-2-10" />
         </svg>
-        <h2>Requests not loaded</h2>
-        <p>You can <a class="k2-state-inline" href="#default">try again</a> to see which requests need a reply.</p>
+        <p>The requests could not be loaded. <a class="k2-state-inline" href="#default">Try again</a></p>
       </div>
     </section>
 
@@ -429,7 +424,6 @@
           <rect class="k2-ill-front" x="85" y="40" width="31" height="40" rx="5" stroke-dasharray="3 5" />
           <path class="k2-ill-spark" d="M55 59q-1-3 2-2l22 10q3 1 0 3l-9 2-3 9q-1 3-3 0Z" />
         </svg>
-        <h2>No request selected</h2>
         <p>Choose a request on the left to read it.</p>
       </div>
     </article>
@@ -546,7 +540,7 @@
       $("rows").replaceChildren();
       showResults(matches.length);
       $("no-matches").hidden = matches.length > 0 || !term;
-      $("search-title").textContent = `No matches for “${term}”`;
+      $("search-words").textContent = `No results for “${term}”.`;
       $("filtered").hidden = matches.length > 0 || !!term || !mine;
       document.querySelector(".detail").toggleAttribute("data-blank", states.includes("closed") || !matches.includes(data.rows[0]));
       for (const [title, holds] of groups) {

@@ -385,7 +385,7 @@ test(
   "initial retry loads articles, the quick view and the link lead to different destinations",
   () =>
     example("initialError", async (page) => {
-      await button(page, "try again").click();
+      await button(page, "Try again").click();
       await article(page, "A-8248").hover();
       await button(page, "Quick view A-8248").click();
       await page.getByRole("dialog", { name: /Quick view/ }).waitFor();

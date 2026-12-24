@@ -22,8 +22,8 @@ export type EmptyProps = {
    */
   illustration?: JSX.Element;
   /**
-   * What is the matter, in two to five words above the sentence, such as "Dieser Ordner ist leer"; a heading for
-   * assistive technology. The sentence then says what a person can do or expect.
+   * A heading of two to five words above the sentence, only for a state that is a whole page without a heading of its
+   * own, such as "Seite nicht gefunden". Everywhere else the sentence alone says what is the matter.
    */
   title?: string;
   /**

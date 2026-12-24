@@ -32,8 +32,7 @@ export default function Receipt() {
             <Empty
               fill
               illustration={<Illustration name="done" />}
-              title="Receipt confirmed"
-              text="This example did not send or store a signature."
+              text="The receipt is confirmed. This example did not send or store a signature."
             />
           }
         >
