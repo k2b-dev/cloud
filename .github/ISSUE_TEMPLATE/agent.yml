@@ -1,5 +1,5 @@
 name: Agent report
-description: Filed by a coding agent that investigated the repository. People use the bug report form.
+description: Filed by a coding agent that investigated the repository. People use the forms "Report a bug" and "Request a feature".
 labels: [via-agent, needs-triage]
 body:
   - type: markdown

@@ -1,6 +1,10 @@
-# k2b notes server
+# Notes
 
-This standalone Bun/Hono service uses its own Postgres database. It does not
+Notes is a website for writing Markdown notes in the browser and sharing them by
+link, without an account. It has not been launched yet. It is part of the
+[k2b monorepo](../../README.md). This page is for people who develop or run it.
+
+The standalone Bun/Hono service uses its own Postgres database. It does not
 register with Cloud and needs no Core, gateway, NATS, or Valkey.
 
 Build the SPA with `bun run --cwd apps/notes build` first, then run

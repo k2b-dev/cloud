@@ -1,61 +1,57 @@
-name: Bug report
-description: Something in Cloud behaves incorrectly.
+name: Report a bug
+description: Something does not work as expected.
 labels: [bug, needs-triage]
 body:
-  - type: checkboxes
-    id: checks
+  - type: dropdown
+    id: product
     attributes:
-      label: Before submitting
+      label: Which product is it about?
+      description: Choose Cloud for the web application and what belongs to it, such as Mail, Files or Cloud Login. The names with `@k2b/` are npm packages.
       options:
-        - label: I searched existing issues and did not find this problem.
-          required: true
-  - type: input
-    id: area
-    attributes:
-      label: Area
-      description: The application id (for example `mail`, `grids`, `core`, `gateway`), `cli`, `login` (the PWA), `platform`, `ci`, or `docs`.
-      placeholder: mail
-    validations:
-      required: true
-  - type: input
-    id: version
-    attributes:
-      label: Version
-      description: The `version` reported by `/_cloud/ready` of the affected application, or the `sha-` tag of a main-branch build.
-      placeholder: 0.8.0
+        - Cloud
+        - Cloud CLI
+        - Notes
+        - Speedtest
+        - "@k2b/ui"
+        - "@k2b/editor"
+        - "@k2b/ssr"
+        - "@k2b/stdlib"
+        - "@k2b/cloud"
+        - I am not sure
     validations:
       required: true
   - type: textarea
-    id: steps
+    id: happened
     attributes:
-      label: Steps to reproduce
-      placeholder: |
-        1. Open …
-        2. Click …
-        3. Observe …
+      label: What happened?
+      description: Describe what you did and what you saw. Screenshots are helpful. Please remove names, passwords and other private data.
+      placeholder: I opened a note and clicked "Print". The page stayed empty.
     validations:
       required: true
   - type: textarea
     id: expected
     attributes:
-      label: Expected behavior
+      label: What did you expect to happen?
     validations:
       required: true
-  - type: textarea
-    id: actual
+  - type: input
+    id: where
     attributes:
-      label: Actual behavior
-      description: Include the response, log line, or screenshot. Remove secrets and personal data.
-    validations:
-      required: true
+      label: Where did it happen?
+      description: Page, app or command, and the version if you know it.
+      placeholder: Notebooks, Cloud 0.97.0
   - type: dropdown
     id: impact
     attributes:
-      label: Impact
+      label: How does the bug affect your work?
       options:
-        - Blocks work completely
-        - Major degradation or frequent failure
-        - Minor bug or occasional failure
-        - Cosmetic
+        - I cannot continue
+        - I can continue with a workaround
+        - It is a minor problem
     validations:
       required: true
+  - type: textarea
+    id: more
+    attributes:
+      label: Additional information
+      description: Steps to reproduce the bug, error messages, or a possible cause.

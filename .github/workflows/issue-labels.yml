@@ -22,6 +22,7 @@ jobs:
           script: |
             const labels = [
               { name: "bug", color: "d73a4a", description: "Something is broken or behaves incorrectly." },
+              { name: "feature", color: "a2eeef", description: "A new feature or an improvement." },
               { name: "needs-triage", color: "fbca04", description: "Waiting for a maintainer to confirm and categorize." },
               { name: "via-agent", color: "1d76db", description: "Filed by a coding agent through the agent report form." },
               { name: "tracked-todo", color: "0e8a16", description: "A test marked test.todo points at this issue." },

@@ -6,6 +6,8 @@ separate browser and server builds.
 
 [Documentation and live examples](https://cloud.k2b.dev/en/ui)
 
+The library is developed in the [k2b monorepo](https://github.com/k2b-dev/cloud).
+
 ## Installation
 
 In an existing SolidJS project:
@@ -265,7 +267,7 @@ on Cloud services, routes, or application state.
 
 ## License
 
-AGPL-3.0-or-later. See [LICENSE](./LICENSE).
+AGPL-3.0-or-later. See [LICENSE](https://github.com/k2b-dev/cloud/blob/main/packages/ui/LICENSE).
 
 Bundled Onest, Geist Mono and IBM Plex fonts use the SIL Open Font License; Tabler Icons and the
 emoji names and keywords from Emojibase use the MIT license. Their complete

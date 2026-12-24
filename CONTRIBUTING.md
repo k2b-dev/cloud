@@ -1,50 +1,72 @@
-# Contributing to Cloud
+# Contributing
 
-Thanks for helping. This page covers the mechanics; the design rules for
-applications live in the [`cloud-dev`](skills/cloud-dev/SKILL.md)
-and [`cloud-ui`](skills/cloud-ui/SKILL.md) skills and the
-maintainer rules in [`AGENTS.md`](AGENTS.md).
+Thank you for helping. Small, focused bug fixes and improvements to reliability
+and performance are welcome. Before you build a new feature, use the form
+[Request a feature](https://github.com/k2b-dev/cloud/issues/new?template=feature.yml)
+and wait for an answer. Rewrites and pull requests that mix unrelated changes
+are likely to be closed.
+
+Report a vulnerability privately as described in [SECURITY.md](SECURITY.md).
+This project follows the [code of conduct](CODE_OF_CONDUCT.md).
+
+## Where things are
+
+| Folder | Contents |
+| --- | --- |
+| `packages/` | The npm libraries `cloud`, `ui`, `editor`, `ssr`, and `stdlib` |
+| `apps/cloud/services/` | The Cloud apps, the gateway, and other services, one folder each |
+| `apps/cloud/cli/`, `apps/cloud/pwas/` | The `cld` command and Cloud Login |
+| `apps/cloud/docs/` | The website and the documentation |
+| `apps/notes/`, `apps/speedtest/` | The standalone web apps |
+| `skills/` | Skills for coding agents. `bash scripts/install-skills.sh` links them on your computer |
+| `scripts/checks/` | Repository rules. `bun run check` finds every file that exports `rule` |
+
+The skills [`cloud-dev`](skills/cloud-dev/SKILL.md) and
+[`cloud-ui`](skills/cloud-ui/SKILL.md) hold the design rules for Cloud apps,
+[`AGENTS.md`](AGENTS.md) the rules for maintainers and coding agents.
 
 ## Set up
 
+You need Bun 1.4.4 or newer, Docker, and Docker Compose v2.
+
 ```bash
 bun install --frozen-lockfile
+bun run --cwd packages/ui build
 bun run dev
-open http://localhost:3000
 ```
 
-Bun 1.x, Docker, and Docker Compose v2 are required. See
+Cloud then runs at `http://localhost:3000`. The libraries, Notes, and Speedtest do
+not need `bun run dev`. See
 [Monorepo development](apps/cloud/docs/docs/en/operations/monorepo-development.md)
-for the per-application commands.
+for the sign-in and the commands for single apps.
 
-## What this project accepts
+## Make a change and check it
 
-Small, focused bug fixes, reliability and performance improvements, and
-tightly scoped maintenance that clearly improves Cloud without changing its
-direction are welcome. Large drive-by features, rewrites, and pull requests
-that mix unrelated changes are likely to be closed. Propose ideas in
-[Discussions](https://github.com/k2b-dev/cloud/discussions/categories/ideas)
-before building them; open a bug with the
-[bug report form](https://github.com/k2b-dev/cloud/issues/new?template=bug.yml).
-
-## Branch and open a pull request
-
-`main` is protected. Work on a branch named `type/short-slug`, open a pull
-request, and it is squash-merged after the `gate` check passes. Each piece of
-work gets a worktree under `../cloud-wt/<slug>`:
+Work on a branch named `type/short-slug`, such as `fix/mail-subscriptions`. Run
+the typecheck and the tests of every folder you changed:
 
 ```bash
-git fetch origin
-git worktree add ../cloud-wt/<slug> -b fix/<slug> origin/main
-cd ../cloud-wt/<slug> && bun install --frozen-lockfile && bun run --cwd packages/ui build
+bun run format
+bun run --cwd apps/cloud/services/mail typecheck
+bun run test --filter apps/cloud/services/mail
 ```
 
-The PR title becomes the commit and must be a Conventional Commit:
-`type(scope): outcome`, for example `fix(mail): keep list subscriptions after
-provider restart`.
+This includes browser tests. Integration tests are skipped without a test
+database, see [Testing](apps/cloud/docs/docs/en/contributing/testing.md). Run the
+full `bun run check` and `bun run test` only when you change the checks, the
+build, or many folders.
+[What CI runs](apps/cloud/docs/docs/en/contributing/testing-ci.md#what-ci-runs)
+lists the checks of a pull request.
 
-A pull request that changes something Cloud ships adds a release entry, a new
-file `.changeset/<any-name>.md`:
+When observable behavior changes, update its page in `apps/cloud/docs/docs/en` in
+the same pull request and run `bun run --cwd apps/cloud/docs verify:docs`.
+[Document Cloud core changes](apps/cloud/docs/docs/en/contributing/document-cloud-core-changes.md)
+says which page that is.
+
+## Describe the change for the release
+
+A pull request that changes something people install or use adds a file with a
+lowercase name, such as `.changeset/mail-lists.md`:
 
 ```markdown
 ---
@@ -54,77 +76,36 @@ file `.changeset/<any-name>.md`:
 Mail keeps list subscriptions after a provider restart.
 ```
 
-Name the published package you changed, such as `@k2b/ui`, or
-`@k2b/cloud-product` for an application or the CLI. `patch` fixes, `minor` adds.
-`bun scripts/check-changeset.ts` tells you what is missing. Never edit `version`
-fields or a `CHANGELOG.md`; the release pull request writes them. See
-[Release process](apps/cloud/docs/docs/en/contributing/release-process.md#describe-the-change).
+- Name the library you changed, such as `@k2b/ui`. Name `@k2b/cloud-product` for
+  everything under `apps/`, and also when Cloud users notice a library change.
+- Use `patch` for a fix and `minor` for something new. A breaking change needs a
+  maintainer's approval; it is `minor`, and its text starts with `**Breaking:**`.
+- Write the text for the person who uses the change.
 
-Before opening the pull request, run the typecheck and the focused tests of
-each package you changed, for example for Grids:
+`bun scripts/check-changeset.ts` says what your commits still need. Do not edit
+`version` fields or a `CHANGELOG.md`. See
+[Release process](apps/cloud/docs/docs/en/contributing/release-process.md#describe-the-change)
+for the remaining cases.
 
-```bash
-bun run --cwd apps/cloud/services/grids typecheck
-bun run test --filter apps/cloud/services/grids
-```
+## Open a pull request
 
-The focused run includes the package's browser tests.
-[What CI runs](apps/cloud/docs/docs/en/contributing/testing.md#what-ci-runs) says
-when to add the integration suites or run the full `bun run check` and
-`bun run test`. The `gate` runs the full suite on the pull request and again in
-the merge queue.
+- The title becomes the commit on `main`. Write it as a Conventional Commit,
+  `type(scope): outcome`, such as
+  `fix(mail): keep list subscriptions after provider restart`.
+- Name the issue it closes (`Closes #n`), or say in one line why there is none.
+- For a fix, answer "How do we prevent this next time?" with a check, a test, or a
+  convention, or say why there is none, and
+  [add a lesson](apps/cloud/docs/docs/en/contributing/lessons-learned.md#add-a-lesson).
+- Use demo data in screenshots.
 
-Integration tests run only with `CLOUD_TEST_*` variables set and refuse a
-database whose name does not end in `_test`. See
-[Testing](apps/cloud/docs/docs/en/contributing/testing.md). `dev:*` commands belong
-to the main checkout, not to worktrees.
+The `gate` check must pass. It always fails on a draft, which runs only the light
+checks. The merge queue tests the result once more and squash-merges it.
 
-Reference the issue the pull request closes (`Closes #n`), or say in one line
-why none is needed.
-A fix pull request also answers "How do we prevent this next time?" with a
-guard (a check, a test, or a convention) or a reason why none, and adds its
-entry as a new file at
-`apps/cloud/docs/docs/en/contributing/lessons/YYYY-MM-DD-<unique-slug>.md`.
-Follow [Add a lesson](apps/cloud/docs/docs/en/contributing/lessons-learned.md#add-a-lesson);
-the shared page is assembled by Fibel and must not receive entries directly.
+## Add an app to Cloud
 
-## Add an application
-
-An application touches three places:
-
-1. its folder under `apps/cloud/services`, which the root `package.json` lists as `apps/cloud/services/*`;
-2. its service in `compose.dev.yml`;
-3. its service in `compose.prod.yml`.
-
-Everything else (image name, release set, CI matrix) derives from
-`scripts/workspace.ts`. The `app-set` check fails when the three disagree.
-
-## Add a repository rule
-
-A rule is one module under `scripts/checks/`. `bun run check` discovers it;
-do not add a `package.json` script or workflow for it.
-
-## Install the agent skills
-
-```bash
-bun scripts/install-skills.sh
-```
-
-This links the repository skills under `skills/` and the `k2b-ui` skill that
-`@k2b/ui` ships (`packages/ui/skills/k2b-ui`) into the agent skill directories
-on this machine.
-
-## Update documentation
-
-Documentation is part of the contract. When observable behavior changes, update
-the owning page under `apps/cloud/docs/docs/en` in the same pull request, and run
-`bun run --cwd apps/cloud/docs verify:docs`. See
-[Document Cloud core changes](apps/cloud/docs/docs/en/contributing/document-cloud-core-changes.md).
-
-## Report a vulnerability
-
-Do not open a public issue. Follow [SECURITY.md](SECURITY.md).
-
-## Conduct
-
-This project follows the [Contributor Covenant](CODE_OF_CONDUCT.md).
+Most apps live in their own repository, see
+[Your first Cloud application](apps/cloud/docs/docs/en/build/getting-started.md).
+A built-in app needs a folder in `apps/cloud/services/`, a service in
+`scripts/templates/compose.dev.yml` and `scripts/templates/compose.prod.yml`, and
+a run of `bun scripts/generate-app-deployments.ts`. See
+[Add a built-in application](apps/cloud/docs/docs/en/operations/monorepo-development.md#add-a-built-in-application).
