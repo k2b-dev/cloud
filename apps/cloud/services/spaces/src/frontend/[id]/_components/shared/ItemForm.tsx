@@ -354,7 +354,7 @@ export default function ItemForm(props: ItemFormProps) {
                   <Text type="meta">{templates.summary()}</Text>
                 </Show>
                 <FormEnd>
-                  <Button variant="text" onClick={showAllFields}>
+                  <Button variant="text" icon="chevron-down" onClick={showAllFields}>
                     {spaces.moreOptions}
                   </Button>
                 </FormEnd>
