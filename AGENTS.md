@@ -62,8 +62,9 @@ Checks enforce most rules, and `bun scripts/check.ts --help` lists them. These n
   access, public contract, server and browser, text and locale, data and effects, shared
   UI, release. `cloud-dev`, `cloud-ui`, and
   [the conventions](apps/cloud/docs/docs/en/conventions/index.md) hold their rules.
-- Build nothing in advance: no unused options, aliases, compatibility paths, or side
-  cleanups. Change an identity, permission, data ownership, or deployment boundary only
+- Build nothing in advance: no unused hooks or options, aliases, compatibility paths,
+  placeholders, or side cleanups. Do not silence a type error with a cast; fix the type.
+- Change an identity, permission, lifecycle, data ownership, or deployment boundary only
   when the issue asks for it.
 - When people notice a difference, its documentation page changes in the same pull request.
 - Leave other people's uncommitted work alone. Reuse a running development stack, and stop

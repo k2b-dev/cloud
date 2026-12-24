@@ -724,8 +724,8 @@ in one does not hide the other's result. A smoke that fails prints what its page
 show, because the stack is gone when someone reads the log.
 
 The last job, `report`, keeps one issue titled "Nightly is red". A run on `main`
-with a failed or cancelled job opens the issue, or adds a comment to the open one,
-with the red jobs and a link to the run. A job that reaches its time limit counts
+with a failed or cancelled job opens the issue with the labels `new` and `bug`, or
+adds a comment to the open one, with the red jobs and a link to the run. A job that reaches its time limit counts
 as cancelled. The next run in which every job passes closes the issue. A run on
 another branch only prints its red jobs.
 

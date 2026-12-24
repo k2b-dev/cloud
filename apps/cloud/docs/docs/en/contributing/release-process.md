@@ -341,7 +341,21 @@ Docker Hub image. See
 A fix built in a private security advisory fork reaches `main` when the
 maintainer merges it on the advisory page. GitHub writes one commit titled
 `Merge commit from fork`, without a pull request in this repository, so the
-`check` job never sees it and nobody asks for its entry.
+`check` job never sees it and nobody asks for its entry. This is the only way to
+`main` around the merge queue, because a pull request here would publish the
+vulnerability before the fix is released.
+
+GitHub runs no workflows in the fork and enforces none of the steps for a normal
+pull request, so do them before the maintainer merges:
+
+1. Merge `main` into the fork branch as described below. Then run the full check and
+   test, integration included, on exactly that commit.
+2. An independent review looks at this commit. Its result goes into the advisory,
+   not into a public issue or pull request.
+3. If the fix touches a path in `factory.json`, the project lead approves this
+   commit in the advisory.
+
+A later change in the fork needs these steps again.
 
 Put the entry into the fork branch, like in any other pull request. Name the
 behavior, not the vulnerability, until the advisory is published. If the merge
@@ -425,7 +439,8 @@ marks such releases.
 
 - edit `version` fields or a `CHANGELOG.md`, or run `changeset version` in a pull request;
 - create tags without `scripts/release.ts`, or move or delete them;
-- push to `main` directly, or merge a pull request around the merge queue;
+- push to `main` directly, or merge around the merge queue. The one exception is a
+  [fix from a security advisory](#release-a-fix-merged-from-a-security-advisory);
 - release without the [decision](#decide-on-a-release) it needs;
 - re-run a release for a tag that already exists, except to
   [resume an interrupted release](#resume-an-interrupted-release). Otherwise, fix forward with a new patch release.

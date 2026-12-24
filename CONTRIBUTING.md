@@ -119,7 +119,7 @@ for the remaining cases. That page also says
 - Everything here is public. Use demo data in pictures and examples, and leave out
   names of people and customers, host names, local paths, and passwords.
 
-`main` accepts changes only through a pull request:
+A change reaches `main` through a pull request:
 
 1. The `gate` check must pass. It always fails on a draft, which runs only the light
    checks.
@@ -129,6 +129,10 @@ for the remaining cases. That page also says
    permissions, or a migration, also needs an approval from the project lead.
 4. The maintainers put the pull request into the merge queue. The queue tests the
    result once more and squash-merges it. Nobody pushes to `main` or merges by hand.
+
+The one exception is a fix for a vulnerability that is not public yet. It is
+reviewed in its private advisory, and the maintainer merges it there, see
+[Release a fix merged from a security advisory](apps/cloud/docs/docs/en/contributing/release-process.md#release-a-fix-merged-from-a-security-advisory).
 
 ## Add an app to Cloud
 
