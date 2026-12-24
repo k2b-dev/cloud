@@ -349,6 +349,7 @@ export default function RecordScreen(props: RecordScreenProps) {
       );
       draft.set(TYPED, Object.fromEntries(Object.entries(typed()).flatMap(([key, text]) => moved(key).map((to) => [to, text]))));
       setLeft(new Set([...left()].flatMap(moved)));
+      setEditing((open) => (open?.list === list && open.row > index ? { ...open, row: open.row - 1 } : open));
     });
   };
   const listProblems = (list: Extract<EngineField, { type: "list" }>) => {
@@ -574,6 +575,21 @@ export default function RecordScreen(props: RecordScreenProps) {
     }
     return out;
   };
+  /**
+   * The rows of the lists that are stored. A row nobody filled in is not: it leaves the page before the write and not
+   * with its answer, so what is typed while the write runs stays at its row. One that is open in the phone's row dialog
+   * stays on the page, as a change for the next save.
+   */
+  const filledRows = (): Values => {
+    const lists = props.table.fields.filter((entry) => entry.type === "list");
+    const filled = lists.map((list) => [list.name, listItems(list.name).filter((item) => !blank(list.fields, item))] as const);
+    for (const list of lists)
+      for (let index = listItems(list.name).length - 1; index >= 0; index--) {
+        const open = editing()?.list === list.name && editing()?.row === index;
+        if (!open && blank(list.fields, listItems(list.name)[index] ?? {})) removeItem(list.name, index);
+      }
+    return Object.fromEntries(filled);
+  };
   /** Shows a problem at its field (or under the head without one) and moves the focus there; the bar stays. */
   const refuse = (answer: { message: string; field?: string }) => {
     setRefusal(answer);
@@ -608,9 +624,10 @@ export default function RecordScreen(props: RecordScreenProps) {
         }
       }
     }
-    const current = draft.value();
     const wrong = Object.keys(typed())[0];
     if (wrong) return refuse({ message: t().fixTyped, field: wrong.split(":")[0] });
+    // input in the phone's row dialog is no value yet: it stays an unsaved change
+    const current: Values = { ...draft.value(), ...filledRows(), [ROW]: null };
     const listProblem = props.table.fields.flatMap((entry) =>
       entry.type === "list" ? listProblems(entry).map((problem) => ({ ...problem, list: entry.name })) : [],
     )[0];

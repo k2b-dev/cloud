@@ -819,6 +819,58 @@ describe("Datensatz", () => {
     }
   }, 60_000);
 
+  test("what is typed in a list while a save runs stays at its row, also below a row nobody filled in", async () => {
+    for (const view of [wide, phone]) {
+      const own = await werkstattEngine();
+      const id = own.ids.get("re-mia")!;
+      let gate: PromiseWithResolvers<void> | undefined;
+      const { context, tab, errors } = await openV2(wide, mia(own.ids), (tab) =>
+        serveWerkstatt(tab, own.engine, [], () => gate?.promise ?? Promise.resolve()),
+      );
+      const rows = async () =>
+        ((await own.engine.get("rechnungen", id))!.positionen as { bezeichnung: string }[]).map((row) => row.bezeichnung);
+      try {
+        const before = await rows();
+        const first = before.length + 1;
+        // three new rows, the first of them blank
+        for (let row = first; row < first + 3; row++) await tab.getByRole("button", { name: "Zeile", exact: true }).click();
+        for (const [row, name] of [
+          [first + 1, "Kette"],
+          [first + 2, "Bremszug"],
+        ] as const) {
+          await cell(tab, "Bezeichnung", row).fill(name);
+          await cell(tab, "Menge", row).fill("1");
+          await cell(tab, "Einzelpreis", row).fill("10");
+          await cell(tab, "Einzelpreis", row).press("Tab");
+        }
+        await tab.setViewportSize({ width: view.width, height: view.height });
+        gate = Promise.withResolvers<void>();
+        await bar(tab).getByRole("button", { name: "Speichern" }).click();
+        await bar(tab).locator('[aria-busy="true"]').waitFor();
+        // the write is held at the base while the person goes on in the row "Kette"
+        if (view === wide) {
+          const names = tab.getByRole("textbox", { name: /^Bezeichnung, Zeile/ });
+          const at = await names.evaluateAll((cells) => cells.findIndex((entry) => (entry as HTMLInputElement).value === "Kette"));
+          await names.nth(at).fill("Kette 11-fach");
+        } else {
+          await tab.locator(".gv-pr", { hasText: "Kette" }).click();
+          await tab.getByRole("dialog").getByRole("textbox", { name: "Bezeichnung" }).fill("Kette 11-fach");
+        }
+        gate.resolve();
+        await bar(tab).locator('[aria-busy="true"]').waitFor({ state: "detached" });
+        expect(await rows()).toEqual([...before, "Kette", "Bremszug"]);
+        if (view === phone) await tab.getByRole("dialog").getByRole("button", { name: "Fertig" }).click();
+        await bar(tab).getByRole("button", { name: "Speichern" }).click();
+        await bar(tab).waitFor({ state: "detached" });
+        expect(await rows()).toEqual([...before, "Kette 11-fach", "Bremszug"]);
+        expect(errors).toEqual([]);
+      } finally {
+        gate?.resolve();
+        await context.close();
+      }
+    }
+  }, 90_000);
+
   test("on the phone the foot and the bar save one new record: a second press while the first write runs makes no second", async () => {
     const own = await werkstattEngine();
     const calls: Calls = [];
@@ -1052,6 +1104,60 @@ describe("Datensatz", () => {
       await context.close();
     }
   }, 60_000);
+
+  test("a row filled in on the phone while a save waits for a file stays, new or stored", async () => {
+    const own = await werkstattEngine();
+    const id = own.ids.get("re-mia")!;
+    const rows = async () =>
+      ((await own.engine.get("rechnungen", id))!.positionen as { bezeichnung: string }[]).map((row) => row.bezeichnung);
+    const before = await rows();
+    for (const [name, expected] of [
+      ["Kette", [...before, "Kette"]],
+      ["Riemen", ["Riemen", ...before.slice(1), "Kette"]],
+    ] as const) {
+      const calls: Calls = [];
+      const { context, tab, errors } = await open(mia(own.ids), phone, own.engine, calls);
+      const gate = Promise.withResolvers<void>();
+      try {
+        await tab.route("**/files?**", async (route) => {
+          await gate.promise;
+          await route.fallback();
+        });
+        const [chooser] = await Promise.all([
+          tab.waitForEvent("filechooser"),
+          tab.getByRole("button", { name: "Datei hinzufügen" }).click(),
+        ]);
+        await Promise.all([
+          tab.waitForRequest("**/files?**"),
+          chooser.setFiles({ name: `${name}.pdf`, mimeType: "application/pdf", buffer: Buffer.from(`%PDF-1.7 ${name}`) }),
+        ]);
+        await tab.locator('[data-slot="foot"]').getByRole("button", { name: "Speichern" }).click();
+        if (name === "Kette") {
+          await tab.getByRole("button", { name: "Zeile", exact: true }).filter({ visible: true }).click();
+          await tab.locator(".gv-pr").last().click();
+        } else await tab.locator(".gv-pr").first().click();
+        const dialog = tab.getByRole("dialog");
+        await dialog.getByRole("textbox", { name: "Bezeichnung" }).fill(name);
+        if (name === "Kette") {
+          await dialog.getByRole("textbox", { name: "Menge" }).fill("1");
+          await dialog.getByRole("textbox", { name: "Einzelpreis" }).fill("10");
+        }
+        const saved = tab.waitForResponse((response) => response.request().method() === "PATCH");
+        gate.resolve();
+        await saved;
+        await settled(tab);
+        await dialog.getByRole("button", { name: "Fertig" }).click();
+        await bar(tab).getByRole("button", { name: "Speichern" }).click();
+        await bar(tab).waitFor({ state: "detached" });
+        expect(await rows()).toEqual([...expected]);
+        expect(errors).toEqual([]);
+      } finally {
+        gate.resolve();
+        await context.close();
+      }
+      if (name === "Kette") await own.engine.update({ id: "account:anna" }, "rechnungen", id, { pdf: null });
+    }
+  }, 90_000);
 
   test("Finalisieren waits for a file that is still uploading: the finalised record holds it", async () => {
     const own = await werkstattEngine();
