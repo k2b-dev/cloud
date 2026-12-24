@@ -125,7 +125,8 @@ const handleCancelledAnimations = (window: Window) => {
 
 export function createDomTestHarness(): DomTestHarness {
   unfinished?.();
-  const window = new Window({ url: "http://localhost/" });
+  // A frame has its own window and document from the start, as in a browser; Happy DOM gives it none by default.
+  const window = new Window({ url: "http://localhost/", settings: { enableIframePageLoading: true } });
   handleCancelledAnimations(window);
   const popupTimers = trackPopupTimers();
   const bindings = { ...globalBindings(window), setTimeout: popupTimers.setTimeout, clearTimeout: popupTimers.clearTimeout };
