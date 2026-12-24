@@ -39,6 +39,12 @@ const [shown, setShown] = createSignal(true);
 // The values and the words in one object: every answer of the page hands the same values back.
 const [together, setTogether] = createSignal({ date: "2026-11-11", span: { start: "2026-11-02", end: "2026-11-06" }, time: "09:00", right: true });
 const answer = (right) => { log("together right " + right); setTogether({ ...together(), span: { ...together().span }, right }); };
+// Each limit is the other field's value.
+const from = typed("from", "2026-11-10");
+const until = typed("until", "2026-11-20");
+const opens = typed("opens", "10:00");
+const closes = typed("closes", "12:00");
+const stay = typed("stay", { start: "2026-11-11", end: "2026-11-12" });
 // The same without listening: as pages have it today.
 const [plain, setPlain] = createSignal({ date: "2026-11-11", note: 0 });
 
@@ -60,6 +66,11 @@ render(
     createComponent(DatePicker, { label: "Gemeinsamer Tag", dateConfig, value: () => together().date, onValidityChange: answer }),
     createComponent(DateRangePicker, { label: "Gemeinsame Tage", dateConfig, value: () => together().span, onValidityChange: answer }),
     createComponent(TimeInput, { label: "Gemeinsame Zeit", value: () => together().time, onValidityChange: answer }),
+    createComponent(DatePicker, { label: "Von", dateConfig, ...from.props }),
+    createComponent(DatePicker, { label: "Bis", dateConfig, get min() { return from.value(); }, ...until.props }),
+    createComponent(DateRangePicker, { label: "Aufenthalt", dateConfig, get min() { return from.value(); }, ...stay.props }),
+    createComponent(TimeInput, { label: "Öffnet", ...opens.props }),
+    createComponent(TimeInput, { label: "Schließt", get min() { return opens.value(); }, ...closes.props }),
     createComponent(DatePicker, { label: "Alter Tag", dateConfig, value: () => plain().date }),
     createComponent(Button, { children: "Notiz", onClick: () => setPlain({ ...plain(), note: plain().note + 1 }) }),
     createComponent(Button, {
@@ -195,6 +206,43 @@ test("a range is right when both days are, in their order", async () => {
     await end.fill("4.11.2026");
     await press(page, "Senden");
     expect(await heard(page)).toEqual(["span right true", 'span {"start":"2026-11-02","end":"2026-11-04"}', "sent"]);
+  });
+}, 30_000);
+
+test("a limit that moves takes text it now allows; text that is still refused stays refused", async () => {
+  await withPage("click", async (page) => {
+    const last = field(page, "Bis");
+    const span = page.getByRole("combobox", { name: /Aufenthalt/ });
+    await last.fill("3.11.2026");
+    await last.press("Enter");
+    await span.first().fill("4.11.2026");
+    await span.first().press("Enter");
+    expect(await heard(page)).toEqual(["until right false", "stay right false"]);
+    // the 5th still leaves both out, the 1st no longer does
+    await field(page, "Von").fill("5.11.2026");
+    await field(page, "Von").press("Enter");
+    expect(await heard(page)).toEqual(['from "2026-11-05"']);
+    expect(await last.inputValue()).toBe("3.11.2026");
+    await field(page, "Von").fill("1.11.2026");
+    await field(page, "Von").press("Enter");
+    const now = await heard(page);
+    expect(now[0]).toBe('from "2026-11-01"');
+    expect(now.slice(1).sort()).toEqual([
+      "stay right true",
+      'stay {"start":"2026-11-04","end":"2026-11-12"}',
+      'until "2026-11-03"',
+      "until right true",
+    ]);
+    expect(await last.getAttribute("aria-invalid")).toBeNull();
+    expect(await last.inputValue()).toBe("03.11.2026");
+
+    await time(page, "Schließt").fill("09:00");
+    await time(page, "Schließt").press("Enter");
+    await time(page, "Öffnet").fill("08:00");
+    await time(page, "Öffnet").press("Enter");
+    const times = await heard(page);
+    expect(times.slice(0, 2)).toEqual(["closes right false", 'opens "08:00"']);
+    expect(times.slice(2).sort()).toEqual(['closes "09:00"', "closes right true"]);
   });
 }, 30_000);
 

@@ -611,6 +611,17 @@ function DateTextField(props: { owner: DatePickerProps; value: () => string | nu
     setVisibleMonth(parseDateValue(openingDay(props.value(), limits(), props.dateConfig()), props.dateConfig()));
     calendar.close();
   };
+  // A limit that moved, such as the other day of a period, may allow the refused text now. It is read again as on leaving
+  // the field: a page that waits for "right" would wait for good otherwise.
+  createEffect(
+    on(
+      [limits, () => props.owner.required],
+      () => {
+        if (props.owner.onValidityChange && failure() && !dirty()) commit();
+      },
+      { defer: true },
+    ),
+  );
   const pick = (key: string | null) => {
     setText(format(key));
     setDirty(false);
@@ -1000,6 +1011,16 @@ function DateRangeTextField(props: {
     }
     commitRange({ start: start.kind === "date" ? start.date : null, end: end.kind === "date" ? end.date : null });
   };
+  // As in the single field: a limit that moved may allow the refused days now.
+  createEffect(
+    on(
+      [limits, () => props.owner.required],
+      () => {
+        if (props.owner.onValidityChange && failure() && !dirty()) commit();
+      },
+      { defer: true },
+    ),
+  );
   const restore = () => {
     fill(props.value());
     setPicked(props.value());

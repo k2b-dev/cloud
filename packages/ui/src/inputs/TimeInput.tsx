@@ -105,6 +105,17 @@ export function TimeInput(props: TimeInputProps): JSX.Element {
     setText(outcome.value ?? "");
     if (outcome.value !== value()) commitFieldValue(local, outcome.value);
   };
+  // A limit that moved, such as the other end of a span, may allow the refused text now. It is read again as on leaving
+  // the field: a page that waits for "right" would wait for good otherwise.
+  createEffect(
+    on(
+      [limits, () => local.step, () => local.required],
+      () => {
+        if (local.onValidityChange && failure() && !dirty()) commit();
+      },
+      { defer: true },
+    ),
+  );
   const restore = () => {
     setText(value() ?? "");
     setDirty(false);

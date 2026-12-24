@@ -81,7 +81,9 @@ const save = async () => {
 ```
 
 A disabled or read-only field refuses nothing, and a field that goes away
-reports `true`. `prompts.form` does this for its `dateOnly` fields. Every other
+reports `true`. When a limit moves, such as a `min` from another field, a field
+with `onValidityChange` reads its refused text again and takes it if it is
+allowed now. `prompts.form` does this for its `dateOnly` fields. Every other
 picker applies complete values only and never refuses one.
 
 A click into the text opens the calendar and keeps the caret; reaching the
