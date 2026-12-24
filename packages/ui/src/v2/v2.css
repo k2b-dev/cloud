@@ -146,9 +146,10 @@
   --k2-data-rose: #e11d48;
 
   /* the four type roles and three weights */
-  --k2-font: "Onest", "Onest Fallback", system-ui, sans-serif;
+  /* `k2-emoji` (fonts/onest.css): the colour emoji, before a system font draws one plain */
+  --k2-font: "Onest", "Onest Fallback", "k2-emoji", system-ui, sans-serif;
   --k2-font-emoji: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
-  --k2-font-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --k2-font-mono: "Geist Mono", "k2-emoji", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   /* a terminal (Code terminal) is dark in light and dark */
   --k2-terminal: #0f1115;
   --k2-terminal-ink: #d4d4d8;
