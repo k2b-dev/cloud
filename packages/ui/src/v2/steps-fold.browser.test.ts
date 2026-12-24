@@ -222,6 +222,41 @@ test("1440: the live way folds anew as its column widens and narrows", async () 
   });
 });
 
+// A fold changes the height of the box it watches. Inside the observer's own delivery the browser reports that as an
+// error of the page, but only when no box further out is delivered with it, so these frames pass without `settled`, which
+// watches the page's outermost box. The live way and the page's script before the way comes alive.
+for (const alive of [true, false])
+  test(`1440: ${alive ? "the live way" : "the page's script"} folds at a new width without an error of the page`, async () => {
+    const reported = async (page: Page) =>
+      page.evaluate(async () => {
+        const errors: string[] = [];
+        const note = (event: ErrorEvent) => errors.push(event.message);
+        window.addEventListener("error", note);
+        const list = document.querySelector(".k2-steps")!;
+        const folded = [];
+        for (const width of [1100, 400, 1100, 400]) {
+          document.getElementById("column")!.style.setProperty("width", `${width}px`);
+          for (let frame = 0; frame < 4; frame++) await new Promise((done) => requestAnimationFrame(done));
+          folded.push(list.hasAttribute("data-fold"));
+        }
+        window.removeEventListener("error", note);
+        return { errors, folded };
+      });
+    const quiet = { errors: [], folded: [false, true, false, true] };
+    await withPage(
+      1440,
+      { column: 400 },
+      async (page) => {
+        if (alive) expect(await reported(page)).toEqual(quiet);
+      },
+      alive
+        ? undefined
+        : async (page) => {
+            expect(await reported(page)).toEqual(quiet);
+          },
+    );
+  });
+
 // #6119: one German compound wider than its row ran past the end of its step. It breaks where the page's language
 // splits it (`hyphens`, from `<html lang>`) and stays inside the way, in a narrow column and on the phone.
 for (const [width, column] of [
