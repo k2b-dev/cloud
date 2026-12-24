@@ -20,7 +20,7 @@ const entry = resolve(import.meta.dir, "select-long.fixture.ts");
 const fixture = `
 import { createSignal } from "solid-js";
 import { createComponent, render } from "solid-js/web";
-import { Button, prompts, Select } from ${JSON.stringify(resolve(ui, "dist/browser/index.js"))};
+import { Button, MultiSelectInput, prompts, Select } from ${JSON.stringify(resolve(ui, "dist/browser/index.js"))};
 
 const names = ["Aachen", "Berlin", "Bremen", "Dresden", "Essen", "Freiburg", "Hamburg", "Köln", "Leipzig", "Mainz"];
 const sites = (count) => names.slice(0, count).map((label) => ({ value: label.toLowerCase(), label }));
@@ -58,6 +58,17 @@ render(
         },
       }))),
     }),
+    (() => {
+      const form = document.createElement("form");
+      form.addEventListener("submit", (event) => {
+        event.preventDefault();
+        window.listAnswers.push("form");
+      });
+      const [value, setValue] = createSignal([]);
+      const change = (next) => { window.listAnswers.push("Mehrere|" + next); setValue(next); };
+      render(() => createComponent(MultiSelectInput, { label: "Mehrere", options: sites(10), value, onValueChange: change }), form);
+      return form;
+    })(),
     (() => {
       const low = document.createElement("div");
       low.style.cssText = "position:fixed;bottom:16px;right:16px;width:240px";
@@ -241,6 +252,21 @@ test("options that change while the list is open leave the marked one marked", a
     expect(await marked.textContent()).toBe("Halt 4");
     await page.keyboard.press("Enter");
     expect(await page.evaluate(() => window.listAnswers)).toEqual(["Linie|stop-4"]);
+  });
+}, 30_000);
+
+test("Enter in the search of a field with several values never sends the form around it", async () => {
+  await withPage({}, async (page) => {
+    await open(page, "Mehrere");
+    await page.keyboard.type("nirgends");
+    await list(page).getByText("Keine Ergebnisse").waitFor();
+    await page.keyboard.press("Enter");
+    await settled(page);
+    expect(await list(page).count()).toBe(1);
+    await search(page).fill("leip");
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Enter");
+    expect(await page.evaluate(() => window.listAnswers)).toEqual(["Mehrere|leipzig"]);
   });
 }, 30_000);
 
