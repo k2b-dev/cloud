@@ -6968,7 +6968,7 @@
   font: var(--k2-t-meta);
   line-height: 20px;
   color: var(--k2-subtle);
-  padding: 6px 0;
+  padding: calc(var(--k2-fact-pad, 6px) + var(--k2-fact-drop, 0px)) 0 var(--k2-fact-pad, 6px);
   max-width: 160px;
 }
 .k2-ui .k2-fact-pair > dd {
@@ -6976,7 +6976,7 @@
   align-items: start;
   gap: 8px;
   line-height: 20px;
-  padding: 6px 0;
+  padding: var(--k2-fact-pad, 6px) 0;
   min-width: 0;
   overflow-wrap: anywhere;
 }
@@ -6997,6 +6997,45 @@
     align-items: center;
   }
 }
+/* One baseline per row: a button or a menu is 28 px high on the value's line of 20 px, alone or in an `Inline`. The rest
+   of its height takes no room, so its words stand on the label's baseline and its row keeps the 32 px of a row of words
+   (alone it gives back 1 px more on each side, so its smaller type never stretches the line). The line of an `Inline`
+   cuts 4 px past its box, so its box is 4 px higher for the button's area on a touch screen. */
+.k2-ui .k2-fact-value > .k2-held > .k2-btn {
+  margin-block: -5px;
+}
+.k2-ui .k2-fact-value > .k2-held > .k2-inline:has(> .k2-btn) {
+  padding-block: 4px;
+  margin-block: var(--k2-fact-over, -8px);
+}
+/* a quiet word under it (below) starts under the button's surface */
+.k2-ui .k2-fact-value:has(> .k2-held > .k2-btn, > .k2-held > .k2-inline > .k2-btn) {
+  --k2-fact-hint: 4px;
+}
+/* A finger gets 44 px around that button. Where the label stands above its value (the phone), the area lies over the
+   row's own label and the air around the row, and the rows keep their distance. Where both stand side by side, the row
+   is 44 px high, so no area covers the button of the next row. */
+@media (any-pointer: coarse) {
+  .k2-ui .k2-fact-value > .k2-held > .k2-btn,
+  .k2-ui .k2-fact-value > .k2-held > .k2-inline > .k2-btn {
+    position: relative;
+  }
+  .k2-ui .k2-fact-value > .k2-held > .k2-btn::after,
+  .k2-ui .k2-fact-value > .k2-held > .k2-inline > .k2-btn::after {
+    content: "";
+    position: absolute;
+    inset: min(0px, calc((100% - 44px) / 2));
+  }
+  .k2-ui .k2-fact-pair:has(.k2-held > .k2-btn, .k2-held > .k2-inline > .k2-btn) {
+    --k2-fact-pad: 12px;
+  }
+}
+/* a face (32 px) before the button keeps its room, as high as a row on a touch screen: the label goes down to its line */
+.k2-ui .k2-fact-pair:has(.k2-held > .k2-inline > .k2-av):has(.k2-held > .k2-inline > .k2-btn) {
+  --k2-fact-pad: 6px;
+  --k2-fact-over: -4px;
+  --k2-fact-drop: 6px;
+}
 /* a value read sign by sign (a token, an ID, an address): monospace, broken after its signs (the `<wbr>` of `Facts`),
    within a part only where that part alone is longer than the line, selected whole by one click */
 .k2-ui .k2-fact-value[data-mono] {
@@ -7012,6 +7051,7 @@
 }
 .k2-ui .k2-fact-value > small {
   display: block;
+  margin-top: var(--k2-fact-hint, 0px);
   font: var(--k2-t-meta);
   color: var(--k2-subtle);
 }
@@ -7037,7 +7077,7 @@
   padding-inline-end: 8px;
 }
 .k2-ui .k2-facts[data-lines] > .k2-fact-pair > :is(dt, dd) {
-  padding-block: 10px;
+  padding-block: max(10px, var(--k2-fact-pad, 6px));
 }
 .k2-ui .k2-facts[data-lines] > .k2-fact-pair + .k2-fact-pair > :is(dt, dd) {
   border-top: var(--k2-hairline-subtle);
@@ -20469,23 +20509,23 @@
     grid-template-columns: minmax(0, 1fr);
   }
   .k2-ui .k2-fact-pair > dt {
-    padding-bottom: 0;
+    padding-block: 6px 0;
   }
   .k2-ui .k2-fact-pair > dd {
-    padding-top: 0;
+    padding-block: 0 6px;
   }
   .k2-ui .k2-fact-pair > dd > .k2-fact-main > .k2-btn {
     margin: 2px -6px -6px 0;
   }
   .k2-ui .k2-facts[data-inline] > .k2-fact-pair > :is(dt, dd) {
-    padding: 6px 0;
+    padding: var(--k2-fact-pad, 6px) 0;
   }
   /* stacked, the line stands above a row's label only, not between a label and its value */
   .k2-ui .k2-facts[data-lines] > .k2-fact-pair > dt {
-    padding-bottom: 0;
+    padding-block: 10px 0;
   }
   .k2-ui .k2-facts[data-lines] > .k2-fact-pair > dd {
-    padding-top: 0;
+    padding-block: 0 10px;
   }
   .k2-ui .k2-facts[data-lines] > .k2-fact-pair + .k2-fact-pair > dd {
     border-top: 0;
@@ -23161,7 +23201,10 @@
   }
   /* label and value stand side by side there, so they share their line as on the desktop */
   .k2-ui .k2-facts[data-fixed] > .k2-fact-pair > :is(dt, dd) {
-    padding: 6px 0;
+    padding: var(--k2-fact-pad, 6px) 0;
+  }
+  .k2-ui .k2-facts[data-fixed] > .k2-fact-pair > dt {
+    padding-top: calc(var(--k2-fact-pad, 6px) + var(--k2-fact-drop, 0px));
   }
   .k2-ui .k2-facts[data-fixed] > .k2-fact-pair > dd > .k2-fact-main > .k2-btn {
     margin: -4px -6px -4px 0;
@@ -23171,7 +23214,7 @@
   }
   /* a calculation keeps label and amount on one line, as on the desktop, its amounts 24 px from their labels */
   .k2-ui .k2-facts[data-total] > .k2-fact-pair > :is(dt, dd) {
-    padding-block: 6px;
+    padding-block: var(--k2-fact-pad, 6px);
   }
   .k2-ui .k2-facts[data-total] > .k2-fact-pair > dd {
     padding-left: 24px;

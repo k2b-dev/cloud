@@ -208,6 +208,7 @@ Add `copy` to values that people paste elsewhere, and `mono` to keys, IDs and ad
 #### Details
 
 - **Editing:** put a small button in the `end` of the fact: `end={<Button variant="ghost" icon="pencil" label="Change phone number" />}`. The ends of all rows line up. `end` has no effect with `inline` or `total`.
+- **Action as the value:** a text `Button` or a `Menu` with `flush` starts where the other values start and stands on the line of its label.
 - **Several sections:** set `fixedLabels` on every `Facts` of the record, so that all values start at the same place.
 - **Calculation:** pass the result as `total`. Give an amount that is added or subtracted its `sign`, and write the amount without one. Use the real minus sign “−” (U+2212), not a hyphen; the type accepts nothing else.
 - **Quotes:** `quote` marks a person's own words, such as a customer's request.
