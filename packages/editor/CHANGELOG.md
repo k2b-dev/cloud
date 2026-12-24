@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.22.4
+
+### Patch Changes
+
+- 9402ad3: The README leads to the k2b monorepo, and its links also work on npm.
+- 6aa2723: Formulas in Markdown tables read numbers with a decimal comma, thousands separators, a currency before the number and a typographic minus. `89,40` counts as 89.4, no longer as 89. Where a cell cannot be read as one certain number, such as `10-20`, the formula shows an error that names the cell instead of a wrong result.
+- 571f727: Links and source comments point to the new folders of the Cloud repository. The components do not change.
+- Updated dependencies [86a17b5]
+- Updated dependencies [1c5ea41]
+- Updated dependencies [2e0bf9e]
+- Updated dependencies [9402ad3]
+- Updated dependencies [19aed53]
+- Updated dependencies [19aed53]
+- Updated dependencies [cb9d1f5]
+- Updated dependencies [9402ad3]
+- Updated dependencies [19aed53]
+- Updated dependencies [86a17b5]
+- Updated dependencies [8edd745]
+- Updated dependencies [cb9d1f5]
+- Updated dependencies [571f727]
+- Updated dependencies [571f727]
+  - @k2b/ui@0.79.0
+  - @k2b/stdlib@0.42.1
+
 ## 0.22.3
 
 ### Patch Changes
