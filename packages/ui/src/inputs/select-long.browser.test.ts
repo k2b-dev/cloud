@@ -28,6 +28,8 @@ const none = { value: "", label: "Kein Standort" };
 window.listAnswers = [];
 const [count, setCount] = createSignal(7);
 window.grow = () => setCount(count() + 2);
+const stops = (list) => list.map((number) => ({ value: "stop-" + number, label: "Halt " + number }));
+const [line] = createSignal(stops(Array.from({ length: 60 }, (_, index) => index + 1)));
 const field = (label, options, props = {}) => {
   const [value, setValue] = createSignal(null);
   return createComponent(Select, {
@@ -42,6 +44,7 @@ render(
     field("Ohne Suche", sites(10), { searchable: false }),
     field("Mit Suche", sites(3), { searchable: true }),
     field("Wachsend", () => sites(count())),
+    field("Linie", () => line()),
     createComponent(Button, {
       children: "Auftrag",
       onClick: async () => window.listAnswers.push("dialog|" + JSON.stringify(await prompts.form({
@@ -115,6 +118,12 @@ const open = async (page: Page, name: string, how: "click" | "tap" = "click") =>
   await list(page).waitFor();
   await settled(page);
 };
+/** Whether the list shows the whole row, not scrolled out of it. */
+const inView = (row: ReturnType<Page["locator"]>) =>
+  row.evaluate((element) => {
+    const [box, frame] = [element, element.closest("[role='listbox']")!].map((each) => each.getBoundingClientRect());
+    return box!.top >= frame!.top - 1 && box!.bottom <= frame!.bottom + 1;
+  });
 const close = async (page: Page) => {
   await page.keyboard.press("Escape");
   await list(page).waitFor({ state: "hidden" });
@@ -177,6 +186,24 @@ test("Enter without a match chooses nothing and does not send the form around th
     await page.locator("dialog[open] button[type='submit']").click();
     await page.waitForFunction(() => window.listAnswers!.length > 0);
     expect(await page.evaluate(() => window.listAnswers)).toEqual(['dialog|{"site":"leipzig"}']);
+  });
+}, 30_000);
+
+test("the arrows keep the marked option in view, also in a narrowed list", async () => {
+  await withPage({}, async (page) => {
+    const marked = list(page).locator("[data-focused]");
+    await open(page, "Linie");
+    // 5, 15, 25, 35, 45, and 50 to 59: more than the list shows
+    await page.keyboard.type("5");
+    expect(await options(page).count()).toBe(15);
+    for (let step = 0; step < 14; step += 1) await page.keyboard.press("ArrowDown");
+    expect(await marked.textContent()).toBe("Halt 59");
+    expect(await inView(marked)).toBe(true);
+    await page.keyboard.press("Enter");
+    // the chosen one is in view when the list opens again
+    await open(page, "Linie");
+    expect(await marked.textContent()).toBe("Halt 59");
+    expect(await inView(marked)).toBe(true);
   });
 }, 30_000);
 

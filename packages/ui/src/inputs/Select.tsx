@@ -103,7 +103,6 @@ export function Select(props: SelectProps): JSX.Element {
   // Whether the person picked the group, rather than seeing the default one.
   let groupChosen = false;
   let searchRef: HTMLInputElement | undefined;
-  let optionRefs: HTMLButtonElement[] = [];
   const value = () => resolveMaybeAccessor(props.value) ?? null;
   const error = () => resolveMaybeAccessor(props.error);
   const activeGroup = createMemo(() => {
@@ -193,9 +192,11 @@ export function Select(props: SelectProps): JSX.Element {
   const accessibleLabel = () =>
     props["aria-label"] ?? (typeof props.label === "string" ? undefined : (props.placeholder ?? selectMessages().selectOption));
   const focusedOption = () => listOptions()[focusedIndex()];
+  // By its id, which follows the row: a list that is narrowed or changes keeps the elements of the rows that stay.
+  const reveal = () => document.getElementById(`${listboxId}-${focusedIndex()}`)?.scrollIntoView({ block: "nearest" });
   const focus = (index: number) => {
     setFocusedIndex(index);
-    optionRefs[index]?.scrollIntoView({ block: "nearest" });
+    reveal();
   };
   const move = (direction: 1 | -1) => focus(nextEnabledChoiceIndex(listOptions(), focusedIndex(), direction));
   const chooseGroup = (group: string | null) => {
@@ -215,6 +216,8 @@ export function Select(props: SelectProps): JSX.Element {
     const selectedIndex = listOptions().findIndex((option) => option.value === (value() ?? CLEAR_VALUE));
     focus(selectedIndex >= 0 ? selectedIndex : nextEnabledChoiceIndex(listOptions(), -1, 1));
     popover.show();
+    // A closed list has no height to scroll in.
+    reveal();
     if (isSearchable() && !touchedLast()) queueMicrotask(() => searchRef?.focus());
   };
   const close = (restoreFocus = false) => {
@@ -424,7 +427,6 @@ export function Select(props: SelectProps): JSX.Element {
               >
                 {(option, index) => (
                   <button
-                    ref={(element) => (optionRefs[index()] = element)}
                     type="button"
                     id={`${listboxId}-${index()}`}
                     class="k2b-choice-option"
