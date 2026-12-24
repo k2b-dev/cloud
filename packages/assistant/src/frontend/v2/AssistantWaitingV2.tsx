@@ -101,14 +101,7 @@ export default function AssistantWaitingV2(
       <Show when={!page.loading()} fallback={<Loading rows={3} lines={2} />}>
         <Show
           when={page.approvals()}
-          fallback={
-            <Failed
-              illustration={<Illustration name="error" />}
-              title={t().waitingFailedTitle}
-              text={t().waitingFailedHint}
-              onRetry={page.retry}
-            />
-          }
+          fallback={<Failed illustration={<Illustration name="error" />} text={t().waitingFailed} onRetry={page.retry} />}
         >
           {(approvals) => (
             <Show when={!page.empty()} fallback={<Done />}>
@@ -133,16 +126,7 @@ export default function AssistantWaitingV2(
                 <Section icon="stack-2" title={a().heading} count={page.shownAutomations()?.length}>
                   <Show
                     when={page.shownAutomations()}
-                    fallback={
-                      <Failed
-                        illustration={<Illustration name="error" />}
-                        title={a().failedTitle}
-                        titleLevel={3}
-                        text={a().failed}
-                        retryLabel={a().retry}
-                        onRetry={page.loadAutomations}
-                      />
-                    }
+                    fallback={<Failed illustration={<Illustration name="error" />} text={a().failed} onRetry={page.loadAutomations} />}
                   >
                     {(entries) => (
                       <Entries

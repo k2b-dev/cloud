@@ -668,14 +668,12 @@ test("an unknown Code answer keeps the entry, and the list shows its error with 
   const view = await (await request("https://cloud.example.test/app/assistant?code=1")).text();
   // The failure is the first picture too: no loader, the error with its way to try again.
   expect(view).not.toMatch(appsLoading);
-  expect(view).toContain("Automations not loaded");
-  expect(view).toContain("Loading does not change them.");
+  expect(view).toContain("Your automations could not be loaded.");
   const seed = codeSeed(view);
   // A failed list is part of the seed, so the loaded view shows the error instead of asking Core again.
   expect(seed).toMatchObject({ has: true, open: true, page: null });
   const list = renderSeeded(AssistantAppsV2, { onCreateInChat: () => undefined, userId: user.id, timeZone: "UTC", initial: null });
-  expect(list).toContain("Automations not loaded");
-  expect(list).toContain("Loading does not change them.");
+  expect(list).toContain("Your automations could not be loaded.");
   expect(list).toContain('data-k2-part="Failed"');
   expect(list).toContain("Retry");
 });
