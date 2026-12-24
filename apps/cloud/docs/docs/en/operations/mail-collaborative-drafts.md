@@ -5,7 +5,7 @@ section: Operations
 order: 1200
 description: Durability, lazy projections and operating limits for shared Mail drafts.
 tags: [mail, collaboration, upgrade, scaling]
-updated: 2026-12-22
+updated: 2026-12-24
 ---
 
 # Mail collaborative drafts
@@ -33,6 +33,25 @@ writing lease at join. Committed access and lifecycle events revoke affected
 sockets on every node. There is no periodic access query. Deploy the matching
 Core identity-event support and browser assets with Mail. Existing tabs that
 cannot resume retain their local input and request reopening.
+
+## Input while a draft opens
+
+Text, subject and recipients take input from the moment their caret appears. The
+draft's lock or live document may still be loading. Buttons such as Send wait
+until the draft is open.
+
+In shared mode the browser joins that input with the document it receives, so
+changes from other people and the typed text both stay. At the same position the
+typed text follows theirs. If the join exceeds the work limit below, the composer
+keeps the input as a proposal. In lock mode the input stays in the composer
+until the lock is granted, and Mail then saves it.
+
+If the draft cannot open, the text stays on the screen and Mail reports the
+failure. Retrying the save opens the draft again. If another person holds the
+lock, the composer says who and becomes read-only. Text typed before that answer
+stays visible, but Mail does not save it until the person takes over.
+Closing the composer early still finishes the opening and saves the input. If
+that fails, Mail says so.
 
 ## External body edits
 
