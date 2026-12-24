@@ -1,4 +1,5 @@
 import { createEffect, createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
+import { noteTouch } from "../internal/last-touch";
 import { useLocale } from "../intl/locale";
 import { Button } from "./button";
 import type { Column } from "./content";
@@ -150,6 +151,8 @@ export function createTableEditing<T>(options: Editing<T>) {
   const [component, setComponent] = createSignal<Live>();
   const [failed, setFailed] = createSignal(false);
   let attached = true;
+  // the list of a select cell opens with the press that starts the edit, and asks whether a finger did it
+  onMount(noteTouch);
   onCleanup(() => {
     attached = false;
   });

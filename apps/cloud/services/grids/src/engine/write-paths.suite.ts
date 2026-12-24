@@ -397,6 +397,37 @@ export function writePathsSuite(host: Host) {
       );
     });
 
+    test("an empty cell of a list is no value: an optional column is left out, a required one is missing", async () => {
+      const schema: BaseSchema = {
+        version: 1,
+        tables: [
+          {
+            name: "job",
+            label: "Auftrag",
+            fields: [
+              {
+                name: "parts",
+                type: "list",
+                maxItems: 10,
+                fields: [
+                  { name: "label", type: "text", required: true },
+                  { name: "note", type: "text" },
+                  { name: "units", type: "integer" },
+                  { name: "kind", type: "select", options: ["Ware", "Zeit"] },
+                ],
+              },
+            ],
+            rules: {},
+          },
+        ],
+      };
+      const base = await GridsBase.create(host, `wp${n++}`, schema, frozenClock());
+      const id = await base.insert(anna, "job", { parts: [{ label: "Kette", note: "11-fach", units: 1, kind: "Ware" }] });
+      await base.update(anna, "job", id, { parts: [{ label: "Kette", note: null, units: null, kind: null }] });
+      expect((await base.get("job", id))?.parts).toEqual([{ label: "Kette" }]);
+      expect(await code(base.update(anna, "job", id, { parts: [{ label: null, units: 1 }] }))).toBe("list_parts");
+    });
+
     test("a write based on an older read is refused, a vanished record is not found", async () => {
       const { base, invoice } = await fresh();
       const other = new GridsBase(base.store, invoicesSchema, frozenClock());

@@ -110,6 +110,7 @@ export const recordsApi = {
     table: string,
     field: string,
     file: File,
+    signal?: AbortSignal,
   ): Promise<{ ref: string; name: string; type: string; size: number }> => {
     // the body is the file itself, read by the server as it arrives; its name and field stand in the address
     // a plain address: the typed client's `$url` needs an absolute origin, which a page's relative API path has not
@@ -118,6 +119,7 @@ export const recordsApi = {
       method: "POST",
       body: file,
       headers: { "content-type": file.type || "application/octet-stream" },
+      signal,
     });
     if (!response.ok) return failed(response);
     return FileAnswerSchema.parse(await response.json());

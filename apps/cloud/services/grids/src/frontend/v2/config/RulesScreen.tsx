@@ -18,6 +18,7 @@ import { createEffect, createMemo, createSignal, For, on, onCleanup, Show } from
 import type { TableRules } from "../../../engine/model";
 import type { TableRetention } from "../../../v2/retention-contracts";
 import GridsV2Frame from "../_frame/GridsV2Frame";
+import type { BaseLink } from "../bases/api";
 import { v2Messages } from "../messages";
 import type { Base, Field, TableConfig } from "../model";
 import { v2Paths } from "../paths";
@@ -57,6 +58,8 @@ import { configOnPhone } from "./wide-note";
 
 export type RulesScreenProps = {
   base: Base;
+  /** The bases the person may open, for the switcher (`GridsV2Frame`). */
+  bases: readonly BaseLink[];
   config: TableConfig;
   rules: TableRules;
   /** The number the next finalised record takes; null where the table does not finalise or the viewer may not write. */
@@ -429,6 +432,7 @@ export default function RulesScreen(props: RulesScreenProps) {
   return (
     <GridsV2Frame
       base={props.base}
+      bases={props.bases}
       current={props.config.id}
       live={
         props.liveCursor === undefined

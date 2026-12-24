@@ -3,7 +3,7 @@
  *
  * Used by both the `marked` extension (server-side render) and the
  * notebooks CodeMirror table widget (client-side preview). Keep the
- * file dependency-free so both runtimes can import it as-is.
+ * file free of DOM and Bun APIs so both runtimes can import it as-is.
  *
  * Public API:
  *
@@ -18,6 +18,8 @@
  * See `formula.test.ts` for the full behaviour surface.
  */
 
+import { decimalMarkFor, isRowLabel, PLAIN_NUMBER, POINT_OR_THOUSANDS, readNumber } from "./table-number";
+
 // =============================================================================
 // Public types
 // =============================================================================
@@ -25,7 +27,9 @@
 export type EvalContext = {
   /** Header row (column names). */
   headers: string[];
-  /** Body rows. Each row's length should match `headers.length`. */
+  /** Body rows. Each row's length should match `headers.length`. Pass a new
+   *  array when a cell changes: how the table writes decimals is worked out
+   *  once per array. */
   rows: string[][];
   /** Index of the row the formula is currently being evaluated for. */
   currentRow: number;
@@ -54,6 +58,18 @@ export type EvalError = {
   message: string;
   /** A close-by valid name for typo errors — surface in the UI hover. */
   suggestion?: string;
+  /** The text a `NON_NUMERIC` error could not read as one certain number. */
+  unread?: UnreadNumber;
+};
+
+export type UnreadNumber = {
+  /** The cell's text, shortened when it is long. */
+  text: string;
+  /** Column name and 1-based body row; missing for text a formula wrote. */
+  column?: string;
+  row?: number;
+  /** The two values of `1.234` or `1,234` when nothing in the table decides. */
+  either?: [thousands: number, decimal: number];
 };
 
 export type EvalResult = { kind: "ok"; value: EvalValue } | EvalError;
@@ -449,19 +465,13 @@ const findClosest = (target: string, options: string[], maxDistance = 2): string
 // Evaluator
 // =============================================================================
 
-const isNumeric = (v: EvalValue): v is number => typeof v === "number" && !Number.isNaN(v);
+/** A value on its way through a formula. `cell` says that a text is what a
+ *  table cell holds, so its number is read as its column writes numbers. */
+type Value = { kind: "ok"; value: EvalValue; cell?: { row: number; col: number } };
+type Evaluated = Value | EvalError;
 
-const toNumber = (v: EvalValue): number | null => {
-  if (typeof v === "number") return Number.isNaN(v) ? null : v;
-  if (typeof v === "boolean") return v ? 1 : 0;
-  if (typeof v === "string") {
-    const trimmed = v.trim();
-    if (trimmed === "") return null;
-    const n = Number.parseFloat(trimmed);
-    return Number.isNaN(n) ? null : n;
-  }
-  return null;
-};
+/** The public result carries no position. */
+const publicResult = (result: Evaluated): EvalResult => (result.kind === "ok" ? ok(result.value) : result);
 
 const toString = (v: EvalValue): string => {
   if (typeof v === "string") return v;
@@ -469,19 +479,55 @@ const toString = (v: EvalValue): string => {
   return String(v);
 };
 
-const isTruthy = (v: EvalValue): boolean => {
-  if (typeof v === "boolean") return v;
-  if (typeof v === "number") return v !== 0 && !Number.isNaN(v);
-  return v.length > 0;
+type Resolved =
+  | { kind: "text" }
+  | { kind: "unreadable" }
+  | { kind: "number"; value: number; whole: boolean }
+  | { kind: "either"; point: number; comma: number; whole: boolean };
+
+/**
+ * The number in a value. `1.234` and `1,234` follow the other numbers of
+ * their column, then of the table. Without such a number the point is a
+ * decimal point, as formulas themselves write it, and the comma stays open.
+ */
+const resolve = (v: Value, ctx: EvalContext): Resolved => {
+  if (typeof v.value === "number") return Number.isNaN(v.value) ? { kind: "text" } : { kind: "number", value: v.value, whole: true };
+  if (typeof v.value === "boolean") return { kind: "number", value: v.value ? 1 : 0, whole: true };
+  const reading = readNumber(v.value);
+  if (reading.kind !== "either") return reading;
+  const mark = v.cell ? decimalMarkFor(ctx.rows, v.cell.col) : undefined;
+  if (mark === "both" || (mark === undefined && v.value.includes(","))) return reading;
+  return { kind: "number", value: mark === "comma" ? reading.comma : reading.point, whole: reading.whole };
 };
 
-/** Cell text that is one decimal number and nothing else. Each digit has
- *  one place in the pattern, so a long run of digits never backtracks. */
-const NUMBER_CELL = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i;
+const unreadError = (v: Value, ctx: EvalContext, reading: Resolved): EvalError => {
+  const characters = [...toString(v.value).trim()];
+  const text = characters.length > 40 ? `${characters.slice(0, 39).join("")}…` : characters.join("");
+  const place = v.cell ? { column: ctx.headers[v.cell.col] ?? `col ${v.cell.col + 1}`, row: v.cell.row + 1 } : {};
+  const where = v.cell ? ` in column "${place.column}", row ${place.row},` : "";
+  if (reading.kind === "either") {
+    const [low, high] = [reading.point, reading.comma].sort((a, b) => Math.abs(a) - Math.abs(b)) as [number, number];
+    return {
+      ...err("NON_NUMERIC", `"${text}"${where} can mean ${high} or ${low}`),
+      unread: { text, ...place, either: [high, low] },
+    };
+  }
+  return { ...err("NON_NUMERIC", `"${text}"${where} is not one number`), unread: { text, ...place } };
+};
 
-/** A number, boolean, or text whose whole content is one number. */
-const toExactNumber = (v: EvalValue): number | null =>
-  typeof v === "string" ? (NUMBER_CELL.test(v.trim()) ? Number(v.trim()) : null) : toNumber(v);
+/** The number in a value, null for text without one. A number that cannot
+ *  be read for certain is an error that names its cell, never a guess. */
+const numberOf = (v: Value, ctx: EvalContext): number | null | EvalError => {
+  const reading = resolve(v, ctx);
+  if (reading.kind === "text") return null;
+  return reading.kind === "number" ? reading.value : unreadError(v, ctx, reading);
+};
+
+const isTruthy = (v: Value, ctx: EvalContext): boolean => {
+  const reading = resolve(v, ctx);
+  if (reading.kind === "number" && reading.whole) return reading.value !== 0;
+  return toString(v.value).length > 0 && !(typeof v.value === "number");
+};
 
 /** An ISO date or timestamp: `2026-10-12`, `2026-10-12 09:30`,
  *  `2026-10-12T09:30:00.250Z`, or with an offset such as `+02:00`. */
@@ -533,16 +579,21 @@ const toDateTime = (v: EvalValue): number | null => {
  * also `5 €` against 5, by value; everything else, such as `1.2.3` or
  * `3 apples`, by its exact text.
  */
-const isEqual = (l: EvalValue, r: EvalValue): boolean => {
-  const ld = toDateTime(l);
-  const rd = toDateTime(r);
+const isEqual = (l: Value, r: Value, ctx: EvalContext): boolean | EvalError => {
+  const sameText = toString(l.value) === toString(r.value);
+  if (sameText) return true;
+  const ld = toDateTime(l.value);
+  const rd = toDateTime(r.value);
   if (ld !== null && rd !== null) return ld === rd;
-  if (ld === null && rd === null && (toExactNumber(l) !== null || toExactNumber(r) !== null)) {
-    const ln = toNumber(l);
-    const rn = toNumber(r);
-    if (ln !== null && rn !== null) return ln === rn;
-  }
-  return toString(l) === toString(r);
+  if (ld !== null || rd !== null) return false;
+  const ln = resolve(l, ctx);
+  const rn = resolve(r, ctx);
+  if (ln.kind === "text" || ln.kind === "unreadable" || rn.kind === "text" || rn.kind === "unreadable") return false;
+  if (!ln.whole && !rn.whole) return false;
+  const values = (n: typeof ln) => (n.kind === "number" ? [n.value] : [n.point, n.comma]);
+  const equal = values(ln).some((value) => values(rn).includes(value));
+  if (!equal || (ln.kind === "number" && rn.kind === "number")) return equal;
+  return ln.kind === "either" ? unreadError(l, ctx, ln) : unreadError(r, ctx, rn);
 };
 
 const lookupColumn = (name: string, ctx: EvalContext): { index: number } | { suggestion?: string } => {
@@ -563,19 +614,24 @@ const isCurrentFormulaCell = (row: number, col: number, ctx: EvalContext): boole
  * Resolve a single cell to its evaluated value. If the cell is itself
  * a formula, recursively evaluate it (with cycle detection via
  * `ctx._visited`). A non-formula cell becomes a number only when its
- * whole text is one; anything else, such as the ISO date `2026-10-12`
- * that DATEDIFF needs intact, stays text.
+ * whole text is one as formulas write it; anything else, such as `89,40`
+ * or the ISO date `2026-10-12` that DATEDIFF needs intact, stays text.
+ * Calculations read the number in that text.
  *
  * Used by both the column-reference resolver in `evaluateAst` and by
  * the column / row aggregate functions, so a `=SUM(total)` aggregating
  * a column that's itself filled with `=hours * rate` formulas computes
  * the chain correctly instead of seeing the literal formula strings.
  */
-export const evaluateTableCell = (row: number, col: number, ctx: EvalContext): EvalResult => {
+const evaluateCell = (row: number, col: number, ctx: EvalContext): Evaluated => {
   const cell = cellAt(row, col, ctx);
   if (!cell.startsWith("=")) {
     const text = cell.trim();
-    return NUMBER_CELL.test(text) ? ok(Number(text)) : ok(cell);
+    const value: Value = { kind: "ok", value: cell, cell: { row, col } };
+    if (!PLAIN_NUMBER.test(text)) return value;
+    // `1.234` stays text where the table writes thousands with a point.
+    if (POINT_OR_THOUSANDS.test(text) && decimalMarkFor(ctx.rows, col) !== undefined && numberOf(value, ctx) !== Number(text)) return value;
+    return ok(Number(text));
   }
   const key = `${row},${col}`;
   if (ctx._visited?.has(key)) {
@@ -584,7 +640,7 @@ export const evaluateTableCell = (row: number, col: number, ctx: EvalContext): E
   }
   const visited = new Set<string>(ctx._visited ?? []);
   visited.add(key);
-  return evaluateFormula(cell, {
+  return evaluateSource(cell, {
     ...ctx,
     currentRow: row,
     currentCol: col,
@@ -592,23 +648,30 @@ export const evaluateTableCell = (row: number, col: number, ctx: EvalContext): E
   });
 };
 
+export const evaluateTableCell = (row: number, col: number, ctx: EvalContext): EvalResult => publicResult(evaluateCell(row, col, ctx));
+
 type EvalState = {
   ctx: EvalContext;
-  evaluate: (ast: AST) => EvalResult;
+  evaluate: (ast: AST) => Evaluated;
 };
 
 // -- Function implementations -------------------------------------------------
 
-type FuncImpl = (args: AST[], state: EvalState) => EvalResult;
+type FuncImpl = (args: AST[], state: EvalState) => Evaluated;
 
 const argCountError = (name: string, expected: string, got: number): EvalError =>
   err("WRONG_ARG_COUNT", `${name} expects ${expected}, got ${got}`);
 
+/** The number an argument holds, or the error to show in its place. */
+const numberArg = (v: Value, state: EvalState, missing: string): number | EvalError =>
+  numberOf(v, state.ctx) ?? err("NON_NUMERIC", missing);
+
 /** Resolve a column-name AST argument and gather every row's value
  *  for that column — formulas are recursively evaluated, errors are
  *  silently skipped (won't propagate up) so an aggregate over a
- *  partially-broken column still produces a meaningful number. */
-const collectColumnValues = (arg: AST, state: EvalState): { values: string[] } | EvalError => {
+ *  partially-broken column still produces a meaningful number. A number
+ *  that could not be read is no such gap: its error is the result. */
+const collectColumnValues = (arg: AST, state: EvalState): { values: Value[] } | EvalError => {
   if (arg.kind !== "col") {
     return err("TYPE_ERROR", `Expected a column name, got ${arg.kind === "num" ? "number" : "value"}`);
   }
@@ -620,34 +683,50 @@ const collectColumnValues = (arg: AST, state: EvalState): { values: string[] } |
       lookup.suggestion,
     );
   }
-  const values: string[] = [];
+  const values: Value[] = [];
   for (let r = 0; r < state.ctx.rows.length; r++) {
     if (isCurrentFormulaCell(r, lookup.index, state.ctx)) continue;
-    const result = evaluateTableCell(r, lookup.index, state.ctx);
-    if (result.kind === "ok") values.push(toString(result.value));
-    // errored cells silently skipped — same handling as non-numeric cells
+    const result = evaluateCell(r, lookup.index, state.ctx);
+    if (result.kind === "ok") values.push(result);
+    else if (result.unread) return result;
+    // other errored cells silently skipped — same handling as text cells
   }
   return { values };
 };
 
-/** Map raw cell strings to numbers, dropping empties / non-numeric. */
-const numericColumnValues = (values: string[]): number[] => {
+/** Read every value as a number, dropping empties and text. */
+const numericValues = (values: Value[], ctx: EvalContext): number[] | EvalError => {
   const out: number[] = [];
   for (const v of values) {
-    const n = toNumber(v);
-    if (n !== null) out.push(n);
+    const n = numberOf(v, ctx);
+    if (n === null) continue;
+    if (typeof n !== "number") return n;
+    out.push(n);
   }
   return out;
 };
 
-const aggregateColumn = (name: string, args: AST[], state: EvalState, fn: (nums: number[]) => number | EvalError): EvalResult => {
+const aggregateColumn = (name: string, args: AST[], state: EvalState, fn: (nums: number[]) => number): Evaluated => {
   if (args.length !== 1) return argCountError(name, "1 argument (column name)", args.length);
   const col = collectColumnValues(args[0]!, state);
   if ("kind" in col) return col;
-  const nums = numericColumnValues(col.values);
-  const result = fn(nums);
-  if (typeof result === "number") return ok(result);
-  return result;
+  const nums = numericValues(col.values, state.ctx);
+  return Array.isArray(nums) ? ok(fn(nums)) : nums;
+};
+
+/** The numbers in the current row besides the formula's own cell. Text, dates,
+ *  and ordinals such as `2. Halbjahr` label the row and are left out. */
+const rowNumbers = (state: EvalState): number[] | EvalError => {
+  const { currentRow, currentCol } = state.ctx;
+  const values: Value[] = [];
+  for (let i = 0; i < (state.ctx.rows[currentRow] ?? []).length; i++) {
+    if (i === currentCol) continue;
+    const result = evaluateCell(currentRow, i, state.ctx);
+    if (result.kind === "ok") {
+      if (typeof result.value !== "string" || !isRowLabel(result.value)) values.push(result);
+    } else if (result.unread) return result;
+  }
+  return numericValues(values, state.ctx);
 };
 
 const FUNCTIONS: Record<string, FuncImpl> = {
@@ -658,10 +737,10 @@ const FUNCTIONS: Record<string, FuncImpl> = {
     if (v.kind === "error") return v;
     const d = state.evaluate(args[1]!);
     if (d.kind === "error") return d;
-    const n = toNumber(v.value);
-    if (n === null) return err("NON_NUMERIC", `ROUND: first argument is not a number`);
-    const digits = toNumber(d.value);
-    if (digits === null) return err("NON_NUMERIC", `ROUND: digits argument is not a number`);
+    const n = numberArg(v, state, `ROUND: first argument is not a number`);
+    if (typeof n !== "number") return n;
+    const digits = numberArg(d, state, `ROUND: digits argument is not a number`);
+    if (typeof digits !== "number") return digits;
     const factor = Math.pow(10, Math.floor(digits));
     return ok(Math.round(n * factor) / factor);
   },
@@ -669,16 +748,16 @@ const FUNCTIONS: Record<string, FuncImpl> = {
     if (args.length !== 1) return argCountError("ABS", "1 argument (number)", args.length);
     const v = state.evaluate(args[0]!);
     if (v.kind === "error") return v;
-    const n = toNumber(v.value);
-    if (n === null) return err("NON_NUMERIC", `ABS: argument is not a number`);
+    const n = numberArg(v, state, `ABS: argument is not a number`);
+    if (typeof n !== "number") return n;
     return ok(Math.abs(n));
   },
   SQRT: (args, state) => {
     if (args.length !== 1) return argCountError("SQRT", "1 argument (number)", args.length);
     const v = state.evaluate(args[0]!);
     if (v.kind === "error") return v;
-    const n = toNumber(v.value);
-    if (n === null) return err("NON_NUMERIC", `SQRT: argument is not a number`);
+    const n = numberArg(v, state, `SQRT: argument is not a number`);
+    if (typeof n !== "number") return n;
     if (n < 0) return err("NON_NUMERIC", `SQRT: argument must be non-negative (got ${n})`);
     return ok(Math.sqrt(n));
   },
@@ -688,10 +767,10 @@ const FUNCTIONS: Record<string, FuncImpl> = {
     if (baseV.kind === "error") return baseV;
     const expV = state.evaluate(args[1]!);
     if (expV.kind === "error") return expV;
-    const base = toNumber(baseV.value);
-    const exp = toNumber(expV.value);
-    if (base === null) return err("NON_NUMERIC", `POW: base is not a number`);
-    if (exp === null) return err("NON_NUMERIC", `POW: exponent is not a number`);
+    const base = numberArg(baseV, state, `POW: base is not a number`);
+    if (typeof base !== "number") return base;
+    const exp = numberArg(expV, state, `POW: exponent is not a number`);
+    if (typeof exp !== "number") return exp;
     return ok(Math.pow(base, exp));
   },
   MOD: (args, state) => {
@@ -700,10 +779,10 @@ const FUNCTIONS: Record<string, FuncImpl> = {
     if (aV.kind === "error") return aV;
     const bV = state.evaluate(args[1]!);
     if (bV.kind === "error") return bV;
-    const a = toNumber(aV.value);
-    const b = toNumber(bV.value);
-    if (a === null) return err("NON_NUMERIC", `MOD: first argument is not a number`);
-    if (b === null) return err("NON_NUMERIC", `MOD: second argument is not a number`);
+    const a = numberArg(aV, state, `MOD: first argument is not a number`);
+    if (typeof a !== "number") return a;
+    const b = numberArg(bV, state, `MOD: second argument is not a number`);
+    if (typeof b !== "number") return b;
     if (b === 0) return err("DIV_BY_ZERO", `MOD: divisor is zero`);
     return ok(a % b);
   },
@@ -718,7 +797,7 @@ const FUNCTIONS: Record<string, FuncImpl> = {
     if (args.length !== 1) return argCountError("COUNT", "1 argument (column name)", args.length);
     const col = collectColumnValues(args[0]!, state);
     if ("kind" in col) return col;
-    return ok(col.values.filter((v) => v.trim().length > 0).length);
+    return ok(col.values.filter((v) => toString(v.value).trim().length > 0).length);
   },
   MEDIAN: (args, state) =>
     aggregateColumn("MEDIAN", args, state, (nums) => {
@@ -736,8 +815,10 @@ const FUNCTIONS: Record<string, FuncImpl> = {
     // same convention as COUNT().
     const seen = new Set<string>();
     for (const v of col.values) {
-      if (v.trim().length === 0) continue;
-      seen.add(v);
+      const text = toString(v.value);
+      if (text.trim().length === 0) continue;
+      const reading = resolve(v, state.ctx);
+      seen.add(reading.kind === "number" && reading.whole ? String(reading.value) : text);
     }
     return ok(seen.size);
   },
@@ -758,7 +839,11 @@ const FUNCTIONS: Record<string, FuncImpl> = {
     const valueArg = state.evaluate(args[1]!);
     if (valueArg.kind === "error") return valueArg;
     let count = 0;
-    for (const v of col.values) if (isEqual(v, valueArg.value)) count++;
+    for (const v of col.values) {
+      const equal = isEqual(v, valueArg, state.ctx);
+      if (typeof equal !== "boolean") return equal;
+      if (equal) count++;
+    }
     return ok(count);
   },
   SUMIF: (args, state) => {
@@ -790,13 +875,23 @@ const FUNCTIONS: Record<string, FuncImpl> = {
     let total = 0;
     for (let r = 0; r < state.ctx.rows.length; r++) {
       if (isCurrentFormulaCell(r, condLookup.index, state.ctx) || isCurrentFormulaCell(r, sumLookup.index, state.ctx)) continue;
-      const condResult = evaluateTableCell(r, condLookup.index, state.ctx);
-      if (condResult.kind !== "ok") continue;
-      if (!isEqual(condResult.value, condValueArg.value)) continue;
-      const sumResult = evaluateTableCell(r, sumLookup.index, state.ctx);
-      if (sumResult.kind !== "ok") continue;
-      const n = toNumber(sumResult.value);
-      if (n !== null) total += n;
+      const condResult = evaluateCell(r, condLookup.index, state.ctx);
+      if (condResult.kind !== "ok") {
+        if (condResult.unread) return condResult;
+        continue;
+      }
+      const equal = isEqual(condResult, condValueArg, state.ctx);
+      if (typeof equal !== "boolean") return equal;
+      if (!equal) continue;
+      const sumResult = evaluateCell(r, sumLookup.index, state.ctx);
+      if (sumResult.kind !== "ok") {
+        if (sumResult.unread) return sumResult;
+        continue;
+      }
+      const n = numberOf(sumResult, state.ctx);
+      if (n === null) continue;
+      if (typeof n !== "number") return n;
+      total += n;
     }
     return ok(total);
   },
@@ -808,10 +903,10 @@ const FUNCTIONS: Record<string, FuncImpl> = {
     if (part.kind === "error") return part;
     const total = state.evaluate(args[1]!);
     if (total.kind === "error") return total;
-    const p = toNumber(part.value);
-    const t = toNumber(total.value);
-    if (p === null) return err("NON_NUMERIC", `PERCENT: "part" is not a number`);
-    if (t === null) return err("NON_NUMERIC", `PERCENT: "total" is not a number`);
+    const p = numberArg(part, state, `PERCENT: "part" is not a number`);
+    if (typeof p !== "number") return p;
+    const t = numberArg(total, state, `PERCENT: "total" is not a number`);
+    if (typeof t !== "number") return t;
     if (t === 0) return err("DIV_BY_ZERO", `PERCENT: total is zero`);
     return ok(Math.round((p / t) * 10000) / 100);
   },
@@ -819,8 +914,8 @@ const FUNCTIONS: Record<string, FuncImpl> = {
     if (args.length !== 1 && args.length !== 2) return argCountError("PROGRESS", "1 ratio or 2 arguments (done, total)", args.length);
     const doneResult = state.evaluate(args[0]!);
     if (doneResult.kind === "error") return doneResult;
-    const done = toNumber(doneResult.value);
-    if (done === null) return err("NON_NUMERIC", `PROGRESS: first argument is not a number`);
+    const done = numberArg(doneResult, state, `PROGRESS: first argument is not a number`);
+    if (typeof done !== "number") return done;
 
     if (args.length === 1) {
       return ok(createProgressValue(done, `${Math.round(clampProgress(done) * 100)}%`));
@@ -828,8 +923,8 @@ const FUNCTIONS: Record<string, FuncImpl> = {
 
     const totalResult = state.evaluate(args[1]!);
     if (totalResult.kind === "error") return totalResult;
-    const total = toNumber(totalResult.value);
-    if (total === null) return err("NON_NUMERIC", `PROGRESS: total is not a number`);
+    const total = numberArg(totalResult, state, `PROGRESS: total is not a number`);
+    if (typeof total !== "number") return total;
     if (total === 0) return err("DIV_BY_ZERO", `PROGRESS: total is zero`);
     return ok(createProgressValue(done / total, `${formatValue(done)}/${formatValue(total)}`));
   },
@@ -837,33 +932,14 @@ const FUNCTIONS: Record<string, FuncImpl> = {
   // --- Row aggregates ---
   ROWSUM: (args, state) => {
     if (args.length !== 0) return argCountError("ROWSUM", "no arguments", args.length);
-    const row = state.ctx.rows[state.ctx.currentRow] ?? [];
-    let sum = 0;
-    for (let i = 0; i < row.length; i++) {
-      if (i === state.ctx.currentCol) continue;
-      const result = evaluateTableCell(state.ctx.currentRow, i, state.ctx);
-      if (result.kind !== "ok") continue;
-      const n = toNumber(result.value);
-      if (n !== null) sum += n;
-    }
-    return ok(sum);
+    const nums = rowNumbers(state);
+    return Array.isArray(nums) ? ok(nums.reduce((a, b) => a + b, 0)) : nums;
   },
   ROWAVG: (args, state) => {
     if (args.length !== 0) return argCountError("ROWAVG", "no arguments", args.length);
-    const row = state.ctx.rows[state.ctx.currentRow] ?? [];
-    let sum = 0;
-    let count = 0;
-    for (let i = 0; i < row.length; i++) {
-      if (i === state.ctx.currentCol) continue;
-      const result = evaluateTableCell(state.ctx.currentRow, i, state.ctx);
-      if (result.kind !== "ok") continue;
-      const n = toNumber(result.value);
-      if (n !== null) {
-        sum += n;
-        count++;
-      }
-    }
-    return ok(count === 0 ? 0 : sum / count);
+    const nums = rowNumbers(state);
+    if (!Array.isArray(nums)) return nums;
+    return ok(nums.length === 0 ? 0 : nums.reduce((a, b) => a + b, 0) / nums.length);
   },
 
   // --- Conditional ---
@@ -871,7 +947,7 @@ const FUNCTIONS: Record<string, FuncImpl> = {
     if (args.length !== 3) return argCountError("IF", "3 arguments (condition, then, else)", args.length);
     const cond = state.evaluate(args[0]!);
     if (cond.kind === "error") return cond;
-    return isTruthy(cond.value) ? state.evaluate(args[1]!) : state.evaluate(args[2]!);
+    return isTruthy(cond, state.ctx) ? state.evaluate(args[1]!) : state.evaluate(args[2]!);
   },
   IFEMPTY: (args, state) => {
     if (args.length !== 2) return argCountError("IFEMPTY", "2 arguments (value, fallback)", args.length);
@@ -890,7 +966,7 @@ const FUNCTIONS: Record<string, FuncImpl> = {
       }
       const rawCell = cellAt(state.ctx.currentRow, lookup.index, state.ctx);
       if (rawCell.trim().length === 0) return state.evaluate(args[1]!);
-      return evaluateTableCell(state.ctx.currentRow, lookup.index, state.ctx);
+      return evaluateCell(state.ctx.currentRow, lookup.index, state.ctx);
     }
     const v = state.evaluate(args[0]!);
     if (v.kind === "error") return v;
@@ -915,7 +991,7 @@ const FUNCTIONS: Record<string, FuncImpl> = {
     for (const a of args) {
       const v = state.evaluate(a);
       if (v.kind === "error") return v;
-      if (!isTruthy(v.value)) return ok(0);
+      if (!isTruthy(v, state.ctx)) return ok(0);
     }
     return ok(1);
   },
@@ -924,7 +1000,7 @@ const FUNCTIONS: Record<string, FuncImpl> = {
     for (const a of args) {
       const v = state.evaluate(a);
       if (v.kind === "error") return v;
-      if (isTruthy(v.value)) return ok(1);
+      if (isTruthy(v, state.ctx)) return ok(1);
     }
     return ok(0);
   },
@@ -932,7 +1008,7 @@ const FUNCTIONS: Record<string, FuncImpl> = {
     if (args.length !== 1) return argCountError("NOT", "1 argument", args.length);
     const v = state.evaluate(args[0]!);
     if (v.kind === "error") return v;
-    return ok(isTruthy(v.value) ? 0 : 1);
+    return ok(isTruthy(v, state.ctx) ? 0 : 1);
   },
   CONTAINS: (args, state) => {
     if (args.length !== 2) return argCountError("CONTAINS", "2 arguments (haystack, needle)", args.length);
@@ -980,10 +1056,10 @@ const FUNCTIONS: Record<string, FuncImpl> = {
     const length = state.evaluate(args[2]!);
     if (length.kind === "error") return length;
     const s = toString(text.value);
-    const startN = toNumber(start.value);
-    const lenN = toNumber(length.value);
-    if (startN === null) return err("NON_NUMERIC", `SUBSTRING: start is not a number`);
-    if (lenN === null) return err("NON_NUMERIC", `SUBSTRING: length is not a number`);
+    const startN = numberArg(start, state, `SUBSTRING: start is not a number`);
+    if (typeof startN !== "number") return startN;
+    const lenN = numberArg(length, state, `SUBSTRING: length is not a number`);
+    if (typeof lenN !== "number") return lenN;
     const startI = Math.max(0, Math.floor(startN));
     const endI = Math.max(startI, startI + Math.floor(lenN));
     return ok(s.slice(startI, endI));
@@ -992,7 +1068,7 @@ const FUNCTIONS: Record<string, FuncImpl> = {
     if (args.length !== 1) return argCountError("TRIM", "1 argument (text)", args.length);
     const v = state.evaluate(args[0]!);
     if (v.kind === "error") return v;
-    return ok(toString(v.value).trim());
+    return { ...v, value: toString(v.value).trim() };
   },
   LEFT: (args, state) => {
     if (args.length !== 2) return argCountError("LEFT", "2 arguments (text, n)", args.length);
@@ -1000,8 +1076,8 @@ const FUNCTIONS: Record<string, FuncImpl> = {
     if (text.kind === "error") return text;
     const nArg = state.evaluate(args[1]!);
     if (nArg.kind === "error") return nArg;
-    const n = toNumber(nArg.value);
-    if (n === null) return err("NON_NUMERIC", `LEFT: n is not a number`);
+    const n = numberArg(nArg, state, `LEFT: n is not a number`);
+    if (typeof n !== "number") return n;
     return ok(toString(text.value).slice(0, Math.max(0, Math.floor(n))));
   },
   RIGHT: (args, state) => {
@@ -1010,8 +1086,8 @@ const FUNCTIONS: Record<string, FuncImpl> = {
     if (text.kind === "error") return text;
     const nArg = state.evaluate(args[1]!);
     if (nArg.kind === "error") return nArg;
-    const n = toNumber(nArg.value);
-    if (n === null) return err("NON_NUMERIC", `RIGHT: n is not a number`);
+    const n = numberArg(nArg, state, `RIGHT: n is not a number`);
+    if (typeof n !== "number") return n;
     const s = toString(text.value);
     const take = Math.max(0, Math.floor(n));
     return ok(take === 0 ? "" : s.slice(-take));
@@ -1115,38 +1191,47 @@ const FUNCTION_NAMES = Object.keys(FUNCTIONS);
  * against text: `5 €` and `5.00 €` are neither smaller nor greater than
  * each other, even though `==` tells their texts apart.
  */
-const orderedPair = (l: EvalValue, r: EvalValue): [number, number] | null => {
-  const ld = toDateTime(l);
-  const rd = toDateTime(r);
+const orderedPair = (l: Value, r: Value, ctx: EvalContext): [number, number] | null | EvalError => {
+  const ld = toDateTime(l.value);
+  const rd = toDateTime(r.value);
   if (ld !== null || rd !== null) return ld !== null && rd !== null ? [ld, rd] : null;
-  const ln = toNumber(l);
-  const rn = toNumber(r);
+  return numberPair(l, r, ctx);
+};
+
+const numberPair = (l: Value, r: Value, ctx: EvalContext): [number, number] | null | EvalError => {
+  const ln = numberOf(l, ctx);
+  if (ln !== null && typeof ln !== "number") return ln;
+  const rn = numberOf(r, ctx);
+  if (rn !== null && typeof rn !== "number") return rn;
   return ln !== null && rn !== null ? [ln, rn] : null;
 };
 
-const applyBinop = (op: BinOp, l: EvalValue, r: EvalValue): EvalResult => {
+const applyBinop = (op: BinOp, l: Value, r: Value, ctx: EvalContext): Evaluated => {
   if (op === "==" || op === "!=") {
-    const equal = isEqual(l, r);
+    const equal = isEqual(l, r, ctx);
+    if (typeof equal !== "boolean") return equal;
     return ok((op === "==" ? equal : !equal) ? 1 : 0);
   }
   if (op === "<" || op === "<=" || op === ">" || op === ">=") {
-    const pair = orderedPair(l, r);
+    const pair = orderedPair(l, r, ctx);
     if (pair === null) {
-      return toDateTime(l) !== null || toDateTime(r) !== null
+      return toDateTime(l.value) !== null || toDateTime(r.value) !== null
         ? err("TYPE_ERROR", `Cannot compare a date with a value that is not a date using "${op}"`)
         : err("NON_NUMERIC", `Cannot compare non-numeric values with "${op}"`);
     }
+    if (!Array.isArray(pair)) return pair;
     const [a, b] = pair;
     if (op === "<") return ok(a < b ? 1 : 0);
     if (op === "<=") return ok(a <= b ? 1 : 0);
     if (op === ">") return ok(a > b ? 1 : 0);
     return ok(a >= b ? 1 : 0);
   }
-  const ln = toNumber(l);
-  const rn = toNumber(r);
-  if (ln === null || rn === null) {
+  const pair = numberPair(l, r, ctx);
+  if (pair === null) {
     return err("NON_NUMERIC", `Cannot compute non-numeric values with "${op}"`);
   }
+  if (!Array.isArray(pair)) return pair;
+  const [ln, rn] = pair;
   switch (op) {
     case "+":
       return ok(ln + rn);
@@ -1162,7 +1247,7 @@ const applyBinop = (op: BinOp, l: EvalValue, r: EvalValue): EvalResult => {
 
 // -- Visitor ------------------------------------------------------------------
 
-const evaluateAst = (ast: AST, ctx: EvalContext): EvalResult => {
+const evaluateAst = (ast: AST, ctx: EvalContext): Evaluated => {
   const state: EvalState = {
     ctx,
     evaluate: (node) => evaluateAst(node, ctx),
@@ -1182,13 +1267,13 @@ const evaluateAst = (ast: AST, ctx: EvalContext): EvalResult => {
           lookup.suggestion,
         );
       }
-      return evaluateTableCell(ctx.currentRow, lookup.index, ctx);
+      return evaluateCell(ctx.currentRow, lookup.index, ctx);
     }
     case "neg": {
       const v = evaluateAst(ast.operand, ctx);
       if (v.kind === "error") return v;
-      const n = toNumber(v.value);
-      if (n === null) return err("NON_NUMERIC", `Cannot negate non-numeric value`);
+      const n = numberArg(v, state, `Cannot negate non-numeric value`);
+      if (typeof n !== "number") return n;
       return ok(-n);
     }
     case "binop": {
@@ -1196,7 +1281,7 @@ const evaluateAst = (ast: AST, ctx: EvalContext): EvalResult => {
       if (l.kind === "error") return l;
       const r = evaluateAst(ast.right, ctx);
       if (r.kind === "error") return r;
-      return applyBinop(ast.op, l.value, r.value);
+      return applyBinop(ast.op, l, r, ctx);
     }
     case "call": {
       const fn = FUNCTIONS[ast.name.toUpperCase()];
@@ -1209,17 +1294,7 @@ const evaluateAst = (ast: AST, ctx: EvalContext): EvalResult => {
   }
 };
 
-// =============================================================================
-// Public API
-// =============================================================================
-
-/**
- * Evaluate a formula string against a table context.
- *
- * The leading `=` is required (it's the marker that distinguishes a
- * formula from a literal cell value). Whitespace is ignored.
- */
-export const evaluateFormula = (source: string, ctx: EvalContext): EvalResult => {
+const evaluateSource = (source: string, ctx: EvalContext): Evaluated => {
   if (!source.startsWith("=")) {
     return err("PARSE_ERROR", `Formula must start with "="`);
   }
@@ -1234,6 +1309,18 @@ export const evaluateFormula = (source: string, ctx: EvalContext): EvalResult =>
   return evaluateAst(ast as AST, ctx);
 };
 
+// =============================================================================
+// Public API
+// =============================================================================
+
+/**
+ * Evaluate a formula string against a table context.
+ *
+ * The leading `=` is required (it's the marker that distinguishes a
+ * formula from a literal cell value). Whitespace is ignored.
+ */
+export const evaluateFormula = (source: string, ctx: EvalContext): EvalResult => publicResult(evaluateSource(source, ctx));
+
 /** Format an `EvalResult` value for display in a cell. */
 export const formatValue = (value: EvalValue): string => {
   const progress = parseProgressValue(value);
@@ -1246,6 +1333,10 @@ export const formatValue = (value: EvalValue): string => {
   if (Number.isInteger(value)) return String(value);
   return value.toFixed(6).replace(/0+$/, "").replace(/\.$/, "");
 };
+
+/** A failed formula as its cell shows it: the source and, when a number could
+ *  not be read, the text to look for. The full message goes into the title. */
+export const formulaErrorText = (source: string, error: EvalError): string => (error.unread ? `${source}: ${error.unread.text}?` : source);
 
 /** Whether a cell value is a formula (starts with `=`, no extra space). */
 export const isFormula = (cell: string): boolean => cell.startsWith("=");

@@ -180,6 +180,79 @@ describe("the tab Darstellung", () => {
     }
   }, 60_000);
 
+  test("leaving right after a change saves it first; a save that fails keeps the tab and its change", async () => {
+    let down = false;
+    const sent: Sent[] = [];
+    const { context, tab, errors } = await open(
+      wide,
+      editor,
+      serve(sent, () => down),
+    );
+    try {
+      const start = tab.getByRole("combobox", { name: "Beginn" });
+      const choose = async (name: string) => {
+        await start.click();
+        await tab.getByRole("option", { name }).click();
+      };
+      const rules = tab.getByRole("link", { name: "Regeln" });
+      down = true;
+      await choose("keins");
+      await rules.click();
+      await bar(tab).waitFor();
+      expect(new URL(tab.url()).pathname).toBe(editor);
+      expect(await start.innerText()).toContain("keins");
+      await bar(tab).getByRole("button", { name: "Verwerfen" }).click();
+      await bar(tab).waitFor({ state: "detached" });
+      down = false;
+      sent.length = 0;
+      await choose("keins");
+      await rules.click();
+      await tab.waitForURL("**/konfiguration/regeln");
+      expect(sent.map(({ method }) => method)).toEqual(["PUT"]);
+      expect((sent[0]?.body as { calendar: { start: unknown } }).calendar.start).toBeNull();
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("Verwerfen while a save is on its way ends with the stored settings, on the screen and in the base", async () => {
+    let answer = Promise.withResolvers<void>();
+    let down = true;
+    const sent: Sent[] = [];
+    const { context, tab, errors } = await open(wide, editor, (tab) =>
+      tab.route(api, async (route) => {
+        const request = route.request();
+        sent.push({ method: request.method(), path: new URL(request.url()).pathname, body: request.postDataJSON() });
+        if (down) return route.fulfill({ status: 503, json: { message: "down" } });
+        await answer.promise;
+        return route.fulfill({ json: request.postDataJSON() });
+      }),
+    );
+    try {
+      const start = tab.getByRole("combobox", { name: "Beginn" });
+      const before = await start.innerText();
+      const choose = async (box: string, name: string) => {
+        await tab.getByRole("combobox", { name: box }).click();
+        await tab.getByRole("option", { name }).click();
+      };
+      await choose("Beginn", "keins");
+      await bar(tab).waitFor();
+      down = false;
+      const [saving] = await Promise.all([tab.waitForRequest(api), choose("Auswahl auf dem Bild", "keins")]);
+      expect(saving.postDataJSON().calendar.start).toBeNull();
+      await bar(tab).getByRole("button", { name: "Verwerfen" }).click();
+      const back = tab.waitForRequest(api);
+      answer.resolve();
+      expect((await back).postDataJSON().calendar.start).not.toBeNull();
+      expect(await start.innerText()).toBe(before);
+      expect(errors).toEqual([]);
+    } finally {
+      answer.resolve();
+      await context.close();
+    }
+  }, 60_000);
+
   test("on the phone the tab stays a sentence, with no bar (390)", async () => {
     const { context, tab, errors } = await open(phone, editor);
     try {

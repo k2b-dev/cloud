@@ -104,7 +104,7 @@ const aborted = (error: unknown) => error instanceof DOMException && error.name 
  * that follows the import. The file goes up in 1 MiB parts while the dialog shows how far; then the job checks it and
  * the dialog reads its checks every second until the base is ready. The name can change meanwhile: \"Base öffnen\"
  * renames the base, when it differs from the name the import began with, and opens it. Closing the dialog stops a
- * running import. The address keeps the import (`?import=<id>`, with a changed name), so a reload shows it again;
+ * running import; a finished one keeps its base, with the name the person gave it. The address keeps the import (`?import=<id>`, with a changed name), so a reload shows it again;
  * an upload a reload stopped goes on once the person chooses the same file again.
  */
 export function createImportFlow(asked?: ImportAsked): { choose: () => Promise<void>; view: () => JSX.Element } {
@@ -339,6 +339,11 @@ export function createImportFlow(asked?: ImportAsked): { choose: () => Promise<v
    * and is followed again.
    */
   const close = async () => {
+    if (transfer()?.status === "ready" && !stop()) {
+      // said means Grids could not change the name a moment ago: closing then leaves it, so the dialog holds nobody
+      if (!said() && name().trim() && !(await rename())) return;
+      return void setOpen(false);
+    }
     end();
     picking += 1;
     // leaving the page or another run ends this close: nothing after an await writes or starts work then
@@ -392,24 +397,29 @@ export function createImportFlow(asked?: ImportAsked): { choose: () => Promise<v
     setOpen(false);
   };
 
+  /** Gives the finished base the name in the field when it is another; false when Grids could not, which the dialog says. */
+  const rename = async (): Promise<boolean> => {
+    const base = transfer()?.baseId;
+    const wanted = name().trim();
+    if (!base || wanted === begun) return true;
+    setBusy(true);
+    setSaid(undefined);
+    try {
+      await basesApi.rename(base, wanted, { failed: t().renameFailed, needsManage: t().renameFailed });
+      begun = wanted;
+      return !disposed;
+    } catch {
+      if (!disposed) setSaid(t().renameFailed);
+      return false;
+    } finally {
+      if (!disposed) setBusy(false);
+    }
+  };
   const openBase = async () => {
     const current = transfer();
     if (current?.status !== "ready" || !current.baseId) return;
-    const wanted = name().trim();
-    if (!wanted) return setNameError(t().nameMissing);
-    if (wanted !== begun) {
-      setBusy(true);
-      setSaid(undefined);
-      try {
-        await basesApi.rename(current.baseId, wanted, { failed: t().renameFailed, needsManage: t().renameFailed });
-      } catch {
-        if (disposed) return;
-        setBusy(false);
-        return setSaid(t().renameFailed);
-      }
-      if (disposed) return;
-    }
-    void swapPage(v2Paths.base(current.baseId));
+    if (!name().trim()) return setNameError(t().nameMissing);
+    if (await rename()) void swapPage(v2Paths.base(current.baseId));
   };
 
   // the address keeps the open import and a changed name; closed, it no longer asks for them
@@ -484,6 +494,8 @@ export function createImportFlow(asked?: ImportAsked): { choose: () => Promise<v
           onNameChange={(typed) => {
             setName(typed);
             setNameError(undefined);
+            // another name is another try
+            if (transfer()?.status === "ready") setSaid(undefined);
           }}
           nameError={nameError()}
           open={open()}

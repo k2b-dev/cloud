@@ -13,7 +13,8 @@ export type CreateTableDialogProps = {
 
 /**
  * Makes an empty table in a base and shows it on the base's home: one field for its name. A name the base already has is said at
- * the field before anything is sent; templates come with slice 11.
+ * the field before anything is sent; templates come with slice 11. Once it is sent the dialog stays until the base
+ * answers: Cancel could no longer keep the table from being made.
  */
 export default function CreateTableDialog(props: CreateTableDialogProps) {
   const locale = useLocale();
@@ -48,9 +49,12 @@ export default function CreateTableDialog(props: CreateTableDialogProps) {
       mark={{ icon: "table-plus" }}
       open={props.open}
       onOpenChange={props.onOpenChange}
+      busy={saving()}
       foot={
         <>
-          <Button onClick={() => props.onOpenChange(false)}>{t().cancel}</Button>
+          <Button disabled={saving()} onClick={() => props.onOpenChange(false)}>
+            {t().cancel}
+          </Button>
           <Button variant="primary" busy={saving()} onClick={() => void create()}>
             {t().create}
           </Button>

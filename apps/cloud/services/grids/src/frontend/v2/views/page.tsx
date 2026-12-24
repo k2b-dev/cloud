@@ -11,8 +11,10 @@ import { getBase, openEngine, type V2Base } from "../../../v2/bases";
 import { people } from "../../../v2/people";
 import { gridsPageContext, tableIdentity } from "../../../v2/resource-context";
 import { readTableViews } from "../../../v2/views";
+import type { BaseLink } from "../bases/api";
 import { frameBase } from "../bases/frame-base";
 import { basesMessages } from "../bases/messages";
+import { switcherOf } from "../bases/page";
 import { dayOf } from "../calendar/calendar-model";
 import type { Base } from "../model";
 import { type ViewTable, viewTable } from "../record-values";
@@ -36,10 +38,14 @@ import { weekOf, weekWindow } from "./week";
 export type OpenedView = {
   base: V2Base;
   frame: Base;
+  /** The bases the person may open, for the frame's switcher. */
+  bases: readonly BaseLink[];
   engine: GridsBase;
   table: Table;
   views: V2View[];
   display: V2Display;
+  /** The field someone chose to name the table's records by; null while nobody did. */
+  titleField: string | null;
   /** The open saved view; null when the table has none yet. */
   view: V2View | null;
   /** The kind shown: the view's own, or the one `art` asks for. */
@@ -79,7 +85,7 @@ export async function resolveView<E extends AuthContext>(c: Context<E>): Promise
   const table = engine.data.schema.tables.find((entry) => entry.name === c.req.param("tableId"));
   if (!table) return ssr.error(c, 404);
   const locale = getLocale(c);
-  const { views, display } = await readTableViews(engine.data, table);
+  const [{ views, display, titleField }, bases] = await Promise.all([readTableViews(engine.data, table), switcherOf(caller)]);
   const params = new URL(c.req.url).searchParams;
   // a view the address names must be one of this table's; only an address that names none opens the first
   // (an empty `view=` names none of them either)
@@ -114,10 +120,12 @@ export async function resolveView<E extends AuthContext>(c: Context<E>): Promise
   return {
     base: base.data,
     frame: frameBase(base.data, basesMessages.resolve([locale]).t.tables),
+    bases,
     engine: engine.data,
     table,
     views,
     display,
+    titleField,
     view,
     kind,
     list,
@@ -200,6 +208,7 @@ export async function viewScreen<E extends AuthContext>(c: Context<E>, opened: O
   });
   const common = {
     base: opened.frame,
+    bases: opened.bases,
     table: opened.table,
     shown: opened.shown,
     display: opened.display,

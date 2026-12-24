@@ -2,6 +2,7 @@ import { type PickedPrincipal, PrincipalPicker } from "@k2b/cloud/access/v2";
 import { publishPageContext } from "@k2b/cloud/browser/panel";
 import type { Principal } from "@k2b/cloud/contracts";
 import { navigate, refreshCurrentPath, swapPage } from "@k2b/ssr/nav";
+import { text } from "@k2b/stdlib";
 import { showFileDialog } from "@k2b/stdlib/browser";
 import { mutation } from "@k2b/stdlib/solid";
 import { MarkdownEditor } from "@k2b/ui";
@@ -37,6 +38,7 @@ import type { V2Person } from "../../../v2/people";
 import type { V2RecordChange } from "../../../v2/record-views";
 import { gridsPageContext } from "../../../v2/resource-context";
 import GridsV2Frame from "../_frame/GridsV2Frame";
+import type { BaseLink } from "../bases/api";
 import { v2Messages } from "../messages";
 import type { Base } from "../model";
 import { parseNumberInput } from "../number-input";
@@ -61,13 +63,15 @@ import { RecordsApiError, recordsApi } from "../records-api";
 import { recordsMessages } from "../records-messages";
 import HistoryDialog from "./HistoryDialog";
 import { recordActivity } from "./history-words";
-import ListEditor, { type GridColumn } from "./ListEditor.port";
+import ListEditor, { choices, type GridColumn } from "./ListEditor.port";
 import { previewItem, previewRow } from "./preview";
 import { parseDay, showDay } from "./values";
 
 export type RecordScreenProps = {
   tableId?: string;
   base: Base;
+  /** The bases the person may open, for the switcher (`GridsV2Frame`). */
+  bases: readonly BaseLink[];
   table: ViewTable;
   /** The record as the server read it; null for a new record. */
   record: Row | null;
@@ -77,6 +81,8 @@ export type RecordScreenProps = {
   titles: Record<string, string>;
   /** The field the table's display names its records by (`V2Display.title`): a reference heads it with that record's title. */
   titleField?: string | null;
+  /** The fields the display shows beside the name (`V2Display.facts`); without them the first and the last number. */
+  factFields?: string[] | null;
   people: Record<string, V2Person>;
   history: V2RecordChange[];
   changes: number;
@@ -98,11 +104,18 @@ const writable = (field: EngineField) =>
 
 /**
  * Keys of the draft beside the fields: what a person typed that is not a value yet (a number still being typed, or
- * one that is none), and the open row of the phone's row dialog. They count as unsaved changes, so a refresh of the
- * page waits for them and "Verwerfen" clears them.
+ * one that is none), the open row of the phone's row dialog, and the files that are still uploading or were refused.
+ * They count as unsaved changes, so a refresh of the page waits for them and "Verwerfen" clears them.
  */
 const TYPED = "__typed";
 const ROW = "__row";
+const FILES = "__files";
+
+/**
+ * A file on its way into its field, by the field's name: an unsaved change until its reference is the field's value.
+ * `stored` resolves with whether it became that: not when it was refused (`refusal` says why) or dropped meanwhile.
+ */
+type Upload = { file: File; stored: Promise<boolean>; stop: () => void; refusal?: string };
 
 const valuesOf = (table: ViewTable, row: Row | null): Values => ({
   ...Object.fromEntries(
@@ -110,6 +123,7 @@ const valuesOf = (table: ViewTable, row: Row | null): Values => ({
   ),
   [TYPED]: {},
   [ROW]: null,
+  [FILES]: {},
 });
 
 /** A list row that holds nothing a person typed: left out when the record is saved. */
@@ -196,6 +210,14 @@ export default function RecordScreen(props: RecordScreenProps) {
   const leave = (key: string) => setLeft((current) => new Set([...current, key]));
   /** A refusal: at its field when it names one, else under the head (a rule of the table). */
   const [refusal, setRefusal] = createSignal<{ message: string; field?: string }>();
+  /** A refusal speaks of the value that was sent: it goes with the first change of its field. */
+  const answered = (name: string) => {
+    if (refusal()?.field === name) setRefusal(undefined);
+  };
+  const change = (name: string, value: unknown) => {
+    answered(name);
+    draft.set(name, value);
+  };
   /** Names of the people and groups the page knows, also those picked since it was read. */
   const [pickedPeople, setPickedPeople] = createSignal<Record<string, V2Person>>({});
   const named = (): Record<string, V2Person> => ({ ...props.people, ...pickedPeople() });
@@ -224,12 +246,15 @@ export default function RecordScreen(props: RecordScreenProps) {
     titles: referenceTitles(),
     people: named(),
   });
-  // the head is the stored record's identity: its title follows the draft only while the record was never stored
+  // the head is the stored record's identity: its title follows the draft only while the record was never stored, by
+  // the field that names the table's records, else by the first text
   const draftTitle = () =>
-    props.table.fields
-      .filter((entry) => entry.type === "text")
-      .map((entry) => draft.value()[entry.name])
-      .find((value): value is string => typeof value === "string" && value.trim() !== "");
+    [
+      ...props.table.fields.filter((entry) => entry.name === props.titleField),
+      ...props.table.fields.filter((entry) => entry.type === "text"),
+    ]
+      .map((entry) => valueText(entry, draft.value()[entry.name], words()))
+      .find((value) => value.trim() !== "");
   const title = () => {
     const stored = row();
     if (!stored) return draftTitle() ?? t().newRecordTitle({ record: props.table.recordName });
@@ -274,8 +299,10 @@ export default function RecordScreen(props: RecordScreenProps) {
           : t().notANumber;
   };
 
-  /** The sentence under a field: what was typed and is no value, or the refusal that names the field. */
+  /** The sentence under a field: its refused file, what was typed and is no value, or the refusal that names the field. */
   const problemOf = (entry: EngineField) => {
+    const file = uploads()[entry.name]?.refusal;
+    if (file) return file;
     const typedProblem = entry.type === "list" ? undefined : typedError(entry);
     if (typedProblem) return typedProblem;
     const answer = refusal();
@@ -285,30 +312,45 @@ export default function RecordScreen(props: RecordScreenProps) {
     return answer.message;
   };
 
-  // ── the record's facts in its head: its state and its first and last number
+  // ── the record's facts in its head: its state and the fields the display chose, else its first and last number
   const numbers = () => props.table.fields.filter(numeric);
-  const facts = () => [...new Set([numbers()[0], numbers().at(-1)].filter((entry) => entry !== undefined))];
+  const facts = () =>
+    [...new Set(props.factFields?.map(field) ?? [numbers()[0], numbers().at(-1)])]
+      // what an app keeps in a field is no word a person reads
+      .filter((entry) => entry !== undefined && entry.type !== "app");
+  /** A fact in one line: a long text gives its beginning. */
+  const factText = (fact: EngineField) => text.truncate(valueText(fact, preview()[fact.name], words()).replace(/\s+/g, " "), 80);
   const headFacts = (): RecordFact[] => [
     ...(props.table.finalise
       ? [{ label: t().state, value: final() ? t().stateFinal : t().stateDraft, ...(final() ? { status: "ok" as const } : {}) }]
       : []),
-    ...facts().map((fact) => ({ label: labelOf(fact), value: valueText(fact, preview()[fact.name], words()) || "–" })),
+    ...facts().map((fact) => ({ label: labelOf(fact), value: factText(fact) || "–" })),
   ];
 
   // ── lists
   const listItems = (list: string) => (Array.isArray(draft.value()[list]) ? (draft.value()[list] as Row[]) : []);
   const setItem = (list: string, index: number, patch: Row) =>
-    draft.set(
+    change(
       list,
       listItems(list).map((item, at) => (at === index ? { ...item, ...patch } : item)),
     );
   const addItem = (list: string) => draft.set(list, [...listItems(list), {}]);
   const removeItem = (list: string, index: number) => {
-    draft.set(
-      list,
-      listItems(list).filter((_, at) => at !== index),
-    );
-    draft.set(TYPED, Object.fromEntries(Object.entries(typed()).filter(([key]) => !key.startsWith(`${list}:`))));
+    // what is typed and left is kept by row: the keys of the rows below move up with them
+    const moved = (key: string) => {
+      const [name, row, column] = key.split(":");
+      if (name !== list || row === undefined || Number(row) < index) return [key];
+      return Number(row) === index ? [] : [`${list}:${Number(row) - 1}:${column}`];
+    };
+    batch(() => {
+      change(
+        list,
+        listItems(list).filter((_, at) => at !== index),
+      );
+      draft.set(TYPED, Object.fromEntries(Object.entries(typed()).flatMap(([key, text]) => moved(key).map((to) => [to, text]))));
+      setLeft(new Set([...left()].flatMap(moved)));
+      setEditing((open) => (open?.list === list && open.row > index ? { ...open, row: open.row - 1 } : open));
+    });
   };
   const listProblems = (list: Extract<EngineField, { type: "list" }>) => {
     const found: { row: number; column: string; text: string }[] = [];
@@ -349,6 +391,7 @@ export default function RecordScreen(props: RecordScreenProps) {
         id: column.name,
         name: labelOf(column),
         number: numeric(column),
+        options: column.type === "select" ? column.options : undefined,
         required: column.required,
         computed: formula,
         show: (index) => {
@@ -358,7 +401,10 @@ export default function RecordScreen(props: RecordScreenProps) {
           if (stored === null || stored === undefined) return formula ? "–" : "";
           return numeric(column) ? numberText(column, stored, locale()) : String(stored);
         },
-        type: (index, text) => setTypedFor(key(index), text),
+        type: (index, text) => {
+          answered(list.name);
+          setTypedFor(key(index), text);
+        },
         set: (index, text) => {
           if (column.type === "text" || column.type === "select") {
             commit(key(index), () => setItem(list.name, index, { [column.name]: text.trim() ? text : null }));
@@ -395,6 +441,12 @@ export default function RecordScreen(props: RecordScreenProps) {
     for (const column of gridColumns(list)) if (!column.computed) column.set?.(open.row, rowText()[column.id] ?? "");
     closeRow();
   };
+  /** Why the cell the row dialog opened with is no value; the sentence goes as soon as it is edited. */
+  const rowProblem = (list: Extract<EngineField, { type: "list" }>, column: GridColumn) => {
+    const row = editing()?.row;
+    if (row === undefined || rowText()[column.id] !== column.show(row)) return undefined;
+    return listProblems(list).find((problem) => problem.row === row && problem.column === column.id)?.text;
+  };
   /** The row dialog's input is an unsaved change until "Fertig" applies it or the dialog closes. */
   const typeInRow = (column: string, text: string) => {
     setRowText((current) => ({ ...current, [column]: text }));
@@ -403,6 +455,66 @@ export default function RecordScreen(props: RecordScreenProps) {
   const closeRow = () => {
     setEditing(undefined);
     draft.set(ROW, null);
+  };
+
+  // ── files: each is stored in the base at once, and the record's next write sets it (`FileValue`)
+  const uploads = () => (draft.value()[FILES] as Record<string, Upload> | undefined) ?? {};
+  /** Puts an upload in the place of the field's last one, which ends; without one the field is back at its value. */
+  const setUpload = (name: string, next?: Upload) => {
+    const { [name]: last, ...others } = uploads();
+    if (last && last.stored !== next?.stored) last.stop();
+    draft.set(FILES, next ? { ...others, [name]: next } : others);
+  };
+  const upload = (name: string, file: File) => {
+    const abort = new AbortController();
+    const send = async () => {
+      try {
+        const { ref } = await recordsApi.upload(props.base.id, props.table.id, name, file, abort.signal);
+        if (uploads()[name]?.file !== file) return false;
+        batch(() => {
+          setUpload(name);
+          change(name, ref);
+        });
+        return true;
+      } catch (error) {
+        const current = uploads()[name];
+        if (current?.file !== file) return false;
+        // each refusal by its own code: "too large" only for a file over the installation's limit
+        const words: Record<string, string> = {
+          FILE_TOO_LARGE: t().fileTooLarge,
+          BASE_FULL: t().baseFull,
+          FILE_BUDGET: t().fileBudget,
+          FILE_CONFLICT: t().fileConflict,
+          FILE_NAME: t().fileNameless,
+          FILE_CHANGED: t().fileChanged,
+        };
+        setUpload(name, { ...current, refusal: (error instanceof RecordsApiError && words[error.code]) || t().uploadFailed });
+        return false;
+      }
+    };
+    answered(name);
+    setUpload(name, { file, stored: send(), stop: () => abort.abort() });
+  };
+  /** What a write does first: it waits for the files on their way. False when one was refused or dropped meanwhile. */
+  const filesStored = async () => {
+    // also for a file that was chosen while the first ones were on their way
+    for (let open = Object.values(uploads()); open.length > 0; open = Object.values(uploads())) {
+      const stored = await Promise.all(open.map((entry) => entry.stored));
+      if (stored.every(Boolean)) continue;
+      const refused = Object.keys(uploads())[0];
+      if (refused) focusField(refused);
+      return false;
+    }
+    return true;
+  };
+  const discard = () => {
+    for (const entry of Object.values(uploads())) entry.stop();
+    batch(() => {
+      draft.discard();
+      setRefusal(undefined);
+      setTriedSave(false);
+      setLeft(new Set<string>());
+    });
   };
 
   // ── saving
@@ -463,6 +575,21 @@ export default function RecordScreen(props: RecordScreenProps) {
     }
     return out;
   };
+  /**
+   * The rows of the lists that are stored. A row nobody filled in is not: it leaves the page before the write and not
+   * with its answer, so what is typed while the write runs stays at its row. One that is open in the phone's row dialog
+   * stays on the page, as a change for the next save.
+   */
+  const filledRows = (): Values => {
+    const lists = props.table.fields.filter((entry) => entry.type === "list");
+    const filled = lists.map((list) => [list.name, listItems(list.name).filter((item) => !blank(list.fields, item))] as const);
+    for (const list of lists)
+      for (let index = listItems(list.name).length - 1; index >= 0; index--) {
+        const open = editing()?.list === list.name && editing()?.row === index;
+        if (!open && blank(list.fields, listItems(list.name)[index] ?? {})) removeItem(list.name, index);
+      }
+    return Object.fromEntries(filled);
+  };
   /** Shows a problem at its field (or under the head without one) and moves the focus there; the bar stays. */
   const refuse = (answer: { message: string; field?: string }) => {
     setRefusal(answer);
@@ -497,9 +624,10 @@ export default function RecordScreen(props: RecordScreenProps) {
         }
       }
     }
-    const current = draft.value();
     const wrong = Object.keys(typed())[0];
     if (wrong) return refuse({ message: t().fixTyped, field: wrong.split(":")[0] });
+    // input in the phone's row dialog is no value yet: it stays an unsaved change
+    const current: Values = { ...draft.value(), ...filledRows(), [ROW]: null };
     const listProblem = props.table.fields.flatMap((entry) =>
       entry.type === "list" ? listProblems(entry).map((problem) => ({ ...problem, list: entry.name })) : [],
     )[0];
@@ -541,6 +669,7 @@ export default function RecordScreen(props: RecordScreenProps) {
   let writing: ReturnType<typeof write> | undefined;
   const save = () => (writing ??= write().finally(() => (writing = undefined)));
   const write = async () => {
+    if (!(await filesStored())) return false;
     const current = prepare();
     if (!current) return false;
     try {
@@ -590,8 +719,7 @@ export default function RecordScreen(props: RecordScreenProps) {
   /** The dialog: the fields still missing a value, or the number the record takes (and whether it changed meanwhile). */
   const [finalising, setFinalising] = createSignal<{ missing: string[]; number?: string; changed?: boolean; failed?: boolean }>();
   /** What the record is in one line for the dialog: its title and its facts. */
-  const summary = () =>
-    [title(), ...facts().map((fact) => valueText(fact, preview()[fact.name], words()))].filter((part) => part !== "").join(" · ");
+  const summary = () => [title(), ...facts().map(factText)].filter((part) => part !== "").join(" · ");
   const fieldList = (labels: string[]) => new Intl.ListFormat(locale(), { type: "conjunction" }).format(labels);
   const readNumber = async (changed = false) => {
     setFinalising((open) => open && { missing: open.missing });
@@ -603,19 +731,24 @@ export default function RecordScreen(props: RecordScreenProps) {
     }
   };
   /** Opens the dialog once the values pass the page's own checks; the fields the table requires to finalise are named. */
-  const askFinalise = () => {
-    const current = prepare();
-    if (!current) return;
-    const values = previewRow(props.table, { ...(row() ?? {}), ...current });
-    const missing = (props.table.finalise?.requires ?? [])
-      .map((name) => field(name))
-      .filter((entry): entry is EngineField => entry !== undefined && empty(values[entry.name]))
-      .map(labelOf);
-    setFinalising({ missing });
-    if (!missing.length) void readNumber();
-  };
+  const askFinalise = mutation.create<void, void>({
+    mutation: async () => {
+      if (!(await filesStored())) return;
+      const current = prepare();
+      if (!current) return;
+      const values = previewRow(props.table, { ...(row() ?? {}), ...current });
+      const missing = (props.table.finalise?.requires ?? [])
+        .map((name) => field(name))
+        .filter((entry): entry is EngineField => entry !== undefined && empty(values[entry.name]))
+        .map(labelOf);
+      setFinalising({ missing });
+      if (!missing.length) void readNumber();
+    },
+  });
   const finalise = mutation.create<{ saved: Row; sent: Values }, string>({
     mutation: async (number) => {
+      // a save that still runs writes first: finalising goes on from the revision it stores
+      await writing?.catch(() => undefined);
       const current = draft.value();
       const before = row()!;
       const saved = await recordsApi.update(
@@ -687,12 +820,30 @@ export default function RecordScreen(props: RecordScreenProps) {
    */
   const heading = () => (numberOf() ? `${numberOf()} · ${title()}` : [title(), dated()].filter(Boolean).join(" · "));
 
-  /** Moves the focus to a field: its input, or the first control of its value (a reference, people, a list). */
-  const focusField = (name: string) =>
-    (
-      document.getElementById(`gv-f-${name}`) ??
-      document.querySelector<HTMLElement>(`[data-gv-field="${name}"] :is(button, input, [tabindex]):not([disabled])`)
-    )?.focus();
+  /** Focuses the first control inside `place` that a person can see and use; false when there is none. */
+  const focusIn = (place: string) => {
+    const controls = document.querySelectorAll<HTMLElement>(`${place} :is(input, textarea, button, [tabindex]):not([disabled])`);
+    const target = [...controls].find((control) => control.getClientRects().length > 0);
+    target?.focus();
+    return target !== undefined;
+  };
+  /**
+   * Moves the focus to a field: its input, or the first control of its value (a reference, people, a file). In a list
+   * to the cell with the first problem; on the phone, where the grid is hidden, its row opens and says it there.
+   */
+  const focusField = (name: string) => {
+    const entry = field(name);
+    const place = `[data-gv-field="${name}"]`;
+    const problem = entry?.type === "list" ? listProblems(entry)[0] : undefined;
+    if (entry?.type === "list" && problem) {
+      const column = entry.fields.findIndex((candidate) => candidate.name === problem.column);
+      if (focusIn(`${place} td[data-row="${problem.row}"][data-column="${column}"]`)) return;
+      return openRow(name, problem.row);
+    }
+    const input = document.getElementById(`gv-f-${name}`);
+    if (input) input.focus();
+    else focusIn(place);
+  };
   const by = (id: unknown) =>
     typeof id === "string" ? personName(id, { people: named(), deletedPerson: t().deletedPerson, deletedGroup: t().deletedGroup }) : "";
 
@@ -726,10 +877,10 @@ export default function RecordScreen(props: RecordScreenProps) {
                 typed()[name] ?? (numeric(cell.field) ? numberText(cell.field, value(), locale()) : ((value() as string | null) ?? ""))
               }
               onInput={(text) => {
+                answered(name);
                 if (cell.field.type === "text") draft.set(name, text === "" ? null : text);
                 // a number counts as a change while it is typed; it becomes a value when the field is left
                 else setTypedFor(name, text);
-                if (refusal()?.field === name) setRefusal(undefined);
               }}
               onCommit={(text) => {
                 if (!numeric(cell.field)) return;
@@ -750,10 +901,7 @@ export default function RecordScreen(props: RecordScreenProps) {
               error={problemOf(cell.field)}
               value={(value() as string | null) ?? ""}
               disabled={locked()}
-              onValueChange={(text) => {
-                draft.set(name, text === "" ? null : text);
-                if (refusal()?.field === name) setRefusal(undefined);
-              }}
+              onValueChange={(text) => change(name, text === "" ? null : text)}
             />
           </dd>
         </Match>
@@ -769,8 +917,8 @@ export default function RecordScreen(props: RecordScreenProps) {
               value={typed()[name] ?? showDay((value() as string | null) ?? "", locale())}
               // a day counts as a change while it is typed; it becomes a value when the field is left
               onInput={(text) => {
+                answered(name);
                 setTypedFor(name, text);
-                if (refusal()?.field === name) setRefusal(undefined);
               }}
               onCommit={(text) => {
                 const day = parseDay(text, locale());
@@ -785,23 +933,23 @@ export default function RecordScreen(props: RecordScreenProps) {
           <dd>{valueText(cell.field, value(), words()) || "–"}</dd>
         </Match>
         <Match when={cell.field.type === "date"}>
-          <dd>
+          <dd data-gv-field={name}>
             <DateTimeInput
               label={labelOf(cell.field)}
               timeZone={props.timeZone}
               value={typeof value() === "string" ? wallOf(value() as string, props.timeZone) : ""}
-              onInput={(wall) => draft.set(name, wall ? isoOf(wall, props.timeZone) : null)}
+              onInput={(wall) => change(name, wall ? isoOf(wall, props.timeZone) : null)}
             />
           </dd>
         </Match>
         <Match when={cell.field.type === "boolean"}>
-          <dd>
+          <dd data-gv-field={name}>
             <Check
               label={labelOf(cell.field)}
               labelHidden
               checked={value() === true}
               disabled={locked()}
-              onChange={(on) => draft.set(name, on)}
+              onChange={(on) => change(name, on)}
             />
           </dd>
         </Match>
@@ -818,15 +966,13 @@ export default function RecordScreen(props: RecordScreenProps) {
         <Match when={cell.field.type === "select"}>
           <dd class="gv-scalar">
             <Select
+              id={`gv-f-${name}`}
               variant="subtle"
               label={labelOf(cell.field)}
-              options={[
-                { value: "", label: "–" },
-                ...(cell.field.type === "select" ? cell.field.options : []).map((option) => ({ value: option, label: option })),
-              ]}
+              options={choices(cell.field.type === "select" ? cell.field.options : [])}
               value={(value() as string | null) ?? ""}
               disabled={locked()}
-              onChange={(choice) => draft.set(name, choice || null)}
+              onChange={(choice) => change(name, choice || null)}
             />
           </dd>
         </Match>
@@ -845,39 +991,23 @@ export default function RecordScreen(props: RecordScreenProps) {
 
   /**
    * A file field: the stored file as a chip that downloads it, a file chosen since as its name until the record is
-   * saved; "Datei hinzufügen" stores the bytes in the base at once and the save sets the field.
+   * saved; "Datei hinzufügen" stores the bytes in the base at once and the save sets the field. A file that was refused
+   * stays as its name with the way to send it again; its "×" goes back to the field's value.
    */
   const FileValue = (cell: { field: EngineField }) => {
     const name = cell.field.name;
-    const upload = mutation.create<{ ref: string }, File>({
-      mutation: (file) => recordsApi.upload(props.base.id, props.table.id, name, file),
-      onSuccess: (file) => {
-        if (refusal()?.field === name) setRefusal(undefined);
-        draft.set(name, file.ref);
-      },
-      onError: (error) => {
-        // each refusal by its own code: "too large" only for a file over the installation's limit
-        const words: Record<string, string> = {
-          FILE_TOO_LARGE: t().fileTooLarge,
-          BASE_FULL: t().baseFull,
-          FILE_BUDGET: t().fileBudget,
-          FILE_CONFLICT: t().fileConflict,
-          FILE_NAME: t().fileNameless,
-          FILE_CHANGED: t().fileChanged,
-        };
-        setRefusal({ message: (error instanceof RecordsApiError && words[error.code]) || t().uploadFailed, field: name });
-      },
-    });
+    const pending = () => uploads()[name];
     const choose = async () => {
       const file = await showFileDialog({}).catch(() => undefined);
-      if (file) await upload.mutate(file);
+      if (file) upload(name, file);
     };
     const value = () => draft.value()[name];
+    const shown = () => pending()?.file.name ?? fileName(value());
     // a stored file downloads from its record; one chosen since is not stored in the record yet
-    const stored = () => row() !== null && value() !== null && value() === draft.stored()[name];
+    const stored = () => !pending() && row() !== null && value() !== null && value() === draft.stored()[name];
     return (
       <dd data-gv-field={name}>
-        <Show when={fileName(value())}>
+        <Show when={shown()}>
           {(file) => (
             // the file and its "×" stand together, also where the line wraps
             <span class="gv-fpick">
@@ -901,7 +1031,7 @@ export default function RecordScreen(props: RecordScreenProps) {
                   variant="ghost"
                   icon="x"
                   label={t().removeFile({ field: labelOf(cell.field) })}
-                  onClick={() => draft.set(name, null)}
+                  onClick={() => (pending() ? setUpload(name) : change(name, null))}
                 />
               </Show>
             </span>
@@ -910,13 +1040,20 @@ export default function RecordScreen(props: RecordScreenProps) {
         <Show
           when={!locked()}
           fallback={
-            <Show when={!fileName(value())}>
+            <Show when={!shown()}>
               <span class="gv-muted">–</span>
             </Show>
           }
         >
-          <Button variant="ghost" flush icon="upload" busy={upload.loading()} onClick={() => void choose()}>
-            {fileName(value()) ? t().replaceFile : t().addFile}
+          <Show when={pending()?.refusal ? pending()?.file : undefined}>
+            {(file) => (
+              <Button variant="ghost" flush icon="refresh" onClick={() => upload(name, file())}>
+                {t().retry}
+              </Button>
+            )}
+          </Show>
+          <Button variant="ghost" flush icon="upload" busy={pending() !== undefined && !pending()?.refusal} onClick={() => void choose()}>
+            {shown() ? t().replaceFile : t().addFile}
           </Button>
         </Show>
       </dd>
@@ -925,11 +1062,6 @@ export default function RecordScreen(props: RecordScreenProps) {
 
   /** A reference: the record it points to with its face, and a search of the target table to point elsewhere. */
   const ReferenceValue = (cell: { field: Extract<EngineField, { type: "reference" }> }) => {
-    const [chosen, setChosen] = createSignal<{ id: number; title: string } | undefined>(
-      typeof props.record?.[cell.field.name] === "number"
-        ? { id: props.record[cell.field.name] as number, title: props.titles[cell.field.name] ?? `#${props.record[cell.field.name]}` }
-        : undefined,
-    );
     const [open, setOpen] = createSignal(false);
     /** No picker: the record is locked, or the field is set by Grids (the original of a reversal). */
     const fixed = () => locked() || !writable(cell.field);
@@ -937,7 +1069,7 @@ export default function RecordScreen(props: RecordScreenProps) {
     const found = new Map<string, string>();
     const current = () => {
       const value = draft.value()[cell.field.name];
-      return typeof value === "number" ? (chosen()?.id === value ? chosen()!.title : `#${value}`) : undefined;
+      return typeof value === "number" ? (referenceTitles()[cell.field.name]?.[String(value)] ?? `#${value}`) : undefined;
     };
     const target = () => ({ table: cell.field.table, ...props.table.tables[cell.field.table] });
     // the search of the target table, the same behind both buttons
@@ -947,7 +1079,11 @@ export default function RecordScreen(props: RecordScreenProps) {
         placeholder={t().findRecord}
         single
         value={typeof draft.value()[cell.field.name] === "number" ? [String(draft.value()[cell.field.name])] : []}
-        known={chosen() ? [{ value: String(chosen()!.id), label: chosen()!.title, face: { avatar: { name: chosen()!.title } } }] : []}
+        known={Object.entries(referenceTitles()[cell.field.name] ?? {}).map(([value, label]) => ({
+          value,
+          label,
+          face: { avatar: { name: label } },
+        }))}
         load={async (search, context) => {
           const items = await recordsApi.titles(props.base.id, target(), search, context.limit, context.signal);
           for (const item of items) found.set(item.value, item.label);
@@ -955,13 +1091,11 @@ export default function RecordScreen(props: RecordScreenProps) {
           return { items: items.map((item) => ({ ...item, face: { avatar: { name: item.label } } })) };
         }}
         onChange={([picked]) => {
-          if (refusal()?.field === cell.field.name) setRefusal(undefined);
           if (picked) {
             const title = found.get(picked) ?? `#${picked}`;
-            setChosen({ id: Number(picked), title });
             setPickedTitles((known) => ({ ...known, [cell.field.name]: { ...known[cell.field.name], [picked]: title } }));
           }
-          draft.set(cell.field.name, picked ? Number(picked) : null);
+          change(cell.field.name, picked ? Number(picked) : null);
           setOpen(false);
         }}
       />
@@ -1058,7 +1192,7 @@ export default function RecordScreen(props: RecordScreenProps) {
             ),
           }));
           const ids = next.flatMap((entry) => idOf(entry.principal) ?? []);
-          draft.set(cell.field.name, cell.field.multiple ? ids : (ids[0] ?? null));
+          change(cell.field.name, cell.field.multiple ? ids : (ids[0] ?? null));
         }}
       />
     );
@@ -1153,6 +1287,7 @@ export default function RecordScreen(props: RecordScreenProps) {
   return (
     <GridsV2Frame
       base={props.base}
+      bases={props.bases}
       current={props.table.id}
       menu={recordMenu()}
       live={
@@ -1208,7 +1343,7 @@ export default function RecordScreen(props: RecordScreenProps) {
                   </Button>
                   {/* the record's main action (mockup v3); on the phone it stands in the foot instead */}
                   <Show when={props.table.finalise}>
-                    <Button variant="primary" icon="lock" wideOnly onClick={askFinalise}>
+                    <Button variant="primary" icon="lock" wideOnly busy={askFinalise.loading()} onClick={() => void askFinalise.mutate()}>
                       {t().finalise}
                     </Button>
                   </Show>
@@ -1232,7 +1367,7 @@ export default function RecordScreen(props: RecordScreenProps) {
               {t().save}
             </Button>
             <Show when={!fresh() && props.table.finalise}>
-              <Button variant="primary" icon="lock" onClick={askFinalise}>
+              <Button variant="primary" icon="lock" busy={askFinalise.loading()} onClick={() => void askFinalise.mutate()}>
                 {t().finalise}
               </Button>
             </Show>
@@ -1388,12 +1523,25 @@ export default function RecordScreen(props: RecordScreenProps) {
             {(list) => (
               <For each={gridColumns(list()).filter((entry) => !entry.computed)}>
                 {(entry) => (
-                  <Field label={entry.name}>
-                    <Input
-                      value={rowText()[entry.id] ?? ""}
-                      inputMode={entry.number ? "decimal" : undefined}
-                      onInput={(text) => typeInRow(entry.id, text)}
-                    />
+                  <Field label={entry.name} error={rowProblem(list(), entry)}>
+                    <Show
+                      when={entry.options}
+                      fallback={
+                        <Input
+                          value={rowText()[entry.id] ?? ""}
+                          inputMode={entry.number ? "decimal" : undefined}
+                          onInput={(text) => typeInRow(entry.id, text)}
+                        />
+                      }
+                    >
+                      {(options) => (
+                        <Select
+                          options={choices(options())}
+                          value={rowText()[entry.id] ?? ""}
+                          onChange={(choice) => typeInRow(entry.id, choice)}
+                        />
+                      )}
+                    </Show>
                   </Field>
                 )}
               </For>
@@ -1401,7 +1549,7 @@ export default function RecordScreen(props: RecordScreenProps) {
           </Show>
         </Dialog>
         <Show when={!locked()}>
-          <UnsavedBar draft={draft} onSave={save} />
+          <UnsavedBar changes={{ count: draft.changes, save, discard }} />
         </Show>
       </Pane>
     </GridsV2Frame>

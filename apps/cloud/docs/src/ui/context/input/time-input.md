@@ -61,6 +61,14 @@ restores the saved value. A refused text keeps Enter, and its native custom
 validity stops a validating form from submitting. A form with `noValidate`
 checks its own values before it saves.
 
+A page that saves without a form uses `onValidityChange`. It says `false` when
+the field refuses its text and `true` once it no longer does. `false` comes with
+Enter or on leaving the field, before the press on a button acts. Check it in
+the handler of the button, as [date pickers](date-picker#type-a-date-or-pick-one)
+show. A disabled or read-only field refuses nothing. When a limit moves, such as
+a `min` from another field, the field reads its refused text again and takes it
+if it is allowed now.
+
 An app error passed as `error`, such as "The end is before the start.", shows
 in the same slot while no own message stands there.
 
@@ -82,6 +90,7 @@ type TimeInputProps = Omit<
   "max" | "min" | "onChange" | "onInput" | "step" | "type" | "value" | keyof ValueFieldProps<string | null>
 > &
   ValueFieldProps<string | null> & {
+    onValidityChange?: (valid: boolean) => void;
     min?: string;
     max?: string;
     step?: number;
