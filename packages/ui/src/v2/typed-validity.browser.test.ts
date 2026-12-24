@@ -429,7 +429,8 @@ test("a control without a Field has the browser say why, and takes the focus", a
     expect(await heard(page)).toEqual([`browser: ${noTime}`, "nothing saved"]);
     expect(await focused(page)).toBe("25:00");
     await field(page, "Weckzeit").fill("7");
-    await button(page, "Speichern").click();
+    // Playwright's WebKit draws the browser's words into the page, over the button, so the key presses it
+    await button(page, "Speichern").press("Enter");
     expect(await heard(page)).toEqual(["saved - never 2026-11-02T09:30 07:00"]);
   });
 }, 30_000);
