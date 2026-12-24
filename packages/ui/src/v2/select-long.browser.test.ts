@@ -283,6 +283,31 @@ test("a finger opens a sheet and no keyboard: the search takes the focus when so
   });
 }, 60_000);
 
+test("a narrow window worked with the keyboard shows the marked option; a finger sees none", async () => {
+  const fill = (page: Page) =>
+    list(page)
+      .locator("[data-highlighted]")
+      .evaluate((row) => getComputedStyle(row).backgroundColor);
+  await withPage({ width: 800 }, async (page) => {
+    await field(page, "Ort").focus();
+    await page.keyboard.press("Enter");
+    await list(page).waitFor();
+    await page.keyboard.type("messe");
+    await page.keyboard.press("ArrowDown");
+    await settled(page);
+    expect(await marked(page)).toBe("Messe Augsburg");
+    expect(await fill(page)).not.toBe("rgba(0, 0, 0, 0)");
+    await shot(page, "keyboard-800");
+  });
+  await withPage({ width: 390, touch: true }, async (page) => {
+    await open(page, "Ort", "tap");
+    await search(page).tap();
+    await search(page).pressSequentially("messe");
+    await settled(page);
+    expect(await fill(page)).toBe("rgba(0, 0, 0, 0)");
+  });
+}, 30_000);
+
 for (const [width, touch] of [
   [1440, false],
   [390, true],

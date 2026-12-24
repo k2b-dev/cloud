@@ -17156,6 +17156,14 @@
     background: none;
   }
 }
+/* a narrow window on a computer, worked with the keyboard: the mark is the only sign of what Enter takes */
+@media not all and (min-width: 1024px) {
+  @media (hover: hover) and (pointer: fine) {
+    .k2-ui .k2-picker[data-listbox][data-modality="keyboard"] .k2-mi[data-highlighted] {
+      background: var(--k2-n100);
+    }
+  }
+}
 .k2-ui .k2-pop-title {
   margin: 0;
   padding: 0 var(--k2-edge);
