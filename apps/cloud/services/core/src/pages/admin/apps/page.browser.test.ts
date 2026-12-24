@@ -232,8 +232,13 @@ test("an old link lands with a note that says where the page is now", async () =
 
 test("only an app that is not running can leave the list; a failure keeps it and says so", async () => {
   await open("?app=mail");
-  expect(await page.locator("main").innerText()).toContain("nur wenn gestoppt");
+  expect(await page.locator("main").innerText()).toContain("Du kannst diese App nur aus der Liste entfernen, solange sie gestoppt ist.");
   expect(await page.locator("main").getByRole("button", { name: "Entfernen", exact: true }).count()).toBe(0);
+
+  // never started: the section says it in a sentence, the line "Zugriff" keeps its short words
+  await open("?app=inventar");
+  expect(await page.locator("main").innerText()).toContain("Du kannst diese App erst nach ihrem ersten Start aus der Liste entfernen.");
+  expect(await fact("Zugriff").innerText()).toBe("Zugriff\nnach dem ersten Start");
 
   await open("?app=pulse&state=core-fail");
   await page.locator("main").getByRole("button", { name: "Entfernen", exact: true }).first().click();
