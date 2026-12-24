@@ -61,6 +61,29 @@ does not change. **Escape** restores the saved value. While typing, nothing is
 red: an unfinished entry shows **…** or **No date yet**, and a definite
 mistake already names its reason in the normal text color.
 
+The saved value stays when a text is refused, so a page that saves with a
+button of its own has to ask. `onValidityChange` says `false` when `DatePicker`
+or a date-only `DateRangePicker` refuses its text and `true` once it no longer
+does. `false` comes with **Enter** or on leaving the field, before the press on
+the button acts:
+
+```tsx
+const [due, setDue] = createSignal<string | null>(null);
+const [dueReads, setDueReads] = createSignal(true);
+
+const save = async () => {
+  // the field already says why it refuses its text
+  if (!dueReads()) return;
+  await api.orders.update({ due: due() });
+};
+
+<DatePicker label="Due" value={due} onValueChange={setDue} onValidityChange={setDueReads} />;
+```
+
+A disabled or read-only field refuses nothing, and a field that goes away
+reports `true`. `prompts.form` does this for its `dateOnly` fields. Every other
+picker applies complete values only and never refuses one.
+
 A click into the text opens the calendar and keeps the caret; reaching the
 field with **Tab** does not. **↓** or **Alt+↓** opens the calendar with the
 focus on the day; **Escape** or **Alt+↑** there returns to the text and keeps
@@ -245,7 +268,7 @@ type DatePickerBaseProps<T> = Omit<ValueFieldProps<T>, "value"> & {
 };
 
 type DatePickerProps = DatePickerBaseProps<string | null> & {
-  renderValue?: (value: string) => JSX.Element;
+  onValidityChange?: (valid: boolean) => void; renderValue?: (value: string) => JSX.Element;
 };
 
 type DateTimePickerProps = DatePickerBaseProps<string | null> & {
@@ -253,7 +276,7 @@ type DateTimePickerProps = DatePickerBaseProps<string | null> & {
 };
 
 type DateRangePickerProps = DatePickerBaseProps<DateRangeValue> & {
-  withTime?: boolean; datePresets?: readonly DatePreset<string | null>[];
+  onValidityChange?: (valid: boolean) => void; withTime?: boolean; datePresets?: readonly DatePreset<string | null>[];
   durationPresets?: readonly DurationPreset[];
 };
 ```

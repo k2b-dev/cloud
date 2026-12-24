@@ -103,6 +103,7 @@ The positions of an offer: each row is one box in field height, quiet vertical l
 
 - Many options, or options that come from data, such as customers.
 - Takes little room; `placeholder` says what to pick.
+- From 8 options on, the open list has a search at its top.
 - An option that cannot be chosen now is `disabled`; so is the whole select while it cannot be changed.
 - `multiple` for a set of options in a column of settings, such as the fields a finalised record needs: the field stays one line with the chosen words, and the list stays open while a person picks. Values that people type or order are `TagsInput`.
 - A single selected label wraps so you can read the words that distinguish similar choices.
@@ -256,7 +257,7 @@ A placeholder is an example, never the label: it disappears as soon as someone t
 
 ### Select
 
-Use a select when there are about five options or more, or when the options come from data. For people, groups or products, give it `load`: the field is a search, and matches appear once someone types. For a longer list the page already has, such as tags, give it `search`: the list opens at once, and typing narrows it.
+Use a select when there are about five options or more, or when the options come from data. A long list brings its own search. For people, groups or products, give it `load`: the field is a search, and matches appear once someone types.
 
 - Two to four options people should compare: [Choice](/en/ui/v2/forms-and-input/choice). Two to five short values: [SegmentedControl](/en/ui/v2/forms-and-input/segmented-control).
 - Text that may also be a new value, such as a brand: [Combobox](/en/ui/v2/forms-and-input/combobox). Several values people type, such as domains: [TagsInput](/en/ui/v2/forms-and-input/tags-input).
@@ -285,6 +286,8 @@ Give it a `placeholder` such as “Choose a customer” when nothing is chosen a
 </Field>
 ```
 
+- **A long list.** From 8 options on, the open list has a search at its top. An option with an empty value, such as “No priority”, does not count. The closed field stays the same, and the search is decided each time the list opens. On touch the keyboard comes up when someone taps the search. On phones the list opens in a sheet. The cells of an editable [Table](/en/ui/v2/lists-and-tables/table) do the same.
+- **Another place for the search.** `search` makes the field itself the search. Choose it when each of several values should be a chip, such as tags. `search={false}` leaves the search out. Do that for a list that holds only the first page of something larger, because a search in it would miss the rest.
 - **Where the options come from.** `search` with `options` searches a list the page already has. `load` asks the server. It gets the typed text, a `signal` that ends an older request, and a `limit`. Filter and limit on the server and never load all people.
 - **A search, not a list.** With `load` a magnifier leads the field and nothing opens or loads before the first letter. A choice closes the list and empties the text; the placeholder stays behind the chips and says that people can add more. `minChars` waits for more than one letter, and a line asks for them. With `search` and `options` the field keeps the arrow of every select, and its list opens at once. Near the end of a dialog or a pane, either list opens above the field, so it never covers the buttons below.
 - **A list that is there at once.** For a set people know, such as the members of one team or its tags, add `openOnFocus`. The list opens as soon as someone enters the field, by pointer or with Tab. With `load` the first page comes for the empty text, so answer an empty query too; the field shows an arrow instead of the magnifier, and with `multiple` the list stays open after a choice. Leave it out for a whole directory, where a first page helps nobody.
@@ -349,7 +352,7 @@ const [text, setText] = createSignal(customer()?.label ?? "");
 />
 ```
 
-- **Search.** `load` gets the text, a `limit` and an abort `signal`, and returns the items in the order to show. Filter there or on the server and pass the `signal` to `fetch`. It runs 200 ms after the last key. Loading, no match and a failure with “Try again” appear by themselves.
+- **Search.** `load` gets the text, a `limit` and an abort `signal`, and returns the items in the order to show. Filter there or on the server and pass the `signal` to `fetch`. It runs 200 ms after the last key. `limit` is one more than the list shows. When that many come back, a line under the suggestions says that there are others. Loading, no match and a failure with “Try again” appear by themselves.
 - **Keyboard.** The arrow keys mark a suggestion and Enter chooses it. Tab leaves the field without choosing. Escape closes the list; a second Escape brings back the last value.
 - **In a form.** The field sends its text. If the server needs the ID, add a hidden input for it. `required` on the `Field` only informs assistive technology here, so check for an empty value yourself before saving.
 - **Without a frame.** `variant="plain"` removes the edge, for a surface that already has one.
@@ -560,11 +563,32 @@ You pass and get a date as `2026-12-15`, whatever the page shows.
 #### Details
 
 - **Typing.** `15/12/2026`, `15.12.`, `today`, `Wed` and `+3` all work. The text becomes a date on Enter or on leaving the field, and only then `onInput` runs. An emptied field brings an empty string.
-- **Text that is no date.** It marks the field and stops the form from being sent. `onInput` does not run, so your state still holds the last date.
+- **Text that is no date.** It marks the field and stops a `<form>` from being sent. `onInput` does not run, so your state still holds the last date. `onValidityChange` tells you: `false` for such text, and `true` once the field is right again.
 - **Today.** Pass the time zone of the person as `timeZone`. Without it, “today” is the day in UTC, which is wrong for some hours around midnight.
 - **Limits.** The field has no earliest or latest day. Check the date yourself and set `error` on the `Field`.
 - **Locked.** There is no `disabled`. Put the field in a `<fieldset disabled>`.
 - **Keyboard.** Alt + Down opens the calendar.
+
+**A save button outside a `<form>`.** Check the field in your handler, or the button saves the last date without a word. Leaving the field reports `false` before the press on the button acts.
+
+```tsx
+const [due, setDue] = createSignal(order.due);
+const [dueReads, setDueReads] = createSignal(true);
+const [dueError, setDueError] = createSignal<string>();
+
+const save = async () => {
+  setDueError(dueReads() ? undefined : "Enter a date such as 15/12/2026.");
+  if (!dueReads()) return;
+  await api.orders.update({ due: due() });
+};
+
+<Field label="Due date" error={dueError()}>
+  <DateInput value={due()} onInput={setDue} onValidityChange={setDueReads} />
+</Field>
+<Button variant="primary" onClick={save}>Save</Button>
+```
+
+Set the message in the handler. A message that comes or goes when the field is left moves the button away from under the pointer, and the press is lost. Keep one such signal per field. An empty field is right, also a `required` one, so check for `""` as well.
 
 <Props of="DateInput" />
 
@@ -577,7 +601,7 @@ You pass and get the time as `09:30` on the 24-hour clock. The field shows it as
 #### Details
 
 - **Typing.** `9`, `930`, `9:30` and `2:30 pm` all work. The text becomes a time on Enter or on leaving the field, and only then `onInput` runs. An emptied field brings an empty string.
-- **Text that is no time.** It marks the field and stops the form from being sent. `onInput` does not run, so your state still holds the last time.
+- **Text that is no time.** It marks the field and stops a `<form>` from being sent. `onInput` does not run, so your state still holds the last time. `onValidityChange` tells you, as in a [DateInput](/en/ui/v2/forms-and-input/date-input).
 - **Up and Down.** They move the time to the next quarter of an hour. Change that with `step`. It does not limit what people can type.
 - **Midnight at the end.** Set `dayEnd` on the end of a span, such as closing time. `24:00` is then allowed and means the end of the day; without it, the last time is `23:59`.
 
@@ -592,6 +616,7 @@ The value, such as `2026-12-15T09:30`, has no time zone. Store the zone with it,
 #### Details
 
 - **One part missing.** The value is an empty string until both parts are there. The part people already typed stays.
+- **Text that is no day or no time.** `onValidityChange` says `false` until both parts are right again, as in a [DateInput](/en/ui/v2/forms-and-input/date-input). A missing part is not wrong.
 - **A day without a time.** For a deadline set `timeOptional`. A day alone is then a value too, such as `2026-12-15`, and the empty time says “Time”. A time typed first takes today, and without its day the time goes too.
 - **Required.** `required` on the `Field` has no effect here. Check for the empty string before saving and set `error`.
 - **Today.** `timeZone` only decides which day “today” is. It does not convert the value.

@@ -14,9 +14,10 @@ and after its list code loads. `Choice id` addresses the visible radio or
 checkbox group. Names used for form submission stay separate.
 
 The v2 `Select` also replaces the searching inputs below, for one value or
-for several as chips. With `load` its field is a search for people, groups,
-and records: nothing opens before the first letter. With `search` it lists
-the `options` the page has and typing narrows them. See
+for several as chips. From 8 options on, its open list has a search at the
+top. With `load` its field is a search for people, groups, and records:
+nothing opens before the first letter. With `search` the field itself
+searches the `options` the page has. See
 [Select in v2](/en/ui/v2/forms-and-input/select).
 
 `Select`, `MultiSelectInput`, `SelectChip`, and `RichSelect` cover different
@@ -99,9 +100,16 @@ requests. `group` is the active group value or `null` for all options. Pass
 `selectedOption` when the current value needs display metadata before the first
 result arrives, or `selectedOptions` for `MultiSelectInput`.
 
-Remote sources always show the search field. Set `searchable` to add it to a
-static option list, where it filters labels, descriptions, and values in the
-browser. In `Select`, an option `color` replaces the icon with a color dot on the
+Remote sources always show the search field. A static `Select` shows it from
+8 options on, where it filters labels, descriptions, and values in the
+browser. An option with an empty value clears the choice and does not count.
+The list decides when it opens and keeps the search until it closes; its height
+stays the same while someone types. `searchable` shows the search in a shorter
+list, and `searchable={false}` leaves it out. Leave it out when the options are
+only the first page of a larger set, because the search would miss the rest.
+On a touch screen the keyboard comes up when someone taps the search.
+
+In `Select`, an option `color` replaces the icon with a color dot on the
 trigger and in the list. `MultiSelectInput` tints the option icon and the
 selected pill with it instead.
 
@@ -479,7 +487,7 @@ type SelectChipProps<T extends string | number = string> = ValueFieldProps<T> & 
 };
 ```
 
-`fetchData` takes precedence over `loadOptions`; either remote source takes precedence over `options`. Debounce is `fetchDebounceMs ?? debounceMs ?? 200` milliseconds. Static `Select` search defaults off; static `MultiSelectInput` search defaults on. Remote search is always enabled. Render callbacks belong to `MultiSelectInput`, not `Select`. They receive normalized `ChoiceOption<string>` objects and return Solid content. `appearance` defaults to `"field"`; `DatePicker`, `DateTimePicker`, `DateRangePicker`, and `NumberInput` accept the same `ChoiceAppearance`.
+`fetchData` takes precedence over `loadOptions`; either remote source takes precedence over `options`. Debounce is `fetchDebounceMs ?? debounceMs ?? 200` milliseconds. Static `Select` search defaults to on from 8 options with a value; static `MultiSelectInput` search defaults on. Remote search is always enabled. Render callbacks belong to `MultiSelectInput`, not `Select`. They receive normalized `ChoiceOption<string>` objects and return Solid content. `appearance` defaults to `"field"`; `DatePicker`, `DateTimePicker`, `DateRangePicker`, and `NumberInput` accept the same `ChoiceAppearance`.
 
 Use `open` with `onOpenChange` to control the SelectChip menu, including opening
 it from another control and reacting to Escape or outside close. Leave `open`
