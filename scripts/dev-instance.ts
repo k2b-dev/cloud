@@ -89,6 +89,14 @@ const start = async (apps: string[]) => {
   console.log(`✓ ${services.map(shortName).join(", ")} ready at ${process.env.APP_URL}`);
 };
 
+/** What an app's container holds of the checkout: the files `Dockerfile.dev` copies and `compose.dev.yml` mounts. */
+export const containerPaths = (app: string) => [
+  ...["package.json", "bun.lock", "bunfig.toml", "patches", "scripts/ci-install.ts", "tsconfig.base.json", "styles.css"],
+  "packages",
+  `apps/cloud/services/${app}`,
+  ...(app === "gateway-ops" ? ["apps/cloud/services/gateway"] : []),
+];
+
 /** Runs inside a container: names every listed file that differs from the checksum the checkout has. */
 const compare = `for (const [file, sum] of await Bun.stdin.json()) {
   const copy = Bun.file("/app/" + file);
@@ -107,13 +115,7 @@ const check = async () => {
     const app = container!.Config.Env.find((entry) => entry.startsWith("APP_ID="))?.slice("APP_ID=".length);
     if (!app) continue;
     apps++;
-    const folders = [
-      ...["cloud", "editor", "ssr", "stdlib", "ui"].map((name) => `packages/${name}/src`),
-      `apps/cloud/services/${app}/src`,
-      "styles.css",
-      ...(app === "gateway-ops" ? ["apps/cloud/services/gateway/src"] : []),
-    ];
-    const files = (await $`git -C ${root} ls-files -z -co --exclude-standard -- ${folders}`.text())
+    const files = (await $`git -C ${root} ls-files -z -co --exclude-standard -- ${containerPaths(app)}`.text())
       .split("\0")
       .filter((file) => file && existsSync(join(root, file)));
     const sums = files.map((file) => [
@@ -148,18 +150,20 @@ const remove = async () => {
   console.log(`✓ removed ${project}`);
 };
 
-const [verb, ...rest] = process.argv.slice(2);
-if (verb === "start") await start(rest);
-else if ((verb === "check" || verb === "remove") && !rest.length) {
-  if (!existsSync(envFile)) stop("This checkout has no instance. Run `bun run dev:instance start <app...>` first.");
-  load();
-  await (verb === "check" ? check() : remove());
-} else {
-  helpFor("bun run dev:instance start <app...> | check | remove", [
-    "A development stack of its own for this checkout: project name, container names, ports, database and volumes.",
-    `start   build and start the infrastructure, ${everyStart.join(", ")} and the named apps, and wait until they are ready`,
-    "check   compare the running apps with this checkout",
-    "remove  delete this stack with its volumes and built images",
-  ]);
-  process.exit(verb === "--help" ? 0 : 1);
+if (import.meta.main) {
+  const [verb, ...rest] = process.argv.slice(2);
+  if (verb === "start") await start(rest);
+  else if ((verb === "check" || verb === "remove") && !rest.length) {
+    if (!existsSync(envFile)) stop("This checkout has no instance. Run `bun run dev:instance start <app...>` first.");
+    load();
+    await (verb === "check" ? check() : remove());
+  } else {
+    helpFor("bun run dev:instance start <app...> | check | remove", [
+      "A development stack of its own for this checkout: project name, container names, ports, database and volumes.",
+      `start   build and start the infrastructure, ${everyStart.join(", ")} and the named apps, and wait until they are ready`,
+      "check   compare the running apps with this checkout",
+      "remove  delete this stack with its volumes and built images",
+    ]);
+    process.exit(verb === "--help" ? 0 : 1);
+  }
 }

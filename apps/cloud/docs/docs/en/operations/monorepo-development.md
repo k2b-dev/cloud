@@ -277,7 +277,8 @@ bun run dev:status grids
 | `dev:down` | Removes the development stack |
 
 Run these commands in the checkout whose folders the running stack mounts. In
-another worktree, run the tests there and `docker build` for a changed image.
+another worktree, run the tests there and `docker build` for a changed image, or
+give it [a stack of its own](#run-a-second-stack-beside-the-first).
 
 Development containers do not watch the bind-mounted source tree. Refresh only
 the boundary changed by the task:

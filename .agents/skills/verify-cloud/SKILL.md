@@ -77,14 +77,15 @@ every message the page sends over a WebSocket, because the editors save through 
 
 ## Show the version before a change
 
-Commit your work, then put the old code of the apps into the same checkout and record it on the same data:
+Commit your work, then put the code and the dependencies of the apps back to the old state and record it on the same
+data. Your steps files stay. The old `package.json` may lack the commands above, so call the scripts directly:
 
 ```bash
 old=$(git merge-base HEAD origin/main)
-git restore --source "$old" --staged --worktree -- apps/cloud/services packages styles.css
-bun run dev:instance start <app...> && bun run dev:instance check
-bun run dev:record <path> --steps <file> --out .local/verify/before
-git restore --source HEAD --staged --worktree -- apps/cloud/services packages styles.css
+git restore --source "$old" --staged --worktree -- apps/cloud/services packages patches styles.css bun.lock '*package.json'
+bun scripts/dev-instance.ts start <app...> && bun scripts/dev-instance.ts check
+bun scripts/dev-record.ts <path> --steps <file> --out .local/verify/before
+git restore --source HEAD --staged --worktree -- apps/cloud/services packages patches styles.css bun.lock '*package.json'
 ```
 
 Start the apps again to get back to your version. When your change migrates the database, record "before" first:
