@@ -5,7 +5,7 @@ section: Frontend
 order: 840
 description: Add browser interactivity to server-rendered pages without turning the whole page into a client application.
 tags: [islands, hydration, solidjs]
-updated: 2026-12-21
+updated: 2026-12-24
 ---
 
 # Islands
@@ -270,6 +270,13 @@ repository, the `cloud-side-effects` rule keeps the list exact.
 The server fills every initial table, list and record with authorized data.
 There is no client-side first load and no loading state on first paint. The
 island starts from that serialized snapshot and renders the same result.
+
+Slow data from another application is the exception. Give these reads one short
+deadline for the whole page, about two seconds, and stop them when the request
+ends. A section whose answer comes too late loads after the page and shows
+placeholders. A small extra, such as a status dot, may stay away instead. A
+failed read offers a retry. The rest of the page never waits longer for a slow
+application.
 
 When the island must reload that answer, pass both the snapshot and its exact
 source through the query's `initial` option. A matching source avoids a

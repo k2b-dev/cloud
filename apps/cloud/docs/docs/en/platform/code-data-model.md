@@ -5,7 +5,7 @@ section: Platform services
 order: 568
 description: Understand Code ownership, immutable versions, Query access and run retention.
 tags: [code, capabilities, data, permissions]
-updated: 2026-12-15
+updated: 2026-12-24
 ---
 
 # Code data model
@@ -42,7 +42,9 @@ For resource Code, the owning application must register the local resource type
 in `manifest.code.owners`. Core checks that declaration before creating Code
 or its account. An ordinary resource reader alone does not enable Code.
 Unsupported types are refused with `BAD_INPUT` and a localized explanation,
-including for Cloud administrators.
+including for Cloud administrators. Among the built-in applications, Mail
+mailboxes and Grids bases can own Code. For resources of other applications use
+personal Code, which runs with its owner's access.
 
 The personal owner is an editor. For resource and application Code, the
 owner's current administrators are editors. Resource administrators come from

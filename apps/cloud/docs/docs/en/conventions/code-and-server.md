@@ -5,7 +5,7 @@ section: Conventions
 order: 1282
 description: Look up code structure and HTTP rules with their canonical owners and checks.
 tags: [conventions, code, server, audit]
-updated: 2026-10-15
+updated: 2026-12-24
 ---
 
 # Code and server conventions
@@ -19,7 +19,7 @@ for the complete contract.
 | ID | Rule | Why | How to check | Canonical |
 | --- | --- | --- | --- | --- |
 | CODE-01 | Import Cloud through documented application entry points rather than internal source paths. | Application code works outside the monorepo. | `bun scripts/check.ts boundaries`; Manual: compare every Cloud import with the supported entry points and their guides. | [API surface](/en/docs/reference/api-surface#avoid-internal-imports) |
-| CODE-02 | Use environment variables for infrastructure and Cloud settings for product configuration. | Operators can change product configuration through Cloud. | Manual: review each configuration value and compare its owner with the runtime configuration guide. | [Runtime configuration](/en/docs/operations/runtime-configuration) |
+| CODE-02 | Use environment variables only for values a process needs before it can read settings from the database, and Cloud settings for everything else an operator configures. | Operators can change product configuration through Cloud. | Manual: review each configuration value and compare its owner with the runtime configuration guide. | [Runtime configuration](/en/docs/operations/runtime-configuration) |
 | CODE-03 | Built-in apps: declare each environment variable once in the registry with a schema, default, and scope. | Generated configuration has one source. | `bun scripts/check.ts config-docs`; Manual: compare app variables with the declarations named in the generated configuration reference. | [Configuration reference](/en/docs/operations/configuration#configuration-reference) |
 | CODE-04 | Import Bun built-ins statically. | Dynamic Bun imports fail in the minified server bundle. | `bun scripts/check.ts bun-imports`; Manual: search imports of `bun` and replace dynamic runtime imports with static imports. | [Build output](/en/docs/operations/build-and-deploy#add-build-output) |
 | CODE-05 | Keep server runtime files under `src/assets/` and resolve them with `appAssetPath()`. | File lookup survives bundling. | Manual: inspect server file reads for `appAssetPath()` and check that their inputs ship under `src/assets/`. | [Build output](/en/docs/operations/build-and-deploy#add-build-output) |

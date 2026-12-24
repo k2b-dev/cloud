@@ -233,6 +233,10 @@ Primitives own spacing, lines, and type. They take no `class`, `style`,
 drawing belongs in `Canvas`. See
 [UI v2 rules](https://cloud.k2b.dev/en/ui/v2/rules).
 
+Before you add or change a part, ask whether an application can build the
+approved screen with it and without CSS of its own. If not, change the part. Do
+not add an exception list, a wrapper or a second part for the same need.
+
 What a list has open belongs in the address. Render `Pane detail` only while
 the address names an entry, and give its `back` an `href` to the list without
 that entry, so reload, back, and forward show the same page. On the phone the

@@ -5,7 +5,7 @@ section: AI
 order: 1065
 description: Inspect AI reference costs, configure Assistant budgets and a background emergency stop, and investigate workflow costs.
 tags: [ai, usage, feedback, administration]
-updated: 2026-12-18
+updated: 2026-12-24
 ---
 
 # Usage and feedback
@@ -155,6 +155,11 @@ service accounts or all signed-in people. An assignment gives a personal
 cost allowance, not a shared group pot. The largest matching allowance applies;
 assignments are never added together. No matching assignment means zero for that
 rule; no applicable rule means no limit.
+
+People see their own budget in the chat as a percentage with its reset time.
+Cloud shows them no AI cost for a chat or a task. Amounts are for administrators.
+The one exception is the [Overview of a Code](/en/docs/platform/code-page): it
+shows everyone who may read that Code what its AI calls cost today.
 
 **Unlimited on All chat models overrides all model-specific budgets.** Otherwise
 both a finite wildcard and a finite model budget apply. Model-specific unlimited
