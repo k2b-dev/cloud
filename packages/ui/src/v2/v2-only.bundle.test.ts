@@ -40,7 +40,7 @@ const allowed: Record<string, number> = {
   "internal/state-action.tsx": 970, // 776 B
   "internal/state-sentence.tsx": 290, // 232 B: it keeps the mark after the action beside it, measured 23.12.2026
   "internal/last-touch.ts": 285, // 228 B: whether a finger opened a list, shared with the v1 `Select`, measured 24.12.2026
-  "internal/typed-validity.ts": 139, // 111 B: a typed field tells its page that it refuses its text, measured 24.12.2026
+  "internal/typed-validity.ts": 199, // 159 B: a typed field tells its page that it refuses its text, measured 24.12.2026
   "internal/live-region.ts": 1_319, // 1,055 B for the shared, document-local live regions
   "internal/resize-key.ts": 395, // 316 B for separator keys shared with the original workspace
   // Shared scrolling math and translated strings for SettingsDialog. No layout or control from v1.

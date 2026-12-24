@@ -47,8 +47,9 @@ const pinPageClock = (at: number) => {
   globalThis.Date = PinnedDate as DateConstructor;
 };
 
-type Options = { scene?: "absence" | "shift"; width?: number; touch?: boolean };
-const withPage = async ({ scene = "absence", width = 1440, touch }: Options, run: (page: Page) => Promise<void>) => {
+/** `failing`: a handler of the page throws in this test, so one page error is expected. */
+type Options = { scene?: "absence" | "shift"; width?: number; touch?: boolean; failing?: boolean };
+const withPage = async ({ scene = "absence", width = 1440, touch, failing }: Options, run: (page: Page) => Promise<void>) => {
   const page = await browser.newPage({ viewport: { width, height: 900 }, deviceScaleFactor: 2, hasTouch: touch, reducedMotion: "reduce" });
   page.setDefaultTimeout(3000);
   const errors = pageErrors(page);
@@ -62,7 +63,7 @@ const withPage = async ({ scene = "absence", width = 1440, touch }: Options, run
     await page.waitForFunction(() => window.__k2Mounted);
     await settled(page);
     await run(page);
-    expect(errors).toEqual([]);
+    expect(errors).toHaveLength(failing ? 1 : 0);
   } finally {
     await page.close();
   }
@@ -226,5 +227,14 @@ test("a time beside a day that is no date never takes today: the typed day waits
     await time.fill("12");
     await time.press("Enter");
     expect(await heard(page)).toEqual(["due 2026-11-10T12:00"]);
+  });
+}, 30_000);
+
+test("a page that reads the closed entry when the field goes away still closes it", async () => {
+  await withPage({ scene: "shift", failing: true }, async (page) => {
+    await field(page, "Eintrag vom").fill("31.11.2026");
+    await button(page, "Eintrag schließen").click();
+    await field(page, "Eintrag vom").waitFor({ state: "detached" });
+    expect(await heard(page)).toEqual(["E-1 right false"]);
   });
 }, 30_000);

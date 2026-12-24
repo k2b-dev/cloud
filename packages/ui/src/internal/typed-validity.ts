@@ -12,5 +12,15 @@ export const reportValidity = (accepts: () => boolean, listener: () => ((valid: 
     untrack(() => listener()?.(valid));
   };
   createRenderEffect(() => tell(accepts()));
-  onCleanup(() => tell(true));
+  onCleanup(() => {
+    // The page may read what went away with the field, such as the entry of a `Show`, and that throws. The error is still
+    // reported, but it must not stop Solid from taking the field off the page.
+    try {
+      tell(true);
+    } catch (error) {
+      queueMicrotask(() => {
+        throw error;
+      });
+    }
+  });
 };

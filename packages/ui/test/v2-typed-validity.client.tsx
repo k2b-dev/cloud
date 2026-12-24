@@ -93,6 +93,7 @@ const Shift = () => {
   const moment = typed("moment", "2026-11-02T09:30");
   const [reminds, setReminds] = createSignal(true);
   const due = typed("due", "");
+  const [entry, setEntry] = createSignal<{ id: string } | undefined>({ id: "E-1" });
   const reminder = typed("reminder", "");
   return (
     <Pane label="Schicht">
@@ -115,6 +116,14 @@ const Shift = () => {
         <Field label="Fällig" name="due">
           <DateTimeInput timeOptional value={due.value()} onInput={due.onInput} onValidityChange={due.onValidityChange} />
         </Field>
+        <Show when={entry()}>
+          {(open) => (
+            <Field label="Eintrag vom" name="entry">
+              <DateInput value="2026-11-02" onValidityChange={(right) => log(`${open().id} right ${right}`)} />
+            </Field>
+          )}
+        </Show>
+        <Button onClick={() => setEntry(undefined)}>Eintrag schließen</Button>
       </Section>
     </Pane>
   );
