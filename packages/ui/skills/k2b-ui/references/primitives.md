@@ -2844,7 +2844,7 @@ The workspace supplies its own detail motif. Leave quiet lines to the shared con
   `loading`.
 - `Failed` shows the motif `error` by default. Pass one sentence as `text`
   that names what failed, for example `text="The items could not be loaded."`.
-  Bind `onRetry` to the read; “Try again” follows the sentence. Use
+  Bind `onRetry` to the read; “Retry” follows the sentence. Use
   `retryLabel` for the words at an `{action}`. Use `fill` where it is all that a page-high `Canvas` holds. Use
   `quiet` only for a failed action beside visible content or a failed next page:
   it hides the motif. Use `Failed` only for data that never loaded. Beside
