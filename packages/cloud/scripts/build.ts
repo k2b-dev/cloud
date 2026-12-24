@@ -26,6 +26,7 @@
  */
 import { existsSync } from "node:fs";
 import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { availableParallelism } from "node:os";
 import { dirname, extname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
@@ -86,22 +87,30 @@ const compressibleExtensions = new Set([".css", ".html", ".js", ".json", ".map",
 async function precompressDistAssets(dir: string): Promise<void> {
   if (!existsSync(dir)) return;
 
+  const files: string[] = [];
   for await (const file of new Glob("**/*").scan({ cwd: dir, absolute: true, onlyFiles: true })) {
     if (file.endsWith(".br") || file.endsWith(".gz")) continue;
-    if (!compressibleExtensions.has(extname(file))) continue;
-
-    const source = await readFile(file);
-    const [br, gz] = await Promise.all([
-      compressBrotli(source, {
-        params: {
-          [zlibConstants.BROTLI_PARAM_QUALITY]: zlibConstants.BROTLI_MAX_QUALITY,
-        },
-      }),
-      compressGzip(source, { level: zlibConstants.Z_BEST_COMPRESSION }),
-    ]);
-
-    await Promise.all([writeFile(`${file}.br`, br), writeFile(`${file}.gz`, gz)]);
+    if (compressibleExtensions.has(extname(file))) files.push(file);
   }
+
+  // One file per core. One after the other, Brotli at its best quality took most of a production build.
+  const waiting = files.values();
+  const compressWaiting = async () => {
+    for (const file of waiting) {
+      const source = await readFile(file);
+      const [br, gz] = await Promise.all([
+        compressBrotli(source, {
+          params: {
+            [zlibConstants.BROTLI_PARAM_QUALITY]: zlibConstants.BROTLI_MAX_QUALITY,
+          },
+        }),
+        compressGzip(source, { level: zlibConstants.Z_BEST_COMPRESSION }),
+      ]);
+
+      await Promise.all([writeFile(`${file}.br`, br), writeFile(`${file}.gz`, gz)]);
+    }
+  };
+  await Promise.all(Array.from({ length: availableParallelism() }, compressWaiting));
 }
 
 // Register the app's SSR plugin (Solid JSX transform + island bundler).
