@@ -24,7 +24,7 @@ export const stubRouterInfrastructure = () => [
     throw new Error(`Unexpected setting read in router guard: ${key}`);
   }),
   spyOn(redis, "send").mockImplementation(async (command, args) => {
-    if (command === "EVAL" && args[2]?.startsWith("cloud:rate-limit:")) return [1, 0, "1"];
+    if (command === "EVAL" && /^cloud:rate-?limit:/.test(args[2] ?? "")) return [1, 0, "1"];
     throw new Error(`Unexpected Redis command in router guard: ${command}`);
   }),
 ];

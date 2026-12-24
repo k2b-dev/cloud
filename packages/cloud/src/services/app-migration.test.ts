@@ -55,6 +55,14 @@ test("inventory includes keyed, registered and explicit apps, excludes Core/Gate
   expect(result.needsAttention).toBe(true);
   expect(evaluateAppMigration({ activeKeys: [], registeredApps: [], expect: [], allowEnv: [], instances: [] }).needsAttention).toBe(true);
 });
+test("the Code runner cannot keep the check open: it never registers, with a key or in the operator's inventory", () => {
+  const runnerKey = { appId: "runner", keyId: "33333333-3333-4333-8333-333333333333" };
+  const result = evaluate([instance("mail", "core")], { activeKeys: [{ appId: "mail", keyId }, runnerKey], expect: ["mail", "runner"] });
+  expect(result.apps.map((app) => app.appId)).toEqual(["mail"]);
+  expect(result.needsAttention).toBe(false);
+  // It proves nothing for the others either: an inventory of only the runner stays open.
+  expect(evaluate([], { activeKeys: [runnerKey], registeredApps: [], expect: ["runner"] }).needsAttention).toBe(true);
+});
 test("unknown or malformed metadata never passes, even with an env exception", () => {
   for (const metadata of [
     undefined,

@@ -67,6 +67,9 @@ export const appStatusCommands = [
           `Legacy observation: ${result.observation.complete ? "complete" : "incomplete"}, started=${result.observation.startedAt ?? "never"}, last use=${result.observation.lastLegacyUseAt ?? "none"}, window=${result.observation.windowSeconds ?? "not selected"}s`,
         );
         for (const issue of result.registryIssues) ctx.print(`${issue.key}: ${issue.reason}`);
+        if (result.apps.some((app) => app.attentionReasons.includes("no_live_instance")))
+          ctx.print("no_live_instance: start the app, or leave it out of --expect and revoke its key if this installation does not run it");
+        ctx.print("Not part of this check: core and gateway keep their environment values, the Code runner never receives any");
       }
       return result.needsAttention ? 1 : 0;
     },

@@ -48,6 +48,10 @@ handler moves history with `push` or `replaceWith`, or loads the page with
 
 ## Frame
 
+Write your own hover paint inside `@media (hover: hover) and (pointer: fine)`:
+a touch browser keeps `:hover` on what was tapped last, so the part would look
+chosen. Keep focus, press and a chosen state outside of it.
+
 ### Workspace
 
 For a dedicated touch screen set `touch` on the Workspace. It keeps large targets at
@@ -1210,10 +1214,15 @@ Recipe: `facts-total-sign.tsx`.
 and never under the last row, 40 px a row: for facts that each hold a list,
 such as what a template makes (its tables, views and rules). Not with
 `inline`.
+A value may be an action: a text `Button`, or a `Menu` named by the current
+value, both with `flush`, alone or in an `Inline`. Its words stand on the
+label's baseline and the row keeps its 32 px. On a touch screen it takes a
+tap on 44 px; the row is that high only where the label stands beside it.
 
 `copy` adds a copy button with that text; `mono` shows a value read sign by
-sign (a token, a key, an ID) in monospace, broken at any sign and selected
-whole by one click. `inline` puts all on one
+sign (a token, a key, an ID, an address) in monospace, broken after its
+signs (`/`, `.`, `?`, `_` …) and not inside a word, and selected whole by
+one click. `inline` puts all on one
 line with `end` (such as a print button). `loading` while the values are on
 their way: labels, hints and copy buttons (not yet usable) stay, and a
 quiet bar lies on each value. A value that is there (a refresh) keeps its
@@ -1509,8 +1518,8 @@ Use `danger` for destructive buttons, `closes` for a detail's close button,
   `download`: `true` or a file name, the browser saves the file),
   `onClick`, `menu` (chevron), `forward`, `about` (the id of what the deed
   is about, such as a row's title: its name is its own words, then those;
-  `Row` does this for its `action`), `flush` (a `ghost` button with words
-  that starts a value: its words stand on the text edge; also on `Menu`
+  `Row` does this for its `action`), `flush` (a `ghost` or `text` button
+  with words that starts a value: its words stand on the text edge; also on `Menu`
   and on the button of a `Popover`. A choice menu keeps room for its
   longest value even inside a wrapper that fits its contents),
   `disabled` (dimmed), `reason` (with
@@ -2090,7 +2099,8 @@ Use `quota={<NavQuota label="Storage" value={38} of={100} text="38 of 100 GB" />
 
 - `Tabs`: `label`, `items: { label, icon?, count?, endIcon?, iconLabel?, href?, onClick?,
   current?, menu? }[]`. In a head `Bar start` they share the bar with actions; as a `Pane`
-  head they are their own 44 px bar. `menu` takes the entries of a `Menu`:
+  head they are their own 44 px bar. In a `Pane`'s `status` (the areas of an open entry) they
+  are 44 px high too, on the text edge, their words centred. `menu` takes the entries of a `Menu`:
   the tab ("More +8") opens the views that have no tab of their own; it
   stands at the end and its `count` counts its own entries. A tab is never
   cut: one without room hides whole and joins that menu (and its count),
@@ -2240,7 +2250,8 @@ Use `quota={<NavQuota label="Storage" value={38} of={100} text="38 of 100 GB" />
   `actions` (≤ 2 text buttons; `disabled` on one that cannot be taken
   now, and the sentence says why), `primary` (the one thing to do, such as
   "Reload": a framed button after one quiet text button at most; it is
-  no primary of the page), or `deeds` (one to four, for a state with
+  no primary of the page; an action whose icon is the notice's own sign
+  shows no icon, so the sign stands once), or `deeds` (one to four, for a state with
   several ways out, such as a device copy that could not be saved: on a
   line of their own under the words, on their edge, all of one size, the
   first framed and the others quiet; two to a line on a phone; the band
@@ -2337,6 +2348,10 @@ Give the visible search field a useful placeholder.
 ### RecordHead
 
 Follow [record alignment](look.md#5-the-open-object-has-a-tinted-head).
+
+Its name takes focus from a script, never from the Tab key, and draws no
+ring. Once the keyboard opens a detail (J/K in the list, Back on the phone),
+move focus to `h1[data-k2-name]`, so a screen reader says what opened.
 
 - `RecordHead` as a pane's `head` is the record's own head (the default for a
   record's page): on the app's tint, the sign of 40 px, `name` in 18/600 and

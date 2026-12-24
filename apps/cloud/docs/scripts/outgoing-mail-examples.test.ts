@@ -15,9 +15,11 @@ describe("outgoing mail worked examples", () => {
   // typecheck:examples compiles the fixture, so each worked snippet compiles against the public exports.
   test("every worked snippet is included in the compile-checked fixture", () => {
     const worked = snippets.filter((snippet) =>
-      /export const (sendInvoiceMail|sendDownloadLink|enqueueStockRun|createEmailRoutes|createInvoiceMailReader) =/.test(snippet),
+      /export const (sendInvoiceMail|sendDownloadLink|enqueueStockRun|createEmailRoutes|createInvoiceMailReader|completeOrder) =/.test(
+        snippet,
+      ),
     );
-    expect(worked).toHaveLength(5);
+    expect(worked).toHaveLength(6);
     for (const snippet of worked) expect(normalize(fixture)).toContain(normalize(snippet));
   });
 

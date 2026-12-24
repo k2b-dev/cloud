@@ -14,6 +14,7 @@ Offers of a workshop. The head holds the views, a hint on the refresh button, a 
 
 - Use `Nav primary`, the "+" beside the app's name, to create an entry. Put the open record's main action in its header as a tinted primary button with `floats`. Pass the same action to `Workspace primary` on the phone.
 - A default `Button` (`secondary`) has a soft neutral fill in both themes. Hover darkens it in light mode and lightens it in dark mode. Destructive actions keep their warning colour.
+- Hover paint shows only under a pointer that hovers (`@media (hover: hover) and (pointer: fine)`). After a tap a part looks as it did before; focus, press and a chosen state show on every device.
 - An action that cannot be taken now is `disabled`, and a sentence beside it says why, such as the `Notice` "Approval missing".
 - An action under way is `busy`: the button keeps its width, its look and the focus, and takes no second press.
 - A toggle is `pressed`: `true` on, `false` off. Never on a link or on the primary action.
@@ -97,7 +98,7 @@ A button without words needs a `label`. It is the button's name and its tip. If 
 
 **Dangerous actions.** Use `danger` for what deletes, removes or revokes something, also when a trash can bring it back, and ask first with [`Dialog.confirm`](/en/ui/v2/dialogs-and-overlays/dialog-confirm). This also holds for a quiet button of a symbol alone, such as a bin or an × that removes a member from a group. Closing, resetting a filter, the × of a chip and a “Discard” beside **Save** stay quiet. An action as data takes `danger` too, such as the `action` of a `Row`, the `actions` of a `Section` or a `Notice`, and the deeds of a selection in a `StatusRow`: it is red at every place that draws it, and stays red as an entry when a bar folds it into its “…”. Group several of them in a [`DangerZone`](/en/ui/v2/forms-and-input/danger-zone), which is red by itself.
 
-**A button in place of a value.** Mark a `ghost` button that stands where a value would, such as “Add file” in a record's facts, with `flush`. Its words then line up with the values around it. `Menu` and `Popover` have the same prop. Do not use it in a head or a bar.
+**A button in place of a value.** Mark a `ghost` or `text` button that stands where a value would, such as “Add file” in a record's facts, with `flush`. Its words then line up with the values around it. `Menu` and `Popover` have the same prop. Do not use it in a head or a bar.
 
 <Props of="Button" />
 

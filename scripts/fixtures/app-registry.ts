@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, spyOn } from "bun:test";
 import * as registry from "../../packages/cloud/src/_internal/registry";
 import { appAccess } from "../../packages/cloud/src/contracts/app-access";
-import type { AppRegistryEntry } from "../../packages/cloud/src/contracts/registry";
+import type { AppRegistryEntry, CapabilityRegistryEntry } from "../../packages/cloud/src/contracts/registry";
 
 /** Supply finite live-app metadata without NATS; identity, entry and resource checks stay real. */
 export const useTestAppRegistry = (appIds: readonly string[]): void => {
@@ -23,5 +23,29 @@ export const useTestAppRegistry = (appIds: readonly string[]): void => {
   afterAll(() => {
     listApps?.mockRestore();
     getApp?.mockRestore();
+  });
+};
+
+/** Supply the live apps of an installation together with the capabilities they declare, without NATS. */
+export const useTestCapabilityRegistry = (entries: readonly CapabilityRegistryEntry[]): void => {
+  const apps: AppRegistryEntry[] = entries.map((entry) => ({
+    id: entry.appId,
+    name: entry.appName,
+    icon: entry.appIcon,
+    description: entry.appDescription,
+    baseUrl: entry.endpoint,
+    routes: [`/${entry.appId}`],
+    capabilities: { protocolVersion: 2, manifestHash: entry.manifest.manifestHash },
+  }));
+  let spies: { mockRestore: () => void }[] = [];
+  beforeAll(() => {
+    spies = [
+      spyOn(registry, "listApps").mockImplementation(async () => apps),
+      spyOn(registry, "listCapabilities").mockImplementation(async () => [...entries]),
+      spyOn(registry, "getCapability").mockImplementation(async (appId) => entries.find((entry) => entry.appId === appId) ?? null),
+    ];
+  });
+  afterAll(() => {
+    for (const spy of spies) spy.mockRestore();
   });
 };

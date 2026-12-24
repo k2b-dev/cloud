@@ -1,6 +1,6 @@
 import type { SQL } from "bun";
 import type { MailMessage } from "../../contracts/outgoing-mail";
-import { sql } from "../../runtime/clients";
+import { lockMailCall, type MailAcceptanceCall, startMailAcceptance } from "./acceptance";
 import {
   cancelMailStreams,
   deleteMailObjects,
@@ -25,10 +25,11 @@ import { mailAttachments, mailDrainJob, mailSettled, submitMailDrain } from "./s
 
 type BatchItem = { id: string; message: MailMessage; existing?: MessageRow; uploaded: UploadedAttachments };
 type AcceptedBatch = { batchId: string; rows: MessageRow[]; created: MessageRow[] };
-const lockBatchApp = async (db: SQL, appId: string) => {
+const lockBatchApp = async (db: SQL, appId: string, call: MailAcceptanceCall) => {
   // One app lock serializes batches with batches and keyed sends without per-key locks.
   // Lock order: policy -> app -> key (send only) -> quota -> backlog -> call.
   await db`SELECT pg_advisory_xact_lock_shared(hashtextextended('outgoing_mail.policy', 0))`;
+  await call.bound(db);
   await db`SELECT pg_advisory_xact_lock(hashtextextended(${appId}, 5))`;
 };
 /** Retain uploads when a lost COMMIT response cannot be resolved by a recovery read. */
@@ -37,11 +38,13 @@ export class MailAcceptanceUnknown extends OutgoingMailError {
     super("mail_unavailable", "Outgoing mail acceptance could not be determined. Retry with the same keys.", 502);
   }
 }
-const checkBatch = async (db: SQL, appId: string, items: readonly BatchItem[]) => {
+const checkBatch = async (db: SQL, appId: string, items: readonly BatchItem[], call: MailAcceptanceCall) => {
   const profiles = new Map<string, AcceptedProfile>();
   // Stable order for batches that request multiple profiles.
-  for (const key of [...new Set(items.map((item) => item.message.profile))].sort())
+  for (const key of [...new Set(items.map((item) => item.message.profile))].sort()) {
+    await call.bound(db);
     profiles.set(key ?? "", await allowedMailProfile(db, appId, key));
+  }
   const totals = new Map<string, { profile: AcceptedProfile; recipients: number; count: number }>();
   for (const item of items) {
     const profile = profiles.get(item.message.profile ?? "")!;
@@ -55,7 +58,9 @@ const checkBatch = async (db: SQL, appId: string, items: readonly BatchItem[]) =
   for (const id of [...totals.keys()].sort()) {
     const { profile, recipients, count } = totals.get(id)!;
     // Same quota lock as immediate acceptance, plus a profile-wide backlog lock across apps.
+    await call.bound(db);
     await db`SELECT pg_advisory_xact_lock(hashtextextended(${JSON.stringify([appId, id])}, 2))`;
+    await call.bound(db);
     await db`SELECT pg_advisory_xact_lock(hashtextextended(${id}, 3))`;
     const used = await mailQuotaUsed(db, appId, id);
     if (profile.daily_recipient_limit !== null && used + recipients > profile.daily_recipient_limit)
@@ -68,25 +73,35 @@ const checkBatch = async (db: SQL, appId: string, items: readonly BatchItem[]) =
   return profiles;
 };
 export const outgoingMailBatches = {
-  async accept(appId: string, proposed: string, items: readonly BatchItem[], options?: MailAcceptanceOptions): Promise<AcceptedBatch> {
+  async accept(
+    appId: string,
+    proposed: string,
+    items: readonly BatchItem[],
+    options: MailAcceptanceOptions | undefined,
+    call: MailAcceptanceCall,
+  ): Promise<AcceptedBatch> {
     let result: AcceptedBatch | undefined;
     try {
-      return await sql.begin(async (tx) => {
-        await lockBatchApp(tx, appId);
+      return await call.record(async (tx) => {
+        await lockBatchApp(tx, appId, call);
         const known: (MessageRow | undefined)[] = [];
-        for (const item of items) known.push(await outgoingMailMessages.known(appId, item.message.key, tx));
+        for (const item of items) {
+          call.check();
+          known.push(await outgoingMailMessages.known(appId, item.message.key, tx));
+        }
         const fresh = items.filter((_, index) => !known[index]);
         if (fresh.some((item) => item.existing))
           throw new OutgoingMailError(
             "mail_unavailable",
             "An idempotent mail record expired during acceptance. Retry with fresh attachments.",
           );
-        const profiles = await checkBatch(tx, appId, fresh);
-        await tx`SELECT pg_advisory_xact_lock(hashtextextended(${proposed}, 4))`;
+        const profiles = await checkBatch(tx, appId, fresh, call);
+        await lockMailCall(tx, proposed);
         let batchId = mailBatchId(proposed, known);
         const rows: MessageRow[] = [];
         const created: MessageRow[] = [];
         for (const [index, item] of items.entries()) {
+          call.check();
           let row = known[index];
           if (!row) {
             row = await insertMailMessage(
@@ -117,15 +132,11 @@ export const outgoingMailBatches = {
         return result;
       });
     } catch (error) {
-      if (result?.created.length) {
-        // A callback completed but COMMIT may have lost its response. The call lock
-        // waits for that transaction to finish before deciding whether it recorded rows.
+      const recorded = result?.created[0];
+      if (result && recorded && call.acceptance === "unknown") {
+        // COMMIT may have lost its response, so the batch counts as recorded if its first new message is.
         try {
-          const committed = await sql.begin(async (tx) => {
-            await tx`SELECT pg_advisory_xact_lock(hashtextextended(${proposed}, 4))`;
-            return !!(await outgoingMailMessages.read(result!.created[0]!.id, appId, tx));
-          });
-          if (committed) return result;
+          if (await call.settle(proposed, (tx) => outgoingMailMessages.read(recorded.id, appId, tx))) return result;
         } catch {
           throw new MailAcceptanceUnknown();
         }
@@ -134,48 +145,59 @@ export const outgoingMailBatches = {
     }
   },
 };
+const deleteUploads = async (items: readonly BatchItem[]) => {
+  for (const item of items) await deleteMailObjects(item.uploaded.refs).catch(() => {});
+};
 export const enqueueMail = async (
   appId: string,
   messages: readonly MailMessage[],
   options?: MailAcceptanceOptions,
+  call: MailAcceptanceCall = startMailAcceptance({ keyed: messages.some((message) => message.key !== undefined) }),
 ): Promise<{ batchId: string; ids: string[] }> => {
   const items: BatchItem[] = [];
   try {
     for (const message of messages) {
       items.push({ id: crypto.randomUUID(), message, uploaded: { metadata: [], refs: [] } });
     }
-    const profiles = await sql.begin(async (tx) => {
-      await lockBatchApp(tx, appId);
+    const profiles = await call.transaction(async (tx) => {
+      await lockBatchApp(tx, appId, call);
       for (const item of items) {
+        call.check();
         item.existing = await outgoingMailMessages.known(appId, item.message.key, tx);
         if (item.existing) cancelMailStreams(item.message.attachments);
       }
+      // Earlier calls with these keys have ended; what they recorded is known now.
+      call.nothingRecorded();
       return checkBatch(
         tx,
         appId,
         items.filter((item) => !item.existing),
+        call,
       );
     });
     const fresh = items.filter((item) => !item.existing);
-    if (fresh.length) await Promise.all([mailDrainJob().ready(), mailSettled().ready(), mailAttachments().ready()]);
+    if (fresh.length) await call.within(() => Promise.all([mailDrainJob().ready(), mailSettled().ready(), mailAttachments().ready()]));
     const deadline = Date.now() + MAIL_ATTACHMENT_UPLOAD_MS;
     for (const item of fresh)
-      item.uploaded = await uploadMailAttachments(
-        item.id,
-        item.message.attachments ?? [],
-        profiles.get(item.message.profile ?? "")!.max_attachment_bytes,
-        deadline,
+      item.uploaded = await call.within(() =>
+        uploadMailAttachments(
+          item.id,
+          item.message.attachments ?? [],
+          profiles.get(item.message.profile ?? "")!.max_attachment_bytes,
+          deadline,
+          call.signal,
+        ),
       );
-    const accepted = await outgoingMailBatches.accept(appId, crypto.randomUUID(), items, options);
+    const accepted = await outgoingMailBatches.accept(appId, crypto.randomUUID(), items, options, call);
     const createdIds = new Set(accepted.created.map((row) => row.id));
-    for (const item of items) if (!createdIds.has(item.id)) await deleteMailObjects(item.uploaded.refs).catch(() => {});
+    await call.tidy(deleteUploads(items.filter((item) => !createdIds.has(item.id))));
     for (const id of new Set(accepted.created.flatMap((row) => (row.profile_id ? [row.profile_id] : []))))
       void submitMailDrain(id).catch(() => {});
     return { batchId: accepted.batchId, ids: accepted.rows.map((row) => row.id) };
   } catch (error) {
     for (const message of messages) cancelMailStreams(message.attachments);
     // Only an indeterminate COMMIT retains objects for the 48-hour expiry.
-    if (!(error instanceof MailAcceptanceUnknown)) for (const item of items) await deleteMailObjects(item.uploaded.refs).catch(() => {});
+    if (call.acceptance === "not_accepted") await call.tidy(deleteUploads(items));
     throw error;
   }
 };

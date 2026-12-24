@@ -358,6 +358,10 @@ come from `@k2b/cloud/contracts`.
 `assertDiscussionContainersPage` come from `@k2b/cloud/capabilities/testing`. The generated Query's context is
 `CapabilityAppExecutionContext`.
 
+For [app status](/en/docs/platform/app-status), `appStatusProviders` and
+`AppStatusProvider` come from `@k2b/cloud/capabilities/server`. The provider
+schemas come from `@k2b/cloud/contracts`.
+
 For [message drafts](/en/docs/platform/message-drafts), `@k2b/cloud/contracts`
 exports `messageDrafts`, `MESSAGE_DRAFT_FUNCTIONS`, `messageDraftsIssues`, the
 `MessageDraft*Schema` values and matching types, and the `MESSAGE_DRAFT_*` limits.

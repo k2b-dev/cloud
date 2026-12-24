@@ -5,15 +5,15 @@ section: Platform services
 order: 567
 description: Publish administrator-only traffic summaries, failed requests, and offline listing removal through a shared capability role.
 tags: [capabilities, app-status, monitoring]
-updated: 2026-11-01
+updated: 2026-12-24
 ---
 
 # App status providers
 
 Offer traffic and failed requests to Cloud's app administration by declaring
 `appStatus` in `defineCapabilities()`. Any application can provide this role.
-Core discovers providers through the capability catalog and shows each one's
-figures with its catalog name. Registry and Core data determine app identity,
+Core reads the declared role from the live app registry and shows each
+provider's figures with that app's name. Registry and Core data determine app identity,
 running state, permissions, and whether an app can be removed.
 
 ## Declare the role
@@ -159,12 +159,17 @@ for each Query and Action. Core passes the administrator's verified
 technical identity fallback. OAuth mutations require `write` or `admin`.
 A catalog entry is discovery, not permission.
 
-Core gives one render a shared 1.5-second deadline, 512 KiB of catalog and
-response data, four concurrent calls, and eight providers. Discovery and
-all operations spend the same budget. Received invocation bytes count before
+Core gives one render a shared 1.5-second deadline, 512 KiB of provider
+answers, four concurrent calls, and eight providers. Discovery and all
+operations share that deadline. Received invocation bytes count before
 JSON or result validation, including invalid replies. The shared server client
-supports request-local accounting through `CapabilityCaller.consumeResponseBytes`;
-the in-process catalog is charged by its serialized result size.
+supports request-local accounting through `CapabilityCaller.consumeResponseBytes`.
+
+Discovery calls `appStatusProviders({ authority, locale?, signal? })` from
+`@k2b/cloud/capabilities/server`. It returns `{ appId, appName, role }` for each
+running provider that this authority may use, in app ID order. It does not read
+the capability catalog, whose size grows with every installed app and does not
+count towards the budget. An unavailable registry throws.
 
 Core's reader retains usable results and returns `failures` with `unavailable`,
 `denied`, `timeout`, or `invalid`. Entries beyond 200 requested app IDs appear in
