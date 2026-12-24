@@ -120,7 +120,7 @@ jobs:
           "$GITHUB_WORKSPACE/.github/pull-images.sh" nats:2.14.3-alpine ghcr.io/k2b-dev/filegate:7.1.0 debian:13-slim postgres:17-alpine ghcr.io/k2b-dev/rsql:1.4.0 dxflrs/garage:v2.3.0 stalwartlabs/stalwart:v1.0.0
           docker run --detach --name nightly-nats --publish 127.0.0.1:4222:4222 --volume "$GITHUB_WORKSPACE/.github/nats-ci.conf:/etc/nats.conf:ro" nats:2.14.3-alpine --config /etc/nats.conf
           docker run --detach --name nightly-stalwart --publish 127.0.0.1:8080:8080 --env STALWART_RECOVERY_ADMIN=admin:cloud_jmap_test stalwartlabs/stalwart:v1.0.0
-          docker compose -f compose.test-s3.yml up -d --wait
+          docker compose -f scripts/fixtures/compose.test-s3.yml up -d --wait
           "$GITHUB_WORKSPACE/.github/poppler.sh" install
       - uses: ./.github/actions/install
       - run: bun run --cwd packages/ui build
@@ -152,8 +152,8 @@ jobs:
         run: |
           if [[ "$JOB_STATUS" != success ]]; then docker logs --tail 200 nightly-stalwart || true; fi
           docker rm --force --volumes nightly-stalwart || true
-          docker compose -f compose.test-s3.yml logs --tail 200
-          docker compose -f compose.test-s3.yml down --volumes
+          docker compose -f scripts/fixtures/compose.test-s3.yml logs --tail 200
+          docker compose -f scripts/fixtures/compose.test-s3.yml down --volumes
           docker rm --force nightly-nats
 
   grids:
@@ -201,7 +201,7 @@ jobs:
       - run: |
           set -euo pipefail
           "$GITHUB_WORKSPACE/.github/pull-images.sh" nats:2.14.3-alpine postgres:15-alpine dxflrs/garage:v2.3.0
-          docker compose -f compose.test-s3.yml up -d --wait
+          docker compose -f scripts/fixtures/compose.test-s3.yml up -d --wait
           "$GITHUB_WORKSPACE/.github/poppler.sh" install
           docker run --detach --name grids-postgres --publish 127.0.0.1:5432:5432 \
             --tmpfs /var/lib/postgresql/data:rw,size=4g \
@@ -231,7 +231,7 @@ jobs:
         run: docker rm --force grids-postgres grids-nats
       - if: always()
         timeout-minutes: 1
-        run: docker compose -f compose.test-s3.yml down --volumes
+        run: docker compose -f scripts/fixtures/compose.test-s3.yml down --volumes
 
   virtual-list:
     name: Virtual list scroll budget (${{ matrix.browser }})
@@ -316,12 +316,12 @@ jobs:
         run: |
           set -euo pipefail
           "$GITHUB_WORKSPACE/.github/pull-images.sh" nats:2.14.3-alpine postgres:15-alpine docker.io/valkey/valkey:8-alpine
-          docker compose -f compose.sync-test.yml run --rm --no-deps nats-1 --config /etc/nats/nats.conf -t
+          docker compose -f scripts/fixtures/compose.sync-test.yml run --rm --no-deps nats-1 --config /etc/nats/nats.conf -t
       - name: Start the three-node JetStream cluster
         run: |
           set -euo pipefail
-          docker compose -f compose.sync-test.yml up -d --wait nats-1 nats-2 nats-3 postgres valkey
-          postgres_container=$(docker compose -f compose.sync-test.yml ps -q postgres)
+          docker compose -f scripts/fixtures/compose.sync-test.yml up -d --wait nats-1 nats-2 nats-3 postgres valkey
+          postgres_container=$(docker compose -f scripts/fixtures/compose.sync-test.yml ps -q postgres)
           .github/psql.sh "$postgres_container" ipa ipa -c 'CREATE DATABASE ipa_test'
       - name: NATS account diagnostics and process-sync failover
         env:
@@ -334,11 +334,11 @@ jobs:
       - if: failure()
         timeout-minutes: 1
         continue-on-error: true
-        run: docker compose -f compose.sync-test.yml logs --tail 100 nats-1 nats-2 nats-3
+        run: docker compose -f scripts/fixtures/compose.sync-test.yml logs --tail 100 nats-1 nats-2 nats-3
       - if: always()
         timeout-minutes: 1
         continue-on-error: true
-        run: docker compose -f compose.sync-test.yml down --volumes
+        run: docker compose -f scripts/fixtures/compose.sync-test.yml down --volumes
 
   shared-text:
     name: Shared text merge and repair (10,000 schedules)

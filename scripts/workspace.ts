@@ -90,7 +90,7 @@ export const httpAppIds = (root = workspaceRoot): string[] => appIds(root).filte
 /** GHCR image name (without registry and owner) for an application id. */
 export const imageName = (appId: string): string => (appId === "gateway" || appId === "core" ? `cloud-${appId}` : `cloud-app-${appId}`);
 
-/** Service name of an application in `compose.dev.yml`. */
+/** Service name of an application in `apps/cloud/compose.dev.yml`. */
 export const devServiceName = (appId: string): string => (appId === "gateway" || appId === "runner" ? appId : `app-${appId}`);
 
 /** The private workspace that carries the Cloud product's version and changelog. */
@@ -119,7 +119,7 @@ export type ReleaseImage = { image: string; dockerfile: string; appId?: string }
 export const releaseImages = (): ReleaseImage[] => [
   ...appIds().map((appId) => ({
     image: imageName(appId),
-    dockerfile: appId === "runner" ? "apps/cloud/services/runner/Dockerfile" : "Dockerfile",
+    dockerfile: appId === "runner" ? "apps/cloud/services/runner/Dockerfile" : "apps/cloud/Dockerfile",
     appId,
   })),
   { image: "cloud-speedtest", dockerfile: "apps/speedtest/Dockerfile" },

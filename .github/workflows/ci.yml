@@ -113,7 +113,7 @@ jobs:
           changed=$(git diff --name-only --no-renames "$BASE" "$TARGET") || { all; exit 0; }
           printf '%s\n' "$changed"
           match() { grep -qE "$1" <<<"$changed" && echo true || echo false; }
-          shared='^(packages/cloud/|apps/cloud/services/core/|apps/cloud/services/gateway/|packages/ssr/|packages/editor/|packages/stdlib/|scripts/|patches/|package\.json|bun\.lock|bunfig\.toml|tsconfig|styles\.css|Dockerfile|\.dockerignore|\.github/(workflows/|actions/|Dockerfile|nats-ci\.conf|pull-images\.sh|retry\.sh|psql\.sh|start-playwright\.sh|process-crashes\.sh|poppler\.sh|mirror-images\.(txt|sh)))'
+          shared='^(packages/cloud/|apps/cloud/services/core/|apps/cloud/services/gateway/|packages/ssr/|packages/editor/|packages/stdlib/|scripts/|patches/|package\.json|bun\.lock|bunfig\.toml|tsconfig|styles\.css|apps/cloud/Dockerfile|\.dockerignore|\.github/(workflows/|actions/|Dockerfile|nats-ci\.conf|pull-images\.sh|retry\.sh|psql\.sh|start-playwright\.sh|process-crashes\.sh|poppler\.sh|mirror-images\.(txt|sh)))'
           # An application's production bundle depends on its package, the shared inputs, and the
           # non-application packages: @k2b/ui, and apps/cloud/cli, whose install script core bundles.
           bundles=()
@@ -127,8 +127,8 @@ jobs:
             echo "stdlib=$(match '^packages/stdlib/')"
             echo "ui=$(match '^(packages/ui/|packages/ssr/|packages/stdlib/|fixtures/ui-ssr/)')"
             echo "docs=$(match '^(apps/cloud/docs/|skills/)')"
-            echo "images=$(match '^(apps/speedtest/|Dockerfile|\.dockerignore|apps/cloud/docs/Dockerfile|apps/cloud/services/runner/|apps/cloud/pwas/|apps/notes/|compose[^/]*\.yml)')"
-            echo "runner=$(match "$shared|^apps/cloud/services/runner/|^compose[^/]*\.yml$")"
+            echo "images=$(match '^(apps/speedtest/|apps/cloud/Dockerfile|\.dockerignore|apps/cloud/docs/Dockerfile|apps/cloud/services/runner/|apps/cloud/pwas/|apps/notes/|apps/cloud/deploy/|apps/cloud/compose[^/]*\.yml|scripts/fixtures/compose[^/]*\.yml)')"
+            echo "runner=$(match "$shared|^apps/cloud/services/runner/|^apps/cloud/deploy/|^apps/cloud/compose[^/]*\.yml$")"
             echo "packed=$(match '^(packages/cloud/|apps/cloud/services/gateway/src/config\.ts|packages/ui/|packages/ssr/|packages/editor/|packages/stdlib/|apps/cloud/services/core/src/|scripts/check-cloud-packed-consumer\.ts|scripts/fixtures/packed-consumer-)')"
             # Only a release edits the changelog; moving the file is no release.
             echo "release=$(git diff --quiet --diff-filter=M "$BASE" "$TARGET" -- apps/cloud/CHANGELOG.md && echo false || echo true)"
@@ -483,7 +483,7 @@ jobs:
           "$GITHUB_WORKSPACE/.github/pull-images.sh" nats:2.14.3-alpine ghcr.io/k2b-dev/filegate:7.1.0 debian:13-slim postgres:17-alpine ghcr.io/k2b-dev/rsql:1.4.0 dxflrs/garage:v2.3.0 stalwartlabs/stalwart:v1.0.0
           docker run --detach --name ci-nats --publish 127.0.0.1:4222:4222 --volume "$GITHUB_WORKSPACE/.github/nats-ci.conf:/etc/nats.conf:ro" nats:2.14.3-alpine --config /etc/nats.conf
           docker run --detach --name ci-stalwart --publish 127.0.0.1:8080:8080 --env STALWART_RECOVERY_ADMIN=admin:cloud_jmap_test stalwartlabs/stalwart:v1.0.0
-          docker compose -f compose.test-s3.yml up -d --wait
+          docker compose -f scripts/fixtures/compose.test-s3.yml up -d --wait
           "$GITHUB_WORKSPACE/.github/poppler.sh" install
           curl --fail --silent --retry 20 --retry-connrefused --retry-delay 1 "$CLOUD_TEST_GOTENBERG_URL/health"
       - uses: ./.github/actions/install
@@ -579,8 +579,8 @@ jobs:
             docker logs --tail 200 ci-nats || true
           fi
           docker rm --force --volumes ci-stalwart || true
-          docker compose -f compose.test-s3.yml logs --tail 200
-          docker compose -f compose.test-s3.yml down --volumes
+          docker compose -f scripts/fixtures/compose.test-s3.yml logs --tail 200
+          docker compose -f scripts/fixtures/compose.test-s3.yml down --volumes
           docker rm --force ci-nats
 
   grids:
@@ -642,9 +642,9 @@ jobs:
         run: |
           set -euo pipefail
           "$GITHUB_WORKSPACE/.github/pull-images.sh" nats:2.14.3-alpine postgres:15-alpine dxflrs/garage:v2.3.0
-          docker compose -f compose.test-s3.yml up -d --wait
+          docker compose -f scripts/fixtures/compose.test-s3.yml up -d --wait
           "$GITHUB_WORKSPACE/.github/poppler.sh" install
-          # Match the connection budget in compose.yml and compose.sync-test.yml.
+          # Match the connection budget in apps/cloud/compose.yml and scripts/fixtures/compose.sync-test.yml.
           # Slow statements and plans as in the integration job; PostgreSQL 15
           # has no auto_explain.log_parameter_max_length.
           docker run --detach --name grids-postgres --publish 127.0.0.1:5432:5432 \
@@ -696,7 +696,7 @@ jobs:
           docker rm --force grids-postgres grids-nats
       - if: always()
         timeout-minutes: 1
-        run: docker compose -f compose.test-s3.yml down --volumes
+        run: docker compose -f scripts/fixtures/compose.test-s3.yml down --volumes
 
   # @k2b/stdlib's finance generators are checked against independent validators (Saxon with the
   # EN16931 Schematron on Java, Python), DATEV's pinned schemas, and original CII invoices.
@@ -897,7 +897,7 @@ jobs:
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
-          file: Dockerfile
+          file: apps/cloud/Dockerfile
           platforms: linux/amd64
           load: true
           tags: cloud-core:ci
@@ -911,7 +911,7 @@ jobs:
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
-          file: Dockerfile
+          file: apps/cloud/Dockerfile
           platforms: linux/amd64
           load: true
           tags: cloud-gateway:ci
@@ -960,10 +960,10 @@ jobs:
           cache-to: type=gha,mode=max,scope=ci-runner,ignore-error=true
       - name: Exercise the compiled runner under its container restrictions
         run: |
-          sudo apparmor_parser -r apps/cloud/services/runner/apparmor.profile
+          sudo apparmor_parser -r apps/cloud/deploy/apparmor.profile
           runner_limits=(--rm --init --network none --read-only --cap-drop ALL
             --cap-add SETUID --cap-add SETGID --cap-add KILL --cap-add CHOWN --cap-add DAC_OVERRIDE
-            --security-opt no-new-privileges --security-opt seccomp=apps/cloud/services/runner/seccomp.json
+            --security-opt no-new-privileges --security-opt seccomp=apps/cloud/deploy/seccomp.json
             --security-opt apparmor=cloud-code-runner --security-opt systempaths=unconfined --memory 1g --pids-limit 256
             --tmpfs /tmp:rw,nosuid,nodev,noexec,size=16m,mode=1777)
           if docker run "${runner_limits[@]}" --init=false cloud-runner:ci > "$RUNNER_TEMP/runner-no-init.log" 2>&1; then
@@ -1058,7 +1058,7 @@ jobs:
             const png=Buffer.from(await image.arrayBuffer());
             if(!image.ok||png.readUInt32BE(16)!==1200||png.readUInt32BE(20)!==630)throw new Error("preview_failed");'
           trap - ERR
-          # compose.dev.yml x-env with the service names of this throwaway network.
+          # The x-env of apps/cloud/compose.dev.yml with the service names of this throwaway network.
           common=(--network cloud-smoke
             --env NODE_ENV=production
             --env APP_URL="$APP_URL"
@@ -1165,14 +1165,14 @@ jobs:
       - name: Attack the workerd shell and native process boundary
         run: |
           set -euo pipefail
-          sudo apparmor_parser -r apps/cloud/services/runner/apparmor.profile
+          sudo apparmor_parser -r apps/cloud/deploy/apparmor.profile
           bun build apps/cloud/services/runner/test/hostile.test.ts --target=bun --external=bun:test --outfile="$RUNNER_TEMP/hostile.test.js"
           # Public RFC 8032 vector; 0444 deliberately tests protection of the mount's parent.
           install -m 0444 apps/cloud/services/runner/test/runner-key.fixture "$RUNNER_TEMP/runner-attacks.key"
           trap 'docker rm --force code-c14-native >/dev/null 2>&1 || true' EXIT
           timeout --kill-after=5s --signal=TERM 90s docker run --rm --init --name code-c14-native --network host --read-only --cap-drop ALL \
             --cap-add SETUID --cap-add SETGID --cap-add KILL --cap-add CHOWN --cap-add DAC_OVERRIDE \
-            --security-opt no-new-privileges --security-opt seccomp=apps/cloud/services/runner/seccomp.json \
+            --security-opt no-new-privileges --security-opt seccomp=apps/cloud/deploy/seccomp.json \
             --security-opt apparmor=cloud-code-runner --security-opt systempaths=unconfined --memory 1g --pids-limit 256 \
             --tmpfs /tmp:rw,nosuid,nodev,noexec,size=16m,mode=1777 \
             --env CLOUD_APP_KEY_FILE=/run/runner-key/source \

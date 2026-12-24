@@ -18,9 +18,9 @@ for (const name of ["ci", "nightly"]) {
     expect(env.CLOUD_TEST_S3_ENDPOINT).toBe("http://127.0.0.1:3900");
     expect(env.CLOUD_TEST_S3_BUCKET).toBe("cloud-test");
     for (const key of ["ACCESS_KEY_ID", "SECRET_ACCESS_KEY", "REGION"]) expect(env[`CLOUD_TEST_S3_${key}`]).toBeTruthy();
-    const start = steps.findIndex((step) => step.run?.includes("docker compose -f compose.test-s3.yml up -d --wait"));
+    const start = steps.findIndex((step) => step.run?.includes("docker compose -f scripts/fixtures/compose.test-s3.yml up -d --wait"));
     const verify = steps.findIndex((step) => step.run?.startsWith("bun run --cwd apps/cloud/services/grids test:all"));
-    const stop = steps.findIndex((step) => step.run?.includes("docker compose -f compose.test-s3.yml down --volumes"));
+    const stop = steps.findIndex((step) => step.run?.includes("docker compose -f scripts/fixtures/compose.test-s3.yml down --volumes"));
     expect(start).toBeGreaterThanOrEqual(0);
     expect(verify).toBeGreaterThan(start);
     expect(stop).toBeGreaterThan(verify);

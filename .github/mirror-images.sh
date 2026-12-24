@@ -83,7 +83,7 @@ done < <(grep -vE '^[[:space:]]*(#|$)' "$list")
 
 # Archive the unchanged gzip files while DB-IP still serves this month.
 copy_snapshot() {
-  local dockerfile="$(dirname "$0")/../Dockerfile" month repository status kind attempt
+  local dockerfile="$(dirname "$0")/../apps/cloud/Dockerfile" month repository status kind attempt
   local -a months checksums
   mapfile -t months < <(grep -oE 'mirror/dbip-lite:[0-9]{4}-(0[1-9]|1[0-2])' "$dockerfile" | sort -u)
   if [[ "${#months[@]}" != 1 ]]; then fail "$dockerfile: expected one distinct DB-IP snapshot month"; return; fi

@@ -38,7 +38,7 @@ const messages = async (steps: string, cacheTo?: string, releaseLimit = "120") =
 };
 
 const all = [
-  "Dockerfile",
+  "apps/cloud/Dockerfile",
   "apps/cloud/docs/Dockerfile",
   "apps/cloud/pwas/pwa-auth/Dockerfile",
   "apps/notes/Dockerfile",
@@ -50,8 +50,10 @@ test("accepts a gate that builds every release Dockerfile", async () => {
   expect(await messages(all.map((file) => build(file)).join(""))).toEqual([]);
 });
 
-test("a step without file builds the root Dockerfile", async () => {
-  expect(await messages([build(), ...all.slice(1).map((file) => build(file))].join(""))).toEqual([]);
+test("a step without file builds no Cloud image: the top folder has no Dockerfile", async () => {
+  expect(await messages([build(), ...all.slice(1).map((file) => build(file))].join(""))).toEqual([
+    "apps/cloud/Dockerfile builds a release image but no ci.yml job builds it; add a docker/build-push-action step",
+  ]);
 });
 
 test("flags the website Dockerfile when no job builds it", async () => {

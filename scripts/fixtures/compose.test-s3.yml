@@ -1,5 +1,7 @@
 # Optional test infrastructure only; never part of a deployed Cloud installation.
-# docker compose -f compose.test-s3.yml up -d
+# docker compose -f scripts/fixtures/compose.test-s3.yml up -d --wait
+name: cloud-test-s3
+
 services:
   s3-test:
     image: ghcr.io/k2b-dev/mirror/dxflrs/garage:v2.3.0@sha256:866bd13ed2038ba7e7190e840482bc27234c4afaf77be8cfa439ae088c1e4690
@@ -21,4 +23,4 @@ services:
 
 configs:
   s3_test_config:
-    file: ./scripts/fixtures/s3-test.toml
+    file: ./s3-test.toml
