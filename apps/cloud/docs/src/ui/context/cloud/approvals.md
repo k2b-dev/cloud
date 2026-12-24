@@ -171,6 +171,14 @@ appears next to the button, and the button becomes **Try again**. The empty list
 says "You're all set." When `app` is set and other apps have open requests, a
 line links to the Core page.
 
+## A card without a decision
+
+When the person can only wait, the card offers no decision, only the way to the
+details. It says what is waiting and what stays in effect until then. The
+details add why the decision is needed and what happens next. Name the role,
+such as "the administrators", because any of them can decide. After the decision
+the card may name the person who made it.
+
 ## Navigation count
 
 Every app can add an **Approvals** row to its own navigation. Render the row

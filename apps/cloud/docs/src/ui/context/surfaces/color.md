@@ -373,6 +373,9 @@ at 8 % in light and 10 % in dark mode. Text on it keeps 15.9:1 in light and
 be spent; the `ai-color` check reports a stronger token and any other place
 that mixes the two by hand.
 
+A suggestion that an automation account wrote, such as a mail draft, keeps the
+AI color until a person takes it over. The open suggestion names that account.
+
 ## Import
 
 ```css
