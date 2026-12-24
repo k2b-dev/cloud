@@ -267,9 +267,15 @@ export function planSchemaChange(current: BaseSchema, requested: BaseSchema): Pl
           );
         }
         // A removed list column loses data like a removed field: a backup first, and finalised lists block it.
-        if (removedColumns(prev, f).length) {
+        const removed = removedColumns(prev, f);
+        if (removed.length) {
           destructive = true;
+          structural.add(name);
           touches.push({ table: name, field: fname });
+          ddl.push({
+            sql: `UPDATE ${T} SET ${q(fname)} = (SELECT json_group_array(json_remove(j.value, ${removed.map(() => "?").join(", ")})) FROM json_each(${T}.${q(fname)}) j) WHERE ${q(fname)} <> '[]'`,
+            params: removed.map((column) => `$.${column.name}`),
+          });
         }
         steps.push({ kind: "edit_field", table: name, field: fname });
       }
