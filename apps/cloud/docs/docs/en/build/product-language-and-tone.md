@@ -5,7 +5,7 @@ section: Build an app
 order: 170
 description: Write clear English and German labels, feedback, errors, and notifications without changing product meaning.
 tags: [writing, copy, tone, english, german, i18n, errors]
-updated: 2026-10-14
+updated: 2026-12-24
 ---
 
 # Write product text
@@ -46,6 +46,10 @@ Short controls must remain clear without surrounding prose.
   payment settings”.
 - Field labels name the value: “Invoice date”, not “Enter an invoice date”.
 - Statuses describe the current state: “Waiting for approval”, not “Approve”.
+- A result is one clear word, the same in every app: “Succeeded”, “Failed” or
+  “Outcome unclear”, in German „Erfolgreich“, „Fehlgeschlagen“ or „Ausgang
+  unklar“. Add a count when there are several: “3 of 3 succeeded”. Do not write
+  “OK”, “Fine” or „Passt“ as a result.
 - Icon-only controls have a localized accessible name that identifies the
   action and target.
 - Use sentence case. Keep product names, abbreviations, and proper nouns in

@@ -5,7 +5,7 @@ section: Identity and access
 order: 357
 description: How Cloud records, decides, and uses one approval for exactly the Action a person saw.
 tags: [identity, approvals, capabilities, audit]
-updated: 2026-12-12
+updated: 2026-12-24
 ---
 
 # Action approvals
@@ -114,6 +114,10 @@ unscoped CLI keys, and credentials explicitly scoped `admin` may act for an
 admin; app sessions, machine accounts, mandates, and ordinary `write` tokens
 cannot. App invocations cannot act as role approvers, even when their
 originating person is an admin. Omitting the context preserves personal Action reads only.
+
+While a version waits, its author reads that an administrator decides, without
+names, because any administrator can. After the decision the card names the
+person who made it.
 
 A Cloud admin can approve another author's version or reject any version.
 An author can approve their own version only when no other active human
