@@ -1,0 +1,42 @@
+name: Request a feature
+description: Suggest a new feature or an improvement.
+labels: [feature, needs-triage]
+body:
+  - type: dropdown
+    id: product
+    attributes:
+      label: Which product is it about?
+      description: Choose Cloud for the web application and what belongs to it, such as Mail, Files or Cloud Login. The names with `@k2b/` are npm packages.
+      options:
+        - Cloud
+        - Cloud CLI
+        - Notes
+        - Speedtest
+        - "@k2b/ui"
+        - "@k2b/editor"
+        - "@k2b/ssr"
+        - "@k2b/stdlib"
+        - "@k2b/cloud"
+        - I am not sure
+    validations:
+      required: true
+  - type: textarea
+    id: goal
+    attributes:
+      label: What do you want to achieve?
+      description: Describe the task or problem. You do not need to propose a solution.
+      placeholder: Customers often call and only give their phone number. I want to find their order during the call.
+    validations:
+      required: true
+  - type: textarea
+    id: today
+    attributes:
+      label: How do you do this today?
+      description: Describe the current steps, their disadvantages, and how often you need them.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: Do you have a solution in mind?
+      description: Optional. Sketches, screenshots and examples from other products are welcome.
