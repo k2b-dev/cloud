@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import tailwind from "bun-plugin-tailwind";
-import type { Browser, Page } from "playwright";
+import type { Browser, Locator, Page } from "playwright";
 import { z } from "zod";
 import { checkSmallViewer } from "../../../../scripts/fixtures/small-viewer";
 import { launchBrowser, settled } from "../../../ui/test/browser";
@@ -299,9 +299,11 @@ beforeAll(async () => {
       if (url.pathname.startsWith("/api/")) return answer(request);
       if (url.pathname !== "/") return new Response(null, { status: 404 });
       const lang = url.searchParams.get("lang") ?? "en";
+      const v2 = url.searchParams.has("form");
       return new Response(
         `<!doctype html><html lang="${lang}" class="light"><head><meta name="viewport" content="width=device-width, initial-scale=1">` +
-          `<style>${css}</style></head><body class="k2b-ui"><script src="/harness.js"></script></body></html>`,
+          `<style>${css}</style>${v2 ? '<link rel="stylesheet" href="/ui/v2.css">' : ""}</head>` +
+          `<body class="k2b-ui${v2 ? " k2-ui" : ""}"><script src="/harness.js"></script></body></html>`,
         { headers: { "content-type": "text/html; charset=utf-8" } },
       );
     },
@@ -1150,6 +1152,84 @@ describe("choosing files in a browser", () => {
       expect(await chosen(page)).toEqual([[{ name: "local.txt", type: "text/plain", size: 5, text: "local" }]]);
     } finally {
       catalogStatus = 200;
+      await close();
+    }
+  }, 30_000);
+});
+
+// The chooser is a dialog of its own above the form (#6691). A person's press is `pointerdown` first; a script's
+// `element.click()` is not and would pass with the form closed under it.
+describe("choosing from a UI v2 dialog with filled fields", () => {
+  const form = (page: Page) => page.getByRole("dialog", { name: "New receipt" });
+  const openForm = async (view: View) => {
+    const opened = await open(view, "?form");
+    const { page } = opened;
+    page.setDefaultTimeout(5000);
+    const press = (target: Locator) => (view.touch ? target.tap() : target.click());
+    const choose = async () => {
+      await press(form(page).getByRole("button", { name: "Choose a file" }));
+      await source(page, "Drive").waitFor();
+      await page.waitForFunction(() => document.activeElement?.matches('dialog .cloud-file-dialog__source[aria-current="true"]'));
+      await settled(page);
+    };
+    /** Only the chooser has gone: the form is there with what was typed, and the button that opened the chooser has focus. */
+    const backInForm = async () => {
+      await page.locator("dialog[open]").waitFor({ state: "hidden" });
+      await settled(page);
+      expect(await form(page).getByLabel("Subject").inputValue()).toBe("Pallets");
+      expect(await form(page).getByLabel("Supplier").inputValue()).toBe("Nordholz");
+      expect(await page.evaluate(() => document.activeElement?.textContent)).toBe("Choose a file");
+    };
+    await press(page.locator("#attach"));
+    await form(page).waitFor();
+    await form(page).getByLabel("Subject").fill("Pallets");
+    await form(page).getByLabel("Supplier").fill("Nordholz");
+    await settled(page);
+    return { ...opened, press, choose, backInForm };
+  };
+
+  for (const [name, view] of [
+    ["mouse", desktop],
+    ["finger", phone],
+  ] as const) {
+    test(`with the ${name}, This device opens the device's dialog and Cancel closes the chooser alone`, async () => {
+      catalogApps = [drive];
+      const { page, close, press, choose, backInForm } = await openForm(view);
+      try {
+        await choose();
+        await press(page.locator("dialog[open]").getByRole("button", { name: "Cancel", exact: true }));
+        await backInForm();
+        await choose();
+        const picker = page.waitForEvent("filechooser");
+        await press(source(page, "This device"));
+        await (await picker).setFiles({ name: "local.txt", mimeType: "text/plain", buffer: Buffer.from("local") });
+        await page.waitForFunction(() => (window as unknown as { chosen: unknown[] }).chosen.length === 2);
+        expect(await chosen(page)).toEqual([[], [{ name: "local.txt", type: "text/plain", size: 5, text: "local" }]]);
+        await backInForm();
+      } finally {
+        await close();
+      }
+    }, 30_000);
+  }
+
+  test("Escape closes the chooser, then the form; a click beside the form closes it as before", async () => {
+    catalogApps = [drive];
+    const { page, close, press, choose, backInForm } = await openForm(desktop);
+    try {
+      await choose();
+      await page.keyboard.press("Escape");
+      await backInForm();
+      await page.keyboard.press("Escape");
+      await form(page).waitFor({ state: "hidden" });
+      await press(page.locator("#attach"));
+      await form(page).getByLabel("Subject").fill("Pallets");
+      await form(page).getByLabel("Supplier").fill("Nordholz");
+      await choose();
+      await page.mouse.click(8, 892);
+      await backInForm();
+      await page.mouse.click(8, 892);
+      await form(page).waitFor({ state: "hidden" });
+    } finally {
       await close();
     }
   }, 30_000);

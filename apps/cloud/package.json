@@ -1,6 +1,6 @@
 {
   "name": "@k2b/cloud-product",
-  "version": "0.99.0",
+  "version": "0.99.1",
   "private": true,
   "description": "Version, changelog and shipped libraries of the Cloud product. Every application image, website, PWA and the cld CLI carry this version.",
   "license": "AGPL-3.0-or-later",

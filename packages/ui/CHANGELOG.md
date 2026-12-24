@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.80.0
+
+### Minor Changes
+
+- 0643347: The groups of a `Table` can be plain headings. With `groupsFold={false}` a group's head shows its name, count, summary and action without the arrow, and every row stays in view. By default groups fold as before.
+- 0643347: A `Table` with `virtual` can show phone rows higher than 56 px. With `virtual={{ phoneRowHeight: "auto" }}` the lines wrap and each row is as high as its text. A number is the exact height of every row. Loading rows and the place that `restoreKey` keeps follow the choice.
+- 9017041: A dialog never saves another date than its field shows. When a typed date or time is none, such as 31.11.2026, the button saves nothing, the field says why and takes the focus. Before, the earlier date was stored, or none, so an API key could end up without an expiry. This affects API keys, account expiry, new and edited people, shifts and opening hours, due dates in Spaces, records in Grids, metrics tokens, alarms, the export of the file history and the choice of older mail for a Code. The example in the message is written as the field writes a date. An emptied field still means no date. In `@k2b/ui`, `createTypedFields` asks all date and time fields before a button outside a form saves, and a `DatePicker` or `DateRangePicker` with refused text now stops a native form.
+- 0643347: A disabled action of `SelectionBar` can say why with `reason`, as a `Button` does. The reason shows on hover, focus and touch, screen readers read it, and in the “…” menu it stands under the action.
+
+### Patch Changes
+
+- 788f86c: The README says when to change a v2 part instead of adding a second one.
+- b90ddb1: The test scripts in the package manifest are split into smaller parts. Nothing changes in the components.
+- c023f1d: The line items of a finalised Grids record keep the same distance to the edge of their column as in a draft. Long names wrap, so the amounts stay in view. In a draft, a name that does not fit ends with "…" until you click it. In `@k2b/ui`, this applies to every `Input` with `variant="subtle"`.
+- 3930ec7: The guidance for agents that ships with the package says more about starting frequent actions, assigning people, leaving out actions, search fields and rebuilt screens. It no longer asks for a hint where something moved.
+- 0db463e: A click, a tap or Escape in the file chooser or another dialog above a form no longer closes the form and loses what you typed into it.
+- 3cb5adc: Update the bundled libraries, among them Hono, DOMPurify, sanitize-html and Papa Parse.
+- 8b64855: An open panel, menu, dialog, list or calendar takes the mouse wherever it was opened. In a Spaces list, "Save" in the due date panel of a task saves the date again. Before, the click went through the panel and opened the task underneath. The cause was a row whose hidden actions take no clicks: what opened from them took none either.
+- 7d1a39b: Saving no longer drops a date with a time when only its day or only its time is filled in. In Grids, emptying the time and saving deleted the stored date, and a new record was created without it. Now the button saves nothing. The field asks for the missing part and puts the focus there. If both parts are empty, that still means no date. "Discard" in a Grids record also takes back a day without a time and text that is no date. The same rule applies to events in Spaces, free shifts in Venue and date fields on Code pages. Spaces shows a date or time that does not exist at its field. In `@k2b/ui`, `DateTimeInput` with only one part makes `createTypedFields().check()` return `false` and stops a native form.
+- Updated dependencies [3cb5adc]
+  - @k2b/ssr@0.26.2
+
 ## 0.79.0
 
 ### Minor Changes
