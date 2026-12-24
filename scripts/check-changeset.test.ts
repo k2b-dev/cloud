@@ -300,6 +300,7 @@ test("every kind of path has one owner", () => {
     "bun.lock": "any entry",
     "patches/hucre@1.1.0.patch": "any entry",
     "compose.dev.yml": undefined,
+    "factory.json": undefined,
     "tests/rail.test.ts": undefined,
     "packages/ui/test/select.entry.tsx": undefined,
     "apps/cloud/services/mail/scripts/test-integration.ts": undefined,
