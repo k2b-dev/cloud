@@ -37,10 +37,16 @@ afterAll(async () => {
 
 const stageOf = (page: Page) => page.frameLocator('.ui-demo__sheet iframe[title$="preview"]');
 const newPage = (width: number) => browser!.newPage({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
-const open = async (path: string, width = 1440) => {
+/** `late`: every script comes that many milliseconds later, as on a slow machine. */
+const open = async (path: string, width = 1440, late = 0) => {
   const page = await newPage(width);
   const errors = pageErrors(page);
   try {
+    if (late)
+      await page.route(/\.js(\?|$)/, async (route) => {
+        await Bun.sleep(late);
+        await route.continue();
+      });
     await visitPreview(page, origin + path);
     if (!path.startsWith("/en/ui/stage/")) await stageOf(page).locator(".ui-stage").waitFor({ state: "attached" });
     await settled(page);
@@ -133,6 +139,48 @@ describe("the frame", () => {
       await page.close();
     }
   }, 30_000);
+
+  for (const [path, option, late] of [
+    ["select?variant=search-several", "List open", 0],
+    ["select?variant=search-several", "List open", 300],
+    ["select?variant=several", "List open", 0],
+    ["select?variant=several", "List open", 300],
+    ["picker?p.open=true", "Open", 0],
+    ["picker?p.open=true", "Open", 300],
+  ] as const)
+    test(`the switch beside a field closes its list and opens it again (${path}, scripts ${late} ms late)`, async () => {
+      const { page, errors } = await open(`/en/ui/v2/forms-and-input/${path}`, 1440, late);
+      try {
+        const list = (shown: boolean) => stageOf(page).locator(`[aria-expanded=${shown}]`).first().waitFor();
+        const shown = page.locator(".ui-demo__row label", { hasText: option });
+        await list(true);
+        // It opened by itself, so nothing may close it but the switch: not the focus that goes back to the page either.
+        await page.waitForTimeout(400);
+        await list(true);
+        // However late the component focuses itself, the page keeps the focus until someone uses the preview.
+        const focusItself = () =>
+          stageOf(page)
+            .locator("[aria-expanded]")
+            .first()
+            .evaluate((element) => (element as HTMLElement).focus());
+        const focusedInPage = () => page.evaluate(() => document.activeElement?.tagName);
+        await focusItself();
+        expect(await focusedInPage()).not.toBe("IFRAME");
+        await list(true);
+        await shown.click();
+        await list(false);
+        await shown.click();
+        await list(true);
+        // The sheet shows the middle of a wide page, so the press goes to the part that is on screen.
+        await page.locator(".ui-demo__sheet").click({ position: { x: 12, y: 12 } });
+        await focusItself();
+        expect(await focusedInPage()).toBe("IFRAME");
+        expect(await stageOf(page).locator("[aria-expanded]:focus").count()).toBe(1);
+        expect(errors).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    }, 45_000);
 
   test("retrying a shared chart restores the data, options, code and address together", async () => {
     const { page, errors } = await open("/en/ui/chart/examples?state=error&points=1&area=0", 390);

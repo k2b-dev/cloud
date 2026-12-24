@@ -154,7 +154,8 @@ test("a focus that rests on nothing moves, also after the person acted", async (
 test("a dialog stacked on top keeps its focus when the one below has loaded", async () => {
   await withDialog({}, async (page) => {
     await page.evaluate(() => (window as unknown as { openOnTop: () => void }).openOnTop());
-    await page.getByRole("dialog", { name: "Oben" }).waitFor();
+    // visible comes before focused: the dialog on top takes the focus a moment after it shows
+    await page.getByRole("dialog", { name: "Oben" }).locator(":focus").waitFor();
     const before = await focused(page);
     await load(page);
     expect(await focused(page)).toBe(before);

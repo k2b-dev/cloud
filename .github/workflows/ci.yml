@@ -760,7 +760,7 @@ jobs:
           CLOUD_UI_CATALOG_URL: http://127.0.0.1:4187
         run: |
           set -euo pipefail
-          bun run --cwd apps/cloud/docs start > "$RUNNER_TEMP/apps/cloud/docs.log" 2>&1 &
+          bun run --cwd apps/cloud/docs start > "$RUNNER_TEMP/docs.log" 2>&1 &
           server_pid=$!
           trap 'kill "$server_pid"' EXIT
           for _attempt in {1..30}; do
@@ -771,7 +771,7 @@ jobs:
             kill -0 "$server_pid" 2>/dev/null || break
             sleep 1
           done
-          cat "$RUNNER_TEMP/apps/cloud/docs.log"
+          cat "$RUNNER_TEMP/docs.log"
           exit 1
       # The website image typechecks and builds the site from its own narrow COPY
       # set; a file the site needs outside that set only fails here, not above.

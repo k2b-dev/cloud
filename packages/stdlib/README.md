@@ -294,7 +294,7 @@ bunx skills add k2b-dev/cloud --skill stdlib
 
 ## License
 
-ISC
+ISC, see the [LICENSE](https://github.com/k2b-dev/cloud/blob/main/packages/stdlib/LICENSE) file.
 
 Finance generators have a documented [validation and conformance contract](https://github.com/k2b-dev/cloud/blob/main/packages/stdlib/docs/finance-conformance.md),
 including independent CI checks.
