@@ -1,6 +1,6 @@
 # Mail scripts
 
-- `browser-smoke.ts` — Playwright regression smoke against a running dev server (seeds a mailbox through the persistence boundary): `bun apps/cloud/services/mail/scripts/browser-smoke.ts --base-url http://localhost:3000`
+- `browser-smoke.ts` — Playwright regression smoke against a running loopback stack (seeds a mailbox through the persistence boundary): `bun apps/cloud/services/mail/scripts/browser-smoke.ts --base-url http://localhost:3000`; use `--app-url` when the public origin differs.
 
 Integration suites are gated by environment: `bun run --cwd apps/cloud/services/mail test:integration` runs them with the integration preload; the connector conformance suite runs with `bun test apps/cloud/services/mail/src/service/connectors/connector-conformance.integration.test.ts` from the repository root.
 
