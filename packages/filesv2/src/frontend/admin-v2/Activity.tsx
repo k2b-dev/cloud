@@ -434,7 +434,13 @@ export default function Activity(props: ActivityData & { nav: NavProps }) {
                     {(chip) => (
                       <span class="fa-fchip">
                         <span class="fa-k">{chip.key}:</span> {chip.value}
-                        <Button variant="ghost" icon="x" label={`${t().clearFilter}: ${chip.key}`} onClick={chip.clear} />
+                        <Button
+                          danger={false /* the × of a filter's chip */}
+                          variant="ghost"
+                          icon="x"
+                          label={`${t().clearFilter}: ${chip.key}`}
+                          onClick={chip.clear}
+                        />
                       </span>
                     )}
                   </For>

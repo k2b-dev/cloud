@@ -23,6 +23,25 @@ type View =
   | { kind: "loading" }
   | { kind: "short" };
 
+/**
+ * Where the list opens. Core knows the window only, and a dialog's or a pane's own bar stands over the place its fields
+ * scroll in: a list below the last field would cover it. So the room counts inside the scrolling place, once per
+ * opening, and the list never changes its side under a person's hand. A place too small for a list on both sides leaves
+ * the choice to core.
+ */
+const sideOf = (box: HTMLElement | undefined, wanted: number): "top" | undefined => {
+  let place = box?.parentElement;
+  while (place && !/auto|scroll/.test(getComputedStyle(place).overflowY)) place = place.parentElement;
+  if (!box || !place || place === document.body || place === document.documentElement) return undefined;
+  const [field, room] = [box.getBoundingClientRect(), place.getBoundingClientRect()];
+  // what an on-screen keyboard leaves of the window
+  const screen = window.visualViewport;
+  const top = screen?.offsetTop ?? 0;
+  const above = field.top - Math.max(room.top, top);
+  const below = Math.min(room.bottom, top + (screen?.height ?? window.innerHeight)) - field.bottom;
+  return below < wanted && above > below && above >= 120 ? "top" : undefined;
+};
+
 /** Letters compared as people type them: without case and accents. */
 const plain = (text: string) => text.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase();
 
@@ -46,6 +65,8 @@ export const SelectSearchLive = (props: { model: SearchModel; carry: SearchCarry
     onItems: model.remember,
   });
   const [open, setOpen] = createSignal(false);
+  const [side, setSide] = createSignal<"top">();
+  let frame: HTMLElement | undefined;
   // the text a person types; while there is none the field shows what is chosen
   const [draft, setDraft] = createSignal<string>();
   const text = () => (draft() ?? "").trim();
@@ -96,6 +117,9 @@ export const SelectSearchLive = (props: { model: SearchModel; carry: SearchCarry
     // a field that searches opens with the first letter: focus, a press and the arrows open nothing
     if (open() || select.disabled || (remote && !text())) return;
     fresh = true;
+    // as high as the list can get (its rows and its edge, at most 320 px): what a search finds is not known yet
+    const lines = remote ? limit() : Math.min(Math.max(matches().length, 1), limit());
+    setSide(sideOf(frame, Math.min(lines * 36 + 12, 320)));
     setOpen(true);
     // typing takes the place of the chosen value
     const input = model.input();
@@ -198,6 +222,13 @@ export const SelectSearchLive = (props: { model: SearchModel; carry: SearchCarry
   };
   let list: HTMLElement | undefined;
   const wire = (box: HTMLElement) => {
+    frame = box;
+    // chips that take a new line make the field higher: while a person is in it, it stays in view as a whole
+    const grown = new ResizeObserver(() => {
+      if (box.contains(document.activeElement)) box.scrollIntoView({ block: "nearest" });
+    });
+    grown.observe(box);
+    onCleanup(() => grown.disconnect());
     const keys = (event: KeyboardEvent) => {
       if (event.target !== model.input()) return;
       // keys of an input method's composition (Enter, the arrows, Escape) stay with the text being composed
@@ -311,6 +342,7 @@ export const SelectSearchLive = (props: { model: SearchModel; carry: SearchCarry
         data-listbox=""
         data-search-select=""
         data-k2-part="Select.list"
+        side={side()}
         sideOffset={4}
         collisionPadding={8}
       >

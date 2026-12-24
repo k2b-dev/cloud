@@ -3,7 +3,7 @@
 Every part marks its root with `data-k2-part="<Name>"`; that name is what
 `describeV2` prints. No part takes `class`, `style`, `size`, `gap`,
 `padding` or `density`. Shared types: `Action = { label, icon?, href?,
-onNavigate?, onClick?, meta?, forward?, disabled?, reason?, busy?, items? }` (`items`: further choices, such as
+onNavigate?, onClick?, meta?, forward?, disabled?, reason?, busy?, danger?, items? }` (`items`: further choices, such as
 "Later" with its times: the action is then a menu button, and a submenu where a bar folds it into
 its "…"; `reason`, with `disabled`: why it cannot be taken now, as `Button reason`; an action with `items` shows no
 reason, it is only dimmed), `Width = { min, default }` (px), `Status =
@@ -22,6 +22,17 @@ unavailable while its button is busy; the folded entry shows no spinner.
 use their existing returned-Promise progress, rather than `Action.busy`.
 `Failed.onRetry` is a compact fallback outside Action: replace it with
 Loading for the retry, or use a kept Notice beside existing content.
+
+`Action danger` is for what deletes, removes, revokes or discards something,
+also when a trash can bring it back: red as `Button danger` wherever the
+action becomes a button (`Row action`, `Section.actions`, `Field action`,
+Notice `actions` and `deeds`, StatusRow `selection`, Empty), and a red entry
+in the "…" of a bar that folded it. The box stays the same, so an action may turn red
+later (`danger: !done`). Ask with `Dialog.confirm` first. An action with
+`items` stays plain: each entry says it for itself. A `DangerZone` is red by its
+place. A quiet `Button` with a bin or a removing × takes `danger` as well; closing, a
+filter's reset, a chip's × and "Discard" beside Save stay quiet. The `confirm-danger`
+check finds an action or a button without it.
 
 **Links that open in place.** Every `href` stays a real `<a href>`: it works
 before the page is live and opens in a new tab with a modifier key. Beside
@@ -956,7 +967,7 @@ open and delete, pass one function each:
 `rowAction={[row => ({ icon: "arrow-right", label: "Open: " + row.title, href: href(row) }), row => canDelete(row) ? { icon: "trash", label: "Delete: " + row.title, danger: true, onClick: () => remove(row) } : undefined]}`.
 They stand side by side in one cell and show while the pointer or the focus is in
 the row; a touch screen keeps them in sight. The symbols draw no box in the row's
-tint: what opens is blue, `danger` is red. Never build an "open" column beside a
+tint, on the phone neither: what opens is blue, `danger` is red. Never build an "open" column beside a
 delete shortcut. Each takes 28 px, and the last symbol ends on the table's edge. The
 phone form keeps the shortcuts and the picture beside the selection box, but leaves
 out a link to the row's own target. Pass the same action to a media tile.
@@ -2486,7 +2497,8 @@ For a button whose only deed is its menu, use `Menu` with words or an
   button red, for every deed that takes something away: it deletes, removes,
   revokes or disconnects, also when a trash can bring it back, or discards what
   the person entered. A question that only leaves, pauses, resets a view or
-  publishes stays blue. The `confirm-danger` check finds a question without it.
+  publishes stays blue. The `confirm-danger` check finds a question without it,
+  and a menu entry or an `Action` that leads there.
   An alert dialog without a close button,
   never a sheet; focus starts on the other button, Escape answers no, a
   press outside does nothing. Call it from a menu entry with `void`, so the
@@ -2626,7 +2638,8 @@ For a button whose only deed is its menu, use `Menu` with words or an
   nothing is chosen: its room stays at the end of the list, so nothing
   moves when it comes. Below 600 px of the pane the actions keep their
   symbols; what has no room goes into "…" from the end, before `more`. A
-  deed that destroys stands only in `more`, `danger`, and asks first. While
+  deed that destroys stands best in `more`, `danger`, and asks first; on the solid
+  bar an action with `danger` keeps the bar's ink and is red in the "…". While
   an action is busy the views and filters rest in place. Keep the same
   `createCollectionSelection` across views. Its optional `scope` returns the
   confirmed result key and eligible total. Change the key on a filter or

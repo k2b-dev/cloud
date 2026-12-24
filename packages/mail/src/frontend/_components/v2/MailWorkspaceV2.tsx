@@ -302,6 +302,7 @@ export default function MailWorkspaceV2(props: {
             {
               label: overviewText().deletedMailboxes,
               icon: "trash",
+              danger: false, // shows what is deleted
               disabled: management.restoring(),
               onClick: () => void management.openDeletedMailboxes(),
             },
@@ -499,6 +500,7 @@ export default function MailWorkspaceV2(props: {
   const bulkAction = (actionId: MailActionId): Action => ({
     label: mailBulkActionLabel(bulkText(), actionId),
     icon: getMailAction(actionId).icon.replace(/^ti\s+ti-/, ""),
+    danger: getMailAction(actionId).destructive,
     disabled: busy(),
     onClick: () => void c().runAction(actionId),
   });

@@ -215,6 +215,7 @@ function Favorites(props: {
                   </a>
                   <span class="fz-star">
                     <Button
+                      danger={false /* the star goes off, the file stays */}
                       icon="star"
                       variant="ghost"
                       pressed

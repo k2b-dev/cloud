@@ -111,10 +111,10 @@ export default function GlobalSearchPort(props: GlobalSearchPortProps) {
   const previewWaits = () => s.canSearch() && !s.commandMode() && (s.pendingApps().length > 0 || s.waiting());
   /** Nothing was found, or the search failed without hits: the one state fills the dialog, without a seam and a preview. */
   const alone = () => s.noMatches() || (s.run().failed && !s.showResults());
-  /** Where one area found nothing: the way to the same search everywhere. */
-  const beyond = () => {
+  /** The way out where nothing was found: the same search everywhere from one area, else an empty field. */
+  const way = () => {
     const scope = s.scope();
-    if (!scope) return undefined;
+    if (!scope) return { label: tt().clearSearch, onClick: s.clearInput };
     return {
       label: tt().searchBeyond({ scope: s.scopeLabel() ?? scope.label }),
       onClick: () => {
@@ -837,16 +837,13 @@ export default function GlobalSearchPort(props: GlobalSearchPortProps) {
               <SearchFailed quiet={s.showResults()} text={t().searchFailed} onRetry={() => s.startRun(s.searchUrl())} />
             </Show>
             <Show when={s.noMatches()}>
-              <NothingFound
-                text={
-                  s.commandMode()
-                    ? tt().noActions
-                    : s.unknownTags().length
-                      ? t().unsupportedTags
-                      : tt().noMatchesFor({ query: s.textQuery() })
-                }
-                beyond={beyond()}
-              />
+              <Show when={s.commandMode() || s.unknownTags().length === 0} fallback={<NothingFound text={t().unsupportedTags} />}>
+                <NothingFound
+                  title={s.commandMode() ? tt().noActions : tt().noMatchesFor({ query: s.textQuery() })}
+                  text={tt().noMatchesWays}
+                  way={way()}
+                />
+              </Show>
             </Show>
           </Show>
         </div>

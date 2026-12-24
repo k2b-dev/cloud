@@ -6,6 +6,8 @@ type PromptFrame = {
   size?: string;
   surface?: string;
   variant?: string;
+  /** A question before something is taken away: the quiet frame of v2's `Dialog.confirm`. */
+  question?: boolean;
   signal?: AbortSignal;
   cancelBehavior?: OpenDialogOptions["cancelBehavior"];
   history?: boolean;
@@ -23,7 +25,7 @@ const opensAsSheet = (options?: PromptFrame): boolean =>
   options?.size !== "full" && options?.surface !== "bare" && typeof matchMedia === "function" && matchMedia(PHONE_SHEET_QUERY).matches;
 
 export const panelClass = (options?: PromptFrame): string =>
-  `k2b-dialog k2b-dialog--${options?.size ?? "medium"}${options?.variant && options.variant !== "primary" ? ` k2b-dialog--${options.variant}` : ""}${options?.surface === "bare" ? " is-bare" : ""}`;
+  `k2b-dialog k2b-dialog--${options?.size ?? "medium"}${options?.variant && options.variant !== "primary" ? ` k2b-dialog--${options.variant}` : ""}${options?.question ? " k2b-dialog--question" : ""}${options?.surface === "bare" ? " is-bare" : ""}`;
 
 export const contentClass = (surface?: string): string => (surface === "bare" ? "k2b-dialog__viewport is-bare" : "k2b-dialog__viewport");
 

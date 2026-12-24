@@ -345,6 +345,99 @@
   background: inherit;
 }
 
+/* A question before something is taken away (`prompts.confirm` with the
+ * variant `danger`) looks as v2's `Dialog.confirm`, so every app asks the same
+ * way: the frame, the title, the words and both buttons have its sizes, and
+ * only the button is red. `question-look.browser.test.ts` compares the two. */
+.k2b-ui .k2b-dialog--question {
+  --k2b-question-edge: 20px;
+  --k2b-question-ink: #1b1e24;
+  /* shadow-tokens: allow the shadow of v2's Dialog.confirm (--k2-float-large), which v1 cannot read */
+  --k2b-question-shadow: 0 2px 4px rgb(9 9 11 / 0.06), 0 24px 64px -16px rgb(9 9 11 / 0.32);
+}
+
+.k2b-ui[data-theme="dark"] .k2b-dialog--question,
+.k2b-ui.k2b-dark .k2b-dialog--question,
+.dark .k2b-ui .k2b-dialog--question {
+  --k2b-question-ink: var(--k2b-text);
+  /* shadow-tokens: allow the same shadow in dark */
+  --k2b-question-shadow: 0 2px 4px rgb(0 0 0 / 0.4), 0 24px 64px -16px rgb(0 0 0 / 0.75);
+}
+
+.k2b-ui .k2b-dialog--question:not(.k2b-bottom-sheet-frame) {
+  width: min(100vw - 32px, 480px);
+  max-width: none;
+  max-height: calc(100dvh - 64px);
+  border: 0;
+  border-radius: 8px;
+  background: var(--k2b-surface);
+  box-shadow: var(--k2b-question-shadow);
+}
+
+.k2b-ui .k2b-dialog--question::backdrop,
+.k2b-ui[data-theme="dark"] .k2b-dialog--question::backdrop,
+.k2b-ui.k2b-dark .k2b-dialog--question::backdrop,
+.dark .k2b-ui .k2b-dialog--question::backdrop {
+  background: rgb(9 9 11 / 0.32);
+  backdrop-filter: none;
+}
+
+.k2b-ui .k2b-dialog--question .k2b-dialog__panel {
+  padding: 0 var(--k2b-question-edge) var(--k2b-question-edge);
+}
+
+.k2b-ui .k2b-dialog--question .k2b-dialog__header {
+  min-height: 56px;
+  align-items: center;
+  padding: 0;
+  color: var(--k2b-question-ink);
+}
+
+.k2b-ui .k2b-dialog--question .k2b-dialog__header h2 {
+  color: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+}
+
+.k2b-ui .k2b-dialog--question .k2b-dialog__body {
+  padding-block: 8px calc(var(--k2b-question-edge) * 1.5);
+  color: var(--k2b-question-ink);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+/* a question without a title is its words alone */
+.k2b-ui .k2b-dialog--question .k2b-dialog__body:first-child {
+  padding-top: var(--k2b-question-edge);
+}
+
+.k2b-ui .k2b-dialog--question .k2b-dialog__actions {
+  gap: 8px;
+}
+
+.k2b-ui .k2b-dialog--question .k2b-dialog__actions .k2b-button {
+  min-height: 36px;
+  padding: 0 12px;
+  color: var(--k2b-question-ink);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 20px;
+}
+
+.k2b-ui .k2b-dialog--question .k2b-dialog__actions .k2b-button[data-variant="danger"],
+.k2b-ui .k2b-dialog--question .k2b-dialog__actions .k2b-button[data-variant="danger"]:not(:disabled):hover {
+  border-color: #cd1128;
+  color: #ffffff;
+  background: #cd1128;
+}
+
+@media (max-width: 63.999rem) {
+  .k2b-ui .k2b-dialog--question {
+    --k2b-question-edge: 16px;
+  }
+}
+
 /* On a phone a prompt is a bottom sheet (`k2b-prompt-sheet`): the sheet's
  * frame, handle and motion around the prompt's own panel. The handle gives the
  * top its room, and the last row stays clear of the home indicator. */

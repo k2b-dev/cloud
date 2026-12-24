@@ -192,6 +192,7 @@ export default function Versions(props: {
                         at: version().created,
                         end: (
                           <Button
+                            danger
                             variant="ghost"
                             icon="trash"
                             label={t().deleteVersion({ when: f.when(version().created) })}

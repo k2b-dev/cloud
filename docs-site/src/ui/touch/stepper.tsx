@@ -4,6 +4,7 @@ export function Stepper(props: { label: string; value: number; change: (value: n
   return (
     <Inline>
       <Button
+        danger={false /* one less loses nothing */}
         label={"Remove one " + props.label}
         icon="minus"
         disabled={!props.value}

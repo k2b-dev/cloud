@@ -48,7 +48,16 @@ export default showcase(FileDropTarget, {
                 icon="paperclip"
                 lines={[file.name]}
                 meta={sizeOf(file.size)}
-                end={<Button variant="ghost" icon="x" label={`Remove ${file.name}`} disabled={p.disabled} onClick={() => remove(file)} />}
+                end={
+                  <Button
+                    danger
+                    variant="ghost"
+                    icon="x"
+                    label={`Remove ${file.name}`}
+                    disabled={p.disabled}
+                    onClick={() => remove(file)}
+                  />
+                }
               />
             )}
           </For>

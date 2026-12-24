@@ -960,7 +960,7 @@ function DangerArea(props: { venue: Venue }) {
         <Row
           icon="trash"
           lines={[t().deleteVenue, t().deleteVenueDescription]}
-          action={{ label: t().deleteVenue, icon: "trash", onClick: () => setOpen(true) }}
+          action={{ label: t().deleteVenue, icon: "trash", danger: true, onClick: () => setOpen(true) }}
         />
       </List>
       <Dialog

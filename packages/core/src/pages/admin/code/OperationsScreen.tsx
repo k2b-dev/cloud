@@ -43,6 +43,7 @@ function DatabaseActions(props: { row: UnusedCodeDatabase }) {
         icon={remove.action().icon ?? "trash"}
         label={remove.action().label}
         disabled={remove.action().disabled}
+        danger={remove.action().danger}
         onClick={() => remove.action().onClick?.()}
       />
     </Inline>

@@ -223,6 +223,7 @@ function TokenRow(props: { token: MetricsTokenRow; onRevoked: (id: string) => vo
       lines={[props.token.name, props.token.line]}
       end={
         <Button
+          danger
           variant="ghost"
           icon="key-off"
           label={t().revokeNamedToken({ name: props.token.name })}

@@ -1447,6 +1447,7 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
                           <Show when={canEditItem()}>
                             <span class="it-rowx">
                               <Button
+                                danger
                                 variant="ghost"
                                 icon="x"
                                 label={t.removeBlockerNamed({ title: dependency.blocker.title })}

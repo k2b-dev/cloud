@@ -27,11 +27,12 @@ const content = (tone, close) => [
 window.openVariant = {
   panel: (tone) => void dialogCore.open((close) => createComponent(PanelDialog, { tone, get children() { return content(tone, () => close()); } }), panelDialogOptions),
   sheet: (tone) => void dialogCore.open((close, context) => createComponent(BottomSheet, { tone, onDismiss: () => context.requestDismiss(), get children() { return content(tone, () => close()); } }), bottomSheetAdaptiveOptions),
-  confirm: (tone) => void prompts.confirm("The invoice becomes void.", { title: "Cancel invoice?", icon: "ti ti-receipt-off", variant: tone ? "danger" : "primary", confirmText: "Cancel invoice" }),
+  confirm: (tone) => void prompts.confirm("The invoice goes to the customer.", { title: "Send invoice?", icon: "ti ti-send", variant: tone ? "success" : "primary", confirmText: "Send" }),
   warning: (tone) => void prompts.confirm("This to-do isn't due for another 2 days. Complete it anyway?", { title: "Complete early?", icon: "ti ti-checkbox", variant: tone ? "warning" : "primary", confirmText: "Complete" }),
   success: (tone) => void (tone ? prompts.success("Saved.", { title: "Done" }) : prompts.alert("Saved.", { title: "Done", icon: "ti ti-info-circle" })),
   error: (tone) => void (tone ? prompts.error("Saving failed.", { title: "Not saved" }) : prompts.alert("Saving failed.", { title: "Not saved", icon: "ti ti-info-circle", confirmText: "Close" })),
 };
+window.takeAway = () => void prompts.confirm("The invoice becomes void.", { title: "Cancel invoice?", icon: "ti ti-receipt-off", variant: "danger", confirmText: "Cancel invoice" });
 window.stackConfirm = () => void prompts.confirm("Leave?", { title: "Leave" });
 `;
 const build = await Bun.build({ entrypoints: [entry], files: { [entry]: fixture }, target: "browser", format: "iife" });
@@ -42,7 +43,8 @@ type Variant = "panel" | "sheet" | "confirm" | "warning" | "success" | "error";
 const tones: Record<Variant, string> = {
   panel: "success",
   sheet: "warning",
-  confirm: "danger",
+  // A `danger` confirmation has no tone frame: question-look.browser.test.ts.
+  confirm: "success",
   warning: "warning",
   success: "success",
   error: "danger",
@@ -207,6 +209,30 @@ describe("@k2b/ui dialog tones", () => {
       );
     }
   }
+
+  test(
+    "a question before something is taken away has no edge and no icon, and its word stays for screen readers",
+    async () => {
+      const page = await open("panel", undefined, "light", 1280);
+      try {
+        await page.evaluate(() => (window as unknown as { takeAway: () => void }).takeAway());
+        await page.locator("dialog[open] h2", { hasText: "Cancel invoice?" }).waitFor();
+        await settled(page);
+        expect((await toneOf(page)).style).toBe("none");
+        const question = page.locator("dialog[open] .k2b-dialog__panel");
+        expect(await question.locator("i").count()).toBe(0);
+        expect(await question.locator(".k2b-dialog__header").textContent()).toBe("CautionCancel invoice?");
+        const described = () =>
+          page
+            .locator("dialog[open]")
+            .evaluate((dialog) => document.getElementById(dialog.getAttribute("aria-describedby") ?? "")?.textContent);
+        expect(await described()).toBe("Caution");
+      } finally {
+        await page.close();
+      }
+    },
+    TEST_TIMEOUT,
+  );
 
   test(
     "an untoned level stacked above a toned one has no edge, and the edge returns when it closes",

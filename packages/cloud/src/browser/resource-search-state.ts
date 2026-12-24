@@ -436,6 +436,11 @@ export function createResourceSearch(props: CloudResourceSearchProps, options: R
       setCaret(pos);
     });
   };
+  /** Empties the field for other words; the focus stays in it, and tags and the area stay chosen. */
+  const clearInput = () => {
+    setInput("");
+    focusInput(0);
+  };
   const addTag = (tag: string) => {
     const ctx = tagContext();
     const next = ctx ? input().slice(0, ctx.start) + input().slice(ctx.end) : input();
@@ -708,6 +713,7 @@ export function createResourceSearch(props: CloudResourceSearchProps, options: R
     noMatches,
     stillSearching,
     focusInput,
+    clearInput,
     addTag,
     leaveTags,
     onInput,

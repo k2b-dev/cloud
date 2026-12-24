@@ -157,8 +157,9 @@ dialog surface in both themes.
 
 The tone belongs to the dialog's moment, not its content: use it for the
 result of an action or for a consequential decision, not to decorate an
-ordinary editor. Prompts carry the same tone through their `variant`; see
-[Prompts](/en/ui/feedback/prompts). A toned dialog that an untoned dialog
+ordinary editor. Prompts carry the same tone through their `variant`,
+except a `danger` confirmation, which has only a red button; see
+[Prompts](/en/ui/feedback/prompts#question-before-something-is-taken-away). A toned dialog that an untoned dialog
 replaces shows only the shown level's frame. A `floating` panel draws
 the edge on its own frame.
 

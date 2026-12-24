@@ -6255,6 +6255,12 @@
 .k2-ui .k2-table-phone .k2-row[data-lines="2"][data-marks]:not([data-time], [data-end]):has(> .k2-row-marks > .k2-tools) > .k2-row-marks {
   grid-area: marks;
 }
+/* a tap on a shortcut draws no box, as the pointer draws none in the table; the symbol alone stands there */
+.k2-ui .k2-table-phone .k2-row-end > .k2-btn[data-icon-only]:not([aria-pressed="true"], :focus-visible):is(:hover, :active),
+.k2-ui .k2-table-phone .k2-row-end > .k2-row-edit > .k2-btn[data-icon-only]:not(:focus-visible):is(:hover, :active) {
+  background: transparent;
+  border-color: transparent;
+}
 @media (hover: none) {
   .k2-ui .k2-table-phone .k2-row-end > [data-row-deeds] {
     display: none;
@@ -10276,6 +10282,8 @@
    face before it; several are chips before the text. The sign at the end keeps its place on the first line. */
 .k2-ui .k2-input[data-search-select] {
   position: relative;
+  /* a field that comes into view brings its ring along */
+  scroll-margin-block: 8px;
 }
 .k2-ui .k2-input[data-search-select] > input::placeholder {
   text-overflow: ellipsis;

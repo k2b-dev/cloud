@@ -712,6 +712,7 @@ export default function ModelDetail(props: {
                   lines={[principalLabel(grant, locale())]}
                   end={
                     <Button
+                      danger
                       variant="ghost"
                       icon="x"
                       label={t().delete}

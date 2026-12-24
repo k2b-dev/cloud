@@ -93,7 +93,10 @@ export default function Cafe() {
   );
   const Bill = () => (
     <>
-      <Section title="Order" actions={count() ? [{ label: "Clear order", icon: "trash", onClick: () => check("clear") }] : undefined}>
+      <Section
+        title="Order"
+        actions={count() ? [{ label: "Clear order", icon: "trash", danger: true, onClick: () => check("clear") }] : undefined}
+      >
         <Show when={count()} fallback={<Empty illustration={<Illustration name="welcome" />} text="Tap a product to add it." />}>
           <List label="Ordered products">
             <For each={cart()}>

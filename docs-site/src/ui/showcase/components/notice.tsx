@@ -76,7 +76,7 @@ export default showcase(Notice, {
           { label: "Save as a new page", onClick: act, busy: trying() },
           { label: "Copy my text", onClick: act },
           { label: "Show the other version", onClick: act },
-          { label: "Discard my copy", onClick: act },
+          { label: "Discard my copy", danger: true, onClick: act },
         ]}
       >
         {p.text}

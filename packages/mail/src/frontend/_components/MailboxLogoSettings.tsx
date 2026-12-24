@@ -1,8 +1,8 @@
 import { chooseFiles } from "@k2b/cloud/browser/files";
 import { toBase64 } from "@k2b/stdlib";
 import { mutation as mutations, query } from "@k2b/stdlib/solid";
-import { Button, FileDropzone, InlineGuidance, NumberInput, Paper, Placeholder, toast, useLocale } from "@k2b/ui";
-import { Canvas, createDraft, describeChanges, Field, Input, Section, useSettingsDialog } from "@k2b/ui/v2";
+import { FileDropzone, InlineGuidance, NumberInput, Paper, Placeholder, toast, useLocale } from "@k2b/ui";
+import { Button, Canvas, createDraft, describeChanges, Field, Input, Section, useSettingsDialog } from "@k2b/ui/v2";
 import { batch, createEffect, createMemo, createSignal, createUniqueId, Match, on, onCleanup, Show, Switch } from "solid-js";
 import { isServer } from "solid-js/web";
 import { apiClient } from "../../api/client";
@@ -225,7 +225,7 @@ export default function MailboxLogoSettings(props: { mailboxId: string; canManag
       <Show when={conflict()}>
         <InlineGuidance tone="warning" icon="ti ti-alert-triangle" role="alert">
           {messages().logoChanged}{" "}
-          <Button variant="text" size="xs" type="button" disabled={logoQuery.loading()} onClick={() => void logoQuery.refresh()}>
+          <Button variant="text" disabled={logoQuery.loading()} onClick={() => void logoQuery.refresh()}>
             {messages().loadCurrentLogo}
           </Button>
           <Show when={logoQuery.error() && !logoQuery.loading()}> {messages().failedLoadLogo}</Show>
@@ -317,7 +317,7 @@ export default function MailboxLogoSettings(props: { mailboxId: string; canManag
       <Show when={!props.canManage}>
         <InlineGuidance icon="ti ti-lock">{messages().logoAdminOnly}</InlineGuidance>
       </Show>
-      <Button variant="ghost" size="sm" type="button" disabled={!detailsEditable()} onClick={() => void confirmRemove()}>
+      <Button danger variant="ghost" disabled={!detailsEditable()} onClick={() => void confirmRemove()}>
         {messages().removeLogo}
       </Button>
     </Section>

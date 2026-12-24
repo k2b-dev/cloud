@@ -404,7 +404,7 @@ export const PeriodPanelContent = <P extends string>(incoming: ContentProps<P>) 
   const remove = () => (
     <Show when={props.value && props.onRemove}>
       {(action) => (
-        <Button variant="ghost" onClick={() => action()()}>
+        <Button danger={false /* the period of a filter goes, nothing is lost */} variant="ghost" onClick={() => action()()}>
           {words().remove}
         </Button>
       )}

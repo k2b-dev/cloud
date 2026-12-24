@@ -1241,7 +1241,14 @@ export default function Browser(props: {
     return {
       state: "failed",
       text: operation.error?.message ?? t().unavailable,
-      actions: [...without, { label: b().opDiscard, onClick: () => dropOperation(operation.id) }],
+      actions: [
+        ...without,
+        {
+          label: b().opDiscard,
+          danger: false, // only the notice goes: the files stay, and the new one was never made
+          onClick: () => dropOperation(operation.id),
+        },
+      ],
     };
   };
   /** The list's rows with the files in the making at their place and the files made a moment ago marked. */

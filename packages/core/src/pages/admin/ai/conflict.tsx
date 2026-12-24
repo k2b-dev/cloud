@@ -38,7 +38,7 @@ export function ConflictNotice<T extends Record<string, unknown>>(props: {
         tone="warn"
         icon="git-merge"
         title={title()}
-        actions={[{ label: t().conflictDiscard, disabled: props.busy, onClick: props.onDiscard }]}
+        actions={[{ label: t().conflictDiscard, danger: true, disabled: props.busy, onClick: props.onDiscard }]}
         primary={{
           label: t().conflictMerge,
           disabled: props.busy,

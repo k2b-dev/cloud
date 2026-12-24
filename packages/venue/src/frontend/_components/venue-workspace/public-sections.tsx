@@ -287,7 +287,7 @@ export function PublicSectionDialog(
           {(link, index) => (
             <Section
               title={t().linkNumber({ count: index() + 1 })}
-              actions={[{ label: t().remove, icon: "trash", disabled: links.length < 2, onClick: () => removeLink(link.id) }]}
+              actions={[{ label: t().remove, icon: "trash", danger: true, disabled: links.length < 2, onClick: () => removeLink(link.id) }]}
             >
               <Field.Row>
                 <Field
@@ -326,7 +326,7 @@ export function PublicSectionDialog(
           {(item, index) => (
             <Section
               title={t().itemNumber({ count: index() + 1 })}
-              actions={[{ label: t().remove, icon: "trash", disabled: items.length < 2, onClick: () => removeItem(item.id) }]}
+              actions={[{ label: t().remove, icon: "trash", danger: true, disabled: items.length < 2, onClick: () => removeItem(item.id) }]}
             >
               {/* An image at another address keeps showing while its item stays unchanged; saving a change needs it
                   uploaded again. The hint takes the description's place, so the layout stays. */}

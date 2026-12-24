@@ -203,9 +203,9 @@ export default function ItemTitle(props: {
                   : kept().retry
                     ? [
                         { label: t.retry, icon: "refresh", onClick: retry },
-                        { label: t.discard, onClick: discard },
+                        { label: t.discard, danger: true, onClick: discard },
                       ]
-                    : [{ label: t.discard, onClick: discard }]
+                    : [{ label: t.discard, danger: true, onClick: discard }]
               }
             >
               {kept().say}

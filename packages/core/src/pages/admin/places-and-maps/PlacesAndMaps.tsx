@@ -368,7 +368,7 @@ export default function PlacesAndMaps(props: { nav: NavProps; documentationHref?
         status()?.key.state === "set" && !replacing()
           ? [
               { label: t().replace, icon: "replace", onClick: startReplace },
-              { label: t().remove, icon: "trash", onClick: () => void removeKey(), disabled: keyPhase().kind === "removing" },
+              { label: t().remove, icon: "trash", danger: true, onClick: () => void removeKey(), disabled: keyPhase().kind === "removing" },
             ]
           : undefined
       }

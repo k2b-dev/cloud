@@ -897,6 +897,7 @@ export default function RecordScreen(props: RecordScreenProps) {
               </Show>
               <Show when={!locked()}>
                 <Button
+                  danger
                   variant="ghost"
                   icon="x"
                   label={t().removeFile({ field: labelOf(cell.field) })}
@@ -1367,6 +1368,7 @@ export default function RecordScreen(props: RecordScreenProps) {
           foot={
             <>
               <Button
+                danger
                 icon="trash"
                 onClick={() => {
                   const open = editing();

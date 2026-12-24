@@ -238,6 +238,7 @@ export function ApprovalsTab() {
                         </span>
                       </span>
                       <Button
+                        danger
                         variant="ghost"
                         icon="shield-x"
                         label={copy().revokeApprovalFor({ title: approval.title })}

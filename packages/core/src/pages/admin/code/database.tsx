@@ -50,6 +50,7 @@ export function createDatabaseDelete(codeId: string, unused: { namespace: string
     action: (): Action => ({
       label: settled() ? t().databaseReload : t().databaseDelete,
       icon: settled() ? "refresh" : "trash",
+      danger: !settled(),
       disabled: state() === "busy",
       onClick: () => (settled() ? void refreshCurrentPath() : void remove()),
     }),

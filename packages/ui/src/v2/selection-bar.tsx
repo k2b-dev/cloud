@@ -14,6 +14,11 @@ export type SelectionAction = {
   icon: string;
   /** The main action, if any. In a touch workspace all actions have a quiet fill. */
   primary?: boolean;
+  /**
+   * Deletes, removes or revokes: red in the "…" and in the pane's `StatusRow`. On the solid bar every word keeps the
+   * bar's own ink, where red would not read. Ask with `Dialog.confirm` first.
+   */
+  danger?: boolean;
   onClick: () => void;
   disabled?: boolean;
   /** The deed runs: its symbol turns, every other part of the bar rests. */
@@ -31,8 +36,8 @@ export type SelectionBarProps = {
   /** The deeds on what is chosen, in their order; at most one `primary`. What has no room goes into "…" from the end. */
   actions: readonly SelectionAction[];
   /**
-   * The rare deeds, always in "…" after the actions that had no room. A deed that destroys stands only here, `danger`,
-   * and asks first (`Dialog.confirm`).
+   * The rare deeds, always in "…" after the actions that had no room. A deed that destroys stands best here, where
+   * `danger` is red, and asks first (`Dialog.confirm`).
    */
   more?: readonly MenuEntry[];
   /** Clears what is chosen: "Clear" and Escape. */
@@ -107,6 +112,7 @@ export const SelectionBar = (props: SelectionBarProps) => {
       : props.actions.slice(shown()).map((action) => ({
           label: action.label,
           icon: action.icon,
+          danger: action.danger,
           disabled: action.disabled || busy(),
           onClick: action.onClick,
         }));

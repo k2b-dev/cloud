@@ -197,6 +197,7 @@ export default function DirectoryDetail(props: {
           actions={
             <>
               <Button
+                danger={false /* the star goes off, the contact stays */}
                 label={c().favorite ? d().removeFromFavorites : d().addToFavorites}
                 icon="star"
                 variant="ghost"
