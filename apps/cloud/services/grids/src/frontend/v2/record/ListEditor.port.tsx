@@ -109,7 +109,7 @@ export default function ListEditor(props: ListEditorProps) {
                       data-ro={column.computed ? "" : undefined}
                       data-row={row}
                       data-column={columnIndex()}
-                      data-value={column.number && !column.computed ? column.show(row) : undefined}
+                      data-value={column.number && !column.computed && !props.readOnly ? column.show(row) : undefined}
                     >
                       <Show when={!column.computed && !props.readOnly} fallback={column.show(row)}>
                         <Show

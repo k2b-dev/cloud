@@ -1076,7 +1076,8 @@ describe("Datensatz", () => {
   }, 60_000);
 
   // The same list before and after finalising: its fields become plain values, which keep the distance to the line. A long
-  // name ends with "…" while its field rests; finalised, no field opens it, so it wraps and the amounts stay in view.
+  // name ends with "…" while its field rests; finalised, no field opens it, so it wraps and the amounts stay in view. The
+  // first row has the widest amounts that still fit at 1280 px, so a number column that takes more than it needs shows.
   test("the values of a list keep their distance to the line when the record is finalised, and a long name never ends unseen", async () => {
     const own = await werkstattEngine();
     const anna = { id: "account:anna" };
@@ -1084,7 +1085,7 @@ describe("Datensatz", () => {
     const long = "Montage und Einweisung am Förderband in Halle 3 mit Abnahme";
     await own.engine.update(anna, "rechnungen", id, {
       positionen: [
-        { bezeichnung: long, menge: 2_500, einzelpreis: 840_336, ust_satz: 1_900 },
+        { bezeichnung: long, menge: 1_250_000, einzelpreis: 480_375_000, ust_satz: 1_900 },
         { bezeichnung: "Kabelbinder", menge: 3_000, einzelpreis: 3_333, ust_satz: 1_900 },
       ],
     });
