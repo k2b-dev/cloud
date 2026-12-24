@@ -232,11 +232,18 @@ export const SelectSearchLive = (props: { model: SearchModel; carry: SearchCarry
   const wire = (box: HTMLElement) => {
     frame = box;
     // chips that take a new line make the field higher: while a person is in it, it stays in view as a whole
+    // the text keeps the room of its invitation, and the last line of chips stays in sight
+    const fit = () => {
+      const width = box.querySelector(".k2-picker-measure")?.getBoundingClientRect().width;
+      if (width) box.style.setProperty("--k2-hint", `${Math.ceil(width) + 8}px`);
+      box.scrollTop = box.scrollHeight;
+    };
+    let next = 0;
     const grown = new ResizeObserver(() => {
       if (picker) {
-        const measure = box.querySelector<HTMLElement>(".k2-picker-measure");
-        if (measure) box.style.setProperty("--k2-hint", Math.ceil(measure.getBoundingClientRect().width) + 8 + "px");
-        box.scrollTop = box.scrollHeight;
+        // the room of the text can move it to a line of its own; inside this delivery that would resize the box again
+        cancelAnimationFrame(next);
+        next = requestAnimationFrame(fit);
       } else if (box.contains(document.activeElement)) box.scrollIntoView({ block: "nearest" });
     });
     grown.observe(box);
@@ -245,12 +252,13 @@ export const SelectSearchLive = (props: { model: SearchModel; carry: SearchCarry
       if (measure) grown.observe(measure);
       createEffect(() => {
         values();
-        queueMicrotask(() => {
-          box.scrollTop = box.scrollHeight;
-        });
+        queueMicrotask(fit);
       });
     }
-    onCleanup(() => grown.disconnect());
+    onCleanup(() => {
+      cancelAnimationFrame(next);
+      grown.disconnect();
+    });
     const keys = (event: KeyboardEvent) => {
       if (event.target !== model.input()) return;
       // keys of an input method's composition (Enter, the arrows, Escape) stay with the text being composed

@@ -1,4 +1,4 @@
-import { createEffect, createSignal, type JSX, mergeProps, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createSignal, type JSX, mergeProps, on, onCleanup, onMount, Show } from "solid-js";
 import { useUiMessages } from "../intl/messages";
 import { usePopover } from "./behavior/overlays";
 import { useControlMessages } from "./control-messages";
@@ -53,7 +53,7 @@ export const Picker = (incoming: PickerProps) => {
   onMount(() => whenIdle(reach));
   let trigger: HTMLElement | undefined;
   const [open, setOpen] = createSignal(false);
-  const [offset, setOffset] = createSignal({ side: 0, align: 0 });
+  const [offset, setOffset] = createSignal({ side: 0, align: 0 }, { equals: (a, b) => a.side === b.side && a.align === b.align });
   const pop = usePopover(() => ({
     presentation: phone() ? "sheet" : "popover",
     open: open(),
@@ -82,10 +82,27 @@ export const Picker = (incoming: PickerProps) => {
         align: (getComputedStyle(trigger).direction === "rtl" ? box.right - at.right : at.left - box.left) - inset,
       });
     };
-    const observer = new ResizeObserver(measure);
+    // A new place gives the panel other room and can resize it, so it never moves inside a resize delivery.
+    let frame = 0;
+    const later = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(measure);
+    };
+    const observer = new ResizeObserver(later);
     observer.observe(panel);
     if (trigger) observer.observe(trigger);
-    onCleanup(() => observer.disconnect());
+    // A choice can wrap the chips. The panel places itself in the next frame, so it hears of that before the frame.
+    createEffect(
+      on(
+        () => props.value,
+        () => queueMicrotask(measure),
+        { defer: true },
+      ),
+    );
+    onCleanup(() => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+    });
     measure();
   };
   const select = mergeProps(props, { multiple: true as const, search: true as const });

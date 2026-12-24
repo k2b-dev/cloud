@@ -546,8 +546,23 @@ test("Picker opens on the value, keeps its list in place and returns focus", asy
     expect(Math.abs(chip!.x - face!.x)).toBeLessThanOrEqual(1);
     expect(Math.abs(chip!.y + chip!.height / 2 - face!.y - face!.height / 2)).toBeLessThanOrEqual(1);
     const first = await rows.first().boundingBox();
+    // What each frame shows, read once it is painted: the chips take new lines, the list under the pointer never moves.
+    await page.evaluate(() => {
+      const tops: number[] = [];
+      const painted = new MessageChannel();
+      painted.port1.onmessage = () => {
+        const row = document.querySelector(".k2-picker [role=option]");
+        if (row) tops.push(row.getBoundingClientRect().top);
+        requestAnimationFrame(() => painted.port2.postMessage(0));
+      };
+      painted.port2.postMessage(0);
+      Object.assign(window, { __k2Tops: tops });
+    });
     for (const index of [2, 3, 4]) await rows.nth(index).click();
     await settled(page);
+    const tops = await page.evaluate(() => (window as typeof window & { __k2Tops: number[] }).__k2Tops);
+    expect(tops.length).toBeGreaterThan(3);
+    expect(Math.max(...tops) - Math.min(...tops)).toBeLessThanOrEqual(1);
     expect(await panel.locator(".k2-chip").count()).toBe(4);
     expect(Math.abs((await rows.first().boundingBox())!.y - first!.y)).toBeLessThanOrEqual(1);
     await page.keyboard.press("Backspace");
