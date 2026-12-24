@@ -21,6 +21,8 @@ const openFields = async (place: Place, width: number) => {
     viewport: { width, height: touch ? 844 : 900 },
     isMobile: touch,
     hasTouch: touch,
+    // this suite is about room, not motion: a row that grows moves under the resting pointer, and its hover would fade in
+    reducedMotion: "reduce",
   });
   const errors = pageErrors(page);
   await answerReplyApi(page);
