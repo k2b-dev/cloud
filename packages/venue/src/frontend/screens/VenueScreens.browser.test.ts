@@ -628,9 +628,7 @@ describe("Venue on v2", () => {
     try {
       await quiet.tab.getByText("Du hast in den nächsten 14 Tagen keine Schicht.").waitFor({ state: "visible" });
       const calendar = quiet.tab.locator('.k2-state:has(> .k2-ill[data-name="calendar"])');
-      expect(await calendar.getByRole("link", { name: "im Schichtplan" }).getAttribute("href")).toBe(
-        "/app/venue/Cafe01/shifts",
-      );
+      expect(await calendar.getByRole("link", { name: "im Schichtplan" }).getAttribute("href")).toBe("/app/venue/Cafe01/shifts");
       expect(quiet.errors).toEqual([]);
     } finally {
       await quiet.context.close();
