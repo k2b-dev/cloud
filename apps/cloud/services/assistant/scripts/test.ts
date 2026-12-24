@@ -5,7 +5,9 @@ const files = [...new Bun.Glob("{src,examples}/**/*.test.{ts,tsx}").scanSync({ c
   .filter((path) => !path.endsWith(".browser.test.ts") && !/\.behavior\.test\.tsx?$/.test(path))
   .sort()
   .map((path) => `./${path}`);
-const child = Bun.spawn([process.execPath, "test", ...files], {
+// A test that asks a host it does not replace fails with that address instead of waiting for the network.
+const preload = new URL("../../../../../scripts/fixtures/no-network.ts", import.meta.url).pathname;
+const child = Bun.spawn([process.execPath, "test", "--preload", preload, ...files], {
   cwd,
   stdin: "inherit",
   stdout: "inherit",
