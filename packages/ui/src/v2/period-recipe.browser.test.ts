@@ -52,20 +52,20 @@ const option = (page: Page, name: string) => page.getByRole("option", { name, ex
 const closed = (page: Page) => page.getByRole("dialog").waitFor({ state: "hidden" });
 
 test(
-  "the invoice total and rows follow only the applied period, including an open end and removal",
+  "the invoice count and rows follow only the applied period, including an open end and removal",
   () =>
     example("", 1440, async (page) => {
       const pill = button(page, /^Edit filter Invoice date .*$/);
-      const head = page.locator('[data-slot="head"]').first();
+      const count = (text: string) => page.getByText(text, { exact: true }).waitFor();
       await pill.press("Enter");
       await option(page, "Last 7 days").click();
       await settled(page);
       // The compact bar around the pill must leave the panel's full-size controls alone.
       expect((await button(page, "Apply").boundingBox())?.height).toBe(36);
-      expect(await head.innerText()).toContain("3,279.40");
+      await count("7 of 12");
       await button(page, "Apply").click();
       await closed(page);
-      expect(await head.innerText()).toContain("495.50");
+      await count("2 of 12");
       expect(await page.getByRole("row").filter({ visible: true, hasText: "R-" }).count()).toBe(2);
       await pill.click();
       await button(page, "Clear To, leave the end open").click();
@@ -134,9 +134,11 @@ test(
         expect.stringContaining("R-0506"),
       ]);
       await page.getByRole("searchbox").fill("R-0512");
-      await button(page, "Show all").click();
+      await button(page, "clear the search").click();
       expect(await page.getByRole("searchbox").inputValue()).toBe("");
-      expect(await page.getByRole("row").filter({ visible: true, hasText: "R-" }).count()).toBe(12);
+      // Clearing the search keeps the period.
+      await button(page, /Invoice date filter.*Last month/).waitFor({ state: "visible" });
+      expect(await page.getByRole("row").filter({ visible: true, hasText: "R-" }).count()).toBe(5);
     }),
   15_000,
 );

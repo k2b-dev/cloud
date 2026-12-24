@@ -43,7 +43,7 @@ For a selection with many actions, `StatusRow selection.menu` receives the entri
 Count a submenu once and check its contents separately. Exclude value and resource pickers, app and account switchers, and search results. The `menu-groups` check reads array literals and literal spreads. A nearby `menu-groups: allow <reason>` comment explains a genuine exception. In development, menus also warn about long lists assembled at runtime.
 
 - The person picks one action or one option, and the menu closes.
-- Entries, sections under a heading, a choice with a tick, toggles, a submenu, a red action after a line.
+- Entries, sections under a heading, a choice with a tick, toggles, a submenu, a red action set apart at the end.
 - The same entries go to the row's "…" and to its `Menu.Context`.
 - An action with further choices, such as "Later" with its times in a selection's bar, is an `Action` with `items`: as a button it opens them as a menu, and where the bar folds it into its "…" it is a submenu there, on the phone the next step of the sheet.
 

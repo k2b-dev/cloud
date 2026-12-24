@@ -1,6 +1,7 @@
-// Recipe: the home of one place (a base, a project): its key numbers with a short history, then its things grouped
-// as they are arranged, each with its mark, its figures and its state, then who changed what.
-import { Bar, Cells, Chip, Digest, Input, Nav, Pane, Row, Section, Tabs, Text, Workspace } from "@k2b/ui/v2";
+// Recipe: group resources by task. Mark exceptions on their rows.
+import { isComposingKey } from "@k2b/stdlib/browser";
+import { Bar, Chip, Digest, HeadSearch, Nav, Pane, Row, Section, Tabs, Text, Workspace } from "@k2b/ui/v2";
+import { createSignal } from "solid-js";
 
 // Each kind of thing has one colour, so a table looks like a table in the sidebar and in a row.
 const kind = {
@@ -15,11 +16,19 @@ const kind = {
 type Props = { quiet?: boolean };
 
 export default function PlaceHome(props: Props) {
+  const [search, setSearch] = createSignal("");
   return (
     <Workspace
       sidebar={
         <Nav
-          primary={{ label: "New", icon: "plus" }}
+          primary={{
+            label: "New",
+            icon: "plus",
+            items: [
+              { label: "Table", href: "?new=table" },
+              { label: "Form", href: "?new=form" },
+            ],
+          }}
           title="Workshop"
           icon="tool"
           groups={[
@@ -32,21 +41,21 @@ export default function PlaceHome(props: Props) {
             {
               label: "Intake",
               items: [
-                { label: "Orders", ...kind.table, count: 128 },
-                { label: "Take in order", ...kind.form, dot: props.quiet ? undefined : "ok" },
+                { label: "Orders", ...kind.table },
+                { label: "Take in order", ...kind.form },
               ],
             },
             {
               label: "Parts & stock",
               items: [
-                { label: "Spare parts", ...kind.table, count: 642 },
+                { label: "Spare parts", ...kind.table },
                 { label: "Reorder", ...kind.workflow, dot: props.quiet ? undefined : "bad" },
               ],
             },
             {
               label: "Planning",
               items: [
-                { label: "Appointments", ...kind.table, count: 86 },
+                { label: "Appointments", ...kind.table },
                 { label: "Day plan", ...kind.app },
               ],
             },
@@ -70,48 +79,30 @@ export default function PlaceHome(props: Props) {
             />
           }
           end={
-            <>
-              <Input type="search" icon="search" label="Search Workshop" placeholder="Search Workshop" />
-            </>
+            <HeadSearch
+              label="Search Workshop"
+              value={search()}
+              onInput={setSearch}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && !isComposingKey(event) && search().trim())
+                  location.assign("/search?" + new URLSearchParams({ q: search().trim() }));
+              }}
+            />
           }
         />
       }
-      primary={{ label: "New", icon: "plus" }}
+      primary={{
+        label: "New",
+        icon: "plus",
+        items: [
+          { label: "Table", href: "?new=table" },
+          { label: "Form", href: "?new=form" },
+        ],
+      }}
     >
       <Pane label="Overview">
-        <Cells>
-          <Cells.Cell
-            icon="clipboard-list"
-            color={kind.table.color}
-            label="Open orders"
-            value="41"
-            meta="+12 today · 7 through the form"
-            trend={{ values: [22, 30, 27, 36, 31, 38, 41], label: "Open orders: up from 22 to 41 in 7 days" }}
-            href="#open"
-          />
-          <Cells.Cell
-            icon="calendar-due"
-            label="Due today"
-            value={props.quiet ? "4" : <Chip status="warn">9 · 3 without a technician</Chip>}
-            meta="next 10:30 Lindqvist kitchen"
-            href="/appointments?day=2026-11-27"
-          />
-          <Cells.Cell
-            icon="bolt"
-            color={kind.workflow.color}
-            label="Workflows"
-            // Its target is the workflow row below: no second link or chevron here.
-            value={props.quiet ? <Chip status="ok">3 running</Chip> : <Chip status="bad">1 error</Chip>}
-            meta={props.quiet ? "last 09:41" : "Reorder · today 06:00"}
-          />
-        </Cells>
-        <Section title="Intake" count={3} actions={[{ label: "New in Intake", icon: "plus" }]}>
-          <Row
-            mark={kind.table}
-            lines={["Orders", "Table · 128 entries · Open 41 · Kanban · Calendar"]}
-            marks={<Chip status="ok">+12 today</Chip>}
-            href="#orders"
-          />
+        <Section title="Intake" actions={[{ label: "New in Intake", icon: "plus" }]}>
+          <Row mark={kind.table} lines={["Orders", "Table · 128 entries · Open 41 · Kanban · Calendar"]} href="#orders" />
           <Row
             mark={kind.form}
             lines={["Take in order", "Form in Orders · public"]}
@@ -121,29 +112,41 @@ export default function PlaceHome(props: Props) {
           <Row
             mark={kind.workflow}
             lines={["Confirmation of receipt", "Workflow · on new order · email to customer"]}
-            marks={<Chip status="ok">running · 09:41</Chip>}
+            marks={
+              <Chip status="neutral" quiet>
+                running · 09:41
+              </Chip>
+            }
             href="#confirmation"
           />
         </Section>
-        <Section title="Parts & stock" count={3}>
+        <Section title="Parts & stock">
           <Row
             mark={kind.table}
-            lines={["Spare parts", "Table · 642 entries · Reorder 8"]}
+            lines={["Spare parts", "Table · 642 entries"]}
             marks={<Chip status="warn">8 low</Chip>}
             href="#spare-parts"
           />
           <Row mark={kind.table} lines={["Suppliers", "Table · 37 entries · Active 21"]} href="#suppliers" />
           <Row
             mark={kind.workflow}
-            lines={["Reorder", "Workflow · daily 06:00 · supplier unreachable"]}
-            marks={props.quiet ? <Chip status="ok">running</Chip> : <Chip status="bad">Error · 06:00</Chip>}
+            lines={["Reorder", "Workflow · daily 06:00"]}
+            marks={
+              props.quiet ? (
+                <Chip status="neutral" quiet>
+                  running
+                </Chip>
+              ) : (
+                <Chip status="bad">Supplier unreachable</Chip>
+              )
+            }
             href="#reorder"
           />
         </Section>
         <Section title="Recently changed">
           <Digest
-            label="Recently changed"
             timeline
+            label="Recently changed"
             activity={[
               {
                 id: "order",
@@ -156,11 +159,6 @@ export default function PlaceHome(props: Props) {
                 ),
                 time: "09:42",
                 place: "Orders",
-                detail: () => (
-                  <>
-                    Changed by <Text href="/people/felix">Felix Thal</Text>. <Text href="/orders/kitchen">Open order</Text>
-                  </>
-                ),
               },
               {
                 id: "form",
@@ -173,7 +171,7 @@ export default function PlaceHome(props: Props) {
                 ),
                 time: "09:38",
                 place: "Take in order",
-                href: "#form",
+                href: "/orders/latest",
               },
               {
                 id: "appointments",
@@ -185,11 +183,6 @@ export default function PlaceHome(props: Props) {
                   </>
                 ),
                 time: "08:57",
-                detail: () => (
-                  <>
-                    Changed by <Text href="/people/jonas">Jonas Kern</Text>. <Text href="/appointments">Open appointments</Text>
-                  </>
-                ),
               },
             ]}
           />

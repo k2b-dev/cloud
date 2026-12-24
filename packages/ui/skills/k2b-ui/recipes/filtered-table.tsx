@@ -136,7 +136,7 @@ const customer = (row: Order) => customers[row.customer];
 const status = (row: Order) => STATUS.find((option) => option.value === row.status)!.label;
 const badge = (row: Order) => (
   <Text>
-    <Dot status={row.status === "open" ? "warn" : row.status === "done" ? "new" : "app"} /> {status(row)}
+    <Dot status={row.status === "work" ? "app" : "neutral"} /> {status(row)}
   </Text>
 );
 const due = (row: Order) => new Date(row.due).toLocaleDateString("en-GB", { dateStyle: "medium", timeZone: "UTC" });
@@ -178,14 +178,23 @@ export default function FilteredOrders(props: Props) {
     batch(() => {
       setState(next);
       setWeekly(week);
+      setHash("");
     });
-    if (!props.initial) return;
     const params = orderQuery.serialize(next, location.search);
     params.set("tab", week ? "week" : "all");
     const replace = !!(previous && next.search && previous !== next.search);
     navigate(`?${params}`, { replace, scroll: "manual", viewTransition: false });
   };
-  const sorting = tableOrder({ query: orderQuery, state, onChange: change });
+  const sorting = tableOrder({
+    query: orderQuery,
+    state,
+    href: (next) => {
+      const params = orderQuery.serialize(next);
+      params.set("tab", weekly() ? "week" : "all");
+      return `?${params}`;
+    },
+    onChange: (next: State) => change(next),
+  });
   const matches = createMemo(() => {
     const { filters, search } = state();
     const needle = search?.trim().toLowerCase();
@@ -271,24 +280,25 @@ export default function FilteredOrders(props: Props) {
   const [summary, setSummary] = createSignal(false);
   const total = () => rows().reduce((sum, row) => sum + (selection.selected().has(row.number) ? row.amount : 0), 0);
 
-  // The dialog leaves the list mounted. Back also works after following a direct link.
+  // The detail leaves the list mounted. Back also works after following a direct link.
   const [hash, setHash] = createSignal("");
   const detail = createMemo(() => orders.find((row) => address(row) === hash()));
+  const restore = (url: URL) => {
+    const next = readView(url.searchParams);
+    batch(() => {
+      setHash(url.hash);
+      if (orderQuery.serialize(next.state).toString() !== orderQuery.serialize(state()).toString()) setState(next.state);
+      setWeekly(next.weekly);
+    });
+  };
   onMount(() => {
-    setHash(location.hash);
-    onCleanup(
-      listenPopState(({ url }) => {
-        setHash(url.hash);
-        if (!props.initial) return;
-        const next = readView(url.searchParams);
-        if (orderQuery.serialize(next.state).toString() !== orderQuery.serialize(state()).toString()) setState(next.state);
-        setWeekly(next.weekly);
-      }),
-    );
+    if (!props.initial && props.address === undefined && location.search) restore(new URL(location.href));
+    else setHash(location.hash);
+    onCleanup(listenPopState(({ url }) => restore(url)));
   });
   const back = () => {
     if (history.state?.fromOrders) return history.back();
-    navigate("#", { replace: true, scroll: "manual" });
+    navigate("#/orders", { replace: true, scroll: "manual" });
     setHash("");
   };
   let input: HTMLInputElement | HTMLTextAreaElement | undefined;
@@ -297,153 +307,167 @@ export default function FilteredOrders(props: Props) {
     if (next) change(next);
     else if (input) input.value = state().search ?? "";
   };
-  const reset = () => {
-    change({ filters: {}, sort: state().sort, group: state().group });
+  // The words in the empty state leave with it, so the search takes the focus.
+  const clearSearch = () => {
+    search("");
     input?.focus();
   };
 
   return (
     <Workspace>
-      <Pane
-        label="Orders"
-        head={
-          <Bar
-            start={
-              <Tabs
-                label="Views"
-                items={[
-                  { label: "All orders", count: count(matches(), orders), current: !weekly(), onClick: () => change(state(), false) },
-                  { label: "This week", count: count(weekMatches(), week), current: weekly(), onClick: () => change(state(), true) },
-                ]}
-              />
-            }
-            end={
-              <Show when={space() < 768}>
-                <ListOrder query={orderQuery} state={state()} history="manual" onChange={change} sort="icon" grouping={false} />
-                <Show when={space() >= 660}>
-                  <ColumnMenu layout={layout} />
-                </Show>
-              </Show>
-            }
-          />
-        }
-        status={
-          <FilterBar
-            statements="below"
-            query={orderQuery}
-            state={state()}
-            history="manual"
-            onChange={change}
-            search={
-              <Input
-                ref={input}
-                type="search"
-                icon="search"
-                label="Order or customer"
-                placeholder={space() < 660 ? "Search" : "Order or customer"}
-                value={state().search ?? ""}
-                onInput={search}
-                end={
-                  <Show when={state().search}>
-                    <Button
-                      variant="ghost"
-                      label="Clear search"
-                      icon="x"
-                      onClick={() => {
-                        search("");
-                        input?.focus();
-                      }}
-                    />
+      <Pane.Split scrollKey="orders">
+        <Pane
+          label="Orders"
+          head={
+            <Bar
+              start={
+                <Tabs
+                  label="Views"
+                  items={[
+                    {
+                      label: "All orders",
+                      count: weekly() ? undefined : count(matches(), orders),
+                      current: !weekly(),
+                      onClick: () => change(state(), false),
+                    },
+                    {
+                      label: "This week",
+                      count: weekly() ? count(weekMatches(), week) : undefined,
+                      current: weekly(),
+                      onClick: () => change(state(), true),
+                    },
+                  ]}
+                />
+              }
+              end={
+                <Show when={space() < 768}>
+                  <ListOrder query={orderQuery} state={state()} history="manual" onChange={change} sort="icon" grouping={false} />
+                  <Show when={space() >= 660}>
+                    <ColumnMenu layout={layout} />
                   </Show>
-                }
-              />
-            }
-            icons={{ status: "circle-dashed", amount: "currency-euro", customer: "user" }}
-            names={{ customer: names }}
-            sheetResults={`${rows().length} ${rows().length === 1 ? "order" : "orders"}`}
-            resultsState={props.loading ? "loading" : undefined}
-            quick={<ListOrder sort={false} history="manual" query={orderQuery} state={state()} onChange={change} />}
-            end={<ColumnMenu layout={layout} />}
-          />
-        }
-      >
-        <Pending title="Upcoming" items={props.pending ? pending() : []} />
-        <Show
-          when={props.loading || rows().length}
-          fallback={
-            <Empty
-              illustration={<Illustration name="search" />}
-              title="No matching orders"
-              text="Change your search or {action}."
-              inlineAction={{ label: "reset search and filters", onClick: reset }}
+                </Show>
+              }
+            />
+          }
+          status={
+            <FilterBar
+              statements="below"
+              query={orderQuery}
+              state={state()}
+              history="manual"
+              onChange={change}
+              search={
+                <Input
+                  ref={input}
+                  type="search"
+                  icon="search"
+                  label="Order or customer"
+                  placeholder={space() < 660 ? "Search" : "Order or customer"}
+                  value={state().search ?? ""}
+                  onInput={search}
+                  end={
+                    <Show when={state().search}>
+                      <Button variant="ghost" label="Clear search" icon="x" onClick={clearSearch} />
+                    </Show>
+                  }
+                />
+              }
+              icons={{ status: "circle-dashed", amount: "currency-euro", customer: "user" }}
+              names={{ customer: names }}
+              sheetResults={`${rows().length} ${rows().length === 1 ? "order" : "orders"}`}
+              resultsState={props.loading ? "loading" : undefined}
+              quick={<ListOrder sort={false} history="manual" query={orderQuery} state={state()} onChange={change} />}
+              end={<ColumnMenu layout={layout} />}
             />
           }
         >
-          <Table
-            label="Orders"
-            rows={props.loading ? [] : rows()}
-            rowKey={number}
-            group={groups()}
-            loading={props.loading && { rows: 3, lines: 2 }}
-            open={(row) => ({
-              href: address(row),
-              onNavigate: (event) => {
-                event.push(undefined, { scroll: "manual", state: { fromOrders: true } });
-                setHash(event.url.hash);
-              },
-            })}
-            select={{
-              selected: [...selection.selected()],
-              onChange: selection.replace,
-              all: "Select all orders",
-              row: (row) => `Select ${row.title} ${row.number}`,
-            }}
-            phone={(row) => ({
-              lines: [row.title, customer(row)],
-              time: euro(row.amount),
-              marks: `${status(row)} · ${due(row).slice(0, 6).trim()}`,
-            })}
-            columns={layout}
+          <Pending title="Upcoming" items={props.pending ? pending() : []} />
+          <Show
+            when={rows().length}
+            fallback={
+              state().search ? (
+                <Empty
+                  fill
+                  illustration={<Illustration name="search" />}
+                  title={`No matches for “${state().search}”`}
+                  text="You can {action} or enter another term."
+                  inlineAction={{ label: "clear the search", onClick: clearSearch }}
+                />
+              ) : (
+                <Empty
+                  fill
+                  illustration={<Illustration name="filter" />}
+                  title="No orders match these filters"
+                  text="You can {action} to see more results."
+                  inlineAction={{ label: "clear the filters", onClick: () => change({ ...state(), filters: orderQuery.reset().filters }) }}
+                />
+              )
+            }
+          >
+            <Table
+              label="Orders"
+              scrollKey="orders-rows"
+              rows={props.loading ? [] : rows()}
+              rowKey={number}
+              group={groups()}
+              loading={props.loading && { rows: rows().length, lines: 2 }}
+              current={detail()?.number}
+              open={(row) => ({
+                href: address(row),
+                onNavigate: (event) => {
+                  event.push(undefined, { scroll: "manual", state: { fromOrders: true } });
+                  setHash(event.url.hash);
+                },
+              })}
+              select={{
+                selected: [...selection.selected()],
+                onChange: selection.replace,
+                all: "Select all orders",
+                row: (row) => `Select ${row.title} ${row.number}`,
+              }}
+              phone={(row) => ({
+                lines: [row.title, customer(row)],
+                time: euro(row.amount),
+                marks: `${status(row)} · ${due(row).slice(0, 6).trim()}`,
+              })}
+              columns={layout}
+            />
+          </Show>
+          <SelectionBar
+            count={selection.count()}
+            actions={[{ icon: "sum", label: "Show total", onClick: () => setSummary(true) }]}
+            onClear={selection.clear}
           />
-        </Show>
-        <SelectionBar
-          count={selection.count()}
-          actions={[{ icon: "sum", label: "Show total", onClick: () => setSummary(true) }]}
-          onClear={selection.clear}
-        />
-      </Pane>
-      <Dialog open={summary()} title="Selection" onOpenChange={setSummary} foot={<Button onClick={() => setSummary(false)}>Done</Button>}>
-        <Facts
-          items={[
-            { label: "Orders", value: selection.count() },
-            { label: "Total", value: euro(total()) },
-          ]}
-        />
-      </Dialog>
-      <Dialog
-        open={!!detail()}
-        title={detail()?.title ?? "Order"}
-        meta={detail()?.number}
-        onOpenChange={(open) => !open && back()}
-        foot={
-          <Button icon="arrow-left" onClick={back}>
-            Back to orders
-          </Button>
-        }
-      >
+          <Dialog open={summary()} title="Selection" onOpenChange={setSummary} status={`${selection.count()} selected`} foot={null}>
+            <Facts items={[{ label: "Total", value: euro(total()) }]} />
+          </Dialog>
+        </Pane>
         <Show when={detail()}>
           {(row) => (
-            <Facts
-              items={[
-                { label: "Customer", value: customer(row()) },
-                { label: "Status", value: badge(row()) },
-                { label: "Due", value: due(row()) },
-                { label: "Amount", value: euro(row().amount) },
-              ]}
-            />
+            <Pane
+              detail
+              label={row().title}
+              back={{ label: "Orders", href: "#/orders", onNavigate: back }}
+              head={
+                <Bar
+                  start={<Text type="lead">{row().title}</Text>}
+                  end={<Button icon="x" variant="ghost" label="Close" closes href="#/orders" onNavigate={back} />}
+                />
+              }
+            >
+              <Facts
+                items={[
+                  { label: "Number", value: row().number },
+                  { label: "Customer", value: customer(row()) },
+                  { label: "Status", value: badge(row()) },
+                  { label: "Due", value: due(row()) },
+                  { label: "Amount", value: euro(row().amount) },
+                ]}
+              />
+            </Pane>
           )}
         </Show>
-      </Dialog>
+      </Pane.Split>
     </Workspace>
   );
 }

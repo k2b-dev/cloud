@@ -31,6 +31,8 @@ const links = (page: Page) => page.locator('a[href^="#/orders/"]:visible');
 const ids = (page: Page) => links(page).evaluateAll((nodes) => nodes.map((node) => node.getAttribute("href")?.split("/").pop()));
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 const select = (page: Page, name: string) => page.getByRole("checkbox", { name, exact: true });
+// The headings are links to the order they lead to.
+const sortBy = (page: Page, name: RegExp) => page.getByRole("columnheader", { name }).getByRole("link");
 const heads = (page: Page) => page.getByRole("columnheader").allTextContents();
 
 async function example(scene: keyof typeof states | "", exercise: (page: Page) => Promise<void>, width = 1440) {
@@ -74,9 +76,12 @@ test(
   () =>
     example("", async (page) => {
       expect(await ids(page)).toEqual(["A-1042", "A-1047", "A-1051"]);
-      await button(page, "This week 2 of 5").click();
+      // Only the open view says how many orders it holds.
+      await button(page, "All orders 3 of 34").waitFor();
+      await button(page, "This week").click();
       expect(await ids(page)).toEqual(["A-1047", "A-1051"]);
-      await button(page, "All orders 3 of 34").click();
+      await button(page, "This week 2 of 5").waitFor();
+      await button(page, "All orders").click();
       await button(page, "Edit filter Status is Open or In progress").click();
       await page.getByRole("option", { name: "In progress" }).click();
       await page.keyboard.press("Escape");
@@ -99,7 +104,7 @@ test(
       await search.fill("x".repeat(LIST_QUERY_MAX_LENGTH + 1));
       expect(await search.inputValue()).toBe("A-1175");
       await search.fill("Stainless steel");
-      await page.getByText("No matching orders").waitFor();
+      await page.getByRole("heading", { name: "No matches for “Stainless steel”" }).waitFor();
       await button(page, "Clear search").click();
       expect(await links(page).count()).toBe(34);
       expect(await search.evaluate((node) => node === document.activeElement)).toBe(true);
@@ -118,21 +123,19 @@ test(
       const fold = button(page, "Open");
       expect(await page.getByRole("row").filter({ has: fold }).textContent()).toContain("2");
       await fold.press("Enter");
-      await page
-        .getByRole("columnheader", { name: /Amount/ })
-        .getByRole("button")
-        .click();
+      await sortBy(page, /Amount/).click();
       expect(await page.locator('th[aria-sort="descending"]').textContent()).toBe("Amount");
       expect(await ids(page)).toEqual(["A-1047"]);
       await links(page).first().click();
-      const dialog = page.getByRole("dialog");
-      await dialog.getByText("Winter Architects").waitFor();
-      await button(page, "Back to orders").click();
-      await dialog.waitFor({ state: "hidden" });
+      // The order opens in a pane beside the list, which stays mounted.
+      const detail = page.getByRole("region", { name: "Oak kitchen fronts" });
+      await detail.getByText("Winter Architects").waitFor();
+      await detail.getByRole("link", { name: "Close", exact: true }).click();
+      await detail.waitFor({ state: "hidden" });
       await links(page).first().press("Enter");
-      await dialog.waitFor();
+      await detail.waitFor();
       await page.goBack();
-      await dialog.waitFor({ state: "hidden" });
+      await detail.waitFor({ state: "hidden" });
       expect(await fold.getAttribute("aria-expanded")).toBe("false");
       expect(await picked.isChecked()).toBe(true);
       await button(page, "Group: Status").click();
@@ -140,8 +143,10 @@ test(
       expect(await ids(page)).toEqual(["A-1047", "A-1042", "A-1051"]);
       await select(page, "Select all orders").check();
       await button(page, "Show total").click();
-      await dialog.getByText("€5,460").waitFor();
-      await button(page, "Done").click();
+      const summary = page.getByRole("dialog", { name: "Selection" });
+      await summary.getByText("€5,460").waitFor();
+      await summary.getByRole("button", { name: "Close" }).click();
+      await summary.waitFor({ state: "hidden" });
       await page.getByRole("searchbox").fill("shelving");
       expect(await select(page, "Select Archive shelving A-1051").isChecked()).toBe(false);
     }),
@@ -150,7 +155,7 @@ test(
 
 test("sorting the loaded orders in place keeps focus and skips the loading state", () =>
   example("", async (page) => {
-    const sort = page.getByRole("columnheader", { name: /Amount/ }).getByRole("button");
+    const sort = sortBy(page, /Amount/);
     const first = await links(page).first().elementHandle();
     await sort.press("Enter");
     expect(await ids(page)).toEqual(["A-1047", "A-1042", "A-1051"]);
@@ -211,7 +216,7 @@ test("a real empty search can recover", () =>
     "empty",
     async (page) => {
       expect(await page.getByRole("searchbox").inputValue()).toBe("Steel");
-      await button(page, "reset search and filters").click();
+      await button(page, "clear the search").click();
       expect(await links(page).count()).toBe(34);
     },
     390,

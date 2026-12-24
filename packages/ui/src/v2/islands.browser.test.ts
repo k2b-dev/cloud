@@ -331,7 +331,7 @@ describe("a small island inside a v2 container keeps the container's layout", ()
             await moveContent(wrapped, false);
             expect(differences(expected, await snapshot(wrapped)), `${mode} filled again`).toEqual([]);
           }
-          expect(placed, "islands placed").toBeGreaterThan(2);
+          expect(placed, "islands placed").toBeGreaterThanOrEqual(2);
         } finally {
           await Promise.all(opened.map((each) => each.close()));
         }

@@ -1,9 +1,26 @@
-// Recipe: a table with a status row. The lead says the one main fact, key figures follow, filters sit at the end.
-// Each row opens its invoice and has one deed; on the phone the table becomes two-line rows that open the invoice.
+// Recipe: a searchable table. Only overdue rows offer a reminder.
+// Each row opens its invoice; on the phone the table becomes two-line rows that open the invoice.
 // Empty, loading and failed stand where the rows would stand, and nothing above them moves (see `states` at the end).
 // `paying`: a payment taken for an invoice, its one amount large (`Input amount`).
-import { Bar, Button, Chip, Dialog, Failed, Field, Input, Pane, StatusRow, Table, Text, Workspace } from "@k2b/ui/v2";
-import { createSignal } from "solid-js";
+import { Button, Chip, Dialog, Failed, Field, FilterBar, Illustration, Input, Pane, Table, Workspace } from "@k2b/ui/v2";
+import { defineListQuery, field } from "@k2b/ui/v2/list-query";
+import { createMemo, createSignal } from "solid-js";
+import { createLocalSearch } from "./address";
+
+const query = defineListQuery({
+  key: "invoices",
+  fields: {
+    status: field.choice({
+      label: "Status",
+      options: [
+        { value: "open", label: "Open" },
+        { value: "late", label: "Overdue" },
+      ],
+    }),
+  },
+  search: { label: "Search invoices" },
+  sort: { fixed: { field: "due", direction: "asc", label: "Due" } },
+});
 
 type Invoice = { number: string; customer: string; due: string; overdue: boolean; cents: number };
 
@@ -30,47 +47,87 @@ const euro = (cents: number) => new Intl.NumberFormat("en-GB", { style: "currenc
 const figures = (invoice?: Invoice) =>
   invoice ? new Intl.NumberFormat("en-GB", { minimumFractionDigits: 2 }).format(invoice.cents / 100) : "";
 
-type Props = { rows?: Invoice[]; loading?: boolean; failed?: boolean; paying?: Invoice };
+type Props = { rows?: Invoice[]; address?: string; loading?: boolean; failed?: boolean; paying?: Invoice };
 
 export default function OpenInvoices(props: Props) {
-  const rows = () => props.rows ?? invoices;
+  const { state, search, change, setSearch, clearFilters } = createLocalSearch(query, props.address);
+  const filter = () => state().filters.status;
+  const rows = createMemo(() => {
+    const term = search().trim().toLowerCase();
+    return (props.rows ?? invoices).filter(
+      (row) =>
+        (!filter() || filter()?.includes(row.overdue ? "late" : "open")) && `${row.number} ${row.customer}`.toLowerCase().includes(term),
+    );
+  });
   // the invoice a payment is taken for, such as from its row or its page; the dialog closes back to the table
   const [paying, setPaying] = createSignal(props.paying);
-  const ready = () => !props.loading && !props.failed && rows().length > 0;
+  const remind = (row: Invoice) => location.assign(`?remind=${encodeURIComponent(row.number)}`);
   return (
-    <Workspace head={<Bar start={<Text type="body">Open invoices</Text>} />}>
+    <Workspace>
       <Pane
         label="Open invoices"
         status={
-          <StatusRow
-            lead={props.failed ? "Not loaded" : props.loading ? "Loading" : `${rows().length} open`}
-            facts={
-              ready()
-                ? [
-                    { before: "Total", value: euro(rows().reduce((sum, row) => sum + row.cents, 0)) },
-                    { value: rows().filter((row) => row.overdue).length, after: "overdue" },
-                  ]
-                : []
-            }
-            filters={
-              <Button variant="ghost" icon="filter" menu>
-                All customers
-              </Button>
+          <FilterBar
+            query={query}
+            state={state()}
+            onChange={change}
+            history="manual"
+            statements="below"
+            search={
+              <Input
+                type="search"
+                icon="search"
+                label="Search invoices"
+                placeholder="Search invoices"
+                value={search()}
+                onInput={setSearch}
+              />
             }
           />
         }
       >
         {props.failed ? (
-          <Failed text="The invoices could not be loaded. Nothing was changed." onRetry={() => location.reload()} />
+          <Failed
+            illustration={<Illustration name="error" />}
+            title="Invoices not loaded"
+            text="{action} to see which payments are due."
+            onRetry={() => location.reload()}
+          />
         ) : (
           <Table
             label="Open invoices"
             rows={rows()}
-            loading={props.loading && { rows: 3 }}
+            loading={props.loading && rows().length > 0 && { rows: rows().length }}
             // A row opens its invoice by its address; with `onNavigate` beside `href` it would open in place.
-            open={(row) => ({ href: `#${row.number}` })}
-            empty={{ text: "No open invoices." }}
-            // On the phone each invoice is a row of two lines that opens the invoice; six column widths never fit 390 px.
+            open={(row) => ({ href: `/invoices/${row.number}` })}
+            rowAction={(row) =>
+              row.overdue ? { icon: "mail-forward", label: `Send reminder for ${row.number}`, onClick: () => remind(row) } : undefined
+            }
+            empty={
+              search().trim()
+                ? {
+                    fill: true,
+                    illustration: <Illustration name="search" />,
+                    title: `No matches for “${search().trim()}”`,
+                    text: "You can {action} or enter another term.",
+                    inlineAction: { label: "clear the search", onClick: () => setSearch("") },
+                  }
+                : filter()
+                  ? {
+                      fill: true,
+                      illustration: <Illustration name="filter" />,
+                      title: "No invoices match these filters",
+                      text: "You can {action} to see more results.",
+                      inlineAction: { label: "clear the filters", onClick: clearFilters },
+                    }
+                  : {
+                      fill: true,
+                      illustration: <Illustration name="done" />,
+                      title: "No open invoices",
+                      text: "New invoices appear here until they’re paid.",
+                    }
+            }
+            // On the phone each invoice is a row of two lines that opens the invoice; five column widths never fit 390 px.
             phone={(row) => ({
               lines: [row.customer, `${row.number} · due ${row.due}${row.overdue ? " · overdue" : ""}`],
               time: euro(row.cents),
@@ -90,18 +147,6 @@ export default function OpenInvoices(props: Props) {
                 ),
               },
               { title: "Amount", width: { min: 100, default: 120 }, align: "end", cell: (row) => euro(row.cents) },
-              {
-                title: "Action",
-                // the deed only where it applies: an invoice that is not overdue needs no reminder
-                cell: (row) =>
-                  row.overdue ? (
-                    <Button variant="text" icon="mail-forward">
-                      Send reminder
-                    </Button>
-                  ) : (
-                    ""
-                  ),
-              },
             ]}
           />
         )}
@@ -133,6 +178,7 @@ export default function OpenInvoices(props: Props) {
 
 // The states Fibel's Example offers beside the default; the recipe test renders each one as well.
 export const states = {
+  search: () => <OpenInvoices address="q=Paper" />,
   empty: () => <OpenInvoices rows={[]} />,
   loading: () => <OpenInvoices loading />,
   failed: () => <OpenInvoices failed />,

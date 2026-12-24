@@ -1,21 +1,6 @@
 // Recipe: apply a signature to a receipt, then confirm the receipt separately.
 // This example keeps only an in-memory form draft. The application owns the visit and the save.
-import {
-  Bar,
-  Empty,
-  Facts,
-  Field,
-  Illustration,
-  List,
-  Notice,
-  Pane,
-  Row,
-  Section,
-  SignatureInput,
-  type SignatureValue,
-  Text,
-  Workspace,
-} from "@k2b/ui/v2";
+import { Empty, Facts, Field, Illustration, List, Pane, Row, Section, SignatureInput, type SignatureValue, Workspace } from "@k2b/ui/v2";
 import { createSignal, For, Show } from "solid-js";
 
 const items = [
@@ -40,14 +25,14 @@ export default function Receipt() {
           : { label: "Confirm receipt", icon: "check", disabled: !signature(), onClick: confirm }
       }
     >
-      <Pane label="Receipt" head={<Bar start={<Text type="lead">Receipt</Text>} />}>
+      <Pane label="Receipt">
         <Show
           when={!confirmed()}
           fallback={
             <Empty
               fill
               illustration={<Illustration name="done" />}
-              title="Thank you."
+              title="Receipt confirmed"
               text="This example did not send or store a signature."
             />
           }
@@ -64,10 +49,13 @@ export default function Receipt() {
             </List>
           </Section>
           <Section title="Confirm that you received both items">
-            <Field label="Signature" required hint="Use sample data only. You can review or remove the signature before confirming.">
+            <Field
+              label="Signature"
+              required
+              hint="Use sample data only. You sign in the full-screen view and can review or remove the signature before you confirm."
+            >
               <SignatureInput value={signature()} onChange={accept} allowTyped />
             </Field>
-            <Notice tone="note">Sign anywhere in the full-screen view. Done returns to the receipt.</Notice>
           </Section>
         </Show>
       </Pane>

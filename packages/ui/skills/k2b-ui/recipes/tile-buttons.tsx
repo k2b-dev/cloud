@@ -1,5 +1,5 @@
 // Recipe: a tile for a button or a choice. The parent chooses three columns when there is room.
-import { Bar, Inline, Pane, Section, SectionBody, StatusRow, Text, TileButton, Workspace } from "@k2b/ui/v2";
+import { Inline, Pane, Section, SectionBody, StatusRow, TileButton, Workspace } from "@k2b/ui/v2";
 import { createSignal, For } from "solid-js";
 
 const places = [
@@ -20,7 +20,7 @@ export default function Dispatch() {
       .filter(Boolean)
       .join(" · ");
   return (
-    <Workspace head={<Bar start={<Text type="body">Prepare pickup</Text>} />}>
+    <Workspace>
       <Pane label="Pickup" status={<StatusRow lead={preview() ? summary("Preview") : result()} />}>
         <Section title="Location">
           <SectionBody>

@@ -1,8 +1,8 @@
 // Recipe: a table whose row unfolds in place. Articles with their stock; a row's chevron (or a press on the row) shows
 // the stock per warehouse under it, one row at a time, and Escape folds it again. The row and the rows above it stay
-// where they are. The open row is the app's: here a signal, in an app the address, so reload and back show the same.
-import { Bar, Button, Chip, Facts, Pane, StatusRow, Table, Text, Workspace } from "@k2b/ui/v2";
-import { createSignal } from "solid-js";
+// where they are. The address keeps the open row on reload.
+import { Button, Chip, Facts, Pane, Table, Workspace } from "@k2b/ui/v2";
+import { createAddress } from "./address";
 
 type Article = { number: string; name: string; stock: Record<string, number>; reserved: number; low: boolean };
 
@@ -27,22 +27,13 @@ const articles: Article[] = [
 const total = (article: Article) => Object.values(article.stock).reduce((sum, count) => sum + count, 0);
 const pieces = (count: number) => `${count.toLocaleString("en-GB")} pcs`;
 
-type Props = { open?: string };
+type Props = { address?: string };
 
 export default function ArticleStock(props: Props) {
-  // the open row; an app keeps it in the address (`?item=A-1042`)
-  const [open, setOpen] = createSignal(props.open === undefined ? "A-1042" : props.open || undefined);
+  const { params, update } = createAddress(props.address, "item=A-1042");
   return (
-    <Workspace head={<Bar start={<Text type="body">Items</Text>} />}>
-      <Pane
-        label="Items"
-        status={
-          <StatusRow
-            lead={`${articles.length} items`}
-            facts={[{ value: articles.filter((article) => article.low).length, after: "to reorder" }]}
-          />
-        }
-      >
+    <Workspace>
+      <Pane label="Items">
         <Table
           label="Items"
           rows={articles}
@@ -50,15 +41,18 @@ export default function ArticleStock(props: Props) {
           // a long article list is virtual; the open row's place is measured as it stands
           virtual={{ restoreKey: "items" }}
           expand={{
-            open: open(),
-            onOpenChange: setOpen,
+            open: params().get("item") ?? undefined,
+            onOpenChange: (item) => update({ item }),
             content: (row) => (
               <>
                 <Facts
-                  items={Object.entries(row.stock).map(([place, count]) => ({ label: `Warehouse ${place}`, value: pieces(count) }))}
+                  items={Object.entries(row.stock).map(([place, count]) => ({
+                    label: place === "In transit" ? place : `Warehouse ${place}`,
+                    value: pieces(count),
+                  }))}
                   total={{ label: "Total", value: pieces(total(row)) }}
                 />
-                <Button variant="text" icon="arrows-exchange">
+                <Button variant="text" icon="arrows-exchange" href={`/items/${row.number}/transfer`}>
                   Transfer
                 </Button>
               </>
@@ -87,6 +81,6 @@ export default function ArticleStock(props: Props) {
 
 // The states Fibel's Example offers beside the default; the recipe test renders each one as well.
 export const states = {
-  closed: () => <ArticleStock open="" />,
-  end: () => <ArticleStock open="A-1066" />,
+  closed: () => <ArticleStock address="" />,
+  end: () => <ArticleStock address="item=A-1066" />,
 };

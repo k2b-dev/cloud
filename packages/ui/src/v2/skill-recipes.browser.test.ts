@@ -67,11 +67,11 @@ describe("k2b-ui skill recipes keep the v2 rules", () => {
           expect(outline).not.toContain("Problems");
           const layout = await measureV2Layout(page, { root: "[data-k2-workspace]" });
           expect(layout.problems).toEqual([]);
-          // a state such as empty or failed shows less than the full screen, but still its frame and its sentence
+          // a state such as empty, loading or failed can show its one sentence alone: no title repeats the place
           // A full-pane Canvas owns its drawing: measureV2Layout deliberately skips that content. Count its explicit
           // Text primitives as well, so a phone thread can pass while a blank drawing still fails this content guard.
           const drawnTexts = await page.locator('[data-k2-canvas] [data-k2-part="Text"]').locator("visible=true").count();
-          expect(layout.measured.texts + drawnTexts).toBeGreaterThan(name.includes(" · ") ? 2 : 5);
+          expect(layout.measured.texts + drawnTexts).toBeGreaterThan(name.includes(" · ") ? 0 : 5);
           if (name === "conversations.tsx") {
             // settled: the first paint is the subject, a thread opens at its newest entry without a later scroll
             const firstPaint = await page.locator('[data-v2="Thread"]').evaluate((element) => {

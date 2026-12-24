@@ -2,24 +2,9 @@
 // the phone while the list is the page. The open form's main action is the page's one primary, in the pane's `foot`:
 // at the form's end beside the list, fixed at the bottom of the phone's window, where the form is the page with one
 // way back and the floating "New appointment" gives way to it.
-import {
-  Band,
-  Bar,
-  Button,
-  Check,
-  Choice,
-  DateInput,
-  Field,
-  Input,
-  List,
-  Nav,
-  Pane,
-  Row,
-  Select,
-  StatusRow,
-  Text,
-  Workspace,
-} from "@k2b/ui/v2";
+import { Band, Bar, Button, Check, DateInput, Field, Input, List, Nav, Pane, Row, Select, Text, Workspace } from "@k2b/ui/v2";
+import { createSignal, Show } from "solid-js";
+import { createAddress } from "./address";
 
 type Appointment = { id: string; customer: string; work: string; day: string };
 
@@ -38,14 +23,24 @@ const draft: Values = {
   day: "2026-11-27",
   time: "09:30",
   length: "2 hours",
-  fitter: "Jonas Wehrle",
+  fitter: "lead",
   note: "",
 };
 
-type Props = { values?: Values; errors?: Errors; saving?: boolean };
+type Props = { address?: string; values?: Values; errors?: Errors; saving?: boolean };
 
 export default function NewAppointment(props: Props) {
+  const { params, link } = createAddress(props.address, "new=appointment");
+  const create = { label: "New appointment", icon: "plus", ...link({ new: "appointment" }) };
+  const back = () => link({ new: undefined });
   const values = props.values ?? draft;
+  const [fitter, setFitter] = createSignal(values.fitter);
+  const team = [
+    { value: "lead", label: "Shift lead" },
+    { value: "service", label: "Service technician" },
+  ];
+  const [customer, setCustomer] = createSignal(values.customer);
+  const accounts = customers.map((label) => ({ label, value: label }));
   const errors = props.errors ?? {};
   return (
     <Workspace
@@ -55,76 +50,103 @@ export default function NewAppointment(props: Props) {
         <Nav
           title="Workshop"
           icon="hammer"
-          primary={{ label: "New appointment", icon: "plus", href: "#new" }}
+          primary={create}
           groups={[
             {
               items: [
-                { label: "Appointments", icon: "calendar", current: true, count: 3 },
+                { label: "Appointments", icon: "calendar", current: true },
                 { label: "Customers", icon: "users" },
               ],
             },
           ]}
         />
       }
-      primary={{ label: "New appointment", icon: "plus", href: "#new" }}
+      primary={create}
     >
       <Pane.Split>
-        <Pane label="Appointments" width={{ min: 320, default: 400 }} status={<StatusRow lead="3 this week" />}>
+        <Pane label="Appointments" width={{ min: 320, default: 400 }}>
           <List label="Appointments">
             {appointments.map((appointment) => (
-              <Row icon="calendar" lines={[appointment.customer, appointment.work]} time={appointment.day} href={`#${appointment.id}`} />
+              <Row
+                icon="calendar"
+                lines={[appointment.customer, appointment.work]}
+                time={appointment.day}
+                href={`/appointments/${appointment.id}`}
+              />
             ))}
           </List>
         </Pane>
         {/* The form beside the list keeps the list in view while it is filled in; a form over the page is a `Dialog`. */}
-        <Pane
-          detail
-          label="New appointment"
-          back={{ label: "Appointments", href: "#appointments" }}
-          footFixed
-          foot={
-            <>
-              <Button href="#appointments">Cancel</Button>
-              <Button variant="primary" type="submit" icon="check" busy={props.saving}>
-                Create appointment
-              </Button>
-            </>
-          }
-          head={
-            <Bar
-              start={<Text type="lead">New appointment</Text>}
-              end={<Button variant="ghost" icon="x" label="Close" href="#appointments" closes />}
-            />
-          }
-        >
-          <Band>
-            <Field name="customer" label="Customer" required error={errors.customer}>
-              <Select options={customers} value={values.customer || undefined} placeholder="Choose a customer" />
-            </Field>
-            <Field.Row>
-              <Field name="day" label="Day" required hint="DD/MM/YYYY" error={errors.day}>
-                <DateInput value={values.day} placeholder="27/11/2026" />
+        <Show when={params().get("new") === "appointment"}>
+          <Pane
+            detail
+            label="New appointment"
+            back={{ label: "Appointments", ...back() }}
+            footFixed
+            foot={
+              <>
+                <Button {...back()}>Cancel</Button>
+                <Button variant="primary" type="submit" icon="check" busy={props.saving}>
+                  Create appointment
+                </Button>
+              </>
+            }
+            head={
+              <Bar
+                start={<Text type="lead">New appointment</Text>}
+                end={<Button variant="ghost" icon="x" label="Close" {...back()} closes />}
+              />
+            }
+          >
+            <Band>
+              <Field name="customer" label="Customer" required error={errors.customer}>
+                <Select
+                  placeholder="Search customers"
+                  noResults="No customers found"
+                  value={customer()}
+                  onChange={setCustomer}
+                  known={accounts}
+                  load={async (query, { signal, limit }) => {
+                    signal.throwIfAborted();
+                    return { items: accounts.filter((item) => item.label.toLowerCase().includes(query.toLowerCase())).slice(0, limit) };
+                  }}
+                />
               </Field>
-              <Field name="time" label="Start" optional="24-hour" error={errors.time}>
-                <Input value={values.time} placeholder="09:00" />
+              <Field.Row>
+                <Field name="day" label="Day" required hint="DD/MM/YYYY" error={errors.day}>
+                  <DateInput value={values.day} placeholder="DD/MM/YYYY" />
+                </Field>
+                <Field name="time" label="Start" optional="24-hour" error={errors.time}>
+                  <Input value={values.time} placeholder="09:00" />
+                </Field>
+              </Field.Row>
+              <Field name="length" label="Duration">
+                <Select options={["1 hour", "2 hours", "Half a day", "Full day"]} value={values.length} />
               </Field>
-            </Field.Row>
-            <Field name="length" label="Duration">
-              <Select options={["1 hour", "2 hours", "Half a day", "Full day"]} value={values.length} />
-            </Field>
-            <Field name="fitter" label="Technician">
-              <Choice name="fitter" options={["Jonas Wehrle", "Mira Kaya", "Who is free"]} value={values.fitter} />
-            </Field>
-            <Field name="note" label="Note" optional="optional">
-              <Input multiline value={values.note} placeholder="What the technician needs to know on site" />
-            </Field>
-          </Band>
-          <Band>
-            <Check name="remind-mail" label="Remind the customer by email the day before" checked />
-            {/* a choice that cannot be taken now is dimmed, and its words say why */}
-            <Check name="remind-sms" label="Remind by text message (no mobile number on file)" disabled />
-          </Band>
-        </Pane>
+              <Field name="fitter" label="Technician">
+                <Select
+                  placeholder="Search technicians"
+                  noResults="Nobody found"
+                  value={fitter()}
+                  onChange={setFitter}
+                  known={team}
+                  load={async (query, { signal, limit }) => {
+                    signal.throwIfAborted();
+                    return { items: team.filter((item) => item.label.toLowerCase().includes(query.toLowerCase())).slice(0, limit) };
+                  }}
+                />
+              </Field>
+              <Field name="note" label="Note" optional="optional">
+                <Input multiline value={values.note} placeholder="What the technician needs to know on site" />
+              </Field>
+            </Band>
+            <Band>
+              <Check name="remind-mail" label="Remind the customer by email the day before" checked />
+              {/* a choice that cannot be taken now is dimmed, and its words say why */}
+              <Check name="remind-sms" label="Remind by text message (no mobile number on file)" disabled />
+            </Band>
+          </Pane>
+        </Show>
       </Pane.Split>
     </Workspace>
   );

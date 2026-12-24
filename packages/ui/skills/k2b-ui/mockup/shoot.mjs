@@ -3,8 +3,7 @@
 //        [--dark] [--name screen] [--browser chromium|webkit] [--endpoint ws-url]
 // Each state is the page's #hash (such as #detail or #worst-detail). A state written as
 // label=hash (`01-list=default`) names its images by the label, for numbered frames in a review gallery.
-// Needs Playwright with Chromium, pinned so every agent sees the same rendering
-// (`npm i -D playwright@1.65.1 && npx playwright install chromium`).
+// Use the project's pinned Playwright and matching browser binaries for both sides.
 // Test infrastructure can select WebKit and connect to a Playwright server; files are served over loopback HTTP.
 // It stops when a font did not load and warns
 // when lines have no rhythm, row type drifts, nav names repeat, table rows have amount chips, phone heads stack,
@@ -423,7 +422,7 @@ try {
               if (
                 !node.textContent.trim() ||
                 !visible(parent) ||
-                parent.closest('svg, .ti, .mk, .av, [aria-hidden="true"], [data-v2^="Mark"], [data-v2^="Avatar"]')
+                parent.closest('svg, .ti, .mk, .av, .sr, .k2-hidden-text, [aria-hidden="true"], [data-v2^="Mark"], [data-v2^="Avatar"]')
               )
                 continue;
               const range = document.createRange();
@@ -457,7 +456,8 @@ try {
               findings.push(
                 `in "${name}" the group heads do not part with a visibly stronger line than the rows; heads take the clear line (--k2-line), rows the quiet one (--k2-line-subtle)`,
               );
-            const heights = heads.map((head) => head.height);
+            // The first ListGroup has a shorter inset than subsequent groups.
+            const heights = heads.slice(heads[0].element === list.firstElementChild ? 1 : 0).map((head) => head.height);
             if (Math.max(...heights) - Math.min(...heights) > 1)
               findings.push(
                 `in "${name}" group head heights differ by ${(Math.max(...heights) - Math.min(...heights)).toFixed(2)} px (${heights.map((height) => height.toFixed(2)).join(", ")}); keep one fixed height, with quiet text-link actions only`,
@@ -513,7 +513,9 @@ try {
               if (
                 !node.textContent.trim() ||
                 !parent.checkVisibility({ visibilityProperty: true }) ||
-                parent.closest('svg, .ti, .mk, .av, button, [role="button"], [aria-hidden="true"], [data-v2^="Mark"], [data-v2^="Avatar"]')
+                parent.closest(
+                  'svg, .ti, .mk, .av, .sr, .k2-hidden-text, button, [role="button"], [aria-hidden="true"], [data-v2^="Mark"], [data-v2^="Avatar"]',
+                )
               )
                 continue;
               // A control's label is the control's (centred on the row, its own type), not the row's text.
@@ -600,6 +602,10 @@ try {
         // must not hide a duplicate name from this check. Counts and symbols are not part of an entry's name.
         const largeApp = await page.evaluate(() => {
           const findings = [];
+          for (const count of document.querySelectorAll('[data-v2^="Nav.Count"]')) {
+            if (count.checkVisibility({ visibilityProperty: true, opacityProperty: true }))
+              findings.push("visible navigation count. Move it to the active tab or list controls.");
+          }
           for (const nav of document.querySelectorAll('[data-v2="Nav"], [data-v2^="Nav "]')) {
             const names = new Set();
             for (const entry of nav.querySelectorAll('[data-v2^="Nav.Item"]')) {

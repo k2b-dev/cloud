@@ -145,13 +145,13 @@ const SingleStart = () => (
           New base
         </Button>
       </Inline>
-      <Section title="Being deleted" count={2}>
+      <Section title="Being deleted">
         <List label="Being deleted">
           <Row mark={{ icon: "activity-heartbeat", color: "#2563eb" }} lines={["Autumn test base"]} />
           <Row
             mark={{ icon: "server", color: "#7c3aed" }}
             lines={["Old warehouse"]}
-            action={{ label: "Try again", icon: "refresh", onClick: () => undefined }}
+            end={<Button variant="ghost" label="Retry deletion of Old warehouse" icon="refresh" href="?retry=warehouse" />}
           />
         </List>
       </Section>

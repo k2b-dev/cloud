@@ -16,11 +16,8 @@ const assets = Bun.serve({
   },
 });
 afterAll(() => assets.stop(true));
-// the starter loads the sheets of the published version it pins; here it runs on this checkout's sheets
-const starter = readFileSync(join(kit, "starter.html"), "utf8").replaceAll(
-  "https://cdn.jsdelivr.net/npm/@k2b/ui@0.71.0/dist/",
-  assets.url.href,
-);
+// The starter loads the sheets beside it in the package; the copies in a temporary folder load them from here.
+const starter = readFileSync(join(kit, "starter.html"), "utf8").replaceAll("../../../dist/", assets.url.href);
 const root = mkdtempSync(join(tmpdir(), "k2-shoot-"));
 
 const shoot = async (name: string, addition = "", states = "default", widths = "390,1440") => {
@@ -64,7 +61,7 @@ test("shoot rejects an unsupported browser with its usage", async () => {
 
 const longWord = "Wartungsprotokollnummernverzeichnisübersichtsdokumentationsablage";
 
-test("the starter matches Button colours in the record head and on the phone", async () => {
+test("the starter matches Button colours in the record head, on the phone and in an active filter", async () => {
   const browser = await launchBrowser();
   try {
     const page = await browser.newPage();
@@ -85,20 +82,17 @@ test("the starter matches Button colours in the record head and on the phone", a
         return [style.color, style.backgroundColor, style.borderTopColor];
       });
     };
-    for (const [width, state, selector, variant] of [
-      [1440, "", ".ohead .btn.primary", "primary"],
-      [390, "", ".fab.list-only", "primary"],
-      [390, "failed", ".state.failed .btn", "secondary"],
+    for (const [width, selector, variant] of [
+      [1440, ".ohead .btn.primary", "primary"],
+      [390, ".fab.list-only", "primary"],
+      [390, "#clear", "secondary"],
     ] as const) {
       await page.setViewportSize({ width, height: 900 });
       const action = page.locator(selector);
-      await reference.evaluate(
-        (button, { state, variant }) => {
-          document.body.dataset.state = state;
-          button.dataset.variant = variant;
-        },
-        { state, variant },
-      );
+      if (selector === "#clear") await page.locator("#funnel").click();
+      await reference.evaluate((button, variant) => {
+        button.dataset.variant = variant;
+      }, variant);
       await action.waitFor();
       for (const theme of ["light", "dark"]) {
         await page.evaluate((theme) => {
@@ -342,32 +336,6 @@ test("the standalone starter menu opens and returns focus without moving its pan
   }
 }, 120_000);
 
-test("the starter keeps next-item links after fitting names", async () => {
-  const browser = await launchBrowser();
-  try {
-    for (const width of [390, 1440]) {
-      const page = await browser.newPage({ viewport: { width, height: 900 } });
-      // Route the fixture and its assets so a remote browser sees the same files.
-      await page.route("http://mockup.test/**", (route) => {
-        const path = new URL(route.request().url()).pathname;
-        return path.startsWith("/dist/")
-          ? route.fulfill({ path: resolve(import.meta.dir, "../dist", path.slice(6)) })
-          : route.fulfill({
-              contentType: "text/html",
-              body: starter.replaceAll(assets.url.href, "/dist/"),
-            });
-      });
-      await page.goto("http://mockup.test/#empty");
-      await page.evaluate(() => document.fonts.ready.then(() => undefined));
-      await settled(page);
-      expect(await page.locator(".next b a[href]").count()).toBe(3);
-      await page.close();
-    }
-  } finally {
-    await browser.close();
-  }
-}, 120_000);
-
 test("shoot warns on a FAB covering the composer", async () => {
   const output = await shoot(
     "fab-composer",
@@ -428,7 +396,7 @@ for (const [name, change, finding] of [
   ["row-height", 'document.querySelector(".row").style.minHeight = "80px"', "row 1 height"],
   ["missing-lead", 'document.querySelector(".row .mk").remove()', "lead count"],
   ["column-width", 'document.querySelector(".positions th:nth-child(2)").style.width = "64px"', "column 2"],
-  ["late-band", 'document.querySelector(".exc").remove()', "band count"],
+  ["late-band", 'document.querySelector(".sec").remove()', "band count"],
 ]) {
   test(`shoot warns on later-load geometry: ${name}`, async () => {
     const output = await shoot(

@@ -2,13 +2,13 @@
 // goes off it (a discount, a credit) and what comes on (a fee), and what is left to pay under one line. Each sign stands
 // quiet at the start of the amounts (`Fact sign`, the minus sign U+2212), the amounts are written without one, and the
 // row the calculation starts from has none. The payment itself stands above in plain Facts.
-import { Bar, Facts, Pane, Section, Text, Workspace } from "@k2b/ui/v2";
+import { Facts, Pane, Section, Workspace } from "@k2b/ui/v2";
 
 type Props = { loading?: boolean };
 
 export default function PaymentAssign(props: Props) {
   return (
-    <Workspace head={<Bar start={<Text type="body">Match payment</Text>} />}>
+    <Workspace>
       <Pane label="Match payment">
         <Section title="Incoming payment">
           <Facts

@@ -4,7 +4,6 @@
 // The values live in the app; the primitives only show them.
 import {
   Band,
-  Bar,
   CodeInput,
   ColorInput,
   createDraft,
@@ -39,7 +38,7 @@ export default function SignInSettings(props: Props) {
   });
   if (props.changed) draft.set("session", "24 hours");
   return (
-    <Workspace head={<Bar start={<Text type="body">Sign-in</Text>} />}>
+    <Workspace>
       <Pane label="Sign-in">
         <Band>
           <Field

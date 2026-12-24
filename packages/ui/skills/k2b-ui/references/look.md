@@ -1,16 +1,8 @@
 # The look
 
-Every v2 screen follows this page. A screen that is clean but bare is not
-done: grey text between lines, one weight for everything, no colour of its
-app, nothing that shows the shape of its data. People reject such screens
-as "wireframes". This page says what a screen must have instead, with
-exact values, and how to check your own screen before you call it ready.
-
-The values come from the approved design reference for v2 (direction
-"self-assured": quiet lines, one clear hero, the app's colour where it
-means something). Measures follow the v2 primitives and their tokens; a
-port draws those values. Choose the right primitive, feed it real data
-and leave nothing out.
+Use this reference for dimensions and colour. Check the package's v2
+tokens (`tokens.ts`) and stylesheet (`v2.css`) for exact values.
+Follow [screen rules](rules.md#before-building-a-screen) for composition.
 
 ## Before you write code
 
@@ -26,24 +18,26 @@ Top three:   1. <the one thing that matters today>
              2. <second>
              3. <third>
 Secondary:   <what can wait, fold or move to the detail>
-Hero:        <the one figure or statement under the head> + <its real trend>
-Eye path:    hero → <second> → <third>
+Leading figure, if useful: <question answered>
+Eye path:    <first> → <second> → <third>
 390 px:      <what the phone shows, in order>
 1024 px:     <what gives way: drawer, dropped columns, context below>
 1440 px:     <the default layout>
 1920 px:     <what the large screen adds: a context column, a two-column
              detail; never a wider list>
-Identity:    owner colour <where>; data picture per row <which>
+Identity:    <where owner colour and data help>
 ```
 
-### 2. Start from the mockup, else from a recipe, never from parts
+### Screen wording
 
-A new or rebuilt screen starts from its approved mockup and is ported 1:1
-([mockups](mockups.md)). Without one, open the recipe that is closest to
-your screen (see [recipes](recipes.md)), copy it, keep its composition and
-replace the data.
-A screen assembled from single parts reads as a random first draft even
-when every part is right.
+Use the terms people see in their tools. Keep Webhook, Commit and Route
+when those are the features people use. Delete any sentence that merely
+repeats a label or promises that everything is fine. Say what changes,
+what can go wrong and how to recover.
+
+### 2. Choose a starting point
+
+Follow [the approval process](mockups.md#from-brief-to-approved-screen).
 
 ### 3. Feed it the worst case
 
@@ -60,56 +54,24 @@ Before ready, render the screen with worst-case data and look at it at
 Nothing may be cut without "…", overlap, move when data arrives or leave
 half the screen empty.
 
-### 4. Fail your own screen
+### 4. Review the screen
 
-It is a wireframe, and not done, if any of these is true:
-
-- it shows only grey text and lines, and the app's colour is nowhere;
-- there is no hero, or there are two;
-- every row has the same weight, and no column shows data over time where
-  the data exists;
-- a desktop table row wraps before using free width and dropping a secondary
-  column (rule 4), or any row is one line on the phone;
-- the open object has a plain white head without its sign and key facts;
-- half the screen is empty while there is content to show;
-- a count is the biggest text on the screen, or a heading;
-- every row carries a chip, or OK states are coloured;
-- the title repeats the open entry of the sidebar, or a fact appears twice;
-- a 1920 px window shows the 1440 px layout stretched.
-
-Check the list against the picture at each of the four widths, and name in
-your report which rule each fix answers.
+Apply the [review checklist](gold.md#review-checklist) at all four widths.
 
 ## The rules
 
-### 1. One hero per screen
+### 1. Leading figures
 
-Right under the head stands the one figure or statement that matters
-today, with its real trend beside it, and below them a line of
-exceptions. It is the only figure of its size on the screen.
+Use [the screen rules](rules.md#before-building-a-screen) to decide whether
+a leading figure belongs. Omit it when the work itself is the main content.
 
-- Figure: 600 30px/34px, letter spacing −0.015em, in the app's ink colour.
-- Under the figure: what it counts (500 14px/20px) and one meta line
-  (12px/16px), such as "97 people · 23 new in 7 days".
-- Beside it: its trend, 56 px high, as bars (3 px gap, radius 1.5 px) or an
-  area. Today in the full app colour, earlier days in its soft tone, days
-  without data in n200. Under the chart a caption line: start date, what
-  it shows, "today".
-- Below, after a quiet line: the exceptions, each as "● number word ·
-  who" (a state dot, the number bold, the word, the meta). Only real
-  exceptions; never their own rows or cards.
-- The hero has its primitive's padding, 20 px edge: `Band` 12 px above and
-  below, `Figures` 16 px; 14 px between its rows and 32 px between figure
-  and chart. On the phone figure, chart and exceptions stand one under the
-  other.
-
-Pick the figure from the brief: the count or amount a person acts on, not
-the size of the table.
-
-When empty or failed, the hero is only its number (or "–" when unknown)
-and one short word, such as "open" or "unknown". The sentence and the
-one way out belong to `Empty` or `Failed` in the data's place; never repeat
-the state's explanation in the hero or its meta line.
+`Figures` uses 600 30/34 with −0.01em tracking. The label uses body
+type at 400 14/20. Its `Spark` is 56 px tall with 6 px bars, 3 px gaps
+and a 1 px radius. Row and column gaps are 12/24 px in the main group
+and 12/32 px outside it. At pane widths up to 600 px the main group
+fills the row. The trend stays beside the figure with 4 px bars and
+2 px gaps. Secondary figures move below. Use 16 px vertical padding
+for `Figures` and 12 px for `Band`.
 
 ### Content links
 
@@ -148,7 +110,7 @@ quiet words followed by “›” beside the value; a number's own `href` comes
 before it. In a mockup or an approved `Canvas` port, draw the number link
 and its quiet “›” without changing its type or reserved room.
 `Section more` is the one way to a fuller list elsewhere, with its `href`;
-omit it when all of the target is already shown here.
+omit it when the whole target is visible here.
 
 ### 2. The app's colour says whose thing it is
 
@@ -157,13 +119,11 @@ own colour, the owner colour, marks what belongs to it: the hero figure
 and its chart, the open row, the current tab's underline, the current
 sidebar entry and the head of the open object. It is never decoration.
 
-From the one app colour come four tones:
+Use the owning primitive's semantic colours.
 
 | Tone | Mix | Used for |
 | --- | --- | --- |
 | tint (`--k2-app-tint-mix`) | 7 % on the surface; 18 % in dark | object head, open row, current sidebar entry |
-| tint 2 | 12 % on white | a stronger ground, such as a pressed control |
-| soft | 32 % on white | earlier bars, OK ticks |
 | ink (`--k2-app-text`) | host's readable ink, else 80 % with black; 55 % with white in dark | hero figure, current entry, open row's name |
 
 Rows of another app on your page carry that app's colour, not yours.
@@ -173,24 +133,24 @@ speaks in that colour: `Workspace accent={pageAccent(color)}` takes it from
 data, and the same tones follow from it, readable by computation (see
 `primitives.md`).
 
-### 3. Every list shows the shape of its data
+### 3. Data in rows
 
-Exactly one column of a row carries data over time, where the data
-exists: ticks, a spark or a stack of people. Never two pictures in one row,
-never a picture as decoration.
+Follow [screen states](rules.md#before-building-a-screen) inside charts.
+Keep at most one useful data picture in a row. Preserve space for the name.
 
-- Ticks: bars 3 px wide, 12 px high, 1 px apart; a good beat in the app's
-  soft tone, a failure 16 px high in red, no data 4 px high in n200.
-- Spark: bars or a line in the soft tone, the last value in the full
-  colour.
-- People: `Avatar.Stack` of 20 px avatars overlapping by 5 px, "+n" as
-  meta.
+- [Ticks](primitives.md#ticks) uses up to 140 px. Bars shrink from 4 px to
+  1 px with a 1 px gap. Heights are 12 px for ok, 14 for warn, 18 for bad
+  and 4 for none. Open slots have an amber outline. The mix is 45% in
+  light mode and 62% in dark mode with an extra lift on selected rows.
+- `Spark` draws chronological bars and emphasizes the latest value.
+  Use `Chart` from `@k2b/ui` for a line series.
+- `Avatar.Stack` uses 20 px faces with 2 px overlap and a remaining count.
 
-Red only for failure. A column of numbers stands right-aligned in tabular
+Reserve red for problems and destructive actions. A column of numbers stands right-aligned in tabular
 figures (a `Table` column with `align: "end"`, a row's end, a total), so its
 digits line up. Everything else keeps proportional figures: names, numbers
-such as "K7M HGT 118", dates in a text column ("03.11.") and counts that
-stand alone (in the sidebar, tabs, section heads, reactions). With Onest a
+in text columns and counts in tabs, section heads and reactions.
+With Onest a
 tabular "1" leaves a gap that reads as a space.
 
 ### 4. Rows keep one height
@@ -198,7 +158,7 @@ tabular "1" leaves a gap that reads as a space.
 In a table a row normally is one line: `--k2-h-row` (40 px), or
 `--k2-h-row-mark` (44 px) with the thing's mark. A list beside its open detail (a
 queue, an inbox) shows two lines on the desktop: the name, then its meta
-joined by "·". On the phone every mockup row is two lines, at least 56 px high.
+joined by "·". See rule 11 for compact tables.
 Descriptions belong in the detail, not in the row.
 
 Each line of a row has ONE shared text baseline, across its cells and its
@@ -206,7 +166,7 @@ end. Icons and marks centre on the text (its x-height or line centre),
 never on a different font's box. Multi-line cells keep their own lines;
 compare first lines, not a second line to a first.
 
-A row uses at most two type styles, a style being font, size and weight
+Use up to three meaningful colours and two styles per row. A style combines font, size and weight
 (a name in 500 and the rest in 400, or a 13 px line over a 12 px meta
 line). Colour works inside them: quiet for what recedes (units, meta),
 one state colour for what stands out. An accent is colour OR weight, never
@@ -245,14 +205,14 @@ chooses the columns from the data in the owning screen, without table CSS.
 A `Table` column with `wrap` does this: it breaks between words, never
 cuts, and the row grows with the name.
 A number is never cut. A two-line list row uses its two styles for its two lines (the name,
-then `--k2-t-meta`, 12px/16px), so a state in it is colour only. `Row`
+then `--k2-t-meta`, 12px/16px), so use a consistent icon and words in the same style. `Row`
 has 8 px padding above and below, a 20 px name line (`--k2-t-row`), and a
 52 px minimum for two lines (`--k2-h-row2`); its content and hairline can
 make it taller. The starter keeps a 56 px minimum on the phone. List titles
 follow the same rule: they wrap between words, two lines are the aim, a
 longer title wraps and is never cut. `Row` does that with one and two
 `lines`. A three-line row keeps its 72 px unless `wrapMiddle` lets a note
-grow. A virtual row keeps its fixed slot. Both cut the title to one line (the full text still names the
+grow. A fixed-height virtual row keeps its slot. Both cut the title to one line (the full text still names the
 row), so choose fewer lines or no virtualization where it must stay whole.
 
 In multi-line rows an amount (`time`) and its action keep separate aligned
@@ -272,34 +232,8 @@ to imitate selection.
 
 ### Loading without real content
 
-The server fills every initial table, list and record. No client-side first
-load and no loading state on first paint; the island starts from that snapshot.
-For later loads, choose from the request's purpose:
-
-- A quiet refetch after one's own save, a timer or a live invalidation keeps
-  the content visible. Do not cover it with placeholders.
-- When the displayed result no longer matches the request (filter, source
-  or page change, retry, explicitly requested reload, opening a detail), show
-  placeholders in its exact shape: the same row count, row heights, columns,
-  lead slots and reserved bands. Reserve that space before starting it;
-  nothing moves on arrival. If the shape is unknown, name that gap instead
-  of guessing a smaller skeleton.
-- **Load more** keeps the loaded rows visible and appends placeholder rows
-  after them. Existing rows keep their position and size.
-- **Empty stays empty** while it loads again, including after a filter
-  change or explicit reload. Keep the empty result; never guess row placeholders.
-
-Retry above means data that never loaded. The retry of a failed refresh keeps
-the content: [failed loads](data.md#failed-loads).
-
-In a result area being replaced, draw the shape that will arrive, with no
-visible real labels, numbers, buttons, "N of M · Load more", or group heads.
-The app name, navigation and phone head may remain outside that data area;
-the loading announcement is for assistive technology only. Keep the space
-of bands and group heads that will arrive, as blank placeholders, so the
-content below stays at the same position. Hidden real controls must also
-leave the focus order and accessibility tree. The starter hides its held
-content with `visibility: hidden`, `inert` and `aria-hidden`, and draws only
+Follow [later loads](data.md#later-loads) for state transitions.
+The starter hides real content with `visibility: hidden`, `inert` and `aria-hidden`, and draws only
 blank measured placeholders over its reserved layout.
 
 `Loading` supplies blank rows (`rows` or `groups`, `lines`) with the slots of
@@ -316,18 +250,7 @@ a skeleton; never claim their `loading` prop hides all headings or labels.
 placeholder; it does not replace the shaped loading area.
 For `shoot.mjs`, mark list/detail bodies `data-v2="Pane"`; it warns on
 visible real text, buttons and `ListGroup`s in replacement loading scenes.
-In Cloud, seed `query.create({ initial: { source, data }, ... })` or
-`query.createInfinite({ initial: { source, pages }, ... })` from SSR
-(`@k2b/stdlib/solid`). A matching source avoids a mount fetch; `refreshing()`
-retains previous data, while `loading()` means no snapshot. `refreshing()`
-also covers source changes and explicit `refresh()` calls: it is not a
-placeholder decision. The screen tracks whether the request is quiet or
-replaces the displayed result; the query has no UI-purpose accessor.
-`loadingMore()` on infinite queries signals when to append placeholders
-after `pages()`, not replace those pages. Preserve an empty snapshot as empty;
-for infinite queries seed `initial.pages` with the empty first page, not `[]`
-(zero pages trigger a first-page fetch). Queries do not reserve UI space or
-predict row counts. Retained data is not fresh data for a different source.
+See [data](data.md) for the first page, retained results and paging.
 Mark replacement loads `data-v2-load="later"` and rows, columns, leads and bands
 as described in [mockups](mockups.md#2-build-a-mockup-that-ports). Compare
 loaded/loading states in one run: `shoot.mjs` warns above 1 px of drift.
@@ -339,7 +262,10 @@ hydration. Break between words; break a token only when it cannot fit.
 
 ### 5. The open object has a tinted head
 
-The object a person opened gets a head in the owner tint:
+Use one left edge for the title mark, facts, description, checklist,
+attachments and activity. Avoid nested insets. Align a completion control
+with the first line of the title. Check a wrapped title in every control
+state. Use the owner tint for the head.
 
 On desktop and phone, names wrap between words. A word wider than the line ends in an ellipsis. The heading and tooltip keep the full text. In a pane's `head`,
 `RecordHead` folds actions into "…" first when the name needs more than
@@ -353,52 +279,44 @@ lines and shows the full text in its tooltip.
   one meta line under it (12px/16px, muted);
 - three key facts (four at most) as label over value: the label 12px/16px meta, the value
   500 13px/20px (the row step), 3 px under the label, 36 px between the
-  facts and 12 px between wrapped rows, 16 px under the name. Beside a
-  sign, the facts start 54 px in (40 px sign + 14 px gap). On the phone
-  they start at the edge, two by two, with 12 px row and 16 px column
-  gaps, 14 px under the name;
+  facts and 12 px between wrapped rows, 16 px under the name. On phones
+  use 12 px row and 16 px column gaps, 14 px under the name. Fit two facts
+  per row where possible. An unbreakable value can take the full row.
 - a problem stands right there in red: its icon, one line in weight 500
   and a 12px/16px reason under it ("No values since 10:40 ·
   Timeout after 15 s");
-- its actions to the right of the name, 6 px apart. Use one tinted primary
-  button, a quiet "…" for the other actions and the close ×.
-  The primary floats on the phone (`Button floats`, `Workspace primary`).
-  `Pane back` supplies the way back and the close × (`closes`) gives way.
+- Keep 6 px between actions. See [frame and actions](rules.md#before-building-a-screen).
 
 ### 6. Two line weights
 
-The primitives draw two lines. Do not add your own.
+Resolve `--k2-line` and `--k2-line-subtle` from the theme. Extend columns
+to the available edges and height. Keep scrollbars within existing insets.
+Use one continuous boundary between regions. Separate ordinary `Pane side`
+sections with space. Use a divider only for a separate block. Avoid lines
+beside distinct surfaces, thick colour strips and grey heading bands.
 
-- The clear line (`--k2-hairline`, n200) separates what must be told
+- The clear line (`--k2-hairline`) separates what must be told
   apart: a head from its content, a column head from the rows, a list from
   its detail, one section from the next, a frame.
-- The quiet line (`--k2-hairline-subtle`, a step lighter than the clear
-  line, where your version of `@k2b/ui` has it) separates every pair of rows of a list or table, including
+- The quiet line (`--k2-hairline-subtle`) separates adjacent rows, including
   selected, current and tinted rows. Lists and tables, including grids, end
   without a line. No line separates a group heading from its first row.
 - No lines between the columns of a table, and never two lines at one
   edge. When a table follows a head block, `StatusRow` or `FilterBar`
   directly, its column labels belong to that block: no line above them,
   one below.
-  A phone list without column labels keeps the toolbar's closing line.
-- A toolbar or status row in a row of its own under a head (a `Pane status`
-  that is not a `StatusRow` or `FilterBar`, or a `Bar` first in the column)
-  draws no line: the head's line parts the head, the rows and column heads
-  after it draw theirs. Only a bar of tabs keeps the line under its tabs.
-  `describeV2` reports such a line.
+  A toolbar draws no line, even on a phone.
+- For the final action row see [popover footers](primitives.md#overlays-dialog-menu-popover-toast).
+- Only a bar of tabs keeps the line under its tabs.
 - Standalone tabs (`Pane head` tabs, `RecordHead tabs`) sit 9 px above the
   active tab's 2 px mark. In a head `Bar`, centre tabs and controls together,
-  including the main action, a quiet `FilterBar` or the selection that takes
-  its place. In both layouts the active mark sits on the line, name and
+  including the main action. In both layouts the active mark sits on the line, name and
   count share one baseline, and a symbol centres on the words' line.
-- A row of filters has as much room above its first control as at its start:
-  a `FilterBar` in a row of its own (under a head's or tabs' line, or first in
-  the pane) is the edge (20 px, 16 px on the phone) above, 6 px below; under
-  tabs in a head's block the same. Two exceptions keep their row: a
-  `FilterBar` that is its list's status row (`results`, `ListOrder` or a
-  display at its end) stays 52 px with its controls on the middle (K1, and a
-  selection takes its place without moving the list), and filters under a
-  head without tabs stay close to it, one block (rule 9).
+- Follow [search layout](list-queries.md#search-above-a-list-or-table).
+  Desktop search is up to 420 px wide and 36 px high. Leave `--k2-edge`
+  above and at both sides. Leave 12 px below. Use a 9 px radius and 14 px type.
+  On phones give search its own row at the height of the dropdowns.
+  Leave 12 px above and 8 px below.
 - A `Notice` that stands first under a pane's head meets the head: its tint is
   the edge, and the head draws no line above it.
 - Air carries the same hierarchy, measured **text edge to text edge**:
@@ -422,7 +340,7 @@ The primitives draw two lines. Do not add your own.
   `ListGroup action` and `TableGroup.action` put one quiet text action after
   the name and count on the same baseline; its small size comes from the
   place. `ListGroup` has no fixed-height prop and makes the first head
-  38 px; name that height gap. Sections follow rule 9.
+  38 px. Sections follow rule 9.
   The first row under a head has no line.
 - A **detail sub-head**, inside a detail column's section, has 16 px above
   and 4 px below. It is not another section head or a hint inside one.
@@ -436,12 +354,16 @@ row's weight. Colour and mark carry the state; a paused or empty
 state a grey dot with a muted word. No green chips, no tinted pills for
 OK, no chip in every row.
 
-### 8. Five type steps
+### 8. Six type roles
+
+`Text` exposes meta, row, body and lead. Message previews and the main
+figure use their own roles.
 
 | Step | Value | For |
 | --- | --- | --- |
 | meta | 400 12px/16px | labels, counts, times, captions |
 | row | 400 13px/20px | rows and most text |
+| preview | 400 12.5px/20px | message preview |
 | body | 400 14px/20px | reading text, section heads (600) |
 | lead | 600 18px/24px | the open object's name, a phone title |
 | figure | 600 30px/34px | the hero figure, once per screen |
@@ -460,11 +382,9 @@ A count is meta text, never a heading.
   head (28 px) with no vertical inset and row type in 600. Facts as a
   grid with a 116 px label column (104 px on the phone), 8 px between
   rows, 16 px between label and value; feed entries 7 px above and below.
-- Section heads have the size of their column: main is 14/600 with a 52 px
-  minimum and 8 px top inset; context is 13/600 with a 28 px minimum,
-  no head inset and 12/4 section padding. The starter follows these
-  primitive values. Long titles grow the heads; the fixed 43 px rule above
-  is for list group heads.
+- Use plain section titles without leading icons or coloured tiles.
+  Align quiet counts and dates to the title baseline. Allow up to two
+  quiet actions on the right.
 - Text edge 20 px, 16 px on the phone.
 - More information per screen than a classic admin page, but each fact
   once.
@@ -480,7 +400,7 @@ stacked one under the other.
 
 - The menu button, the location and the page's views share ONE 44 px head
   (`--k2-h-tabs`), never two stacked bars. In the starter: menu → "Requests"
-  → "Open / Done", with search at the end. The location is short;
+  → "Open / Done". Search has its own row below. The location is short;
   the views take the remaining width and overflow through `Tabs`, not a
   second row. There is one search place. The supported composition is a
   `Bar` with location and `Tabs` in an `Inline` in `start`, controls in
@@ -499,9 +419,9 @@ stacked one under the other.
   list's views give way (`Pane back`), as the starter's `#detail` shows.
 - The main action floats at the bottom right (48 px high); the end of
   every scrolling column keeps 72 px free, so the last row stands above it.
-- Tables become two-line rows of 56 px with their mark.
-- The hero stands as figure, chart, exceptions; the object head keeps its
-  tint, its facts follow rule 5.
+- Provide `phone(row)` for a compact table. Standard rows are 56 px.
+  Row selection uses 68 px. Personal layouts switch below 660 px.
+  See [Table](primitives.md#table) for width rules and rule 1 for figures.
 - An open object is the page, with its way back.
 
 Between 1024 and 1280 px, while navigation is a drawer or collapsed, creating
@@ -513,7 +433,7 @@ button there, as in the sidebar's name row. Draw it so in a mockup.
 
 `Nav` owns scrolling its groups between the title and foot; do not add a
 second scroller. Fold rarely used entries inside each group with a
-`NavItem`'s `items` (no `icon` or link on the fold). Keep every entry name
+`NavItem`'s `items`. A fold has no destination. Give it an `icon` for a rail. Keep every entry name
 unique across the nav, including folded entries; use contextual fold
 names such as "More teams". A group has only its label: no description
 under it, no visible action word. Use `action: { label, icon, href }`
@@ -531,8 +451,7 @@ or with `open` on the folding `NavItem`, including in server markup. Show that i
 visible and `aria-expanded="true"`. A person can close it; that choice lasts
 through model refreshes until navigation makes another descendant current.
 Unrelated folds keep their visit state, with no persisted state between
-visits. The requested scroll-end fade remains a gap in this version: the
-nav groups scroll, but only pane content has the vertical fade.
+visits. Navigation groups scroll. Only pane content has a vertical fade.
 
 ### Steps: a thing's way
 
@@ -572,8 +491,9 @@ two columns under its one head:
 
 Build it as a `Pane.Split` of a `Pane` and a `Pane side` inside the
 detail, after anything that spans both columns. A table without a detail
-gets a context column (`Pane side`) beside it on a large screen. Never a
-wider list, never an empty half.
+gets a context column (`Pane side`) beside it on a large screen.
+Keep the list width while it has rows. With no matches, remove the empty preview and divider. Centre the
+[shared state](primitives.md#states) across the available width.
 
 ### 13. Calm surfaces: light lines, no grey bands
 
@@ -603,10 +523,10 @@ page even when every value is right.
   the surface for the background and 23% for the border. The button fills
   on hover or press. Use `ghost` or `text` for nearby actions in a header.
   A secondary button has a soft neutral background.
-- **Editable values look like values.** A category or owner that can be
-  changed in place is the plain value with a quiet selector sign; hover
-  gives it a ground. Underlines belong to references (content links),
-  not to pickers.
+- At rest a filled `variant="subtle"` field reads like text. Hover shows a
+  light surface and a pencil. Focus shows the field frame. The type size
+  never changes. See [subtle controls](primitives.md#controls) for touch and table cells.
+  Reserve link styling for navigation.
 - **A strip of stages, not boxes.** Pipeline counts stand in one row of
   equal columns without frames or dividers: the state's sign and name, the
   number (600 22px/26px, the one size outside the type steps, only here)
@@ -627,44 +547,3 @@ page even when every value is right.
 Check: take a screenshot and squint. If grey blocks are the first thing
 you see, a band is left; if coloured words fill a column, move the colour
 to the sign.
-
-## Two reference screens, in words
-
-**A list of sign-in clients.** The head holds the views and "New
-client". Under it the hero: "178 active connections", "97 people · 23
-new in 7 days", beside it 30 days of new connections as bars, today in
-the app colour; below, two exceptions: "2 self-registered · Terminal
-new since Mon" and "● 1 unused for 30 days · Test account". The table
-shows each client with its letter mark, its kind as a quiet badge, who may
-use it, a stack of the people connected, the count and the last use. The
-open client, Receipt archive, has its row in the tint and a tinted head: its
-sign, "Receipt archive", "Accounting receipts · confidential" and three
-facts: "Connected 6 of 6", "Last used 1 hr ago", "Created 2 months ago". On
-a large screen the detail shows people per day, access and technical facts
-on the left, the connected people and the history on the right.
-
-**A list of metric sources.** The hero: "Values today" with the day's
-count, "since 00:00 · 6,612 series", beside it the values per hour;
-exceptions: "● 6 delivering data", "● 1 error · Hall 2 printer since
-10:40", "● 2 idle · 1 paused · 1 new". Each row: the source's mark, its
-state as dot and word, 30 minutes of fetches as ticks (one red tick where a
-fetch failed), the values today, the last fetch. The open source has its
-problem in its tinted head: "No values since 10:40 ·
-Timeout after 15 s, 3 consecutive requests · Alert to Felix Thal and
-Lena Hartwig", and its latest fetches as a short table with times in
-the row font.
-
-## When a part is missing
-
-The hero band and the tinted object head come from `@k2b/ui` parts. Where
-your version does not have them yet, build everything else of the page,
-put the hero's figure and trend in a `Cells` cell with `trend`, and write
-the gap at its place, so it is found and replaced:
-
-```tsx
-// k2b-ui gap: hero band (look.md rule 1)
-// k2b-ui gap: tinted object head (look.md rule 5)
-```
-
-A gap is named in the report; it is never a reason to ship the screen
-bare.

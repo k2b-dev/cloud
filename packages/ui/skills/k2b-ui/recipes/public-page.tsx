@@ -1,9 +1,4 @@
-// Recipe: a page for visitors without the Cloud shell (a venue's programme, a public form, a share). The brand stands
-// in the head with its colour, the one task is the head's primary (kept on the phone, so nothing floats over a row),
-// the status row says what matters today in one statement with toned chips, the programme fills the main column with
-// dense rows, and the side column holds the visit: free places as a meter, the way in, the rooms. Every entry carries
-// its type colour, the people who host it, its seats as a meter and its state in colour, sign and word. `kiosk`: the
-// same page on a wall screen in the foyer, without a task, with what runs now first.
+// Recipe: a public programme. Mark seat shortages on the event row.
 
 import {
   Avatar,
@@ -12,6 +7,7 @@ import {
   Chip,
   Facts,
   Failed,
+  Illustration,
   Inline,
   Notice,
   Pane,
@@ -23,7 +19,7 @@ import {
   Text,
   Workspace,
 } from "@k2b/ui/v2";
-import { Show } from "solid-js";
+import { createSignal, Show } from "solid-js";
 
 const brand = { name: "Linden Court Arts Centre", color: "#9a3412" };
 const kinds = {
@@ -172,7 +168,7 @@ const programme = (events: Listed[], kiosk = false) => (
       head: () => <Text weight="strong">{event.day}</Text>,
       count: String(events.filter((other) => other.day === event.day).length),
     })}
-    open={() => ({ href: "#appointment" })}
+    open={(event) => ({ href: `/events/${encodeURIComponent(event.key)}` })}
     columns={[
       {
         title: "Event",
@@ -227,12 +223,13 @@ const programme = (events: Listed[], kiosk = false) => (
 type Props = { kiosk?: boolean; empty?: boolean; failed?: boolean };
 
 export default function VenueProgramme(props: Props) {
+  // A retry reads the same local programme fixture.
+
   const events = () => (props.empty ? [] : today);
+  const readProgramme = () => [...listed(events(), "Today"), ...listed(week, "This week")];
+  const [entries, setEntries] = createSignal(props.failed ? undefined : readProgramme());
   const free = () => events().reduce((sum, event) => sum + event.seats.free, 0);
   const seats = () => events().reduce((sum, event) => sum + event.seats.of, 0);
-  const shown = () => [...events(), ...week];
-  const full = () => shown().filter((event) => event.seats.free === 0).length;
-  const almost = () => shown().filter((event) => few(event.seats)).length;
   return (
     <Workspace
       head={
@@ -240,10 +237,10 @@ export default function VenueProgramme(props: Props) {
           start={<RecordHead name={brand.name} avatar={{ name: brand.name, initials: "KL", color: brand.color }} />}
           end={
             props.kiosk ? (
-              <Text type="meta">Wednesday, 26 November · updates every minute</Text>
+              <Text type="meta">Updates every minute</Text>
             ) : (
               // words only: with the brand it stays one row on a phone
-              <Button variant="primary" href="#reserve" keep>
+              <Button variant="primary" href="#reserve">
                 Reserve
               </Button>
             )
@@ -252,35 +249,28 @@ export default function VenueProgramme(props: Props) {
       }
     >
       <Pane.Split>
-        <Pane
-          label="Programme"
-          status={
-            <Bar
-              start={
-                <Inline>
-                  {/* the statement names its reference, and its chips count the rows the list shows */}
-                  <Text weight="strong">Until Sunday</Text>
-                  <Show when={almost() > 0}>
-                    <Chip status="warn" icon="alert-triangle">{`${almost()} nearly full`}</Chip>
-                  </Show>
-                  <Show when={full() > 0}>
-                    <Chip status="bad" icon="ban">{`${full()} fully booked`}</Chip>
-                  </Show>
-                </Inline>
-              }
-            />
-          }
-        >
+        <Pane label="Programme">
           <Show
-            when={!props.failed}
-            fallback={<Failed text="The programme could not be loaded. You can still reserve seats." onRetry={() => {}} />}
+            when={entries()}
+            fallback={
+              <Failed
+                illustration={<Illustration name="error" />}
+                title="Programme not loaded"
+                text="{action} to see this week’s events."
+                onRetry={() => setEntries(readProgramme())}
+              />
+            }
           >
-            <Show when={events().length === 0}>
-              <Notice tone="note" icon="calendar-off">
-                No events today. This week's programme is below.
-              </Notice>
-            </Show>
-            {programme([...listed(events(), "Today"), ...listed(week, "This week")], props.kiosk)}
+            {(rows) => (
+              <>
+                <Show when={events().length === 0}>
+                  <Notice tone="note" icon="calendar-off">
+                    No events today. This week's programme is below.
+                  </Notice>
+                </Show>
+                {programme(rows(), props.kiosk)}
+              </>
+            )}
           </Show>
         </Pane>
         <Pane side label="Your visit" width={{ fixed: 360 }}>
@@ -294,7 +284,7 @@ export default function VenueProgramme(props: Props) {
             <Facts
               items={[
                 { label: "Doors open", value: "30 min before the start" },
-                { label: "Received", value: "4 Linden Street, through the courtyard" },
+                { label: "Entrance", value: "4 Linden Street, through the courtyard" },
                 { label: "Box office", value: "from 13:30, card only" },
               ]}
             />

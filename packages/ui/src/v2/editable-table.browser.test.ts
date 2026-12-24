@@ -79,7 +79,11 @@ async function example(scene: keyof typeof states | "" | "virtual" | "exact", ex
   page.setDefaultTimeout(2500);
   const errors = pageErrors(page);
   try {
-    await page.setContent(ordersDocument(scene, width));
+    // A sort heading is a link: it needs a page with an address.
+    await page.route("https://orders.example.test/**", (route) =>
+      route.fulfill({ contentType: "text/html; charset=utf-8", body: ordersDocument(scene, width) }),
+    );
+    await page.goto("https://orders.example.test/");
     const first = await page.locator("#root").innerText();
     expect(first).toContain(scene === "exact" ? "A-1042" : "Hallway cupboard");
     await page.addScriptTag({ content: bundle });
@@ -107,7 +111,7 @@ for (const width of [1440, 1024, 700, 390]) {
         await page.getByText("Drawers", { exact: true }).locator("visible=true").waitFor();
         expect(await page.locator("#root").innerText()).not.toContain("Oak kitchen fronts");
         await search(page).fill("Stainless steel");
-        await button(page, "reset search and filters").click();
+        await button(page, "clear the search").click();
         expect(await search(page).inputValue()).toBe("");
         expect(await page.locator("#root").innerText()).toContain("Oak kitchen fronts");
       },
@@ -125,7 +129,7 @@ test("the day stays visible beside the editable status at tablet width", () =>
     700,
   ));
 
-test("the ungrouped orders keep the column head and its sort buttons in view when the pane scrolls", () =>
+test("the ungrouped orders keep the column head and its sort links in view when the pane scrolls", () =>
   example("", async (page) => {
     const table = page.getByRole("table", { name: "Orders" });
     const bounds = () =>
@@ -133,13 +137,13 @@ test("the ungrouped orders keep the column head and its sort buttons in view whe
         const view = element.closest(".k2-scroll")!;
         const top = view.getBoundingClientRect().top;
         const head = element.querySelector("thead")!;
-        const button = head.querySelector("button.k2-th-sort")!;
-        const rect = button.getBoundingClientRect();
+        const sort = head.querySelector("a.k2-th-sort")!;
+        const rect = sort.getBoundingClientRect();
         return {
           offset: view.scrollTop,
           head: head.getBoundingClientRect().top - top,
           first: element.querySelector("tbody tr")!.getBoundingClientRect().top - top,
-          hit: button.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)),
+          hit: sort.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)),
         };
       });
     const before = await bounds();
@@ -150,7 +154,7 @@ test("the ungrouped orders keep the column head and its sort buttons in view whe
     expect(scrolled.first).toBeCloseTo(before.first - 220, 0);
     expect(scrolled.head).toBeCloseTo(0, 0);
     expect(scrolled.hit).toBeTrue();
-    const sort = table.getByRole("button", { name: "Gross", exact: true });
+    const sort = table.getByRole("link", { name: "Gross", exact: true });
     await sort.click();
     await settled(page);
     expect(await table.locator("th[aria-sort]").textContent()).toContain("Gross");
@@ -181,10 +185,10 @@ test("group counts and gross totals follow the filtered orders, including closed
     const header = page.getByRole("row").filter({ has: group });
     expect(await header.textContent()).toContain("Oswald family2");
     expect(await header.textContent()).toContain("€1,510 gross");
-    await page.getByRole("columnheader", { name: /Gross/ }).getByRole("button").click();
+    await page.getByRole("columnheader", { name: /Gross/ }).getByRole("link").click();
     expect(await page.locator('th[aria-sort="descending"]').textContent()).toContain("Gross");
     expect(await page.getByRole("row").filter({ hasText: "A-" }).first().textContent()).toContain("A-1042");
-    await page.getByRole("columnheader", { name: /Gross/ }).getByRole("button").click();
+    await page.getByRole("columnheader", { name: /Gross/ }).getByRole("link").click();
     expect(await page.getByRole("row").filter({ hasText: "A-" }).first().textContent()).toContain("A-1075");
     await group.press("Enter");
     expect(await row(page, "A-1042").count()).toBe(0);

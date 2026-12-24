@@ -19,7 +19,7 @@ export default function ArticleEdit(props: Props) {
     <Workspace
       head={
         <Bar
-          start={<Text type="body">Edit item</Text>}
+          start={<Text type="lead">Workstation Pro 32</Text>}
           end={
             <>
               <Button href="#" wideOnly>
@@ -50,7 +50,7 @@ export default function ArticleEdit(props: Props) {
             <Input value="H2-R04-F3" />
           </Field>
           <Field name="note" label="Note">
-            <Input multiline value="Veneer on the left side repaired. The key is in the top drawer." />
+            <Input multiline value="Fan replaced in March. The power cable is in the box." />
           </Field>
         </Band>
       </Pane>

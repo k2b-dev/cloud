@@ -24,17 +24,18 @@ with shared selection and group links, see `recipes/article-table.tsx`.
 
 ## Search above a list or table
 
-Use `FilterBar search={…} statements="below"` in `Pane status`. Search and
-the funnel stay together below the tabs. Put the count on the active tab.
-The first condition opens a second row with removable statements and Reset.
-With many conditions only this row wraps. Clearing the last one removes
-the row. Set `results` to a localized label for the sheet, including zero.
-Use `resultsState` to suppress stale numbers during loading or failure.
+Put `FilterBar` in `Pane status`. Use `search` and `statements="below"`.
+Give search its own row below tabs. Keep the field prominent on phones.
+See [spacing](look.md#6-two-line-weights). While inactive show only a named
+funnel icon. Omit plus signs, button text and empty filter rows. The first active condition
+opens a row of removable statements and Reset. Only that row wraps.
+Clearing the last condition removes it.
 
-When a pane also needs a summary, put a `StatusRow` in the same status
-slot. The summary sits above the search line at every width, aligned
-with a neighbouring detail header. Use `sheetResults` if the summary
-already gives the count.
+Show the count on the active tab when present. Otherwise use `results`
+or a short count in `quick`. Show it once. Omit unknown counts.
+Pass `sheetResults` when another part already gives the count. Include
+zero. Use `resultsState` to suppress stale numbers during loading or failure.
+For no matches follow [screen states](rules.md#before-building-a-screen).
 
 The available bar width determines the layout from first paint. At 768 px
 and above, the end of the line holds order, grouping and view choices.
@@ -43,16 +44,18 @@ the view sheet. The sheet reads ordering and grouping from the query.
 Pass other choices such as layout and period in `display`. Content in
 `end` only appears on a wide line. Keep unrelated page actions in the head.
 
-Sort a table from the column titles. Create `const order = tableOrder({ query, state, onChange: change })`
-once. Use `sort: order.by("amount")` on the corresponding column.
-The target and active direction follow the query even after a column is hidden.
-Pass `href` to `tableOrder` for real links. When
+Provide sortable links and a server-readable GET path for essential
+filters. Enhance both in the island. Create
+`const order = tableOrder({ query, state, href, onChange: change })`
+once. Put `sort: order.by("amount")` on the column. Its direction takes
+precedence. Use `Table.sort` only for a separate manual indicator. When
 the headers cover all sorts, `ListOrder sort={false}` keeps grouping.
 Use `sort="icon"` beside a tile switch for a view without column titles.
-Switching the view preserves the same sort, grouping, and filter state.
+Preserve filters, grouping, confirmed order and eligible selection across table and tile views. Keep group keys and totals stable across pages.
 
-During a server sort, keep the table mounted with its confirmed `state`
-and rows. Give `tableOrder` the requested order as `pending: () => request()?.sort`.
+Only a pending sort within the same result scope and permissions may
+keep the confirmed rows. Track the requested sort separately. Commit
+the new order only on success. Give `tableOrder` the pending sort as `pending: () => request()?.sort`.
 After 200 ms only the pressed arrow signals progress. Accept only the
 latest response, clear the request on failure and offer a retry. Use
 `loading` for the initial fetch. Drop old rows immediately when the
@@ -92,19 +95,18 @@ If the tabs already show the count, keep it in the tabs.
 
 The sample hands navigation to the application. `changeSearch` calls
 `orderQuery.set(state(), "q", text)` and passes a valid result to `change`.
-Load the rows, commit the address and handle history with the same mechanism
-as the screen's other query changes. For an embedded toolbar, use
+Provide a GET form for essential filters outside this enhanced example. For an embedded toolbar, use
 `variant="toolbar"` and supply search outside it. Set `compact={split()}`
 when the host narrows the toolbar on a wide screen. The filter icon follows
 `end` and marks active filters with a dot. To pin fields before they have
-values, give `search` a `fields` list and omit `statements`.
+values, pass `fields` directly to `FilterBar` alongside `search`. Omit `statements`.
 
 ## Field kinds
 
 | Kind | Statement | Editor |
 | --- | --- | --- |
 | `choice` | "Status is Received or Checked" | listbox with checks (one tick with `multiple: false`), counts with `counts: true` |
-| `lookup` | "Supplier is Example Ltd" | `Lookup`: search, 200 ms wait, abort, placeholders, empty, failed with retry |
+| `lookup` | "Supplier is local" | `Lookup`: search, 200 ms wait, abort, placeholders, empty, failed with retry |
 | `numberRange` | "Price from 500 €", "500 € to 2,000 €" | presets and two fields, applied on Enter or leaving the field |
 | `dateRange` | "Received last 30 days" | Presets, calendar, and two dates in the shared period panel. Apply commits the draft. |
 | `timeRange` | "Start last 15 minutes" | Presets and a `DatePicker` for each bound, with hour and minute. Apply confirms the time. |
@@ -138,18 +140,16 @@ from sorting and resizing. The bar still works when the column is hidden.
   with `-1` or `1`. Whole months move by calendar month. Disable an arrow
   when the period has no allowed neighbour and the result is `undefined`.
   An invalid value throws a `RangeError`.
-- A field accepts `2026-11-01..` and `..2026-11-30` by default. A standalone
+- A field accepts an open start or end by default. A standalone
   picker requires `openEnded` for those values. `maxDays` requires both dates
   and counts them inclusively. Never combine it with `openEnded: true`.
   `max` accepts a date or `"today"`.
 
 ## Rules
 
-- The island keeps one signal that mirrors the address: it starts with the
-  state the server parsed and is set in `onChange`. That is the only filter
-  state; never parse search parameters yourself, keep filter values the
-  address does not hold, or build a row of filter `Chip`s or a filter
-  `Popover`. One declaration, one bar.
+- Keep one confirmed filter state from the parsed address. Commit it
+  with the result. Use the query declaration for parsing and the bar
+  for controls. Keep a pending request separate.
 - `names` are per field (`{ supplier: [...] }`): two lookups may use the same
   code for different things.
 - `timeZone` (default "UTC") is the zone points in time are read and entered

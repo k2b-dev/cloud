@@ -9,43 +9,45 @@ description: >
   tables, records, forms, states. For a Cloud application, use the
   cloud-ui skill instead; it is the entry to the same references.
 ---
+# Build a SolidJS screen with @k2b/ui/v2
 
-# Build screens with @k2b/ui v2
+For Cloud applications start with `cloud-ui`. Otherwise use this skill
+from `node_modules/@k2b/ui/skills/k2b-ui/`. Use the recipes and tools
+shipped with the installed package.
+This edition needs the version it ships with. Read it from the package’s
+`package.json`. Check its public types before use.
+The project owns domain terms, data and workflows.
 
-The words MUST, MUST NOT, SHOULD, and MAY have the meaning of RFC 2119.
+## Required reading
 
-## 1. Scope
+Read only these sections in order.
 
-- This skill ships in the package, at `node_modules/@k2b/ui/skills/k2b-ui/`. All paths below start there.
-- The files describe the version that they ship with. The agent MUST read them from the installed package.
-- `@k2b/ui/v2` is provisional. The agent MUST check a name or prop against the installed types before use.
-- The port and the recipes need `@k2b/ui` 0.71.0 or later. `node node_modules/@k2b/ui/skills/k2b-ui/port/check.mjs`, run in the project folder, reports an older version. The mockup needs only the stylesheets.
-- This skill does not apply to a Cloud application. There the `cloud-ui` skill is the entry.
-- For names, workflows, and data of the domain, the guide of the project wins. For look and layout, this skill wins. Where a reference and a primitive differ, the value of the primitive wins.
+1. [Before building a screen](references/rules.md)
+2. [From brief to approved screen](references/mockups.md#from-brief-to-approved-screen). New and rebuilt screens require approval before implementation.
+3. [Review checklist](references/gold.md)
+4. [Standalone setup](#standalone-setup)
+5. [Before handoff](references/seeing.md#before-handoff)
+6. [Choose a pattern](references/recipes.md#choose-a-pattern). Read the matching entry.
 
-## 2. Set up
+For gaps follow the first section. Use [primitives](references/primitives.md)
+for combinations, [look](references/look.md) for measurements and
+[mistakes](references/mistakes.md) for diagnostics.
 
-- Code MUST import parts from `@k2b/ui/v2` and MUST load `@k2b/ui/v2.css`, `@k2b/ui/fonts/onest.css`, and `@k2b/ui/icons/tabler.css`.
-- The page template MUST put the scope class `k2-ui` on `<body>`. The host owns the app colour on that scope.
-- A screen MUST return one `Workspace`. With server rendering, `attachWorkspaces()` MUST run in the browser.
-- A v2 screen MUST NOT set `class`, `style`, `size`, or `gap` on a part, and MUST NOT add CSS outside `Canvas`.
+## Standalone setup
 
-## 3. Choose the way
-
-| Task | Way | Read |
-| --- | --- | --- |
-| new or rebuilt screen | brief, mockup, approval, port, side-by-side | [mockups](references/mockups.md), [gold](references/gold.md), [look](references/look.md) |
-| small change to a screen (a field, a column, a state) | build it in the way of that screen | [rules](references/rules.md), [primitives](references/primitives.md) |
-| draft without a mockup | copy the closest recipe, keep its structure | [recipes](references/recipes.md), `recipes/`, `images/` |
-| filter, sort, or group a list | `defineListQuery`, `FilterBar`, `ListOrder` | [list queries](references/list-queries.md) |
-| loading, failed, and busy states | the part that owns the state | [data](references/data.md) |
-| check a screen | types, layout rule, outline, layout measurement; a screenshot only in doubt | [seeing](references/seeing.md), [mistakes](references/mistakes.md) |
-
-## 4. Rules
-
-- A new or rebuilt screen MUST have an approved mockup before it is ready. A screen without one is a draft.
-- A mockup MUST start from `mockup/starter.html` and MUST pass the bar and the self-review of [gold](references/gold.md) before review. `mockup/shoot.mjs` takes the pictures.
-- A port MUST follow sections 3 and 4 of [mockups](references/mockups.md). A change MUST go into the mockup first.
-- Each need has one part. The agent MUST take it from the table in [rules](references/rules.md).
-- If no part fits, the agent MUST use the nearest part, MUST write `// k2b-ui gap: <what is missing>` at that place, and MUST report the gap. It MUST NOT build a replacement.
-- The agent MUST run the checks of [seeing](references/seeing.md) in order, from the cheapest, and MUST fix each finding before the next check. A screenshot is needed only when the outline leaves a doubt.
+- Load `@k2b/ui/v2.css`, `@k2b/ui/fonts/onest.css` and `@k2b/ui/icons/tabler.css`.
+  Put `k2-ui` on the body. The host supplies the app colour and locale.
+- Import the parts and `useLocale` from `@k2b/ui/v2`. Return one `Workspace`.
+  For shortcut labels run `keyboardPlatformScript` from `@k2b/ui` in the head.
+- Call `attachWorkspaces()` once for server-rendered frames outside islands.
+  Register its cleanup. Island workspaces attach themselves.
+- Render authorized initial data on the server and keep the first client
+  view identical. Derive reloadable state from the URL. Preserve Back and
+  Forward. Bind interaction to the smallest component that needs it.
+- Centre a shared motif, title and one sentence in every empty content area, including sections.
+  For no matches use `search` or `filter` with an underlined `inlineAction`.
+  Keep controls. Remove the preview and divider.
+- Page growing lists and window long results with `VirtualList` or `Table`
+  with `virtual`. Keep stable keys. Follow [list queries](references/list-queries.md)
+  for view changes and [data](references/data.md) for query state, mutations
+  and recovery.

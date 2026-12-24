@@ -13,9 +13,6 @@ element, a `ref` that sets styles, `<style>`, and `import "./x.css"`.
 v2 primitives own spacing and type; a class is a second way to lay out.
 
 ```tsx
-// wrong
-<div class="flex gap-2 p-4"><Chip status="ok">Active</Chip><Chip tag>New</Chip></div>
-// right: in a column or bar
 <Inline><Chip status="ok">Active</Chip><Chip tag>New</Chip></Inline>
 ```
 
@@ -27,7 +24,7 @@ its own markup lives in a `Canvas`, and a component of it that draws the
 mockup's markup beside v2 controls is a file `*.port.tsx` (an island of one
 `*.port.island.tsx`), next to its `*.port.css`. There its own elements
 carry `class` and `classList`; it writes no `style` and puts no class on a
-v2 part, and the root of each component it exports carries `data-port`.
+v2 part, and each exported plain DOM root carries `data-port`.
 Its screen places every use of it inside a `<Canvas>`; a port may place
 another port without one, as its child, in a slot or in its own file, so
 the chain starts at a Canvas (`<ItemRow> comes from the port
@@ -38,7 +35,7 @@ visitor page in Cloud's reception frame.
 ### `innerHTML on <div> … use Prose`
 
 Markup brings its own classes. Reading text goes into
-`<Prose markdown={…} />`, which renders safe Markdown.
+`<Prose markdown={text} />`, which renders safe Markdown.
 
 ### `<Canvas> stands as the root of a component` / `outside a v2 primitive`
 
@@ -68,9 +65,6 @@ Rule 3, fixed places. A wrapper element in a `Pane`, `List`, `Section`,
 `Group`, `Band` or `Workspace` has no edge, no line and no type role.
 
 ```tsx
-// wrong
-<Pane><div><h2>Contact</h2><p>+49 30 5550 142</p></div></Pane>
-// right
 <Pane>
   <Section title="Contact">
     <Facts items={[{ label: "Phone", value: "+49 30 5550 142" }]} />
@@ -85,9 +79,6 @@ spacing rules. Even `display: contents` on an app wrapper does not make
 selectors see through it. Remove it, or use the v2 part for the group.
 
 ```tsx
-// wrong: the div interrupts the Section’s rules for its rows
-<Section title="Contacts"><Row lines={["First"]} /><div><Row lines={["Second"]} /></div></Section>
-// right
 <Section title="Contacts"><Row lines={["First"]} /><Row lines={["Second"]} /></Section>
 ```
 
@@ -97,7 +88,7 @@ its own border, background, padding or layout is outside this finding;
 that does not exempt it from the app layout rule. SSR island elements are
 transparent to the shipped selectors and need no replacement.
 
-### `lose text "…" in Pane` (outline)
+### `loose text "…" in Pane` (outline)
 
 Text needs a type role: `<Text>`, `<Text type="body" weight="strong">`, or a
 `Notice` when it is a message.
@@ -137,8 +128,7 @@ then holds nothing but its path and search gives way.
 
 On the phone `Workspace primary` floats at the bottom right. A form at the
 end of a pane slides under it. Put the form's buttons in its pane's `foot`
-and mark it `footFixed`: the floating main action gives way to it. A form or dialog is its own route
-on the phone; beside a list it is a `Pane detail`, which leaves at that width.
+and mark it `footFixed`: the floating main action gives way to it. A selected `Pane detail` becomes the page on phones.
 
 ### `Table "…" is 312 px wider than its column at this width` (outline at 390 px)
 
@@ -149,14 +139,14 @@ when a `Pane detail` beside the table has no `width`.
 
 ### `Failed "…" stands in a bar` (outline)
 
-`Failed` belongs only where data that never loaded would
-stand. In a status row or bar, a connection that retries on its own says so
-in words (`StatusRow lead` or a fact) without a button; something a person
-must fix is a `Notice` that names the deed.
+Put `Failed` where the missing data belongs. Use `quiet` only when a
+nearby action or the next page fails while content stays visible.
+Report automatic reconnection in `StatusRow`. Use a `Notice` for a problem
+the person must fix.
 
 ### A line under a section head, between entries, inside a group
 
-Rule 9. You drew it with your own element or a `Bar` between entries.
+See [rule 8](rules.md#the-rules) and [line weights](look.md#6-two-line-weights). Remove the extra element or bar.
 `Section`, `Group` and `List` draw the lines they need; remove yours. A
 `Bar` belongs at the top (head, status) or as a form footer.
 
@@ -169,7 +159,7 @@ Rule 9. You drew it with your own element or a `Bar` between entries.
   usually a `Bar` right under a `Bar`, or a `Band` before a `Section` end.
   Drop one of them.
 - `line inside …: … separates parts of one thing`: a line between the
-  parts of one band or group, at any distance (rule 9). Remove the element
+  parts of one band or group, at any distance ([rule 8](rules.md#the-rules)). Remove the element
   that draws it; spacing alone separates the parts.
 - `control … cuts its label`: a button, chip or tab without the room for
   its whole label. Shorten the label, give the place more room (a `width`
@@ -208,17 +198,18 @@ Rule 9. You drew it with your own element or a `Bar` between entries.
   once is `Failed` in its place; a connection that retries on its own says
   so in the `StatusRow` without a button; something a person must fix is a
   `Notice tone="bad"` whose action names the deed.
-- An empty list as a `Band` with muted text, or nothing at all: use `Empty`
-  (or `Table empty`) with one sentence and one way out.
-- A spinner or a blank pane while data loads: use `Loading` (or `Table
-  loading`) with as many rows as usually come, so nothing moves.
+- For icon hints follow [shared tips](primitives.md#overlays-dialog-menu-popover-toast).
+- A muted line or an icon in a circle for no matches breaks the
+  [state rules](rules.md#before-building-a-screen). Use `Empty` with
+  `search` or `filter`, a title and a sentence with one underlined action.
+  Remove the empty preview and divider. Leave quiet lines to shared controls.
+- For replacement placeholders follow [later loads](data.md#later-loads).
 - An open entry kept only in state: the detail is lost on reload. Put it
   in the address, give `Pane detail` a `back` with `href`, open rows by
   `href` and `onNavigate`.
 - Colour without a word: a red dot alone says nothing; `Chip status="bad"`
   carries the word.
-- `marks` on a two-line `Row`: they add a third line. Use `end` or three
-  lines.
+- A two-line `Row` without `end` puts `marks` at the end of line two.
 - A segmented control (or a row of pressed buttons or chips) that switches
   views or panels: that is `Tabs`. A segmented control only chooses a
   value, such as a state or a width.

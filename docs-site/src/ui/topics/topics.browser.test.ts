@@ -92,7 +92,7 @@ describe("screen directory", () => {
         expect(await page.locator(".ui-example").count(), href).toBe(1);
         expect(await page.locator("iframe").count(), href).toBe(0);
         if (href.endsWith("/files")) {
-          expect(await page.locator(".ui-example__live").innerText()).toContain("Person is Felix Thal or Mira Solberg");
+          expect(await page.locator(".ui-example__live").innerText()).toContain("Oak front view.jpg");
         }
         expect(errors, href).toEqual([]);
       }

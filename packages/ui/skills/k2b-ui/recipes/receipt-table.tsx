@@ -8,16 +8,16 @@ import {
   Button,
   ColumnMenu,
   createTableLayout,
-  Dialog,
   Dot,
   Facts,
-  Failed,
   FilterBar,
   Illustration,
   Inline,
   Input,
   ListOrder,
+  Notice,
   Pane,
+  type RowsHandle,
   Table,
   type TableLayoutValue,
   Text,
@@ -28,9 +28,9 @@ import { defineListQuery, field, type ListQueryStateOf } from "@k2b/ui/v2/list-q
 import { createEffect, createMemo, createSignal, createUniqueId, on, onCleanup, onMount, Show } from "solid-js";
 
 const stages = [
-  { value: "open", label: "Open", tone: "warn" },
+  { value: "open", label: "Open", tone: "neutral" },
   { value: "partial", label: "Partly paid", tone: "app" },
-  { value: "paid", label: "Paid", tone: "new" },
+  { value: "paid", label: "Paid", tone: "neutral" },
 ] as const;
 const searchLabel = "Receipt number or counterparty";
 const receipts = defineListQuery({
@@ -228,8 +228,15 @@ export default function ReceiptTable(props: { scene?: Scene; initial?: State; la
   const compact = () => space() < 768;
   const [hash, setHash] = createSignal("");
   const detail = createMemo(() => ledger.find((row) => address(row) === hash()));
+  // On the phone the hidden list can lose focus before the detail remembers its opener.
+  let table: RowsHandle | undefined;
+  createEffect(
+    on(detail, (current, previous) => {
+      if (previous && !current && (!document.activeElement || document.activeElement === document.body)) table?.reveal(previous.id);
+    }),
+  );
   onMount(() => {
-    // Measure the pane for the filter line. It stays in place even when an empty result replaces the table.
+    // Measure the pane for the filter line. It stays in place even when no receipts match.
     const pane = document.querySelector(`[data-scroll-preserve="${scrollKey}"]`);
     if (pane) {
       const sizes = new ResizeObserver(([size]) => setSpace(size!.contentRect.width));
@@ -244,21 +251,31 @@ export default function ReceiptTable(props: { scene?: Scene; initial?: State; la
       const row = Array.from(links ?? [])
         .find((link) => link.getClientRects().length)
         ?.closest('tr, [role="listitem"]');
-      if (row) (row.closest('[data-k2-part="Table"]') ?? pane)?.scrollTo(0, 2 * row.getBoundingClientRect().height);
+      // On the phone the whole stack scrolls, with the filter line above the list.
+      const view = row?.closest('[data-k2-part="Table"], [data-k2-part="Pane.Split"]');
+      if (row && view && pane) {
+        const top = pane.getBoundingClientRect().top - view.getBoundingClientRect().top;
+        view.scrollTo(0, Math.max(0, top) + 2 * row.getBoundingClientRect().height);
+      }
     }
     setHash(location.hash);
     onCleanup(listenPopState(({ url }) => setHash(url.hash)));
   });
   const back = () => {
     if (history.state?.fromReceipts) return history.back();
-    navigate("#", { replace: true, scroll: "manual" });
+    navigate("#/receipts", { replace: true, scroll: "manual" });
     setHash("");
   };
+  // Keep the last confirmed term while a new result loads.
+  const term = () => pages.pages()[0]?.source.search;
+  // Placeholders for one screen: the next result starts at its top.
+  const previousCount = () => pages.pages().reduce((sum, page) => sum + page.items.length, 0);
   const displayed = () => result()?.source ?? state();
   const order = tableOrder({
     query: receipts,
     state: displayed,
     pending: () => (result() && !ready() && !pages.error() ? state().sort : undefined),
+    href: (next) => `?${receipts.serialize(next)}`,
     onChange: change,
   });
   const layout = createTableLayout<Receipt>({
@@ -294,135 +311,141 @@ export default function ReceiptTable(props: { scene?: Scene; initial?: State; la
     else if (input) input.value = state().search ?? "";
   };
 
+  // The words in the empty state leave with it, so the search takes the focus.
+  const clearSearch = () => {
+    search("");
+    input?.focus();
+  };
+
   return (
     <Workspace>
-      <Pane
-        label="All receipts"
-        scrollKey={scrollKey}
-        head={
-          <Bar
-            start={<Text type="lead">All receipts</Text>}
-            end={
-              <Show when={space() > 0 && compact()}>
-                <ListOrder query={receipts} state={state()} history="manual" onChange={change} sort="icon" grouping={false} />
-                <Show when={space() >= 660}>
-                  <ColumnMenu layout={layout} />
-                </Show>
-              </Show>
-            }
-          />
-        }
-        status={
-          <FilterBar
-            query={receipts}
-            statements="below"
-            state={state()}
-            history="manual"
-            onChange={change}
-            search={
-              <Input
-                ref={input}
-                type="search"
-                icon="search"
-                label={searchLabel}
-                placeholder={space() > 0 && space() < 660 ? "Search" : searchLabel}
-                value={state().search ?? ""}
-                onInput={search}
-                end={
-                  <Show when={state().search}>
-                    <Button
-                      variant="ghost"
-                      label="Clear search"
-                      icon="x"
-                      onClick={() => {
-                        search("");
-                        input?.focus();
-                      }}
-                    />
-                  </Show>
-                }
-              />
-            }
-            icons={{ status: "circle-dashed", amount: "currency-euro" }}
-            sheetResults={count()}
-            resultsState={!result() ? "loading" : undefined}
-            quick={
-              <Inline>
-                <Text type="meta" muted>
-                  {count()}
-                </Text>
-                <ListOrder query={receipts} state={state()} history="manual" onChange={change} sort={false} />
-              </Inline>
-            }
-            end={<ColumnMenu layout={layout} />}
-          />
-        }
-      >
-        <Show when={navigation.failed()}>{(failure) => <Failed text="The receipts could not be loaded." onRetry={failure().retry} />}</Show>
-        <Table
+      <Pane.Split scrollKey={`${scrollKey}-stack`}>
+        <Pane
           label="All receipts"
-          rows={rows()}
-          rowKey={(row) => row.id}
-          columns={layout}
-          sticky
-          group={groups()}
-          virtual={{
-            lines: 2,
-            initialKey: displayed() === first.source ? start?.id : undefined,
-            restoreKey: props.scene ? undefined : `receipts:${receipts.serialize(displayed())}`,
-          }}
-          paging={result() ? paging : undefined}
-          loading={!result() && { lines: 2, rows: 3 }}
-          empty={{
-            illustration: <Illustration name="search" />,
-            title: "No matching receipts",
-            text: "Change your search or {action}.",
-            inlineAction: {
-              label: "reset search and filters",
-              onClick: () => {
-                change({ filters: {}, sort: state().sort, group: state().group });
-                input?.focus();
+          scrollKey={scrollKey}
+          status={
+            <FilterBar
+              query={receipts}
+              statements="below"
+              state={state()}
+              history="manual"
+              onChange={change}
+              search={
+                <Input
+                  ref={input}
+                  type="search"
+                  icon="search"
+                  label={searchLabel}
+                  placeholder="Search receipts"
+                  value={state().search ?? ""}
+                  onInput={search}
+                  end={
+                    <Show when={state().search}>
+                      <Button variant="ghost" label="Clear search" icon="x" onClick={clearSearch} />
+                    </Show>
+                  }
+                />
+              }
+              icons={{ status: "circle-dashed", amount: "currency-euro" }}
+              sheetResults={count()}
+              resultsState={result() ? undefined : navigation.failed() ? "error" : "loading"}
+              quick={
+                <Inline>
+                  <Text type="meta" muted>
+                    {count()}
+                  </Text>
+                  <ListOrder query={receipts} state={state()} history="manual" onChange={change} sort={false} />
+                  <Show when={space() >= 660 && compact()}>
+                    <ColumnMenu layout={layout} />
+                  </Show>
+                </Inline>
+              }
+              end={<ColumnMenu layout={layout} />}
+            />
+          }
+        >
+          <Show when={navigation.failed()}>
+            {(failure) => (
+              <Notice tone="bad" actions={[{ label: "Try again", onClick: failure().retry }]}>
+                {scope(failure().target) === scope(state())
+                  ? "The receipts could not be sorted."
+                  : "Could not load the requested receipts."}
+              </Notice>
+            )}
+          </Show>
+          <Table
+            ref={table}
+            label="All receipts"
+            rows={rows()}
+            empty={
+              term()
+                ? {
+                    fill: true,
+                    illustration: <Illustration name="search" />,
+                    title: `No matches for “${term()}”`,
+                    text: "You can {action} or enter another term.",
+                    inlineAction: { label: "clear the search", onClick: clearSearch },
+                  }
+                : {
+                    fill: true,
+                    illustration: <Illustration name="filter" />,
+                    title: "No receipts match these filters",
+                    text: "You can {action} to see more results.",
+                    inlineAction: { label: "clear the filters", onClick: () => change({ ...state(), filters: receipts.reset().filters }) },
+                  }
+            }
+            rowKey={(row) => row.id}
+            columns={layout}
+            sticky
+            group={groups()}
+            virtual={{
+              lines: 2,
+              initialKey: displayed() === first.source ? start?.id : undefined,
+              restoreKey: props.scene ? undefined : `receipts:${receipts.serialize(displayed())}`,
+            }}
+            paging={result() ? paging : undefined}
+            loading={!result() && previousCount() > 0 && { lines: 2, rows: Math.min(previousCount(), 8) }}
+            current={detail()?.id}
+            open={(row) => ({
+              href: address(row),
+              onNavigate: (event) => {
+                event.push(undefined, { scroll: "manual", state: { fromReceipts: true } });
+                setHash(event.url.hash);
               },
-            },
-          }}
-          open={(row) => ({
-            href: address(row),
-            onNavigate: (event) => {
-              event.push(undefined, { scroll: "manual", state: { fromReceipts: true } });
-              setHash(event.url.hash);
-            },
-          })}
-          phone={(row) => ({
-            lines: [row.id, row.person],
-            time: euro(row.amount),
-            marks: `${row.status.label} · ${date(row).slice(0, 6).trim()}`,
-          })}
-        />
-      </Pane>
-      <Dialog
-        open={!!detail()}
-        title={detail()?.id ?? "Receipt"}
-        meta={detail()?.kind}
-        onOpenChange={(open) => !open && back()}
-        foot={
-          <Button icon="arrow-left" onClick={back}>
-            Back to all receipts
-          </Button>
-        }
-      >
+            })}
+            phone={(row) => ({
+              lines: [row.id, row.person],
+              time: euro(row.amount),
+              marks: `${row.status.label} · ${date(row).slice(0, 6).trim()}`,
+            })}
+          />
+        </Pane>
         <Show when={detail()}>
           {(row) => (
-            <Facts
-              items={[
-                { label: "Counterparty", value: row().person },
-                { label: "Due", value: date(row()) },
-                { label: "Status", value: badge(row()) },
-                { label: "Gross", value: euro(row().amount) },
-              ]}
-            />
+            <Pane
+              detail
+              label={row().id}
+              back={{ label: "All receipts", href: "#/receipts", onNavigate: back }}
+              head={
+                <Bar
+                  start={<Text type="lead">{row().id}</Text>}
+                  end={<Button icon="x" variant="ghost" label="Close" closes href="#/receipts" onNavigate={back} />}
+                />
+              }
+            >
+              <Facts
+                items={[
+                  { label: "Type", value: row().kind },
+                  { label: "Counterparty", value: row().person },
+                  { label: "Due", value: date(row()) },
+                  { label: "Status", value: badge(row()) },
+                  { label: "Gross", value: euro(row().amount) },
+                ]}
+              />
+            </Pane>
           )}
         </Show>
-      </Dialog>
+      </Pane.Split>
     </Workspace>
   );
 }

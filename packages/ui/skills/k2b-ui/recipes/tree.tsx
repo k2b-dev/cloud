@@ -1,7 +1,7 @@
 // Recipe: folders as a tree. The sidebar's `Nav` group holds the folder tree, the table shows the open folder's
 // content as rows in levels. Both load a folder's children the first time it opens and page a long level.
 // The open folder comes from the address: its way stands open in the tree, on the server's page too.
-import { Bar, Nav, type NavTreeNode, navTree, Pane, Path, StatusRow, Table, Workspace } from "@k2b/ui/v2";
+import { Nav, type NavTreeNode, navTree, Pane, Table, Workspace } from "@k2b/ui/v2";
 
 type Entry = { id: string; name: string; size?: string; changed: string; children?: Entry[]; folder?: boolean };
 
@@ -80,11 +80,9 @@ export default function FilesTree() {
           ]}
         />
       }
-      // The tree already links to Projekte; the path names it without a second link.
-      head={<Bar start={<Path label="Location" items={[{ label: "Projects" }, { label: "Website" }]} />} />}
       primary={{ label: "Upload", icon: "upload" }}
     >
-      <Pane label="Website" status={<StatusRow lead="4 items" facts={[{ value: "3.4 MB" }]} />}>
+      <Pane label="Website">
         <Table
           label="Contents of Website"
           columns={[

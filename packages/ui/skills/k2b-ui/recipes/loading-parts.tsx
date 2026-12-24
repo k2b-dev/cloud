@@ -4,7 +4,7 @@
 // `Loading.Lead` for the sign, `Loading.Text` for each line of words, inside the `Text` that will hold the words, so
 // the bar takes that text's line. The rows keep their height, and the first bar says "loading" once. A list of `Row`s
 // loads with `Loading`, a `Table` with `loading`.
-import { Bar, Canvas, Icon, Loading, Pane, Text, Workspace } from "@k2b/ui/v2";
+import { Canvas, Icon, Loading, Pane, Text, Workspace } from "@k2b/ui/v2";
 import { For, Show } from "solid-js";
 
 type Entry = { name: string; icon: string; from: string; size: string };
@@ -20,7 +20,7 @@ type Props = { loading?: boolean };
 
 export default function SharedInbox(props: Props) {
   return (
-    <Workspace head={<Bar start={<Text type="body">Inbox · North Workshop</Text>} />}>
+    <Workspace>
       <Pane label="Received">
         <Canvas label="Received files" height="fill">
           <style>{`

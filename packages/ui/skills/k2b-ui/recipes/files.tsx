@@ -1,28 +1,31 @@
-// Recipe: a folder of files. Two full-width rows above list and detail: the path with the deeds, then the filters with
-// the count, the order and the display. Every file leads with its thumbnail or the mark of its type; the open file
-// shows a large preview beside the list. In the grid, photos and pages stand as media tiles that people select.
+// Recipe: the sidebar identifies the folder. The same filters serve the table and grid.
+// The address opens the selected file beside the list and keeps the filters on close.
 import {
   Bar,
   Button,
+  Dialog,
+  Empty,
   Facts,
   FilterBar,
   Icon,
+  Illustration,
+  Input,
   ListOrder,
   Nav,
   NavQuota,
   Pane,
-  Path,
   Preview,
   Row,
   Section,
-  StatusRow,
+  SelectionBar,
   Table,
   Text,
   Tiles,
   Workspace,
 } from "@k2b/ui/v2";
 import { defineListQuery, field, type ListQueryStateOf } from "@k2b/ui/v2/list-query";
-import { createSignal } from "solid-js";
+import { createMemo, createSignal, Show } from "solid-js";
+import { createAddress } from "./address";
 
 // Small drawings stand in for the thumbnails the server would send.
 const picture = (body: string) =>
@@ -60,10 +63,10 @@ const type = {
   video: { icon: "movie", color: "#475569" },
 };
 const people = {
-  felix: { name: "Felix Thal" },
-  jonas: { name: "Jonas Kern" },
-  mira: { name: "Mira Solberg" },
-  sami: { name: "Sami Yilmaz" },
+  felix: { id: "felix", name: "Felix Thal" },
+  jonas: { id: "jonas", name: "Jonas Kern" },
+  mira: { id: "mira", name: "Mira Solberg" },
+  sami: { id: "sami", name: "Sami Yilmaz" },
 };
 type Sharing = "team" | "link" | "private";
 const sharing = {
@@ -78,9 +81,10 @@ type Entry = {
   kind: keyof typeof type;
   image?: string;
   badge?: string;
-  owner: { name: string };
+  owner: { name: string; id: string };
   sharing: Sharing;
   changed: string;
+  changeOrder: number;
   size: string;
   folder?: boolean;
 };
@@ -93,6 +97,7 @@ const entries: Entry[] = [
     folder: true,
     owner: people.felix,
     sharing: "team",
+    changeOrder: 10,
     changed: "today, 08:10",
     size: "6 files",
   },
@@ -103,6 +108,7 @@ const entries: Entry[] = [
     folder: true,
     owner: people.jonas,
     sharing: "link",
+    changeOrder: 6,
     changed: "yesterday",
     size: "48 files",
   },
@@ -113,6 +119,7 @@ const entries: Entry[] = [
     image: thumbs.oak,
     owner: people.felix,
     sharing: "link",
+    changeOrder: 11,
     changed: "today, 09:42",
     size: "4.2 MB",
   },
@@ -124,17 +131,19 @@ const entries: Entry[] = [
     badge: "PDF",
     owner: people.mira,
     sharing: "link",
+    changeOrder: 9,
     changed: "today, 08:31",
     size: "312 KB",
   },
   {
     key: "dxf",
-    name: "Lindqvist kitchen survey.dxf",
+    name: "Kitchen survey.dxf",
     kind: "plan",
     image: thumbs.plan,
     badge: "DXF",
     owner: people.felix,
     sharing: "team",
+    changeOrder: 8,
     changed: "yesterday, 17:05",
     size: "1.8 MB",
   },
@@ -145,6 +154,7 @@ const entries: Entry[] = [
     image: thumbs.kitchen,
     owner: people.jonas,
     sharing: "team",
+    changeOrder: 7,
     changed: "yesterday, 15:20",
     size: "5.6 MB",
   },
@@ -156,6 +166,7 @@ const entries: Entry[] = [
     badge: "XLS",
     owner: people.sami,
     sharing: "team",
+    changeOrder: 5,
     changed: "yesterday, 11:48",
     size: "48 KB",
   },
@@ -166,7 +177,8 @@ const entries: Entry[] = [
     image: thumbs.stone,
     owner: people.felix,
     sharing: "team",
-    changed: "22 Nov 2026",
+    changeOrder: 4,
+    changed: "Last week",
     size: "3.1 MB",
   },
   {
@@ -176,7 +188,8 @@ const entries: Entry[] = [
     image: thumbs.window,
     owner: people.jonas,
     sharing: "team",
-    changed: "19 Nov 2026",
+    changeOrder: 1,
+    changed: "Two weeks ago",
     size: "2.7 MB",
   },
   {
@@ -186,7 +199,8 @@ const entries: Entry[] = [
     badge: "MD",
     owner: people.mira,
     sharing: "private",
-    changed: "20 Nov 2026",
+    changeOrder: 2,
+    changed: "Last week",
     size: "3 KB",
   },
   {
@@ -196,11 +210,13 @@ const entries: Entry[] = [
     badge: "2:14",
     owner: people.jonas,
     sharing: "team",
-    changed: "20 Nov 2026",
+    changeOrder: 2,
+    changed: "Last week",
     size: "164 MB",
   },
 ];
 
+const owners = Object.entries(people).map(([value, person]) => ({ value, label: person.name }));
 // In the app this lives in a module of its own, imported by the server route and the island.
 export const fileQuery = defineListQuery({
   key: "files",
@@ -214,16 +230,17 @@ export const fileQuery = defineListQuery({
       ],
       common: true,
     }),
-    owner: field.choice({
+    owner: field.lookup({
       label: "Person",
-      options: [
-        { value: "felix", label: "Felix Thal" },
-        { value: "mira", label: "Mira Solberg" },
-        { value: "jonas", label: "Jonas Kern" },
-      ],
       common: true,
+      load: async (query, { signal, limit }) => {
+        signal.throwIfAborted();
+        return { items: owners.filter((person) => person.label.toLowerCase().includes(query.toLowerCase())).slice(0, limit) };
+      },
+      resolve: async (values) => owners.filter((person) => values.includes(person.value)),
     }),
   },
+  search: { label: "Search files" },
   sort: {
     options: { name: { label: "Name", directions: ["asc", "desc"] }, changed: { label: "Changed", directions: ["desc", "asc"] } },
     default: { field: "name", direction: "asc" },
@@ -231,26 +248,64 @@ export const fileQuery = defineListQuery({
 });
 
 // `grid`: the photos and pages as media tiles; `selecting`: three photos chosen in the grid.
-type Props = { grid?: boolean; selected?: readonly string[] };
+type Props = { address?: string; selected?: readonly string[] };
 
 export default function Folder(props: Props) {
-  const [state, setState] = createSignal<ListQueryStateOf<typeof fileQuery>>(fileQuery.parse("owner=felix,mira").state);
+  const { params, link, replace, update } = createAddress(props.address, "file=front");
+  const state = createMemo(() => fileQuery.parse(params()).state);
+  const grid = () => params().get("layout") === "grid";
+  const back = () => link({ file: undefined });
+  const target = (row: Entry) => link({ file: row.key });
   const [selected, setSelected] = createSignal<readonly string[]>(props.selected ?? []);
-  const [grid, setGrid] = createSignal(props.grid ?? false);
   const toggle = (key: string, on: boolean) => setSelected((now) => (on ? [...now, key] : now.filter((each) => each !== key)));
-  const files = entries.filter((entry) => !entry.folder);
+  const create = {
+    label: "New",
+    icon: "plus",
+    items: [
+      { label: "Upload", icon: "upload", href: "?new=upload" },
+      { label: "New folder", icon: "folder-plus", href: "?new=folder" },
+    ],
+  };
+  const [available, setAvailable] = createSignal(entries);
+  const items = createMemo(() => {
+    const { filters, search, sort } = state();
+    const matches = available().filter(
+      (row) =>
+        (!filters.kind || filters.kind.some((kind) => kind === row.kind)) &&
+        (!filters.owner || filters.owner.includes(row.owner.id)) &&
+        (!search || row.name.toLowerCase().includes(search.toLowerCase())),
+    );
+    return matches.sort(
+      (a, b) =>
+        Number(!!b.folder) - Number(!!a.folder) ||
+        (sort.direction === "asc" ? 1 : -1) * (sort.field === "name" ? a.name.localeCompare(b.name, "en") : a.changeOrder - b.changeOrder),
+    );
+  });
+  const change = (next: ListQueryStateOf<typeof fileQuery>) => {
+    const updated = fileQuery.serialize(next, params());
+    updated.delete("file");
+    replace(updated);
+    setSelected((keys) => keys.filter((key) => items().some((row) => row.key === key)));
+  };
+  const selectionPath = (operation: string) => {
+    const params = new URLSearchParams({ operation });
+    for (const key of selected()) params.append("item", key);
+    return `?${params}`;
+  };
+  const open = () => items().find((row) => row.key === params().get("file"));
+  const remove = async (keys: readonly string[]) => {
+    if (!(await Dialog.confirm({ title: `Delete ${keys.length} selected items?`, confirm: "Delete", danger: true }))) return;
+    if (keys.includes(params().get("file") ?? "")) update({ file: undefined });
+    setAvailable((rows) => rows.filter((row) => !keys.includes(row.key)));
+    setSelected((before) => before.filter((key) => !keys.includes(key)));
+  };
   return (
     <Workspace
+      detail
+      detailEmpty={{ widen: !items().length }}
       sidebar={
         <Nav
-          primary={{
-            label: "New",
-            icon: "plus",
-            items: [
-              { label: "Upload", icon: "upload" },
-              { label: "New folder", icon: "folder-plus" },
-            ],
-          }}
+          primary={create}
           title="Files"
           icon="folders"
           groups={[
@@ -258,7 +313,7 @@ export default function Folder(props: Props) {
               items: [
                 { label: "Recent", icon: "clock" },
                 { label: "Favourites", icon: "star" },
-                { label: "Shared", icon: "share", count: "2 new", dot: "ok" },
+                { label: "Shared", icon: "share" },
               ],
             },
             {
@@ -266,8 +321,8 @@ export default function Folder(props: Props) {
               items: [
                 { label: "My files", icon: "user", color: "#475569" },
                 { label: "Workshop", icon: "tool", color: "#c2410c" },
-                { label: "Lindqvist kitchen", icon: "folder", nested: true, current: true },
-                { label: "Oswald bathroom", icon: "folder", nested: true },
+                { label: "Kitchen plans", icon: "folder", nested: true, current: true },
+                { label: "Bathroom plans", icon: "folder", nested: true },
                 { label: "Office", icon: "building-store", color: "#0f766e" },
                 { label: "Photo archive", icon: "photo", color: "#db2777" },
               ],
@@ -277,56 +332,40 @@ export default function Folder(props: Props) {
           foot={[{ label: "Bin", icon: "trash" }]}
         />
       }
-      head={
-        <Bar
-          start={
-            <Path
-              label="Location"
-              items={[{ label: "Workshop", href: "#workshop" }, { label: "Projects", href: "#projects" }, { label: "Lindqvist kitchen" }]}
-            />
-          }
-          // the end of the head: the search in this folder as its symbol; creating stands as the Nav's "+" (Nav primary)
-          end={
-            <>
-              <Button icon="search" label="Search this folder" />
-            </>
-          }
-        />
-      }
-      primary={{ label: "Upload", icon: "upload" }}
+      primary={create}
     >
-      <Pane
-        label="Lindqvist kitchen"
-        status={
-          selected().length > 0 ? (
-            <StatusRow
-              lead=""
-              select={{ label: "Select all", checked: "mixed" }}
-              selection={{
-                count: `${selected().length} selected`,
-                actions: [
-                  { label: "Share", icon: "share" },
-                  { label: "Move", icon: "folder-symlink" },
-                  { label: "Download as ZIP", icon: "download" },
-                  { label: "Delete", icon: "trash" },
-                ],
-                clear: { label: "Clear selection", onClick: () => setSelected([]) },
-              }}
-            />
-          ) : (
+      <Pane.Split>
+        <Pane
+          label="Kitchen plans"
+          status={
             <FilterBar
               query={fileQuery}
+              history="manual"
+              statements="below"
+              search={
+                <Input
+                  type="search"
+                  icon="search"
+                  label="Search files"
+                  placeholder="Search files"
+                  value={state().search ?? ""}
+                  onInput={(text) => {
+                    const next = fileQuery.set(state(), "q", text);
+                    if (next) change(next);
+                  }}
+                />
+              }
               state={state()}
-              onChange={setState}
+              onChange={change}
               icons={{ kind: "file", owner: "user" }}
-              results="13 items · 186 MB"
-              end={<ListOrder query={fileQuery} state={state()} onChange={setState} />}
+              results={`${items().length} items`}
+              end={<ListOrder history="manual" query={fileQuery} state={state()} onChange={change} />}
               // list or grid: a menu beside the order on the desktop, in the one menu "View" on the phone
               display={[
                 {
                   title: "Layout",
                   choice: grid() ? "grid" : "list",
-                  onChoose: (value) => setGrid(value === "grid"),
+                  onChoose: (layout) => update({ layout }),
                   items: [
                     { label: "List", icon: "list", value: "list" },
                     { label: "Grid", icon: "layout-grid", value: "grid" },
@@ -334,16 +373,38 @@ export default function Folder(props: Props) {
                 },
               ]}
             />
-          )
-        }
-      >
-        {grid() ? (
-          <Pane label="Files">
+          }
+        >
+          {!items().length && state().search ? (
+            <Empty
+              fill
+              illustration={<Illustration name="search" />}
+              title={`No matches for “${state().search}”`}
+              text="You can {action} or enter another term."
+              inlineAction={{ label: "clear the search", onClick: () => change(fileQuery.set(state(), "q", "") ?? state()) }}
+            />
+          ) : !available().length ? (
+            <Empty
+              fill
+              illustration={<Illustration name="folder" />}
+              title="This folder is empty"
+              text="You can {action} from your device."
+              inlineAction={{ label: "choose files", href: "?new=upload" }}
+            />
+          ) : !items().length ? (
+            <Empty
+              fill
+              illustration={<Illustration name="filter" />}
+              title="No files match these filters"
+              text="You can {action} to see more results."
+              inlineAction={{ label: "clear the filters", onClick: () => change({ ...state(), filters: fileQuery.reset().filters }) }}
+            />
+          ) : grid() ? (
             <Tiles
               variant="media"
               label="Files"
               select={{ selected: selected(), onChange: toggle }}
-              items={files.map((entry) => ({
+              items={items().map((entry) => ({
                 key: entry.key,
                 ...type[entry.kind],
                 title: entry.name,
@@ -352,129 +413,123 @@ export default function Folder(props: Props) {
                 meta: entry.changed,
                 people: [entry.owner],
                 sign: sharing[entry.sharing],
-                href: `#${entry.key}`,
+                ...target(entry),
               }))}
             />
-          </Pane>
-        ) : (
-          <Pane.Split>
-            <Pane label="Files">
-              <Table
-                label="Files"
-                rows={entries}
-                rowKey={(row) => row.key}
-                select={{ selected: selected(), onChange: (keys) => setSelected(keys), all: "All items", row: (row) => row.name }}
-                current="front"
-                open={(row) => ({ href: `#${row.key}` })}
-                group={(row) =>
-                  row.folder ? { key: "folder", head: () => "Folder", count: "2" } : { key: "files", head: () => "Files", count: "11" }
-                }
-                phone={(row) => ({
-                  lines: [row.name, `${row.size} · ${row.changed} · ${sharing[row.sharing].label}`],
-                  mark: { ...type[row.kind], image: row.image, kind: row.badge },
-                })}
-                columns={[
-                  {
-                    title: "Name",
-                    width: { min: 200, default: 240 },
-                    mark: (row) => ({ ...type[row.kind], image: row.image, kind: row.badge }),
-                    cell: (row) => row.name,
-                  },
-                  {
-                    title: "From",
-                    width: { min: 120, default: 140 },
-                    avatar: (row) => row.owner,
-                    cell: (row) => row.owner.name,
-                    drop: true,
-                  },
-                  {
-                    title: "Sharing",
-                    width: { min: 100, default: 110 },
-                    cell: (row) => (
-                      <Text>
-                        <Icon name={sharing[row.sharing].icon} /> {sharing[row.sharing].label}
-                      </Text>
-                    ),
-                    drop: true,
-                  },
-                  { title: "Changed", width: { min: 100, default: 110 }, cell: (row) => row.changed, drop: true },
-                  { title: "Size", width: { min: 72, default: 90 }, align: "end", cell: (row) => row.size },
-                ]}
-              />
-            </Pane>
+          ) : (
+            <Table
+              label="Files"
+              rows={items()}
+              rowKey={(row) => row.key}
+              select={{ selected: selected(), onChange: (keys) => setSelected(keys), all: "All items", row: (row) => row.name }}
+              current={open()?.key}
+              open={target}
+              rowAction={[
+                (row) => ({ icon: "arrow-right", label: "Open: " + row.name, ...target(row) }),
+                (row) =>
+                  row.folder
+                    ? undefined
+                    : { icon: "trash", label: "Delete: " + row.name, danger: true, onClick: () => void remove([row.key]) },
+              ]}
+              group={(row) => (row.folder ? { key: "folder", head: () => "Folders" } : { key: "files", head: () => "Files" })}
+              phone={(row) => ({
+                lines: [row.name, `${row.size} · ${row.changed} · ${sharing[row.sharing].label}`],
+                mark: { ...type[row.kind], image: row.image, kind: row.badge },
+              })}
+              columns={[
+                {
+                  title: "Name",
+                  width: { min: 200, default: 240 },
+                  mark: (row) => ({ ...type[row.kind], image: row.image, kind: row.badge }),
+                  cell: (row) => row.name,
+                },
+                {
+                  title: "From",
+                  width: { min: 120, default: 140 },
+                  avatar: (row) => row.owner,
+                  cell: (row) => row.owner.name,
+                  drop: true,
+                },
+                {
+                  title: "Sharing",
+                  width: { min: 100, default: 110 },
+                  cell: (row) => (
+                    <Text>
+                      <Icon name={sharing[row.sharing].icon} /> {sharing[row.sharing].label}
+                    </Text>
+                  ),
+                  drop: true,
+                },
+                { title: "Changed", width: { min: 130, default: 140 }, cell: (row) => row.changed, drop: true },
+                { title: "Size", width: { min: 72, default: 90 }, align: "end", cell: (row) => row.size },
+              ]}
+            />
+          )}
+          <SelectionBar
+            count={selected().length}
+            onClear={() => setSelected([])}
+            actions={[
+              { label: "Share", icon: "share", onClick: () => location.assign(selectionPath("share")) },
+              { label: "Move", icon: "folder-symlink", onClick: () => location.assign(selectionPath("move")) },
+              { label: "Download as ZIP", icon: "download", onClick: () => location.assign(selectionPath("download")) },
+            ]}
+            more={[{ label: "Delete", icon: "trash", danger: true, onClick: () => void remove(selected()) }]}
+          />
+        </Pane>
+        <Show when={open()} keyed>
+          {(entry) => (
             <Pane
               detail
-              label="Oak front view.jpg"
+              label={entry.name}
               width={{ min: 320, default: 380 }}
-              back={{ label: "Lindqvist kitchen", href: "#" }}
+              back={{ label: "Kitchen plans", ...back() }}
               head={
                 <Bar
                   start={
                     <Text type="body" weight="strong">
-                      Oak front view.jpg
+                      {entry.name}
                     </Text>
                   }
-                  end={
-                    <>
-                      <Button variant="ghost" icon="star" label="Favourite" pressed={false} />
-                      <Button variant="ghost" icon="x" closes label="Close" href="#" />
-                    </>
-                  }
+                  end={<Button variant="ghost" icon="x" closes label="Close" {...back()} />}
                 />
               }
             >
-              <Preview label="Preview of Oak front view.jpg" {...type.photo} image={thumbs.oak} kind="JPG" />
+              <Preview label={`Preview of ${entry.name}`} {...type[entry.kind]} image={entry.image} kind={entry.badge} />
               <Bar
                 start={
                   <>
-                    <Button icon="external-link">Open</Button>
-                    <Button icon="share">Share</Button>
-                    <Button icon="download">Shop</Button>
+                    <Button variant="ghost" icon="share" href={`/files/${entry.key}/share`}>
+                      Share
+                    </Button>
+                    <Button variant="ghost" icon="download" href={`/files/${entry.key}/download`}>
+                      Download
+                    </Button>
                   </>
                 }
-                end={<Text type="meta">JPG · 4.2 MB</Text>}
+                end={<Text type="meta">{entry.size}</Text>}
               />
               <Facts
                 items={[
-                  {
-                    label: "Changed",
-                    value: (
-                      <>
-                        <Text href="/people/felix">Felix Thal</Text> · today, 09:42
-                      </>
-                    ),
-                  },
-                  { label: "Taken", value: "24 Nov 2026 · 4032 × 3024" },
-                  { label: "Location", value: "Workshop › Projects › Lindqvist kitchen" },
+                  { label: "Changed", value: entry.changed },
+                  { label: "Owner", value: <Text href={`/people/${entry.owner.id}`}>{entry.owner.name}</Text> },
+                  { label: "Sharing", value: sharing[entry.sharing].label },
                 ]}
               />
-              <Section title="Sharing" count={2} actions={[{ label: "Manage" }]}>
-                <Row mark={{ icon: "users", color: "#c2410c" }} lines={[<Text href="/teams/workshop">Workshop team</Text>]} time="Edit" />
-                <Row
-                  avatar={{ name: "Petra Lindqvist" }}
-                  lines={[
-                    <>
-                      <Text href="/people/petra">Petra Lindqvist</Text> · Link
-                    </>,
-                    "View · expires 15 Dec · opened 3×",
-                  ]}
-                  end={<Button variant="ghost" icon="copy" label="Copy link" />}
-                />
-              </Section>
-              <Section title="Versions" count={3} more={{ label: "All versions", href: "/files/front/versions", forward: true }}>
-                <Row avatar={people.felix} lines={["today, 09:42"]} meta="current" time="4.2 MB" />
-                <Row avatar={people.felix} lines={["yesterday, 17:12"]} time="4.0 MB" />
-              </Section>
+              {!entry.folder && (
+                <Section title="Versions" more={{ label: "All versions", href: `/files/${entry.key}/versions`, forward: true }}>
+                  <Row avatar={entry.owner} lines={[entry.changed]} meta="current" time={entry.size} />
+                </Section>
+              )}
             </Pane>
-          </Pane.Split>
-        )}
-      </Pane>
+          )}
+        </Show>
+      </Pane.Split>
     </Workspace>
   );
 }
 
 // The states that Fibel's Example offers beside the default; the recipe test renders each one as well.
 export const states = {
-  grid: () => <Folder grid />,
-  selecting: () => <Folder grid selected={["front", "before", "granite"]} />,
+  grid: () => <Folder address="layout=grid" />,
+  selecting: () => <Folder address="layout=grid" selected={["front", "before", "granite"]} />,
 };

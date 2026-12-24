@@ -8,7 +8,7 @@ type File = { id: string; name: string; meta: string; icon: string };
 
 const files: File[] = [
   { id: "f1", name: "Quote 2026-118.pdf", meta: "312 KB · today, 08:10", icon: "file-type-pdf" },
-  { id: "f2", name: "Lindqvist kitchen survey.dxf", meta: "1.8 MB · yesterday", icon: "file" },
+  { id: "f2", name: "Kitchen survey.dxf", meta: "1.8 MB · yesterday", icon: "file" },
   { id: "f3", name: "Material list.xlsx", meta: "48 KB · 22 Nov 2026", icon: "file-spreadsheet" },
 ];
 const durations = ["1 day", "7 days", "30 days", "90 days", "No end date"].map((label) => ({ value: label, label }));
@@ -29,14 +29,14 @@ export default function ShareFile(props: { passwordError?: string }) {
   return (
     <Workspace>
       <Pane label="Projects">
-        <Section title="Projects" count={files.length}>
+        <Section title="Projects">
           <List label="Files in Projects">
             <For each={files}>
               {(file) => (
                 <Row
                   icon={file.icon}
                   lines={[file.name, file.meta]}
-                  action={{ label: "Share publicly", icon: "link", onClick: () => open(file) }}
+                  end={<Button variant="ghost" label={`Share publicly ${file.name}`} icon="link" onClick={() => open(file)} />}
                 />
               )}
             </For>

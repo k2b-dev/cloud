@@ -52,16 +52,17 @@ export default function IntakeGuide(props: Props) {
     >
       <Pane label="Set up a workplace">
         {props.failed ? (
-          <Failed text="The guide could not be loaded. Nothing was changed." onRetry={() => location.reload()} />
+          <Failed
+            illustration={<Illustration name="error" />}
+            title="Guide not loaded"
+            text="{action} to see the setup steps."
+            onRetry={() => location.reload()}
+          />
         ) : props.loading ? (
           // as many rows as the text usually has lines, so nothing moves when it comes
           <Loading rows={6} />
         ) : !text() ? (
-          <Empty
-            illustration={<Illustration name="folder" />}
-            text="This guide has no text yet."
-            action={{ label: "Write text", icon: "pencil" }}
-          />
+          <Empty illustration={<Illustration name="folder" />} title="This guide is empty" text="Choose Edit to add the first step." />
         ) : (
           <>
             <Band>
@@ -72,7 +73,7 @@ export default function IntakeGuide(props: Props) {
               {/* k2b-ui gap: no code block with highlighting in v2; a value to copy is a Facts item with mono and copy. */}
               <Facts items={[{ label: "Device key", value: "demo_it_7Q2K-94RT-XM3D", mono: true, copy: "demo_it_7Q2K-94RT-XM3D" }]} />
             </Section>
-            <Section title="Attachments" count={3}>
+            <Section title="Attachments">
               <Tiles
                 label="Attachments"
                 items={[

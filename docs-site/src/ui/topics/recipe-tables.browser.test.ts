@@ -137,13 +137,14 @@ for (const { name, column, label, sort, search } of tables) {
       await page.goBack();
       await page.locator("table").waitFor();
       expect(await input.inputValue()).toBe("");
-      expect((await snapshot(page)).tab).toBe(start.tab);
+      // The open tab names its count again once the whole list has loaded.
+      await page.waitForFunction((tab) => document.querySelector('nav [aria-current="page"]')?.textContent === tab, start.tab);
       await page.goForward();
       await page.locator(`table a[href$="/${search}"]`).waitFor();
       expect(await input.inputValue()).toBe(search);
       await page
         .getByRole("columnheader", { name: new RegExp(sort) })
-        .getByRole("button")
+        .getByRole("link")
         .click();
       await page.waitForURL((url) => url.searchParams.get("sort") === "amount.desc");
       await page.goBack();
@@ -169,7 +170,7 @@ for (const { name, column, label, sort, search } of tables) {
         await reload(page);
         await button(page, "Clear search").click();
         await button(page, "Reset").click();
-        await button(page, /All orders 34/).click();
+        await button(page, /^All orders/).click();
         await reload(page);
         await button(page, /All orders 34/).waitFor();
       } else {
@@ -218,7 +219,7 @@ test("the order headers stay pinned in the inline and tablet previews", async ()
           return [pane.scrollTop, table.querySelector("thead")!.getBoundingClientRect().top - pane.getBoundingClientRect().top];
         });
       expect(await position()).toEqual([220, 0]);
-      await orders.getByRole("button", { name: "Gross", exact: true }).press("Enter");
+      await orders.getByRole("link", { name: "Gross", exact: true }).press("Enter");
       await settled(page);
       expect(await orders.locator("th[aria-sort]").textContent()).toBe("Gross");
       expect(await position()).toEqual([220, 0]);
@@ -236,7 +237,7 @@ test("a standalone article sort keeps its focused heading", async () => {
   try {
     await page.goto(`${origin}${base}article-table?display=list&sort=consignment.desc`, { waitUntil: "domcontentloaded" });
     await ready(page);
-    const sort = button(page, "Consignment");
+    const sort = page.getByRole("link", { name: "Consignment", exact: true });
     expect(await page.locator('th[aria-sort="descending"]').textContent()).toBe("Consignment");
     const current = await snapshot(page);
     await page.clock.install({ time: new Date("2026-03-02T09:00:00Z") });

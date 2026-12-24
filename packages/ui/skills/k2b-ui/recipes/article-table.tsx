@@ -19,6 +19,7 @@ import {
   Input,
   ListOrder,
   Loading,
+  Notice,
   type OnNavigate,
   Pane,
   Preview,
@@ -78,7 +79,7 @@ const pieces = [
     ),
   ],
   [
-    "Lidded vase, blue and white",
+    "Blue lidded vase",
     "Vases",
     picture(
       '<path fill="#fafafa" stroke="#38668d" stroke-width="2" d="M63 27h34c-15 24 33 18 2 74H61C30 45 78 51 63 27Z"/><path fill="#38668d" d="M75 14h10l2 5 15 8H58zM50 56h60L80 82zM60 92h40v8H60z"/>',
@@ -152,7 +153,7 @@ function articleList(returning: boolean) {
   const declaration = defineListQuery({
     key: returning ? "returns" : "articles",
     fields: {
-      status: field.choice({ label: "Updated", options: stages, common: true }),
+      status: field.choice({ label: "Status", options: stages, common: true }),
       amount: field.numberRange({ label: "Price", unit: "€", common: true, presets: [{ min: 100 }, { min: 500 }] }),
     },
     search: { label: "Item, number or person" },
@@ -162,7 +163,7 @@ function articleList(returning: boolean) {
         person: { label: "Consignor" },
         consignment: { label: "Consignment" },
         location: { label: "Location" },
-        status: { label: "Updated" },
+        status: { label: "Status" },
         day: { label: dayLabel },
         amount: { label: "Price", directions: ["desc", "asc"] },
       },
@@ -202,7 +203,7 @@ export default function ArticleTable(props: {
   const status = (row: Article) => stages.find((stage) => stage.value === row.status)!.label;
   const badge = (row: Article) => (
     <Text>
-      <Dot status={row.status === stages[0]!.value ? "new" : row.status === stages[1]!.value ? "warn" : "app"} /> {status(row)}
+      <Dot status={row.status === "waiting" ? "warn" : row.status === "active" ? "app" : "neutral"} /> {status(row)}
     </Text>
   );
 
@@ -210,6 +211,7 @@ export default function ArticleTable(props: {
   const [address, setAddress] = createSignal("");
   const [preview, setPreview] = createSignal<Article>();
   const personPath = (name: string) => `#returns/to/${people.indexOf(name) + 1}`;
+  const listPath = returning ? "#/returns" : "#/items";
   const parent = () => address().split("/items/")[0] ?? "";
   const person = createMemo(() => (returning ? people.find((name) => parent() === personPath(name)) : undefined));
   const articlePath = (row: Article, owner?: string) => `${owner ? personPath(owner) : "#"}/items/${row.id}`;
@@ -225,12 +227,13 @@ export default function ArticleTable(props: {
   };
   const back = (parent: string) => {
     if (history.state?.articleParent === parent) return history.back();
-    navigate(parent || "#", { replace: true, scroll: "manual" });
+    navigate(parent || listPath, { replace: true, scroll: "manual" });
     setAddress(parent);
   };
+  const restorePath = (hash: string) => setAddress(hash === listPath ? "" : hash);
   onMount(() => {
-    setAddress(location.hash);
-    onCleanup(listenPopState(({ url }) => setAddress(url.hash)));
+    restorePath(location.hash);
+    onCleanup(listenPopState(({ url }) => restorePath(url.hash)));
   });
 
   function Catalogue(list: { person?: string; scene?: Scene }) {
@@ -320,7 +323,15 @@ export default function ArticleTable(props: {
       query: declaration,
       state: () => displayed()?.state ?? state(),
       pending: () => (displayed() && pending() && !pages.error() ? state().sort : undefined),
-      onChange: setState,
+      href: (next) => {
+        const params = declaration.serialize(next);
+        if (tab()) params.set("tab", tab());
+        params.set("display", "list");
+        return `?${params}`;
+      },
+      onChange: (next: ListQueryStateOf<typeof declaration>) => {
+        setState(next);
+      },
     });
     // The address follows the confirmed first page. Hash-only trips leave the mounted list alone.
     if (!list.person)
@@ -436,7 +447,7 @@ export default function ArticleTable(props: {
         },
         {
           id: "status",
-          title: "Updated",
+          title: "Status",
           cell: badge,
           sort: order.by("status"),
           hideable: false,
@@ -448,10 +459,13 @@ export default function ArticleTable(props: {
     });
     const tableWidth = () => layout.space() ?? Infinity;
     const menuInHead = () => !tiles() && tableWidth() >= 660 && tableWidth() < 768;
+    // On the phone the filter sheet holds the order, so the views keep the whole head.
     const sortWithoutHeader = () =>
-      tiles() ||
-      tableWidth() < 660 ||
-      layout.columns().some((column) => column.sort?.direction && !layout.visible(column) && !layout.value().hidden?.includes(column.id));
+      tableWidth() >= 660 &&
+      (tiles() ||
+        layout
+          .columns()
+          .some((column) => column.sort?.direction && !layout.visible(column) && !layout.value().hidden?.includes(column.id)));
     const open = (row: Article) => ({ href: articlePath(row, list.person), onNavigate: follow });
     const quick = (row: Article) => ({ icon: "info-circle", label: `Quick view ${row.id}`, onClick: () => setPreview(row) });
     const tileRows = createMemo(() => new Map(rows().map((row) => [row.id, row])));
@@ -501,6 +515,15 @@ export default function ArticleTable(props: {
       if (next && href)
         queueMicrotask(() => pane?.querySelector(`a[href="${href}"]`)?.closest('[role="listitem"]')?.scrollIntoView({ block: "start" }));
     }
+    const previousCount = () => (pages.pages().length ? pages.pages().reduce((sum, page) => sum + page.items.length, 0) : 3);
+    // Placeholders for one screen: the next result starts at its top.
+    const placeholders = () => Math.min(previousCount(), 8);
+    // Keep the confirmed term when an empty result loads again.
+    const term = () => pages.pages()[0]?.source.state.search;
+    const sortFailed = createMemo<boolean>(
+      (previous) => !!displayed() && pending() && (!!pages.error() || (previous && pages.refreshing())),
+      false,
+    );
     const failed = () => failedStart() || (pages.error() && loading());
     let input: HTMLInputElement | HTMLTextAreaElement | undefined;
     const search = (text: string) => {
@@ -508,28 +531,30 @@ export default function ArticleTable(props: {
       if (next) setState(next);
       else if (input) input.value = state().search ?? "";
     };
-    const reset = () =>
-      batch(() => {
-        setTab("");
-        setState(declaration.reset());
-      });
+    // The words in the empty state leave with it, so the search takes the focus.
+    const clearSearch = () => {
+      search("");
+      input?.focus();
+    };
     const heading = list.person ? `Returns to ${list.person}` : title;
     return (
       <Pane
         label={heading}
+        detail={!!list.person}
+        back={list.person ? { label: "All returns", href: listPath, onNavigate: () => back("") } : undefined}
         scrollKey={scrollKey}
         head={
           <Bar
             start={
               <>
-                <Show when={!list.person}>
+                <Show when={list.person}>
                   <Text type="lead">{heading}</Text>
                 </Show>
                 <Tabs
-                  label="Updated"
+                  label="Status"
                   items={[{ value: "", label: "All" }, ...stages].map(({ value, label }) => ({
                     label,
-                    count: failed() ? undefined : matches(value).length,
+                    count: value !== tab() || failed() || loading() ? undefined : matches(value).length,
                     current: value === tab(),
                     onClick: () => setTab(value),
                   }))}
@@ -543,6 +568,9 @@ export default function ArticleTable(props: {
                 </Show>
                 <Show when={menuInHead()}>
                   <ColumnMenu layout={layout} />
+                </Show>
+                <Show when={list.person}>
+                  <Button icon="x" variant="ghost" label="Close" closes href={listPath} onNavigate={() => back("")} />
                 </Show>
                 <Tools label="View">
                   <Button variant="ghost" icon="layout-list" label="List" pressed={!tiles()} onClick={() => changeView(false)} />
@@ -571,7 +599,7 @@ export default function ArticleTable(props: {
               />
             }
             icons={{ status: "circle-dashed", amount: "currency-euro" }}
-            results={`${result().length} items`}
+            sheetResults={`${result().length} items`}
             resultsState={failed() ? "error" : loading() ? "loading" : undefined}
             quick={<ListOrder query={declaration} state={state()} history="manual" onChange={setState} sort={false} />}
             end={
@@ -582,28 +610,47 @@ export default function ArticleTable(props: {
           />
         }
       >
-        <Show when={displayed() && pending() && pages.error()}>
-          <Failed text="The items could not be sorted again." onRetry={() => void pages.refresh()} />
+        <Show when={sortFailed()}>
+          <Notice tone="bad" actions={[{ label: "Try again", onClick: () => void pages.refresh() }]}>
+            The items could not be sorted again.
+          </Notice>
         </Show>
         <Switch>
           <Match when={failed()}>
             <Failed
-              title="Items could not be loaded"
               illustration={<Illustration name="error" />}
-              text="The connection was lost. {action}?"
+              title="Items not loaded"
+              text="You can {action} with the same filters."
+              retryLabel="try again"
               onRetry={() => (failedStart() ? setFailedStart(false) : void pages.refresh())}
             />
           </Match>
-          <Match when={loading()}>
-            <Loading rows={6} lines={2} />
+          <Match when={previousCount() === 0}>
+            {term() ? (
+              <Empty
+                fill
+                illustration={<Illustration name="search" />}
+                title={`No matches for “${term()}”`}
+                text="You can {action} or enter another term."
+                inlineAction={{ label: "clear the search", onClick: clearSearch }}
+              />
+            ) : (
+              <Empty
+                fill
+                illustration={<Illustration name="filter" />}
+                title="No items match these filters"
+                text="You can {action} to see more results."
+                inlineAction={{ label: "clear the filters", onClick: () => setState({ ...state(), filters: declaration.reset().filters }) }}
+              />
+            )}
           </Match>
-          <Match when={!rows().length}>
-            <Empty
-              title="No matching items"
-              illustration={<Illustration name="search" />}
-              text="Change your search or {action}."
-              inlineAction={{ label: "reset all filters", onClick: reset }}
-            />
+          <Match when={loading()}>
+            <Show
+              when={tiles()}
+              fallback={<Table label={heading} rows={[]} columns={layout} loading={{ rows: placeholders(), lines: 2 }} />}
+            >
+              <Loading rows={placeholders()} lines={2} />
+            </Show>
           </Match>
           <Match when={tiles()}>
             <Tiles
@@ -626,6 +673,7 @@ export default function ArticleTable(props: {
               group={state().group ? group : undefined}
               virtual={{ lines: 2, initialKey: displayed()?.rows === anchoredResult ? initialKey : undefined }}
               paging={paging}
+              current={current()?.id}
               open={open}
               rowAction={quick}
               phone={(row) => ({ mark: mark(row), lines: [row.title, row.person], time: badge(row), marks: price(row) })}
@@ -659,7 +707,7 @@ export default function ArticleTable(props: {
           />
           <Dialog
             title="Change location"
-            meta={`${selection.count()} items selected`}
+            status={`${selection.count()} items selected`}
             open={destination() !== undefined}
             onOpenChange={(open) => !open && setDestination()}
             foot={
@@ -684,60 +732,59 @@ export default function ArticleTable(props: {
     );
   }
 
-  const closeArticle = () => (preview() ? setPreview() : back(person() ? parent() : ""));
+  const closeArticle = () => back(person() ? parent() : "");
+  const target = () => (person() ? parent() : listPath);
   return (
     <Workspace>
-      <Catalogue scene={props.scene} />
-      <Dialog
-        open={!!person()}
-        title={`Returns to ${person()}`}
-        stage
-        onOpenChange={(open) => !open && back("")}
-        foot={
-          <Button icon="arrow-left" onClick={() => back("")}>
-            Back to all returns
-          </Button>
-        }
-      >
-        <Show when={person()} keyed>
+      <Pane.Split scrollKey={returning ? "returns" : "items"}>
+        <Catalogue scene={props.scene} />
+        <Show when={!current() && person()} keyed>
           {(name) => <Catalogue person={name} />}
         </Show>
-      </Dialog>
-      <Dialog
-        open={!!(preview() || current())}
-        title={preview() ? "Quick view" : "Item page"}
-        meta={(preview() ?? current())?.id}
-        wide={!preview()}
-        onOpenChange={(open) => !open && closeArticle()}
-        foot={
-          <Show
-            when={preview()}
-            fallback={
-              <Button icon="arrow-left" onClick={closeArticle}>
-                Back to {returning ? "Returns" : "items"}
-              </Button>
-            }
-          >
-            {(row) => (
-              <Button variant="primary" href={articlePath(row(), person())} onNavigate={follow}>
-                Open item
-              </Button>
-            )}
-          </Show>
-        }
-      >
-        <Show when={preview() ?? current()}>
+        <Show when={current()}>
+          {(row) => (
+            <Pane
+              detail
+              label={row().title}
+              back={{ label: person() ? `Returns to ${person()}` : title, href: target(), onNavigate: closeArticle }}
+              head={
+                <Bar
+                  start={<Text type="lead">{row().title}</Text>}
+                  end={<Button variant="ghost" icon="x" label="Close" closes href={target()} onNavigate={closeArticle} />}
+                />
+              }
+            >
+              <Preview label={row().title} icon="photo" image={row().image} />
+              <Facts
+                items={[
+                  { label: "Number", value: row().id },
+                  { label: "Consignor", value: row().person },
+                  { label: "Consignment", value: row().consignment },
+                  { label: "Location", value: row().location },
+                  { label: "Status", value: badge(row()) },
+                  { label: dayLabel, value: date(row()) },
+                  { label: "Price", value: price(row()) },
+                ]}
+              />
+            </Pane>
+          )}
+        </Show>
+      </Pane.Split>
+      <Dialog open={!!preview()} title="Quick view" onOpenChange={(open) => !open && setPreview()} foot={null}>
+        <Show when={preview()}>
           {(row) => (
             <>
               <Preview label={row().title} icon="photo" image={row().image} />
               <Facts
                 items={[
-                  { label: "Items", value: row().title },
-                  { label: "Consignor", value: row().person },
-                  { label: "Consignment", value: row().consignment },
-                  { label: "Location", value: row().location },
-                  { label: "Updated", value: badge(row()) },
-                  { label: dayLabel, value: date(row()) },
+                  {
+                    label: "Item",
+                    value: (
+                      <Text href={articlePath(row(), person())} onNavigate={follow}>
+                        {row().title}
+                      </Text>
+                    ),
+                  },
                   { label: "Price", value: price(row()) },
                 ]}
               />

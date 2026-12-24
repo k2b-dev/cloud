@@ -1,7 +1,7 @@
 import { render } from "solid-js/web";
-import Folder from "../skills/k2b-ui/recipes/files";
 import SigninSettings from "../skills/k2b-ui/recipes/settings-page";
 import { LocaleProvider } from "../src/intl/locale";
+import Folder from "./v2-folder.fixture";
 import {
   AreasMenuScreen,
   CanvasFillScreen,
@@ -13,7 +13,7 @@ import {
   SelectionScreen,
 } from "./v2-row-states.fixture";
 
-// The folder and the settings page of the k2b-ui skill in the browser, by the case the page names before this bundle
+// A folder and the settings page of the k2b-ui skill in the browser, by the case the page names before this bundle
 // runs: the list with the open file, the grid, the grid with three photos selected, or the settings page.
 
 declare global {
