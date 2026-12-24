@@ -159,37 +159,33 @@ const expectations: Record<string, (page: import("playwright").Page, phone: bool
     await page.getByText("Entwurf alt.docx").filter({ visible: true }).first().waitFor({ state: "visible" });
   },
   "aktivitaet-leer": async (page) => {
-    await page.getByText("Keine Einträge für diese Filter", { exact: true }).waitFor({ state: "visible" });
+    await page.getByText("Kein Eintrag passt zu diesen Filtern.").waitFor({ state: "visible" });
   },
   maschinen: async (page) => {
     await page.getByRole("heading", { name: "Ablage von Rechnungs-Agent" }).waitFor({ state: "visible" });
   },
   fehler: async (page) => {
-    await page.getByText("Filegate ist nicht erreichbar").waitFor({ state: "visible" });
+    await page.getByText("Filegate ist gerade nicht erreichbar.").waitFor({ state: "visible" });
   },
 };
 
-/** An empty, failed or closed place is one motif in the middle with a heading and one sentence, or one line alone. */
+/** An empty, failed or closed place is one motif in the middle with one sentence. */
 const places: Record<string, [motif: string, ...words: string[]]> = {
-  leer: ["search", "Keine Ablage passt zu „Lagerhalle“", "Du kannst die Suche leeren."],
-  "ablagen-gefiltert": ["filter", "Keine Ablage mit diesem Zustand", "Du kannst die Filter zurücksetzen."],
+  leer: ["search", "Keine Ablage passt zu „Lagerhalle“. Du kannst die Suche leeren."],
+  "ablagen-gefiltert": ["filter", "Keine Ablage hat diesen Zustand. Du kannst die Filter zurücksetzen."],
   "archiv-leer": ["folder", "Das Archiv ist leer."],
-  "archiv-kein-treffer": ["search", "Im Archiv passt nichts zu „Lagerhalle“", "Du kannst die Suche leeren."],
+  "archiv-kein-treffer": ["search", "Im Archiv passt nichts zu „Lagerhalle“. Du kannst die Suche leeren."],
   "ordner-leer": ["folder", "Dieser Ordner ist leer."],
-  "bereich-aus": ["offline", "Dieser Bereich ist ausgeschaltet", "Du kannst ihn in den Einstellungen einschalten."],
-  fehler: ["error", "Filegate ist nicht erreichbar", "Du kannst es erneut versuchen."],
+  "bereich-aus": ["offline", "Dieser Bereich ist aus, du kannst ihn aber in den Einstellungen einschalten."],
+  fehler: ["error", "Filegate ist gerade nicht erreichbar. Erneut versuchen"],
   "freigaben-leer": ["welcome", "Noch keine öffentlichen Links."],
   "uploads-leer": ["done", "Keine ungeklärten Uploads."],
-  "vorlagen-leer": ["welcome", "Noch keine Vorlagen", "Für neue Dateien kannst du eine Vorlage anlegen."],
-  "vorlagen-kein-treffer": ["search", "Keine Vorlage passt zu „Lieferschein“", "Du kannst die Suche leeren."],
-  "maschinen-leer": [
-    "welcome",
-    "Noch keine Maschinenablage",
-    "Für einen Agenten oder ein Dienstkonto kannst du eine eigene Ablage erstellen.",
-  ],
-  "aktivitaet-leer": ["filter", "Keine Einträge für diese Filter", "Du kannst die Filter zurücksetzen."],
-  "aktivitaet-weiter": ["search", "Bisher nichts Passendes", "Du kannst ältere Einträge laden."],
-  "aktivitaet-fehler": ["error", "Aktivität nicht geladen", "Du kannst es erneut versuchen."],
+  "vorlagen-leer": ["welcome", "Für neue Dateien kannst du eine Vorlage anlegen."],
+  "vorlagen-kein-treffer": ["search", "Keine Vorlage passt zu „Lieferschein“. Du kannst die Suche leeren."],
+  "maschinen-leer": ["welcome", "Für einen Agenten oder ein Dienstkonto kannst du eine eigene Ablage erstellen."],
+  "aktivitaet-leer": ["filter", "Kein Eintrag passt zu diesen Filtern. Du kannst die Filter zurücksetzen."],
+  "aktivitaet-weiter": ["search", "Bisher passt nichts, du kannst aber ältere Einträge laden."],
+  "aktivitaet-fehler": ["error", "Die Aktivität konnte nicht geladen werden. Erneut versuchen"],
 };
 
 for (const state of Object.keys(states))

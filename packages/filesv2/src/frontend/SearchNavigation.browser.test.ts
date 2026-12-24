@@ -138,9 +138,7 @@ for (const [device, options] of devices) {
       await empty.locator('svg[data-name="search"]').waitFor();
       const history = empty.getByRole("button", { name: "im Verlauf suchen", exact: true });
       expect(await history.evaluate((el) => getComputedStyle(el).textDecorationLine)).toBe("underline");
-      const title = empty.locator(".k2b-placeholder__title");
-      await title.waitFor();
-      expect(await title.textContent()).toContain(query);
+      expect(await empty.textContent()).toContain(query);
       expect(await empty.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
       await tab.getByRole("button", { name: "Suche zurücksetzen" }).press("Enter");
       await tab.waitForURL((url) => !url.searchParams.has("q"));

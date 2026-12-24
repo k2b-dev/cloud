@@ -880,7 +880,7 @@ test.each([1440, 390])(
       expect(markup).not.toContain("Ältere Einträge");
       expect(markup).not.toContain("200 Treffer");
       await gate.release();
-      await page.getByText("Keine Treffer für „Missing file“", { exact: true }).waitFor();
+      await page.getByText("Keine Treffer für „Missing file“.").waitFor();
     } finally {
       gate.close();
       await page.close();
@@ -942,7 +942,7 @@ const activityLoading = async (width: number) => {
     expect(await page.locator(".fa").innerHTML()).not.toContain("Mira Sommer");
     await shot(page, "activity-placeholders", width);
     await gate.release();
-    await page.getByText("Keine Treffer für „Missing file“", { exact: true }).waitFor();
+    await page.getByText("Keine Treffer für „Missing file“.").waitFor();
     expect(await page.locator(pendingEvent).count()).toBe(0);
   } finally {
     gate.close();
