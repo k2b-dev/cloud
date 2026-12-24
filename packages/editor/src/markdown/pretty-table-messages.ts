@@ -15,6 +15,11 @@ export const prettyTableMessages = i18n.define({
       divisionByZero: ({ name }: { name: string }) => `${name} cannot divide by zero`,
       typeError: ({ name }: { name: string }) => `${name} received an incompatible value`,
       circularReference: ({ name }: { name: string }) => `Circular reference involving “${name}”`,
+      unreadCell: ({ text, column, row }: { text: string; column: string; row: string }) => `“${text}” in “${column}”, row ${row},`,
+      unreadText: ({ text }: { text: string }) => `“${text}”`,
+      notOneNumber: ({ cell }: { cell: string }) => `${cell} is not one number`,
+      ambiguousNumber: ({ cell, thousands, decimal, written }: { cell: string; thousands: string; decimal: string; written: string }) =>
+        `${cell} can mean ${thousands} or ${decimal}. Write ${thousands} or ${written}.`,
     },
     de: {
       showNotesWithTag: ({ tag }) => `Notizen mit #${tag} anzeigen`,
@@ -28,6 +33,11 @@ export const prettyTableMessages = i18n.define({
       divisionByZero: ({ name }) => `${name} kann nicht durch null teilen`,
       typeError: ({ name }) => `${name} hat einen ungeeigneten Wert erhalten`,
       circularReference: ({ name }) => `Zirkelbezug mit „${name}“`,
+      unreadCell: ({ text, column, row }) => `„${text}“ in „${column}“, Zeile ${row},`,
+      unreadText: ({ text }) => `„${text}“`,
+      notOneNumber: ({ cell }) => `${cell} ist nicht genau eine Zahl`,
+      ambiguousNumber: ({ cell, thousands, decimal, written }) =>
+        `${cell} kann ${thousands} oder ${decimal} heißen. Eindeutig sind ${thousands} und ${written}.`,
     },
   },
 });

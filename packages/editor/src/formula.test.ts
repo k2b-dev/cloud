@@ -5,6 +5,7 @@ import {
   type EvalResult,
   evaluateFormula,
   formatValue,
+  formulaErrorText,
   isFormula,
   isTotalRow,
   parseProgressValue,
@@ -281,6 +282,148 @@ describe("column aggregates", () => {
   test("wrong arg count for aggregate", () => {
     expectError(evaluateFormula("=SUM()", c), "WRONG_ARG_COUNT");
     expectError(evaluateFormula("=SUM(price, name)", c), "WRONG_ARG_COUNT");
+  });
+});
+
+describe("numbers as people write them", () => {
+  const column = (...cells: string[]) =>
+    ctx(
+      ["Price"],
+      cells.map((cell) => [cell]),
+      cells.length,
+    );
+  const unread = (res: EvalResult) => (res.kind === "error" ? { code: res.code, ...res.unread } : res);
+
+  test("a column with a decimal comma adds up", () => {
+    const c = column("89,40", "14,90", "1.234,50");
+    const sum = evaluateFormula("=SUM(Price)", c);
+    expect(sum.kind === "ok" && formatValue(sum.value)).toBe("1338.8");
+    expectOk(evaluateFormula("=MAX(Price)", c), 1234.5);
+    expectOk(evaluateFormula("=MIN(Price)", c), 14.9);
+    expectOk(evaluateFormula("=MEDIAN(Price)", c), 89.4);
+  });
+
+  test("each certain number counts, whatever the others look like", () => {
+    const c = column("89,40", "89.40", "1.234,50", "1,234.50", "1\u00a0234,50 €", "$ 5", "\u22125,50", "19 %", "", "n/a");
+    const sum = evaluateFormula("=SUM(Price)", c);
+    expect(sum.kind === "ok" && formatValue(sum.value)).toBe("3900.8");
+  });
+
+  test("numbers with a point calculate as before", () => {
+    expectOk(evaluateFormula("=SUM(Price)", column("1.234", "2.500", "800")), 803.734);
+    expectOk(evaluateFormula("=SUM(Price)", column("1.234", "1,000.50")), 1001.734);
+    expectOk(evaluateFormula("=SUM(Price)", column("5 €", "2.50 €", "x")), 7.5);
+    expectOk(evaluateFormula("=Price * 2", ctx(["Price"], [["1.125"]])), 2.25);
+  });
+
+  test("the other numbers decide what 1.234 and 1,234 mean", () => {
+    expectOk(evaluateFormula("=SUM(Price)", column("1.234", "0,50")), 1234.5);
+    expectOk(evaluateFormula("=SUM(Price)", column("1,234", "0.50")), 1234.5);
+    const table = ctx(["Menge", "Preis", "Summe"], [["1.234", "2,50", "=Menge * Preis"]], 0, 2);
+    expectOk(evaluateFormula("=Menge * Preis", table), 3085);
+    // The cell itself shows what was written.
+    expectOk(evaluateFormula("=Menge", table), "1.234");
+    expectOk(evaluateFormula("=TRIM(Menge) * 2", table), 2468);
+    expectOk(evaluateFormula("=Menge == 1234", table), 1);
+  });
+
+  test("a number nobody can decide is an error that names its cell", () => {
+    expect(unread(evaluateFormula("=SUM(Price)", column("5", "1,234")))).toEqual({
+      code: "NON_NUMERIC",
+      text: "1,234",
+      column: "Price",
+      row: 2,
+      either: [1234, 1.234],
+    });
+    // Decimal comma and decimal point side by side leave both forms open.
+    for (const open of ["1.234", "1,234"])
+      expect(unread(evaluateFormula("=SUM(Price)", column("89,40", "89.40", open)))).toMatchObject({ text: open, row: 3 });
+    expect(unread(evaluateFormula("=Price * 2", ctx(["Price"], [["1,234"]])))).toMatchObject({ text: "1,234", column: "Price", row: 1 });
+    expect(unread(evaluateFormula(`="1,234" * 2`, ctx(["a"], [["1"]])))).toEqual({
+      code: "NON_NUMERIC",
+      text: "1,234",
+      either: [1234, 1.234],
+    });
+  });
+
+  test("text that only starts with a number is an error, never its first digits", () => {
+    for (const cell of ["10-20", "1 h 30 min", "1,2,3", "5,00-", "12.10.2026"]) {
+      const c = column("5", cell);
+      for (const formula of ["=SUM(Price)", "=AVG(Price)", "=MAX(Price)", "=STDEV(Price)", "=SUMIF(Price, Price, Price)"]) {
+        const result = evaluateFormula(formula, { ...c, currentRow: 1, currentCol: 1 });
+        expect(unread(result), `${formula} ${cell}`).toMatchObject({ code: "NON_NUMERIC", text: cell, column: "Price", row: 2 });
+      }
+    }
+  });
+
+  test("a total does not skip a row whose number could not be read", () => {
+    const c = ctx(
+      ["Price", "Qty", "Total"],
+      [
+        ["5", "2", "=Price * Qty"],
+        ["1,234", "3", "=Price * Qty"],
+        ["", "", "=SUM(Total)"],
+      ],
+      2,
+      2,
+    );
+    for (const formula of ["=SUM(Total)", "=COUNT(Total)", "=COUNTIF(Total, 10)"])
+      expect(unread(evaluateFormula(formula, c)), formula).toMatchObject({ text: "1,234", column: "Price", row: 2 });
+    expectOk(evaluateFormula("=IFERROR(SUM(Total), 0)", c), 0);
+  });
+
+  test("row aggregates leave out dates and ordinals", () => {
+    const row = (...cells: string[]) => ctx(["a", "b", "c", "sum"], [[...cells, "=ROWSUM()"]], 0, 3);
+    expectOk(evaluateFormula("=ROWSUM()", row("12.10.2026", "1,5", "2,5")), 4);
+    expectOk(evaluateFormula("=ROWSUM()", row("2026-10-12", "5", "10")), 15);
+    expectOk(evaluateFormula("=ROWAVG()", row("2. Halbjahr", "5,5", "10,5")), 8);
+    expect(unread(evaluateFormula("=ROWSUM()", row("10-20", "5", "10")))).toMatchObject({ text: "10-20", column: "a", row: 1 });
+  });
+
+  test("comparisons and conditions read the same numbers", () => {
+    const c = ctx(["Price", "Zero", "Open", "Range"], [["89,40 €", "0,00", "1,234", "10-20"]]);
+    expectOk(evaluateFormula("=Price > 89.3", c), 1);
+    expectOk(evaluateFormula("=Price == 89.4", c), 1);
+    expectOk(evaluateFormula("=Price == 89", c), 0);
+    expectOk(evaluateFormula(`=IF(Zero, "yes", "no")`, c), "no");
+    expectOk(evaluateFormula(`=Zero == "0,0"`, c), 1);
+    // 1,234 is neither 5 nor text; whether it is 1234 stays open.
+    const alone = ctx(["Open"], [["1,234"]]);
+    expectOk(evaluateFormula("=Open == 5", alone), 0);
+    expectOk(evaluateFormula(`=Open == "1,234"`, alone), 1);
+    expectError(evaluateFormula("=Open == 1234", alone), "NON_NUMERIC");
+    expectError(evaluateFormula("=Open < 5", alone), "NON_NUMERIC");
+    expectOk(evaluateFormula("=Range == 10", c), 0);
+    expectError(evaluateFormula("=Range > 5", c), "NON_NUMERIC");
+  });
+
+  test("text functions keep the written form", () => {
+    const c = ctx(["Price"], [["89,40"], ["89,4"], ["89.4"]]);
+    expectOk(evaluateFormula(`=CONCAT(Price, " €")`, c), "89,40 €");
+    expectOk(evaluateFormula(`=REPLACE(Price, ",", ".") * 2`, c), 178.8);
+    expectOk(evaluateFormula("=UNIQUE(Price)", c), 1);
+    // What a formula builds is written the way formulas write numbers.
+    expectOk(evaluateFormula(`=REPLACE("1,234", ",", ".") * 2`, c), 2.468);
+  });
+
+  test("a long column of ambiguous numbers is searched once", () => {
+    const rows = Array.from({ length: 2_000 }, () => ["1.234", "=Price * 2"]);
+    rows.push(["89,40", ""]);
+    // Searching it for every row takes longer than the test may run.
+    for (let row = 0; row < 2_000; row++)
+      expectOk(evaluateFormula("=Price * 2", { headers: ["Price", "Double"], rows, currentRow: row, currentCol: 1 }), 2468);
+  });
+
+  test("the failed cell shows the text to look for", () => {
+    const error = evaluateFormula("=SUM(Price)", column("5", "10-20"));
+    if (error.kind !== "error") throw new Error("Expected an error");
+    expect(formulaErrorText("=SUM(Price)", error)).toBe("=SUM(Price): 10-20?");
+    expect(error.message).toBe('"10-20" in column "Price", row 2, is not one number');
+    const other = evaluateFormula("=1/0", column("5"));
+    if (other.kind !== "error") throw new Error("Expected an error");
+    expect(formulaErrorText("=1/0", other)).toBe("=1/0");
+    const long = evaluateFormula("=SUM(Price)", column(`5 ${"x".repeat(60)} 6`));
+    expect(long.kind === "error" && [...(long.unread?.text ?? "")].length).toBe(40);
   });
 });
 
@@ -955,7 +1098,8 @@ describe("comparison operators", () => {
   test("text that only looks like a date stays text", () => {
     const d = ctx(["Date"], [["2026-13-45"]]);
     expectOk(evaluateFormula(`=Date == "2026-13-45"`, d), 1);
-    expectOk(evaluateFormula(`=Date < 2027`, d), 1);
+    // It is no number either, so it has no order; it never counts as 2026.
+    expectError(evaluateFormula(`=Date < 2027`, d), "NON_NUMERIC");
   });
 
   test("text compares as text unless the other side is a number", () => {
