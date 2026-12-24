@@ -465,7 +465,7 @@
   }
   .nb-book .notebook-book-content > .md-table-wrap > .md-table {
     width: max-content;
-    min-width: calc(100cqw - var(--nb-grid-end));
+    min-width: calc(100% - var(--nb-grid-end));
     border-collapse: separate;
     border-spacing: 0;
     font-size: 14px;
