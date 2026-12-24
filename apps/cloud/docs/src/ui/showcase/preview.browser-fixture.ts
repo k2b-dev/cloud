@@ -21,11 +21,6 @@ const browserHints = () =>
     .filter((control) => control.title && !control.textContent?.trim() && control.getAttribute("aria-disabled") !== "true")
     .map((control) => `a symbol names itself in the browser's hint: ${control.title}`);
 
-export async function visitPreview(page: Page, address: string) {
-  await page.goto(address, { waitUntil: "domcontentloaded" });
-  await page.waitForFunction(showcaseMounted);
-}
-
 /** How long a page must ask for nothing. Longer than the 200 ms after which `preloadWhenIdle` starts a download in WebKit. */
 const quietMs = 250;
 const loadDeadlineMs = 10_000;
@@ -69,6 +64,11 @@ const followRequests = (page: Page) => {
   };
 };
 
+export async function visitPreview(page: Page, address: string) {
+  await page.goto(address, { waitUntil: "domcontentloaded" });
+  await page.waitForFunction(showcaseMounted);
+}
+
 // The two suites run on separate workers. Select from the same registry so a new example always runs once.
 export function testVariants(
   group: "charts" | "components",
@@ -78,25 +78,27 @@ export function testVariants(
   // Each variant gets a new document at both widths. Reuse the two windows to bound the number of browser contexts.
   describe("every variant renders wide and on a phone", () => {
     const widths = [1440, 390];
-    let pages: { page: Page; requests: ReturnType<typeof followRequests> }[];
+    let pages: Page[];
+    let requests: ReturnType<typeof followRequests>[];
     beforeAll(async () => {
       pages = await Promise.all(
         widths.map(async (width) => {
           const page = await scene().browser.newPage({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
           // A size loop still fails the example; the record names the observers behind it.
           await recordResizeObservers(page);
-          return { page, requests: followRequests(page) };
+          return page;
         }),
       );
+      requests = pages.map(followRequests);
     });
     afterAll(async () => {
-      await Promise.all(pages.map(({ page }) => page.close()));
+      await Promise.all(pages.map((page) => page.close()));
     });
     for (const [slug, item] of Object.entries(showcases)) {
       if (slug.startsWith("chart-") !== (group === "charts")) continue;
       test(slug, async () => {
         const problems = await Promise.all(
-          pages.map(async ({ page, requests }, index) => {
+          pages.map(async (page, index) => {
             const errors = pageErrors(page);
             const problems: string[] = [];
             for (const name of Object.keys(item.variants)) {
@@ -109,7 +111,7 @@ export function testVariants(
                 if (item.opens === true) await page.locator(".k2-dialog, .k2-search-dialog").first().waitFor({ timeout: 10_000 });
                 else if (item.opens && values.open) await page.locator('[aria-expanded="true"]').first().waitFor({ timeout: 10_000 });
                 // Counted beside the checks, so an example that has loaded waits little longer than its checks take.
-                loaded = requests.ended().catch((error) => [String(error)]);
+                loaded = requests[index]!.ended().catch((error) => [String(error)]);
                 await settled(page);
                 const parts = await page.locator(".ui-stage").evaluate((element) => element.querySelectorAll("*").length);
                 if (parts < 2) found.push("draws nothing");
