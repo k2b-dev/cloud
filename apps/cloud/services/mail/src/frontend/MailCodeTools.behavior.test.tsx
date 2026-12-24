@@ -160,6 +160,26 @@ else {
     expect(location.search).not.toContain("preview=");
   });
 
+  test("a day that is no date loads no preview, and the field says so and has the focus", async () => {
+    mount("auswahl");
+    await waitFor(() => find("Load preview")?.disabled === false);
+    const day = Array.from(dom.root.querySelectorAll("input")).find((input) => input.labels?.[0]?.textContent?.trim() === "To")!;
+    const type = (text: string) => {
+      day.value = text;
+      day.dispatchEvent(new dom.window.Event("input", { bubbles: true }) as unknown as Event);
+    };
+    // the fixture's days stand there before
+    type("11/31/2026");
+    await click("Load preview");
+    expect(requests).toEqual([]);
+    expect(day.value).toBe("11/31/2026");
+    expect(text()).toContain("November 2026 has only 30 days.");
+    expect(document.activeElement).toBe(day);
+    type("11/12/2026");
+    await preview();
+    expect(requests[0]!.input).toEqual({ from: "2026-11-01T00:00:00.000Z", to: "2026-11-13T00:00:00.000Z" });
+  });
+
   test("applying pins the switched-on version and shows progress at the operation's own address", async () => {
     mount("auswahl");
     await preview();

@@ -5,6 +5,7 @@ import {
   Bar,
   Button,
   Check,
+  createTypedFields,
   DateTimeInput,
   Dialog,
   Empty,
@@ -81,6 +82,7 @@ function SignupForm(props: { dashboard: VenueDashboard; userId: string; close: (
   const venue = () => props.dashboard.venue;
   const [mode, setMode] = createSignal<"shifts" | "free">(venue().signupMode === "free" ? "free" : "shifts");
   const [span, setSpan] = createSignal(spanAt(defaultShiftRange(), venue().timezone));
+  const typed = createTypedFields();
   const [note, setNote] = createSignal("");
   const [onlyFree, setOnlyFree] = createSignal(true);
   const [followingWeeks, setFollowingWeeks] = createSignal(false);
@@ -182,6 +184,7 @@ function SignupForm(props: { dashboard: VenueDashboard; userId: string; close: (
     onError: (failure) => setError(failure.message || t().signupFailed),
   });
   const signUpFree = async () => {
+    if (!typed.check()) return;
     const start = instantAt(span().from, venue().timezone);
     const end = instantAt(span().until, venue().timezone);
     if (!start || !end || end <= start) return setError(t().pickStartEnd);
@@ -230,22 +233,24 @@ function SignupForm(props: { dashboard: VenueDashboard; userId: string; close: (
               )}
             </Show>
             {/* the span in the venue's clock: its start, how long it lasts, its end */}
-            <Field name="from" label={t().freeFrom} required>
-              <DateTimeInput value={span().from} onInput={(from) => setSpan({ ...span(), from })} timeZone={venue().timezone} />
-            </Field>
-            <Field name="duration" label={t().duration}>
-              <SegmentedControl
-                options={DURATION_HOURS.map((hours) => ({
-                  value: String(hours),
-                  label: new Intl.NumberFormat(locale(), { style: "unit", unit: "hour", unitDisplay: "short" }).format(hours),
-                }))}
-                value={duration() === undefined ? undefined : String(duration())}
-                onChange={(value) => endAfter(Number(value))}
-              />
-            </Field>
-            <Field name="until" label={t().freeUntil} required>
-              <DateTimeInput value={span().until} onInput={(until) => setSpan({ ...span(), until })} timeZone={venue().timezone} />
-            </Field>
+            <typed.Fields>
+              <Field name="from" label={t().freeFrom} required>
+                <DateTimeInput value={span().from} onInput={(from) => setSpan({ ...span(), from })} timeZone={venue().timezone} />
+              </Field>
+              <Field name="duration" label={t().duration}>
+                <SegmentedControl
+                  options={DURATION_HOURS.map((hours) => ({
+                    value: String(hours),
+                    label: new Intl.NumberFormat(locale(), { style: "unit", unit: "hour", unitDisplay: "short" }).format(hours),
+                  }))}
+                  value={duration() === undefined ? undefined : String(duration())}
+                  onChange={(value) => endAfter(Number(value))}
+                />
+              </Field>
+              <Field name="until" label={t().freeUntil} required>
+                <DateTimeInput value={span().until} onInput={(until) => setSpan({ ...span(), until })} timeZone={venue().timezone} />
+              </Field>
+            </typed.Fields>
             <Field name="note" label={t().note} optional={words().optional}>
               <Input multiline value={note()} onInput={setNote} />
             </Field>

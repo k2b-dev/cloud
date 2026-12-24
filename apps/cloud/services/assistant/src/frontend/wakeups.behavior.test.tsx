@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, expect, setSystemTime, spyOn, test } from "bun:test";
 import type { AiWakeup } from "@k2b/cloud/ai";
 import { createSignal } from "solid-js";
-import { render } from "solid-js/web";
+import { delegateEvents, render } from "solid-js/web";
 import { createDomTestHarness } from "../../../../../../packages/ui/test/dom";
 
 const bootstrap = createDomTestHarness();
@@ -104,5 +104,63 @@ test("a change made meanwhile: the dialog says so once, Reload reads the alarm a
   await settle();
   expect(sent.map((body) => body.revision)).toEqual([3, 4]);
   expect(sent[1]?.note).toBe("Antwort von Lena Vogt und Tom prüfen");
+  expect(closed).toBe(1);
+});
+
+test("a day that is no date moves no alarm, and a good day is sent", async () => {
+  const dom = createDomTestHarness();
+  cleanup.push(dom.cleanup);
+  // the library registered its handlers on the document it was loaded with
+  delegateEvents(["input", "focusout"]);
+  const sent: { at: string }[] = [];
+  const fetchSpy = spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(
+      async (_input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+        sent.push(JSON.parse(String(init?.body)));
+        return Response.json({ ...alarm, revision: 4 });
+      },
+      { preconnect: globalThis.fetch.preconnect },
+    ),
+  );
+  cleanup.push(() => fetchSpy.mockRestore());
+  let closed = 0;
+  const ctx = {
+    chatId: () => "chat01",
+    items: () => [alarm],
+    limit: () => 5,
+    refresh: async () => {},
+    locale: () => "de",
+    timeZone: "Europe/Berlin",
+  };
+  cleanup.push(
+    render(
+      () => (
+        <LocaleProvider locale="de">
+          <WakeupDialog ctx={ctx} wakeup={alarm} close={() => closed++} guard={() => undefined} />
+        </LocaleProvider>
+      ),
+      dom.root,
+    ),
+  );
+  const day = Array.from(dom.root.querySelectorAll("input")).find((input) => input.labels?.[0]?.textContent?.trim() === "Datum")!;
+  const save = () => Array.from(dom.root.querySelectorAll<HTMLButtonElement>("footer button")).at(-1)!;
+  const type = (text: string) => {
+    day.value = text;
+    day.dispatchEvent(new window.Event("input", { bubbles: true }) as unknown as Event);
+    // the press on the button takes the focus out of the field
+    day.dispatchEvent(new window.FocusEvent("focusout", { bubbles: true }) as unknown as Event);
+  };
+  type("31.11.2026");
+  save().click();
+  await settle();
+  expect(sent).toEqual([]);
+  expect(closed).toBe(0);
+  expect(day.validationMessage).toBe("Der November 2026 hat nur 30 Tage.");
+  expect(dom.root.textContent).toContain("Der November 2026 hat nur 30 Tage.");
+
+  type("30.11.2026");
+  save().click();
+  await settle();
+  expect(sent.map((body) => body.at)).toEqual(["2026-11-30T15:00:00.000Z"]);
   expect(closed).toBe(1);
 });

@@ -479,6 +479,38 @@ describe("a user's record on v2", () => {
     }
   }, 120_000);
 
+  for (const view of [wide, phone])
+    test(`${view.name} px: an expiry that is no date sets nothing, whatever day stood there before`, async () => {
+      const { context, tab, errors, seen } = await open(view, page);
+      try {
+        await tab.getByRole("button", { name: t.userActions }).click();
+        await tab.getByRole("menuitem", { name: t.setExpiry }).click();
+        const dialog = tab.locator("[data-k2-part=Dialog]");
+        const day = dialog.getByRole("textbox", { name: t.expiryDate });
+        const set = dialog.getByRole("button", { name: t.setExpiry });
+        for (const before of ["30.11.2099", ""]) {
+          await day.fill(before);
+          await day.press("Tab");
+          await day.fill("31.11.2026");
+          await set.click();
+          await settled(tab);
+          expect(seen.requests).toEqual([]);
+          await dialog.getByText(/^Kein gültiges Datum/).waitFor();
+          expect(await day.evaluate((input) => input === document.activeElement)).toBe(true);
+        }
+        await shoot(tab, `expiry-refused-light-${view.name}`);
+        await day.fill("30.11.2027");
+        await set.click();
+        await dialog.waitFor({ state: "detached" });
+        expect(seen.requests).toEqual([
+          { method: "PUT", path: `/api/accounts/users/${USER_ID}/expiry`, body: { expiryDate: "2027-11-30" } },
+        ]);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+
   test("adding to groups searches groups the person is not in and adds each chosen one", async () => {
     const { context, tab, errors, seen } = await open(wide, `${page}?tab=groups`);
     try {

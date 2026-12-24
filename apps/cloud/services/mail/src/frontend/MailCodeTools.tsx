@@ -5,6 +5,7 @@ import { navigate, swapPage } from "@k2b/ssr/nav";
 import {
   Button,
   ButtonLink,
+  createTypedFields,
   DatePicker,
   Illustration,
   NoticeCard,
@@ -541,6 +542,7 @@ export default function MailCodeCatchUp(props: {
             ? t().reasonUnsupported
             : t().reasonOther;
 
+  const typed = createTypedFields();
   const Pick = () => (
     <Section
       frame="line"
@@ -563,24 +565,33 @@ export default function MailCodeCatchUp(props: {
           clearable
           disabled={busy()}
         />
-        <DatePicker
-          label={t().from}
-          value={from}
-          max={to() ?? undefined}
-          onValueChange={(value) => changePick(() => setFrom(value))}
-          clearable
-          disabled={busy()}
-        />
-        <DatePicker
-          label={t().to}
-          value={to}
-          min={from() ?? undefined}
-          onValueChange={(value) => changePick(() => setTo(value))}
-          clearable
-          disabled={busy()}
-        />
+        <typed.Fields>
+          <DatePicker
+            label={t().from}
+            value={from}
+            max={to() ?? undefined}
+            onValueChange={(value) => changePick(() => setFrom(value))}
+            clearable
+            disabled={busy()}
+          />
+          <DatePicker
+            label={t().to}
+            value={to}
+            min={from() ?? undefined}
+            onValueChange={(value) => changePick(() => setTo(value))}
+            clearable
+            disabled={busy()}
+          />
+        </typed.Fields>
         <div class="mail-code-catchup__load">
-          <Button variant="secondary" loading={busy() && !selection()} disabled={busy()} onClick={() => void run(() => loadPreview(null))}>
+          <Button
+            variant="secondary"
+            loading={busy() && !selection()}
+            disabled={busy()}
+            onClick={() => {
+              if (typed.check()) void run(() => loadPreview(null));
+            }}
+          >
             {t().loadPreview}
           </Button>
         </div>

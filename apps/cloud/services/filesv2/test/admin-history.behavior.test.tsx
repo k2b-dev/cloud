@@ -751,6 +751,32 @@ describe("Files administration history", () => {
     expect(addresses).toEqual([]);
   });
 
+  test("a period whose day is no date exports nothing, though the counted period stood there before", async () => {
+    const dialog = await openExport();
+    exportCalls[0]!.reply.resolve(Response.json({ count: 12 }));
+    await flush();
+    const day = [...dialog.querySelectorAll("input")].find((input) => input.value === "10/20/2026")!;
+    const type = (value: string) => {
+      day.value = value;
+      day.dispatchEvent(new dom.window.Event("input", { bubbles: true }) as unknown as Event);
+      // the press on the button takes the focus out of the field
+      day.dispatchEvent(new dom.window.FocusEvent("focusout", { bubbles: true }) as unknown as Event);
+    };
+    type("11/31/2026");
+    primary(dialog).click();
+    await settle();
+    expect(exportCalls.filter((call) => call.kind === "export")).toEqual([]);
+    expect(dialog.textContent).toContain("November 2026 has only 30 days.");
+
+    type("10/19/2026");
+    await flush();
+    exportCalls.at(-1)!.reply.resolve(Response.json({ count: 11 }));
+    await flush();
+    primary(dialog).click();
+    await settle();
+    expect(exportCalls.at(-1)).toMatchObject({ kind: "export", query: { from: "2026-09-21", to: "2026-10-19" } });
+  });
+
   test("names zero rows, too many rows, lost rights and a failed count truthfully, and only a current count enables export", async () => {
     let dialog = await openExport();
     exportCalls[0]!.reply.resolve(Response.json({ ok: false, code: "activity_export_failed", error: "x" }, { status: 503 }));

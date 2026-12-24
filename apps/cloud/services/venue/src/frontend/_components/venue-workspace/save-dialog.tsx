@@ -1,5 +1,5 @@
 import { useLocale } from "@k2b/ui";
-import { Button, Dialog, Notice } from "@k2b/ui/v2";
+import { Button, createTypedFields, Dialog, Notice } from "@k2b/ui/v2";
 import { createSignal, type JSX, Show } from "solid-js";
 import { venueMessages } from "../../../messages";
 
@@ -56,6 +56,7 @@ export function SaveDialog(props: {
 }) {
   const locale = useLocale();
   const t = () => venueMessages.resolve([locale()]).t;
+  const typed = createTypedFields();
   const cancel = () => {
     if (!props.pending) props.onCancel();
   };
@@ -77,14 +78,8 @@ export function SaveDialog(props: {
           <Button
             variant="primary"
             busy={props.pending}
-            onClick={(event) => {
-              if (props.pending) return;
-              // A field that refused its text, such as a time that is no time, keeps its last value and says why.
-              // Saving now would store that old value while the field shows something else, so it takes the focus.
-              const fields = event.currentTarget.closest('[data-k2-part="Dialog"]')?.querySelectorAll("input") ?? [];
-              const refused = [...fields].find((input) => input.validity.customError);
-              if (refused) return refused.focus();
-              props.onSubmit();
+            onClick={() => {
+              if (!props.pending && typed.check()) props.onSubmit();
             }}
           >
             {props.submitLabel}
@@ -92,7 +87,7 @@ export function SaveDialog(props: {
         </>
       }
     >
-      {props.children}
+      <typed.Fields>{props.children}</typed.Fields>
       <Show when={props.error}>
         {(error) => (
           <Notice tone="bad" icon="alert-circle">

@@ -2,7 +2,7 @@ import { cloudAvatarSource } from "@k2b/cloud/account/ui";
 import { Link } from "@k2b/ssr/nav";
 import { type DateContext, dates } from "@k2b/stdlib";
 import { mutation as mutations } from "@k2b/stdlib/solid";
-import { Avatar, Button, DateInput, Field, Menu, Popover, type ShowToast } from "@k2b/ui/v2";
+import { Avatar, Button, createTypedFields, DateInput, Field, Menu, Popover, type ShowToast } from "@k2b/ui/v2";
 import { createMemo, createSignal, createUniqueId, onCleanup, onMount, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import { INACTIVE_ITEM_DAYS, type SpaceColumn, type SpaceItem } from "@/contracts";
@@ -237,11 +237,12 @@ export default function ItemRow(props: ItemRowProps) {
     }
   };
   const canTick = () => !isEvent() && props.canWrite && !blocked();
-  /** The day picked in the row's Due panel, before it is saved. */
-  const [dueDay, setDueDay] = createSignal("");
+  /** The day in the row's Due panel once it was changed, before it is saved; "" when it was emptied. */
+  const [dueDay, setDueDay] = createSignal<string>();
+  const panelDay = () => dueDay() ?? dayKey() ?? "";
+  const typed = createTypedFields();
   /** Saves the task's due day (none with null); a task due at a time of day keeps that time on the new day. */
-  const saveDue = async (day: string | null | undefined) => {
-    if (day === undefined) return;
+  const saveDue = async (day: string | null) => {
     const deadline = props.item.deadline;
     const time =
       deadline && !isDateOnlyDeadline(deadline) && !props.item.deadlineAllDay ? dates.formatTime(deadline, props.dateConfig) : null;
@@ -257,7 +258,7 @@ export default function ItemRow(props: ItemRowProps) {
         json: { deadline: next },
       });
       if (!response.ok) throw new Error(t.updateItemFailed);
-      setDueDay("");
+      setDueDay(undefined);
       await invalidateSpacesData();
     } catch (error) {
       props.retryToast(error instanceof Error ? error.message : t.updateItemFailed, () => void saveDue(day));
@@ -341,14 +342,21 @@ export default function ItemRow(props: ItemRowProps) {
             icon="calendar"
             title={t.due}
             content={
-              <Field label={t.date} name={`due-${props.item.id}`}>
-                <DateInput value={dueDay() || (dayKey() ?? "")} onInput={setDueDay} />
-              </Field>
+              <typed.Fields>
+                <Field label={t.date} name={`due-${props.item.id}`}>
+                  <DateInput value={panelDay()} onInput={setDueDay} />
+                </Field>
+              </typed.Fields>
             }
             foot={
               <>
                 <Button onClick={() => void saveDue(null)}>{t.clear}</Button>
-                <Button variant="primary" onClick={() => void saveDue(dueDay() || dayKey())}>
+                <Button
+                  variant="primary"
+                  onClick={() => {
+                    if (typed.check()) void saveDue(panelDay() || null);
+                  }}
+                >
                   {t.save}
                 </Button>
               </>

@@ -1349,6 +1349,51 @@ for (const calendarView of ["month", "week"])
 
 const fact = (tab: Page, label: string) => tab.locator(".it-dfacts > div").filter({ has: tab.locator("dt", { hasText: label }) });
 
+for (const { title, before } of [
+  { title: "Clear out shelf B", before: "a due day" },
+  { title: "Renew the forklift lease", before: "no due day" },
+])
+  test(`the row's Due panel with ${before} saves no day that is none, and an emptied field as no due day`, async () => {
+    const writes: unknown[] = [];
+    const { tab, context, errors } = await open(wide, "/app/spaces/Space1?view=list", "usual", {
+      api: (_url, route) => {
+        if (route.request().method() !== "PATCH") return undefined;
+        writes.push(route.request().postDataJSON());
+        return {};
+      },
+    });
+    try {
+      const row = tab.locator(".sl-it").filter({ hasText: title });
+      const due = async () => {
+        await row.hover();
+        await row.getByRole("button", { name: "Due" }).click();
+      };
+      await due();
+      const panel = tab.locator('[data-k2-part="Popover"]');
+      const input = panel.getByRole("textbox", { name: "Date" });
+      const save = panel.getByRole("button", { name: "Save", exact: true });
+      await input.fill("11/31/2026");
+      await save.press("Enter");
+      await settled(tab);
+      expect(writes).toEqual([]);
+      await panel.getByText(/^Not a date/).waitFor();
+      expect(await input.evaluate((element) => element === document.activeElement)).toBe(true);
+      await shoot(tab, `row-due-refused-${before.replaceAll(" ", "-")}.png`);
+      await input.fill("11/30/2026");
+      await save.press("Enter");
+      // the list reads again and draws the row anew
+      await panel.waitFor({ state: "detached" });
+      await due();
+      await input.fill("");
+      await save.press("Enter");
+      await panel.waitFor({ state: "detached" });
+      expect(writes).toEqual([{ deadline: "2026-11-30" }, { deadline: null }]);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
 test("saving an unchanged deadline keeps it and an invalid time cannot write", async () => {
   const writes: unknown[] = [];
   const { tab, context } = await open(wide, "/app/spaces/Space1?view=list&item=Item05", "usual", {

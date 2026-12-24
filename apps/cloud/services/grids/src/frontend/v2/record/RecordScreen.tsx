@@ -13,6 +13,7 @@ import {
   Check,
   Chip,
   createDraft,
+  createTypedFields,
   DateTimeInput,
   Dialog,
   Digest,
@@ -263,6 +264,8 @@ export default function RecordScreen(props: RecordScreenProps) {
     return recordTitle(props.table, sequence ? { ...stored, [sequence]: null } : stored, words().titles, props.titleField ?? null);
   };
   const field = (name: string) => props.table.fields.find((entry) => entry.name === name);
+  /** The fields of a day with a time: their controls keep the last moment while they refuse what was typed. */
+  const moments = createTypedFields();
   const setTypedFor = (key: string, text: string | undefined) => {
     const next = { ...typed() };
     if (text === undefined) delete next[key];
@@ -604,6 +607,8 @@ export default function RecordScreen(props: RecordScreenProps) {
    */
   const prepare = (): Values | false => {
     setTriedSave(true);
+    // a moment that refuses its text says why itself and has the focus
+    if (!moments.check()) return false;
     // what was typed and still reads as a value is taken as if the field had been left
     for (const [key, text] of Object.entries(typed())) {
       const [list, index, column] = key.split(":");
@@ -934,12 +939,16 @@ export default function RecordScreen(props: RecordScreenProps) {
         </Match>
         <Match when={cell.field.type === "date"}>
           <dd data-gv-field={name}>
-            <DateTimeInput
-              label={labelOf(cell.field)}
-              timeZone={props.timeZone}
-              value={typeof value() === "string" ? wallOf(value() as string, props.timeZone) : ""}
-              onInput={(wall) => change(name, wall ? isoOf(wall, props.timeZone) : null)}
-            />
+            <moments.Fields>
+              <Field>
+                <DateTimeInput
+                  label={labelOf(cell.field)}
+                  timeZone={props.timeZone}
+                  value={typeof value() === "string" ? wallOf(value() as string, props.timeZone) : ""}
+                  onInput={(wall) => change(name, wall ? isoOf(wall, props.timeZone) : null)}
+                />
+              </Field>
+            </moments.Fields>
           </dd>
         </Match>
         <Match when={cell.field.type === "boolean"}>
