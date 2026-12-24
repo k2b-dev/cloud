@@ -19,6 +19,7 @@ import {
 import { Dynamic, isServer } from "solid-js/web";
 import { dateInputWeekday, formatDateInput, parseDateInput } from "../inputs/date-input";
 import { dateKey, isCalendarDay, isDateKey } from "../inputs/date-picker";
+import { noteTouch } from "../internal/last-touch";
 import { useLocale } from "../intl/locale";
 import { useUiMessages } from "../intl/messages";
 import { addressKey, scanAddresses } from "./addresses";
@@ -800,6 +801,10 @@ export type SelectProps = SelectShared & {
   options: readonly (string | SelectOption)[];
   /** The words while nothing is chosen, such as "Choose a customer". */
   placeholder?: string;
+  /**
+   * From 8 options on, the open list has a search at its top; an option with an empty value does not count. It is
+   * decided when the list opens. `false` leaves it out. `true` makes the field itself the search.
+   */
   search?: false;
 } & (
     | {
@@ -897,8 +902,8 @@ const loadSelectLive = () =>
  * The field wraps a single chosen label beside the chevron. Addresses keep their start and domain.
  * The list opens below the field with the keyboard,
  * typeahead and a check at the chosen option (the behaviour layer on the ui-sdk core). The list is at least as wide as
- * its field. The value reaches a form through core's form input: sent under the field's name, validated when the
- * field is required, put back by the form's reset, with a `change` event.
+ * its field, and from 8 options on it has a search at its top. The value reaches a form through core's form input: sent
+ * under the field's name, validated when the field is required, put back by the form's reset, with a `change` event.
  *
  * The server and the first picture draw the trigger and the form input alone; the behaviour (`select-live.tsx`) loads
  * when the page is idle and takes their place when someone opens the select. Until it is there one opening (a press,
@@ -933,7 +938,10 @@ const SelectButton = (incoming: SelectProps) => {
     const value = props.multiple ? "" : (props.value ?? "");
     if (input) input.defaultValue = value;
   });
-  onMount(() => whenIdle(() => void loadSelectLive().catch(() => undefined)));
+  onMount(() => {
+    noteTouch();
+    whenIdle(() => void loadSelectLive().catch(() => undefined));
+  });
   // A waiting opening goes with Escape anywhere, a press elsewhere or the focus moving elsewhere, also when the trigger
   // never had the focus (a mouse press does not focus a button in WebKit).
   const elsewhere = (event: Event) => {

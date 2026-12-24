@@ -1,8 +1,10 @@
 import { isComposingKey } from "@k2b/stdlib/browser";
-import { createMemo, createSignal, For, type JSX, Show } from "solid-js";
+import { createMemo, createSignal, For, type JSX, onMount, Show } from "solid-js";
 import { cssColor } from "../internal/color";
 import { createFieldMeta, Field, fieldControlAria, fieldDescribedBy } from "../internal/field";
+import { noteTouch, touchedLast } from "../internal/last-touch";
 import { optionDescription } from "../internal/option-description";
+import { opensWithSearch } from "../internal/option-search";
 import { useUiMessages } from "../intl/messages";
 import { ChoiceGroups } from "./ChoiceGroups";
 import { type ChoiceOption, createChoiceLoader, createChoicePopover, filterChoiceOptions, nextEnabledChoiceIndex } from "./choice";
@@ -50,6 +52,10 @@ export type SelectProps = ValueFieldProps<string | null> &
     selectedLabel?: () => string | undefined;
     fetchDebounceMs?: number;
     debounceMs?: number;
+    /**
+     * A search at the top of the open list. Left out, the list has one from 8 options on; an entry that clears the
+     * choice does not count. It is decided when the list opens. A loader always searches.
+     */
     searchable?: boolean;
     /** Optional synchronous filter for static options. */
     filterOptions?: (options: readonly SelectOption[], query: string) => readonly SelectOption[];
@@ -117,8 +123,15 @@ export function Select(props: SelectProps): JSX.Element {
     () => props.fetchDebounceMs ?? props.debounceMs ?? 200,
   );
   const isAsync = () => Boolean(props.fetchData || props.loadOptions);
-  const isSearchable = () => isAsync() || Boolean(props.searchable);
   const sourceOptions = createMemo(() => (isAsync() ? loader.options() : (props.options ?? []).map(normalize)));
+  const popover = createChoicePopover(
+    () => Boolean(props.disabled),
+    () => ({ holdHeight: isSearchable() }),
+  );
+  onMount(noteTouch);
+  // Decided when the list opens and kept until it closes, so the search neither comes nor goes while someone uses it.
+  const searches = createMemo<boolean>((before) => (popover.open() ? before : opensWithSearch(sourceOptions(), props.searchable)), false);
+  const isSearchable = () => isAsync() || searches();
   const groupedOptions = createMemo(() => {
     const group = activeGroup();
     return !isAsync() && group ? sourceOptions().filter((option) => option.groups?.includes(group)) : sourceOptions();
@@ -126,7 +139,7 @@ export function Select(props: SelectProps): JSX.Element {
   // Remote loaders filter server-side; a static list has to be filtered here or
   // the search field would render but do nothing.
   const options = createMemo(() =>
-    isAsync() || !props.searchable
+    isAsync() || !isSearchable()
       ? groupedOptions()
       : props.filterOptions
         ? [...props.filterOptions(groupedOptions(), query())]
@@ -179,7 +192,6 @@ export function Select(props: SelectProps): JSX.Element {
   const hasClearAction = () => Boolean(props.clearable && selected() && !props.disabled && !plain());
   const accessibleLabel = () =>
     props["aria-label"] ?? (typeof props.label === "string" ? undefined : (props.placeholder ?? selectMessages().selectOption));
-  const popover = createChoicePopover(() => Boolean(props.disabled));
   const focusedOption = () => listOptions()[focusedIndex()];
   const focus = (index: number) => {
     setFocusedIndex(index);
@@ -203,7 +215,7 @@ export function Select(props: SelectProps): JSX.Element {
     const selectedIndex = listOptions().findIndex((option) => option.value === (value() ?? CLEAR_VALUE));
     focus(selectedIndex >= 0 ? selectedIndex : nextEnabledChoiceIndex(listOptions(), -1, 1));
     popover.show();
-    if (isSearchable()) queueMicrotask(() => searchRef?.focus());
+    if (isSearchable() && !touchedLast()) queueMicrotask(() => searchRef?.focus());
   };
   const close = (restoreFocus = false) => {
     // Hide the top-layer surface before any reactive cleanup or consumer

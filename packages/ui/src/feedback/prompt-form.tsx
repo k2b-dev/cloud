@@ -112,6 +112,7 @@ const PromptControl = (props: {
           icon={props.field.icon}
           activeIcon={props.field.activeIcon}
           clearable={props.field.clearable}
+          searchable={props.field.searchable}
         />
       );
     case "tags":

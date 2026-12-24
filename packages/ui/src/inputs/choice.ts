@@ -179,6 +179,11 @@ export type ChoicePopoverPlacement = {
   width?: "trigger" | "own";
   /** The side tried first. The popover flips when the other side has more room. */
   side?: "below" | "above";
+  /**
+   * The popover holds its own search, so it stays as high as it was while someone types. Above its trigger a shorter
+   * one would move the search away from under the text being typed, and below it could change its side.
+   */
+  holdHeight?: boolean;
 };
 
 /**
@@ -236,6 +241,8 @@ export function createChoicePopover(
   let triggerRing = true;
   // The widest the open popover has been: typing a filter never narrows it.
   let widest = 0;
+  // The highest it has been, for one that holds its height.
+  let highest = 0;
 
   const place = () => {
     const triggerElement = trigger();
@@ -248,12 +255,18 @@ export function createChoicePopover(
     // popover again during its own delivery, which WebKit reports as a
     // "ResizeObserver loop" error.
     if (placement().width !== "own") popoverElement.style.setProperty("--k2b-choice-min-width", `${widest}px`);
+    if (placement().holdHeight) {
+      highest = Math.max(highest, popoverElement.offsetHeight);
+      popoverElement.style.setProperty("--k2b-choice-min-height", `${highest}px`);
+    }
   };
 
   const show = () => {
     const popoverElement = popover();
     if (disabled() || !popoverElement || popoverIsOpen(popoverElement)) return;
     widest = 0;
+    highest = 0;
+    popoverElement.style.removeProperty("--k2b-choice-min-height");
     triggerRing = ringOnReturn(trigger());
     popoverElement.showPopover();
     setOpen(true);
