@@ -85,6 +85,14 @@ export default function MailRecipientInput(props: {
       { defer: true },
     ),
   );
+  // A field with many recipients scrolls: the line with the caret stays in view while they come in.
+  createEffect(
+    on(
+      () => props.value().length,
+      () => document.activeElement === input && input?.scrollIntoView({ block: "nearest", inline: "nearest" }),
+      { defer: true },
+    ),
+  );
   const missingId = `${fieldId}-recipient-missing`;
   const [editingIndex, setEditingIndex] = createSignal<number | null>(null);
   let editingAddress: string | null = null;
@@ -230,13 +238,14 @@ export default function MailRecipientInput(props: {
     focusInput();
   };
 
-  const cancelEdit = () => {
+  /** Ends the change and keeps the recipient as it was. Escape stays in the field; leaving it goes where the press went. */
+  const cancelEdit = (stay: boolean) => {
     editingAddress = null;
     setEditingIndex(null);
     setQuery("");
     setSuggestions([]);
     setValidationError(null);
-    focusInput();
+    if (stay) focusInput();
   };
 
   const focusPill = (index: number) => {
@@ -452,13 +461,13 @@ export default function MailRecipientInput(props: {
                     add(query().replace(/[,;]$/, ""));
                   } else if (event.key === "Escape") {
                     event.preventDefault();
-                    cancelEdit();
+                    cancelEdit(true);
                   }
                 }}
                 onBlur={() => {
                   if (editingAddress !== parseMailRecipient(recipient)?.address) return;
                   if (query().trim()) add(query());
-                  else cancelEdit();
+                  else cancelEdit(false);
                 }}
               />
             </Show>
