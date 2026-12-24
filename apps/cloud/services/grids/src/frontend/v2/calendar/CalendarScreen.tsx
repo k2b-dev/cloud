@@ -1,7 +1,7 @@
 import type { CapabilityResourceColor } from "@k2b/cloud/contracts";
 import { Calendar, type CalendarEvent } from "@k2b/ui";
 import { Canvas, Empty, Illustration, Notice, Pane, useLocale } from "@k2b/ui/v2";
-import { For, Show } from "solid-js";
+import { For, type JSX, Show } from "solid-js";
 import KindSwitch from "../views/KindSwitch";
 import { viewMessages } from "../views/messages";
 import type { ViewKind } from "../views/view-kind";
@@ -24,6 +24,10 @@ export type CalendarScreenProps = {
     week: (day: string) => string;
   };
   entries: readonly CalendarEntry[];
+  /** The filters that narrow the entries (`FilterBar`), so a week that looks empty says why; none without a filter. */
+  filters?: JSX.Element;
+  /** Whether a filter leaves out records: an empty week then says that none matches. */
+  filtered?: boolean;
   /** "Farbe nach": what each colour stands for. */
   legend: readonly { label: string; color: string; tone?: CapabilityResourceColor }[];
   selected?: string;
@@ -80,7 +84,7 @@ export default function CalendarScreen(props: CalendarScreenProps) {
   };
 
   return (
-    <Pane label={props.table.name} scrollKey={`grids-calendar-${props.view}`}>
+    <Pane label={props.table.name} scrollKey={`grids-calendar-${props.view}`} status={props.filters}>
       <Show when={props.more}>
         {(more) => (
           <Notice tone="warn" actions={more().load ? [{ label: more().load!.label, onClick: more().load!.onClick }] : undefined}>
@@ -149,7 +153,7 @@ export default function CalendarScreen(props: CalendarScreenProps) {
               words={{ today: t().todayHeading, list: props.table.name, allDay: t().allDay }}
               empty={
                 <div class="gc-room">
-                  <Empty illustration={<Illustration name="calendar" />} text={t().noDates} />
+                  <Empty illustration={<Illustration name="calendar" />} text={props.filtered ? t().noDatesMatch : t().noDates} />
                 </div>
               }
               week={{

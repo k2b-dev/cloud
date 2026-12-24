@@ -1,6 +1,8 @@
 import { Link, type LinkNavigateEvent } from "@k2b/ssr/nav";
 import { For, type JSX, Show } from "solid-js";
+import { describeColumn } from "../describe";
 import type { V2Words } from "../messages";
+import type { ListColumn } from "../model";
 
 /** A setting of the editor: its label on the left, its control (a v2 control made by the screen) on the right. */
 export type EditorRow = { label: string; control: JSX.Element };
@@ -14,15 +16,24 @@ export type FieldEditorViewProps = {
   closeHref: string;
   onClose: (navigation: LinkNavigateEvent) => void;
   rows: EditorRow[];
-  /** A list's columns, with the open one marked. */
+  /** A list's columns in their order, with the open one marked. */
   columns?: {
-    entries: { id: string; name: string; type: string }[];
+    entries: ListColumn[];
     open?: string;
     onOpen: (id: string) => void;
     add: JSX.Element;
+    /** Makes a row draggable by its grip (stdlib `dnd`), with the keyboard too. */
+    sortable: (element: HTMLElement, column: string) => void;
+    /** The column a dragged row would take the place of. */
+    over?: string;
   };
-  /** The open computed column of a list: its settings and the example with real rows. */
-  column?: { name: string; rows: EditorRow[]; examples: { a: string; b: string; exact: string; rounded: string }[] };
+  /** The open column of a list: its settings, its deeds and, for a computed one, the example with real rows. */
+  column?: {
+    name: string;
+    actions: JSX.Element;
+    rows: EditorRow[];
+    examples: { a: string; b: string; exact: string; rounded: string }[];
+  };
 };
 
 /** The colours of a field's choices: one line per choice, each its chip and the button that opens the palette. */
@@ -41,7 +52,7 @@ const Row = (props: EditorRow) => (
 /**
  * The editor of one field beside the list of fields (mockup part 4 A, the open list "Positionen"; part 4 F on the
  * phone): the field's mark and name with its deeds, its settings as label and control, for a list its columns, and
- * the open computed column with an example. A drawing placed inside the screen's `Canvas`.
+ * the open column with its settings, a computed one with an example. A drawing placed inside the screen's `Canvas`.
  */
 export default function FieldEditorView(props: FieldEditorViewProps) {
   return (
@@ -72,9 +83,15 @@ export default function FieldEditorView(props: FieldEditorViewProps) {
               <tbody>
                 <For each={columns().entries}>
                   {(entry) => (
-                    <tr data-on={entry.id === columns().open ? "" : undefined}>
+                    <tr
+                      data-on={entry.id === columns().open ? "" : undefined}
+                      data-over={columns().over === entry.id ? "" : undefined}
+                      ref={(element) => columns().sortable(element, entry.id)}
+                    >
                       <td>
-                        <i class="ti ti-grip-vertical" aria-hidden="true" />
+                        <span class="gv-grip" role="button" tabindex="0" aria-label={props.t.moveField({ name: entry.name })}>
+                          <i class="ti ti-grip-vertical" aria-hidden="true" />
+                        </span>
                       </td>
                       <td>
                         <button
@@ -86,7 +103,7 @@ export default function FieldEditorView(props: FieldEditorViewProps) {
                           {entry.name}
                         </button>
                       </td>
-                      <td class="gv-ty">{entry.type}</td>
+                      <td class="gv-ty">{describeColumn(entry, props.t)}</td>
                     </tr>
                   )}
                 </For>
@@ -98,7 +115,10 @@ export default function FieldEditorView(props: FieldEditorViewProps) {
       <Show when={props.column}>
         {(column) => (
           <section class="gv-esec" aria-label={props.t.columnNamed({ name: column().name })}>
-            <h3>{props.t.columnNamed({ name: column().name })}</h3>
+            <h3>
+              {props.t.columnNamed({ name: column().name })}
+              <span class="gv-esec-act">{column().actions}</span>
+            </h3>
             <For each={column().rows}>{(row) => <Row {...row} />}</For>
             <Show when={column().examples.length > 0}>
               <p class="gv-example">

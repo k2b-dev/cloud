@@ -4,7 +4,7 @@ import { renderToString } from "solid-js/web";
 import "../_harness/ssr-test-plugin";
 
 const { default: RulesScreen } = await import("./RulesScreen.island");
-const { TABLE_CONFIGS, WERKSTATT } = await import("../_fixtures/werkstatt");
+const { TABLE_CONFIGS, WERKSTATT, WERKSTATT_BASES } = await import("../_fixtures/werkstatt");
 const { LocaleProvider } = await import("@k2b/ui");
 
 const render = (locale = "de", editable = true, available = true) =>
@@ -14,6 +14,7 @@ const render = (locale = "de", editable = true, available = true) =>
       get children() {
         return createComponent(RulesScreen, {
           base: WERKSTATT,
+          bases: WERKSTATT_BASES,
           config: TABLE_CONFIGS.rechnungen!,
           rules: {},
           nextNumber: null,

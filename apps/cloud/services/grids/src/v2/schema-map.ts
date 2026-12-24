@@ -14,7 +14,7 @@ export type MapIssue = {
   /** The field's id in the screen's draft, and the list column for an issue inside a list. */
   field: string;
   column?: string;
-  code: "name" | "expression" | "table" | "sum" | "format" | "app";
+  code: "name" | "expression" | "table" | "sum" | "format" | "app" | "options";
   message: string;
 };
 
@@ -158,6 +158,23 @@ function uiColumn(x: ListField, labels: Map<string, string>): ListColumn {
   }
 }
 
+/**
+ * The id of each name a formula may write, for fields or list columns with their next `ids`. A renamed one
+ * also answers to its stored name while no other has it, so the words that named it before the rename still find it.
+ */
+const namesOf = (
+  now: readonly { id: string; name: string }[],
+  ids: ReadonlyMap<string, string>,
+  before: ReadonlyMap<string, Field | ListField>,
+) => {
+  const next = now.map(({ id, name }) => [name, ids.get(id)!] as const);
+  const stored = next.flatMap(([, id]) => {
+    const field = before.get(id);
+    return field ? [[labelOf(field), id] as const] : [];
+  });
+  return new Map([...stored, ...next]);
+};
+
 type Mapped = { ok: true; schema: BaseSchema } | { ok: false; issues: MapIssue[] };
 
 /**
@@ -170,9 +187,10 @@ export function withTableFields(schema: BaseSchema, table: string, fields: UiFie
   if (!t) return { ok: false, issues: [{ field: "", code: "table", message: "unknown table" }] };
   const issues: MapIssue[] = [];
   const before = new Map(t.fields.map((f) => [f.name, f]));
-  const taken = new Set(fields.filter((f) => before.has(f.id)).map((f) => f.id));
+  // also the identifiers of deleted fields: under one of theirs a new field would take over the values that go
+  const taken = new Set(before.keys());
   const ids = new Map(fields.map((f) => [f.id, before.has(f.id) ? f.id : identifierOf(f.name, taken)]));
-  const labels = new Map(fields.map((f) => [f.name, ids.get(f.id)!]));
+  const labels = namesOf(fields, ids, before);
   const tableByLabel = new Map(schema.tables.map((x) => [labelOf(x), x]));
 
   const formula = (expression: string, names: Map<string, string>, at: Omit<MapIssue, "code" | "message">) => {
@@ -220,6 +238,7 @@ export function withTableFields(schema: BaseSchema, table: string, fields: UiFie
       case "date":
         return { ...base, type: "date", ...(ui.time ? { time: true } : {}) };
       case "select":
+        if (!ui.options.length) issues.push({ field: ui.id, code: "options", message: "a choice needs an option" });
         return { ...base, type: "select", options: ui.options, ...optionColors(ui.options, ui.colors) };
       case "person":
         return { ...base, type: "person", ...(ui.multiple ? { multiple: true } : {}) };
@@ -246,11 +265,13 @@ export function withTableFields(schema: BaseSchema, table: string, fields: UiFie
           : { ...base, type: "decimal", scale: ui.result.scale, rounding: ui.rounding, formula: tree };
       }
       case "list": {
-        const columnIds = new Set<string>();
         const prevColumns = new Map(prev?.type === "list" ? prev.fields.map((x) => [x.name, x]) : []);
-        const columnId = new Map(ui.columns.map((c) => [c.id, prevColumns.has(c.id) ? (columnIds.add(c.id), c.id) : ""]));
-        for (const c of ui.columns) if (!columnId.get(c.id)) columnId.set(c.id, identifierOf(c.name, columnIds));
-        const columnLabels = new Map(ui.columns.map((c) => [c.name, columnId.get(c.id)!]));
+        const columnIds = new Set(prevColumns.keys());
+        const columnId = new Map(ui.columns.map((c) => [c.id, prevColumns.has(c.id) ? c.id : identifierOf(c.name, columnIds)]));
+        for (const c of ui.columns)
+          if (c.type === "select" && !c.options.length)
+            issues.push({ field: ui.id, column: c.id, code: "options", message: "a choice needs an option" });
+        const columnLabels = namesOf(ui.columns, columnId, prevColumns);
         const columns = ui.columns.map((c) =>
           listColumn(c, columnId.get(c.id)!, prevColumns.get(columnId.get(c.id)!), (e) =>
             formula(e, columnLabels, { field: ui.id, column: c.id }),
@@ -266,7 +287,8 @@ export function withTableFields(schema: BaseSchema, table: string, fields: UiFie
         };
       }
       case "sum": {
-        const list = fields.find((f) => f.name === ui.from && f.type === "list");
+        const lists = fields.filter((f) => f.type === "list");
+        const list = lists.find((f) => f.name === ui.from) ?? lists.find((f) => ids.get(f.id) === labels.get(ui.from));
         if (list?.type === "list") {
           // The column's identifier is known once the list is mapped (below).
           return { ...base, type: "sum", list: ids.get(list.id)!, of: "" };
@@ -295,7 +317,11 @@ export function withTableFields(schema: BaseSchema, table: string, fields: UiFie
     const f = mapped[i];
     if (ui.type !== "sum" || f?.type !== "sum") continue;
     const list = mapped.find((x) => x?.name === f.list);
-    const column = list?.type === "list" ? list.fields.find((x) => labelOf(x) === ui.of) : undefined;
+    const stored = before.get(f.list);
+    // renamed in the same change: the sum still names the column as it is stored
+    const renamed = stored?.type === "list" ? stored.fields.find((x) => labelOf(x) === ui.of)?.name : undefined;
+    const column =
+      list?.type === "list" ? (list.fields.find((x) => labelOf(x) === ui.of) ?? list.fields.find((x) => x.name === renamed)) : undefined;
     if (!column) {
       issues.push({ field: ui.id, code: "sum", message: `${ui.of} is no column of ${ui.from}` });
       continue;

@@ -1,3 +1,4 @@
+import { installPageSwap } from "@k2b/ssr/nav";
 import { LocaleProvider } from "@k2b/ui";
 import { Button, Empty, Illustration, ListOrder, Pane } from "@k2b/ui/v2";
 import { createSignal, type JSX } from "solid-js";
@@ -20,7 +21,7 @@ import {
   PARTS,
   PARTS_DISPLAY,
 } from "../_fixtures/views";
-import { WERKSTATT } from "../_fixtures/werkstatt";
+import { WERKSTATT, WERKSTATT_BASES } from "../_fixtures/werkstatt";
 import CalendarScreen from "../calendar/CalendarScreen";
 import DisplayEditor from "../config/DisplayEditor";
 import DisplayScreen from "../config/DisplayScreen";
@@ -229,6 +230,7 @@ const RealTilesPage = () => {
   return (
     <ViewScreen
       base={WERKSTATT}
+      bases={WERKSTATT_BASES}
       table={PARTS}
       shown={viewTable(PARTS, [PARTS], 1, true)}
       display={PARTS_DISPLAY}
@@ -238,7 +240,8 @@ const RealTilesPage = () => {
       ]}
       view="1"
       // `quiet`: a view that saves no filter, so all 642 records match and the head holds "+ Filter" in its row;
-      // `search`: an address with a full-text search, which a view has no field for
+      // `search`: an address with a full-text search, which a view has no field for;
+      // `paged`: more records of "Regal B" than the first page holds
       viewQuery={variant === "quiet" ? "sort=name.asc" : "lagerort=Regal+B&sort=name.asc"}
       query={
         variant === "quiet"
@@ -251,9 +254,10 @@ const RealTilesPage = () => {
       writable
       tiles={{
         records: rows.map((row) => tileOf(row, realContext(PARTS, PARTS_DISPLAY))),
-        matching: variant === "quiet" ? 642 : rows.length,
+        matching: variant === "quiet" ? 642 : variant === "paged" ? 60 : rows.length,
         total: 642,
-        size: 48,
+        size: rows.length,
+        ...(variant === "paged" ? { next: { field: "name", direction: "asc" as const, sort: "Schlauch", id: 8 } } : {}),
       }}
     />
   );
@@ -267,6 +271,7 @@ const loansDisplay = displayOf(LOANS, LOANS_DISPLAY);
 const LoansCalendarPage = () => (
   <ViewScreen
     base={WERKSTATT}
+    bases={WERKSTATT_BASES}
     table={LOANS}
     shown={viewTable(LOANS, [LOANS], 1, true)}
     display={loansDisplay}
@@ -287,9 +292,12 @@ const LoansCalendarPage = () => (
     }}
   />
 );
+/** `filtered`, `nomatch`: the week of an address that names a customer, two of whose appointments lie in it, or none. */
+const customer = variant === "filtered" ? "Lindqvist" : variant === "nomatch" ? "Vogelsang" : "";
 const TermineCalendarPage = () => (
   <ViewScreen
     base={WERKSTATT}
+    bases={WERKSTATT_BASES}
     table={APPOINTMENTS}
     shown={viewTable(APPOINTMENTS, [APPOINTMENTS], 1, true)}
     display={APPOINTMENTS_DISPLAY}
@@ -299,16 +307,16 @@ const TermineCalendarPage = () => (
     ]}
     view="1"
     viewQuery=""
-    query=""
+    query={customer && `kunde=${customer}`}
     kind="calendar"
     writable
     calendar={{
       week: "2026-11-30",
       now: "2026-11-30T09:18:00.000Z",
       timeZone: "Europe/Berlin",
-      entries: (variant === "empty" ? [] : APPOINTMENT_ROWS).flatMap(
-        (row) => entryOf(row, realContext(APPOINTMENTS, APPOINTMENTS_DISPLAY)) ?? [],
-      ),
+      entries: (variant === "empty" ? [] : APPOINTMENT_ROWS)
+        .filter((row) => String(row.kunde).includes(customer))
+        .flatMap((row) => entryOf(row, realContext(APPOINTMENTS, APPOINTMENTS_DISPLAY)) ?? []),
     }}
   />
 );
@@ -334,11 +342,27 @@ const screens: Record<string, () => JSX.Element> = {
     ),
   "view-calendar": () => <RealCalendarPage />,
   darstellung: () => (
-    <DisplayScreen base={WERKSTATT} config={displayConfig} settings={displaySettings} preview={displayPreview} views={2} onChange={keep} />
+    <DisplayScreen
+      base={WERKSTATT}
+      bases={WERKSTATT_BASES}
+      config={displayConfig}
+      settings={displaySettings}
+      preview={displayPreview}
+      views={2}
+      onChange={keep}
+    />
   ),
   // the tab as the page mounts it: its changes go to the display API, which a test routes
   "darstellung-editor": () => (
-    <DisplayEditor base={WERKSTATT} config={displayConfig} settings={displaySettings} preview={displayPreview} views={2} editable />
+    <DisplayEditor
+      base={WERKSTATT}
+      bases={WERKSTATT_BASES}
+      config={displayConfig}
+      settings={displaySettings}
+      preview={displayPreview}
+      views={2}
+      editable
+    />
   ),
   calendar: () => <CalendarPage />,
   tiles: () => <TilesPage />,
@@ -347,6 +371,14 @@ const screens: Record<string, () => JSX.Element> = {
   "import-ready": () => <ImportScreen status="ready" />,
   "import-failed": () => <ImportScreen status="failed" />,
 };
+
+// as inside Cloud, this screen's links leave by a page swap, which hears unsaved input first
+if (screen === "darstellung-editor") {
+  document.body.dataset.navShell = "";
+  document.body.dataset.navScope = "/app/grids";
+  host.dataset.navRoot = "";
+  installPageSwap();
+}
 
 render(
   () => (

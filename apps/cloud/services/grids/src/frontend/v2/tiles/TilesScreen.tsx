@@ -27,6 +27,8 @@ export type TilesScreenProps<F extends Record<string, ListQueryField>, S extends
   more?: string;
   /** Loads the next page in place; the link stays for a new tab. */
   onMore?: () => void;
+  /** Another query's records are being read: the next page of the tiles that still show keeps its place, out of reach. */
+  moreWaits?: boolean;
   /**
    * The records of the filters could not be read: the failure with its retry stands in place of the tiles. While a
    * read of the state that shows runs again (`reading`), placeholders stand there instead, so a retry is one read.
@@ -92,6 +94,7 @@ export default function TilesScreen<F extends Record<string, ListQueryField>, S 
                     <KindSwitch
                       kind={tools().kind}
                       href={tools().href}
+                      unavailable={tools().unavailable}
                       labels={{ group: t().kindGroup, table: t().kindTable, tiles: t().kindTiles, calendar: t().kindCalendar }}
                     />
                   </Canvas>
@@ -149,6 +152,7 @@ export default function TilesScreen<F extends Record<string, ListQueryField>, S 
                 {(href) => (
                   <Button
                     href={href()}
+                    disabled={props.moreWaits}
                     onClick={(event) => {
                       if (!props.onMore) return;
                       event.preventDefault();

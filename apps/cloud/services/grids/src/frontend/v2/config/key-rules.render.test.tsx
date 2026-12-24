@@ -4,7 +4,7 @@ import { renderToString } from "solid-js/web";
 import "../_harness/ssr-test-plugin";
 
 const { default: RulesScreen } = await import("./RulesScreen.island.tsx");
-const { TABLE_CONFIGS, WERKSTATT } = await import("../_fixtures/werkstatt");
+const { TABLE_CONFIGS, WERKSTATT, WERKSTATT_BASES } = await import("../_fixtures/werkstatt");
 const { LocaleProvider } = await import("@k2b/ui");
 
 // The tab "Regeln" as the server renders it with a uniqueness and an overlap rule: each kind is a section with its
@@ -21,6 +21,7 @@ test("uniqueness and overlap rules render as sections of sentences in the first 
         get children() {
           return createComponent(RulesScreen, {
             base: WERKSTATT,
+            bases: WERKSTATT_BASES,
             config: TABLE_CONFIGS.rechnungen!,
             nextNumber: null,
             retention: {

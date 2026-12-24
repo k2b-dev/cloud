@@ -4,7 +4,7 @@ import { renderToString } from "solid-js/web";
 import "../_harness/ssr-test-plugin";
 
 const { default: DisplayScreen } = await import("./DisplayScreen.island.tsx");
-const { WERKSTATT } = await import("../_fixtures/werkstatt");
+const { WERKSTATT, WERKSTATT_BASES } = await import("../_fixtures/werkstatt");
 const { DISPLAY_CONFIGS, DISPLAY_SETTINGS, PREVIEW_RECORDS } = await import("../_fixtures/display");
 const { LocaleProvider } = await import("@k2b/ui");
 
@@ -30,6 +30,7 @@ const display = (locale = "de") =>
   inLocale(locale, () =>
     createComponent(DisplayScreen, {
       base: WERKSTATT,
+      bases: WERKSTATT_BASES,
       config: DISPLAY_CONFIGS.ersatzteile!,
       settings: DISPLAY_SETTINGS.ersatzteile!,
       preview: PREVIEW_RECORDS.ersatzteile!,
@@ -58,6 +59,7 @@ describe("Konfiguration › Darstellung on the server", () => {
     const html = inLocale("de", () =>
       createComponent(DisplayScreen, {
         base: WERKSTATT,
+        bases: WERKSTATT_BASES,
         config: DISPLAY_CONFIGS.ersatzteile!,
         settings: { ...DISPLAY_SETTINGS.ersatzteile!, title: "lieferant" },
         preview: PREVIEW_RECORDS.ersatzteile!,

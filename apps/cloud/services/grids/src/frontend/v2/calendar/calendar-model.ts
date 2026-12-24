@@ -14,6 +14,8 @@ export type CalendarEntry = {
   color: string;
   /** Its option's palette name, when the colour is one: the legend and the agenda draw its token (`dotColor`). */
   tone?: CapabilityResourceColor;
+  /** What the colour stands for, in words, where neither the title nor `meta` says it already. */
+  category?: string;
   start: string;
   /** Absent when the table chose no end: the entry is a point in time. */
   end?: string;

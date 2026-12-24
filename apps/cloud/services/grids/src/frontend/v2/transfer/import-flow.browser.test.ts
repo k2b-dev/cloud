@@ -399,6 +399,39 @@ describe("Grids v2 › a new base from a file", () => {
     }
   }, 30_000);
 
+  test("closing a finished import keeps the name the person gave it; a name Grids refuses is said and holds nobody", async () => {
+    for (const refused of [false, true]) {
+      const { context, tab, errors } = await openV2(wide, "/app/grids");
+      try {
+        await transfers(tab, { steps: [READY] });
+        const names: unknown[] = [];
+        await tab.route(`${origin}/api/grids/bases/**`, (route) => {
+          names.push(route.request().postDataJSON());
+          return refused ? route.fulfill({ status: 503, json: { message: "down" } }) : route.fulfill({ status: 200, json: EMPTY_BASE });
+        });
+        await pick(tab, fromCard(tab));
+        const box = tab.getByRole("dialog", { name: "Neue Base aus einer Datei" });
+        await box.getByRole("button", { name: "Base öffnen" }).and(tab.locator(":enabled")).waitFor();
+        await box.getByRole("textbox", { name: "Name" }).fill("Werkstatt Süd");
+        const close = box.locator('[data-slot="foot"]').getByRole("button", { name: "Schließen" });
+        await close.click();
+        if (refused) {
+          await box.getByText("Grids konnte den Namen nicht ändern. Versuche es noch einmal.").waitFor();
+          // another name is another try, the refused one is not sent again
+          await box.getByRole("textbox", { name: "Name" }).fill("Werkstatt Nord");
+          await close.click();
+          await box.getByText("Grids konnte den Namen nicht ändern. Versuche es noch einmal.").waitFor();
+          await close.click();
+        }
+        await box.waitFor({ state: "hidden" });
+        expect(names).toEqual(refused ? [{ name: "Werkstatt Süd" }, { name: "Werkstatt Nord" }] : [{ name: "Werkstatt Süd" }]);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 60_000);
+
   test("closing while the file goes up stops the import and takes it out of the address", async () => {
     const { context, tab, errors } = await openV2(wide, "/app/grids");
     try {

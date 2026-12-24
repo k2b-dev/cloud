@@ -1,15 +1,21 @@
 import type { LinkNavigateEvent } from "@k2b/ssr/nav";
+import { dnd } from "@k2b/stdlib/solid";
 import { Button, Check, Chip, ColorInput, Input, Menu, type MenuEntry, Popover, Select, TagsInput, useLocale } from "@k2b/ui/v2";
-import { createMemo, createSignal, For, on, Show } from "solid-js";
+import { createMemo, createSignal, For, on, onCleanup, Show } from "solid-js";
 import { BASE_COLOR_HEX, BASE_COLORS, optionColor } from "../bases/identity";
-import { describeColumn, FIELD_ICONS } from "../describe";
+import { FIELD_ICONS } from "../describe";
 import { decimalText, product } from "../exact";
 import { v2Messages } from "../messages";
-import type { Field, FormulaExample, ListColumn, Rounding } from "../model";
+import type { Field, FormulaExample, FormulaResult, ListColumn, Rounding } from "../model";
 import FieldEditorView, { ChoiceColor, ChoiceColors, type EditorRow } from "./FieldEditorView";
+import { moved } from "./schema-change";
 
 export type FieldEditorProps = {
   field: Field;
+  /** The field as it is stored; a new one is not. The base keeps the type and places of a stored column and what a stored sum adds up. */
+  stored?: Field;
+  /** All fields of the table, for the lists a sum can add up. */
+  fields: Field[];
   /** The other tables of the base, for a reference. */
   tables: string[];
   /** Stored rows the example of a formula column multiplies, by `<field>/<column>`. */
@@ -40,9 +46,33 @@ const CURRENCIES = ["EUR", "CHF", "USD", "GBP"];
 const whole = (value: string, fallback: number) => (/^\d+$/.test(value.trim()) ? Number(value) : fallback);
 
 type FormulaListColumn = Extract<ListColumn, { type: "formula" }>;
+/** What a computed field and a computed column have in common. */
+type Computed = { expression: string; result: FormulaResult; rounding: Rounding };
 
-/** Narrows a field to one type, without a cast. */
-const isType = <K extends Field["type"]>(field: Field, type: K): field is Extract<Field, { type: K }> => field.type === type;
+/** Narrows a field or a list's column to one type, without a cast. */
+const isType = <T extends { type: string }, K extends T["type"]>(value: T, type: K): value is Extract<T, { type: K }> =>
+  value.type === type;
+
+const COLUMN_TYPES = ["text", "select", "integer", "decimal", "money", "formula"] as const;
+/** A column as another type: its id, name and requirement stay, the type's settings start fresh. */
+const columnAs = (column: ListColumn, type: (typeof COLUMN_TYPES)[number]): ListColumn => {
+  const base = { id: column.id, name: column.name, ...(column.required ? { required: true } : {}) };
+  switch (type) {
+    case "text":
+    case "integer":
+      return { ...base, type };
+    case "select":
+      return { ...base, type, options: [] };
+    case "decimal":
+      return { ...base, type, scale: 2 };
+    case "money":
+      return { ...base, type, currency: "EUR", scale: 2 };
+    case "formula":
+      return { id: column.id, name: column.name, type, expression: "", result: { type: "decimal", scale: 2 }, rounding: "half-up" };
+  }
+};
+/** A list and one of its number columns, as a sum names them. */
+const sumWords = (source: { from: string; of: string }) => (source.from ? `${source.from} › ${source.of}` : "");
 
 /**
  * The editor of one field (mockup part 4 A): its name, the settings of its type, and for a list its columns with the
@@ -68,7 +98,7 @@ export default function FieldEditor(props: FieldEditorProps) {
     control: <Input label={label} inputMode="numeric" value={String(value())} onInput={(text) => apply(whole(text, value()))} end={end} />,
   });
 
-  // the open column of a list: the first computed one, as the mockup opens "Netto"
+  // the open column of a list: the first computed one, as the mockup opens "Netto", also when the open one is gone
   const [openColumn, setOpenColumn] = createSignal<string>();
   const list = () => {
     const value = field();
@@ -77,13 +107,8 @@ export default function FieldEditor(props: FieldEditorProps) {
   const column = createMemo(() => {
     const value = list();
     if (!value) return undefined;
-    const id = openColumn() ?? value.columns.find((entry) => entry.type === "formula")?.id;
-    return value.columns.find((entry) => entry.id === id);
+    return value.columns.find((entry) => entry.id === openColumn()) ?? value.columns.find((entry) => entry.type === "formula");
   });
-  const formula = (): FormulaListColumn | undefined => {
-    const value = column();
-    return value?.type === "formula" ? value : undefined;
-  };
   const setColumn = (next: ListColumn) => {
     const value = list();
     if (value) props.onChange({ ...value, columns: value.columns.map((entry) => (entry.id === next.id ? next : entry)) });
@@ -101,6 +126,70 @@ export default function FieldEditor(props: FieldEditorProps) {
     const value = of(type)();
     if (value) props.onChange(change(value));
   };
+  /** The number columns of the table's lists, which a new sum chooses from. */
+  const sumSources = () =>
+    props.fields.flatMap((entry) =>
+      entry.type === "list"
+        ? entry.columns.flatMap((c) => (c.type === "text" || c.type === "select" ? [] : [{ from: entry.name, of: c.name }]))
+        : [],
+    );
+  const resultWords = (result: FormulaResult) =>
+    [t().type(result.type), ...(result.type === "money" ? [result.currency] : []), t().digits({ count: result.scale })].join(" · ");
+  /**
+   * What a computed value needs: its formula, what it gives (a decimal, or money in a currency) and how it rounds.
+   * `fixed` is the result the base keeps, shown in words.
+   */
+  const computedRows = (
+    read: () => Computed | undefined,
+    update: (change: (value: Computed) => Partial<Computed>) => void,
+    fixed?: FormulaResult,
+  ): EditorRow[] => [
+    {
+      label: t().formula,
+      control: <Input label={t().formula} value={read()?.expression ?? ""} onInput={(expression) => update(() => ({ expression }))} />,
+    },
+    ...(fixed
+      ? [{ label: t().result, control: resultWords(fixed) }]
+      : [
+          {
+            label: t().result,
+            control: (
+              <Select
+                label={t().result}
+                options={[
+                  { value: "decimal", label: t().type("decimal") },
+                  ...CURRENCIES.map((currency) => ({ value: currency, label: `${t().type("money")} · ${currency}` })),
+                ]}
+                value={(() => {
+                  const result = read()?.result;
+                  return result?.type === "money" ? result.currency : "decimal";
+                })()}
+                onChange={(choice) =>
+                  update(({ result: { scale } }) => ({
+                    result: choice === "decimal" ? { type: "decimal", scale } : { type: "money", currency: choice, scale },
+                  }))
+                }
+              />
+            ),
+          },
+          number(
+            t().digitsLabel,
+            () => read()?.result.scale ?? 2,
+            (scale) => update((value) => ({ result: { ...value.result, scale } })),
+          ),
+        ]),
+    {
+      label: t().roundingLabel,
+      control: (
+        <Select
+          label={t().roundingLabel}
+          options={ROUNDINGS.map((rounding) => ({ value: rounding, label: t().rounding(rounding) }))}
+          value={read()?.rounding ?? "half-up"}
+          onChange={(choice) => update((value) => ({ rounding: ROUNDINGS.find((rounding) => rounding === choice) ?? value.rounding }))}
+        />
+      ),
+    },
+  ];
   // memos, so a change of a value leaves them still: `on` runs again on every signal its sources read
   const fieldId = createMemo(() => field().id);
   const fieldType = createMemo(() => field().type);
@@ -312,68 +401,30 @@ export default function FieldEditor(props: FieldEditorProps) {
             required(),
           ];
         case "formula":
+          return [name, ...computedRows(of("formula"), (change) => patch("formula", (value) => ({ ...value, ...change(value) })))];
+        case "sum":
           return [
             name,
             {
-              label: t().formula,
+              label: t().sumOf,
               control: (
-                <Input
-                  label={t().formula}
-                  value={of("formula")()?.expression ?? ""}
-                  onInput={(expression) => patch("formula", (value) => ({ ...value, expression }))}
-                />
-              ),
-            },
-            // what the formula gives: decimal or money in a currency, stored as a typed column (default decimal, 2)
-            {
-              label: t().result,
-              control: (
-                <Select
-                  label={t().result}
-                  options={[
-                    { value: "decimal", label: t().type("decimal") },
-                    ...CURRENCIES.map((currency) => ({ value: currency, label: `${t().type("money")} · ${currency}` })),
-                  ]}
-                  value={(() => {
-                    const result = of("formula")()?.result;
-                    return result?.type === "money" ? result.currency : "decimal";
-                  })()}
-                  onChange={(choice) =>
-                    patch("formula", (value) => ({
-                      ...value,
-                      result:
-                        choice === "decimal"
-                          ? { type: "decimal", scale: value.result.scale }
-                          : { type: "money", currency: choice, scale: value.result.scale },
-                    }))
-                  }
-                />
-              ),
-            },
-            number(
-              t().digitsLabel,
-              () => of("formula")()?.result.scale ?? 2,
-              (scale) => patch("formula", (value) => ({ ...value, result: { ...value.result, scale } })),
-            ),
-            {
-              label: t().roundingLabel,
-              control: (
-                <Select
-                  label={t().roundingLabel}
-                  options={ROUNDINGS.map((rounding) => ({ value: rounding, label: t().rounding(rounding) }))}
-                  value={of("formula")()?.rounding ?? "half-up"}
-                  onChange={(choice) =>
-                    patch("formula", (value) => ({
-                      ...value,
-                      rounding: ROUNDINGS.find((rounding) => rounding === choice) ?? value.rounding,
-                    }))
-                  }
-                />
+                <Show when={props.stored?.type !== "sum"} fallback={sumWords(of("sum")() ?? { from: "", of: "" })}>
+                  <Show when={sumSources().length > 0} fallback={t().noSumSource}>
+                    <Select
+                      label={t().sumOf}
+                      placeholder={t().chooseSum}
+                      options={sumSources().map(sumWords)}
+                      value={sumWords(of("sum")() ?? { from: "", of: "" })}
+                      onChange={(choice) => {
+                        const source = sumSources().find((entry) => sumWords(entry) === choice);
+                        if (source) patch("sum", (value) => ({ ...value, ...source }));
+                      }}
+                    />
+                  </Show>
+                </Show>
               ),
             },
           ];
-        case "sum":
-          return [name, { label: t().sumOf, control: `${of("sum")()?.from ?? ""} › ${of("sum")()?.of ?? ""}` }];
         case "list":
           return [
             name,
@@ -403,68 +454,197 @@ export default function FieldEditor(props: FieldEditorProps) {
     }),
   );
 
+  let columnName: HTMLInputElement | HTMLTextAreaElement | undefined;
+  const setColumns = (columns: ListColumn[]) => {
+    const value = list();
+    if (!value) return;
+    const { search, ...kept } = value;
+    // the search leaves with the column it finds
+    const finds = search !== undefined && columns.some((entry) => entry.id === search);
+    props.onChange({ ...kept, columns, ...(finds ? { search } : {}) });
+  };
   const addColumn = () => {
     const value = list();
     if (!value) return;
-    const id = `spalte-${value.columns.length + 1}`;
-    props.onChange({ ...value, columns: [...value.columns, { id, name: t().newColumn, type: "text" }] });
+    let index = value.columns.length + 1;
+    while (value.columns.some((entry) => entry.id === `spalte-${index}`)) index++;
+    const id = `spalte-${index}`;
+    setColumns([...value.columns, { id, name: t().newColumn, type: "text" }]);
     setOpenColumn(id);
+    // its name is the first thing to give it
+    queueMicrotask(() => {
+      columnName?.focus();
+      columnName?.select();
+    });
   };
+  const sortable = dnd.create<string, string, null>({
+    onDrop: ({ active, over }) => {
+      const value = list();
+      if (!value || !over || active.id === over.id) return;
+      const order = moved(
+        value.columns.map((entry) => entry.id),
+        active.id,
+        over.id,
+      );
+      setColumns(order.flatMap((id) => value.columns.find((entry) => entry.id === id) ?? []));
+    },
+  });
+  onCleanup(() => sortable.destroy());
 
-  // made once per open column, so its controls keep their focus; each reads the column as it is now (a memo of the
-  // id, as for the field's rows)
-  const formulaId = createMemo(() => formula()?.id);
-  const formulaRows = createMemo(
-    on(formulaId, (id): EditorRow[] => {
-      if (!id) return [];
-      const entry = () => formula();
-      const update = (change: (value: FormulaListColumn) => ListColumn) => {
-        const value = entry();
-        if (value) setColumn(change(value));
+  // The rows are made once per open column and type, so its controls keep their focus; each reads the column as it is
+  // now, as the field's rows do.
+  const columnOf =
+    <K extends ListColumn["type"]>(type: K) =>
+    (): Extract<ListColumn, { type: K }> | undefined => {
+      const value = column();
+      return value && isType(value, type) ? value : undefined;
+    };
+  const patchColumn = <K extends ListColumn["type"]>(type: K, change: (value: Extract<ListColumn, { type: K }>) => ListColumn) => {
+    const value = columnOf(type)();
+    if (value) setColumn(change(value));
+  };
+  const columnKey = createMemo(() => {
+    const value = column();
+    return value ? `${field().id}/${value.id}/${value.type}` : undefined;
+  });
+  const columnRows = createMemo(
+    on(columnKey, (key): EditorRow[] => {
+      const opened = column();
+      if (!key || !opened) return [];
+      const { id, type } = opened;
+      // the base keeps the type, places and currency of the values it stores: only a new column chooses them
+      const stored = props.stored?.type === "list" && props.stored.columns.some((entry) => entry.id === id);
+      const fresh = (...rows: EditorRow[]) => (stored ? [] : rows);
+      const change = (patch: (value: ListColumn) => ListColumn) => {
+        const value = column();
+        if (value) setColumn(patch(value));
       };
-      const currency = () => {
-        const result = entry()?.result;
-        return result?.type === "money" ? result.currency : undefined;
+      const settings = (): EditorRow[] => {
+        switch (type) {
+          case "text":
+            return [
+              {
+                label: t().maxLength,
+                control: (
+                  <Input
+                    label={t().maxLength}
+                    inputMode="numeric"
+                    value={String(columnOf("text")()?.maxLength ?? "")}
+                    onInput={(text) =>
+                      patchColumn("text", (value) => ({ ...value, maxLength: text.trim() ? whole(text, value.maxLength ?? 0) : undefined }))
+                    }
+                    end={t().characters}
+                  />
+                ),
+              },
+            ];
+          case "select":
+            return [
+              {
+                label: t().choices,
+                control: (
+                  <TagsInput
+                    label={t().choices}
+                    value={columnOf("select")()?.options ?? []}
+                    onChange={(options) => patchColumn("select", (value) => ({ ...value, options: [...options] }))}
+                  />
+                ),
+              },
+            ];
+          case "decimal":
+            return [
+              ...fresh(
+                number(
+                  t().digitsLabel,
+                  () => columnOf("decimal")()?.scale ?? 2,
+                  (scale) => patchColumn("decimal", (value) => ({ ...value, scale })),
+                ),
+              ),
+              {
+                label: t().unit,
+                control: (
+                  <Input
+                    label={t().unit}
+                    value={columnOf("decimal")()?.unit ?? ""}
+                    onInput={(text) => patchColumn("decimal", (value) => ({ ...value, unit: text.trim() || undefined }))}
+                  />
+                ),
+              },
+            ];
+          case "money":
+            return fresh(
+              {
+                label: t().currency,
+                control: (
+                  <Select
+                    label={t().currency}
+                    options={CURRENCIES}
+                    value={columnOf("money")()?.currency ?? "EUR"}
+                    onChange={(currency) => patchColumn("money", (value) => ({ ...value, currency }))}
+                  />
+                ),
+              },
+              number(
+                t().digitsLabel,
+                () => columnOf("money")()?.scale ?? 2,
+                (scale) => patchColumn("money", (value) => ({ ...value, scale })),
+              ),
+            );
+          case "formula":
+            return computedRows(
+              columnOf("formula"),
+              (update) => patchColumn("formula", (value) => ({ ...value, ...update(value) })),
+              stored ? columnOf("formula")()?.result : undefined,
+            );
+          default:
+            return [];
+        }
       };
-      const resultLabel = (scale: number) =>
-        [t().type(entry()?.result.type ?? "money"), currency(), t().digits({ count: scale })]
-          .filter((part) => part !== undefined)
-          .join(" · ");
       return [
         {
-          label: t().formula,
+          label: t().name,
           control: (
             <Input
-              label={t().formula}
-              value={entry()?.expression ?? ""}
-              onInput={(expression) => update((value) => ({ ...value, expression }))}
+              ref={(element) => {
+                columnName = element;
+              }}
+              label={t().columnName}
+              value={column()?.name ?? ""}
+              onInput={(name) => change((value) => ({ ...value, name }))}
             />
           ),
         },
         {
-          label: t().result,
-          control: (
+          label: t().columnType,
+          control: stored ? (
+            t().type(type)
+          ) : (
             <Select
-              label={t().result}
-              options={[0, 2, 3, 4].map((scale) => ({ value: String(scale), label: resultLabel(scale) }))}
-              value={String(entry()?.result.scale ?? 2)}
-              onChange={(scale) => update((value) => ({ ...value, result: { ...value.result, scale: whole(scale, value.result.scale) } }))}
+              label={t().columnType}
+              options={COLUMN_TYPES.map((entry) => ({ value: entry, label: t().type(entry) }))}
+              value={type}
+              onChange={(choice) => {
+                const next = COLUMN_TYPES.find((entry) => entry === choice);
+                if (next && next !== type) change((value) => columnAs(value, next));
+              }}
             />
           ),
         },
-        {
-          label: t().roundingLabel,
-          control: (
-            <Select
-              label={t().roundingLabel}
-              options={ROUNDINGS.map((rounding) => ({ value: rounding, label: t().rounding(rounding) }))}
-              value={entry()?.rounding ?? "half-up"}
-              onChange={(choice) =>
-                update((value) => ({ ...value, rounding: ROUNDINGS.find((rounding) => rounding === choice) ?? value.rounding }))
-              }
-            />
-          ),
-        },
+        ...settings(),
+        ...(type === "formula"
+          ? []
+          : [
+              {
+                label: "",
+                control: (
+                  <Check
+                    label={t().requiredField}
+                    checked={column()?.required === true}
+                    onChange={(checked) => change((value) => ({ ...value, required: checked }))}
+                  />
+                ),
+              },
+            ]),
       ];
     }),
   );
@@ -521,7 +701,7 @@ export default function FieldEditor(props: FieldEditorProps) {
       columns={
         list()
           ? {
-              entries: (list()?.columns ?? []).map((entry) => ({ id: entry.id, name: entry.name, type: describeColumn(entry, t()) })),
+              entries: list()?.columns ?? [],
               open: column()?.id,
               onOpen: setOpenColumn,
               add: (
@@ -529,12 +709,41 @@ export default function FieldEditor(props: FieldEditorProps) {
                   {t().column}
                 </Button>
               ),
+              over: sortable.activeId() === sortable.overId() ? undefined : (sortable.overId() ?? undefined),
+              sortable: (element, id) => {
+                sortable.droppable(element, () => ({ id, meta: id }));
+                sortable.draggable(element, () => ({
+                  id,
+                  meta: id,
+                  keyboard: true,
+                  focusable: false,
+                  handleSelector: ".gv-grip",
+                  touchAction: "none",
+                }));
+              },
             }
           : undefined
       }
       column={(() => {
-        const entry = formula();
-        return entry ? { name: entry.name, rows: formulaRows(), examples: examples(entry) } : undefined;
+        const entry = column();
+        return entry
+          ? {
+              name: entry.name,
+              actions: (
+                <Show when={(list()?.columns.length ?? 0) > 1}>
+                  <Button
+                    variant="ghost"
+                    danger
+                    icon="trash"
+                    label={t().deleteColumn({ name: entry.name })}
+                    onClick={() => setColumns((list()?.columns ?? []).filter((kept) => kept.id !== entry.id))}
+                  />
+                </Show>
+              ),
+              rows: columnRows(),
+              examples: entry.type === "formula" ? examples(entry) : [],
+            }
+          : undefined;
       })()}
     />
   );

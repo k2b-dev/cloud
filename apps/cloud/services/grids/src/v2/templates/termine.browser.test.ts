@@ -69,8 +69,10 @@ for (const viewport of [wide, phone])
           ? { window: weekWindow(table, "beginn", weekOf(week), "Europe/Berlin"), sort: { field: "beginn", direction: "asc" } }
           : pageQueryOf(shown, state),
       );
+      const bases = [{ id: base.id, name: base.name }];
       const calendar: ViewScreenProps = {
         base,
+        bases,
         table,
         shown,
         display,
@@ -91,6 +93,7 @@ for (const viewport of [wide, phone])
       };
       const list: TableScreenProps = {
         base,
+        bases,
         table: shown,
         state: { ...state, view: view.id },
         page: { ...page, people: {} },

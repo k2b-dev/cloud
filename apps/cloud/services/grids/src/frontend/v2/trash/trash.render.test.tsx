@@ -72,7 +72,7 @@ describe("Grids trash initial HTML", () => {
       () => createComponent(TrashScreen, { bases: [], page: { entries: [], next: null }, timeZone: FIXTURE_TIME_ZONE }),
       "en",
     );
-    expect(empty).toContain("Nothing in the trash.");
+    expect(empty).toContain("There is no base in the trash.");
     expect(empty).toContain('data-name="done"');
     const menu = empty.match(/<script[^>]*data-cloud-workspace-navigation[^>]*>(.*?)<\/script>/)?.[1];
     expect(menu).toContain('"href":"/app/grids"');

@@ -159,6 +159,32 @@ describe("Grids v2 views on the page route", () => {
     60_000,
   );
 
+  routeTest("every page of a base offers the person's other bases in its switcher", async () => {
+    if (!anna) throw new Error("the owner is made before the test");
+    const owner = caller(anna.id);
+    const base = must(await createBase({ name: "Werkstatt" }, owner));
+    const other = must(await createBase({ name: "Fuhrpark Nord" }, owner));
+    bases.push(base.id, other.id);
+    must(await addTable(base.id, { version: base.schemaVersion, name: "Teile", recordName: "Teil" }, owner));
+    const { v2Paths } = await import("../paths");
+    const app = server();
+    const table = v2Paths.table(base.id, "teile");
+    for (const address of [
+      `${table}?art=tabelle`,
+      `${table}?art=kacheln`,
+      v2Paths.record(base.id, "teile", "neu"),
+      v2Paths.config(base.id, "teile"),
+      v2Paths.config(base.id, "teile", "regeln"),
+      v2Paths.config(base.id, "teile", "darstellung"),
+    ]) {
+      const response = await app.request(`https://cloud.example.test${address}`, {
+        headers: { cookie: anna.cookie, "accept-language": "de" },
+      });
+      expect([address, response.status]).toEqual([address, 200]);
+      expect([address, (await response.text()).includes(other.id)]).toEqual([address, true]);
+    }
+  });
+
   routeTest("the route renders the saved view's records and state; its links reload as left; others get 404", async () => {
     if (!anna || !cleo) throw new Error("the people are made before the test");
     const owner = caller(anna.id);
