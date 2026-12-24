@@ -122,7 +122,7 @@ const renderBoard = async (columns: SpaceColumn[], initialBuckets: KanbanBucketI
   const dispose = render(
     () =>
       createComponent(KanbanBoard, {
-        spaceId: "Space1",
+        space: { id: "Space1", name: "Website relaunch", color: "#2563eb" },
         baseUrl: "/app/spaces/Space1?view=kanban",
         columns,
         tags: [],
@@ -230,7 +230,7 @@ describe("Spaces Kanban writes", () => {
           {/* the board stands while `shown`; when it leaves, its owner is disposed, as a remount does */}
           <Show when={shown()}>
             <KanbanBoard
-              spaceId="Space1"
+              space={{ id: "Space1", name: "Website relaunch", color: "#2563eb" }}
               baseUrl="/app/spaces/Space1?view=kanban"
               columns={twoColumns}
               tags={[]}

@@ -45,7 +45,6 @@ const render = (empty: MailListEmpty, options: { locale?: "de" | "en"; path?: st
   );
 };
 const motif = (html: string) => html.match(/data-k2-part="Illustration" data-name="([a-z]+)"/)?.[1] ?? null;
-const title = (html: string) => html.match(/<h2[^>]*class="k2-state-title[^>]*>([^<]*)</)?.[1] ?? null;
 const sentence = (html: string) =>
   html.match(/class="k2-state-text">([\s\S]*?)<\/span>(?:<!--[^>]*-->|\s)*<\/div>/)?.[1]?.replace(/<[^>]*>/g, "") ?? null;
 const actions = (html: string) =>
@@ -57,7 +56,7 @@ describe("Mail's empty list", () => {
   test("an empty inbox shows the inbox, says new mail comes here, and links to compose within the sentence", () => {
     const html = render({ kind: "inbox", compose: { href: "/app/mail/compose" } });
     expect(motif(html)).toBe("inbox");
-    expect(title(html)).toBe("Dein Posteingang ist leer");
+    expect(html).not.toContain("k2-state-title");
     expect(sentence(html)).toBe("Neue Nachrichten erscheinen hier, sobald sie ankommen. Du kannst eine neue Nachricht schreiben.");
     expect(actions(html)).toEqual(["eine neue Nachricht schreiben"]);
     expect(html).toContain('href="/app/mail/compose"');
@@ -67,29 +66,27 @@ describe("Mail's empty list", () => {
   test("all mail without a folder is not the inbox: it says the mailbox holds nothing and offers the new message", () => {
     const html = render({ kind: "all", compose: { href: "/app/mail/compose" } });
     expect(motif(html)).toBe("inbox");
-    expect(title(html)).toBe("Keine Nachrichten");
     expect(sentence(html)).toBe(
       "Nachrichten dieses Postfachs erscheinen hier, sobald sie ankommen. Du kannst eine neue Nachricht schreiben.",
     );
     expect(actions(html)).toEqual(["eine neue Nachricht schreiben"]);
     expect(html).not.toContain("Posteingang");
-    expect(title(render({ kind: "all" }, { locale: "en" }))).toBe("No messages");
+    expect(sentence(render({ kind: "all" }, { locale: "en" }))).toBe("Messages of this mailbox appear here as soon as they arrive.");
   });
 
   // Mail v3, V7: once something was done today, the empty inbox says so once, as its success
-  test("an inbox emptied today says all is done and how much, also of all mail, and still offers the new message", () => {
+  test("an inbox emptied today says how much is done, also of all mail, and still offers the new message", () => {
     const compose = { href: "/app/mail/compose" };
     const html = render({ kind: "inbox", compose, done: { today: 12, automated: 5 } });
     expect(motif(html)).toBe("done");
-    expect(title(html)).toBe("Alles erledigt");
     expect(sentence(html)).toBe("Heute 12 erledigt, 5 davon automatisch. Du kannst eine neue Nachricht schreiben.");
     expect(actions(html)).toEqual(["eine neue Nachricht schreiben"]);
     expect(sentence(render({ kind: "all", done: { today: 1, automated: 0 } }))).toBe("Heute 1 erledigt.");
     const english = render({ kind: "inbox", done: { today: 12, automated: 5 } }, { locale: "en" });
-    expect([title(english), sentence(english)]).toEqual(["All done", "12 done today, 5 of them automatically."]);
-    // nothing done today: only that it is empty
+    expect(sentence(english)).toBe("12 done today, 5 of them automatically.");
+    // nothing done today: only what comes here
     const empty = render({ kind: "inbox", done: { today: 0, automated: 0 } });
-    expect(title(empty)).toBe("Dein Posteingang ist leer");
+    expect(sentence(empty)).toBe("Neue Nachrichten erscheinen hier, sobald sie ankommen.");
     expect(motif(empty)).toBe("inbox");
   });
 
@@ -104,7 +101,6 @@ describe("Mail's empty list", () => {
     expect(sentence(render({ kind: "folder", role: "trash" }, { locale: "en" }))).toBe("Messages you delete appear here.");
     const html = render({ kind: "folder", role: null });
     expect(motif(html)).toBe("folder");
-    expect(title(html)).toBe("Dieser Ordner ist leer");
     expect(sentence(html)).toBe("Nachrichten, die du hierher verschiebst, erscheinen hier.");
     expect(actions(html)).toEqual([]);
   });
@@ -112,27 +108,24 @@ describe("Mail's empty list", () => {
   test("an empty view shows the inbox as all done", () => {
     const html = render({ kind: "view" }, { locale: "en" });
     expect(motif(html)).toBe("inbox");
-    expect(title(html)).toBe("No messages here");
     expect(sentence(html)).toBe("Conversations that fit this view appear here.");
   });
 
   test("a search without a match names it and clears the search in its sentence", () => {
     const html = render({ kind: "search", query: "Angebot 2027" }, { path: "/app/mail/box1?q=Angebot+2027" });
     expect(motif(html)).toBe("search");
-    expect(title(html)).toBe("Keine Treffer für „Angebot 2027“");
-    expect(sentence(html)).toBe("Du kannst die Suche leeren oder einen anderen Begriff eingeben.");
+    expect(sentence(html)).toBe("Keine Treffer für „Angebot 2027“. Du kannst die Suche leeren.");
     expect(actions(html)).toEqual(["die Suche leeren"]);
     expect(html).toContain('href="/app/mail/box1"');
     const filtered = render({ kind: "search", query: "" }, { locale: "en" });
-    expect(title(filtered)).toBe("No matching messages");
     expect(motif(filtered)).toBe("filter");
-    expect(sentence(filtered)).toBe("You can reset the filters and see all messages again.");
+    expect(sentence(filtered)).toBe("No message matches these filters. You can reset the filters.");
   });
 
   test("a list that could not load shows the error picture and tries again", () => {
     const html = render({ kind: "inbox" }, { error: "load_failed" });
     expect(motif(html)).toBe("error");
-    expect(title(html)).toBe("Konnte nicht geladen werden");
+    expect(sentence(html)).toBe("Die Unterhaltungen konnten nicht geladen werden. Erneut versuchen");
     expect(actions(html)).toEqual(["Erneut versuchen"]);
   });
 });

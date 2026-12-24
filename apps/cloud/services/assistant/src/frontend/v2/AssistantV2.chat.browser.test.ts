@@ -1109,7 +1109,7 @@ describe("Assistant on v2", () => {
   test("a Skill's link that cannot load says so in the editor's place and offers to read again", async () => {
     const { context, page, errors } = await open(wide, "/app/assistant?skill=gone01", {});
     try {
-      await page.getByRole("heading", { name: "Skill nicht geladen", exact: true }).first().waitFor();
+      await page.getByText("Der Skill konnte nicht geladen werden.").first().waitFor();
       await page.getByRole("button", { name: "Erneut versuchen" }).first().waitFor();
       await page
         .locator(".gp-tabs")

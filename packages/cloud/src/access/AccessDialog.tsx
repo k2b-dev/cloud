@@ -505,7 +505,7 @@ export function AccessDialog(
                 </Show>
               }
             >
-              <Show when={peopleRows().length > 0} fallback={<Placeholder variant="inline" align="left" title={t().nobodyListed} />}>
+              <Show when={peopleRows().length > 0} fallback={<Placeholder variant="inline" align="left" description={t().nobodyListed} />}>
                 <ul class="flex flex-col">
                   {/* Rows are keyed by principal, so a staged change keeps the row, its controls and the focus. */}
                   <For each={peopleRows().map((row) => row.key)}>

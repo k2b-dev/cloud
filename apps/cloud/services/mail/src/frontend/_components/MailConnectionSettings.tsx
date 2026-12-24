@@ -579,7 +579,6 @@ export function MailConnectionSettings(props: ProviderSettingsProps) {
         when={currentConnection()}
         fallback={
           <Placeholder
-            title={messages().noConnectedAccount}
             description={messages().noConnectedAccountDescription}
             illustration={<Illustration name="offline" />}
             inlineAction={{
@@ -652,7 +651,6 @@ export function MailConnectionSettings(props: ProviderSettingsProps) {
               <Placeholder
                 align="left"
                 state={state().kind === "needs-verification" ? "error" : "empty"}
-                title={state().kind === "needs-verification" ? messages().sendingNeedsVerification : messages().sendingNotConfigured}
                 description={
                   state().kind === "needs-verification" ? messages().retrySendingSetupDescription : messages().receivingOnlyDescription
                 }

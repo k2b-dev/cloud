@@ -27,7 +27,6 @@ export const sourceTabMessages = i18n.define({
       footDiff: ({ number }: Version) =>
         `Read only: the difference between version ${number} and the version that is switched on. Red is gone, green is new.`,
       footOne: "Read only. There is only this one version; comparing needs an earlier one.",
-      noneTitle: "No version is switched on yet.",
       noneText: "As soon as a version is switched on, its code shows here.",
       noneAction: "Go to versions",
       error: "This changes nothing about the automation. Overview, runs and versions are not affected.",
@@ -49,7 +48,6 @@ export const sourceTabMessages = i18n.define({
       footDiff: ({ number }) =>
         `Nur lesen: der Unterschied zwischen Version ${number} und der eingeschalteten Version. Rot ist weg, grün ist neu.`,
       footOne: "Nur lesen. Es gibt erst diese eine Version; zum Vergleichen fehlt eine frühere.",
-      noneTitle: "Es ist noch keine Version eingeschaltet.",
       noneText: "Sobald eine Version eingeschaltet ist, steht ihr Code hier.",
       noneAction: "Zu den Versionen",
       error: "An der Automation ändert das nichts. Übersicht, Läufe und Versionen sind davon nicht betroffen.",

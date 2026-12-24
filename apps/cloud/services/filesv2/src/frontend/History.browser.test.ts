@@ -352,17 +352,17 @@ for (const width of [1440, 390])
     };
     try {
       await search("Entwurf $&");
-      await place("search", "Auch im Verlauf nichts zu „Entwurf $&“", "Der Verlauf reicht 365 Tage zurück, du kannst die Suche leeren.");
+      await place("search", "Auch die letzten 365 Tage im Verlauf zeigen nichts zu „Entwurf $&“. Du kannst die Suche leeren.");
       answer = { json: { ...historyPage([]), next: "older", exhausted: false } };
       await search("Plan");
-      await place("search", "Bisher nichts Passendes", "Du kannst ältere Einträge laden.");
+      await place("search", "Bisher passt nichts, du kannst aber ältere Einträge laden.");
       answer = { status: 503, json: { code: "unavailable", message: "Temporarily unavailable" } };
       await tab.getByRole("button", { name: "ältere Einträge laden", exact: true }).click();
-      await place("error", "Ältere Einträge nicht geladen", "Du kannst es erneut versuchen.");
+      await place("error", "Ältere Einträge konnten nicht geladen werden. Erneut versuchen");
       await search("Vertrag");
-      await place("error", "Der Verlauf konnte nicht durchsucht werden", "Du kannst es erneut versuchen.");
+      await place("error", "Der Verlauf konnte nicht durchsucht werden. Erneut versuchen");
       answer = { json: historyPage([]) };
-      await tab.getByRole("button", { name: "erneut versuchen", exact: true }).click();
+      await tab.getByRole("button", { name: "Erneut versuchen", exact: true }).click();
       // the words that emptied the search leave with it, and the field keeps the focus
       await tab.getByRole("button", { name: "die Suche leeren", exact: true }).click();
       await tab.waitForURL((url) => !url.searchParams.has("q"));
@@ -379,7 +379,7 @@ for (const language of [
     locale: "en",
     search: "Search activity by name or old path",
     clear: "Clear search",
-    retry: "try again",
+    retry: "Try again",
     filter: "Filter",
     storage: "Storage",
     moveBack: "Move back",
@@ -391,7 +391,7 @@ for (const language of [
     locale: "de",
     search: "Aktivität nach Name oder altem Pfad durchsuchen",
     clear: "Suche leeren",
-    retry: "erneut versuchen",
+    retry: "Erneut versuchen",
     filter: "Filter",
     storage: "Ablage",
     moveBack: "Zurückverschieben",
@@ -842,10 +842,10 @@ test("a failed search keeps its address and retries in place", async () => {
     await search.fill("Angebote 2025");
     await search.press("Enter");
     await tab.waitForURL((url) => url.searchParams.get("q") === "Angebote 2025");
-    await tab.getByRole("button", { name: "try again", exact: true }).waitFor();
+    await tab.getByRole("button", { name: "Try again", exact: true }).waitFor();
     expect(new URL(tab.url()).searchParams.get("q")).toBe("Angebote 2025");
     fail(false);
-    await tab.getByRole("button", { name: "try again", exact: true }).click();
+    await tab.getByRole("button", { name: "Try again", exact: true }).click();
     await tab
       .locator(".filesv2-history-hit")
       .first()

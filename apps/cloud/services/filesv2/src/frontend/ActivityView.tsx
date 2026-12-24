@@ -497,8 +497,7 @@ export default function ActivityView(props: ActivityViewProps) {
                 <Placeholder
                   state="error"
                   class="filesv2-history-state"
-                  title={h().errorTitle}
-                  description={filtered() ? s().againFilters : s().againText}
+                  description={h().activityFailed}
                   illustration={<Illustration name="error" />}
                   inlineAction={{ label: s().again, onClick: () => void pages.refresh() }}
                 />
@@ -530,8 +529,7 @@ export default function ActivityView(props: ActivityViewProps) {
                 {/* Nothing of their own yet: the way to everyone else's changes is one click. */}
                 <Placeholder
                   class="filesv2-history-state"
-                  title={h().noMineTitle}
-                  description={s().can}
+                  description={h().noMine}
                   illustration={<Illustration name="welcome" />}
                   inlineAction={{ label: h().showEveryone, onClick: () => change({ actor: undefined }) }}
                 />
@@ -540,8 +538,7 @@ export default function ActivityView(props: ActivityViewProps) {
                 <Placeholder
                   state="no-results"
                   class="filesv2-history-state"
-                  title={h().emptyTitle}
-                  description={s().can}
+                  description={s().noneFiltered}
                   illustration={<Illustration name="filter" />}
                   inlineAction={{ label: s().resetFilters, onClick: resetFilters }}
                 />

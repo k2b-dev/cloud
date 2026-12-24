@@ -332,7 +332,7 @@ for (const [name, options, mobile] of [
           await directory.getByRole("button", { name: "Weitere Threads anzeigen" }).click();
           await page.waitForFunction(() => !document.querySelector('.chat-threads-page .chat-system-directory__results[aria-busy="true"]'));
         }
-        await directory.getByRole("heading", { name: "Keine Treffer für „Nichts“", level: 2, exact: true }).waitFor();
+        await directory.getByText("Keine Treffer für „Nichts“.").waitFor();
         expect(await directory.getByRole("button", { name: "die Suche leeren", exact: true }).count()).toBe(1);
         await page.route(`**/api/chat/conversations/${chat}/threads?*`, (route) =>
           route.fulfill({ status: 503, json: { message: "Unavailable" } }),

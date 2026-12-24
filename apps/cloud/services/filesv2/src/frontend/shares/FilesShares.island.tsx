@@ -401,12 +401,7 @@ export default function FilesShares(props: FilesSharesProps) {
           <For each={props.issues}>
             {(issue) => <Notice tone="warn">{issue.area === "freeipa" ? s().freeipaUnavailable : s().cloudUnavailable}</Notice>}
           </For>
-          <Show
-            when={!(pages.error() && !loaded())}
-            fallback={
-              <Failed title={t().failed} text={again().againText} retryLabel={again().again} onRetry={() => void pages.refresh()} />
-            }
-          >
+          <Show when={!(pages.error() && !loaded())} fallback={<Failed text={t().failed} onRetry={() => void pages.refresh()} />}>
             <Table
               loading={!loaded() && pages.loading()}
               label={t().title}
@@ -421,8 +416,7 @@ export default function FilesShares(props: FilesSharesProps) {
                   ? {
                       fill: true,
                       illustration: <Illustration name="search" />,
-                      title: t().noMatch(search()),
-                      text: again().can,
+                      text: t().noMatch(search()),
                       inlineAction: {
                         label: again().clearSearch,
                         onClick: () => {
@@ -433,7 +427,7 @@ export default function FilesShares(props: FilesSharesProps) {
                     }
                   : props.tab === "ended"
                     ? { fill: true, illustration: <Illustration name="welcome" />, text: t().emptyEnded }
-                    : { fill: true, illustration: <Illustration name="welcome" />, title: t().emptyActive, text: t().emptyActiveText }
+                    : { fill: true, illustration: <Illustration name="welcome" />, text: t().emptyActiveText }
               }
               // on the phone too, with its lock and its "…" (mockup v4, image 18 at 390)
               phone={(share) => ({

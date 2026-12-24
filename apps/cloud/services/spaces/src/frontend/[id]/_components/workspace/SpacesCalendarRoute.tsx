@@ -26,6 +26,7 @@ import { taskTrayFilters, taskTrayListHref } from "../calendar/tray";
 import type { CalendarProps, CalendarView } from "../calendar/types";
 import { writeSpaceSettings } from "../settings/SpaceSettingsStore";
 import type { CreateMenuChoice } from "../shared/create-menu";
+import type { SpaceSign } from "../shared/item-form/types";
 import { calendarViewSource, useSpacesCalendarQuery } from "./calendar-query";
 import { loadSpacesViewSnapshot } from "./view-query";
 import { requestSpacesDetailNavigation } from "./workspace-events";
@@ -57,10 +58,9 @@ type StreamState = CalendarRange & {
 };
 
 type Props = {
-  spaceId: string;
+  space: SpaceSign;
   baseUrl: string;
   /** The Space's colour: today, the now line and the chosen day carry it (approved mockup v7). */
-  spaceColor: string;
   columns: SpaceColumn[];
   tags: SpaceTag[];
   templates?: SpaceItemTemplate[];
@@ -99,7 +99,7 @@ export default function SpacesCalendarRoute(props: Props) {
   /** Counts the snapshots that started to load: a week loaded meanwhile may predate a change they bring. */
   let snapshotsStarted = 0;
   const navigation = useSpacesCalendarQuery({
-    spaceId: props.spaceId,
+    spaceId: props.space.id,
     initialSource: props.baseUrl,
     initialSnapshot: (({ firstPicture: _, ...snapshot }) => ({ kind: "calendar" as const, ...snapshot }))(props.initialState),
     dateConfig: props.dateConfig,
@@ -122,7 +122,7 @@ export default function SpacesCalendarRoute(props: Props) {
   createEffect(
     on(
       () => navigation.loaded()?.snapshot.view,
-      (view) => view && writeSpaceSettings(props.spaceId, { calendarView: view }),
+      (view) => view && writeSpaceSettings(props.space.id, { calendarView: view }),
     ),
   );
   const readFailed = createMemo<boolean>((failed) => Boolean(navigation.error()) || (navigation.pending() && failed), false);
@@ -327,7 +327,7 @@ export default function SpacesCalendarRoute(props: Props) {
   const [inView, setInView] = createSignal({ count: countOfRoute(opened), busyBefore: startsBusy(opened) });
   // The Space's colour on the calendar only: today, the now line and the chosen day; the primary stays the app's blue.
   const accent = createMemo(() => {
-    const vars = pageAccent(props.spaceColor)?.vars;
+    const vars = pageAccent(props.space.color)?.vars;
     if (!vars) return undefined;
     return Object.fromEntries(Object.entries(vars).filter(([name]) => !name.startsWith("--k2-primary") && !name.includes("-edge-")));
   });
@@ -371,7 +371,7 @@ export default function SpacesCalendarRoute(props: Props) {
           style={accent()}
         >
           <Calendar
-            spaceId={props.spaceId}
+            space={props.space}
             items={shown().items}
             range={shown().range}
             omittedByDay={omittedByDay()}

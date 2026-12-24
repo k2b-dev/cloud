@@ -378,7 +378,6 @@ export const RowBox = <T extends object>(props: RowBoxProps<T>): JSX.Element => 
           when={props.rows.length > 0}
           fallback={
             <Empty
-              icon="list"
               text={props.empty ?? t().empty}
               action={props.onAdd ? { label: t().add({ name: noun() }), icon: "plus", onClick: add } : undefined}
             />

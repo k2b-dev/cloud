@@ -72,15 +72,7 @@ export default function AssistantChatDetailsDialog(props: {
       </Show>
       <Show
         when={details.state !== "errored"}
-        fallback={
-          <Failed
-            title={text("Chat details not loaded")}
-            titleLevel={3}
-            text={text("You can {action}.")}
-            retryLabel={text("try again")}
-            onRetry={() => void refetch()}
-          />
-        }
+        fallback={<Failed text={text("Could not load chat details.")} onRetry={() => void refetch()} />}
       >
         <Show when={details.state === "ready" ? details() : undefined} fallback={<Loading rows={2} />}>
           {(value) => (

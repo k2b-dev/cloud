@@ -170,7 +170,7 @@ const renderBoard = async (initialBuckets: ReturnType<typeof bucket>[], wormhole
   const dispose = render(
     () =>
       createComponent(KanbanBoard, {
-        spaceId: SPACE_ID,
+        space: { id: SPACE_ID, name: "Website relaunch", color: "#2563eb" },
         baseUrl: `/app/spaces/${SPACE_ID}?view=kanban`,
         columns: [
           { id: "Col001", spaceId: SPACE_ID, name: "Open", color: null, rank: "1024", isDone: false },

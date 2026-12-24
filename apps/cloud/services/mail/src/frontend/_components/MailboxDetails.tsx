@@ -112,14 +112,7 @@ export function MailboxDetails(
       <Section title={t().addresses} summary={t().addressesDescription}>
         <Show
           when={addresses().length > 0}
-          fallback={
-            <Empty
-              illustration={<Illustration name="welcome" />}
-              title={t().noAddressesTitle}
-              titleLevel={4}
-              text={t().noAddressesDescription}
-            />
-          }
+          fallback={<Empty illustration={<Illustration name="welcome" />} text={t().noAddressesDescription} />}
         >
           <Canvas label={t().addresses}>
             <ul class="flex flex-col gap-1" data-mailbox-addresses>

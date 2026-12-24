@@ -284,22 +284,14 @@ function Files(props: { data: CodePageData; state: CodePageReady; text: CodeProj
     if (current.diff?.kind === "rows") for (const file of current.diff.files) listed.add(file.path);
     return [...listed];
   };
-  // Where Files shows no file (none running, or loading failed), the way to all versions stands under the message.
+  // Where Files shows no file because none runs, the way to all versions stands in the sentence.
   const versions = () => ({ label: v().versionsAll, href: withQuery(props.data.href, { tab: "versions" }) });
   return (
     <Show
       when={view() && view()!.state !== "error"}
-      fallback={
-        <Empty
-          motif="error"
-          title={v().filesFailed}
-          text={v().filesFailedHint}
-          retry={{ label: v().tryAgain, onClick: () => void retry() }}
-          link={versions()}
-        />
-      }
+      fallback={<Empty motif="error" text={v().filesFailed} retry={{ label: v().tryAgain, onClick: () => void retry() }} />}
     >
-      <Show when={ready()} fallback={<Empty motif="welcome" title={v().filesNone} text={null} link={versions()} />}>
+      <Show when={ready()} fallback={<Empty motif="welcome" text={v().filesNone} link={versions()} />}>
         {(current) => (
           <div class="cp-repo">
             <nav class="cp-tree" aria-label={v().filesLabel}>

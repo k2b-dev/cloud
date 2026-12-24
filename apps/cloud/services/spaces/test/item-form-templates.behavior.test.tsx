@@ -7,7 +7,7 @@ import { createDomTestHarness } from "../../../../../packages/ui/test/dom";
 import type { ItemFormData } from "../src/frontend/[id]/_components/shared/ItemForm";
 import { templateDraftSource } from "../src/frontend/[id]/_components/shared/item-form/templates";
 import { addCalendarDays, formatTemplateDate, localNow, proposeTemplateDates, templateSchedule } from "../src/presentation/item-templates";
-import { fieldControl, installV2Globals, sendDialog } from "./v2-dom";
+import { installV2Globals, segment, sendDialog } from "./v2-dom";
 
 const SPACE_ID = "Space1";
 const TIME_ZONE = "Europe/Berlin";
@@ -106,7 +106,7 @@ describe("Spaces templates in the new item dialog", () => {
     const dispose = render(
       () =>
         createComponent(ItemForm, {
-          spaceId: SPACE_ID,
+          space: { id: SPACE_ID, name: "Website relaunch", color: "#2563eb" },
           columns,
           tags: [tag],
           templates: options.templates ?? [weekly, notes, review],
@@ -148,10 +148,19 @@ describe("Spaces templates in the new item dialog", () => {
     const button = (label: string, scope: ParentNode = dom.document) =>
       [...scope.querySelectorAll<HTMLButtonElement>("button")].find((element) => element.textContent?.trim() === label)!;
     const allDaySwitch = () => dom.document.querySelector<HTMLInputElement>('input[role="switch"]')!;
-    const title = () => input('input[placeholder="What needs to be done?"], input[placeholder="Event title"]').value;
-    /** Types a day into the date field with these words and leaves it: the v2 `DateInput` takes a typed day on change. */
-    const day = (label: string, value: string) => {
-      const control = fieldControl(dom, label)!;
+    const title = () => input('textarea[placeholder="What needs to be done?"], textarea[placeholder="What is it about?"]').value;
+    /** A quick value under a date field, by the words of its group and its own; pressed while the field holds it. */
+    const quick = (group: string, label: string) =>
+      [...dom.document.querySelectorAll<HTMLButtonElement>(`[data-k2-part="Presets"] [role="group"][aria-label="${group}"] button`)].find(
+        (button) => button.textContent?.trim() === label,
+      );
+    const pressed = (group: string, label: string) => quick(group, label)?.getAttribute("aria-pressed");
+    /** Types a day into the first control of this field and leaves it: the v2 `DateInput` takes a typed day on change. */
+    const day = (name: "start" | "end" | "due", value: string) => {
+      const control = dom.document
+        .querySelector(`input[type="hidden"][name="${name}"]`)!
+        .closest('[data-k2-part="Field"]')!
+        .querySelector<HTMLInputElement>('input:not([type="hidden"])')!;
       control.value = value;
       control.dispatchEvent(new Event("input", { bubbles: true }));
       control.dispatchEvent(new Event("change", { bubbles: true }));
@@ -165,7 +174,7 @@ describe("Spaces templates in the new item dialog", () => {
         .click();
       await Bun.sleep(10);
     };
-    return { dom, radio, input, type, submit, submitted, close, button, allDaySwitch, title, day, answer };
+    return { dom, radio, quick, pressed, input, type, submit, submitted, close, button, allDaySwitch, title, day, answer };
   };
 
   test("a Space without templates of the kind keeps today's dialog", async () => {
@@ -187,7 +196,7 @@ describe("Spaces templates in the new item dialog", () => {
       },
     });
     try {
-      view.type('input[placeholder="What needs to be done?"]', "Keep this draft");
+      view.type('textarea[placeholder="What needs to be done?"]', "Keep this draft");
       view.submit();
       view.submit();
       expect(prompts).toBe(1);
@@ -217,17 +226,16 @@ describe("Spaces templates in the new item dialog", () => {
 
     const proposals = proposeTemplateDates(weekly, { now: NOW, timeZone: TIME_ZONE });
     const [first, second] = proposals;
-    expect(view.radio("Due", formatTemplateDate(first!, "en"))?.checked).toBe(true);
-    expect(view.radio("Due", "Other date…")).toBeDefined();
-    expect(view.radio("Due", "No date")).toBeDefined();
+    expect(view.pressed("Day", formatTemplateDate(first!, "en"))).toBe("true");
+    expect(view.pressed("Day", "No date")).toBe("false");
     expect(view.dom.document.body.textContent).toContain("Proposed by the template · Wed or Thu · 16:00");
-    expect(view.input('input[placeholder="What needs to be done?"]').value).toStartWith("Weekly report ");
+    expect(view.input('textarea[placeholder="What needs to be done?"]').value).toStartWith("Weekly report ");
     expect(view.dom.document.body.textContent).toContain("From the template: 2 checklist items · Report · Medium · You");
 
     // Another proposal moves the deadline and the untouched placeholders with it.
-    view.radio("Due", formatTemplateDate(second!, "en"))!.click();
+    view.quick("Day", formatTemplateDate(second!, "en"))!.click();
     const weekday = new Intl.DateTimeFormat("en", { weekday: "long", timeZone: "UTC" }).format(new Date(`${second}T12:00:00Z`));
-    expect(view.input('input[placeholder="What needs to be done?"]').value).toBe(`Weekly report ${weekday}`);
+    expect(view.input('textarea[placeholder="What needs to be done?"]').value).toBe(`Weekly report ${weekday}`);
     view.submit();
     await Promise.resolve();
 
@@ -243,13 +251,29 @@ describe("Spaces templates in the new item dialog", () => {
     await view.close();
   });
 
-  test("no date and another date stay one tap away", async () => {
+  test("another kind keeps the words and drops the rest of the template, so nothing is saved unseen", async () => {
     const view = await open();
     view.radio("Template", "Weekly report")!.click();
     await Promise.resolve();
-    view.radio("Due", "Other date…")!.click();
-    expect(view.dom.document.body.textContent).toContain("Deadline");
-    view.radio("Due", "No date")!.click();
+    segment(view.dom, "Event").click();
+    segment(view.dom, "Task").click();
+    await Promise.resolve();
+    expect(view.title()).toContain("Weekly report");
+    view.submit();
+    await Promise.resolve();
+    const { title: _title, description: _description, columnId: _column, requestKey: _key, ...rest } = view.submitted[0]!;
+    expect(JSON.parse(JSON.stringify(rest))).toEqual({ allDay: false, recurrence: null });
+    await view.close();
+  });
+
+  test("no date is one press away, and another date stands in the field above the proposals", async () => {
+    const view = await open();
+    view.radio("Template", "Weekly report")!.click();
+    await Promise.resolve();
+    view.day("due", "2026-12-24");
+    expect(view.dom.document.querySelector('[data-k2-part="Presets"] [aria-pressed="true"]')).toBeNull();
+    view.quick("Day", "No date")!.click();
+    expect(view.pressed("Day", "No date")).toBe("true");
     view.submit();
     await Promise.resolve();
     expect(view.submitted[0]?.deadline).toBeUndefined();
@@ -259,12 +283,12 @@ describe("Spaces templates in the new item dialog", () => {
 
   test("replacing typed input asks first and keeps it when declined", async () => {
     const view = await open();
-    view.type('input[placeholder="What needs to be done?"]', "My own task");
+    view.type('textarea[placeholder="What needs to be done?"]', "My own task");
     view.radio("Template", "Notes")!.click();
     await Bun.sleep(10);
     expect(view.dom.document.body.textContent).toContain("Use this template?");
     await view.answer("Cancel");
-    expect(view.input('input[placeholder="What needs to be done?"]').value).toBe("My own task");
+    expect(view.input('textarea[placeholder="What needs to be done?"]').value).toBe("My own task");
     // Blank stays chosen, for the eye and for the browser, so Notes can be pressed again.
     const marked = (label: string) => view.radio("Template", label)?.checked;
     expect(marked("Blank")).toBe(true);
@@ -272,7 +296,7 @@ describe("Spaces templates in the new item dialog", () => {
 
     view.radio("Template", "Notes")!.click();
     await view.answer("Replace");
-    expect(view.input('input[placeholder="What needs to be done?"]').value).toBe("Notes");
+    expect(view.input('textarea[placeholder="What needs to be done?"]').value).toBe("Notes");
     // A template without a date rule proposes nothing and shows no date row.
     expect(view.dom.document.body.textContent).not.toContain("Proposed by the template");
 
@@ -290,8 +314,8 @@ describe("Spaces templates in the new item dialog", () => {
     view.radio("Template", "Review")!.click();
     await Promise.resolve();
     const [date] = proposeTemplateDates(review, { now: NOW, timeZone: TIME_ZONE });
-    expect(view.radio("When", formatTemplateDate(date!, "en"))?.checked).toBe(true);
-    expect(view.radio("When", "No date")).toBeUndefined();
+    expect(view.pressed("Day", formatTemplateDate(date!, "en"))).toBe("true");
+    expect(view.quick("Day", "No date")).toBeUndefined();
     expect(view.dom.document.body.textContent).toContain("Start");
     expect(view.dom.document.body.textContent).toContain("Room 2 · 45 min");
     view.submit();
@@ -350,12 +374,12 @@ describe("Spaces templates in the new item dialog", () => {
   test("an all-day range keeps its days west of UTC", async () => {
     const timeZone = "America/New_York";
     const view = await open({ type: "event", templates: [], timeZone });
-    view.type('input[placeholder="Event title"]', "Offsite");
+    view.type('textarea[placeholder="What is it about?"]', "Offsite");
     view.allDaySwitch().click();
-    // Until the v2 picker is out (#4159), an all-day range is typed day by day; both days are inclusive.
+    // Both days are part of the event.
     const tomorrow = addCalendarDays(localNow(NOW, timeZone).date, 1);
-    view.day("Start", tomorrow);
-    view.day("End", tomorrow);
+    view.day("start", tomorrow);
+    view.day("end", tomorrow);
     view.submit();
     await Promise.resolve();
     expect(view.submitted[0]).toMatchObject({
@@ -371,21 +395,20 @@ describe("Spaces templates in the new item dialog", () => {
     const task = await open();
     task.radio("Template", "Weekly report")!.click();
     await Promise.resolve();
-    task.radio("Due", "No date")!.click();
+    task.quick("Day", "No date")!.click();
     expect(task.title()).toBe(`Weekly report ${weekdayOf(today)}`);
-    task.radio("Due", "Other date…")!.click();
-    task.day("Deadline", addCalendarDays(today, 1));
+    task.day("due", addCalendarDays(today, 1));
     expect(task.title()).toBe(`Weekly report ${weekdayOf(addCalendarDays(today, 1))}`);
     // Own text stays.
-    task.type('input[placeholder="What needs to be done?"]', "My report");
-    task.day("Deadline", today);
+    task.type('textarea[placeholder="What needs to be done?"]', "My report");
+    task.day("due", today);
     expect(task.title()).toBe("My report");
     await task.close();
 
     const event = await open({ type: "event", templates: [{ ...review, title: "Review {{weekday}}" }] });
     event.radio("Template", "Review")!.click();
     await Promise.resolve();
-    event.day("Start", addCalendarDays(today, 1));
+    event.day("start", addCalendarDays(today, 1));
     expect(event.title()).toBe(`Review ${weekdayOf(addCalendarDays(today, 1))}`);
     await event.close();
   });
@@ -395,7 +418,7 @@ describe("Spaces templates in the new item dialog", () => {
     view.radio("Template", "Review")!.click();
     await Promise.resolve();
     const [date] = proposeTemplateDates(review, { now: NOW, timeZone: TIME_ZONE });
-    expect(view.radio("When", formatTemplateDate(date!, "en"))?.checked).toBe(false);
+    expect(view.pressed("Day", formatTemplateDate(date!, "en"))).toBe("false");
     view.submit();
     await Promise.resolve();
     expect(view.submitted[0]).toMatchObject({ title: "Review", startsAt: "2026-11-02T13:00:00.000Z", endsAt: "2026-11-02T14:00:00.000Z" });

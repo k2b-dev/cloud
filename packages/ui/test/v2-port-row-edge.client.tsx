@@ -40,7 +40,7 @@ render(
               </List>
               <Facts items={[{ label: "Address", value: "https://cloud.example/calendar/werkstatt.ics" }]} />
               <Notice tone="note">No other Space takes items yet.</Notice>
-              <Empty icon="arrow-bounce" text="No destinations." />
+              <Empty text="No destinations." />
               <Section
                 title="API keys"
                 summary="Keys for other programs."
@@ -51,7 +51,7 @@ render(
                 <Group title="Scopes" folded>
                   <Row icon="key" lines={["Read"]} />
                   <Facts items={[{ label: "Scope", value: "Spaces" }]} />
-                  <Empty icon="key" text="No more scopes." />
+                  <Empty text="No more scopes." />
                   <Notice tone="note">Scopes inherit.</Notice>
                 </Group>
                 <Dialog
@@ -66,7 +66,7 @@ render(
             </div>
           </div>
           <section class="wf-own" data-port="" data-probe="own">
-            <Empty icon="history" text="Nothing happened yet." />
+            <Empty text="Nothing happened yet." />
             {/* who has access, set into the port: flush with its edge, its faces and marks small */}
             <List label="Flush" flush>
               <Row avatar={{ name: "Anna Roth" }} lines={["Anna Roth", "Person"]} end="Manage" />

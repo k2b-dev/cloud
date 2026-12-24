@@ -1718,7 +1718,9 @@ describe("Mail on the v2", () => {
       const gone = await mailV2Page(suite.browser, suite.server, { viewport: { width: 1024, height: 768 } });
       try {
         await gone.goto(`${suite.server.url}/app/mail/Box001/compose/local/${MAIL_V2_SEED_ID}?window=1&seedPage=1`);
-        await gone.locator('[data-k2-part="Empty"]', { hasText: "Diese Nachricht ist nicht mehr verfügbar" }).waitFor();
+        await gone
+          .locator('[data-k2-part="Empty"]', { hasText: "Diese Nachricht ist nicht mehr verfügbar. Beginne sie noch einmal." })
+          .waitFor();
         expect(await gone.getByRole("link", { name: "Zurück zum Postfach" }).getAttribute("href")).toBe("/app/mail/Box001");
       } finally {
         await gone.close();

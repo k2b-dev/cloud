@@ -7,7 +7,6 @@ import type { BaseSummary, FileEntry, MarkedEntry } from "../../contracts";
 import { baseLabel } from "../base-label";
 import FileThumbnail from "../FileThumbnail";
 import { RowPicture } from "../RowPicture";
-import { useStateMessages } from "../state-messages";
 import { filesUrl } from "../urls";
 import { entrySign, rowPicture } from "../v2/entry-sign";
 import { createAction, FilesNav } from "../v2/files-nav";
@@ -35,7 +34,6 @@ const dayOf = (iso: string, timeZone: string) =>
 /** Favorites followed by files this person recently opened or changed. */
 export default function FilesStart(props: FilesStartProps) {
   const t = useStartMessages();
-  const s = useStateMessages();
   const locale = useLocale();
   const label = (base: { name: string; kind?: BaseSummary["kind"]; owner?: BaseSummary["owner"] }) =>
     baseLabel(base, { personal: t().personal }, locale());
@@ -151,10 +149,10 @@ export default function FilesStart(props: FilesStartProps) {
         <Switch>
           {/* one read brings both lists: when it fails, neither of them looks empty */}
           <Match when={!props.favorites}>
-            <Failed title={t().marksFailed} text={s().againText} retryLabel={s().again} onRetry={retry} />
+            <Failed text={t().marksFailed} onRetry={retry} />
           </Match>
           <Match when={props.recent?.length === 0 && props.changesFailed}>
-            <Failed title={t().changesNotLoaded} text={s().againText} retryLabel={s().again} onRetry={retry} />
+            <Failed text={t().changesNotLoaded} onRetry={retry} />
           </Match>
           <Match when={props.recent?.length === 0}>
             <Empty illustration={<Illustration name="folder" />} text={t().noRecent} />

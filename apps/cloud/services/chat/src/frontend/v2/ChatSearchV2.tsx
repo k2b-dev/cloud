@@ -37,13 +37,7 @@ export default function ChatSearchV2(props: {
   return (
     <Switch>
       <Match when={props.search.status() === "failed"}>
-        <Failed
-          illustration={<Illustration name="error" />}
-          title={t().searchFailedTitle}
-          text={t().retryText}
-          retryLabel={t().retryInline}
-          onRetry={() => props.search.retry()}
-        />
+        <Failed illustration={<Illustration name="error" />} text={t().searchFailed} onRetry={() => props.search.retry()} />
       </Match>
       <Match when={answer() === null}>
         <Loading rows={4} lines={2} />
@@ -51,8 +45,7 @@ export default function ChatSearchV2(props: {
       <Match when={items().length === 0}>
         <Empty
           illustration={<Illustration name="search" />}
-          title={t().noMatchesTitle({ q: answer()?.q ?? "" })}
-          text={t().noMatchesText}
+          text={t().noMatches({ q: answer()?.q ?? "" })}
           inlineAction={{ label: t().clearSearch, onClick: props.onClear }}
         />
       </Match>

@@ -130,13 +130,7 @@ const AttachmentPicker = (props: Props) => {
 
       <Section title={t().reuseExisting} level={3}>
         <Show when={list.error()}>
-          <Failed
-            title={t().attachmentsNotLoadedTitle}
-            titleLevel={4}
-            text={t().tryAgainOffer}
-            retryLabel={t().tryAgain}
-            onRetry={() => void list.refresh()}
-          />
+          <Failed text={t().attachmentsNotLoaded} onRetry={() => void list.refresh()} />
         </Show>
         <Show when={!list.data() && !list.error()}>
           <Loading rows={3} />

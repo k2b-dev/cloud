@@ -588,7 +588,7 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
     editing = true;
     try {
       const saved = await openEditItemDialog({
-        spaceId,
+        space: props.space,
         item: item(),
         columns: props.space.columns,
         tags: props.space.tags,
@@ -608,7 +608,7 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
     editing = true;
     try {
       const saved = await openEditItemDialog({
-        spaceId,
+        space: props.space,
         item: { ...item(), startsAt: occurrence.startsAt, endsAt: occurrence.endsAt, allDay: occurrence.allDay, recurrence: null },
         columns: props.space.columns,
         tags: props.space.tags,

@@ -68,9 +68,8 @@ render(
       <Workspace>
         {state === "calendar" ? (
           <Calendar
-            spaceId={spaceId}
+            space={fixture.space}
             baseUrl={href}
-            spaceColor={fixture.space.color}
             columns={fixture.space.columns}
             tags={fixture.space.tags}
             initialState={{

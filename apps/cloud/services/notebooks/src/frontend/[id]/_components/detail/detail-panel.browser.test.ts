@@ -377,7 +377,7 @@ const open = async (width: number, delayActivity = false, state = "many", activi
     await page.goto(`${server.url}?state=${state}&activity=${activityState ?? "loaded"}`);
     await page.waitForFunction(() => Boolean(window.harness));
     if (delayActivity) {
-      await page.getByRole("button", { name: "erneut versuchen", exact: true }).click();
+      await page.getByRole("button", { name: "Erneut versuchen", exact: true }).click();
       await request;
     } else
       await page.locator('[data-k2-part="Section"]:has(h3:text-is("Aktivität")) [data-k2-part="Loading"]').waitFor({ state: "detached" });
@@ -812,8 +812,8 @@ test("server activity is visible without a hydration request, including an expli
       const log = page.locator(section("Aktivität"));
       expect(await log.locator("[data-k2-part=Loading]").count()).toBe(0);
       if (activity === "error") {
-        await log.getByRole("button", { name: "erneut versuchen", exact: true }).waitFor();
-        expect(await log.getByRole("heading", { level: 4 }).allTextContents()).toEqual(["Aktivität nicht geladen"]);
+        await log.getByRole("button", { name: "Erneut versuchen", exact: true }).waitFor();
+        expect(await log.getByText("Die Aktivität konnte nicht geladen werden.").count()).toBe(1);
       } else await log.getByText("Jana Berger").first().waitFor();
     } finally {
       await page.close();

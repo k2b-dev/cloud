@@ -90,7 +90,7 @@ describe("Spaces Kanban pagination", () => {
     const dispose = render(
       () =>
         createComponent(KanbanBoard, {
-          spaceId: SPACE_ID,
+          space: { id: SPACE_ID, name: "Website relaunch", color: "#2563eb" },
           baseUrl: `/app/spaces/${SPACE_ID}?view=kanban`,
           columns: [{ id: COLUMN_ID, spaceId: SPACE_ID, name: "Backlog", color: null, rank: "1024", isDone: false }],
           tags: [],
@@ -159,7 +159,7 @@ describe("Spaces Kanban pagination", () => {
     const dispose = render(
       () =>
         createComponent(KanbanBoard, {
-          spaceId: SPACE_ID,
+          space: { id: SPACE_ID, name: "Website relaunch", color: "#2563eb" },
           baseUrl: `/app/spaces/${SPACE_ID}?view=kanban`,
           columns: [{ id: COLUMN_ID, spaceId: SPACE_ID, name: "Open", color: null, rank: "1024", isDone: false }],
           tags: [],

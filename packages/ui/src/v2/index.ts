@@ -151,6 +151,8 @@ export {
   Input,
   type InputProps,
   type InputSend,
+  Presets,
+  type PresetsProps,
   Rating,
   type RatingProps,
   Select,

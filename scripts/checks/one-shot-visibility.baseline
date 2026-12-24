@@ -54,7 +54,7 @@ apps/cloud/services/notebooks/src/frontend/[id]/_components/editor/EditorToolbar
 apps/cloud/services/notebooks/src/frontend/[id]/_components/editor/note-preview.browser.test.ts | 2
 apps/cloud/services/notebooks/src/frontend/[id]/_components/editor/shared-text-editor.browser.test.ts | 5
 apps/cloud/services/notebooks/src/frontend/[id]/_components/full-width.browser.test.ts | 8
-apps/cloud/services/notebooks/src/frontend/[id]/_components/graph/notebook-graph.browser.test.ts | 6
+apps/cloud/services/notebooks/src/frontend/[id]/_components/graph/notebook-graph.browser.test.ts | 5
 apps/cloud/services/notebooks/src/frontend/lib/notebook-charts.browser.test.ts | 6
 apps/cloud/services/notebooks/src/frontend/lib/notebook-maps.browser.test.ts | 5
 apps/cloud/services/proxy-auth/src/frontend/_components/ProxyAuthScreen.browser.test.ts | 5

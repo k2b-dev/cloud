@@ -157,25 +157,23 @@ describe("MailComposerEditor", () => {
       previewError: "This message is too complex to render safely. Shorten it or simplify its formatting.",
     });
     expect(english).toContain('role="alert"');
-    expect(english).toMatch(/k2b-placeholder__title[^>]*>Preview not created</);
-    expect(english).toContain("This message is too complex to render safely. Shorten it or simplify its formatting. You can ");
-    expect(english).toContain(">try again<");
+    expect(english).not.toContain("k2b-placeholder__title");
+    expect(english).toContain("This message is too complex to render safely. Shorten it or simplify its formatting. ");
+    expect(english).toContain(">Retry<");
     expect(english).not.toContain("Outdated preview");
 
     const german = renderEditor("markdown", panes("preview", "preview"), false, outdated, {
       locale: "de",
       previewError: "Diese Nachricht ist zu komplex, um sie sicher darzustellen. Kürze sie oder vereinfache die Formatierung.",
     });
-    expect(german).toMatch(/k2b-placeholder__title[^>]*>Vorschau nicht erstellt</);
     expect(german).toContain("Diese Nachricht ist zu komplex");
-    expect(german).toContain(">erneut versuchen<");
+    expect(german).toContain(">Erneut versuchen<");
     expect(german).not.toContain("Outdated preview");
   });
 
-  test("does not repeat the generic preview failure as its own reason", () => {
+  test("a preview that failed without a reason says so once", () => {
     const html = renderEditor("markdown", panes("preview", "preview"), false, null, { previewError: "Preview could not be rendered" });
-    expect(html.match(/Preview not created/g)).toHaveLength(1);
-    expect(html).not.toContain("Preview could not be rendered");
-    expect(html).toContain(">try again<");
+    expect(html.match(/Preview could not be rendered\./g)).toHaveLength(1);
+    expect(html).toContain(">Retry<");
   });
 });

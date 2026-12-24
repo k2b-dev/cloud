@@ -5,7 +5,6 @@ import { useLocale } from "@k2b/ui";
 import { Failed, Illustration, type NavProps, Pane } from "@k2b/ui/v2";
 import { createMemo } from "solid-js";
 import { mailPageMessages } from "../../pages-messages";
-import { mailRetry } from "../mail-failure-text";
 
 type Batch<Row> = { rows: Row[]; nextCursor: string | null };
 
@@ -40,12 +39,7 @@ export function MailAdminAccessLost(props: { nav: NavProps }) {
   return (
     <AdminWorkspace nav={props.nav}>
       <Pane label={t().breadcrumbMail}>
-        <Failed
-          illustration={<Illustration name="lock" />}
-          title={t().adminAccessLostTitle}
-          {...mailRetry(locale(), t().adminAccessLost)}
-          onRetry={() => void swapPage(location.href)}
-        />
+        <Failed illustration={<Illustration name="lock" />} text={t().adminAccessLost} onRetry={() => void swapPage(location.href)} />
       </Pane>
     </AdminWorkspace>
   );

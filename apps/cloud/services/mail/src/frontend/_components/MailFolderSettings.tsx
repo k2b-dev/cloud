@@ -711,13 +711,7 @@ export default function MailFolderSettings(props: {
 
       <Show
         when={rowIds().length > 0}
-        fallback={
-          <Placeholder
-            illustration={<Illustration name="folder" />}
-            title={messages().noFoldersDiscovered}
-            description={messages().noFoldersDiscoveredDescription}
-          />
-        }
+        fallback={<Placeholder illustration={<Illustration name="folder" />} description={messages().noFoldersDiscoveredDescription} />}
       >
         <ul class="mail-folder-tree" aria-label={messages().folders}>
           {folderList(null)}

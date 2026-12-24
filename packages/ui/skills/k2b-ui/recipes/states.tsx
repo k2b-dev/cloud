@@ -161,9 +161,7 @@ export default function IncomingGoods(props: Props) {
         ) : props.failed ? (
           <Failed
             illustration={<Illustration name="error" />}
-            title="Deliveries not loaded"
-            text="You can {action} to see today’s arrivals."
-            retryLabel="try again"
+            text="The deliveries could not be loaded."
             onRetry={() => location.reload()}
           />
         ) : rows().length === 0 ? (
@@ -171,24 +169,21 @@ export default function IncomingGoods(props: Props) {
             <Empty
               fill
               illustration={<Illustration name="search" />}
-              title={`No matches for “${state().search}”`}
-              text="You can {action} or enter another term."
+              text={`No results for “${state().search}”. You can {action}.`}
               inlineAction={{ label: "clear the search", onClick: () => setState(query.set(state(), "q", "") ?? state()) }}
             />
           ) : state().filters.gate ? (
             <Empty
               fill
               illustration={<Illustration name="filter" />}
-              title="No deliveries match these filters"
-              text="You can {action} to see more results."
+              text="No deliveries match these filters. You can {action}."
               inlineAction={{ label: "clear the filters", onClick: () => setState(query.clear(state(), "gate")) }}
             />
           ) : (
             <Empty
               fill
               illustration={<Illustration name="welcome" />}
-              title="No deliveries today"
-              text="You can {action} when the first truck arrives."
+              text="Nothing has arrived today. You can {action}."
               inlineAction={{ label: "record a delivery", href: "#new" }}
             />
           )

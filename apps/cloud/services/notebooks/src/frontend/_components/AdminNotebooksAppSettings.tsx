@@ -277,17 +277,12 @@ const SettingsBody = (props: { close: () => void }) => {
               fallback={
                 <Placeholder
                   state="error"
-                  title={t().settingsNotLoadedTitle}
-                  titleLevel={4}
-                  description={t().tryAgainOffer}
+                  description={t().settingsNotLoaded}
                   inlineAction={{ label: t().tryAgain, onClick: () => void entries.refresh() }}
                 />
               }
             >
-              <Show
-                when={(entries.data() ?? []).length > 0}
-                fallback={<Placeholder title={t().noSettingsTitle} titleLevel={4} description={t().noSettings} />}
-              >
+              <Show when={(entries.data() ?? []).length > 0} fallback={<Placeholder description={t().noSettings} />}>
                 <div class="flex flex-col gap-3">
                   <For each={entries.data() ?? []}>
                     {(entry) => (

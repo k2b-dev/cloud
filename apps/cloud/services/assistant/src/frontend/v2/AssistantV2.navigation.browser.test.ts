@@ -242,29 +242,30 @@ describe("Assistant on v2", () => {
 
   // Inside a page-high `Canvas` a state is drawn small unless it says `fill`: easy to forget in a new pane.
   for (const view of [wide, phone])
-    for (const [screen, address, title] of [
-      ["project", "/app/assistant?project=Prj03", "Noch keine Chats"],
-      ["code", "/app/assistant/code", "Noch kein Code"],
-      ["skill", "/app/assistant?skill=gone01", "Skill nicht geladen"],
+    for (const [screen, address, words] of [
+      ["project", "/app/assistant?project=Prj03", "Hier erscheinen die Chats, die du in diesem Projekt beginnst."],
+      ["code", "/app/assistant/code", "Sag Gustav, was regelmäßig für dich passieren soll"],
+      ["skill", "/app/assistant?skill=gone01", "Der Skill konnte nicht geladen werden."],
     ] as const)
       test(`${view.name} ${screen}: the state of a whole pane is drawn at the size of a page`, async () => {
         const { context, page } = await open(view, address, { state: "empty", open: false, now: APPS_NOW });
         try {
-          const state = page.locator(".k2-state", { has: page.getByRole("heading", { name: title, exact: true }) });
+          const state = page.locator(".k2-state", { hasText: words });
           await state.waitFor();
           await settled(page);
           await shoot(page, `${view.name}-state-${screen}`);
           expect(
             await state.evaluate((element) => {
               const box = (selector: string) => element.querySelector(selector)!.getBoundingClientRect();
-              const [picture, heading, sentence] = [box(".k2-ill"), box(".k2-state-title"), box(".k2-state-text")];
+              const [state, picture, sentence] = [element.getBoundingClientRect(), box(".k2-ill"), box(".k2-state-text")];
+              const middle = (rect: DOMRect) => rect.left + rect.width / 2;
               return {
                 picture: [Math.round(picture.width), Math.round(picture.height)],
-                toTitle: Math.round(heading.top - picture.bottom),
-                toSentence: Math.round(sentence.top - heading.bottom),
+                toSentence: Math.round(sentence.top - picture.bottom),
+                centred: [picture, sentence].every((rect) => Math.abs(middle(rect) - middle(state)) < 1),
               };
             }),
-          ).toEqual({ picture: [160, 120], toTitle: 4, toSentence: 6 });
+          ).toEqual({ picture: [160, 120], toSentence: 0, centred: true });
           expect(await layoutProblems(page)).toEqual([]);
         } finally {
           await context.close();
@@ -504,12 +505,12 @@ describe("Assistant on v2", () => {
       await openChatMenu(page);
       await page.getByRole("menuitem", { name: "Chat bearbeiten …" }).click();
       const dialog = page.getByRole("dialog");
-      // no run is there to keep: the failure stands in their place, a title and one sentence under its motif, and no box
-      const failed = dialog.locator(`[data-k2-part="Failed"]`, { hasText: "Indexstatus nicht geladen" });
+      // no run is there to keep: the failure stands in their place, one sentence under its motif, and no box
+      const failed = dialog.locator(`[data-k2-part="Failed"]`, { hasText: "Der Indexstatus konnte nicht geladen werden." });
       await failed.waitFor();
       expect(await failed.locator("svg.k2-ill").getAttribute("data-name")).toBe("error");
       expect(await dialog.locator(`[data-k2-part="Notice"]`).count()).toBe(0);
-      await failed.getByRole("button", { name: "erneut versuchen" }).click();
+      await failed.getByRole("button", { name: "Erneut versuchen" }).click();
       await dialog.getByText("Montage", { exact: true }).waitFor();
       expect(reads).toBe(2);
       expect(writes).toBe(0);
@@ -855,14 +856,13 @@ describe("Assistant on v2", () => {
         await dialog.getByRole("searchbox").fill("Rechnung");
         await waitForHistoryResults(dialog, 1);
         expect(await dialog.locator(".gc-r").first().textContent()).toContain("Rechnung 2026-118 prüfen");
-        // Nothing found: the motif, the title and one sentence in the middle of the list's place.
+        // Nothing found: the motif and one sentence in the middle of the list's place.
         await dialog.getByRole("searchbox").fill("Gibt es nicht");
         const none = dialog.locator('[data-k2-part="Empty"]');
         await none.waitFor();
         expect(await none.locator("svg.k2-ill").getAttribute("data-name")).toBe("search");
-        expect(await none.getByRole("heading", { level: 3 }).textContent()).toBe("Keine Treffer für „Gibt es nicht“");
         expect((await none.locator(".k2-state-text").textContent())?.trim()).toBe(
-          "Du kannst die Suche leeren oder einen anderen Begriff eingeben.",
+          "Keine Treffer für „Gibt es nicht“. Du kannst die Suche leeren.",
         );
         await settled(page);
         await shoot(page, `${view.name}-all-chats-none`);

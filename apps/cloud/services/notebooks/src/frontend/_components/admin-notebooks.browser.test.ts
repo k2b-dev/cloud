@@ -243,23 +243,16 @@ test("an open notebook nobody can reach says so at its head, with the way to giv
   }
 }, 60_000);
 
-test("a list without notebooks shows a motif, a title and one sentence in the middle of its place", async () => {
-  for (const [name, address, motif, title, sentence] of [
-    ["none", "/admin/notebooks?empty=1", "folder", "Noch keine Notizbücher", "Sie erscheinen hier, sobald jemand eines anlegt."],
+test("a list without notebooks shows a motif and one sentence in the middle of its place", async () => {
+  for (const [name, address, motif, sentence] of [
+    ["none", "/admin/notebooks?empty=1", "folder", "Notizbücher erscheinen hier, sobald jemand eines anlegt."],
     [
       "view-done",
       "/admin/notebooks?empty=1&view=noaccess",
       "done",
-      "Kein Notizbuch ohne Zugriff",
       "Hier erscheinen Notizbücher, die nur noch die Administration erreicht.",
     ],
-    [
-      "search",
-      "/admin/notebooks?empty=1&search=Zeppelin",
-      "search",
-      "Keine Treffer für „Zeppelin“",
-      "Du kannst die Suche leeren oder einen anderen Begriff eingeben.",
-    ],
+    ["search", "/admin/notebooks?empty=1&search=Zeppelin", "search", "Keine Treffer für „Zeppelin“. Du kannst die Suche leeren."],
   ] as const) {
     for (const width of [1440, 390]) {
       const page = await open(address, width);
@@ -267,7 +260,7 @@ test("a list without notebooks shows a motif, a title and one sentence in the mi
         const empty = page.locator('[data-k2-part="Empty"]');
         await empty.waitFor();
         expect(await empty.locator(".k2-ill").getAttribute("data-name")).toBe(motif);
-        expect(await empty.getByRole("heading", { level: 2 }).textContent()).toBe(title);
+        expect(await empty.getByRole("heading").count()).toBe(0);
         expect(await empty.locator(".k2-state-text").textContent()).toBe(sentence);
         const off = await empty.evaluate((place) => {
           const [box, picture] = [place, place.querySelector(".k2-ill")!].map((element) => element.getBoundingClientRect());
@@ -295,7 +288,7 @@ test("the search goes into the address, and an empty result says so", async () =
   }
   const empty = await open("/admin/notebooks?empty=1&search=Zeppelin");
   try {
-    await empty.getByRole("heading", { name: "Keine Treffer für „Zeppelin“", level: 2 }).waitFor();
+    await empty.getByText("Keine Treffer für „Zeppelin“.").waitFor();
     // nothing found is said once, by the empty table, which offers to reset the search; no figures
     expect(await empty.locator('[data-k2-part="Band"], [data-k2-part="Cells"]').count()).toBe(0);
     expect(await empty.getByRole("link", { name: "die Suche leeren" }).getAttribute("href")).toBe("/admin/notebooks");
@@ -416,9 +409,9 @@ test("losing access while scrolling hides the notebooks and the open detail", as
       node.scrollTop = node.scrollHeight;
     });
     await denied;
-    await page.getByRole("heading", { name: "Zugriff erforderlich", level: 2 }).waitFor();
+    await page.locator('[data-k2-part="Failed"]').waitFor();
     expect(await page.locator('[data-k2-part="Failed"] .k2-state-text').textContent()).toBe(
-      "Sobald du wieder Zugriff auf die Notizbuch-Verwaltung hast, kannst du es erneut versuchen.",
+      "Du hast keinen Zugriff mehr auf die Notizbuch-Verwaltung. Erneut versuchen",
     );
     expect(await detail.count()).toBe(0);
     expect(await page.locator(".nb-ad-row").count()).toBe(0);
@@ -530,10 +523,9 @@ test("an open notebook the reader holds no grant on shows its figures and no not
   const page = await open("/admin/notebooks?open=nb0000&history=hidden");
   try {
     const history = page.locator('[data-k2-part="Pane"][data-detail]').getByRole("region", { name: "Verlauf" });
-    await history.getByRole("heading", { name: "Verlauf nicht sichtbar", level: 4 }).waitFor({ state: "visible" });
-    expect(await history.locator(".k2-state-text").textContent()).toBe(
-      "Ihn sehen nur Mitglieder dieses Notizbuchs; die Zahlen oben zählen jede Änderung.",
-    );
+    await history
+      .getByText("Den Verlauf sehen nur Mitglieder dieses Notizbuchs; die Zahlen oben zählen jede Änderung.", { exact: true })
+      .waitFor({ state: "visible" });
     expect(await history.locator('[data-k2-part="Digest"]').count()).toBe(0);
     // the figures still stand, as facts, without note titles
     expect(await page.locator('[data-k2-part="Pane"][data-detail] dt').allTextContents()).toEqual(

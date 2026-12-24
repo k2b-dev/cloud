@@ -73,12 +73,8 @@ export const CommentField = (props: {
 export const CommentsLoading = (props: { rows: number }) => <Loading rows={props.rows} lines={2} lead="avatar" />;
 
 /** The list's states in the sheet: a load that failed with its retry, and no comments yet. */
-export const CommentsFailed = (props: { title: string; text: string; retryLabel: string; onRetry: () => void }) => (
-  <Failed title={props.title} titleLevel={3} text={props.text} retryLabel={props.retryLabel} onRetry={props.onRetry} />
-);
-export const CommentsEmpty = (props: { title: string; text: string }) => (
-  <Empty illustration={<Illustration name="welcome" />} title={props.title} titleLevel={3} text={props.text} />
-);
+export const CommentsFailed = (props: { text: string; onRetry: () => void }) => <Failed text={props.text} onRetry={props.onRetry} />;
+export const CommentsEmpty = (props: { text: string }) => <Empty illustration={<Illustration name="welcome" />} text={props.text} />;
 
 /** The page's v2 toast for the comments' deeds: it stands above the comments' sheet, so its Undo can be pressed there. */
 export const useCommentsToast = () => useToast();

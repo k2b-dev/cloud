@@ -35,7 +35,6 @@ export default ssr<AuthContext>(async (c) => {
         <Empty
           fill
           illustration={<Illustration name={status === 403 ? "lock" : status === 404 ? "missing" : "error"} />}
-          title={t.draftUnavailableTitle}
           text={t.draftUnavailable}
         />
       </PanelLayout>

@@ -306,13 +306,13 @@ describe("Code page: overview (Bild 19 to 21)", () => {
       if (who === "hidden") expect(words).not.toContain("Lea Muster");
     }
   });
-  test("empty, loading and error keep the page's frame and say that nothing changed", () => {
-    expect(text("empty")).toContain("Für info@moebel-beispiel.de gibt es noch keine Automation.");
+  test("empty, loading and error keep the page's frame and say so in one sentence", () => {
+    expect(text("empty")).toContain("In eigenen Worten beschreiben, was passieren soll. Gustav schreibt und prüft die Automation.");
     expect(text("empty")).toContain("Mit Gustav erstellen");
     expect(html("loading")).toContain('aria-busy="true"');
     expect(html("loading")).toContain("cloud-code__skel-strip");
     expect(text("error")).toContain("Die Code-Seite konnte nicht geladen werden.");
-    expect(text("error")).toContain("Das Laden ändert nichts an der Automation.");
+    expect(text("error")).not.toContain("Das Laden ändert nichts");
     expect(text("error")).toContain("Erneut versuchen");
   });
 });
@@ -523,8 +523,8 @@ describe("Code page: runs (Bild 22)", () => {
   });
 
   test("empty, error and long", () => {
-    expect(text("runs-empty")).toContain("Noch kein Lauf.");
-    expect(text("runs-empty")).toContain("Der erste startet in 11 Min.");
+    expect(text("runs-empty")).not.toContain("Noch kein Lauf.");
+    expect(text("runs-empty")).toContain("Der erste Lauf startet in 11 Min.");
     expect(text("runs-error")).toContain("Die Läufe konnten nicht geladen werden.");
     expect(text("runs-error")).toContain("Erneut versuchen");
     const long = text("runs-long");
@@ -580,7 +580,6 @@ describe("Code page: versions (Bilder 23, 24)", () => {
     expect(text("versions-first")).toContain("Die erste Version. Es gibt nichts zu vergleichen.");
     expect(text("versions-list")).toContain("Eine Version auswählen, um ihre Änderungen zu sehen.");
     expect(text("versions-error")).toContain("Diese Version konnte nicht geladen werden.");
-    expect(text("versions-error")).toContain("Die Auswahl bleibt erhalten.");
     const history = html("versions-long");
     expect(history).toContain('class="k2-virtual-end"');
     expect(history).not.toContain("Ältere Versionen laden");

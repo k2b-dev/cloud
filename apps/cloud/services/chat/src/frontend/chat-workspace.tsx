@@ -3051,8 +3051,6 @@ export function ChatWorkspaceView(
       variant="panel"
       class="chat-no-access flex-1"
       state="no-access"
-      title={t().noAccessTitle}
-      titleLevel={2}
       description={t().noAccessDescription}
       inlineAction={{ label: t().backToChats, href: basePath, onNavigate: backToList }}
     />
@@ -3109,14 +3107,7 @@ export function ChatWorkspaceView(
           <Match when={openChat()?.id}>{conversationView()}</Match>
           <Match when={noAccess()}>{noAccessView()}</Match>
           <Match when={true}>
-            <Placeholder
-              variant="panel"
-              class="flex-1"
-              title={t().selectChatTitle}
-              titleLevel={2}
-              description={t().selectChat}
-              illustration={<Illustration name="preview" />}
-            />
+            <Placeholder variant="panel" class="flex-1" description={t().selectChat} illustration={<Illustration name="preview" />} />
           </Match>
         </Switch>
       </div>
@@ -3621,7 +3612,7 @@ export function ChatWorkspaceView(
     if (archived())
       return {
         rows: listRows(),
-        empty: { title: t().archiveEmptyTitle, text: t().archiveEmptyText, motif: "folder" },
+        empty: { text: t().archiveEmptyText, motif: "folder" },
         paging: listPaging,
         restoreKey,
         lead: panelLead(),
@@ -3637,8 +3628,8 @@ export function ChatWorkspaceView(
         systemList.status() !== "ready"
           ? undefined
           : filter() === "unread"
-            ? { title: t().noUnreadChatsTitle, text: t().noUnreadChatsText, motif: "done" }
-            : { title: t().noChatsTitle, text: t().noChats, motif: "welcome" },
+            ? { text: t().noUnreadChatsText, motif: "done" }
+            : { text: t().noChats, motif: "welcome" },
       paging: listPaging,
       restoreKey,
       lead: panelLead(),
@@ -4390,8 +4381,6 @@ export function ChatWorkspaceView(
                     <Placeholder
                       variant="panel"
                       class="flex-1"
-                      title={rows().length ? t().selectChatTitle : t().noChatsTitle}
-                      titleLevel={2}
                       description={rows().length ? t().selectChat : t().noChats}
                       illustration={<Illustration name={rows().length ? "preview" : "welcome"} />}
                     />

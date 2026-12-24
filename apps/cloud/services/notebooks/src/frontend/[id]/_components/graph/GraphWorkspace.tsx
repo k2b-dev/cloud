@@ -55,7 +55,6 @@ export default function GraphFrame(props: GraphFrameProps) {
             <Pane label={t().graphTitle}>
               <Empty
                 illustration={<Illustration name="error" />}
-                title={t().graphNotLoadedTitle}
                 text={t().graphNotLoaded}
                 inlineAction={{ label: t().graphGoBack, href: props.backHref ?? `/app/notebooks/${props.notebookId}` }}
               />
@@ -106,13 +105,11 @@ function GraphView(props: Omit<GraphFrameProps, "graph"> & { graph: NoteGraph })
     return current.deg > 0
       ? {
           filtered: true,
-          title: t().graphLocalFilteredTitle,
           text: t().graphLocalFiltered({ title }),
           action: { label: t().graphResetFilters, onClick: g.resetFilters },
         }
       : {
           filtered: false,
-          title: t().graphLocalEmptyTitle,
           text: t().graphLocalEmpty({ title }),
           action: { label: t().graphShowWholeNotebook, onClick: () => g.leaveEmpty({ display: "network" }) },
         };
@@ -267,7 +264,6 @@ function GraphView(props: Omit<GraphFrameProps, "graph"> & { graph: NoteGraph })
           <Match when={g.model.notes.length === 0}>
             <Empty
               illustration={<Illustration name="welcome" />}
-              title={t().noNotesTitle}
               text={t().graphNoNotes}
               inlineAction={{ label: t().graphLeave, href: g.closeHref() }}
             />
@@ -275,18 +271,14 @@ function GraphView(props: Omit<GraphFrameProps, "graph"> & { graph: NoteGraph })
           <Match when={g.notes().length === 0}>
             <Empty
               illustration={<Illustration name="filter" />}
-              title={
-                allHidden() ? t().graphAllHiddenTitle : g.state().links === "unlinked" ? t().graphAllLinkedTitle : t().graphNoneLinkedTitle
-              }
-              text={allHidden() ? t().graphFiltered : t().graphFilteredAreas}
+              text={allHidden() ? t().graphAllHidden : g.state().links === "unlinked" ? t().graphAllLinked : t().graphNoneLinked}
               inlineAction={{ label: t().graphResetFilters, onClick: g.resetFilters }}
             />
           </Match>
           <Match when={g.state().list && g.query().trim() && g.hits().length === 0}>
             <Empty
               illustration={<Illustration name="search" />}
-              title={t().noHitsTitle({ query: g.query().trim() })}
-              text={t().searchOffer}
+              text={t().noHits({ query: g.query().trim() })}
               inlineAction={{
                 label: t().clearSearch,
                 onClick: () => {
@@ -314,7 +306,6 @@ function GraphView(props: Omit<GraphFrameProps, "graph"> & { graph: NoteGraph })
                       <Empty
                         fill
                         illustration={<Illustration name={empty().filtered ? "filter" : "welcome"} />}
-                        title={empty().title}
                         text={empty().text}
                         inlineAction={empty().action}
                       />

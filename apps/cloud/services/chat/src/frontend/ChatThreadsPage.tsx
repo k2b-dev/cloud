@@ -114,10 +114,8 @@ export default function ChatThreadsPage(props: {
                   <Placeholder
                     class="flex-1"
                     state="error"
-                    title={t().threadsFailedTitle}
-                    titleLevel={2}
-                    description={t().retryText}
-                    inlineAction={{ label: t().retryInline, onClick: () => props.onRetry() }}
+                    description={t().threadsLoadFailed}
+                    inlineAction={{ label: t().retry, onClick: () => props.onRetry() }}
                   />
                 }
               >
@@ -131,7 +129,7 @@ export default function ChatThreadsPage(props: {
                 )}
                 <For each={activeThreads(props.threads)}>{thread}</For>
                 <Show when={props.status === "ready" && activeThreads(props.threads).length === 0}>
-                  <Placeholder class="flex-1" title={t().noThreadsTitle} titleLevel={2} description={t().threadsAppearHere} />
+                  <Placeholder class="flex-1" description={t().threadsAppearHere} />
                 </Show>
                 <Show when={archivedThreads(props.threads).length > 0}>
                   <AppWorkspace.SidebarItem

@@ -228,13 +228,13 @@ describe("shell routes", () => {
   test("Start lists the parts and Settings, and shows a calm empty state without parts", async () => {
     signIn();
     let html = await (await request("/pwa/", { headers: { Cookie: "pwa_session=test-session; cloud.locale=en" } })).text();
-    expect(html).toContain("No apps for your device yet.");
+    expect(html).toContain("Apps that offer a page in the app appear here.");
     expect(html).toContain('href="/pwa/settings"');
     expect(html).toContain("<title>Example Cloud</title>");
 
     apps = [shell, inventory];
     html = await (await request("/pwa/", { headers: { Cookie: "pwa_session=test-session; cloud.locale=en" } })).text();
-    expect(html).not.toContain("No apps for your device yet.");
+    expect(html).not.toContain("Apps that offer a page in the app appear here.");
     expect(html).toContain('href="/pwa/inventory"');
     expect(html).toContain("Count what is on the shelf");
     expect(html).toContain("k2b-tab-bar");

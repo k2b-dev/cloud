@@ -128,8 +128,16 @@ describe("the service pages of Observability on the server", () => {
 
   test("a storage that could not be read says so once, with its reason and a retry, and never that it is empty", () => {
     for (const { screen, title, empty } of [
-      { screen: ValkeyScreenFixture, title: "Redis-Diagnose nicht verfügbar", empty: "Noch keine Redis-Präfixe." },
-      { screen: PostgresScreenFixture, title: "Postgres-Diagnose nicht verfügbar", empty: "Noch keine Tabellen." },
+      {
+        screen: ValkeyScreenFixture,
+        title: "Die Redis-Diagnose konnte nicht geladen werden: connection refused.",
+        empty: "Noch keine Redis-Präfixe.",
+      },
+      {
+        screen: PostgresScreenFixture,
+        title: "Die Postgres-Diagnose konnte nicht geladen werden: connection refused.",
+        empty: "Noch keine Tabellen.",
+      },
     ]) {
       const { html, text } = render(() => createComponent(screen, { error: "connection refused" }));
       expect({

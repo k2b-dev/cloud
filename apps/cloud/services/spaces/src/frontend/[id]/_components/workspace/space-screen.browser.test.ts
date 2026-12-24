@@ -1331,13 +1331,13 @@ for (const calendarView of ["month", "week"])
         const dialog = tab.getByRole("dialog");
         await dialog.waitFor();
         await shoot(tab, `new-event-390-${calendarView}-${day}.png`);
-        expect(await dialog.getByRole("textbox", { name: /^Start/ }).inputValue()).toBe(start);
+        expect(await dialog.getByRole("group", { name: "Start" }).getByRole("textbox").first().inputValue()).toBe(start);
         await dialog.getByRole("button", { name: "Cancel" }).tap();
         await dialog.waitFor({ state: "detached" });
         // the command for a task with a due date asks the same day
         await tab.keyboard.press("Shift+N");
         await dialog.waitFor();
-        expect(await dialog.getByRole("textbox", { name: /^Deadline/ }).inputValue()).toBe(start);
+        expect(await dialog.getByRole("group", { name: "Due" }).getByRole("textbox").first().inputValue()).toBe(start);
         await dialog.getByRole("button", { name: "Cancel" }).tap();
         await dialog.waitFor({ state: "detached" });
       }
@@ -1431,7 +1431,7 @@ test("an invalid visible start time cannot submit the previously valid event", a
     const dialog = tab.getByRole("dialog");
     const input = dialog.locator('[data-k2-part="TimeInput"] input[type="text"]').first();
     await input.fill("99:99");
-    await dialog.getByRole("button", { name: "Save Item", exact: true }).click();
+    await dialog.getByRole("button", { name: "Save", exact: true }).click();
     expect(await input.getAttribute("aria-invalid")).toBe("true");
     expect(await input.inputValue()).toBe("99:99");
     expect(writes).toEqual([]);

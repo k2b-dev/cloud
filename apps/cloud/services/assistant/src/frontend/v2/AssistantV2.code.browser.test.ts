@@ -286,7 +286,7 @@ describe("Assistant on v2", () => {
       const { context, page, errors } = await open(view, "/app/assistant/code", { open: false, now: APPS_NOW, state: "empty" });
       try {
         const pane = page.locator('[data-k2-part="Pane"][aria-label="Code"]');
-        await pane.getByRole("heading", { name: "Noch kein Code", exact: true }).waitFor();
+        await pane.getByText("Sag Gustav, was regelmäßig für dich passieren soll").waitFor();
         await settled(page);
         await shoot(page, `${view.name}-code-empty`);
         await pane.getByRole("button", { name: /Fasse mir jeden Montag/ }).click();

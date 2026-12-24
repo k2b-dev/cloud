@@ -15,7 +15,6 @@ type Props = {
   showBookNames?: boolean;
   initialSelectedContactId: string | null;
   initialSelectedBookId: string | null;
-  emptyTitle?: string;
   emptyIllustration?: IllustrationName;
   emptyDescription?: string;
   emptyAction?: JSX.Element;
@@ -97,7 +96,6 @@ export default function ContactsList(props: Props) {
       when={props.contacts.length > 0}
       fallback={
         <Placeholder
-          title={props.emptyTitle ?? t().noContacts}
           description={props.emptyDescription ?? t().noContactsInView}
           action={props.emptyAction}
           variant="panel"

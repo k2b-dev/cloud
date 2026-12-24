@@ -135,8 +135,7 @@ export default function MissingItemView(props: MissingItemViewProps) {
           <Placeholder
             state="error"
             class="filesv2-history-state"
-            title={h().searchFailedTitle}
-            description={props.filtered ? s().againFilters : s().againText}
+            description={h().searchFailed}
             illustration={<Illustration name="error" />}
             inlineAction={{ label: s().again, onClick: props.onRetry }}
           />
@@ -148,8 +147,7 @@ export default function MissingItemView(props: MissingItemViewProps) {
           <Placeholder
             state="no-results"
             class="filesv2-history-state"
-            title={h().noHitsTitle.replace("{query}", () => props.query)}
-            description={props.filtered ? s().resetKeepsSearch : h().noHitsText.replace("{days}", String(props.retentionDays))}
+            description={props.filtered ? s().noneFiltered : h().noHits({ query: props.query, days: props.retentionDays })}
             illustration={<Illustration name={props.filtered ? "filter" : "search"} />}
             inlineAction={
               props.filtered

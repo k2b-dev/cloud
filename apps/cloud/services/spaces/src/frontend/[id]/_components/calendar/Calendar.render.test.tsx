@@ -37,7 +37,7 @@ describe("Spaces calendar toolbar", () => {
           locale,
           get children() {
             return createComponent(Calendar, {
-              spaceId: "Space1",
+              space: { id: "Space1", name: "Website relaunch", color: "#2563eb" },
               view: "month",
               date: new Date("2026-10-09T12:00:00Z"),
               range: { from: "2026-08-30T22:00:00Z", to: "2026-12-20T23:00:00Z" },
@@ -62,7 +62,7 @@ describe("Spaces calendar toolbar", () => {
   test("leaves creating and the filters to the page's head and status row, and selects a day by a click", () => {
     const html = renderToString(() =>
       createComponent(Calendar, {
-        spaceId: "Space1",
+        space: { id: "Space1", name: "Website relaunch", color: "#2563eb" },
         items: [],
         columns: [],
         tags: [],
@@ -89,7 +89,7 @@ describe("Spaces calendar toolbar", () => {
   test("keeps precise empty-slot creation in the day view", () => {
     const html = renderToString(() =>
       createComponent(Calendar, {
-        spaceId: "Space1",
+        space: { id: "Space1", name: "Website relaunch", color: "#2563eb" },
         items: [],
         columns: [],
         tags: [],
@@ -133,7 +133,7 @@ describe("Spaces calendar toolbar", () => {
     };
     const html = renderToString(() =>
       createComponent(Calendar, {
-        spaceId: "Space1",
+        space: { id: "Space1", name: "Website relaunch", color: "#2563eb" },
         items: [item],
         columns: [],
         tags: [],
@@ -207,7 +207,7 @@ const renderView = (view: CalendarView, locale: "en" | "de", colorBy: CalendarCo
   );
 const calendarFor = (view: CalendarView, locale: "en" | "de", colorBy: CalendarColorBy) =>
   createComponent(Calendar, {
-    spaceId: "Space1",
+    space: { id: "Space1", name: "Website relaunch", color: "#2563eb" },
     items,
     columns,
     tags: [fair, press],
@@ -268,7 +268,7 @@ describe("Spaces calendar colors", () => {
           locale: "en",
           get children() {
             return createComponent(Calendar, {
-              spaceId: "Space1",
+              space: { id: "Space1", name: "Website relaunch", color: "#2563eb" },
               items: [done],
               columns,
               tags: [fair, press],
@@ -442,7 +442,7 @@ describe("Spaces task tray below the day view", () => {
         locale,
         get children() {
           return createComponent(Calendar, {
-            spaceId: "Space1",
+            space: { id: "Space1", name: "Website relaunch", color: "#2563eb" },
             items: [],
             columns: [],
             tags: [],
@@ -556,7 +556,7 @@ for (const timeZone of ["America/Los_Angeles", "Europe/Berlin", "Pacific/Kiritim
           locale: "de",
           get children() {
             return createComponent(Calendar, {
-              spaceId: "Space1",
+              space: { id: "Space1", name: "Website relaunch", color: "#2563eb" },
               items: [base({ title: "Ganztägig fällig", deadline: "2026-10-24", deadlineAllDay: true })],
               columns,
               tags: [],

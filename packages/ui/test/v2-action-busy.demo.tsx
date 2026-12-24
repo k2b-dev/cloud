@@ -1,5 +1,5 @@
 import { createSignal, Show } from "solid-js";
-import { Button, Empty, List, Notice, Pane, Row, Section, StatusRow, Text, Workspace } from "../src/v2";
+import { Button, Empty, Illustration, List, Notice, Pane, Row, Section, StatusRow, Text, Workspace } from "../src/v2";
 import { ActionButton } from "../src/v2/button";
 
 export const Demo = () => {
@@ -62,7 +62,11 @@ export const Demo = () => {
               clear: { label: "Clear", onClick: () => undefined },
             }}
           />
-          <Empty icon="inbox" text="No delivery updates loaded." action={retry("Load updates", "refresh")} />
+          <Empty
+            illustration={<Illustration name="inbox" />}
+            text="No delivery updates loaded."
+            action={retry("Load updates", "refresh")}
+          />
         </Section>
         <Section
           title="Changing notice options"

@@ -164,9 +164,9 @@ describe("the trash on v2 with its island", () => {
     calls.at(-1)!.resolve(Response.json({ code: "unavailable", message: "Filegate ist nicht erreichbar." }, { status: 503 }));
     await flush();
     const failed = dom.root.querySelector('[data-k2-part="Failed"]')!;
-    expect(failed.textContent).toBe("Papierkorb nicht geladenDu kannst es erneut versuchen.");
+    expect(failed.textContent).toBe("Der Papierkorb konnte nicht geladen werden. Erneut versuchen");
     expect(failed.querySelectorAll('[data-k2-part="Illustration"]')).toHaveLength(1);
-    button(dom, "erneut versuchen")!.click();
+    button(dom, "Erneut versuchen")!.click();
     await flush();
     const { pages } = modules!;
     calls.at(-1)!.resolve(Response.json({ entries: pages.trashEntries, next: null }));

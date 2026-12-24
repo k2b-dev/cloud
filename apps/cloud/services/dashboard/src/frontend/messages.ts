@@ -63,7 +63,6 @@ export const dashboardMessages = i18n.define({
       widgetRetry: "Try again",
       widgetEmpty: "Nothing to show right now.",
       widgetForbidden: "No access any more.",
-      emptyBoard: "Your start page is still empty",
       editing:
         "Arranging. Move a widget by its grip, with its arrow buttons, or with Space and the arrow keys when it has focus; Delete removes it. A widget with settings has Settings.",
       moved: ({ name, position, total }: { name: string; position: number; total: number }) =>
@@ -160,7 +159,6 @@ export const dashboardMessages = i18n.define({
       widgetRetry: "Erneut versuchen",
       widgetEmpty: "Gerade gibt es nichts anzuzeigen.",
       widgetForbidden: "Kein Zugriff mehr.",
-      emptyBoard: "Dein Start ist noch leer",
       editing:
         "Anpassen. Ein Widget am Griff ziehen, mit seinen Pfeilknöpfen oder, wenn es fokussiert ist, mit Leertaste und Pfeiltasten verschieben; Entf entfernt es. Ein Widget mit Einstellungen hat „Einstellen“.",
       moved: ({ name, position, total }) => `${name} an Position ${position} von ${total}`,

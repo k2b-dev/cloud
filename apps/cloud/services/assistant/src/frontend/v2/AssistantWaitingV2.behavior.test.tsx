@@ -382,7 +382,7 @@ test("a first automations read that failed waits for the person: no read on its 
   await Bun.sleep(100);
   expect(h.reads).toEqual([]);
   const retry = [...section()!.querySelectorAll<HTMLButtonElement>("button")].find((button) =>
-    button.textContent?.includes("erneut versuchen"),
+    button.textContent?.includes("Erneut versuchen"),
   );
   expect(retry).toBeDefined();
   retry!.click();

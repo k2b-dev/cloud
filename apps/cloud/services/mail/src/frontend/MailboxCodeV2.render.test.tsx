@@ -90,7 +90,7 @@ test("more rules than shown are named as a count; none get a quiet sentence; ass
   const many = text(render({ locale: "de", tab: "history", rules: { items: [rule], total: 51 } }));
   expect(many).toContain("und 50 weitere");
   const none = render({ locale: "de", tab: "history", rules: { items: [], total: 0 } });
-  expect(text(none)).toContain("Keine früheren Regeln Vor dem Code hatte dieses Postfach keine.");
+  expect(text(none)).toContain("Vor dem Code hatte dieses Postfach keine Regeln.");
   expect(tabWords(none).at(-1)).toBe("Frühere Regeln 0");
   const hidden = render({ locale: "de", tab: "history", rules: null });
   expect(tabWords(hidden).at(-1)).toBe("Frühere Regeln");

@@ -178,15 +178,13 @@ for (const mode of [
       }
       await catalog().getByRole("alert").waitFor();
       fail = false;
-      await catalog().getByRole("button", { name: t.retryInline, exact: true }).click();
-      await catalog().getByRole("heading", { name: t.noChannelsTitle, level: 2, exact: true }).waitFor();
+      await catalog().getByRole("button", { name: t.retry, exact: true }).click();
       await catalog().getByText(t.noChannelsText, { exact: true }).waitFor();
       await catalog().getByRole("searchbox").fill("missing");
-      await catalog()
-        .getByRole("heading", { name: t.noMatchesTitle({ q: "missing" }), level: 2, exact: true })
-        .waitFor();
+      const [noMatches] = t.noMatches({ q: "missing" }).split("{action}");
+      await catalog().getByText(noMatches!).waitFor();
       await catalog().getByRole("button", { name: t.clearSearch, exact: true }).click();
-      await catalog().getByRole("heading", { name: t.noChannelsTitle, level: 2, exact: true }).waitFor();
+      await catalog().getByText(t.noChannelsText, { exact: true }).waitFor();
       expect(await catalog().getByRole("searchbox").inputValue()).toBe("");
     });
     test("server paging appends channels and keeps the first page", async () => {

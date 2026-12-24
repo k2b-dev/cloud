@@ -120,7 +120,9 @@ describe("Mail v2 Events", () => {
     const empty = await open("?view=events&events=empty");
     try {
       // the reader's empty place is an Empty too: the feed's is the one in the list's place
-      await empty.page.locator('[data-k2-part="Empty"]', { hasText: "Noch keine Ereignisse" }).waitFor();
+      await empty.page
+        .locator('[data-k2-part="Empty"]', { hasText: "Sobald jemand zuweist, sendet oder erledigt, steht es hier." })
+        .waitFor();
       expect(empty.errors).toEqual([]);
     } finally {
       await empty.page.close();
@@ -128,8 +130,8 @@ describe("Mail v2 Events", () => {
     const failed = await open("?view=events&events=error");
     try {
       const state = failed.page.locator('[data-k2-part="Failed"]');
-      await state.getByRole("heading", { name: "Ereignisse nicht geladen", exact: true }).waitFor();
-      expect(await state.textContent()).toContain("Du kannst es erneut versuchen.");
+      await state.getByText("Die Ereignisse konnten nicht geladen werden. Erneut versuchen", { exact: true }).waitFor();
+      expect(await state.getByRole("heading").count()).toBe(0);
       expect(await state.getByRole("button").count()).toBe(1);
       expect(failed.errors).toEqual([]);
     } finally {

@@ -264,11 +264,10 @@ describe("Code list on v2", () => {
   });
 
   test("the empty and the failed list say so in English too", () => {
-    expect(list("leer", "en")).toMatch(/<h2[^>]*>No Code yet<\/h2>/);
+    expect(visible(list("leer", "en"))).toContain("Tell Gustav what should happen for you regularly");
     expect(visible(list("leer", "en"))).toContain("“Summarise my open offers every Monday”");
     const failed = visible(list("fehler", "en"));
-    expect(failed).toContain("Automations not loaded");
-    expect(failed).toContain("Loading does not change them.");
+    expect(failed).toContain("Your automations could not be loaded.");
   });
 
   test("further pages: the count says there are more and the list's end stands in a Code's shape, without a button", () => {
@@ -281,7 +280,7 @@ describe("Code list on v2", () => {
   test("the first project: two example sentences that start a chat, and Gustav's create action, once", () => {
     const html = list("leer");
     const text = visible(html);
-    expect(text).toContain("Noch kein Code");
+    expect(text).toContain("Sag Gustav, was regelmäßig für dich passieren soll");
     expect(text).toContain("„Fasse mir jeden Montag meine offenen Angebote zusammen“");
     expect(text).toContain("„Leg Rechnungen aus meinen Mails im Ordner Buchhaltung ab“");
     expect(text.match(/\bAnlegen\b/g)?.length).toBe(1);
@@ -298,9 +297,9 @@ describe("Code list on v2", () => {
     expect(html).not.toContain('class="cp-c"');
   });
 
-  test("an error says that the Code stays as it is and offers to try again", () => {
+  test("an error says that the automations did not load and offers to try again", () => {
     const text = visible(list("fehler"));
-    expect(text).toContain("Das Laden ändert nichts an ihnen.");
+    expect(text).toMatch(/Deine Automationen konnten nicht geladen werden\.\s+Erneut versuchen/);
   });
 
   // Automationen als Code v5, a-apps: a Code that writes to its own chat names it; a missing chat needs the person.

@@ -3,7 +3,6 @@ import { type Accessor, createMemo, type JSX, Show } from "solid-js";
 import type { ComposePreview } from "../../contracts";
 import MailFormattingWarnings from "./MailFormattingWarnings";
 import { mailComposerMessages } from "./mail-composer-messages";
-import { mailRetry } from "./mail-failure-text";
 
 /** The preview loads nothing from the network: the mailbox logo and every other image arrive as `data:` URLs. */
 const PREVIEW_POLICY =
@@ -44,9 +43,8 @@ function MailLargePreview(props: {
               state="error"
               variant="panel"
               class="mail-large-preview-state"
-              title={t().previewFailedTitle}
-              description={mailRetry(locale()).text}
-              inlineAction={{ label: mailRetry(locale()).retryLabel, busy: props.pending(), onClick: props.onRetry }}
+              description={t().previewFailed}
+              inlineAction={{ label: t().retry, busy: props.pending(), onClick: props.onRetry }}
             />
           </Show>
         }

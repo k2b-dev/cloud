@@ -436,7 +436,7 @@ test(
       await page.locator('[data-k2-part="Loading"]').waitFor();
       await state("No results");
       await tap(page, "Clear filters");
-      await page.getByText("No items yet").waitFor();
+      await page.getByText("Add the first item to this list.").waitFor();
     }),
   45_000,
 );

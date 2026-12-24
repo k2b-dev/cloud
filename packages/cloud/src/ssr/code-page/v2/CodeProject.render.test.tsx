@@ -94,15 +94,16 @@ describe("CodeProject head", () => {
     expect(html({ data: ready({}, { tab: "secrets" }) })).toContain('data-tab="rights"');
   });
 
-  test("Files leads to all versions through its switcher, and without a file to show or with a failure from the message", () => {
+  test("Files leads to all versions through its switcher, and without a file to show from the message", () => {
     // The switcher holds the way (its entries open in the browser, see the behavior test); the bar has no second link.
     const code = html({ data: codePageFixture("code") });
     expect(code).not.toContain('class="cp-tact"');
-    for (const sourceTab of [{ state: "none" as const }, { state: "error" as const }]) {
-      const markup = html({ data: ready({ sourceTab }, { tab: "code" }) });
-      expect(markup).toContain('href="/app/mail/Mb4kd2/code?tab=versions"');
-      expect(words(markup)).toContain("Alle Versionen");
-    }
+    const none = html({ data: ready({ sourceTab: { state: "none" } }, { tab: "code" }) });
+    expect(none).toContain('href="/app/mail/Mb4kd2/code?tab=versions"');
+    expect(words(none)).toContain("Alle Versionen");
+    // One sentence, one way on: a failure offers the retry alone.
+    const failed = html({ data: ready({ sourceTab: { state: "error" } }, { tab: "code" }) });
+    expect(words(failed)).toContain("Die Dateien lassen sich gerade nicht laden.");
   });
 
   test("a version chosen in the switcher renders on the server with its own files, its comparison off, the waiting one still to switch on", () => {

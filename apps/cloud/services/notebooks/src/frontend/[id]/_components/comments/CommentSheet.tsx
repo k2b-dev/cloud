@@ -26,17 +26,7 @@ export function CommentSheet(props: { ui: CommentsUi; open: boolean; onOpenChang
     return item ? `„${short(item.quote)}“` : t().open({ count: ui.counts().open });
   };
   const list = () => (
-    <Show
-      when={!ui.store.error()}
-      fallback={
-        <CommentsFailed
-          title={t().notLoadedTitle}
-          text={t().tryAgainOffer}
-          retryLabel={t().tryAgain}
-          onRetry={() => void ui.store.refresh()}
-        />
-      }
-    >
+    <Show when={!ui.store.error()} fallback={<CommentsFailed text={t().notLoaded} onRetry={() => void ui.store.refresh()} />}>
       <Show when={ui.store.projection()} fallback={<CommentsLoading rows={3} />}>
         <Show when={ui.counts().resolved || ids().length}>
           <div class="notebook-comments-sheet" aria-live="polite">
@@ -53,10 +43,7 @@ export function CommentSheet(props: { ui: CommentsUi; open: boolean; onOpenChang
           </div>
         </Show>
         <Show when={!ids().length}>
-          <CommentsEmpty
-            title={ui.counts().resolved ? t().noOpenTitle : t().empty}
-            text={ui.counts().resolved ? t().noOpen : ui.canWrite() ? t().emptyOffer : t().emptyReader}
-          />
+          <CommentsEmpty text={ui.counts().resolved ? t().noOpen : ui.canWrite() ? t().emptyOffer : t().emptyReader} />
         </Show>
       </Show>
     </Show>

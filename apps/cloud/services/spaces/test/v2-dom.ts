@@ -59,6 +59,12 @@ export const choose = (dom: DomTestHarness, label: string) => {
   (option?.querySelector<HTMLInputElement>("input") ?? option)?.click();
 };
 
+/** A value of a v2 `SegmentedControl` by its words. */
+export const segment = (dom: DomTestHarness, label: string) =>
+  [...dom.document.querySelectorAll<HTMLElement>('[data-k2-part="SegmentedControl"] [role="radio"]')].find(
+    (value) => value.textContent?.trim() === label,
+  )!;
+
 /**
  * Writes one line into the `MarkdownField` (`@k2b/editor/field`) with this label, as typing would: the focus on its text
  * starts it, the editor arrives (the field loads its code with the first edit, once per file) and stands once it holds

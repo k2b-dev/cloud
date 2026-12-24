@@ -129,10 +129,12 @@ for (const [device, options] of [
     try {
       // the dialog's place has a fixed height; the half-high sheet shows the state from the top of its place
       const centred = device === "desk" ? true : expect.any(Boolean);
-      expect(await statePlaces(tab)).toEqual([{ motifs: 1, motif: "error", words: ["Folder not loaded", "You can try again."], centred }]);
+      expect(await statePlaces(tab)).toEqual([
+        { motifs: 1, motif: "error", words: ["This folder could not be loaded. Try again"], centred },
+      ]);
       fails = false;
       // the click fails when the sheet's actions cover the words
-      await tab.getByRole("button", { name: "try again" }).click();
+      await tab.getByRole("button", { name: "Try again" }).click();
       await tab.getByText("No subfolders.").waitFor();
       expect(await statePlaces(tab)).toEqual([{ motifs: 1, motif: "folder", words: ["No subfolders."], centred }]);
     } finally {

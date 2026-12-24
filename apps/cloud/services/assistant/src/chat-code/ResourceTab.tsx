@@ -95,8 +95,7 @@ export function ResourceTab(props: {
         <Placeholder
           state={state() === "failed" ? "error" : "loading"}
           variant="panel"
-          title={state() === "failed" ? t().resourceFailedTitle : t().resource}
-          titleLevel={state() === "failed" ? 3 : undefined}
+          title={state() === "failed" ? undefined : t().resource}
           description={state() === "failed" ? t().resourceUnavailable : ""}
           inlineAction={state() === "failed" ? { label: t().resourceRetry, onClick: retry } : undefined}
         />

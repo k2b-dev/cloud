@@ -19,7 +19,10 @@ export default showcase(Choice, {
   lead: "A few options that are all visible, to choose one or several.",
   start: { kind: "one", label: "Delivery", hint: false, error: false, disabled: false },
   options: [
-    { name: "kind", values: { one: "One", people: "People", cards: "Cards", several: "Several", chips: "Chips" } },
+    {
+      name: "kind",
+      values: { one: "One", people: "People", cards: "Cards", several: "Several", chip: "One of a few chips", chips: "Chips" },
+    },
     "label",
     "hint",
     "error",
@@ -29,6 +32,7 @@ export default showcase(Choice, {
     One: {},
     Several: { kind: "several", label: "Include in the export" },
     Chips: { kind: "chips", label: "Working days" },
+    "One chip": { kind: "chip", label: "Template" },
     Cards: { kind: "cards", label: "Template" },
     People: { kind: "people", label: "Assigned to" },
     Error: { error: true },
@@ -40,6 +44,7 @@ export default showcase(Choice, {
     const [delivery, setDelivery] = createSignal(p.error ? "" : "Home delivery");
     const [person, setPerson] = createSignal("Lea Brandt");
     const [template, setTemplate] = createSignal("shop");
+    const [start, setStart] = createSignal("Review");
     const [content, setContent] = createSignal<string[]>(["Invoices"]);
     const [days, setDays] = createSignal<string[]>(["Monday", "Tuesday", "Thursday"]);
     return (
@@ -57,6 +62,16 @@ export default showcase(Choice, {
         )}
         {p.kind === "several" && (
           <Choice name="content" multiple options={contents} value={content()} onChange={setContent} disabled={p.disabled} />
+        )}
+        {p.kind === "chip" && (
+          <Choice
+            name="start"
+            inline
+            options={["Blank", "Review", "Call back"]}
+            value={start()}
+            onChange={setStart}
+            disabled={p.disabled}
+          />
         )}
         {p.kind === "chips" && (
           <Choice name="days" multiple inline options={weekdays} value={days()} onChange={setDays} disabled={p.disabled} />

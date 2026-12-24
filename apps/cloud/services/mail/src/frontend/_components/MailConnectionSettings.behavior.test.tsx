@@ -240,7 +240,7 @@ describe("Mail connection settings recovery", () => {
     ]);
     const view = await mount();
     try {
-      expect(view.text()).toContain("Sending is not configured");
+      expect(view.text()).toContain("This account currently receives mail only");
       view.button("Set up sending").click();
       await settle();
 

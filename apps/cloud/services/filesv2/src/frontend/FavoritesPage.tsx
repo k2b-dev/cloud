@@ -65,8 +65,7 @@ export default function FavoritesPage(props: {
             variant="panel"
             state="error"
             illustration={<Illustration name="error" />}
-            title={b().favoritesNotLoaded}
-            description={s().againText}
+            description={b().favoritesNotLoaded}
             inlineAction={{ label: s().again, onClick: () => void favorites.refresh() }}
           />
         </Match>
@@ -79,12 +78,7 @@ export default function FavoritesPage(props: {
           </div>
         </Match>
         <Match when={rows().length === 0}>
-          <Placeholder
-            variant="panel"
-            title={b().noFavoritesTitle}
-            description={b().noFavoritesText}
-            illustration={<Illustration name="welcome" />}
-          />
+          <Placeholder variant="panel" description={b().noFavoritesText} illustration={<Illustration name="welcome" />} />
         </Match>
         <Match when={rows().length > 0}>
           <FileGrid

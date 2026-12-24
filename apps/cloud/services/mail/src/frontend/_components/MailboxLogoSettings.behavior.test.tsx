@@ -174,7 +174,7 @@ describe("Mailbox logo settings", () => {
 
   test("uploads a first logo with bytes only, shows the returned image and restores dropzone focus", async () => {
     mount();
-    await waitFor(() => text().includes("No logo yet"));
+    await waitFor(() => text().includes("Without a logo, signatures leave its place empty."));
     expect(dropzone().textContent).toContain("Upload a logo");
     expect(dropzone().disabled).toBe(false);
     chooseFile();
@@ -187,7 +187,7 @@ describe("Mailbox logo settings", () => {
       openDetail: expect.any(Function),
     });
     expectImage(storedLogo);
-    expect(text()).not.toContain("No logo yet");
+    expect(text()).not.toContain("Without a logo, signatures leave its place empty.");
     expect(dropzone().querySelector("strong")?.textContent).toBe("Replace the logo");
     expect(dom.document.activeElement?.id).toBe(dropzone().id);
   });
@@ -203,7 +203,7 @@ describe("Mailbox logo settings", () => {
     const success = spyOn(toast, "success");
     try {
       mount();
-      await waitFor(() => text().includes("No logo yet"));
+      await waitFor(() => text().includes("Without a logo, signatures leave its place empty."));
       chooseFile();
       await waitFor(() => started);
       dispose();
@@ -228,7 +228,7 @@ describe("Mailbox logo settings", () => {
         }),
     };
     mount();
-    await waitFor(() => text().includes("No logo yet"));
+    await waitFor(() => text().includes("Without a logo, signatures leave its place empty."));
     chosen = [slowFile as unknown as File];
     dropzone().click();
     await waitFor(() => dropzone().disabled);
@@ -264,26 +264,26 @@ describe("Mailbox logo settings", () => {
     const message = "Das Logo hat 2000×500 Pixel; erlaubt sind höchstens 1200×400 Pixel.";
     putResponse = () => Response.json({ code: "BAD_INPUT", message }, { status: 400 });
     mount("de");
-    await waitFor(() => text().includes("Noch kein Logo"));
+    await waitFor(() => text().includes("Ohne Logo bleibt sein Platz in Signaturen leer."));
     chooseFile();
     await waitFor(() => text().includes(message));
     expectUploadError(message);
     expect(writes()).toEqual([{ method: "PUT", path: endpoint, body: { content, expectedVersionId: null } }]);
     expect(dom.document.body.textContent).not.toContain("BAD_INPUT");
-    expect(text()).toContain("Noch kein Logo");
+    expect(text()).toContain("Ohne Logo bleibt sein Platz in Signaturen leer.");
     expect(image()).toBeNull();
   });
 
   test("rejects files above 100 KiB locally with a German field error and sends no PUT", async () => {
     mount("de");
-    await waitFor(() => text().includes("Noch kein Logo"));
+    await waitFor(() => text().includes("Ohne Logo bleibt sein Platz in Signaturen leer."));
     chooseFile(Buffer.alloc(102_401).toString("base64"));
     const message = "Das Logo darf höchstens 100 KiB groß sein. Wähle eine kleinere Datei.";
     await waitFor(() => text().includes(message));
     expectUploadError(message);
     await Bun.sleep(20);
     expect(writes()).toEqual([]);
-    expect(text()).toContain("Noch kein Logo");
+    expect(text()).toContain("Ohne Logo bleibt sein Platz in Signaturen leer.");
     expect(image()).toBeNull();
   });
 
@@ -428,7 +428,7 @@ describe("Mailbox logo settings", () => {
     button("Remove").click();
     await waitFor(() => question() === "Remove the logo?");
     button("Remove", actions()).click();
-    await waitFor(() => text().includes("No logo yet") && dom.document.activeElement === dropzone());
+    await waitFor(() => text().includes("Without a logo, signatures leave its place empty.") && dom.document.activeElement === dropzone());
     expect(writes()).toEqual([{ method: "DELETE", path: endpoint, body: null }]);
     expect(image()).toBeNull();
     expect(widthInput().disabled).toBe(true);
@@ -443,18 +443,17 @@ describe("Mailbox logo settings", () => {
     let loads = 0;
     getResponse = () => (++loads === 1 ? Response.json({ message: "boom" }, { status: 500 }) : Response.json({ logo: storedLogo }));
     mount();
-    await waitFor(() => text().includes("Logo not loaded"));
-    expect(text()).toContain("boom. You can try again.");
+    await waitFor(() => text().includes("The logo could not be loaded. Retry"));
     expect(dropzone().disabled).toBe(true);
     expect(image()).toBeNull();
-    button("try again").click();
+    button("Retry").click();
     await waitFor(() => image() !== null);
     expect(requests).toEqual([
       { method: "GET", path: endpoint, body: null },
       { method: "GET", path: endpoint, body: null },
     ]);
     expectImage(storedLogo);
-    expect(text()).not.toContain("Logo not loaded");
+    expect(text()).not.toContain("The logo could not be loaded.");
     expect(dropzone().disabled).toBe(false);
   });
 

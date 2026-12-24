@@ -167,13 +167,13 @@ test.skipIf(isServer)("lists events under their day, opens a conversation in pla
 test.skipIf(isServer)("shows the empty, filtered empty, loading and error states in the feed's place", async () => {
   const empty = await renderFeed({ page: page([]) });
   try {
-    expect(empty.text()).toContain("Noch keine Ereignisse");
+    expect(empty.text()).toContain("Sobald jemand zuweist, sendet oder erledigt, steht es hier.");
   } finally {
     empty.cleanup();
   }
   const none = await renderFeed({ page: page([], { kind: "sent", actorId: null, mine: true }) });
   try {
-    expect(none.text()).toContain("Keine Ereignisse für diesen Filter");
+    expect(none.text()).toContain("Kein Ereignis passt zu diesem Filter. Du kannst den Filter zurücksetzen.");
     none.dom.root.querySelector<HTMLButtonElement>('[data-k2-part="Empty"] button')!.click();
     await settle();
     expect(none.hrefs.at(-1)).toBe("/app/mail/Box001?view=events");
@@ -191,10 +191,10 @@ test.skipIf(isServer)("shows the empty, filtered empty, loading and error states
   const failed = await renderFeed({ page: null, error: "Keine Berechtigung" });
   try {
     const alert = failed.dom.root.querySelector("[role='alert']");
-    expect(alert?.querySelector("h2")?.textContent).toBe("Ereignisse nicht geladen");
-    expect(alert?.textContent).toContain("Keine Berechtigung. Du kannst es erneut versuchen.");
+    expect(alert?.querySelector(".k2-state-title")).toBeNull();
+    expect(alert?.textContent).toContain("Die Ereignisse konnten nicht geladen werden. Erneut versuchen");
     Array.from(failed.dom.root.querySelectorAll<HTMLButtonElement>("button"))
-      .find((button) => button.textContent?.trim() === "erneut versuchen")!
+      .find((button) => button.textContent?.trim() === "Erneut versuchen")!
       .click();
     expect(failed.retries()).toBe(1);
   } finally {

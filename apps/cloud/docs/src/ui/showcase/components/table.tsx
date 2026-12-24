@@ -77,7 +77,7 @@ export default showcase(Table<Invoice>, {
         rowKey={(invoice) => invoice.id}
         head={p.head}
         loading={p.content === "loading"}
-        empty={{ icon: "receipt", title: "No invoices yet", text: "Your first invoice appears here." }}
+        empty={{ text: "Your first invoice appears here." }}
         group={p.groups ? (invoice) => ({ key: invoice.status, head: () => invoice.status }) : undefined}
         select={
           p.select
