@@ -17,6 +17,8 @@ This project follows the [code of conduct](CODE_OF_CONDUCT.md).
 | `apps/cloud/services/` | The Cloud apps, the gateway, and other services, one folder each |
 | `apps/cloud/cli/`, `apps/cloud/pwas/` | The `cld` command and Cloud Login |
 | `apps/cloud/docs/` | The website and the documentation |
+| `apps/cloud/` | `Dockerfile` for the app images, and the Compose files for development |
+| `apps/cloud/deploy/` | The files an operator needs to run Cloud: `compose.prod.yml`, `.env.prod.example`, and the security profiles of the Code runner |
 | `apps/notes/`, `apps/speedtest/` | The standalone web apps |
 | `skills/` | Skills for coding agents. `bash scripts/install-skills.sh` links them on your computer |
 | `scripts/checks/` | Repository rules. `bun run check` finds every file that exports `rule` |

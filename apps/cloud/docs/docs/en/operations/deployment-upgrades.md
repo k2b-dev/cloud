@@ -5,12 +5,111 @@ section: Operations
 order: 1133
 description: Coordinate identity, Sync, search, and Filegate upgrades across existing services.
 tags: [deployment, dependencies, infrastructure, configuration, bootstrap]
-updated: 2026-12-12
+updated: 2026-12-24
 ---
 
 # Coordinate deployment upgrades
 
 Continue from [Deployment requirements](/en/docs/operations/deployment-requirements).
+
+## Move to the new deployment folder
+
+The files that run an installation are now together in one folder of the
+repository, `apps/cloud/deploy`. The services and your data stay the same. The
+[migration note](/en/docs/reference/deprecations-and-migrations#clouds-deployment-files-are-in-one-folder)
+lists the old and the new places.
+
+Read the part that fits your installation. If you deploy with Kubernetes or with
+Compose files of your own, you have nothing to move.
+
+### If you run your own copy of the files
+
+Your folder, its `.env`, `secrets/` and your own Compose files stay where they
+are. Only the place that you copy from changes.
+
+1. Copy `compose.prod.yml` and `seccomp.json` from `apps/cloud/deploy` of the new
+   release into your folder. The two files now belong next to each other. Older
+   releases read `seccomp.json` from the subfolder `apps/cloud/services/runner`.
+   Keep that subfolder until you no longer need to go back.
+2. [Check the installation before you start it](#check-the-installation-before-you-start-it).
+
+### If you run from a checkout
+
+Compose names an installation after the folder of its first Compose file. This
+folder is now `deploy`. Under a new name, Compose starts every service a second
+time, with new and empty volumes. Step 3 keeps the old name.
+
+1. Before you check out the new release, note the name of your installation. It is
+   usually the name of the checkout's folder, such as `cloud`:
+
+   ```bash
+   docker compose ls --all
+   ```
+
+2. Check out the new release. Then move `.env`, `secrets/` and your own Compose
+   files from the top folder to `apps/cloud/deploy`:
+
+   ```bash
+   mv .env secrets apps/cloud/deploy/
+   ```
+
+   Compose reads the relative paths of all files from the folder of the first
+   one. If your own Compose files mount a folder such as `./data`, stop the
+   installation and move that folder too, or change the path. Otherwise Compose
+   creates an empty folder in the new place.
+3. Set the name from step 1 in `apps/cloud/deploy/.env`:
+
+   ```bash
+   COMPOSE_PROJECT_NAME=cloud
+   ```
+
+4. Change the folder in every script, timer and service unit that starts Compose
+   or loads the AppArmor profile. The profile itself has not changed.
+5. Change to `apps/cloud/deploy` and
+   [check the installation before you start it](#check-the-installation-before-you-start-it).
+
+### Check the installation before you start it
+
+In the folder of `compose.prod.yml`, list the containers. Pass the same `-f`
+options as for a start:
+
+```bash
+docker compose -f compose.prod.yml ps --all
+```
+
+The list must show the containers that run now. If it is empty, do not start.
+Compose then uses another name than your installation. Find the right one with
+`docker compose ls --all`, set it as `COMPOSE_PROJECT_NAME` in `.env` and list the
+containers again.
+
+In a checkout with Bun, `bun run release:preflight --project-only` makes the same
+check. It stops when Cloud already runs under another name and says which one.
+Name your Compose files with `--compose <file>` if you use more than one.
+
+Then start with your usual command. Compose replaces the existing containers.
+Afterwards, `docker compose ls` shows your installation once and under its old
+name, and Cloud opens with your data.
+
+### If a second installation started
+
+The first installation and its volumes are untouched. Remove the containers of
+the second one, set `COMPOSE_PROJECT_NAME` and check again:
+
+```bash
+docker compose -p deploy -f compose.prod.yml down
+```
+
+`-p` is the name of the second installation. Do not add `--volumes` before you
+have seen your data in the first one.
+
+### Go back to the previous release
+
+Moving the files changes no data, so you can move them back. In your own copy,
+restore the previous `compose.prod.yml`. In a checkout, check out the previous
+release, move `.env`, `secrets/` and your own Compose files back to the top
+folder, and start there. `COMPOSE_PROJECT_NAME` can stay in `.env`. Whether the
+previous release can run with the database of the new one depends on the release;
+see [Roll back](/en/docs/contributing/release-process#roll-back).
 
 ## Upgrade Assistant Action policies
 

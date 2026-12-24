@@ -324,11 +324,13 @@ Build it on macOS or Linux with the same Linux runtime:
 docker build -t inventory:local .
 ```
 
-Cloud's monorepo Dockerfile additionally accepts an application ID, the Cloud
-version, and a release label:
+Cloud's own Dockerfile, `apps/cloud/Dockerfile`, additionally accepts an
+application ID, the Cloud version, and a release label. Run the build in the top
+folder of the repository:
 
 ```bash
 docker build \
+  -f apps/cloud/Dockerfile \
   --build-arg APP_ID=inventory \
   --build-arg CLOUD_VERSION=0.8.0 \
   --build-arg CLOUD_RELEASE=sha-0123456789ab \
@@ -787,21 +789,34 @@ AppArmor policy on every runner host and place its seccomp file at the path
 configured in Compose. Coordinate Core and runner upgrades; see
 [runner host prerequisites](/en/docs/operations/code-runner).
 
+The production files are in `apps/cloud/deploy`. Run the `docker compose`
+commands of these guides in that folder, or in your own copy of it with `.env` and
+`secrets/` next to `compose.prod.yml`. An installation from before this folder
+existed first follows
+[Move to the new deployment folder](/en/docs/operations/deployment-upgrades#move-to-the-new-deployment-folder).
+
 Render and inspect the deployment before changing platform containers:
 
 ```bash
 export CLOUD_IMAGE_TAG=v0.8.0
 docker compose -f compose.prod.yml config
+docker compose -f compose.prod.yml ps --all
 docker compose -f compose.prod.yml pull
 ```
+
+On an upgrade, `ps --all` must list your existing containers. An empty list means
+that Compose uses another project name than your installation, and a start would
+create a second, empty one. Set `COMPOSE_PROJECT_NAME` in `.env` to the name that
+`docker compose ls --all` shows. In a checkout,
+`bun run release:preflight --project-only` makes the same check.
 
 Pull every image successfully before stopping or recreating services. For the
 Sync v5 to v6 boundary (Redis to NATS JetStream), stop the complete old runtime
 before starting the new release set.
 
 The production Compose file is an application template, not a complete host
-installation. Copy `.env.prod.example` to a protected `.env`, replace the example
-values, and supply persistent infrastructure and the existing Traefik
+installation. Copy `.env.prod.example` to a protected `.env` in the same folder,
+replace the example values, and supply persistent infrastructure and the existing Traefik
 network before using it. Keep rendered Compose output private because it
 contains resolved secrets. Follow the fresh-install order in Deployment
 requirements for Core initialization, administrator sign-in, and app setup.
@@ -812,7 +827,8 @@ release is still running. It needs `CLOUD_IMAGE_TAG`, `SYNC_NAMESPACE`,
 `CLOUD_CORE_URL` (reachable Core origin) and `CLOUD_ADMIN_TOKEN` (an authorized
 administrator bearer credential). Supply these through the process environment;
 do not confuse that API credential with Core's temporary `ADMIN_LOGIN_TOKEN`
-used on the sign-in page. If you adapt Compose, adapt the preflight's Compose
+used on the sign-in page. `bun run release:preflight` also reads
+`apps/cloud/deploy/.env`. If you adapt Compose, adapt the preflight's Compose
 target and expected service inventory too.
 
 Set `CLOUD_IMAGE_TAG` to the same value as in the deployment: a release tag

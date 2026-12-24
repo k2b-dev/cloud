@@ -211,6 +211,8 @@ main folders. In detail:
 - `apps/cloud/cli` — the `cld` host. `apps/speedtest` is a separate tool.
   See `appIds()` in `scripts/workspace.ts` for deployable applications.
   `runner` consumes leases without an HTTP entry point.
+- `apps/cloud/deploy` — everything an operator copies to run Cloud. Its `compose.prod.yml`
+  and `apps/cloud/compose.dev.yml` are generated from `scripts/templates`;
 - `apps/cloud/docs/docs/en` — canonical developer and operations documentation;
 - `apps/cloud/docs/src/ui/context` and `apps/cloud/docs/src/ui/demo-sections` — canonical
   UI guidance and representative live states;
@@ -242,6 +244,8 @@ After a fresh clone or lockfile change, run `bun install --frozen-lockfile`.
 - Use `dev:rebuild` for affected consumers of UI, SSR, stdlib, dependency,
   manifest or Dockerfile changes. Check readiness with `dev:status`.
 - `dev:down` removes the app stack but keeps its infrastructure available.
+- The Compose project of a checkout is its folder name. Direct `docker compose` calls
+  need `-p` with that name.
 - The documentation service runs from `apps/cloud/docs/compose.yml`; see
   [Monorepo development](apps/cloud/docs/docs/en/operations/monorepo-development.md).
 - Run `bun run dev:help` for the complete current command catalog.

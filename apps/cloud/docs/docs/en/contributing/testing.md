@@ -104,7 +104,7 @@ the command with `CLOUD_HEAVY_LOCK=held`, so a nested `bun run check` or
 `bun run test` does not wait again:
 
 ```bash
-bun --no-env-file scripts/heavy.ts docker build -f apps/cloud/services/mail/Dockerfile .
+bun --no-env-file scripts/heavy.ts docker build -f apps/cloud/Dockerfile --build-arg APP_ID=mail .
 bun --no-env-file scripts/heavy.ts bun test <file>.browser.test.ts
 ```
 

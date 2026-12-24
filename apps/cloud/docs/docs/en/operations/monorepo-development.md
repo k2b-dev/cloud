@@ -5,7 +5,7 @@ section: Operations
 order: 1110
 description: Develop a built-in application inside the Cloud monorepo.
 tags: [development, monorepo, docker]
-updated: 2026-11-01
+updated: 2026-12-24
 ---
 
 # Monorepo development
@@ -54,8 +54,8 @@ key as described in [Scaling runners](/en/docs/operations/code-runner).
 Docker refuses to start the runner when the named profile is missing.
 
 `bun run dev:down` removes the application stack but keeps the infrastructure
-available for quick restarts. Stop the infrastructure explicitly with
-`docker compose -f compose.yml down` when it is no longer needed.
+available for quick restarts. Stop the infrastructure too with
+`bun run dev:down --infra` when it is no longer needed.
 
 | Root command | What it does |
 | --- | --- |
@@ -70,6 +70,29 @@ available for quick restarts. Stop the infrastructure explicitly with
 | `bun run test [--integration] [--shard n/m]` | Run tests; see [Testing](/en/docs/contributing/testing) |
 | `bun run release:preflight` | Check a running fleet against a release; see [Build and deploy](/en/docs/operations/build-and-deploy) |
 
+## Keep one stack per checkout
+
+The development commands name the Compose project after the folder of the
+checkout: a checkout in `cloud` runs as project `cloud`. A worktree in another
+folder is a project of its own, with its own containers and volumes, so its
+commands never change or remove the stack of the first checkout. The two stacks
+have the same ports and container names. Stop one with
+`bun run dev:down --infra` before you start the other. To choose another name, set
+`COMPOSE_PROJECT_NAME` in your shell or in the checkout's `.env`.
+
+The two files, `apps/cloud/compose.yml` for the infrastructure and
+`apps/cloud/compose.dev.yml` for the applications, have no name of their own. When
+you call Compose directly, run it in the top folder and pass the name with `-p`:
+
+```bash
+docker compose -f apps/cloud/compose.yml -p cloud ps
+```
+
+Without a name, Compose stops with an error. In the commands on this page,
+replace `cloud` with the folder name of your checkout. Compose does not read the
+checkout's `.env` in a direct call. If you have one, add `--env-file .env` before a
+command that starts containers.
+
 ## Change host ports
 
 The development stack publishes every port on `127.0.0.1` only. Other machines
@@ -77,7 +100,8 @@ cannot reach it; for remote access, use an SSH tunnel or a reverse proxy.
 
 If another Postgres, Valkey, NATS, or ClickHouse already uses its default port on the same
 host, move the host port before `bun run dev`. Set the variables in your shell
-or in the checkout's `.env`, which Compose reads:
+or in a `.env` in the top folder of the checkout. Bun reads it there, and the
+development commands pass it to Compose:
 
 ```bash
 CLOUD_DEV_POSTGRES_PORT=55432
@@ -112,7 +136,7 @@ runs, then pair the installed app. When pairing on the same iPad, copy the
 link from **App → Pair a device** on the web and paste it into the app.
 
 The Cloud app is unreleased. Its shell (`app-pwa`) runs in the core development
-stack, while `compose.prod.yml` starts it only with the `unreleased` profile.
+stack, while `apps/cloud/deploy/compose.prod.yml` starts it only with the `unreleased` profile.
 
 A device cannot reach `localhost`, and browsers install apps and register
 service workers only over HTTPS. To try the app on a device:
@@ -129,7 +153,7 @@ service workers only over HTTPS. To try the app on a device:
 
 ## Connect Pulse to development ClickHouse
 
-`compose.yml` runs ClickHouse 26.9.19.9 with its own
+`apps/cloud/compose.yml` runs ClickHouse 26.9.19.9 with its own
 `pulse_clickhouse_data` volume. `ensureInfra()` prepares `.local/clickhouse/`
 with mode `0700` and creates `credentials.env` (admin credentials) and
 `pulse_service.password` once, both mode `0600`. Existing values are never
@@ -144,7 +168,7 @@ from shell arguments and host output:
 ```bash
 set -o pipefail
 bun run dev:cld -- pulse admin store setup-sql --password-file .local/clickhouse/pulse_service.password |
-  docker compose -f compose.yml exec -T clickhouse clickhouse-client --multiquery
+  docker compose -f apps/cloud/compose.yml -p cloud exec -T clickhouse clickhouse-client --multiquery
 bun run dev:cld -- pulse admin store set --url http://clickhouse:8123 --password-file .local/clickhouse/pulse_service.password
 bun run dev:cld -- pulse admin store check
 ```
@@ -175,8 +199,8 @@ To prepare its backend token and configuration and start only Filegate:
 
 ```bash
 bun scripts/dev-filegate.ts
-docker compose -f compose.yml up -d --no-deps --wait filegate
-docker compose -f compose.yml exec filegate /app/filegate status
+docker compose -f apps/cloud/compose.yml -p cloud up -d --no-deps --wait filegate
+docker compose -f apps/cloud/compose.yml -p cloud exec filegate /app/filegate status
 ```
 
 Use `http://filegate:4000` from Cloud containers and `http://127.0.0.1:4000`
@@ -560,7 +584,7 @@ With the full development stack running, verify the fleet inventory, Sync
 resources, schedules, authorization, and admin pages over HTTP:
 
 ```bash
-docker compose -f compose.dev.yml exec -T app-core bun apps/cloud/services/core/scripts/sync-dev-smoke.ts
+docker exec app-core bun apps/cloud/services/core/scripts/sync-dev-smoke.ts
 ```
 
 This local-only check creates a temporary test account and session and removes

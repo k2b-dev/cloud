@@ -26,10 +26,10 @@ Continue from [Deployment requirements](/en/docs/operations/deployment-requireme
 | Clock synchronization | JWT expiry and short-lived invocations | Synchronize all hosts; invocation clock-skew tolerance is two seconds. |
 | Browser for diagrams | Mermaid diagrams in Notebooks and rendered Markdown | Users on Safari need Safari 17.4 or later (iOS and iPadOS 17.4 or later). Mermaid 12 targets ES2024 and is not transpiled for older browsers. |
 
-The repository's `compose.yml` is **local development infrastructure**, not a
+The repository's `apps/cloud/compose.yml` is **local development infrastructure**, not a
 production storage or exposure policy. Its host-published ports, passwords,
 floating helper-image tags and named volumes are development defaults.
-`compose.prod.yml` supplies application services, not Postgres, Valkey,
+`apps/cloud/deploy/compose.prod.yml` supplies application services, not Postgres, Valkey,
 Filegate, Gotenberg, or Geo. Operators must supply the selected dependencies and
 connect them to the application network. The provided production ingress assumes
 an existing Traefik network and TLS configuration.
