@@ -114,9 +114,10 @@ person, agent, or resource account to check its **API keys**. Verify the owner
 and the exact key before revoking it. Clients using that key will lose access.
 
 Open **Activity** to review the **Audit log**, **Notifications**, **Reminders**,
-or **Deleted accounts**. The audit log counts up to 50,000 entries. If more
-match, the count shows a plus sign, such as **50,000+**. Choose a shorter time
-range for an exact count. For expired accounts, use **Expired** in the account
+or **Deleted accounts**. The audit log counts the newest 50,000 entries
+that match, including hidden automatic ones. If there may be more, a count ends
+with a plus sign, such as **5,000+**. Choose a shorter time range for an exact
+count. For expired accounts, use **Expired** in the account
 list. For UID, primary GID, home directory, and shell, see
 [Linux identities](/en/docs/operations/linux-identities). Administrators can
 set defaults and fill in missing local values in Administration. FreeIPA
