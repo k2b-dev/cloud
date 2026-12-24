@@ -834,6 +834,12 @@ export type SelectSearchProps = SelectShared & {
   limit?: number;
   /** The one line when nothing matches, such as "Nobody found". */
   noResults?: string;
+  /**
+   * The list opens as soon as someone enters the field, before the first letter, for a set people choose from more than
+   * they search it, such as the people of a team. With `load` the first page comes with the empty text, the field has
+   * the arrow of a list instead of a magnifier, and with `multiple` it stays open after a choice.
+   */
+  openOnFocus?: boolean;
 } & (
     | {
         /** The field searches the labels and the supporting words of `options`. */
@@ -848,14 +854,15 @@ export type SelectSearchProps = SelectShared & {
         /**
          * Loads the matches for the typed text, the best first. Filter and limit on the server and pass `signal` to the
          * request. The field is a search, not a list: a magnifier leads it, nothing opens or loads before the first
-         * letter, and a choice closes the list. `limit` is one more than the list shows, so it knows of more.
+         * letter, and a choice closes the list. With `openOnFocus` it is a list that is there at once.
+         * `limit` is one more than the list shows, so it knows of more.
          */
         load: LookupLoad;
         /** The names of the chosen values, which the page already knows, so its first picture shows them. */
         known?: readonly LookupItem[];
         /** Finds the names of chosen values the page does not know. */
         resolve?: LookupResolve;
-        /** Characters a search needs before it loads: 1 by default. With more, a line asks for them. */
+        /** Characters a search needs before it loads: 1 by default. With more, a line asks for them. Not with `openOnFocus`. */
         minChars?: number;
       }
   ) &
@@ -2363,6 +2370,11 @@ export type DateTimeInputProps = {
   value?: string;
   /** The day and the time as "YYYY-MM-DDTHH:MM" once both are there, "" while one of them is missing. */
   onInput?: (value: string) => void;
+  /**
+   * The time may stay open, as in a deadline: a day alone is a value too, "YYYY-MM-DD", and the empty time says "Time".
+   * A time typed without a day takes today; without its day a time goes too.
+   */
+  timeOptional?: boolean;
   /** The zone that says which day "today" is in the day's field; "UTC" by default, as for `DateInput`. */
   timeZone?: string;
   /** The name a form sends the "YYYY-MM-DDTHH:MM" value under; the field's name by default. */
@@ -2386,14 +2398,21 @@ export const DateTimeInput = (incoming: DateTimeInputProps) => {
     return { date, time: time.slice(0, 5) };
   };
   const [parts, setParts] = createSignal(split(props.value));
-  const joined = () => (parts().date && parts().time ? `${parts().date}T${parts().time}` : "");
+  const joined = () => {
+    const { date, time } = parts();
+    if (date && time) return `${date}T${time}`;
+    return props.timeOptional ? date : "";
+  };
   // a value from outside replaces the parts, but not the "" that only says one part is still missing
   createRenderEffect(() => {
     const value = props.value ?? "";
     if (value !== untrack(joined)) setParts(split(value));
   });
   const set = (next: { date?: string; time?: string }) => {
-    setParts({ ...parts(), ...next });
+    const now = { ...parts(), ...next };
+    if (props.timeOptional && !now.date)
+      setParts(next.time ? { date: dateKey(new Date(), { timeZone: props.timeZone ?? "UTC" }), time: next.time } : { date: "", time: "" });
+    else setParts(now);
     props.onInput?.(joined());
   };
   // Each part is named by its own word, as the field's label names the pair: of the field it takes only the error.
@@ -2422,7 +2441,12 @@ export const DateTimeInput = (incoming: DateTimeInputProps) => {
         <DateInput value={parts().date} onInput={(date) => set({ date })} timeZone={props.timeZone} label={t().day} />
       </FieldContext.Provider>
       <FieldContext.Provider value={time}>
-        <TimeInput value={parts().time} onInput={(time) => set({ time })} label={t().time} />
+        <TimeInput
+          value={parts().time}
+          onInput={(time) => set({ time })}
+          label={t().time}
+          placeholder={props.timeOptional ? t().time : undefined}
+        />
       </FieldContext.Provider>
       <Show when={props.name ?? field?.name}>{(name) => <input type="hidden" name={name()} value={joined()} />}</Show>
     </span>
@@ -2666,6 +2690,17 @@ export type ChoiceProps = {
   label?: string;
   /** The choice cannot be changed now: every option dimmed, the chosen one still shown. */
   disabled?: boolean;
+  /**
+   * A few short options as one row of chips to press instead of a column of points or boxes, such as the days of a week:
+   * 36 px high like a field, a chosen one in the accent (tint and edge). The row wraps on a narrow column. Give each
+   * option its `short` form where its words are long. Not together with `cards`.
+   */
+  inline?: boolean;
+  /**
+   * The chips of an `inline` choice stand on one line that fills the width, each as wide as the others, such as the seven
+   * days of a week. Only for few `short` words, which have to fit into their part on a phone.
+   */
+  wide?: boolean;
 } & (
   | {
       multiple?: false;
@@ -2682,12 +2717,6 @@ export type ChoiceProps = {
   | {
       /** Several options may be chosen: boxes instead of points; the form sends one entry per chosen value. */
       multiple: true;
-      /**
-       * A few short options as one row of chips to press instead of a column of boxes, such as the days of a week:
-       * 36 px high like a field, a chosen one in the accent (tint and edge). The row wraps on a narrow column. Give each option its `short`
-       * form where its words are long.
-       */
-      inline?: boolean;
       /** The chosen values. */
       value?: readonly string[];
       /** Called with all chosen values after each change. */
@@ -2717,10 +2746,10 @@ const ChoiceGroup = (props: ChoiceProps) => {
   const field = useField();
   field?.group();
   const t = useControlMessages();
-  /** A row of chips instead of a column of boxes; only for several to choose. */
-  const inline = () => props.multiple === true && props.inline === true;
   /** Cards with a mark and a quiet line; only for one to choose. */
   const cards = () => props.multiple !== true && props.cards === true;
+  /** A row of chips instead of a column of points or boxes. */
+  const inline = () => props.inline === true && !cards();
   const options = () => props.options.map((option) => (typeof option === "string" ? { value: option, label: option } : option));
   const given = (): readonly string[] => (props.multiple ? (props.value ?? []) : props.value === undefined ? [] : [props.value]);
   // the values the choice started with: a form's reset puts them back (the inputs' default, and what the choice holds)
@@ -2772,6 +2801,7 @@ const ChoiceGroup = (props: ChoiceProps) => {
       aria-describedby={field?.described}
       aria-disabled={props.disabled ? "true" : undefined}
       data-inline={inline() ? "" : undefined}
+      data-wide={inline() && props.wide ? "" : undefined}
       data-cards={cards() ? "" : undefined}
     >
       <For each={options()}>
@@ -2853,6 +2883,39 @@ const ChoiceGroup = (props: ChoiceProps) => {
     </div>
   );
 };
+
+export type PresetsProps = {
+  /** What the quick values are, such as "Duration"; it names their group for assistive technology. */
+  label: string;
+  /** Three to five quick values with their short words, the most usual first. */
+  options: readonly { value: string; label: string }[];
+  /** The quick value the field holds now; its button stays marked. Leave out, or pass anything else, for none. */
+  value?: string;
+  /** Called with the quick value a person pressed. Set the control's value with it. */
+  onPick: (value: string) => void;
+  /** The one control they fill, such as a `DateInput`. */
+  children: JSX.Element;
+};
+
+/**
+ * A control with its most usual values under it: one press fills the control, which stays the place where any other
+ * value is typed. It stands inside a `Field`, whose hint or error comes after the quick values. The row wraps on a
+ * narrow column, and a value that is chosen moves nothing.
+ */
+export const Presets = (props: PresetsProps) => (
+  <div class="k2-presets" data-k2-part="Presets">
+    {props.children}
+    <div class="k2-presets-row" role="group" aria-label={props.label}>
+      <For each={props.options}>
+        {(option) => (
+          <button type="button" class="k2-preset" aria-pressed={props.value === option.value} onClick={() => props.onPick(option.value)}>
+            {option.label}
+          </button>
+        )}
+      </For>
+    </div>
+  </div>
+);
 
 export type RatingProps =
   | {

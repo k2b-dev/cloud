@@ -86,8 +86,8 @@ const priorities: SelectOption[] = [
   { value: "low", label: "Niedrig", icon: "arrow-down", color: "#2563eb" },
 ];
 
-/** `long`: the form with sixty topics to look through. */
-export type Scene = "picker" | "form" | "empty" | "many" | "long";
+/** `long`: the form with sixty topics to look through; `entered`: fields whose list opens with the focus. */
+export type Scene = "picker" | "form" | "empty" | "many" | "long" | "entered";
 const sixty: SelectOption[] = Array.from({ length: 60 }, (_, index) => ({ value: `t${index}`, label: `Thema ${index + 1}` }));
 
 const Form = (props: { scene: Scene }) => {
@@ -181,6 +181,38 @@ const Form = (props: { scene: Scene }) => {
   );
 };
 
+/** People, topics and one lead as lists that are there as soon as someone enters them (`openOnFocus`). */
+const Entered = () => {
+  const [open, setOpen] = createSignal(false);
+  return (
+    <>
+      <Button onClick={() => setOpen(true)}>Neue Aufgabe</Button>
+      <Dialog title="Neue Aufgabe" open={open()} onOpenChange={setOpen} wide foot={<Button variant="primary">Erstellen</Button>}>
+        <Field label="Titel" name="title">
+          <Input value="Messestand planen" />
+        </Field>
+        <Field label="Themen" name="topics">
+          <Select multiple search openOnFocus placeholder="Themen suchen" noResults="Kein Thema gefunden" options={topics} />
+        </Field>
+        <Field label="Zuständig" name="assignees">
+          <Select
+            multiple
+            openOnFocus
+            placeholder="Personen suchen"
+            noResults="Niemand gefunden"
+            value={["p01"]}
+            known={known("p01")}
+            load={load}
+          />
+        </Field>
+        <Field label="Leitung" name="lead">
+          <Select openOnFocus placeholder="Person suchen" noResults="Niemand gefunden" load={load} />
+        </Field>
+      </Dialog>
+    </>
+  );
+};
+
 const PeopleDialog = () => {
   const [open, setOpen] = createSignal(false);
   const [chosen, setChosen] = createSignal<string[]>([]);
@@ -222,6 +254,8 @@ export const SelectSearchFixture = (props: { scene: Scene }) => (
       <Pane label="Eintrag bearbeiten">
         {props.scene === "picker" ? (
           <Pick />
+        ) : props.scene === "entered" ? (
+          <Entered />
         ) : (
           <>
             <Form scene={props.scene} />

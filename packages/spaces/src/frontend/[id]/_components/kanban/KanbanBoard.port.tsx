@@ -37,6 +37,7 @@ import { itemFaces, itemPeople } from "../list/ItemRow";
 import { type ClaimFields, claimTask, isOwnClaim, releaseTask, resolveCompletionClaim, resolveTransferClaim } from "../shared/claim/claim";
 import { confirmCompletion, setItemCompleted } from "../shared/completion";
 import { isInactiveTask } from "../shared/item-activity";
+import type { SpaceSign } from "../shared/item-form/types";
 import { createItemController } from "../sidebar/create-item";
 import {
   invalidateSpacesData,
@@ -51,7 +52,7 @@ import { shouldReloadKanbanColumn } from "./live-scope";
 import type { KanbanBucketInitial } from "./types";
 
 type Props = {
-  spaceId: string;
+  space: SpaceSign;
   baseUrl: string;
   columns: SpaceColumn[];
   tags: SpaceTag[];
@@ -195,7 +196,7 @@ export default function KanbanBoard(props: Props) {
     });
   };
 
-  const cardMetaId = (itemId: string) => `spaces-kanban-card-meta-${props.spaceId}-${itemId}`;
+  const cardMetaId = (itemId: string) => `spaces-kanban-card-meta-${props.space.id}-${itemId}`;
   // The route mounts a new board for every snapshot, so one board keeps one filter for its lifetime.
   const filter = props.filter;
   const filtered = hasActiveFilters(filter);
@@ -209,7 +210,7 @@ export default function KanbanBoard(props: Props) {
         props.initialBuckets.map(async (bucket) => {
           try {
             const res = await apiClient[":id"].items.filter.$post({
-              param: { id: props.spaceId },
+              param: { id: props.space.id },
               json: {
                 ...kanbanBucketFilter({ bucket, virtualKinds, filter: defaultFilter, page: 1, pageSize: 1 }),
                 itemIds: [itemId],
@@ -227,7 +228,7 @@ export default function KanbanBoard(props: Props) {
     return probes;
   };
   const bucketQueries = props.initialBuckets.map((initialBucket, bucketIndex) => {
-    const source = `${props.spaceId}:${initialBucket.key}`;
+    const source = `${props.space.id}:${initialBucket.key}`;
     const initialPage: KanbanPage = {
       items: initialBucket.items,
       page: initialBucket.page,
@@ -239,7 +240,7 @@ export default function KanbanBoard(props: Props) {
     const loadColumnPage = async (pageFilter: FilterState, page: number, pageSize: number, abortSignal: AbortSignal) => {
       const res = await apiClient[":id"].items.filter.$post(
         {
-          param: { id: props.spaceId },
+          param: { id: props.space.id },
           json: kanbanBucketFilter({ bucket: initialBucket, virtualKinds, filter: pageFilter, page, pageSize }),
         },
         { init: { signal: abortSignal } },
@@ -376,7 +377,7 @@ export default function KanbanBoard(props: Props) {
       throw error;
     });
   };
-  const boardScrollKey = () => `spaces-kanban-board-${props.spaceId}`;
+  const boardScrollKey = () => `spaces-kanban-board-${props.space.id}`;
   const rememberBoardScroll = () => {
     if (!boardScrollContainer) return;
     boardScrollMemory.set(boardScrollKey(), {
@@ -650,7 +651,7 @@ export default function KanbanBoard(props: Props) {
         const bucket = getBucketByKey(key)!;
         return bucket.kind === "column" ? bucket.columnId! : bucket.kind;
       });
-      const response = await apiClient[":id"].columns.order.$put({ param: { id: props.spaceId }, json: { columnIds } });
+      const response = await apiClient[":id"].columns.order.$put({ param: { id: props.space.id }, json: { columnIds } });
       if (!response.ok) throw new Error(await readResponseError(response, t.reorderStatusesFailed));
     },
     onSuccess: (_result, context) => {
@@ -818,7 +819,7 @@ export default function KanbanBoard(props: Props) {
     },
     mutation: async (vars, ctx) => {
       const moveRes = await apiClient[":id"].items[":itemId"].move.$post({
-        param: { id: props.spaceId, itemId: vars.itemId },
+        param: { id: props.space.id, itemId: vars.itemId },
         json: { columnId: ctx.targetColumnId, ...ctx.position, ...ctx.completion },
       });
       if (!moveRes.ok) {
@@ -1182,7 +1183,7 @@ export default function KanbanBoard(props: Props) {
     },
     mutation: (vars, context) =>
       transferThroughWormhole({
-        sourceSpaceId: props.spaceId,
+        sourceSpaceId: props.space.id,
         itemId: vars.itemId,
         wormholeId: vars.wormholeId,
         claim: vars.claim,
@@ -1216,7 +1217,7 @@ export default function KanbanBoard(props: Props) {
     mutation: async (item) => {
       if (item.assignees?.some((assignee) => assignee.kind === "user" && assignee.id === props.currentUserId)) return item;
       const response = await apiClient[":id"].items[":itemId"].$patch({
-        param: { id: props.spaceId, itemId: item.id },
+        param: { id: props.space.id, itemId: item.id },
         json: { addAssigneeIds: [props.currentUserId] },
       });
       if (!response.ok) throw new Error(await readResponseError(response, t.assignToMeFailed));
@@ -1254,13 +1255,14 @@ export default function KanbanBoard(props: Props) {
   type CardCompletion = { item: SpaceItem; claim: ClaimFields };
   const completeCardMutation = mutations.create<SpaceItem, CardCompletion, CardCompletion>({
     onBefore: (vars) => vars,
-    mutation: ({ item, claim }) => setItemCompleted({ spaceId: props.spaceId, itemId: item.id, completed: true, ...claim }, t.updateFailed),
+    mutation: ({ item, claim }) =>
+      setItemCompleted({ spaceId: props.space.id, itemId: item.id, completed: true, ...claim }, t.updateFailed),
     // The shortcut moves the card away from where the user acted, often out of view, so it is confirmed with Undo.
     onSuccess: (changed, context) => {
       showReads();
       refreshWorkspace(t.listRefreshFailed);
       if (context)
-        confirmCompletion({ spaceId: props.spaceId, previous: context.item, changed, currentUserId: props.currentUserId }, t, toast);
+        confirmCompletion({ spaceId: props.space.id, previous: context.item, changed, currentUserId: props.currentUserId }, t, toast);
     },
     onError: (error, context) =>
       retryToast(error.message, () => context && completeCardMutation.mutate({ ...context, item: currentCard(context.item) })),
@@ -1270,7 +1272,7 @@ export default function KanbanBoard(props: Props) {
   const claimCardMutation = mutations.create<string, SpaceItem>({
     onBefore: (item) => setClaimingItemId(item.id),
     mutation: async (item) => {
-      const target = { spaceId: props.spaceId, itemId: item.id };
+      const target = { spaceId: props.space.id, itemId: item.id };
       if (item.claim) {
         await releaseTask(target, item.claim.id, t);
         return t.claimReleased;
@@ -1429,7 +1431,7 @@ export default function KanbanBoard(props: Props) {
   /** A column's "+": open a task in this column. The form offers templates above its title. */
   const ColumnCreate = (createProps: { columnId: string }) => {
     const controller = createItemController({
-      spaceId: props.spaceId,
+      space: props.space,
       columns: props.columns,
       tags: props.tags,
       templates: props.templates,
@@ -1461,11 +1463,11 @@ export default function KanbanBoard(props: Props) {
     // styled by styles/board.port.css (scope `.sp-board`); its controls are v2 parts (Button, Menu, Chip, toasts), the
     // drag and drop and the keys are the board's own. `data-port`: the v2 measurement treats the board as ported markup.
     <div class="sp-board" data-port="">
-      <p id={`spaces-kanban-shortcuts-${props.spaceId}`} class="sr-only">
+      <p id={`spaces-kanban-shortcuts-${props.space.id}`} class="sr-only">
         {props.canWrite ? t.kanbanKeyboardHelp : t.kanbanKeyboardHelpReadOnly}
       </p>
       <Show when={props.canWrite}>
-        <p id={`spaces-kanban-grip-help-${props.spaceId}`} class="sr-only">
+        <p id={`spaces-kanban-grip-help-${props.space.id}`} class="sr-only">
           {t.kanbanGripHelp}
         </p>
       </Show>
@@ -1477,7 +1479,7 @@ export default function KanbanBoard(props: Props) {
         tabIndex={0}
         role="region"
         aria-label={t.kanban}
-        aria-describedby={`spaces-kanban-shortcuts-${props.spaceId}`}
+        aria-describedby={`spaces-kanban-shortcuts-${props.space.id}`}
         onKeyDown={handleBoardKeyDown}
         onFocusIn={(event) => {
           setFocusedItemId(event.target.closest<HTMLElement>("[data-spaces-kanban-card]")?.dataset.itemId);
@@ -1506,7 +1508,7 @@ export default function KanbanBoard(props: Props) {
           });
         }}
         class="sp-scroll k2b-detail-trail k2b-quiet-scrollbar"
-        data-scroll-preserve={`spaces-kanban-board-${props.spaceId}`}
+        data-scroll-preserve={`spaces-kanban-board-${props.space.id}`}
       >
         <div class="sp-cols">
           <For each={bucketKeys()}>
@@ -1615,7 +1617,7 @@ export default function KanbanBoard(props: Props) {
                   <section
                     ref={(element) => registerColumn(element, true)}
                     data-spaces-kanban-column={key}
-                    aria-labelledby={`spaces-kanban-column-${props.spaceId}-${key}`}
+                    aria-labelledby={`spaces-kanban-column-${props.space.id}-${key}`}
                     class="sp-col"
                   >
                     <ColumnDropLine />
@@ -1637,7 +1639,7 @@ export default function KanbanBoard(props: Props) {
                             </span>
                           )}
                         </Show>
-                        <h3 id={`spaces-kanban-column-${props.spaceId}-${key}`} class="sp-cn">
+                        <h3 id={`spaces-kanban-column-${props.space.id}-${key}`} class="sp-cn">
                           {bucket().label}
                           <Show when={virtual}>
                             {(kind) => <span class="sr-only">. {kind() === "blocked" ? t.blockedColumnHelp : t.overdueColumnHelp}</span>}
@@ -1717,7 +1719,7 @@ export default function KanbanBoard(props: Props) {
                         // scroll sideways by the difference.
                         class="sp-cards k2b-quiet-scrollbar"
                         classList={{ "sp-target": isColumnTargetActive(key) }}
-                        data-scroll-preserve={`spaces-kanban-column-${props.spaceId}-${key}`}
+                        data-scroll-preserve={`spaces-kanban-column-${props.space.id}-${key}`}
                       >
                         <Show
                           when={bucket().items.length > 0}
@@ -1812,7 +1814,7 @@ export default function KanbanBoard(props: Props) {
                                               data-spaces-kanban-grip={id}
                                               aria-label={t.dragItem({ title: item().title })}
                                               title={t.drag}
-                                              aria-describedby={`spaces-kanban-grip-help-${props.spaceId}`}
+                                              aria-describedby={`spaces-kanban-grip-help-${props.space.id}`}
                                               onClick={(event) => {
                                                 event.preventDefault();
                                                 event.stopPropagation();

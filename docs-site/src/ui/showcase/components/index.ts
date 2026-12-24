@@ -109,6 +109,7 @@ import periodPanelExample from "./period-panel";
 import periodPickerExample from "./period-picker";
 import pickerExample from "./picker";
 import popoverExample from "./popover";
+import presetsExample from "./presets";
 import previewExample from "./preview";
 import progressExample from "./progress";
 import progressTrayExample from "./progress-tray";
@@ -265,6 +266,7 @@ export const showcases: Readonly<Record<string, AnyShowcase>> = {
   "period-picker": periodPickerExample,
   picker: pickerExample,
   popover: popoverExample,
+  presets: presetsExample,
   preview: previewExample,
   progress: progressExample,
   "progress-tray": progressTrayExample,
