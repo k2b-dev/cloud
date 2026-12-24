@@ -1,891 +1,391 @@
 import { MarkdownField } from "@k2b/editor/field";
-import { dates } from "@k2b/stdlib";
 import { isComposingKey } from "@k2b/stdlib/browser";
 import { mutation } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
-import {
-  Bar,
-  Button,
-  Check,
-  Chip,
-  Choice,
-  confirm,
-  DateInput,
-  Dialog,
-  Field,
-  Inline,
-  Input,
-  Notice,
-  phoneQuery,
-  Select,
-  Text,
-  TimeInput,
-} from "@k2b/ui/v2";
-import { createMemo, createSignal, For, onMount, Show } from "solid-js";
+import { Button, Canvas, Chip, Choice, Dialog, Field, Inline, Input, phoneQuery, SegmentedControl, Select, Text } from "@k2b/ui/v2";
+import { createSignal, For, onMount, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import type { SpaceItemAssignee } from "@/contracts";
-import { isDateOnlyDeadline } from "@/presentation/deadline";
-import {
-  defaultTemplateDate,
-  describeTemplateDateRule,
-  draftFromTemplate,
-  formatTemplateDate,
-  localNow,
-  proposeTemplateDates,
-  templateSchedule,
-  templateText,
-} from "@/presentation/item-templates";
-import {
-  emptyRecurrenceState,
-  type RecurrenceEndMode,
-  type RecurrenceFrequency,
-  recurrenceEndOptions,
-  recurrenceFrequencyOptions,
-  recurrenceFromFormState,
-  recurrenceToFormState,
-  summarizeRecurrenceState,
-  weekdayOptions,
-} from "@/presentation/recurrence";
 import { spaceCommandMessages } from "../../../../commands";
 import { useSpaceMessages } from "../../messages";
-import { templateIcon } from "./create-menu";
 import { assigneeChoice } from "./item-form/assignee-choice";
-import { allDayEnd, allDayStart, DEADLINE_DEFAULT_TIME, dateOnlyRange, datePart, instantFromLocalDateTime } from "./item-form/date";
-import { priorityChoices, priorityOptions, tagChoices } from "./item-form/options";
-import { BLANK_TEMPLATE, browserTimeZone, MAX_TEMPLATE_CHIPS, NO_DATE, OTHER_DATE, templateDraftSource } from "./item-form/templates";
-import type { ItemFormData, ItemFormProps, ItemType, Priority } from "./item-form/types";
+import { createItemDraft } from "./item-form/draft";
+import type { FormDateContext } from "./item-form/event-time";
+import { focusMainAction, focusProblem, focusTitle } from "./item-form/focus";
+import { FormBody, FormEnd, Pair } from "./item-form/ItemFormParts.port";
+import { useItemFormMessages } from "./item-form/messages";
+import { OrganizeFields } from "./item-form/OrganizeFields.port";
+import { PlanFields } from "./item-form/PlanFields.port";
+import { RepeatFields } from "./item-form/RepeatFields.port";
+import { TimeFields } from "./item-form/TimeFields.port";
+import { createTemplateChoice } from "./item-form/template-choice";
+import { BLANK_TEMPLATE, browserTimeZone, MAX_TEMPLATE_CHIPS } from "./item-form/templates";
+import type { DateProposals, FieldErrors, ItemFormData, ItemFormProps } from "./item-form/types";
 
 export type { ItemFormData } from "./item-form/types";
 
 /**
- * Unified form for creating and editing items.
- * - Create mode: item is undefined, shows type selector and tags
- * - Edit mode: item is provided, type is fixed based on existing data
+ * The one dialog that creates and edits a task or an event. A new item chooses its kind; an existing one keeps it.
+ * `quickCreate` starts with the few fields a new item needs, "More options" shows the others.
  */
 export default function ItemForm(props: ItemFormProps) {
-  const t = useSpaceMessages();
+  const spaces = useSpaceMessages();
+  const t = useItemFormMessages();
   const locale = useLocale();
-  const commandMessages = () => spaceCommandMessages.resolve([locale()]).t;
-  const [references, setReferences] = createSignal(props.defaults?.references ?? []);
-  const isEditMode = () => !!props.item;
-  const initialIsEvent = () => Boolean(props.item?.startsAt && props.item?.endsAt);
-  const dateTimeInitial = (value?: string | null) => (props.dateConfig?.timeZone ? (value ?? "") : (value?.slice(0, 16) ?? ""));
+  const commands = () => spaceCommandMessages.resolve([locale()]).t;
+  const timeZone = props.dateConfig?.timeZone ?? browserTimeZone();
+  const dateConfig: FormDateContext = { ...props.dateConfig, locale: props.dateConfig?.locale ?? locale(), timeZone };
+  const isNew = !props.item;
+  const draft = createItemDraft(props, dateConfig);
+  const { fields, setFields, time, repeat, setRepeat, people, setPeople } = draft;
+  const templates = createTemplateChoice(props, draft, timeZone);
+  const isEvent = () => draft.kind() === "event";
+  const [short, setShort] = createSignal(isNew && Boolean(props.quickCreate));
 
-  // Form state
-  const [title, setTitle] = createSignal(props.item?.title ?? props.defaults?.title ?? "");
-  const [description, setDescription] = createSignal(props.item?.description ?? "");
-  const [location, setLocation] = createSignal(props.item?.location ?? "");
-  const [url, setUrl] = createSignal(props.item?.url ?? "");
-  const [columnId, setColumnId] = createSignal(props.item?.columnId ?? props.defaults?.columnId ?? props.columns[0]?.id ?? "");
-  const [itemType, setItemType] = createSignal<ItemType>(
-    initialIsEvent() ? "event" : isEditMode() ? "task" : (props.defaults?.type ?? "task"),
-  );
-  // A deadline without a time stays a date key; a timed one is edited like the event times.
-  const deadlineInitial = (value?: string | null) => (value && isDateOnlyDeadline(value) ? value : dateTimeInitial(value));
-  const [deadline, setDeadline] = createSignal(deadlineInitial(props.item?.deadline ?? props.defaults?.deadline));
-  const [estimatedDurationMinutes, setEstimatedDurationMinutes] = createSignal<number | null>(
-    props.item?.estimatedDurationMinutes ?? props.defaults?.estimatedDurationMinutes ?? null,
-  );
-  const [startsAt, setStartsAt] = createSignal(dateTimeInitial(props.item?.startsAt ?? props.defaults?.startsAt));
-  const [endsAt, setEndsAt] = createSignal(dateTimeInitial(props.item?.endsAt ?? props.defaults?.endsAt));
-  const [allDay, setAllDay] = createSignal(props.item?.allDay ?? props.defaults?.allDay ?? false);
-  const initialRecurrence = recurrenceToFormState(props.item?.recurrence ?? props.defaults?.recurrence, props.dateConfig);
-  const [recurrenceEnabled, setRecurrenceEnabled] = createSignal(initialRecurrence.preset !== "never");
-  const [recurrenceFrequency, setRecurrenceFrequency] = createSignal<RecurrenceFrequency>(initialRecurrence.frequency);
-  const [recurrenceInterval, setRecurrenceInterval] = createSignal<number | null>(initialRecurrence.interval);
-  const [recurrenceByDay, setRecurrenceByDay] = createSignal<string[]>(initialRecurrence.byDay);
-  const [recurrenceEndMode, setRecurrenceEndMode] = createSignal<RecurrenceEndMode>(initialRecurrence.endMode);
-  const [recurrenceUntil, setRecurrenceUntil] = createSignal(initialRecurrence.until);
-  const [recurrenceCount, setRecurrenceCount] = createSignal<number | null>(initialRecurrence.count);
-  const [priority, setPriority] = createSignal(props.item?.priority ?? props.defaults?.priority ?? "");
-  const [assignees, setAssignees] = createSignal<SpaceItemAssignee[]>(props.item?.assignees ?? []);
-  /**
-   * An edit sends the assignees only when the person changed them, so a title edit never replaces a list that changed
-   * meanwhile, such as by someone claiming the task.
-   */
-  const initialTitle = props.item?.title;
-  const initialAssigneeIds = props.item?.assignees?.map((assignee) => assignee.id) ?? [];
-  let createAttempt: { input: string; key: string } | undefined;
-  const assigneeChange = () => {
-    const ids = assignees().map((assignee) => assignee.id);
-    if (!isEditMode()) return ids.length > 0 ? ids : undefined;
-    const before = initialAssigneeIds;
-    return ids.length === before.length && ids.every((id) => before.includes(id)) ? undefined : ids;
+  const [errors, setErrors] = createSignal<FieldErrors>({});
+  /** Why the last attempt to save failed; the main action offers another one until the item can be saved. */
+  const [failure, setFailure] = createSignal("");
+  const [again, setAgain] = createSignal(false);
+  /** A sentence under a field goes as soon as someone changes that field. */
+  const correct = (...names: (keyof FieldErrors)[]) => {
+    if (names.some((name) => errors()[name])) setErrors({});
   };
-  const [selectedTags, setSelectedTags] = createSignal<string[]>(props.item?.tags?.map((t) => t.id) ?? props.defaults?.tagIds ?? []);
-  const [error, setError] = createSignal("");
-  const save = mutation.create({
-    mutation: (data: ItemFormData, { abortSignal }) => Promise.resolve(props.onSubmit(data, abortSignal)),
-    onError: (error) => setError(error.message),
-  });
-  const submitting = save.loading;
-  const [showFullEditor, setShowFullEditor] = createSignal(!props.quickCreate || isEditMode());
-  const [checklist, setChecklist] = createSignal<string[]>(props.defaults?.checklist ?? []);
-  const [assignCreator, setAssignCreator] = createSignal(props.defaults?.assignCreator ?? false);
-
-  // A new item starts with typing its title, as before. k2b-ui gap: a v2 dialog takes no first focus of its own
-  // choosing (it focuses its first control, here the kind); from 1024 px the title takes the focus once the dialog has
-  // placed its own. On the phone the dialog keeps the keyboard closed, as v2 does everywhere.
-  let titleInput: HTMLInputElement | HTMLTextAreaElement | undefined;
+  let form: HTMLDivElement | undefined;
+  let title: HTMLInputElement | HTMLTextAreaElement | undefined;
+  // A person starts with the title. The dialog places its own first focus, for a new item on its kind, so the title takes
+  // it afterwards; on the phone the dialog keeps the keyboard closed.
   onMount(() => {
-    if (isEditMode() || matchMedia(phoneQuery).matches) return;
-    requestAnimationFrame(() => requestAnimationFrame(() => titleInput?.focus()));
+    if (matchMedia(phoneQuery).matches) return;
+    requestAnimationFrame(() => requestAnimationFrame(() => focusTitle(title)));
   });
-  // ---------- Templates (create only) ----------
-  const timeZone = () => props.dateConfig?.timeZone ?? browserTimeZone();
-  const kindTemplates = createMemo(() => (isEditMode() ? [] : (props.templates ?? []).filter((template) => template.kind === itemType())));
-  const [templateId, setTemplateId] = createSignal(BLANK_TEMPLATE);
-  const selectedTemplate = () => kindTemplates().find((template) => template.id === templateId());
-  const proposals = createMemo(() => {
-    const template = selectedTemplate();
-    return template ? proposeTemplateDates(template, { now: new Date(), timeZone: timeZone() }) : [];
-  });
-  /** The date chip in effect: a proposed `YYYY-MM-DD`, OTHER_DATE, NO_DATE, or null after the event picker moved. */
-  const [dateChoice, setDateChoice] = createSignal<string | null>(null);
-  /**
-   * Title and description as the template filled them; anything else counts as the person's own input, including a
-   * title the quick create passed on.
-   */
-  let applied = { title: props.defaults?.title ? "" : title(), description: description() };
-  const ownInput = () => title().trim() !== applied.title.trim() || description().trim() !== applied.description.trim();
-
-  const applySchedule = (date: string | null) => {
-    const template = selectedTemplate();
-    if (!template) return;
-    const schedule = templateSchedule(templateDraftSource(template), date, timeZone());
-    if (template.kind === "task") {
-      setDeadline(schedule.deadline ?? "");
-      return;
-    }
-    if (!date) return;
-    setAllDay(template.allDay);
-    setStartsAt(schedule.startsAt ?? "");
-    setEndsAt(schedule.endsAt ?? "");
-  };
-
-  /** Fills the template's text for `date`; null means the event's day, or today for a task without a date. */
-  const fillText = (date: string | null) => {
-    const template = selectedTemplate();
-    if (!template) return;
-    // An event fills in its day; a task its due day, such as one a calendar selection gave it.
-    const eventDay =
-      template.kind === "event" && startsAt()
-        ? datePart(startsAt(), props.dateConfig)
-        : template.kind === "task" && deadline()
-          ? datePart(deadline(), props.dateConfig)
-          : null;
-    const text = templateText(template, { date: date ?? eventDay ?? localNow(new Date(), timeZone()).date, locale: locale() });
-    setTitle(text.title);
-    setDescription(text.description);
-    applied = text;
-  };
-  /** Untouched placeholders follow every date change, from a chip or from a picker. */
-  const followDate = (date: string | null) => {
-    if (!ownInput()) fillText(date);
-  };
-
-  // k2b-ui gap: a v2 Choice keeps the browser's tick on an option the form declined (fix with lane N, #4160), so a
-  // second press on it would do nothing; after a decline the choice is drawn anew from the form's value.
-  const [templateRound, setTemplateRound] = createSignal(0);
-  const chooseTemplate = async (id: string, opening = false) => {
-    if (id === templateId()) return;
-    if (
-      !opening &&
-      ownInput() &&
-      !(await confirm({ title: t.replaceInputTitle, description: t.replaceInputQuestion, confirm: t.replaceInput }))
-    ) {
-      setTemplateRound((round) => round + 1);
-      return;
-    }
-    setTemplateId(id);
-    setError("");
-    const template = selectedTemplate();
-    if (!template) {
-      setTitle("");
-      setDescription("");
-      applied = { title: "", description: "" };
-      setPriority("");
-      setSelectedTags([]);
-      setAssignees([]);
-      setAssignCreator(false);
-      setChecklist([]);
-      setEstimatedDurationMinutes(null);
-      setLocation("");
-      setUrl("");
-      if (!isEvent()) setDeadline("");
-      setDateChoice(null);
-      return;
-    }
-    // An item opened from a calendar selection keeps its time; the proposals stay one tap away.
-    const keepSlot = template.kind === "event" ? Boolean(props.defaults?.startsAt) : Boolean(props.defaults?.deadline);
-    const date = keepSlot
-      ? null
-      : (proposals()[0] ??
-        (template.kind === "event" && !startsAt() ? defaultTemplateDate(template, { now: new Date(), timeZone: timeZone() }) : null));
-    const draft = draftFromTemplate(templateDraftSource(template), { date, timeZone: timeZone(), locale: locale() });
-    fillText(date);
-    // A title the opener carried, such as one typed in the calendar's quick create, stays.
-    if (opening && props.defaults?.title) setTitle(props.defaults.title);
-    setPriority(draft.priority ?? "");
-    // Tags the opener gave, such as a calendar filter's, stay beside the template's, so the item shows where it was made.
-    setSelectedTags(opening ? [...new Set([...(props.defaults?.tagIds ?? []), ...draft.tagIds])] : draft.tagIds);
-    setAssignees(template.assignees);
-    setAssignCreator(draft.assignCreator);
-    setChecklist(draft.checklist);
-    setEstimatedDurationMinutes(draft.estimatedDurationMinutes ?? null);
-    setLocation(draft.location ?? "");
-    setUrl(draft.url ?? "");
-    if ((template.kind === "task" && !keepSlot) || date) applySchedule(date);
-    setDateChoice(keepSlot ? null : (proposals()[0] ?? (template.kind === "task" ? NO_DATE : null)));
-  };
-
-  // A "+" that chose a template opens the dialog with it chosen; the chips still switch.
   onMount(() => {
     const id = props.defaults?.templateId;
-    if (id && kindTemplates().some((template) => template.id === id)) void chooseTemplate(id, true);
+    if (id && templates.offered().some((template) => template.id === id)) void templates.choose(id, true);
   });
-  /** The column a "+" of a column gave the new task, said quietly, since the short form shows no status. */
-  const plusColumn = () =>
-    !isEditMode() && quickCreate() && props.defaults?.columnId
-      ? props.columns.find((column) => column.id === props.defaults?.columnId)
-      : undefined;
 
-  const chooseDate = (choice: string) => {
-    setDateChoice(choice);
-    setError("");
-    if (choice === OTHER_DATE) return;
-    if (choice === NO_DATE) {
-      setDeadline("");
-      followDate(null);
+  const failed = (error: Error) => {
+    // fetch says with a TypeError that no server answered
+    setFailure(t.notSaved({ reason: error instanceof TypeError ? t.noConnection : error.message }));
+    setAgain(true);
+  };
+  const save = mutation.create({
+    mutation: (data: ItemFormData, { abortSignal }) => Promise.resolve(props.onSubmit(data, abortSignal)),
+    onError: failed,
+  });
+  let attempt: { input: string; key: string } | undefined;
+  let confirming = false;
+  const submit = async () => {
+    if (save.loading() || confirming) return;
+    const problem = draft.check();
+    setErrors(problem);
+    setFailure("");
+    if (Object.keys(problem).length > 0) {
+      setAgain(false);
+      if (problem.status) setShort(false);
+      queueMicrotask(() => focusProblem(form));
       return;
     }
-    applySchedule(choice);
-    followDate(choice);
-  };
-  const changeDeadline = (value: string | null) => {
-    setDeadline(value ?? "");
-    setError("");
-    followDate(value ? datePart(value, props.dateConfig) : null);
-  };
-  /**
-   * The form keeps event times as instants and an all-day range as local midnights with an exclusive end, the way
-   * items store them; the picker shows and returns an all-day range as inclusive calendar dates.
-   */
-  const changeEventRange = (value: { start: string | null; end: string | null }) => {
-    const start = value.start && allDay() ? allDayStart(value.start, props.dateConfig) : value.start;
-    const end = value.end && allDay() ? allDayEnd(value.end, props.dateConfig) : value.end;
-    setStartsAt(start ?? "");
-    setEndsAt(end ?? "");
-    setDateChoice(null);
-    setError("");
-    if (start) followDate(datePart(start, props.dateConfig));
-  };
-
-  const templateOptions = (): { value: string; label: string; icon?: string }[] => [
-    { value: BLANK_TEMPLATE, label: t.blankTemplate },
-    ...kindTemplates().map((template) => ({ value: template.id, label: template.name, icon: templateIcon(template) })),
-  ];
-  const dateOptions = () => [
-    ...proposals().map((date) => ({ value: date, label: formatTemplateDate(date, locale()) })),
-    ...(isEvent()
-      ? []
-      : [
-          { value: OTHER_DATE, label: t.otherDate, icon: "ti ti-calendar" },
-          { value: NO_DATE, label: t.noDate },
-        ]),
-  ];
-  const templateSummary = () => {
-    const template = selectedTemplate();
-    if (!template) return [];
-    const priorityLabel = priorityOptions(locale()).find((option) => option.id === template.priority)?.label;
-    return [
-      ...(template.kind === "task" && checklist().length ? [t.checklistCount({ count: checklist().length })] : []),
-      ...template.tags.map((tag) => tag.name),
-      ...(template.priority && priorityLabel ? [priorityLabel] : []),
-      ...template.assignees.map((assignee) => assignee.displayName),
-      ...(assignCreator() ? [t.you] : []),
-      ...(template.kind === "event" && template.location ? [template.location] : []),
-      ...(template.kind === "event" && !template.allDay && template.durationMinutes
-        ? [t.minutesShort({ count: template.durationMinutes })]
-        : []),
-    ];
-  };
-
-  const isEvent = () => itemType() === "event";
-  const defaultTitle = () => (isEditMode() ? (isEvent() ? t.editEvent : t.editTask) : isEvent() ? t.newEvent : t.newTask);
-  const _defaultIcon = () => (isEditMode() ? "ti ti-pencil" : isEvent() ? "ti ti-calendar-plus" : "ti ti-square-plus");
-  const defaultSubmitLabel = () => (isEditMode() ? (isEvent() ? t.saveEvent : t.saveTask) : isEvent() ? t.createEvent : t.createTask);
-  const eventRange = () =>
-    allDay() ? dateOnlyRange(startsAt(), endsAt(), props.dateConfig) : { start: startsAt() || null, end: endsAt() || null };
-  const recurrenceSummary = () =>
-    summarizeRecurrenceState(
-      {
-        preset: recurrenceEnabled() ? "custom" : "never",
-        frequency: recurrenceFrequency(),
-        interval: recurrenceInterval() ?? 1,
-        byDay: recurrenceByDay(),
-        endMode: recurrenceEndMode(),
-        until: recurrenceUntil(),
-        count: recurrenceCount(),
-      },
-      { startsAt: startsAt(), allDay: allDay(), dateConfig: props.dateConfig },
-    );
-  const columnOptions = () =>
-    props.columns.map((c) => ({
-      id: c.id,
-      label: c.name,
-      icon: "ti ti-layout-list",
-    }));
-
-  const defaultColumnId = () => props.columns[0]?.id ?? "";
-  const quickCreate = () => props.quickCreate && !isEditMode() && !showFullEditor();
-
-  const toggleRecurrenceDay = (day: string) => {
-    setRecurrenceByDay((prev) => (prev.includes(day) ? prev.filter((value) => value !== day) : [...prev, day]));
-  };
-
-  const handleRecurrenceEnabled = (enabled: boolean) => {
-    setRecurrenceEnabled(enabled);
-    if (!enabled) {
-      const empty = emptyRecurrenceState();
-      setRecurrenceFrequency(empty.frequency);
-      setRecurrenceInterval(empty.interval);
-      setRecurrenceByDay(empty.byDay);
-      setRecurrenceEndMode(empty.endMode);
-      setRecurrenceUntil(empty.until);
-      setRecurrenceCount(empty.count);
-    }
-  };
-
-  const handleTypeChange = (type: ItemType) => {
-    setItemType(type);
-    setError("");
-    // Templates belong to one kind; the entered text stays, the template's extras go.
-    if (templateId() !== BLANK_TEMPLATE) {
-      setTemplateId(BLANK_TEMPLATE);
-      setChecklist([]);
-      setAssignCreator(false);
-      setDateChoice(null);
-    }
-  };
-
-  const handleAllDayChange = (enabled: boolean) => {
-    if (enabled === allDay()) return;
-    // Both directions read the range as calendar days, so the exclusive all-day end never adds a day.
-    const days = dateOnlyRange(startsAt(), endsAt(), props.dateConfig);
-    const lastDay = days.end ?? days.start;
-    if (enabled) {
-      setStartsAt(days.start ? allDayStart(days.start, props.dateConfig) : "");
-      setEndsAt(lastDay ? allDayEnd(lastDay, props.dateConfig) : "");
-    } else if (days.start) {
-      setStartsAt(instantFromLocalDateTime(days.start, "09:00", props.dateConfig));
-      setEndsAt(instantFromLocalDateTime(days.end ?? days.start, "10:00", props.dateConfig));
-    }
-    setAllDay(enabled);
-    setError("");
-  };
-
-  const submitEventStart = () => {
-    if (!allDay()) return startsAt() ? new Date(startsAt()).toISOString() : undefined;
-    const range = eventRange();
-    return range.start ? allDayStart(range.start, props.dateConfig) : undefined;
-  };
-  const submitEventEnd = () => {
-    if (!allDay()) return endsAt() ? new Date(endsAt()).toISOString() : undefined;
-    const range = eventRange();
-    return range.end ? allDayEnd(range.end, props.dateConfig) : undefined;
-  };
-
-  let confirmingSubmit = false;
-  const handleSubmit = async (e: Event) => {
-    e.preventDefault();
-    if (submitting() || confirmingSubmit) return;
-    // The dialog footer submits outside a native form. Respect the date and time controls' custom validity.
-    const invalid = titleInput?.closest('[role="dialog"]')?.querySelector<HTMLInputElement>("input:invalid");
-    if (invalid) {
-      invalid.reportValidity();
+    // A date or time that is only half written says so itself.
+    const unreadable = form?.querySelector<HTMLInputElement>("input:invalid");
+    if (unreadable) {
+      unreadable.reportValidity();
       return;
     }
-    setError("");
-
-    if (!title().trim()) {
-      setError(t.titleRequired);
-      return;
-    }
-
-    if (!isEvent() && !columnId()) {
-      setError(t.selectStatusRequired);
-      return;
-    }
-
-    const eventStartsAt = submitEventStart();
-    const eventEndsAt = submitEventEnd();
-
-    if (isEvent()) {
-      if (!eventStartsAt || !eventEndsAt) {
-        setError(t.eventTimesRequired);
-        return;
-      }
-      if (new Date(eventEndsAt) <= new Date(eventStartsAt)) {
-        setError(t.endAfterStart);
-        return;
-      }
-      if (url().trim()) {
-        try {
-          new URL(url().trim());
-        } catch {
-          setError(t.validEventUrl);
-          return;
-        }
-      }
-    }
-
-    const data: ItemFormData = {
-      ...(!isEditMode() && references().length ? { references: references() } : {}),
-      columnId: columnId() || defaultColumnId(),
-      title: title().trim(),
-      description: description().trim() || undefined,
-      location: isEvent() ? location().trim() || (isEditMode() ? null : undefined) : undefined,
-      url: isEvent() ? url().trim() || (isEditMode() ? null : undefined) : undefined,
-      startsAt: isEvent() ? eventStartsAt : undefined,
-      endsAt: isEvent() ? eventEndsAt : undefined,
-      allDay: isEvent() ? allDay() : false,
-      recurrence:
-        isEvent() && recurrenceEnabled()
-          ? recurrenceFromFormState(
-              {
-                preset: "custom",
-                frequency: recurrenceFrequency(),
-                interval: recurrenceInterval() ?? 1,
-                byDay: recurrenceByDay(),
-                endMode: recurrenceEndMode(),
-                until: recurrenceUntil(),
-                count: recurrenceCount(),
-              },
-              startsAt(),
-              props.dateConfig,
-            )
-          : null,
-      deadline: !isEvent() && deadline() ? (isDateOnlyDeadline(deadline()) ? deadline() : new Date(deadline()).toISOString()) : undefined,
-      estimatedDurationMinutes: !isEvent() ? (estimatedDurationMinutes() ?? (isEditMode() ? null : undefined)) : undefined,
-      priority: (priority() || (isEditMode() ? null : undefined)) as Priority | null | undefined,
-      assigneeIds: assigneeChange(),
-      ...(isEditMode()
-        ? {
-            expectedTitle: initialTitle,
-            ...(assigneeChange() !== undefined
-              ? {
-                  addAssigneeIds: assignees()
-                    .map((assignee) => assignee.id)
-                    .filter((id) => !initialAssigneeIds.includes(id)),
-                  removeAssigneeIds: initialAssigneeIds.filter((id) => !assignees().some((assignee) => assignee.id === id)),
-                }
-              : {}),
-          }
-        : {}),
-      tagIds: isEditMode() || selectedTags().length > 0 ? selectedTags() : undefined,
-      ...(!isEditMode() && !isEvent() && checklist().length ? { checklist: checklist() } : {}),
-      ...(!isEditMode() && assignCreator() ? { assignCreator: true } : {}),
-    };
-    if (!isEditMode()) {
+    const data = draft.data();
+    if (isNew) {
       const input = JSON.stringify(data);
-      if (createAttempt?.input !== input) createAttempt = { input, key: crypto.randomUUID() };
-      data.requestKey = createAttempt.key;
+      if (attempt?.input !== input) attempt = { input, key: crypto.randomUUID() };
+      data.requestKey = attempt.key;
     }
     if (props.beforeSubmit) {
-      confirmingSubmit = true;
+      confirming = true;
       try {
         if (!(await props.beforeSubmit(data))) return;
       } catch (error) {
-        setError(error instanceof Error ? error.message : String(error));
+        failed(error instanceof Error ? error : new Error(String(error)));
         return;
       } finally {
-        confirmingSubmit = false;
+        confirming = false;
       }
     }
-    // A save that runs from the dialog keeps it open until the server answers; a refusal stays here with the input.
+    focusMainAction(form);
     await save.mutate(data);
   };
 
   const peopleSeen: SpaceItemAssignee[] = [];
   const loadPeople = async (search: string, context: { signal: AbortSignal; limit: number }) => {
     const response = await apiClient[":id"]["assignable-users"].$get(
-      { param: { id: props.spaceId }, query: { search } },
+      { param: { id: props.space.id }, query: { search } },
       { init: { signal: context.signal } },
     );
-    if (!response.ok) throw new Error(t.loadAssigneesFailed);
+    if (!response.ok) throw new Error(spaces.loadAssigneesFailed);
     const users = await response.json();
     peopleSeen.push(...users);
     return { items: users.slice(0, context.limit).map(assigneeChoice) };
   };
   const pickPeople = (ids: string[]) =>
-    setAssignees(
-      ids.flatMap((id) => {
-        const known = assignees().find((person) => person.id === id) ?? peopleSeen.find((person) => person.id === id);
-        return known ? [known] : [];
-      }),
+    setPeople(ids.flatMap((id) => [...people(), ...peopleSeen].find((person) => person.id === id) ?? []));
+
+  const changeTime = (day: string) => {
+    correct("start", "end", "until");
+    templates.dayChanged(day);
+  };
+  const changeDue = (due: string) => {
+    setFields("due", due);
+    templates.dayChanged(due.slice(0, 10));
+  };
+  const proposals = (): DateProposals | undefined => {
+    const proposed = templates.proposals();
+    return (
+      proposed && {
+        ...proposed,
+        onPick: (day) => {
+          correct("start", "end", "until");
+          proposed.onPick(day);
+        },
+      }
     );
-  /** The day and the time of a value the form keeps (a date key or an instant), as the person reads them. */
-  const dayOf = (value: string) => (value ? datePart(value, props.dateConfig) : "");
-  const timeOf = (value: string) => (value && !isDateOnlyDeadline(value) ? dates.formatTime(value, props.dateConfig) : "");
-  /** A deadline is a day, or a day and a time; the time is optional. */
-  const setDeadlineParts = (day: string, time: string) => {
-    if (!day) return changeDeadline(null);
-    changeDeadline(time ? instantFromLocalDateTime(day, time, props.dateConfig) : day);
   };
-  /** An event's start or end from its day and time; an all-day event counts whole days. */
-  const setEventPart = (edge: "start" | "end", day: string, time: string) => {
-    const range = eventRange();
-    if (allDay()) {
-      changeEventRange(edge === "start" ? { start: day || null, end: range.end } : { start: range.start, end: day || null });
-      return;
-    }
-    if (day && !time) return;
-    const instant = day ? instantFromLocalDateTime(day, time, props.dateConfig) : null;
-    changeEventRange(edge === "start" ? { start: instant, end: range.end } : { start: range.start, end: instant });
+  /** The short form names a deadline only where the item has or is offered one, so none is saved unseen. */
+  const showsPlan = () => !isEvent() && (!short() || Boolean(props.defaults?.deadline) || Boolean(proposals()));
+
+  // A Choice keeps the browser's tick on a template the person declined, so it is drawn anew from the form's value.
+  const [templateRound, setTemplateRound] = createSignal(1);
+  const chooseTemplate = async (id: string) => {
+    if (await templates.choose(id)) setErrors({});
+    else setTemplateRound((round) => round + 1);
   };
-  const deadlineFields = () => (
-    <Field.Row>
-      <Field label={t.deadline} name="deadline" optional={t.optional}>
-        <DateInput value={dayOf(deadline())} onInput={(day) => setDeadlineParts(day, timeOf(deadline()))} />
-      </Field>
-      <Field label={t.time} name="deadline-time" optional={t.optional}>
-        <TimeInput
-          value={timeOf(deadline())}
-          placeholder={DEADLINE_DEFAULT_TIME}
-          onInput={(time) => setDeadlineParts(dayOf(deadline()) || dayOf(new Date().toISOString()), time)}
-        />
-      </Field>
-    </Field.Row>
-  );
-  const scheduleFields = () => (
-    <>
-      <Field.Row>
-        <Field label={t.start} name="starts" required>
-          <DateInput value={dayOf(startsAt())} onInput={(day) => setEventPart("start", day, timeOf(startsAt()) || "09:00")} />
-        </Field>
-        <Show when={!allDay()}>
-          <Field label={t.time} name="starts-time" required>
-            <TimeInput value={timeOf(startsAt())} placeholder="09:00" onInput={(time) => setEventPart("start", dayOf(startsAt()), time)} />
-          </Field>
-        </Show>
-      </Field.Row>
-      <Field.Row>
-        <Field label={t.end} name="ends" required>
-          <DateInput
-            value={allDay() ? (eventRange().end ?? "") : dayOf(endsAt())}
-            onInput={(day) => setEventPart("end", day, timeOf(endsAt()) || "10:00")}
-          />
-        </Field>
-        <Show when={!allDay()}>
-          <Field label={t.time} name="ends-time" required>
-            <TimeInput
-              value={timeOf(endsAt())}
-              placeholder="10:00"
-              onInput={(time) => setEventPart("end", dayOf(endsAt()) || dayOf(startsAt()), time)}
-            />
-          </Field>
-        </Show>
-      </Field.Row>
-      <Check switch label={t.allDayEvent} checked={allDay()} onChange={handleAllDayChange} />
-    </>
-  );
+  const templateOptions = () => [
+    { value: BLANK_TEMPLATE, label: spaces.blankTemplate },
+    ...templates.offered().map((template) => ({ value: template.id, label: template.name })),
+  ];
+  const showAllFields = () => {
+    setShort(false);
+    // the button that had the focus is gone: the first choice it brought takes it
+    queueMicrotask(() => form?.querySelector<HTMLElement>('[role="combobox"][aria-haspopup]')?.focus({ preventScroll: true }));
+  };
+
+  const heading = () => (isNew ? (isEvent() ? spaces.newEvent : spaces.newTask) : isEvent() ? spaces.editEvent : spaces.editItem);
+  /** The Space, and in the short form, which shows no status, the column whose "+" the item came from. */
+  const place = () => {
+    const column = short() && props.defaults?.columnId ? props.columns.find(({ id }) => id === props.defaults?.columnId) : undefined;
+    return column ? `${props.space.name} · ${spaces.landsInColumn({ column: column.name })}` : props.space.name;
+  };
   return (
     <Dialog
-      title={props.title ?? defaultTitle()}
+      title={heading()}
+      mark={{ icon: isEvent() ? "calendar-event" : "checkbox", color: props.space.color }}
+      meta={place()}
       open
+      wide
+      busy={save.loading()}
       onOpenChange={(open) => !open && props.onCancel()}
+      status={
+        failure() ? (
+          <Text tone="bad" weight="medium" icon="alert-circle">
+            {failure()}
+          </Text>
+        ) : undefined
+      }
       foot={
         <>
-          <Show when={quickCreate()}>
-            <Button variant="text" onClick={() => setShowFullEditor(true)}>
-              {t.moreOptions}
-            </Button>
-          </Show>
-          <Button onClick={props.onCancel} disabled={submitting()}>
-            {t.cancel}
+          <Button onClick={props.onCancel} disabled={save.loading()}>
+            {spaces.cancel}
           </Button>
-          <Button variant="primary" mutation={save} failed={false} action={() => void handleSubmit(new Event("submit"))}>
-            {props.submitLabel ?? defaultSubmitLabel()}
+          <Button variant="primary" busy={save.loading()} onClick={() => void submit()}>
+            {again() ? spaces.retry : isNew ? (isEvent() ? spaces.createEvent : spaces.createTask) : spaces.save}
           </Button>
         </>
       }
     >
-      <Show when={!isEditMode() && references().length}>
-        <Field label={commandMessages().linkedSource} name="references">
-          <Inline>
-            <For each={references()}>
-              {(reference) => (
-                <Chip icon="link" onClick={() => setReferences((items) => items.filter((item) => item !== reference))}>
-                  {`${reference.label} ×`}
-                </Chip>
-              )}
-            </For>
-          </Inline>
-        </Field>
-      </Show>
-      <Show when={!isEditMode()}>
-        <Choice
-          name="kind"
-          label={t.type}
-          value={itemType()}
-          options={[
-            { value: "task", label: t.task },
-            { value: "event", label: t.event },
-          ]}
-          onChange={(value) => handleTypeChange(value === "event" ? "event" : "task")}
-        />
-      </Show>
-      <Show when={quickCreate() && kindTemplates().length > 0}>
-        <Show
-          when={kindTemplates().length <= MAX_TEMPLATE_CHIPS}
-          fallback={
-            <Field label={t.template} name="template">
-              <Select
-                value={templateId()}
-                options={templateOptions().map((option) => ({ value: option.value, label: option.label }))}
-                onChange={(value) => void chooseTemplate(value)}
-              />
+      <Canvas label={heading()}>
+        <FormBody ref={(element) => (form = element)} busy={save.loading()}>
+          <Show when={fields.references.length > 0}>
+            <Field label={commands().linkedSource} name="references">
+              <Inline>
+                <For each={fields.references}>
+                  {(reference) => (
+                    <Chip
+                      icon="link"
+                      remove={{
+                        name: t.removeSource({ label: reference.label }),
+                        onClick: () => setFields("references", (all) => all.filter((entry) => entry !== reference)),
+                      }}
+                    >
+                      {reference.label}
+                    </Chip>
+                  )}
+                </For>
+              </Inline>
             </Field>
-          }
-        >
-          {/* A few templates stand side by side, one tap each, as before; drawn anew after a declined template. */}
-          <Show when={templateRound() + 1} keyed>
-            <Choice
-              name="template"
-              label={t.template}
-              value={templateId()}
-              options={templateOptions().map((option) => ({ value: option.value, label: option.label }))}
-              onChange={(value) => void chooseTemplate(value)}
+          </Show>
+          <Show when={isNew}>
+            <SegmentedControl
+              label={spaces.type}
+              wide
+              value={draft.kind()}
+              options={[
+                { value: "task", label: spaces.task, icon: "checkbox" },
+                { value: "event", label: spaces.event, icon: "calendar-event" },
+              ]}
+              onChange={(value) => {
+                templates.changeKind(value === "event" ? "event" : "task");
+                setErrors({});
+              }}
             />
           </Show>
-        </Show>
-      </Show>
-      <Field label={t.title} name="title" error={error() === t.titleRequired ? error() : undefined} required>
-        <Input
-          ref={(element) => (titleInput = element)}
-          value={title()}
-          placeholder={isEvent() ? t.eventTitle : t.titlePlaceholder}
-          onInput={(value) => {
-            setTitle(value);
-            setError("");
-          }}
-          onKeyDown={(event) => {
-            if (event.key === "Enter" && !isComposingKey(event)) void handleSubmit(new Event("submit"));
-          }}
-        />
-      </Field>
-      <Field label={t.description} name="description" hint={!isEditMode() ? t.descriptionHint : undefined} optional={t.optional}>
-        {/* The description is written in the Markdown field of @k2b/editor: it reads as the item will show it, and loads
-            the editor with its formatting bar on the first edit. */}
-        <MarkdownField
-          label={t.description}
-          value={description()}
-          onChange={setDescription}
-          placeholder={t.markdownDescriptionPlaceholder}
-          rows={6}
-        />
-      </Field>
-      <Show when={selectedTemplate() && proposals().length > 0}>
-        <Field
-          label={isEvent() ? t.templateWhen : t.templateDue}
-          name="template-date"
-          hint={t.templateProposal({ rule: describeTemplateDateRule(selectedTemplate()!, locale()) })}
-        >
-          <Choice
-            name="template-date"
-            value={dateChoice() ?? undefined}
-            options={dateOptions().map((option) => ({ value: option.value, label: option.label }))}
-            onChange={chooseDate}
-          />
-        </Field>
-      </Show>
-      <Show when={templateSummary().length > 0}>
-        <Text type="meta">{`${t.fromTemplate} ${templateSummary().join(" · ")}`}</Text>
-      </Show>
-      <Show when={plusColumn()}>{(column) => <Text type="meta">{t.landsInColumn({ column: column().name })}</Text>}</Show>
-      <Show
-        when={!quickCreate()}
-        fallback={
-          <>
-            {/* A deadline the dialog was opened with shows, so the task is never created with a date it hides. */}
-            <Show when={!isEvent() && (dateChoice() === OTHER_DATE || (Boolean(props.defaults?.deadline) && !selectedTemplate()))}>
-              {deadlineFields()}
-            </Show>
-            <Show when={isEvent()}>{scheduleFields()}</Show>
-          </>
-        }
-      >
-        <Show when={!isEvent()}>
-          {deadlineFields()}
-          <Field
-            label={t.estimatedDuration}
-            name="estimate"
-            hint={isEditMode() ? undefined : t.estimatedDurationDescription}
-            optional="min"
-          >
+          <Show when={short() && templates.offered().length > 0}>
+            <Field label={spaces.template} name="template">
+              <Show
+                when={templates.offered().length <= MAX_TEMPLATE_CHIPS}
+                fallback={<Select value={templates.chosenId()} options={templateOptions()} onChange={(id) => void chooseTemplate(id)} />}
+              >
+                <Show when={templateRound()} keyed>
+                  <Choice
+                    name="template"
+                    inline
+                    value={templates.chosenId()}
+                    options={templateOptions()}
+                    onChange={(id) => void chooseTemplate(id)}
+                  />
+                </Show>
+              </Show>
+            </Field>
+          </Show>
+          <Field label={spaces.title} name="title" required error={errors().title}>
             <Input
-              type="number"
-              min={1}
-              value={estimatedDurationMinutes() === null ? "" : String(estimatedDurationMinutes())}
+              ref={(element) => (title = element)}
+              // a long title wraps and stays readable; it is still one line, so Enter saves and a pasted break is a space
+              multiline
+              rows={1}
+              value={fields.title}
+              placeholder={isEvent() ? t.eventTitlePlaceholder : t.taskTitlePlaceholder}
               onInput={(value) => {
-                const parsed = Number.parseInt(value, 10);
-                setEstimatedDurationMinutes(Number.isFinite(parsed) && parsed > 0 ? parsed : null);
+                setFields("title", value.replace(/\s*\n\s*/g, " "));
+                correct("title");
+              }}
+              onKeyDown={(event) => {
+                if (event.key !== "Enter" || isComposingKey(event)) return;
+                event.preventDefault();
+                void submit();
               }}
             />
           </Field>
-        </Show>
-        <Show when={isEvent()}>
-          {scheduleFields()}
-          <Check switch label={t.repeatEvent} checked={recurrenceEnabled()} onChange={handleRecurrenceEnabled} />
-          <Show when={recurrenceEnabled()}>
-            <Field.Row>
-              <Field label={t.frequency} name="frequency">
-                <Select
-                  value={recurrenceFrequency()}
-                  options={recurrenceFrequencyOptions(props.dateConfig).map((option) => ({ value: option.id, label: option.label }))}
-                  onChange={(value) => {
-                    const next = (["daily", "weekly", "monthly", "yearly"] as const).find((entry) => entry === value);
-                    if (next) setRecurrenceFrequency(next);
+          <Show when={isEvent()}>
+            <TimeFields time={time} timeZone={timeZone} errors={errors()} proposals={proposals()} onChange={changeTime}>
+              <Show when={!short() && !props.single}>
+                <RepeatFields
+                  value={repeat}
+                  day={time.firstDay()}
+                  timeZone={timeZone}
+                  errors={errors()}
+                  onChange={(change) => {
+                    correct("until", "count");
+                    setRepeat(change);
                   }}
                 />
-              </Field>
-              <Field label={t.every} name="interval">
-                <Input
-                  type="number"
-                  min={1}
-                  value={String(recurrenceInterval() ?? 1)}
-                  onInput={(value) => setRecurrenceInterval(Math.max(1, Number.parseInt(value, 10) || 1))}
-                />
-              </Field>
-            </Field.Row>
-            <Show when={recurrenceFrequency() === "weekly"}>
-              <Bar
-                start={
-                  <Inline>
-                    <For each={weekdayOptions(props.dateConfig)}>
-                      {(day) => (
-                        <Button
-                          pressed={recurrenceByDay().includes(day.id)}
-                          title={day.fullLabel}
-                          onClick={() => toggleRecurrenceDay(day.id)}
-                        >
-                          {day.label}
-                        </Button>
-                      )}
-                    </For>
-                  </Inline>
-                }
-              />
-            </Show>
-            <Field.Row>
-              <Field label={t.ends} name="ends-mode">
-                <Select
-                  value={recurrenceEndMode()}
-                  options={recurrenceEndOptions(props.dateConfig).map((option) => ({ value: option.id, label: option.label }))}
-                  onChange={(value) => {
-                    const next = (["never", "on", "after"] as const).find((entry) => entry === value);
-                    if (next) setRecurrenceEndMode(next);
-                  }}
-                />
-              </Field>
-              <Show when={recurrenceEndMode() === "on"}>
-                <Field label={t.until} name="until">
-                  <DateInput value={recurrenceUntil()} onInput={setRecurrenceUntil} />
-                </Field>
               </Show>
-              <Show when={recurrenceEndMode() === "after"}>
-                <Field label={t.occurrences} name="count">
+            </TimeFields>
+            <Show when={!short()}>
+              <Pair apart>
+                <Field label={spaces.location} name="location">
                   <Input
-                    type="number"
-                    min={1}
-                    value={recurrenceCount() === null ? "" : String(recurrenceCount())}
-                    onInput={(value) => setRecurrenceCount(Number.parseInt(value, 10) || null)}
+                    icon="map-pin"
+                    value={fields.place}
+                    placeholder={t.placePlaceholder}
+                    onInput={(value) => setFields("place", value)}
                   />
                 </Field>
-              </Show>
-            </Field.Row>
-            <Text type="meta">{recurrenceSummary()}</Text>
+                <Field label={t.link} name="url" error={errors().link}>
+                  <Input
+                    icon="link"
+                    type="url"
+                    value={fields.link}
+                    placeholder="https://"
+                    onInput={(value) => {
+                      setFields("link", value);
+                      correct("link");
+                    }}
+                  />
+                </Field>
+              </Pair>
+            </Show>
           </Show>
-          <Field.Row>
-            <Field label={t.location} name="location" optional={t.optional}>
-              <Input value={location()} placeholder={t.locationPlaceholder} onInput={setLocation} />
-            </Field>
-            <Field label={t.url} name="url" optional={t.optional} error={error() === t.validEventUrl ? error() : undefined}>
+          <Field label={spaces.description} name="description">
+            <MarkdownField
+              label={spaces.description}
+              value={fields.description}
+              onChange={(value) => setFields("description", value)}
+              placeholder={t.descriptionPlaceholder}
+              rows={isEvent() ? 3 : 5}
+            />
+          </Field>
+          <Show when={!short() && isNew && !isEvent() && (templates.chosen() || fields.checklist.length > 0)}>
+            <Field label={spaces.templateChecklist} name="checklist" hint={spaces.templateChecklistDescription}>
               <Input
-                type="url"
-                value={url()}
-                placeholder="https://"
-                onInput={(value) => {
-                  setUrl(value);
-                  setError("");
-                }}
+                multiline
+                value={fields.checklist.join("\n")}
+                onInput={(value) =>
+                  setFields(
+                    "checklist",
+                    value
+                      .split("\n")
+                      .map((line) => line.trim())
+                      .filter(Boolean),
+                  )
+                }
               />
             </Field>
-          </Field.Row>
-        </Show>
-        <Field.Row>
-          <Field label={t.status} name="status" required={!isEvent()}>
-            <Select
-              value={columnId()}
-              placeholder={t.selectColumn}
-              options={columnOptions().map((option) => ({ value: option.id, label: option.label }))}
-              onChange={setColumnId}
+          </Show>
+          <Show when={showsPlan()}>
+            <PlanFields
+              due={fields.due}
+              onDue={changeDue}
+              proposals={proposals()}
+              timeZone={timeZone}
+              estimate={short() ? undefined : { minutes: fields.estimate, onChange: (minutes) => setFields("estimate", minutes) }}
             />
-          </Field>
-          <Field label={t.priority} name="priority" optional={t.optional}>
-            <Select value={priority() ?? ""} options={priorityChoices(props.dateConfig?.locale)} onChange={setPriority} />
-          </Field>
-        </Field.Row>
-        <Show when={props.tags && props.tags.length > 0}>
-          <Field label={t.tags} name="tags" optional={t.optional}>
-            <Select
-              multiple
-              search
-              placeholder={t.findTag}
-              noResults={t.noTagFound}
-              value={selectedTags()}
-              options={tagChoices(props.tags ?? [])}
-              onChange={setSelectedTags}
-            />
-          </Field>
-        </Show>
-        <Show when={!isEditMode() && !isEvent() && (templateId() !== BLANK_TEMPLATE || checklist().length > 0)}>
-          <Field label={t.templateChecklist} name="checklist" hint={t.templateChecklistDescription} optional={t.optional}>
-            <Input
-              multiline
-              value={checklist().join("\n")}
-              onInput={(value) =>
-                setChecklist(
-                  value
-                    .split("\n")
-                    .map((line) => line.trim())
-                    .filter(Boolean),
-                )
+          </Show>
+          <Show
+            when={!short()}
+            fallback={
+              <>
+                <Show when={templates.summary()}>
+                  <Text type="meta">{templates.summary()}</Text>
+                </Show>
+                <FormEnd>
+                  <Button variant="text" onClick={showAllFields}>
+                    {spaces.moreOptions}
+                  </Button>
+                </FormEnd>
+              </>
+            }
+          >
+            <OrganizeFields
+              columns={props.columns}
+              columnId={fields.columnId}
+              onColumn={(id) => {
+                setFields("columnId", id);
+                correct("status");
+              }}
+              priority={fields.priority}
+              onPriority={(priority) => setFields("priority", priority)}
+              tags={props.tags ?? []}
+              tagIds={fields.tagIds}
+              onTags={(ids) => setFields("tagIds", ids)}
+              people={people().map(assigneeChoice)}
+              loadPeople={loadPeople}
+              onPeople={pickPeople}
+              errors={errors()}
+              assignMe={
+                isNew && (templates.chosen() || fields.assignCreator)
+                  ? { on: fields.assignCreator, onChange: (on) => setFields("assignCreator", on) }
+                  : undefined
               }
             />
-          </Field>
-        </Show>
-        <Show when={!isEditMode() && (templateId() !== BLANK_TEMPLATE || assignCreator())}>
-          <Check switch label={t.assignMe} checked={assignCreator()} onChange={setAssignCreator} />
-        </Show>
-        <Field label={t.assignees} name="assignees" hint={t.assigneesDescription} optional={t.optional}>
-          <Select
-            multiple
-            placeholder={t.findPerson}
-            noResults={t.nobodyFound}
-            value={assignees().map((person) => person.id)}
-            known={assignees().map(assigneeChoice)}
-            load={loadPeople}
-            onChange={pickPeople}
-          />
-        </Field>
-      </Show>
-      <Show when={error() && error() !== t.titleRequired && error() !== t.validEventUrl}>
-        <Notice tone="bad" icon="alert-circle">
-          {error()}
-        </Notice>
-      </Show>
+          </Show>
+        </FormBody>
+      </Canvas>
     </Dialog>
   );
 }

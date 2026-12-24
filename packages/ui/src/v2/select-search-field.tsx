@@ -37,9 +37,10 @@ export type SearchCarry = { focused: boolean; open: boolean; text?: string; from
 
 /**
  * What `load` brings is searched, not listed: a magnifier leads the field, its words stay behind the chips, and no list
- * opens before the first letter. `options` the page has are a list, with the arrow of every Select.
+ * opens before the first letter. `options` the page has are a list, with the arrow of every Select, and so is what
+ * `load` brings where the list opens with the focus.
  */
-export const isSearched = (select: SelectSearchProps) => select.load !== undefined;
+export const isSearched = (select: SelectSearchProps) => select.load !== undefined && !select.openOnFocus;
 
 export type FieldParts = { Chips: SlotComponent; Chip: SlotComponent; Input: SlotComponent; Trigger: SlotComponent };
 

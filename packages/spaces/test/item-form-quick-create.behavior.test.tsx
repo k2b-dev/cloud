@@ -4,7 +4,7 @@ import { isServer, render } from "solid-js/web";
 import type { SpaceColumn } from "@/contracts";
 import { createDomTestHarness } from "../../ui/test/dom";
 import type { ItemFormData } from "../src/frontend/[id]/_components/shared/ItemForm";
-import { choose, installV2Globals, sendDialog, writeMarkdownField } from "./v2-dom";
+import { installV2Globals, segment, sendDialog, writeMarkdownField } from "./v2-dom";
 
 const SPACE_ID = "11111111-1111-4111-8111-111111111111";
 const columns: SpaceColumn[] = [
@@ -31,7 +31,7 @@ describe("Spaces item quick create", () => {
     const dispose = render(
       () =>
         createComponent(ItemForm, {
-          spaceId: SPACE_ID,
+          space: { id: SPACE_ID, name: "Website relaunch", color: "#2563eb" },
           columns,
           tags: [],
           quickCreate: true,
@@ -47,7 +47,7 @@ describe("Spaces item quick create", () => {
       dom.root,
     );
 
-    const quickTitle = dom.document.querySelector<HTMLInputElement>('input[placeholder="Event title"]')!;
+    const quickTitle = dom.document.querySelector<HTMLTextAreaElement>('textarea[placeholder="What is it about?"]')!;
     quickTitle.value = "Design review";
     quickTitle.dispatchEvent(new Event("input", { bubbles: true }));
 
@@ -59,8 +59,7 @@ describe("Spaces item quick create", () => {
     expect(dom.document.body.textContent).toContain("Status");
     expect(dom.document.body.textContent).toContain("Location");
     expect(dom.document.body.textContent).toContain("Assignees");
-    expect(dom.document.body.textContent).not.toContain("Tasks have a deadline");
-    expect(dom.document.querySelector<HTMLInputElement>('input[placeholder="Event title"]')?.value).toBe("Design review");
+    expect(dom.document.querySelector<HTMLTextAreaElement>('textarea[placeholder="What is it about?"]')?.value).toBe("Design review");
     expect(dom.document.body.textContent).not.toContain("More options");
 
     dispose();
@@ -76,7 +75,7 @@ describe("Spaces item quick create", () => {
     const dispose = render(
       () =>
         createComponent(ItemForm, {
-          spaceId: SPACE_ID,
+          space: { id: SPACE_ID, name: "Website relaunch", color: "#2563eb" },
           columns,
           tags: [],
           quickCreate: true,
@@ -90,7 +89,7 @@ describe("Spaces item quick create", () => {
       dom.root,
     );
 
-    const quickTitle = dom.document.querySelector<HTMLInputElement>('input[placeholder="What needs to be done?"]')!;
+    const quickTitle = dom.document.querySelector<HTMLTextAreaElement>('textarea[placeholder="What needs to be done?"]')!;
     quickTitle.value = "Prepare launch";
     quickTitle.dispatchEvent(new Event("input", { bubbles: true }));
 
@@ -104,7 +103,7 @@ describe("Spaces item quick create", () => {
     expect(dom.document.body.textContent).toContain("Status");
     expect(dom.document.body.textContent).toContain("Assignees");
     expect(dom.document.body.textContent).not.toContain("Location");
-    expect(dom.document.querySelector<HTMLInputElement>('input[placeholder="What needs to be done?"]')?.value).toBe("Prepare launch");
+    expect(dom.document.querySelector<HTMLTextAreaElement>('textarea[placeholder="What needs to be done?"]')?.value).toBe("Prepare launch");
     expect(dom.document.querySelector(".k2-mdfield")?.textContent).toContain("Confirm the release checklist.");
     expect(dom.document.body.textContent).not.toContain("More options");
 
@@ -121,7 +120,7 @@ describe("Spaces item quick create", () => {
     const dispose = render(
       () =>
         createComponent(ItemForm, {
-          spaceId: SPACE_ID,
+          space: { id: SPACE_ID, name: "Website relaunch", color: "#2563eb" },
           columns,
           tags: [],
           quickCreate: true,
@@ -136,24 +135,24 @@ describe("Spaces item quick create", () => {
       dom.root,
     );
 
-    const title = dom.document.querySelector<HTMLInputElement>('input[placeholder="Event title"]')!;
+    const title = dom.document.querySelector<HTMLTextAreaElement>('textarea[placeholder="What is it about?"]')!;
     title.value = "Design review";
     title.dispatchEvent(new Event("input", { bubbles: true }));
     await writeMarkdownField(dom, "Description", "Review the launch screens.");
 
-    choose(dom, "Task");
+    segment(dom, "Task").click();
 
     expect(dom.document.body.textContent).toContain("New task");
     expect(dom.document.body.textContent).toContain("Create Task");
-    expect(dom.document.body.textContent).not.toContain("Schedule");
-    expect(dom.document.querySelector<HTMLInputElement>('input[placeholder="What needs to be done?"]')?.value).toBe("Design review");
+    expect(dom.document.body.textContent).not.toContain("Duration");
+    expect(dom.document.querySelector<HTMLTextAreaElement>('textarea[placeholder="What needs to be done?"]')?.value).toBe("Design review");
     expect(dom.document.querySelector(".k2-mdfield")?.textContent).toContain("Review the launch screens.");
 
-    choose(dom, "Event");
+    segment(dom, "Event").click();
 
     expect(dom.document.body.textContent).toContain("New event");
     expect(dom.document.body.textContent).toContain("Start");
-    expect(dom.document.querySelector<HTMLInputElement>('input[placeholder="Event title"]')?.value).toBe("Design review");
+    expect(dom.document.querySelector<HTMLTextAreaElement>('textarea[placeholder="What is it about?"]')?.value).toBe("Design review");
 
     dispose();
     // A closing v2 dialog finishes its focus work a moment later, while the window still exists.
@@ -169,7 +168,7 @@ describe("Spaces item quick create", () => {
     const dispose = render(
       () =>
         createComponent(ItemForm, {
-          spaceId: SPACE_ID,
+          space: { id: SPACE_ID, name: "Website relaunch", color: "#2563eb" },
           columns,
           quickCreate: true,
           defaults: { type: "task" },
@@ -182,7 +181,7 @@ describe("Spaces item quick create", () => {
       dom.root,
     );
     try {
-      const title = dom.document.querySelector<HTMLInputElement>('input[placeholder="What needs to be done?"]')!;
+      const title = dom.document.querySelector<HTMLTextAreaElement>('textarea[placeholder="What needs to be done?"]')!;
       const type = (value: string) => {
         title.value = value;
         title.dispatchEvent(new Event("input", { bubbles: true }));
@@ -218,7 +217,7 @@ describe("Spaces item quick create", () => {
     const dispose = render(
       () =>
         createComponent(ItemForm, {
-          spaceId: SPACE_ID,
+          space: { id: SPACE_ID, name: "Website relaunch", color: "#2563eb" },
           columns,
           tags: [],
           quickCreate: true,
@@ -231,7 +230,7 @@ describe("Spaces item quick create", () => {
       dom.root,
     );
 
-    const quickTitle = dom.document.querySelector<HTMLInputElement>('input[placeholder="What needs to be done?"]')!;
+    const quickTitle = dom.document.querySelector<HTMLTextAreaElement>('textarea[placeholder="What needs to be done?"]')!;
     quickTitle.value = "Prepare launch";
     quickTitle.dispatchEvent(new Event("input", { bubbles: true }));
     sendDialog(dom);
@@ -257,7 +256,7 @@ describe("Spaces item quick create", () => {
     const dispose = render(
       () =>
         createComponent(ItemForm, {
-          spaceId: SPACE_ID,
+          space: { id: SPACE_ID, name: "Website relaunch", color: "#2563eb" },
           columns,
           tags: [filterTag, templateTag],
           templates: [

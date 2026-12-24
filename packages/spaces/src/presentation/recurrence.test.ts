@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { Recurrence } from "@/contracts";
-import { recurrenceMessages, summarizeRecurrence } from "./recurrence";
+import { emptyRecurrenceState, type RecurrenceFormState, recurrenceMessages, repeatSentence, summarizeRecurrence } from "./recurrence";
 
 const recurrence = (rrule: string): Recurrence => ({
   rrule,
@@ -51,5 +51,26 @@ describe("Spaces recurrence summaries", () => {
         dateConfig: { timeZone: "UTC", locale: "en" },
       }),
     ).toBe("Repeats every 2 months on day 14");
+  });
+});
+
+describe("the sentence under the repeat fields", () => {
+  const rule = (state: Partial<RecurrenceFormState>): RecurrenceFormState => ({ ...emptyRecurrenceState(), preset: "custom", ...state });
+  const say = (state: Partial<RecurrenceFormState>, locale = "de") => repeatSentence(rule(state), "2027-01-14", locale);
+
+  test("names the interval, the day it falls on, and the end", () => {
+    expect(say({})).toBe("Jeden Donnerstag");
+    expect(say({ interval: 2, endMode: "on", until: "2027-03-25" })).toBe("Alle zwei Wochen am Donnerstag, zuletzt am 25. März 2027");
+    expect(say({ interval: 3, byDay: ["TH", "TU"], endMode: "after", count: 8 })).toBe(
+      "Alle 3 Wochen am Dienstag und Donnerstag, 8 Termine",
+    );
+    expect(say({ interval: 2, endMode: "on", until: "2027-03-25" }, "en")).toBe("Every two weeks on Thursday, last on March 25, 2027");
+  });
+
+  test("says nothing without a series, a start, or an end that is still open", () => {
+    expect(repeatSentence(emptyRecurrenceState(), "2027-01-14", "de")).toBe("");
+    expect(repeatSentence(rule({}), "", "de")).toBe("");
+    expect(say({ endMode: "on" })).toBe("Jeden Donnerstag");
+    expect(say({ endMode: "after" })).toBe("Jeden Donnerstag");
   });
 });

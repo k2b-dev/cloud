@@ -57,8 +57,7 @@ describe("Spaces calendar block requests", () => {
       const dispose = render(
         () =>
           createComponent(SpacesCalendarRoute, {
-            spaceId: SPACE_ID,
-            spaceColor: "#3b82f6",
+            space: { id: SPACE_ID, name: "Website relaunch", color: "#3b82f6" },
             baseUrl: base,
             columns: [],
             tags: [],

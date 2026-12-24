@@ -6,9 +6,10 @@ import { readResponseError } from "../../../lib/response";
 import { spaceMessages } from "../../messages";
 import { type ClaimFields, resolveAssigneeClaim, resolveCompletionClaim } from "./claim/claim";
 import ItemForm, { type ItemFormData } from "./ItemForm";
+import type { SpaceSign } from "./item-form/types";
 
 type EditItemParams = {
-  spaceId: string;
+  space: SpaceSign;
   item: SpaceItem;
   columns: SpaceColumn[];
   tags: SpaceTag[];
@@ -115,8 +116,9 @@ export const openEditItemDialog = async (params: EditItemParams): Promise<ItemFo
   return (
     (await openDialog<ItemFormData | null>(locale ?? (document.documentElement.lang || "en"), (close) => (
       <ItemForm
-        spaceId={params.spaceId}
+        space={params.space}
         item={params.item}
+        single={Boolean(params.occurrence)}
         columns={params.columns}
         tags={params.tags}
         beforeSubmit={async (data) => {
@@ -136,19 +138,17 @@ export const openEditItemDialog = async (params: EditItemParams): Promise<ItemFo
         onSubmit={async (data, signal) => {
           if (params.occurrence)
             await saveOccurrenceOverride({
-              spaceId: params.spaceId,
+              spaceId: params.space.id,
               ...params.occurrence,
               // unchanged people stay the series' people: the form sends them only when they change
               data: { ...data, assigneeIds: data.assigneeIds ?? (params.item.assignees ?? []).map((assignee) => assignee.id) },
               locale,
               signal,
             });
-          else await saveItemFormData({ spaceId: params.spaceId, itemId: params.item.id, data, claim, locale, signal });
+          else await saveItemFormData({ spaceId: params.space.id, itemId: params.item.id, data, claim, locale, signal });
           close(data);
         }}
         onCancel={() => close(null)}
-        submitLabel={t.saveItem}
-        title={t.editItem}
         dateConfig={params.dateConfig}
       />
     ))) ?? null

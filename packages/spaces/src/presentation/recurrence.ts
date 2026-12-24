@@ -52,16 +52,6 @@ export const recurrenceMessages = i18n.define({
       yearlyDescription: "Repeats on this date each year.",
       custom: "Custom",
       customDescription: "Choose frequency and interval.",
-      everyNDays: "Every N days.",
-      everyNWeeks: "Every N weeks.",
-      everyNMonths: "Every N months.",
-      everyNYears: "Every N years.",
-      noEnd: "No end",
-      noEndDescription: "Continues until changed.",
-      onDate: "On date",
-      onDateDescription: "Stops after a date.",
-      afterCount: "After count",
-      afterCountDescription: "Stops after the selected number of occurrences.",
       every: ({ value }: { value: string; frequency: RecurrenceFrequency; interval: number }) => `Repeats every ${value}`,
       everyOn: ({ value, weekdays }: { value: string; weekdays: string; frequency: RecurrenceFrequency; interval: number }) =>
         `Repeats every ${value} on ${weekdays}`,
@@ -71,6 +61,15 @@ export const recurrenceMessages = i18n.define({
       at: ({ time }: { time: string }) => ` at ${time}`,
       until: ({ date }: { date: string }) => ` until ${date}`,
       occurrences: ({ count }: { count: number }) => ` for ${count} ${count === 1 ? "occurrence" : "occurrences"}`,
+      everyDays: ({ interval }: { interval: number }) => (interval === 1 ? "Every day" : `Every ${interval} days`),
+      everyWeeksOn: ({ interval, weekdays }: { interval: number; weekdays: string }) =>
+        interval === 1 ? `Every ${weekdays}` : `Every ${interval === 2 ? "two" : interval} weeks on ${weekdays}`,
+      everyMonthsOn: ({ interval, day }: { interval: number; day: number }) =>
+        interval === 1 ? `Every month on day ${day}` : `Every ${interval} months on day ${day}`,
+      everyYearsOn: ({ interval, date }: { interval: number; date: string }) =>
+        interval === 1 ? `Every year on ${date}` : `Every ${interval} years on ${date}`,
+      lastOn: ({ date }: { date: string }) => `, last on ${date}`,
+      eventCount: ({ count }: { count: number }) => `, ${count} ${count === 1 ? "event" : "events"}`,
     },
     de: {
       doesNotRepeat: "Keine Wiederholung",
@@ -85,16 +84,6 @@ export const recurrenceMessages = i18n.define({
       yearlyDescription: "Wird jedes Jahr an diesem Datum wiederholt.",
       custom: "Benutzerdefiniert",
       customDescription: "Häufigkeit und Abstand festlegen.",
-      everyNDays: "Alle N Tage.",
-      everyNWeeks: "Alle N Wochen.",
-      everyNMonths: "Alle N Monate.",
-      everyNYears: "Alle N Jahre.",
-      noEnd: "Ohne Ende",
-      noEndDescription: "Wird wiederholt, bis die Serie geändert wird.",
-      onDate: "An einem Datum",
-      onDateDescription: "Endet nach dem ausgewählten Datum.",
-      afterCount: "Nach einer Anzahl",
-      afterCountDescription: "Endet nach der ausgewählten Anzahl von Terminen.",
       every: ({ value, frequency, interval }) =>
         interval > 1
           ? `Wiederholt sich alle ${value}`
@@ -115,6 +104,13 @@ export const recurrenceMessages = i18n.define({
       at: ({ time }) => ` um ${time} Uhr`,
       until: ({ date }) => ` bis ${date}`,
       occurrences: ({ count }) => ` für ${count} ${count === 1 ? "Termin" : "Termine"}`,
+      everyDays: ({ interval }) => (interval === 1 ? "Jeden Tag" : `Alle ${interval} Tage`),
+      everyWeeksOn: ({ interval, weekdays }) =>
+        interval === 1 ? `Jeden ${weekdays}` : `Alle ${interval === 2 ? "zwei" : interval} Wochen am ${weekdays}`,
+      everyMonthsOn: ({ interval, day }) => (interval === 1 ? `Jeden Monat am ${day}.` : `Alle ${interval} Monate am ${day}.`),
+      everyYearsOn: ({ interval, date }) => (interval === 1 ? `Jedes Jahr am ${date}` : `Alle ${interval} Jahre am ${date}`),
+      lastOn: ({ date }) => `, zuletzt am ${date}`,
+      eventCount: ({ count }) => `, ${count} ${count === 1 ? "Termin" : "Termine"}`,
     },
   },
 });
@@ -144,23 +140,41 @@ export const recurrencePresetOptions = (dateConfig?: DateContext) => {
   ];
 };
 
-export const recurrenceFrequencyOptions = (dateConfig?: DateContext) => {
-  const t = recurrenceText(dateConfig);
-  return [
-    { id: "daily", label: t.daily, description: t.everyNDays, icon: "ti ti-repeat" },
-    { id: "weekly", label: t.weekly, description: t.everyNWeeks, icon: "ti ti-calendar-week" },
-    { id: "monthly", label: t.monthly, description: t.everyNMonths, icon: "ti ti-calendar-month" },
-    { id: "yearly", label: t.yearly, description: t.everyNYears, icon: "ti ti-calendar" },
-  ];
-};
+/** The weekday of a calendar day, as a rule names it. */
+export const weekdayId = (day: string): string => ["SU", "MO", "TU", "WE", "TH", "FR", "SA"][new Date(`${day}T12:00:00Z`).getUTCDay()]!;
 
-export const recurrenceEndOptions = (dateConfig?: DateContext) => {
-  const t = recurrenceText(dateConfig);
-  return [
-    { id: "never", label: t.noEnd, description: t.noEndDescription, icon: "ti ti-infinity" },
-    { id: "on", label: t.onDate, description: t.onDateDescription, icon: "ti ti-calendar-due" },
-    { id: "after", label: t.afterCount, description: t.afterCountDescription, icon: "ti ti-list-numbers" },
-  ];
+/**
+ * How often an event repeats and until when, in one sentence a form shows under its fields: "Every two weeks on
+ * Thursday, last on March 25, 2027". `day` is the calendar day of the first event; without weekdays its own counts.
+ */
+export const repeatSentence = (state: RecurrenceFormState, day: string, locale?: string): string => {
+  if (state.preset === "never" || !day) return "";
+  const t = recurrenceText({ locale });
+  const { frequency, interval } = state;
+  const say = (date: string, options: Intl.DateTimeFormatOptions) =>
+    new Intl.DateTimeFormat(locale ?? "en", { ...options, timeZone: "UTC" }).format(new Date(`${date}T12:00:00Z`));
+  const chosen = state.byDay.length > 0 ? state.byDay : [weekdayId(day)];
+  const weekdays = i18n.formatList(
+    weekdayOptions({ locale })
+      .filter((option) => chosen.includes(option.id))
+      .map((option) => option.fullLabel),
+    locale,
+  );
+  const every =
+    frequency === "daily"
+      ? t.everyDays({ interval })
+      : frequency === "weekly"
+        ? t.everyWeeksOn({ interval, weekdays })
+        : frequency === "monthly"
+          ? t.everyMonthsOn({ interval, day: Number(day.slice(8)) })
+          : t.everyYearsOn({ interval, date: say(day, { day: "numeric", month: "long" }) });
+  const end =
+    state.endMode === "on" && state.until
+      ? t.lastOn({ date: say(state.until, { day: "numeric", month: "long", year: "numeric" }) })
+      : state.endMode === "after" && state.count
+        ? t.eventCount({ count: state.count })
+        : "";
+  return `${every}${end}`;
 };
 
 export const emptyRecurrenceState = (): RecurrenceFormState => ({
@@ -196,7 +210,7 @@ export const recurrenceToFormState = (recurrence: Recurrence | null | undefined,
     interval: Number.isFinite(interval) && interval > 0 ? interval : 1,
     byDay,
     endMode: parts.UNTIL ? "on" : count ? "after" : "never",
-    until: parts.UNTIL ? untilToDateInput(parts.UNTIL, dateConfig) : "",
+    until: parts.UNTIL ? lastDay(parts.UNTIL, recurrence.dtstart, dateConfig) : "",
     count: count && Number.isFinite(count) ? count : null,
   };
 };
@@ -299,10 +313,18 @@ const compactUtc = (date: Date): string =>
     date.getUTCHours(),
   ).padStart(2, "0")}${String(date.getUTCMinutes()).padStart(2, "0")}${String(date.getUTCSeconds()).padStart(2, "0")}Z`;
 
-const untilToDateInput = (until: string, dateConfig?: DateContext): string => {
-  if (/^\d{8}/.test(until)) return `${until.slice(0, 4)}-${until.slice(4, 6)}-${until.slice(6, 8)}`;
-  const date = new Date(until);
-  return Number.isNaN(date.getTime()) ? "" : dates.formatDateKey(date, dateConfig);
+/**
+ * The last day on which an event of the series can start, in the person's zone. A boundary before the hour of the events
+ * ends the series the day before, such as the moment a series was split at.
+ */
+const lastDay = (until: string, dtstart: string | null | undefined, dateConfig?: DateContext): string => {
+  if (/^\d{8}$/.test(until)) return `${until.slice(0, 4)}-${until.slice(4, 6)}-${until.slice(6)}`;
+  const date = validDate(until.replace(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/, "$1-$2-$3T$4:$5:$6Z"));
+  if (!date) return "";
+  const wall = (instant: string) => dates.instantToZonedInput(instant, dateConfig?.timeZone ?? "UTC");
+  const [day = "", time = ""] = wall(date.toISOString()).split("T");
+  const before = dtstart && time < wall(dtstart).slice(11);
+  return before ? new Date(Date.parse(day) - 86_400_000).toISOString().slice(0, 10) : day;
 };
 
 const dateInputToUntil = (value: string, dateConfig?: DateContext): string => {

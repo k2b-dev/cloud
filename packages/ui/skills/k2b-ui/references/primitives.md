@@ -1675,12 +1675,15 @@ For mutation outcomes follow [Changes](data.md#changes).
 - `Select` with a search: the one way to choose people, groups or any
   other entry of a long list in a form. With `multiple` each chosen value
   is a chip in the field, with its face or on its `color`, and its remove
-  button. Two shapes: `load(query, { signal, limit })` asks the server,
+  button. Three shapes: `load(query, { signal, limit })` asks the server,
   which filters and limits (`limit` is one more than the list shows). It is
   a search, not a list: a magnifier leads the field, nothing opens before
   the first letter, a choice closes the list. `search` with `options` is a
   list the page has (tags): the arrow, the list opens at once, typing
-  narrows it, with `multiple` it stays open.
+  narrows it, with `multiple` it stays open. `openOnFocus` with either is
+  for a set people know, such as the people and tags of one space: the list
+  opens as soon as someone enters the field, `load` brings its first page
+  for the empty text, and the arrow takes the place of the magnifier.
   `placeholder` is required and says what is searched ("Search people").
   `known` names the chosen values for the first picture, `resolve` finds
   missing names, `limit` (8, with `options` 50, at most 50) and `minChars` (1) shape the
@@ -1858,6 +1861,14 @@ For mutation outcomes follow [Changes](data.md#changes).
   `onInput` as "YYYY-MM-DDTHH:MM" ("" while a part is missing; the other
   part stays), `timeZone` (which day is "today"), `name`, `label`. The
   field's label names the pair; "Day" and "Time" name its parts.
+  `timeOptional` is for a deadline: a day alone is a value too
+  ("YYYY-MM-DD"), and the empty time says "Time".
+- `Presets`: three to five usual values as quiet buttons under the one
+  control they fill, inside its `Field`: `label` (names the group),
+  `options: { value, label }[]`, `value` (the one the control holds now, it
+  stays marked), `onPick`, and the control as `children`. "Today, Tomorrow"
+  under a `DateTimeInput`, "30 min, 1 h" under a number. The control stays
+  the place for any other value. The error of the field stands under them.
 
 ### PeriodPanel
 
@@ -1890,11 +1901,13 @@ For mutation outcomes follow [Changes](data.md#changes).
 - `Choice`: a few visible options, one chosen: `name`, `options`, `value`,
   `label`, `onChange`, `disabled` (every option dimmed). With a `label` and no `Field` around it, it shows
   that label as a field of its own; inside a `Field` the field's label is
-  its question. `multiple` chooses several (boxes); `multiple inline` shows
-  a few short options as one row of 36 px chips to press, such as the days
+  its question. `multiple` chooses several (boxes); `inline` shows
+  a few short options as one row of 36 px chips to press, one or with
+  `multiple` several, such as the days
   of a week, a chosen one in the accent (tint and edge): each option can give a `short` form
   ("Mon") while its `label` ("Monday") names it. The row wraps on a narrow
-  column; the chips stay checkboxes for keys, forms and assistive
+  column; with `wide` it is one line that fills the width in equal parts.
+  The chips stay points or checkboxes for keys, forms and assistive
   technology. `cards` (one to choose) shows options that need a line each
   to tell them apart, such as the template of a new base, as cards two to
   a row: an option adds `mark` (`{ icon, color }`, 28 px) and `meta` (a

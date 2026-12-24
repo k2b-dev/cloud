@@ -4,7 +4,7 @@ import { delegateEvents, isServer, render } from "solid-js/web";
 import type { SpaceColumn, SpaceItem } from "@/contracts";
 import { createDomTestHarness } from "../../../../../../ui/test/dom";
 import { installV2Globals, sendDialog } from "../../../../../test/v2-dom";
-import type { ItemFormData } from "./item-form/types";
+import type { ItemFormData, ItemFormProps } from "./item-form/types";
 
 const columns: SpaceColumn[] = [{ id: "Col001", spaceId: "Space1", name: "Ideas", color: "#2563eb", rank: "1024", isDone: false }];
 const task: SpaceItem = {
@@ -43,6 +43,8 @@ const until = async (condition: () => boolean, what: string, root: Document) => 
 const mount = async (options: {
   /** `null` opens the form to create a task. */
   item?: Partial<SpaceItem> | null;
+  single?: boolean;
+  dateConfig?: ItemFormProps["dateConfig"];
 }) => {
   const dom = createDomTestHarness();
   installV2Globals(dom);
@@ -55,10 +57,12 @@ const mount = async (options: {
         locale: "de",
         get children() {
           return createComponent(ItemForm, {
-            spaceId: "Space1",
+            space: { id: "Space1", name: "Website relaunch", color: "#2563eb" },
             item: options.item === null ? undefined : { ...task, ...options.item },
             columns,
             tags: [],
+            single: options.single,
+            dateConfig: options.dateConfig,
             onSubmit: (data) => void submitted.push(data),
             onCancel: () => undefined,
           });
@@ -90,7 +94,7 @@ else {
       try {
         const input = document.querySelector<HTMLInputElement>('input[name="estimate"]')!;
         expect(input.value).toBe(String(value ?? ""));
-        expect(input.placeholder).toBe("");
+        expect(input.placeholder).toBe("0");
         expect(input.min).toBe("1");
         expect(document.querySelector('[data-k2-part="Notice"][data-tone="ai"]')).toBeNull();
         expect((await submit()).estimatedDurationMinutes).toBe(value);
@@ -102,6 +106,40 @@ else {
       }
     });
   }
+
+  test("saving another title leaves every moment as it was", async () => {
+    const berlin = { timeZone: "Europe/Berlin", locale: "de" };
+    const saved = async (item: Partial<SpaceItem>, dateConfig: ItemFormProps["dateConfig"]) => {
+      const { document, submit, cleanup } = await mount({ item, dateConfig });
+      try {
+        const title = document.querySelector<HTMLTextAreaElement>('textarea[name="title"]')!;
+        title.value = "Another title";
+        title.dispatchEvent(new Event("input", { bubbles: true }));
+        const { deadline, startsAt, endsAt } = await submit();
+        return { deadline, startsAt, endsAt };
+      } finally {
+        await cleanup();
+      }
+    };
+    // the second 02:30 of the night the clocks go back, and a deadline that has seconds
+    for (const deadline of ["2026-10-25T01:30:00.000Z", "2026-10-08T16:00:30.000Z"])
+      expect(await saved({ deadline }, berlin)).toMatchObject({ deadline });
+    // a whole day that was made in Berlin, opened in New York
+    const day = { startsAt: "2027-01-13T23:00:00.000Z", endsAt: "2027-01-14T23:00:00.000Z" };
+    expect(await saved({ ...day, allDay: true }, { timeZone: "America/New_York", locale: "en" })).toMatchObject(day);
+  });
+
+  test("one event of a series, changed on its own, offers no repetition", async () => {
+    const day = { startsAt: "2026-10-08T09:00:00Z", endsAt: "2026-10-08T10:00:00Z" };
+    for (const single of [false, true]) {
+      const { document, cleanup } = await mount({ item: day, single });
+      try {
+        expect({ single, repeats: document.body.textContent!.includes("Wiederholen") }).toEqual({ single, repeats: !single });
+      } finally {
+        await cleanup();
+      }
+    }
+  });
 
   test("events have no estimate field", async () => {
     const { document, cleanup } = await mount({ item: { startsAt: "2026-10-08T09:00:00Z", endsAt: "2026-10-08T10:00:00Z" } });

@@ -28,7 +28,7 @@ describe("Spaces item description", () => {
     const dispose = render(
       () =>
         createComponent(ItemForm, {
-          spaceId: SPACE_ID,
+          space: { id: SPACE_ID, name: "Website relaunch", color: "#2563eb" },
           columns,
           tags: [],
           defaults: { type: "task", columnId: columns[0]!.id, title: "Inventur" },

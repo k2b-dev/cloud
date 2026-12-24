@@ -47,7 +47,7 @@ export const calendarItemDetail = (entry: CalendarItem) => itemDetail(spaceItemO
 export default function CalendarFixture(props: Props) {
   const selected = props.initialState.items.find((entry) => entry.id === props.selectedItemId);
   const space = {
-    id: props.spaceId,
+    id: props.space.id,
     name: "Project",
     description: null,
     color: "#3b82f6",
@@ -66,7 +66,7 @@ export default function CalendarFixture(props: Props) {
     <LocaleProvider locale={props.locale}>
       <SpaceScreen
         sidebar={{
-          spaces: [{ id: props.spaceId, name: space.name, color: space.color, openItemCount: 0 }],
+          spaces: [{ id: props.space.id, name: space.name, color: space.color, openItemCount: 0 }],
           pinnedSpaceIds: [],
           recentSpaceIds: [],
           unlistedSpaceCount: 0,

@@ -134,6 +134,26 @@ describe("the frame", () => {
     }
   }, 30_000);
 
+  for (const [path, option] of [
+    ["select?variant=search-several", "List open"],
+    ["picker?p.open=true", "Open"],
+  ])
+    test(`the switch beside a field closes its list and opens it again (${path})`, async () => {
+      const { page, errors } = await open(`/en/ui/v2/forms-and-input/${path}`);
+      try {
+        const list = (shown: boolean) => stageOf(page).locator(`[aria-expanded=${shown}]`).first().waitFor();
+        const shown = page.locator(".ui-demo__row label", { hasText: option });
+        await list(true);
+        await shown.click();
+        await list(false);
+        await shown.click();
+        await list(true);
+        expect(errors).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    }, 45_000);
+
   test("retrying a shared chart restores the data, options, code and address together", async () => {
     const { page, errors } = await open("/en/ui/chart/examples?state=error&points=1&area=0", 390);
     try {

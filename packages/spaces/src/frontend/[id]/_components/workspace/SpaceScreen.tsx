@@ -112,7 +112,7 @@ export default function SpaceScreen(props: SpaceScreenProps) {
 
   createSpaceCommands({ current: () => (state.canWrite ? state.space : undefined), dateConfig: props.dateConfig });
   const create = createItemController({
-    spaceId: state.space.id,
+    space: state.space,
     columns: state.space.columns,
     tags: state.space.tags,
     templates: state.space.templates,
@@ -445,9 +445,8 @@ export default function SpaceScreen(props: SpaceScreenProps) {
             <SpacesCalendarRoute
               onCreateReady={(choose) => setCalendarChoose(() => choose)}
               controller={setCalendarController}
-              spaceId={state.space.id}
+              space={state.space}
               baseUrl={route().itemLinkBaseUrl}
-              spaceColor={state.space.color}
               columns={state.space.columns}
               tags={state.space.tags}
               templates={state.space.templates}

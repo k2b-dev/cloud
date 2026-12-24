@@ -92,7 +92,7 @@ describe("Spaces keyboard shortcuts", () => {
     const dispose = render(
       () =>
         createComponent(KanbanBoard, {
-          spaceId: "Space1",
+          space: { id: "Space1", name: "Website relaunch", color: "#2563eb" },
           baseUrl: "/app/spaces/Space1?view=kanban",
           columns: [
             { id: "Col001", spaceId: "Space1", name: "Open", color: null, rank: "1024", isDone: false },
