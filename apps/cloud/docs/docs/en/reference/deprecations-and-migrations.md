@@ -13,7 +13,7 @@ updated: 2026-12-24
 ## Cloud's deployment files are in one folder
 
 The files for an installation, for development and for tests moved out of the
-top folder of the repository. The old places are empty, without a link or a copy.
+top folder of the repository. The old places hold no link and no copy.
 
 | File | Before | Now |
 | --- | --- | --- |
