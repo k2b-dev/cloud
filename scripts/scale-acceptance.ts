@@ -13,7 +13,7 @@ import { DEVELOPMENT_APP_KEYS } from "../packages/cloud/src/runtime/development-
 import type { SmtpSinkMessage } from "./fixtures/smtp-sink";
 import { dotenvLeak } from "./fixtures/test-infra-env";
 import { runUnderHeavyLock } from "./heavy-lock";
-import { appIds, devServiceName, imageName, workspaceRoot } from "./workspace";
+import { appIds, devServiceName, imageName, releaseImages, workspaceRoot } from "./workspace";
 
 export const SCALED_APPS = ["core", "mail", "chat", "notebooks"] as const;
 type App = (typeof SCALED_APPS)[number];
@@ -549,9 +549,13 @@ export const run = async (options: ReturnType<typeof parseOptions>) => {
         // Register before building so a signal immediately after completion still removes the tag.
         builtTags.push(image);
         phase("building", { app, image });
+        const release = releaseImages().find(({ appId }) => appId === app);
+        if (!release) throw new Error(`${app} has no release image`);
         await docker(
           [
             "build",
+            "--file",
+            release.dockerfile,
             "--build-arg",
             `APP_ID=${app}`,
             "--build-arg",

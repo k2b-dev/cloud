@@ -13,6 +13,8 @@ const messages = async (steps: string, cacheTo?: string, releaseLimit = "120") =
   try {
     const directory = join(root, ".github", "workflows");
     await mkdir(directory, { recursive: true });
+    await mkdir(join(root, "apps/cloud"), { recursive: true });
+    await writeFile(join(root, "apps/cloud/Dockerfile"), "");
     await writeFile(join(directory, "ci.yml"), `jobs:\n  images:\n    runs-on: ubuntu-24.04\n    steps:\n${steps}`);
     if (cacheTo !== undefined) {
       await writeFile(
@@ -124,10 +126,10 @@ test("a later duplicate cannot disable the CI install bound", async () => {
 const runBuild = (command: string) => `      - run: ${JSON.stringify(command)}\n`;
 
 test.each([
-  "docker build .",
-  "docker build --build-arg INSTALL_LIMIT_SECONDS=300 .",
-  "docker build --build-arg INSTALL_LIMIT_SECONDS=120 --build-arg INSTALL_LIMIT_SECONDS= .",
-  "for app in core mail; do\n  docker build --build-arg APP_ID=$app \\\n    --tag cloud-$app:nightly .\ndone",
+  "docker build --file apps/cloud/Dockerfile .",
+  "docker build --file apps/cloud/Dockerfile --build-arg INSTALL_LIMIT_SECONDS=300 .",
+  "docker build --file apps/cloud/Dockerfile --build-arg INSTALL_LIMIT_SECONDS=120 --build-arg INSTALL_LIMIT_SECONDS= .",
+  "for app in core mail; do\n  docker build --file apps/cloud/Dockerfile --build-arg APP_ID=$app \\\n    --tag cloud-$app:nightly .\ndone",
 ])("run-step image builds require the opt-in: %s", async (command) => {
   expect(await messages(all.map((file) => build(file)).join("") + runBuild(command))).toEqual([
     "images: docker build must explicitly pass --build-arg INSTALL_LIMIT_SECONDS=120; local image builds remain unbounded",
@@ -135,10 +137,10 @@ test.each([
 });
 
 test.each([
-  "docker build --build-arg INSTALL_LIMIT_SECONDS=120 .",
-  'docker build --build-arg="INSTALL_LIMIT_SECONDS=120" .',
-  "docker buildx build --build-arg 'INSTALL_LIMIT_SECONDS=120' .",
-  "for app in core mail; do\n  docker build --build-arg APP_ID=$app \\\n    --build-arg INSTALL_LIMIT_SECONDS=120 --tag cloud-$app:nightly .\ndone",
+  "docker build --file apps/cloud/Dockerfile --build-arg INSTALL_LIMIT_SECONDS=120 .",
+  'docker build --file="apps/cloud/Dockerfile" --build-arg="INSTALL_LIMIT_SECONDS=120" .',
+  "docker buildx build -f apps/cloud/Dockerfile --build-arg 'INSTALL_LIMIT_SECONDS=120' .",
+  "for app in core mail; do\n  docker build --file apps/cloud/Dockerfile --build-arg APP_ID=$app \\\n    --build-arg INSTALL_LIMIT_SECONDS=120 --tag cloud-$app:nightly .\ndone",
   "# docker build .\necho 'docker build .'",
 ])("accepts bounded run-step builds and ignores comments/data: %s", async (command) => {
   expect(await messages(all.map((file) => build(file)).join("") + runBuild(command))).toEqual([]);
@@ -147,7 +149,17 @@ test.each([
 test("each run-step image build needs its own bound", async () => {
   expect(
     await messages(
-      all.map((file) => build(file)).join("") + runBuild("docker build --build-arg INSTALL_LIMIT_SECONDS=120 .\ndocker build ."),
+      all.map((file) => build(file)).join("") +
+        runBuild("docker build -f apps/cloud/Dockerfile --build-arg INSTALL_LIMIT_SECONDS=120 .\ndocker build -f apps/cloud/Dockerfile ."),
     ),
   ).toHaveLength(1);
+});
+
+test.each([
+  ["docker build --build-arg INSTALL_LIMIT_SECONDS=120 .", "Dockerfile"],
+  ["docker build -f apps/cloud/Dockerfile.old --build-arg INSTALL_LIMIT_SECONDS=120 .", "apps/cloud/Dockerfile.old"],
+])("a run-step build must reach a Dockerfile: %s", async (command, dockerfile) => {
+  expect(await messages(all.map((file) => build(file)).join("") + runBuild(command))).toEqual([
+    `images: docker build reads ${dockerfile}, which does not exist; name one with --file`,
+  ]);
 });

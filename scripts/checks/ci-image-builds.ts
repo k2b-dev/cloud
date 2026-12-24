@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import { releaseImages } from "../workspace";
@@ -38,6 +38,8 @@ const builtDockerfiles = (workflow: z.infer<typeof workflowSchema>): Set<string>
  * set and build-time checks, so the PR gate builds each one too; otherwise a
  * file missing from that set first fails on main (07.11.2026, cloud-website).
  * Cache exports only speed up future builds; their failure must not fail one.
+ * A build command without --file takes the Dockerfile of the top folder, which
+ * no search for a moved path finds, so each command must reach a Dockerfile.
  */
 export const rule: Rule = {
   name: "ci-image-builds",
@@ -78,7 +80,12 @@ export const rule: Rule = {
           // Literal docker build commands in run steps (including continued lines).
           const commands = (step.run ?? "").replace(/\\\r?\n/g, " ");
           for (const build of commands.matchAll(/(?:^|[\n;&|])[ \t]*docker[ \t]+(?:build|buildx[ \t]+build)\b([^\n;&|]*)/g)) {
-            const args = [...(build[1] ?? "").matchAll(/--build-arg(?:=|[ \t]+)(?:"([^"]*)"|'([^']*)'|([^ \t]+))/g)]
+            const options = build[1] ?? "";
+            const dockerfile = /(?:^|[ \t])(?:--file|-f)(?:=|[ \t]+)["']?([^ \t"']+)/.exec(options)?.[1] ?? "Dockerfile";
+            if (!existsSync(join(workspaceRoot, dockerfile))) {
+              findings.push({ file, message: `${job}: docker build reads ${dockerfile}, which does not exist; name one with --file` });
+            }
+            const args = [...options.matchAll(/--build-arg(?:=|[ \t]+)(?:"([^"]*)"|'([^']*)'|([^ \t]+))/g)]
               .map((arg) => arg[1] ?? arg[2] ?? arg[3] ?? "")
               .filter((arg) => arg.startsWith("INSTALL_LIMIT_SECONDS="));
             if (args.length !== 1 || args[0] !== "INSTALL_LIMIT_SECONDS=120") {

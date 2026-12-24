@@ -393,7 +393,8 @@ stop at once. Warning/error markers inside BuildKit are plain build-log text,
 not GitHub annotations, because BuildKit prefixes their output.
 The `ci-image-builds` rule requires the explicit CI build argument on build-push
 actions and literal `docker build` / `docker buildx build` commands at the start
-of a run-step command. The `ci-install` rule also requires an
+of a run-step command. Such a command must also reach a Dockerfile that exists:
+the top folder has none, so it needs `--file`. The `ci-install` rule also requires an
 `ARG INSTALL_LIMIT_SECONDS` declaration in each Dockerfile using the image helper.
 Its install detection strips leading Docker RUN `--flag` words, then checks
 literal first command words: `bun` (or a path ending in `/bun`) followed by `ci`,
