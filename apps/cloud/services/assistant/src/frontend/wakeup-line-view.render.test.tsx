@@ -5,13 +5,13 @@ import { resolve } from "node:path";
 import type { AiWakeup } from "@k2b/cloud/ai";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
-import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
+import { registerSsrTestPlugin } from "../../../../../../packages/ui/test/ssr-test-plugin";
 import { describeWakeupLine } from "./wakeup-line";
 
 const root = mkdtempSync(resolve(tmpdir(), "assistant-wakeup-line-"));
 const serovalLink = resolve(import.meta.dir, "../../node_modules/seroval");
 const createdSerovalLink = !existsSync(serovalLink);
-if (createdSerovalLink) symlinkSync(resolve(import.meta.dir, "../../../cloud/node_modules/seroval"), serovalLink, "dir");
+if (createdSerovalLink) symlinkSync(resolve(import.meta.dir, "../../../../../../packages/cloud/node_modules/seroval"), serovalLink, "dir");
 registerSsrTestPlugin({ dev: true, rootDir: root });
 beforeAll(() => setSystemTime(new Date("2026-11-16T09:00:00.000Z")));
 afterAll(() => {
@@ -95,7 +95,7 @@ test("pencil and cross hide only for a hovering mouse or trackpad: on touch they
       )
       .map(([, selector = ""]) => selector.trim());
   expect(hiding(css("../styles/app.css"))).toEqual([]);
-  const ui = css("../../../ui/src/styles/index.css");
+  const ui = css("../../../../../../packages/ui/src/styles/index.css");
   expect(hiding(ui)).toEqual([
     ':where(html:not([data-k2b-input="touch"])) .k2b-ui .k2b-progressive-action',
     ':where(html[data-k2b-input="trackpad"]) .k2b-ui .k2b-progressive-action',

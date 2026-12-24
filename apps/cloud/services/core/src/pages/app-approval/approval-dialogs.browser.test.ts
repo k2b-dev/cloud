@@ -6,7 +6,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, Page, Route } from "playwright";
-import { launchBrowser, settled } from "../../../../ui/test/browser";
+import { launchBrowser, settled } from "../../../../../../../packages/ui/test/browser";
 import { appApprovalMessages } from "./messages";
 
 // Revoking a device and pairing a further one wait for approval on a paired device, in v2 dialogs that a stray press
@@ -14,7 +14,7 @@ import { appApprovalMessages } from "./messages";
 // CLOUD_APPROVAL_SHOTS=<dir> also saves each state.
 const root = await mkdtemp(join(tmpdir(), "core-approval-dialogs-"));
 const publicDir = join(root, "public");
-const ui = resolve(import.meta.dir, "../../../../ui");
+const ui = resolve(import.meta.dir, "../../../../../../../packages/ui");
 const origin = "https://cloud.example.test";
 const api = `${origin}/api/auth/app-approval/v1`;
 const shots = process.env.CLOUD_APPROVAL_SHOTS;
@@ -56,7 +56,7 @@ let css: string;
 let harness: string;
 beforeAll(async () => {
   harness = await buildHarness();
-  const styles = [resolve(import.meta.dir, "../../styles/app.css"), resolve(import.meta.dir, "../../../../../styles.css")];
+  const styles = [resolve(import.meta.dir, "../../styles/app.css"), resolve(import.meta.dir, "../../../../../../../styles.css")];
   const built = await Promise.all(styles.map((entry) => Bun.build({ entrypoints: [entry], plugins: [tailwind] })));
   for (const build of built) if (!build.success) throw new AggregateError(build.logs, "Could not compile the stylesheets.");
   const [appCss, globalCss] = await Promise.all(built.map((build) => build.outputs[0]!.text()));

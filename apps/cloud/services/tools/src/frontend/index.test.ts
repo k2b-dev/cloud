@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AuthContext } from "@k2b/cloud/server";
 import { Hono, type MiddlewareHandler } from "hono";
-import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
+import { registerSsrTestPlugin } from "../../../../../../packages/ui/test/ssr-test-plugin";
 
 const root = mkdtempSync(join(tmpdir(), "tools-page-route-tests-"));
 registerSsrTestPlugin({ dev: true, rootDir: root });

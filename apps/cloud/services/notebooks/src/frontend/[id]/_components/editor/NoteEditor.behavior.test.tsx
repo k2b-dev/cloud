@@ -6,7 +6,7 @@ import { createSignal } from "solid-js";
 import { delegateEvents, isServer, render } from "solid-js/web";
 import * as Y from "yjs";
 import type { apiClient } from "@/api/client";
-import { createDomTestHarness } from "../../../../../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../../../../../packages/ui/test/dom";
 import { EDITOR_ADD_TAG_EVENT, EDITOR_INSERT_ATTACHMENT_EVENT } from "../detail/events";
 import type { LastChange } from "../title-meta";
 import type { NoteEditorProps } from "./NoteEditor";

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import type { Page, Route } from "playwright";
-import { browserName, launchHookMs, settled } from "../../../../../ui/test/browser";
+import { browserName, launchHookMs, settled } from "../../../../../../../../packages/ui/test/browser";
 import { TRANSFER_CHUNK_BYTES, type Transfer } from "../../../v2/transfer-contracts";
 import { EMPTY_BASE, FIXTURE_NOW, WERKSTATT_BASE } from "../_fixtures/bases";
 import {

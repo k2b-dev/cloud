@@ -5,9 +5,9 @@ import { type RequestActor, resolveDisplayNames } from "@k2b/cloud/server";
 import { accountIdentities } from "@k2b/cloud/services";
 import { useTestSettings } from "@k2b/cloud/services/settings/settings.test-fixture";
 import { DirectSession } from "@k2b/filegate/utils";
-import { bindProcessApplicationId } from "../../../../scripts/fixtures/platform";
-import { meterSql } from "../../../../scripts/fixtures/sql-meter";
-import { suiteFor } from "../../../../scripts/fixtures/test-infra";
+import { bindProcessApplicationId } from "../../../../../../scripts/fixtures/platform";
+import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
+import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 
 import { migrate as migrateAudit } from "../../../core/src/migrate/core/audit";
 import { testActor, testCall } from "../../test/files-call";

@@ -166,8 +166,8 @@ and closing them through the same lifecycle.
 In a Cloud source checkout, preview and apply the migration to one package:
 
 ```sh
-bun scripts/codemods/platform-clients.ts packages/my-app --dry-run
-bun scripts/codemods/platform-clients.ts packages/my-app
+bun scripts/codemods/platform-clients.ts apps/cloud/services/my-app --dry-run
+bun scripts/codemods/platform-clients.ts apps/cloud/services/my-app
 ```
 
 The command prints changed-file and converted-pool counts. It preserves aliases

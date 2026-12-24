@@ -14,7 +14,7 @@ const input = z
     valkeyPort: z.number().int(),
   })
   .parse(await Bun.stdin.json());
-const { initializeTestPlatform } = await import("../../../../scripts/fixtures/platform");
+const { initializeTestPlatform } = await import("../../../../../../scripts/fixtures/platform");
 await initializeTestPlatform("mail");
 assertRunUrl(connections().database.url, input.postgresPort, "postgresql:", "cloud_perf_test");
 assertRunUrl(connections().valkey.url, input.valkeyPort, "redis:");

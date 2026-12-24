@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { createSync } from "@k2b/sync";
 import type { SQL } from "bun";
 import { z } from "zod";
+import { migrate } from "../../../../apps/cloud/services/core/src/migrate/core/events";
 import {
   connectTestNats,
   suiteFor,
@@ -10,7 +11,6 @@ import {
   testSyncNamespace,
   useFreshDatabase,
 } from "../../../../scripts/fixtures/test-infra";
-import { migrate } from "../../../core/src/migrate/core/events";
 import { appEventJsonbBytes } from "../_internal/app-event-schemas";
 import type { AppEventEnvelope } from "../contracts/app-events";
 import { defineCapabilities } from "../contracts/capabilities";

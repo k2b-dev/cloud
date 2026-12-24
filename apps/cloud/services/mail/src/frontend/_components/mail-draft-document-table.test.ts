@@ -5,7 +5,7 @@ import type { MenuAction, TableTarget } from "@k2b/ui/text-editor";
 import { findTables, gridLine } from "@k2b/ui/text-editor/model";
 import * as Y from "yjs";
 import type { z } from "zod";
-import { createStructuralFixture } from "../../../../../scripts/fixtures/shared-text-history";
+import { createStructuralFixture } from "../../../../../../../scripts/fixtures/shared-text-history";
 import { draftTableActionRequestSchema } from "../../draft-document-contracts";
 import {
   createMailDraftTableStructure,

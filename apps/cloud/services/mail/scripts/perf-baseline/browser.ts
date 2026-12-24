@@ -2,12 +2,12 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Browser, Locator, Page, Request } from "playwright";
 import { z } from "zod";
-import { TIMEZONE_COOKIE } from "../../../../packages/cloud/src/shared/time";
-import { measureStatic } from "../../../../scripts/perf-baseline/assets";
-import { Browsers, type LoadTiming, measuredLocale, measuredTimeZone, profiles } from "../../../../scripts/perf-baseline/browser";
-import { validatePage } from "../../../../scripts/perf-baseline/model";
-import { buildRoot, localTls, type Runtime, repository } from "../../../../scripts/perf-baseline/runtime";
-import type { Api } from "../../../../scripts/perf-baseline/seed";
+import { TIMEZONE_COOKIE } from "../../../../../../packages/cloud/src/shared/time";
+import { measureStatic } from "../../../../../../scripts/perf-baseline/assets";
+import { Browsers, type LoadTiming, measuredLocale, measuredTimeZone, profiles } from "../../../../../../scripts/perf-baseline/browser";
+import { validatePage } from "../../../../../../scripts/perf-baseline/model";
+import { buildRoot, localTls, type Runtime, repository } from "../../../../../../scripts/perf-baseline/runtime";
+import type { Api } from "../../../../../../scripts/perf-baseline/seed";
 import { mailDraftSeedSchema } from "../../src/contracts";
 import { mailDraftSeedKey } from "../../src/frontend/_components/mail-draft-seed-store";
 import { buildMailSearchHref } from "../../src/frontend/_components/mail-navigation";
@@ -78,7 +78,7 @@ export const errorsKey = `${watchKey}:errors`;
 const interactionTimeoutMs = 30_000;
 const sampleTimeoutMs = 120_000;
 const unsettledMs = 10_000;
-/** Mirrors the quick-search debounce in packages/mail/src/frontend/_components/MailConversationList.tsx. */
+/** Mirrors the quick-search debounce in apps/cloud/services/mail/src/frontend/_components/MailConversationList.tsx. */
 const searchDebounceMs = 300;
 /** Host request events trail the browser; candidates come from this margin around the window. */
 const clockSlackMs = 1_000;

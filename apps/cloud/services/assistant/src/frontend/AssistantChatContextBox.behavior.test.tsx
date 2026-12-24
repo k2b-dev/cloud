@@ -1,7 +1,7 @@
 import { afterEach, expect, jest, test } from "bun:test";
 import { createRoot, createSignal } from "solid-js";
 import { render } from "solid-js/web";
-import { createDomTestHarness } from "../../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../../packages/ui/test/dom";
 import type { AssistantChatContextGroup, AssistantChatContextSnapshot } from "../chat-context";
 import { emptySidebarSnapshot, SIDEBAR_NOW, source, upload } from "./AssistantChatSidebar.fixture";
 

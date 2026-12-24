@@ -11,8 +11,8 @@ import {
   type SelectionAllowance,
 } from "./selection-tokens";
 
-const file = "packages/demo/src/view.tsx";
-const cssFile = "packages/demo/src/app.css";
+const file = "apps/cloud/services/demo/src/view.tsx";
+const cssFile = "apps/cloud/services/demo/src/app.css";
 const baseline = "scripts/checks/selection-tokens.baseline";
 const key = `${file} | selection`;
 const check = (source: string, path = file) => checkSelectionSource(path, source);
@@ -230,7 +230,9 @@ const workspace = async (
   allowances: readonly SelectionAllowance[] = [],
 ) => {
   const root = await mkdtemp(join(tmpdir(), "cloud-selection-tokens-"));
-  files["package.json"] = JSON.stringify({ workspaces: { packages: ["packages/demo", "packages/core", "packages/cloud", "packages/ui"] } });
+  files["package.json"] = JSON.stringify({
+    workspaces: { packages: ["apps/cloud/services/demo", "apps/cloud/services/core", "packages/cloud", "packages/ui"] },
+  });
   if (counts) files[baseline] = formatSelectionBaseline(counts);
   for (const [path, content] of Object.entries(files)) {
     await mkdir(dirname(join(root, path)), { recursive: true });
@@ -242,20 +244,20 @@ const workspace = async (
 };
 
 test("scans workspace source only, excluding ui, tests, harnesses, suites and fixtures", async () => {
-  const included = [file, cssFile, "packages/core/src/page.tsx", "packages/cloud/src/view.ts"];
+  const included = [file, cssFile, "apps/cloud/services/core/src/page.tsx", "packages/cloud/src/view.ts"];
   const excluded = [
     "packages/ui/src/control.tsx",
-    "packages/demo/src/view.test.tsx",
-    "packages/demo/src/view.spec.ts",
-    "packages/demo/src/view.browser.test.ts",
-    "packages/demo/src/browser-harness.tsx",
-    "packages/demo/src/view.browser-suite.ts",
-    "packages/demo/src/view-browser-fixture.tsx",
-    "packages/demo/src/fixtures/view.ts",
-    "packages/demo/src/view.test-fixture.ts",
-    "packages/other/src/view.tsx",
-    "packages/demo/view.tsx",
-    "packages/demo/src/view.md",
+    "apps/cloud/services/demo/src/view.test.tsx",
+    "apps/cloud/services/demo/src/view.spec.ts",
+    "apps/cloud/services/demo/src/view.browser.test.ts",
+    "apps/cloud/services/demo/src/browser-harness.tsx",
+    "apps/cloud/services/demo/src/view.browser-suite.ts",
+    "apps/cloud/services/demo/src/view-browser-fixture.tsx",
+    "apps/cloud/services/demo/src/fixtures/view.ts",
+    "apps/cloud/services/demo/src/view.test-fixture.ts",
+    "apps/cloud/services/other/src/view.tsx",
+    "apps/cloud/services/demo/view.tsx",
+    "apps/cloud/services/demo/src/view.md",
   ];
   const { root, locations } = await workspace(
     Object.fromEntries(
@@ -271,7 +273,7 @@ test("scans workspace source only, excluding ui, tests, harnesses, suites and fi
 });
 
 test("regression: a Core navigation link using platform blue is reported", async () => {
-  const nav = "packages/core/src/pages/me/AccountHub.tsx";
+  const nav = "apps/cloud/services/core/src/pages/me/AccountHub.tsx";
   const source = '<a class={active ? "bg-[var(--ui-selected)] text-primary" : ""}>Profile</a>';
   const { root, run } = await workspace({ [nav]: source });
   try {
@@ -315,8 +317,8 @@ test("baseline accepts accent-raw and a raised count fails without increasing th
 });
 
 test("lower counts and missing files fail until fix lowers or removes entries, without adding new debt", async () => {
-  const other = "packages/demo/src/other.ts";
-  const missingKey = "packages/demo/src/missing.css | accent-mix";
+  const other = "apps/cloud/services/demo/src/other.ts";
+  const missingKey = "apps/cloud/services/demo/src/missing.css | accent-mix";
   const counts = new Map([
     [key, 2],
     [missingKey, 1],
@@ -380,19 +382,19 @@ test("selected-button ignores other variant ternaries, static variants and comme
 /* <Button variant={x ? "primary" : "secondary"} /> */
 `),
   ).toEqual([]);
-  expect(check('<Button variant={x ? "primary" : "subtle"} />', "packages/demo/src/view.ts")).toEqual([]);
+  expect(check('<Button variant={x ? "primary" : "subtle"} />', "apps/cloud/services/demo/src/view.ts")).toEqual([]);
 });
 
 test("selected-button collector excludes ui, tests, browser harnesses, suites and fixtures", async () => {
   const excluded = [
     "packages/ui/src/Toggle.tsx",
-    "packages/demo/src/page.render.test.tsx",
-    "packages/demo/src/page.behavior.test.tsx",
-    "packages/demo/src/page.browser.test.tsx",
-    "packages/demo/src/browser-harness.tsx",
-    "packages/demo/src/page.browser-suite.tsx",
-    "packages/demo/src/page-browser-fixture.tsx",
-    "packages/demo/src/fixtures/page.tsx",
+    "apps/cloud/services/demo/src/page.render.test.tsx",
+    "apps/cloud/services/demo/src/page.behavior.test.tsx",
+    "apps/cloud/services/demo/src/page.browser.test.tsx",
+    "apps/cloud/services/demo/src/browser-harness.tsx",
+    "apps/cloud/services/demo/src/page.browser-suite.tsx",
+    "apps/cloud/services/demo/src/page-browser-fixture.tsx",
+    "apps/cloud/services/demo/src/fixtures/page.tsx",
   ];
   const { root, locations } = await workspace(
     Object.fromEntries([file, ...excluded].map((path) => [path, '<Button variant={active ? "primary" : "subtle"} />'])),
@@ -438,8 +440,8 @@ test("selected-button cannot be hidden in a baseline, including with --fix", asy
 test("regression: origin/main requests and gateway range variant swaps fail without a baseline", async () => {
   // Exact old variant lines from origin/main, before migration to ViewTabs/RangeTabs.
   const sources = {
-    "packages/demo/src/requests.tsx": '                variant={status === value ? "primary" : "subtle"}',
-    "packages/demo/src/gateway.tsx": '              variant={option === range ? "primary" : "secondary"}',
+    "apps/cloud/services/demo/src/requests.tsx": '                variant={status === value ? "primary" : "subtle"}',
+    "apps/cloud/services/demo/src/gateway.tsx": '              variant={option === range ? "primary" : "secondary"}',
   };
   const { root, run } = await workspace(sources);
   try {

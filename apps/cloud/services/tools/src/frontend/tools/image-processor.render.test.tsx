@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type { ImgData } from "@k2b/stdlib/browser";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
-import { registerSsrTestPlugin } from "../../../../ui/test/ssr-test-plugin";
+import { registerSsrTestPlugin } from "../../../../../../../packages/ui/test/ssr-test-plugin";
 import { DEFAULT_ADJ } from "./image-processor/constants";
 import type { ImageEntry } from "./image-processor/types";
 

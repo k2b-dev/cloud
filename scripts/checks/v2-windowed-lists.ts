@@ -10,7 +10,7 @@
  *   a venue's weekly shifts: they stay small by what they are;
  * - a whole list a server reads without a limit: a button is all a rule can see, the server's limit is the owning
  *   app's (#5064 names the known ones);
- * - screens that are no v2 screens yet, such as the Files main listing (`packages/filesv2/src/frontend/Browser.tsx`),
+ * - screens that are no v2 screens yet, such as the Files main listing (`apps/cloud/services/filesv2/src/frontend/Browser.tsx`),
  *   parked behind the "Files only S3" plan;
  * - expanders of rows already loaded (`showMore`, `setAll(true)`).
  *
@@ -25,12 +25,13 @@
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import ts from "@typescript/typescript6";
+import { packagePath } from "../workspace";
 import { localFunctions, parseSource } from "./files";
 import type { Finding, Rule } from "./rule";
 import { v2Screens } from "./v2-native-form-controls";
 
 const BASELINE = "scripts/checks/v2-windowed-lists.baseline";
-const packageOf = (file: string) => file.split("/")[1]!;
+const packageOf = (file: string) => packagePath(file)!.id;
 /**
  * A name for one more page of rows. A `show…` name counts only through the function of the file it names: `showOlder`
  * that calls `history.loadMore()` pages, `showMore` that reveals the rest of rows already loaded does not.

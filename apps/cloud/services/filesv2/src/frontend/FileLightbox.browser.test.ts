@@ -3,16 +3,16 @@ import { readFileSync } from "node:fs";
 import { basename } from "node:path";
 import { files as archive } from "@k2b/stdlib/browser";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
-import { launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
-import { pdfFixture, scanFixture } from "../../../ui/test/pdf-fixture";
-import { toneFixture } from "../../../ui/test/tone-fixture";
+import { launchBrowser, pageErrors, settled } from "../../../../../../packages/ui/test/browser";
+import { pdfFixture, scanFixture } from "../../../../../../packages/ui/test/pdf-fixture";
+import { toneFixture } from "../../../../../../packages/ui/test/tone-fixture";
 
 // Files shows a file small in its details and large in the Lightbox of @k2b/ui: pictures and videos from a short-lived
 // lease, PDFs from Files' own inline address, texts and tables read through Cloud, and the commands the preview dialog
 // had. pdf.js, the top layer and range requests need a real engine, so the harness is an ES module with its chunks, as
 // in the app. The page and the storage are two servers: as in an installation, the storage has an origin of its own
 // and sends no CORS headers. A route of Playwright cannot stand in for it, because it adds those headers by itself.
-const ui = new URL("../../../ui/", import.meta.url).pathname;
+const ui = new URL("../../../../../../packages/ui/", import.meta.url).pathname;
 const appCss = ["app.css", "details.port.css"]
   .map((name) => readFileSync(new URL(`../styles/${name}`, import.meta.url), "utf8"))
   .join("\n")

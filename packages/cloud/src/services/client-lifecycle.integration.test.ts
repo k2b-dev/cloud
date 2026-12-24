@@ -1,11 +1,11 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
+import { migrate as migrateAuth } from "../../../../apps/cloud/services/core/src/migrate/core/auth";
+import { migrate as migrateGeoIp } from "../../../../apps/cloud/services/core/src/migrate/core/geoip";
+import { migrate as migrateConsent } from "../../../../apps/cloud/services/core/src/migrate/core/panel-context-consent";
+import { migratePosix } from "../../../../apps/cloud/services/core/src/migrate/core/posix";
+import { migrate as migratePreferences } from "../../../../apps/cloud/services/core/src/migrate/core/rail-preferences";
+import { migrate as migrateShortcuts } from "../../../../apps/cloud/services/core/src/migrate/core/rail-shortcuts";
 import { initializeTestPlatform, suiteFor, testInfra, useFreshDatabase } from "../../../../scripts/fixtures/test-infra";
-import { migrate as migrateAuth } from "../../../core/src/migrate/core/auth";
-import { migrate as migrateGeoIp } from "../../../core/src/migrate/core/geoip";
-import { migrate as migrateConsent } from "../../../core/src/migrate/core/panel-context-consent";
-import { migratePosix } from "../../../core/src/migrate/core/posix";
-import { migrate as migratePreferences } from "../../../core/src/migrate/core/rail-preferences";
-import { migrate as migrateShortcuts } from "../../../core/src/migrate/core/rail-shortcuts";
 import { defaultRailPreferences } from "../contracts/rail-preferences";
 import { sql } from "../runtime/clients";
 import { accountIdentities } from "./accounts/identities";

@@ -33,7 +33,7 @@ test("model input rejects invalid locales and retains a valid BCP 47 locale", ()
 
 test("Gustav's generated Sankey example keeps existing endpoints at the model and saved-view boundaries", async () => {
   const guide = await Bun.file(
-    new URL("../../../assistant/src/skills/assistant-code-mode/references/chart-kinds.md", import.meta.url),
+    new URL("../../../../apps/cloud/services/assistant/src/skills/assistant-code-mode/references/chart-kinds.md", import.meta.url),
   ).text();
   const example = guide.split("## sankey")[1]?.match(/```json\n([\s\S]*?)\n```/)?.[1];
   expect(example).toBeDefined();

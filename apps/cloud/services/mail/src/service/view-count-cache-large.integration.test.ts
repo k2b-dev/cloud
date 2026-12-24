@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import type { User } from "@k2b/cloud/contracts";
 import { unwrap } from "@k2b/stdlib";
-import { suiteFor } from "../../../../scripts/fixtures/test-infra";
+import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { anchor, planLargeMailbox, seedLargeMailbox } from "../../test/fixtures/large-mailbox";
 import { grantMailboxAccess } from "./access";
 import type { MailRequestContext } from "./auth";

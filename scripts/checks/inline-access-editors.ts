@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import ts from "@typescript/typescript6";
+import { packageRoots, siteRoots } from "../workspace";
 import { isTestFile, listFiles, parseSource } from "./files";
 import type { Finding, Rule } from "./rule";
 
@@ -12,7 +13,7 @@ import type { Finding, Rule } from "./rule";
 const sharedAccess = "packages/cloud/src/access/";
 
 /** Editable inline editors with their reason next to the call; each picks an audience, not a share of a resource. */
-export const allowed: ReadonlySet<string> = new Set(["packages/core/src/pages/admin/rail/NavigationScreen.tsx"]);
+export const allowed: ReadonlySet<string> = new Set(["apps/cloud/services/core/src/pages/admin/rail/NavigationScreen.tsx"]);
 
 export const checkSource = (file: string, source: string): Finding[] => {
   if (file.startsWith(sharedAccess) || allowed.has(file) || isTestFile(file) || /\.browser-(?:harness|fixture|frame)\.tsx$/.test(file))
@@ -50,7 +51,7 @@ export const rule: Rule = {
   name: "inline-access-editors",
   description: "Access changes go through the shared access dialog, not an editable inline PermissionEditor",
   run: async ({ workspaceRoot }) =>
-    ["packages", "pwas"]
+    [...packageRoots, ...siteRoots]
       .flatMap((root) => listFiles(join(workspaceRoot, root), /\.tsx$/))
       .sort()
       .flatMap((path) => checkSource(relative(workspaceRoot, path), readFileSync(path, "utf8"))),

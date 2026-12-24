@@ -1,8 +1,8 @@
 import { afterEach, expect, mock, spyOn, test } from "bun:test";
 import { redis } from "@k2b/cloud";
-import { assertAdminReadAuthorization } from "../../../../scripts/fixtures/admin-read";
-import { stubRouterInfrastructure } from "../../../../scripts/fixtures/no-transform";
-import { useUnitClients } from "../../../../scripts/fixtures/unit-clients";
+import { assertAdminReadAuthorization } from "../../../../../../scripts/fixtures/admin-read";
+import { stubRouterInfrastructure } from "../../../../../../scripts/fixtures/no-transform";
+import { useUnitClients } from "../../../../../../scripts/fixtures/unit-clients";
 import { spacesService } from "../service";
 import * as publicResources from "../service/public-resources";
 import routes from ".";

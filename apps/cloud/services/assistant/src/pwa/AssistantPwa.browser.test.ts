@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { Browser, Page } from "playwright";
-import { launchBrowser, settled } from "../../../ui/test/browser";
+import { launchBrowser, settled } from "../../../../../../packages/ui/test/browser";
 import { pinAssistantPwaClock, startAssistantPwaHarness } from "./AssistantPwa.browser-fixture";
 
 // Which columns stand side by side, where the field sits, and whether the tab bar steps aside are layout results of the

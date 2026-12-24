@@ -7,8 +7,8 @@ import { defineCapabilities, UniversalSearchDataSchema, UniversalSearchInputSche
 import { ok } from "@k2b/stdlib";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
 import { z } from "zod";
-import { launchBrowser, settled } from "../../../ui/test/browser";
-import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
+import { launchBrowser, settled } from "../../../../../../packages/ui/test/browser";
+import { registerSsrTestPlugin } from "../../../../../../packages/ui/test/ssr-test-plugin";
 import type { startConversationPanelFixture } from "./ChatPanel.browser-fixture";
 import { nora, viewer } from "./ChatWorkspace.browser-fixture";
 

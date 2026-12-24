@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, jest, spyOn, test } from "bun:test";
+import { migrate } from "../../../../../apps/cloud/services/core/src/migrate/core/logging";
 import { databaseSuite, useFreshDatabase } from "../../../../../scripts/fixtures/test-infra";
-import { migrate } from "../../../../core/src/migrate/core/logging";
 import { sql } from "../../runtime/clients";
 import { flushSyncTraceEvents, observeSyncEvent, SYNC_SLOW_AFTER_MS, trace, traceSyncEvent } from "./trace";
 

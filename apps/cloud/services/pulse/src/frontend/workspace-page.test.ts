@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type AuthContext, REQUEST_IDLE_TIMEOUT_SECONDS } from "@k2b/cloud/server";
 import { Hono } from "hono";
-import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
+import { registerSsrTestPlugin } from "../../../../../../packages/ui/test/ssr-test-plugin";
 import * as pageData from "./[baseId]/page-data";
 
 const root = mkdtempSync(join(tmpdir(), "pulse-workspace-page-"));

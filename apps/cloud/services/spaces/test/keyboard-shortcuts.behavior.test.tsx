@@ -2,7 +2,7 @@ import { describe, expect, mock, test } from "bun:test";
 import { createComponent } from "solid-js";
 import { isServer, render } from "solid-js/web";
 import type { SpaceItem } from "@/contracts";
-import { createDomTestHarness } from "../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../packages/ui/test/dom";
 
 const USER_ID = "77777777-7777-4777-8777-777777777777";
 const item = (id: string, columnId: string, title: string): SpaceItem => ({

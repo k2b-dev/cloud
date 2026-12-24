@@ -4,8 +4,8 @@ import { parseArgs } from "node:util";
 import { connectRsql } from "@k2b/cloud/services/rsql";
 import { invalidateSettingsCache, writeKey } from "@k2b/cloud/services/settings/store";
 import { createRsqlClient } from "@k2b/rsql";
-import { bindProcessApplicationId, clearProcessApplicationId } from "../../../scripts/fixtures/platform";
-import { requireInfraUrl, useMigratedDatabase } from "../../../scripts/fixtures/test-infra";
+import { bindProcessApplicationId, clearProcessApplicationId } from "../../../../../scripts/fixtures/platform";
+import { requireInfraUrl, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
 import { GridsBase, verify } from "../src/engine/base";
 import { bootstrap } from "../src/engine/ddl";
 import { frozenClock } from "../src/engine/engine.test-fixture";
@@ -26,7 +26,7 @@ const { values } = parseArgs({
 });
 if (values.help) {
   console.log(
-    "Usage: CLOUD_TEST_*=… bun --no-env-file packages/grids/scripts/measure-import-search.ts [--samples 5] [--ratio 0.94] [--single-table]\nMeasures the real protected import/verify install, search rebuild/completion and longest transaction. Default: four tables with repeated terms; --single-table: one table with varied terms from a deterministic 131,072-word vocabulary. Fixture uses at least 94% of the default 1 GiB quota. Removes only its own disposable namespaces and files.",
+    "Usage: CLOUD_TEST_*=… bun --no-env-file apps/cloud/services/grids/scripts/measure-import-search.ts [--samples 5] [--ratio 0.94] [--single-table]\nMeasures the real protected import/verify install, search rebuild/completion and longest transaction. Default: four tables with repeated terms; --single-table: one table with varied terms from a deterministic 131,072-word vocabulary. Fixture uses at least 94% of the default 1 GiB quota. Removes only its own disposable namespaces and files.",
   );
   process.exit(0);
 }

@@ -1,13 +1,13 @@
 import { afterAll, beforeAll, setDefaultTimeout, spyOn } from "bun:test";
 import { resolve } from "node:path";
 import { Hono } from "hono";
+import { launchHookMs } from "../../../../../../../packages/ui/test/browser";
 import {
   type PageSwapApp,
   type PageSwapEnvironment,
   pageSwapContract,
   startPageSwapApp,
-} from "../../../../../scripts/fixtures/page-swap-app";
-import { launchHookMs } from "../../../../ui/test/browser";
+} from "../../../../../../../scripts/fixtures/page-swap-app";
 
 setDefaultTimeout(60_000);
 const appRoot = resolve(import.meta.dir, "../../..");

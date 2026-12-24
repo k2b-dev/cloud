@@ -58,7 +58,7 @@ export const rule: Rule = {
           file,
           line,
           message:
-            'take the namespace from testSyncNamespace("<label>") (scripts/fixtures/test-infra) so the fixture deletes its streams; see docs-site/docs/en/contributing/testing.md',
+            'take the namespace from testSyncNamespace("<label>") (scripts/fixtures/test-infra) so the fixture deletes its streams; see apps/cloud/docs/docs/en/contributing/testing.md',
         });
       }
     }

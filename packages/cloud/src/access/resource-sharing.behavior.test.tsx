@@ -65,7 +65,7 @@ const entries = [
 ] as const;
 /** Both the dialog and the embedded editor use the platform share flow. */
 const shareEntry = (file: string) => {
-  const source = readFileSync(resolve(import.meta.dir, "../../..", file), "utf8");
+  const source = readFileSync(resolve(import.meta.dir, "../../../../apps/cloud/services", file), "utf8");
   const tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   let sharedEditor = false;
   let separateEditor = false;
@@ -88,7 +88,7 @@ const shareEntry = (file: string) => {
   return { sharedEditor, separateEditor };
 };
 const appTarget = (file: string, type: string, props: object): CloudResourceRef => {
-  const source = readFileSync(resolve(import.meta.dir, "../../..", file), "utf8");
+  const source = readFileSync(resolve(import.meta.dir, "../../../../apps/cloud/services", file), "utf8");
   const tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const targets: ts.Expression[] = [];
   const visit = (node: ts.Node): void => {

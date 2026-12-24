@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
-import { aiChatSendAction } from "../../../core/src/ai-chat-send";
-import { aiDecisionQuery } from "../../../core/src/ai-decision-capability";
-import { aiGenerationQuery } from "../../../core/src/ai-generation-capability";
+import { aiChatSendAction } from "../../../../apps/cloud/services/core/src/ai-chat-send";
+import { aiDecisionQuery } from "../../../../apps/cloud/services/core/src/ai-decision-capability";
+import { aiGenerationQuery } from "../../../../apps/cloud/services/core/src/ai-generation-capability";
 import { compileCapabilityManifest } from "../capabilities/testing";
 import { analyzeCode } from "./checker-analysis";
 import { generateCodeSdk } from "./generator";

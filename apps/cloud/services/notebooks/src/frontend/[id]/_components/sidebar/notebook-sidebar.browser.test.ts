@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import type { Browser, BrowserContextOptions, Locator, Page } from "playwright";
-import { launchBrowser, settled } from "../../../../../../ui/test/browser";
+import { launchBrowser, settled } from "../../../../../../../../../packages/ui/test/browser";
 import { compareNoteOrder } from "../../../../lib/note-order";
 import type { SidebarLevel, SidebarNote, SidebarTreeState } from "../../../../lib/sidebar-tree";
 import { extractTags } from "../../../lib/tag-extract";
@@ -14,7 +14,7 @@ type NoteTreeNode = SidebarNote & { contentMd: string; children: NoteTreeNode[] 
 // accessibility tree, so the real sidebar runs in a browser with the shipped stylesheets.
 const buildHarness = async (): Promise<string> => {
   // `[id]` in this path is no URL segment, so paths resolve from the directory instead of `import.meta.url`.
-  const ui = `${resolve(import.meta.dir, "../../../../../../ui")}/`;
+  const ui = `${resolve(import.meta.dir, "../../../../../../../../../packages/ui")}/`;
   const { transformAsync } = await import(Bun.resolveSync("@babel/core", ui));
   const typescript = (await import(Bun.resolveSync("@babel/preset-typescript", ui))).default;
   const solid = (await import(Bun.resolveSync("babel-preset-solid", ui))).default;
@@ -46,8 +46,9 @@ const buildHarness = async (): Promise<string> => {
 
 const buildCss = async (entry: string): Promise<string> => {
   // The production stylesheets compile through Cloud's Tailwind plugin.
-  const tailwind = (await import(Bun.resolveSync("bun-plugin-tailwind", `${resolve(import.meta.dir, "../../../../../../cloud")}/`)))
-    .default;
+  const tailwind = (
+    await import(Bun.resolveSync("bun-plugin-tailwind", `${resolve(import.meta.dir, "../../../../../../../../../packages/cloud")}/`))
+  ).default;
   const build = await Bun.build({ entrypoints: [entry], plugins: [tailwind] });
   if (!build.success) throw new AggregateError(build.logs, `Could not compile ${entry}`);
   return build.outputs[0]!.text();
@@ -247,7 +248,7 @@ const handleApi = async (request: Request, path: string): Promise<Response> => {
 
 const harness = await buildHarness();
 const css =
-  (await buildCss(resolve(import.meta.dir, "../../../../../../../styles.css"))) +
+  (await buildCss(resolve(import.meta.dir, "../../../../../../../../../styles.css"))) +
   (await buildCss(resolve(import.meta.dir, "../../../../styles/app.css")));
 const server = Bun.serve({
   port: 0,

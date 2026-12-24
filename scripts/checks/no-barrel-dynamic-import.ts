@@ -1,6 +1,6 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { dirname, extname, join } from "node:path";
-import { isDirectory, isTestFile, listFiles, sourceFilePattern } from "./files";
+import { isTestFile, listFiles, packageFolders, sourceFilePattern } from "./files";
 import type { Finding, Rule } from "./rule";
 
 // Test harnesses and fixtures load whole packages on purpose; they never ship in an island.
@@ -36,9 +36,8 @@ export const rule: Rule = {
   name: "no-barrel-dynamic-import",
   description: "Code never loads a package entry that only re-exports other modules on demand when other code imports it statically",
   run: async ({ workspaceRoot }) => {
-    const packagesDir = join(workspaceRoot, "packages");
-    const files = (isDirectory(packagesDir) ? readdirSync(packagesDir) : [])
-      .flatMap((name) => listFiles(join(packagesDir, name, "src"), sourceFilePattern))
+    const files = packageFolders(workspaceRoot)
+      .flatMap((folder) => listFiles(join(folder, "src"), sourceFilePattern))
       .filter((file) => !isTestSupport(file))
       .sort();
     const staticSpecifiers = new Set<string>();

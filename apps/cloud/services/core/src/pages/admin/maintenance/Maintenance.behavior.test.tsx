@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, setSystemTime, spyOn, test } from "bun:tes
 import type { MaintenanceStatus } from "@k2b/cloud/contracts/maintenance";
 import { createComponent } from "solid-js";
 import { delegateEvents, isServer, render } from "solid-js/web";
-import { createDomTestHarness, type DomTestHarness } from "../../../../../ui/test/dom";
+import { createDomTestHarness, type DomTestHarness } from "../../../../../../../../packages/ui/test/dom";
 import { adminNavFixture } from "../admin-v2.fixture";
 
 // the page's own message, not the shell's always-present live region (`data-k2-news`), which is an empty alert too

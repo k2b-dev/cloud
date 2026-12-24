@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import type { CapabilityExecutionContext } from "@k2b/cloud/contracts";
-import { suiteFor, useMigratedDatabase } from "../../../scripts/fixtures/test-infra";
+import { suiteFor, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
 import { machineScope, withAuthority } from "./service/access.test-fixture";
 
 let pulseCapabilities: typeof import("./capabilities")["pulseCapabilities"];

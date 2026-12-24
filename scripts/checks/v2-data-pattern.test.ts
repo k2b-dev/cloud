@@ -7,7 +7,7 @@ import { dataPatternFindings, rule } from "./v2-data-pattern";
 
 const screen = 'import { Button } from "@k2b/ui/v2";\n';
 const busy = "const [saving, setSaving] = createSignal(false);\nclient.items.$post({});\n";
-const file = "packages/notes/src/frontend/Screen.tsx";
+const file = "apps/cloud/services/notes/src/frontend/Screen.tsx";
 
 test("reports one finding with the declaration line for a raw $post and a busy signal", () => {
   expect(dataPatternFindings(file, screen + busy)).toEqual([
@@ -133,23 +133,23 @@ const fixture = async (sources: Record<string, string>, baseline?: string, other
 test("shares the native-control scope: v2 value imports, barrels, and folders; excludes types, tests, harnesses, fixtures, and ui", async () => {
   const data = await fixture({
     [file]: screen + busy,
-    "packages/notes/src/frontend/v2/Part.tsx": busy,
-    "packages/notes/src/frontend/ui.ts": 'export { Button } from "@k2b/ui/v2";',
-    "packages/notes/src/frontend/Barrel.tsx": 'import { Button } from "./ui";\n' + busy,
-    "packages/notes/src/frontend/Type.tsx": 'import type { ButtonProps } from "@k2b/ui/v2";\n' + busy,
-    "packages/notes/src/frontend/NamedType.tsx": 'import { type ButtonProps } from "@k2b/ui/v2";\n' + busy,
-    "packages/notes/src/frontend/Old.tsx": busy,
-    "packages/notes/src/frontend/Screen.test.tsx": screen + busy,
-    "packages/notes/src/frontend/Screen.spec.tsx": screen + busy,
-    "packages/notes/src/frontend/v2/Screen.browser-harness.tsx": busy,
-    "packages/notes/src/frontend/v2/fixture.tsx": busy,
+    "apps/cloud/services/notes/src/frontend/v2/Part.tsx": busy,
+    "apps/cloud/services/notes/src/frontend/ui.ts": 'export { Button } from "@k2b/ui/v2";',
+    "apps/cloud/services/notes/src/frontend/Barrel.tsx": 'import { Button } from "./ui";\n' + busy,
+    "apps/cloud/services/notes/src/frontend/Type.tsx": 'import type { ButtonProps } from "@k2b/ui/v2";\n' + busy,
+    "apps/cloud/services/notes/src/frontend/NamedType.tsx": 'import { type ButtonProps } from "@k2b/ui/v2";\n' + busy,
+    "apps/cloud/services/notes/src/frontend/Old.tsx": busy,
+    "apps/cloud/services/notes/src/frontend/Screen.test.tsx": screen + busy,
+    "apps/cloud/services/notes/src/frontend/Screen.spec.tsx": screen + busy,
+    "apps/cloud/services/notes/src/frontend/v2/Screen.browser-harness.tsx": busy,
+    "apps/cloud/services/notes/src/frontend/v2/fixture.tsx": busy,
     "packages/ui/src/v2/Screen.tsx": busy,
   });
   try {
     expect((await data.run()).map(({ file }) => file).sort()).toEqual([
-      "packages/notes/src/frontend/Barrel.tsx",
+      "apps/cloud/services/notes/src/frontend/Barrel.tsx",
       file,
-      "packages/notes/src/frontend/v2/Part.tsx",
+      "apps/cloud/services/notes/src/frontend/v2/Part.tsx",
     ]);
   } finally {
     await data.dispose();
@@ -157,7 +157,7 @@ test("shares the native-control scope: v2 value imports, barrels, and folders; e
 });
 
 test("baseline rejects new files and higher counts, even with --fix, and never raises or adds entries", async () => {
-  const known = "packages/notes/src/frontend/Known.tsx";
+  const known = "apps/cloud/services/notes/src/frontend/Known.tsx";
   const baseline = `${known} | 1\n`;
   const data = await fixture({ [file]: screen + busy, [known]: screen + busy + busy }, baseline);
   try {
@@ -170,8 +170,8 @@ test("baseline rejects new files and higher counts, even with --fix, and never r
 });
 
 test("baseline requires lowering entries; --fix lowers or removes only, retaining unresolved increases", async () => {
-  const gone = "packages/notes/src/frontend/Gone.tsx";
-  const higher = "packages/notes/src/frontend/Higher.tsx";
+  const gone = "apps/cloud/services/notes/src/frontend/Gone.tsx";
+  const higher = "apps/cloud/services/notes/src/frontend/Higher.tsx";
   const data = await fixture({ [file]: screen + busy, [higher]: screen + busy + busy }, `${file} | 2\n${gone} | 1\n${higher} | 1\n`);
   try {
     const failures = await data.run();
@@ -191,10 +191,10 @@ test("baseline requires lowering entries; --fix lowers or removes only, retainin
 });
 
 test("the lists per package count as one list; --fix rewrites only the lowered package and removes an emptied one", async () => {
-  const mail = "packages/mail/src/frontend/Mail.tsx";
-  const mailGone = "packages/mail/src/frontend/Gone.tsx";
-  const files = "packages/files/src/frontend/Gone.tsx";
-  const unlisted = "packages/chat/src/frontend/Chat.tsx";
+  const mail = "apps/cloud/services/mail/src/frontend/Mail.tsx";
+  const mailGone = "apps/cloud/services/mail/src/frontend/Gone.tsx";
+  const files = "apps/cloud/services/files/src/frontend/Gone.tsx";
+  const unlisted = "apps/cloud/services/chat/src/frontend/Chat.tsx";
   const notes = `${file} | 1\n`;
   const data = await fixture({ [file]: screen + busy, [mail]: screen + busy, [unlisted]: screen + busy }, notes, {
     mail: `${mail} | 1\n${mailGone} | 1\n`,
@@ -216,7 +216,7 @@ test("the lists per package count as one list; --fix rewrites only the lowered p
 });
 
 test("an entry in another package's list is refused", async () => {
-  const data = await fixture({}, "packages/mail/src/frontend/Mail.tsx | 1\n");
+  const data = await fixture({}, "apps/cloud/services/mail/src/frontend/Mail.tsx | 1\n");
   try {
     await expect(data.run()).rejects.toThrow("baseline entry in notes");
   } finally {

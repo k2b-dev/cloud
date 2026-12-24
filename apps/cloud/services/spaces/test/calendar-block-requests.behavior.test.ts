@@ -1,7 +1,7 @@
 import { describe, expect, mock, test } from "bun:test";
 import { createComponent } from "solid-js";
 import { isServer, render } from "solid-js/web";
-import { createDomTestHarness } from "../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../packages/ui/test/dom";
 import type { CalendarRange } from "../src/frontend/[id]/_components/calendar/range";
 import type { CalendarProps } from "../src/frontend/[id]/_components/calendar/types";
 import type { SpacesViewSnapshot } from "../src/frontend/[id]/_components/workspace/workspace-types";

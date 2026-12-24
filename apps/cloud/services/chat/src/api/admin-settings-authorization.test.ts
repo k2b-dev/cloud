@@ -2,9 +2,9 @@ import { afterEach, expect, mock, spyOn, test } from "bun:test";
 import { redis } from "@k2b/cloud";
 import { settingsService } from "@k2b/cloud/services";
 import { ok } from "@k2b/stdlib";
-import { assertAdminWriteAuthorization } from "../../../../scripts/fixtures/admin-read";
-import { stubRouterInfrastructure } from "../../../../scripts/fixtures/no-transform";
-import { useUnitClients } from "../../../../scripts/fixtures/unit-clients";
+import { assertAdminWriteAuthorization } from "../../../../../../scripts/fixtures/admin-read";
+import { stubRouterInfrastructure } from "../../../../../../scripts/fixtures/no-transform";
+import { useUnitClients } from "../../../../../../scripts/fixtures/unit-clients";
 import routes from ".";
 
 useUnitClients();

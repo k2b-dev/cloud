@@ -2,7 +2,7 @@ import { afterAll, afterEach, expect, mock, test } from "bun:test";
 import { assertDiscussionContainersPage } from "@k2b/cloud/capabilities/testing";
 import { type CapabilityExecutionContext, DiscussionContainersDataSchema, DiscussionContainersInputSchema } from "@k2b/cloud/contracts";
 
-import { stubConnections } from "../../../scripts/fixtures/platform";
+import { stubConnections } from "../../../../../scripts/fixtures/platform";
 import { testActor } from "../test/files-call";
 
 // continuations are sealed with a key of the platform's secret

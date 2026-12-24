@@ -20,7 +20,7 @@ import type { MenuAction } from "@k2b/ui/text-editor";
 import * as T from "@k2b/ui/text-editor/model";
 import { inspectTableStructure, repairTables } from "@k2b/ui/text-editor/model";
 import * as Y from "yjs";
-import { renderComposeContent } from "../../mail/src/service/compose-renderer";
+import { renderComposeContent } from "../../../apps/cloud/services/mail/src/service/compose-renderer";
 import { createSharedTextActionHistory } from "../src/browser/shared-text-history";
 import { SharedTextNativeHistoryError } from "../src/browser/shared-text-history-validation";
 import { sanitizeEmailHtml } from "../src/shared/email-html";

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { launchBrowser, pageErrors, settled } from "../../../../packages/ui/test/browser";
-import { registerSsrTestPlugin } from "../../../../packages/ui/test/ssr-test-plugin";
+import { launchBrowser, pageErrors, settled } from "../../../../../../packages/ui/test/browser";
+import { registerSsrTestPlugin } from "../../../../../../packages/ui/test/ssr-test-plugin";
 
 // The UI topic pages in a browser, from the real server: every recipe and each of its states stands live on its own
 // route, and the Example on topic 2 switches state, width and code without moving the page.

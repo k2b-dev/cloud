@@ -46,7 +46,7 @@ test("reports a plain display next to a breakpoint display in shared UI (UI-28)"
       "packages/ui/src/bar.ts": 'export const bar = "hidden lg:flex";\n',
       "packages/ui/src/bar.test.ts": 'export const fixture = "hidden lg:flex";\n',
       "packages/cloud/src/Row.browser-harness.tsx": 'export const harness = "hidden lg:flex";\n',
-      "packages/mail/src/App.tsx": 'export const App = () => <div class="hidden md:flex" />;\n',
+      "apps/cloud/services/mail/src/App.tsx": 'export const App = () => <div class="hidden md:flex" />;\n',
     }),
   ).toEqual([
     "packages/cloud/src/Row.tsx:2",

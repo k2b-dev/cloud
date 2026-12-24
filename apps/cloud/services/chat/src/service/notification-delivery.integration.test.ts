@@ -7,9 +7,9 @@ import { processNotificationDelivery } from "@k2b/cloud/services/notifications/d
 import type { sendTypedNotification } from "@k2b/cloud/services/notifications/platform";
 import { Hono } from "hono";
 import { z } from "zod";
-import { measureSingleConnectionSql } from "../../../../scripts/fixtures/single-connection-sql";
-import { suiteFor, testInfra, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
-import { testShortId } from "../../../../scripts/fixtures/test-short-id";
+import { measureSingleConnectionSql } from "../../../../../../scripts/fixtures/single-connection-sql";
+import { suiteFor, testInfra, useMigratedDatabase } from "../../../../../../scripts/fixtures/test-infra";
+import { testShortId } from "../../../../../../scripts/fixtures/test-short-id";
 import chatApi from "../api";
 import type { Person } from "../api/messages.test-fixture";
 import { app } from "../config";

@@ -7,12 +7,12 @@ import type { CloudRuntime } from "@k2b/cloud/contracts";
 import { type AuthContext, auth } from "@k2b/cloud/server";
 import { createTestSession } from "@k2b/cloud/services/session/session.test-fixture";
 import { Hono } from "hono";
-import { uniqueCallerAddress } from "../../../../../../scripts/fixtures/caller-address";
-import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
-import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
-import "../../../../../../scripts/fixtures/authorization-preload";
-import { stubRailSnapshot } from "../../../../../../tests/fixtures/rail-snapshot";
-import { registerSsrTestPlugin } from "../../../../../ui/test/ssr-test-plugin";
+import { uniqueCallerAddress } from "../../../../../../../../scripts/fixtures/caller-address";
+import { meterSql } from "../../../../../../../../scripts/fixtures/sql-meter";
+import { suiteFor } from "../../../../../../../../scripts/fixtures/test-infra";
+import "../../../../../../../../scripts/fixtures/authorization-preload";
+import { registerSsrTestPlugin } from "../../../../../../../../packages/ui/test/ssr-test-plugin";
+import { stubRailSnapshot } from "../../../../../../../../tests/fixtures/rail-snapshot";
 import { ssr } from "../../../config";
 
 const root = mkdtempSync(join(tmpdir(), "accounts-record-integration-"));

@@ -3,8 +3,8 @@
 This standalone Bun/Hono service uses its own Postgres database. It does not
 register with Cloud and needs no Core, gateway, NATS, or Valkey.
 
-Build the SPA with `bun run --cwd pwas/notes build` first, then run
-`bun run --cwd pwas/notes start` with `DATABASE_URL` pointing at the Notes
+Build the SPA with `bun run --cwd apps/notes build` first, then run
+`bun run --cwd apps/notes start` with `DATABASE_URL` pointing at the Notes
 database. Startup applies the versioned SQL migrations in one transaction.
 Port 3000 serves `/healthz` for process liveness and `/readyz` for database and
 schema readiness. A readiness failure returns 503 without database details.
@@ -176,7 +176,7 @@ WebSockets may connect only to the configured Notes origin.
 
 ## Image
 
-`docker build -f pwas/notes/Dockerfile -t cloud-notes .` builds the SPA and server
+`docker build -f apps/notes/Dockerfile -t cloud-notes .` builds the SPA and server
 for the target architecture. The runtime contains only built assets, a bundled
 server, its font and the native canvas package. It runs as the unprivileged Bun
 user and listens on port 3000. It needs only its dedicated Postgres database

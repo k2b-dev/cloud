@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, jest, setSystemTime, spyOn, test } from "bun:test";
 import { createComponent } from "solid-js";
 import { isServer, render } from "solid-js/web";
-import { createDomTestHarness, type DomTestHarness } from "../../../../../../ui/test/dom";
+import { createDomTestHarness, type DomTestHarness } from "../../../../../../../../../packages/ui/test/dom";
 import {
   ACTIVE_HEADING_EVENT,
   DETAIL_PANEL_STATE_EVENT,

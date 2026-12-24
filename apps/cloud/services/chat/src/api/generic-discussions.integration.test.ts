@@ -3,9 +3,9 @@ import { redis, sql } from "@k2b/cloud";
 import type { AuthContext } from "@k2b/cloud/server";
 import { toPgTextArray } from "@k2b/cloud/services";
 import { Hono } from "hono";
-import { uniqueCallerAddress } from "../../../../scripts/fixtures/caller-address";
-import { meterSql } from "../../../../scripts/fixtures/sql-meter";
-import { suiteFor } from "../../../../scripts/fixtures/test-infra";
+import { uniqueCallerAddress } from "../../../../../../scripts/fixtures/caller-address";
+import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
+import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import {
   ChangesPageSchema,
   ChatSnapshotSchema,

@@ -1,13 +1,14 @@
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import ts from "@typescript/typescript6";
+import { packagePath } from "../workspace";
 import { localFunctions, parseSource } from "./files";
 import type { Finding, Rule } from "./rule";
 import { v2Screens } from "./v2-native-form-controls";
 
 /** One file per package, so migrations of different packages never touch the same lines. */
 const BASELINE = "scripts/checks/v2-data-pattern.baseline";
-const packageOf = (file: string) => file.split("/")[1]!;
+const packageOf = (file: string) => packagePath(file)!.id;
 const BUSY =
   /busy|saving|loading|pending|submitting|sending|working|deleting|removing|creating|updating|running|importing|exporting|uploading|refreshing|fetching/i;
 const TRANSPORT = new Set(["$get", "$post", "$put", "$patch", "$delete"]);

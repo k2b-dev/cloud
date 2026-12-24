@@ -2,10 +2,10 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { appColors } from "@k2b/cloud/ssr/app-color.ts";
-import { type CssRule, cssDeclarations, parseCssRules } from "../../packages/ui/src/styles/css-contract-test-helpers";
+import { type CssRule, cssDeclarations, parseCssRules } from "../../../../packages/ui/src/styles/css-contract-test-helpers";
 import { colorDemoHosts } from "../src/ui/demo-sections/color-hosts";
 
-const ui = resolve(import.meta.dir, "../../packages/ui/src");
+const ui = resolve(import.meta.dir, "../../../../packages/ui/src");
 const styles = resolve(ui, "styles");
 const page = resolve(import.meta.dir, "../src/ui/context/surfaces/color.md");
 const rules = readdirSync(styles)

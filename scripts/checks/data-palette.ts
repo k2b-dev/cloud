@@ -12,8 +12,8 @@ import type { Finding, Rule } from "./rule";
 const PALETTE = "packages/ui/src/v2/palette.ts";
 const RESOURCE = "packages/cloud/src/contracts/capabilities.ts";
 const LINK_CARD = "packages/ui/src/surfaces/LinkCard.tsx";
-const GRIDS_IDENTITY = "packages/grids/src/frontend/v2/bases/identity.ts";
-const GRIDS_SCHEMA = "packages/grids/src/v2/schema-sql.ts";
+const GRIDS_IDENTITY = "apps/cloud/services/grids/src/frontend/v2/bases/identity.ts";
+const GRIDS_SCHEMA = "apps/cloud/services/grids/src/v2/schema-sql.ts";
 
 const lineAt = (source: string, index: number) => source.slice(0, index).split("\n").length;
 const quoted = (text: string) => [...text.matchAll(/["']([a-z]+)["']/g)].map((match) => match[1]!);

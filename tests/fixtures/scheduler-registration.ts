@@ -1,7 +1,7 @@
 export const schedulerRegistrationCases = [
-  ["packages/ipa-hosts/src/backend/sync.ts", "ipaHostsSyncRuntime", "ipa-hosts:sync", "*/5 * * * *"],
-  ["packages/notebooks/src/service/backup.ts", "snapshotRuntime", "notebooks:snapshot:s3", "0 3 * * *"],
-  ["packages/notebooks/src/service/reindex-scheduler.ts", "reindexRuntime", "notebooks:reindex", "0 */12 * * *"],
+  ["apps/cloud/services/ipa-hosts/src/backend/sync.ts", "ipaHostsSyncRuntime", "ipa-hosts:sync", "*/5 * * * *"],
+  ["apps/cloud/services/notebooks/src/service/backup.ts", "snapshotRuntime", "notebooks:snapshot:s3", "0 3 * * *"],
+  ["apps/cloud/services/notebooks/src/service/reindex-scheduler.ts", "reindexRuntime", "notebooks:reindex", "0 */12 * * *"],
   ["packages/cloud/src/services/account-lifecycle/scheduler.ts", "lifecycleJobs", "auth:ipa:sync", "*/5 * * * *"],
   ["packages/cloud/src/ai/maintenance.ts", "aiMaintenanceJobs", "ai:chat:enrich", "*/10 * * * *"],
   ["packages/cloud/src/ai/maintenance.ts", "aiMaintenanceJobs", "ai:memory:learn", "*/10 * * * *"],

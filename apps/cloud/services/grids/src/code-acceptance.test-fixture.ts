@@ -5,7 +5,7 @@ import type { AuthContext } from "@k2b/cloud/server";
 import { accounts } from "@k2b/cloud/services";
 import { Hono } from "hono";
 import { z } from "zod";
-import { acceptanceProvider } from "../../../scripts/fixtures/code-acceptance-provider";
+import { acceptanceProvider } from "../../../../../scripts/fixtures/code-acceptance-provider";
 import { gridsCapabilities } from "./capabilities";
 import { app } from "./config";
 import { invoicesSchema, sampleLines } from "./engine/engine.test-fixture";

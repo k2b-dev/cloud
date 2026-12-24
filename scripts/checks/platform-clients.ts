@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import ts from "@typescript/typescript6";
+import { inPackageFolder, packageRoots } from "../workspace";
 import { listFiles, sourceFilePattern } from "./files";
 import type { Finding, Rule } from "./rule";
 
@@ -21,7 +22,8 @@ const delivered = new Set([
 const fixtureFiles = new Set(["packages/cloud/scripts/platform-start.test-fixture.ts", "scripts/scale-acceptance.ts"]);
 const fixture = (file: string) =>
   /\.(?:test|spec)\.[cm]?[jt]sx?$/.test(file) ||
-  /^(?:scripts\/fixtures\/|tests\/|packages\/[^/]+\/(?:test|bench)\/)/.test(file) ||
+  /^(?:scripts\/fixtures\/|tests\/)/.test(file) ||
+  inPackageFolder(file, "test", "bench") ||
   fixtureFiles.has(file);
 const resolver = "packages/cloud/src/runtime/resolve-connections.ts";
 // These operator tools consume only HTTP or NATS; starting database/cache clients
@@ -208,9 +210,9 @@ export const rule: Rule = {
   description: "database/cache clients and delivered connections belong to the platform startup snapshot",
   run: async ({ workspaceRoot }) => {
     const findings: Finding[] = [];
-    // pwas/* are standalone services outside a Cloud installation. They own their
+    // Cloud Login and Notes are standalone services outside a Cloud installation. They own their
     // connections; platform start would add Valkey as an unrelated prerequisite.
-    for (const file of ["packages", "scripts", "tests", "docs-site/examples"]
+    for (const file of [...packageRoots, "scripts", "tests", "apps/cloud/docs/examples"]
       .flatMap((root) => listFiles(join(workspaceRoot, root), sourceFilePattern))
       .sort()) {
       const path = relative(workspaceRoot, file).replaceAll("\\", "/");

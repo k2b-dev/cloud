@@ -87,16 +87,16 @@ test("checks test files, browser suites, and browser harnesses across workspaces
   try {
     const source = "document.getAnimations().map((animation) => animation.finished);";
     const files = {
-      "package.json": JSON.stringify({ workspaces: { packages: ["packages/demo", "pwas/demo", "docs-site"] } }),
-      "packages/demo/src/settle.browser.test.ts": source,
-      "packages/demo/src/settle.spec.tsx": source,
-      "packages/demo/src/settle.browser-suite.ts": source,
-      "packages/demo/src/settle.browser-harness.tsx": source,
-      "pwas/demo/src/settle.browser.test.ts": source,
-      "docs-site/src/settle.test.ts": source,
+      "package.json": JSON.stringify({ workspaces: { packages: ["apps/cloud/services/demo", "apps/cloud/pwas/demo", "apps/cloud/docs"] } }),
+      "apps/cloud/services/demo/src/settle.browser.test.ts": source,
+      "apps/cloud/services/demo/src/settle.spec.tsx": source,
+      "apps/cloud/services/demo/src/settle.browser-suite.ts": source,
+      "apps/cloud/services/demo/src/settle.browser-harness.tsx": source,
+      "apps/cloud/pwas/demo/src/settle.browser.test.ts": source,
+      "apps/cloud/docs/src/settle.test.ts": source,
       "scripts/settle.test.ts": source,
       "tests/settle.test.ts": source,
-      "packages/demo/src/production.ts": source,
+      "apps/cloud/services/demo/src/production.ts": source,
     };
     for (const [path, content] of Object.entries(files)) {
       const file = join(root, path);
@@ -105,12 +105,12 @@ test("checks test files, browser suites, and browser harnesses across workspaces
     }
     const findings = await rule.run({ workspaceRoot: root, fix: false, flags: new Set() });
     expect(findings.map(({ file }) => relative(root, file!))).toEqual([
-      "docs-site/src/settle.test.ts",
-      "packages/demo/src/settle.browser-harness.tsx",
-      "packages/demo/src/settle.browser-suite.ts",
-      "packages/demo/src/settle.browser.test.ts",
-      "packages/demo/src/settle.spec.tsx",
-      "pwas/demo/src/settle.browser.test.ts",
+      "apps/cloud/docs/src/settle.test.ts",
+      "apps/cloud/pwas/demo/src/settle.browser.test.ts",
+      "apps/cloud/services/demo/src/settle.browser-harness.tsx",
+      "apps/cloud/services/demo/src/settle.browser-suite.ts",
+      "apps/cloud/services/demo/src/settle.browser.test.ts",
+      "apps/cloud/services/demo/src/settle.spec.tsx",
       "scripts/settle.test.ts",
       "tests/settle.test.ts",
     ]);

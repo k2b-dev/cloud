@@ -1,7 +1,7 @@
 import { describe, expect, mock, test } from "bun:test";
 import { createComponent } from "solid-js";
 import { delegateEvents, isServer, render } from "solid-js/web";
-import { createDomTestHarness } from "../../../../../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../../../../../packages/ui/test/dom";
 import type { SidebarLevel, SidebarList, SidebarListNote } from "../../../../lib/sidebar-tree";
 import { NOTE_SOFT_NAVIGATED_EVENT } from "../detail/events";
 import { type FixtureTreeNode, sidebarNote, sidebarTreeState } from "./sidebar-tree.test-fixture";

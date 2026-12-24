@@ -9,10 +9,10 @@ import { issueInvocationToken } from "@k2b/cloud/services/identity/issue-invocat
 import { Filegate } from "@k2b/filegate";
 import { Hono } from "hono";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
-import { useTestAppRegistry } from "../../../../scripts/fixtures/app-registry";
-import { uniqueCallerAddress } from "../../../../scripts/fixtures/caller-address";
-import { meterSql } from "../../../../scripts/fixtures/sql-meter";
-import { suiteFor } from "../../../../scripts/fixtures/test-infra";
+import { useTestAppRegistry } from "../../../../../../scripts/fixtures/app-registry";
+import { uniqueCallerAddress } from "../../../../../../scripts/fixtures/caller-address";
+import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
+import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { activityFilegate } from "../../test/activity-filegate";
 import { testCall } from "../../test/files-call";
 import { assertPrivateDatabase } from "../../test/private-database";
@@ -416,7 +416,7 @@ suite("Files machine storage through actual API tokens", () => {
   test("Read editor credentials stay read-only through API, SSR and WOPI on personal and shared storage", async () => {
     const { wopiApi } = await import("../api/wopi");
     await import("../../test/solid-ssr-preload");
-    const { stubRailSnapshot } = await import("../../../../tests/fixtures/rail-snapshot");
+    const { stubRailSnapshot } = await import("../../../../../../tests/fixtures/rail-snapshot");
     const layoutSettings = await import("@k2b/cloud/server/middleware/settings");
     const panelConsent = await import("@k2b/cloud/ssr/panel-consent");
     const stops = [
@@ -584,7 +584,7 @@ suite("Files machine storage through actual API tokens", () => {
         const source = filePreviewSource(document.base, path, node);
         const cache = createPreviewsStore(sql, "filesv2");
         await cache.put(source, "failed", {}, "EXTRACTION_FAILED");
-        const processIdentity = await import("../../../../scripts/fixtures/platform");
+        const processIdentity = await import("../../../../../../scripts/fixtures/platform");
         processIdentity.bindProcessApplicationId("filesv2");
         try {
           expect((await request(issued.data.token, `/bases/${baseId}/preview/retry`, "POST", { path })).status).toBe(200);

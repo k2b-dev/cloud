@@ -1,7 +1,7 @@
 import { afterAll, afterEach, describe, expect, mock, test } from "bun:test";
 import { createComponent, createSignal } from "solid-js";
 import { delegateEvents, isServer, render } from "solid-js/web";
-import { createDomTestHarness } from "../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../packages/ui/test/dom";
 import type { AdminBrowseResult, AdminResult, ArchiveEntry, FileEntry, InventoryEntry, RootSummary } from "../src/contracts";
 import type { AdminLocation } from "../src/frontend/admin-location";
 

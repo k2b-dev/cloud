@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { resolve } from "node:path";
-import { cloudLanguageBuild, islandBundleSize } from "../../../../scripts/fixtures/island-bundle-size";
+import { cloudLanguageBuild, islandBundleSize } from "../../../../../../scripts/fixtures/island-bundle-size";
 
 // Mail's UI v2 island keeps its composer, editor and dialogs on demand.
 const entry = resolve(import.meta.dir, "MailWorkspaceV2.island.tsx");

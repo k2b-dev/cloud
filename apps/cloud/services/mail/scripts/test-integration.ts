@@ -1,8 +1,8 @@
 import { relative, resolve } from "node:path";
-import { listIntegrationFiles } from "../../../scripts/run-tests";
+import { listIntegrationFiles } from "../../../../../scripts/run-tests";
 
 const mailRoot = resolve(import.meta.dir, "..");
-const workspaceRoot = resolve(mailRoot, "../..");
+const workspaceRoot = resolve(mailRoot, "../../../..");
 
 // These existing suites have explicit opt-ins rather than the shared infrastructure gate.
 // Keep them in the integration entry point; their own guards decide whether to run.
@@ -36,7 +36,7 @@ if (import.meta.main) {
   const args = Bun.argv.slice(2);
   if (args.includes("--help")) {
     console.log(
-      "Usage: bun run test:integration [<file>...] [Bun test options]\n       bun run test:integration --list\n\nRuns Mail infrastructure suites with the shared gate and Mail's disposable database/Sync preload.\nGiven files, relative to packages/mail, it runs only those; each must be a selected file.\n--list prints the selected files without loading either preload.",
+      "Usage: bun run test:integration [<file>...] [Bun test options]\n       bun run test:integration --list\n\nRuns Mail infrastructure suites with the shared gate and Mail's disposable database/Sync preload.\nGiven files, relative to apps/cloud/services/mail, it runs only those; each must be a selected file.\n--list prints the selected files without loading either preload.",
     );
   } else {
     const files = args.filter((arg) => /\.test\.tsx?$/.test(arg));

@@ -6,7 +6,7 @@ import type { User } from "@k2b/cloud/contracts";
 import * as services from "@k2b/cloud/services";
 import { withCoreStylesheet } from "@k2b/cloud/ssr/testing";
 import { Hono } from "hono";
-import { registerSsrTestPlugin } from "../../../../ui/test/ssr-test-plugin";
+import { registerSsrTestPlugin } from "../../../../../../../packages/ui/test/ssr-test-plugin";
 
 // `/me/security/pair` is a page of its own in the Empfang frame (cloud-dev/core-besucherseiten-v2, motifs 15 and 16):
 // one task at a share's width, without the Cloud shell.

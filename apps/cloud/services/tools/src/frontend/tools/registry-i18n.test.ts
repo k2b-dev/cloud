@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { fuzzy } from "@k2b/stdlib";
 import { createComponent, type JSX } from "solid-js";
 import { renderToString } from "solid-js/web";
-import { registerSsrTestPlugin } from "../../../../ui/test/ssr-test-plugin";
+import { registerSsrTestPlugin } from "../../../../../../../packages/ui/test/ssr-test-plugin";
 import type { LocalizedRegistry, LocalizedTool, ToolId } from "./registry";
 
 const root = mkdtempSync(join(tmpdir(), "tools-registry-i18n-tests-"));

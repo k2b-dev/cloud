@@ -8,8 +8,8 @@ import {
   aiGenerationJsonSchema,
   aiGenerationOutputSchema,
   aiGenerationQuery,
-} from "../../../core/src/ai-generation-capability";
-import { aiCapabilities } from "../../../core/src/capabilities";
+} from "../../../../apps/cloud/services/core/src/ai-generation-capability";
+import { aiCapabilities } from "../../../../apps/cloud/services/core/src/capabilities";
 import { compileCapabilities, invokeCompiledCapability } from "../_internal/capabilities";
 import { buildAiCapabilityCatalog, createLoadedAiCapabilityTools } from "./capabilities";
 import { aiModelFixture } from "./model-fixture";

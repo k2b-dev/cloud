@@ -6,7 +6,7 @@ WORKDIR /workspace
 COPY package.json bun.lock bunfig.toml ./
 COPY patches/ patches/
 COPY scripts/ci-install.ts scripts/
-COPY --parents apps/*/package.json packages/*/package.json pwas/*/package.json fixtures/*/package.json docs-site/package.json ./
+COPY --parents packages/*/package.json apps/*/package.json apps/cloud/*/package.json apps/cloud/pwas/*/package.json apps/cloud/services/*/package.json fixtures/*/package.json ./
 COPY tsconfig.base.json ./
 RUN bun scripts/ci-install.ts --image --ignore-scripts
 COPY packages/cloud/tsconfig.json packages/cloud/
@@ -18,18 +18,18 @@ COPY packages/ui/src packages/ui/src
 COPY packages/ui/scripts packages/ui/scripts
 COPY packages/ui/test packages/ui/test
 COPY packages/editor packages/editor
-COPY pwas/notes pwas/notes
+COPY apps/notes apps/notes
 COPY scripts scripts
 RUN bun packages/ui/scripts/build.ts \
-  && bun run --cwd pwas/notes typecheck \
-  && bun pwas/notes/scripts/build.ts \
-  && bun pwas/notes/scripts/build-server.ts
+  && bun run --cwd apps/notes typecheck \
+  && bun apps/notes/scripts/build.ts \
+  && bun apps/notes/scripts/build-server.ts
 
 FROM ghcr.io/k2b-dev/mirror/oven/bun:1.4.4-slim@sha256:1846adf22496bd711036aae8be147e57bdebbaea2e5264e3e0b5af1db187d9a4
 WORKDIR /app
 ENV NODE_ENV=production
-COPY --from=build /workspace/pwas/notes/dist ./dist
-COPY --from=build /workspace/pwas/notes/server-dist/server ./server
+COPY --from=build /workspace/apps/notes/dist ./dist
+COPY --from=build /workspace/apps/notes/server-dist/server ./server
 USER bun
 EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=3s --start-period=10s \

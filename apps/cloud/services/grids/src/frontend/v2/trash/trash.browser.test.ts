@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { Page } from "playwright";
-import { launchHookMs, settled } from "../../../../../ui/test/browser";
+import { launchHookMs, settled } from "../../../../../../../../packages/ui/test/browser";
 import { WERKSTATT_BASE } from "../_fixtures/bases";
 import { largeTrashFixture, rawTrashFixture, trashFixture } from "../_fixtures/trash";
 import {

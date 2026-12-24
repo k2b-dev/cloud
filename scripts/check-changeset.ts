@@ -24,7 +24,7 @@ import { productPackage, type ReleaseUnit, releaseUnits, workspacePackages, work
 /** Tests, tooling and contributor text. A change here alters nothing that Cloud ships. */
 const notShipped = [
   /^(?:\.changeset|\.github|fixtures|scripts|tests)\//,
-  /^docs-site\/(?:docs\/en\/contributing|evals)\//,
+  /^apps\/cloud\/docs\/(?:docs\/en\/contributing|evals)\//,
   /^(?:biome\.json|\.gitignore|Dockerfile\.dev|compose\.(?:dev|scale-test|sync-test|test-s3)\.yml|[^/]+\.md)$/,
   /(?:^|\/)(?:AGENTS|CHANGELOG|CLAUDE)\.md$/,
   /(?:^|\/)(?:test|tests|bench|evals|fixture|fixtures|__snapshots__)\//,
@@ -47,7 +47,7 @@ export const requirement = (file: string, units: ReleaseUnit[], workspaces: stri
   const unit = units.find(({ dir, name }) => name !== productPackage && file.startsWith(`${dir}/`));
   if (unit) return { file, owner: unit.name };
   // The documentation site is a workspace too, but a text correction may wait for the next release.
-  const application = workspaces.some((dir) => dir !== "docs-site" && file.startsWith(`${dir}/`)) && !buildFile.test(file);
+  const application = workspaces.some((dir) => dir !== "apps/cloud/docs" && file.startsWith(`${dir}/`)) && !buildFile.test(file);
   return application || file.startsWith("skills/cloud-cli/") ? { file, owner: productPackage } : { file };
 };
 
@@ -204,7 +204,7 @@ if (import.meta.main) {
   });
   for (const finding of findings) console.error(`${finding}\n`);
   if (findings.length > 0) {
-    console.error("See docs-site/docs/en/contributing/release-process.md#describe-the-change.");
+    console.error("See apps/cloud/docs/docs/en/contributing/release-process.md#describe-the-change.");
     process.exit(1);
   }
   for (const note of notes) console.log(`Not required from Dependabot: ${note}\n`);

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Page } from "playwright";
-import { browserName, launchHookMs } from "../../../../ui/test/browser";
+import { browserName, launchHookMs } from "../../../../../../../packages/ui/test/browser";
 import { WERKSTATT_BASE } from "./_fixtures/bases";
 import { serveWerkstatt, werkstattEngine } from "./_fixtures/werkstatt-engine";
 import {

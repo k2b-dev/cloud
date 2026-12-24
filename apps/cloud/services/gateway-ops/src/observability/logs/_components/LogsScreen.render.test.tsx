@@ -4,8 +4,8 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
-import { createDomTestHarness } from "../../../../../ui/test/dom";
-import { registerSsrTestPlugin } from "../../../../../ui/test/ssr-test-plugin";
+import { createDomTestHarness } from "../../../../../../../../packages/ui/test/dom";
+import { registerSsrTestPlugin } from "../../../../../../../../packages/ui/test/ssr-test-plugin";
 
 const root = mkdtempSync(resolve(tmpdir(), "gateway-ops-logs-screen-"));
 registerSsrTestPlugin({ dev: true, rootDir: root });

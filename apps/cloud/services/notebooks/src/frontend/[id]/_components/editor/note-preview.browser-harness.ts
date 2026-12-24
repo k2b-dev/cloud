@@ -1,5 +1,5 @@
 import { installPageSwap } from "@k2b/ssr/nav";
-import { mount } from "../../../../../../ssr/src/mount";
+import { mount } from "../../../../../../../../../packages/ssr/src/mount";
 import NoteEditor from "./NoteEditor";
 
 if (document.querySelector("[data-nav-shell]")) installPageSwap();

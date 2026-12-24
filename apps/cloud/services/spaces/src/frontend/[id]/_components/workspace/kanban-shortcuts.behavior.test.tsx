@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { createRoot } from "solid-js";
 import { isServer } from "solid-js/web";
-import { createDomTestHarness } from "../../../../../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../../../../../packages/ui/test/dom";
 import { buttonNamed, installV2Globals } from "../../../../../test/v2-dom";
 
 if (isServer) test.skip("requires browser conditions", () => {});

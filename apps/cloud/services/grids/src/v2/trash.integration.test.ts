@@ -6,9 +6,15 @@ import { audit } from "@k2b/cloud/services";
 import { processQuiesce } from "@k2b/cloud/services/runtime-quiesce";
 import { invalidateSettingsCache, writeKey } from "@k2b/cloud/services/settings/store";
 import { fail, ok, type Result } from "@k2b/stdlib";
-import { bindProcessApplicationId, clearProcessApplicationId } from "../../../../scripts/fixtures/platform";
-import { meterSql } from "../../../../scripts/fixtures/sql-meter";
-import { initializeTestPlatform, requireInfraUrl, testFor, testInfra, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
+import { bindProcessApplicationId, clearProcessApplicationId } from "../../../../../../scripts/fixtures/platform";
+import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
+import {
+  initializeTestPlatform,
+  requireInfraUrl,
+  testFor,
+  testInfra,
+  useMigratedDatabase,
+} from "../../../../../../scripts/fixtures/test-infra";
 import { gridsCapabilities } from "../capabilities";
 import { GridsBase, type Row } from "../engine/base";
 import { applySchema } from "../engine/schema-change";

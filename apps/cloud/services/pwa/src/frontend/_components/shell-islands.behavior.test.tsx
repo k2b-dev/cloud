@@ -1,7 +1,7 @@
 import { expect, spyOn, test } from "bun:test";
 import { createComponent, type JSX } from "solid-js";
 import { delegateEvents, isServer, render } from "solid-js/web";
-import { createDomTestHarness, type DomTestHarness } from "../../../../ui/test/dom";
+import { createDomTestHarness, type DomTestHarness } from "../../../../../../../packages/ui/test/dom";
 
 const SECRET = `${"A".repeat(42)}w`;
 

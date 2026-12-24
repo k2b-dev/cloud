@@ -6,7 +6,7 @@
  */
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Browser } from "playwright";
-import { launchBrowser, pageErrors } from "../../../../../../ui/test/browser";
+import { launchBrowser, pageErrors } from "../../../../../../../../../packages/ui/test/browser";
 import { startNotebookEditorFixture } from "./shared-text-editor.browser-fixture";
 
 let browser: Browser;

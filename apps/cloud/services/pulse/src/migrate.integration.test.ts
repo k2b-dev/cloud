@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { readFile } from "node:fs/promises";
 import { sql } from "@k2b/cloud";
 import { settleBackgroundIndexBuilds } from "@k2b/cloud/services/concurrent-index";
-import { suiteFor, testInfra, useFreshDatabase } from "../../../scripts/fixtures/test-infra";
+import { suiteFor, testInfra, useFreshDatabase } from "../../../../../scripts/fixtures/test-infra";
 import { migrate as migratePulse } from "./migrate";
 
 const migrate = () => migratePulse("Europe/Berlin");

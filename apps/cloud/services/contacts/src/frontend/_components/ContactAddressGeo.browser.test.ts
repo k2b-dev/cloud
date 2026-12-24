@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
-import { launchBrowser, settled } from "../../../../ui/test/browser";
+import { launchBrowser, settled } from "../../../../../../../packages/ui/test/browser";
 import { availability, found, jana, type Scenario, startContactsGeoHarness } from "./ContactAddressGeo.browser-fixture";
 
 // Every case loads its own page and runs a flow, some with a reload; in WebKit the

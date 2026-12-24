@@ -1,10 +1,10 @@
 import { afterAll, beforeAll, beforeEach, expect, spyOn, test } from "bun:test";
 import type { MiddlewareHandler } from "hono";
 import { z } from "zod";
+import { migrate as migrateAppEvents } from "../../../../apps/cloud/services/core/src/migrate/core/app-events";
+import { migrate as migrateAudit } from "../../../../apps/cloud/services/core/src/migrate/core/audit";
+import { migrate as migrateEvents } from "../../../../apps/cloud/services/core/src/migrate/core/events";
 import { initializeTestPlatform, suiteFor, testInfra, useFreshDatabase } from "../../../../scripts/fixtures/test-infra";
-import { migrate as migrateAppEvents } from "../../../core/src/migrate/core/app-events";
-import { migrate as migrateAudit } from "../../../core/src/migrate/core/audit";
-import { migrate as migrateEvents } from "../../../core/src/migrate/core/events";
 import { compileCapabilities } from "../_internal/capabilities";
 import type { AppEventEnvelope } from "../contracts/app-events";
 import type { CapabilityRegistryEntry } from "../contracts/registry";

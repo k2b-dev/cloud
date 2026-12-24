@@ -1,4 +1,4 @@
-import type { DomTestHarness } from "../../ui/test/dom";
+import type { DomTestHarness } from "../../../../../packages/ui/test/dom";
 
 /**
  * What the v2 dialogs, menus, fields and toasts read from the window that the shared happy-dom harness leaves out: the

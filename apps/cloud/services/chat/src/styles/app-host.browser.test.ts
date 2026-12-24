@@ -1,8 +1,8 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import type { Browser } from "playwright";
-import { appHostCss } from "../../../ui/test/app-host-fixture";
-import { launchBrowser } from "../../../ui/test/browser";
+import { appHostCss } from "../../../../../../packages/ui/test/app-host-fixture";
+import { launchBrowser } from "../../../../../../packages/ui/test/browser";
 
 let browser: Browser;
 let css: string;

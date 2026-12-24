@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { RedisClient, SQL } from "bun";
 import { Hono } from "hono";
-import { createAuthRoutes } from "../../../cloud/src/api/auth";
-import { type AuthContext, auth, rateLimit, v } from "../../../cloud/src/server";
+import { createAuthRoutes } from "../../../../../../packages/cloud/src/api/auth";
+import { type AuthContext, auth, rateLimit, v } from "../../../../../../packages/cloud/src/server";
 
 // Maintainer-only fixture, also copied into the pre-JWT checkout. Never mount
 // this router in an application. The driver supplies an offline disposable DB.
@@ -11,7 +11,7 @@ assert.equal(new URL(process.env.DATABASE_URL!).hostname, "127.0.0.1");
 const current = process.env.OAUTH_VERIFY_VERSION === "current";
 const core = process.env.APP_ID === "core";
 if (current) {
-  const { initializePlatform } = await import("../../../cloud/src/start");
+  const { initializePlatform } = await import("../../../../../../packages/cloud/src/start");
   await initializePlatform({ appId: core ? "core" : "oauth", source: "env" });
 }
 // The old checkout has no platform client exports. Its disposable target still
@@ -59,10 +59,10 @@ if (core) {
     }),
   );
   if (current) {
-    const { bindProcessApplicationId } = await import("../../../cloud/src/_internal/process-identity");
+    const { bindProcessApplicationId } = await import("../../../../../../packages/cloud/src/_internal/process-identity");
     bindProcessApplicationId("core");
-    const { createIdentityPublicRoutes } = await import("../../../cloud/src/services/identity");
-    const { createAdminIdentityRoutes } = await import("../../../cloud/src/api/admin-identity");
+    const { createIdentityPublicRoutes } = await import("../../../../../../packages/cloud/src/services/identity");
+    const { createAdminIdentityRoutes } = await import("../../../../../../packages/cloud/src/api/admin-identity");
     const { createIdentityOAuthIssuanceRoutes } = await import("../../../core/src/api/identity-oauth-issuance");
     router.route("/", createIdentityPublicRoutes());
     router.route("/api/admin/identity", createAdminIdentityRoutes());

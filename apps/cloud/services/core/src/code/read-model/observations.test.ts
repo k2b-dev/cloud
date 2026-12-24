@@ -45,7 +45,7 @@ test("observed successes, replay, refusal and unknown outcomes stay distinct", (
   ).toHaveLength(4);
 });
 test("all emitted checker codes have a sentence and a consequence, without CLI coordinates", () => {
-  const root = join(import.meta.dir, "../../../../cloud/src/code");
+  const root = join(import.meta.dir, "../../../../../../../packages/cloud/src/code");
   for (const name of readdirSync(root).filter((name) => /^checker.*\.ts$/.test(name) && !name.includes(".test."))) {
     const source = readFileSync(join(root, name), "utf8");
     for (const match of source.matchAll(/(?:report|failure)\([^\n]*?"(code_[a-z_]+)"/g)) expect(codeNoticeCodes).toContain(match[1]!);

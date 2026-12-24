@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { deflateSync } from "node:zlib";
 import type { BrowserContextOptions, Frame, Page } from "playwright";
-import { launchBrowser, pageErrors, settled } from "../../../../ui/test/browser";
+import { launchBrowser, pageErrors, settled } from "../../../../../../../packages/ui/test/browser";
 import { renderComposeContent } from "../../service/compose-renderer";
 import { sanitizeIncomingMailHtml } from "../../service/message-hydration";
 import type {} from "./MailMessageBody.browser-harness";
@@ -59,7 +59,7 @@ const html = [
 ].join("");
 
 const buildHarness = async (): Promise<string> => {
-  const ui = new URL("../../../../ui/", import.meta.url).pathname;
+  const ui = new URL("../../../../../../../packages/ui/", import.meta.url).pathname;
   const { transformAsync } = await import(Bun.resolveSync("@babel/core", ui));
   const typescript = (await import(Bun.resolveSync("@babel/preset-typescript", ui))).default;
   const solid = (await import(Bun.resolveSync("babel-preset-solid", ui))).default;

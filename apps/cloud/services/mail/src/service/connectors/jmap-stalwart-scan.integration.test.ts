@@ -2,7 +2,7 @@ import { beforeAll, test } from "bun:test";
 import { ok } from "node:assert/strict";
 import { request } from "node:http";
 import { z } from "zod";
-import { requireInfraUrl, suiteFor } from "../../../../../scripts/fixtures/test-infra";
+import { requireInfraUrl, suiteFor } from "../../../../../../../scripts/fixtures/test-infra";
 import { ENVELOPE_BATCH_SIZE } from "./contract";
 import { callJmap, fetchJmapSession, JMAP_CORE, JMAP_JSON_BYTES, JMAP_MAIL, jmapBasicAuthorization, jmapIdSchema } from "./jmap-client";
 import { readJmapEmailDelta, readJmapMailboxDelta } from "./jmap-delta";

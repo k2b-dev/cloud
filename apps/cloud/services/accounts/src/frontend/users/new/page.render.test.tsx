@@ -6,8 +6,8 @@ import { type CloudRuntime, DEFAULT_ACCOUNT_CATEGORY_POLICY, type User } from "@
 import type { AuthContext } from "@k2b/cloud/server";
 import * as services from "@k2b/cloud/services";
 import { Hono } from "hono";
-import { stubRailSnapshot } from "../../../../../../tests/fixtures/rail-snapshot";
-import { registerSsrTestPlugin } from "../../../../../ui/test/ssr-test-plugin";
+import { registerSsrTestPlugin } from "../../../../../../../../packages/ui/test/ssr-test-plugin";
+import { stubRailSnapshot } from "../../../../../../../../tests/fixtures/rail-snapshot";
 
 const root = mkdtempSync(join(tmpdir(), "accounts-new-user-render-"));
 registerSsrTestPlugin({ dev: true, rootDir: root });

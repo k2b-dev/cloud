@@ -3,12 +3,12 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { CloudResourcePickerItem } from "@k2b/cloud/browser/resource-picker";
 import type { Browser, Page } from "playwright";
-import { browserName, launchBrowser } from "../../../ui/test/browser";
+import { browserName, launchBrowser } from "../../../../../../packages/ui/test/browser";
 
 // Where the slash list, its scope heading, the picker and the inserted reference end up is real layout and real
 // focus, so this runs the Assistant's Insert rows in a browser against a server that answers the picker's search.
-const ui = resolve(import.meta.dir, "../../../ui");
-const cloud = resolve(import.meta.dir, "../../../cloud");
+const ui = resolve(import.meta.dir, "../../../../../../packages/ui");
+const cloud = resolve(import.meta.dir, "../../../../../../packages/cloud");
 
 const buildHarness = async (): Promise<string> => {
   const { transformAsync } = await import(Bun.resolveSync("@babel/core", ui));
@@ -64,7 +64,7 @@ beforeAll(async () => {
   const tailwind = (await import(Bun.resolveSync("bun-plugin-tailwind", cloud))).default;
   const [harness, styles] = await Promise.all([
     buildHarness(),
-    Bun.build({ entrypoints: [resolve(import.meta.dir, "../../../../styles.css")], plugins: [tailwind] }),
+    Bun.build({ entrypoints: [resolve(import.meta.dir, "../../../../../../styles.css")], plugins: [tailwind] }),
   ]);
   if (!styles.success) throw new AggregateError(styles.logs, "Could not compile the global stylesheet.");
   // Icons and the typeface load from @k2b/ui's build, so rows look and measure as they do in Cloud.

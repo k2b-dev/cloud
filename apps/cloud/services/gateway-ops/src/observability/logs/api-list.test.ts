@@ -2,8 +2,8 @@ import { expect, spyOn, test } from "bun:test";
 import * as server from "@k2b/cloud/server";
 import { session } from "@k2b/cloud/services/session";
 import { buildProjectedUser } from "@k2b/cloud/services/session/user";
-import { stubRouterInfrastructure } from "../../../../../scripts/fixtures/no-transform";
-import { useUnitClients } from "../../../../../scripts/fixtures/unit-clients";
+import { stubRouterInfrastructure } from "../../../../../../../scripts/fixtures/no-transform";
+import { useUnitClients } from "../../../../../../../scripts/fixtures/unit-clients";
 import { loggingService } from "./service";
 
 useUnitClients();

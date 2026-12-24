@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Browser } from "playwright";
-import { launchBrowser } from "../../../packages/ui/test/browser";
+import { launchBrowser } from "../../../../../packages/ui/test/browser";
 import { iconStyles } from "../scripts/icons";
 
 // The build inlines the icon subset as a data URL, which a busy device still decodes after the first frame. Here the

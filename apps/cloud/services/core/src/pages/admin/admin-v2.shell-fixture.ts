@@ -31,4 +31,6 @@ export const adminShellRuntime = (): CloudRuntime => ({
 
 /** Cloud's logo for the shell, as `/branding/logo` serves it; `undefined` for any other path. */
 export const adminShellAsset = (pathname: string): Response | undefined =>
-  pathname === "/branding/logo" ? new Response(Bun.file(resolve(import.meta.dir, "../../../../cloud/public/logo.svg"))) : undefined;
+  pathname === "/branding/logo"
+    ? new Response(Bun.file(resolve(import.meta.dir, "../../../../../../../packages/cloud/public/logo.svg")))
+    : undefined;

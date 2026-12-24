@@ -56,7 +56,10 @@ const git =
 
 test("verification names its source by the checkout's commit and changes", () => {
   expect(verificationSource("/repo", {}, git(COMMIT))).toEqual({ commit: COMMIT, dirty: false });
-  expect(verificationSource("/repo", {}, git(COMMIT, " M packages/grids/src/index.ts\n"))).toEqual({ commit: COMMIT, dirty: true });
+  expect(verificationSource("/repo", {}, git(COMMIT, " M apps/cloud/services/grids/src/index.ts\n"))).toEqual({
+    commit: COMMIT,
+    dirty: true,
+  });
   // a checkout wins over what the environment says
   expect(verificationSource("/repo", { CLOUD_SOURCE_COMMIT: "other", CLOUD_SOURCE_DIRTY: "1" }, git(COMMIT))).toEqual({
     commit: COMMIT,

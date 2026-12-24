@@ -1,5 +1,5 @@
-import { suiteFor } from "../../../../../scripts/fixtures/test-infra";
-import "../../../../../scripts/fixtures/authorization-preload";
+import { suiteFor } from "../../../../../../../scripts/fixtures/test-infra";
+import "../../../../../../../scripts/fixtures/authorization-preload";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import type { CloudRuntime } from "@k2b/cloud/contracts";
@@ -7,7 +7,7 @@ import { type AuthContext, auth } from "@k2b/cloud/server";
 import { createTestSession } from "@k2b/cloud/services/session/session.test-fixture";
 import { Hono } from "hono";
 import { z } from "zod";
-import { uniqueCallerAddress } from "../../../../../scripts/fixtures/caller-address";
+import { uniqueCallerAddress } from "../../../../../../../scripts/fixtures/caller-address";
 import api from "../../api";
 import { ssr } from "../../config";
 import { migrate } from "../../migrate";

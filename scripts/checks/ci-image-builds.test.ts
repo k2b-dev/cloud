@@ -39,11 +39,11 @@ const messages = async (steps: string, cacheTo?: string, releaseLimit = "120") =
 
 const all = [
   "Dockerfile",
-  "docs-site/Dockerfile",
-  "pwas/pwa-auth/Dockerfile",
-  "pwas/notes/Dockerfile",
-  "packages/runner/Dockerfile",
-  "packages/speedtest/Dockerfile",
+  "apps/cloud/docs/Dockerfile",
+  "apps/cloud/pwas/pwa-auth/Dockerfile",
+  "apps/notes/Dockerfile",
+  "apps/cloud/services/runner/Dockerfile",
+  "apps/speedtest/Dockerfile",
 ];
 
 test("accepts a gate that builds every release Dockerfile", async () => {
@@ -58,11 +58,11 @@ test("flags the website Dockerfile when no job builds it", async () => {
   expect(
     await messages(
       all
-        .filter((file) => file !== "docs-site/Dockerfile")
+        .filter((file) => file !== "apps/cloud/docs/Dockerfile")
         .map((file) => build(file))
         .join(""),
     ),
-  ).toEqual(["docs-site/Dockerfile builds a release image but no ci.yml job builds it; add a docker/build-push-action step"]);
+  ).toEqual(["apps/cloud/docs/Dockerfile builds a release image but no ci.yml job builds it; add a docker/build-push-action step"]);
 });
 
 test("current workflows tolerate cache export failures", async () => {

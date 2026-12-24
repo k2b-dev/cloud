@@ -23,7 +23,7 @@ import {
 } from "@k2b/cloud/contracts";
 import * as cloudAccess from "@k2b/cloud/server";
 import { audit } from "@k2b/cloud/services";
-import { useUnitClients } from "../../../scripts/fixtures/unit-clients";
+import { useUnitClients } from "../../../../../scripts/fixtures/unit-clients";
 import { contactsCapabilities, decodeContactCapabilityCursor } from "./capabilities";
 import {
   CONTACT_COLLECTION_LIMIT,

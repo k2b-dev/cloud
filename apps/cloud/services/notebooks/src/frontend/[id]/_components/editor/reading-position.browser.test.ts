@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import type { Browser } from "playwright";
-import { launchBrowser } from "../../../../../../ui/test/browser";
+import { launchBrowser } from "../../../../../../../../../packages/ui/test/browser";
 
 // Rewrapping depends on real text layout, so the note editor's arrangement runs
 // in a real browser: a wrapping CodeMirror grows inside a scroll port beside a sidebar.

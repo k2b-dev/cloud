@@ -1,6 +1,6 @@
 import { expect, spyOn, test } from "bun:test";
 import { sql } from "@k2b/cloud";
-import { suiteFor } from "../../../../scripts/fixtures/test-infra";
+import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { messageFixtures } from "../api/messages.test-fixture";
 import { deliverMessage, notificationOutbox } from "./notification-delivery";
 

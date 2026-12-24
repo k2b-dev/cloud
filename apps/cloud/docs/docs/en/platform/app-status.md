@@ -78,7 +78,7 @@ Pass this declaration to `app.start({ capabilities: monitoringCapabilities,
 fetch })`. See [App capabilities](/en/docs/platform/capabilities#declare-the-surface)
 for the complete application startup pattern. Replace the empty results with
 your own measurements; keep domain reads and authorization inside your app.
-The example is checked in `docs-site/examples/cloud-docs/platform-app-status.ts`.
+The example is checked in `apps/cloud/docs/examples/cloud-docs/platform-app-status.ts`.
 
 The role points to local IDs, not fixed operation names. Gateway's first
 provider uses `app-status.summary`, `app-status.detail`, and `app-status.forget`. The forget
@@ -173,7 +173,7 @@ as their source. Providers beyond eight remain visible as unavailable.
 Consumers show failures in place with a retry action.
 
 Core maintainers create one `createAppStatusReader()` from
-`packages/core/src/app-status.ts` per SSR render, then use its
+`apps/cloud/services/core/src/app-status.ts` per SSR render, then use its
 `readAppStatusSummaries(params)` and `readAppStatusDetail(params)` methods.
 Use the same authority object and locale for both. Standalone functions create
 a fresh reader for one operation. For pagination with several providers, pass

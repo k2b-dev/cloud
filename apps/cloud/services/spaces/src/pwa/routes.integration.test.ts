@@ -7,10 +7,10 @@ import type { RuntimeAppMeta } from "@k2b/cloud/contracts";
 import type { AuthContext } from "@k2b/cloud/server";
 import { createTestAppSession, createTestSession } from "@k2b/cloud/services/session/session.test-fixture";
 import { Hono } from "hono";
-import { uniqueCallerAddress } from "../../../../scripts/fixtures/caller-address";
-import { suiteFor } from "../../../../scripts/fixtures/test-infra";
-import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
-import "../../../../scripts/fixtures/authorization-preload";
+import { registerSsrTestPlugin } from "../../../../../../packages/ui/test/ssr-test-plugin";
+import { uniqueCallerAddress } from "../../../../../../scripts/fixtures/caller-address";
+import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
+import "../../../../../../scripts/fixtures/authorization-preload";
 import { newShortId } from "../lib/short-id";
 
 const root = mkdtempSync(join(tmpdir(), "spaces-pwa-integration-"));

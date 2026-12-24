@@ -10,7 +10,7 @@ import { join, resolve } from "node:path";
 // CLI code: npm packages load from node_modules, and the workspace library
 // `@k2b/stdlib` from packages/stdlib/src.
 const hostFile =
-  /\/packages\/(stdlib\/src\/.+|cloud-cli\/src\/[^/]+|cloud\/src\/cli\/(?!(account|apps|capabilities|events)\.ts$)[^/]+|cloud\/src\/contracts\/resource-href|cloud\/src\/access\/(principal-label|messages)|cloud\/src\/shared\/account-display)\.ts$|\/skills\/cloud-cli\/.+\.(md|yaml)$/;
+  /\/(?:apps\/cloud\/cli\/src\/[^/]+|packages\/(?:stdlib\/src\/.+|cloud\/src\/cli\/(?!(account|apps|capabilities|events)\.ts$)[^/]+|cloud\/src\/contracts\/resource-href|cloud\/src\/access\/(principal-label|messages)|cloud\/src\/shared\/account-display))\.ts$|\/skills\/cloud-cli\/.+\.(md|yaml)$/;
 
 test("host commands load no module", async () => {
   const directory = await mkdtemp(join(tmpdir(), "cld-modules-test-"));

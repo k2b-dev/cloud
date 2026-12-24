@@ -1,7 +1,7 @@
 import { afterAll, expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import type { ResourcePrincipal } from "@k2b/cloud/contracts";
-import { databaseSuite, testInfra, useMigratedDatabase } from "../../../scripts/fixtures/test-infra";
+import { databaseSuite, testInfra, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
 
 const database = testInfra.database ? await useMigratedDatabase("notebooks_readers") : undefined;
 const { serviceAccountCredentials, toPgUuidArray } = await import("@k2b/cloud/services");

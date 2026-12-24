@@ -6,9 +6,9 @@ import { measureV2Layout } from "@k2b/ui/v2/testing";
 import { Hono } from "hono";
 import type { Browser, Locator, Page } from "playwright";
 import { createComponent } from "solid-js";
-import { stubRailSnapshot } from "../../../../../tests/fixtures/rail-snapshot";
-import { launchBrowser, pageErrors, settled } from "../../../../ui/test/browser";
-import { registerSsrTestPlugin } from "../../../../ui/test/ssr-test-plugin";
+import { launchBrowser, pageErrors, settled } from "../../../../../../../packages/ui/test/browser";
+import { registerSsrTestPlugin } from "../../../../../../../packages/ui/test/ssr-test-plugin";
+import { stubRailSnapshot } from "../../../../../../../tests/fixtures/rail-snapshot";
 import { statePlaces } from "../../../test/state-place";
 
 // "Zuletzt", the start of Files, as the server sends it: the real `Layout ui="v2"` with the Cloud shell around the
@@ -105,12 +105,14 @@ let css: string;
 let fonts: string;
 let harness: Map<string, ArrayBuffer>;
 beforeAll(async () => {
-  const tailwind = (await import(Bun.resolveSync("bun-plugin-tailwind", new URL("../../../../cloud/", import.meta.url).pathname))).default;
-  const build = await Bun.build({ entrypoints: [resolve(import.meta.dir, "../../../../../styles.css")], plugins: [tailwind] });
+  const tailwind = (
+    await import(Bun.resolveSync("bun-plugin-tailwind", new URL("../../../../../../../packages/cloud/", import.meta.url).pathname))
+  ).default;
+  const build = await Bun.build({ entrypoints: [resolve(import.meta.dir, "../../../../../../../styles.css")], plugins: [tailwind] });
   if (!build.success) throw new AggregateError(build.logs, "Could not compile the global stylesheet.");
   css =
     (await build.outputs[0]!.text()) +
-    (await Bun.file(resolve(import.meta.dir, "../../../../ui/src/v2/v2.css")).text()) +
+    (await Bun.file(resolve(import.meta.dir, "../../../../../../../packages/ui/src/v2/v2.css")).text()) +
     (await Bun.file(resolve(import.meta.dir, "../../styles/app.css")).text()).replace(/^@(import|source|custom-variant)[^\n]*\n/gm, "") +
     (await Bun.file(resolve(import.meta.dir, "../../styles/folder.port.css")).text()) +
     (await Bun.file(resolve(import.meta.dir, "../../styles/start.port.css")).text());
@@ -118,7 +120,7 @@ beforeAll(async () => {
     (await Bun.file(resolve(uiDist, "onest.css")).text()).replaceAll("./fonts/", "https://files.test/fonts/") +
     (await Bun.file(resolve(uiDist, "tabler.css")).text()).replace(/\.\/(tabler-icons-[\w-]+\.woff2)(\?[^)]*)?/, "https://files.test/$1");
   // the shares with their island running, for what a click does
-  const ui = resolve(import.meta.dir, "../../../../ui");
+  const ui = resolve(import.meta.dir, "../../../../../../../packages/ui");
   const { transformAsync } = await import(Bun.resolveSync("@babel/core", ui));
   const typescript = (await import(Bun.resolveSync("@babel/preset-typescript", ui))).default;
   const solid = (await import(Bun.resolveSync("babel-preset-solid", ui))).default;
@@ -182,7 +184,7 @@ const open = async (state: string, width: number, height: number, pictureless = 
     if (path === "/branding/logo")
       return route.fulfill({
         contentType: "image/svg+xml",
-        body: Buffer.from(await Bun.file(resolve(import.meta.dir, "../../../../cloud/public/logo.svg")).arrayBuffer()),
+        body: Buffer.from(await Bun.file(resolve(import.meta.dir, "../../../../../../../packages/cloud/public/logo.svg")).arrayBuffer()),
       });
     if (path.startsWith("/fonts/") || path.startsWith("/tabler-icons"))
       return route.fulfill({ body: Buffer.from(await Bun.file(resolve(uiDist, `.${path}`)).arrayBuffer()) });

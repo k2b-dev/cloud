@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { rule } from "./icon-controls";
 
-const findings = async (source: string, file = "packages/demo/src/Panel.tsx") => {
+const findings = async (source: string, file = "apps/cloud/services/demo/src/Panel.tsx") => {
   const root = await mkdtemp(join(tmpdir(), "cloud-icon-controls-"));
   try {
     const path = join(root, file);
@@ -32,7 +32,7 @@ test("reports icon-only shared buttons and unnamed native controls", async () =>
         ");",
       ].join("\n"),
     ),
-  ).toEqual([3, 4, 5, 6, 7].map((line) => `packages/demo/src/Panel.tsx:${line}`));
+  ).toEqual([3, 4, 5, 6, 7].map((line) => `apps/cloud/services/demo/src/Panel.tsx:${line}`));
 });
 
 test("accepts icon buttons, named native controls, and controls with visible text", async () => {
@@ -70,7 +70,7 @@ const titled = [
 
 test("in v2, reports the browser's title on a symbol and on an icon button", async () => {
   expect(await findings(['import { Button, tipText } from "@k2b/ui/v2";', ...titled].join("\n"))).toEqual(
-    [4, 5, 6, 7, 8, 9, 10].map((line) => `packages/demo/src/Panel.tsx:${line}`),
+    [4, 5, 6, 7, 8, 9, 10].map((line) => `apps/cloud/services/demo/src/Panel.tsx:${line}`),
   );
   // the parts themselves need no import to count, and their `Button` is the part of the same folder
   expect(await findings(titled.join("\n"), "packages/ui/src/v2/panel.tsx")).toEqual(

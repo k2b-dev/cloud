@@ -3,7 +3,7 @@ import { Readable } from "node:stream";
 import { sql } from "@k2b/cloud";
 import type { Result } from "@k2b/stdlib";
 import * as Y from "yjs";
-import { suiteFor } from "../../../../scripts/fixtures/test-infra";
+import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { createDraftRevisionUpdate } from "../lib/draft-document";
 import { newShortId } from "../lib/short-id";
 import { grantMailboxAccess, requireMailboxPermission } from "./access";

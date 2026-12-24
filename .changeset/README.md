@@ -19,4 +19,4 @@ the files into versions and changelogs.
 - If nothing is released, leave out the package line and write the reason as text.
 
 Check it with `bun scripts/check-changeset.ts`. The rules are in the
-[release process](../docs-site/docs/en/contributing/release-process.md#describe-the-change).
+[release process](../apps/cloud/docs/docs/en/contributing/release-process.md#describe-the-change).

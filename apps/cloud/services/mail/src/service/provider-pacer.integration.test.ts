@@ -1,6 +1,6 @@
 import { afterAll, expect, test } from "bun:test";
 import { redis } from "@k2b/cloud";
-import { suiteFor } from "../../../../scripts/fixtures/test-infra";
+import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { waitForMailProviderSlot } from "./provider-pacer";
 
 const suite = suiteFor("database", "nats", "valkey");

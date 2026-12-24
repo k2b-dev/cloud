@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type { MaintenanceStatus } from "@k2b/cloud/contracts/maintenance";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
-import { registerSsrTestPlugin } from "../../../../../ui/test/ssr-test-plugin";
+import { registerSsrTestPlugin } from "../../../../../../../../packages/ui/test/ssr-test-plugin";
 
 const root = mkdtempSync(join(tmpdir(), "core-maintenance-render-tests-"));
 registerSsrTestPlugin({ dev: true, rootDir: root });

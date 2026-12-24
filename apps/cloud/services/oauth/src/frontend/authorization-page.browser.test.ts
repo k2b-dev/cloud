@@ -6,8 +6,8 @@ import { loadShellAssets, openShellPage, type ShellAssets } from "@k2b/cloud/ssr
 import { measureV2Layout } from "@k2b/ui/v2/testing";
 import { Hono } from "hono";
 import type { Browser, Page } from "playwright";
-import { cloudShellSheets } from "../../../../scripts/fixtures/cloud-shell-sheets";
-import { hoverInPlace, launchBrowser, launchHookMs, settled } from "../../../ui/test/browser";
+import { hoverInPlace, launchBrowser, launchHookMs, settled } from "../../../../../../packages/ui/test/browser";
+import { cloudShellSheets } from "../../../../../../scripts/fixtures/cloud-shell-sheets";
 import { type AuthorizationState, authorizationStates, renderAuthorizationState } from "./authorization-page.test-fixture";
 
 // Every page a person sees during an authorization, as the server sends it, in a real engine with Cloud's stylesheets,

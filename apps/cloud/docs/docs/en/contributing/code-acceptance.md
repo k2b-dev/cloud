@@ -10,7 +10,7 @@ updated: 2026-12-06
 
 # Code acceptance
 
-`packages/core/src/code/acceptance.integration.test.ts` contains the C25
+`apps/cloud/services/core/src/code/acceptance.integration.test.ts` contains the C25
 acceptance expectations for Code Phase 0+1. Run it through the repository
 runner with the test infrastructure described in [Testing](/en/docs/contributing/testing):
 
@@ -60,7 +60,7 @@ integration job on the combined branch is required before accepting the slice.
 
 ## Text files in the production runner
 
-`packages/core/test/code-file-runtime.acceptance.ts` runs the built production
+`apps/cloud/services/core/test/code-file-runtime.acceptance.ts` runs the built production
 runner in Docker with workerd. Run this explicit probe on a test machine with
 Docker and the production `cloud-code-runner` AppArmor profile loaded in enforce
 mode; see [Code runner](/en/docs/operations/code-runner). It needs the same
@@ -71,7 +71,7 @@ by the shared test fixtures. No application stack is needed.
 From the repository root:
 
 ```sh
-bun --no-env-file --cwd packages/core test ./test/code-file-runtime.acceptance.ts
+bun --no-env-file --cwd apps/cloud/services/core test ./test/code-file-runtime.acceptance.ts
 ```
 
 The probe builds the production image from the checkout, enrolls its own runner
@@ -94,12 +94,12 @@ Core integration suite or the Runner isolation tests.
 
 ## Grids invoice preparation in the production runner
 
-`packages/core/test/grids-code-runtime.acceptance.ts` uses the same Docker and
+`apps/cloud/services/core/test/grids-code-runtime.acceptance.ts` uses the same Docker and
 AppArmor prerequisites. It additionally requires `CLOUD_TEST_RSQL_URL` and
 `CLOUD_TEST_GOTENBERG_URL`. Run it from the repository root:
 
 ```sh
-bun --no-env-file --cwd packages/core test ./test/grids-code-runtime.acceptance.ts
+bun --no-env-file --cwd apps/cloud/services/core test ./test/grids-code-runtime.acceptance.ts
 ```
 
 The probe uses real Grids services and signed capability transport. Code

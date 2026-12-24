@@ -7,8 +7,8 @@ import type { AuthContext } from "@k2b/cloud/server";
 import { accountsAppService, coreSettings } from "@k2b/cloud/services";
 import { session } from "@k2b/cloud/services/session";
 import { Hono } from "hono";
-import { stubRailSnapshot } from "../../../../../../tests/fixtures/rail-snapshot";
-import { registerSsrTestPlugin } from "../../../../../ui/test/ssr-test-plugin";
+import { registerSsrTestPlugin } from "../../../../../../../../packages/ui/test/ssr-test-plugin";
+import { stubRailSnapshot } from "../../../../../../../../tests/fixtures/rail-snapshot";
 
 const root = mkdtempSync(join(tmpdir(), "accounts-group-relations-render-"));
 registerSsrTestPlugin({ dev: true, rootDir: root });

@@ -1,7 +1,7 @@
 import { beforeAll, expect, spyOn, test } from "bun:test";
 import { sql } from "@k2b/cloud";
-import { clickhouseAdminQuery } from "../../../../scripts/fixtures/test-clickhouse";
-import { suiteFor } from "../../../../scripts/fixtures/test-infra";
+import { clickhouseAdminQuery } from "../../../../../../scripts/fixtures/test-clickhouse";
+import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { userScope } from "../service/access.test-fixture";
 import * as lifecycle from "../service/base-lifecycle";
 import { createBaseLifecycle } from "../service/base-lifecycle";

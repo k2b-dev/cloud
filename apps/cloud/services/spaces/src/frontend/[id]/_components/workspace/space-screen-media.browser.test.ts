@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Route } from "playwright";
-import { launchHookMs, settled } from "../../../../../../ui/test/browser";
+import { launchHookMs, settled } from "../../../../../../../../../packages/ui/test/browser";
 import { createScreenBrowser, phone, type View, wide } from "../../../../../test/v2-screen-browser";
 import { spaceOpener } from "./space-screen.browser-open";
 import { itemDetail, spaceScreenProps } from "./space-screen.fixture";
@@ -17,7 +17,9 @@ const open = spaceOpener(screen);
 
 const media: Record<string, { bytes: Uint8Array<ArrayBuffer>; type: string }> = {
   Reel01: {
-    bytes: new Uint8Array(readFileSync(resolve(import.meta.dir, "../../../../../../ui/test/media/portrait-180x320.webm"))),
+    bytes: new Uint8Array(
+      readFileSync(resolve(import.meta.dir, "../../../../../../../../../packages/ui/test/media/portrait-180x320.webm")),
+    ),
     type: "video/webm",
   },
   Broken: { bytes: new TextEncoder().encode("This is no video at all."), type: "video/quicktime" },
@@ -135,7 +137,7 @@ for (const view of [wide, phone])
       await settled(tab);
       if (process.env.SPACES_SCREENSHOTS)
         await tab.screenshot({
-          path: resolve(import.meta.dir, "../../../../../../..", process.env.SPACES_SCREENSHOTS, `task-resources-${view.name}.png`),
+          path: resolve(import.meta.dir, "../../../../../../../../..", process.env.SPACES_SCREENSHOTS, `task-resources-${view.name}.png`),
         });
       await links.getByRole("button", { name: "Remove link “Handbook”" }).click();
       await links.getByRole("link", { name: "Handbook" }).waitFor({ state: "detached" });

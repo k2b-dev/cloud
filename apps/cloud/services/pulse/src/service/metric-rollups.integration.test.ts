@@ -1,7 +1,7 @@
 import { beforeAll, expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
-import { clickhouseAdminQuery } from "../../../../scripts/fixtures/test-clickhouse";
-import { suiteFor } from "../../../../scripts/fixtures/test-infra";
+import { clickhouseAdminQuery } from "../../../../../../scripts/fixtures/test-clickhouse";
+import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { adminFixtureIdentity } from "../store/admin-identity.test-fixture";
 import { installFixtureStore } from "../store/base-store.test-fixture";
 import { quoteIdentifier as q } from "../store/validation";

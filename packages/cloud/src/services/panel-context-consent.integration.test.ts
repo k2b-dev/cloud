@@ -15,7 +15,7 @@ suite("Core panel consent persistence", () => {
     db = new SQL(disposable.url);
     await db`CREATE SCHEMA auth`.simple();
     await db`CREATE TABLE auth.users (id UUID PRIMARY KEY)`.simple();
-    const { migrate } = await import("../../../core/src/migrate/core/panel-context-consent");
+    const { migrate } = await import("../../../../apps/cloud/services/core/src/migrate/core/panel-context-consent");
     await migrate(db);
     await migrate(db);
     await db`INSERT INTO auth.users (id) VALUES (${first}::uuid), (${second}::uuid)`;

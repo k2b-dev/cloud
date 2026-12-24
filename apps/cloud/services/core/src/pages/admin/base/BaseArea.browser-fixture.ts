@@ -8,8 +8,8 @@ import type { PosixCandidate } from "@k2b/cloud/services";
 import { type Context, Hono } from "hono";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
-import { checkFixtureSessionOrigin } from "../../../../../../scripts/fixtures/session-origin";
-import { registerSsrTestPlugin } from "../../../../../ui/test/ssr-test-plugin";
+import { registerSsrTestPlugin } from "../../../../../../../../packages/ui/test/ssr-test-plugin";
+import { checkFixtureSessionOrigin } from "../../../../../../../../scripts/fixtures/session-origin";
 import { adminShellAsset, adminShellRuntime } from "../admin-v2.shell-fixture";
 import type { SettingFieldDef } from "../settings/_components/setting-field";
 
@@ -168,7 +168,7 @@ const linuxUser = (id: string, uid: string): PosixCandidate => ({
   identity: null,
 });
 
-const ui = new URL("../../../../../ui/", import.meta.url).pathname;
+const ui = new URL("../../../../../../../../packages/ui/", import.meta.url).pathname;
 const uiDist = dirname(fileURLToPath(import.meta.resolve("@k2b/ui/fonts/onest.css")));
 
 export async function baseAreaBrowserFixture(options: { port?: number } = {}) {
@@ -213,10 +213,11 @@ export async function baseAreaBrowserFixture(options: { port?: number } = {}) {
   });
   if (!bundle.success) throw new AggregateError(bundle.logs, "Could not compile the Base area islands");
   const script = await bundle.outputs[0]!.text();
-  const tailwind = (await import(Bun.resolveSync("bun-plugin-tailwind", new URL("../../../../../cloud/", import.meta.url).pathname)))
-    .default;
+  const tailwind = (
+    await import(Bun.resolveSync("bun-plugin-tailwind", new URL("../../../../../../../../packages/cloud/", import.meta.url).pathname))
+  ).default;
   const styles = await Promise.all(
-    [resolve(import.meta.dir, "../../../styles/app.css"), resolve(import.meta.dir, "../../../../../../styles.css")].map((entry) =>
+    [resolve(import.meta.dir, "../../../styles/app.css"), resolve(import.meta.dir, "../../../../../../../../styles.css")].map((entry) =>
       Bun.build({ entrypoints: [entry], plugins: [tailwind] }),
     ),
   );
@@ -224,7 +225,7 @@ export async function baseAreaBrowserFixture(options: { port?: number } = {}) {
   const css = [
     "@layer properties, theme, base, components, utilities;",
     ...(await Promise.all(styles.map((build) => build.outputs[0]!.text()))),
-    await Bun.file(resolve(import.meta.dir, "../../../../../ui/src/v2/v2.css")).text(),
+    await Bun.file(resolve(import.meta.dir, "../../../../../../../../packages/ui/src/v2/v2.css")).text(),
   ].join("\n");
   const icons = await Bun.file(resolve(uiDist, "tabler.css")).text();
   const fontCss =

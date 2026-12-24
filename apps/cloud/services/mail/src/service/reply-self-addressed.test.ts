@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, setSystemTime, spyOn, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { ok } from "@k2b/stdlib";
-import { useUnitClients } from "../../../../scripts/fixtures/unit-clients";
+import { useUnitClients } from "../../../../../../scripts/fixtures/unit-clients";
 import * as access from "./access";
 import type { MailRequestContext } from "./auth";
 import { prepareDraftSeed } from "./drafts";

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, Page } from "playwright";
-import { launchBrowser, pageErrors, settled } from "../../../../../ui/test/browser";
+import { launchBrowser, pageErrors, settled } from "../../../../../../../../packages/ui/test/browser";
 import { cutStatusWords, echoGroups, trailingLines } from "../head-rule.test-fixture";
 import { STORAGE_FIXTURE_IDS, storageAreaBrowserFixture } from "./StorageArea.browser-fixture";
 

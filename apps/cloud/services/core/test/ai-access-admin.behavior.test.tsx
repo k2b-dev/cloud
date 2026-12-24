@@ -2,7 +2,7 @@ import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import type { AccessEntry } from "@k2b/cloud/contracts";
 import { type JSX, onCleanup } from "solid-js";
 import { delegateEvents, isServer, render } from "solid-js/web";
-import { createDomTestHarness, type DomTestHarness } from "../../ui/test/dom";
+import { createDomTestHarness, type DomTestHarness } from "../../../../../packages/ui/test/dom";
 
 /**
  * The shared access dialog (`@k2b/cloud/access/v2`) is tested where it lives, in its own browser tests, including the

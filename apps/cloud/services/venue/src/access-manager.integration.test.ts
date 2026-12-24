@@ -1,8 +1,8 @@
 import { afterEach, expect, setSystemTime, spyOn, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import type { Result } from "@k2b/cloud/server";
-import { inLockOrder } from "../../../scripts/fixtures/lock-order";
-import { databaseSuite } from "../../../scripts/fixtures/test-infra";
+import { inLockOrder } from "../../../../../scripts/fixtures/lock-order";
+import { databaseSuite } from "../../../../../scripts/fixtures/test-infra";
 import { PublicSectionInputSchema } from "./contracts";
 import { newShortId } from "./lib/short-id";
 import { venueTestPermissions } from "./permissions.test-fixture";

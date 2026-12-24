@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, Page } from "playwright";
-import { browserName, hoverInPlace, launchBrowser } from "../../../../../../ui/test/browser";
+import { browserName, hoverInPlace, launchBrowser } from "../../../../../../../../../packages/ui/test/browser";
 import { renderNotebookBook } from "../../../../lib/book-renderer";
 
 // Book links the app's stylesheet before Cloud's global one, so the shipped
@@ -10,7 +10,10 @@ import { renderNotebookBook } from "../../../../lib/book-renderer";
 let browser: Browser;
 let page: Page;
 beforeAll(async () => {
-  const stylesheets = [resolve(import.meta.dir, "../../../../styles/app.css"), resolve(import.meta.dir, "../../../../../../../styles.css")];
+  const stylesheets = [
+    resolve(import.meta.dir, "../../../../styles/app.css"),
+    resolve(import.meta.dir, "../../../../../../../../../styles.css"),
+  ];
   const outputs = await Promise.all(
     stylesheets.map(async (entry) => {
       const build = await Bun.build({ entrypoints: [entry], plugins: [tailwind] });

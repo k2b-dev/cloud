@@ -3,7 +3,7 @@ import { ok } from "node:assert/strict";
 import { request } from "node:http";
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
-import { requireInfraUrl, suiteFor } from "../../../../../scripts/fixtures/test-infra";
+import { requireInfraUrl, suiteFor } from "../../../../../../../scripts/fixtures/test-infra";
 import { callJmap, fetchJmapSession, JMAP_CORE, JMAP_JSON_BYTES, JMAP_MAIL, jmapBasicAuthorization, jmapIdSchema } from "./jmap-client";
 import { JmapReconciliationRequiredError, readJmapEmailDelta, readJmapMailboxDelta } from "./jmap-delta";
 import { jmapStateSchema } from "./jmap-sync-state";

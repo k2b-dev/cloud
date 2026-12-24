@@ -1,6 +1,6 @@
 import { expect, beforeEach as pinClockBeforeEach, afterEach as restoreClockAfterEach, setSystemTime, test } from "bun:test";
 import { isServer, render } from "solid-js/web";
-import { createDomTestHarness } from "../../../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../../../packages/ui/test/dom";
 
 const loadSidebar = async () => {
   const dom = createDomTestHarness();

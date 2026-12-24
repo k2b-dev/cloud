@@ -5,9 +5,9 @@ import { resolve } from "node:path";
 import { Readable } from "node:stream";
 import { sql } from "@k2b/cloud";
 import { coreSettings } from "@k2b/cloud/services";
-import { uniqueCallerAddress } from "../../../../scripts/fixtures/caller-address";
-import { suiteFor } from "../../../../scripts/fixtures/test-infra";
-import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
+import { registerSsrTestPlugin } from "../../../../../../packages/ui/test/ssr-test-plugin";
+import { uniqueCallerAddress } from "../../../../../../scripts/fixtures/caller-address";
+import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { newShortId } from "../lib/short-id";
 import { grantMailboxAccess } from "./access";
 import {

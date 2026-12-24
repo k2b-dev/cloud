@@ -2,7 +2,7 @@ import { afterEach, expect, spyOn, test } from "bun:test";
 import type { AiSkill } from "@k2b/cloud/ai";
 import { createRoot } from "solid-js";
 import { delegateEvents, render } from "solid-js/web";
-import { createDomTestHarness } from "../../../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../../../packages/ui/test/dom";
 
 // A Skill's editor on v2: an imported Skill lists the files it left out and saves its manual-only switch with its other
 // frontmatter; a stored Skill shows the server's read at once; a Skill the person only reads shows text and one switch.

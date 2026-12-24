@@ -5,7 +5,7 @@
  *
  *   Monorepo (this repo):
  *     NODE_ENV=production APP_ID=<id> bun run packages/cloud/scripts/build.ts
- *     # appDir defaults to packages/<APP_ID>, run from workspace root.
+ *     # appDir defaults to apps/cloud/services/<APP_ID>, run from workspace root.
  *
  *   Standalone (npm consumer, see cloud-template):
  *     NODE_ENV=production APP_ID=<id> APP_DIR=. bun run node_modules/@k2b/cloud/scripts/build.ts
@@ -68,7 +68,7 @@ const syncVersion = syncPackage.version;
 
 // App dir — APP_DIR override for standalone consumers, defaults to monorepo
 // convention. Resolved against cwd if relative.
-const appDir = process.env.APP_DIR ? resolve(root, process.env.APP_DIR) : resolve(root, "packages", appId);
+const appDir = process.env.APP_DIR ? resolve(root, process.env.APP_DIR) : resolve(root, "apps/cloud/services", appId);
 if (!existsSync(appDir)) throw new Error(`Unknown app dir: ${appDir} (set APP_DIR or check APP_ID)`);
 // Share the resolved source directory with defineApp before importing config.
 process.env.APP_DIR = appDir;
@@ -105,7 +105,7 @@ async function precompressDistAssets(dir: string): Promise<void> {
 }
 
 // Register the app's SSR plugin (Solid JSX transform + island bundler).
-// In the monorepo this resolves via `packages/<id>/src/config`; in standalone
+// In the monorepo this resolves via `apps/cloud/services/<id>/src/config`; in standalone
 // it resolves via the appDir path (because the script's relative imports
 // only work for monorepo, we use absolute file:// for standalone).
 const configPath = resolve(appDir, "src/config");

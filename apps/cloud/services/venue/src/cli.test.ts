@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { CloudCliContext } from "@k2b/cloud/cli";
-import { installFirstPartyModules } from "../../cloud-cli/test/fixtures/first-party";
+import { installFirstPartyModules } from "../../../cli/test/fixtures/first-party";
 import venueCli, { buildSectionPatch } from "./cli";
 
 const none = { enabled: false, disabled: false };
@@ -153,7 +153,7 @@ test.each(["get", "shifts list"])("%s links only the caller's assignments", asyn
     cmd: [
       process.execPath,
       "run",
-      "../cloud-cli/src/index.ts",
+      "../../cli/src/index.ts",
       "--server",
       base,
       "--token",

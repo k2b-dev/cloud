@@ -167,7 +167,7 @@ test("later environment changes remain visible and get the same file conflict ch
 test("platform and application modules reject bad files before any getter is accessed", async () => {
   const modules = [
     { path: new URL("./env.ts", import.meta.url).pathname, key: "APP_SECRET" },
-    { path: new URL("../../../../pwas/pwa-auth/server/env.ts", import.meta.url).pathname, key: "CLOUD_LOGIN_VAPID_PRIVATE_KEY" },
+    { path: new URL("../../../../apps/cloud/pwas/pwa-auth/server/env.ts", import.meta.url).pathname, key: "CLOUD_LOGIN_VAPID_PRIVATE_KEY" },
   ];
   for (const { path, key } of modules) {
     const missing = join(directory, "missing");

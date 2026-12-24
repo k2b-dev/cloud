@@ -8,7 +8,7 @@ import type { User } from "@k2b/cloud/contracts";
 import { migrateApprovals } from "@k2b/cloud/services/approvals";
 import { memoryStore, nessi, type Provider, type TextBlock, type ToolCallBlock } from "@k2b/nessi";
 import { z } from "zod";
-import { databaseSuite, useFreshDatabase } from "../../../../scripts/fixtures/test-infra";
+import { databaseSuite, useFreshDatabase } from "../../../../../../scripts/fixtures/test-infra";
 import { aiDecisionQuery } from "../ai-decision-capability";
 import { aiGenerationQuery } from "../ai-generation-capability";
 import { migrate as migrateAppApproval } from "../migrate/core/app-approval";

@@ -99,7 +99,7 @@ describe("buildCliPlugin", () => {
     const directory = await mkdtemp(join(tmpdir(), "cloud-cli-playwright-"));
     try {
       await writeApp(directory, "browser");
-      const playwright = Bun.resolveSync("playwright", resolve(import.meta.dir, "../../../assistant"));
+      const playwright = Bun.resolveSync("playwright", resolve(import.meta.dir, "../../../../apps/cloud/services/assistant"));
       await writeFile(
         join(directory, "src/cli.ts"),
         `

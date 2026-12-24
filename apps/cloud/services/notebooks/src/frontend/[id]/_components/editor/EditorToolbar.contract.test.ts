@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { cssDeclarations, parseCssRules } from "../../../../../../ui/src/styles/css-contract-test-helpers";
+import { cssDeclarations, parseCssRules } from "../../../../../../../../../packages/ui/src/styles/css-contract-test-helpers";
 
 const rules = parseCssRules("app.css", await Bun.file(new URL("../../../../styles/app.css", import.meta.url)).text());
 const FOCUS = ".k2b-ui .notebooks-editor-toolbar .k2b-button.k2b-icon-button:not(:disabled):focus-visible";

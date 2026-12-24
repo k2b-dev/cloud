@@ -32,8 +32,8 @@ dist
 **/dist
 build
 **/build
-!docs-site/docs/en/build/
-!docs-site/docs/en/build/**
+!apps/cloud/docs/docs/en/build/
+!apps/cloud/docs/docs/en/build/**
 _ssr
 **/_ssr
 /public

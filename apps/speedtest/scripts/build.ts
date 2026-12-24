@@ -5,7 +5,7 @@ import { plugin } from "../src/site/config";
 const root = resolve(import.meta.dir, "..");
 if (Bun.argv.includes("--help")) {
   console.log(
-    "Build the standalone SSR speedtest server, public assets and Node CLI. Usage: bun packages/speedtest/scripts/build.ts [--outdir PATH]",
+    "Build the standalone SSR speedtest server, public assets and Node CLI. Usage: bun apps/speedtest/scripts/build.ts [--outdir PATH]",
   );
 } else {
   const flag = Bun.argv.indexOf("--outdir");

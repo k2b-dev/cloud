@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import * as capabilities from "@k2b/cloud/capabilities/server";
 import { AppAccessDeniedError } from "@k2b/cloud/server/middleware/app-access";
 import * as identity from "@k2b/cloud/services/identity/issue-invocation";
-import { adminAuthority } from "../../../../scripts/fixtures/app-status";
+import { adminAuthority } from "../../../../../../scripts/fixtures/app-status";
 import { canReadCodeEventPlace, codeEventEntry, codeEventPrincipal } from "./event-access";
 
 const account = "00000000-0000-4000-8000-000000000001";

@@ -1,6 +1,6 @@
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
-import { isDirectory, isTestFile, listFiles } from "./files";
+import { isTestFile, listFiles, packageFolders } from "./files";
 import type { Finding, Rule } from "./rule";
 import { usesV2Source } from "./v2-app-layout-css";
 
@@ -107,14 +107,10 @@ const isV2Screen = (path: string, source: string) => /\/v2\//.test(path) || uses
 
 /** The application sources both v2 migration rules treat as screens. */
 export const v2Screens = (workspaceRoot: string): { file: string; source: string }[] => {
-  const packages = join(workspaceRoot, "packages");
   const screens: { file: string; source: string }[] = [];
-  if (!isDirectory(packages)) return screens;
-  for (const name of readdirSync(packages)) {
-    if (name === "ui") continue;
-    const src = join(packages, name, "src");
-    if (!isDirectory(src)) continue;
-    for (const path of listFiles(src, /\.tsx$/)) {
+  for (const folder of packageFolders(workspaceRoot)) {
+    if (folder === join(workspaceRoot, "packages/ui")) continue;
+    for (const path of listFiles(join(folder, "src"), /\.tsx$/)) {
       if (isTestFile(path) || SKIP.test(path)) continue;
       const source = readFileSync(path, "utf8");
       if (isV2Screen(path, source)) screens.push({ file: relative(workspaceRoot, path), source });

@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { compileCapabilities } from "../../packages/cloud/src/_internal/capabilities";
 import type { CapabilityDefinitions, CapabilityManifest } from "../../packages/cloud/src/contracts/capabilities";
-import { packageIds } from "../workspace";
+import { packageDir, packageIds } from "../workspace";
 import { declarationOf } from "./capability-presentation";
 import type { Rule } from "./rule";
 
@@ -63,7 +63,7 @@ export const rule: Rule = {
   run: async ({ workspaceRoot }) => {
     const findings = [];
     for (const appId of packageIds(workspaceRoot)) {
-      const declaration = declarationOf(join(workspaceRoot, "packages", appId, "src"));
+      const declaration = declarationOf(join(workspaceRoot, packageDir(appId), "src"));
       if (!declaration) continue;
       if (declaration instanceof Error) throw declaration;
       const loaded: Record<string, CapabilityDefinitions | undefined> = await import(declaration.file);

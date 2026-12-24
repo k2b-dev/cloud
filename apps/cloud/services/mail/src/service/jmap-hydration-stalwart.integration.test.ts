@@ -4,7 +4,7 @@ import { request } from "node:http";
 import { sql } from "@k2b/cloud";
 import { encryptSecret } from "@k2b/cloud/services";
 import { z } from "zod";
-import { requireInfraUrl, suiteFor } from "../../../../scripts/fixtures/test-infra";
+import { requireInfraUrl, suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { newShortId } from "../lib/short-id";
 import { buildFolderIdentityIndexes, migrate } from "../migrate";
 import { projectJmapFolders } from "./bindings";

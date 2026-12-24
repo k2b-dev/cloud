@@ -1,8 +1,8 @@
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import * as services from "@k2b/cloud/services";
 import type { Browser } from "playwright";
-import { useUnitClients } from "../../../scripts/fixtures/unit-clients";
-import { launchBrowser, pageErrors } from "../../ui/test/browser";
+import { launchBrowser, pageErrors } from "../../../../../packages/ui/test/browser";
+import { useUnitClients } from "../../../../../scripts/fixtures/unit-clients";
 import { cloudHostSet, type DomainSnapshot } from "./app-domains";
 import { createGatewayHandler } from "./handler";
 import { createProxyStats } from "./proxy";

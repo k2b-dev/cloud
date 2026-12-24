@@ -1,7 +1,7 @@
 import { expect, setSystemTime, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { dates } from "@k2b/stdlib";
-import { databaseSuite } from "../../../../scripts/fixtures/test-infra";
+import { databaseSuite } from "../../../../../../scripts/fixtures/test-infra";
 import { type ItemFilter, ItemFilterSchema } from "../contracts";
 import { newShortId } from "../lib/short-id";
 import { listFiltered } from "./items";

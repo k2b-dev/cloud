@@ -5,8 +5,14 @@ import { createSync } from "@k2b/sync";
 import { Hono } from "hono";
 import { websocket } from "hono/bun";
 import * as Y from "yjs";
-import { connectTestNats, requireInfra, suiteFor, testSyncNamespace, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
-import { testShortId } from "../../../../scripts/fixtures/test-short-id";
+import {
+  connectTestNats,
+  requireInfra,
+  suiteFor,
+  testSyncNamespace,
+  useMigratedDatabase,
+} from "../../../../../../scripts/fixtures/test-infra";
+import { testShortId } from "../../../../../../scripts/fixtures/test-short-id";
 import type { PublicNotebookWorkspaceEvent } from "../lib/workspace-events";
 import * as noteRefs from "./note-refs";
 import * as notes from "./notes";

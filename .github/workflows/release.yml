@@ -35,6 +35,8 @@ jobs:
     if: contains(fromJSON(inputs.released), '@k2b/cloud-product')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    outputs:
+      cli: ${{ steps.tag.outputs.cli }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -50,9 +52,13 @@ jobs:
           git fetch --quiet origin "refs/tags/cloud-v$VERSION:refs/tags/cloud-v$VERSION"
           tagged=$(git rev-list -n1 "cloud-v$VERSION")
           [[ "$tagged" == "$SHA" ]] || { echo "Tag cloud-v$VERSION points at $tagged, expected $SHA." >&2; exit 1; }
+          # A resumed release can be older than this file: before the folders moved, the CLI was in packages/cloud-cli.
+          cli=apps/cloud/cli
+          [[ -d "$cli" ]] || cli=packages/cloud-cli
+          echo "cli=$cli" >> "$GITHUB_OUTPUT"
           # Releases before the product manifest existed carry the version in the CLI manifest.
           manifest=apps/cloud/package.json
-          [[ -f "$manifest" ]] || manifest=packages/cloud-cli/package.json
+          [[ -f "$manifest" ]] || manifest=$cli/package.json
           [[ "$(jq -r .version "$manifest")" == "$VERSION" ]] || { echo "$manifest is not $VERSION." >&2; exit 1; }
 
   cli-build:
@@ -86,19 +92,19 @@ jobs:
           CLD_COMMIT: ${{ inputs.sha }}
           CLD_TARGETS: ${{ matrix.target }}
           CLD_OUTPUT_DIR: release
-        run: bun run --cwd packages/cloud-cli build
+        run: bun run --cwd ${{ needs.verify-tag.outputs.cli }} build
       - name: Smoke test native binary
         env:
           VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
-          binary="packages/cloud-cli/release/cld_${{ matrix.target }}"
+          binary="${{ needs.verify-tag.outputs.cli }}/release/cld_${{ matrix.target }}"
           "$binary" --version | grep -F "$VERSION"
           "$binary" help
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: cld-${{ matrix.target }}
-          path: packages/cloud-cli/release/cld_${{ matrix.target }}
+          path: ${{ needs.verify-tag.outputs.cli }}/release/cld_${{ matrix.target }}
           if-no-files-found: error
           retention-days: 7
 
@@ -314,7 +320,7 @@ jobs:
         run: |
           set -euo pipefail
           prefix="$RUNNER_TEMP/cld-bin"
-          sh packages/cloud-cli/scripts/install.sh --version "$VERSION" --prefix "$prefix" --skills-dir "$RUNNER_TEMP/cld-skills" --yes
+          sh ${{ needs.verify-tag.outputs.cli }}/scripts/install.sh --version "$VERSION" --prefix "$prefix" --skills-dir "$RUNNER_TEMP/cld-skills" --yes
           "$prefix/cld" --version | grep -F "$VERSION"
           "$prefix/cld" update --version "$VERSION" --yes --skills-dir "$RUNNER_TEMP/cld-skills"
           test -f "$RUNNER_TEMP/cld-skills/cloud-cli/SKILL.md"

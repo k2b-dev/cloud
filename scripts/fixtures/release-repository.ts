@@ -2,7 +2,7 @@ import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { run } from "../release";
-import { type ReleaseUnit, releaseUnits, workspacePackages, workspaceRoot } from "../workspace";
+import { type ReleaseUnit, releaseUnits, workspaceManifests, workspaceRoot } from "../workspace";
 
 /**
  * A Git repository with the real manifests and Changesets configuration of this checkout, but no entries.
@@ -10,7 +10,7 @@ import { type ReleaseUnit, releaseUnits, workspacePackages, workspaceRoot } from
  */
 export const releaseRepository = () => {
   const root = mkdtempSync(join(tmpdir(), "cloud-release-test-"));
-  const manifests = workspacePackages().map((dir) => `${dir}/package.json`);
+  const manifests = workspaceManifests().map((dir) => `${dir}/package.json`);
   for (const file of ["package.json", "bun.lock", ".changeset/config.json", ...manifests])
     cpSync(join(workspaceRoot, file), join(root, file), { recursive: true });
 

@@ -3,7 +3,7 @@ import { sql } from "@k2b/cloud";
 import { type CapabilityExecutionContext, ServiceAccountSchema } from "@k2b/cloud/contracts";
 import { AppEventEnvelopeSchema } from "@k2b/cloud/contracts/app-events";
 import { createAccess } from "@k2b/cloud/server";
-import { suiteFor } from "../../../../scripts/fixtures/test-infra";
+import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { chatEvents } from "../app-events";
 import { chatCapabilities } from "../capabilities";
 import { MessageReadDataSchema } from "../capability-contracts";

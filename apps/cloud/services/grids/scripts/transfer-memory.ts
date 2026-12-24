@@ -17,7 +17,7 @@ const schema: BaseSchema = {
 const [mode, path, rawBytes] = process.argv.slice(2);
 if (mode === "--help") {
   console.log(
-    "Usage: bun packages/grids/scripts/transfer-memory.ts [--bytes N]\nMeasures a near-quota SQLite rebuild in a fresh Bun process. Default: 1 GiB. No services required.",
+    "Usage: bun apps/cloud/services/grids/scripts/transfer-memory.ts [--bytes N]\nMeasures a near-quota SQLite rebuild in a fresh Bun process. Default: 1 GiB. No services required.",
   );
 } else if (mode === "--seed" && path && rawBytes) {
   const budget = Number(rawBytes);

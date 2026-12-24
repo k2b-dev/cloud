@@ -1,6 +1,6 @@
 import { expect } from "bun:test";
 import { SQL } from "bun";
-import { createMigratedDatabase, testFor } from "../../../scripts/fixtures/test-infra";
+import { createMigratedDatabase, testFor } from "../../../../../scripts/fixtures/test-infra";
 import { migrate } from "./migrate";
 import { definePreviewSchema } from "./migrate-preview.test-fixture";
 

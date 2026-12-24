@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { packageRoots } from "../workspace";
 import { listFiles, sourceFilePattern } from "./files";
 import type { Finding, Rule } from "./rule";
 
@@ -16,7 +17,7 @@ export const rule: Rule = {
   description: "Bun built-ins are imported statically, never through a dynamic import",
   run: async ({ workspaceRoot }) => {
     const findings: Finding[] = [];
-    for (const dir of ["packages", "scripts", "tests"]) {
+    for (const dir of [...packageRoots, "scripts", "tests"]) {
       for (const file of listFiles(join(workspaceRoot, dir), sourceFilePattern).sort()) {
         readFileSync(file, "utf8")
           .split("\n")

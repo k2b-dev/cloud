@@ -4,7 +4,7 @@ import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { createSignal, onCleanup, onMount } from "solid-js";
 import { isServer, render } from "solid-js/web";
-import { createDomTestHarness } from "../../../../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../../../../packages/ui/test/dom";
 import { dispatchWorkspaceEvent } from "../../[id]/_components/sidebar/workspace-events";
 import type { BlockPreviewResult } from "./query-blocks";
 
@@ -222,7 +222,7 @@ describe("query block previews", () => {
     try {
       const style = document.createElement("style");
       style.textContent =
-        readFileSync(new URL("../../../../../editor/src/styles.css", import.meta.url), "utf8") +
+        readFileSync(new URL("../../../../../../../../packages/editor/src/styles.css", import.meta.url), "utf8") +
         readFileSync(new URL("../../../styles/app.css", import.meta.url), "utf8");
       document.head.append(style);
       await Bun.sleep(30);

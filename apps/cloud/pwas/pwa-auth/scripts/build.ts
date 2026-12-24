@@ -63,11 +63,11 @@ export async function build({ development = false, outdir = dist } = {}) {
   await mkdir(resolve(outdir, "licenses"), { recursive: true });
   // The scanner engine ships inside @k2b/ui's QrScanner, which this app bundles.
   await cp(
-    resolve(dirname(Bun.resolveSync("qr-scanner", resolve(packageRoot, "../../packages/ui"))), "LICENSE"),
+    resolve(dirname(Bun.resolveSync("qr-scanner", resolve(packageRoot, "../../../../packages/ui"))), "LICENSE"),
     resolve(outdir, "licenses/qr-scanner.txt"),
   );
   await cp(
-    resolve(dirname(Bun.resolveSync("hash-wasm/package.json", resolve(packageRoot, "../../packages/cloud"))), "LICENSE"),
+    resolve(dirname(Bun.resolveSync("hash-wasm/package.json", resolve(packageRoot, "../../../../packages/cloud"))), "LICENSE"),
     resolve(outdir, "licenses/hash-wasm.txt"),
   );
   const en = authMessages.resolve(["en"]).t;

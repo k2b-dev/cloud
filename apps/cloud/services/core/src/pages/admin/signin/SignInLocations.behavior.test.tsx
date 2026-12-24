@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, mock, setSystemTime, 
 import type { GeoIpAdminStatus } from "@k2b/cloud/contracts";
 import { createComponent } from "solid-js";
 import { isServer, render } from "solid-js/web";
-import { createDomTestHarness } from "../../../../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../../../../packages/ui/test/dom";
 import { uploadedStatus } from "../settings/_components/sign-in-locations-fixture";
 
 beforeAll(() => setSystemTime(new Date("2026-11-16T13:10:00.000Z")));

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { prepareNoTransformRouterTest } from "../../../scripts/fixtures/no-transform";
+import { prepareNoTransformRouterTest } from "../../../../../scripts/fixtures/no-transform";
 
 prepareNoTransformRouterTest();
 

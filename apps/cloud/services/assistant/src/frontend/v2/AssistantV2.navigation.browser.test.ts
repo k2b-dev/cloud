@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { visibleCount } from "@k2b/ui/v2/testing";
 import type { Locator, Page } from "playwright";
-import { settled } from "../../../../ui/test/browser";
+import { settled } from "../../../../../../../packages/ui/test/browser";
 import { FIXTURE_NOW as APPS_NOW } from "../code-overview.fixture";
 import {
   large,

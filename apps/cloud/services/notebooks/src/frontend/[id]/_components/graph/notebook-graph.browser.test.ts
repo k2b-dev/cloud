@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
-import { browserName, launchBrowser, settled } from "../../../../../../ui/test/browser";
+import { browserName, launchBrowser, settled } from "../../../../../../../../../packages/ui/test/browser";
 import { measureSidebarGutter, SIDEBAR_GUTTER } from "../sidebar/sidebar-gutter.test-fixture";
 import { bigGraph, FIXTURE_NOW, HANDBOOK_IDS, handbookGraph } from "./graph.fixtures";
 import { buildGraphModel, matchesQuery, visibleEdges, visibleNotes } from "./model";

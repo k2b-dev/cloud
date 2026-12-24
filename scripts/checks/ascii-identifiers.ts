@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import { relative } from "node:path";
 import ts from "@typescript/typescript6";
-import { isTestFile, listFiles, sourceFilePattern } from "./files";
+import { isTestFile, listPackageFiles, sourceFilePattern } from "./files";
 import type { Finding, Rule } from "./rule";
 
 const nonAscii = /[^\x00-\x7f]/;
@@ -41,8 +41,7 @@ export const rule: Rule = {
   description: "Identifiers and object keys in shipped package code are ASCII, so a script read as Latin-1 still parses",
   run: async ({ workspaceRoot }) => {
     const findings: Finding[] = [];
-    const packagesRoot = join(workspaceRoot, "packages");
-    for (const path of listFiles(packagesRoot, sourceFilePattern)) {
+    for (const path of listPackageFiles(workspaceRoot, sourceFilePattern)) {
       if (isTestFile(path) || !path.includes("/src/")) continue;
       for (const hit of findInFile(path, readFileSync(path, "utf8"))) {
         findings.push({

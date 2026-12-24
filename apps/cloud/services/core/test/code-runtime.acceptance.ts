@@ -18,9 +18,15 @@ import { createSync } from "@k2b/sync";
 import { Hono } from "hono";
 import { createLocalJWKSet } from "jose";
 import { z } from "zod";
-import { APP_KEY_FIXTURES } from "../../../scripts/fixtures/app-key-fixtures";
-import { bindProcessApplicationId, clearProcessApplicationId } from "../../../scripts/fixtures/platform";
-import { connectTestNats, requireInfraUrl, suiteFor, testSyncNamespace, useMigratedDatabase } from "../../../scripts/fixtures/test-infra";
+import { APP_KEY_FIXTURES } from "../../../../../scripts/fixtures/app-key-fixtures";
+import { bindProcessApplicationId, clearProcessApplicationId } from "../../../../../scripts/fixtures/platform";
+import {
+  connectTestNats,
+  requireInfraUrl,
+  suiteFor,
+  testSyncNamespace,
+  useMigratedDatabase,
+} from "../../../../../scripts/fixtures/test-infra";
 import { aiCapabilities } from "../src/capabilities";
 import type { CodeContext } from "../src/code/access";
 import { activateCodeVersion, processCodeActivation, readCodeActivation } from "../src/code/activation";
@@ -37,11 +43,11 @@ import { decideCodeVersion, startCodeVersionApprovals } from "../src/code/versio
 // It is not part of the infrastructure-only Core integration suite.
 if (Bun.argv.includes("--help")) {
   console.log(
-    "Usage: bun test ./test/code-runtime.acceptance.ts\nRun from packages/core with CLOUD_TEST_DATABASE_URL, CLOUD_TEST_NATS_SERVERS, CLOUD_TEST_VALKEY_URL and CLOUD_TEST_RSQL_URL. Requires Docker and cloud-code-runner AppArmor in enforce mode.",
+    "Usage: bun test ./test/code-runtime.acceptance.ts\nRun from apps/cloud/services/core with CLOUD_TEST_DATABASE_URL, CLOUD_TEST_NATS_SERVERS, CLOUD_TEST_VALKEY_URL and CLOUD_TEST_RSQL_URL. Requires Docker and cloud-code-runner AppArmor in enforce mode.",
   );
   process.exit(0);
 }
-const root = resolve(import.meta.dir, "../../..");
+const root = resolve(import.meta.dir, "../../../../..");
 const image = "cloud-runner:code-runtime-acceptance";
 const issuer = "https://cloud.example";
 registerSettings(toLegacySettingDefs(CODE_SETTINGS));
@@ -84,7 +90,7 @@ suiteFor(
         "--build-arg",
         "INSTALL_LIMIT_SECONDS=120",
         "-f",
-        "packages/runner/Dockerfile",
+        "apps/cloud/services/runner/Dockerfile",
         "-t",
         image,
         ".",
@@ -177,7 +183,7 @@ suiteFor(
         "--security-opt",
         "no-new-privileges",
         "--security-opt",
-        `seccomp=${join(root, "packages/runner/seccomp.json")}`,
+        `seccomp=${join(root, "apps/cloud/services/runner/seccomp.json")}`,
         "--security-opt",
         "apparmor=cloud-code-runner",
         "--security-opt",

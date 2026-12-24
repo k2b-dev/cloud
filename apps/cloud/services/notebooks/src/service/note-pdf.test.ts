@@ -4,7 +4,7 @@ import { request as httpRequest } from "node:http";
 import { NetworkTargetBlockedError, requestPublicHttps, resolvePublicNetworkAddresses } from "@k2b/cloud/services";
 import * as pdfModule from "@k2b/cloud/services/pdf";
 import { GotenbergRenderError, MarkdownPdfError, PDF_IMAGE_MAX_INPUT_BYTES, type PdfImageVariant } from "@k2b/cloud/services/pdf";
-import { DOCUMENTED_IMAGE_FORMS } from "../../../editor/src/markdown/lib/markdown-image.fixtures";
+import { DOCUMENTED_IMAGE_FORMS } from "../../../../../../packages/editor/src/markdown/lib/markdown-image.fixtures";
 import { renderNotebookBook } from "../lib/book-renderer";
 import { decodeNotePdfOmissions, encodeNotePdfOmissions, notePdfOmissionLabel } from "../lib/pdf-omissions";
 import type { Attachment } from "./attachments";
@@ -145,7 +145,7 @@ test("note PDF includes the chart, data fallback and Cloud light palette", () =>
   expect(html).toContain('<table class="md-table">');
   expect(html).toContain('<span class="md-align-right">12</span>');
   expect(html).toContain(".notebook-book-chart .stdlib-chart");
-  const baseCss = readFileSync(new URL("../../../ui/src/base/base.css", import.meta.url), "utf8");
+  const baseCss = readFileSync(new URL("../../../../../../packages/ui/src/base/base.css", import.meta.url), "utf8");
   const browserPrintCss = readFileSync(new URL("../styles/app.css", import.meta.url), "utf8")
     .split(":root .notebook-book-content[data-print-region] :is(.stdlib-chart, .k2b-chart-legend) {")[1]!
     .split("}")[0]!;

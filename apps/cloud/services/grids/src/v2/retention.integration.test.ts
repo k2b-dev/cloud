@@ -9,11 +9,17 @@ import { fail, ok } from "@k2b/stdlib";
 import { SQL } from "bun";
 import { Hono } from "hono";
 import { z } from "zod";
-import { withPersonalApiKey } from "../../../../scripts/fixtures/admin-oauth";
-import { uniqueCallerAddress } from "../../../../scripts/fixtures/caller-address";
-import { bindProcessApplicationId, clearProcessApplicationId } from "../../../../scripts/fixtures/platform";
-import { meterSql } from "../../../../scripts/fixtures/sql-meter";
-import { initializeTestPlatform, requireInfraUrl, testFor, testInfra, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
+import { withPersonalApiKey } from "../../../../../../scripts/fixtures/admin-oauth";
+import { uniqueCallerAddress } from "../../../../../../scripts/fixtures/caller-address";
+import { bindProcessApplicationId, clearProcessApplicationId } from "../../../../../../scripts/fixtures/platform";
+import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
+import {
+  initializeTestPlatform,
+  requireInfraUrl,
+  testFor,
+  testInfra,
+  useMigratedDatabase,
+} from "../../../../../../scripts/fixtures/test-infra";
 import { createV2AdminApi } from "../api/v2-admin";
 import v2BasesApi from "../api/v2-bases";
 import v2TrashApi from "../api/v2-trash";

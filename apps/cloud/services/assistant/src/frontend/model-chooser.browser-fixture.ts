@@ -2,8 +2,8 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-const ui = resolve(import.meta.dir, "../../../ui");
-const cloud = resolve(import.meta.dir, "../../../cloud");
+const ui = resolve(import.meta.dir, "../../../../../../packages/ui");
+const cloud = resolve(import.meta.dir, "../../../../../../packages/cloud");
 
 export async function startModelChooserHarness(options: { port?: number } = {}) {
   const { transformAsync } = await import(Bun.resolveSync("@babel/core", ui));
@@ -33,7 +33,7 @@ export async function startModelChooserHarness(options: { port?: number } = {}) 
         },
       ],
     }),
-    Bun.build({ entrypoints: [resolve(import.meta.dir, "../../../../styles.css")], plugins: [tailwind] }),
+    Bun.build({ entrypoints: [resolve(import.meta.dir, "../../../../../../styles.css")], plugins: [tailwind] }),
     Bun.build({ entrypoints: [resolve(import.meta.dir, "../styles/app.css")], plugins: [tailwind] }),
   ]);
   if (!build.success) throw new AggregateError(build.logs, "Model chooser harness build failed");

@@ -23,9 +23,9 @@ import { approvalArgsDigest, approvalDecisionHints, approvals, migrateApprovals 
 import { createTestBrowserSignIn } from "@k2b/cloud/services/session/session.test-fixture";
 import { encryptValue } from "@k2b/cloud/services/settings/crypto";
 import { z } from "zod";
-import { meterSql } from "../../../../scripts/fixtures/sql-meter";
-import { databaseSuite, useFreshDatabase } from "../../../../scripts/fixtures/test-infra";
-import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
+import { registerSsrTestPlugin } from "../../../../../../packages/ui/test/ssr-test-plugin";
+import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
+import { databaseSuite, useFreshDatabase } from "../../../../../../scripts/fixtures/test-infra";
 import { createCodeAdminRoutes } from "../api/code-admin";
 import { aiCapabilities } from "../capabilities";
 import { migrate as migrateAppApproval } from "../migrate/core/app-approval";

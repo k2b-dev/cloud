@@ -1,9 +1,9 @@
 import { afterAll, beforeAll, expect, setSystemTime, spyOn, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import type { CapabilityExecutionContext } from "@k2b/cloud/contracts";
+import { decisionInputFixture } from "../../../../apps/cloud/services/core/src/ai-decision-capability.test-fixture";
+import { aiCapabilities } from "../../../../apps/cloud/services/core/src/capabilities";
 import { databaseSuite, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
-import { decisionInputFixture } from "../../../core/src/ai-decision-capability.test-fixture";
-import { aiCapabilities } from "../../../core/src/capabilities";
 import { compileCapabilities, invokeCompiledCapability } from "../_internal/capabilities";
 import { setAiCredential } from "./credentials";
 import { migrateCloudAi } from "./migrate";

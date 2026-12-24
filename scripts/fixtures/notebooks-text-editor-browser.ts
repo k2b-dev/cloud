@@ -2,18 +2,18 @@
 import * as Y from "yjs";
 import { z } from "zod";
 import {
-  planStructuralInverse,
-  prepareStructuralHistory,
-  type SharedTextStructuralHistory,
-} from "../../packages/cloud/src/shared-text/structural-history";
-import { planTableAction, prepareTableActionFocus } from "../../packages/cloud/src/shared-text/table-actions";
-import {
   decodeTableActionIntent,
   decodeTableFocus,
   encodeTableFocus,
   NOTE_TABLE_ACTION_MAX_LENGTH,
   NoteTableActionRequestSchema,
-} from "../../packages/notebooks/src/lib/table-actions";
+} from "../../apps/cloud/services/notebooks/src/lib/table-actions";
+import {
+  planStructuralInverse,
+  prepareStructuralHistory,
+  type SharedTextStructuralHistory,
+} from "../../packages/cloud/src/shared-text/structural-history";
+import { planTableAction, prepareTableActionFocus } from "../../packages/cloud/src/shared-text/table-actions";
 
 const Input = z.object({ session: z.uuid(), state: z.string(), request: NoteTableActionRequestSchema });
 

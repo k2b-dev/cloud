@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, expect, setSystemTime, spyOn, test } from "bun:test";
 import { Hono } from "hono";
 import { z } from "zod";
+import { runNotificationAttempt } from "../../../../apps/cloud/services/chat/src/service/notification-delivery";
+import { createSpaceEventOnce } from "../../../../apps/cloud/services/mail/src/service/app-integrations";
 import { APP_KEY_FIXTURES } from "../../../../scripts/fixtures/app-key-fixtures";
-import { runNotificationAttempt } from "../../../chat/src/service/notification-delivery";
-import { createSpaceEventOnce } from "../../../mail/src/service/app-integrations";
 import { bindProcessApplicationId, clearProcessApplicationId } from "../_internal/process-identity";
 import * as registry from "../_internal/registry";
 import { formatAppKey } from "../app-key";

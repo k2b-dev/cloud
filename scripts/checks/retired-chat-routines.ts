@@ -38,7 +38,7 @@ export const rule: Rule = {
   name: "retired-chat-routines",
   description: "No imports of retired Assistant routine execution, UI or authority modules",
   run: async ({ workspaceRoot }) =>
-    ["packages/cloud/src", "packages/core/src", "packages/assistant/src", "tests"].flatMap((path) =>
+    ["packages/cloud/src", "apps/cloud/services/core/src", "apps/cloud/services/assistant/src", "tests"].flatMap((path) =>
       listFiles(join(workspaceRoot, path), sourceFilePattern).flatMap((file) => retiredRoutineImports(file, readFileSync(file, "utf8"))),
     ),
 };

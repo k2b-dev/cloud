@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
 import { checkPhoneBoundarySource } from "./phone-boundary";
 
-const css = "packages/example/src/styles/app.css";
-const tsx = "packages/example/src/Workspace.tsx";
+const css = "apps/cloud/services/example/src/styles/app.css";
+const tsx = "apps/cloud/services/example/src/Workspace.tsx";
 const old = ["48rem", "47.99rem", "47.999rem", "768px", "767px", "767.98px"];
 const lines = (file: string, source: string) => checkPhoneBoundarySource(file, source).map(({ line }) => line);
 
@@ -43,14 +43,14 @@ test("leaves the phone boundary, wider steps, container queries, content widths,
   expect(lines(tsx, 'const style = { "max-width": "48rem" }; const box = "@container k2b-app-area (max-width: 47.999rem)";')).toEqual([]);
 });
 
-test("skips tests, browser fixtures and suites, build outputs, and source outside packages/*/src", () => {
+test("skips tests, browser fixtures and suites, build outputs, and source outside a package's src", () => {
   for (const file of [
-    "packages/example/src/app.browser.test.ts",
-    "packages/example/src/app.browser-harness.tsx",
-    "packages/example/src/app.browser-suite.ts",
-    "packages/example/src/__tests__/app.ts",
-    "packages/example/dist/app.ts",
-    "docs-site/src/ui/demo.tsx",
+    "apps/cloud/services/example/src/app.browser.test.ts",
+    "apps/cloud/services/example/src/app.browser-harness.tsx",
+    "apps/cloud/services/example/src/app.browser-suite.ts",
+    "apps/cloud/services/example/src/__tests__/app.ts",
+    "apps/cloud/services/example/dist/app.ts",
+    "apps/cloud/docs/src/ui/demo.tsx",
   ])
     expect(lines(file, 'matchMedia("(max-width: 767px)")')).toEqual([]);
 });

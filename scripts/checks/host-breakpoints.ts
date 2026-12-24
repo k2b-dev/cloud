@@ -1,7 +1,8 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import ts from "@typescript/typescript6";
-import { isTestFile, listFiles, parseSource } from "./files";
+import { inPackageFolder } from "../workspace";
+import { isTestFile, listPackageFiles, parseSource } from "./files";
 import type { Finding, Rule } from "./rule";
 
 export type HostBreakpointFinding = { file: string; line: number; key: string; message: string };
@@ -18,7 +19,7 @@ const WINDOW_FILES = new Set([
 // layout decisions that belong to the host.
 const width = /\b(?:min|max)-width\s*:\s*(?:80rem|79\.99\d*rem|1280px|1279px)\b/i;
 const inScope = (file: string) =>
-  /^packages\/[^/]+\/src\//.test(file) &&
+  inPackageFolder(file, "src") &&
   /\.(?:css|ts|tsx)$/.test(file) &&
   !isTestFile(file) &&
   !/\.(?:test|spec)\.css$/.test(file) &&
@@ -103,7 +104,7 @@ export const checkHostBreakpointSource = (file: string, source: string): HostBre
 };
 
 export const collectHostBreakpointFindings = (workspaceRoot: string): HostBreakpointFinding[] =>
-  listFiles(join(workspaceRoot, "packages"), /\.(?:css|ts|tsx)$/)
+  listPackageFiles(workspaceRoot, /\.(?:css|ts|tsx)$/)
     .sort()
     .flatMap((path) => {
       const file = relative(workspaceRoot, path);

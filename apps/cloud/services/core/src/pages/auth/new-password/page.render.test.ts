@@ -5,7 +5,7 @@ import { join } from "node:path";
 import * as cloud from "@k2b/cloud";
 import * as services from "@k2b/cloud/services";
 import { Hono } from "hono";
-import { registerSsrTestPlugin } from "../../../../../ui/test/ssr-test-plugin";
+import { registerSsrTestPlugin } from "../../../../../../../../packages/ui/test/ssr-test-plugin";
 
 const root = mkdtempSync(join(tmpdir(), "core-new-password-page-tests-"));
 registerSsrTestPlugin({ dev: true, rootDir: root });

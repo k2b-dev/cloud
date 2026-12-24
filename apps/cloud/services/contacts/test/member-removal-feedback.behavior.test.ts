@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { createRoot, createSignal } from "solid-js";
 import { isServer } from "solid-js/web";
-import { createDomTestHarness, type DomTestHarness } from "../../ui/test/dom";
+import { createDomTestHarness, type DomTestHarness } from "../../../../../packages/ui/test/dom";
 import type { Contact, ContactRef } from "../src/service";
 
 /** The lines the shared polite status region of `@k2b/ui` reads, once its announcement delay has passed. */

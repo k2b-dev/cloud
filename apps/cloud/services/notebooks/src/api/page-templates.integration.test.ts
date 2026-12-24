@@ -1,10 +1,10 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { serviceAccountCredentials } from "@k2b/cloud/services";
-import { databaseSuite } from "../../../../scripts/fixtures/test-infra";
-import { testShortId } from "../../../../scripts/fixtures/test-short-id";
+import { databaseSuite } from "../../../../../../scripts/fixtures/test-infra";
+import { testShortId } from "../../../../../../scripts/fixtures/test-short-id";
 import { testPermissions } from "../permissions.test-fixture";
-import "../../../../scripts/fixtures/authorization-preload";
+import "../../../../../../scripts/fixtures/authorization-preload";
 import { PAGE_TEMPLATE_LIMIT } from "../lib/page-templates";
 import { notebooksService } from "../service";
 import notebooksApi from ".";

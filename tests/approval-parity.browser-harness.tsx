@@ -1,8 +1,8 @@
 import { LocaleProvider } from "@k2b/ui";
 import { createSignal, Show } from "solid-js";
 import { render } from "solid-js/web";
-import { approvalModel, approvalStates } from "../packages/assistant/src/frontend/code-version-card.test-fixture";
-import { CodeVersionCardView } from "../packages/assistant/src/frontend/code-version-card-view";
+import { approvalModel, approvalStates } from "../apps/cloud/services/assistant/src/frontend/code-version-card.test-fixture";
+import { CodeVersionCardView } from "../apps/cloud/services/assistant/src/frontend/code-version-card-view";
 import { toolActionCard } from "../packages/cloud/src/ai/chat/action-card";
 import { actionFixtures } from "../packages/cloud/src/ai/chat/action-question.fixtures";
 import { legacyOutcomeWords } from "../packages/cloud/src/ai/chat/tool-action-words";

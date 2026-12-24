@@ -83,7 +83,7 @@ Core exports `codeSecretContracts`, `CodeSecretMetadataSchema`,
 `CodeSecretMetadata`, `CodeSecretListItemSchema`, `CodeSecretListItem`,
 `setCodeSecret`, `listCodeSecrets`, `checkCodeSecretBinding`,
 `currentCodeSecretBindings`, `reviewCodeSecretDeletion` and `deleteCodeSecret`
-from `packages/core/src/code/index.ts` for its CLI and editor hosts. These
+from `apps/cloud/services/core/src/code/index.ts` for its CLI and editor hosts. These
 services take `CodeContext` and enforce the same authority on every surface.
 
 ## Ask for private entry in Gustav
@@ -328,7 +328,7 @@ import { initializePlatform } from "@k2b/cloud/start";
 
 await initializePlatform({ appId: "core", source: "env" });
 const { sql, redis } = await import("@k2b/cloud");
-const { reencryptCodeSecretBatch } = await import("./packages/core/src/code/secrets");
+const { reencryptCodeSecretBatch } = await import("./apps/cloud/services/core/src/code/secrets");
 try {
   const roots = {
     current: await Bun.file("/run/secrets/app-secret-new").text(),

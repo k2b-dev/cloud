@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdir, mkdtemp, rm, rmdir, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { checkSqlJsonbTextSource, rule } from "./sql-jsonb-text";
@@ -52,15 +52,12 @@ test("accepts explicit text casts, objects, literal SQL and examples", () => {
 test("repository rule catches a deliberately wrong fixture without baseline", async () => {
   const root = await mkdtemp(join(tmpdir(), "cloud-sql-jsonb-"));
   try {
-    await mkdir(join(root, "packages/demo"), { recursive: true });
-    await writeFile(join(root, "packages/demo/wrong.ts"), '\nconst text: string = "{}";\nsql`SELECT ${text}::jsonb`;');
+    await mkdir(join(root, "apps/cloud/services/demo"), { recursive: true });
+    await writeFile(join(root, "apps/cloud/services/demo/wrong.ts"), '\nconst text: string = "{}";\nsql`SELECT ${text}::jsonb`;');
     expect(await rule.run({ workspaceRoot: root, fix: false, flags: new Set() })).toMatchObject([
-      { file: "packages/demo/wrong.ts", line: 3 },
+      { file: "apps/cloud/services/demo/wrong.ts", line: 3 },
     ]);
   } finally {
-    await rm(join(root, "packages/demo/wrong.ts"));
-    await rmdir(join(root, "packages/demo"));
-    await rmdir(join(root, "packages"));
-    await rmdir(root);
+    await rm(root, { recursive: true, force: true });
   }
 });

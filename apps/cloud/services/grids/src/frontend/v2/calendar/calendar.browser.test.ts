@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { Page } from "playwright";
-import { launchHookMs } from "../../../../../ui/test/browser";
+import { launchHookMs } from "../../../../../../../../packages/ui/test/browser";
 import { axeViolations, expectClean, open, phone, shoot, start, stop, wide, xl } from "../_harness/lane-b.browser-page";
 
 // A table's view as a calendar (mockup cloud-dev/grids-v2-neu v19, part 3, "Werkstatt › Termine") in a real browser

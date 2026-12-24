@@ -221,7 +221,10 @@ test("reports the starting line of @apply after leading whitespace", () => {
 
 const workspace = async (source: string, keys?: string[]) => {
   const root = await mkdtemp(join(tmpdir(), "cloud-motion-"));
-  const files: Record<string, string> = { [file]: source, "packages/demo/src/application.css": ".app { transition: all 1s ease; }" };
+  const files: Record<string, string> = {
+    [file]: source,
+    "apps/cloud/services/demo/src/application.css": ".app { transition: all 1s ease; }",
+  };
   if (keys) files[baseline] = formatBaseline(keys);
   for (const [path, content] of Object.entries(files)) {
     await mkdir(dirname(join(root, path)), { recursive: true });

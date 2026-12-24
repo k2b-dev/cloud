@@ -4,8 +4,8 @@ import { defineCapabilities } from "@k2b/cloud/contracts/capabilities";
 import { dates, ok } from "@k2b/stdlib";
 import type { Browser, Page } from "playwright";
 import { z } from "zod";
+import { launchBrowser, pageErrors } from "../../../../../../../packages/ui/test/browser";
 import type { ChatWorkspaceSnapshot, SaveChatWorkspaceInput } from "../../../../assistant/src/chat-workspace";
-import { launchBrowser, pageErrors } from "../../../../ui/test/browser";
 import { draftEditableContentInputSchema, type MailDraft } from "../../contracts";
 import type { MailDraftPanelDelivery } from "./MailDraftPanel.island";
 
@@ -120,8 +120,10 @@ const app = {
 beforeAll(async () => {
   const assistant = await build("../chat-code/resources.browser-harness.tsx");
   const composer = await build("../../../mail/src/frontend/_components/MailDraftPanel.browser-harness.tsx");
-  const tailwind = (await import(Bun.resolveSync("bun-plugin-tailwind", new URL("../../../../cloud/", import.meta.url).pathname))).default;
-  const stylesheets = ["../../styles/app.css", "../../../../assistant/src/styles/app.css", "../../../../../styles.css"];
+  const tailwind = (
+    await import(Bun.resolveSync("bun-plugin-tailwind", new URL("../../../../../../../packages/cloud/", import.meta.url).pathname))
+  ).default;
+  const stylesheets = ["../../styles/app.css", "../../../../assistant/src/styles/app.css", "../../../../../../../styles.css"];
   const styles = await Promise.all(
     stylesheets.map(async (entry) => {
       const build = await Bun.build({ entrypoints: [new URL(entry, import.meta.url).pathname], plugins: [tailwind] });
@@ -129,7 +131,7 @@ beforeAll(async () => {
       return build.outputs[0]!.text();
     }),
   );
-  const uiDist = new URL("../../../../ui/dist/", import.meta.url);
+  const uiDist = new URL("../../../../../../../packages/ui/dist/", import.meta.url);
   const fonts = await Promise.all(
     ["onest.css", "tabler.css"].map(async (name) => (await Bun.file(new URL(name, uiDist)).text()).replaceAll("url(./", "url(/ui/")),
   );

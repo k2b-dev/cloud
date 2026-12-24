@@ -5,10 +5,10 @@ import { requestPublicHttps, resolvePublicNetworkAddresses } from "@k2b/cloud/se
 import * as pdfModule from "@k2b/cloud/services/pdf";
 import { type GotenbergConfig, preparePdfImage } from "@k2b/cloud/services/pdf";
 import sharp from "sharp";
-import { startGotenbergTrap } from "../../../../scripts/fixtures/gotenberg-trap";
-import { pdfImages, pdfText } from "../../../../scripts/fixtures/pdf-info";
-import { requireInfraUrl, suiteFor } from "../../../../scripts/fixtures/test-infra";
-import { testShortId } from "../../../../scripts/fixtures/test-short-id";
+import { startGotenbergTrap } from "../../../../../../scripts/fixtures/gotenberg-trap";
+import { pdfImages, pdfText } from "../../../../../../scripts/fixtures/pdf-info";
+import { requireInfraUrl, suiteFor } from "../../../../../../scripts/fixtures/test-infra";
+import { testShortId } from "../../../../../../scripts/fixtures/test-short-id";
 import * as attachments from "./attachments";
 import { buildNotePdfHtml, renderNotePdf } from "./note-pdf";
 import { notePdfImageBoxes, prepareNotePdfImages } from "./note-pdf-images";

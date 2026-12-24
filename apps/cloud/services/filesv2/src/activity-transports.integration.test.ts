@@ -5,7 +5,7 @@ import type { CapabilityExecutionContext } from "@k2b/cloud/contracts";
 import * as cloudServer from "@k2b/cloud/server";
 import { Hono, type MiddlewareHandler } from "hono";
 import { hc } from "hono/client";
-import { suiteFor } from "../../../scripts/fixtures/test-infra";
+import { suiteFor } from "../../../../../scripts/fixtures/test-infra";
 import { actorId, baseId, historyBinding, historyFixture, home, otherId, publicBaseId } from "../test/activity-reader-fixture";
 import { testActor, testCall } from "../test/files-call";
 import { assertPrivateDatabase } from "../test/private-database";

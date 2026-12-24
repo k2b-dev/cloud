@@ -2,11 +2,11 @@ import { resolve } from "node:path";
 import { encoding } from "@k2b/stdlib";
 import type { ServerWebSocket } from "bun";
 import * as Y from "yjs";
-import { checkFixtureSessionOrigin } from "../../../../../../scripts/fixtures/session-origin";
+import { checkFixtureSessionOrigin } from "../../../../../../../../scripts/fixtures/session-origin";
 import { notebooksYjs } from "../../../lib/yjs";
 
 export async function startOfflineNotebookFixture() {
-  const ui = resolve(import.meta.dir, "../../../../../ui");
+  const ui = resolve(import.meta.dir, "../../../../../../../../packages/ui");
   const { transformAsync } = await import(Bun.resolveSync("@babel/core", `${ui}/`));
   const typescript = (await import(Bun.resolveSync("@babel/preset-typescript", `${ui}/`))).default;
   const solid = (await import(Bun.resolveSync("babel-preset-solid", `${ui}/`))).default;

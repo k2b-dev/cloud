@@ -2,8 +2,8 @@ import { afterAll, beforeAll, beforeEach, expect, setSystemTime, test } from "bu
 import { sql } from "@k2b/cloud";
 import { CapabilityActionCallReviewSchema, type User } from "@k2b/cloud/contracts";
 import type { RequestAuthority } from "@k2b/cloud/server";
-import { meterSql } from "../../../../scripts/fixtures/sql-meter";
-import { databaseSuite, useFreshDatabase } from "../../../../scripts/fixtures/test-infra";
+import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
+import { databaseSuite, useFreshDatabase } from "../../../../../../scripts/fixtures/test-infra";
 import { aiCapabilities } from "../capabilities";
 import { migrate as migrateAppEvents } from "../migrate/core/app-events";
 import { migrate as migrateAudit } from "../migrate/core/audit";

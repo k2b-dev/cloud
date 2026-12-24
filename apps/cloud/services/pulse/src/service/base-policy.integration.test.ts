@@ -1,6 +1,6 @@
 import { expect } from "bun:test";
 import { sql } from "@k2b/cloud";
-import { connectTestNats, testFor, testSyncNamespace } from "../../../../scripts/fixtures/test-infra";
+import { connectTestNats, testFor, testSyncNamespace } from "../../../../../../scripts/fixtures/test-infra";
 import { migrate } from "../migrate";
 import { adminFixtureIdentity } from "../store/admin-identity.test-fixture";
 import { settingsFixture } from "../store/settings.test-fixture";

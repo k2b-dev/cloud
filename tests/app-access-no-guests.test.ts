@@ -1,5 +1,11 @@
 import { afterEach, beforeEach, describe, expect, setSystemTime, spyOn, test } from "bun:test";
 import { Hono } from "hono";
+import { app as contacts } from "../apps/cloud/services/contacts/src/config";
+import { app as grids } from "../apps/cloud/services/grids/src/config";
+import { app as mail } from "../apps/cloud/services/mail/src/config";
+import { app as pulse } from "../apps/cloud/services/pulse/src/config";
+import { app as spaces } from "../apps/cloud/services/spaces/src/config";
+import { app as venue } from "../apps/cloud/services/venue/src/config";
 import { person } from "../packages/cloud/src/_internal/define-app.test-fixture";
 import type { User } from "../packages/cloud/src/contracts";
 import { requireAppAccess } from "../packages/cloud/src/server/middleware/app-access";
@@ -7,12 +13,6 @@ import type { AuthContext, RequestAuthority } from "../packages/cloud/src/server
 import * as authentication from "../packages/cloud/src/server/middleware/auth";
 import { usableAppIds } from "../packages/cloud/src/services/app-access";
 import * as metrics from "../packages/cloud/src/services/app-access-metrics";
-import { app as contacts } from "../packages/contacts/src/config";
-import { app as grids } from "../packages/grids/src/config";
-import { app as mail } from "../packages/mail/src/config";
-import { app as pulse } from "../packages/pulse/src/config";
-import { app as spaces } from "../packages/spaces/src/config";
-import { app as venue } from "../packages/venue/src/config";
 import { useUnitClients } from "../scripts/fixtures/unit-clients";
 
 useUnitClients();

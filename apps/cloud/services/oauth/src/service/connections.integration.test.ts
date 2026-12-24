@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
-import { meterSql } from "../../../../scripts/fixtures/sql-meter";
-import { databaseSuite } from "../../../../scripts/fixtures/test-infra";
+import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
+import { databaseSuite } from "../../../../../../scripts/fixtures/test-infra";
 import { CONNECTION_DAYS, figures, forClients, peopleOf } from "./connections";
 
 // Connections are refresh token families. Invented clients and people; other suites may add families of their own at

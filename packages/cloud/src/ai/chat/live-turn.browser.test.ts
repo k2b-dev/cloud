@@ -91,7 +91,7 @@ const base = { v: 1 as const, conversationId: "chat", turnId: "turn", attempt: 1
 const testNow = Date.parse("2026-10-07T10:00:00Z");
 /**
  * Pins only the page's Date to one instant, as Playwright's setFixedTime did, without its fake timers, animation frames,
- * and performance clock (the pattern of pinPageClock in packages/chat, held still). Pass it to page.addInitScript.
+ * and performance clock (the pattern of pinPageClock in apps/cloud/services/chat, held still). Pass it to page.addInitScript.
  */
 const pinPageDate = (at: number) => {
   const RealDate = Date;

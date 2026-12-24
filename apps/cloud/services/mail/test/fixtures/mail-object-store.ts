@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { useTestSettings } from "@k2b/cloud/services/settings/settings.test-fixture";
-import { bindProcessApplicationId } from "../../../../scripts/fixtures/platform";
+import { bindProcessApplicationId } from "../../../../../../scripts/fixtures/platform";
 import { loadMailWriteBucket, MAIL_OBJECT_LIMIT, objectFile, storedBucket } from "../../src/service/blob-objects";
 
 export function useMailObjectStore() {

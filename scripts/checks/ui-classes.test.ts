@@ -24,7 +24,7 @@ test("reports k2b classes that no stylesheet defines and accepts defined ones", 
     await findings({
       "packages/ui/src/styles/index.css": ".k2b-ui .k2b-text-link { color: inherit; }",
       "packages/ui/src/Own.tsx": 'export const Own = () => <span class="k2b-hook" />;',
-      "packages/demo/src/History.tsx": [
+      "apps/cloud/services/demo/src/History.tsx": [
         "export const History = (props: { wide: boolean }) => (",
         "  <p>",
         '    <a class="k2b-link" href="/a">Run</a>',
@@ -34,5 +34,5 @@ test("reports k2b classes that no stylesheet defines and accepts defined ones", 
         ");",
       ].join("\n"),
     }),
-  ).toEqual(["packages/demo/src/History.tsx:3", "packages/demo/src/History.tsx:5"]);
+  ).toEqual(["apps/cloud/services/demo/src/History.tsx:3", "apps/cloud/services/demo/src/History.tsx:5"]);
 });

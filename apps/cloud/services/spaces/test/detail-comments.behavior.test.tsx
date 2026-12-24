@@ -1,7 +1,7 @@
 import { describe, expect, mock, test } from "bun:test";
 import { createComponent } from "solid-js";
 import { isServer, render } from "solid-js/web";
-import { createDomTestHarness } from "../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../packages/ui/test/dom";
 import type { SpaceComment, SpaceItem } from "../src/contracts";
 import { buttonNamed, writeMarkdownField } from "./v2-dom";
 

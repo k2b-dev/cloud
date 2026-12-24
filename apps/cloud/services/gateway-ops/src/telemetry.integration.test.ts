@@ -1,7 +1,7 @@
 import { expect } from "bun:test";
 import { sql } from "@k2b/cloud";
-import { collectPages } from "../../../scripts/fixtures/stable-paging";
-import { testFor } from "../../../scripts/fixtures/test-infra";
+import { collectPages } from "../../../../../scripts/fixtures/stable-paging";
+import { testFor } from "../../../../../scripts/fixtures/test-infra";
 
 const dbTest = testFor("database");
 

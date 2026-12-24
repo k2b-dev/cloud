@@ -1,6 +1,6 @@
 import { Button, LocaleProvider } from "@k2b/ui";
 import { render } from "solid-js/web";
-import { previewViews } from "../../../../../../../scripts/fixtures/unreadable-admin/views";
+import { previewViews } from "../../../../../../../../../scripts/fixtures/unreadable-admin/views";
 import SettingsFormScreen from "../../../../../../gateway-ops/src/observability/settings/_components/SettingsFormScreen";
 import { openMailContactDirectoryDialog } from "../../../../../../mail/src/frontend/_components/MailContactDirectoryDialog";
 import { adminNavFixture } from "../../admin-v2.fixture";

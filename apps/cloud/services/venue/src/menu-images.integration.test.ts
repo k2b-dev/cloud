@@ -7,10 +7,10 @@ import { createTestSession } from "@k2b/cloud/services/session/session.test-fixt
 import { remove } from "@k2b/cloud/services/settings";
 import { preserveTestSettings, useTestSettings } from "@k2b/cloud/services/settings/settings.test-fixture";
 import { Hono } from "hono";
-import { uniqueCallerAddress } from "../../../scripts/fixtures/caller-address";
-import { tinyJpeg, withCameraMetadata } from "../../../scripts/fixtures/image-metadata";
-import { suiteFor } from "../../../scripts/fixtures/test-infra";
-import "../../../scripts/fixtures/authorization-preload";
+import { uniqueCallerAddress } from "../../../../../scripts/fixtures/caller-address";
+import { tinyJpeg, withCameraMetadata } from "../../../../../scripts/fixtures/image-metadata";
+import { suiteFor } from "../../../../../scripts/fixtures/test-infra";
+import "../../../../../scripts/fixtures/authorization-preload";
 import apiRoutes from "./api";
 import { MAX_PUBLIC_SECTIONS, type PublicSection, type VenueDashboard } from "./contracts";
 import { venueMessages } from "./messages";

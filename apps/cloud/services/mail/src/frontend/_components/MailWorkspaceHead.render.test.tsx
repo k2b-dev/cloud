@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
-import { registerSsrTestPlugin } from "../../../../ui/test/ssr-test-plugin";
+import { registerSsrTestPlugin } from "../../../../../../../packages/ui/test/ssr-test-plugin";
 import { resolveMailSearchRoute } from "../../search-state";
 import { DEFAULT_MAIL_QUICK_SEARCH_FIELDS } from "../../search-url";
 import type { MailFolderView } from "../../service/messages";

@@ -11,9 +11,9 @@ import {
   renderBrowserSummary,
 } from "./browser-model";
 
-export { sortedJson } from "../../../../scripts/perf-baseline/model";
+export { sortedJson } from "../../../../../../scripts/perf-baseline/model";
 
-export const help = `Usage: bun --no-env-file packages/mail/scripts/perf-baseline.ts [flags]
+export const help = `Usage: bun --no-env-file apps/cloud/services/mail/scripts/perf-baseline.ts [flags]
 
 Measure Mail server/API performance with isolated production core/mail/gateway
 and Caddy HTTPS; with --browser also client cost and interaction times in

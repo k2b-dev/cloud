@@ -10,4 +10,4 @@ export const assertPrivateDatabase = async (): Promise<void> => {
 
 /** The local development Filegate token, shared with the dev stack. */
 export const localFilegateToken = async (): Promise<string> =>
-  (await Bun.file(resolve(import.meta.dir, "../../../.local/filegate/token")).text()).trim();
+  (await Bun.file(resolve(import.meta.dir, "../../../../../.local/filegate/token")).text()).trim();

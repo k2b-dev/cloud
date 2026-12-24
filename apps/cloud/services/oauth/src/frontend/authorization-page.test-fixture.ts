@@ -6,7 +6,7 @@ import { type AuthContext, getLocale } from "@k2b/cloud/server";
 import { withCoreStylesheet } from "@k2b/cloud/ssr/testing";
 import type { MiddlewareHandler } from "hono";
 import { createComponent } from "solid-js";
-import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
+import { registerSsrTestPlugin } from "../../../../../../packages/ui/test/ssr-test-plugin";
 
 // Every page a person sees during an authorization, rendered as the full HTML document the SSR
 // framework sends. Pages that need no database go through their real route handlers; the

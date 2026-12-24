@@ -38,7 +38,9 @@ describe("a pull request with the right entry", () => {
 
   test("an application change releases Cloud alone", async () => {
     const expected = patched(product);
-    expect(await check({ "packages/mail/src/index.ts": "export {};", ".changeset/mail.md": entry({ [product]: "patch" }) })).toEqual({
+    expect(
+      await check({ "apps/cloud/services/mail/src/index.ts": "export {};", ".changeset/mail.md": entry({ [product]: "patch" }) }),
+    ).toEqual({
       release: false,
       findings: [],
       notes: [],
@@ -59,9 +61,12 @@ describe("a pull request with the right entry", () => {
 
 describe("a pull request without the right entry", () => {
   test("a missing entry names the package and shows how to write it", async () => {
-    const { findings, next } = await check({ "packages/mail/src/index.ts": "export {};", "packages/mail/src/b.ts": "export {};" });
+    const { findings, next } = await check({
+      "apps/cloud/services/mail/src/index.ts": "export {};",
+      "apps/cloud/services/mail/src/b.ts": "export {};",
+    });
     expect(findings).toEqual([
-      `packages/mail/src/b.ts and 1 more changed, but no entry of this pull request names ${product}. Add .changeset/<any-name>.md:\n\n---\n"${product}": patch\n---\n\nOne sentence that says what changes for the person who uses it.`,
+      `apps/cloud/services/mail/src/b.ts and 1 more changed, but no entry of this pull request names ${product}. Add .changeset/<any-name>.md:\n\n---\n"${product}": patch\n---\n\nOne sentence that says what changes for the person who uses it.`,
     ]);
     expect(next).toEqual({});
   });
@@ -93,17 +98,17 @@ describe("a pull request that releases nothing", () => {
     expect(
       await check({
         "packages/ui/src/index.test.ts": "",
-        "packages/chat/src/frontend/chat.browser-harness.tsx": "",
+        "apps/cloud/services/chat/src/frontend/chat.browser-harness.tsx": "",
         "scripts/tool.ts": "",
         ".github/workflows/ci.yml": "",
-        "docs-site/docs/en/contributing/testing.md": "",
+        "apps/cloud/docs/docs/en/contributing/testing.md": "",
         "AGENTS.md": "",
       }),
     ).toEqual({ release: false, findings: [], notes: [], next: {} });
   });
 
   test("a root or build file needs an entry, and an empty one with a reason is enough", async () => {
-    const files = { Dockerfile: "", "packages/runner/Dockerfile": "" };
+    const files = { Dockerfile: "", "apps/cloud/services/runner/Dockerfile": "" };
     const { findings } = await check(files);
     expect(findings).toHaveLength(1);
     expect(findings[0]).toStartWith("Dockerfile can change what Cloud ships.");
@@ -203,15 +208,15 @@ test("every kind of path has one owner", () => {
     "packages/ssr/src/index.ts": "@k2b/ssr",
     "packages/ssr/package.json": "@k2b/ssr",
     "packages/ui/skills/k2b-ui/SKILL.md": "@k2b/ui",
-    "packages/mail/src/index.ts": product,
-    "packages/mail/package.json": "any entry",
-    "packages/gateway/src/config.ts": product,
-    "packages/cloud-cli/src/index.ts": product,
-    "packages/speedtest/src/index.ts": product,
-    "pwas/notes/src/main.tsx": product,
+    "apps/cloud/services/mail/src/index.ts": product,
+    "apps/cloud/services/mail/package.json": "any entry",
+    "apps/cloud/services/gateway/src/config.ts": product,
+    "apps/cloud/cli/src/index.ts": product,
+    "apps/speedtest/src/index.ts": product,
+    "apps/notes/src/main.tsx": product,
     "skills/cloud-cli/SKILL.md": product,
     "skills/cloud-ui/SKILL.md": "any entry",
-    "docs-site/docs/en/operations/configuration.md": "any entry",
+    "apps/cloud/docs/docs/en/operations/configuration.md": "any entry",
     "compose.prod.yml": "any entry",
     "bun.lock": "any entry",
     "patches/hucre@1.1.0.patch": "any entry",

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, mock, setSystemTime, test } fr
 import type { AccessDialogProps } from "@k2b/cloud/access/v2";
 import type { AccessEntry } from "@k2b/cloud/contracts";
 import { delegateEvents, isServer, render } from "solid-js/web";
-import { createDomTestHarness } from "../../../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../../../packages/ui/test/dom";
 import type { ContactBook } from "../../service";
 
 let editor: (AccessDialogProps & { afterSave: () => Promise<void> }) | undefined;

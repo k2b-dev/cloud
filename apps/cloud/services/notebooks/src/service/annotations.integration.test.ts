@@ -5,8 +5,8 @@ import { join } from "node:path";
 import { sql } from "@k2b/cloud";
 import type { CapabilityExecutionContext } from "@k2b/cloud/contracts";
 import { SQL } from "bun";
-import { connectTestNats, requireDatabaseUrl, testFor, testSyncNamespace } from "../../../../scripts/fixtures/test-infra";
-import { testShortId } from "../../../../scripts/fixtures/test-short-id";
+import { connectTestNats, requireDatabaseUrl, testFor, testSyncNamespace } from "../../../../../../scripts/fixtures/test-infra";
+import { testShortId } from "../../../../../../scripts/fixtures/test-short-id";
 import { withAuthority } from "../permissions.test-fixture";
 
 if (process.env.NOTEBOOK_ANNOTATIONS_CHILD !== "1") {
@@ -38,7 +38,7 @@ if (process.env.NOTEBOOK_ANNOTATIONS_CHILD !== "1") {
   const { notebooksCapabilities, runNotebookActivity } = await import("../capabilities");
   const { ActivityDataSchema, ActivityInputSchema } = await import("../capability-contracts");
   const activity = await import("./activity");
-  const { installFirstPartyModules } = await import("../../../cloud-cli/test/fixtures/first-party");
+  const { installFirstPartyModules } = await import("../../../../cli/test/fixtures/first-party");
   const notebookId = crypto.randomUUID();
   const notebookShortId = testShortId();
   const identity = (name: string): CapabilityExecutionContext => {
@@ -203,7 +203,7 @@ if (process.env.NOTEBOOK_ANNOTATIONS_CHILD !== "1") {
       [
         process.execPath,
         "run",
-        new URL("../../../cloud-cli/src/index.ts", import.meta.url).pathname,
+        new URL("../../../../cli/src/index.ts", import.meta.url).pathname,
         "--server",
         `http://127.0.0.1:${http!.port}`,
         "--token",

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { isServer, render } from "solid-js/web";
-import { createDomTestHarness } from "../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../packages/ui/test/dom";
 import type { ViewType } from "../src/frontend/[id]/_components/settings/SpaceSettingsStore";
 
 describe("the space the Spaces entry opens next", () => {

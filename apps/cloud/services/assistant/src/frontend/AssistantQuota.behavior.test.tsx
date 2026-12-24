@@ -1,7 +1,7 @@
 import { expect, spyOn, test } from "bun:test";
 import { createComponent } from "solid-js";
 import { render } from "solid-js/web";
-import { createDomTestHarness } from "../../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../../packages/ui/test/dom";
 import { assistantApi } from "../api/client";
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 20));

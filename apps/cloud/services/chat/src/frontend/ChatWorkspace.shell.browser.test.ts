@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
-import { launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
+import { launchBrowser, pageErrors, settled } from "../../../../../../packages/ui/test/browser";
 import { nora, pinPageClock, startChatHarness, viewer } from "./ChatWorkspace.browser-fixture";
 import { chatShellPage } from "./ChatWorkspace.shell-fixture";
 

@@ -37,9 +37,9 @@ published UI build.
 | Feature | Proof | Status |
 | --- | --- | --- |
 | Standalone UI palette: opt-in conversion preserves styled renderer bytes | packages/ui/src/charts/core/palette.test.ts: all fourteen raw renderer kinds carry the UI defaults on explicit conversion | Covered |
-| Notebooks PDF and map-print figures and legends use the UI palette | packages/notebooks/src/service/note-pdf.test.ts: note PDF includes the chart, data fallback and Cloud light palette | Covered |
-| Notebooks browser print copy uses UI violet for the fourth series | packages/notebooks/src/frontend/[id]/_components/note-print-copy.browser.test.ts: the Book copy prints the whole note; changes at print time replace the stale copy | Covered |
-| Notes share previews rasterize line and bar charts with the UI palette | pwas/notes/server/preview.test.ts: %s standalone Notes preview rasterizes the UI blue instead of its old private palette | Covered |
+| Notebooks PDF and map-print figures and legends use the UI palette | apps/cloud/services/notebooks/src/service/note-pdf.test.ts: note PDF includes the chart, data fallback and Cloud light palette | Covered |
+| Notebooks browser print copy uses UI violet for the fourth series | apps/cloud/services/notebooks/src/frontend/[id]/_components/note-print-copy.browser.test.ts: the Book copy prints the whole note; changes at print time replace the stale copy | Covered |
+| Notes share previews rasterize line and bar charts with the UI palette | apps/notes/server/preview.test.ts: %s standalone Notes preview rasterizes the UI blue instead of its old private palette | Covered |
 | Line: forecast and first-series band | packages/ui/src/charts/core/line-forecast.test.ts: forecast layout binds ordered bounds to the first series suffix | Covered |
 | Line: hollow points | packages/ui/src/charts/core/line-points.test.ts: points mark every value as a hollow ring in its series colour, above the line, on both line paths | Covered |
 | Line: negative zone | packages/ui/src/charts/core/line-forecast.test.ts: forecast, zero zone, warning threshold and today use portable presentation attributes | Covered |
@@ -133,16 +133,16 @@ published UI build.
 | Chat chart tool | packages/cloud/src/ai/view-block.test.ts: accepts the chart tool contract and summaries contain no values | Covered |
 | Chat view files | packages/cloud/src/ai/view-block.test.ts: Phase S view files retain their original canonical shape | Covered |
 | Chat groups with linkX | packages/cloud/src/ai/view-block.test.ts: linkX only links line charts with the same kind of x | Covered |
-| Notebooks: print SVG and table | packages/notebooks/src/frontend/lib/notebook-charts.browser.test.ts: printing a chart switched to its table prints every row without overlap | Covered |
-| Chat native charts | packages/assistant/src/chat-code/runtime/views.test.ts: canonical chart forms pass through for every kind including gauge | Covered |
-| Pulse saved chart JSON | packages/pulse/src/frontend/workspace/sql-result-chart.test.ts: adapts the first time column and numeric/Nullable series to Chart line props | Covered |
-| gateway-ops snapshots | packages/gateway-ops/src/frontend/operational-charts.test.ts: snapshots preserve units, missing samples, zero and exact counts | Covered |
-| gateway-ops timelines | packages/gateway-ops/src/observability/jobs/timeline.test.ts: gives a millisecond run a visible width without moving its start | Covered |
-| Venue | packages/venue/src/frontend/_components/venue-workspace/feedback-chart-tooltips.test.ts: with the counts of the days the rating tooltip also says how many ratings came, as a whole number | Covered |
-| Tools | packages/tools/src/frontend/tools/speed-test-format.test.ts: a sparkline sample names its metric and shows the reading with its unit | Covered |
-| Core AI usage | packages/core/src/pages/admin/ai/insight-chart.tsx: TimeChart | Covered |
-| Core AI quota | packages/core/src/pages/admin/ai/insight-chart.tsx: BarChart | Covered |
-| Fibel chart demos | docs-site/src/ui/demo-sections/charts.tsx: ChartDemo | Covered |
+| Notebooks: print SVG and table | apps/cloud/services/notebooks/src/frontend/lib/notebook-charts.browser.test.ts: printing a chart switched to its table prints every row without overlap | Covered |
+| Chat native charts | apps/cloud/services/assistant/src/chat-code/runtime/views.test.ts: canonical chart forms pass through for every kind including gauge | Covered |
+| Pulse saved chart JSON | apps/cloud/services/pulse/src/frontend/workspace/sql-result-chart.test.ts: adapts the first time column and numeric/Nullable series to Chart line props | Covered |
+| gateway-ops snapshots | apps/cloud/services/gateway-ops/src/frontend/operational-charts.test.ts: snapshots preserve units, missing samples, zero and exact counts | Covered |
+| gateway-ops timelines | apps/cloud/services/gateway-ops/src/observability/jobs/timeline.test.ts: gives a millisecond run a visible width without moving its start | Covered |
+| Venue | apps/cloud/services/venue/src/frontend/_components/venue-workspace/feedback-chart-tooltips.test.ts: with the counts of the days the rating tooltip also says how many ratings came, as a whole number | Covered |
+| Tools | apps/cloud/services/tools/src/frontend/tools/speed-test-format.test.ts: a sparkline sample names its metric and shows the reading with its unit | Covered |
+| Core AI usage | apps/cloud/services/core/src/pages/admin/ai/insight-chart.tsx: TimeChart | Covered |
+| Core AI quota | apps/cloud/services/core/src/pages/admin/ai/insight-chart.tsx: BarChart | Covered |
+| Fibel chart demos | apps/cloud/docs/src/ui/demo-sections/charts.tsx: ChartDemo | Covered |
 | Explorer: reference series legend style | packages/ui/src/content/ChartExplorer.render.test.ts: a legend wraps below the chart inside the fixed viewport and leaves with the table | Covered |
-| Fibel explorer demos | docs-site/src/ui/ChartExplorerShowcases.tsx: ChartExplorerShowcases | Covered |
+| Fibel explorer demos | apps/cloud/docs/src/ui/ChartExplorerShowcases.tsx: ChartExplorerShowcases | Covered |
 <!-- chart-parity:end -->

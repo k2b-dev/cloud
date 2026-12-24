@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { createComponent, createSignal } from "solid-js";
 import { render } from "solid-js/web";
-import { createDomTestHarness } from "../../../packages/ui/test/dom";
+import { createDomTestHarness } from "../../../../../packages/ui/test/dom";
 import type { Authenticator, InboxState, Login } from "./authenticator";
 import { type DecisionState, decisionStates } from "./decision.browser-harness";
 import type { Preferences } from "./preferences";

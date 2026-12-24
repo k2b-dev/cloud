@@ -2,10 +2,10 @@ import { expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { serviceAccountCredentials } from "@k2b/cloud/services";
 import { z } from "zod";
-import { tinyJpeg, withCameraMetadata } from "../../../../scripts/fixtures/image-metadata";
-import { databaseSuite } from "../../../../scripts/fixtures/test-infra";
-import { testShortId } from "../../../../scripts/fixtures/test-short-id";
-import "../../../../scripts/fixtures/authorization-preload";
+import { tinyJpeg, withCameraMetadata } from "../../../../../../scripts/fixtures/image-metadata";
+import { databaseSuite } from "../../../../../../scripts/fixtures/test-infra";
+import { testShortId } from "../../../../../../scripts/fixtures/test-short-id";
+import "../../../../../../scripts/fixtures/authorization-preload";
 import { notebooksService } from "../service";
 import api from ".";
 

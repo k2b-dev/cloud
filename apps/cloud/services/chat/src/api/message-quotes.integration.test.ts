@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
-import { meterSql } from "../../../../scripts/fixtures/sql-meter";
-import { suiteFor } from "../../../../scripts/fixtures/test-infra";
+import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
+import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { readMessage } from "../service/capability-reads";
 import { MAX_MESSAGE_REFS, MessageViewSchema, ThreadSchema } from "../service/contracts";
 import { messageFixtures, type Person } from "./messages.test-fixture";

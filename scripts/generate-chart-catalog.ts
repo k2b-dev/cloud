@@ -1,6 +1,6 @@
 /**
  * Generates what the Assistant and Code read about each chart kind from the chart showcase examples
- * (`docs-site/src/ui/demo-sections/charts/examples/<kind>.ts`): when to use it, when not, its options and one small
+ * (`apps/cloud/docs/src/ui/demo-sections/charts/examples/<kind>.ts`): when to use it, when not, its options and one small
  * valid description per kind and layout. The examples keep their first three entries per list (Sankey keeps the
  * nodes those links reference), so the model reads a short description of the same shape the showcase draws.
  *
@@ -17,9 +17,9 @@
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { chartShowcaseExamples } from "../docs-site/src/ui/demo-sections/charts/examples";
-import type { ChartShowcaseExample, JsonValue } from "../docs-site/src/ui/demo-sections/charts/examples/types";
-import { schemaShape, schemaValues } from "../docs-site/src/ui/demo-sections/charts/guidance";
+import { chartShowcaseExamples } from "../apps/cloud/docs/src/ui/demo-sections/charts/examples";
+import type { ChartShowcaseExample, JsonValue } from "../apps/cloud/docs/src/ui/demo-sections/charts/examples/types";
+import { schemaShape, schemaValues } from "../apps/cloud/docs/src/ui/demo-sections/charts/guidance";
 import { chartKindSchema, chartKinds } from "../packages/editor/src/chart-schema";
 
 /**
@@ -74,7 +74,7 @@ const mentions = (text: string) =>
 /** The two generated files, relative to the repository root. */
 export const chartCatalogTargets = {
   tool: "packages/cloud/src/ai/chart-catalog.generated.ts",
-  code: "packages/assistant/src/skills/assistant-code-mode/references/chart-kinds.md",
+  code: "apps/cloud/services/assistant/src/skills/assistant-code-mode/references/chart-kinds.md",
 } as const;
 
 const KEEP = 3;

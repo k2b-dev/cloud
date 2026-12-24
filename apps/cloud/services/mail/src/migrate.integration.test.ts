@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { lazySync, sql } from "@k2b/cloud";
 import { CONCURRENT_INDEX_BUILD_MUTEX_OPTIONS } from "@k2b/cloud/services/concurrent-index";
-import { suiteFor } from "../../../scripts/fixtures/test-infra";
+import { suiteFor } from "../../../../../scripts/fixtures/test-infra";
 import { newShortId } from "./lib/short-id";
 import { MESSAGE_REPAIR_INDEXES } from "./message-repair-indexes";
 import {

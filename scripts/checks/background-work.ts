@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join, relative } from "node:path";
-import { workspacePackages } from "../workspace";
+import { packagePath, workspacePackages } from "../workspace";
 import { isTestFile, listFiles } from "./files";
 import type { Finding, Rule } from "./rule";
 
@@ -37,15 +37,15 @@ const EXCLUDED_PACKAGES = new Set([
   "packages/ssr",
   "packages/editor",
   "packages/stdlib",
-  "packages/gateway",
-  "packages/cloud-cli",
+  "apps/cloud/services/gateway",
+  "apps/cloud/cli",
 ]);
 const BROWSER_PATH = /\/(?:frontend|browser|client|test|tests)\//;
 
 /** `createSync(` call sites that are not application runtime, each with its reason. */
 const CREATE_SYNC_ALLOWED = new Map<string, string>([
   ["packages/cloud/src/_internal/process-sync.ts", "creates the process Sync, which applies quiesce"],
-  ["packages/grids/src/sync-test-utils.ts", "test helper on an isolated test namespace"],
+  ["apps/cloud/services/grids/src/sync-test-utils.ts", "test helper on an isolated test namespace"],
 ]);
 
 const MARKER = /\/\/\s*runtime-timer:\s*(.*)$/;
@@ -242,7 +242,7 @@ export const rule: Rule = {
   run: async ({ workspaceRoot }) => {
     const findings: Finding[] = [];
     const roots = workspacePackages(workspaceRoot)
-      .filter((path) => path.startsWith("packages/") && !EXCLUDED_PACKAGES.has(path))
+      .filter((path) => packagePath(path) !== undefined && !EXCLUDED_PACKAGES.has(path))
       .map((path) => join(workspaceRoot, path, "src"));
     for (const file of roots.flatMap((root) => listFiles(root, /\.ts$/)).sort()) {
       const path = relative(workspaceRoot, file);

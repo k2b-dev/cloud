@@ -8,11 +8,11 @@ import { FONT_FALLBACK_HEAD, FONT_PRELOAD_LINKS, fontPreloadLinks } from "./font
 
 // The first-frame check of Cloud's font head (`FONT_FALLBACK_HEAD`) on a page whose Plex faces come from a real HTTP
 // server, late or in time, served as Core serves them: the @k2b/ui preset with `font-display: optional`
-// (packages/core/scripts/font-assets.ts). What it proves: the check decides right (a late preloaded face means the
+// (apps/cloud/services/core/scripts/font-assets.ts). What it proves: the check decides right (a late preloaded face means the
 // fallback, faces in time mean Plex), and its decision moves nothing a person saw, also when only one face is late.
 //
 // It does not show WebKit's mix itself (#4619): this small page never makes WebKit take a late face. The Code page test
-// with the fonts a second late (packages/core/src/code/page.browser.test.ts) is the guard for that.
+// with the fonts a second late (apps/cloud/services/core/src/code/page.browser.test.ts) is the guard for that.
 
 const presetPath = fileURLToPath(import.meta.resolve("@k2b/ui/fonts/onest.css"));
 /** The preset's faces with `swap`, as an app outside Cloud or a test fixture serves them, and as Core serves them. */

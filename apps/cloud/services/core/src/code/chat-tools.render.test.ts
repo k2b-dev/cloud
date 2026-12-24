@@ -7,7 +7,7 @@ import { checkCode, generateCodeSdk } from "@k2b/cloud/code";
 import type { RequestActor } from "@k2b/cloud/server";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
-import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
+import { registerSsrTestPlugin } from "../../../../../../packages/ui/test/ssr-test-plugin";
 import { codeAuthoringFailure } from "../api/code-authoring";
 import { CodeDataError } from "./access";
 import { CodeAuthoringErrorSchema, codeAuthoringContracts } from "./authoring-contracts";

@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
-import { parseOpenApiDocument } from "../../../packages/api-docs/src/openapi";
+import { parseOpenApiDocument } from "../../../services/api-docs/src/openapi";
 
 const metadata = z.object({
   info: z.object({ title: z.string(), description: z.string().default("") }),

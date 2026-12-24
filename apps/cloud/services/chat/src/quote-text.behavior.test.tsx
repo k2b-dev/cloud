@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { createComponent } from "solid-js";
 import { isServer, render } from "solid-js/web";
-import { createDomTestHarness } from "../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../packages/ui/test/dom";
 
 // A quote is checked against a message's plain text on the server; a person selects it in the rendered message. Both
 // must read the same words, or a real selection is refused. This renders each body with the message row itself.

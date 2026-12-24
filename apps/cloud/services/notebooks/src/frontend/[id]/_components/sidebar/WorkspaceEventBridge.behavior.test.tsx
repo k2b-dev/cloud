@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { createComponent } from "solid-js";
 import { isServer, render } from "solid-js/web";
-import { createDomTestHarness, type DomTestHarness } from "../../../../../../ui/test/dom";
+import { createDomTestHarness, type DomTestHarness } from "../../../../../../../../../packages/ui/test/dom";
 import { notebooksWorkspace } from "../../../../lib/workspace-events";
 import { presencePeerId } from "../../../lib/presence-peer";
 import {

@@ -29,7 +29,7 @@ const { values: options } = parseArgs({
   },
 });
 if (options.help) {
-  console.log(`Usage: bun packages/chat/scripts/browser-smoke.ts [options]
+  console.log(`Usage: bun apps/cloud/services/chat/scripts/browser-smoke.ts [options]
 
 Checks: UI chat creation, duplicate reopening, live membership on another browser,
         messaging, unread state, and layout in light and dark themes.

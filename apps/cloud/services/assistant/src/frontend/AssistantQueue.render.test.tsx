@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
-import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
+import { registerSsrTestPlugin } from "../../../../../../packages/ui/test/ssr-test-plugin";
 import type { AssistantQueueEntry, AssistantQueueProps } from "./AssistantQueue";
 
 const root = mkdtempSync(resolve(tmpdir(), "assistant-queue-"));

@@ -7,10 +7,10 @@ import { createTestSession } from "@k2b/cloud/services/session/session.test-fixt
 import { withCoreStylesheet } from "@k2b/cloud/ssr/testing";
 import { dates } from "@k2b/stdlib";
 import { Hono } from "hono";
-import { uniqueCallerAddress } from "../../../scripts/fixtures/caller-address";
-import { meterSql } from "../../../scripts/fixtures/sql-meter";
-import { suiteFor } from "../../../scripts/fixtures/test-infra";
-import "../../../scripts/fixtures/authorization-preload";
+import { uniqueCallerAddress } from "../../../../../scripts/fixtures/caller-address";
+import { meterSql } from "../../../../../scripts/fixtures/sql-meter";
+import { suiteFor } from "../../../../../scripts/fixtures/test-infra";
+import "../../../../../scripts/fixtures/authorization-preload";
 import apiRoutes from "./api";
 import type { Venue } from "./contracts";
 import "./frontend/ssr-test-plugin";

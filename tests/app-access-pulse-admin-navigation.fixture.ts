@@ -3,11 +3,11 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Hono } from "hono";
+import { adminFixtureIdentity } from "../apps/cloud/services/pulse/src/store/admin-identity.test-fixture";
 import { createStatusPreservingSsrHandler } from "../packages/cloud/src/_internal/status-preserving-ssr";
 import type { CloudRuntime } from "../packages/cloud/src/contracts";
 import type { AuthContext } from "../packages/cloud/src/server";
 import { session } from "../packages/cloud/src/services";
-import { adminFixtureIdentity } from "../packages/pulse/src/store/admin-identity.test-fixture";
 import { registerSsrTestPlugin } from "../packages/ui/test/ssr-test-plugin";
 
 const root = mkdtempSync(join(tmpdir(), "pulse-admin-navigation-"));
@@ -18,9 +18,9 @@ const snapshot = registerSsrTestPlugin({
 });
 
 process.once("exit", () => rmSync(root, { recursive: true, force: true }));
-const config = await import("../packages/pulse/src/config");
-const baseAdmin = await import("../packages/pulse/src/service/base-admin");
-const { storeAdmin } = await import("../packages/pulse/src/store/service");
+const config = await import("../apps/cloud/services/pulse/src/config");
+const baseAdmin = await import("../apps/cloud/services/pulse/src/service/base-admin");
+const { storeAdmin } = await import("../apps/cloud/services/pulse/src/store/service");
 // Keep the real route guards, page, AdminLayout and registry metadata. Replace
 // only unrelated platform service preloads; retain the production access-aware SSR adapter.
 const originalSsr = config.ssr;
@@ -28,7 +28,7 @@ const ssr = spyOn(config, "ssr").mockImplementation(Object.assign(createStatusPr
 // Bun's spy wrapper does not retain function properties. The real route must
 // still receive the original SSR access/error handlers, including login redirects.
 Object.assign(config.ssr, originalSsr);
-const routes = await import("../packages/pulse/src/frontend/admin/page").finally(() => ssr.mockRestore());
+const routes = await import("../apps/cloud/services/pulse/src/frontend/admin/page").finally(() => ssr.mockRestore());
 const server = new Hono<AuthContext & { Variables: { runtime: CloudRuntime } }>()
   .use("*", async (c, next) => {
     c.set("runtime", { apps: [config.app.meta] });

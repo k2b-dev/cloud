@@ -2,7 +2,7 @@ import { afterEach, describe, expect, setSystemTime, spyOn, test } from "bun:tes
 import { createComponent } from "solid-js";
 import { delegateEvents, isServer, render } from "solid-js/web";
 import type { SpaceItem } from "@/contracts";
-import { createDomTestHarness } from "../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../packages/ui/test/dom";
 import { fieldControl, installV2Globals } from "./v2-dom";
 
 // The open task offers "Change due date" in the command palette, as on main: it asks for the day and an optional

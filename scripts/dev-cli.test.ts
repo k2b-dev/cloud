@@ -36,6 +36,7 @@ test("single-app start, restart and rebuild prepare missing key files before rec
       await copyFile(new URL(`./${name}.ts`, import.meta.url), join(scripts, `${name}.ts`));
     await copyFile(new URL("./fixtures/development-app-keys.json", import.meta.url), join(scripts, "fixtures/development-app-keys.json"));
     await symlink(new URL("../packages", import.meta.url).pathname, join(root, "packages"));
+    await symlink(new URL("../apps", import.meta.url).pathname, join(root, "apps"));
     await symlink(new URL("../node_modules", import.meta.url).pathname, join(root, "node_modules"));
     const docker = join(bin, "docker");
     await writeFile(

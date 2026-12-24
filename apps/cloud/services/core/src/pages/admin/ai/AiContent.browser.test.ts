@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
 import { measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, Page } from "playwright";
-import { launchBrowser, pageErrors } from "../../../../../ui/test/browser";
+import { launchBrowser, pageErrors } from "../../../../../../../../packages/ui/test/browser";
 import { aiAreaBrowserFixture, visibleLoaders } from "./AiArea.browser-fixture";
 
 // AI › Skills and Projects on v2: the lists keep the layout rules at every width (also with the worst data), an entry

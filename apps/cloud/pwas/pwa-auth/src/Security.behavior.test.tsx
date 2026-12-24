@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { createSignal } from "solid-js";
 import { delegateEvents } from "solid-js/web";
-import { createDomTestHarness, type DomTestHarness } from "../../../packages/ui/test/dom";
+import { createDomTestHarness, type DomTestHarness } from "../../../../../packages/ui/test/dom";
 import type { Preferences } from "./preferences";
 import type { Vault } from "./vault";
 

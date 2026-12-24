@@ -5,12 +5,12 @@ import { fileURLToPath } from "node:url";
 import { describeV2Page, measureV2Layout, visibleCount } from "@k2b/ui/v2/testing";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, BrowserContext, Page } from "playwright";
-import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../../ui/test/browser";
+import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../../../../../packages/ui/test/browser";
 import { fixtureList, fixtureMinutes } from "./runs-fixture-data";
 
 // An operator narrows the runs list, the address keeps the state, and a reload shows the same runs. The test answers the
 // runs API from invented runs; the screen renders the address as the page does.
-const ui = resolve(import.meta.dir, "../../../../../ui");
+const ui = resolve(import.meta.dir, "../../../../../../../../packages/ui");
 const origin = "https://cloud.example.test";
 const shots = process.env.CLOUD_RUNS_V2_SHOTS;
 
@@ -65,7 +65,7 @@ beforeAll(async () => {
     const file = fileURLToPath(new URL(match.replace(/\?.*$/, ""), plexUrl));
     fonts = fonts.replaceAll(match, `data:font/woff2;base64,${Buffer.from(await Bun.file(file).arrayBuffer()).toString("base64")}`);
   }
-  const styles = [resolve(import.meta.dir, "../../../styles/app.css"), resolve(import.meta.dir, "../../../../../../styles.css")];
+  const styles = [resolve(import.meta.dir, "../../../styles/app.css"), resolve(import.meta.dir, "../../../../../../../../styles.css")];
   const built = await Promise.all(styles.map((entry) => Bun.build({ entrypoints: [entry], plugins: [tailwind] })));
   for (const build of built) if (!build.success) throw new AggregateError(build.logs, "Could not compile the stylesheets.");
   const [appCss, globalCss] = await Promise.all(built.map((build) => build.outputs[0]!.text()));

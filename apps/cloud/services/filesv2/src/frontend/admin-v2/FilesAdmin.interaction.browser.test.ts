@@ -3,7 +3,7 @@ import { mkdirSync } from "node:fs";
 import { basename, resolve } from "node:path";
 import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, Page } from "playwright";
-import { launchBrowser, pageErrors, settled, waitInPage } from "../../../../ui/test/browser";
+import { launchBrowser, pageErrors, settled, waitInPage } from "../../../../../../../packages/ui/test/browser";
 import { activityRange, adminRowId, shareRange, storageRange, templateRange, uploadRange } from "./files-admin.fixture";
 
 // The deeds of the Files administration with its islands running: what each sends, and what it asks first. The
@@ -13,7 +13,7 @@ let server: ReturnType<typeof Bun.serve>;
 let sent: { method: string; path: string; body: unknown }[] = [];
 const pendingEvent = "[data-virtual-key] > [data-k2-part=Loading]";
 beforeAll(async () => {
-  const ui = resolve(import.meta.dir, "../../../../ui");
+  const ui = resolve(import.meta.dir, "../../../../../../../packages/ui");
   const { transformAsync } = await import(Bun.resolveSync("@babel/core", ui));
   const typescript = (await import(Bun.resolveSync("@babel/preset-typescript", ui))).default;
   const solid = (await import(Bun.resolveSync("babel-preset-solid", ui))).default;
@@ -51,12 +51,13 @@ beforeAll(async () => {
   if (!built.success) throw new AggregateError(built.logs, "Files admin fixture build failed");
   const assets = new Map(await Promise.all(built.outputs.map(async (asset) => [basename(asset.path), await asset.arrayBuffer()] as const)));
   // the plugin belongs to Cloud, as in the other browser tests
-  const tailwind = (await import(Bun.resolveSync("bun-plugin-tailwind", resolve(import.meta.dir, "../../../../cloud")))).default;
-  const css = await Bun.build({ entrypoints: [resolve(import.meta.dir, "../../../../../styles.css")], plugins: [tailwind] });
+  const tailwind = (await import(Bun.resolveSync("bun-plugin-tailwind", resolve(import.meta.dir, "../../../../../../../packages/cloud"))))
+    .default;
+  const css = await Bun.build({ entrypoints: [resolve(import.meta.dir, "../../../../../../../styles.css")], plugins: [tailwind] });
   if (!css.success) throw new AggregateError(css.logs, "Files admin styles failed");
   const styles =
     (await css.outputs[0]!.text()) +
-    (await Bun.file(resolve(import.meta.dir, "../../../../ui/src/v2/v2.css")).text()) +
+    (await Bun.file(resolve(import.meta.dir, "../../../../../../../packages/ui/src/v2/v2.css")).text()) +
     (await Bun.file(resolve(import.meta.dir, "../../styles/admin.port.css")).text());
   server = Bun.serve({
     hostname: "127.0.0.1",

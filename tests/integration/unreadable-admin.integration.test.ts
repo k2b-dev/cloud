@@ -1,7 +1,15 @@
 import { afterAll, beforeEach, expect, spyOn, test } from "bun:test";
 import { Hono } from "hono";
 import { z } from "zod";
-import { testIdentity } from "../../packages/assistant/src/chat-code/test-identity";
+import { testIdentity } from "../../apps/cloud/services/assistant/src/chat-code/test-identity";
+import { app as mail } from "../../apps/cloud/services/mail/src/config";
+import { MAIL_CONTACT_DIRECTORY_SETTING_KEYS } from "../../apps/cloud/services/mail/src/contact-directory-settings";
+import {
+  type ContactDirectoryDependencies,
+  contactDirectoryIssues,
+  loadContactDirectoryAdmin,
+  saveContactDirectory,
+} from "../../apps/cloud/services/mail/src/service/contact-directory";
 import { createAdminOutgoingMailRoutes } from "../../packages/cloud/src/api/admin-outgoing-mail";
 import { compileCapabilityManifest } from "../../packages/cloud/src/capabilities/testing";
 import {
@@ -18,14 +26,6 @@ import { session } from "../../packages/cloud/src/services/session";
 import { buildProjectedUser } from "../../packages/cloud/src/services/session/user";
 import * as settings from "../../packages/cloud/src/services/settings";
 import { getAppSecret } from "../../packages/cloud/src/services/settings/crypto";
-import { app as mail } from "../../packages/mail/src/config";
-import { MAIL_CONTACT_DIRECTORY_SETTING_KEYS } from "../../packages/mail/src/contact-directory-settings";
-import {
-  type ContactDirectoryDependencies,
-  contactDirectoryIssues,
-  loadContactDirectoryAdmin,
-  saveContactDirectory,
-} from "../../packages/mail/src/service/contact-directory";
 import { suiteFor } from "../../scripts/fixtures/test-infra";
 
 const suite = suiteFor("database", "valkey");
@@ -347,7 +347,7 @@ suite("#1408 application editors preserve unreadable stored settings", () => {
       data: { userId: user.id, sid: "test", authEpoch: 0, kind: "web", expiresAt: "2026-01-03T03:04:05.000Z" },
     });
     try {
-      const { default: routes } = await import("../../packages/gateway-ops/src/observability/logs/api");
+      const { default: routes } = await import("../../apps/cloud/services/gateway-ops/src/observability/logs/api");
       const headers = { "Content-Type": "application/json", Cookie: "session_token=test" };
       expect((await (await routes.request("/settings/retention", { headers })).json()).unreadable).toBe(true);
       expect(

@@ -24,7 +24,7 @@ import { resolveCapabilityResourceReader } from "@k2b/cloud/contracts/capabiliti
 import * as cloudServer from "@k2b/cloud/server";
 import { audit, coreSettings } from "@k2b/cloud/services";
 import { ok } from "@k2b/stdlib";
-import { useUnitClients } from "../../../scripts/fixtures/unit-clients";
+import { useUnitClients } from "../../../../../scripts/fixtures/unit-clients";
 import {
   decodeNotebookCapabilityCursor,
   decodeNotebookTreeCursor,

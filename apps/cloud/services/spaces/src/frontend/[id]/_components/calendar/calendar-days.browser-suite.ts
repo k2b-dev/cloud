@@ -8,9 +8,9 @@ import type { Browser, Page } from "playwright";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
 import type { CalendarItem, SpaceItem, SpaceItemTemplate, SpaceTag } from "@/contracts";
-import { PERSON_COLORS } from "../../../../../../ui/src/surfaces/person-color";
-import { browserName, launchBrowser, settled } from "../../../../../../ui/test/browser";
-import { registerSsrTestPlugin } from "../../../../../../ui/test/ssr-test-plugin";
+import { PERSON_COLORS } from "../../../../../../../../../packages/ui/src/surfaces/person-color";
+import { browserName, launchBrowser, settled } from "../../../../../../../../../packages/ui/test/browser";
+import { registerSsrTestPlugin } from "../../../../../../../../../packages/ui/test/ssr-test-plugin";
 import { SPACE_COLORS } from "../../../_components/space-colors";
 import type { CalendarTray } from "../workspace/workspace-types";
 import { calendarDaysGroups } from "./calendar-days.browser-groups";
@@ -30,10 +30,10 @@ registerSsrTestPlugin({ dev: false, verbose: false, rootDir: root, componentRoot
 process.once("exit", () => rmSync(root, { recursive: true, force: true }));
 const { default: CalendarFixture } = await import("./calendar.browser-fixture");
 
-const ui = resolve(import.meta.dir, "../../../../../../ui/dist");
+const ui = resolve(import.meta.dir, "../../../../../../../../../packages/ui/dist");
 const styleEntries = [
   resolve(import.meta.dir, "../../../../styles/app.css"),
-  resolve(import.meta.dir, "../../../../../../cloud/src/styles/global.css"),
+  resolve(import.meta.dir, "../../../../../../../../../packages/cloud/src/styles/global.css"),
 ];
 /** Light screenshots of the day and week views, kept for review. */
 const shots = join(packageCache, "calendar-v2-shots", browserName, "days");

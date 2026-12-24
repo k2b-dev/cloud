@@ -2,7 +2,7 @@ import { afterAll, afterEach, describe, expect, mock, test } from "bun:test";
 import type { PickedPrincipal } from "@k2b/cloud/access/v2";
 import { createComponent, createSignal } from "solid-js";
 import { delegateEvents, isServer, render } from "solid-js/web";
-import { createDomTestHarness } from "../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../packages/ui/test/dom";
 import type { AdminLocation } from "../src/frontend/admin-location";
 import type { MachineGrant } from "../src/frontend/admin-v2/Machines";
 import type { MachineStorage } from "../src/machine-contracts";

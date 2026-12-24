@@ -8,10 +8,10 @@ import { invalidateSettingsCache, writeKey } from "@k2b/cloud/services/settings/
 import type { Result } from "@k2b/stdlib";
 import { Hono } from "hono";
 import { z } from "zod";
-import { uniqueCallerAddress } from "../../../../scripts/fixtures/caller-address";
-import { bindProcessApplicationId, clearProcessApplicationId } from "../../../../scripts/fixtures/platform";
-import { meterSql } from "../../../../scripts/fixtures/sql-meter";
-import { requireInfraUrl, testFor, testInfra, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
+import { uniqueCallerAddress } from "../../../../../../scripts/fixtures/caller-address";
+import { bindProcessApplicationId, clearProcessApplicationId } from "../../../../../../scripts/fixtures/platform";
+import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
+import { requireInfraUrl, testFor, testInfra, useMigratedDatabase } from "../../../../../../scripts/fixtures/test-infra";
 import v2BasesApi from "../api/v2-bases";
 import { gridsCapabilities } from "../capabilities";
 import type { Row } from "../engine/base";

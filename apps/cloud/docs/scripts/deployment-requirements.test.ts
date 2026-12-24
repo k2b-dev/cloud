@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-const root = new URL("../../", import.meta.url);
+const root = new URL("../../../../", import.meta.url);
 const requirementPages = [
   "deployment-requirements",
   "deployment-infrastructure",
@@ -9,7 +9,7 @@ const requirementPages = [
   "deployment-upgrades",
 ];
 const requirementSources = await Promise.all(
-  requirementPages.map((page) => Bun.file(new URL(`docs-site/docs/en/operations/${page}.md`, root)).text()),
+  requirementPages.map((page) => Bun.file(new URL(`apps/cloud/docs/docs/en/operations/${page}.md`, root)).text()),
 );
 const requirements = requirementSources.join("\n");
 const appIds = [...requirements.matchAll(/^\|[^\n]*?\(`([a-z0-9-]+)`\) \|/gm)].map((match) => match[1]!);
@@ -40,7 +40,7 @@ describe("deployment requirements coverage", () => {
     for (const page of requirementPages.slice(1)) {
       expect(requirementSources[0]).toContain(`](/en/docs/operations/${page}#`);
     }
-    const catalog = new URL("docs-site/apps-content/en/", root);
+    const catalog = new URL("apps/cloud/docs/apps-content/en/", root);
     const pages: string[] = [];
     for await (const filename of new Bun.Glob("*.md").scan(catalog.pathname)) {
       if (filename === "index.md") continue;

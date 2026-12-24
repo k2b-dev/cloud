@@ -1,6 +1,6 @@
 import { describe, expect, mock, test } from "bun:test";
 import { isServer, render } from "solid-js/web";
-import { createDomTestHarness } from "../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../packages/ui/test/dom";
 import { invalidateSpacesData, SPACES_DETAIL_STATE_EVENT } from "../src/frontend/[id]/_components/workspace/workspace-events";
 import type { SpacesViewSnapshot } from "../src/frontend/[id]/_components/workspace/workspace-types";
 

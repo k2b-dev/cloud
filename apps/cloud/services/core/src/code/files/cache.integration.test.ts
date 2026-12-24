@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { redis } from "@k2b/cloud";
 import { CODE_FILE_LIMITS } from "@k2b/cloud/code";
-import { valkeySuite } from "../../../../../scripts/fixtures/test-infra";
+import { valkeySuite } from "../../../../../../../scripts/fixtures/test-infra";
 import { REFUND_FILE, RESERVE_FILE } from "./cache";
 
 valkeySuite()("Code generated file budgets", () => {

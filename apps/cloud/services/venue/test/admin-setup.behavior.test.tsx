@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { isServer, render } from "solid-js/web";
-import { createDomTestHarness, type DomTestHarness } from "../../ui/test/dom";
+import { createDomTestHarness, type DomTestHarness } from "../../../../../packages/ui/test/dom";
 import type { OpeningRule, OpeningRuleInput, ShiftTemplateInput } from "../src/contracts";
 
 const flush = async () => {

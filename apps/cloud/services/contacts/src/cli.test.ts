@@ -2,7 +2,7 @@ import { afterAll, afterEach, describe, expect, setDefaultTimeout, test } from "
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { installFirstPartyModules } from "../../cloud-cli/test/fixtures/first-party";
+import { installFirstPartyModules } from "../../../cli/test/fixtures/first-party";
 
 /** The contacts module as a package plugin in a private config home; cld loads it like any installed module. */
 const cliHome = await mkdtemp(join(tmpdir(), "cld-contacts-cli-"));
@@ -50,7 +50,7 @@ const fakeApi = (handle: (request: Request, url: URL) => Response | Promise<Resp
 
 const runCli = async (server: string, args: string[]) => {
   const proc = Bun.spawn({
-    cmd: [process.execPath, "run", "../cloud-cli/src/index.ts", "--server", server, "--token", "test-token", ...args],
+    cmd: [process.execPath, "run", "../../cli/src/index.ts", "--server", server, "--token", "test-token", ...args],
     cwd: new URL("..", import.meta.url).pathname,
     env: { ...process.env, CLD_LOCALE: "en", XDG_CONFIG_HOME: cliHome },
     stdin: "ignore",

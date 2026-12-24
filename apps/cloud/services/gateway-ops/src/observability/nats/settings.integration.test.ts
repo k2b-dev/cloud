@@ -9,7 +9,7 @@ import { settings, settingsService } from "@k2b/cloud/services";
 import { session } from "@k2b/cloud/services/session";
 import { buildProjectedUser } from "@k2b/cloud/services/session/user";
 import { registerSettings, SETTINGS } from "@k2b/cloud/services/settings/defaults";
-import { suiteFor, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
+import { suiteFor, useMigratedDatabase } from "../../../../../../../scripts/fixtures/test-infra";
 import { app } from "../../config";
 import { getNatsClusterDiagnostics, natsDiagnosticsConfig } from "./service";
 import { natsDiagnosticsSettings } from "./settings";

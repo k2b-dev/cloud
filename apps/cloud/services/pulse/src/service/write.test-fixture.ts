@@ -1,5 +1,5 @@
 import { sql } from "@k2b/cloud";
-import { clickhouseTestPrefix } from "../../../../scripts/fixtures/test-clickhouse";
+import { clickhouseTestPrefix } from "../../../../../../scripts/fixtures/test-clickhouse";
 import { cleanupFixtureBase, fixtureBase, fixtureStore } from "../store/base-store.test-fixture";
 import { StoreQueryError } from "../store/client";
 import { quoteIdentifier as q } from "../store/validation";
@@ -51,7 +51,7 @@ export const writeFixture = async (name: string) => {
     },
     read: (view: string, columns = "*", suffix = "") => query(`SELECT ${columns} FROM ${q(base.database)}.${view} ${suffix}`),
     stopMerges: async () => {
-      const { clickhouseAdminQuery } = await import("../../../../scripts/fixtures/test-clickhouse");
+      const { clickhouseAdminQuery } = await import("../../../../../../scripts/fixtures/test-clickhouse");
       for (const table of ["_samples", "_rollups", "_series", "_events", "_states_current", "_state_changes", "_sources"])
         await clickhouseAdminQuery(`SYSTEM STOP MERGES ${q(base.database)}.${table}`);
     },

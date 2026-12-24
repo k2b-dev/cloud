@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
-import { appIds, packageIds } from "../workspace";
+import { appIds, packageDir, packageIds, packagePath } from "../workspace";
 import { isTestFile, listFiles, sourceFilePattern } from "./files";
 import type { Finding, Rule } from "./rule";
 
@@ -49,7 +49,7 @@ const checkAppsBoundaries = (workspaceRoot: string, appNames: string[]): Finding
   ).exports;
 
   for (const appName of appNames) {
-    for (const file of listFiles(join(workspaceRoot, "packages", appName, "src"), sourceFilePattern)) {
+    for (const file of listFiles(join(workspaceRoot, packageDir(appName), "src"), sourceFilePattern)) {
       const source = readFileSync(file, "utf8");
       for (const { specifier, index } of extractSpecifiers(source)) {
         const line = lineFromIndex(source, index);
@@ -65,7 +65,7 @@ const checkAppsBoundaries = (workspaceRoot: string, appNames: string[]): Finding
         }
 
         // Evaluation harnesses stand in for internal Cloud tools and never run in an application runtime.
-        if ((specifier.includes("../cloud/src") || specifier.includes("../../cloud/")) && !file.endsWith(".eval.ts")) {
+        if (specifier.includes("../packages/cloud/") && !file.endsWith(".eval.ts")) {
           findings.push({ file, line, message: `Do not import cloud package via filesystem paths from apps (${specifier}).` });
           continue;
         }
@@ -135,10 +135,9 @@ const checkUiPackageBoundaries = (workspaceRoot: string): Finding[] => {
  */
 const checkCloudApplicationImports = (workspaceRoot: string): Finding[] => {
   const findings: Finding[] = [];
-  const packagesRoot = resolve(workspaceRoot, "packages");
   const applications = new Set(appIds(workspaceRoot));
   for (const directory of ["src", "scripts"]) {
-    for (const file of listFiles(join(packagesRoot, "cloud", directory), sourceFilePattern)) {
+    for (const file of listFiles(join(workspaceRoot, "packages", "cloud", directory), sourceFilePattern)) {
       if (isTestFile(file)) continue;
       const source = readFileSync(file, "utf8");
       for (const { specifier, index } of extractSpecifiers(source)) {
@@ -147,7 +146,7 @@ const checkCloudApplicationImports = (workspaceRoot: string): Finding[] => {
           : isAbsolute(specifier)
             ? specifier
             : resolve(workspaceRoot, specifier);
-        const packageName = relative(packagesRoot, target).split(/[\\/]/)[0];
+        const packageName = packagePath(relative(workspaceRoot, target))?.id;
         if (!specifier.startsWith("@k2b/cloud-app-") && !applications.has(packageName ?? "")) continue;
         findings.push({
           file,
@@ -194,7 +193,7 @@ const checkCliOutputModes = (workspaceRoot: string, appNames: string[]): Finding
   const findings: Finding[] = [];
 
   for (const appName of appNames) {
-    for (const file of listFiles(join(workspaceRoot, "packages", appName, "src"), sourceFilePattern)) {
+    for (const file of listFiles(join(workspaceRoot, packageDir(appName), "src"), sourceFilePattern)) {
       if (file.endsWith(".test.ts")) continue;
       const source = readFileSync(file, "utf8");
       if (!source.includes('options.output === "json"')) continue;
@@ -224,7 +223,7 @@ const checkActorUsage = (workspaceRoot: string, appNames: string[]): Finding[] =
 
   for (const appName of appNames) {
     if (appName === "core") continue;
-    for (const file of listFiles(join(workspaceRoot, "packages", appName, "src"), sourceFilePattern)) {
+    for (const file of listFiles(join(workspaceRoot, packageDir(appName), "src"), sourceFilePattern)) {
       if (file.endsWith(".test.ts") || file.endsWith(".test.tsx")) continue;
       const lines = readFileSync(file, "utf8").split("\n");
       lines.forEach((line, index) => {
@@ -253,7 +252,7 @@ const checkIslandRequestOrigin = (workspaceRoot: string, packageNames: string[])
   const findings: Finding[] = [];
 
   for (const packageName of packageNames) {
-    for (const file of listFiles(join(workspaceRoot, "packages", packageName, "src"), /\.tsx$/)) {
+    for (const file of listFiles(join(workspaceRoot, packageDir(packageName), "src"), /\.tsx$/)) {
       if (isTestFile(file)) continue;
       const lines = readFileSync(file, "utf8").split("\n");
       lines.forEach((line, index) => {
@@ -276,7 +275,7 @@ export const rule: Rule = {
   description: "Package import boundaries, contracts/shared drift, CLI output modes, actor usage, and request URLs in JSX",
   run: async ({ workspaceRoot }) => {
     const appNames = packageIds(workspaceRoot).filter(
-      (name) => name !== "cloud" && name !== "ui" && existsSync(join(workspaceRoot, "packages", name, "src")),
+      (name) => name !== "cloud" && name !== "ui" && existsSync(join(workspaceRoot, packageDir(name), "src")),
     );
     return [
       ...checkAppsBoundaries(workspaceRoot, appNames),

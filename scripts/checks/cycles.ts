@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, normalize, relative, resolve } from "node:path";
 import ts from "@typescript/typescript6";
-import { packageIds } from "../workspace";
+import { packageDir, packageIds } from "../workspace";
 import { listFiles, sourceFilePattern } from "./files";
 import type { Finding, Rule } from "./rule";
 
@@ -108,14 +108,16 @@ export const rule: Rule = {
   name: "cycles",
   description: "Runtime import cycles inside packages/cloud (and every application with --apps)",
   run: async ({ workspaceRoot, flags }) => {
-    const packagesRoot = join(workspaceRoot, "packages");
     // Each package uses `@/` only inside itself, so each one is its own boundary unit.
     const names = flags.has("--apps")
-      ? ["cloud", ...packageIds(workspaceRoot).filter((name) => name !== "cloud" && existsSync(join(packagesRoot, name, "src")))]
+      ? [
+          "cloud",
+          ...packageIds(workspaceRoot).filter((name) => name !== "cloud" && existsSync(join(workspaceRoot, packageDir(name), "src"))),
+        ]
       : ["cloud"];
     const findings: Finding[] = [];
     for (const name of names) {
-      const pkg: PackageConfig = { name, srcRoot: join(packagesRoot, name, "src"), aliasPrefix: "@/" };
+      const pkg: PackageConfig = { name, srcRoot: join(workspaceRoot, packageDir(name), "src"), aliasPrefix: "@/" };
       for (const cycle of detectCycles(buildGraph(pkg)).slice(0, 20)) {
         findings.push({ message: `${name}: ${cycle.map((node) => relative(workspaceRoot, node)).join(" -> ")}` });
       }

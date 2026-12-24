@@ -3,7 +3,7 @@ import { Readable } from "node:stream";
 import { sql } from "@k2b/cloud";
 import { accounts, coreSettings } from "@k2b/cloud/services";
 import { unwrap } from "@k2b/stdlib";
-import { suiteFor } from "../../../../scripts/fixtures/test-infra";
+import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { prepareDraftSendBinding } from "../../test/fixtures/draft-send";
 import { useMailObjectStore } from "../../test/fixtures/mail-object-store";
 import { logoPng } from "../../test/mailbox-logo-fixtures";

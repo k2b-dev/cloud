@@ -88,7 +88,7 @@ suite("AI live updates in the platform outbox", () => {
     const [schema] = await sql<{ exists: boolean }[]>`SELECT to_regnamespace('ai') IS NOT NULL AS exists`;
     expect(schema?.exists).toBe(false);
 
-    const { runCoreSetup } = await import("../../../core/src/runtime-helpers");
+    const { runCoreSetup } = await import("../../../../apps/cloud/services/core/src/runtime-helpers");
     await runCoreSetup();
     const ownerId = await insertUser("first");
     await aiConversations.createConversation({ ownerUserId: ownerId });

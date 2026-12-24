@@ -1,4 +1,13 @@
 import { describe, expect, test } from "bun:test";
+import { contactsCapabilities } from "../apps/cloud/services/contacts/src/capabilities";
+import { filesCapabilities } from "../apps/cloud/services/filesv2/src/capabilities";
+import { gridsCapabilities } from "../apps/cloud/services/grids/src/capabilities";
+import { mailCapabilities } from "../apps/cloud/services/mail/src/capabilities";
+import { notebooksCapabilities } from "../apps/cloud/services/notebooks/src/capabilities";
+import { pulseCapabilities } from "../apps/cloud/services/pulse/src/capabilities";
+import { spacesCapabilities } from "../apps/cloud/services/spaces/src/capabilities";
+import { venueCapabilities } from "../apps/cloud/services/venue/src/capabilities";
+import { weatherCapabilities } from "../apps/cloud/services/weather/src/capabilities";
 import { buildAiCapabilityCatalog, buildAiToolCatalog, searchAiTools } from "../packages/cloud/src/ai/capabilities";
 import { assertCapabilityManifestEvolution, compileCapabilityManifest } from "../packages/cloud/src/capabilities/testing";
 import { generateCodeSdk } from "../packages/cloud/src/code/generator";
@@ -7,15 +16,6 @@ import {
   type CapabilityManifest,
   CapabilityManifestSchema,
 } from "../packages/cloud/src/contracts/capabilities";
-import { contactsCapabilities } from "../packages/contacts/src/capabilities";
-import { filesCapabilities } from "../packages/filesv2/src/capabilities";
-import { gridsCapabilities } from "../packages/grids/src/capabilities";
-import { mailCapabilities } from "../packages/mail/src/capabilities";
-import { notebooksCapabilities } from "../packages/notebooks/src/capabilities";
-import { pulseCapabilities } from "../packages/pulse/src/capabilities";
-import { spacesCapabilities } from "../packages/spaces/src/capabilities";
-import { venueCapabilities } from "../packages/venue/src/capabilities";
-import { weatherCapabilities } from "../packages/weather/src/capabilities";
 
 const providers: ReadonlyArray<{
   appId: string;
@@ -96,9 +96,9 @@ const consumers = [
   ["MCP", "packages/cloud/src/api/mcp.test.ts"],
   ["Assistant discovery and approval", "packages/cloud/src/ai/capabilities.test.ts"],
   ["Assistant execution", "packages/cloud/src/ai/capability-execution.test.ts"],
-  ["Mail to Contacts browser integration", "packages/mail/src/frontend/_components/contact-capabilities.ts"],
-  ["Mail to Spaces server integration", "packages/mail/src/service/app-integrations.ts"],
-  ["Spaces to Mail server integration", "packages/spaces/src/service/mail-integration.ts"],
+  ["Mail to Contacts browser integration", "apps/cloud/services/mail/src/frontend/_components/contact-capabilities.ts"],
+  ["Mail to Spaces server integration", "apps/cloud/services/mail/src/service/app-integrations.ts"],
+  ["Spaces to Mail server integration", "apps/cloud/services/spaces/src/service/mail-integration.ts"],
 ] as const;
 
 describe("Capability v2 provider conformance", () => {

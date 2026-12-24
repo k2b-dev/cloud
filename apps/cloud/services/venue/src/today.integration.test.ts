@@ -1,10 +1,10 @@
 import { afterAll, afterEach, beforeAll, beforeEach, expect, setSystemTime, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import type { CapabilityExecutionContext, DashboardWidgetSize, User } from "@k2b/cloud/contracts";
-import { meterSql } from "../../../scripts/fixtures/sql-meter";
-import { databaseSuite } from "../../../scripts/fixtures/test-infra";
-import { testShortId } from "../../../scripts/fixtures/test-short-id";
-import { timingUser } from "../../../scripts/fixtures/widget-timing";
+import { meterSql } from "../../../../../scripts/fixtures/sql-meter";
+import { databaseSuite } from "../../../../../scripts/fixtures/test-infra";
+import { testShortId } from "../../../../../scripts/fixtures/test-short-id";
+import { timingUser } from "../../../../../scripts/fixtures/widget-timing";
 import { venueCapabilities } from "./capabilities";
 import { newShortId } from "./lib/short-id";
 import { withAuthority } from "./permissions.test-fixture";

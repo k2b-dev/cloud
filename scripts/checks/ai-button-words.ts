@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import ts from "@typescript/typescript6";
+import { packageRoots } from "../workspace";
 import { isTestFile, listFiles, parseSource } from "./files";
 import type { Finding, Rule } from "./rule";
 
@@ -128,7 +129,7 @@ export const rule: Rule = {
   name: "ai-button-words",
   description: "the assistant's plum button shows its verb alone, never the assistant's name or AI",
   run: async ({ workspaceRoot }) => {
-    const roots = [join(workspaceRoot, "packages"), join(workspaceRoot, "docs-site", "src")];
+    const roots = [...packageRoots, "apps/cloud/docs/src"].map((dir) => join(workspaceRoot, dir));
     const findings: Finding[] = [];
     for (const file of roots.flatMap((root) => listFiles(root, /\.tsx?$/)).sort()) {
       if (isTestFile(file) || file.endsWith(".d.ts")) continue;

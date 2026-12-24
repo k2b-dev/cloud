@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { parse } from "yaml";
 import { z } from "zod";
-import { appIds, devServiceName, httpAppIds, releaseImages } from "../../../scripts/workspace";
+import { appIds, devServiceName, httpAppIds, releaseImages } from "../../../../../scripts/workspace";
 
 const Compose = z.object({
   services: z.record(
@@ -27,11 +27,11 @@ test("runner has an application image and both Compose templates isolate its net
   expect(devServiceName("runner")).toBe("runner");
   expect(releaseImages().find((image) => image.appId === "runner")).toEqual({
     image: "cloud-app-runner",
-    dockerfile: "packages/runner/Dockerfile",
+    dockerfile: "apps/cloud/services/runner/Dockerfile",
     appId: "runner",
   });
   for (const file of ["compose.dev.yml", "compose.prod.yml"]) {
-    const compose = Compose.parse(parse(await Bun.file(`${import.meta.dir}/../../../${file}`).text()));
+    const compose = Compose.parse(parse(await Bun.file(`${import.meta.dir}/../../../../../${file}`).text()));
     const runner = compose.services.runner!;
     expect(Object.keys(z.record(z.string(), z.unknown()).parse(runner.environment)).sort()).toEqual([
       "CLOUD_APP_KEY_FILE",
@@ -46,7 +46,7 @@ test("runner has an application image and both Compose templates isolate its net
     expect(runner.cap_add).toEqual(["SETUID", "SETGID", "KILL", "CHOWN", "DAC_OVERRIDE"]);
     expect(runner.security_opt).toEqual([
       "no-new-privileges:true",
-      "seccomp=./packages/runner/seccomp.json",
+      "seccomp=./apps/cloud/services/runner/seccomp.json",
       "apparmor=cloud-code-runner",
       "systempaths=unconfined",
     ]);
@@ -82,7 +82,7 @@ test("hostile runner CI is path-filtered and required by the gate", async () => 
         }),
       ),
     })
-    .parse(parse(await Bun.file(`${import.meta.dir}/../../../.github/workflows/ci.yml`).text()));
+    .parse(parse(await Bun.file(`${import.meta.dir}/../../../../../.github/workflows/ci.yml`).text()));
   const job = workflow.jobs["runner-attacks"]!;
   // Draft PRs skip every full-CI job (the ci-gate rule enforces this prefix); ready PRs keep the runner path filter.
   expect(job.if).toBe(
@@ -96,19 +96,19 @@ test("hostile runner CI is path-filtered and required by the gate", async () => 
   expect(commands).toContain("--read-only --cap-drop ALL");
   expect(commands).toContain("--security-opt no-new-privileges");
   expect(commands).toContain("--init");
-  expect(commands).toContain("sudo apparmor_parser -r packages/runner/apparmor.profile");
-  expect(commands).toContain("--security-opt seccomp=packages/runner/seccomp.json");
+  expect(commands).toContain("sudo apparmor_parser -r apps/cloud/services/runner/apparmor.profile");
+  expect(commands).toContain("--security-opt seccomp=apps/cloud/services/runner/seccomp.json");
   expect(commands).toContain("--security-opt apparmor=cloud-code-runner --security-opt systempaths=unconfined");
   expect(commands.match(/! grep -qE/g)).toHaveLength(2);
   expect(commands).toContain('! grep -qF C14_OUTPUT_CANARY "$RUNNER_TEMP/runner-native.log"');
   expect(commands).toContain("--kill-after=5s");
   const changes = workflow.jobs.changes!.steps!.map((step) => step.run ?? "").join("\n");
-  expect(changes).toContain('echo "runner=$(match "$shared|^packages/runner/|^compose');
+  expect(changes).toContain('echo "runner=$(match "$shared|^apps/cloud/services/runner/|^compose');
   const pattern = /shared='([^']+)'/.exec(changes)?.[1];
   expect(pattern).toBeDefined();
-  const affected = new RegExp(`${pattern!}|^packages/runner/|^compose[^/]*\\.yml$`);
+  const affected = new RegExp(`${pattern!}|^apps/cloud/services/runner/|^compose[^/]*\\.yml$`);
   for (const file of [
-    "packages/runner/native/isolate.c",
+    "apps/cloud/services/runner/native/isolate.c",
     "packages/cloud/src/api/capabilities.ts",
     "packages/cloud/src/api/authenticate-app-request.ts",
     "packages/cloud/src/runtime/bootstrap-protocol.ts",
@@ -119,8 +119,8 @@ test("hostile runner CI is path-filtered and required by the gate", async () => 
     "patches/workerd.patch",
     "bunfig.toml",
     "packages/cloud/src/code/run-token.ts",
-    "packages/core/src/code/bridge.ts",
-    "packages/core/src/migrate/core/code-scheduling.ts",
+    "apps/cloud/services/core/src/code/bridge.ts",
+    "apps/cloud/services/core/src/migrate/core/code-scheduling.ts",
     "compose.prod.yml",
     ".github/workflows/ci.yml",
   ])

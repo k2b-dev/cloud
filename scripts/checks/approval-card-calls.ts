@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
-import { join, relative } from "node:path";
-import { isTestFile, listFiles, sourceFilePattern } from "./files";
+import { relative } from "node:path";
+import { isTestFile, listPackageFiles, sourceFilePattern } from "./files";
 import type { Finding, Rule } from "./rule";
 
 /**
@@ -159,9 +159,8 @@ export const rule: Rule = {
   name: "approval-card-calls",
   description: "Approvals draw through ApprovalFrame with one look",
   run: async ({ workspaceRoot }) => {
-    const packages = join(workspaceRoot, "packages");
-    const sources = listFiles(packages, sourceFilePattern).flatMap((file) => checkSource(file, readFileSync(file, "utf8")));
-    const styles = listFiles(packages, /\.css$/).flatMap((file) =>
+    const sources = listPackageFiles(workspaceRoot, sourceFilePattern).flatMap((file) => checkSource(file, readFileSync(file, "utf8")));
+    const styles = listPackageFiles(workspaceRoot, /\.css$/).flatMap((file) =>
       checkStyles(file, readFileSync(file, "utf8"), DECISION_STYLES.includes(relative(workspaceRoot, file))),
     );
     return [...sources, ...styles];

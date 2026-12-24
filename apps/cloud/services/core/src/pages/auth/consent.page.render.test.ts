@@ -8,7 +8,7 @@ import { auth } from "@k2b/cloud/server";
 import * as services from "@k2b/cloud/services";
 import { withCoreStylesheet } from "@k2b/cloud/ssr/testing";
 import { Hono } from "hono";
-import { registerSsrTestPlugin } from "../../../../ui/test/ssr-test-plugin";
+import { registerSsrTestPlugin } from "../../../../../../../packages/ui/test/ssr-test-plugin";
 
 const root = mkdtempSync(join(tmpdir(), "core-consent-page-tests-"));
 registerSsrTestPlugin({ dev: true, rootDir: root });

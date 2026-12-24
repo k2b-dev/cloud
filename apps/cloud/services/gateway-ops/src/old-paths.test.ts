@@ -14,7 +14,7 @@ if (process.env.GATEWAY_OLD_PATHS_CHILD !== "1") {
   }, 60_000);
 } else {
   const { auth } = await import("@k2b/cloud/server");
-  const { prepareNoTransformRouterTest } = await import("../../../scripts/fixtures/no-transform");
+  const { prepareNoTransformRouterTest } = await import("../../../../../scripts/fixtures/no-transform");
   prepareNoTransformRouterTest();
   spyOn(auth, "requireRole").mockReturnValue(async (_c, next) => next());
   const { router } = await import("./router");

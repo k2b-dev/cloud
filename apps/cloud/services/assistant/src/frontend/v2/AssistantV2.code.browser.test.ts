@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { codeRunsFixture, codeRunsPage, RUNS_NOW } from "@k2b/cloud/ssr/code-page/v2/runs.fixture";
 import type { Locator, Page } from "playwright";
-import { hoverInPlace, settled } from "../../../../ui/test/browser";
+import { hoverInPlace, settled } from "../../../../../../../packages/ui/test/browser";
 import { FIXTURE_NOW as APPS_NOW } from "../code-overview.fixture";
 import {
   codeFonts,

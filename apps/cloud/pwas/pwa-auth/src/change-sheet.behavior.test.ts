@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import type { Browser, Page } from "playwright";
-import { launchBrowser } from "../../../packages/ui/test/browser";
+import { launchBrowser } from "../../../../../packages/ui/test/browser";
 
 // A request to pair or remove a device opens like a sign-in: a bottom sheet on a phone, a centered dialog on a
 // tablet. This runs the real build and stylesheet and pins that the sheet keeps its size from the first frame

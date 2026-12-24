@@ -10,7 +10,7 @@ updated: 2026-10-30
 
 # Notes website
 
-The Notes website is a standalone service under `pwas/notes`. It uses a
+The Notes website is a standalone service under `apps/notes`. It uses a
 dedicated Postgres database. It does not connect to a Cloud installation.
 
 The `cloud-notes` image contains the SPA, API, WebSocket and admin view. It runs
@@ -19,13 +19,13 @@ For a source checkout, build the UI package and Notes SPA before starting:
 
 ```bash
 bun run --cwd packages/ui build
-bun run --cwd pwas/notes build
+bun run --cwd apps/notes build
 ```
 
 Set `DATABASE_URL` to that database and start the server:
 
 ```bash
-bun run --cwd pwas/notes start
+bun run --cwd apps/notes start
 ```
 
 Startup applies the versioned migrations in a transaction. Give this database

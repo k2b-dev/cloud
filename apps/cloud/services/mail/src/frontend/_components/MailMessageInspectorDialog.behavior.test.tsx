@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { isServer } from "solid-js/web";
-import { createDomTestHarness } from "../../../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../../../packages/ui/test/dom";
 import { imap, inspector, jmap } from "./message-inspector.test-fixture";
 
 describe("message inspector protocol addresses", () => {

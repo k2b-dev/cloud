@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
-import { registerSsrTestPlugin } from "../../../../ui/test/ssr-test-plugin";
+import { registerSsrTestPlugin } from "../../../../../../../packages/ui/test/ssr-test-plugin";
 
 // "Wartet auf dich" on v2 as the server sends it, in every state of the fixtures, in German and English. These cases
 // held the v1 view until it went; v2 shows the same state (`createWaitingPage`).

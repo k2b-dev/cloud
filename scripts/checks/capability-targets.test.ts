@@ -171,9 +171,9 @@ test("reviewed input exceptions require code:false and exempt only the named fie
 test("the rule fails an intentionally wrong repository without an enforcement flag", async () => {
   const root = await mkdtemp(join(tmpdir(), "capability-target-rule-"));
   try {
-    const src = join(root, "packages", "fixture", "src");
+    const src = join(root, "apps/cloud/services/fixture/src");
     await mkdir(src, { recursive: true });
-    await writeFile(join(root, "package.json"), JSON.stringify({ workspaces: { packages: ["packages/fixture"] } }));
+    await writeFile(join(root, "package.json"), JSON.stringify({ workspaces: { packages: ["apps/cloud/services/fixture"] } }));
     await writeFile(join(src, "index.ts"), 'import { capabilities } from "./capabilities";\nconst app = { capabilities: capabilities };');
     // Use the installed schema library while keeping the fixture workspace disposable.
     await writeFile(

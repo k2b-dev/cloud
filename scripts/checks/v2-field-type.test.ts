@@ -8,9 +8,9 @@ test("reports type set on a v2 field's parts outside @k2b/ui, and allows colour,
   const root = await mkdtemp(join(tmpdir(), "cloud-v2-field-type-rule-"));
   try {
     const files = {
-      "package.json": JSON.stringify({ workspaces: { packages: ["packages/demo", "packages/ui"] } }),
+      "package.json": JSON.stringify({ workspaces: { packages: ["apps/cloud/services/demo", "packages/ui"] } }),
       "packages/ui/src/v2/v2.css": ".k2-ui .k2-input > input { font: var(--k2-t-row); }",
-      "packages/demo/src/port.css": [
+      "apps/cloud/services/demo/src/port.css": [
         ".sub .k2-input > input { font-size: 15px; }",
         ".sub .k2-input { width: 240px; color: red; }",
         ".sub .k2-input-value { font-weight: 600; }",
@@ -30,10 +30,10 @@ test("reports type set on a v2 field's parts outside @k2b/ui, and allows colour,
     }
     const findings = await rule.run({ workspaceRoot: root, fix: false, flags: new Set() });
     expect(findings.map((finding) => `${relative(root, finding.file ?? "")}:${finding.line}`).sort()).toEqual([
-      "packages/demo/src/port.css:1",
-      "packages/demo/src/port.css:3",
-      "packages/demo/src/port.css:4",
-      "packages/demo/src/port.css:6",
+      "apps/cloud/services/demo/src/port.css:1",
+      "apps/cloud/services/demo/src/port.css:3",
+      "apps/cloud/services/demo/src/port.css:4",
+      "apps/cloud/services/demo/src/port.css:6",
     ]);
   } finally {
     await rm(root, { recursive: true, force: true });

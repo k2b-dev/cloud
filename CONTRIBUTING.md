@@ -14,7 +14,7 @@ open http://localhost:3000
 ```
 
 Bun 1.x, Docker, and Docker Compose v2 are required. See
-[Monorepo development](docs-site/docs/en/operations/monorepo-development.md)
+[Monorepo development](apps/cloud/docs/docs/en/operations/monorepo-development.md)
 for the per-application commands.
 
 ## What this project accepts
@@ -58,25 +58,25 @@ Name the published package you changed, such as `@k2b/ui`, or
 `@k2b/cloud-product` for an application or the CLI. `patch` fixes, `minor` adds.
 `bun scripts/check-changeset.ts` tells you what is missing. Never edit `version`
 fields or a `CHANGELOG.md`; the release pull request writes them. See
-[Release process](docs-site/docs/en/contributing/release-process.md#describe-the-change).
+[Release process](apps/cloud/docs/docs/en/contributing/release-process.md#describe-the-change).
 
 Before opening the pull request, run the typecheck and the focused tests of
 each package you changed, for example for Grids:
 
 ```bash
-bun run --cwd packages/grids typecheck
-bun run test --filter packages/grids
+bun run --cwd apps/cloud/services/grids typecheck
+bun run test --filter apps/cloud/services/grids
 ```
 
 The focused run includes the package's browser tests.
-[What CI runs](docs-site/docs/en/contributing/testing.md#what-ci-runs) says
+[What CI runs](apps/cloud/docs/docs/en/contributing/testing.md#what-ci-runs) says
 when to add the integration suites or run the full `bun run check` and
 `bun run test`. The `gate` runs the full suite on the pull request and again in
 the merge queue.
 
 Integration tests run only with `CLOUD_TEST_*` variables set and refuse a
 database whose name does not end in `_test`. See
-[Testing](docs-site/docs/en/contributing/testing.md). `dev:*` commands belong
+[Testing](apps/cloud/docs/docs/en/contributing/testing.md). `dev:*` commands belong
 to the main checkout, not to worktrees.
 
 Reference the issue the pull request closes (`Closes #n`), or say in one line
@@ -84,15 +84,15 @@ why none is needed.
 A fix pull request also answers "How do we prevent this next time?" with a
 guard (a check, a test, or a convention) or a reason why none, and adds its
 entry as a new file at
-`docs-site/docs/en/contributing/lessons/YYYY-MM-DD-<unique-slug>.md`.
-Follow [Add a lesson](docs-site/docs/en/contributing/lessons-learned.md#add-a-lesson);
+`apps/cloud/docs/docs/en/contributing/lessons/YYYY-MM-DD-<unique-slug>.md`.
+Follow [Add a lesson](apps/cloud/docs/docs/en/contributing/lessons-learned.md#add-a-lesson);
 the shared page is assembled by Fibel and must not receive entries directly.
 
 ## Add an application
 
-An application touches three files:
+An application touches three places:
 
-1. the `workspaces.packages` list in the root `package.json`;
+1. its folder under `apps/cloud/services`, which the root `package.json` lists as `apps/cloud/services/*`;
 2. its service in `compose.dev.yml`;
 3. its service in `compose.prod.yml`.
 
@@ -117,9 +117,9 @@ on this machine.
 ## Update documentation
 
 Documentation is part of the contract. When observable behavior changes, update
-the owning page under `docs-site/docs/en` in the same pull request, and run
-`bun run --cwd docs-site verify:docs`. See
-[Document Cloud core changes](docs-site/docs/en/contributing/document-cloud-core-changes.md).
+the owning page under `apps/cloud/docs/docs/en` in the same pull request, and run
+`bun run --cwd apps/cloud/docs verify:docs`. See
+[Document Cloud core changes](apps/cloud/docs/docs/en/contributing/document-cloud-core-changes.md).
 
 ## Report a vulnerability
 

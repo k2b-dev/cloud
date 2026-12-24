@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { measureV2Layout } from "@k2b/ui/v2/testing";
-import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../ui/test/browser";
+import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../../../packages/ui/test/browser";
 import { renderMailCodeShell } from "./mail-code-shell.browser-fixture";
 
 // The mailbox's automations on v2 (mockup cloud-dev/code-ueberall v4, Mail) at 1920, 1440, 1024 and 390 px: the shared
@@ -13,7 +13,7 @@ import { renderMailCodeShell } from "./mail-code-shell.browser-fixture";
 type Browser = Awaited<ReturnType<typeof launchBrowser>>;
 type Page = Awaited<ReturnType<Awaited<ReturnType<Browser["newContext"]>>["newPage"]>>;
 
-const ui = resolve(import.meta.dir, "../../../ui");
+const ui = resolve(import.meta.dir, "../../../../../../packages/ui");
 const origin = "https://cloud.example.test";
 const shots = process.env.CLOUD_MAIL_CODE_V2_SHOTS;
 const WIDTHS = [1920, 1440, 1024, 390] as const;
@@ -59,7 +59,7 @@ if (!fontAsset) throw new Error("@k2b/ui Tabler preset does not reference a WOFF
 const icons = { css: iconCss.replace(fontAsset, "/tabler-icons.woff2"), font: fileURLToPath(new URL(fontAsset, iconCssUrl)) };
 // A Cloud page loads the v1 sheet and then v2.css; the interim Code page and the catch-up step need the first.
 const tailwind = (await import(Bun.resolveSync("bun-plugin-tailwind", ui))).default;
-const styles = [resolve(import.meta.dir, "../styles/app.css"), resolve(import.meta.dir, "../../../../styles.css")];
+const styles = [resolve(import.meta.dir, "../styles/app.css"), resolve(import.meta.dir, "../../../../../../styles.css")];
 const built = await Promise.all(styles.map((entry) => Bun.build({ entrypoints: [entry], plugins: [tailwind] })));
 for (const build of built) if (!build.success) throw new AggregateError(build.logs, "Could not compile the stylesheets.");
 const [appCss, globalCss] = await Promise.all(built.map((build) => build.outputs[0]!.text()));

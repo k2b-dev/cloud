@@ -9,8 +9,8 @@ import { type Context, Hono } from "hono";
 import type { Page } from "playwright";
 import { type Component, createComponent, type JSX } from "solid-js";
 import { renderToString } from "solid-js/web";
-import { plexPreloads } from "../../../../../ui/test/plex-preloads";
-import { registerSsrTestPlugin } from "../../../../../ui/test/ssr-test-plugin";
+import { plexPreloads } from "../../../../../../../../packages/ui/test/plex-preloads";
+import { registerSsrTestPlugin } from "../../../../../../../../packages/ui/test/ssr-test-plugin";
 import { adminShellAsset, adminShellRuntime } from "../admin-v2.shell-fixture";
 import type { AiFixtureApi, AiFixtureInput, AiFixtureRequest } from "./fixture-types";
 
@@ -76,7 +76,7 @@ export async function aiAreaBrowserFixture(options: { port?: number } = {}) {
   const catalogApi = catalog.createCatalogApi();
   const apis: AiFixtureApi[] = [catalogApi.api, settings.settingsApi, content.contentApi, insight.insightApi];
 
-  const ui = resolve(import.meta.dir, "../../../../../ui");
+  const ui = resolve(import.meta.dir, "../../../../../../../../packages/ui");
   const { transformAsync } = await import(Bun.resolveSync("@babel/core", `${ui}/`));
   const typescript = (await import(Bun.resolveSync("@babel/preset-typescript", `${ui}/`))).default;
   const solid = (await import(Bun.resolveSync("babel-preset-solid", `${ui}/`))).default;
@@ -105,7 +105,7 @@ export async function aiAreaBrowserFixture(options: { port?: number } = {}) {
   if (!bundle.success) throw new AggregateError(bundle.logs, "Could not compile the AI area screens");
   const script = await bundle.outputs[0]!.text();
   const styles = await Promise.all(
-    [resolve(import.meta.dir, "../../../styles/app.css"), resolve(import.meta.dir, "../../../../../../styles.css")].map((entry) =>
+    [resolve(import.meta.dir, "../../../styles/app.css"), resolve(import.meta.dir, "../../../../../../../../styles.css")].map((entry) =>
       Bun.build({ entrypoints: [entry], plugins: [tailwind] }),
     ),
   );

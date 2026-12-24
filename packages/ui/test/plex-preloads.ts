@@ -14,7 +14,7 @@ const files = ["400", "500", "600"].map((weight) => {
  * 400, 500 and 600, the same files, under `fonts` (the address a fixture serves the font files at, ending in `/`).
  * Core copies the preset's files under their own names, so these are also the files of Core's `fonts.css`.
  *
- * Core's `fonts.css` serves the faces with `font-display: optional` (packages/core/scripts/font-assets.ts): a face that
+ * Core's `fonts.css` serves the faces with `font-display: optional` (apps/cloud/services/core/scripts/font-assets.ts): a face that
  * misses the first frame never replaces the fallback on that page. A fixture that builds Core's `fonts.css` and measures
  * Plex text puts `links` in its head before the stylesheet. A preload alone does not hold the first frame on a loaded
  * runner, so the fixture also answers the stylesheet only once the faces are served: `fulfill` answers a routed request

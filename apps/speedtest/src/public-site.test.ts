@@ -19,7 +19,7 @@ test("standalone production page serves localized SSR and local assets without c
   let process: Bun.Subprocess<"ignore", "pipe", "pipe"> | undefined;
   let build: Bun.Subprocess<"ignore", "pipe", "pipe"> | undefined;
   try {
-    build = Bun.spawn(["bun", "packages/speedtest/scripts/build.ts", "--outdir", outdir], {
+    build = Bun.spawn(["bun", "apps/speedtest/scripts/build.ts", "--outdir", outdir], {
       cwd: root,
       stdin: "ignore",
       stdout: "pipe",

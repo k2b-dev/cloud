@@ -3,7 +3,7 @@ import { sql } from "@k2b/cloud";
 import { accounts } from "@k2b/cloud/services";
 import { unwrap } from "@k2b/stdlib";
 import { Hono } from "hono";
-import { suiteFor } from "../../../../scripts/fixtures/test-infra";
+import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import type { MailComposeIntentProps } from "../frontend/_components/mail-compose-intent-state";
 import { loadMailComposeIntent } from "../frontend/compose-intent-data";
 import { newShortId } from "../lib/short-id";

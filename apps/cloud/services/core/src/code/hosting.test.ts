@@ -7,7 +7,7 @@ import { type CodeCheckedVersionManifest, type User, UserSchema } from "@k2b/clo
 import type { AuthContext, RequestActor } from "@k2b/cloud/server";
 import * as server from "@k2b/cloud/server";
 import { Hono } from "hono";
-import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
+import { registerSsrTestPlugin } from "../../../../../../packages/ui/test/ssr-test-plugin";
 import * as downloads from "./file-download";
 import { CodeRouteReadsUnavailable, type checkCodeRouteReads } from "./page-reads";
 import type { CodeRouteAnswer, requestCodeRoute } from "./requests";

@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { Readable } from "node:stream";
 import { sql } from "@k2b/cloud";
 import { encryptSecret } from "@k2b/cloud/services";
-import { suiteFor } from "../../../../scripts/fixtures/test-infra";
+import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { useMailObjectStore } from "../../test/fixtures/mail-object-store";
 import { newShortId } from "../lib/short-id";
 import type { MailRequestContext } from "./auth";

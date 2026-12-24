@@ -48,7 +48,7 @@ services:
     init: true
     build:
       context: .
-      dockerfile: packages/runner/Dockerfile
+      dockerfile: apps/cloud/services/runner/Dockerfile
     profiles: [runner]
     restart: unless-stopped
     environment:
@@ -63,7 +63,7 @@ services:
     cap_drop: [ALL]
     # DAC_OVERRIDE is entrypoint-only; the supervisor retains the other four.
     cap_add: [SETUID, SETGID, KILL, CHOWN, DAC_OVERRIDE]
-    security_opt: ["no-new-privileges:true", "seccomp=./packages/runner/seccomp.json", "apparmor=cloud-code-runner", "systempaths=unconfined"]
+    security_opt: ["no-new-privileges:true", "seccomp=./apps/cloud/services/runner/seccomp.json", "apparmor=cloud-code-runner", "systempaths=unconfined"]
     mem_limit: 1g
     pids_limit: 256
     # Keep this above the largest Code wall-clock budget plus completion transport time.
@@ -82,9 +82,9 @@ services:
     volumes:
       - ./packages/cloud/src:/app/packages/cloud/src
       - ./packages/cloud/scripts:/app/packages/cloud/scripts
-      - ./packages/gateway/src:/app/packages/gateway/src
+      - ./apps/cloud/services/gateway/src:/app/apps/cloud/services/gateway/src
       - ./styles.css:/app/styles.css
-    command: bun run --preload=/app/packages/cloud/scripts/preload.ts packages/gateway/src/index.ts
+    command: bun run --preload=/app/packages/cloud/scripts/preload.ts apps/cloud/services/gateway/src/index.ts
 
   app-gateway-ops:
     secrets:
@@ -106,10 +106,10 @@ services:
       - ./.local/nats/admin.seed:/run/secrets/nats-admin.seed:ro
       - ./packages/cloud/src:/app/packages/cloud/src
       - ./packages/cloud/scripts:/app/packages/cloud/scripts
-      - ./packages/gateway/src:/app/packages/gateway/src
-      - ./packages/gateway-ops/src:/app/packages/gateway-ops/src
+      - ./apps/cloud/services/gateway/src:/app/apps/cloud/services/gateway/src
+      - ./apps/cloud/services/gateway-ops/src:/app/apps/cloud/services/gateway-ops/src
       - ./styles.css:/app/styles.css
-    command: bun run --preload=/app/packages/cloud/scripts/preload.ts packages/gateway-ops/src/index.ts
+    command: bun run --preload=/app/packages/cloud/scripts/preload.ts apps/cloud/services/gateway-ops/src/index.ts
 
   app-core:
     networks: [default, runner-core]
@@ -127,10 +127,10 @@ services:
       - ./packages/cloud/src:/app/packages/cloud/src
       - ./packages/cloud/scripts:/app/packages/cloud/scripts
       - ./packages/cloud/public:/app/packages/cloud/public
-      - ./packages/core/src:/app/packages/core/src
-      - ./packages/core/scripts:/app/packages/core/scripts
+      - ./apps/cloud/services/core/src:/app/apps/cloud/services/core/src
+      - ./apps/cloud/services/core/scripts:/app/apps/cloud/services/core/scripts
       - ./styles.css:/app/styles.css
-    command: bun run --preload=/app/packages/cloud/scripts/preload.ts packages/core/src/index.ts
+    command: bun run --preload=/app/packages/cloud/scripts/preload.ts apps/cloud/services/core/src/index.ts
 
   app-dashboard:
     secrets:
@@ -149,9 +149,9 @@ services:
     volumes:
       - ./packages/cloud/src:/app/packages/cloud/src
       - ./packages/cloud/scripts:/app/packages/cloud/scripts
-      - ./packages/dashboard/src:/app/packages/dashboard/src
+      - ./apps/cloud/services/dashboard/src:/app/apps/cloud/services/dashboard/src
       - ./styles.css:/app/styles.css
-    command: bun run --preload=/app/packages/cloud/scripts/preload.ts packages/dashboard/src/index.ts
+    command: bun run --preload=/app/packages/cloud/scripts/preload.ts apps/cloud/services/dashboard/src/index.ts
 
   app-pwa:
     secrets:
@@ -170,9 +170,9 @@ services:
     volumes:
       - ./packages/cloud/src:/app/packages/cloud/src
       - ./packages/cloud/scripts:/app/packages/cloud/scripts
-      - ./packages/pwa/src:/app/packages/pwa/src
+      - ./apps/cloud/services/pwa/src:/app/apps/cloud/services/pwa/src
       - ./styles.css:/app/styles.css
-    command: bun run --preload=/app/packages/cloud/scripts/preload.ts packages/pwa/src/index.ts
+    command: bun run --preload=/app/packages/cloud/scripts/preload.ts apps/cloud/services/pwa/src/index.ts
 
   app-accounts:
     secrets:
@@ -191,9 +191,9 @@ services:
     volumes:
       - ./packages/cloud/src:/app/packages/cloud/src
       - ./packages/cloud/scripts:/app/packages/cloud/scripts
-      - ./packages/accounts/src:/app/packages/accounts/src
+      - ./apps/cloud/services/accounts/src:/app/apps/cloud/services/accounts/src
       - ./styles.css:/app/styles.css
-    command: bun run --preload=/app/packages/cloud/scripts/preload.ts packages/accounts/src/index.ts
+    command: bun run --preload=/app/packages/cloud/scripts/preload.ts apps/cloud/services/accounts/src/index.ts
 
   app-assistant:
     secrets:
@@ -215,9 +215,9 @@ services:
     volumes:
       - ./packages/cloud/src:/app/packages/cloud/src
       - ./packages/cloud/scripts:/app/packages/cloud/scripts
-      - ./packages/assistant/src:/app/packages/assistant/src
+      - ./apps/cloud/services/assistant/src:/app/apps/cloud/services/assistant/src
       - ./styles.css:/app/styles.css
-    command: bun run --preload=/app/packages/cloud/scripts/preload.ts packages/assistant/src/index.ts
+    command: bun run --preload=/app/packages/cloud/scripts/preload.ts apps/cloud/services/assistant/src/index.ts
 
   # ══════════════════════════════════════════════════════════════════
   # Extras — only started with `--profile extra` or ad-hoc via dev:app
@@ -241,9 +241,9 @@ services:
     volumes:
       - ./packages/cloud/src:/app/packages/cloud/src
       - ./packages/cloud/scripts:/app/packages/cloud/scripts
-      - ./packages/notebooks/src:/app/packages/notebooks/src
+      - ./apps/cloud/services/notebooks/src:/app/apps/cloud/services/notebooks/src
       - ./styles.css:/app/styles.css
-    command: bun run --preload=/app/packages/cloud/scripts/preload.ts packages/notebooks/src/index.ts
+    command: bun run --preload=/app/packages/cloud/scripts/preload.ts apps/cloud/services/notebooks/src/index.ts
 
   app-chat:
     secrets:
@@ -263,9 +263,9 @@ services:
     volumes:
       - ./packages/cloud/src:/app/packages/cloud/src
       - ./packages/cloud/scripts:/app/packages/cloud/scripts
-      - ./packages/chat/src:/app/packages/chat/src
+      - ./apps/cloud/services/chat/src:/app/apps/cloud/services/chat/src
       - ./styles.css:/app/styles.css
-    command: bun run --preload=/app/packages/cloud/scripts/preload.ts packages/chat/src/index.ts
+    command: bun run --preload=/app/packages/cloud/scripts/preload.ts apps/cloud/services/chat/src/index.ts
 
   app-contacts:
     secrets:
@@ -285,9 +285,9 @@ services:
     volumes:
       - ./packages/cloud/src:/app/packages/cloud/src
       - ./packages/cloud/scripts:/app/packages/cloud/scripts
-      - ./packages/contacts/src:/app/packages/contacts/src
+      - ./apps/cloud/services/contacts/src:/app/apps/cloud/services/contacts/src
       - ./styles.css:/app/styles.css
-    command: bun run --preload=/app/packages/cloud/scripts/preload.ts packages/contacts/src/index.ts
+    command: bun run --preload=/app/packages/cloud/scripts/preload.ts apps/cloud/services/contacts/src/index.ts
 
   app-grids:
     secrets:
@@ -307,9 +307,9 @@ services:
     volumes:
       - ./packages/cloud/src:/app/packages/cloud/src
       - ./packages/cloud/scripts:/app/packages/cloud/scripts
-      - ./packages/grids/src:/app/packages/grids/src
+      - ./apps/cloud/services/grids/src:/app/apps/cloud/services/grids/src
       - ./styles.css:/app/styles.css
-    command: bun run --preload=/app/packages/cloud/scripts/preload.ts packages/grids/src/index.ts
+    command: bun run --preload=/app/packages/cloud/scripts/preload.ts apps/cloud/services/grids/src/index.ts
 
   app-filesv2:
     secrets:
@@ -329,9 +329,9 @@ services:
     volumes:
       - ./packages/cloud/src:/app/packages/cloud/src
       - ./packages/cloud/scripts:/app/packages/cloud/scripts
-      - ./packages/filesv2/src:/app/packages/filesv2/src
+      - ./apps/cloud/services/filesv2/src:/app/apps/cloud/services/filesv2/src
       - ./styles.css:/app/styles.css
-    command: bun run --preload=/app/packages/cloud/scripts/preload.ts packages/filesv2/src/index.ts
+    command: bun run --preload=/app/packages/cloud/scripts/preload.ts apps/cloud/services/filesv2/src/index.ts
 
   app-ipa-hosts:
     secrets:
@@ -351,9 +351,9 @@ services:
     volumes:
       - ./packages/cloud/src:/app/packages/cloud/src
       - ./packages/cloud/scripts:/app/packages/cloud/scripts
-      - ./packages/ipa-hosts/src:/app/packages/ipa-hosts/src
+      - ./apps/cloud/services/ipa-hosts/src:/app/apps/cloud/services/ipa-hosts/src
       - ./styles.css:/app/styles.css
-    command: bun run --preload=/app/packages/cloud/scripts/preload.ts packages/ipa-hosts/src/index.ts
+    command: bun run --preload=/app/packages/cloud/scripts/preload.ts apps/cloud/services/ipa-hosts/src/index.ts
 
   app-mail:
     secrets:
@@ -373,9 +373,9 @@ services:
     volumes:
       - ./packages/cloud/src:/app/packages/cloud/src
       - ./packages/cloud/scripts:/app/packages/cloud/scripts
-      - ./packages/mail/src:/app/packages/mail/src
+      - ./apps/cloud/services/mail/src:/app/apps/cloud/services/mail/src
       - ./styles.css:/app/styles.css
-    command: bun run --preload=/app/packages/cloud/scripts/preload.ts packages/mail/src/index.ts
+    command: bun run --preload=/app/packages/cloud/scripts/preload.ts apps/cloud/services/mail/src/index.ts
 
   app-oauth:
     secrets:
@@ -395,9 +395,9 @@ services:
     volumes:
       - ./packages/cloud/src:/app/packages/cloud/src
       - ./packages/cloud/scripts:/app/packages/cloud/scripts
-      - ./packages/oauth/src:/app/packages/oauth/src
+      - ./apps/cloud/services/oauth/src:/app/apps/cloud/services/oauth/src
       - ./styles.css:/app/styles.css
-    command: bun run --preload=/app/packages/cloud/scripts/preload.ts packages/oauth/src/index.ts
+    command: bun run --preload=/app/packages/cloud/scripts/preload.ts apps/cloud/services/oauth/src/index.ts
 
   app-proxy-auth:
     secrets:
@@ -417,9 +417,9 @@ services:
     volumes:
       - ./packages/cloud/src:/app/packages/cloud/src
       - ./packages/cloud/scripts:/app/packages/cloud/scripts
-      - ./packages/proxy-auth/src:/app/packages/proxy-auth/src
+      - ./apps/cloud/services/proxy-auth/src:/app/apps/cloud/services/proxy-auth/src
       - ./styles.css:/app/styles.css
-    command: bun run --preload=/app/packages/cloud/scripts/preload.ts packages/proxy-auth/src/index.ts
+    command: bun run --preload=/app/packages/cloud/scripts/preload.ts apps/cloud/services/proxy-auth/src/index.ts
 
   app-quotes:
     secrets:
@@ -439,9 +439,9 @@ services:
     volumes:
       - ./packages/cloud/src:/app/packages/cloud/src
       - ./packages/cloud/scripts:/app/packages/cloud/scripts
-      - ./packages/quotes/src:/app/packages/quotes/src
+      - ./apps/cloud/services/quotes/src:/app/apps/cloud/services/quotes/src
       - ./styles.css:/app/styles.css
-    command: bun run --preload=/app/packages/cloud/scripts/preload.ts packages/quotes/src/index.ts
+    command: bun run --preload=/app/packages/cloud/scripts/preload.ts apps/cloud/services/quotes/src/index.ts
 
   app-pulse:
     secrets:
@@ -461,9 +461,9 @@ services:
     volumes:
       - ./packages/cloud/src:/app/packages/cloud/src
       - ./packages/cloud/scripts:/app/packages/cloud/scripts
-      - ./packages/pulse/src:/app/packages/pulse/src
+      - ./apps/cloud/services/pulse/src:/app/apps/cloud/services/pulse/src
       - ./styles.css:/app/styles.css
-    command: bun run --preload=/app/packages/cloud/scripts/preload.ts packages/pulse/src/index.ts
+    command: bun run --preload=/app/packages/cloud/scripts/preload.ts apps/cloud/services/pulse/src/index.ts
 
   app-spaces:
     secrets:
@@ -483,9 +483,9 @@ services:
     volumes:
       - ./packages/cloud/src:/app/packages/cloud/src
       - ./packages/cloud/scripts:/app/packages/cloud/scripts
-      - ./packages/spaces/src:/app/packages/spaces/src
+      - ./apps/cloud/services/spaces/src:/app/apps/cloud/services/spaces/src
       - ./styles.css:/app/styles.css
-    command: bun run --preload=/app/packages/cloud/scripts/preload.ts packages/spaces/src/index.ts
+    command: bun run --preload=/app/packages/cloud/scripts/preload.ts apps/cloud/services/spaces/src/index.ts
 
   app-tools:
     secrets:
@@ -505,9 +505,9 @@ services:
     volumes:
       - ./packages/cloud/src:/app/packages/cloud/src
       - ./packages/cloud/scripts:/app/packages/cloud/scripts
-      - ./packages/tools/src:/app/packages/tools/src
+      - ./apps/cloud/services/tools/src:/app/apps/cloud/services/tools/src
       - ./styles.css:/app/styles.css
-    command: bun run --preload=/app/packages/cloud/scripts/preload.ts packages/tools/src/index.ts
+    command: bun run --preload=/app/packages/cloud/scripts/preload.ts apps/cloud/services/tools/src/index.ts
 
   app-venue:
     secrets:
@@ -527,9 +527,9 @@ services:
     volumes:
       - ./packages/cloud/src:/app/packages/cloud/src
       - ./packages/cloud/scripts:/app/packages/cloud/scripts
-      - ./packages/venue/src:/app/packages/venue/src
+      - ./apps/cloud/services/venue/src:/app/apps/cloud/services/venue/src
       - ./styles.css:/app/styles.css
-    command: bun run --preload=/app/packages/cloud/scripts/preload.ts packages/venue/src/index.ts
+    command: bun run --preload=/app/packages/cloud/scripts/preload.ts apps/cloud/services/venue/src/index.ts
 
   app-weather:
     secrets:
@@ -549,9 +549,9 @@ services:
     volumes:
       - ./packages/cloud/src:/app/packages/cloud/src
       - ./packages/cloud/scripts:/app/packages/cloud/scripts
-      - ./packages/weather/src:/app/packages/weather/src
+      - ./apps/cloud/services/weather/src:/app/apps/cloud/services/weather/src
       - ./styles.css:/app/styles.css
-    command: bun run --preload=/app/packages/cloud/scripts/preload.ts packages/weather/src/index.ts
+    command: bun run --preload=/app/packages/cloud/scripts/preload.ts apps/cloud/services/weather/src/index.ts
 
   app-api-docs:
     secrets:
@@ -571,9 +571,9 @@ services:
     volumes:
       - ./packages/cloud/src:/app/packages/cloud/src
       - ./packages/cloud/scripts:/app/packages/cloud/scripts
-      - ./packages/api-docs/src:/app/packages/api-docs/src
+      - ./apps/cloud/services/api-docs/src:/app/apps/cloud/services/api-docs/src
       - ./styles.css:/app/styles.css
-    command: bun run --preload=/app/packages/cloud/scripts/preload.ts packages/api-docs/src/index.ts
+    command: bun run --preload=/app/packages/cloud/scripts/preload.ts apps/cloud/services/api-docs/src/index.ts
 
 networks:
   runner-core:

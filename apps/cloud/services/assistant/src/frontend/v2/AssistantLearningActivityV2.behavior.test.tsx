@@ -1,7 +1,7 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
 import type { AiMemoryLearningRun } from "@k2b/cloud/ai";
 import { delegateEvents } from "solid-js/web";
-import { createDomTestHarness } from "../../../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../../../packages/ui/test/dom";
 
 // What Personalization learned, on v2: each run keeps its chat link and status visible with the details one press
 // away; a failed read says so and reads again on Retry.

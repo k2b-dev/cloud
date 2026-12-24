@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { type GotenbergConfig, runPdfToolWithConfig } from "@k2b/cloud/services/pdf";
 import { Hono } from "hono";
-import { requireInfraUrl, suiteFor } from "../../../../scripts/fixtures/test-infra";
+import { requireInfraUrl, suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { createPdfToolsRoutes } from "./pdf-tools";
 
 suiteFor("gotenberg", "valkey")("PDF Tools unreadable uploads with the operator renderer", () => {
@@ -17,9 +17,16 @@ suiteFor("gotenberg", "valkey")("PDF Tools unreadable uploads with the operator 
       const file =
         kind === "damaged"
           ? new Blob(["%PDF-1.7\nbroken cross-reference and missing page tree"], { type: "application/pdf" })
-          : new Blob([await Bun.file(new URL("../../../cloud/src/ai/fixtures/vision-encrypted.pdf", import.meta.url)).arrayBuffer()], {
-              type: "application/pdf",
-            });
+          : new Blob(
+              [
+                await Bun.file(
+                  new URL("../../../../../../packages/cloud/src/ai/fixtures/vision-encrypted.pdf", import.meta.url),
+                ).arrayBuffer(),
+              ],
+              {
+                type: "application/pdf",
+              },
+            );
       const app = new Hono().route(
         "/tools/api/pdf",
         createPdfToolsRoutes({

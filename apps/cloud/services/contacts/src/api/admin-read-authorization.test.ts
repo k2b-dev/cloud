@@ -1,9 +1,9 @@
 import { afterEach, mock, spyOn, test } from "bun:test";
 import { redis } from "@k2b/cloud";
 import { ok } from "@k2b/stdlib";
-import { assertAdminReadAuthorization } from "../../../../scripts/fixtures/admin-read";
-import { stubRouterInfrastructure } from "../../../../scripts/fixtures/no-transform";
-import { useUnitClients } from "../../../../scripts/fixtures/unit-clients";
+import { assertAdminReadAuthorization } from "../../../../../../scripts/fixtures/admin-read";
+import { stubRouterInfrastructure } from "../../../../../../scripts/fixtures/no-transform";
+import { useUnitClients } from "../../../../../../scripts/fixtures/unit-clients";
 import { contactsService } from "../service";
 import routes from ".";
 

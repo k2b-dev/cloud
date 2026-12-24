@@ -5,15 +5,15 @@ import type { AiConversation } from "@k2b/cloud/ai";
 import { CodeVersionCardSnapshotSchema } from "@k2b/cloud/contracts/code-version-cards";
 import { codePageFixture } from "@k2b/cloud/ssr/code-page/code-page.fixture";
 import type { Browser, Page, Route } from "playwright";
-import { launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
+import { launchBrowser, pageErrors, settled } from "../../../../../../packages/ui/test/browser";
 import type { CodeVersionPreview } from "./code-activation";
 
 // Gustav in the Assistant workspace: the renamed footer, "My apps & automations" with the person's own Code, and the
 // "Code of …" block in the panel. The workspace runs against routes that answer like the Assistant's server and
 // Core's public Code queries. Set GUSTAV_SCREENSHOTS=<dir> to keep light and dark screenshots for the mockup review.
 
-const ui = resolve(import.meta.dir, "../../../ui");
-const cloud = resolve(import.meta.dir, "../../../cloud");
+const ui = resolve(import.meta.dir, "../../../../../../packages/ui");
+const cloud = resolve(import.meta.dir, "../../../../../../packages/cloud");
 const entry = resolve(import.meta.dir, "AssistantGustav.browser-entry.tsx");
 const fakeLive = resolve(import.meta.dir, "AssistantGustav.browser-live.ts");
 const entrySource = `
@@ -429,7 +429,7 @@ beforeAll(async () => {
   if (!build.success) throw new AggregateError(build.logs, "Could not bundle the Gustav workspace harness.");
   script = await build.outputs[0]!.text();
   const tailwind = (await import(Bun.resolveSync("bun-plugin-tailwind", cloud))).default;
-  const stylesheets = [resolve(import.meta.dir, "../styles/app.css"), resolve(import.meta.dir, "../../../../styles.css")];
+  const stylesheets = [resolve(import.meta.dir, "../styles/app.css"), resolve(import.meta.dir, "../../../../../../styles.css")];
   const outputs = await Promise.all(
     stylesheets.map(async (path) => {
       const output = await Bun.build({ entrypoints: [path], plugins: [tailwind] });

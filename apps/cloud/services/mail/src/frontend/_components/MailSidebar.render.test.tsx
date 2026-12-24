@@ -4,8 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
-import { selectHtml } from "../../../../../tests/fixtures/select-html";
-import { registerSsrTestPlugin } from "../../../../ui/test/ssr-test-plugin";
+import { registerSsrTestPlugin } from "../../../../../../../packages/ui/test/ssr-test-plugin";
+import { selectHtml } from "../../../../../../../tests/fixtures/select-html";
 import type { MailFolderView } from "../../service/messages";
 
 const root = mkdtempSync(join(tmpdir(), "mail-sidebar-render-tests-"));

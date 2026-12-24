@@ -5,8 +5,8 @@ import { withCoreStylesheet } from "@k2b/cloud/ssr/testing";
 import type { Browser, Page } from "playwright";
 import { createComponent } from "solid-js";
 import { Dynamic, renderToString } from "solid-js/web";
-import { launchBrowser, pageErrors, settled, waitInPage } from "../../../ui/test/browser";
-import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
+import { launchBrowser, pageErrors, settled, waitInPage } from "../../../../../../packages/ui/test/browser";
+import { registerSsrTestPlugin } from "../../../../../../packages/ui/test/ssr-test-plugin";
 
 registerSsrTestPlugin({ dev: true, rootDir: resolve(import.meta.dir, "../..") });
 const { MinimalLayout } = await import("@k2b/cloud/ssr");
@@ -37,7 +37,7 @@ let browser: Browser;
 let server: ReturnType<typeof Bun.serve>;
 const shots = process.env.FILESV2_DATA_SHOTS;
 beforeAll(async () => {
-  const ui = resolve(import.meta.dir, "../../../ui");
+  const ui = resolve(import.meta.dir, "../../../../../../packages/ui");
   const { transformAsync } = await import(Bun.resolveSync("@babel/core", ui));
   const typescript = (await import(Bun.resolveSync("@babel/preset-typescript", ui))).default;
   const solid = (await import(Bun.resolveSync("babel-preset-solid", ui))).default;
@@ -69,7 +69,7 @@ beforeAll(async () => {
   const assets = new Map(await Promise.all(built.outputs.map(async (asset) => [basename(asset.path), await asset.arrayBuffer()] as const)));
   const tailwind = (await import(Bun.resolveSync("bun-plugin-tailwind", ui))).default;
   const stylesheets = await Promise.all(
-    [resolve(import.meta.dir, "../styles/app.css"), resolve(import.meta.dir, "../../../../styles.css")].map((entry) =>
+    [resolve(import.meta.dir, "../styles/app.css"), resolve(import.meta.dir, "../../../../../../styles.css")].map((entry) =>
       Bun.build({ entrypoints: [entry], plugins: [tailwind] }),
     ),
   );

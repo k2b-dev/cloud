@@ -1,8 +1,8 @@
 import { beforeAll, expect, spyOn, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { SQL } from "bun";
-import { clickhouseAdminQuery as admin, clickhouseTestAdmin } from "../../../../scripts/fixtures/test-clickhouse";
-import { suiteFor } from "../../../../scripts/fixtures/test-infra";
+import { clickhouseAdminQuery as admin, clickhouseTestAdmin } from "../../../../../../scripts/fixtures/test-clickhouse";
+import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { BaseOperationSuperseded, loadStoreRow } from "../store/base-store";
 import { installFixtureStore } from "../store/base-store.test-fixture";
 import { clickhouseQuery, StoreQueryError } from "../store/client";
