@@ -41,14 +41,15 @@ export const TimeFields = (props: {
     change();
     props.onChange(time.firstDay());
   };
-  const startDays = (control: JSX.Element) => (
+  // a function: the field has to be made inside the Presets to hear which day was picked
+  const startDays = (control: () => JSX.Element) => (
     <Presets
       label={t.day}
       options={props.proposals?.options ?? startPresets}
       value={time.firstDay()}
       onPick={(day) => (props.proposals ? props.proposals.onPick(day) : changed(() => time.setDay(day)))}
     >
-      {control}
+      {control()}
     </Presets>
   );
   return (
@@ -62,16 +63,16 @@ export const TimeFields = (props: {
             when={time.allDay()}
             fallback={
               <Field label={t.start} name="start" error={props.errors.start} hint={props.proposals?.hint}>
-                {startDays(
-                  <DateTimeInput value={time.start()} timeZone={props.timeZone} onInput={(value) => changed(() => time.setStart(value))} />,
-                )}
+                {startDays(() => (
+                  <DateTimeInput value={time.start()} timeZone={props.timeZone} onInput={(value) => changed(() => time.setStart(value))} />
+                ))}
               </Field>
             }
           >
             <Field label={t.firstDay} name="start" error={props.errors.start} hint={props.proposals?.hint}>
-              {startDays(
-                <DateInput value={time.firstDay()} timeZone={props.timeZone} onInput={(day) => changed(() => time.setFirstDay(day))} />,
-              )}
+              {startDays(() => (
+                <DateInput value={time.firstDay()} timeZone={props.timeZone} onInput={(day) => changed(() => time.setFirstDay(day))} />
+              ))}
             </Field>
           </Show>
         </div>

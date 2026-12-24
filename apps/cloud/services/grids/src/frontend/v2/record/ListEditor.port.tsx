@@ -104,7 +104,13 @@ export default function ListEditor(props: ListEditorProps) {
                 <td class="gv-pos">{row + 1}</td>
                 <For each={props.columns}>
                   {(column, columnIndex) => (
-                    <td class={width(column)} data-ro={column.computed ? "" : undefined} data-row={row} data-column={columnIndex()}>
+                    <td
+                      class={width(column)}
+                      data-ro={column.computed ? "" : undefined}
+                      data-row={row}
+                      data-column={columnIndex()}
+                      data-value={column.number && !column.computed ? column.show(row) : undefined}
+                    >
                       <Show when={!column.computed && !props.readOnly} fallback={column.show(row)}>
                         <Show
                           when={column.options}

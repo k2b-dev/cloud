@@ -48,7 +48,7 @@ const pinPageClock = (at: number) => {
 };
 
 /** `failing`: a handler of the page throws in this test, so one page error is expected. */
-type Options = { scene?: "absence" | "shift"; width?: number; touch?: boolean; failing?: boolean };
+type Options = { scene?: "absence" | "shift" | "again"; width?: number; touch?: boolean; failing?: boolean };
 const withPage = async ({ scene = "absence", width = 1440, touch, failing }: Options, run: (page: Page) => Promise<void>) => {
   const page = await browser.newPage({ viewport: { width, height: 900 }, deviceScaleFactor: 2, hasTouch: touch, reducedMotion: "reduce" });
   page.setDefaultTimeout(3000);
@@ -236,5 +236,71 @@ test("a page that reads the closed entry when the field goes away still closes i
     await button(page, "Eintrag schließen").click();
     await field(page, "Eintrag vom").waitFor({ state: "detached" });
     expect(await heard(page)).toEqual(["E-1 right false"]);
+  });
+}, 30_000);
+
+test("a quick value takes the place of refused text, also when it is the day the page already holds", async () => {
+  for (const { width, how } of [
+    { width: 1440, how: "click" },
+    { width: 390, how: "tap" },
+  ] as const)
+    await withPage({ scene: "again", width, touch: how === "tap" }, async (page) => {
+      const quick = (name: string, day: string) => page.locator(".k2-field").filter({ hasText: name }).getByRole("button", { name: day });
+      await field(page, "Fällig").fill("31.11.2026");
+      await quick("Fällig", "Heiligabend")[how]();
+      expect(await heard(page)).toEqual(["due right false", "due right true"]);
+      expect(await field(page, "Fällig").inputValue()).toBe("24.12.2026");
+      expect(await marked(page, "Fällig")).toBe(false);
+
+      // a day with a time: the refused day and the refused time both give way to what the page holds
+      const pair = page.getByRole("group", { name: "Beginn" });
+      const [day, time] = [pair.getByRole("textbox").first(), pair.getByRole("textbox").last()];
+      await day.fill("31.11.2026");
+      await time.fill("99");
+      await quick("Beginn", "Heiligabend")[how]();
+      expect(await heard(page)).toEqual(["start right false", "start right true"]);
+      expect([await day.inputValue(), await time.inputValue()]).toEqual(["24.12.2026", "09:30"]);
+      // another day is taken as before
+      await day.fill("31.11.2026");
+      await quick("Beginn", "Silvester")[how]();
+      expect(await heard(page)).toEqual(["start right false", "start right true"]);
+      expect([await day.inputValue(), await time.inputValue()]).toEqual(["31.12.2026", "09:30"]);
+    });
+}, 30_000);
+
+test("a button of the page brings back the value a field holds with the field's `reset`", async () => {
+  await withPage({ scene: "again" }, async (page) => {
+    const pair = page.getByRole("group", { name: "Abholung" });
+    const [day, time] = [pair.getByRole("textbox").first(), pair.getByRole("textbox").last()];
+    const shown = async () => [
+      await field(page, "Liefertag").inputValue(),
+      await field(page, "Uhrzeit ab").inputValue(),
+      await day.inputValue(),
+      await time.inputValue(),
+    ];
+    const stored = ["24.12.2026", "09:00", "24.12.2026", "14:00"];
+    // with nothing refused it changes nothing, and the page hears nothing
+    await button(page, "Verwerfen").click();
+    expect(await heard(page)).toEqual([]);
+    expect(await shown()).toEqual(stored);
+
+    await field(page, "Liefertag").fill("31.11.2026");
+    await field(page, "Uhrzeit ab").fill("25:00");
+    await day.fill("nie");
+    await time.fill("99");
+    await time.press("Enter");
+    expect(await heard(page)).toEqual(["day right false", "time right false", "moment right false"]);
+    await button(page, "Verwerfen").click();
+    expect(await heard(page)).toEqual(["day right true", "time right true", "moment right true"]);
+    expect(await shown()).toEqual(stored);
+    expect([await marked(page, "Liefertag"), await marked(page, "Uhrzeit ab")]).toEqual([false, false]);
+    expect(await pair.locator('[aria-invalid="true"]').count()).toBe(0);
+
+    // a day without its time is "" for the page, so clearing it sets the "" the page already holds
+    await time.fill("");
+    await time.press("Enter");
+    expect(await heard(page)).toEqual(["moment empty"]);
+    await button(page, "Abholung leeren").click();
+    expect([await day.inputValue(), await time.inputValue()]).toEqual(["", ""]);
   });
 }, 30_000);

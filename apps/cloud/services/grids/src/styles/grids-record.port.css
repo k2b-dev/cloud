@@ -106,10 +106,18 @@
 .gv-fl dd.gv-ferr > .ti {
   flex: none;
 }
-/* a list of rows stands whole beside its label; one with more columns than room scrolls in its own box */
+/* a list of rows stands under its label over the whole record, on every width, so its columns get all the room there is;
+   one with more columns than that scrolls in its own box */
+.gv-fl > dt:has(+ dd.gv-blk),
+.gv-fl > dd.gv-blk {
+  grid-column: 1 / -1;
+}
+.gv-fl > dt:has(+ dd.gv-blk) {
+  padding-bottom: 0;
+}
 .gv-fl dd.gv-blk {
   display: block;
-  align-self: stretch;
+  padding-top: 4px;
   overflow-x: auto;
 }
 .gv-fl dd.gv-cv {
@@ -245,6 +253,16 @@
   /* numbers keep a narrow column; the text column takes the rest (the mockup's widths) */
   width: 96px;
 }
+/* A field gives its cell no width of its own. So the cell holds the number once more, unseen and without a height: the
+   column is never narrower than its longest number. One pixel more than the field's 8 px leaves room for the caret and
+   for WebKit, which rounds the text of a field up. */
+.gv-grid td.gv-num[data-value]::after {
+  content: attr(data-value);
+  display: block;
+  height: 0;
+  padding: 0 8px 0 9px;
+  visibility: hidden;
+}
 .gv-grid .gv-choice {
   width: 112px;
   /* a Select gives its cell no width of its own: without this its text goes first when the columns run out of room */
@@ -321,6 +339,13 @@
 /* the phone's list of rows (.plst) stands only on the phone */
 .gv-plst {
   display: none;
+}
+
+/* a record with its history beside it: the numbers take only what they need, so the text column keeps some words */
+@container gv-rec (max-width: 760px) {
+  .gv-grid .gv-num {
+    width: 72px;
+  }
 }
 
 /* the phone (part 5, phone): the fields with 104 px labels, the list as two-line rows; the head is the RecordHead's */

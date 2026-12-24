@@ -17540,15 +17540,11 @@
     min-height: 44px;
     font: var(--k2-t-body);
   }
-  .k2-ui .k2-picker .k2-mi[data-highlighted] {
-    background: none;
-  }
-}
-/* a narrow window on a computer, worked with the keyboard: the mark is the only sign of what Enter takes */
-@media not all and (min-width: 1024px) {
-  @media (hover: hover) and (pointer: fine) {
-    .k2-ui .k2-picker[data-listbox][data-modality="keyboard"] .k2-mi[data-highlighted] {
-      background: var(--k2-n100);
+  /* A finger marks nothing: it takes what it taps. With a mouse the mark stays, as in a wide window: it is the only
+     sign of what Enter takes. */
+  @media not all and (hover: hover) and (pointer: fine) {
+    .k2-ui .k2-picker .k2-mi[data-highlighted] {
+      background: none;
     }
   }
 }
