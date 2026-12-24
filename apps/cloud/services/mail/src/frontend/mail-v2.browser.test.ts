@@ -2961,6 +2961,45 @@ describe("Mailbox actions and settings", () => {
       await page.close();
     }
   }, 40000);
+  const healthNotice = (page: Page, title: string) =>
+    page.locator('[data-k2-workspace] [data-k2-part="Notice"]').filter({ has: page.getByText(title, { exact: true }) });
+  test("a mail server that does not answer is said over the list, and an administrator reaches the status", async () => {
+    const page = await open(MAIL_V2_PATH + "?permission=admin&health=degraded", 1440, 900, async (page) => {
+      await page.route("**/Box001/settings-context", (route) => {
+        const context = mailboxContext("admin");
+        return route.fulfill({ json: { ...context, mailbox: { ...context.mailbox, id: "Box001", name: "Kontakt" } } });
+      });
+      await page.route("**/Box001/health", (route) => route.fulfill({ json: { ...health, mailboxId: "Box001" } }));
+      await page.route("**/Box001/operations?*", (route) => route.fulfill({ json: { ...operations, mailboxId: "Box001" } }));
+    });
+    try {
+      const notice = healthNotice(page, "Mailserver nicht erreichbar");
+      await notice.waitFor();
+      expect(await notice.textContent()).toContain("Das gespeicherte Konto bleibt verbunden.");
+      // the list stays usable below the notice
+      expect((await notice.boundingBox())!.y).toBeLessThan((await row(page, "Holzwerk Brandt").boundingBox())!.y);
+      expect(await layoutProblems(page)).toEqual([]);
+      await notice.getByRole("button", { name: "Status anzeigen", exact: true }).click();
+      const dialog = page.getByRole("dialog");
+      await dialog.getByRole("tab", { name: "Status", selected: true }).waitFor();
+      expect(errorsOf.get(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 40_000);
+  for (const width of [1440, 390])
+    test(`a member without administration reads why mail is missing, with nothing to press, at ${width} px`, async () => {
+      const page = await open(MAIL_V2_PATH + "?permission=write&health=auth_required", width);
+      try {
+        const notice = healthNotice(page, "Erneute Anmeldung erforderlich");
+        await notice.waitFor();
+        expect(await notice.getByRole("button").count()).toBe(0);
+        expect(await layoutProblems(page)).toEqual([]);
+        expect(errorsOf.get(page)).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    }, 40_000);
   test("one dialog manages links from the overview, cancels and confirms revocation, then sets up email links", async () => {
     let revoked = 0;
     const page = await open(MAIL_V2_PATH + "?permission=admin", 1440, 900, async (page) => {

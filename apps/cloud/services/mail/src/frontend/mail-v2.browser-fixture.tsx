@@ -1,7 +1,7 @@
 import type { ApprovalPage } from "@k2b/cloud/contracts/approvals";
 import { LocaleProvider } from "@k2b/ui";
 import { DEFAULT_MAIL_CONTACT_DIRECTORY } from "../contact-directory-settings";
-import type { DraftFolderItem, DraftFolderPage, MailDraft, ScheduledSendPage } from "../contracts";
+import type { DraftFolderItem, DraftFolderPage, Mailbox, MailDraft, ScheduledSendPage } from "../contracts";
 import { renderDraftBodyHtml } from "../service/compose-renderer";
 import type { MailboxPageData, MailListItem, MailWorkspaceMessage } from "../service/workspace";
 import type { MailComposeIntentProps } from "./_components/mail-compose-intent-state";
@@ -492,6 +492,14 @@ const v2Summary = (url: URL, now: number) => {
   }
 };
 
+/** `?health=degraded`: the mail server did not answer; `?health=auth_required`: the account must sign in again. */
+const mailboxTrouble = (url: URL): Partial<Pick<Mailbox, "health" | "healthReason">> => {
+  const health = url.searchParams.get("health");
+  if (health === "degraded") return { health, healthReason: "Failed to establish connection in required time" };
+  if (health === "auth_required") return { health, healthReason: null };
+  return {};
+};
+
 export const mailV2Data = (url: URL, now: number): MailboxPageData => {
   // The mailbox sends as "Kontakt", so the reply names its sender.
   const source = new URL(url);
@@ -576,7 +584,11 @@ export const mailV2Data = (url: URL, now: number): MailboxPageData => {
   return {
     ...data,
     listMode: url.searchParams.has("sameConversation") ? "messages" : data.listMode,
-    mailbox: { ...data.mailbox, name: v2Sidebar.mailboxes.find((box) => box.id === data.mailbox.id)?.name ?? data.mailbox.name },
+    mailbox: {
+      ...data.mailbox,
+      name: v2Sidebar.mailboxes.find((box) => box.id === data.mailbox.id)?.name ?? data.mailbox.name,
+      ...mailboxTrouble(url),
+    },
     // The server names the list in the page's language (service/workspace.ts: the mailbox's start, without a folder, is
     // "Alle E-Mails"); the shared fixture's is English.
     listTitle: data.eventsMode
