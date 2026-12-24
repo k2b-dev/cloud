@@ -19,6 +19,8 @@ working on Cloud itself.
 Always read the `cloud-dev` skill, and the `cloud-ui` skill for pages and
 browser code. They are the portable, public guide for people building
 applications on Cloud, so their contracts apply to built-in apps too.
+To start, use and record the applications you changed, follow the
+[`verify-cloud`](.agents/skills/verify-cloud/SKILL.md) skill.
 Inside this monorepo, also use the current checkout and the maintainer rules
 below. Repository internals, local Fibel setup, and workspace commands belong
 here or in maintainer documentation, not in the public skills.

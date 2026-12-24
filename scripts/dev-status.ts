@@ -17,6 +17,9 @@
 import { $ } from "bun";
 import { color, compose, formatRelative, formatUptimeFromStatus, helpFor, listDevServices, resolveApps, shortName } from "./dev-cli";
 
+/** Compose names the images after the project, which is the folder name unless an instance sets it. */
+const project = process.env.COMPOSE_PROJECT_NAME ?? "cloud";
+
 type ComposeRow = {
   Name: string;
   Service: string;
@@ -32,7 +35,9 @@ type ComposeRow = {
  *  (`cloud-gateway`) is included alongside `cloud-app-*`. Missing image
  *  (never built) → undefined → renders as "—". */
 const fetchImageAges = async (): Promise<Map<string, Date>> => {
-  const raw = await $`docker images --filter ${"reference=cloud-*"} --format ${"{{.Repository}}\t{{.CreatedAt}}"}`.text().catch(() => "");
+  const raw = await $`docker images --filter ${`reference=${project}-*`} --format ${"{{.Repository}}\t{{.CreatedAt}}"}`
+    .text()
+    .catch(() => "");
   const out = new Map<string, Date>();
   for (const line of raw.trim().split("\n").filter(Boolean)) {
     const [repo, ...rest] = line.split("\t");
@@ -77,7 +82,7 @@ const buildStatuses = async (services: string[]): Promise<AppStatus[]> => {
   const [psMap, imageAges] = await Promise.all([fetchComposePs(), fetchImageAges()]);
   return services.map((service) => {
     const row = psMap.get(service);
-    const imageRepo = `cloud-${service}`;
+    const imageRepo = `${project}-${service}`;
     const builtAt = imageAges.get(imageRepo) ?? null;
     let state: AppState;
     if (row?.State === "running" && row.Health === "healthy") state = "ready";
