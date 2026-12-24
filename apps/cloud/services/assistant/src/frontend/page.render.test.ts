@@ -106,10 +106,15 @@ afterEach(() => {
   setSystemTime();
 });
 beforeEach(() => {
-  // Core's Code queries answer empty unless a test says otherwise; no test reaches a real Core.
+  // Core's Code queries and overview reads answer empty unless a test says otherwise; no test reaches a real Core.
   codeInvoke = spyOn(capabilityServer, "invokeCapabilityWithDataSchema");
   spies.push(codeInvoke);
   mockCodeQueries([]);
+  spies.push(
+    spyOn(server.codeOverview, "managed").mockResolvedValue({ items: [], nextCursor: null, partial: false }),
+    spyOn(server.codeOverview, "days").mockResolvedValue({ items: [] }),
+    spyOn(server.codeOverview, "failures").mockResolvedValue({ items: [] }),
+  );
   spies.push(spyOn(ai, "getAiChatQuotas").mockResolvedValue({ enabled: false, balances: [] }));
   spies.push(
     spyOn(rail, "readRailSnapshot").mockResolvedValue({
