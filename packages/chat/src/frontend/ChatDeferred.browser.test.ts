@@ -46,7 +46,7 @@ for (const width of [1440, 390]) {
       await dialog.getByRole("alert").waitFor();
       if (process.env.CHAT_SCREENSHOTS) await page.screenshot({ path: `${process.env.CHAT_SCREENSHOTS}/dialog-failed-light-${width}.png` });
       expect(await dialog.boundingBox()).toEqual(frame);
-      await dialog.getByRole("button", { name: "try again", exact: true }).click();
+      await dialog.getByRole("button", { name: "Try again", exact: true }).click();
       await dialog.locator("input").first().waitFor();
       await settled(page);
       expect(await dialog.boundingBox()).toEqual(frame);
@@ -104,7 +104,7 @@ test("For you discards its SSR seed when a live hint arrives during the chunk do
       .waitFor();
     release();
     await page.getByText("Accounting · Lindenhof", { exact: true }).waitFor();
-    expect(await page.getByText("Nothing for you yet", { exact: true }).count()).toBe(0);
+    expect(await page.getByText("Mentions and replies to you appear here.", { exact: true }).count()).toBe(0);
   } finally {
     release();
     await context.close();

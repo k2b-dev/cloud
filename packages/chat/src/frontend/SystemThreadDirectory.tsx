@@ -240,17 +240,13 @@ export default function SystemThreadDirectory(props: {
           <Placeholder
             variant={page()?.items.length ? "inline" : "compact"}
             state="error"
-            title={page()?.items.length ? undefined : t().threadsFailedTitle}
-            titleLevel={2}
-            description={page()?.items.length ? t().threadsLoadFailed : t().retryText}
-            inlineAction={{ label: page()?.items.length ? t().retry : t().retryInline, onClick: () => void load(appending()) }}
+            description={t().threadsLoadFailed}
+            inlineAction={{ label: t().retry, onClick: () => void load(appending()) }}
           />
         </Show>
         <Show when={status() === "ready" && page()?.items.length === 0 && page()?.nextCursor == null}>
           <Placeholder
-            title={input() ? t().noMatchesTitle({ q: input() }) : filter() ? t().noThreadMatchesTitle : t().noItemThreadsTitle}
-            titleLevel={2}
-            description={input() ? t().noMatchesText : filter() ? t().noThreadMatches : t().noItemThreads}
+            description={input() ? t().noMatches({ q: input() }) : filter() ? t().noThreadMatches : t().noItemThreads}
             inlineAction={
               input()
                 ? {

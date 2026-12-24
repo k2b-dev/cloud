@@ -568,12 +568,12 @@ for (const width of [1440, 390]) {
       // A phone does not keep the sheet open across pages.
       if (width < 1024) await page.locator("#open-chat").click();
       const start = panel.getByRole("region", { name: "About Halle Süd", exact: true });
-      await start.getByRole("heading", { name: "No messages yet", level: 2, exact: true }).waitFor();
+      await start.getByText("Write the first message below.", { exact: true }).waitFor();
       await panel.locator('html[data-fixture-ready="true"]').waitFor();
       await frame().evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
       expect(new URL(frame().url()).pathname).toBe("/app/chat/panel/resource");
       await frame().goto(frame().url());
-      await start.getByRole("heading", { name: "No messages yet", level: 2, exact: true }).waitFor();
+      await start.getByText("Write the first message below.", { exact: true }).waitFor();
       await panel.locator('html[data-fixture-ready="true"]').waitFor();
       expect(new URL(frame().url()).pathname).toBe("/app/chat/panel/resource");
       // Looking creates nothing.

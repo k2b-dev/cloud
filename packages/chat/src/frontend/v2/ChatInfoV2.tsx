@@ -184,14 +184,7 @@ function SharedV2(props: ChatSharedSectionProps): JSX.Element {
         </Notice>
       </Show>
       <Show when={shared.status() === "failed"}>
-        <Failed
-          titleLevel={3}
-          illustration={<Illustration name="error" />}
-          title={t().sharedFailedTitle}
-          text={t().retryText}
-          retryLabel={t().retryInline}
-          onRetry={() => shared.refresh()}
-        />
+        <Failed illustration={<Illustration name="error" />} text={t().sharedFailed} onRetry={() => shared.refresh()} />
       </Show>
       <Show when={shared.status() === "loading"}>
         <Loading rows={3} lines={2} />
@@ -199,8 +192,6 @@ function SharedV2(props: ChatSharedSectionProps): JSX.Element {
       <Show when={shared.status() === "ready" && shared.items().length === 0 && !shared.incomplete()}>
         <Empty
           illustration={<Illustration name={shared.kind() === "all" && shared.thread() === "all" ? "folder" : "filter"} />}
-          title={shared.kind() === "all" && shared.thread() === "all" ? t().nothingSharedTitle : t().nothingForFilterTitle}
-          titleLevel={3}
           text={shared.kind() === "all" && shared.thread() === "all" ? t().nothingSharedText : t().nothingForFilterText}
         />
       </Show>
@@ -344,14 +335,7 @@ export default function ChatInfoV2(props: ChatInfoPanelProps): JSX.Element {
             ref={(field) => (searchField = field)}
           />
           <Show when={members.status() === "error"}>
-            <Failed
-              titleLevel={3}
-              illustration={<Illustration name="error" />}
-              title={t().membersFailedTitle}
-              text={t().retryText}
-              retryLabel={t().retryInline}
-              onRetry={() => void members.load()}
-            />
+            <Failed illustration={<Illustration name="error" />} text={t().membersFailed} onRetry={() => void members.load()} />
           </Show>
           <Show when={members.status() === "loading" && members.rows.length === 0}>
             <Loading rows={4} lines={2} />
@@ -359,9 +343,7 @@ export default function ChatInfoV2(props: ChatInfoPanelProps): JSX.Element {
           <Show when={members.status() === "ready" && members.rows.length === 0 && members.query()}>
             <Empty
               illustration={<Illustration name="search" />}
-              title={t().noMatchesTitle({ q: members.query() })}
-              titleLevel={3}
-              text={t().noMatchesText}
+              text={t().noMatches({ q: members.query() })}
               inlineAction={{
                 label: t().clearSearch,
                 onClick: () => {

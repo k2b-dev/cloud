@@ -76,7 +76,7 @@ describe("ChatWorkspace server render", () => {
         new RegExp(`data-align="center"[^>]*data-variant="inline"[^>]*><div class="k2b-placeholder__description">${t.noneYet}`),
       );
       expect(html).toContain('data-name="welcome"');
-      expect(html).toMatch(new RegExp(`<h2 [^>]*k2b-placeholder__title[^>]*>${t.noChatsTitle}</h2>`));
+      expect(html).not.toContain("k2b-placeholder__title");
       expect(html).toContain(t.noChats);
     });
     test(`channel discovery renders its authorized seed after loading in ${locale}`, () => {
@@ -156,7 +156,6 @@ describe("ChatWorkspace server render", () => {
       expect(html).toContain('datetime="2026-10-12T10:30:00.000Z"');
       expect(html).toContain("10:30");
       expect(html).toContain(t.yesterday);
-      expect(html).toMatch(new RegExp(`<h2 [^>]*k2b-placeholder__title[^>]*>${t.selectChatTitle}</h2>`));
       expect(html).toContain(t.selectChat);
     });
     for (const permission of ["write", "read"] as const) {
@@ -175,7 +174,7 @@ describe("ChatWorkspace server render", () => {
         // a view without a single message, such as an item's thread nobody has answered in
         expect(html).toMatch(
           new RegExp(
-            `k2b-virtual-feed__empty[\\s\\S]*data-name="welcome"[\\s\\S]*${t.noMessagesTitle}</h2>[\\s\\S]*${permission === "write" ? t.writeFirstMessage : t.messagesAppearHere}`,
+            `k2b-virtual-feed__empty[\\s\\S]*data-name="welcome"[\\s\\S]*${permission === "write" ? t.writeFirstMessage : t.messagesAppearHere}`,
           ),
         );
         // Readers get a quiet line in the composer's place instead of a field they cannot use.
@@ -191,7 +190,6 @@ describe("ChatWorkspace server render", () => {
     test(`no access reveals neither chat title nor address identifier in ${locale}`, () => {
       const html = render(locale, { ...props(), chatId: "Secret", open: null });
       expect(html).toContain('data-name="lock"');
-      expect(html).toMatch(new RegExp(`<h2 [^>]*k2b-placeholder__title[^>]*>${t.noAccessTitle}</h2>`));
       expect(html).toContain(t.noAccessDescription);
       expect(html).not.toContain("Secret board");
       expect(html).not.toContain("Secret");
@@ -523,7 +521,7 @@ test("a partial For you page offers Retry and does not claim the list is empty",
   );
   expect(html).toContain("Some discussions could not be checked.");
   expect(html).toContain(chatMessages.resolve(["en"]).t.retry);
-  expect(html).not.toContain(chatMessages.resolve(["en"]).t.forYouEmptyTitle);
+  expect(html).not.toContain(chatMessages.resolve(["en"]).t.forYouEmpty);
 });
 
 test("an empty and a failed For you page show a motif, one sentence and at most one underlined action", () => {
@@ -543,14 +541,13 @@ test("an empty and a failed For you page show a motif, one sentence and at most 
       );
     const empty = page({ items: [], nextCursor: "" });
     expect(empty).toMatch(/data-state="empty"[\s\S]*data-name="inbox"/);
-    expect(empty).toMatch(new RegExp(`<h2 [^>]*k2b-placeholder__title[^>]*>${t.forYouEmptyTitle}</h2>`));
     expect(empty).toContain(t.forYouEmpty);
     expect(empty).not.toContain("k2-state-inline");
     const failed = page(null);
     expect(failed).toMatch(/data-state="error"[\s\S]*role="alert"[\s\S]*data-name="error"/);
-    expect(failed).toMatch(new RegExp(`<h2 [^>]*k2b-placeholder__title[^>]*>${t.forYouFailedTitle}</h2>`));
+    expect(failed).toContain(t.forYouFailed);
     expect(failed.match(/k2-state-inline/g)).toHaveLength(1);
-    expect(failed).toContain(t.retryInline);
+    expect(failed).toContain(t.retry);
   }
 });
 
