@@ -28,6 +28,7 @@ import {
 } from "./schema-sql";
 import { type BaseStore, GridsDbError, type Statement } from "./store";
 import { beginTableLifetime } from "./table-lifetimes";
+import { type RemovedValues, trashWithout } from "./trash";
 import { uniqueRuleDuplicates } from "./unique-rules";
 
 const q = (name: string) => `"${name.replace(/"/g, '""')}"`;
@@ -137,6 +138,7 @@ export function planSchemaChange(current: BaseSchema, requested: BaseSchema): Pl
   const ddl: Statement[] = [];
   const refsumFills: Statement[] = [];
   const backfill: Statement[] = [];
+  const removedValues: RemovedValues[] = [];
   let destructive = false;
 
   for (const [name, old] of before) {
@@ -181,6 +183,7 @@ export function planSchemaChange(current: BaseSchema, requested: BaseSchema): Pl
     const is = fieldsOf(t);
     const T = q(name);
     let columns = storedColumns(old).length;
+    const gone: RemovedValues = { table: name, fields: [], columns: [] };
     for (const [fname, f] of was) {
       if (is.has(fname)) continue;
       if (f.type === "reference") throw new GridsDbError(`removing the reference field ${fname} is not available yet`, "schema");
@@ -191,6 +194,7 @@ export function planSchemaChange(current: BaseSchema, requested: BaseSchema): Pl
       if (f.type === "refsum") ddl.push(...dropSideColumn(old, t, fname));
       else if (stored(old, f)) {
         ddl.push({ sql: `ALTER TABLE ${T} DROP COLUMN ${q(fname)}` });
+        gone.fields.push(fname);
         columns--;
       }
     }
@@ -276,10 +280,12 @@ export function planSchemaChange(current: BaseSchema, requested: BaseSchema): Pl
             sql: `UPDATE ${T} SET ${q(fname)} = (SELECT json_group_array(json_remove(j.value, ${removed.map(() => "?").join(", ")})) FROM json_each(${T}.${q(fname)}) j) WHERE ${q(fname)} <> '[]'`,
             params: removed.map((column) => `$.${column.name}`),
           });
+          gone.columns.push({ list: fname, names: removed.map((column) => column.name) });
         }
         steps.push({ kind: "edit_field", table: name, field: fname });
       }
     }
+    if (gone.fields.length || gone.columns.length) removedValues.push(gone);
     if (old.rules.finalise && !t.rules.finalise) throw new GridsDbError(`${name} cannot stop being finalisable yet`, "schema");
     if (old.rules.finalise && t.rules.finalise && old.rules.finalise.sequenceField !== t.rules.finalise.sequenceField)
       throw new GridsDbError(`${name} cannot change its finalisation number field`, "schema");
@@ -334,7 +340,7 @@ export function planSchemaChange(current: BaseSchema, requested: BaseSchema): Pl
     }
   }
   // Keep refsum fills ahead of other backfills, as when they ran within the DDL phase.
-  const statements = [...drops, ...ddl, ...refsumFills, ...backfill, ...searches, ...indexes, ...triggers];
+  const statements = [...drops, ...ddl, ...trashWithout(removedValues), ...refsumFills, ...backfill, ...searches, ...indexes, ...triggers];
   checkSchemaStatements(statements);
   const plan = { next, steps, destructive, touches, retypes, retargets, recheck, statements };
   const scaffold = schemaScaffold(plan);

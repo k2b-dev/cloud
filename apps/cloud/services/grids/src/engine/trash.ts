@@ -1,7 +1,7 @@
 import type { Row } from "./base";
 import { fileHashSql } from "./files";
 import type { BaseSchema } from "./model";
-import { GridsDbError } from "./store";
+import { GridsDbError, type Statement } from "./store";
 
 export type DeletionStamp = { deletionId: string; deletedAt: string; deletedBy: string };
 export type TrashedRow = { record: Row; deletion: DeletionStamp };
@@ -29,6 +29,45 @@ export const trashFileRefs = (where: string) => `INSERT OR IGNORE INTO grids_fil
   SELECT (${fileHashSql("j.atom")}), d.deletion_id FROM grids_trash d, json_tree(d.record) j
   WHERE ${where} AND j.type = 'text' AND (${fileHashSql("j.atom")}) IS NOT NULL`;
 
+/** Nobody edits a trashed record. */
+const TRASH_KEEP = "CREATE TRIGGER grids_trash_update BEFORE UPDATE ON grids_trash BEGIN SELECT RAISE(ABORT, 'grids:trash'); END";
+
+/** What a schema change takes from the stored records of a table: whole fields, and columns of its lists. */
+export type RemovedValues = { table: string; fields: string[]; columns: { list: string; names: string[] }[] };
+
+/**
+ * The trash keeps whole records, so these values leave it in the same change: restoring a record would otherwise put
+ * them into a later field of the same name. Revision and deletion stamps stay. The guard against edits steps aside for
+ * these statements, and the files a snapshot protects are counted again from what is left of it.
+ */
+export const trashWithout = (removed: RemovedValues[]): Statement[] =>
+  removed.length
+    ? [
+        { sql: "DROP TRIGGER grids_trash_update" },
+        ...removed.flatMap(({ table, fields, columns }): Statement[] => [
+          ...(fields.length
+            ? [
+                {
+                  sql: `UPDATE grids_trash SET record = json_remove(record, ${fields.map(() => "?").join(", ")}) WHERE table_name = ?`,
+                  params: [...fields.map((name) => `$.${name}`), table],
+                },
+              ]
+            : []),
+          ...columns.map(({ list, names }) => ({
+            sql: `UPDATE grids_trash SET record = json_set(record, ?, json((SELECT json_group_array(json_remove(j.value, ${names.map(() => "?").join(", ")})) FROM json_each(grids_trash.record, ?) j)))
+              WHERE table_name = ? AND json_type(record, ?) = 'array'`,
+            params: [`$.${list}`, ...names.map((name) => `$.${name}`), `$.${list}`, table, `$.${list}`],
+          })),
+          {
+            sql: "DELETE FROM grids_file_trash_refs WHERE deletion_id IN (SELECT deletion_id FROM grids_trash WHERE table_name = ?)",
+            params: [table],
+          },
+          { sql: trashFileRefs("d.table_name = ?"), params: [table] },
+        ]),
+        { sql: TRASH_KEEP },
+      ]
+    : [];
+
 /** Keep the existing audit op set; the reserved _trash image distinguishes trash, restore and purge. */
 export const trashTables = (auditId: string): string[] => [
   trashInstallGuard,
@@ -45,7 +84,7 @@ export const trashTables = (auditId: string): string[] => [
   `CREATE TRIGGER grids_trash_insert BEFORE INSERT ON grids_trash WHEN ${actor} IS NULL OR NEW.deleted_by IS NOT ${actor}
     OR NEW.deleted_at IS NOT ${now} OR EXISTS (SELECT 1 FROM grids_trash WHERE table_name = NEW.table_name AND row_id = NEW.row_id OR deletion_id = NEW.deletion_id)
     BEGIN SELECT RAISE(ABORT, 'grids:trash'); END`,
-  `CREATE TRIGGER grids_trash_update BEFORE UPDATE ON grids_trash BEGIN SELECT RAISE(ABORT, 'grids:trash'); END`,
+  TRASH_KEEP,
   `CREATE TRIGGER grids_trash_delete BEFORE DELETE ON grids_trash WHEN ${actor} IS NULL OR NOT EXISTS (
     SELECT 1 FROM grids_meta WHERE key IN ('trash_restore','trash_purge') AND value = OLD.deletion_id)
     BEGIN SELECT RAISE(ABORT, 'grids:trash'); END`,
