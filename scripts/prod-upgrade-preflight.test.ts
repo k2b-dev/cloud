@@ -206,8 +206,17 @@ describe("the Compose project of an installation", () => {
 
   test("reports two installations that serve the same address, and accepts two separate ones", () => {
     const other = container("cloud");
-    expect(assessProject({ containers: [other, container("deploy")] })[0]).toContain(`Compose projects "deploy" and "cloud" both serve ${route}`);
+    expect(assessProject({ containers: [other, container("deploy")] })[0]).toContain(
+      `Compose projects "deploy" and "cloud" both serve ${route}`,
+    );
     expect(assessProject({ containers: [{ ...other, route: "Host(`staging.example.com`)" }, container("deploy")] })).toEqual([]);
-    expect(assessProject({ containers: [{ ...other, route: "" }, { ...container("deploy"), route: "" }] })).toEqual([]);
+    expect(
+      assessProject({
+        containers: [
+          { ...other, route: "" },
+          { ...container("deploy"), route: "" },
+        ],
+      }),
+    ).toEqual([]);
   });
 });

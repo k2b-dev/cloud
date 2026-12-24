@@ -45,7 +45,9 @@ export const rule: Rule = {
       if (topFolder.test(path))
         findings.push({ file: join(workspaceRoot, path), message: `${path} belongs in apps/cloud, apps/cloud/deploy or scripts/fixtures` });
     }
-    for (const hit of git("grep", "-InzE", `docs[-]site|pwas[/]|${moved}|${runnerProfiles}|${composeFiles}`.replaceAll("(?:", "(")).split("\n")) {
+    for (const hit of git("grep", "-InzE", `docs[-]site|pwas[/]|${moved}|${runnerProfiles}|${composeFiles}`.replaceAll("(?:", "(")).split(
+      "\n",
+    )) {
       const [path = "", line, text = ""] = hit.split("\0");
       report(path, text, Number(line));
     }
