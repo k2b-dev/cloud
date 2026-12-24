@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="./packages/cloud/public/logo.svg" alt="Cloud" width="96" height="96">
+  <img src="../../packages/cloud/public/logo.svg" alt="Cloud" width="96" height="96">
 </p>
 
 <h1 align="center">Cloud</h1>
@@ -9,6 +9,8 @@
 </p>
 
 Cloud bundles a set of apps that cover the common operational needs of an organisation — accounts, settings, observability, notifications, files, notebooks, calendars, OAuth — and is built around the custom apps you write yourself. Custom apps get the same session, UI kit, search hooks, and admin pages as the apps in the box.
+
+Cloud is part of the [k2b monorepo](../../README.md). The documentation for users, operators, and app authors is at [cloud.k2b.dev](https://cloud.k2b.dev/en/docs). The pages in [`docs`](docs/docs/en) describe the current state of `main`.
 
 ## Highlights
 
@@ -25,16 +27,20 @@ the workspace with `bun scripts/workspace.ts apps`.
 
 | Group | Apps |
 |---|---|
-| **Platform** | [`gateway`](apps/cloud/services/gateway) — routing and app registry &nbsp;•&nbsp; [`core`](apps/cloud/services/core) — auth, profile, settings, legal pages, transactional email &nbsp;•&nbsp; [`dashboard`](apps/cloud/services/dashboard) — personal start page with app widgets |
-| **Identity & access** | [`accounts`](apps/cloud/services/accounts) — users and groups, FreeIPA and local &nbsp;•&nbsp; [`oauth`](apps/cloud/services/oauth) — OAuth2 issuer &nbsp;•&nbsp; [`proxy-auth`](apps/cloud/services/proxy-auth) — Traefik forward-auth &nbsp;•&nbsp; [`ipa-hosts`](apps/cloud/services/ipa-hosts) — FreeIPA host management |
-| **Operations** | [`gateway-ops`](apps/cloud/services/gateway-ops) — app registry, routes, logs, webhooks, notifications &nbsp;•&nbsp; [`pulse`](apps/cloud/services/pulse) — metrics, events, states, and dashboards |
-| **Productivity** | [`assistant`](apps/cloud/services/assistant) — AI chat with code mode &nbsp;•&nbsp; [`mail`](apps/cloud/services/mail) — collaborative email &nbsp;•&nbsp; [`notebooks`](apps/cloud/services/notebooks) — collaborative notes &nbsp;•&nbsp; [`spaces`](apps/cloud/services/spaces) — kanban, list, and calendar with iCal &nbsp;•&nbsp; [`grids`](apps/cloud/services/grids) — structured data with bases, views, forms, documents, and workflows &nbsp;•&nbsp; [`filesv2`](apps/cloud/services/filesv2) — Cloud and FreeIPA storage through Filegate &nbsp;•&nbsp; [`contacts`](apps/cloud/services/contacts) — directory views |
-| **Content & misc** | [`venue`](apps/cloud/services/venue) &nbsp;•&nbsp; [`weather`](apps/cloud/services/weather) &nbsp;•&nbsp; [`quotes`](apps/cloud/services/quotes) &nbsp;•&nbsp; [`tools`](apps/cloud/services/tools) |
-| **Development** | [`api-docs`](apps/cloud/services/api-docs) — Scalar UI aggregating every running app's OpenAPI spec |
+| **Platform** | [`gateway`](services/gateway) — routing and app registry &nbsp;•&nbsp; [`core`](services/core) — auth, profile, settings, legal pages, transactional email &nbsp;•&nbsp; [`dashboard`](services/dashboard) — personal start page with app widgets |
+| **Identity & access** | [`accounts`](services/accounts) — users and groups, FreeIPA and local &nbsp;•&nbsp; [`oauth`](services/oauth) — OAuth2 issuer &nbsp;•&nbsp; [`proxy-auth`](services/proxy-auth) — Traefik forward-auth &nbsp;•&nbsp; [`ipa-hosts`](services/ipa-hosts) — FreeIPA host management |
+| **Operations** | [`gateway-ops`](services/gateway-ops) — app registry, routes, logs, webhooks, notifications &nbsp;•&nbsp; [`pulse`](services/pulse) — metrics, events, states, and dashboards &nbsp;•&nbsp; [`runner`](services/runner) — runs automations written in Code |
+| **Productivity** | [`assistant`](services/assistant) — AI chat with code mode &nbsp;•&nbsp; [`mail`](services/mail) — collaborative email &nbsp;•&nbsp; [`notebooks`](services/notebooks) — collaborative notes &nbsp;•&nbsp; [`spaces`](services/spaces) — kanban, list, and calendar with iCal &nbsp;•&nbsp; [`grids`](services/grids) — structured data with bases, views, forms, documents, and workflows &nbsp;•&nbsp; [`filesv2`](services/filesv2) — Cloud and FreeIPA storage through Filegate &nbsp;•&nbsp; [`contacts`](services/contacts) — directory views |
+| **Content & misc** | [`venue`](services/venue) &nbsp;•&nbsp; [`weather`](services/weather) &nbsp;•&nbsp; [`quotes`](services/quotes) &nbsp;•&nbsp; [`tools`](services/tools) |
+| **Not yet released** | [`chat`](services/chat) — chats and channels &nbsp;•&nbsp; [`pwa`](services/pwa) — Cloud as an app on a phone or tablet |
+| **Development** | [`api-docs`](services/api-docs) — Scalar UI aggregating every running app's OpenAPI spec |
 
-The release set also contains the website image (`cloud-website`), the Cloud
-Login PWA image (`cloud-pwa-auth`), the standalone Notes image (`cloud-notes`),
-and the `cld` CLI.
+The release also contains the [`cld` CLI](cli/README.md), the image of the
+[Cloud website](docs/README.md) (`cloud-website`), and the image of
+[Cloud Login](./pwas/pwa-auth/README.md) (`cloud-pwa-auth`), the web app for approving
+sign-ins. The images of [Notes](../notes/README.md) (`cloud-notes`) and
+[Speedtest](../speedtest/README.md) (`cloud-speedtest`) have the same version and
+run without Cloud.
 
 ## Build your own app
 
@@ -46,9 +52,9 @@ a to-do app with SSR, live updates, permissions, and a `@k2b/ui` workspace.
 Choose **Use this template** on GitHub and follow its README to connect it to
 your development stack.
 
-Follow [Create the first application](apps/cloud/docs/docs/en/build/getting-started.md)
+Follow [Create the first application](docs/docs/en/build/getting-started.md)
 for the package setup, application declaration, and first verified endpoint.
-Then use [Standalone development](apps/cloud/docs/docs/en/operations/standalone-development.md)
+Then use [Standalone development](docs/docs/en/operations/standalone-development.md)
 to connect it to the gateway and shared services.
 
 ## How it works
@@ -91,7 +97,8 @@ bun run dev        # infrastructure + core services
 open http://localhost:3000
 ```
 
-Development requires Bun 1.x, Docker, and Docker Compose v2. The development
+Run these commands in the root of the repository. Development requires Bun 1.4.4
+or newer, Docker, and Docker Compose v2. The development
 stack gets its local database, Valkey, app-secret, and admin-token values from
 `compose.dev.yml`; no `.env` file is required. `.env.example` is a per-process
 reference for running directly on the host; production uses `.env.prod.example`.
@@ -112,21 +119,18 @@ token field.
 | `bun run dev:status` | Inventory of all apps |
 | `bun run dev:help` | Catalog of every dev command |
 | `bun run dev:cld -- <args>` | Run the checkout's CLI against the local server |
-| `bun run check` | Repository rules, formatting, every package typecheck |
-| `bun run test` | All tests; `--integration` with `CLOUD_TEST_*` runs the integration suites |
-| `bun run format` | Format the workspace |
 | `bun run release:preflight` | Check a running fleet against a release |
 
-See [Monorepo development](apps/cloud/docs/docs/en/operations/monorepo-development.md)
-and [Testing](apps/cloud/docs/docs/en/contributing/testing.md).
+See [Monorepo development](docs/docs/en/operations/monorepo-development.md).
+[CONTRIBUTING.md](../../CONTRIBUTING.md) describes checks, tests, and pull requests.
 
 ## Deploy
 
 Releases publish `ghcr.io/k2b-dev/cloud-<image>:vX.Y.Z` for every app plus a
 `release.json` with digests. See
-[Deployment requirements](apps/cloud/docs/docs/en/operations/deployment-requirements.md),
-[Build and deploy](apps/cloud/docs/docs/en/operations/build-and-deploy.md), and the
-[Release process](apps/cloud/docs/docs/en/contributing/release-process.md).
+[Deployment requirements](docs/docs/en/operations/deployment-requirements.md),
+[Build and deploy](docs/docs/en/operations/build-and-deploy.md), and the
+[Release process](docs/docs/en/contributing/release-process.md).
 
 ## Agent-assisted development
 
@@ -150,34 +154,22 @@ claude mcp add --transport http cloud-dev-mcp http://localhost:4187/_fibel/mcp
 
 If port `4187` is occupied, set `FIBEL_PORT=4199` for the Compose command and
 replace the port in the URLs. See
-[Document Cloud core changes](apps/cloud/docs/docs/en/contributing/document-cloud-core-changes.md)
+[Document Cloud core changes](docs/docs/en/contributing/document-cloud-core-changes.md)
 for the full setup.
 
-Repository-wide agent instructions live in [`AGENTS.md`](AGENTS.md); Claude
-Code loads them through [`CLAUDE.md`](CLAUDE.md).
-
-Install the skills from the repository:
+Install the agent skills from the repository:
 
 ```bash
 bunx skills add github.com/k2b-dev/cloud
 ```
 
-- [`cloud-dev`](skills/cloud-dev/SKILL.md) — public server contract for standalone and built-in Cloud apps
-- [`cloud-ui`](skills/cloud-ui/SKILL.md) — the public UI skill for standalone and built-in Cloud apps: screens, pages, and browser code
-- [`cloud-cli`](skills/cloud-cli/SKILL.md) — using a Cloud instance from the terminal with `cld`
-- [`ssr`](skills/ssr/SKILL.md) — building SolidJS islands apps with `@k2b/ssr`, developed in [`packages/ssr`](packages/ssr)
-- [`stdlib`](skills/stdlib/SKILL.md) — using the `@k2b/stdlib` utilities, developed in [`packages/stdlib`](packages/stdlib)
-- [`k2b-ui`](packages/ui/skills/k2b-ui/SKILL.md) — entry for SolidJS projects without Cloud, with the UI references and recipes that `cloud-ui` points to; ships inside the `@k2b/ui` package
-
-## Contributing
-
-See [CONTRIBUTING.md](CONTRIBUTING.md) for the branch model, pull request
-titles, and local checks; [SECURITY.md](SECURITY.md) for reporting
-vulnerabilities; and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
+- [`cloud-dev`](../../skills/cloud-dev/SKILL.md) — public server contract for standalone and built-in Cloud apps
+- [`cloud-ui`](../../skills/cloud-ui/SKILL.md) — the public UI skill for standalone and built-in Cloud apps: screens, pages, and browser code
+- [`cloud-cli`](../../skills/cloud-cli/SKILL.md) — using a Cloud instance from the terminal with `cld`
 
 ## License
 
-GNU Affero General Public License v3.0 or later — see [LICENSE](./LICENSE).
+GNU Affero General Public License v3.0 or later — see [LICENSE](../../LICENSE).
 
 Commercial use, hosting, modification, and redistribution are permitted under
 the AGPL. If you modify Cloud and let users interact with it over a network,
