@@ -613,8 +613,8 @@ describe("Venue on v2", () => {
       // a link with `?q=` keeps its search: the server looks through all venues, a page of 50 at a time
       await tab.goto(`${origin}/app/venue?q=nichts`);
       await tab.waitForSelector('body[data-ready="true"]');
-      await tab.getByText("Keine passenden Standorte").waitFor({ state: "visible" });
-      const reset = tab.locator('.k2-state:has(> .k2-ill[data-name="search"])').getByRole("link", { name: "Suche löschen" });
+      await tab.getByText("Kein Standort passt zu dieser Suche.").waitFor({ state: "visible" });
+      const reset = tab.locator('.k2-state:has(> .k2-ill[data-name="search"])').getByRole("link", { name: "die Suche leeren" });
       expect(await reset.getAttribute("href")).toBe("/app/venue");
       const visits = await tab.evaluate(() => history.length);
       await reset.press("Enter");
@@ -626,16 +626,18 @@ describe("Venue on v2", () => {
     }
     const quiet = await open(desktop, "/app/venue", { variant: "noshifts" });
     try {
-      await quiet.tab.getByText("Keine Schicht in den nächsten 14 Tagen").waitFor({ state: "visible" });
+      await quiet.tab.getByText("Du hast in den nächsten 14 Tagen keine Schicht.").waitFor({ state: "visible" });
       const calendar = quiet.tab.locator('.k2-state:has(> .k2-ill[data-name="calendar"])');
-      expect(await calendar.getByRole("link", { name: "Zum Schichtplan" }).getAttribute("href")).toBe("/app/venue/Cafe01/shifts");
+      expect(await calendar.getByRole("link", { name: "im Schichtplan" }).getAttribute("href")).toBe(
+        "/app/venue/Cafe01/shifts",
+      );
       expect(quiet.errors).toEqual([]);
     } finally {
       await quiet.context.close();
     }
     const first = await open(desktop, "/app/venue", { variant: "empty" });
     try {
-      await first.tab.getByText("Noch keine Standorte").waitFor({ state: "visible" });
+      await first.tab.getByText("Für dein Café, deinen Serviceschalter oder deine Sprechstunde kannst du").waitFor({ state: "visible" });
       await first.tab
         .locator('.k2-state:has(> .k2-ill[data-name="welcome"])')
         .getByRole("button", { name: "einen Standort erstellen" })
