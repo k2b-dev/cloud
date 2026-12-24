@@ -3,7 +3,7 @@ import { dnd } from "@k2b/stdlib/solid";
 import { Button, Canvas, createDraft, Dialog, Menu, type MenuEntry, Pane, UnsavedBar, useLocale, useToast } from "@k2b/ui/v2";
 import { createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
 import GridsV2Frame from "../_frame/GridsV2Frame";
-import { basesApi } from "../bases/api";
+import { type BaseLink, basesApi } from "../bases/api";
 import { frameBase } from "../bases/frame-base";
 import { basesMessages } from "../bases/messages";
 import { FIELD_ICONS } from "../describe";
@@ -21,6 +21,8 @@ import { configOnPhone } from "./wide-note";
 
 export type FieldsScreenProps = {
   base: Base;
+  /** The bases the person may open, for the switcher (`GridsV2Frame`). */
+  bases: readonly BaseLink[];
   config: TableConfig;
   /** The field whose editor is open, from the address (`?field=`). */
   field?: string;
@@ -195,6 +197,7 @@ export default function FieldsScreen(props: FieldsScreenProps) {
   return (
     <GridsV2Frame
       base={base()}
+      bases={props.bases}
       current={config().id}
       live={
         props.liveCursor === undefined

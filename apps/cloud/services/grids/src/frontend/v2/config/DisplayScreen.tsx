@@ -1,6 +1,7 @@
 import { Canvas, Input, Pane, Select, TagsInput, useLocale } from "@k2b/ui/v2";
 import { createComputed, createSignal, type JSX, on, Show } from "solid-js";
 import GridsV2Frame from "../_frame/GridsV2Frame";
+import type { BaseLink } from "../bases/api";
 import { v2Messages } from "../messages";
 import type { Base, Field, TableConfig } from "../model";
 import TileGrid from "../tiles/TileGrid";
@@ -14,6 +15,8 @@ import { configOnPhone } from "./wide-note";
 
 export type DisplayScreenProps = {
   base: Base;
+  /** The bases the person may open, for the switcher (`GridsV2Frame`). */
+  bases: readonly BaseLink[];
   config: TableConfig;
   settings: DisplaySettings;
   /** How many views the table has, a fact of the tab's head. */
@@ -84,7 +87,7 @@ export default function DisplayScreen(props: DisplayScreenProps) {
   const id = (part: string) => `gs-${props.config.id}-${part}`;
 
   return (
-    <GridsV2Frame base={props.base} current={props.config.id}>
+    <GridsV2Frame base={props.base} bases={props.bases} current={props.config.id}>
       {/* a table is set up on a computer: on the phone one sentence stands in place of the editor */}
       <Pane label={title()} scrollKey="grids-config-darstellung" wideOnly={configOnPhone(locale(), props.base.id, props.config.id)}>
         <Canvas label={title()}>

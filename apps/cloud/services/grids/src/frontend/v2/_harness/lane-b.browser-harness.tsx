@@ -21,7 +21,7 @@ import {
   PARTS,
   PARTS_DISPLAY,
 } from "../_fixtures/views";
-import { WERKSTATT } from "../_fixtures/werkstatt";
+import { WERKSTATT, WERKSTATT_BASES } from "../_fixtures/werkstatt";
 import CalendarScreen from "../calendar/CalendarScreen";
 import DisplayEditor from "../config/DisplayEditor";
 import DisplayScreen from "../config/DisplayScreen";
@@ -230,6 +230,7 @@ const RealTilesPage = () => {
   return (
     <ViewScreen
       base={WERKSTATT}
+      bases={WERKSTATT_BASES}
       table={PARTS}
       shown={viewTable(PARTS, [PARTS], 1, true)}
       display={PARTS_DISPLAY}
@@ -270,6 +271,7 @@ const loansDisplay = displayOf(LOANS, LOANS_DISPLAY);
 const LoansCalendarPage = () => (
   <ViewScreen
     base={WERKSTATT}
+    bases={WERKSTATT_BASES}
     table={LOANS}
     shown={viewTable(LOANS, [LOANS], 1, true)}
     display={loansDisplay}
@@ -295,6 +297,7 @@ const customer = variant === "filtered" ? "Lindqvist" : variant === "nomatch" ? 
 const TermineCalendarPage = () => (
   <ViewScreen
     base={WERKSTATT}
+    bases={WERKSTATT_BASES}
     table={APPOINTMENTS}
     shown={viewTable(APPOINTMENTS, [APPOINTMENTS], 1, true)}
     display={APPOINTMENTS_DISPLAY}
@@ -339,11 +342,27 @@ const screens: Record<string, () => JSX.Element> = {
     ),
   "view-calendar": () => <RealCalendarPage />,
   darstellung: () => (
-    <DisplayScreen base={WERKSTATT} config={displayConfig} settings={displaySettings} preview={displayPreview} views={2} onChange={keep} />
+    <DisplayScreen
+      base={WERKSTATT}
+      bases={WERKSTATT_BASES}
+      config={displayConfig}
+      settings={displaySettings}
+      preview={displayPreview}
+      views={2}
+      onChange={keep}
+    />
   ),
   // the tab as the page mounts it: its changes go to the display API, which a test routes
   "darstellung-editor": () => (
-    <DisplayEditor base={WERKSTATT} config={displayConfig} settings={displaySettings} preview={displayPreview} views={2} editable />
+    <DisplayEditor
+      base={WERKSTATT}
+      bases={WERKSTATT_BASES}
+      config={displayConfig}
+      settings={displaySettings}
+      preview={displayPreview}
+      views={2}
+      editable
+    />
   ),
   calendar: () => <CalendarPage />,
   tiles: () => <TilesPage />,

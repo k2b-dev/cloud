@@ -28,6 +28,7 @@ import type { Row } from "../../../engine/base";
 import { cursorOf, PAGE_MAX, type PageCursor } from "../../../engine/page";
 import type { V2RecordPage } from "../../../v2/records";
 import GridsV2Frame from "../_frame/GridsV2Frame";
+import type { BaseLink } from "../bases/api";
 import type { Base } from "../model";
 import { v2Paths } from "../paths";
 import { labelOf, type ValueWords, type ViewTable, valueText } from "../record-values";
@@ -43,6 +44,8 @@ import type { CellWrite } from "./record-editor";
 
 export type TableScreenProps = {
   base: Base;
+  /** The bases the person may open, for the switcher (`GridsV2Frame`). */
+  bases: readonly BaseLink[];
   table: ViewTable;
   /** The field the table's display names its records by (`V2Display.title`); null while nobody chose one. */
   titleField?: string | null;
@@ -440,6 +443,7 @@ export default function TableScreen(props: TableScreenProps) {
     >
       <GridsV2Frame
         base={props.base}
+        bases={props.bases}
         current={props.table.id}
         live={
           // invalidate settles only with a new snapshot, so the live client acknowledges what the page shows

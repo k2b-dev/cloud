@@ -14,6 +14,7 @@ import type { Row } from "../../../engine/base";
 import type { Table } from "../../../engine/model";
 import { cursorOf, PAGE_MAX, type PageCursor, type PageQuery } from "../../../engine/page";
 import GridsV2Frame from "../_frame/GridsV2Frame";
+import type { BaseLink } from "../bases/api";
 import CalendarScreen from "../calendar/CalendarScreen";
 import type { CalendarEntry } from "../calendar/calendar-model";
 import type { Base } from "../model";
@@ -49,6 +50,8 @@ import { weekOf, weekWindow } from "./week";
 
 export type ViewScreenProps = {
   base: Base;
+  /** The bases the person may open, for the switcher (`GridsV2Frame`). */
+  bases: readonly BaseLink[];
   table: Table;
   /** The table as its list query reads it, the same on the server and here (`table/query.ts`). */
   shown: ViewTable;
@@ -606,6 +609,7 @@ export default function ViewScreen(props: ViewScreenProps) {
   return (
     <GridsV2Frame
       base={props.base}
+      bases={props.bases}
       current={props.table.name}
       primary={{ label: record, icon: "plus", href: paths.newRecord }}
       // the phone's head names the table; the kind switch it lets go waits in the phone bar's "…"

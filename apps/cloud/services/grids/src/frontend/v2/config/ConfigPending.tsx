@@ -2,7 +2,7 @@ import { swapPage } from "@k2b/ssr/nav";
 import { Canvas, Empty, Illustration, Pane, useLocale } from "@k2b/ui/v2";
 import { createSignal } from "solid-js";
 import GridsV2Frame from "../_frame/GridsV2Frame";
-import { basesApi } from "../bases/api";
+import { type BaseLink, basesApi } from "../bases/api";
 import { frameBase } from "../bases/frame-base";
 import { basesMessages } from "../bases/messages";
 import { v2Messages } from "../messages";
@@ -16,7 +16,14 @@ import { configOnPhone } from "./wide-note";
  * A tab of the configuration whose screen has not landed yet (Darstellung, slice 8): the same head and tabs, and in
  * place of the body one sentence.
  */
-export default function ConfigPending(props: { base: Base; config: TableConfig; tab: ConfigTab; liveCursor?: string }) {
+export default function ConfigPending(props: {
+  base: Base;
+  /** The bases the person may open, for the switcher (`GridsV2Frame`). */
+  bases: readonly BaseLink[];
+  config: TableConfig;
+  tab: ConfigTab;
+  liveCursor?: string;
+}) {
   const [base, setBase] = createSignal(props.base);
   const [config, setConfig] = createSignal(props.config);
   const locale = useLocale();
@@ -24,6 +31,7 @@ export default function ConfigPending(props: { base: Base; config: TableConfig; 
   return (
     <GridsV2Frame
       base={base()}
+      bases={props.bases}
       current={config().id}
       live={
         props.liveCursor === undefined

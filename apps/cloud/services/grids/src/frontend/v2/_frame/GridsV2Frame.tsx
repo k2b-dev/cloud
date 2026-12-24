@@ -41,8 +41,11 @@ const CODE_COLOR = "#7c3aed";
 
 export type GridsV2FrameProps = {
   base: Base;
-  /** The bases the person may open, for the switcher; without them it offers the open base alone. */
-  bases?: readonly BaseLink[];
+  /**
+   * The bases the person may open, for the switcher: every page of a base reads them (`switcherOf`). The open base is
+   * always one of them, so an empty list is one that could not be read: the switcher then offers to read it again.
+   */
+  bases: readonly BaseLink[];
   /** The table or page open now, by id, or `OVERVIEW` on the base's home; its sidebar entry is the current one. */
   current?: string;
   /** The page's main action; on the phone it floats. */
@@ -151,7 +154,8 @@ export default function GridsV2Frame(props: GridsV2FrameProps) {
   ];
   const [creating, setCreating] = createSignal(props.newBase !== undefined);
   const imports = createImportFlow(props.importing);
-  const others = (): readonly BaseLink[] => props.bases ?? [{ id: props.base.id, name: props.base.name }];
+  const unread = () => props.bases.length === 0;
+  const others = (): readonly BaseLink[] => (unread() ? [{ id: props.base.id, name: props.base.name }] : props.bases);
   const search = () => openGlobalSearch({ query: "", scope: { appId: "grids", label: t().app, icon: "ti ti-table" } });
   return (
     <>
@@ -200,6 +204,16 @@ export default function GridsV2Frame(props: GridsV2FrameProps) {
                             color: base.color ? baseColor(base.color) : props.base.color,
                           })),
                         },
+                        ...(unread()
+                          ? [
+                              {
+                                label: t().basesAgain,
+                                description: t().basesFailed,
+                                icon: "refresh",
+                                onClick: () => void swapPage(`${location.pathname}${location.search}`),
+                              },
+                            ]
+                          : []),
                         "separator",
                         {
                           label: trashMessages.resolve([locale()]).t.bases,

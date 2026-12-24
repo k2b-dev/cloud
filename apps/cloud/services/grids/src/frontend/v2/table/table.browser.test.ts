@@ -961,6 +961,39 @@ describe("Tabelle", () => {
     }
   }, 60_000);
 
+  test("the switcher offers the person's other bases on every page of a base, not the open one alone", async () => {
+    const record = werkstatt.ids.get("re-mia");
+    for (const address of [TABLE, `${TABLE}/${record}`, `${TABLE}/konfiguration`, `${TABLE}/konfiguration/regeln`]) {
+      const { context, tab, errors } = await open(address);
+      try {
+        await tab.getByRole("button", { name: "Base wechseln, jetzt Werkstatt" }).click();
+        const bases = tab.getByRole("menuitemradio");
+        await bases.first().waitFor({ state: "visible" });
+        expect((await bases.allInnerTexts()).map((text) => text.trim())).toEqual(["Inventar", "Werkstatt"]);
+        expect(await tab.getByRole("menuitemradio", { checked: true }).innerText()).toBe("Werkstatt");
+        if (address === TABLE) await shoot(tab, "table-bases-light-1440");
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+    // a list that could not be read is no person with one base: the switcher says so and reads the page again
+    const { context, tab, errors } = await open(`${TABLE}?bases=fail`);
+    try {
+      await tab.getByRole("button", { name: "Base wechseln, jetzt Werkstatt" }).click();
+      const again = tab.getByRole("menuitem", { name: /Basen erneut laden/ });
+      await again.waitFor({ state: "visible" });
+      expect(await again.innerText()).toContain("Deine anderen Basen ließen sich nicht laden.");
+      await shoot(tab, "table-bases-failed-light-1440");
+      const read = tab.waitForRequest((request) => new URL(request.url()).pathname === TABLE);
+      await again.click();
+      await read;
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 90_000);
+
   test("a table is set up on a computer: no settings on the phone, and its configuration says so there", async () => {
     for (const view of [wide, phone]) {
       const { context, tab, errors } = await open(ALLE, view);

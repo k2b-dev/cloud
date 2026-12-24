@@ -13,6 +13,7 @@ import { DISPLAY_CONFIGS, DISPLAY_SETTINGS, PREVIEW_RECORDS } from "../_fixtures
 import { WERKSTATT } from "../_fixtures/werkstatt";
 import { frameBase } from "../bases/frame-base";
 import { basesMessages } from "../bases/messages";
+import { switcherOf } from "../bases/page";
 import { startBaseCode } from "../code/code-nav";
 import { v2Messages } from "../messages";
 import { CONFIG_TABS, type ConfigTab } from "../paths";
@@ -43,7 +44,14 @@ export default ssr<AuthContext>(async (c) => {
     const { t } = v2Messages.resolve([locale]);
     return () => (
       <Layout c={c} fullWidth ui="v2" title={belowTable(WERKSTATT.id, fixture, t.configTitle({ table: fixture.name }))}>
-        <DisplayScreen base={WERKSTATT} config={fixture} settings={settings} preview={preview} views={2} />
+        <DisplayScreen
+          base={WERKSTATT}
+          bases={[{ id: WERKSTATT.id, name: WERKSTATT.name }]}
+          config={fixture}
+          settings={settings}
+          preview={preview}
+          views={2}
+        />
       </Layout>
     );
   }
@@ -54,9 +62,10 @@ export default ssr<AuthContext>(async (c) => {
   const tableId = c.req.param("tableId") ?? "";
   const base = await getBase(baseId, caller);
   if (!base.ok) return ssr.error(c, base.error.status);
-  const [table, display] = await Promise.all([
+  const [table, display, bases] = await Promise.all([
     tableConfig(base.data.id, tableId, caller),
     known === "darstellung" ? displayTab(base.data.id, tableId, caller) : undefined,
+    switcherOf(caller),
   ]);
   if (!table.ok) return ssr.error(c, table.error.status);
   if (display && !display.ok) return ssr.error(c, display.error.status);
@@ -67,7 +76,7 @@ export default ssr<AuthContext>(async (c) => {
     const editor = displayEditorProps(display.data, table.data, config, locale);
     return () => (
       <Layout c={c} fullWidth ui="v2" title={belowTable(baseId, config, t.configTitle({ table: config.name }))}>
-        <DisplayEditor base={frame} config={config} {...editor} editable={hasPermission(base.data.permission, "admin")} />
+        <DisplayEditor base={frame} bases={bases} config={config} {...editor} editable={hasPermission(base.data.permission, "admin")} />
       </Layout>
     );
   }
@@ -102,6 +111,7 @@ export default ssr<AuthContext>(async (c) => {
         <RulesScreen
           liveCursor={liveCursor}
           base={frame}
+          bases={bases}
           config={current}
           rules={rules.data.rules}
           nextNumber={next?.ok ? next.data.number : null}
@@ -114,9 +124,9 @@ export default ssr<AuthContext>(async (c) => {
   return () => (
     <Layout c={c} fullWidth ui="v2" title={belowTable(baseId, config, t.configTitle({ table: config.name }))}>
       {known === "felder" ? (
-        <FieldsScreen liveCursor={liveCursor} base={frame} config={config} field={c.req.query("field") || undefined} />
+        <FieldsScreen liveCursor={liveCursor} base={frame} bases={bases} config={config} field={c.req.query("field") || undefined} />
       ) : (
-        <ConfigPending liveCursor={liveCursor} base={frame} config={config} tab={known satisfies ConfigTab} />
+        <ConfigPending liveCursor={liveCursor} base={frame} bases={bases} config={config} tab={known satisfies ConfigTab} />
       )}
     </Layout>
   );

@@ -1,3 +1,4 @@
+import type { BaseLink } from "../bases/api";
 import type { Base, DryRun, Field, TableConfig } from "../model";
 
 /**
@@ -5,6 +6,12 @@ import type { Base, DryRun, Field, TableConfig } from "../model";
  * "Werkstatt" with its tables, the schema of "Rechnungen" and "Kunden", and what a dry run of a change finds. The v2
  * screens render from these until the engine's API (slices 5b and 6b) answers; no real person or address is in them.
  */
+
+/** The bases of the switcher on the pages of "Werkstatt": itself and one more. */
+export const WERKSTATT_BASES: BaseLink[] = [
+  { id: "inventar", name: "Inventar", icon: "box", color: "blue" },
+  { id: "werkstatt", name: "Werkstatt", icon: "tool", color: "orange" },
+];
 
 export const WERKSTATT: Base = {
   id: "werkstatt",

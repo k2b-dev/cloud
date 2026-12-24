@@ -60,6 +60,7 @@ export async function tablePageProps<E extends AuthContext>(
     tableId,
     ...(key ? { layout: { key, initial: readTableLayout(c.req.header("cookie"), key) } } : {}),
     base: frameBase(view.data.base, basesMessages.resolve([locale]).t.tables, nav),
+    bases: opened?.bases ?? [],
     table,
     titleField: opened?.titleField ?? null,
     state: parsed!.state,

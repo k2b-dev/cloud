@@ -285,6 +285,7 @@ export async function boardProps(engine: GridsBase, table: "aufgaben" | "deals",
   const base = BOARD_BASES[table];
   const common = {
     base,
+    bases: [{ id: base.id, name: base.name }],
     table: t,
     shown,
     display,

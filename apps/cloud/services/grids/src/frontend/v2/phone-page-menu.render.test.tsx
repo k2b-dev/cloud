@@ -11,7 +11,7 @@ const { default: BaseHome } = await import("./bases/BaseHome.island.tsx");
 const { default: RecordScreen } = await import("./record/RecordScreen.island.tsx");
 const { default: TableScreen } = await import("./table/TableScreen.island.tsx");
 const { FIXTURE_NOW, FIXTURE_TIME_ZONE, SWITCHER, WERKSTATT_BASE } = await import("./_fixtures/bases");
-const { WERKSTATT } = await import("./_fixtures/werkstatt");
+const { WERKSTATT, WERKSTATT_BASES } = await import("./_fixtures/werkstatt");
 const { recordProps, tableProps, werkstattEngine } = await import("./_fixtures/werkstatt-engine");
 
 // A Grids v2 page with a "…" in its head gives it to the Cloud shell's phone bar (`GridsV2Frame` `menu`): the server's
@@ -60,7 +60,9 @@ test("a record gives its head's \"…\" to the phone bar from the server's first
   const { engine, ids } = await werkstattEngine();
   const props = await recordProps(engine, `/app/grids/werkstatt/rechnungen/${ids.get("re-mia")}`);
   if (!props) throw new Error("the fixture has no record re-mia");
-  const { html, state } = render(() => createComponent(RecordScreen, { base: WERKSTATT, timeZone: "Europe/Berlin", ...props }));
+  const { html, state } = render(() =>
+    createComponent(RecordScreen, { base: WERKSTATT, bases: WERKSTATT_BASES, timeZone: "Europe/Berlin", ...props }),
+  );
   expect(state.pageMenu).toBe(true);
   expect(button(html, "Weitere Aktionen")).toContain("data-hosted");
   expect(carried(html)?.label).toBe("Weitere Aktionen");
@@ -72,7 +74,7 @@ test("a table gives the kinds of view its phone head lets go to the phone bar fr
   const { engine } = await werkstattEngine();
   const props = await tableProps(engine, "/app/grids/werkstatt/rechnungen", "");
   if (!props) throw new Error("the fixture has no table rechnungen");
-  const { html, state } = render(() => createComponent(TableScreen, { base: WERKSTATT, ...props }));
+  const { html, state } = render(() => createComponent(TableScreen, { base: WERKSTATT, bases: WERKSTATT_BASES, ...props }));
   expect(state.pageMenu).toBe(true);
   expect(carried(html)).toEqual({ label: "Mehr zu Rechnungen", items: ["Kacheln", "Kalender"] });
 });

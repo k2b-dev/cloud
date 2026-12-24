@@ -11,6 +11,7 @@ import { latestSave } from "./latest-save";
 
 export type DisplayEditorProps = {
   base: Base;
+  bases: DisplayScreenProps["bases"];
   config: TableConfig;
   settings: DisplaySettings;
   views: number;
@@ -129,6 +130,7 @@ export default function DisplayEditor(props: DisplayEditorProps) {
   return (
     <DisplayScreen
       base={props.base}
+      bases={props.bases}
       config={props.config}
       settings={shown()}
       views={props.views}

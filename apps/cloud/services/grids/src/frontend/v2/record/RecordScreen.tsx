@@ -38,6 +38,7 @@ import type { V2Person } from "../../../v2/people";
 import type { V2RecordChange } from "../../../v2/record-views";
 import { gridsPageContext } from "../../../v2/resource-context";
 import GridsV2Frame from "../_frame/GridsV2Frame";
+import type { BaseLink } from "../bases/api";
 import { v2Messages } from "../messages";
 import type { Base } from "../model";
 import { parseNumberInput } from "../number-input";
@@ -69,6 +70,8 @@ import { parseDay, showDay } from "./values";
 export type RecordScreenProps = {
   tableId?: string;
   base: Base;
+  /** The bases the person may open, for the switcher (`GridsV2Frame`). */
+  bases: readonly BaseLink[];
   table: ViewTable;
   /** The record as the server read it; null for a new record. */
   record: Row | null;
@@ -1267,6 +1270,7 @@ export default function RecordScreen(props: RecordScreenProps) {
   return (
     <GridsV2Frame
       base={props.base}
+      bases={props.bases}
       current={props.table.id}
       menu={recordMenu()}
       live={
