@@ -14,6 +14,8 @@ export { parseSignature, type SignaturePngOptions, type SignatureValue, signatur
 // spot illustrations above the sentence of a main page's Empty or Failed: a module of its own, so a page without one
 // loads none of them
 export { Illustration, type IllustrationName, type IllustrationProps } from "../internal/illustration";
+// Typed dates and times that a button outside a `<form>` saves: it saves nothing while a field refuses its text.
+export { createTypedFields, type TypedFields } from "../internal/typed-validity";
 // The page's language, as in the rest of @k2b/ui, without the v1 entry: a v2 island imports it from here.
 export { useLocale } from "../intl/locale";
 export { type PageAccent, pageAccent } from "./accent";

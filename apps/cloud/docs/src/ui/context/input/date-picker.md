@@ -61,24 +61,30 @@ does not change. **Escape** restores the saved value. While typing, nothing is
 red: an unfinished entry shows **…** or **No date yet**, and a definite
 mistake already names its reason in the normal text color.
 
-The saved value stays when a text is refused, so a page that saves with a
-button of its own has to ask. `onValidityChange` says `false` when `DatePicker`
-or a date-only `DateRangePicker` refuses its text and `true` once it no longer
-does. `false` comes with **Enter** or on leaving the field, before the press on
-the button acts:
+The saved value stays when a text is refused. A validating `<form>` is not sent
+then. A page that saves with a button of its own has to ask: put
+`createTypedFields` around the fields and call `check` first. It returns `false`
+while a field refuses its text, and the first such field takes the focus:
 
 ```tsx
+const typed = createTypedFields();
 const [due, setDue] = createSignal<string | null>(null);
-const [dueReads, setDueReads] = createSignal(true);
 
 const save = async () => {
   // the field already says why it refuses its text
-  if (!dueReads()) return;
+  if (!typed.check()) return;
   await api.orders.update({ due: due() });
 };
 
-<DatePicker label="Due" value={due} onValueChange={setDue} onValidityChange={setDueReads} />;
+<typed.Fields>
+  <DatePicker label="Due" value={due} onValueChange={setDue} />
+</typed.Fields>;
 ```
+
+One `createTypedFields` covers every `DatePicker`, date-only `DateRangePicker`
+and `TimeInput` inside it. A page that only wants to know uses
+`onValidityChange`: `false` when a field refuses its text, on **Enter** or on
+leaving the field, and `true` once it no longer does.
 
 A disabled or read-only field refuses nothing, and a field that goes away
 reports `true`. When a limit moves, such as a `min` from another field, a field

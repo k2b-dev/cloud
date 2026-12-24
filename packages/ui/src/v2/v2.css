@@ -10181,11 +10181,13 @@
 .k2-ui .k2-presets + .k2-field-message {
   margin-block: 2px 4px;
 }
-.k2-ui .k2-field-message[data-error] {
+.k2-ui .k2-field-message:is([data-error], [data-held]) {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   align-items: start;
   column-gap: 4px;
+}
+.k2-ui .k2-field-message[data-error] {
   color: var(--k2-bad);
 }
 .k2-ui .k2-field-message[data-error] > .k2-icon {
@@ -10199,6 +10201,16 @@
   content: attr(data-hint);
   grid-row: 1;
   grid-column: 1 / -1;
+  visibility: hidden;
+}
+/* So do the words of a corrected text, beside the room of their sign: the button under the pointer stays where it is. */
+.k2-ui .k2-field-message[data-held] > * {
+  grid-area: 1 / 1 / auto / -1;
+}
+.k2-ui .k2-field-message[data-held]::before {
+  content: attr(data-held);
+  grid-area: 1 / 1 / auto / -1;
+  padding-left: 18px;
   visibility: hidden;
 }
 /* the error's sign, on the first line of its words */
