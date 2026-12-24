@@ -159,3 +159,48 @@ for (const width of [1440, 390])
       await page.close();
     }
   }, 30_000);
+
+// #6644: groups that are only headings (`groupsFold={false}`) offer no arrow: the name starts where the words of a row
+// without an arrow start, the head keeps its height, and nothing in it takes the focus.
+for (const width of [1440, 390])
+  test(`${width} px: groups that are headings have no button, and their names stand on the rows' text edge`, async () => {
+    const read = async (headings: boolean) => {
+      const page = await browser.newPage({ viewport: { width, height: 900 } });
+      page.setDefaultTimeout(3000);
+      const errors = pageErrors(page);
+      try {
+        await page.addInitScript((headings) => {
+          window.__groupHeadings = headings;
+        }, headings);
+        await open(page);
+        const found = await page.evaluate(() => {
+          const words = (element: Element) => {
+            const range = document.createRange();
+            range.selectNodeContents(element);
+            return range.getBoundingClientRect();
+          };
+          return [...document.querySelectorAll<HTMLElement>("tr[data-group], .k2-table-phone .k2-bar[data-group]")]
+            .filter((head) => head.getClientRects().length > 0)
+            .map((head) => {
+              const next = head.nextElementSibling!;
+              const row = next.querySelector(".k2-row-title") ?? next.querySelector("td")!;
+              return {
+                buttons: head.querySelectorAll("button").length,
+                text: head.innerText.replace(/\s+/g, " ").trim(),
+                height: head.getBoundingClientRect().height,
+                indent: Math.round(words(head.querySelector(".k2-group-label")!).left - words(row).left),
+              };
+            });
+        });
+        expect(errors).toEqual([]);
+        return found;
+      } finally {
+        await page.close();
+      }
+    };
+    const [headings, folding] = await Promise.all([read(true), read(false)]);
+    expect(headings.length).toBe(6);
+    for (const [index, head] of headings.entries())
+      expect(head).toEqual({ buttons: 0, text: index % 2 ? "Weitere 2" : "Standard 2", height: folding[index]!.height, indent: 0 });
+    for (const head of folding) expect([head.buttons, head.indent > 0]).toEqual([1, true]);
+  }, 30_000);

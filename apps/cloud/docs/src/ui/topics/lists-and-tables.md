@@ -372,7 +372,7 @@ Use a `Table` when people compare values across rows: amounts, dates, states. Fo
 
 **Filter in a heading.** See [A filter in a column heading](/en/ui/v2/filter-sort-group#a-filter-in-a-column-heading).
 
-**Groups.** `group(row)` returns `{ key, head, count, meta, action }`. Rows with the same `key` must follow each other, also across pages. `count` is the number for the whole group, including rows that are not loaded. When `head` is text, a press on it folds the group. When `head` is a link, only the arrow folds. Pass `collapsed` and `onCollapsedChange` to keep the state yourself.
+**Groups.** `group(row)` returns `{ key, head, count, meta, action }`. Rows with the same `key` must follow each other, also across pages. `count` is the number for the whole group, including rows that are not loaded. When `head` is text, a press on it folds the group. When `head` is a link, only the arrow folds. Pass `collapsed` and `onCollapsedChange` to keep the state yourself. If the groups are only headings, such as days, set `groupsFold={false}` on the table. The heads then have no arrow, and every row stays in view.
 
 **Long tables.** `virtual={{ restoreKey }}` draws only the rows in view. `restoreKey`, `initialKey`, `paging` and `ref` work as in [`VirtualList`](/en/ui/v2/lists-and-tables/virtual-list).
 

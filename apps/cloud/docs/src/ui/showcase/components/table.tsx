@@ -33,13 +33,25 @@ const person = (invoice: Invoice) => ({ name: invoice.customer });
 
 export default showcase(Table<Invoice>, {
   lead: "Rows of the same kind in columns. On the phone each row becomes two lines.",
-  start: { content: "rows", avatar: true, status: true, sort: true, groups: false, select: false, menu: false, head: true, notes: false },
+  start: {
+    content: "rows",
+    avatar: true,
+    status: true,
+    sort: true,
+    groups: false,
+    groupsFold: true,
+    select: false,
+    menu: false,
+    head: true,
+    notes: false,
+  },
   options: [
     { name: "content", values: { rows: "Rows", loading: "Loading", empty: "Empty" } },
     { name: "avatar", label: "Avatars" },
     { name: "status", label: "Status column" },
     { name: "sort", label: "Sortable" },
     "groups",
+    { name: "groupsFold", label: "Groups fold" },
     { name: "select", label: "Selection" },
     { name: "menu", label: "Row menu" },
     { name: "head", label: "Column heads" },
@@ -49,12 +61,13 @@ export default showcase(Table<Invoice>, {
     Standard: {},
     Plain: { avatar: false, status: false, sort: false },
     Groups: { groups: true },
+    "Groups as headings": { groups: true, groupsFold: false },
     Selection: { select: true },
     "Notes on the phone": { notes: true },
     Loading: { content: "loading" },
     Empty: { content: "empty" },
   },
-  defaults: { head: true },
+  defaults: { head: true, groupsFold: true },
   place: "pane",
   height: 400,
   example: (p) => {
@@ -96,6 +109,7 @@ export default showcase(Table<Invoice>, {
         loading={p.content === "loading"}
         empty={{ text: "Your first invoice appears here." }}
         group={p.groups ? (invoice) => ({ key: invoice.status, head: () => invoice.status }) : undefined}
+        groupsFold={p.groupsFold}
         select={
           p.select
             ? {

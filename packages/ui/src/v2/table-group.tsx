@@ -16,9 +16,10 @@ export type TableGroup = {
   onCollapsedChange?: (collapsed: boolean) => void;
 };
 
-export function createGroupFolds() {
+/** `folding`: whether the groups fold at all; a group that only heads its rows (`Table groupsFold`) is always open. */
+export function createGroupFolds(folding: () => boolean = () => true) {
   const [closed, setClosed] = createSignal<ReadonlySet<string>>(new Set());
-  const collapsed = (group: TableGroup) => group.collapsed ?? closed().has(group.key);
+  const collapsed = (group: TableGroup) => folding() && (group.collapsed ?? closed().has(group.key));
   const toggle = (group: TableGroup) => {
     const next = !collapsed(group);
     if (group.collapsed === undefined) {
@@ -29,7 +30,7 @@ export function createGroupFolds() {
     }
     group.onCollapsedChange?.(next);
   };
-  return { collapsed, toggle };
+  return { folding, collapsed, toggle };
 }
 
 // Sticky headings share one top edge. Keep their opaque surfaces there, but let the next heading push the
@@ -114,19 +115,21 @@ export const TableGroupRow = (props: { group: TableGroup; folds: ReturnType<type
       inert={props.held}
       onFocusIn={revealGroup}
     >
-      <button
-        type="button"
-        class="k2-group-toggle"
-        aria-expanded={!collapsed()}
-        aria-labelledby={plain() ? undefined : id}
-        onClick={() => props.folds.toggle(props.group)}
-      >
-        <Icon name={collapsed() ? "chevron-right" : "chevron-down"} />
-        <Show when={plain()}>
-          <span class="k2-group-label">{head()}</span>
-        </Show>
-      </button>
-      <Show when={!plain()}>
+      <Show when={props.folds.folding()}>
+        <button
+          type="button"
+          class="k2-group-toggle"
+          aria-expanded={!collapsed()}
+          aria-labelledby={plain() ? undefined : id}
+          onClick={() => props.folds.toggle(props.group)}
+        >
+          <Icon name={collapsed() ? "chevron-right" : "chevron-down"} />
+          <Show when={plain()}>
+            <span class="k2-group-label">{head()}</span>
+          </Show>
+        </button>
+      </Show>
+      <Show when={!plain() || !props.folds.folding()}>
         <span class="k2-group-label" id={id}>
           {head()}
         </span>

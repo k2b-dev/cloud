@@ -1743,6 +1743,12 @@ type KeyedTable<T> = {
   /** Rows of a group follow one another under a tinted group row of 36 px (no frame: it would cut the columns). */
   group?: (row: T) => TableGroup;
   /**
+   * `false`: the groups are only headings, such as the days of a list, and never fold. Their heads show the name, count,
+   * summary and action without the arrow, the name on the text edge, and `collapsed` of a group has no effect. By
+   * default a press on a head folds its group.
+   */
+  groupsFold?: boolean;
+  /**
    * Rows in levels, such as folders and their files (not with `group`). The table is then a treegrid that also takes the
    * focus itself and hands it to its stop row (`table.focus()`, a test's `getByRole("treegrid").press("ArrowDown")`).
    */
@@ -1757,6 +1763,7 @@ type PlainTable = {
   select?: undefined;
   current?: undefined;
   group?: undefined;
+  groupsFold?: undefined;
   tree?: undefined;
   expand?: undefined;
 };
@@ -2418,7 +2425,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     if (!row || row.querySelector(".k2-row-open") || !pressUnfolds(event, row)) return;
     row.querySelector<HTMLElement>(".k2-row-expand")?.click();
   };
-  const folds = createGroupFolds();
+  const folds = createGroupFolds(() => props.groupsFold !== false);
   const rowGroups = createMemo(() => {
     const out = new Map<T, TableGroup>();
     if (!treeConfig() && props.group)

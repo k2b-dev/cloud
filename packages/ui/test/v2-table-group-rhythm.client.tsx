@@ -8,6 +8,8 @@ import { type Column, Pane, Section, Table, type TableGroup, Text, Workspace } f
 declare global {
   interface Window {
     __k2Mounted?: boolean;
+    /** Set before the fixture mounts: the groups are only headings (`groupsFold={false}`). */
+    __groupHeadings?: boolean;
   }
 }
 
@@ -29,6 +31,7 @@ const group = (row: Bucket): TableGroup => ({
   meta: "2",
 });
 
+const fold = window.__groupHeadings ? false : undefined;
 const root = document.getElementById("root");
 if (!root) throw new Error("table-group-rhythm: #root is missing");
 render(
@@ -36,7 +39,7 @@ render(
     <Workspace>
       <Pane label="Speicher">
         <Section title="Speicher" count="4">
-          <Table label="Speicher" rows={buckets} columns={columns} rowKey={(row) => row.name} group={group} />
+          <Table label="Speicher" rows={buckets} columns={columns} rowKey={(row) => row.name} group={group} groupsFold={fold} />
         </Section>
         <Section title="Telefon" count="4">
           <Table
@@ -45,6 +48,7 @@ render(
             columns={columns}
             rowKey={(row) => row.name}
             group={group}
+            groupsFold={fold}
             phone={(row) => ({ lines: [row.name, row.kind] })}
           />
         </Section>
@@ -55,6 +59,7 @@ render(
             columns={columns}
             rowKey={(row) => row.name}
             group={group}
+            groupsFold={fold}
             sticky
             phone={(row) => ({ lines: [row.name, row.kind] })}
           />
