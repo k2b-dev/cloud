@@ -2,9 +2,12 @@
 .gitignore
 .DS_Store
 
-# Local secrets
-.env
-.env.*
+# Local secrets, in every folder: `COPY apps/...` takes ignored files of a developer's checkout along.
+**/.env
+**/.env.*
+**/secrets
+# Compose reads an installation's .env and secrets from here; no image needs anything in this folder.
+apps/cloud/deploy
 
 # Build outputs / caches
 node_modules
@@ -31,9 +34,8 @@ coverage
 # Repo metadata and sources not needed in the image
 LICENSE
 README.md
-Dockerfile
-Dockerfile.dev
-compose*.yml
+apps/cloud/Dockerfile*
+**/compose*.yml
 .github
 .claude
 .dex

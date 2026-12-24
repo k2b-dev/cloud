@@ -16,7 +16,7 @@ todo/
 /docs/
 
 # Environment / local config
-/secrets/
+secrets/
 .env
 .env.*
 !.env.example

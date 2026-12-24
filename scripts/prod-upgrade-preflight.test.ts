@@ -1,13 +1,14 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import cloudPackage from "../packages/cloud/package.json";
 import {
+  assessComposeProject,
   assessFleetState,
   assessImages,
   type FleetResourceReport,
   findReleaseMismatches,
   isImmutableImage,
   main,
-  parseComposeFiles,
+  parseArguments,
   parseFleetInventory,
 } from "./prod-upgrade-preflight";
 
@@ -89,7 +90,7 @@ describe("production v6 fleet preflight", () => {
   test("accepts every immutable tag the deployment files and the guides name, and no moving one", async () => {
     const guides = await Promise.all(
       [
-        ".env.prod.example",
+        "apps/cloud/deploy/.env.prod.example",
         "apps/cloud/docs/docs/en/operations/build-and-deploy.md",
         "apps/cloud/docs/docs/en/contributing/release-process.md",
       ].map((file) => Bun.file(new URL(`../${file}`, import.meta.url)).text()),
@@ -143,16 +144,70 @@ describe("production v6 fleet preflight", () => {
       "Production Compose rendered no Cloud images.",
     );
   });
-  test("reads compose.prod.yml unless --compose files are given", () => {
-    expect(parseComposeFiles([])).toEqual(["compose.prod.yml"]);
-    expect(parseComposeFiles(["--compose", "a.yml", "--compose=b.yml"])).toEqual(["a.yml", "b.yml"]);
-    expect(() => parseComposeFiles(["--compose"])).toThrow("--compose requires a file path.");
-    expect(() => parseComposeFiles(["--up"])).toThrow("Unknown argument --up.");
+  test("reads the production file of this checkout unless --compose files are given", async () => {
+    const { composeFiles, projectOnly } = parseArguments([]);
+    expect({ composeFiles, projectOnly }).toEqual({ composeFiles: ["apps/cloud/deploy/compose.prod.yml"], projectOnly: false });
+    expect(await Bun.file(new URL(`../${composeFiles[0]}`, import.meta.url)).exists()).toBeTrue();
+    expect(parseArguments(["--compose", "a.yml", "--project-only", "--compose=b.yml"])).toEqual({
+      composeFiles: ["a.yml", "b.yml"],
+      projectOnly: true,
+    });
+    expect(() => parseArguments(["--compose"])).toThrow("--compose requires a file path.");
+    expect(() => parseArguments(["--up"])).toThrow("Unknown argument --up.");
   });
   test("accepts the expected tag or a digest as immutable image references", () => {
     expect(isImmutableImage("ghcr.io/k2b-dev/cloud-core:sha-aabbccd", "sha-aabbccd")).toBe(true);
     expect(isImmutableImage(`ghcr.io/k2b-dev/cloud-core@sha256:${"a".repeat(64)}`, "sha-aabbccd")).toBe(true);
     expect(isImmutableImage("ghcr.io/k2b-dev/cloud-core:sha-other", "sha-aabbccd")).toBe(false);
     expect(isImmutableImage("ghcr.io/k2b-dev/cloud-core:latest", "sha-aabbccd")).toBe(false);
+  });
+});
+
+describe("the Compose project of an installation", () => {
+  const route = "Host(`cloud.example.com`)";
+  const container = (project: string, state = "running", image = "ghcr.io/k2b-dev/cloud-gateway:v1.2.3") => ({
+    project,
+    state,
+    image,
+    route: image.includes("cloud-gateway") ? route : "",
+  });
+  const assessProject = (overrides: Partial<Parameters<typeof assessComposeProject>[0]>) =>
+    assessComposeProject({ project: "deploy", configuredVolumes: ["postgres"], containers: [], volumes: [], ...overrides });
+
+  test("stops before a second, empty installation and names the one that is there", () => {
+    const [failure, ...more] = assessProject({ containers: [container("cloud")] });
+    expect(more).toEqual([]);
+    expect(failure).toContain('Starting "deploy" would create a second, empty installation');
+    expect(failure).toContain('as "cloud"');
+    expect(failure).toContain("set COMPOSE_PROJECT_NAME to its name in the .env");
+    // Stopped containers are an installation too, and an `up` that failed under the new name is none.
+    expect(assessProject({ containers: [container("cloud", "exited")] })).toEqual([failure!]);
+    expect(assessProject({ containers: [container("cloud"), container("deploy", "created")] })).toEqual([failure!]);
+  });
+
+  test("finds an installation by its volumes after docker compose down", () => {
+    const volumes = [
+      { project: "cloud", volume: "postgres" },
+      { project: "wiki", volume: "data" },
+    ];
+    expect(assessProject({ volumes })[0]).toContain('"cloud" already has the volumes postgres of these files');
+    expect(assessProject({ volumes: [volumes[1]!] })).toEqual([]);
+  });
+
+  test("passes when the name was kept, for copied files, and on a new host", () => {
+    for (const project of ["cloud", "my-copied-folder"])
+      for (const state of ["running", "exited"])
+        expect(assessProject({ project, containers: [container(project, state)], volumes: [{ project, volume: "postgres" }] })).toEqual([]);
+    expect(assessProject({})).toEqual([]);
+    // Other software and Cloud's standalone sites are no installation.
+    const notes = container("notes", "running", "ghcr.io/k2b-dev/cloud-notes:v1.2.3");
+    expect(assessProject({ containers: [notes, container("db", "running", "postgres:17")] })).toEqual([]);
+  });
+
+  test("reports two installations that serve the same address, and accepts two separate ones", () => {
+    const other = container("cloud");
+    expect(assessProject({ containers: [other, container("deploy")] })[0]).toContain(`Compose projects "deploy" and "cloud" both serve ${route}`);
+    expect(assessProject({ containers: [{ ...other, route: "Host(`staging.example.com`)" }, container("deploy")] })).toEqual([]);
+    expect(assessProject({ containers: [{ ...other, route: "" }, { ...container("deploy"), route: "" }] })).toEqual([]);
   });
 });

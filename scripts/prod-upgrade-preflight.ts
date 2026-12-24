@@ -1,9 +1,9 @@
 import cloudPackage from "../packages/cloud/package.json";
 import { assessRuntimeCompatibility } from "../packages/cloud/src/_internal/runtime-compatibility";
 import type { AppRegistryEntry } from "../packages/cloud/src/contracts/registry";
-import { releaseImages } from "./workspace";
+import { imageName, releaseImages } from "./workspace";
 
-const DEFAULT_COMPOSE_FILE = "compose.prod.yml";
+const DEFAULT_COMPOSE_FILE = "apps/cloud/deploy/compose.prod.yml";
 const EXPECTED_SYNC_VERSION = cloudPackage.dependencies["@k2b/sync"];
 const MAX_RESPONSE_BYTES = 4 * 1024 * 1024;
 /** The two immutable tags every release image carries: the release itself, or the exact build behind it. */
@@ -72,12 +72,24 @@ export const parseFleetResources = (value: unknown) => {
 };
 export type FleetResourceReport = { appId: string; result: ReturnType<typeof parseFleetResources> | null; error?: string };
 
-/** `--compose <file>` may repeat; without it the check reads `compose.prod.yml`. */
-export const parseComposeFiles = (argv: readonly string[]): string[] => {
+const HELP = `Usage: bun run release:preflight [--project-only] [--compose <file>]...
+
+Compare a running installation with the release in CLOUD_IMAGE_TAG. Changes nothing.
+
+  --compose <file>  Compose file of the installation, repeatable, relative to the top folder.
+                    Default: ${DEFAULT_COMPOSE_FILE}
+  --project-only    Only check that these files belong to the installation that already runs here,
+                    before you start them. Needs Docker and nothing else.
+`;
+
+/** `--compose <file>` may repeat; without it the check reads the production file of this checkout. */
+export const parseArguments = (argv: readonly string[]): { composeFiles: string[]; projectOnly: boolean } => {
   const files: string[] = [];
+  let projectOnly = false;
   for (let index = 0; index < argv.length; index += 1) {
     const argument = argv[index];
-    if (argument === "--compose") {
+    if (argument === "--project-only") projectOnly = true;
+    else if (argument === "--compose") {
       const file = argv[index + 1];
       if (!file || file.startsWith("--")) throw new Error("--compose requires a file path.");
       files.push(file);
@@ -85,7 +97,49 @@ export const parseComposeFiles = (argv: readonly string[]): string[] => {
     } else if (argument?.startsWith("--compose=")) files.push(argument.slice("--compose=".length));
     else throw new Error(`Unknown argument ${argument}.`);
   }
-  return files.length ? files : [DEFAULT_COMPOSE_FILE];
+  return { composeFiles: files.length ? files : [DEFAULT_COMPOSE_FILE], projectOnly };
+};
+
+export type ComposeContainer = { project: string; state: string; image: string; route: string };
+export type ComposeVolume = { project: string; volume: string };
+
+/**
+ * Compose finds an installation by its project name, which comes from the folder unless something sets it. Under a new
+ * name, `up` leaves the old containers and volumes alone and starts an empty installation beside them.
+ */
+export const assessComposeProject = (input: {
+  project: string;
+  /** Volumes these files name after the project. */
+  configuredVolumes: readonly string[];
+  containers: readonly ComposeContainer[];
+  volumes: readonly ComposeVolume[];
+}): string[] => {
+  const { project } = input;
+  // Core or a gateway makes an installation; Notes or Speedtest may run in a project of their own.
+  const cloud = input.containers.filter(({ image }) => [imageName("core"), imageName("gateway")].includes(repositoryName(image)));
+  const own = cloud.filter((container) => container.project === project);
+  const others = cloud.filter((container) => container.project !== project);
+  const names = (list: readonly { project: string }[]) => [...new Set(list.map((entry) => `"${entry.project}"`))].sort().join(", ");
+  const keepName = `If that is this installation, set COMPOSE_PROJECT_NAME to its name in the .env next to the first Compose file and run this check again. If you want a separate installation, start it without this check.`;
+  const running = ({ state }: ComposeContainer) => state === "running";
+  const routes = new Set(own.filter(running).flatMap(({ route }) => route || []));
+  const twins = others.filter((container) => running(container) && routes.has(container.route));
+  if (twins.length)
+    return [
+      `Compose projects "${project}" and ${names(twins)} both serve ${[...routes].join(", ")}. One of them is a second installation; compare their data before you stop one.`,
+    ];
+  // An interrupted `up` leaves containers that never ran, so those do not prove that this is the known installation.
+  if (own.some(({ state }) => state !== "created")) return [];
+  if (others.length)
+    return [
+      `Compose project "${project}" has no Cloud containers yet, but Cloud already runs or ran here as ${names(others)}. Starting "${project}" would create a second, empty installation beside it. ${keepName}`,
+    ];
+  const left = input.volumes.filter(({ project: owner, volume }) => owner !== project && input.configuredVolumes.includes(volume));
+  if (left.length)
+    return [
+      `Compose project "${project}" has no Cloud containers yet, but ${names(left)} already has the volumes ${[...new Set(left.map(({ volume }) => volume))].sort().join(", ")} of these files. Starting "${project}" would begin with empty ones. ${keepName}`,
+    ];
+  return [];
 };
 
 /** Image references are immutable when they carry the expected tag or a content digest. */
@@ -98,8 +152,10 @@ export const isImmutableImage = (image: string, expectedTag: string): boolean =>
   return reference === expectedTag || reference.startsWith("sha256:");
 };
 
+const repositoryName = (image: string): string => image.slice(image.lastIndexOf("/") + 1).split(/[:@]/, 1)[0] ?? "";
+
 /** Postgres, NATS and other services of the same Compose project have versions of their own. */
-export const isCloudImage = (image: string): boolean => cloudImages.has(image.slice(image.lastIndexOf("/") + 1).split(/[:@]/, 1)[0] ?? "");
+export const isCloudImage = (image: string): boolean => cloudImages.has(repositoryName(image));
 
 export const assessImages = (input: { configured: readonly string[]; running: readonly string[]; expectedTag: string }): string[] => {
   const failures: string[] = [];
@@ -186,6 +242,52 @@ const run = async (command: string[]): Promise<string> => {
   return stdout.trim();
 };
 
+/** Tab-separated `--format` output of a Docker list command. */
+const rows = (output: string): string[][] =>
+  output
+    .split(/\r?\n/)
+    .filter(Boolean)
+    .map((line) => line.split("\t"));
+
+/** Without interpolation the output holds no secrets, and a missing `.env` does not hide a wrong project name. */
+const checkComposeProject = async (compose: readonly string[]): Promise<string[]> => {
+  const config = record(JSON.parse(await run([...compose, "config", "--no-interpolate", "--format", "json"])));
+  const project = string(config.name);
+  const volumes = Object.entries(record(config.volumes ?? {}));
+  const containers = await run([
+    "docker",
+    "ps",
+    "--all",
+    "--filter",
+    "label=com.docker.compose.project",
+    "--format",
+    '{{.Label "com.docker.compose.project"}}\t{{.State}}\t{{.Image}}\t{{.Label "traefik.http.routers.cloud.rule"}}',
+  ]);
+  const existing = await run([
+    "docker",
+    "volume",
+    "ls",
+    "--filter",
+    "label=com.docker.compose.project",
+    "--format",
+    '{{.Label "com.docker.compose.project"}}\t{{.Label "com.docker.compose.volume"}}',
+  ]);
+  console.log(`Compose project: ${project}`);
+  return assessComposeProject({
+    project,
+    configuredVolumes: volumes.filter(([key, value]) => record(value ?? {}).name === `${project}_${key}`).map(([key]) => key),
+    containers: rows(containers).map(([owner = "", state = "", image = "", route = ""]) => ({ project: owner, state, image, route })),
+    volumes: rows(existing).map(([owner = "", volume = ""]) => ({ project: owner, volume })),
+  });
+};
+
+const blocked = (failures: readonly string[]): number => {
+  console.error("Preflight blocked:");
+  for (const failure of failures) console.error(`- ${failure}`);
+  console.error("Resolve the reported failures before upgrading. This command never changes Redis, NATS resources, or containers.");
+  return 1;
+};
+
 export const readCoreJson = async (origin: URL, path: string, token: string): Promise<unknown> => {
   const response = await fetch(new URL(path, origin), {
     headers: { authorization: `Bearer ${token}` },
@@ -218,14 +320,25 @@ export const readCoreJson = async (origin: URL, path: string, token: string): Pr
 
 /** Read-only v6 fleet check. Legacy Redis/Yjs evidence is a separate pre-cutover command. */
 export const main = async (argv: readonly string[] = Bun.argv.slice(2)): Promise<number> => {
-  let composeFiles: string[];
+  if (argv.includes("--help")) {
+    console.log(HELP);
+    return 0;
+  }
+  let options: ReturnType<typeof parseArguments>;
   try {
-    composeFiles = parseComposeFiles(argv);
+    options = parseArguments(argv);
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
     return 1;
   }
-  const compose = ["docker", "compose", ...composeFiles.flatMap((file) => ["-f", file])];
+  const compose = ["docker", "compose", ...options.composeFiles.flatMap((file) => ["-f", file])];
+  const projectFailures = () => checkComposeProject(compose).catch((error) => [error instanceof Error ? error.message : String(error)]);
+  if (options.projectOnly) {
+    const failures = await projectFailures();
+    if (failures.length) return blocked(failures);
+    console.log("These Compose files belong to the installation on this host, or no other one is here.");
+    return 0;
+  }
   const expectedTag = process.env.CLOUD_IMAGE_TAG?.trim();
   if (!expectedTag || !RELEASE_TAG.test(expectedTag)) {
     console.error("CLOUD_IMAGE_TAG must be a release tag (vX.Y.Z) or an immutable sha-<commit> tag.");
@@ -249,6 +362,9 @@ export const main = async (argv: readonly string[] = Bun.argv.slice(2)): Promise
     console.error("CLOUD_CORE_URL must be an HTTP(S) Core origin without URL credentials.");
     return 1;
   }
+  // Everything below would describe the wrong installation.
+  const wrongProject = await projectFailures();
+  if (wrongProject.length) return blocked(wrongProject);
   const failures: string[] = [];
   let expectedAppIds: string[] = [];
   console.log(`Expected Cloud release: ${expectedTag}; Sync namespace: ${namespace}`);
@@ -297,12 +413,7 @@ export const main = async (argv: readonly string[] = Bun.argv.slice(2)): Promise
   } catch (error) {
     failures.push(`Fleet preflight failed: ${error instanceof Error ? error.message : String(error)}`);
   }
-  if (failures.length) {
-    console.error("Preflight blocked:");
-    for (const failure of failures) console.error(`- ${failure}`);
-    console.error("Resolve the reported failures before upgrading. This command never changes Redis, NATS resources, or containers.");
-    return 1;
-  }
+  if (failures.length) return blocked(failures);
   console.log("v6 fleet preflight passed. Legacy drain and Yjs snapshot evidence remain separate cutover requirements.");
   return 0;
 };

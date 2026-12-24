@@ -18,6 +18,8 @@ test("reports files and texts that use the folders from before the move", async 
       "valid.md": `packages/ui apps/cloud/pwas/pwa-auth apps/cloud/services/mail ${old("packages", "mail-parser")} @k2b/cloud-${["docs", "site"].join("-")}`,
       "packages/ui/CHANGELOG.md": old("packages", "mail"),
       [old("packages", "mail", "src/new.ts")]: "export {};",
+      "compose.yml": "services: {}",
+      "deploy.md": `docker compose ${"-f"} compose.dev.yml ps\nseccomp=./${old("apps/cloud/services", "runner", "seccomp.json")}\ndocker compose -f compose.prod.yml pull\ndocker compose -f apps/cloud/compose.dev.yml ps`,
     };
     for (const [path, source] of Object.entries(files)) {
       const file = join(root, path);
@@ -32,6 +34,9 @@ test("reports files and texts that use the folders from before the move", async 
     const findings = await rule.run({ workspaceRoot: root, fix: false, flags: new Set() });
     expect(findings.map(({ file, line, message }) => `${relative(root, file!)}:${line ?? ""} ${message}`).sort()).toEqual([
       `README.md:2 ${old("packages", "mail")} is now apps/cloud/services/mail`,
+      "compose.yml: compose.yml belongs in apps/cloud, apps/cloud/deploy or scripts/fixtures",
+      `deploy.md:1 compose ${"-f"} compose.dev.yml is now in apps/cloud or scripts/fixtures`,
+      `deploy.md:2 ${old("apps/cloud/services", "runner", "seccomp.")} is now in apps/cloud/deploy`,
       `notes.md:1 ${["docs", "site"].join("-")} is now apps/cloud/docs`,
       `notes.md:2 pwas${"/"} is now apps/cloud/pwas or apps/notes`,
       `notes.md:3 ${old("packages", "cloud-cli")} is now apps/cloud/cli`,
