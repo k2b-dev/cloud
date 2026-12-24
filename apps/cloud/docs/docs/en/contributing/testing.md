@@ -5,7 +5,7 @@ section: Contributing
 order: 1304
 description: Run unit, render, and integration tests locally, and understand what the pull request gate and nightly run check.
 tags: [contributing, testing, ci]
-updated: 2026-12-12
+updated: 2026-12-24
 ---
 
 # Testing
@@ -472,6 +472,18 @@ module can retain the replacement after restoration. If another file imported
 that module first, the replacement never takes effect. Even a skipped
 integration suite evaluates its static imports, so it can trigger this failure.
 The `module-mocks` check also rejects these import-time spies in shared suites.
+
+### Refuse requests to the network
+
+A unit test replaces every service it does not start itself. A request that it
+forgets often stays unnoticed: the host does not exist, so the request fails at
+once, and the code treats that as "not available". When a DNS packet is lost,
+the same request waits for 5 seconds or more and the test times out without
+naming a cause. The preload `scripts/fixtures/no-network.ts` refuses every
+`fetch` to a host other than the local machine and fails the test with the
+address. The Assistant's `scripts/test.ts` loads it for the whole suite. Other
+packages can add it with `--preload` once their tests replace all requests. It
+watches `fetch` only.
 
 ### Keep the test compiler consistent
 

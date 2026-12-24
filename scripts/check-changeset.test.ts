@@ -287,6 +287,7 @@ test("every kind of path has one owner", () => {
     "packages/ssr/package.json": "@k2b/ssr",
     "packages/ui/skills/k2b-ui/SKILL.md": "@k2b/ui",
     "apps/cloud/services/mail/src/index.ts": product,
+    "apps/cloud/services/mail/src/scripts/testing.ts": product,
     "apps/cloud/services/mail/package.json": "any entry",
     "apps/cloud/services/gateway/src/config.ts": product,
     "apps/cloud/cli/src/index.ts": product,
@@ -301,6 +302,8 @@ test("every kind of path has one owner", () => {
     "compose.dev.yml": undefined,
     "tests/rail.test.ts": undefined,
     "packages/ui/test/select.entry.tsx": undefined,
+    "apps/cloud/services/mail/scripts/test-integration.ts": undefined,
+    "apps/cloud/services/assistant/scripts/test.ts": undefined,
     "packages/ui/CHANGELOG.md": undefined,
   };
   expect(Object.fromEntries(Object.keys(paths).map((file) => [file, owner(file)]))).toEqual(paths);
