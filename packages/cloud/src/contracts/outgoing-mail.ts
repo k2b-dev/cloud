@@ -330,10 +330,32 @@ export const AdminMailFilterSchema = MailFilterSchema.omit({ apps: true }).exten
   recipient: z.string().max(320).optional(),
 });
 export type AdminMailFilter = z.infer<typeof AdminMailFilterSchema>;
+/**
+ * What a failed `mail.send` or `mail.enqueue` proves.
+ *
+ * - `not_accepted`: the call recorded no message and never will. Except for `bad_input` and `mail_not_declared`, which come
+ *   before the key lookup, the same holds for earlier calls with the same `key` that have returned.
+ * - `unknown`: a message may be recorded. Repeat the call with the same `key`; it returns the record or settles the outcome.
+ */
+export type MailAcceptance = "not_accepted" | "unknown";
 export type MailServiceError = ServiceError<MailErrorCode> & {
   limit?: number;
   used?: number;
   requested?: number;
+  /** Set on every error of `mail.send` and `mail.enqueue`. Only `mail_unavailable` can be `unknown`. */
+  acceptance?: MailAcceptance;
+};
+export const MailAcceptWithinSchema = z.int().min(1).max(2_147_483_647).optional();
+export type MailEnqueueOptions = {
+  /**
+   * The longest the whole call may take until the mail is accepted, in whole milliseconds: access and quota checks,
+   * attachment uploads, and waits for database locks. A call that ends before it sent its COMMIT is `not_accepted`.
+   */
+  acceptWithinMs?: number;
+};
+export type MailSendOptions = MailEnqueueOptions & {
+  /** Ends only the wait for delivery after the mail was accepted. */
+  signal?: AbortSignal;
 };
 
 /** One audited read; no HTML, headers, or attachment bytes. */

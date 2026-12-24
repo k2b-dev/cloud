@@ -154,6 +154,7 @@ MUST, MUST NOT, SHOULD and MAY have their RFC 2119 meanings.
 ## 11. Platform services
 
 - Declare `platformPermissions: ["mail:send"]`. Use `mail.send` or `mail.enqueue` from `@k2b/cloud/services` for outgoing mail.
+- Never send mail inside a database transaction. Save the intent in the domain transaction, commit, then send with a stable `key`. Limit the call with `acceptWithinMs`. On `error.acceptance: "unknown"` repeat it with the same `key`, never a new one. See `/en/docs/platform/outgoing-mail`.
 - Use `requestPublicHttps()` from `@k2b/cloud/services` for public URLs chosen by people or remote content. Bound bytes and time. Use the network guard for other transports.
 - For internal targets enforce an operator allowlist with `createAllowedNetworkFetch()` for HTTP or `resolveAllowedNetworkAddresses()` for other protocols.
 - Use Cloud AI for accounting and recovery. First read `/en/docs/ai/structured-and-background-ai`, `/en/docs/ai/chat-turns-and-recovery` and `/en/docs/ai/usage-and-feedback`.

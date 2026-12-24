@@ -18,6 +18,7 @@ import { sql } from "../../runtime/clients";
 import { sanitizeEmailHtml } from "../../shared/email-html";
 import { audit } from "../audit";
 import { escapeLikePattern, parsePgJsonValue, toPgTextArray, toPgUuidArray } from "../postgres";
+import { lockMailCall, type MailAcceptanceCall } from "./acceptance";
 import type { UploadedAttachments } from "./attachments";
 import { mailActorSnapshot, mailMessageId } from "./message";
 import { countsTowardQuota, type MailAuditContext, mailAppIdSha256, OutgoingMailError } from "./store";
@@ -290,32 +291,43 @@ export const insertMailMessage = async (
   return row;
 };
 
+/** Waits for running calls with this key and for the application's running batches. Lock order: policy -> app -> key -> quota. */
+export const lockMailKey = async (db: SQL, appId: string, key: string, call: MailAcceptanceCall): Promise<void> => {
+  await db`SELECT pg_advisory_xact_lock_shared(hashtextextended(${appId}, 5))`;
+  await call.bound(db);
+  await db`SELECT pg_advisory_xact_lock(hashtextextended(${JSON.stringify([appId, key])}, 1))`;
+};
 const accept = async (
   appId: string,
   id: string,
   message: MailMessage,
   uploaded: UploadedAttachments,
-  options?: MailAcceptanceOptions,
+  options: MailAcceptanceOptions | undefined,
+  call: MailAcceptanceCall,
 ): Promise<{ row: MessageRow; created: boolean }> =>
-  sql.begin(async (tx) => {
-    // Policy writers take this exclusively; batches take the app lock exclusively.
-    // Lock order: policy -> app -> key -> quota. Sends still serialize per key.
+  call.record(async (tx) => {
+    // The ID is new, so this never waits; only this call's own recovery waits for it.
+    await lockMailCall(tx, id);
+    // Policy writers take this exclusively; batches take the app lock exclusively. Sends still serialize per key.
     await tx`SELECT pg_advisory_xact_lock_shared(hashtextextended('outgoing_mail.policy', 0))`;
     if (message.key !== undefined) {
-      await tx`SELECT pg_advisory_xact_lock_shared(hashtextextended(${appId}, 5))`;
-      await tx`SELECT pg_advisory_xact_lock(hashtextextended(${JSON.stringify([appId, message.key])}, 1))`;
+      await call.bound(tx);
+      await lockMailKey(tx, appId, message.key, call);
     }
     const existing = await known(appId, message.key, tx);
     if (existing) {
       return { row: existing, created: false };
     }
+    await call.bound(tx);
     const profile = await allowedMailProfile(tx, appId, message.profile);
     if (uploaded.metadata.reduce((bytes, item) => bytes + item.size, 0) > profile.max_attachment_bytes)
       throw new OutgoingMailError("attachments_too_large", "Attachments exceed the profile's total byte limit.");
+    await call.bound(tx);
     await tx`SELECT pg_advisory_xact_lock(hashtextextended(${JSON.stringify([appId, profile.id])}, 2))`;
     const used = await mailQuotaUsed(tx, appId, profile.id);
     if (profile.daily_recipient_limit !== null && used + message.to.length > profile.daily_recipient_limit)
       throw new MailQuotaError(profile.daily_recipient_limit, used, message.to.length);
+    await call.bound(tx);
     const row = await insertMailMessage(tx, appId, id, message, uploaded, profile, undefined, options);
     if (row) await recordMailSend(appId, message, row, tx);
     const winner = row ?? (await known(appId, message.key, tx));

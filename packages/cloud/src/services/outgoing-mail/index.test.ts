@@ -86,10 +86,12 @@ test("send and list require startup and a process declaration", async () => {
   const record = spyOn(audit, "record").mockResolvedValue();
   const message = { to: ["reader@example.org"], subject: "Hello", text: "Hello" };
   try {
-    expect(await mail.send(message)).toMatchObject({ ok: false, error: { code: "mail_unavailable" } });
+    expect(await mail.send(message)).toMatchObject({ ok: false, error: { code: "mail_unavailable", acceptance: "not_accepted" } });
+    // An earlier process may have accepted this key, and this call could not look it up.
+    expect(await mail.send({ ...message, key: "k" })).toMatchObject({ error: { code: "mail_unavailable", acceptance: "unknown" } });
     expect(await mail.list()).toMatchObject({ ok: false, error: { code: "mail_unavailable" } });
     bindProcessApplicationId("inventory");
-    expect(await mail.send(message)).toMatchObject({ ok: false, error: { code: "mail_not_declared" } });
+    expect(await mail.send(message)).toMatchObject({ ok: false, error: { code: "mail_not_declared", acceptance: "not_accepted" } });
     expect(await mail.list()).toMatchObject({ ok: false, error: { code: "mail_not_declared" } });
     expect(record).toHaveBeenCalledTimes(1);
     expect(record.mock.calls[0]?.[0]).toMatchObject({

@@ -1,16 +1,17 @@
 import type { MailMessage, MailRecord } from "../../contracts/outgoing-mail";
-import { sql } from "../../runtime/clients";
+import { type MailAcceptanceCall, startMailAcceptance } from "./acceptance";
 import { cancelMailStreams, deleteMailObjects, uploadMailAttachments } from "./attachments";
 import {
   allowedMailProfile,
+  lockMailKey,
   type MailAcceptanceOptions,
   MailQuotaError,
+  type MessageRow,
   mailQuotaUsed,
   messageRecord,
   outgoingMailMessages,
   recordMailSend,
 } from "./messages";
-import { OutgoingMailError } from "./store";
 import { mailAttachments, mailSendJob, mailSettled, submitMail } from "./sync";
 
 export const MAIL_WAIT_MS = 30_000;
@@ -75,52 +76,66 @@ export const sendMail = async (
   message: MailMessage,
   signal?: AbortSignal,
   options?: MailAcceptanceOptions,
+  call: MailAcceptanceCall = startMailAcceptance({ keyed: message.key !== undefined }),
 ): Promise<MailRecord> => {
-  const existing = await outgoingMailMessages.known(appId, message.key);
-  if (existing) {
+  const known = async (row: MessageRow) => {
     cancelMailStreams(message.attachments);
-    await recordMailSend(appId, message, existing).catch(() => {});
-    return messageRecord(existing);
-  }
-  // Ensure coordination storage is reachable before accepting durable mail.
-  await Promise.all([mailSendJob().ready(), mailSettled().ready(), mailAttachments().ready()]);
-  const profile = await sql.begin(async (tx) => {
+    await call.tidy(recordMailSend(appId, message, row));
+    return messageRecord(row);
+  };
+  const existing = await call.within(() => outgoingMailMessages.known(appId, message.key));
+  if (existing) return known(existing);
+  const checked = await call.transaction(async (tx) => {
+    if (message.key !== undefined) {
+      // An earlier call with this key can still be committing. Its locks end with it, so this read settles the key.
+      await lockMailKey(tx, appId, message.key, call);
+      const existing = await outgoingMailMessages.known(appId, message.key, tx);
+      if (existing) return { existing };
+      call.nothingRecorded();
+      await call.bound(tx);
+    }
     const profile = await allowedMailProfile(tx, appId, message.profile);
     if (profile.daily_recipient_limit !== null) {
       const used = await mailQuotaUsed(tx, appId, profile.id);
       if (used + message.to.length > profile.daily_recipient_limit)
         throw new MailQuotaError(profile.daily_recipient_limit, used, message.to.length);
     }
-    return profile;
+    return { profile };
   });
+  if (checked.existing) return known(checked.existing);
+  // Ensure coordination storage is reachable before accepting durable mail.
+  await call.within(() => Promise.all([mailSendJob().ready(), mailSettled().ready(), mailAttachments().ready()]));
   const id = crypto.randomUUID();
-  const uploaded = await uploadMailAttachments(id, message.attachments ?? [], profile.max_attachment_bytes);
+  const uploaded = await call.within(() =>
+    uploadMailAttachments(id, message.attachments ?? [], checked.profile.max_attachment_bytes, undefined, call.signal),
+  );
   let accepted: Awaited<ReturnType<typeof outgoingMailMessages.accept>>;
   try {
-    accepted = await outgoingMailMessages.accept(appId, id, message, uploaded, options);
+    accepted = await outgoingMailMessages.accept(appId, id, message, uploaded, options, call);
   } catch (error) {
     // If the commit reply was lost, or another call won while this transaction
     // failed, an existing record still owns the outcome and its objects.
-    const recovered =
-      (await outgoingMailMessages.read(id, appId).catch(() => undefined)) ??
-      (await outgoingMailMessages.known(appId, message.key).catch(() => undefined));
+    const own =
+      call.acceptance === "unknown"
+        ? await call.settle(id, (tx) => outgoingMailMessages.read(id, appId, tx)).catch(() => undefined)
+        : undefined;
+    const recovered = own ?? (await call.within(() => outgoingMailMessages.known(appId, message.key)).catch(() => undefined));
     if (recovered) {
       if (recovered.id !== id) {
-        await deleteMailObjects(uploaded.refs).catch(() => {});
-        await recordMailSend(appId, message, recovered).catch(() => {});
+        await call.tidy(deleteMailObjects(uploaded.refs));
+        await call.tidy(recordMailSend(appId, message, recovered));
       }
       const record = messageRecord(recovered);
       void submitMail(recovered.id).catch(() => {});
       return waitForMail(appId, record, signal).catch(() => record);
     }
-    // Policy/quota errors roll back before acceptance. An unavailable database
-    // cannot prove that COMMIT failed; retain uncertain objects until their TTL.
-    if (error instanceof OutgoingMailError) await deleteMailObjects(uploaded.refs).catch(() => {});
+    // While the outcome is open, the transaction can still commit; keep its objects until their TTL.
+    if (call.acceptance === "not_accepted") await call.tidy(deleteMailObjects(uploaded.refs));
     throw error;
   }
   if (!accepted.created) {
-    await recordMailSend(appId, message, accepted.row).catch(() => {});
-    await deleteMailObjects(uploaded.refs).catch(() => {});
+    await call.tidy(recordMailSend(appId, message, accepted.row));
+    await call.tidy(deleteMailObjects(uploaded.refs));
     return messageRecord(accepted.row);
   }
   const record = messageRecord(accepted.row);
