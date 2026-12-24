@@ -3,8 +3,9 @@
 ## Before building a screen
 
 Start with the person's task. Rank the information they need. Check the
-paths people already use. Keep them available or point to the new location
-at the old entry. Follow [the approval process](mockups.md#from-brief-to-approved-screen).
+paths people already use. Keep controls where people look for them and
+redirect old addresses. Do not add a hint that something moved.
+Follow [the approval process](mockups.md#from-brief-to-approved-screen).
 
 **Frame and actions**
 
@@ -13,6 +14,8 @@ at the old entry. Follow [the approval process](mockups.md#from-brief-to-approve
   Keep numbers out of navigation. Let the active entry establish location.
   Show a path only when the hierarchy matters. Add a head only for identity,
   facts, views or useful controls. Omit a head just for location, search or New.
+- Prefer few pages that do their job. Leave out an overview when the switcher
+  in the navigation already leads to every item. Open the last used item instead.
 - A head never holds only an action. Put it at the end of the [title line](primitives.md#section).
 - Never sum up a list above it. Show the [exception on its row](recipes.md#frametsx-the-frame-of-an-app).
 - Never name a [group](primitives.md#group) like its only row.
@@ -27,9 +30,11 @@ at the old entry. Follow [the approval process](mockups.md#from-brief-to-approve
   hover values readable. Allow one leading figure. Ordinary counts stay quiet.
 - Give each active surface one clear main action. Use at most one tinted
   `Button variant="primary"` on the page. Put creation in `Nav primary`.
-  Open a shared draft directly and choose its kind inside. Use `items` only
-  for different resources without a common draft. With shared administration
-  navigation, put a `floats` button in the list pane's head instead.
+  A frequent action starts at once with the value that fits the place, such as
+  the open folder or the usual kind. People change it inside the draft. Do not
+  ask before. Use `items` only for different resources without a common draft.
+  With shared administration navigation, put a `floats` button in the list
+  pane's head instead.
 - Put the record action in its head and a creation form's save in its foot.
   Keep the action group at the top right. Move metadata and badges down first.
   On phones give `Workspace primary` the current action with its verb and
@@ -43,6 +48,11 @@ at the old entry. Follow [the approval process](mockups.md#from-brief-to-approve
   entries as `danger`. Confirm irreversible work before starting it.
   Use `Dialog.confirm({ title, confirm, danger: true })` for destructive
   confirmations. Keep focus on the safe choice.
+- Assigning oneself adds a person and removes nobody. An action that takes
+  something from others says so in its name, such as "Take over".
+- Describe a choice by its effect, not by an internal measure such as a token
+  count. In everyday work, link to administration only for admins, and only
+  where a setting or a decision of theirs holds up the task.
 - Use [shared tips](primitives.md#overlays-dialog-menu-popover-toast) and a separate accessible name. Avoid native `title` tooltips.
   Reserve `variant="ai"` for assistant buttons. Name the verb alone.
   Use AI colour only for generated content and assistant actions.
@@ -133,7 +143,7 @@ The recipes are in `recipes/`. [Recipes](recipes.md) describes each one.
 | a hierarchy that matters | `Path` in the head `Bar start` | – |
 | a figure that guides a decision or a live connection state | `Figures` for a decision, `StatusRow` for the connection | – |
 | an exception on a row | `Row marks` with a `Chip status quiet` | `frame.tsx` |
-| many like records, one per line; a row selected for pairing | `List` of `Row`; a list without a bound: `VirtualList` with `paging`; pairing uses `Row select={{ selected, mode: "tint" }}`: whole-row blue tint, the same quiet divider as every row, no checkbox or border; distinct from `current` (open) and `tick` (done) | `mail.tsx` |
+| many like records, one per line; a row selected for pairing | `List` of `Row`; a list without a bound: `VirtualList` with `paging`; pairing uses `Row select={{ selected, mode: "tint" }}`: whole-row blue tint, no checkbox or border, and [no ink in the quiet lines beside it](look.md#6-two-line-weights); distinct from `current` (open) and `tick` (done) | `mail.tsx` |
 | a record with a face (a base, a file, a table); an overview of such records with figures, people and a history; the first start of an app without data | `Mark` (`Row mark`, the `color` of a `Nav` item or of a tile); `Tiles variant="card"` (+ `create` for the new one); first start: `Pane center`, `Tiles perRow={4}` with `preview` and `onOpen`; tiles the person arranges (a start page's widgets): `Board` | `overview.tsx`, `start.tsx` |
 | who did what; several people at once (a team, who has access) | `Digest timeline activity`; `Avatar.Stack` | `overview.tsx`, `home.tsx` |
 | a short history beside a number | `Spark`; in a cell `Cells.Cell trend` | – |
@@ -175,7 +185,7 @@ The recipes are in `recipes/`. [Recipes](recipes.md) describes each one.
 | a state, tag or count; one amount in a head or headline | `Chip`; table amounts default to plain right-aligned tabular numbers. Approved money-direction language may use row-weight `Chip amount` in rows, `--k2-amount-in`/`-out` and out `variant="mark"` ([look rule 4](look.md#4-rows-keep-one-height)) | `table.tsx` |
 | a banner across the top of a page or detail (a place's picture); `slim` above a task | `Cover` directly in the `Pane` (no `src`: no band) | – |
 | a person's or agent's picture | `Person image` on `Avatar`, `RecordHead avatar`, `Row avatar` (initials stay while it loads or fails) | – |
-| an action under way (saving, sending) | `Button busy`, `busy` on an `Action`; an action that cannot be taken now: `disabled`, with `reason` saying why | `actions.tsx` |
+| an action under way (saving, sending) | `Button busy`, `busy` on an `Action`; an action that cannot be taken now: `disabled`, with `reason` saying why; an action that can never apply to this record is left out | `actions.tsx` |
 | an individual action or choice on a single surface | [TileButton](primitives.md#tilebutton) | `tile-buttons.tsx` |
 | a toggle that is on or off (favourite, reply to all) | `Button pressed` (`true` on, `false` off) | `actions.tsx` |
 | a token, key or ID to read and copy; a command or code to copy (a terminal's output) | `Facts` item with `mono` and `copy`; `Code` (`terminal`) | – |

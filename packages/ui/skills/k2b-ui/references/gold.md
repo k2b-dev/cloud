@@ -22,6 +22,10 @@ with its brief and [design rules](rules.md#before-building-a-screen).
   or `filter`, the underlined action and the controls above. The empty
   preview and divider disappear. Trigger a failure. Check the underlined retry.
   Ensure focus, input and selection survive.
+- Tab through every control, also at the edge of a scrolling area. Each focus
+  ring shows whole.
+- Compare a screen people use every day with the [pictures below](#gold-references).
+  Correct values on a plain admin layout are not enough.
 - Inspect previews and the lightbox. Check the last row, floating actions,
   narrow columns, open overlays and scrolling at each width.
 - Record unresolved differences. Follow [Before handoff](seeing.md#before-handoff)

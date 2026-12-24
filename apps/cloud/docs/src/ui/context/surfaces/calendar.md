@@ -11,6 +11,10 @@ Use it for schedules that need timezone-aware placement, all-day and timed
 events, or direct manipulation. Keep date and view state in the URL when the
 calendar is a primary application surface.
 
+A calendar is a daily tool. Use color to help people find their entries, and
+let them change an entry where it stands. Try an unusual idea as a clickable
+prototype before it becomes part of `Calendar`.
+
 On a v1 page the calendar is a card with its own edge and rounded corners. In
 a v2 screen, put it in a `Canvas`: there it lies flat, without an edge or
 corners of its own, so the lines of the structure around it stand once.

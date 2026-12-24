@@ -10,8 +10,11 @@ updated: 2026-12-24
 
 # Runtime configuration
 
-Use environment variables for infrastructure. Use Cloud settings for product
-configuration.
+Use environment variables only for what a process needs before it can read
+settings from the database, such as the addresses and credentials of Postgres,
+NATS and Valkey, `APP_SECRET` and ports. Everything else that an operator
+configures belongs in Cloud settings, including secrets. Some older variables
+do not follow this rule yet. Do not add new ones.
 
 For the services and optional integrations needed by each app, start with
 [Deployment requirements](/en/docs/operations/deployment-requirements).

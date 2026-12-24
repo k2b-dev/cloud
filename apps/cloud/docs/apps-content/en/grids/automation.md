@@ -5,7 +5,7 @@ section: Work
 order: 142
 description: Use supplied Code, record CLI commands, capabilities, and resource events with explicit base access.
 tags: [grids, automation, code, cli, capabilities]
-updated: 2026-12-13
+updated: 2026-12-24
 ---
 
 # Automate Grids
@@ -20,6 +20,7 @@ A base can own pages, event handlers, schedules, and webhooks. Open **Automation
 in the base. Gustav can write the Code; a manager reviews and switches it on.
 Use the [feat/code walkthrough](/en/code/first-code) for the development cycle
 and [control and security](/en/code/control) for approvals and execution accounts.
+Grids has no comments and no form builder. Use Code for a public form or a PDF.
 
 ### Try the invoice template's automation
 
@@ -47,7 +48,7 @@ that status automatically. A person reviews and finalizes each invoice in Grids.
 Pause the Code to stop new runs before changing it. The [template reference](/en/docs/reference/grids-v2-templates#invoice-template)
 explains the supplied fields, rules, and pages. Imported bases retain original
 template source, but accounts, grants, approvals, and activation do not transfer.
-Later changes saved in Core's Code editor need their own source download.
+Later changes to the Code need their own source download.
 
 ### Check and test before activation
 

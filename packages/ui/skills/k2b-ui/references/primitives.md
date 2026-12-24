@@ -596,6 +596,8 @@ Use `Calendar` from `@k2b/ui/v2` directly in a `Pane` for a month of events
 Control `month` (`YYYY-MM`) with `onMonthChange`. Pass `today` (`YYYY-MM-DD`)
 from the server, `timeZone` and the visible weeks' `events`. Language and
 week start are inherited. `weekStart` overrides the latter (Sunday is 0).
+For day, week and year views, or to create events by dragging over free time,
+use `Calendar` from `@k2b/ui` in a [`Canvas`](#canvas).
 
 - Give each event a unique `id`, `title` and `start` (date key, local wall
   time or instant). A date key defaults to `allDay`. The optional `end` is
@@ -1858,8 +1860,8 @@ For mutation outcomes follow [Changes](data.md#changes).
 - `DateInput`: `value` (a `YYYY-MM-DD` key, or as the locale
   writes it), `onInput` (a date key, "" when emptied), `placeholder`. Typed
   text ("today", "+3") applies on Enter or leaving the field;
-  the calendar symbol opens `DatePicker` below the field. A form gets the
-  date key under `name`; an invalid date marks the
+  the calendar symbol opens `DatePicker` below the field and has no frame of
+  its own. A form gets the date key under `name`; an invalid date marks the
   field and makes the form invalid. `timeZone` says which day "today" is
   ("UTC" by default); give the same zone on the server and in the island.
   A button that sets the `value` calls `reset()` of the `ref`
@@ -1995,9 +1997,9 @@ For mutation outcomes follow [Changes](data.md#changes).
   On a phone and in a pane the tools stand on a strip of their own below.
   The "…" menu lists `item.actions` with their labels at any width and
   closes when one is chosen, so confirm its result with a toast. Set
-  `danger: true` on an action that destroys something: red, last, after a
-  line. An action with the icon `ti ti-external-link` replaces Open in new
-  tab. Set `newTab: false` on an item its server only offers as a download.
+  `danger: true` on an action that destroys something: red, last, set
+  apart by space. An action with the icon `ti ti-external-link` replaces Open
+  in new tab. Set `newTab: false` on an item its server only offers as a download.
   In a pane with a height, pass `embedded`, `items`
   and `renderers`. Use `initialPages="closed"` for a collapsed PDF page
   list or `initialFit="page"` for the whole page. A pane expands and

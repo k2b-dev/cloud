@@ -5,7 +5,7 @@ section: Conventions
 order: 1284
 description: Look up visual UI, interaction, and accessibility rules with their canonical owners and checks.
 tags: [conventions, ui, interaction, accessibility, audit]
-updated: 2026-12-21
+updated: 2026-12-24
 ---
 
 # Frontend conventions
@@ -84,6 +84,7 @@ patterns with `rg -n` in the application's `src` directory.
 | IX-21 | Keep happy paths: a known path that moves keeps working, and an old URL redirects to the new place with its parameters. Do not open a hint that says where something moved. | Familiar paths still lead people to the result without a popover in the way. | `bun scripts/check.ts no-moved-hints` covers built-in apps; Manual: follow the old path and the old URL, then reload. | [Moved paths](/en/docs/frontend/ssr-pages-and-routing#one-time-hints-for-moved-paths) |
 | IX-22 | Preview files with `Lightbox` from `@k2b/ui/v2`. Use `embedded compact` where the surrounding view names the file. Editors that save changes keep their editing surface. | Every app shares the same controls, keyboard shortcuts and error recovery. | Run `bun scripts/check.ts file-previews`. Review images and frames separately to distinguish previews from thumbnails and editors. | [Preview files](/en/docs/platform/file-providers#preview-files) |
 | IX-23 | Load code on demand through a small module that re-exports only the names it needs, never with `import()` of a package entry such as `@k2b/ui` that other code imports statically. | Islands that import the package statically do not keep modules they never use in their first JavaScript. | `bun scripts/check.ts no-barrel-dynamic-import`; the island build warns and names the file. | [Keep the first load small](/en/docs/frontend/islands-and-hydration#keep-the-first-load-small) |
+| IX-24 | Bound server reads from other applications with one short deadline per page and load a late section after the page. | A slow application cannot hold up another application's page. | Manual: delay a provider beyond the deadline and check that the page renders and the section then offers its result or a retry. | [Preserve the server result](/en/docs/frontend/islands-and-hydration#preserve-the-server-result) |
 
 ## Accessibility (A11Y)
 

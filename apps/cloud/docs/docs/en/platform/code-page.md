@@ -5,7 +5,7 @@ section: Platform services
 order: 967
 description: Mount the shared Code page at a resource so its administrators see automations, targets, refused calls, runs, versions and switch Code on.
 tags: [code, ssr, ui, permissions]
-updated: 2026-12-08
+updated: 2026-12-24
 ---
 
 # Show a resource's Code page
@@ -289,8 +289,10 @@ newest first: a dot for its state (green while it runs, amber while it waits,
 grey before), when it ran ("on since 10/28", "10/21 to 10/28") or its state
 word, and below who switched on the running one; for another, its author's
 one-line summary, or who made it when it has none. Choosing one shows that
-version's files, read only. Beside the switcher, an earlier version compares
-with the version that is on. The switcher ends with **All versions**, the
+version's files, read only. Cloud has no source editor in the browser: people
+change Code with Gustav in a chat, or locally with
+[`cld code pull` and `cld code submit`](/en/docs/platform/code-cli). Beside the
+switcher, an earlier version compares with the version that is on. The switcher ends with **All versions**, the
 history of every version. Before the file's name the bar names the folder
 `cld code pull` writes the Code into by default, such as `me/c_8f2k1m`. When
 that folder already holds another Code, as when two resource types share an
@@ -408,8 +410,9 @@ without it, for a disabled account or for a type the application does not
 list, the right offers the next way on.
 
 Load the data for `CodeProject` with `ui: "v2"` in the options of
-`loadCodePage`. **Runs** then lists the runs by day in pages of 50, Core's
-largest page, and loads the next page as the end of the list comes near; only
+`loadCodePage`. **Runs** then shows a chart of the last 30 days on top, the
+runs by day on the left and the chosen run on the right. The list loads in pages
+of 50, Core's largest page, and loads the next page as its end comes near; only
 the rows in view are in the page, so a long history stays fast. Each run is one
 row with its time, automation, trigger and duration, and a failed run names
 its reason below. Core's sentence about a run is read only for the chosen run,
