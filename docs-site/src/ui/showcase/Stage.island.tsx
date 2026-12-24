@@ -87,10 +87,10 @@ export default function Stage(props: { slug: string; values: Chosen }) {
       if (field) {
         const isOpen = field.getAttribute("aria-expanded") === "true";
         if (isOpen === (values.open === true)) return;
-        // A field that searches opens with a letter, any other one with a press. Its arrow closes the list again.
-        if (!field.closest("[data-searched]"))
-          quietly(() => (isOpen ? host.querySelector<HTMLElement>(".k2-select-open") : field)?.click());
-        else if (!isOpen)
+        // A field that searches opens with a letter, any other one with a press. Escape closes the list again.
+        if (isOpen) quietly(() => field.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })));
+        else if (!field.closest("[data-searched]")) quietly(() => field.click());
+        else
           quietly(() => {
             field.focus();
             field.value = "a";
