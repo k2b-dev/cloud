@@ -1453,11 +1453,15 @@ const toneIcon = { note: "note", neutral: "info-circle", ai: "sparkles", bad: "a
 
 let warnedDeedsBeside = false;
 
+/** A deed without the symbol its notice already shows as its sign, so the sign stands once. */
+const withoutSign = (action: Action, sign: string | false): Action => (action.icon === sign ? { ...action, icon: undefined } : action);
+
 /** A band with a sign, a sentence and its consequence, and at most two deeds (or four under it). The tint is its edge. */
 export const Notice = (props: NoticeProps) => {
   // Read the caller's getter in one owning computation; a child must not re-read cleared failure state during disposal.
   const actions = createMemo((): readonly Action[] => props.actions ?? []);
   const deeds = createMemo((): readonly Action[] => props.deeds ?? []);
+  const sign = () => (props.icon === false ? false : props.icon || toneIcon[props.tone]);
   if (DEV)
     createEffect(() => {
       if (warnedDeedsBeside || !deeds().length || !(actions().length || props.primary)) return;
@@ -1474,9 +1478,7 @@ export const Notice = (props: NoticeProps) => {
       data-deeds={deeds().length ? "" : undefined}
       role={props.tone === "bad" && props.announce !== false ? "alert" : "note"}
     >
-      <Show when={props.icon !== false}>
-        <Icon name={props.icon || toneIcon[props.tone]} />
-      </Show>
+      <Show when={sign()}>{(name) => <Icon name={name()} />}</Show>
       <Show when={props.title}>
         <span class="k2-notice-title">
           {props.title}
@@ -1496,7 +1498,7 @@ export const Notice = (props: NoticeProps) => {
                 untrack(() => deeds()[index()]!),
               );
               // a long name wraps to two lines; one longer still ends in "…" and keeps its whole name as its title
-              return <ActionButton action={deed()} variant={index() === 0 ? "secondary" : "text"} titled />;
+              return <ActionButton action={withoutSign(deed(), sign())} variant={index() === 0 ? "secondary" : "text"} titled />;
             }}
           </For>
         </span>
@@ -1511,10 +1513,10 @@ export const Notice = (props: NoticeProps) => {
                 (previous) => actions()[index()] ?? previous,
                 untrack(() => actions()[index()]!),
               );
-              return <ActionButton action={action()} variant="text" />;
+              return <ActionButton action={withoutSign(action(), sign())} variant="text" />;
             }}
           </For>
-          <Show when={props.primary}>{(primary) => <ActionButton action={primary()} variant="secondary" />}</Show>
+          <Show when={props.primary}>{(primary) => <ActionButton action={withoutSign(primary(), sign())} variant="secondary" />}</Show>
         </span>
       </Show>
     </div>

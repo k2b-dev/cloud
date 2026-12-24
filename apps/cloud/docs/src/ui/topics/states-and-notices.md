@@ -242,7 +242,7 @@ Use a notice for something people must know or act on while the page keeps worki
 - **Disabled actions.** Set `disabled` on the action and say why in the text.
 - **Screen readers.** A `bad` notice is read at once when it appears. Set `announce={false}` for a problem that was already there when the page loaded, or it is read on every visit.
 - **Width.** A notice reaches from edge to edge of its pane, section or dialog. Do not wrap it in a box.
-- **Icon.** `icon={false}` removes it, for example when the title already says “Internal note”.
+- **Icon.** `icon={false}` removes it, for example when the title already says “Internal note”. An action with the same icon as the notice shows only its words.
 
 <Props of="Notice" />
 

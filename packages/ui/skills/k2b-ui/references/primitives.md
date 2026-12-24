@@ -2239,7 +2239,8 @@ Use `quota={<NavQuota label="Storage" value={38} of={100} text="38 of 100 GB" />
   `actions` (≤ 2 text buttons; `disabled` on one that cannot be taken
   now, and the sentence says why), `primary` (the one thing to do, such as
   "Reload": a framed button after one quiet text button at most; it is
-  no primary of the page), or `deeds` (one to four, for a state with
+  no primary of the page; an action whose icon is the notice's own sign
+  shows no icon, so the sign stands once), or `deeds` (one to four, for a state with
   several ways out, such as a device copy that could not be saved: on a
   line of their own under the words, on their edge, all of one size, the
   first framed and the others quiet; two to a line on a phone; the band
