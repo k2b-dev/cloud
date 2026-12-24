@@ -135,15 +135,15 @@ describe("Mailbox settings dialog query lifecycle", () => {
     });
     try {
       await settle();
-      expect(dom.document.body.textContent).toContain("The server returned no mailbox settings");
+      expect(dom.document.body.textContent).toContain("The mailbox settings could not be loaded.");
       expect(dom.document.body.textContent).not.toContain("Loading mailbox settings");
-      expect(dom.document.querySelector('[data-k2-part="Failed"] h3')?.textContent).toBe("Settings not loaded");
-      const retry = Array.from(dom.document.querySelectorAll("button")).find((button) => button.textContent === "try again");
+      expect(dom.document.querySelector('[data-k2-part="Failed"] .k2-state-title')).toBeNull();
+      const retry = Array.from(dom.document.querySelectorAll("button")).find((button) => button.textContent === "Retry");
       expect(retry).toBeDefined();
       retry!.click();
       await settle();
       expect(dom.document.body.textContent).toContain("Message display");
-      expect(dom.document.body.textContent).not.toContain("The server returned no mailbox settings");
+      expect(dom.document.body.textContent).not.toContain("The mailbox settings could not be loaded.");
     } finally {
       close();
       await result;

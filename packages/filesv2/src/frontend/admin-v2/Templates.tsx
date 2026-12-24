@@ -270,7 +270,6 @@ export default function Templates(props: TemplatesData & { nav: NavProps; clock:
                     fallback={
                       <Empty
                         illustration={<Illustration name="welcome" />}
-                        title={t().templatesEmpty}
                         text={t().templatesEmptyText}
                         inlineAction={{ label: t().templatesEmptyAction, onClick: () => startEdit("new") }}
                       />
@@ -279,8 +278,7 @@ export default function Templates(props: TemplatesData & { nav: NavProps; clock:
                     {(q) => (
                       <Empty
                         illustration={<Illustration name="search" />}
-                        title={t().noTemplatesSearch({ search: q() })}
-                        text={s().can}
+                        text={t().noTemplatesSearch({ search: q() })}
                         inlineAction={{ label: s().clearSearch, href: href({ q: undefined, after: undefined }) }}
                       />
                     )}

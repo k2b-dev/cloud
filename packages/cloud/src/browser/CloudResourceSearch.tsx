@@ -511,7 +511,7 @@ export default function CloudResourceSearch(props: CloudResourceSearchProps) {
       <Show when={searching() && !(showResults() && previewItem())}>
         <div class="cloud-resource-search__preview is-empty">
           <Show when={showList()}>
-            <Placeholder variant="panel" illustration={<Illustration name="preview" />} title={t().detailsHint} />
+            <Placeholder variant="panel" illustration={<Illustration name="preview" />} description={t().detailsHint} />
           </Show>
         </div>
       </Show>

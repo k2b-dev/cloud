@@ -17,6 +17,5 @@ const motifs: readonly (readonly [RegExp, IllustrationName])[] = [
   [/file|folder|book|note|photo/, "folder"],
 ];
 
-/** The motif for a state that names a Tabler icon or nothing: older call sites say `icon="search-off"`. */
-export const motifFor = (icon?: string, tone?: string): IllustrationName =>
-  tone === "bad" ? "error" : (motifs.find(([pattern]) => icon && pattern.test(icon))?.[1] ?? "welcome");
+/** The motif for a `Placeholder` that names a Tabler icon or nothing: older call sites say `icon="ti ti-search-off"`. */
+export const motifFor = (icon?: string): IllustrationName => motifs.find(([pattern]) => icon && pattern.test(icon))?.[1] ?? "welcome";

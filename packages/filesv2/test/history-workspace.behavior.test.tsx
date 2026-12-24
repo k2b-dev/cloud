@@ -189,10 +189,10 @@ describe("Files history in the workspace", () => {
     pending("activity").resolve(Response.json(page([])));
     await flush();
     // The opened files may still fill the list, so it claims nothing before they are read.
-    expect(main().textContent).not.toContain("No activity of yours yet");
+    expect(main().textContent).not.toContain("You have no activity yet");
     pending("recent").resolve(Response.json([]));
     await flush();
-    expect(main().textContent).toContain("No activity of yours yet");
+    expect(main().textContent).toContain("You have no activity yet");
 
     expect(dom.window.document.documentElement.hasAttribute("data-nav-pending")).toBe(false);
 
@@ -298,14 +298,14 @@ describe("Files history in the workspace", () => {
     expect(query(pending("activity")).from).toBe("2026-10-13T12:30:00.000Z");
     pending("activity").resolve(Response.json({ code: "unavailable", message: "Storage unavailable" }, { status: 503 }));
     await flush();
-    expect(main().textContent).toContain("Activity not loaded");
+    expect(main().textContent).toContain("The activity could not be loaded.");
     expect(dom.window.location.search).toContain("when=7");
-    button(main(), "try again")!.click();
+    button(main(), "Try again")!.click();
     await flush();
     pending("activity").resolve(Response.json(page([], "cursor-2")));
     await flush();
     // Nothing visible on this page proves nothing about older pages.
-    expect(main().textContent).not.toContain("No entries for these filters");
+    expect(main().textContent).not.toContain("No entry matches these filters");
     expect(main().textContent).toContain("Nothing matching so far");
     button(main(), "load older entries")!.click();
     await flush();
@@ -336,7 +336,7 @@ describe("Files history in the workspace", () => {
     const dom = mount(snapshotOf({ source: `/app/filesv2?base=${encodeURIComponent(home.id)}&q=Angebote+2025`, directory }));
     await flush();
     const main = () => dom.root.querySelector(".k2-ws-main")!;
-    expect(main().textContent).toContain("No matches for “Angebote 2025”");
+    expect(main().textContent).toContain("No results for “Angebote 2025”. You can also search in history.");
     const length = dom.window.history.length;
     button(main(), "search in history")!.click();
     await flush();
@@ -367,7 +367,7 @@ describe("Files history in the workspace", () => {
     expect(apiRequests.filter((request) => request.kind !== "entries")).toHaveLength(0);
     const main = () => dom.root.querySelector(".k2b-app-workspace__main")!;
     expect(main().textContent).toContain("This folder has moved");
-    expect(main().textContent).not.toContain("Files could not be loaded");
+    expect(main().textContent).not.toContain("The files could not be loaded.");
     expect(button(main(), "Try again")).toBeUndefined();
     expect(main().textContent).toContain("Team Vertrieb › Archiv › 2025");
     expect(main().textContent).toContain("Team Vertrieb › Kunden › Angebote 2025");

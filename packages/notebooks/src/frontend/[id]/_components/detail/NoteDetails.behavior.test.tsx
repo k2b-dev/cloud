@@ -160,8 +160,7 @@ describe("the note details on v2: recovery and pagination", () => {
     const dispose = await renderPanel();
     try {
       const failed = section("Aktivität")!.querySelector('[data-k2-part="Failed"]')!;
-      expect(failed.querySelector("h4")?.textContent).toBe("Aktivität nicht geladen");
-      expect(failed.querySelector(".k2-state-text")?.textContent).toBe("Du kannst es erneut versuchen.");
+      expect(failed.querySelector(".k2-state-text")?.textContent).toBe("Die Aktivität konnte nicht geladen werden. Erneut versuchen");
       const covered: Promise<void>[] = [];
       window.dispatchEvent(
         new CustomEvent(WORKSPACE_EVENT, {
@@ -180,7 +179,7 @@ describe("the note details on v2: recovery and pagination", () => {
       await Bun.sleep(0);
       expect(requests).toEqual([]);
       answer = () => Response.json({ data: [activity(0)], nextCursor: null });
-      button("erneut versuchen")!.click();
+      button("Erneut versuchen")!.click();
       await until(() => authors().includes("Author 0"));
       await Promise.all(covered);
       expect(requests).toHaveLength(1);

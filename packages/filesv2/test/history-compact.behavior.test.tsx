@@ -258,7 +258,7 @@ describe("compact activity rows", () => {
       },
     });
     expect(dom.root.textContent).toContain("Die zuletzt geöffneten Dateien ließen sich nicht laden.");
-    expect(dom.root.textContent).not.toContain("Noch keine Aktivität von dir");
+    expect(dom.root.textContent).not.toContain("Von dir gibt es noch keine Aktivität");
     [...dom.root.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent?.includes("Erneut versuchen"))!.click();
     await flush();
     expect(reads).toBe(2);
@@ -269,7 +269,7 @@ describe("compact activity rows", () => {
   test('an empty "Me" leads to everyone\'s changes in one click', async () => {
     const changes: ActivityFilters[] = [];
     await view([], { filters: { actor: "me" }, opened: [], onFiltersChange: (filters) => changes.push(filters) });
-    expect(dom.root.textContent).toContain("Noch keine Aktivität von dir");
+    expect(dom.root.textContent).toContain("Von dir gibt es noch keine Aktivität");
     [...dom.root.querySelectorAll<HTMLButtonElement>("button")]
       .find((button) => button.textContent === "die Änderungen aller anzeigen")!
       .click();

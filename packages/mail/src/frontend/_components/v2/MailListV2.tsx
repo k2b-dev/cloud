@@ -93,7 +93,7 @@ export default function MailListV2(props: {
       ? { label: listText().clearSearch, href: buildMailSearchClearHref(requestUrl()), onNavigate: props.onClearSearch }
       : { label: props.text.retry, onClick: props.onRetry };
   const requestUrl = () => mailRouteUrl(props.requestPath);
-  // The empty list fills its column: a picture of the place, a title and one way out (the spot illustrations' rule).
+  // The empty list fills its column: a picture of the place, one sentence and one way out (the spot illustrations' rule).
   const inboxText = (start: Extract<MailListEmpty, { kind: "inbox" | "all" }>) => {
     const sentence = start.done?.today
       ? props.text.allDoneToday({ done: start.done.today, automated: start.done.automated })
@@ -108,11 +108,6 @@ export default function MailListV2(props: {
         {(start) => (
           <Empty
             illustration={<Illustration name={start().done?.today ? "done" : "inbox"} />}
-            // the empty inbox says what was done today, once (cloud-dev/mail-v3-study v3, V7); with nothing done today it
-            // says only that it is empty
-            title={
-              start().done?.today ? props.text.allDone : start().kind === "inbox" ? props.text.emptyInboxTitle : props.text.emptyAllTitle
-            }
             text={inboxText(start())}
             inlineAction={
               start().compose && { label: props.text.composeInline, href: start().compose!.href, onNavigate: start().compose!.onNavigate }
@@ -122,22 +117,17 @@ export default function MailListV2(props: {
       </Match>
       <Match when={props.empty.kind === "folder" && props.empty}>
         {(folder) => (
-          <Empty
-            illustration={<Illustration name="folder" />}
-            title={props.text.emptyFolderTitle}
-            text={props.text.emptyFolder({ role: folder().role ?? "other" })}
-          />
+          <Empty illustration={<Illustration name="folder" />} text={props.text.emptyFolder({ role: folder().role ?? "other" })} />
         )}
       </Match>
       <Match when={props.empty.kind === "view"}>
-        <Empty illustration={<Illustration name="inbox" />} title={props.text.empty} text={props.text.emptyView} />
+        <Empty illustration={<Illustration name="inbox" />} text={props.text.emptyView} />
       </Match>
       <Match when={props.empty.kind === "search" && props.empty}>
         {(search) => (
           <Empty
             illustration={<Illustration name={search().query ? "search" : "filter"} />}
-            title={search().query ? props.text.noResultsFor({ query: search().query }) : props.text.noResults}
-            text={search().query ? props.text.searchAgain : props.text.filterAgain}
+            text={search().query ? props.text.noResultsFor({ query: search().query }) : props.text.noResults}
             inlineAction={{
               label: search().query ? props.text.clearSearchInline : props.text.clearFiltersInline,
               href: buildMailSearchClearHref(requestUrl()),
@@ -210,12 +200,7 @@ export default function MailListV2(props: {
           <Show when={props.error} fallback={emptyList()}>
             {(error) => (
               <Show when={error() !== "invalid_search"}>
-                <Failed
-                  illustration={<Illustration name="error" />}
-                  title={props.text.listFailedTitle}
-                  text={errorText(error())}
-                  onRetry={props.onRetry}
-                />
+                <Failed illustration={<Illustration name="error" />} text={errorText(error())} onRetry={props.onRetry} />
               </Show>
             )}
           </Show>

@@ -49,42 +49,33 @@ export default function Folder(props: { state?: State }) {
           }
         />
         {state() === "failed" ? (
-          <Failed
-            illustration={<Illustration name="error" />}
-            title="Files not loaded"
-            text="{action} to see the files in this folder."
-            onRetry={() => location.reload()}
-          />
+          <Failed illustration={<Illustration name="error" />} text="The files could not be loaded." onRetry={() => location.reload()} />
         ) : state() === "search" ? (
           <Empty
             fill
             illustration={<Illustration name="search" />}
-            title={`No matches for “${query().trim()}”`}
-            text="You can {action} or enter another term."
+            text={`No results for “${query().trim()}”. You can {action}.`}
             inlineAction={{ label: "clear the search", onClick: () => setQuery("") }}
           />
         ) : state() === "locked" ? (
           <Empty
             fill
             illustration={<Illustration name="lock" />}
-            title="No access"
-            text="You can {action} to open this folder."
+            text="This folder is not shared with you. You can {action}."
             inlineAction={{ label: "request access", href: "#enquiries" }}
           />
         ) : state() === "welcome" ? (
           <Empty
             fill
             illustration={<Illustration name="welcome" />}
-            title="No folders yet"
-            text="{action} to group files by project."
-            inlineAction={{ label: "Create a folder", href: "#new" }}
+            text="You can {action} to group files by project."
+            inlineAction={{ label: "create a folder", href: "#new" }}
           />
         ) : (
           <Empty
             fill
             illustration={<Illustration name="folder" />}
-            title="This folder is empty"
-            text="You can {action} from your device."
+            text="Drop files here or {action}."
             inlineAction={{ label: "choose files", href: "#upload" }}
           />
         )}

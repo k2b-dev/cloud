@@ -39,7 +39,6 @@ import type { KeepHistoryEntry } from "../../../service/kept-conversations";
 import { mailKeptAdminMessages } from "../../kept-admin-messages";
 import { readApiError } from "../api-response";
 import { downloadKeptConversations } from "../kept-admin-download";
-import { mailRetry } from "../mail-failure-text";
 import { keptMark } from "./mail-admin-kept-mark";
 
 type KeptConversation = KeptConversationExport["conversations"][number];
@@ -184,19 +183,13 @@ export default function MailAdminKeptRecord(props: MailAdminKeptRecordProps) {
               fallback={
                 <Empty
                   illustration={<Illustration name="missing" />}
-                  title={t().detailNotFoundTitle}
                   text={t().detailNotFound}
                   inlineAction={{ label: t().backToListInline, href: props.listHref }}
                 />
               }
             >
               {(text) => (
-                <Failed
-                  illustration={<Illustration name="error" />}
-                  title={t().detailFailedTitle}
-                  {...mailRetry(locale(), text())}
-                  onRetry={() => void swapPage(location.href)}
-                />
+                <Failed illustration={<Illustration name="error" />} text={t().detailFailed} onRetry={() => void swapPage(location.href)} />
               )}
             </Show>
           </Pane>
@@ -365,14 +358,7 @@ export default function MailAdminKeptRecord(props: MailAdminKeptRecordProps) {
                   <Section icon="history" title={t().history} count={record().history.length || undefined}>
                     <Show
                       when={record().history.length}
-                      fallback={
-                        <Empty
-                          illustration={<Illustration name="folder" />}
-                          title={t().historyEmptyTitle}
-                          titleLevel={3}
-                          text={t().historyEmpty}
-                        />
-                      }
+                      fallback={<Empty illustration={<Illustration name="folder" />} text={t().historyEmpty} />}
                     >
                       <Digest
                         timeline

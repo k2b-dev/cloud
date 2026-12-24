@@ -1,6 +1,6 @@
 import { createSignal, For, type JSX } from "solid-js";
 import { render } from "solid-js/web";
-import { type EmptyProps, List, Pane, Row, Table, VirtualList, Workspace } from "../src/v2";
+import { type EmptyProps, Illustration, List, Pane, Row, Table, VirtualList, Workspace } from "../src/v2";
 
 declare global {
   interface Window {
@@ -186,7 +186,7 @@ const scenes: Record<NonNullable<Window["__rowFocusScene"]>, () => JSX.Element> 
       <List label="Buchstaben">
         <For each={rows("letters")}>{(name) => <Row lines={[name]} href={`#${name}`} action={deed("letters", name)} />}</For>
       </List>
-      {furniture("emptied", { empty: { icon: "inbox", text: "Die Ablage ist leer." } })}
+      {furniture("emptied", { empty: { illustration: <Illustration name="inbox" />, text: "Die Ablage ist leer." } })}
       {/* the row "Löschen" opens with a button named by its first cell, "Löschen", like the deed beside it */}
       <Table
         label="Belege"

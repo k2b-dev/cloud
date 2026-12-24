@@ -258,8 +258,8 @@ describe("Zuletzt, the start of Files", () => {
     expect(failing?.favorites).toBeNull();
     // one read brings favorites and opened files: its failure says so once, never as two empty lists
     const lost = render(failing!);
-    expect(lost).toContain("Favoriten und letzte Dateien nicht geladen");
-    expect(lost).toContain("erneut versuchen");
+    expect(lost).toContain("Deine Favoriten und letzten Dateien konnten nicht geladen werden.");
+    expect(lost).toContain("Erneut versuchen");
     expect(lost.match(/data-k2-part="Illustration"/g)).toHaveLength(1);
     expect(lost).not.toContain("Markiere Dateien oder Ordner");
     expect(lost).not.toContain("erscheinen hier");
@@ -270,7 +270,7 @@ describe("Zuletzt, the start of Files", () => {
     expect(partly).toMatchObject({ changesFailed: true, recent: [{ what: "opened" }] });
     expect(render({ recent: partly!.recent, changesFailed: true })).toContain("Deine letzten Änderungen ließen sich nicht laden.");
     const nothing = render({ recent: [], changesFailed: true });
-    expect(nothing).toContain("Deine letzten Änderungen nicht geladen");
+    expect(nothing).toContain("Deine letzten Änderungen konnten nicht geladen werden.");
     expect(nothing).not.toContain("erscheinen hier");
     expect(await loadStart(call, options, service({ bases: { items: [], issues: [], editor: null } }))).toBeNull();
   });

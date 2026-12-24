@@ -513,7 +513,12 @@ describe("Approvals", () => {
   test("shows the empty state, and loads without a server page", async () => {
     const view = await mount({}, () => Response.json(page([], { elsewhere: 2 })));
     try {
-      await waitFor(() => view.dom.root.textContent?.includes("You're all set.") === true, "the empty state");
+      await waitFor(
+        () =>
+          view.dom.root.textContent?.includes("When an Action needs your approval, it appears here and in the chat it comes from.") ===
+          true,
+        "the empty state",
+      );
       expect(view.requests[0]?.url).toBe("/api/approvals?app=assistant");
       expect(view.dom.root.textContent).toContain("More approvals in other apps (2)");
       expect(view.dom.root.querySelector('a[href="/me/activity"]')).not.toBeNull();

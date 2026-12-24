@@ -631,7 +631,7 @@ export function CodeSecretsTab(props: { data: CodePageData; state: CodePageReady
   return (
     <div class="cloud-code__body cloud-code__secrets">
       <p class="cloud-code__lede">{t().secretIntro}</p>
-      <Show when={secrets()} fallback={<Failed title={t().secretLoadFailedTitle} detail={t().loadKeeps} />}>
+      <Show when={secrets()} fallback={<Failed text={t().secretLoadFailed} />}>
         {(list) => (
           <>
             <SecretNotice data={props.data} state={props.state} t={t()} secret={selected()} />
@@ -640,8 +640,7 @@ export function CodeSecretsTab(props: { data: CodePageData; state: CodePageReady
               fallback={
                 <Placeholder
                   variant="panel"
-                  title={t().secretNone}
-                  description={t().secretNoneNext}
+                  description={t().secretNone}
                   illustration={<Illustration name="lock" />}
                   inlineAction={{ label: t().secretNew, onClick: create }}
                 />

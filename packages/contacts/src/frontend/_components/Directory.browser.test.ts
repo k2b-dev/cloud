@@ -777,7 +777,7 @@ for (const status of [403, 404]) {
     try {
       await page.route("**/directory/Book01/Cont02", (route) => route.fulfill({ status }));
       await page.getByRole("link", { name: "Jonas Bach", exact: true }).click();
-      await page.getByRole("alert").filter({ hasText: "Kontakt nicht verfügbar" }).waitFor();
+      await page.getByRole("alert").filter({ hasText: "Dieser Kontakt ist nicht verfügbar." }).waitFor();
       expect(await context(page)).toEqual([{ scope: null, open: [] }]);
       expect(await page.locator("html").getAttribute("data-nav-pending")).toBeNull();
       expect(errors).toEqual([]);
@@ -997,8 +997,7 @@ for (const target of ["Book02", "Gone01"]) {
     try {
       await page.goto(`${server.url.origin}/app/contacts?new=1&target=${target}`);
       await settled(page);
-      await page.getByRole("heading", { name: "Hier kannst du keinen Kontakt anlegen", level: 2 }).waitFor();
-      await page.getByText("Wähle ein Adressbuch, das du bearbeiten kannst.").waitFor();
+      await page.getByText("Hier kannst du keinen Kontakt anlegen.").waitFor();
       expect(await page.locator('input[name="firstName"]').count()).toBe(0);
       await page.getByRole("button", { name: "Schließen", exact: true }).click();
       await page.waitForURL(`${server.url.origin}/app/contacts`);
@@ -1092,7 +1091,7 @@ test("filters and a company draft stay in the directory and cancel restores the 
       .getByRole("link", { name: /Firmen/ })
       .first()
       .click();
-    await page.getByText("Keine Kontakte", { exact: true }).first().waitFor();
+    await page.getByText("oder ein anderes Adressbuch wählen.").first().waitFor();
     await page.goBack();
     await page.locator('a[href^="mailto:"]').waitFor();
     expect(documents).toEqual([]);
@@ -1262,7 +1261,7 @@ for (const width of [1440, 390])
       expect(await edit.count()).toBe(0);
       expect(await page.getByText(malin.memo!).count()).toBe(0);
       allow.resolve();
-      await page.getByText("Kontakt nicht verfügbar").waitFor();
+      await page.getByText("Dieser Kontakt ist nicht verfügbar.").waitFor();
       expect(await edit.count()).toBe(0);
       expect(errors).toEqual([]);
     } finally {

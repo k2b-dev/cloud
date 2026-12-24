@@ -186,24 +186,13 @@ describe("Files search in a browser", () => {
   ] as const)
     test(`${device}: a search without hits, a long one and a failed one stand in the middle with one sentence`, async () => {
       const { tab, errors } = await open(options, "empty", "de");
-      const noHits = "Keine Treffer für „rechnung“";
       try {
         for (const [state, motif, ...words] of [
-          ["empty", "search", noHits, "Probiere ein anderes Wort oder suche ab einem übergeordneten Ordner."],
-          ["empty?kind=pdf", "filter", noHits, "Du kannst die Filter zurücksetzen und deine Suche behalten."],
-          ["limited", "search", "Diese Suche dauert zu lange", "Du kannst genaue Namen suchen oder in einem kleineren Ordner suchen."],
-          [
-            "limited?match=exact",
-            "search",
-            "Diese Suche dauert zu lange",
-            "Suche nach einem genaueren Namen, setze einen Filter oder suche in einem kleineren Ordner.",
-          ],
-          [
-            "busy",
-            "error",
-            "Die Suche ist fehlgeschlagen",
-            "Die Ablage ist mit anderen Suchen beschäftigt, du kannst es gleich erneut versuchen.",
-          ],
+          ["empty", "search", "Keine Treffer für „rechnung“. Probiere ein anderes Wort oder suche ab einem übergeordneten Ordner."],
+          ["empty?kind=pdf", "filter", "Kein Eintrag passt zu diesen Filtern. Du kannst die Filter zurücksetzen."],
+          ["limited", "search", "Diese Suche dauert zu lange, du kannst aber genaue Namen suchen oder in einem kleineren Ordner suchen."],
+          ["limited?match=exact", "search", "Diese Suche dauert zu lange. Ein genauerer Name, ein Filter oder ein kleinerer Ordner hilft."],
+          ["busy", "error", "Die Ablage ist gerade mit anderen Suchen beschäftigt. Erneut versuchen"],
         ]) {
           await show(tab, state!);
           await tab
@@ -225,7 +214,7 @@ describe("Files search in a browser", () => {
       await tab.getByRole("menuitemradio", { name: "PDFs" }).click();
       expect(await requested(tab)).toMatchObject({ q: "rechnung", kind: "pdf" });
       await show(tab, "empty?kind=pdf&modified=week");
-      await tab.getByText("You can reset the filters and keep your search.").waitFor();
+      await tab.getByText("No entry matches these filters. You can reset the filters.").waitFor();
       const filtered = tab.locator('.k2b-placeholder[data-state="no-results"]');
       expect(await filtered.locator('svg[data-name="filter"]').count()).toBe(1);
       const reset = filtered.getByRole("button", { name: "reset the filters", exact: true });
@@ -252,8 +241,8 @@ describe("Files search in a browser", () => {
       await tab.getByRole("button", { name: "Clear search" }).click();
       expect(await requested(tab)).toBeNull();
       await show(tab, "error");
-      await tab.getByText("The search failed").waitFor();
-      const failure = tab.getByRole("alert").filter({ hasText: "The search failed" });
+      await tab.getByText("The search could not be finished.").waitFor();
+      const failure = tab.getByRole("alert").filter({ hasText: "The search could not be finished." });
       expect(await failure.locator('svg[data-name="error"]').count()).toBe(1);
       await failure.getByRole("button", { name: "Try again" }).click();
       expect(await tab.getAttribute("#root", "data-retried")).toBe("true");

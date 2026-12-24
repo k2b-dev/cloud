@@ -453,8 +453,8 @@ for (const width of [1440, 390, 320])
         // confirmation: the seconds left, Undo and the way to the current draft, with no toast over it that repeats its
         // words. A failed Undo is a v2 Notice whose Retry reopens the same draft; never v1's Placeholder or NoticeCard.
         const sent = frame.locator('[data-k2-part="Empty"][data-fill]');
-        await sent.getByRole("heading", { name: "Message is being sent", exact: true }).waitFor();
         await sent.getByText(/^The message goes out in \d+ s\.$/).waitFor();
+        expect(await sent.getByRole("heading").count()).toBe(0);
         expect(await sent.getByRole("link", { name: "Show the current draft", exact: true }).getAttribute("href")).toBe("/app/mail/Box001");
         expect(await sent.getByRole("button", { name: "Undo", exact: true }).count()).toBe(1);
         expect(await frame.getByText("Sending", { exact: true }).count()).toBe(0);
@@ -646,7 +646,6 @@ test("the countdown reads the server's deadline and ends Undo exactly when it pa
     await state.getByText("The message goes out in 1 s.", { exact: true }).waitFor();
     expect(await state.getByRole("button", { name: "Undo", exact: true }).count()).toBe(1);
     await page.clock.runFor(1);
-    await state.getByRole("heading", { name: "Message sent", exact: true }).waitFor();
     await state.getByText("The message is on its way. You can show the current draft.", { exact: true }).waitFor();
     expect(await state.getByRole("button", { name: "Undo", exact: true }).count()).toBe(0);
     expect(await state.getByRole("link", { name: "show the current draft", exact: true }).count()).toBe(1);
@@ -694,8 +693,7 @@ test("a panel shown again reads the clock at once, before any late timer", () =>
 test("a scheduled send names its time and offers Change until that time, then it is on its way", () =>
   sentPanel({ submissionId: "Sub001", scheduledAt: at(3_600_000), undoUntil: at(3_600_000), waiting: true }, async (page, state) => {
     const planned = dates.formatDateTime(at(3_600_000), { locale: "en", timeZone: "UTC" });
-    await state.getByRole("heading", { name: "Message scheduled", exact: true }).waitFor();
-    await state.getByText(`It goes out on ${planned}.`, { exact: true }).waitFor();
+    await state.getByText(`The message goes out on ${planned}.`, { exact: true }).waitFor();
     expect(await state.getByRole("button", { name: "Change", exact: true }).count()).toBe(1);
     await page.clock.runFor(3_599_999);
     expect(await state.getByRole("button", { name: "Change", exact: true }).count()).toBe(1);

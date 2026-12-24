@@ -478,16 +478,14 @@ const EmptyDemo = () => {
 <Placeholder
   state="no-results"
   illustration={<Illustration name="search" />}
-  title="No projects found"
-  description="Try another name or {action}."
+  description="No projects match this name. You can {action}."
   inlineAction={{ label: "clear the search", onClick: clearSearch }}
 />
 <Placeholder
   state="error"
   variant="panel"
   illustration={<Illustration name="error" />}
-  title="Projects unavailable"
-  description="Your selection is safe. {action}"
+  description="The projects could not be loaded. {action}"
   inlineAction={{ label: "Try again", onClick: reloadProjects }}
 />
 <NotFoundState code="404" title="Project not found" description="It may have moved." action={{ label: "All projects", href: "/projects" }} />
@@ -501,8 +499,7 @@ const EmptyDemo = () => {
             <Placeholder
               state="no-results"
               illustration={<Illustration name="search" />}
-              title="No projects found"
-              description="Try another name or {action}."
+              description="No projects match this name. You can {action}."
               inlineAction={{ label: "clear the search", onClick: () => setResults(true) }}
             />
           }
@@ -518,8 +515,7 @@ const EmptyDemo = () => {
               state="error"
               variant="panel"
               illustration={<Illustration name="error" />}
-              title="Projects unavailable"
-              description="Your selection is safe. {action}"
+              description="The projects could not be loaded. {action}"
               inlineAction={{ label: "Try again", onClick: () => setAvailable(true) }}
             />
           }

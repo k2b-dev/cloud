@@ -134,11 +134,7 @@ export default function WorkspaceLevelsDemo(props: {
                 <Show
                   when={level() !== "areas"}
                   fallback={
-                    <Placeholder
-                      illustration={<Illustration name="preview" />}
-                      title="No provider selected"
-                      description="Choose a provider to see its models."
-                    />
+                    <Placeholder illustration={<Illustration name="preview" />} description="Choose a provider to see its models." />
                   }
                 >
                   <Show
@@ -146,7 +142,6 @@ export default function WorkspaceLevelsDemo(props: {
                     fallback={
                       <Placeholder
                         illustration={<Illustration name="welcome" />}
-                        title="No models yet"
                         description="Add an API key to load this provider's models."
                       />
                     }
@@ -180,13 +175,7 @@ export default function WorkspaceLevelsDemo(props: {
               >
                 <Show
                   when={level() === "model" && model()}
-                  fallback={
-                    <Placeholder
-                      illustration={<Illustration name="welcome" />}
-                      title="No model selected"
-                      description="Choose a model to see its details."
-                    />
-                  }
+                  fallback={<Placeholder illustration={<Illustration name="welcome" />} description="Choose a model to see its details." />}
                 >
                   {(current) => (
                     <div class="ui-workspace-levels-demo-detail">

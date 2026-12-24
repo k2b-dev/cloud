@@ -1003,8 +1003,7 @@ export default function MailV2Fixture(props: {
           ? {
               facts: [],
               changed: {
-                title: pages.reviewChanged,
-                text: pages.reviewChangedDescription,
+                text: pages.reviewChanged,
                 current: { label: pages.openCurrentDraftInline, href: `/app/mail/Box001?folder=Drafts1&draftView=${draftView}` },
               },
             }

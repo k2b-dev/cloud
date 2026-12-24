@@ -4717,8 +4717,7 @@ export default function MailComposer(props: {
             <Placeholder
               illustration={<Illustration name="done" />}
               variant="panel"
-              title={outcome() === "sent" ? t().messageQueued : outcome() === "discarded" ? t().popoutDiscarded : t().popoutSaved}
-              description={t().popoutCloseHint}
+              description={outcome() === "sent" ? t().popoutQueued : outcome() === "discarded" ? t().popoutDiscarded : t().popoutSaved}
               inlineAction={{ label: t().closeWindow, onClick: () => window.close() }}
             />
           </div>

@@ -288,17 +288,7 @@ export default function AssistantPrefsV2(props: {
   return (
     <Pane label={assistantMessages.resolve([locale()]).t.personalize}>
       <Show when={!read.loading} fallback={<Loading rows={4} lines={2} />}>
-        <Show
-          when={data()}
-          fallback={
-            <Failed
-              title={text("Settings not loaded")}
-              text={text("You can {action}.")}
-              retryLabel={text("try again")}
-              onRetry={() => void refetch()}
-            />
-          }
-        >
+        <Show when={data()} fallback={<Failed text={text("Could not load the settings.")} onRetry={() => void refetch()} />}>
           {(loaded) => (
             <Canvas label={v2().prefsTitle} height="fill">
               <div class="gp">
@@ -440,13 +430,7 @@ export default function AssistantPrefsV2(props: {
                                 when={memory.items()}
                                 fallback={
                                   <Show when={memory.memories.error()} fallback={<Loading rows={3} lines={2} />}>
-                                    <Failed
-                                      title={text("Memories not loaded")}
-                                      titleLevel={3}
-                                      text={text("You can {action}.")}
-                                      retryLabel={text("try again")}
-                                      onRetry={() => void memory.refetch()}
-                                    />
+                                    <Failed text={text("Could not load the memories.")} onRetry={() => void memory.refetch()} />
                                   </Show>
                                 }
                               >
@@ -456,11 +440,7 @@ export default function AssistantPrefsV2(props: {
                                     fallback={
                                       <Empty
                                         illustration={<Illustration name={memory.query().trim() ? "search" : "welcome"} />}
-                                        title={
-                                          memory.query().trim() ? copy().noMatchFor({ query: memory.query().trim() }) : v2().prefsNoneTitle
-                                        }
-                                        titleLevel={3}
-                                        text={memory.query().trim() ? text("You can {action} or enter another term.") : v2().prefsNone}
+                                        text={memory.query().trim() ? copy().noMatches({ query: memory.query().trim() }) : v2().prefsNone}
                                         inlineAction={
                                           memory.query().trim()
                                             ? {

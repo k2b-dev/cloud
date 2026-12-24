@@ -149,8 +149,7 @@ export default function Invoices(props: { address?: string; column?: boolean }) 
               ? {
                   fill: true,
                   illustration: <Illustration name="search" />,
-                  title: `No matches for “${state().search}”`,
-                  text: "You can {action} or enter another term.",
+                  text: `No results for “${state().search}”. You can {action}.`,
                   inlineAction: {
                     label: "clear the search",
                     onClick: () => {
@@ -163,8 +162,7 @@ export default function Invoices(props: { address?: string; column?: boolean }) 
               : {
                   fill: true,
                   illustration: <Illustration name="filter" />,
-                  title: "No invoices match these filters",
-                  text: "You can {action} to see more results.",
+                  text: "No invoices match these filters. You can {action}.",
                   inlineAction: { label: "clear the filters", onClick: () => setState(query.clear(state(), "invoice-date")) },
                 }
           }

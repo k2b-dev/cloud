@@ -120,7 +120,7 @@ function CodePageView(props: CodePageProps) {
       <Switch>
         <Match when={props.data.state.kind === "error"}>
           <PlainHead data={props.data} text={text} />
-          <Failed title={personal(props.data) ? t().personalFailed : t().pageFailed} detail={t().loadKeeps} />
+          <Failed text={personal(props.data) ? t().personalFailed : t().pageFailed} />
         </Match>
         <Match when={props.data.state.kind === "loading"}>
           <CodePageSkeleton data={props.data} text={text} />
@@ -130,7 +130,6 @@ function CodePageView(props: CodePageProps) {
           <Placeholder
             state="no-access"
             variant="panel"
-            title={t().noAccessTitle}
             description={personal(props.data) ? t().personalNoAccessDescription : t().noAccessDescription({ name: props.data.owner.title })}
             illustration={<Illustration name="lock" />}
           />
@@ -139,7 +138,6 @@ function CodePageView(props: CodePageProps) {
           <PlainHead data={props.data} text={text} />
           <Placeholder
             variant="panel"
-            title={t().emptyCodeTitle({ name: props.data.owner.title })}
             description={t().emptyCodeText({ editor: props.data.canManageOwner ? (props.data.editor?.label ?? null) : null })}
             illustration={<Illustration name="welcome" />}
             inlineAction={createAction()}
@@ -552,7 +550,7 @@ function ReadyPage(props: {
           <CodeVersions data={props.data} state={pageState()} text={props.text} onActivate={activate} />
         </Match>
         <Match when={props.data.tab === "code"}>
-          <Show when={pageState().sourceTab} fallback={<Failed title={t().partFailed} detail={t().loadKeeps} />}>
+          <Show when={pageState().sourceTab} fallback={<Failed text={t().partFailed} />}>
             {(source) => (
               <CodeSourceTab
                 data={source()}

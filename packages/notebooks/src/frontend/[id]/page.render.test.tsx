@@ -169,9 +169,8 @@ test("an empty notebook says so where the note would stand, in a v2 workspace", 
   expect((await islandProps(html, 'solid-island[data-file="NoteWorkspace.island.tsx"]')).note).toBeNull();
   const [empty, ...others] = await select(html, '[data-k2-part="Empty"]');
   expect(others).toEqual([]);
-  // the title says what is the matter, one sentence holds the one way on
-  expect((await select(html, '[data-k2-part="Empty"] h2')).map((title) => title.text)).toEqual(["Noch keine Notizen"]);
-  expect(empty?.text).toBe("Noch keine NotizenHier kannst du die erste Notiz schreiben.");
+  // one sentence holds the one way on
+  expect(empty?.text).toBe("Hier kannst du die erste Notiz schreiben.");
   expect((await select(html, '[data-k2-part="Empty"] button')).map((button) => button.text)).toEqual(["die erste Notiz schreiben"]);
   // hiding the navigation moved to the v2 frame (lane Z2); the page keeps no control of its own for it
   expect(await select(html, ".k2b-app-workspace__main")).toEqual([]);
@@ -1014,7 +1013,6 @@ test.each(["write", "readonly"] as const)("writer graph preserves %s origin over
 
 test("an empty notebook's graph still offers Close back to the notebook", async () => {
   const html = await renderEmptyNotebook("graph");
-  expect((await select(html, '[data-k2-part="Empty"] h2')).map((title) => title.text)).toEqual(["Noch keine Notizen"]);
   expect((await select(html, '[data-k2-part="Empty"] .k2-state-text')).map((sentence) => sentence.text)).toEqual([
     "Hier erscheinen Notizen und ihre Verknüpfungen. Du kannst den Graph schließen.",
   ]);

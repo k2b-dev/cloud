@@ -136,7 +136,6 @@ export default function PanelSlot(props: { panel: NonNullable<ShellData["panel"]
             <Placeholder
               state="error"
               variant="panel"
-              title={t.panelLoadFailed}
               description={t.panelNotResponding({ label: provider.label })}
               action={<Button data-cloud-panel-retry="">{t.retry}</Button>}
             />

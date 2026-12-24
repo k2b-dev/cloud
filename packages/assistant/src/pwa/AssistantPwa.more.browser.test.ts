@@ -128,7 +128,7 @@ describe("Every chat in the Cloud app", () => {
       // The list stays in the app's frame with its tab bar.
       expect(await page.evaluate(() => getComputedStyle(document.querySelector(".k2b-tab-bar")!).display)).not.toBe("none");
       await page.fill("input[type=search]", "Gardinen");
-      await page.getByRole("heading", { name: "Keine Treffer für „Gardinen“", exact: true }).waitFor();
+      await page.getByText("Keine Treffer für „Gardinen“.").waitFor();
       await page.waitForURL(/\/pwa\/assistant\/chats\?q=Gardinen$/);
       await page.getByRole("button", { name: "Suche leeren" }).click();
       await page.locator(".assistant-pwa-all-chats .assistant-pwa-row").first().waitFor();

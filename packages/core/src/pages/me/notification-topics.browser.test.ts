@@ -95,7 +95,7 @@ test("notification topics keep required and excluded channels, undo a refusal an
     expect(await page.getByText("This topic never uses Signal.").count()).toBe(1);
     await input.fill("not matching");
     expect(new URL(page.url()).searchParams.get("q")).toBe("not matching");
-    await page.getByRole("button", { name: "Clear filters" }).click();
+    await page.getByRole("button", { name: "show all topics" }).click();
 
     await page.getByText("Dir zugewiesen", { exact: true }).waitFor();
     const appFilter = page.getByRole("combobox", { name: "App", exact: true });

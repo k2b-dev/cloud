@@ -1,5 +1,5 @@
 import { createSignal } from "solid-js";
-import { Button, FilterBar, Pane, RecordHead, Table, Tabs, Text, Workspace } from "../src/v2";
+import { Button, FilterBar, Illustration, Pane, RecordHead, Table, Tabs, Text, Workspace } from "../src/v2";
 import { defineListQuery, field } from "../src/v2/list-query";
 
 /**
@@ -93,7 +93,7 @@ export const Fixture = (props: Shrinks) => {
         <Table
           label="Posten"
           rows={empty() ? [] : rows}
-          empty={{ icon: "filter-off", text: "Keine Posten mit diesem Filter." }}
+          empty={{ illustration: <Illustration name="filter" />, text: "Keine Posten mit diesem Filter." }}
           rowKey={(row) => row.key}
           sticky={props.table === "grid"}
           phone={props.phone ? (row) => ({ lines: [row.name, `${row.reason} · ${row.place}`] }) : undefined}

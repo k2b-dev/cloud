@@ -56,7 +56,7 @@ export const Demo = () => {
             <Row lines={["Key 7"]} action={remove("Delete key", "trash")} />
           </List>
           <ActionButton iconOnly variant="ghost" action={remove("Delete by symbol", "trash")} />
-          <Empty icon="key" text="No other key." action={remove("Delete the list", "trash")} />
+          <Empty text="No other key." action={remove("Delete the list", "trash")} />
         </Section>
         <Section title="States">
           <Button onClick={() => setDanger((on) => !on)}>Toggle red</Button>

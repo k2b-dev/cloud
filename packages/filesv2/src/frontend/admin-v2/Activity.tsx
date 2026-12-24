@@ -143,7 +143,7 @@ export default function Activity(props: ActivityData & { nav: NavProps }) {
       page: await loadActivity(
         { ...activityRequest(filters(), { now: props.now, timeZone: props.timeZone }), ...(cursor ? { cursor } : {}) },
         abortSignal,
-        h().errorTitle,
+        h().activityFailed,
       ),
     }),
     getNextCursor: (result: { source: string; page: ActivityPage | null }) => result.page?.next,
@@ -462,20 +462,22 @@ export default function Activity(props: ActivityData & { nav: NavProps }) {
                   <Empty fill illustration={<Illustration name="missing" />} text={h().historyLocalOnly} />
                 </Match>
                 <Match when={!placeholders() && visiblePages().length === 0 && (pages.error() || initialFailed())}>
-                  <Failed
-                    title={h().errorTitle}
-                    text={filtered() || filters().q ? s().againFilters : s().againText}
-                    retryLabel={s().again}
-                    onRetry={retry}
-                  />
+                  <Failed text={h().activityFailed} onRetry={retry} />
                 </Match>
                 <Match when={!placeholders() && rows().length === 0 && (pages.hasMore() || pages.error())}>
                   {/* one element through loading and a failure, so the underlined words keep the focus */}
                   <Empty
                     fill
                     illustration={<Illustration name={pages.error() ? "error" : "search"} />}
-                    title={!pages.error() ? h().nothingYet : pages.hasMore() ? h().olderNotLoaded : h().errorTitle}
-                    text={pages.loadingMore() ? "{action}" : pages.error() ? s().againText : s().can}
+                    text={
+                      pages.loadingMore()
+                        ? "{action}"
+                        : !pages.error()
+                          ? h().nothingYet
+                          : pages.hasMore()
+                            ? h().olderNotLoaded
+                            : h().activityFailed
+                    }
                     inlineAction={{
                       label: pages.loadingMore() ? h().loadingOlder : pages.error() ? s().again : h().loadOlderInline,
                       busy: pages.loadingMore(),
@@ -487,8 +489,7 @@ export default function Activity(props: ActivityData & { nav: NavProps }) {
                   <Empty
                     fill
                     illustration={<Illustration name={filtered() ? "filter" : filters().q ? "search" : "welcome"} />}
-                    title={filtered() ? h().emptyTitle : filters().q ? h().emptySearchTitle(filters().q!) : undefined}
-                    text={filtered() && filters().q ? s().resetKeepsSearch : filtered() || filters().q ? s().can : h().noActivity}
+                    text={filtered() ? s().noneFiltered : filters().q ? s().noResults(filters().q!) : h().noActivity}
                     inlineAction={
                       filtered()
                         ? { label: s().resetFilters, onClick: resetFilters }

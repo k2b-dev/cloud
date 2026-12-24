@@ -201,22 +201,14 @@ export default function AssistantAppsV2(
         <div class="cp">
           <Show
             when={o.page() !== null}
-            fallback={
-              <Failed
-                fill
-                illustration={<Illustration name="error" />}
-                title={t().codeLoadFailedTitle}
-                text={t().codeLoadFailedHint}
-                onRetry={() => void o.load()}
-              />
-            }
+            fallback={<Failed fill illustration={<Illustration name="error" />} text={t().codeLoadFailed} onRetry={() => void o.load()} />}
           >
             <Show
               when={!(o.empty() && managedComplete() && managedRows().length === 0 && !managedLast()?.nextCursor)}
               fallback={
                 // The first project: two example sentences that start a chat, so it is clear how to begin without an IDE.
                 <div class="cp-empty">
-                  <Empty fill illustration={<Illustration name="welcome" />} title={v2().codeEmptyTitle} text={v2().codeEmptyText} />
+                  <Empty fill illustration={<Illustration name="welcome" />} text={v2().codeEmptyText} />
                   <div class="cp-sugg">
                     <For each={[v2().codeExample1, v2().codeExample2]}>
                       {(example) => (

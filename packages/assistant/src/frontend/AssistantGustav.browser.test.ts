@@ -847,12 +847,11 @@ describe("Gustav", () => {
     }
   }, 120_000);
 
-  test("a failed list keeps its place, says the Code keeps running, and recovers on retry", async () => {
+  test("a failed list keeps its place, says so in one sentence, and recovers on retry", async () => {
     const h = await open(desktop, { codeOpen: true, listFails: true });
     try {
       const list = appsPane(h.page);
-      await list.getByRole("heading", { name: "Automationen nicht geladen", exact: true }).waitFor();
-      await list.getByText("Das Laden ändert nichts an ihnen.", { exact: false }).waitFor();
+      await list.getByText("Deine Automationen konnten nicht geladen werden. Erneut versuchen", { exact: true }).waitFor();
       await shot(h.page, "a-meine-apps-fehler-1440-light");
       h.state.listFails = false;
       await list.locator('[data-k2-part="Failed"] button').click();

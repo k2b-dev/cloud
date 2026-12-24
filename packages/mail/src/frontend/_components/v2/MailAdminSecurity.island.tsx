@@ -33,7 +33,6 @@ import type { MailProtectedIdentity, MailSecurityPolicy, MailSecurityReport } fr
 import { ADMIN_PAGE_SIZE, reportRows, ruleRows, securityBatch } from "../../admin-rows";
 import { mailPageMessages } from "../../pages-messages";
 import { readApiError } from "../api-response";
-import { mailRetry } from "../mail-failure-text";
 import { mailSettingsMessages } from "../mail-settings-messages";
 import MailAdminSecurityDetail, { type SecurityOpen } from "./MailAdminSecurityDetail";
 import { createAdminPages, MailAdminAccessLost } from "./mail-admin-pages";
@@ -239,16 +238,14 @@ export default function MailAdminSecurity(props: MailAdminSecurityProps) {
   /** A search of the tab without a match: its words, and the way back to the whole list. */
   const noMatch = (query: string): EmptyProps => ({
     illustration: <Illustration name="search" />,
-    title: t().noMatchTitle({ query }),
-    text: t().noMatch,
+    text: t().noMatch({ query }),
     inlineAction: {
       label: t().clearSearchInline,
       href: securityHref(props.view, { ...props.searches, [props.view]: "" }),
       onNavigate: ({ href }) => swapPage(href, { replace: true }),
     },
   });
-  const failedTitle = () =>
-    props.view === "rules" ? t().rulesFailedTitle : props.view === "identities" ? t().identitiesFailedTitle : t().reportsFailedTitle;
+  const failure = () => (props.view === "rules" ? t().rulesFailed : props.view === "identities" ? t().identitiesFailed : t().reportsFailed);
   const count = (list: { total: number } | { failed: string }) => ("total" in list ? number(list.total) : undefined);
   const [denied, setDenied] = createSignal(false);
   const paged = <T,>(
@@ -257,8 +254,7 @@ export default function MailAdminSecurity(props: MailAdminSecurityProps) {
     read: (query: { q: string | undefined; offset: string; limit: string }, signal: AbortSignal) => Promise<T[] | null>,
     render: (list: ReturnType<typeof createAdminPages<T>>) => JSX.Element,
   ) => {
-    if ("failed" in list)
-      return <Failed title={failedTitle()} {...mailRetry(locale(), list.failed)} onRetry={() => refreshCurrentPath()} />;
+    if ("failed" in list) return <Failed text={failure()} onRetry={() => refreshCurrentPath()} />;
     const pages = createAdminPages(listHref(), { rows: list.rows, nextCursor: props.nextCursor }, key, async (cursor, signal) => {
       const offset = cursor ?? String(props.offset);
       const items = await read({ q: props.searches[props.view] || undefined, offset, limit: String(ADMIN_PAGE_SIZE + 1) }, signal);
@@ -420,7 +416,7 @@ export default function MailAdminSecurity(props: MailAdminSecurityProps) {
                     empty={
                       props.searches.reports
                         ? noMatch(props.searches.reports)
-                        : { illustration: <Illustration name="inbox" />, title: t().noReportsTitle, text: t().noReports }
+                        : { illustration: <Illustration name="inbox" />, text: t().noReports }
                     }
                     phone={(row) => ({
                       mark: { icon: "flag", color: SECURITY_COLOR },
@@ -485,7 +481,6 @@ export default function MailAdminSecurity(props: MailAdminSecurityProps) {
                         ? noMatch(props.searches.rules)
                         : {
                             illustration: <Illustration name="welcome" />,
-                            title: t().noRulesTitle,
                             text: t().noRules,
                             inlineAction: { label: t().addRuleInline, onClick: () => setOpen({ kind: "rule" }) },
                           }
@@ -554,7 +549,6 @@ export default function MailAdminSecurity(props: MailAdminSecurityProps) {
                         ? noMatch(props.searches.identities)
                         : {
                             illustration: <Illustration name="welcome" />,
-                            title: t().noIdentitiesTitle,
                             text: t().noIdentities,
                             inlineAction: { label: t().protectIdentityInline, onClick: () => setOpen({ kind: "identity" }) },
                           }

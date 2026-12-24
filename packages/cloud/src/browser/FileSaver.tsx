@@ -367,8 +367,7 @@ export function FileSaver(props: {
               variant="panel"
               class="cloud-file-chooser__state"
               illustration={<Illustration name="missing" />}
-              title={t().noSaveProviders}
-              description={t().noSaveProvidersHint}
+              description={t().noSaveProviders}
             />
           </Show>
         </Match>
