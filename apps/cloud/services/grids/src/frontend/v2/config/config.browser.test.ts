@@ -156,6 +156,8 @@ describe("Konfiguration › Felder", () => {
       const dialog = tab.getByRole("dialog", { name: "„Positionen“ ändert sich" });
       await dialog.waitFor();
       expect(await dialog.innerText()).toContain("Kein gespeicherter Wert ändert sich.");
+      // no value goes, so Grids makes no backup and the dialog promises none
+      expect(await dialog.innerText()).not.toContain("Sicherung");
       await dialog.getByRole("button", { name: "Abbrechen" }).click();
       await dialog.waitFor({ state: "detached" });
       expect(await bar(tab).innerText()).toContain("1 Änderung");
@@ -226,6 +228,128 @@ describe("Konfiguration › Felder", () => {
       await tab.getByRole("complementary", { name: "Neues Feld" }).waitFor();
       expect(await tab.getByRole("list", { name: "Felder" }).getByRole("listitem").count()).toBe(15);
       expect(await tab.getByRole("list", { name: "Felder" }).innerText()).toContain("Bestellnummer\nText · bis 100 Zeichen");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("deleting a field asks once, in red, and says that its values go", async () => {
+    const { context, tab, errors } = await openV2(wide, `${KUNDEN}?field=rabatt`);
+    try {
+      await tab.getByRole("button", { name: "Aktionen für Rabatt" }).click();
+      await tab.getByRole("menuitem", { name: "Feld löschen" }).click();
+      // so far only the draft lost it: the question comes where the values go
+      await bar(tab).getByRole("button", { name: "Vorschau" }).click();
+      const dialog = tab.getByRole("dialog", { name: "Feld „Rabatt“ löschen?" });
+      await dialog.waitFor();
+      const text = await words(dialog);
+      expect(text).toContain("Feld „Rabatt“ und alle seine Werte werden gelöscht.");
+      expect(text).toContain("Vorher legt Grids die Sicherung „Werkstatt, vor Version 5“ an.");
+      expect(text).not.toContain("Kein gespeicherter Wert");
+      const remove = dialog.getByRole("button", { name: "Feld löschen" });
+      expect(await remove.getAttribute("data-danger")).toBe("");
+      expect(await axeViolations(tab, "[role=dialog]")).toEqual([]);
+      await shoot(tab, "schema-change-delete-light-1440");
+      await remove.click();
+      await dialog.waitFor({ state: "detached" });
+      await bar(tab).waitFor({ state: "detached" });
+      expect(await field(tab, "Rabatt").count()).toBe(0);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a failing conversion shows its decision beside another change", async () => {
+    const { context, tab, errors } = await openV2(wide, `${KUNDEN}?field=rabatt`);
+    try {
+      await tab.getByRole("button", { name: "Aktionen für Rabatt" }).click();
+      await tab.getByRole("menuitem", { name: "Typ ändern" }).click();
+      await tab.getByRole("menuitem", { name: "Dezimal" }).click();
+      await field(tab, "Zahlungsart").click();
+      await tab.getByRole("complementary", { name: "Zahlungsart" }).getByRole("textbox", { name: "Name", exact: true }).fill("Bezahlart");
+      await bar(tab).getByRole("button", { name: "Vorschau" }).click();
+      const dialog = tab.getByRole("dialog", { name: "2 Änderungen an Kunden" });
+      await dialog.waitFor();
+      const text = await words(dialog);
+      for (const part of ["„Rabatt“ wird Dezimal", "„Zahlungsart“ heißt jetzt „Bezahlart“", "Umwandelbar", "338", "zehn"])
+        expect(text).toContain(part);
+      expect(text).not.toContain("Kein gespeicherter Wert");
+      const change = dialog.getByRole("button", { name: "Ändern", exact: true });
+      expect(await change.isDisabled()).toBe(true);
+      await dialog.getByRole("checkbox", { name: /Werte, die keine Zahl sind, leeren/ }).check();
+      expect(await change.isDisabled()).toBe(false);
+      // emptying takes values away
+      expect(await change.getAttribute("data-danger")).toBe("");
+      await settled(tab);
+      await shoot(tab, "schema-change-several-light-1440");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a new list column takes its name, type and place, and a new sum adds it up", async () => {
+    const { context, tab, errors } = await openV2(wide, `${RECHNUNGEN}?field=positionen`);
+    try {
+      const editor = tab.getByRole("complementary", { name: "Positionen" });
+      const columns = () => editor.locator(".gv-subtbl-open").allInnerTexts();
+      await editor.getByRole("button", { name: "Spalte", exact: true }).click();
+      const name = editor.getByRole("textbox", { name: "Spaltenname" });
+      expect(await name.evaluate((element) => element === document.activeElement)).toBe(true);
+      await tab.keyboard.type("Stunden");
+      await editor.getByRole("combobox", { name: "Typ", exact: true }).click();
+      await tab.getByRole("option", { name: "Dezimal", exact: true }).click();
+      await editor.getByRole("textbox", { name: "Einheit" }).fill("h");
+      expect(await columns()).toEqual(["Bezeichnung", "Menge", "Einzelpreis", "USt-Satz", "Netto", "Stunden"]);
+      // its grip moves it, with the keyboard too
+      await editor.getByRole("button", { name: "Stunden verschieben" }).focus();
+      await tab.keyboard.press("Space");
+      await tab.keyboard.press("ArrowUp");
+      await tab.keyboard.press("Space");
+      expect(await columns()).toEqual(["Bezeichnung", "Menge", "Einzelpreis", "USt-Satz", "Stunden", "Netto"]);
+      await settled(tab);
+      await shoot(tab, "config-column-new-light-1440");
+      await expectClean(tab);
+      expect(await axeViolations(tab)).toEqual([]);
+      await tab.getByRole("button", { name: "Feld", exact: true }).click();
+      await tab.getByRole("menuitem", { name: "Summe", exact: true }).click();
+      const sum = tab.getByRole("complementary", { name: "Neues Feld" });
+      await sum.getByRole("combobox", { name: "Zählt zusammen" }).click();
+      // number columns only
+      expect(await tab.getByRole("option").allInnerTexts()).toEqual(
+        ["Menge", "Einzelpreis", "USt-Satz", "Stunden", "Netto"].map((column) => `Positionen › ${column}`),
+      );
+      await tab.getByRole("option", { name: "Positionen › Stunden" }).click();
+      expect(await tab.getByRole("list", { name: "Felder" }).innerText()).toContain("Summe · Positionen › Stunden");
+      await settled(tab);
+      await shoot(tab, "config-sum-new-light-1440");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a stored column keeps its type; Verwerfen brings its settings back, and deleting it says that its values go", async () => {
+    const { context, tab, errors } = await openV2(wide, `${RECHNUNGEN}?field=positionen`);
+    try {
+      const editor = tab.getByRole("complementary", { name: "Positionen" });
+      await editor.getByRole("button", { name: "Menge", exact: true }).click();
+      await editor.getByRole("region", { name: "Spalte „Menge“" }).waitFor();
+      expect(await editor.getByRole("combobox", { name: "Typ", exact: true }).count()).toBe(0);
+      const unit = editor.getByRole("textbox", { name: "Einheit" });
+      await unit.fill("kg");
+      await bar(tab).getByRole("button", { name: "Verwerfen" }).click();
+      expect(await unit.inputValue()).toBe("");
+      await editor.getByRole("button", { name: "Spalte „Menge“ löschen" }).click();
+      expect(await editor.locator(".gv-subtbl-open").allInnerTexts()).toEqual(["Bezeichnung", "Einzelpreis", "USt-Satz", "Netto"]);
+      await bar(tab).getByRole("button", { name: "Vorschau" }).click();
+      const dialog = tab.getByRole("dialog", { name: "„Positionen“ ändert sich" });
+      await dialog.waitFor();
+      expect(await words(dialog)).toContain("Spalte „Menge“ und alle ihre Werte werden gelöscht.");
+      expect(await words(dialog)).not.toContain("Kein gespeicherter Wert");
+      expect(await dialog.getByRole("button", { name: "Ändern", exact: true }).getAttribute("data-danger")).toBe("");
       expect(errors).toEqual([]);
     } finally {
       await context.close();

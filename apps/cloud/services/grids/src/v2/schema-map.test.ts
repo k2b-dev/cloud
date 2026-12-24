@@ -93,6 +93,30 @@ describe("v2 schema mapping", () => {
     expect(fieldsOfTable(renamed, "rechnungen").find((f) => f.id === "offen")).toMatchObject({ expression: "Gesamt − Bezahlt" });
   });
 
+  test("a renamed list, column or number keeps the sums and formulas that still name it as it was", () => {
+    const schema = mapped(start, "rechnungen", invoice);
+    const renamed = mapped(
+      schema,
+      "rechnungen",
+      fieldsOfTable(schema, "rechnungen").map((f): UiField => {
+        if (f.id === "brutto") return { ...f, name: "Gesamt" };
+        if (f.type !== "list") return f;
+        const names: Record<string, string> = { menge: "Anzahl", netto: "Betrag" };
+        return { ...f, name: "Posten", columns: f.columns.map((c) => ({ ...c, name: names[c.id] ?? c.name })) };
+      }),
+    );
+    const [before, after] = [schema, renamed].map((s) => s.tables.find((x) => x.name === "rechnungen")!.fields);
+    const plain = (fields: typeof before) => JSON.parse(JSON.stringify(fields, (key, value) => (key === "label" ? undefined : value)));
+    // only the names changed: what each sum and formula reads is the same
+    expect(plain(after)).toEqual(plain(before));
+    const shown = fieldsOfTable(renamed, "rechnungen");
+    expect(shown.find((f) => f.id === "netto")).toMatchObject({ from: "Posten", of: "Betrag" });
+    expect(shown.find((f) => f.id === "offen")).toMatchObject({ expression: "Gesamt − Bezahlt" });
+    expect(shown.find((f) => f.id === "positionen")).toMatchObject({
+      columns: expect.arrayContaining([expect.objectContaining({ id: "netto", expression: "Anzahl × Einzelpreis" })]),
+    });
+  });
+
   test("settings the screens do not show stay while a field keeps its type", () => {
     const schema: BaseSchema = {
       version: 1,
@@ -136,6 +160,10 @@ describe("v2 schema mapping", () => {
     expect(issues([{ id: "a", name: "A", type: "sequence", format: "RE-#-2026" }])).toEqual(["a:format"]);
     expect(issues([{ id: "a", name: "A", type: "sum", from: "Kunden", of: "Name" }])).toEqual(["a:sum"]);
     expect(issues([{ id: "a", name: "A", type: "sum", from: "Lager", of: "Menge" }])).toEqual(["a:sum"]);
+    expect(issues([{ id: "a", name: "A", type: "select", options: [] }])).toEqual(["a:options"]);
+    expect(
+      issues([{ id: "a", name: "A", type: "list", maxItems: 5, columns: [{ id: "b", name: "B", type: "select", options: [] }] }]),
+    ).toEqual(["a:options"]);
   });
 
   test("identifiers are plain, unique and never a system column", () => {

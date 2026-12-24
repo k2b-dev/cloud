@@ -1,3 +1,4 @@
+import { installPageSwap } from "@k2b/ssr/nav";
 import { LocaleProvider } from "@k2b/ui";
 import { Button, Empty, Illustration, ListOrder, Pane } from "@k2b/ui/v2";
 import { createSignal, type JSX } from "solid-js";
@@ -347,6 +348,14 @@ const screens: Record<string, () => JSX.Element> = {
   "import-ready": () => <ImportScreen status="ready" />,
   "import-failed": () => <ImportScreen status="failed" />,
 };
+
+// as inside Cloud, this screen's links leave by a page swap, which hears unsaved input first
+if (screen === "darstellung-editor") {
+  document.body.dataset.navShell = "";
+  document.body.dataset.navScope = "/app/grids";
+  host.dataset.navRoot = "";
+  installPageSwap();
+}
 
 render(
   () => (

@@ -1,3 +1,4 @@
+import { protectUnsavedInput } from "@k2b/ssr/nav";
 import { sameValue, UnsavedBar, useLocale } from "@k2b/ui/v2";
 import { createSignal, onCleanup, Show } from "solid-js";
 import type { Base, TableConfig } from "../model";
@@ -46,7 +47,8 @@ const changesOf = (settings: DisplaySettings, stored: DisplaySettings) => {
  *
  * A save that fails keeps what the tab shows, typed words included: Cloud's `UnsavedBar` marks it as not saved, and
  * "Erneut versuchen" sends the newest settings. The next save that succeeds, the bar's or a later change's, takes the
- * mark away; "Verwerfen" goes back to what is stored.
+ * mark away; "Verwerfen" goes back to what is stored. Leaving the tab right after a change saves it first, and stays
+ * here with the bar when that fails.
  */
 export default function DisplayEditor(props: DisplayEditorProps) {
   const locale = useLocale();
@@ -85,12 +87,31 @@ export default function DisplayEditor(props: DisplayEditorProps) {
   };
   // one save at a time, always the newest settings: a slow older answer never lands after a newer one
   const saveLatest = latestSave(save);
-  /** Saves the newest settings; a success takes the mark away, a failure throws. */
+  let sending = 0;
+  /** Saves the newest settings and says whether they are stored; a success takes the mark away, a failure throws. */
   const send = async () => {
     clearTimeout(timer);
-    await saveLatest(latest());
+    sending++;
+    try {
+      await saveLatest(latest());
+    } finally {
+      sending--;
+    }
     setFailed(false);
   };
+  // a change that waits for its save, or is on its way, goes with nobody who leaves: the page changes once it is
+  // stored. A failed one has the bar, which asks.
+  protectUnsavedInput({
+    dirty: () => !failed() && changesOf(latest(), stored()) > 0,
+    confirm: () =>
+      send().then(
+        () => true,
+        () => {
+          setFailed(true);
+          return false;
+        },
+      ),
+  });
   const changes = {
     count: () => (failed() ? changesOf(latest(), stored()) : 0),
     discard: () => {
@@ -99,6 +120,8 @@ export default function DisplayEditor(props: DisplayEditorProps) {
       const back = { ...stored() };
       setLatest(back);
       setShown(back);
+      // a save on its way still lands: what is shown now is saved after it
+      if (sending) void send().catch(() => setFailed(true));
     },
     save: send,
   };
