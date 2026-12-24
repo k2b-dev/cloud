@@ -401,9 +401,9 @@ git switch -c hotfix/mail-subscriptions cloud-v0.7.0
 
 Open the pull request against `main` as usual, with an entry. The review, the
 merge queue, and the [release decision](#decide-on-a-release) apply as for every
-other change, and the queue runs the full gate. The next release includes the fix. If `main` already contains
-unreleased changes, the fix ships with them; a separate patch line for an old
-minor is not maintained.
+other change, and the queue runs the full gate. The next release includes the
+fix. If `main` already contains unreleased changes, the fix ships with them; a
+separate patch line for an old minor is not maintained.
 
 ## Roll back
 
