@@ -2167,8 +2167,8 @@ export const DateInput = (incoming: DateInputProps) => {
   };
   const commit = (typed: string) => {
     if (!typed.trim()) {
-      if (keyOf(own()) !== undefined || own()) take("");
-      setUnreadable(false);
+      // emptied, also from text that was no date
+      if (own() || unreadable()) take("");
       return;
     }
     const key = keyOf(typed);
@@ -2449,15 +2449,16 @@ export const DateTimeInput = (incoming: DateTimeInputProps) => {
     const value = props.value ?? "";
     if (value !== untrack(joined)) setParts(split(value));
   });
+  const [dayRight, setDayRight] = createSignal(true);
+  const [timeRight, setTimeRight] = createSignal(true);
   const set = (next: { date?: string; time?: string }) => {
     const now = { ...parts(), ...next };
-    if (props.timeOptional && !now.date)
+    // a day that is no date is not missing: today would take the place of what was typed
+    if (props.timeOptional && !now.date && dayRight())
       setParts(next.time ? { date: dateKey(new Date(), { timeZone: props.timeZone ?? "UTC" }), time: next.time } : { date: "", time: "" });
     else setParts(now);
     props.onInput?.(joined());
   };
-  const [dayRight, setDayRight] = createSignal(true);
-  const [timeRight, setTimeRight] = createSignal(true);
   reportValidity(
     () => dayRight() && timeRight(),
     () => props.onValidityChange,

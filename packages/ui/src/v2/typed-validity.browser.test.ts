@@ -197,3 +197,34 @@ test("a field that goes away with wrong text says it is right, once, and a page 
     expect(await marked(page, "Stichtag")).toBe(true);
   });
 }, 30_000);
+
+test("a time beside a day that is no date never takes today: the typed day waits to be corrected", async () => {
+  await withPage({ scene: "shift" }, async (page) => {
+    const pair = page.getByRole("group", { name: "Fällig" });
+    const day = pair.getByRole("textbox").first();
+    const time = pair.getByRole("textbox").last();
+    await day.fill("31.11.2026");
+    await time.fill("10");
+    await time.press("Enter");
+    expect(await day.inputValue()).toBe("31.11.2026");
+    expect(await heard(page)).toEqual(["due right false", "due empty"]);
+    await day.fill("30.11.2026");
+    await day.press("Enter");
+    expect(await heard(page)).toEqual(["due right true", "due 2026-11-30T10:00"]);
+
+    // emptied instead, the day takes the time with it, as a day that was right does
+    await day.fill("");
+    await day.press("Enter");
+    await day.fill("nie");
+    await time.fill("11");
+    await time.press("Enter");
+    await day.fill("");
+    await day.press("Enter");
+    expect((await heard(page)).at(-1)).toBe("due empty");
+    expect([await day.inputValue(), await time.inputValue()]).toEqual(["", ""]);
+    // without a day, a time still takes today
+    await time.fill("12");
+    await time.press("Enter");
+    expect(await heard(page)).toEqual(["due 2026-11-10T12:00"]);
+  });
+}, 30_000);
