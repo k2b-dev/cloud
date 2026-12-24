@@ -57,7 +57,7 @@ describe("Grids review of expired drafts, initial HTML", () => {
       () => createComponent(ExpiredScreen, { ...props, page: { ...expiredFixture(), entries: [], records: 0, held: 0 } }),
       "en",
     );
-    expect(empty).toContain("No draft has reached its period");
+    expect(empty).toContain("Deleted drafts appear here");
     expect(empty).toContain('data-name="done"');
     expect(empty).toMatch(
       /when the <span class="k2-state-way"><a [^>]*href="[^"]+"[^>]*>retention period<\/a><\/span> in their table's rules ends\./,
