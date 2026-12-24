@@ -248,7 +248,7 @@ export const resumeReleases = (root: string, api: GitHub, requested = ""): Resum
     const tag = productTag(version);
     if (api.assets(tag)?.includes("release.json")) return [];
     publishRelease(state, root, commit, { name: product.name, dir: product.dir, tag, version }, api);
-    // Only a run that a newer push replaced in the queue may be replaced here. A started one stays the only one.
+    // A newer push drops a waiting run from the queue, which GitHub also calls cancelled. Any other run stays the only one.
     const owner = api.runs(commit).find((item) => item.event === "workflow_dispatch" || item.conclusion !== "cancelled");
     if (owner) return [{ tag, commit, state: owner.status === "completed" ? "failed" : "running", url: owner.url }];
     api.start(tag);
