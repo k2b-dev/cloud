@@ -5,7 +5,7 @@ section: Frontend
 order: 885
 description: Place an editor, a toolbar, a bubble menu, and a slash menu on one shared editor state with @k2b/editor.
 tags: [editor, markdown, toolbar, slash-menu]
-updated: 2026-12-17
+updated: 2026-12-24
 ---
 
 # Write with the editor package
@@ -467,9 +467,22 @@ result as read-only.
 
 ## Formulas and charts
 
-`@k2b/editor/formula` exports the dependency-free table formula evaluator,
-including `evaluateFormula`, `evaluateTableCell`, and their context and result
-types. It reads the table's header and cell strings; the caller owns presentation.
+`@k2b/editor/formula` exports the table formula evaluator, including
+`evaluateFormula`, `evaluateTableCell`, and their context and result types. It
+runs in the browser and on the server and loads no renderer. It reads the
+table's header and cell strings; the caller owns presentation.
+
+Calculations read a decimal comma and a decimal point, thousands separators, a
+currency, a percent sign and a unit. A single dot or comma before exactly
+three digits, as in `1.234`, follows the other numbers in its column, or else
+in the rest of the table; without such a number, a dot is a decimal point and
+a comma is an error. If those numbers disagree, both are errors. Pass a new
+`rows` array when a cell changes, because this is worked out once per array.
+
+A cell that holds a number the evaluator cannot read for certain gives a
+`NON_NUMERIC` error, never a partial number. Its `unread` field has the cell's
+text, column name and body row. `formulaErrorText(source, error)` is the text
+for the failed cell; put the full message into its title.
 
 `@k2b/editor/chart-schema` exports the same portable chart schemas and types
 without loading renderers. Use it for server validation and generated contracts.
