@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { packageRoots } from "../workspace";
 import { isTestFile, listFiles } from "./files";
 import type { Finding, Rule } from "./rule";
 
@@ -9,7 +10,7 @@ import type { Finding, Rule } from "./rule";
  * declares, or that code sets at runtime as a quoted name (a style object key or `setProperty`). Tests are skipped,
  * because they may name removed tokens on purpose.
  */
-const ROOTS = ["packages", "docs-site", "fixtures", "styles.css"];
+const ROOTS = [...packageRoots, "apps/cloud/docs", "fixtures", "styles.css"];
 const NAME = String.raw`--(?:k2b|k2|ui)-[\w-]*\w`;
 const declaration = new RegExp(`(${NAME})\\s*:`, "g");
 // A style object key (`"--k2b-lane": value`) or `setProperty("--k2b-lane", …)`; a read such as `getPropertyValue` defines nothing.

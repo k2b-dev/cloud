@@ -8,9 +8,9 @@ test("both modal and embedded file previews use Lightbox and editors may keep Fi
   const root = await mkdtemp(join(tmpdir(), "cloud-file-previews-rule-"));
   try {
     const files = {
-      "package.json": JSON.stringify({ workspaces: { packages: ["packages/demo", "packages/ui"] } }),
+      "package.json": JSON.stringify({ workspaces: { packages: ["apps/cloud/services/demo", "packages/ui"] } }),
       // An attachment preview in an own dialog: the PDF and the video are found.
-      "packages/demo/src/AttachmentDialog.tsx": [
+      "apps/cloud/services/demo/src/AttachmentDialog.tsx": [
         "export const open = () => dialogCore.open((close) => (",
         "  <PanelDialog>",
         '    <PdfViewer data={blob} title="Invoice" />',
@@ -20,17 +20,17 @@ test("both modal and embedded file previews use Lightbox and editors may keep Fi
         "));",
       ].join("\n"),
       // A read-only viewer belongs in the embedded Lightbox, even next to an editor.
-      "packages/demo/src/Preview.tsx": "<><FileView file={file} load={load} /><FileView load={() => read()} save={save} /></>",
-      "packages/demo/src/old.ts": 'export { Lightbox as default } from "@k2b/ui";',
-      "packages/demo/src/alias.tsx": 'import { Lightbox as Gallery } from "@k2b/ui";',
-      "packages/demo/src/current.ts": 'export { Lightbox as default } from "@k2b/ui/v2";',
-      "packages/demo/src/Editor.tsx": "<Lightbox embedded items={files} renderers={null} />",
-      "packages/demo/src/Report.tsx": '<section><PdfViewer data={blob} title="Report" /></section>',
-      "packages/demo/src/Gallery.tsx": [
+      "apps/cloud/services/demo/src/Preview.tsx": "<><FileView file={file} load={load} /><FileView load={() => read()} save={save} /></>",
+      "apps/cloud/services/demo/src/old.ts": 'export { Lightbox as default } from "@k2b/ui";',
+      "apps/cloud/services/demo/src/alias.tsx": 'import { Lightbox as Gallery } from "@k2b/ui";',
+      "apps/cloud/services/demo/src/current.ts": 'export { Lightbox as default } from "@k2b/ui/v2";',
+      "apps/cloud/services/demo/src/Editor.tsx": "<Lightbox embedded items={files} renderers={null} />",
+      "apps/cloud/services/demo/src/Report.tsx": '<section><PdfViewer data={blob} title="Report" /></section>',
+      "apps/cloud/services/demo/src/Gallery.tsx": [
         "const confirm = () => prompts.dialog((close) => <p>Delete?</p>);",
         "<Lightbox items={items} index={index()} onIndexChange={setIndex} onClose={close} />",
       ].join("\n"),
-      "packages/demo/src/Preview.test.tsx": "dialogCore.open(() => <PdfViewer data={blob} title='x' />)",
+      "apps/cloud/services/demo/src/Preview.test.tsx": "dialogCore.open(() => <PdfViewer data={blob} title='x' />)",
       // The library owns its viewers.
       "packages/ui/src/content/Viewer.tsx": "<Dialog><FileView file={file} load={load} /></Dialog>",
     };
@@ -40,13 +40,13 @@ test("both modal and embedded file previews use Lightbox and editors may keep Fi
     }
     const findings = await rule.run({ workspaceRoot: root, fix: false, flags: new Set() });
     expect(findings.map((finding) => `${relative(root, finding.file ?? "")}:${finding.line}`).sort()).toEqual([
-      "packages/demo/src/AttachmentDialog.tsx:3",
-      "packages/demo/src/AttachmentDialog.tsx:4",
-      "packages/demo/src/AttachmentDialog.tsx:5",
-      "packages/demo/src/Preview.tsx:1",
-      "packages/demo/src/Report.tsx:1",
-      "packages/demo/src/alias.tsx:1",
-      "packages/demo/src/old.ts:1",
+      "apps/cloud/services/demo/src/AttachmentDialog.tsx:3",
+      "apps/cloud/services/demo/src/AttachmentDialog.tsx:4",
+      "apps/cloud/services/demo/src/AttachmentDialog.tsx:5",
+      "apps/cloud/services/demo/src/Preview.tsx:1",
+      "apps/cloud/services/demo/src/Report.tsx:1",
+      "apps/cloud/services/demo/src/alias.tsx:1",
+      "apps/cloud/services/demo/src/old.ts:1",
     ]);
   } finally {
     await rm(root, { recursive: true, force: true });

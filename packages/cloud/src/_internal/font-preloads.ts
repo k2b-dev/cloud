@@ -13,7 +13,7 @@ const preloadLink = (weight: string) => {
  * buttons, labels).
  *
  * Core serves the faces with `font-display: optional`
- * (`packages/core/scripts/font-assets.ts`): a face that misses the first frame
+ * (`apps/cloud/services/core/scripts/font-assets.ts`): a face that misses the first frame
  * never replaces the fallback on that page, so a late face cannot re-wrap text
  * or change a button's width. Without a preload the browser requests a face
  * only when layout needs it, too late for the first frame, and a first visit
@@ -21,7 +21,7 @@ const preloadLink = (weight: string) => {
  * render-blocking stylesheets and the first frame already uses them.
  *
  * Core serves the faces under `/public/fonts/` with the preset's
- * content-hashed file names (`packages/core/scripts/font-assets.ts`). The
+ * content-hashed file names (`apps/cloud/services/core/scripts/font-assets.ts`). The
  * preset is bundled as text, so production servers need no `node_modules`.
  */
 export const FONT_PRELOAD_LINKS = ["400", "500", "600"].map(preloadLink).join("\n    ");

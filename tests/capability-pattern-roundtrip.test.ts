@@ -6,7 +6,7 @@ import { compileCapabilities } from "../packages/cloud/src/_internal/capabilitie
 import { projectSchema } from "../packages/cloud/src/_internal/capability-schemas";
 import type { CapabilityDefinitions } from "../packages/cloud/src/contracts/capabilities";
 import { declarationOf } from "../scripts/checks/capability-presentation";
-import { packageIds, workspaceRoot } from "../scripts/workspace";
+import { packageDir, packageIds, workspaceRoot } from "../scripts/workspace";
 
 const samples = [
   "",
@@ -73,7 +73,7 @@ test("every registered capability pattern keeps its Unicode semantics after JSON
   const failures: string[] = [];
   let patterns = 0;
   for (const appId of packageIds(workspaceRoot)) {
-    const declaration = declarationOf(join(workspaceRoot, "packages", appId, "src"));
+    const declaration = declarationOf(join(workspaceRoot, packageDir(appId), "src"));
     if (!declaration) continue;
     if (declaration instanceof Error) throw declaration;
     const loaded: Record<string, CapabilityDefinitions | undefined> = await import(declaration.file);

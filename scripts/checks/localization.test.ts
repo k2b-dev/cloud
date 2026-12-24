@@ -21,7 +21,7 @@ const findings = async (files: Record<string, string>) => {
 test("reports hard-coded prose in a catalog-only frontend", async () => {
   expect(
     await findings({
-      "packages/mail/src/frontend/Panel.tsx": [
+      "apps/cloud/services/mail/src/frontend/Panel.tsx": [
         "export const Panel = () => (",
         "  <div>",
         "    <Button>Change item</Button>",
@@ -35,26 +35,26 @@ test("reports hard-coded prose in a catalog-only frontend", async () => {
         'const failed = () => toast.error("Could not save the view");',
         "const searched = (query: string) => toast.info(query && `Results for “${query}”`);",
       ].join("\n"),
-      "packages/mail/src/frontend/options.ts": 'export const options = [{ id: "implicit", label: "Implicit TLS" }];\n',
+      "apps/cloud/services/mail/src/frontend/options.ts": 'export const options = [{ id: "implicit", label: "Implicit TLS" }];\n',
     }),
   ).toEqual([
-    "packages/mail/src/frontend/Panel.tsx:3",
-    "packages/mail/src/frontend/Panel.tsx:4",
-    "packages/mail/src/frontend/Panel.tsx:5",
-    "packages/mail/src/frontend/Panel.tsx:6",
-    "packages/mail/src/frontend/Panel.tsx:7",
-    "packages/mail/src/frontend/Panel.tsx:7",
-    "packages/mail/src/frontend/Panel.tsx:8",
-    "packages/mail/src/frontend/Panel.tsx:11",
-    "packages/mail/src/frontend/Panel.tsx:12",
-    "packages/mail/src/frontend/options.ts:1",
+    "apps/cloud/services/mail/src/frontend/Panel.tsx:3",
+    "apps/cloud/services/mail/src/frontend/Panel.tsx:4",
+    "apps/cloud/services/mail/src/frontend/Panel.tsx:5",
+    "apps/cloud/services/mail/src/frontend/Panel.tsx:6",
+    "apps/cloud/services/mail/src/frontend/Panel.tsx:7",
+    "apps/cloud/services/mail/src/frontend/Panel.tsx:7",
+    "apps/cloud/services/mail/src/frontend/Panel.tsx:8",
+    "apps/cloud/services/mail/src/frontend/Panel.tsx:11",
+    "apps/cloud/services/mail/src/frontend/Panel.tsx:12",
+    "apps/cloud/services/mail/src/frontend/options.ts:1",
   ]);
 });
 
 test("accepts catalog text, single-word labels, examples, and other frontends", async () => {
   expect(
     await findings({
-      "packages/mail/src/frontend/Panel.tsx": [
+      "apps/cloud/services/mail/src/frontend/Panel.tsx": [
         "export const Panel = () => (",
         '  <div class="flex items-center gap-2" title="Mail">',
         "    <Button>{messages().changeItem}</Button>",
@@ -67,15 +67,15 @@ test("accepts catalog text, single-word labels, examples, and other frontends", 
         ");",
         "const failed = () => toast.error(messages().saveFailed);",
       ].join("\n"),
-      "packages/mail/src/frontend/messages.ts": [
+      "apps/cloud/services/mail/src/frontend/messages.ts": [
         'import { i18n } from "@k2b/stdlib";',
         "export const messages = i18n.define({",
         '  baseLocale: "en",',
         '  messages: { en: { title: "Share attachment" }, de: { title: "Anhang freigeben" } },',
         "});",
       ].join("\n"),
-      "packages/mail/src/frontend/Panel.render.test.tsx": "const html = <p>Rendered in a test</p>;\n",
-      "packages/other/src/frontend/Page.tsx": "export const Page = () => <p>Not yet localized</p>;\n",
+      "apps/cloud/services/mail/src/frontend/Panel.render.test.tsx": "const html = <p>Rendered in a test</p>;\n",
+      "apps/cloud/services/other/src/frontend/Page.tsx": "export const Page = () => <p>Not yet localized</p>;\n",
     }),
   ).toEqual([]);
 });

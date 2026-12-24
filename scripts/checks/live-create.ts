@@ -1,12 +1,13 @@
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import ts from "@typescript/typescript6";
-import { isDirectory, isTestFile, listFiles, parseSource } from "./files";
+import { packagePath } from "../workspace";
+import { isTestFile, listFiles, packageFolders, parseSource } from "./files";
 import type { Finding, Rule } from "./rule";
 
 /** One file per package, so conversions of different packages never touch the same lines. */
 const BASELINE = "scripts/checks/live-create.baseline";
-const packageOf = (file: string) => file.split("/")[1]!;
+const packageOf = (file: string) => packagePath(file)!.id;
 const DOCS = "/en/docs/frontend/realtime-ui#follow-a-channel-from-an-island";
 const LIVE_MODULE = "@k2b/cloud/browser/live";
 
@@ -16,9 +17,9 @@ const LIVE_MODULE = "@k2b/cloud/browser/live";
  * channels; Cloud's own browser modules build `live.create` on `liveConnection`.
  */
 export const inScope = (file: string): boolean => {
-  const match = /^packages\/([^/]+)\/src\/(.+)$/.exec(file);
-  if (!match || match[1] === "ui" || !/\.tsx?$/.test(file) || isTestFile(file)) return false;
-  return file.endsWith(".tsx") || /(?:^|\/)(?:frontend|pwa|v2)\//.test(match[2]!);
+  const source = packagePath(file);
+  if (!source?.file.startsWith("src/") || source.id === "ui" || !/\.tsx?$/.test(file) || isTestFile(file)) return false;
+  return file.endsWith(".tsx") || /\/(?:frontend|pwa|v2)\//.test(source.file);
 };
 
 /** Lines that call `liveConnection(…)` of `@k2b/cloud/browser/live` directly, also under an alias of its import. */
@@ -51,12 +52,8 @@ export const liveConnectionCalls = (file: string, source: string): Finding[] => 
 
 export const collectLiveConnectionCalls = (workspaceRoot: string): Map<string, Finding[]> => {
   const byFile = new Map<string, Finding[]>();
-  const packages = join(workspaceRoot, "packages");
-  if (!isDirectory(packages)) return byFile;
-  for (const name of readdirSync(packages).sort()) {
-    const src = join(packages, name, "src");
-    if (!isDirectory(src)) continue;
-    for (const path of listFiles(src, /\.tsx?$/)) {
+  for (const folder of packageFolders(workspaceRoot)) {
+    for (const path of listFiles(join(folder, "src"), /\.tsx?$/)) {
       const file = relative(workspaceRoot, path);
       if (!inScope(file)) continue;
       const calls = liveConnectionCalls(file, readFileSync(path, "utf8"));

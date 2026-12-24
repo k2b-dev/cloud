@@ -19,18 +19,18 @@ if (testInfra.database && testInfra.nats) {
   await requireInfra("database", "nats");
   // A migrated clone already contains Core and OAuth; empty/shared fixtures retain setup.
   if (!usesMigratedDatabase()) {
-    const setupPath = "../../packages/core/src/runtime-helpers";
+    const setupPath = "../../apps/cloud/services/core/src/runtime-helpers";
     const { runCoreSetup } = (await import(setupPath)) as { runCoreSetup: () => Promise<void> };
     await runCoreSetup();
-    const oauthMigrationPath = "../../packages/oauth/src/migrate";
+    const oauthMigrationPath = "../../apps/cloud/services/oauth/src/migrate";
     const { migrate } = (await import(oauthMigrationPath)) as { migrate: () => Promise<void> };
     await migrate();
   }
   // Loaded through computed specifiers so a test in one package does not pull the
   // Core and OAuth programs into that package's typecheck.
-  const issuancePath = "../../packages/core/src/api/identity-oauth-issuance";
-  const deviceApprovalPath = "../../packages/core/src/api/identity-oauth-device-approval";
-  const oauthPath = "../../packages/oauth/src/oauth";
+  const issuancePath = "../../apps/cloud/services/core/src/api/identity-oauth-issuance";
+  const deviceApprovalPath = "../../apps/cloud/services/core/src/api/identity-oauth-device-approval";
+  const oauthPath = "../../apps/cloud/services/oauth/src/oauth";
   const { createIdentityOAuthIssuanceRoutes } = (await import(issuancePath)) as IssuanceModule;
   const { createIdentityOAuthDeviceApprovalRoutes } = (await import(deviceApprovalPath)) as DeviceApprovalModule;
   const { default: oauthRoutes } = (await import(oauthPath)) as OAuthModule;

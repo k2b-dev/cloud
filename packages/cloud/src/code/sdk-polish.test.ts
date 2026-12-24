@@ -1,8 +1,8 @@
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
+import { aiDecisionQuery } from "../../../../apps/cloud/services/core/src/ai-decision-capability";
+import { aiGenerationQuery } from "../../../../apps/cloud/services/core/src/ai-generation-capability";
+import { acceptanceChecker } from "../../../../apps/cloud/services/core/src/code/acceptance.test-fixture";
 import { CHECKER_TEST_TIMEOUT } from "../../../../scripts/fixtures/checker-isolate";
-import { aiDecisionQuery } from "../../../core/src/ai-decision-capability";
-import { aiGenerationQuery } from "../../../core/src/ai-generation-capability";
-import { acceptanceChecker } from "../../../core/src/code/acceptance.test-fixture";
 import { compileCapabilityManifest } from "../capabilities/testing";
 import { defineCapabilities } from "../contracts/capabilities";
 import { analyzeCode } from "./checker-analysis";

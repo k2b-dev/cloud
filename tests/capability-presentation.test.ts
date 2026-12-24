@@ -1,5 +1,15 @@
 import { describe, expect, test } from "bun:test";
-import { chatCapabilities } from "../packages/chat/src/capabilities";
+import { chatCapabilities } from "../apps/cloud/services/chat/src/capabilities";
+import { contactsCapabilities } from "../apps/cloud/services/contacts/src/capabilities";
+import { aiCapabilities } from "../apps/cloud/services/core/src/capabilities";
+import { filesCapabilities } from "../apps/cloud/services/filesv2/src/capabilities";
+import { gridsCapabilities } from "../apps/cloud/services/grids/src/capabilities";
+import { mailCapabilities } from "../apps/cloud/services/mail/src/capabilities";
+import { notebooksCapabilities } from "../apps/cloud/services/notebooks/src/capabilities";
+import { pulseCapabilities } from "../apps/cloud/services/pulse/src/capabilities";
+import { spacesCapabilities } from "../apps/cloud/services/spaces/src/capabilities";
+import { venueCapabilities } from "../apps/cloud/services/venue/src/capabilities";
+import { weatherCapabilities } from "../apps/cloud/services/weather/src/capabilities";
 import {
   compileCapabilities,
   isPersonVisibleCapabilityQuery,
@@ -11,16 +21,6 @@ import {
   type CapabilityDefinitions,
   type CapabilityPresentationTranslation,
 } from "../packages/cloud/src/contracts/capabilities";
-import { contactsCapabilities } from "../packages/contacts/src/capabilities";
-import { aiCapabilities } from "../packages/core/src/capabilities";
-import { filesCapabilities } from "../packages/filesv2/src/capabilities";
-import { gridsCapabilities } from "../packages/grids/src/capabilities";
-import { mailCapabilities } from "../packages/mail/src/capabilities";
-import { notebooksCapabilities } from "../packages/notebooks/src/capabilities";
-import { pulseCapabilities } from "../packages/pulse/src/capabilities";
-import { spacesCapabilities } from "../packages/spaces/src/capabilities";
-import { venueCapabilities } from "../packages/venue/src/capabilities";
-import { weatherCapabilities } from "../packages/weather/src/capabilities";
 
 const builtIns: ReadonlyArray<[string, CapabilityDefinitions]> = [
   ["contacts", contactsCapabilities],

@@ -1,6 +1,6 @@
 import { beforeEach, expect, mock, test } from "bun:test";
+import { spacesCapabilities } from "../apps/cloud/services/spaces/src/capabilities";
 import { compileCapabilityManifest } from "../packages/cloud/src/capabilities/testing";
-import { spacesCapabilities } from "../packages/spaces/src/capabilities";
 
 // Keep the capability transport fixture inside its own process so the shared
 // root test run never replaces the real capability server used by other suites.
@@ -28,7 +28,7 @@ if (process.env.MAIL_SPACES_CREATE_CHILD !== "1") {
     },
   }));
   const { createCalendarEvent, createSpaceEventOnce, getSpacesMailIntegrationAvailability } = await import(
-    "../packages/mail/src/service/app-integrations"
+    "../apps/cloud/services/mail/src/service/app-integrations"
   );
   beforeEach(() => {
     calls.length = 0;

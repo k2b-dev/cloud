@@ -19,7 +19,7 @@ WORKDIR /app
 COPY package.json bun.lock bunfig.toml ./
 COPY patches/ patches/
 COPY scripts/ci-install.ts scripts/
-COPY --parents apps/*/package.json packages/*/package.json pwas/*/package.json fixtures/*/package.json docs-site/package.json ./
+COPY --parents packages/*/package.json apps/*/package.json apps/cloud/*/package.json apps/cloud/pwas/*/package.json apps/cloud/services/*/package.json fixtures/*/package.json ./
 
 # --production keeps CI/dev-only tools (Biome, TypeScript, @types, etc.) out
 # of production images. This avoids optional platform binaries in multi-arch
@@ -58,6 +58,9 @@ ENV APP_ID=${APP_ID} \
     CLOUD_RELEASE=${CLOUD_RELEASE}
 
 COPY packages packages
+COPY apps/cloud/services apps/cloud/services
+COPY apps/cloud/cli apps/cloud/cli
+COPY apps/speedtest apps/speedtest
 COPY styles.css ./
 RUN bun run packages/cloud/scripts/build.ts
 

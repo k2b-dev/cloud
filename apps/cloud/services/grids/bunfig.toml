@@ -1,0 +1,2 @@
+[test]
+preload = ["../../../../scripts/fixtures/test-infra.ts", "./src/frontend/v2/_harness/ssr-test-plugin.ts", "./test/app-events-preload.ts"]

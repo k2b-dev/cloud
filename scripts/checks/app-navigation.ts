@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import ts from "@typescript/typescript6";
-import { httpAppIds } from "../workspace";
+import { httpAppIds, packageDir } from "../workspace";
 import { isTestFile, listFiles, parseSource, sourceFilePattern } from "./files";
 import type { Finding, Rule } from "./rule";
 
@@ -46,7 +46,7 @@ function interceptsAnchor(attribute: ts.JsxAttribute) {
 /** Reviewed unload guards whose page swaps are vetoed in another file. */
 const guardedElsewhere = new Set([
   // the draft session and the composer hold its page swaps
-  "packages/mail/src/lib/draft-document-client.ts",
+  "apps/cloud/services/mail/src/lib/draft-document-client.ts",
 ]);
 
 /** The function a listener call runs: written inline, or a constant or function of the same file. */
@@ -94,7 +94,7 @@ export const rule: Rule = {
     for (const id of [...httpAppIds(workspaceRoot), "cloud"]) {
       if (id === "pwa") continue;
       const platform = id === "cloud";
-      const src = join(workspaceRoot, "packages", id, "src");
+      const src = join(workspaceRoot, packageDir(id), "src");
       const config = join(src, "config.ts");
       for (const file of listFiles(src, sourceFilePattern)) {
         if (

@@ -5,7 +5,7 @@
  * the identity, the same `.creds` file the runtime reads as `NATS_CREDS_FILE`.
  * Locally, the development broker keeps application data in the DEV account,
  * which accepts connections without credentials, and bounds tests in the TEST
- * account (`packages/gateway-ops/scripts/dev-nats.ts`). A connection that
+ * account (`apps/cloud/services/gateway-ops/scripts/dev-nats.ts`). A connection that
  * lands in DEV therefore means the test identity is missing, and it is
  * refused before a test can create streams there.
  */

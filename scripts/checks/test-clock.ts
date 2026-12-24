@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join, relative } from "node:path";
 import ts from "@typescript/typescript6";
+import { packageRoots, siteRoots } from "../workspace";
 import { listFiles, parseSource } from "./files";
 import type { Finding, Rule } from "./rule";
 
@@ -14,7 +15,7 @@ const message =
 const listenerMessage =
   "Playwright events reach the test process late under load; measure browser timing in the page (performance.now() in a page or init script) and assert on those times.";
 const playwrightClockMessage =
-  "Playwright's clock.setFixedTime/setSystemTime also installs its fake clock (timers, animation frames, performance); pin only Date with a page script (see pinPageClock in packages/chat/src/frontend/ChatWorkspace.browser.test.ts), or add // playwright clock: <reason> when fake timers are the subject of the test.";
+  "Playwright's clock.setFixedTime/setSystemTime also installs its fake clock (timers, animation frames, performance); pin only Date with a page script (see pinPageClock in apps/cloud/services/chat/src/frontend/ChatWorkspace.browser.test.ts), or add // playwright clock: <reason> when fake timers are the subject of the test.";
 
 /**
  * Keep strings for clock reads in page scripts; Playwright pins must be in real code. Preserve positions and line numbers.
@@ -79,7 +80,7 @@ export const checkTestClockSource = (file: string, source: string, { pinsOnly = 
 const checkedFiles = new RegExp(`${testClockFiles.source}|${integrationTestFiles.source}`);
 
 export const collectTestClockFindings = (workspaceRoot: string): Finding[] =>
-  ["packages", "pwas", "docs-site/src"]
+  [...packageRoots, ...siteRoots, "apps/cloud/docs/src"]
     .flatMap((root) => listFiles(join(workspaceRoot, root), checkedFiles))
     .sort()
     .flatMap((file) =>

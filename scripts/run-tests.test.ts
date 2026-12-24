@@ -3,7 +3,7 @@ import { existsSync, statSync } from "node:fs";
 import { createServer, type Socket } from "node:net";
 import { join, relative, resolve } from "node:path";
 import { z } from "zod";
-import { filesIntegrationCommand } from "../packages/filesv2/scripts/test-integration";
+import { filesIntegrationCommand } from "../apps/cloud/services/filesv2/scripts/test-integration";
 import { testShardCounts } from "./affected-workspaces";
 import { hasIntegrationTarget } from "./fixtures/test-infra-env";
 import {
@@ -29,6 +29,7 @@ import {
   unmeasuredNotice,
   unmeasuredRank,
 } from "./run-tests";
+import { packageDir } from "./workspace";
 
 const workspaceRoot = join(import.meta.dir, "..");
 const preload = join(workspaceRoot, "scripts", "fixtures", "test-infra.ts");
@@ -36,10 +37,10 @@ const preload = join(workspaceRoot, "scripts", "fixtures", "test-infra.ts");
 const fullCounts = await testShardCounts();
 
 test("Gateway Ops integration discovery covers every gated file, including widget timing", async () => {
-  const cwd = join(workspaceRoot, "packages/gateway-ops");
+  const cwd = join(workspaceRoot, "apps/cloud/services/gateway-ops");
   const files = await listIntegrationFiles(cwd);
   expect(files).toContain("src/widget-timing.integration.test.ts");
-  const suites = await discoverTestSuites(workspaceRoot, { integration: true, filters: ["packages/gateway-ops"] });
+  const suites = await discoverTestSuites(workspaceRoot, { integration: true, filters: ["apps/cloud/services/gateway-ops"] });
   expect(suites.map((suite) => suite.name)).toEqual(files.map((file) => `@k2b/cloud-app-gateway-ops ${file}`));
   for (const [index, suite] of suites.entries()) {
     expect(suite.command).toEqual(["bun", "test", "--preload", preload, "--timeout", "30000", files[index]!]);
@@ -47,14 +48,14 @@ test("Gateway Ops integration discovery covers every gated file, including widge
 });
 
 test("Filesv2 integration shards cover each gated file once and leave ordinary src tests in their normal suite", async () => {
-  const cwd = join(workspaceRoot, "packages/filesv2");
+  const cwd = join(workspaceRoot, "apps/cloud/services/filesv2");
   const expected = await listIntegrationFiles(cwd);
   const listed = listOwnedIntegrationFiles(cwd);
   expect(listed).toEqual(expected);
   expect(new Set(listed).size).toBe(listed.length);
   expect(listed.every((file) => !file.includes(".browser.") && !behaviorTest.test(file))).toBe(true);
   expect(listed).toContain("test/filegate-stable-refs.integration.test.ts");
-  const suites = await discoverTestSuites(workspaceRoot, { integration: true, filters: ["packages/filesv2"] });
+  const suites = await discoverTestSuites(workspaceRoot, { integration: true, filters: ["apps/cloud/services/filesv2"] });
   expect(suites.map((suite) => suite.name)).toEqual(listed.map((file) => `@k2b/cloud-app-filesv2 ${file}`));
   for (const [index, suite] of suites.entries()) {
     expect(suite.command).toEqual(["bun", "run", "test:integration", listed[index]!]);
@@ -105,7 +106,7 @@ describe("root test orchestration", () => {
   test("runs every workspace's behavior tests from the root in browser mode with the Solid DOM preload", async () => {
     const suites = await discoverTestSuites(workspaceRoot);
     const core = suites.find((suite) => suite.name === "@k2b/cloud-app-core behavior");
-    expect(core?.cwd).toBe(join(workspaceRoot, "packages", "core"));
+    expect(core?.cwd).toBe(join(workspaceRoot, "apps", "cloud", "services", "core"));
     expect(core?.command.slice(0, 10)).toEqual([
       "bun",
       "--no-env-file",
@@ -118,7 +119,7 @@ describe("root test orchestration", () => {
       "--preload",
       join(workspaceRoot, "packages", "ui", "test", "solid-dom-preload.ts"),
     ]);
-    expect(core?.command).toContain(join(workspaceRoot, "packages/core/test/consent.behavior.test.tsx"));
+    expect(core?.command).toContain(join(workspaceRoot, "apps/cloud/services/core/test/consent.behavior.test.tsx"));
     expect(core?.command.some((arg) => arg.endsWith(".test.ts") && !arg.includes(".behavior."))).toBeFalse();
     expect(suites.some((suite) => suite.name === "@k2b/cloud-app-tools behavior")).toBeTrue();
   });
@@ -205,7 +206,7 @@ describe("root test orchestration", () => {
   const makeSuites = (names: string[]): TestSuite[] =>
     names.map((name) => ({
       name,
-      cwd: join(workspaceRoot, "packages", name),
+      cwd: join(workspaceRoot, packageDir(name)),
       command: [],
     }));
   const names = (suites: TestSuite[]) => suites.map((suite) => suite.name);
@@ -227,17 +228,26 @@ describe("root test orchestration", () => {
   });
 
   test("repeated filters preserve every parser value", () => {
-    expect(parseArgs(["--filter", "packages/a", "--browser", "--filter", "packages/b"])).toEqual({
+    expect(parseArgs(["--filter", "apps/cloud/services/a", "--browser", "--filter", "apps/cloud/services/b"])).toEqual({
       integration: false,
       browser: true,
-      filters: ["packages/a", "packages/b"],
+      filters: ["apps/cloud/services/a", "apps/cloud/services/b"],
     });
     expect(parseArgs([])).toEqual({ integration: false });
   });
 
   test("repeated filters select the union by name or path exactly once in discovery order", () => {
     const suites = makeSuites(["a", "b", "c"]);
-    const options = parseArgs(["--filter", "packages/b", "--filter", "named-a", "--filter", "packages/b", "--filter", "missing"]);
+    const options = parseArgs([
+      "--filter",
+      "apps/cloud/services/b",
+      "--filter",
+      "named-a",
+      "--filter",
+      "apps/cloud/services/b",
+      "--filter",
+      "missing",
+    ]);
     // Match named-a by name only; b matches its relative workspace path.
     suites[0]!.name = "named-a";
     suites[0]!.cwd = join(workspaceRoot, "other");
@@ -249,26 +259,41 @@ describe("root test orchestration", () => {
 
   test("repeated filters apply exclusions to the union before sharding", () => {
     const suites = makeSuites(["a", "b", "c", "d", "e", "f"]);
-    const args = ["--filter", "packages/a", "--filter", "packages/b", "--filter", "packages/c", "--exclude", "packages/b"];
+    const args = [
+      "--filter",
+      "apps/cloud/services/a",
+      "--filter",
+      "apps/cloud/services/b",
+      "--filter",
+      "apps/cloud/services/c",
+      "--exclude",
+      "apps/cloud/services/b",
+    ];
     expect(names(selectSuites(suites, parseArgs(args), workspaceRoot, weights))).toEqual(["a", "c"]);
     expect(names(selectSuites(suites, parseArgs([...args, "--shard", "1/2"]), workspaceRoot, weights))).toEqual(["a"]);
     expect(names(selectSuites(suites, parseArgs([...args, "--shard", "2/2"]), workspaceRoot, weights))).toEqual(["c"]);
-    expect(names(selectSuites(suites, parseArgs(["--exclude", "packages/b"]), workspaceRoot))).toEqual(["a", "c", "d", "e", "f"]);
+    expect(names(selectSuites(suites, parseArgs(["--exclude", "apps/cloud/services/b"]), workspaceRoot))).toEqual([
+      "a",
+      "c",
+      "d",
+      "e",
+      "f",
+    ]);
   });
 
   test("repeated filters reject a missing value at every occurrence", () => {
     for (const args of [
       ["--filter"],
-      ["--filter", "packages/a", "--filter"],
-      ["--filter", "--filter", "packages/b"],
-      ["--filter", "packages/a", "--filter", "--browser"],
+      ["--filter", "apps/cloud/services/a", "--filter"],
+      ["--filter", "--filter", "apps/cloud/services/b"],
+      ["--filter", "apps/cloud/services/a", "--filter", "--browser"],
     ])
       expect(() => parseArgs(args)).toThrow("--filter expects a workspace substring");
   });
 
   test("filters and shards deterministically by measured suite time", () => {
     const suites = makeSuites(["a", "b", "c", "d", "e", "f"]);
-    expect(names(selectSuites(suites, { integration: false, filters: ["packages/c"] }, workspaceRoot))).toEqual(["c"]);
+    expect(names(selectSuites(suites, { integration: false, filters: ["apps/cloud/services/c"] }, workspaceRoot))).toEqual(["c"]);
     const select = (index: number) => selectSuites(suites, { integration: false, shard: { index, total: 2 } }, workspaceRoot, weights);
     // a -> 1, c -> 2, e -> 1, then all three 1-second suites -> 2.
     expect(names(select(1))).toEqual(["a", "e"]);
@@ -281,9 +306,9 @@ describe("root test orchestration", () => {
 
   test("filters and excludes before planning shards", () => {
     const suites = makeSuites(["a", "b", "c", "d", "e", "f"]);
-    const options = { integration: false, exclude: "packages/e", shard: { index: 1, total: 2 } };
+    const options = { integration: false, exclude: "apps/cloud/services/e", shard: { index: 1, total: 2 } };
     expect(names(selectSuites(suites, options, workspaceRoot, weights))).toEqual(["a", "b", "f"]);
-    expect(names(selectSuites(suites, { ...options, filters: ["packages/c"] }, workspaceRoot, weights))).toEqual(["c"]);
+    expect(names(selectSuites(suites, { ...options, filters: ["apps/cloud/services/c"] }, workspaceRoot, weights))).toEqual(["c"]);
   });
 
   test("covers every suite exactly once for every shard count, including empty shards", () => {
@@ -567,7 +592,7 @@ for (const mode of ["unit", "webkit", "integration"] as const) {
 test.each(["ui", "spaces", "notebooks", "core", "grids"])(
   "CI unit shards run every %s test file exactly once, including behavior tests",
   async (workspace) => {
-    const cwd = join(workspaceRoot, "packages", workspace);
+    const cwd = join(workspaceRoot, packageDir(workspace));
     const files = await listTestFiles(cwd);
     const { scripts } = z.object({ scripts: z.record(z.string(), z.string()) }).parse(await Bun.file(join(cwd, "package.json")).json());
     const filesForScript = (script: string): string[] => {
@@ -716,13 +741,13 @@ test("a shard over its budget says how far its suites ran over their weights, so
 
 test("a package's test parts run every file: the rest part excludes exactly what the other parts name", async () => {
   for (const [workspace, name] of [
-    ["packages/chat", "@k2b/cloud-app-chat"],
+    ["apps/cloud/services/chat", "@k2b/cloud-app-chat"],
     ["packages/cloud", "@k2b/cloud"],
-    ["packages/core", "@k2b/cloud-app-core"],
-    ["packages/grids", "@k2b/cloud-app-grids"],
-    ["packages/mail", "@k2b/cloud-app-mail"],
-    ["packages/notebooks", "@k2b/cloud-app-notebooks"],
-    ["packages/spaces", "@k2b/cloud-app-spaces"],
+    ["apps/cloud/services/core", "@k2b/cloud-app-core"],
+    ["apps/cloud/services/grids", "@k2b/cloud-app-grids"],
+    ["apps/cloud/services/mail", "@k2b/cloud-app-mail"],
+    ["apps/cloud/services/notebooks", "@k2b/cloud-app-notebooks"],
+    ["apps/cloud/services/spaces", "@k2b/cloud-app-spaces"],
     ["packages/ui", "@k2b/ui"],
   ] as const) {
     const { scripts } = (await Bun.file(join(workspaceRoot, workspace, "package.json")).json()) as { scripts: Record<string, string> };

@@ -1,9 +1,9 @@
 import { afterAll, beforeAll, beforeEach, expect, setSystemTime, spyOn, test } from "bun:test";
 import * as publicAi from "@k2b/cloud/ai";
 import { estimateCost, type Provider } from "@k2b/nessi";
+import { aiGenerationInput, aiGenerationQuery } from "../../../../apps/cloud/services/core/src/ai-generation-capability";
+import { migrateGroupLabels } from "../../../../apps/cloud/services/core/src/migrate/core/group-labels";
 import { databaseSuite, useFreshDatabase } from "../../../../scripts/fixtures/test-infra";
-import { aiGenerationInput, aiGenerationQuery } from "../../../core/src/ai-generation-capability";
-import { migrateGroupLabels } from "../../../core/src/migrate/core/group-labels";
 import { sql } from "../runtime/clients";
 import { geoTestContext } from "../services/geo/geo.test-fixture";
 import { type TraceContext, trace } from "../services/logging";

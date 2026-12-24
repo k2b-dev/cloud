@@ -2,14 +2,15 @@ import { expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { packageDir } from "../workspace";
 import { rule } from "./app-navigation";
 
 async function check(files: Record<string, string>, id = "orders") {
   const root = await mkdtemp(join(tmpdir(), "cloud-app-navigation-"));
   try {
-    await writeFile(join(root, "package.json"), JSON.stringify({ workspaces: { packages: ["packages/orders"] } }));
+    await writeFile(join(root, "package.json"), JSON.stringify({ workspaces: { packages: ["apps/cloud/services/orders"] } }));
     for (const [file, text] of Object.entries(files)) {
-      const path = join(root, "packages", id, "src", file);
+      const path = join(root, packageDir(id), "src", file);
       await mkdir(dirname(path), { recursive: true });
       await writeFile(path, text);
     }

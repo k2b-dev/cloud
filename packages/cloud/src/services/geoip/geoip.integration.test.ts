@@ -2,9 +2,9 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, spyOn, test } from 
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { migrate as migrateAudit } from "../../../../../apps/cloud/services/core/src/migrate/core/audit";
+import { migrate as migrateGeoIp } from "../../../../../apps/cloud/services/core/src/migrate/core/geoip";
 import { databaseSuite, initializeTestPlatform, useFreshDatabase } from "../../../../../scripts/fixtures/test-infra";
-import { migrate as migrateAudit } from "../../../../core/src/migrate/core/audit";
-import { migrate as migrateGeoIp } from "../../../../core/src/migrate/core/geoip";
 import { createAdminGeoIpRoutes } from "../../api/admin-geoip";
 import { GEOIP_MAX_REQUEST_BYTES } from "../../contracts/geoip";
 import { sql } from "../../runtime/clients";

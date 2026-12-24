@@ -1,8 +1,8 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { SQL } from "bun";
+import { migrateGroupLabels } from "../../../../../apps/cloud/services/core/src/migrate/core/group-labels";
+import { migratePosix } from "../../../../../apps/cloud/services/core/src/migrate/core/posix";
 import { createDisposableDatabase, databaseSuite } from "../../../../../scripts/fixtures/test-infra";
-import { migrateGroupLabels } from "../../../../core/src/migrate/core/group-labels";
-import { migratePosix } from "../../../../core/src/migrate/core/posix";
 import type { RequestActor, UserProvider } from "../../contracts/shared";
 import { buildProjectedUser } from "../session/user";
 import { encryptValue } from "../settings/crypto";

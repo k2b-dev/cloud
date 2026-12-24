@@ -6,12 +6,12 @@ import { appKeys, getActiveAppKey, getInstallationId } from "@k2b/cloud/services
 import { get as getSetting, set as setSetting } from "@k2b/cloud/services/settings";
 import { SQL } from "bun";
 import { decodeJwt, SignJWT } from "jose";
+import { migrateAppBootstrap } from "../../../../apps/cloud/services/core/src/migrate/core/app-bootstrap";
+import { migrate as migrateAudit } from "../../../../apps/cloud/services/core/src/migrate/core/audit";
+import { migrate as migrateAuth } from "../../../../apps/cloud/services/core/src/migrate/core/auth";
+import { migrate as migrateSettings } from "../../../../apps/cloud/services/core/src/migrate/core/settings";
 import { APP_KEY_FIXTURES } from "../../../../scripts/fixtures/app-key-fixtures";
 import { requireInfra, suiteFor, useFreshDatabase } from "../../../../scripts/fixtures/test-infra";
-import { migrateAppBootstrap } from "../../../core/src/migrate/core/app-bootstrap";
-import { migrate as migrateAudit } from "../../../core/src/migrate/core/audit";
-import { migrate as migrateAuth } from "../../../core/src/migrate/core/auth";
-import { migrate as migrateSettings } from "../../../core/src/migrate/core/settings";
 import { platformStartFixture } from "../../scripts/platform-start.test-fixture";
 import { bootstrapConnections } from "../../src/runtime/bootstrap-client";
 import {

@@ -1,11 +1,11 @@
 import { expect, spyOn, test } from "bun:test";
 import { Hono } from "hono";
-import "../packages/assistant/src/config";
-import "../packages/pulse/src/config";
-import "../packages/filesv2/src/config";
-import "../packages/notebooks/src/config";
-import "../packages/gateway-ops/src/config";
-import "../packages/mail/src/config";
+import "../apps/cloud/services/assistant/src/config";
+import "../apps/cloud/services/pulse/src/config";
+import "../apps/cloud/services/filesv2/src/config";
+import "../apps/cloud/services/notebooks/src/config";
+import "../apps/cloud/services/gateway-ops/src/config";
+import "../apps/cloud/services/mail/src/config";
 import { createSettingsOpsRoutes } from "../packages/cloud/src/api/settings-ops";
 import type { AuthContext } from "../packages/cloud/src/server";
 import { buildProjectedUser } from "../packages/cloud/src/services/session/user";

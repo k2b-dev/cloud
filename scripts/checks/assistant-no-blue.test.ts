@@ -21,13 +21,13 @@ test("finds fixed blue utility classes with their variants and opacity", () => {
 
 test("reports Assistant sources and ignores tests", async () => {
   const root = await mkdtemp(join(tmpdir(), "assistant-no-blue-"));
-  const frontend = join(root, "packages/assistant/src/frontend");
+  const frontend = join(root, "apps/cloud/services/assistant/src/frontend");
   await mkdir(frontend, { recursive: true });
   await writeFile(join(frontend, "Panel.tsx"), '<p class="text-blue-600">x</p>\n');
   await writeFile(join(frontend, "Panel.test.tsx"), '<p class="text-blue-600">x</p>\n');
   try {
     const findings = await rule.run({ workspaceRoot: root, fix: false, flags: new Set() });
-    expect(findings.map((finding) => [finding.file, finding.line])).toEqual([["packages/assistant/src/frontend/Panel.tsx", 1]]);
+    expect(findings.map((finding) => [finding.file, finding.line])).toEqual([["apps/cloud/services/assistant/src/frontend/Panel.tsx", 1]]);
   } finally {
     await rm(root, { recursive: true, force: true });
   }

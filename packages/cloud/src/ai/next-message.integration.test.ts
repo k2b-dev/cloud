@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import type { Provider } from "@k2b/nessi";
+import { AI_NOTIFICATIONS } from "../../../../apps/cloud/services/core/src/ai-notifications";
 import { databaseSuite } from "../../../../scripts/fixtures/test-infra";
-import { AI_NOTIFICATIONS } from "../../../core/src/ai-notifications";
 import { sql } from "../runtime/clients";
 import { buildEnrichmentTranscript } from "./enrich";
 import { AiTurnExecutor } from "./executor";

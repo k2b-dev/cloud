@@ -32,9 +32,9 @@ import { workspacePackages, workspaceRoot } from "./workspace";
 /** Shared workspaces: nearly every other workspace builds on them, so a change there runs everything. */
 export const fullSetWorkspaces = [
   "packages/cloud",
-  "packages/core",
+  "apps/cloud/services/core",
   "packages/editor",
-  "packages/gateway",
+  "apps/cloud/services/gateway",
   "packages/ssr",
   "packages/stdlib",
   "packages/ui",
@@ -84,16 +84,16 @@ const dependencyFields = ["dependencies", "devDependencies", "peerDependencies",
 
 const sourceFiles = new Bun.Glob("**/*.{ts,tsx,js,jsx,mjs}");
 const ignoredSource = /(^|\/)(node_modules|dist|build|_ssr)\//;
-/** Quoted text that names a path: a relative path, or a workspace directory such as `packages/mail`. A quote closes on its own character. */
+/** Quoted text that names a path: a relative path, or a workspace directory such as `apps/cloud/services/mail`. A quote closes on its own character. */
 const quoted = /(["'`])((?:(?!\1)[^\n])+)\1/g;
 /**
- * Source that walks every workspace: a workspace list helper, a quoted `packages/*` glob, or a quoted glob that
- * starts with an asterisk and a slash, which a test scans from the packages directory, as Assistant's menu test does
+ * Source that walks every workspace: a workspace list helper, a quoted `packages/*` or `services/*` glob, or a quoted glob that
+ * starts with an asterisk and a slash, which a test scans from the services directory, as Assistant's menu test does
  * for every app's `src/skills.ts`. The glob continues with a brace or a named folder, so a cron line (every five
  * minutes) or the MIME type for any file does not count.
  */
 const everyWorkspace =
-  /\b(?:packageIds|appIds|httpAppIds|workspacePackages)\(|["'`][^"'`\n]*packages\/\*|["'`]\*\/(?:\{|[A-Za-z_][\w.-]*\/)/;
+  /\b(?:packageIds|appIds|httpAppIds|workspacePackages)\(|["'`][^"'`\n]*(?:packages|services)\/\*|["'`]\*\/(?:\{|[A-Za-z_][\w.-]*\/)/;
 
 /**
  * The other workspaces one workspace's source reaches without a declared dependency: a quoted

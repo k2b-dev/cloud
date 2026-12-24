@@ -30,7 +30,7 @@ test("finds v1 controls from @k2b/ui and v1 parts whose Cloud area has a v2 entr
 
 test("reports v2 screens of applications only (a v2 value import, also through a barrel; not a type), beyond their baseline; not tests, harnesses, @k2b/ui or @k2b/editor", async () => {
   const root = await mkdtemp(join(tmpdir(), "v2-native-form-controls-"));
-  const app = join(root, "packages/notes/src/frontend");
+  const app = join(root, "apps/cloud/services/notes/src/frontend");
   await mkdir(join(app, "v2"), { recursive: true });
   await mkdir(join(root, "packages/ui/src/v2"), { recursive: true });
   await mkdir(join(root, "packages/editor/src"), { recursive: true });
@@ -57,19 +57,22 @@ test("reports v2 screens of applications only (a v2 value import, also through a
   await writeFile(join(root, "packages/ui/src/v2/controls.tsx"), "<textarea />\n");
   await writeFile(join(root, "packages/editor/src/field.tsx"), 'import { Prose } from "@k2b/ui/v2";\n<textarea />\n');
   const baseline = join(root, "scripts/checks/v2-native-form-controls.baseline");
-  await writeFile(baseline, "packages/notes/src/frontend/v2/known.tsx | 1\npackages/notes/src/frontend/v2/gone.tsx | 1\n");
+  await writeFile(
+    baseline,
+    "apps/cloud/services/notes/src/frontend/v2/known.tsx | 1\napps/cloud/services/notes/src/frontend/v2/gone.tsx | 1\n",
+  );
   try {
     const findings = await rule.run({ workspaceRoot: root, fix: false, flags: new Set() });
     expect(findings.map((finding) => [finding.file, finding.line]).sort()).toEqual([
-      ["packages/notes/src/frontend/Barrel.tsx", 2],
-      ["packages/notes/src/frontend/Screen.tsx", 2],
-      ["packages/notes/src/frontend/v2/part.tsx", 2],
+      ["apps/cloud/services/notes/src/frontend/Barrel.tsx", 2],
+      ["apps/cloud/services/notes/src/frontend/Screen.tsx", 2],
+      ["apps/cloud/services/notes/src/frontend/v2/part.tsx", 2],
       ["scripts/checks/v2-native-form-controls.baseline", undefined],
     ]);
     // the editor library's field is still a v2 screen for the other v2 rules, only its controls are left out here
     expect(v2Screens(root).some((screen) => screen.file === "packages/editor/src/field.tsx")).toBe(true);
     await rule.run({ workspaceRoot: root, fix: true, flags: new Set() });
-    expect(await readFile(baseline, "utf8")).toContain("packages/notes/src/frontend/v2/known.tsx | 1\n");
+    expect(await readFile(baseline, "utf8")).toContain("apps/cloud/services/notes/src/frontend/v2/known.tsx | 1\n");
     expect(await readFile(baseline, "utf8")).not.toContain("gone.tsx");
   } finally {
     await rm(root, { recursive: true, force: true });

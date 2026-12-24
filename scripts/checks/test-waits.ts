@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
+import { packageRoots, siteRoots } from "../workspace";
 import { listFiles } from "./files";
 import type { Finding, Rule } from "./rule";
 
@@ -89,7 +90,7 @@ export const checkTestWaitsSource = (file: string, source: string): Finding[] =>
 };
 
 export const collectTestWaitsFindings = (workspaceRoot: string): Finding[] =>
-  ["packages", "pwas", "docs-site/src", "scripts", "tests"]
+  [...packageRoots, ...siteRoots, "apps/cloud/docs/src", "scripts", "tests"]
     .flatMap((root) => listFiles(join(workspaceRoot, root), testWaitFiles))
     .sort()
     .flatMap((file) => checkTestWaitsSource(relative(workspaceRoot, file), readFileSync(file, "utf8")));

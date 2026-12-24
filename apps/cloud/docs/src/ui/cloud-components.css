@@ -1,0 +1,28 @@
+/*
+ * Loaded only by pages in the explicit Cloud section. Portable @k2b/ui pages
+ * never receive Cloud tokens, utilities, resets, or source scanning.
+ */
+/*
+ * Cloud's Tailwind utilities share names such as `.fixed` with the Fibel shell.
+ * Namespace generated utilities so this later-loaded demo stylesheet cannot
+ * override the surrounding documentation layout.
+ */
+@config "./cloud-components.tailwind.ts";
+@import "tailwindcss/utilities";
+@import "../../../../../packages/cloud/src/styles/tokens.css";
+@import "../../../../../packages/cloud/src/styles/utilities-buttons.css";
+@import "../../../../../packages/cloud/src/styles/utilities-layout.css";
+@import "../../../../../packages/cloud/src/styles/utilities-navigation.css";
+@import "../../../../../packages/cloud/src/styles/utilities-feedback.css";
+@import "../../../../../packages/cloud/src/styles/utilities-data.css";
+@import "../../../../../packages/cloud/src/styles/utilities-markdown-table.css";
+@import "../../../../../packages/cloud/src/styles/utilities-markdown-editor.css";
+@import "../../../../../packages/cloud/src/styles/base-popover.css";
+@import "../../../../../packages/cloud/src/styles/effects.css";
+@import "../../../../../packages/cloud/src/styles/input.css";
+@reference "tailwindcss";
+@source "./CloudCatalogDemo.island.tsx";
+@source "./demo-sections/cloud.tsx";
+@source "../../../../../packages/cloud/src/access/**/*.{ts,tsx}";
+@source "../../../../../packages/cloud/src/account/**/*.{ts,tsx}";
+@source "../../../../../packages/cloud/src/ai/ui.tsx";

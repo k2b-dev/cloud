@@ -37,7 +37,8 @@ export function prepaint(
       for (const { target } of changes) {
         if (!(target instanceof HTMLElement)) continue;
         if ("k2Alive" in target || !target.isConnected) watch.unobserve(target);
-        else foldWay(target);
+        // in the next frame: a fold inside this delivery changes the height it watches, which stays undelivered
+        else requestAnimationFrame(() => foldWay(target));
       }
     });
     for (const list of ways) watch.observe(list);

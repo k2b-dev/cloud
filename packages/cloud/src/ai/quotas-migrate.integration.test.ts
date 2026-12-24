@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { SQL } from "bun";
+import { migrate as migrateLogging } from "../../../../apps/cloud/services/core/src/migrate/core/logging";
 import { databaseSuite, useFreshDatabase } from "../../../../scripts/fixtures/test-infra";
-import { migrate as migrateLogging } from "../../../core/src/migrate/core/logging";
 import { sql } from "../runtime/clients";
 import { isUniqueViolation } from "../services/postgres";
 import { ensureAiInferenceTurnIndex, migrateAiQuotas } from "./quotas-migrate";

@@ -1,8 +1,8 @@
 import { expect, spyOn, test } from "bun:test";
+import { getSpacesMailIntegrationAvailability } from "../apps/cloud/services/mail/src/service/app-integrations";
 import * as registry from "../packages/cloud/src/_internal/registry";
 import { type AppRegistryEntry, CapabilityManifestSchema } from "../packages/cloud/src/contracts/index.ts";
 import type { RequestAuthority } from "../packages/cloud/src/server/index.ts";
-import { getSpacesMailIntegrationAvailability } from "../packages/mail/src/service/app-integrations";
 
 const authority: RequestAuthority = {
   actor: {

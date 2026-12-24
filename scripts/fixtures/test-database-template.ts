@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { SQL } from "bun";
-import { packageIds, workspaceRoot } from "../workspace";
+import { packageDir, packageIds, workspaceRoot } from "../workspace";
 import { quoteTestDatabase } from "./test-infra-env";
 
 export { quoteTestDatabase } from "./test-infra-env";
@@ -28,8 +28,8 @@ export const integrationSchemaHash = (root = workspaceRoot): string => {
     }
   };
   for (const id of packageIds(root)) {
-    files.push(`packages/${id}/package.json`);
-    walk(join(root, "packages", id, "src"));
+    files.push(`${packageDir(id)}/package.json`);
+    walk(join(root, packageDir(id), "src"));
   }
   const hash = createHash("sha256");
   for (const file of files.sort()) {

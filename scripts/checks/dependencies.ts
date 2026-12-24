@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { workspacePackages } from "../workspace";
+import { workspaceManifests } from "../workspace";
 import type { Finding, Rule } from "./rule";
 
 type DependencySection = Record<string, string>;
@@ -51,7 +51,7 @@ export const rule: Rule = {
     if (root.dependencies && Object.keys(root.dependencies).length > 0) {
       report("package.json", "root dependencies must not provide packages to workspaces through hoisting");
     }
-    const workspaces = workspacePackages(workspaceRoot).map((workspace) => {
+    const workspaces = workspaceManifests(workspaceRoot).map((workspace) => {
       const file = join(workspace, "package.json");
       return { file, pkg: readPackage(join(workspaceRoot, file)) };
     });

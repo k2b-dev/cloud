@@ -6,7 +6,7 @@ const check = (body: string, catalog = "") => {
   const messages: Messages = new Map();
   collectMessages(parseSource("messages.ts", catalog).sourceFile, messages);
   return confirmDangerFindings(
-    "packages/example/src/Screen.tsx",
+    "apps/cloud/services/example/src/Screen.tsx",
     `import { Button, confirm, Dialog, Menu } from "@k2b/ui/v2";\n${body}`,
     messages,
   );
@@ -144,7 +144,7 @@ test("an action as data that takes something away is red wherever a component ta
   }
   // a component of an app around a `Notice` stands in a file that imports nothing of v2
   const wrapped = (action: string) =>
-    confirmDangerFindings("packages/example/src/Editor.tsx", `const note = <DeviceNotice deeds={[${action}]} />;`);
+    confirmDangerFindings("apps/cloud/services/example/src/Editor.tsx", `const note = <DeviceNotice deeds={[${action}]} />;`);
   expect(wrapped(remove)).toHaveLength(1);
   expect(wrapped(red)).toEqual([]);
 });

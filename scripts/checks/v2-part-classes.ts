@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import ts from "@typescript/typescript6";
 import { v2Parts } from "../../packages/ui/scripts/v2-parts";
+import { packageRoots, siteRoots } from "../workspace";
 import { isTestFile, listFiles, parseSource } from "./files";
 import type { Finding, Rule } from "./rule";
 
@@ -21,13 +22,13 @@ export const rule: Rule = {
   name: "v2-part-classes",
   description: "Markup outside @k2b/ui names no class of an inner part of a v2 primitive",
   run: async ({ workspaceRoot }) => {
-    const packages = join(workspaceRoot, "packages");
-    const parts = v2Parts(join(packages, "ui", "src", "v2"));
+    const ui = join(workspaceRoot, "packages", "ui");
+    const parts = v2Parts(join(ui, "src", "v2"));
     const findings: Finding[] = [];
-    const recipes = join(packages, "ui", "skills", "k2b-ui", "recipes");
-    const sources = [packages, join(workspaceRoot, "pwas"), join(workspaceRoot, "docs-site", "src")]
-      .flatMap((root) => listFiles(root, /\.tsx?$/))
-      .filter((file) => !isTestFile(file) && (!file.startsWith(join(packages, "ui", "")) || file.startsWith(join(recipes, ""))))
+    const recipes = join(ui, "skills", "k2b-ui", "recipes");
+    const sources = [...packageRoots, ...siteRoots, "apps/cloud/docs/src"]
+      .flatMap((root) => listFiles(join(workspaceRoot, root), /\.tsx?$/))
+      .filter((file) => !isTestFile(file) && (!file.startsWith(join(ui, "")) || file.startsWith(join(recipes, ""))))
       .sort();
     for (const file of sources) {
       const source = readFileSync(file, "utf8");

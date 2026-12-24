@@ -63,7 +63,7 @@ const open = async (width: number, options: { dark?: boolean; reduced?: boolean;
     }),
   );
   await page.setContent(
-    `<!doctype html><html lang="de"><head><style>${readFileSync(resolve(ui, "dist/styles.css"), "utf8")}</style><style>${fonts}</style><style>${icons}</style><style>${readFileSync(resolve(repo, "docs-site/assets/ui-catalog.css"), "utf8")}</style><style>body{margin:0;padding:16px;background:var(--k2b-surface-canvas)}#test-root{max-width:700px}#catalog-root{display:none}</style></head><body class="k2b-ui${options.dark ? " k2b-dark" : ""}"><div id="test-root"></div><div id="catalog-root"></div></body></html>`,
+    `<!doctype html><html lang="de"><head><style>${readFileSync(resolve(ui, "dist/styles.css"), "utf8")}</style><style>${fonts}</style><style>${icons}</style><style>${readFileSync(resolve(repo, "apps/cloud/docs/assets/ui-catalog.css"), "utf8")}</style><style>body{margin:0;padding:16px;background:var(--k2b-surface-canvas)}#test-root{max-width:700px}#catalog-root{display:none}</style></head><body class="k2b-ui${options.dark ? " k2b-dark" : ""}"><div id="test-root"></div><div id="catalog-root"></div></body></html>`,
   );
   await page.addScriptTag({ content: bundle });
   await page.waitForSelector("#test-root .k2b-run-log");

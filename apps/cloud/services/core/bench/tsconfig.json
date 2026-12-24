@@ -1,0 +1,4 @@
+{
+  "extends": "../tsconfig.json",
+  "include": ["./*.ts", "../scripts/bench-identity.ts", "../../../../../packages/cloud/src/types/**/*.d.ts"]
+}

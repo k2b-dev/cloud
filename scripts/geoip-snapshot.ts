@@ -76,7 +76,7 @@ const main = async (args: string[]) => {
     ] as const)
       console.log(`${kind}: sha256 ${data.hash}; gzip ${data.compressed} bytes; mmdb ${data.uncompressed} bytes`);
     console.log(
-      `Dockerfile pinned to ${month}. Update the snapshot month, build date and sizes in docs-site/docs/en/operations/sign-in-locations.md.\nThe pull request's mirror job copies the new month to the image mirror.\nDB-IP serves only the current and previous month; merge the pin bump within that window.\nA new GHCR package must be made public once.\nKeep attribution: IP Geolocation by DB-IP (https://db-ip.com), CC BY 4.0; see THIRD_PARTY_NOTICES.md.`,
+      `Dockerfile pinned to ${month}. Update the snapshot month, build date and sizes in apps/cloud/docs/docs/en/operations/sign-in-locations.md.\nThe pull request's mirror job copies the new month to the image mirror.\nDB-IP serves only the current and previous month; merge the pin bump within that window.\nA new GHCR package must be made public once.\nKeep attribution: IP Geolocation by DB-IP (https://db-ip.com), CC BY 4.0; see THIRD_PARTY_NOTICES.md.`,
     );
   } finally {
     await rm(dir, { recursive: true, force: true });

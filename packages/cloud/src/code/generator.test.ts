@@ -2,7 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtemp, readdir, rmdir, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { mailCapabilities } from "../../../mail/src/capabilities";
+import { mailCapabilities } from "../../../../apps/cloud/services/mail/src/capabilities";
 import { capabilityCallDigest, normalizeCapabilityCall } from "../capabilities/calls";
 import { compileCapabilityManifest } from "../capabilities/testing";
 import type { CodeHttp } from "./authoring-types";

@@ -24,7 +24,7 @@ export const checkSource = (file: string, source: string): Finding[] => {
           file,
           line: sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1,
           message:
-            "Use storedCookie(page, name) from packages/ui/test/browser because WebKit stores document.cookie writes asynchronously; see docs-site/docs/en/contributing/testing.md",
+            "Use storedCookie(page, name) from packages/ui/test/browser because WebKit stores document.cookie writes asynchronously; see apps/cloud/docs/docs/en/contributing/testing.md",
         });
       }
     }

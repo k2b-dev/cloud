@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { httpAppIds } from "../../../../scripts/workspace";
+import { httpAppIds, packageDir } from "../../../../scripts/workspace";
 import type { AppAppearance } from "../contracts/app";
 import { appAccentStyle, appAppearanceStyle, appBarGrounds, appBarIconStyle, appV2InkStyle } from "./app-appearance";
 import { appV2Ink, contrastRatio, mixHex } from "./app-color";
@@ -15,7 +15,7 @@ const isHex = (value: string | undefined): value is HexColor => /^#[\da-f]{6}$/.
 
 /** Each built-in app's declared appearance, read from its config as declared. */
 const builtInAppearances = httpAppIds().flatMap((id) => {
-  const config = readFileSync(resolve(workspaceRoot, `packages/${id}/src/config.ts`), "utf8");
+  const config = readFileSync(resolve(workspaceRoot, `${packageDir(id)}/src/config.ts`), "utf8");
   const start = config.search(/\bappearance:\s*\{/);
   if (start < 0) return [];
   let depth = 0;

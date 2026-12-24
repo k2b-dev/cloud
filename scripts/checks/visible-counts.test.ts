@@ -24,21 +24,21 @@ test("finds raw counts of rows, items and segments, not visible counts, other pa
 test("allows the baseline, reports new counts and stale entries, ignores other files, and --fix only lowers", async () => {
   const root = await mkdtemp(join(tmpdir(), "visible-counts-"));
   try {
-    for (const dir of ["packages/notes/src", "scripts/checks"]) await mkdir(join(root, dir), { recursive: true });
-    await writeFile(join(root, "package.json"), JSON.stringify({ workspaces: { packages: ["packages/notes"] } }));
+    for (const dir of ["apps/cloud/services/notes/src", "scripts/checks"]) await mkdir(join(root, dir), { recursive: true });
+    await writeFile(join(root, "package.json"), JSON.stringify({ workspaces: { packages: ["apps/cloud/services/notes"] } }));
     const one = 'expect(await page.locator(".k2-row").count()).toBe(1);\n';
-    await writeFile(join(root, "packages/notes/src/new.browser.test.ts"), `\n${one}`);
-    await writeFile(join(root, "packages/notes/src/old.browser.test.ts"), one);
-    await writeFile(join(root, "packages/notes/src/helper.ts"), one);
-    await writeFile(join(root, BASELINE), "# header\npackages/notes/src/old.browser.test.ts | 3\n");
+    await writeFile(join(root, "apps/cloud/services/notes/src/new.browser.test.ts"), `\n${one}`);
+    await writeFile(join(root, "apps/cloud/services/notes/src/old.browser.test.ts"), one);
+    await writeFile(join(root, "apps/cloud/services/notes/src/helper.ts"), one);
+    await writeFile(join(root, BASELINE), "# header\napps/cloud/services/notes/src/old.browser.test.ts | 3\n");
     const run = (fix: boolean) => rule.run({ workspaceRoot: root, fix, flags: new Set() });
 
     expect((await run(false)).map((finding) => [finding.file, finding.line])).toEqual([
-      ["packages/notes/src/new.browser.test.ts", 2],
-      ["packages/notes/src/old.browser.test.ts", undefined],
+      ["apps/cloud/services/notes/src/new.browser.test.ts", 2],
+      ["apps/cloud/services/notes/src/old.browser.test.ts", undefined],
     ]);
-    expect((await run(true)).map((finding) => finding.file)).toEqual(["packages/notes/src/new.browser.test.ts"]);
-    expect(await readFile(join(root, BASELINE), "utf8")).toContain("packages/notes/src/old.browser.test.ts | 1\n");
+    expect((await run(true)).map((finding) => finding.file)).toEqual(["apps/cloud/services/notes/src/new.browser.test.ts"]);
+    expect(await readFile(join(root, BASELINE), "utf8")).toContain("apps/cloud/services/notes/src/old.browser.test.ts | 1\n");
   } finally {
     await rm(root, { recursive: true, force: true });
   }

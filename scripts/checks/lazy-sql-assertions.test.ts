@@ -62,7 +62,7 @@ test("scans test and spec files while excluding ordinary sources and generated d
   try {
     const source = "await expect(sql`DELETE FROM items`).rejects.toThrow();";
     const paths = [
-      "packages/demo/query.integration.test.ts",
+      "apps/cloud/services/demo/query.integration.test.ts",
       "scripts/query.test.ts",
       "tests/query.spec.tsx",
       "src/query.ts",
@@ -74,7 +74,7 @@ test("scans test and spec files while excluding ordinary sources and generated d
     }
     const found = await rule.run({ workspaceRoot: root, fix: false, flags: new Set() });
     expect(found.map(({ file, line }) => `${relative(root, file!)}:${line}`)).toEqual([
-      "packages/demo/query.integration.test.ts:1",
+      "apps/cloud/services/demo/query.integration.test.ts:1",
       "scripts/query.test.ts:1",
       "tests/query.spec.tsx:1",
     ]);

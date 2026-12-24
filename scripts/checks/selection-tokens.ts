@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
-import { packageIds } from "../workspace";
+import { packageDir, packageIds } from "../workspace";
 import { isTestFile, listFiles } from "./files";
 import type { Finding, Rule, RuleContext } from "./rule";
 
@@ -11,7 +11,7 @@ export type SelectionAllowance = { file: string; subject: string; reason: string
 /** CSS subjects match exactly; TS/TSX subjects match a substring of the trimmed source line. */
 export const SELECTION_ALLOWLIST: readonly SelectionAllowance[] = [
   {
-    file: "packages/filesv2/src/frontend/v2/details-controls.tsx",
+    file: "apps/cloud/services/filesv2/src/frontend/v2/details-controls.tsx",
     subject: '<Button variant={index === 0 ? "primary" : "secondary"} icon={deed().icon}',
     reason: "The deeds of an entry are actions: the first one, by its place, is the primary action and nothing is selected.",
   },
@@ -22,7 +22,7 @@ export const SELECTION_ALLOWLIST: readonly SelectionAllowance[] = [
       "Option: a card that is an option of a capability view's Choice is a radio or checkbox label, the same control state as ChoiceList and CheckboxCard, not a selected object row.",
   },
   {
-    file: "packages/core/src/pages/admin/apps/KeysCreate.tsx",
+    file: "apps/cloud/services/core/src/pages/admin/apps/KeysCreate.tsx",
     subject: 'variant={props.neverStarted ? "primary" : "secondary"}',
     reason: "Action: before an app's first start, creating its key is the page's one main action.",
   },
@@ -125,27 +125,27 @@ export const SELECTION_ALLOWLIST: readonly SelectionAllowance[] = [
     reason: "Control: pressed switch between a block's preview and its source.",
   },
   {
-    file: "packages/core/src/pages/me/notification-ui.ts",
+    file: "apps/cloud/services/core/src/pages/me/notification-ui.ts",
     subject: 'return { label: t.sending, class: "bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300" };',
     reason: "Status: notification is sending.",
   },
   {
-    file: "packages/mail/src/styles/app.css",
+    file: "apps/cloud/services/mail/src/styles/app.css",
     subject: ".mail-compose-action { --k2b-action-solid }",
     reason: "Primary action: the one filled action in the app color (workspace R5); the class sits on the whole split button.",
   },
   {
-    file: "packages/mail/src/styles/app.css",
+    file: "apps/cloud/services/mail/src/styles/app.css",
     subject: ".mail-compose-action { --k2b-action-solid-hover }",
     reason: "Primary action: the one filled action in the app color (workspace R5); the class sits on the whole split button.",
   },
   {
-    file: "packages/mail/src/styles/app.css",
+    file: "apps/cloud/services/mail/src/styles/app.css",
     subject: ".mail-workspace [data-workspace-primary] { --k2b-action-solid-hover }",
     reason: "Primary action: Mail Compose uses the approved app accent; this is not a selection fill.",
   },
   {
-    file: "packages/mail/src/frontend/_components/MailSidebar.tsx",
+    file: "apps/cloud/services/mail/src/frontend/_components/MailSidebar.tsx",
     subject: 'class={dropFolderId() === folder.id ? "bg-[var(--ui-selected)]" : undefined}',
     reason: "Control: drop target under a dragged message.",
   },
@@ -289,7 +289,7 @@ export const checkSelectionSource = (file: string, original: string): SelectionF
 export const collectSelectionFindings = (workspaceRoot: string): SelectionFinding[] =>
   packageIds(workspaceRoot)
     .filter((id) => id !== "ui")
-    .flatMap((id) => listFiles(join(workspaceRoot, "packages", id, "src"), /\.(?:css|ts|tsx)$/))
+    .flatMap((id) => listFiles(join(workspaceRoot, packageDir(id), "src"), /\.(?:css|ts|tsx)$/))
     .filter(
       (file) =>
         !isTestFile(file) && !/(?:^|[./-])(?:browser-(?:harness|suite|fixture)|fixtures?)(?:[./-]|$)/.test(relative(workspaceRoot, file)),

@@ -1,9 +1,9 @@
 import { LocaleProvider as ShowcaseLocaleProvider } from "@k2b/ui";
 import { createSignal } from "solid-js";
 import { render } from "solid-js/web";
-import { lineExamples } from "../../../docs-site/src/ui/demo-sections/charts/examples/line";
-import { liquidityForecastSpec } from "../../../docs-site/src/ui/demo-sections/charts/liquidity-forecast";
-import { ShowcaseFrame, type ShowcaseState } from "../../../docs-site/src/ui/demo-sections/charts/ShowcaseFrame";
+import { lineExamples } from "../../../apps/cloud/docs/src/ui/demo-sections/charts/examples/line";
+import { liquidityForecastSpec } from "../../../apps/cloud/docs/src/ui/demo-sections/charts/liquidity-forecast";
+import { ShowcaseFrame, type ShowcaseState } from "../../../apps/cloud/docs/src/ui/demo-sections/charts/ShowcaseFrame";
 import Chart from "../src/content/Chart";
 import { ChartExplorer } from "../src/content/ChartExplorer";
 import { prepareChartSnapshot } from "../src/content/chart-snapshot";

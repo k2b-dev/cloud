@@ -8,21 +8,21 @@ import type { Finding, Rule } from "./rule";
 // old rules and their provider effects drain. Private rule adapters stay behind it.
 // The shared workflow engine and its Grids consumers remain supported.
 const retainedMailFiles = new Set([
-  "packages/mail/src/index.ts",
-  "packages/mail/src/migrate.ts",
-  "packages/mail/src/service/commands.ts",
-  "packages/mail/src/service/command-runtime.ts",
-  "packages/mail/src/service/conversation-summary-ai.ts",
-  "packages/mail/src/service/command-message-state.ts",
-  "packages/mail/src/service/template-rendering.ts",
-  "packages/mail/src/service/application-ai-runtime.ts",
-  "packages/mail/src/service/conversation-summary.ts",
-  "packages/mail/src/service/conversation-summary-jobs.ts",
-  "packages/mail/src/service/conversation-summary-lifecycle.ts",
-  "packages/mail/src/service/conversation-summary-migrate.ts",
-  "packages/mail/src/service/conversation-participants.ts",
-  "packages/mail/src/service/conversation-keeps.ts",
-  "packages/mail/src/service/kept-conversations.ts",
+  "apps/cloud/services/mail/src/index.ts",
+  "apps/cloud/services/mail/src/migrate.ts",
+  "apps/cloud/services/mail/src/service/commands.ts",
+  "apps/cloud/services/mail/src/service/command-runtime.ts",
+  "apps/cloud/services/mail/src/service/conversation-summary-ai.ts",
+  "apps/cloud/services/mail/src/service/command-message-state.ts",
+  "apps/cloud/services/mail/src/service/template-rendering.ts",
+  "apps/cloud/services/mail/src/service/application-ai-runtime.ts",
+  "apps/cloud/services/mail/src/service/conversation-summary.ts",
+  "apps/cloud/services/mail/src/service/conversation-summary-jobs.ts",
+  "apps/cloud/services/mail/src/service/conversation-summary-lifecycle.ts",
+  "apps/cloud/services/mail/src/service/conversation-summary-migrate.ts",
+  "apps/cloud/services/mail/src/service/conversation-participants.ts",
+  "apps/cloud/services/mail/src/service/conversation-keeps.ts",
+  "apps/cloud/services/mail/src/service/kept-conversations.ts",
 ]);
 
 export const checkSource = (file: string, source: string, workspaceRoot: string): Finding[] => {
@@ -35,7 +35,7 @@ export const checkSource = (file: string, source: string, workspaceRoot: string)
 
   const engine = resolve(workspaceRoot, "packages/cloud/src/workflows");
   const workflowImport = (specifier: string): boolean => {
-    const mailRoot = resolve(workspaceRoot, "packages/mail/src");
+    const mailRoot = resolve(workspaceRoot, "apps/cloud/services/mail/src");
     const localMailTarget = specifier.startsWith("@/")
       ? resolve(mailRoot, specifier.slice(2))
       : specifier.startsWith(".")
@@ -46,7 +46,7 @@ export const checkSource = (file: string, source: string, workspaceRoot: string)
     if (retainedMailFiles.has(path)) {
       // Startup preserves the rule fencing schema and upgrades stored target policies before old effects drain.
       if (
-        path === "packages/mail/src/migrate.ts" &&
+        path === "apps/cloud/services/mail/src/migrate.ts" &&
         ["service/workflow-effect-order-schema", "service/incoming-automation-targets-migrate"].some(
           (migration) => localMailTarget === resolve(mailRoot, migration),
         )
@@ -57,13 +57,13 @@ export const checkSource = (file: string, source: string, workspaceRoot: string)
         local === "workflows" ||
         local.startsWith("workflows/") ||
         /^service\/workflows(?:\.ts)?$/u.test(local) ||
-        (path.startsWith("packages/mail/src/service/") && /^service(?:\/index(?:\.ts)?)?$/u.test(local)) ||
+        (path.startsWith("apps/cloud/services/mail/src/service/") && /^service(?:\/index(?:\.ts)?)?$/u.test(local)) ||
         /^service\/(workflow-|incoming-automation|automation-|automatic-reply|auto-reply)/u.test(local)
       )
         return true;
       if (
         /^service\/command-legacy-effects(?:\.ts)?$/u.test(local) &&
-        !["packages/mail/src/service/commands.ts", "packages/mail/src/service/command-runtime.ts"].includes(path)
+        !["apps/cloud/services/mail/src/service/commands.ts", "apps/cloud/services/mail/src/service/command-runtime.ts"].includes(path)
       )
         return true;
     }
@@ -104,7 +104,7 @@ export const rule: Rule = {
   name: "workflow-boundaries",
   description: "shared platform and retained Mail services do not directly import the workflow engine",
   run: async ({ workspaceRoot }) =>
-    ["packages/cloud/src", "packages/mail/src"].flatMap((directory) =>
+    ["packages/cloud/src", "apps/cloud/services/mail/src"].flatMap((directory) =>
       listFiles(join(workspaceRoot, directory), sourceFilePattern).flatMap((file) =>
         checkSource(file, readFileSync(file, "utf8"), workspaceRoot),
       ),

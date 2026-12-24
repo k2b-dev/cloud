@@ -1,11 +1,11 @@
 import { afterAll, afterEach, beforeAll, beforeEach, expect, setSystemTime, test } from "bun:test";
 import type { MiddlewareHandler } from "hono";
 import { z } from "zod";
+import { migrate as migrateAppEvents } from "../../../../apps/cloud/services/core/src/migrate/core/app-events";
+import { migrate as migrateAuth } from "../../../../apps/cloud/services/core/src/migrate/core/auth";
+import { migrate as migrateEvents } from "../../../../apps/cloud/services/core/src/migrate/core/events";
+import { migrate as migrateNotifications } from "../../../../apps/cloud/services/core/src/migrate/core/notifications";
 import { initializeTestPlatform, suiteFor, testInfra, useFreshDatabase } from "../../../../scripts/fixtures/test-infra";
-import { migrate as migrateAppEvents } from "../../../core/src/migrate/core/app-events";
-import { migrate as migrateAuth } from "../../../core/src/migrate/core/auth";
-import { migrate as migrateEvents } from "../../../core/src/migrate/core/events";
-import { migrate as migrateNotifications } from "../../../core/src/migrate/core/notifications";
 import { compileCapabilities } from "../_internal/capabilities";
 import { createAppEventRoutes } from "../api/app-events";
 import { appAccess } from "../contracts/app-access";

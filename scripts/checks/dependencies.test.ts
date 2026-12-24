@@ -25,17 +25,17 @@ const findings = async ({
   const root = await mkdtemp(join(tmpdir(), "cloud-dependencies-"));
   const json = (path: string, value: unknown) => writeFile(join(root, path), JSON.stringify(value));
   try {
-    await mkdir(join(root, "packages/lib"), { recursive: true });
-    await mkdir(join(root, "packages/app"), { recursive: true });
+    await mkdir(join(root, "apps/cloud/services/lib"), { recursive: true });
+    await mkdir(join(root, "apps/cloud/services/app"), { recursive: true });
     await json("package.json", {
       private: true,
-      workspaces: { packages: ["packages/lib", "packages/app"], catalog },
+      workspaces: { packages: ["apps/cloud/services/lib", "apps/cloud/services/app"], catalog },
       devDependencies: rootDev,
       overrides,
       trustedDependencies: [],
     });
-    await json("packages/lib/package.json", { name: "@k2b/lib", version: "1.2.0", dependencies: published });
-    await json("packages/app/package.json", {
+    await json("apps/cloud/services/lib/package.json", { name: "@k2b/lib", version: "1.2.0", dependencies: published });
+    await json("apps/cloud/services/app/package.json", {
       name: "@k2b/app",
       private: true,
       dependencies: { hono: "catalog:" },
@@ -76,9 +76,9 @@ test("reports concrete pins that drifted from the catalog", async () => {
       lock: { hono: "hono@4.13.9" },
     }),
   ).toEqual([
+    "apps/cloud/services/lib/package.json: dependencies.hono is 4.13.10 but the root catalog has hono 4.13.9; set both to one version and run bun install",
     "package.json: devDependencies.hono is 4.13.8 but the root catalog has hono 4.13.9; set both to one version and run bun install",
     "package.json: overrides.hono is 4.13.7 but the root catalog has hono 4.13.9; set both to one version and run bun install",
-    "packages/lib/package.json: dependencies.hono is 4.13.10 but the root catalog has hono 4.13.9; set both to one version and run bun install",
   ]);
 });
 
@@ -91,6 +91,6 @@ test("reports a second copy of a catalog dependency installed for a workspace pa
 test("reports a peer range that excludes the workspace version of that package", async () => {
   expect(await findings({ peers: { "@k2b/lib": "^1.1.0" } })).toEqual([]);
   expect(await findings({ peers: { "@k2b/lib": "^1.0.0 <1.2.0" } })).toEqual([
-    "packages/app/package.json: peerDependencies.@k2b/lib is ^1.0.0 <1.2.0 but the workspace has @k2b/lib 1.2.0; widen the range",
+    "apps/cloud/services/app/package.json: peerDependencies.@k2b/lib is ^1.0.0 <1.2.0 but the workspace has @k2b/lib 1.2.0; widen the range",
   ]);
 });

@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join, relative } from "node:path";
-import { packageIds } from "../workspace";
+import { packageDir, packageIds } from "../workspace";
 import { isTestFile, listFiles } from "./files";
 import type { Finding, Rule } from "./rule";
 
@@ -94,7 +94,7 @@ export const rule: Rule = {
   run: async ({ workspaceRoot }) => {
     const findings: Finding[] = [];
     for (const id of packageIds(workspaceRoot)) {
-      for (const path of listFiles(join(workspaceRoot, "packages", id, "src"), /\.(?:css|tsx)$/)) {
+      for (const path of listFiles(join(workspaceRoot, packageDir(id), "src"), /\.(?:css|tsx)$/)) {
         if (isTestFile(path) || /(?:^|[./-])(?:browser-(?:harness|suite|fixture)|fixtures?)(?:[./-]|$)/.test(path)) continue;
         for (const hit of accentStripesIn(path, readFileSync(path, "utf8")))
           findings.push({ file: relative(workspaceRoot, path), line: hit.line, message: hit.message });

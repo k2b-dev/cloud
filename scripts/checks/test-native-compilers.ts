@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import ts from "@typescript/typescript6";
+import { packageRoots, siteRoots } from "../workspace";
 import { listFiles, parseSource } from "./files";
 import type { Finding, Rule } from "./rule";
 
@@ -42,7 +43,7 @@ export const rule: Rule = {
   name: "test-native-compilers",
   description: "Native test fixtures compile outside test and hook timers",
   run: async ({ workspaceRoot }) =>
-    ["packages", "pwas", "docs-site/src", "scripts", "tests"]
+    [...packageRoots, ...siteRoots, "apps/cloud/docs/src", "scripts", "tests"]
       .flatMap((root) => listFiles(join(workspaceRoot, root), testFiles))
       .sort()
       .flatMap((file) => checkTestNativeCompilersSource(file, readFileSync(file, "utf8"))),

@@ -1,15 +1,16 @@
 import { readFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import { relative } from "node:path";
 import ts from "@typescript/typescript6";
-import { isTestFile, listFiles, parseSource } from "./files";
+import { isTestFile, listPackageFiles, parseSource } from "./files";
 import type { Finding, Rule } from "./rule";
 
 /** Restrictions belong to the owning identity contract, never an accidental picker default. */
 const restrictions: Record<string, string> = {
-  "packages/core/src/pages/admin/rail/NavigationScreen.tsx": "Rail audiences select browser navigation for people, not resource authority.",
-  "packages/core/src/pages/admin/code/PolicyScreen.tsx":
+  "apps/cloud/services/core/src/pages/admin/rail/NavigationScreen.tsx":
+    "Rail audiences select browser navigation for people, not resource authority.",
+  "apps/cloud/services/core/src/pages/admin/code/PolicyScreen.tsx":
     "Code policy rules apply to groups, and the effective table resolves a person's personal Code; service accounts own no personal Code.",
-  "packages/chat/src/frontend/MemberPicker.tsx":
+  "apps/cloud/services/chat/src/frontend/MemberPicker.tsx":
     "Chat's existing participant model is user-backed; its membership migration owns this restriction.",
 };
 
@@ -60,7 +61,5 @@ export const rule: Rule = {
   name: "principal-picker-kinds",
   description: "Shared grant and assignment pickers include machine principals unless their identity contract documents a restriction",
   run: async ({ workspaceRoot }) =>
-    listFiles(join(workspaceRoot, "packages"), /\.tsx$/).flatMap((file) =>
-      checkSource(relative(workspaceRoot, file), readFileSync(file, "utf8")),
-    ),
+    listPackageFiles(workspaceRoot, /\.tsx$/).flatMap((file) => checkSource(relative(workspaceRoot, file), readFileSync(file, "utf8"))),
 };

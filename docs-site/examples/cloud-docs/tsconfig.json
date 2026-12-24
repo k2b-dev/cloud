@@ -1,7 +1,0 @@
-{
-  "extends": "../../../packages/cloud/tsconfig.json",
-  "compilerOptions": {
-    "types": ["bun"]
-  },
-  "include": ["./*.ts", "./*.tsx"]
-}

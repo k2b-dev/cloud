@@ -15,15 +15,15 @@ describe("integration template identity", () => {
         expect(await integrationSchemaHash(fixture.root)).not.toBe(original);
         await writeFile(join(fixture.root, file), content);
       }
-      const helper = join(fixture.root, "packages/core/src/shared-helper.ts");
+      const helper = join(fixture.root, "apps/cloud/services/core/src/shared-helper.ts");
       await writeFile(helper, "transitive migration dependency");
       expect(await integrationSchemaHash(fixture.root)).not.toBe(original);
       await rm(helper);
-      const asset = join(fixture.root, "packages/core/src/avatar.svg");
+      const asset = join(fixture.root, "apps/cloud/services/core/src/avatar.svg");
       await writeFile(asset, "migration asset");
       expect(await integrationSchemaHash(fixture.root)).not.toBe(original);
       await rm(asset);
-      await writeFile(join(fixture.root, "packages/mail/src/schema.test.ts"), "test edits do not change the schema");
+      await writeFile(join(fixture.root, "apps/cloud/services/mail/src/schema.test.ts"), "test edits do not change the schema");
       expect(await integrationSchemaHash(fixture.root)).toBe(original);
     } finally {
       await fixture.cleanup();

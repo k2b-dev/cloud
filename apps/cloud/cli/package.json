@@ -1,0 +1,24 @@
+{
+  "name": "@k2b/cloud-cli",
+  "private": true,
+  "type": "module",
+  "module": "src/index.ts",
+  "bin": {
+    "cld": "src/index.ts"
+  },
+  "scripts": {
+    "build": "bun run scripts/build.ts",
+    "test": "bun --cwd=../../.. test apps/cloud/cli/src",
+    "typecheck": "tsc --checkers 2 -p tsconfig.json --noEmit --pretty false"
+  },
+  "dependencies": {
+    "@k2b/cloud": "workspace:*",
+    "@k2b/stdlib": "workspace:*",
+    "hono": "catalog:"
+  },
+  "devDependencies": {
+    "@types/bun": "catalog:",
+    "typescript": "catalog:"
+  },
+  "license": "AGPL-3.0-or-later"
+}
