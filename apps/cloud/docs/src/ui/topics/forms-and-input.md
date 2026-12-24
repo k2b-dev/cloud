@@ -590,7 +590,23 @@ const save = async () => {
 
 Set the message in the handler. A message that comes or goes when the field is left moves the button away from under the pointer, and the press is lost. Keep one such signal per field. An empty field is right, also a `required` one, so check for `""` as well.
 
-<Props of="DateInput" />
+**A button that sets the date.** A new `value` replaces what stands in the field, also text that is no date. The field cannot see that you set the date it already had, so the refused text would stay. Call `reset` of its `ref` there. [Presets](/en/ui/v2/forms-and-input/presets) do this by themselves.
+
+```tsx
+let field: TypedFieldHandle | undefined;
+
+const discard = () => {
+  setDue(order.due);
+  field?.reset();
+};
+
+<Field label="Due date">
+  <DateInput ref={field} value={due()} onInput={setDue} onValidityChange={setDueReads} />
+</Field>
+<Button onClick={discard}>Discard</Button>
+```
+
+<Props of="DateInput TypedFieldHandle" />
 
 ### TimeInput
 
@@ -601,7 +617,7 @@ You pass and get the time as `09:30` on the 24-hour clock. The field shows it as
 #### Details
 
 - **Typing.** `9`, `930`, `9:30` and `2:30 pm` all work. The text becomes a time on Enter or on leaving the field, and only then `onInput` runs. An emptied field brings an empty string.
-- **Text that is no time.** It marks the field and stops a `<form>` from being sent. `onInput` does not run, so your state still holds the last time. `onValidityChange` tells you, as in a [DateInput](/en/ui/v2/forms-and-input/date-input).
+- **Text that is no time.** It marks the field and stops a `<form>` from being sent. `onInput` does not run, so your state still holds the last time. `onValidityChange` tells you, and `reset` of the `ref` brings the last time back, as in a [DateInput](/en/ui/v2/forms-and-input/date-input).
 - **Up and Down.** They move the time to the next quarter of an hour. Change that with `step`. It does not limit what people can type.
 - **Midnight at the end.** Set `dayEnd` on the end of a span, such as closing time. `24:00` is then allowed and means the end of the day; without it, the last time is `23:59`.
 
@@ -616,7 +632,7 @@ The value, such as `2026-12-15T09:30`, has no time zone. Store the zone with it,
 #### Details
 
 - **One part missing.** The value is an empty string until both parts are there. The part people already typed stays.
-- **Text that is no day or no time.** `onValidityChange` says `false` until both parts are right again, as in a [DateInput](/en/ui/v2/forms-and-input/date-input). A missing part is not wrong.
+- **Text that is no day or no time.** `onValidityChange` says `false` until both parts are right again, as in a [DateInput](/en/ui/v2/forms-and-input/date-input). A missing part is not wrong. A button that sets the value calls `reset` of the `ref`, also to clear the field while a part is missing.
 - **A day without a time.** For a deadline set `timeOptional`. A day alone is then a value too, such as `2026-12-15`, and the empty time says “Time”. A time typed first takes today, and without its day the time goes too.
 - **Required.** `required` on the `Field` has no effect here. Check for the empty string before saving and set `error`.
 - **Today.** `timeZone` only decides which day “today” is. It does not convert the value.
@@ -637,6 +653,7 @@ Put it inside the `Field`, around its one control. The hint or the error of the 
 #### Details
 
 - **Value.** You hold the value of the control. Set it in `onPick`, and pass it as `value`, so the quick value it matches stays marked. When people type something else, no button is marked.
+- **Refused text.** A press replaces text that the date or time field refused, even when it sets the value you already hold. Write the field as the child of `Presets`; one that you create before and pass in as a variable does not hear the press.
 - **Part of a value.** `value` may be a part of what the control holds. Under a date with a time pass only the day, and keep the time when someone picks another day.
 - **Name.** `label` names the row for assistive technology, such as “Duration”. It is not visible.
 - **Words.** Keep them short. The row wraps when it does not fit.
