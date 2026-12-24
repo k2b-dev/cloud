@@ -399,7 +399,7 @@ for f in $(find . -name '*.md'); do cld notebooks write ~/docs-mirror/\${f#./} -
       const file = join(mirror, "docs/handbook/uebersicht-groesse.md");
       await cldJson(["notebooks", "edit", file, "--append", "--content", `\n${attached.markdown}\n`]);
       const local = await readFile(file, "utf8");
-      expect(local).toContain(`](../../../../../packages/_attachments/${attached.attachment.id}-diagram.png)`);
+      expect(local).toContain(`](../../_attachments/${attached.attachment.id}-diagram.png)`);
       expect(await exists(join(mirror, `_attachments/${attached.attachment.id}-diagram.png`))).toBe(true);
 
       await writeFile(file, local.replace("De.", "Deutsch."));

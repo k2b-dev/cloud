@@ -80,9 +80,14 @@ for (const width of [1440, 390])
           await estimate.getByRole("spinbutton").fill("");
           const message = estimate.getByRole("alert");
           await message.waitFor();
-          // on the phone the sheet stands on the bottom edge, so its new line lifts it as a whole
-          const under = (await estimate.locator(".k2-presets-row").boundingBox())!;
-          expect((await message.boundingBox())!.y - (under.y + under.height)).toBe(6);
+          // the new line moves the dialog as a whole: it stands still first, and both edges are read at one moment
+          await settled(page);
+          const gap = await estimate.evaluate(
+            (field) =>
+              field.querySelector("[role=alert]")!.getBoundingClientRect().top -
+              field.querySelector(".k2-presets-row")!.getBoundingClientRect().bottom,
+          );
+          expect(gap).toBe(6);
           const after = (await above()).slice(0, before.length);
           const moved = new Set(after.map((y, index) => Math.round((y - before[index]!) * 100) / 100));
           expect(moved.size).toBe(1);
