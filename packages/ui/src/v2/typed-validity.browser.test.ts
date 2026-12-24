@@ -1,0 +1,199 @@
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { mkdirSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import type { Browser, Page } from "playwright";
+import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
+import { bundleV2Entry } from "../../test/v2-bundle";
+import type {} from "../../test/v2-typed-validity.client";
+import { measureV2Layout } from "./testing";
+
+// `onValidityChange` of the typed date and time fields (test/v2-typed-validity.client.tsx): a page that sends without a
+// form hears that a field holds text it did not apply, before the click on its button acts. Clicks and taps, in Chromium
+// and in WebKit (TEST_BROWSER=webkit), on 10 November 2026.
+
+const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
+const fonts = ["onest.css", "tabler.css"]
+  .map((name) =>
+    readFileSync(resolve(import.meta.dir, "../../dist", name), "utf8").replace(
+      /url\((["']?)(\.\/[^"')]+)\1\)/g,
+      (_, _quote: string, file: string) =>
+        `url(data:font/woff2;base64,${readFileSync(resolve(import.meta.dir, "../../dist", file)).toString("base64")})`,
+    ),
+  )
+  .join("\n");
+const shots = process.env.UI_FEATURE_SHOTS;
+let browser: Browser;
+let client: string;
+beforeAll(async () => {
+  [client, browser] = await Promise.all([bundleV2Entry("v2-typed-validity.client.tsx", "dom"), launchBrowser()]);
+}, launchHookMs);
+afterAll(async () => {
+  await browser?.close();
+});
+
+/** Pin Date while browser timers and animation frames keep running. */
+const pinPageClock = (at: number) => {
+  const RealDate = Date;
+  const offset = at - RealDate.now();
+  class PinnedDate extends RealDate {
+    constructor(...args: ConstructorParameters<DateConstructor> | []) {
+      if (args.length === 0) super(RealDate.now() + offset);
+      else super(...(args as ConstructorParameters<DateConstructor>));
+    }
+    static override now() {
+      return RealDate.now() + offset;
+    }
+  }
+  globalThis.Date = PinnedDate as DateConstructor;
+};
+
+type Options = { scene?: "absence" | "shift"; width?: number; touch?: boolean };
+const withPage = async ({ scene = "absence", width = 1440, touch }: Options, run: (page: Page) => Promise<void>) => {
+  const page = await browser.newPage({ viewport: { width, height: 900 }, deviceScaleFactor: 2, hasTouch: touch, reducedMotion: "reduce" });
+  page.setDefaultTimeout(3000);
+  const errors = pageErrors(page);
+  try {
+    // setContent writes into this same window, so the pin holds for the fixture.
+    await page.evaluate(pinPageClock, Date.parse("2026-11-10T10:00:00.000Z"));
+    await page.setContent(
+      `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${fonts}\n${css}</style><style>body{margin:0}#root{display:flex;height:100vh}</style></head><body class="k2-ui"><div id="root" data-scene="${scene}"></div></body></html>`,
+    );
+    await page.addScriptTag({ content: client });
+    await page.waitForFunction(() => window.__k2Mounted);
+    await settled(page);
+    await run(page);
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+};
+const field = (page: Page, name: string) => page.getByRole("textbox", { name, exact: true });
+const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
+/** What the fields said and the page sent since the last look. */
+const heard = (page: Page) => page.evaluate(() => window.__k2Log!.splice(0));
+const marked = async (page: Page, name: string) => (await field(page, name).getAttribute("aria-invalid")) === "true";
+
+for (const { width, how } of [
+  { width: 1440, how: "click" },
+  { width: 390, how: "tap" },
+] as const)
+  test(`${width} px: a day that does not exist, then a ${how} on the button at once: the page sends nothing until it is right`, async () => {
+    await withPage({ width, touch: how === "tap" }, async (page) => {
+      await field(page, "Von")[how]();
+      await field(page, "Von").fill("31.11.2026");
+      expect(await heard(page)).toEqual([]);
+      await button(page, "Einreichen")[how]();
+      expect(await heard(page)).toEqual(["from right false"]);
+      expect(await field(page, "Von").inputValue()).toBe("31.11.2026");
+      expect(await marked(page, "Von")).toBe(true);
+      await page.getByText("Dieses Datum gibt es nicht.").waitFor();
+      if (shots) {
+        mkdirSync(shots, { recursive: true });
+        await settled(page);
+        await page.screenshot({ path: resolve(shots, `invalid-date-${width}.png`) });
+      }
+      expect((await measureV2Layout(page)).problems).toEqual([]);
+
+      // again without a change: still nothing, and the page hears nothing twice
+      await button(page, "Einreichen")[how]();
+      expect(await heard(page)).toEqual([]);
+
+      await field(page, "Von").fill("30.11.2026");
+      await button(page, "Einreichen")[how]();
+      expect(await heard(page)).toEqual(["from right true", "from 2026-11-30", "sent 2026-11-30 2026-11-20"]);
+      expect(await marked(page, "Von")).toBe(false);
+    });
+  }, 30_000);
+
+test("two fields of one period: each says it for itself, Enter says it at once, and an emptied field is right", async () => {
+  await withPage({}, async (page) => {
+    await field(page, "Von").fill("99");
+    await field(page, "Von").press("Enter");
+    expect(await heard(page)).toEqual(["from right false"]);
+    await field(page, "Bis").fill("morgens");
+    await button(page, "Einreichen").click();
+    expect(await heard(page)).toEqual(["until right false"]);
+    await field(page, "Von").fill("3.11.2026");
+    await button(page, "Einreichen").click();
+    // the other one still holds text that is no date
+    expect(await heard(page)).toEqual(["from right true", "from 2026-11-03"]);
+    // required and empty: the page hears it as a value, as before
+    await field(page, "Bis").fill("");
+    await button(page, "Einreichen").click();
+    expect(await heard(page)).toEqual(["until right true", "until empty", "sent 2026-11-03 "]);
+  });
+}, 30_000);
+
+test("a day from the calendar and a value from the page both take the place of text that is no date", async () => {
+  await withPage({}, async (page) => {
+    await field(page, "Von").fill("31.11.2026");
+    await page.getByRole("button", { name: "Kalender öffnen" }).first().click();
+    expect(await heard(page)).toEqual(["from right false"]);
+    await page.locator(".k2-cal-day").filter({ hasText: /^16$/ }).first().click();
+    expect(await heard(page)).toEqual(["from right true", "from 2026-11-16"]);
+    expect(await field(page, "Von").inputValue()).toBe("16.11.2026");
+
+    await field(page, "Von").fill("31.11.2026");
+    await button(page, "Ab Dezember").click();
+    expect(await heard(page)).toEqual(["from right false", "from right true"]);
+    expect(await field(page, "Von").inputValue()).toBe("01.12.2026");
+    expect(await marked(page, "Von")).toBe(false);
+    await button(page, "Einreichen").click();
+    expect(await heard(page)).toEqual(["sent 2026-12-01 2026-11-20"]);
+  });
+}, 30_000);
+
+test("a time: wrong text, an arrow key that mends it, and a disabled field, which is right", async () => {
+  await withPage({ scene: "shift" }, async (page) => {
+    await field(page, "Beginn").fill("25:00");
+    await button(page, "Ganzer Tag").click();
+    // left with text that is no time, and then disabled
+    expect(await heard(page)).toEqual(["start right false", "start right true"]);
+    await button(page, "Ganzer Tag").click();
+    // enabled again it still holds that text
+    expect(await heard(page)).toEqual(["start right false"]);
+    expect(await marked(page, "Beginn")).toBe(true);
+    await field(page, "Beginn").press("ArrowUp");
+    expect(await heard(page)).toEqual(["start right true", "start 09:15"]);
+  });
+}, 30_000);
+
+test("a day with a time is right when both parts are, and a part that is missing is not wrong", async () => {
+  await withPage({ scene: "shift" }, async (page) => {
+    const pair = page.getByRole("group", { name: "Übergabe" });
+    const day = pair.getByRole("textbox").first();
+    const time = pair.getByRole("textbox").last();
+    await day.fill("31.11.2026");
+    await time.fill("99");
+    await time.press("Enter");
+    expect(await heard(page)).toEqual(["moment right false"]);
+    await day.fill("30.11.2026");
+    await day.press("Enter");
+    // the time is still wrong; the value holds the time from before
+    expect(await heard(page)).toEqual(["moment 2026-11-30T09:30"]);
+    await time.fill("");
+    await time.press("Enter");
+    expect(await heard(page)).toEqual(["moment right true", "moment empty"]);
+
+    await day.fill("nie");
+    await button(page, "Übergabe verschieben").click();
+    expect(await heard(page)).toEqual(["moment right false", "moment right true"]);
+    expect([await day.inputValue(), await time.inputValue()]).toEqual(["01.12.2026", "14:00"]);
+  });
+}, 30_000);
+
+test("a field that goes away with wrong text says it is right, once, and a page that answers keeps the typed text", async () => {
+  await withPage({ scene: "shift" }, async (page) => {
+    const pair = page.getByRole("group", { name: "Erinnern am" });
+    await pair.getByRole("textbox").first().fill("31.11.2026");
+    await pair.getByRole("textbox").last().fill("99");
+    await button(page, "Erinnerung").click();
+    expect(await heard(page)).toEqual(["reminder right false", "reminder right true"]);
+
+    await field(page, "Stichtag").fill("31.11.2026");
+    await field(page, "Stichtag").press("Enter");
+    expect(await heard(page)).toEqual(["together right false"]);
+    expect(await field(page, "Stichtag").inputValue()).toBe("31.11.2026");
+    expect(await marked(page, "Stichtag")).toBe(true);
+  });
+}, 30_000);

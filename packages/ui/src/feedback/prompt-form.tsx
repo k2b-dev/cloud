@@ -31,6 +31,8 @@ const PromptControl = (props: {
   update: (value: PromptFormValue) => void;
   error: () => string | undefined;
   submit: () => void;
+  /** Whether the field takes its typed text. */
+  accepts: (valid: boolean) => void;
 }): JSX.Element => {
   const label = props.field.label || undefined;
 
@@ -153,7 +155,7 @@ const PromptControl = (props: {
         clearable: true,
       };
       return props.field.dateOnly ? (
-        <DatePicker {...pickerProps} />
+        <DatePicker {...pickerProps} onValidityChange={props.accepts} />
       ) : (
         <DateTimePicker {...pickerProps} optionalTime={props.field.optionalTime} />
       );
@@ -166,8 +168,10 @@ export const PromptFormDialog = <T extends Record<string, FieldSchema>>(props: {
   close: (value: InferFormValues<T> | null) => void;
 }): JSX.Element => {
   const state = createFormState(props.config.fields);
+  // A field that refuses its text says why itself, and the dialog stays: closing would hand over the value from before.
+  const refused = new Set<string>();
   const submit = () => {
-    if (state.validateAll()) props.close(state.values as InferFormValues<T>);
+    if (state.validateAll() && !refused.size) props.close(state.values as InferFormValues<T>);
   };
   const handleSubmit = (event: SubmitEvent) => {
     event.preventDefault();
@@ -193,6 +197,7 @@ export const PromptFormDialog = <T extends Record<string, FieldSchema>>(props: {
                 update={(value) => state.updateField(key, value)}
                 error={() => state.errors[key]}
                 submit={submit}
+                accepts={(valid) => (valid ? refused.delete(key) : refused.add(key))}
               />
             );
           }}

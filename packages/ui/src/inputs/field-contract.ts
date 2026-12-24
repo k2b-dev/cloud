@@ -22,6 +22,17 @@ export type ValueFieldProps<T> = FieldProps & {
   onValueCommit?: (value: T) => void;
 };
 
+/** A field that takes its value as typed text and can refuse it. */
+export type TypedValueProps = {
+  /**
+   * `false` when the field refuses its text and keeps the value it had, `true` once it no longer does: the text means
+   * an allowed value, another `value` replaced it, or the field went away. It comes with Enter or when the field is
+   * left, before the click on a button acts. What the field refuses, such as a day outside `min` and `max`, it also
+   * says itself. A disabled or read-only field refuses nothing.
+   */
+  onValidityChange?: (valid: boolean) => void;
+};
+
 export type { FieldSuggestion, FieldSuggestionProps } from "./field-suggestion-types";
 
 /** Reports one atomic edit as both the current and committed field value. */

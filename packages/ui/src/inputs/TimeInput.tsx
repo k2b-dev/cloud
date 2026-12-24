@@ -1,7 +1,8 @@
 import { isComposingKey } from "@k2b/stdlib/browser";
 import { createEffect, createSignal, type JSX, mergeProps, on, splitProps } from "solid-js";
 import { createFieldMeta, Field, fieldControlAria } from "../internal/field";
-import type { ValueFieldProps } from "./field-contract";
+import { reportValidity } from "../internal/typed-validity";
+import type { TypedValueProps, ValueFieldProps } from "./field-contract";
 import { commitFieldValue, resolveMaybeAccessor } from "./field-contract";
 import { useInputMessages } from "./input-messages";
 import { filterTimeText, parseTimeText, snapTime, timeLimitError } from "./time-input";
@@ -10,7 +11,8 @@ export type TimeInputProps = Omit<
   JSX.InputHTMLAttributes<HTMLInputElement>,
   "max" | "min" | "onChange" | "onInput" | "step" | "type" | "value" | keyof ValueFieldProps<string | null>
 > &
-  ValueFieldProps<string | null> & {
+  ValueFieldProps<string | null> &
+  TypedValueProps & {
     /** The earliest allowed time, `HH:mm`. */
     min?: string;
     /** The latest allowed time, `HH:mm`; 23:59 by default. `24:00` allows the end of the day, as for "until midnight". */
@@ -37,6 +39,7 @@ export function TimeInput(props: TimeInputProps): JSX.Element {
     "min",
     "onBlur",
     "onKeyDown",
+    "onValidityChange",
     "onValueChange",
     "onValueCommit",
     "placeholder",
@@ -76,11 +79,17 @@ export function TimeInput(props: TimeInputProps): JSX.Element {
 
   // A value set from outside replaces the text, unless someone is typing.
   createEffect(
-    on(value, (next) => {
+    on(value, (next, before) => {
       if (dirty()) return;
+      // The page heard that the text is refused, and answering sent the same value again: the text stays.
+      if (local.onValidityChange && failure() && next === before) return;
       setText(next ?? "");
       setFailure(undefined);
     }),
+  );
+  reportValidity(
+    () => Boolean(rest.disabled || rest.readOnly) || !failure(),
+    () => local.onValidityChange,
   );
   // A form that validates does not submit a refused text.
   createEffect(() => input?.setCustomValidity(failure() ?? ""));

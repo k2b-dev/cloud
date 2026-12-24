@@ -20,6 +20,7 @@ import { Dynamic, isServer } from "solid-js/web";
 import { dateInputWeekday, formatDateInput, parseDateInput } from "../inputs/date-input";
 import { dateKey, isCalendarDay, isDateKey } from "../inputs/date-picker";
 import { noteTouch } from "../internal/last-touch";
+import { reportValidity } from "../internal/typed-validity";
 import { useLocale } from "../intl/locale";
 import { useUiMessages } from "../intl/messages";
 import { addressKey, scanAddresses } from "./addresses";
@@ -2092,6 +2093,12 @@ export type DateInputProps = {
    * or when the field is left; text that is no date marks the field and applies nothing.
    */
   onInput?: (value: string) => void;
+  /**
+   * `false` when typed text is no date and is therefore not applied, `true` once it is right again: a date was typed or
+   * picked, the field was emptied, another `value` replaced the text, or the field went away. It comes with Enter or
+   * when the field is left, before the click on a button acts. An empty field is right, also a required one.
+   */
+  onValidityChange?: (valid: boolean) => void;
   /** Show the short weekday beside a valid date. Editing and form submission stay numeric. */
   weekday?: boolean;
   /** A quiet example date while the field is empty. */
@@ -2131,7 +2138,16 @@ export const DateInput = (incoming: DateInputProps) => {
   const [own, setOwn] = createSignal(props.value);
   createRenderEffect(() => setOwn(props.value));
   const [text, setText] = createSignal(shown(props.value));
-  createRenderEffect(() => setText(shown(own())));
+  const [unreadable, setUnreadable] = createSignal(false);
+  // Another date takes the place of the text, also of one that was no date.
+  createRenderEffect(() => {
+    setText(shown(own()));
+    setUnreadable(false);
+  });
+  reportValidity(
+    () => !unreadable(),
+    () => props.onValidityChange,
+  );
   // Keep the weekday outside the editable value so focus and selection never rewrite the input.
   const weekdayId = createUniqueId();
   const weekday = createMemo(() => {
@@ -2139,7 +2155,6 @@ export const DateInput = (incoming: DateInputProps) => {
     const key = keyOf(own());
     return key ? dateInputWeekday(key, locale()) : undefined;
   });
-  const [unreadable, setUnreadable] = createSignal(false);
   const [open, setOpen] = createSignal(false);
   let input: HTMLInputElement | undefined;
   // Keep native label activation for both authored and generated ids, even without browser code.
@@ -2241,6 +2256,11 @@ export type TimeInputProps = {
    */
   onInput?: (value: string) => void;
   /**
+   * `false` when typed text is no time and is therefore not applied, `true` once it is right again, as in `DateInput`.
+   * A disabled field is right.
+   */
+  onValidityChange?: (valid: boolean) => void;
+  /**
    * The end of a span of a day, such as opening hours until midnight: "24" or "24:00" is the midnight that ends the
    * day and applies as "24:00". Without it a time runs from 00:00 to 23:59.
    */
@@ -2296,8 +2316,16 @@ export const TimeInput = (incoming: TimeInputProps) => {
   const [own, setOwn] = createSignal(props.value ?? "");
   createRenderEffect(() => setOwn(props.value ?? ""));
   const [text, setText] = createSignal(shown(props.value));
-  createRenderEffect(() => setText(shown(own())));
   const [unreadable, setUnreadable] = createSignal(false);
+  // Another time takes the place of the text, also of one that was no time.
+  createRenderEffect(() => {
+    setText(shown(own()));
+    setUnreadable(false);
+  });
+  reportValidity(
+    () => Boolean(props.disabled) || !unreadable(),
+    () => props.onValidityChange,
+  );
   let input: HTMLInputElement | undefined;
   const take = (value: string) => {
     setUnreadable(false);
@@ -2379,6 +2407,11 @@ export type DateTimeInputProps = {
   /** The day and the time as "YYYY-MM-DDTHH:MM" once both are there, "" while one of them is missing. */
   onInput?: (value: string) => void;
   /**
+   * `false` while the day or the time holds typed text that is none and is therefore not applied, `true` once both are
+   * right again, as in `DateInput`. A part that is missing is not wrong: `onInput` says "" for it.
+   */
+  onValidityChange?: (valid: boolean) => void;
+  /**
    * The time may stay open, as in a deadline: a day alone is a value too, "YYYY-MM-DD", and the empty time says "Time".
    * A time typed without a day takes today; without its day a time goes too.
    */
@@ -2423,6 +2456,12 @@ export const DateTimeInput = (incoming: DateTimeInputProps) => {
     else setParts(now);
     props.onInput?.(joined());
   };
+  const [dayRight, setDayRight] = createSignal(true);
+  const [timeRight, setTimeRight] = createSignal(true);
+  reportValidity(
+    () => dayRight() && timeRight(),
+    () => props.onValidityChange,
+  );
   // Each part is named by its own word, as the field's label names the pair: of the field it takes only the error.
   const part = (): FieldIds | undefined =>
     field && {
@@ -2446,12 +2485,19 @@ export const DateTimeInput = (incoming: DateTimeInputProps) => {
       aria-describedby={field?.described}
     >
       <FieldContext.Provider value={day}>
-        <DateInput value={parts().date} onInput={(date) => set({ date })} timeZone={props.timeZone} label={t().day} />
+        <DateInput
+          value={parts().date}
+          onInput={(date) => set({ date })}
+          onValidityChange={setDayRight}
+          timeZone={props.timeZone}
+          label={t().day}
+        />
       </FieldContext.Provider>
       <FieldContext.Provider value={time}>
         <TimeInput
           value={parts().time}
           onInput={(time) => set({ time })}
+          onValidityChange={setTimeRight}
           label={t().time}
           placeholder={props.timeOptional ? t().time : undefined}
         />

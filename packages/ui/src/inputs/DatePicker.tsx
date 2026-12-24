@@ -6,6 +6,7 @@ import { prefersMenuSheet } from "../actions/phone-sheet";
 import { readDialogCall } from "../feedback/dialog-call";
 import { createFieldMeta, Field, fieldControlAria } from "../internal/field";
 import { returnFocus, ringOnReturn } from "../internal/focus-return";
+import { reportValidity } from "../internal/typed-validity";
 import { useDateConfigLocale } from "../intl/locale";
 import { useUiMessages } from "../intl/messages";
 import { type DateInputResult, dateInputPattern, formatDateInput, parseDateInput } from "./date-input";
@@ -39,7 +40,7 @@ import {
   splitDateTime,
   toDateTimeValue,
 } from "./date-picker";
-import type { FieldSuggestionProps, MaybeAccessor, ValueFieldProps } from "./field-contract";
+import type { FieldSuggestionProps, MaybeAccessor, TypedValueProps, ValueFieldProps } from "./field-contract";
 import { commitFieldValue, resolveMaybeAccessor } from "./field-contract";
 import { useFieldSuggestion } from "./field-suggestion-slot";
 import type { ChoiceAppearance } from "./Select";
@@ -76,6 +77,7 @@ export type DatePickerBaseProps<T> = Omit<ValueFieldProps<T>, "value"> & {
 };
 
 export type DatePickerProps = DatePickerBaseProps<string | null> &
+  TypedValueProps &
   /** A suggested day is a date key such as `2026-10-28`; only the default `field` appearance shows it. */
   FieldSuggestionProps<string> & {
     /** Content for a set value: the trigger of a `plain` picker, or the resting status line of a typed field. */
@@ -92,11 +94,13 @@ export type DateTimePickerProps = DatePickerBaseProps<string | null> & {
   /** The time a new value starts with, `09:00` by default. */
   defaultTime?: string;
 };
-export type DateRangePickerProps = DatePickerBaseProps<DateRangeValue> & {
-  withTime?: boolean;
-  datePresets?: readonly DatePreset<string | null>[];
-  durationPresets?: readonly DurationPreset[];
-};
+export type DateRangePickerProps = DatePickerBaseProps<DateRangeValue> &
+  TypedValueProps & {
+    /** With times the range is chosen in the calendar and applied as a whole; nothing typed can be refused then. */
+    withTime?: boolean;
+    datePresets?: readonly DatePreset<string | null>[];
+    durationPresets?: readonly DurationPreset[];
+  };
 
 const popoverIsOpen = (popover: HTMLElement | undefined): boolean => {
   if (!popover) return false;
@@ -528,8 +532,10 @@ function DateTextField(props: { owner: DatePickerProps; value: () => string | nu
 
   // A value set from outside replaces the text, unless someone is typing.
   createEffect(
-    on([props.value, locale], () => {
+    on([props.value, locale], (now, before) => {
       if (dirty()) return;
+      // The page heard that the text is refused, and answering sent the same value again: the text stays.
+      if (props.owner.onValidityChange && failure() && now[0] === before?.[0] && now[1] === before[1]) return;
       setText(format(props.value()));
       setFailure(undefined);
       setVisibleMonth(parseDateValue(openingDay(props.value(), limits(), props.dateConfig()), props.dateConfig()));
@@ -545,6 +551,10 @@ function DateTextField(props: { owner: DatePickerProps; value: () => string | nu
     }),
   );
   onCleanup(() => clearTimeout(announceTimer));
+  reportValidity(
+    () => !interactive() || !failure(),
+    () => props.owner.onValidityChange,
+  );
 
   const externalError = () => resolveMaybeAccessor(props.owner.error);
   const invalid = () => Boolean(failure() || externalError());
@@ -915,8 +925,11 @@ function DateRangeTextField(props: {
     setEndText(format(range.end));
   };
   createEffect(
-    on([props.value, locale], () => {
+    on([props.value, locale], (now, before) => {
       if (dirty()) return;
+      // The page heard that the text is refused, and answering sent the same range again: the text stays.
+      const same = before && now[0].start === before[0].start && now[0].end === before[0].end && now[1] === before[1];
+      if (props.owner.onValidityChange && failure() && same) return;
       fill(props.value());
       setPicked(props.value());
       setFailure(undefined);
@@ -933,6 +946,10 @@ function DateRangeTextField(props: {
     }),
   );
   onCleanup(() => clearTimeout(announceTimer));
+  reportValidity(
+    () => !interactive() || !failure(),
+    () => props.owner.onValidityChange,
+  );
 
   const externalError = () => resolveMaybeAccessor(props.owner.error);
   const invalid = () => Boolean(failure() || externalError());
