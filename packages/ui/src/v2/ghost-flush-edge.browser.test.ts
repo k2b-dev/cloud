@@ -6,7 +6,7 @@ import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/bro
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-ghost-flush.client";
 
-// A ghost button with words that starts a value (`Button flush`, `Popover flush`, `Menu flush`) stands with its words
+// A ghost or text button with words that starts a value (`Button flush`, `Popover flush`, `Menu flush`) stands with its words
 // on the text edge of the value's column: "Hinzufügen" after a wrap under the picked chips, "Datei hinzufügen" alone, a
 // picker in a line inside a line, a model menu as a fact's value (a small button) and a button directly in the pane's
 // column begin where the text beside them begins (before, their box stood on the edge and their words 13 px inside
@@ -99,10 +99,14 @@ const measure = () => {
       covers: round(besideChip.right - beside.box.left),
       reached: beside.reached,
     },
+    text: ltr(flush("#text"), edge),
     alone: ltr(flush("#alone"), edge),
     nested: ltr(flush("#nested"), edge),
     facts: ltr(flush("#facts"), factsEdge),
+    textFacts: ltr(flush('#facts .k2-fact-pair:has([data-variant="text"])'), factsEdge),
     column: ltr(parts(document.querySelector<HTMLElement>(".k2-scroll > .k2-btn[data-flush]")!), columnEdge),
+    textColumn: ltr(parts(document.querySelector<HTMLElement>('.k2-scroll > .k2-btn[data-variant="text"]')!), columnEdge),
+    rtlText: rtl(flush("#rtl-text"), rtlEdge),
     rtlAlone: rtl(flush("#rtl-alone"), rtlEdge),
     rtlNested: rtl(flush("#rtl-nested"), rtlEdge),
   };
@@ -111,7 +115,7 @@ const measure = () => {
 const onEdge = { words: 0, before: 8, after: 8, reached: true };
 
 for (const width of [1440, 390])
-  test(`${width} px: a ghost button that starts a value has its words on the text edge and its surface 8 px past them`, async () => {
+  test(`${width} px: a ghost or text button that starts a value has its words on the text edge and its surface 8 px past them`, async () => {
     const phone = width < 1024;
     const context = await browser.newContext({ viewport: { width, height: 1000 }, isMobile: phone, hasTouch: phone });
     const page = await context.newPage();
@@ -127,17 +131,21 @@ for (const width of [1440, 390])
       expect(await page.evaluate(measure)).toEqual({
         wrapped: { ownLine: true, ...onEdge },
         beside: { sameLine: true, gap: 8, covers: 0, reached: true },
+        text: onEdge,
         alone: onEdge,
         nested: onEdge,
         facts: onEdge,
+        textFacts: onEdge,
         column: onEdge,
+        textColumn: onEdge,
+        rtlText: onEdge,
         rtlAlone: onEdge,
         rtlNested: onEdge,
       });
       const clipped = await page
         .locator(".shipping .k2-btn-label[data-reserve] > :not([aria-hidden], .k2-hidden-text)")
         .evaluateAll((labels) => labels.map((label) => label.scrollWidth - label.clientWidth));
-      expect(clipped).toEqual([0, 0]);
+      expect(clipped).toEqual([0, 0, 0]);
       expect(errors).toEqual([]);
     } finally {
       await context.close();
