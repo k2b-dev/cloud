@@ -670,7 +670,22 @@ describe("Datensatz", () => {
       await tab.getByRole("option", { name: "Ware" }).click();
       await tab.getByRole("button", { name: "Fertig" }).click();
       await tab.setViewportSize({ width: 1280, height: 900 });
+      // on a laptop the grid has less room than its columns want: the choice keeps its text, and the grid stays in its pane
       expect(await tab.getByRole("combobox", { name: "Art, Zeile 1" }).innerText()).toContain("Ware");
+      expect(
+        await tab
+          .getByRole("combobox", { name: "Art, Zeile 1" })
+          .locator(".k2-input-value")
+          .evaluate((value) => value.clientWidth > 0 && value.scrollWidth <= value.clientWidth),
+      ).toBe(true);
+      expect(
+        await tab.locator(".gv-dmain").evaluate((pane) => {
+          const list = pane.querySelector(".gv-blk")!;
+          return list.getBoundingClientRect().right <= pane.getBoundingClientRect().right && pane.scrollWidth <= pane.clientWidth;
+        }),
+      ).toBe(true);
+      await settled(tab);
+      await shoot(tab, "record-list-choice-light-1280");
       await bar(tab).getByRole("button", { name: "Speichern" }).click();
       await bar(tab).waitFor({ state: "detached" });
       expect((calls[0]!.body as { values: { positionen: Record<string, unknown>[] } }).values.positionen[0]?.art).toBe("Ware");
