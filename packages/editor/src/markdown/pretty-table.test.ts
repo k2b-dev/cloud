@@ -14,6 +14,29 @@ describe("pretty table rendering", () => {
     expect(renderPrettyTableHtml(data, { locale: "en" })).toContain(`title="${formatFormulaError(result, "en")}">⚠ =b+1`);
   });
 
+  test("a number that cannot be read names its cell in the reader's language and shows its text", () => {
+    const data = { headers: ["Preis"], rows: [["5"], ["1,234"], ["=SUM(Preis)"]] };
+    const result = evaluatePrettyTable(data)[2]!.cells[0]!.result;
+    if (result.kind !== "error") throw new Error("Expected an unread number");
+    expect(formatFormulaError(result, "de")).toBe(
+      "„1,234“ in „Preis“, Zeile 2, kann 1234 oder 1,234 heißen. Eindeutig sind 1234 und 1,2340.",
+    );
+    expect(formatFormulaError(result, "en")).toBe("“1,234” in “Preis”, row 2, can mean 1234 or 1.234. Write 1234 or 1.2340.");
+    expect(renderPrettyTableHtml(data, { locale: "de" })).toContain("⚠ =SUM(Preis): 1,234?</span>");
+    // Both proposed forms are certain.
+    for (const written of ["1234", "1,2340", "1.2340"])
+      expect(evaluatePrettyTable({ ...data, rows: [["5"], [written], ["=SUM(Preis)"]] })[2]!.cells[0]!.result.kind, written).toBe("ok");
+    const range = evaluatePrettyTable({ headers: ["Preis"], rows: [["10-20"], ["=SUM(Preis)"]] })[1]!.cells[0]!.result;
+    if (range.kind !== "error") throw new Error("Expected an unread number");
+    expect(formatFormulaError(range, "de")).toBe("„10-20“ in „Preis“, Zeile 1, ist nicht genau eine Zahl");
+  });
+
+  test("a decimal comma adds up and shows in the reader's language", () => {
+    const data = { headers: ["Preis"], rows: [["89,40"], ["14,90"], ["1.234,50"], ["=SUM(Preis)"]] };
+    expect(renderPrettyTableHtml(data, { locale: "de" })).toContain("</i>1338,8</span>");
+    expect(renderPrettyTableHtml(data, { locale: "en" })).toContain("</i>1338.8</span>");
+  });
+
   test("delegates only inline content while keeping raw formula context and results", () => {
     const rendered: string[] = [];
     const html = renderPrettyTableHtml(
