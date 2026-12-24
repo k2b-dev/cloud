@@ -336,7 +336,8 @@ const open = async (view: View, query = "", warm = false) => {
     await page.waitForFunction(() => !document.querySelector(".cloud-file-dialog__source-skeleton"));
     await page.keyboard.press("Escape");
     await page.locator("dialog[open]").waitFor({ state: "hidden" });
-    // This setup choice is not part of the result being tested.
+    // This setup choice is not part of the result being tested. Its empty result lands after the dialog has closed.
+    await page.waitForFunction(() => (window as unknown as { chosen: unknown[] }).chosen.length === 1);
     await page.evaluate(() => (window as unknown as { chosen: unknown[] }).chosen.splice(0));
   }
   return { page, context, close: () => context.close() };

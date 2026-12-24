@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.97.0](https://github.com/k2b-dev/cloud/compare/cloud-v0.96.0...cloud-v0.97.0) (2026-12-24)
+
+
+### Features
+
+* **apps:** name empty and failed places in Mail, the Assistant, Chat and Notebooks in a title ([#6585](https://github.com/k2b-dev/cloud/issues/6585)) ([8d5aa27](https://github.com/k2b-dev/cloud/commit/8d5aa2703d12e8114be24cf352d1d375e0db9b74))
+* **spaces:** read and change a task on one edge, and show every empty place with its motif ([#6555](https://github.com/k2b-dev/cloud/issues/6555)) ([1b61927](https://github.com/k2b-dev/cloud/commit/1b6192765b477166ba65428ac6546b86598d5295))
+
+
+### Bug Fixes
+
+* **apps:** show a file in place with the same small viewer everywhere ([#6593](https://github.com/k2b-dev/cloud/issues/6593)) ([173b9d6](https://github.com/k2b-dev/cloud/commit/173b9d60c5d7c2fab4ffc5a5fd7fb01e4bfd35b1))
+* **files:** the trash fits the phone, recent files lead somewhere, and storages and apps go by their names ([#6584](https://github.com/k2b-dev/cloud/issues/6584)) ([89d54ae](https://github.com/k2b-dev/cloud/commit/89d54ae474371eb4bf38cb35c9c409efec7b96f2))
+* **grids:** list the newest SQL runs first ([#6577](https://github.com/k2b-dev/cloud/issues/6577)) ([2b99b3b](https://github.com/k2b-dev/cloud/commit/2b99b3ba7afe0de86ee6c3c3427f498f23cd6d4c))
+* **notebooks:** show a note in Book at the same place as in Edit ([#6586](https://github.com/k2b-dev/cloud/issues/6586)) ([1b0b2c3](https://github.com/k2b-dev/cloud/commit/1b0b2c32ed306bd37fbd74b1fc35165c1695d813))
+* **spaces:** keep event and task details compact and editable in place ([#6589](https://github.com/k2b-dev/cloud/issues/6589)) ([e5cc438](https://github.com/k2b-dev/cloud/commit/e5cc43896d3b68f3ff3d1570bc3f788444b51983))
+* **ui:** group long action menus by task ([#6590](https://github.com/k2b-dev/cloud/issues/6590)) ([b04bc31](https://github.com/k2b-dev/cloud/commit/b04bc31d2b53b7a93ae629ddd486d28e0bc6214f))
+* **ui:** show every delete in red, ask before it with one look, and center an empty search ([#6582](https://github.com/k2b-dev/cloud/issues/6582)) ([21705f1](https://github.com/k2b-dev/cloud/commit/21705f170d5e007b9aea7defd992a33ba4c0247b))
+* **ui:** show fields edited in place as plain text ([#6550](https://github.com/k2b-dev/cloud/issues/6550)) ([eff52e3](https://github.com/k2b-dev/cloud/commit/eff52e3a5d132b361331d712d6eda97e4bfa760d))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @k2b/ui bumped to 0.77.0
+
 ## [0.96.0](https://github.com/k2b-dev/cloud/compare/cloud-v0.95.0...cloud-v0.96.0) (2026-12-23)
 
 
