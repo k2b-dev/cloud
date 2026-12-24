@@ -3,7 +3,7 @@ import { createComponent, createSignal, Show } from "solid-js";
 import { delegateEvents, isServer, render } from "solid-js/web";
 import type { SpaceComment } from "@/contracts";
 import { createDomTestHarness, type DomTestHarness } from "../../ui/test/dom";
-import { buttonNamed, installV2Globals, menuEntry, writeInEditor } from "./v2-dom";
+import { buttonNamed, installV2Globals, menuEntry, writeInEditor, writeMarkdownField } from "./v2-dom";
 
 // The description and a comment are edited where they are read: no dialog opens, a refusal stays under the text with the
 // text still there, and an unsaved description waits with its item.
@@ -63,10 +63,11 @@ describe("Spaces text edited in place", () => {
   /** The open editor of the text that is being edited. */
   const editor = () => dom.root.querySelector<HTMLElement>(".it-edit .k2-mdfield");
 
-  const mountDescription = async (first: string | null, save: (next: string | null) => Promise<unknown>) => {
+  const mountDescription = async (first: string | null, save: (next: string | null, base: string | null) => Promise<unknown>) => {
     const { LocaleProvider } = await import("@k2b/ui");
     const { default: ItemDescription } = await import("../src/frontend/[id]/_components/detail/ItemDescription.port");
     const [itemId, setItemId] = createSignal("Item01");
+    const [current, setCurrent] = createSignal(first);
     dispose = render(
       () =>
         createComponent(LocaleProvider, {
@@ -78,61 +79,79 @@ describe("Spaces text edited in place", () => {
               },
               itemTitle: "Count stock",
               get value() {
-                return itemId() === "Item01" ? first : "Another text";
+                return itemId() === "Item01" ? current() : "Another text";
               },
               canEdit: true,
               drafts: new Map(),
-              save,
+              save: async (_, next, base) => {
+                await save(next, base);
+              },
             });
           },
         }),
       dom.root,
     );
-    return { setItemId };
+    return { setItemId, setCurrent };
   };
 
-  test("a task without a description gets one from its button, saved and read in the same place", async () => {
-    const saved: (string | null)[] = [];
-    await mountDescription(null, async (next) => saved.push(next));
-    buttonNamed(dom, "Add description")!.click();
-    await writeInEditor(editor()!, "Bring the **blue** boxes");
-    buttonNamed(dom, "Save")!.click();
+  const description = () => dom.root.querySelector<HTMLElement>(".it-desc .k2-mdfield")!;
+  test("the description saves on blur, preserving the original value for the conditional write", async () => {
+    const saved: unknown[] = [];
+    await mountDescription(null, async (next, base) => saved.push({ next, base }));
+    expect(description().textContent).toContain("Add description");
+    expect(dom.root.querySelector(".it-desc button")).toBeNull();
+    const field = await writeMarkdownField(dom, "Description", "Bring the **blue** boxes");
+    field.blur();
     await settle();
-    expect(saved).toEqual(["Bring the **blue** boxes"]);
-    expect(editor()).toBeNull();
-    expect(dom.root.querySelector(".it-desc-read strong")?.textContent).toBe("blue");
+    expect(saved).toEqual([{ next: "Bring the **blue** boxes", base: null }]);
+    expect(description().textContent).toContain("blue");
     expect(dom.document.querySelector('[role="dialog"]')).toBeNull();
   });
 
-  test("a refused description keeps its text and says why under it", async () => {
-    await mountDescription("Old text", async () => {
-      throw new Error("The task is locked.");
+  test("a refused description keeps its text, explains the failure and retries the same edit", async () => {
+    const edits: unknown[] = [];
+    await mountDescription("Old text", async (next, base) => {
+      edits.push({ next, base });
+      if (edits.length === 1) throw new Error("The task is locked.");
     });
-    buttonNamed(dom, "Edit description")!.click();
-    await writeInEditor(editor()!, "New text");
-    buttonNamed(dom, "Save")!.click();
+    const field = await writeMarkdownField(dom, "Description", "New text");
+    field.blur();
     await settle();
-    expect(editor()?.textContent).toContain("New text");
-    expect(dom.root.querySelector(".it-edit")?.textContent).toContain("The task is locked.");
-    buttonNamed(dom, "Cancel")!.click();
+    expect(description().textContent).toContain("New text");
+    expect(dom.root.querySelector(".it-desc")?.textContent).toContain("The task is locked.");
+    buttonNamed(dom, "Retry")!.click();
     await settle();
-    expect(dom.root.querySelector(".it-desc-read")?.textContent).toContain("Old text");
-    expect(dom.document.activeElement).toBe(buttonNamed(dom, "Edit description")!);
+    expect(edits).toEqual(Array(2).fill({ next: "New text", base: "Old text" }));
+    expect(buttonNamed(dom, "Retry")).toBeUndefined();
+  });
+
+  test("a live description change needs a deliberate retry against the new base", async () => {
+    const edits: unknown[] = [];
+    const { setCurrent } = await mountDescription("Old text", async (next, base) => edits.push({ next, base }));
+    const field = await writeMarkdownField(dom, "Description", "Mine");
+    setCurrent("Theirs");
+    field.blur();
+    await settle();
+    expect(edits).toEqual([]);
+    expect(dom.root.textContent).toContain("Theirs");
+    expect(description().textContent).toContain("Mine");
+    buttonNamed(dom, "Retry")!.click();
+    await settle();
+    expect(edits).toEqual([{ next: "Mine", base: "Theirs" }]);
   });
 
   test("an unsaved description waits with its item while another one is open", async () => {
-    const { setItemId } = await mountDescription("Old text", async () => undefined);
-    buttonNamed(dom, "Edit description")!.click();
-    await writeInEditor(editor()!, "Half a thought");
+    const { setItemId } = await mountDescription("Old text", async () => {
+      throw new Error("Offline");
+    });
+    await writeMarkdownField(dom, "Description", "Half a thought");
     setItemId("Item02");
     await settle();
-    expect(editor()).toBeNull();
     expect(dom.root.textContent).toContain("Another text");
     setItemId("Item01");
     await settle();
-    expect(editor()?.textContent).toContain("Half a thought");
-    // The person came for the item, not for the text: the keyboard stays where it was.
-    expect(editor()?.contains(dom.document.activeElement)).toBe(false);
+    expect(description().textContent).toContain("Half a thought");
+    expect(description().contains(dom.document.activeElement)).toBe(false);
   });
 
   const comment: SpaceComment = {

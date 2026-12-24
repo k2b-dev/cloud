@@ -18750,8 +18750,8 @@
   display: none;
 }
 
-/* Reactions: a chip per emoji with its count, closer than a word chip; the "+" is framed and round like them, one
-   height for all; they wrap in a narrow place. Emoji and count stand 4 px apart. The count has proportional figures in
+/* Reactions: a chip per emoji with its count, as high as a tag and without a frame; the "+" is a sign alone until the
+   pointer reaches it. One height for all; they wrap in a narrow place. Emoji and count stand 4 px apart. The count has proportional figures in
    the room of its figures (`--k2-digits`), so a count that changes live from 1 to 2 or 11 to 12 keeps its chip's
    width. The quick choices stand in a grid of six. */
 .k2-ui .k2-reactions {
@@ -18775,14 +18775,32 @@
   text-align: center;
 }
 .k2-ui .k2-reactions > .k2-chip[data-kind="control"] {
-  padding: 0 8px;
+  height: 24px;
+  padding: 0 7px;
+  color: var(--k2-text-2);
+}
+.k2-ui .k2-reactions > .k2-chip[data-kind="control"]:not([data-pressed], :focus-visible) {
+  border-color: transparent;
+}
+.k2-ui .k2-reactions > .k2-chip[data-kind="control"]:not([data-pressed]) {
+  background: var(--k2-n100);
+}
+.k2-ui .k2-reactions > .k2-chip[data-kind="control"]:not([data-pressed]):hover {
+  background: var(--k2-n200);
+}
+.k2-ui .k2-reactions > .k2-chip[data-kind="control"][data-pressed] {
+  color: var(--k2-app-text);
 }
 .k2-ui .k2-reactions > .k2-btn {
-  width: 36px;
-  height: var(--k2-h-control-small);
-  border: 1px solid var(--k2-line-control);
+  width: 28px;
+  height: 24px;
+  border: 0;
   border-radius: var(--k2-r-round);
-  background: var(--k2-surface);
+  color: var(--k2-subtle);
+}
+.k2-ui .k2-reactions > .k2-btn:is(:hover, [aria-expanded="true"]) {
+  background: var(--k2-n100);
+  color: var(--k2-text);
 }
 .k2-ui .k2-reaction-choices {
   display: grid;
@@ -18845,14 +18863,12 @@
   outline: 2px solid var(--k2-blue);
   outline-offset: -2px;
 }
-/* Reactions stay visibly 36 px on touch, with 8 px between them. The 1 px control border means an inset of -5 px
-   reaches 4 px past each edge: 44 px high, and no further than the middle of the gap on either side. */
+/* Reactions stay as small on touch, with 8 px between them: their press areas are 44 px high and reach no further than
+   the middle of the gap on either side. The chip's border of 1 px counts to its inset; the "+" is the last one, so
+   its area is 44 px wide as well. */
 @media (any-pointer: coarse) {
   .k2-ui .k2-reactions {
     gap: 8px;
-  }
-  .k2-ui .k2-reactions > :is(.k2-btn, .k2-chip) {
-    height: var(--k2-h-control);
   }
   .k2-ui .k2-reactions > :is(.k2-btn, .k2-chip[data-kind="control"]) {
     position: relative;
@@ -18860,7 +18876,12 @@
   .k2-ui .k2-reactions > :is(.k2-btn, .k2-chip[data-kind="control"])::after {
     content: "";
     position: absolute;
-    inset: -5px;
+  }
+  .k2-ui .k2-reactions > .k2-chip[data-kind="control"]::after {
+    inset: -11px -5px;
+  }
+  .k2-ui .k2-reactions > .k2-btn::after {
+    inset: -10px -12px -10px -4px;
   }
   .k2-ui .k2-pop:where([data-presentation="popover"]):has(> .k2-pop-body > .k2-emoji) {
     width: 416px;

@@ -133,7 +133,7 @@ describe("Spaces detail planning rows", () => {
       item: empty,
       tags: [{ id: "Tag001", spaceId: item.spaceId, name: "Ops", color: "#ef4444" }],
     });
-    expect(labels(editor)).toEqual(["Status", "Assigned", "Due", "Priority", "Estimate", "Tags", "Depends on"]);
+    expect(labels(editor)).toEqual(["Status", "Assigned", "Due", "Priority", "Estimate", "Tags", "Reactions", "Depends on"]);
     const values = () => Array.from(editor.root.querySelectorAll(".it-dfacts > div > dd > button"), (value) => value.textContent?.trim());
     expect(values()).toEqual(expect.arrayContaining(["Nobody", "No deadline", "No priority", "Add estimate", "Add tags"]));
     expect(editor.root.querySelector(".it-dfacts")?.textContent).not.toContain("——");

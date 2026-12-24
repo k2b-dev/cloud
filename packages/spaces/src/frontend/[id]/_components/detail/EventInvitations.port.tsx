@@ -3,7 +3,6 @@ import { isComposingKey } from "@k2b/stdlib/browser";
 import { mutation, query } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import {
-  Avatar,
   Band,
   Button,
   Chip,
@@ -15,18 +14,20 @@ import {
   Inline,
   Input,
   Loading,
+  Menu,
   Notice,
   Select,
   Text,
   useToast,
 } from "@k2b/ui/v2";
-import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js";
+import { type Accessor, createEffect, createMemo, createSignal, For, type JSX, onCleanup, Show } from "solid-js";
 import { z } from "zod";
 import { apiClient } from "@/api/client";
 import { spaceCommandMessages } from "../../../../commands";
 import { openDialog } from "../../../lib/open-dialog";
 import { readResponseError } from "../../../lib/response";
 import { spaceMessages, useSpaceMessages } from "../../messages";
+import ResourceRow from "./ResourceRow.port";
 
 type InvitationContext = Awaited<ReturnType<typeof loadContext>>;
 
@@ -329,11 +330,14 @@ export const openEventInvitation = async (
   ));
 };
 
-/** The attendees the section names one by one; the rest are counted. */
-const ATTENDEES_SHOWN = 5;
-
-/** Invitations of an event in its detail: prepare one, or a cancellation once it was sent, as a Mail draft. */
-export default function EventInvitations(props: { spaceId: string; itemId: string; title: string; initial?: InvitationContext | null }) {
+/** The event's last Mail draft and the action to prepare another share a single context and command registration. */
+export default function EventInvitations(props: {
+  spaceId: string;
+  itemId: string;
+  title: string;
+  initial?: InvitationContext | null;
+  children: (row: Accessor<JSX.Element>, invite: JSX.Element) => JSX.Element;
+}) {
   const locale = useLocale();
   const t = useSpaceMessages();
   const toast = useToast();
@@ -375,80 +379,85 @@ export default function EventInvitations(props: { spaceId: string; itemId: strin
       );
     }
   });
-  /** Where the event's invitation stands: symbol and word, neutral while all is well; colour only when it failed. */
-  const deliveryState = (state: "preparing" | "prepared" | "drafted" | "failed" | undefined) =>
-    state === "drafted" ? (
-      <Chip icon="mail">{t.invitationDrafted}</Chip>
-    ) : state === "failed" ? (
-      <Chip status="bad" icon="alert-circle">
-        {t.invitationFailedChip}
-      </Chip>
-    ) : state ? (
-      <Chip icon="loader">{t.invitationPreparing}</Chip>
-    ) : (
-      <Text type="meta">{t.invitationNone}</Text>
-    );
-  // Ported from the approved mockup v6 (frame "event", styles in item.port.css): the section's head counts the people
-  // invited and holds the ways to prepare an invitation or a cancellation; where the invitation stands, then each person
-  // as a row with the face, the name and the address. In the open item's Canvas.
-  return (
-    <section class="it-sec" data-port="" aria-label={t.invitations}>
-      <h3 class="it-sh">
-        {t.invitations}
-        <Show when={context()?.attendees.length}>{(count) => <em>{count()}</em>}</Show>
-        <span class="it-sh-act">
-          <Button variant="text" icon="calendar-share" onClick={() => void openInvitation("request")}>
-            {t.prepareInvitation}
-          </Button>
-          <Show when={context()?.canCancel}>
-            <Button variant="text" icon="calendar-cancel" onClick={() => void openInvitation("cancel")}>
-              {t.prepareCancellation}
+  const [peopleOpen, setPeopleOpen] = createSignal(false);
+  const retryRead = () => {
+    setRetryRound((round) => round + 1);
+    void contextQuery.refresh();
+  };
+  const row = createMemo(() => {
+    const current = context();
+    if (!current) {
+      if (contextQuery.loading())
+        return (
+          <li data-port="">
+            <Loading rows={1} lines={2} />
+          </li>
+        );
+      return (
+        <ResourceRow
+          art={{ icon: "mail" }}
+          name={t.invitationStatusUnavailable}
+          meta={contextQuery.error()?.message}
+          end={
+            <Button variant="text" onClick={retryRead}>
+              {t.retry}
             </Button>
-          </Show>
-        </span>
-      </h3>
-      <Show when={contextQuery.loading()}>
-        <Loading rows={1} lines={2} />
-      </Show>
-      <Show when={!context() && !contextQuery.loading() && (contextQuery.error() || (props.initial === null && retryRound() === 0))}>
-        <Failed
-          quiet
-          text={contextQuery.error() ? `${t.invitationStatusUnavailable}: ${contextQuery.error()!.message}` : t.invitationStatusUnavailable}
-          onRetry={() => {
-            setRetryRound((round) => round + 1);
-            void contextQuery.refresh();
-          }}
+          }
         />
-      </Show>
-      <Show when={context()}>
-        {(value) => (
+      );
+    }
+    const delivery = current.lastDelivery;
+    if (!delivery) return null;
+    const first = current.attendees[0];
+    const name = first ? t.invitationTo({ name: first.name || first.address, more: current.attendees.length - 1 }) : t.invitation;
+    const failed = delivery.state === "failed";
+    return (
+      <ResourceRow
+        art={{ icon: "mail" }}
+        name={name}
+        failed={failed}
+        meta={
+          failed
+            ? t.invitationFailed({ reason: delivery.errorMessage || t.latestMailDraftFailed })
+            : delivery.state === "drafted"
+              ? t.invitationDrafted
+              : t.invitationPreparing
+        }
+        onOpen={first ? () => setPeopleOpen(true) : undefined}
+        end={
           <>
-            <dl class="it-fl">
-              <dt>{t.status}</dt>
-              <dd>{deliveryState(value().lastDelivery?.state)}</dd>
-            </dl>
-            <For each={value().attendees.slice(0, ATTENDEES_SHOWN)}>
-              {(attendee) => (
-                <div class="it-drow">
-                  <Avatar name={attendee.name ?? attendee.address} decorative />
-                  <span class="it-nm">{attendee.name ?? attendee.address}</span>
-                  <Show when={attendee.name}>
-                    <span class="it-meta">{attendee.address}</span>
-                  </Show>
-                </div>
-              )}
-            </For>
-            <Show when={value().attendees.length > ATTENDEES_SHOWN}>
-              <p class="it-rest">{t.moreAttendees({ count: value().attendees.length - ATTENDEES_SHOWN })}</p>
+            <Show when={failed}>
+              <Button variant="ghost" icon="refresh" label={t.retry} onClick={() => void openInvitation(delivery.method)} />
             </Show>
+            <Menu
+              label={t.invitationActions}
+              items={[
+                { label: t.inviteAgain, icon: "mail", onClick: () => void openInvitation("request") },
+                ...(current.canCancel
+                  ? [{ label: t.prepareCancellation, icon: "calendar-cancel", onClick: () => void openInvitation("cancel") }]
+                  : []),
+              ]}
+            />
           </>
-        )}
+        }
+      />
+    );
+  });
+  return (
+    <>
+      {props.children(
+        row,
+        <Button variant="text" icon="mail" onClick={() => void openInvitation("request")}>
+          {t.invite}
+        </Button>,
+      )}
+      <Show when={peopleOpen()}>
+        <Dialog open title={t.attendees} foot={null} onOpenChange={setPeopleOpen}>
+          <For each={context()?.attendees}>
+            {(attendee) => <Text>{attendee.name ? `${attendee.name} · ${attendee.address}` : attendee.address}</Text>}
+          </For>
+        </Dialog>
       </Show>
-      <Show when={context()?.lastDelivery?.state === "failed"}>
-        <Notice tone="bad" icon="alert-circle" title={t.mailDraftFailed}>
-          {t.retryInvitation({ detail: context()?.lastDelivery?.errorMessage ?? t.latestMailDraftFailed })}
-        </Notice>
-      </Show>
-    </section>
+    </>
   );
 }

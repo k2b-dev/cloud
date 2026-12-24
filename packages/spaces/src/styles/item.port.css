@@ -22,36 +22,21 @@
 .it-pad {
   padding-inline: var(--k2-edge);
 }
-.it-barrow {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  min-height: 32px;
-  margin-block: 6px 14px;
-}
-.it-barrow > :first-child {
-  min-width: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.it-barrow > :last-child {
-  flex: none;
-}
 .it-top {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 10px;
 }
-.it-top > div {
-  min-width: 0;
-  flex: 1;
+.it-barrow {
+  grid-column: 3;
+  grid-row: 1;
 }
+/* beside a sign the name starts where the words of the facts do; the box to tick is wider and keeps its distance */
 .it-mark {
   display: grid;
   place-items: center;
-  min-width: 22px;
+  min-width: 17px;
   height: 24px;
   flex: none;
 }
@@ -60,58 +45,37 @@
   margin-inline-start: calc(-1 * var(--it-air));
 }
 .it-h1 {
-  position: relative;
-  display: flow-root;
+  min-width: 0;
   font-size: 18px;
   font-weight: 600;
   line-height: 24px;
   color: var(--k2-n950);
-  overflow-wrap: anywhere;
 }
-/* The name is changed where it stands: its box reaches past the words on every side and keeps the pencil's place at the
-   end, so they keep their place while they are read, pointed at and changed. */
+.it-h1,
+.it-h1-edit {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .it-h1-edit {
   display: block;
   min-height: 24px;
-  margin: -4px -7px;
-  padding: 4px 30px 4px 7px;
-  border-radius: var(--k2-r-control);
   cursor: text;
 }
-/* the pencil beside the first line, in one column with the description's; a press on it lands in the name */
-.it-h1-pen {
-  position: absolute;
-  inset-block-start: 0;
-  inset-inline-end: 1px;
-  display: grid;
-  place-items: center;
-  width: 16px;
-  height: 24px;
-  opacity: 0;
-  pointer-events: none;
-}
-@media (hover: hover) {
-  .it-h1-edit:hover {
-    background: var(--k2-n50);
-  }
-  .it-h1-edit:hover + .it-h1-pen {
-    opacity: 1;
-  }
-}
-/* without a pointer nothing announces itself: the pencil stands there from the start, as at the description */
-@media (hover: none), (pointer: coarse) {
-  .it-h1-pen {
-    opacity: 1;
-  }
+.it-h1:has(.it-h1-edit:hover) {
+  background: var(--k2-n50);
 }
 .it-h1-edit:focus {
-  outline: 2px solid var(--k2-blue);
-  background: var(--k2-surface);
+  outline: none;
+  text-overflow: clip;
 }
-.it-h1-edit:focus + .it-h1-pen {
-  opacity: 0;
+.it-h1:focus-within {
+  outline: 1px solid var(--k2-line-control);
+  outline-offset: 3px;
+  border-radius: var(--k2-r-control);
 }
 .it-h1-note {
+  grid-column: 1 / -1;
   margin-top: 10px;
 }
 .it-ometa {
@@ -203,19 +167,20 @@
 
 /* the facts: a sign in one column, the words after it; two facts a line, and one that needs more room has its own */
 .it-dfacts {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   margin: 10px calc(-1 * var(--it-inset)) 0;
 }
-.it-dfacts > div {
-  box-sizing: border-box;
-  flex: 0 0 50%;
-  min-width: fit-content;
-  max-width: 100%;
+.it-dfacts > .it-start {
+  grid-column-start: 1;
 }
 .it-dfacts > .it-wide {
-  flex-basis: 100%;
-  min-width: 0;
+  grid-column: 1 / -1;
+}
+@container it (width < 380px) {
+  .it-dfacts {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 .it-dfacts dt {
   position: absolute;
@@ -232,6 +197,7 @@
   min-width: 0;
 }
 :root .it-scope .it-dfacts dd > button,
+:root .it-scope .it-react-add > button,
 .it-plain {
   display: inline-flex;
   align-items: flex-start;
@@ -277,6 +243,14 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
+.it-person {
+  display: flex;
+  white-space: pre;
+}
+.it-person > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .it-unset {
   color: var(--k2-subtle);
 }
@@ -288,8 +262,12 @@
 .it-dfacts dd > button:is(:hover, :focus-visible, [aria-expanded="true"]) > [data-name="chevron-down"] {
   opacity: 1;
 }
+/* the chips are 24 px, the words beside them 20: their row stays as high as every fact's */
+.it-fv:has(.it-tags) {
+  margin-block: -2px;
+}
 .it-fv:has(.it-tags) > .it-fi {
-  height: 22px;
+  height: 24px;
 }
 .it-tags {
   display: flex;
@@ -321,9 +299,6 @@
 .it-sec {
   margin: 20px var(--k2-edge) 0;
 }
-.it-sec.it-desc {
-  margin-top: 18px;
-}
 .it-scope .it-sh {
   display: flex;
   align-items: center;
@@ -349,52 +324,12 @@
   color: var(--k2-subtle);
 }
 
-/* the description: text to read, with a light surface and the pencil while someone reaches for it; the pencil has a
-   place of its own beside the text, so it covers no word and moves none when it shows */
-.it-desc-read {
-  position: relative;
-  margin: -6px -8px;
-  padding: 6px 8px;
-  border-radius: var(--k2-r-control);
-}
-.it-desc-read:has(> .it-desc-act) {
-  padding-inline-end: calc(var(--k2-h-control) + 4px);
-}
-.it-desc-read.it-can {
-  cursor: text;
+.it-desc {
+  display: grid;
+  gap: 8px;
 }
 .it-desc-act {
-  position: absolute;
-  inset-block-start: 1px;
-  inset-inline-end: 1px;
-  border-radius: var(--k2-r-control);
-  background: var(--k2-n50);
-  opacity: 0;
-}
-.it-desc-read:is(:focus-within, :has([aria-expanded="true"])) > .it-desc-act {
-  opacity: 1;
-}
-@media (hover: hover) {
-  .it-desc-read:hover {
-    background: var(--k2-n50);
-  }
-  .it-desc-read:hover > .it-desc-act {
-    opacity: 1;
-  }
-}
-/* without a pointer nothing announces itself: the pencil stands beside the text from the start */
-@media (hover: none), (pointer: coarse) {
-  .it-desc-act {
-    background: none;
-    opacity: 1;
-  }
-}
-/* below the wide screen the field writes in 16 px, or a phone zooms into it; the text reads in the same size there, so
-   it does not grow when the edit starts */
-@media not all and (min-width: 1024px) {
-  .it-scope .it-desc-read > :first-child {
-    font-size: 16px;
-  }
+  justify-self: end;
 }
 .it-edit {
   display: grid;
@@ -494,7 +429,7 @@
 
 /* files, links and Cloud resources */
 .it-resources {
-  margin-top: 16px;
+  margin-top: 20px;
 }
 .it-rows {
   display: grid;
@@ -599,6 +534,12 @@
   text-overflow: ellipsis;
 }
 
+.it-rmeta.it-failed {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  color: var(--k2-bad);
+}
+
 /* the ways to add something: one row of equal buttons on the edge */
 .it-adds {
   display: flex;
@@ -614,36 +555,28 @@
 .it-rows ~ .it-adds {
   margin-top: 2px;
 }
-:root .it-scope .it-adds > button,
-:root .it-scope .it-adds .it-react-add > button {
+:root .it-scope .it-adds > button {
   height: 32px;
   padding: 0 5px;
   gap: 7px;
   font: var(--k2-t-row);
 }
-:root .it-scope .it-adds > button > :first-child,
-:root .it-scope .it-adds .it-react-add > button > :first-child {
+:root .it-scope .it-adds > button > :first-child {
   font-size: 16px;
   color: var(--k2-subtle);
 }
-.it-adds .it-react-add > button > [data-name="chevron-down"] {
+.it-react-add > button > [data-name="chevron-down"] {
   display: none;
 }
+/* as high as its chips from the start; the chips stand in the middle of it */
 .it-reacts {
-  flex: 0 0 100%;
-  padding: 6px 5px 0 calc(6px + var(--it-air));
-}
-/* a reader's reactions stand alone, on the edge */
-.it-pad:not(.it-adds) > .it-reacts {
-  padding-inline: 0;
-}
-
-/* people, tasks and states in the invitations and at a link */
-.it-drow {
   display: flex;
   align-items: center;
-  gap: 10px;
-  min-height: 40px;
+  min-width: 0;
+  min-height: 32px;
+}
+.it-reacts:not(:has(> .it-react-add)) {
+  padding-inline: var(--it-inset);
 }
 .it-nm {
   font-weight: 500;
@@ -657,33 +590,12 @@
 a.it-nm:hover {
   text-decoration: underline;
 }
-.it-meta {
-  font: var(--k2-t-meta);
-  color: var(--k2-subtle);
-  white-space: nowrap;
-}
 .it-end {
   margin-inline-start: auto;
   display: flex;
   align-items: center;
   gap: 8px;
   flex: none;
-}
-.it-fl {
-  display: grid;
-  grid-template-columns: 116px minmax(0, 1fr);
-}
-.it-fl dt {
-  padding: 6px 0;
-  color: var(--k2-subtle);
-}
-.it-fl dd {
-  padding: 6px 0;
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  min-width: 0;
 }
 .it-state {
   display: inline-flex;
@@ -726,9 +638,6 @@ a.it-nm:hover {
 .it-who small {
   font: var(--k2-t-meta);
   color: var(--k2-subtle);
-}
-.it-send {
-  margin-inline-start: auto;
 }
 /* the way to older entries stands under the words of the entries, after the column of their signs */
 .it-older {

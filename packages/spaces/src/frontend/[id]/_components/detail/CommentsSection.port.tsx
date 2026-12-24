@@ -285,18 +285,8 @@ export default function CommentsSection(props: Props) {
               onChange={setDraft}
               placeholder={t.commentPlaceholder}
               rows={2}
-              actions={() => (
-                <span class="it-send">
-                  <Button
-                    variant="primary"
-                    icon="arrow-up"
-                    label={t.postComment}
-                    busy={createCommentMutation.loading()}
-                    disabled={!draft().trim()}
-                    onClick={() => void post()}
-                  />
-                </span>
-              )}
+              maxRows={10}
+              send={{ label: t.postComment, busy: createCommentMutation.loading() }}
               disabled={createCommentMutation.loading()}
               onSubmit={() => void post()}
             />

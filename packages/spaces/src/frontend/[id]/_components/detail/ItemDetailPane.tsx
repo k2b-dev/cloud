@@ -74,7 +74,6 @@ import { invalidateSpacesData, requestSpacesRouteNavigation } from "../workspace
 import type { SpaceItemDetail } from "../workspace/workspace-types";
 import { canTransferThroughWormhole, showWormholeTransferToast, transferThroughWormhole } from "../wormhole-transfer";
 import CommentsSection from "./CommentsSection.port";
-import EventInvitations from "./EventInvitations.port";
 import ItemDescription from "./ItemDescription.port";
 import ItemHead from "./ItemHead.port";
 import ItemHistorySection from "./ItemHistorySection.port";
@@ -801,7 +800,8 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
           {(far) => (
             <>
               {" "}
-              <Text muted>{far()}</Text>
+              {/* it wraps as a whole, never within "in 3 weeks" */}
+              <Text muted>{far().replaceAll(" ", "\u00a0")}</Text>
             </>
           )}
         </Show>
@@ -1003,9 +1003,9 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
     const value = estimateEdit.value();
     return value ? `${t.estimate} · ${formatEstimate(value)}` : undefined;
   };
-  const Fact = (fact: { label: string; wide?: boolean; when?: unknown; children: JSXElement }) => (
+  const Fact = (fact: { label: string; wide?: boolean; start?: boolean; when?: unknown; children: JSXElement }) => (
     <Show when={fact.when === undefined || fact.when}>
-      <div classList={{ "it-wide": fact.wide }}>
+      <div classList={{ "it-wide": fact.wide, "it-start": fact.start }}>
         <dt>{fact.label}</dt>
         <dd>{fact.children}</dd>
       </div>
@@ -1025,12 +1025,16 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
         sign={
           <Show when={people().length > 0} fallback={sign("user")}>
             <Show when={people().length > 1} fallback={<Avatar {...person(people()[0]!)} decorative />}>
-              <Avatar.Stack people={people().map(person)} max={3} label={names().join(", ")} />
+              {/* two faces at most: the words beside them count the rest */}
+              <Avatar.Stack people={people().slice(0, 2).map(person)} label={names().join(", ")} />
             </Show>
           </Show>
         }
       >
-        {names().length > 1 ? `${names()[0]} +${names().length - 1}` : (names()[0] ?? t.nobodyAssigned)}
+        <span class="it-person" title={names().join(", ")}>
+          <span>{names()[0] ?? t.nobodyAssigned}</span>
+          <Show when={names().length > 1}>{` +${names().length - 1}`}</Show>
+        </span>
       </Face>
     );
   };
@@ -1092,6 +1096,7 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
     requestAnimationFrame(() =>
       document.querySelector<HTMLElement>('[data-k2-part="Pane"][data-detail] .it-adds.it-pad button')?.focus({ preventScroll: true }),
     );
+  const hasTags = () => itemTags().length > 0 || (canEditItem() && props.space.tags.length > 0);
   const canReact = () => !isGeneratedOccurrence() && canEditItem();
   const ReactionBar = () => (
     <ItemReactions
@@ -1126,7 +1131,6 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
       <Canvas label={t.keyFacts}>
         <div class="it-scope">
           <ItemHead
-            space={props.spaceName}
             mark={
               <Show
                 when={!isEvent() && canEditItem()}
@@ -1224,12 +1228,12 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
                   </Popover>
                 </Editable>
               </Fact>
-              <Fact label={t.when} wide when={isEvent()}>
+              <Fact label={t.when} start when={isEvent()}>
                 <InForm>
                   <Face sign={sign("calendar-event")}>{eventWhen()}</Face>
                 </InForm>
               </Fact>
-              <Fact label={t.location} wide when={isEvent() && item().location}>
+              <Fact label={t.location} when={isEvent() && item().location}>
                 <InForm>
                   <Face sign={sign("map-pin")}>{item().location}</Face>
                 </InForm>
@@ -1345,7 +1349,7 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
                 </Editable>
               </Fact>
               {/* A Space without tags has none to add. */}
-              <Fact label={t.tags} wide when={itemTags().length > 0 || (canEditItem() && props.space.tags.length > 0)}>
+              <Fact label={t.tags} start when={hasTags()}>
                 <Editable
                   plain={
                     <Face sign={sign("tags")}>
@@ -1379,6 +1383,9 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
                     </Face>
                   </Menu>
                 </Editable>
+              </Fact>
+              <Fact label={t.reactions} start={!hasTags()} when={canReact() || (!isGeneratedOccurrence() && !!item().reactions?.length)}>
+                <ReactionBar />
               </Fact>
               <Show when={!isEvent() && item().claim}>
                 {(claim) => (
@@ -1475,7 +1482,7 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
             </dl>
           </ItemHead>
 
-          <Show when={canEditItem() || item().description}>
+          <Show when={canEditShown() || item().description}>
             <ItemDescription
               itemId={item().id}
               itemTitle={item().title}
@@ -1483,13 +1490,23 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
               canEdit={canEditItem()}
               choice={
                 isGeneratedOccurrence() && canEditShown() ? (
-                  <Menu icon="pencil" label={t.editDescription} items={seriesChoice()} />
+                  <Menu variant="text" items={seriesChoice()}>
+                    {item().description ? t.editDescription : t.addDescription}
+                  </Menu>
                 ) : undefined
               }
               drafts={props.route.commentDrafts}
-              save={async (description) => {
-                await patchItem(item().id, { description });
-                reconcileAfterWrite();
+              save={async (itemId, description, expectedDescription, signal) => {
+                const response = await apiClient[":id"].items[":itemId"].$patch(
+                  { param: { id: spaceId, itemId }, json: { description, expectedDescription } },
+                  { init: { signal } },
+                );
+                if (response.ok) return reconcileAfterWrite();
+                if (response.status === 409) {
+                  await invalidateSpacesData().catch(() => undefined);
+                  throw new Error(t.descriptionNotSaved);
+                }
+                throw new Error(await readResponseError(response, t.updateItemFailed));
               }}
             />
           </Show>
@@ -1508,10 +1525,6 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
               onEmptied={focusAdds}
               onChanged={reconcileAfterWrite}
             />
-          </Show>
-
-          <Show when={isEvent() && canEditItem() && props.mailIntegrationAvailable}>
-            <EventInvitations spaceId={spaceId} itemId={item().id} title={item().title} initial={props.detail.invitationContext} />
           </Show>
 
           <Show when={!isEvent() && props.detail.work?.progress}>
@@ -1551,6 +1564,11 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
                     spaceId={spaceId}
                     itemId={item().id}
                     references={references()}
+                    invitation={
+                      isEvent() && canEditItem() && props.mailIntegrationAvailable
+                        ? { title: item().title, initial: props.detail.invitationContext }
+                        : undefined
+                    }
                     links={props.detail.links}
                     canEdit={canEditItem()}
                     before={
@@ -1563,21 +1581,10 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
                         {addFile}
                       </>
                     }
-                    after={
-                      <Show when={canReact()}>
-                        <ReactionBar />
-                      </Show>
-                    }
                     onChanged={reconcileAfterWrite}
                   />
                 )}
               </TaskAttachmentsSection>
-            </div>
-          </Show>
-          {/* Readers see the reactions there are; a generated event of a series has none of its own. */}
-          <Show when={!canEditItem() && !isGeneratedOccurrence() && (item().reactions?.length ?? 0) > 0}>
-            <div class="it-pad">
-              <ReactionBar />
             </div>
           </Show>
 

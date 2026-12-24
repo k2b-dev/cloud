@@ -577,6 +577,7 @@ describe("a Space on v2", () => {
           "Priority",
           "Estimate",
           "Tags",
+          "Reactions",
           "Claimed",
           "Depends on",
         ]);
@@ -600,7 +601,7 @@ describe("a Space on v2", () => {
         });
         expect([box.width, box.height]).toEqual([22, 22]);
         expect(Math.abs(box.middle - middle)).toBeLessThanOrEqual(0.75);
-        expect(await facts.nth(2).locator("dd").textContent()).toBe("Today, 16:00 in 7 h");
+        expect(await facts.nth(2).locator("dd").textContent()).toBe("Today, 16:00 in\u00a07\u00a0h");
         const bar = head.locator(".it-barrow");
         await bar.waitFor({ state: view.width >= 1024 ? "visible" : "hidden" });
         const top = await head.evaluate((el) => el.getBoundingClientRect().top - el.parentElement!.getBoundingClientRect().top);
@@ -611,9 +612,13 @@ describe("a Space on v2", () => {
             return { x: Math.round(rect.x), y: Math.round(rect.y), width: rect.width };
           }),
         );
-        // Two facts a line; in a narrow column one that needs the room has a line of its own.
-        expect(layout[0]!.y).toBe(layout[1]!.y);
-        expect(layout[0]!.x).toBeLessThan(layout[1]!.x);
+        if ((await head.boundingBox())!.width < 380) {
+          expect(layout[0]!.x).toBe(layout[1]!.x);
+          expect(layout[0]!.y).toBeLessThan(layout[1]!.y);
+        } else {
+          expect(layout[0]!.y).toBe(layout[1]!.y);
+          expect(layout[0]!.x).toBeLessThan(layout[1]!.x);
+        }
         expect(layout[0]!.x).toBe(layout[2]!.x);
         expect(layout[0]!.y).toBeLessThan(layout[2]!.y);
         if (view.width > 1024) expect(layout[1]!.x).toBe(layout[3]!.x);
@@ -753,7 +758,7 @@ describe("a Space on v2", () => {
         const detail = tab.locator('[data-k2-part="Pane"][data-detail]');
         const controls = detail.locator(".it-adds.it-pad");
         await controls.waitFor();
-        expect(await controls.getByRole("button").allTextContents()).toEqual(["Checklist", "File", "Link", "Cloud resource", "Reaction"]);
+        expect(await controls.getByRole("button").allTextContents()).toEqual(["Checklist", "File", "Link", "Cloud resource"]);
         for (const name of ["Add file", "Add link", "Link Cloud resource"]) {
           expect(await controls.getByRole("button", { name, exact: true }).count()).toBe(1);
         }
@@ -764,7 +769,8 @@ describe("a Space on v2", () => {
           }),
         );
         expect(new Set(looks).size).toBe(1);
-        expect(await detail.getByRole("button", { name: "Add description" }).count()).toBe(1);
+        expect(await detail.getByRole("textbox", { name: "Description" }).getAttribute("aria-placeholder")).toBe("Add description");
+        expect(await detail.locator(".it-dfacts").getByRole("button", { name: "Reaction" }).count()).toBe(1);
         expect(await detail.locator(':is([aria-label="Links"], [aria-label="Attachments"], [aria-label="Checklist"])').count()).toBe(0);
         expect(await controls.evaluate((root) => root.scrollWidth <= root.clientWidth)).toBe(true);
         await controls.getByRole("button", { name: "Add link" }).click();
@@ -890,62 +896,82 @@ describe("a Space on v2", () => {
     }, 60_000);
   }
 
-  test("a reader's reactions stand on the edge of the task", async () => {
+  test("a reader's reactions stand next to the tags", async () => {
     const { context, tab, errors } = await open(wide, "/app/spaces/Space1?view=list&item=Item05&reader&reactions");
     try {
       const pane = tab.locator('[data-k2-part="Pane"][data-detail]');
       await pane.locator(".it-reacts > *").first().waitFor();
       await settled(tab);
       expect(await pane.locator(".it-composer").count()).toBe(0);
-      const apart = await pane.evaluate((root) => {
-        const [reactions, head] = [".it-reacts > *", ".it-sh"].map((part) => root.querySelector(part)!.getBoundingClientRect().x);
-        return reactions! - head!;
-      });
-      expect(Math.abs(apart)).toBeLessThanOrEqual(0.5);
+      const tags = await pane.locator(".it-tags").boundingBox();
+      const reactions = await pane.locator(".it-reacts").boundingBox();
+      expect(reactions!.x).toBeGreaterThan(tags!.x);
+      expect(Math.abs(tags!.y + tags!.height / 2 - reactions!.y - reactions!.height / 2)).toBeLessThanOrEqual(1);
+      expect(await pane.locator(".it-reacts button").count()).toBe(0);
       expect(errors).toEqual([]);
     } finally {
       await context.close();
     }
   }, 60_000);
 
-  // A window as narrow as a phone can have a mouse, so the pencil is measured with the pointer over the text there too.
-  for (const [name, device] of [
-    ["1440", wide],
-    ["390", phone],
-    ["390 with a mouse", { ...phone, touch: false }],
-  ] as const) {
-    test(`${name}: the description's pencil covers no word, and the text keeps its size when the edit starts`, async () => {
-      const { context, tab, errors } = await open(device, "/app/spaces/Space1?view=list&item=Item05&description");
+  for (const device of [wide, phone, { ...phone, width: 360, name: "360" }]) {
+    test(`${device.name}: quiet description keeps its words in place, saves on leaving and preserves failed drafts`, async () => {
+      const writes: unknown[] = [];
+      const address = "/app/spaces/Space1?view=list&item=Item05&description";
+      const detail = spaceScreenProps(address).state.selectedItemDetail!;
+      const original = detail.item.description;
+      const { context, tab, errors } = await open(device, address, "usual", {
+        api: (url, route) => {
+          if (url.pathname.endsWith("/detail")) return detail;
+          if (route.request().method() !== "PATCH") return;
+          const body = route.request().postDataJSON();
+          writes.push(body);
+          if (writes.length === 1) return Response.json({ message: "Offline" }, { status: 503 });
+          detail.item.description = body.description;
+          return detail.item;
+        },
+      });
       try {
-        const text = tab.locator(".it-desc-read");
-        await text.waitFor();
-        await text.hover();
-        const pencil = text.getByRole("button", { name: "Edit description" });
-        await tab.waitForFunction(() => {
-          const act = document.querySelector(".it-desc-act");
-          return act !== null && getComputedStyle(act).opacity === "1";
-        });
-        await settled(tab);
-        const read = await text.evaluate((root) => {
-          const act = root.querySelector(".it-desc-act")!.getBoundingClientRect();
-          const words = document.createRange();
-          words.selectNodeContents(root.firstElementChild!);
-          const lines = [...words.getClientRects()].filter((line) => line.width > 0);
-          return {
-            lines: lines.length,
-            covered: lines.filter(
-              (line) => line.right > act.left && line.left < act.right && line.bottom > act.top && line.top < act.bottom,
-            ).length,
-            size: getComputedStyle(root.querySelector("p")!).fontSize,
-          };
-        });
-        expect(read.lines).toBeGreaterThan(1);
-        expect(read.covered).toBe(0);
-        await pencil.click();
-        const field = tab.locator(".it-desc").getByRole("textbox");
+        const field = tab.locator(".it-desc .k2-mdfield");
         await field.waitFor();
+        const words = () =>
+          field.evaluate((root) => {
+            const line = root.querySelector(".k2-prose p, .cm-line")!;
+            const range = document.createRange();
+            range.selectNodeContents(line);
+            return [...range.getClientRects()].filter((r) => r.width).map((r) => [r.x, r.y, r.width, r.height].map(Math.round));
+          });
+        expect(await field.locator(".k2-mdfield-bar, button").count()).toBe(0);
+        const read = await words();
+        expect(read.length).toBeGreaterThan(1);
+        await field.getByRole("textbox").focus();
+        await field.locator(".cm-content").waitFor();
         await settled(tab);
-        expect(await field.evaluate((node) => getComputedStyle(node.querySelector(".cm-line") ?? node).fontSize)).toBe(read.size);
+        expect(await words()).toEqual(read);
+        expect(await field.evaluate((node) => [getComputedStyle(node).outlineWidth, getComputedStyle(node).boxShadow])).toEqual([
+          "1px",
+          "none",
+        ]);
+        await tab.keyboard.press("ControlOrMeta+A");
+        await tab.keyboard.type("New description");
+        await tab.keyboard.press("Tab");
+        await tab.locator(".it-desc").getByText("Offline").waitFor();
+        expect(await field.textContent()).toContain("New description");
+        await tab.locator(".it-desc").getByRole("button", { name: "Retry" }).click();
+        await tab.locator(".it-desc").getByText("Offline").waitFor({ state: "detached" });
+        expect(writes).toEqual(Array(2).fill({ description: "New description", expectedDescription: original }));
+        for (const key of ["Escape", "ControlOrMeta+Enter"]) {
+          await field.locator(".cm-content").focus();
+          await tab.keyboard.press("ControlOrMeta+A");
+          await tab.keyboard.type(key);
+          await Promise.all([tab.waitForRequest((req) => req.method() === "PATCH"), tab.keyboard.press(key)]);
+          await tab.waitForFunction(() => document.querySelector(".it-desc .cm-content")?.getAttribute("contenteditable") === "true");
+          expect(await field.evaluate((root) => root.contains(document.activeElement))).toBe(false);
+        }
+        expect(writes.slice(2)).toEqual([
+          { description: "Escape", expectedDescription: "New description" },
+          { description: "ControlOrMeta+Enter", expectedDescription: "Escape" },
+        ]);
         expect(errors).toEqual([]);
       } finally {
         await context.close();
@@ -1033,7 +1059,7 @@ describe("a Space on v2", () => {
         expect([label, await section.evaluate((element) => element.closest("[data-k2-canvas]") !== null)]).toEqual([label, true]);
       }
       await tab.goto(new URL("/app/spaces/Space1?view=list&item=Item06&mail", tab.url()).href);
-      const invitations = tab.locator('[data-k2-part="Pane"][data-detail] .it-sec[aria-label="Invitations"]');
+      const invitations = tab.locator(".it-rows .it-rrow").filter({ hasText: "Invitation to" });
       await invitations.waitFor();
       expect(await invitations.getAttribute("data-port")).toBe("");
       expect(errors).toEqual([]);
@@ -1063,14 +1089,19 @@ describe("a Space on v2", () => {
     }
   }, 60_000);
 
-  // The frame "event": an open event's invitations are a section of the same form, the ways to prepare an invitation in
-  // its head, where the invitation stands and the people invited as rows.
-  test("an open event's invitations are the frame's section with Prepare invitation in its head", async () => {
+  test("an invitation joins the resources and opens the complete recipient list", async () => {
     const { context, tab, errors } = await open(wide, "/app/spaces/Space1?view=list&item=Item06&mail");
     try {
-      const section = tab.locator('[data-k2-part="Pane"][data-detail] .it-sec[aria-label="Invitations"]');
-      await section.waitFor();
-      expect(await section.locator("h3 .it-sh-act").getByRole("button", { name: "Prepare invitation" }).count()).toBe(1);
+      const row = tab.locator(".it-rows .it-rrow");
+      await row.getByText("Draft in Mail").waitFor();
+      await row.getByRole("button", { name: "Invitation to Kim Example and 3 more" }).click();
+      const dialog = tab.getByRole("dialog");
+      await dialog.getByText("dispatch@forwarder.example.com").waitFor();
+      expect(await dialog.textContent()).toContain("Sam Example");
+      await tab.keyboard.press("Escape");
+      await row.getByRole("button", { name: "Invitation actions" }).click();
+      await tab.getByRole("menuitem", { name: "Invite again" }).waitFor();
+      expect(await tab.getByRole("menuitem", { name: "Prepare cancellation" }).count()).toBe(0);
       expect(errors).toEqual([]);
     } finally {
       await context.close();

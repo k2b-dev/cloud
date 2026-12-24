@@ -793,6 +793,12 @@ export const UpdateItemSchema = z
     columnId: ResourceShortIdSchema.optional().describe("Target column ID"),
     title: z.string().min(1).max(200).optional().describe("Item title"),
     expectedTitle: z.string().max(200).optional().describe("Exact title read before editing; mismatch returns TITLE_CONFLICT (409)"),
+    expectedDescription: z
+      .string()
+      .max(5000)
+      .nullable()
+      .optional()
+      .describe("Exact description before editing, including null. A mismatch returns DESCRIPTION_CONFLICT (409)."),
     ...AssigneeDeltaShape,
     description: z.string().max(5000).nullable().optional().describe("Item description (markdown)"),
     location: z.string().max(500).nullable().optional().describe("Event location"),
