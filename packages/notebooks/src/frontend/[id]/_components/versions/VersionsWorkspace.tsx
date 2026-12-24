@@ -427,7 +427,7 @@ export default function VersionsWorkspace(props: VersionsWorkspaceProps) {
                   fallback={
                     <Show
                       when={versionPages.loading()}
-                      fallback={<Empty illustration={<Illustration name="welcome" />} title={t().noVersionsTitle} text={t().noVersions} />}
+                      fallback={<Empty illustration={<Illustration name="welcome" />} text={t().noVersions} />}
                     >
                       <Loading rows={6} lines={2} lead="timeline" />
                     </Show>
@@ -435,9 +435,7 @@ export default function VersionsWorkspace(props: VersionsWorkspaceProps) {
                 >
                   <Failed
                     illustration={<Illustration name="error" />}
-                    title={t().versionsNotLoadedTitle}
-                    text={t().tryAgainOffer}
-                    retryLabel={t().tryAgain}
+                    text={t().versionsNotLoaded}
                     onRetry={() => void versionPages.refresh()}
                   />
                 </Show>
@@ -608,9 +606,7 @@ export default function VersionsWorkspace(props: VersionsWorkspaceProps) {
                       fallback={
                         <Failed
                           illustration={<Illustration name="error" />}
-                          title={t().versionNotLoadedTitle}
-                          text={t().tryAgainOffer}
-                          retryLabel={t().tryAgain}
+                          text={t().versionNotLoaded}
                           onRetry={() => void selectedVersion.refresh()}
                         />
                       }
@@ -618,13 +614,7 @@ export default function VersionsWorkspace(props: VersionsWorkspaceProps) {
                       {(data) => (
                         <Show
                           when={data().contentMd?.trim()}
-                          fallback={
-                            <Empty
-                              illustration={<Illustration name="preview" />}
-                              title={t().emptyVersionTitle}
-                              text={t().emptyVersionDescription}
-                            />
-                          }
+                          fallback={<Empty illustration={<Illustration name="preview" />} text={t().emptyVersionDescription} />}
                         >
                           <Canvas label={selectedVersionMeta() ? formatDate(selectedVersionMeta()!.createdAt) : t().versionPreview}>
                             <VersionContent html={selectedContentHtml()} />
@@ -667,22 +657,14 @@ export default function VersionsWorkspace(props: VersionsWorkspaceProps) {
                     fallback={
                       <Failed
                         illustration={<Illustration name="error" />}
-                        title={t().comparisonNotLoadedTitle}
                         text={t().comparisonNotLoaded}
-                        retryLabel={t().tryAgain}
                         onRetry={() => void Promise.allSettled([selectedVersion.refresh(), comparisonVersion.refresh()])}
                       />
                     }
                   >
                     <Show
                       when={diffSummary().hasChanges}
-                      fallback={
-                        <Empty
-                          illustration={<Illustration name="done" />}
-                          title={t().noDifferencesTitle}
-                          text={t().noDifferencesDescription}
-                        />
-                      }
+                      fallback={<Empty illustration={<Illustration name="done" />} text={t().noDifferencesDescription} />}
                     >
                       <Canvas label={t().changes}>
                         <VersionDiff rows={diffRows()} />

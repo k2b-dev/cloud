@@ -353,7 +353,7 @@ test("notes without links appear in the network with the way back, and an empty 
     // the way back is the head's ×
     await page.getByRole("link", { name: "Close graph" }).waitFor();
     await page.goto(new URL("/app/notebooks/none01?mode=graph", server.url).href);
-    await page.getByRole("heading", { name: "No notes yet", level: 2 }).waitFor();
+    await page.locator('[data-k2-part="Empty"]').waitFor();
     expect(await page.locator('[data-k2-part="Empty"] .k2-state-text').textContent()).toBe(
       "Notes and their links appear here. You can close the graph.",
     );
@@ -368,7 +368,7 @@ test("notes without links appear in the network with the way back, and an empty 
   // the phone keeps no empty head row beside the empty state either
   const phone = await open("/app/notebooks/none01?mode=graph", 390);
   try {
-    await phone.getByRole("heading", { name: "No notes yet", level: 2 }).waitFor();
+    await phone.locator('[data-k2-part="Empty"]').waitFor();
     expect((await measureV2Layout(phone, { root: "[data-k2-workspace]" })).heads).toEqual([]);
     if (shots) await phone.screenshot({ path: `${shots}/graph-empty-light-390.png` });
   } finally {
@@ -379,9 +379,9 @@ test("notes without links appear in the network with the way back, and an empty 
 test("clearing an empty list search keeps the active link filter and the focus in the search", async () => {
   const page = await open(handbook + "&list=1&links=linked&q=nomatchxyz");
   try {
-    await page.getByRole("heading", { name: "No results for “nomatchxyz”", level: 2 }).waitFor();
+    await page.locator('[data-k2-part="Empty"]').waitFor();
     expect(await page.locator('[data-k2-part="Empty"] .k2-state-text').textContent()).toBe(
-      "You can clear the search or enter another term.",
+      "No results for “nomatchxyz”. You can clear the search.",
     );
     await page.getByRole("button", { name: "clear the search", exact: true }).click();
     await page.waitForFunction(() => !new URL(location.href).searchParams.has("q"));

@@ -136,7 +136,6 @@ export default function NoteWorkspace(props: NoteWorkspaceProps) {
             <Pane label={props.ctx.notebook.name}>
               <Empty
                 illustration={<Illustration name={props.ctx.sidebarTree.total === 0 ? "welcome" : "preview"} />}
-                title={props.ctx.sidebarTree.total === 0 ? t().noNotesTitle : t().noNoteOpenTitle}
                 text={offersFirstNote() ? t().firstNoteOffer : props.ctx.sidebarTree.total === 0 ? t().notesAppear : props.emptyText}
                 inlineAction={offersFirstNote() ? { label: t().firstNote, onClick: () => sidebar.actions.handleCreateNote() } : undefined}
               />
