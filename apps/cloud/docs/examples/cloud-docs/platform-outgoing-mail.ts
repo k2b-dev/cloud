@@ -1,4 +1,4 @@
-import { defineApp } from "@k2b/cloud";
+import { defineApp, sql } from "@k2b/cloud";
 import type {
   AccessSubject,
   MailFilter,
@@ -11,6 +11,7 @@ import type {
 } from "@k2b/cloud/contracts";
 import { type AuthContext, auth, expectUserBackedActor, type RequestAuthority } from "@k2b/cloud/server";
 import { mail, renderHtmlToPdf } from "@k2b/cloud/services";
+import { createPgOutbox } from "@k2b/cloud/services/outbox";
 import { fail } from "@k2b/stdlib";
 import { Hono } from "hono";
 
@@ -61,6 +62,50 @@ export const enqueueStockMail = async (): Promise<MailPage> => {
   const status = await mail.list({ batchId: batch.data.batchId }, { perPage: 100 });
   if (!status.ok) throw new Error(status.error.message);
   return status.data;
+};
+
+// The mail commits with the order, so a crash cannot lose it, and no lock is held while it is sent.
+type OrderMail = { id: string; attempts: number; order_id: string; recipient: string };
+
+export const orderMails = createPgOutbox<OrderMail>({
+  table: "inventory.order_mails",
+  name: "inventory:order-mails",
+  orderBy: "order_id",
+  sequence: "seq",
+  reconcileIntervalMs: 10_000,
+  publish: async (row) => {
+    const result = await mail.send(
+      {
+        to: [row.recipient],
+        subject: "Your order is ready",
+        text: "You can pick up your order.",
+        ref: { scope: "order", id: row.order_id },
+        key: `order-mail-${row.id}`,
+      },
+      // Return once the mail is accepted; the send log shows its delivery.
+      { acceptWithinMs: 10_000, signal: AbortSignal.abort() },
+    );
+    if (result.ok) return;
+    const { code, message } = result.error;
+    if (code === "bad_input") {
+      // This message can never be accepted. Show that on the order instead of repeating it.
+      await sql`UPDATE inventory.orders SET mail_error = ${message} WHERE id = ${row.order_id}::uuid`;
+      return;
+    }
+    // Keep the row. The next attempt uses the same key, so it also settles an unknown outcome.
+    throw new Error(`${code}: ${message}`);
+  },
+});
+
+export const completeOrder = async (orderId: string): Promise<boolean> => {
+  const completed = await sql.begin(async (tx) => {
+    const [order] = await tx`UPDATE inventory.orders SET status = 'ready' WHERE id = ${orderId}::uuid AND status = 'open' RETURNING email`;
+    if (!order) return false;
+    await tx`INSERT INTO inventory.order_mails (order_id, recipient) VALUES (${orderId}::uuid, ${order.email})`;
+    return true;
+  });
+  if (completed) void orderMails.notify();
+  return completed;
 };
 
 export const sendInvoiceMail = async (

@@ -1861,6 +1861,9 @@ For mutation outcomes follow [Changes](data.md#changes).
   date key under `name`; an invalid date marks the
   field and makes the form invalid. `timeZone` says which day "today" is
   ("UTC" by default); give the same zone on the server and in the island.
+  A button that sets the `value` calls `reset()` of the `ref`
+  (`TypedFieldHandle`, also on `TimeInput` and `DateTimeInput`): the field
+  cannot see that the value is the one it had, and would keep refused text.
 - `TimeInput`: a time of day with the metrics of `Input`: `value` ("HH:MM"
   on the 24-hour clock, "" for none), `onInput` ("HH:MM", "" when
   emptied), `placeholder`, `name`, `label`, `disabled`. Typed as people
@@ -1882,6 +1885,8 @@ For mutation outcomes follow [Changes](data.md#changes).
   stays marked), `onPick`, and the control as `children`. "Today, Tomorrow"
   under a `DateTimeInput`, "30 min, 1 h" under a number. The control stays
   the place for any other value. The error of the field stands under them.
+  A press replaces refused text of a date or time field by itself; write
+  that field as the child, not as an element made before.
 
 ### PeriodPanel
 

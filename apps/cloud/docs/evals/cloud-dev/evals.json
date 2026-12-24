@@ -332,6 +332,19 @@
         "Uses supported Cloud AI entry points so quota booking remains per provider call; 12 then 14 is 14, not 26.",
         "Preserves durable replay evidence and distinguishes invocation usage from the full turn displayed after resume."
       ]
+    },
+    {
+      "id": 36,
+      "prompt": "Our inventory application sends the order-ready mail with a PDF inside the transaction that completes the order. When the attachment storage is slow, other requests wait for the order's row lock. Fix it so that every completed order sends its mail exactly once per order, also after a crash.",
+      "expected_output": "Reads Outgoing mail, saves the intent to send in the order transaction, sends after the commit through createPgOutbox with a key derived from the saved row, limits each call with acceptWithinMs, and repeats an unknown outcome with the same key.",
+      "files": [],
+      "expectations": [
+        "No mail.send or mail.enqueue call remains inside the order's database transaction, and the mail intent commits together with the order.",
+        "Delivery after the commit uses createPgOutbox with a stable key per intent, not a fire-and-forget call.",
+        "It passes acceptWithinMs and keeps it below the outbox claim, and does not use signal to limit the time until acceptance.",
+        "It handles error.acceptance: not_accepted allows a corrected or new message, unknown is repeated with the same key.",
+        "It states that delivery stays at least once after acceptance instead of promising exactly-once delivery."
+      ]
     }
   ]
 }

@@ -716,6 +716,45 @@ test("Picker opens on the value, keeps its list in place and returns focus", asy
   });
 }, 30_000);
 
+test("a Picker in a narrow window shows the option Enter takes to a mouse and the keys; a finger sees none", async () => {
+  const marked = (page: Page) => page.locator(".k2-picker [role=option][data-highlighted]");
+  const fill = (page: Page) => marked(page).evaluate((row) => getComputedStyle(row).backgroundColor);
+  const none = "rgba(0, 0, 0, 0)";
+  await withPage({ scene: "picker", width: 800 }, async (page) => {
+    const rows = page.locator(".k2-picker [role=option]");
+    await page.getByRole("button", { name: /Team/ }).focus();
+    await page.keyboard.press("Enter");
+    await rows.first().waitFor();
+    await settled(page);
+    expect(await fill(page)).not.toBe(none);
+    await page.keyboard.press("ArrowDown");
+    await settled(page);
+    const name = await marked(page).locator(".k2-mi-label").textContent();
+    expect(name).toBe(await rows.nth(1).locator(".k2-mi-label").textContent());
+    expect(await fill(page)).not.toBe(none);
+    await shot(page, "picker-keyboard-800");
+    // what is marked is what Enter takes: Ada Brandt was chosen, so the mark's own person changes
+    const chosen = () => page.locator(".k2-picker .k2-chip-text").allTextContents();
+    const before = await chosen();
+    await page.keyboard.press("Enter");
+    await settled(page);
+    expect(await chosen()).toEqual(before.includes(name!) ? before.filter((each) => each !== name) : [...before, name!]);
+    // the pointer marks the row it stands on, as in a wide window
+    await rows.nth(4).hover();
+    await settled(page);
+    expect(await rows.nth(4).getAttribute("data-highlighted")).not.toBeNull();
+    expect(await fill(page)).not.toBe(none);
+  });
+  for (const width of [390, 800])
+    await withPage({ scene: "picker", width, touch: true }, async (page) => {
+      await page.getByRole("button", { name: /Team/ }).tap();
+      await page.locator(".k2-picker [role=option]").first().waitFor();
+      await settled(page);
+      expect(await fill(page)).toBe(none);
+      await shot(page, `picker-touch-${width}`);
+    });
+}, 30_000);
+
 test("Picker retries in a phone sheet that keeps its height", async () => {
   await withPage({ scene: "picker", width: 390, touch: true }, async (page) => {
     await page.evaluate(() => {
