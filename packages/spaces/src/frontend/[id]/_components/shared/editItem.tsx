@@ -118,6 +118,7 @@ export const openEditItemDialog = async (params: EditItemParams): Promise<ItemFo
       <ItemForm
         space={params.space}
         item={params.item}
+        single={Boolean(params.occurrence)}
         columns={params.columns}
         tags={params.tags}
         beforeSubmit={async (data) => {

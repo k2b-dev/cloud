@@ -59,12 +59,11 @@ export const createTemplateChoice = (props: ItemFormProps, draft: ItemDraft, tim
     else if (schedule.startsAt && schedule.endsAt)
       time.replace({ startsAt: schedule.startsAt, endsAt: schedule.endsAt, allDay: template.allDay });
   };
-  const leave = () => {
-    applied = { title: "", description: "" };
+  /** What a template brought beyond its text goes with it; the tags the opener gave stay. */
+  const dropRest = () => {
     setFields({
-      ...applied,
       priority: "",
-      tagIds: [],
+      tagIds: [...(defaults?.tagIds ?? [])],
       assignCreator: false,
       checklist: [],
       estimate: null,
@@ -73,6 +72,11 @@ export const createTemplateChoice = (props: ItemFormProps, draft: ItemDraft, tim
       ...(kind() === "task" ? { due: "" } : {}),
     });
     draft.setPeople([]);
+  };
+  const leave = () => {
+    applied = { title: "", description: "" };
+    setFields(applied);
+    dropRest();
   };
 
   /** Resolves to false when the person keeps what they wrote. `opening`: the item was opened with this template. */
@@ -116,10 +120,11 @@ export const createTemplateChoice = (props: ItemFormProps, draft: ItemDraft, tim
   /** Templates belong to one kind: the text a person entered stays, what only the template brought goes. */
   const changeKind = (next: ItemType) => {
     if (next === kind()) return;
+    if (chosenId() !== BLANK_TEMPLATE) {
+      dropRest();
+      setChosenId(BLANK_TEMPLATE);
+    }
     draft.setKind(next);
-    if (chosenId() === BLANK_TEMPLATE) return;
-    setChosenId(BLANK_TEMPLATE);
-    setFields({ checklist: [], assignCreator: false });
   };
 
   /** The days the chosen template proposes, as quick values under the date. */

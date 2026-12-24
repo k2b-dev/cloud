@@ -128,8 +128,6 @@ export default function ItemForm(props: ItemFormProps) {
 
   const changeTime = (day: string) => {
     correct("start", "end", "until");
-    // one weekday is the day of the start and moves with it; several were chosen on purpose
-    if (repeat.days.length < 2) setRepeat("days", []);
     templates.dayChanged(day);
   };
   const changeDue = (due: string) => {
@@ -275,7 +273,7 @@ export default function ItemForm(props: ItemFormProps) {
           </Field>
           <Show when={isEvent()}>
             <TimeFields time={time} timeZone={timeZone} errors={errors()} proposals={proposals()} onChange={changeTime}>
-              <Show when={!short()}>
+              <Show when={!short() && !props.single}>
                 <RepeatFields
                   value={repeat}
                   day={time.firstDay()}

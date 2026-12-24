@@ -7,7 +7,7 @@ import { createDomTestHarness } from "../../ui/test/dom";
 import type { ItemFormData } from "../src/frontend/[id]/_components/shared/ItemForm";
 import { templateDraftSource } from "../src/frontend/[id]/_components/shared/item-form/templates";
 import { addCalendarDays, formatTemplateDate, localNow, proposeTemplateDates, templateSchedule } from "../src/presentation/item-templates";
-import { installV2Globals, sendDialog } from "./v2-dom";
+import { installV2Globals, segment, sendDialog } from "./v2-dom";
 
 const SPACE_ID = "Space1";
 const TIME_ZONE = "Europe/Berlin";
@@ -248,6 +248,21 @@ describe("Spaces templates in the new item dialog", () => {
       assignCreator: true,
       columnId: columns[0]!.id,
     });
+    await view.close();
+  });
+
+  test("another kind keeps the words and drops the rest of the template, so nothing is saved unseen", async () => {
+    const view = await open();
+    view.radio("Template", "Weekly report")!.click();
+    await Promise.resolve();
+    segment(view.dom, "Event").click();
+    segment(view.dom, "Task").click();
+    await Promise.resolve();
+    expect(view.title()).toContain("Weekly report");
+    view.submit();
+    await Promise.resolve();
+    const { title: _title, description: _description, columnId: _column, requestKey: _key, ...rest } = view.submitted[0]!;
+    expect(JSON.parse(JSON.stringify(rest))).toEqual({ allDay: false, recurrence: null });
     await view.close();
   });
 

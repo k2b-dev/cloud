@@ -210,7 +210,7 @@ export const recurrenceToFormState = (recurrence: Recurrence | null | undefined,
     interval: Number.isFinite(interval) && interval > 0 ? interval : 1,
     byDay,
     endMode: parts.UNTIL ? "on" : count ? "after" : "never",
-    until: parts.UNTIL ? untilToDateInput(parts.UNTIL, dateConfig) : "",
+    until: parts.UNTIL ? lastDay(parts.UNTIL, recurrence.dtstart, dateConfig) : "",
     count: count && Number.isFinite(count) ? count : null,
   };
 };
@@ -313,10 +313,18 @@ const compactUtc = (date: Date): string =>
     date.getUTCHours(),
   ).padStart(2, "0")}${String(date.getUTCMinutes()).padStart(2, "0")}${String(date.getUTCSeconds()).padStart(2, "0")}Z`;
 
-const untilToDateInput = (until: string, dateConfig?: DateContext): string => {
-  if (/^\d{8}/.test(until)) return `${until.slice(0, 4)}-${until.slice(4, 6)}-${until.slice(6, 8)}`;
-  const date = new Date(until);
-  return Number.isNaN(date.getTime()) ? "" : dates.formatDateKey(date, dateConfig);
+/**
+ * The last day on which an event of the series can start, in the person's zone. A boundary before the hour of the events
+ * ends the series the day before, such as the moment a series was split at.
+ */
+const lastDay = (until: string, dtstart: string | null | undefined, dateConfig?: DateContext): string => {
+  if (/^\d{8}$/.test(until)) return `${until.slice(0, 4)}-${until.slice(4, 6)}-${until.slice(6)}`;
+  const date = validDate(until.replace(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/, "$1-$2-$3T$4:$5:$6Z"));
+  if (!date) return "";
+  const wall = (instant: string) => dates.instantToZonedInput(instant, dateConfig?.timeZone ?? "UTC");
+  const [day = "", time = ""] = wall(date.toISOString()).split("T");
+  const before = dtstart && time < wall(dtstart).slice(11);
+  return before ? new Date(Date.parse(day) - 86_400_000).toISOString().slice(0, 10) : day;
 };
 
 const dateInputToUntil = (value: string, dateConfig?: DateContext): string => {

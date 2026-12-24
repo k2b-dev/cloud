@@ -99,6 +99,8 @@ export const createEventTime = (initial: EventTime, dateConfig: FormDateContext)
     days,
     /** The length in minutes, 0 while it has none. */
     minutes: () => Math.round((lengthOf(time()) ?? 0) / MINUTE),
+    /** Whether anyone changed the time since the form opened. */
+    changed: () => time() !== initial,
     /** The time as an item keeps it; whole days always run from midnight to midnight. */
     span: (): EventTime =>
       time().allDay

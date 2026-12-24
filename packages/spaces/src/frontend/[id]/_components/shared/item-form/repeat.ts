@@ -1,3 +1,4 @@
+import { dates } from "@k2b/stdlib";
 import type { Recurrence } from "@/contracts";
 import {
   type RecurrenceEndMode,
@@ -5,6 +6,7 @@ import {
   type RecurrenceFrequency,
   recurrenceFromFormState,
   recurrenceToFormState,
+  weekdayId,
 } from "@/presentation/recurrence";
 import type { FormDateContext } from "./event-time";
 
@@ -17,12 +19,16 @@ export type RepeatDraft = {
   choice: (typeof REPEAT_CHOICES)[number];
   every: string;
   unit: RecurrenceFrequency;
-  /** The chosen weekdays; none means the weekday of the start. */
+  /** The chosen weekdays; none means the weekday of the start, which moves with it. */
   days: string[];
   ends: RecurrenceEndMode;
   until: string;
   count: string;
 };
+
+/** The weekdays to keep: the one of the start alone is no choice of its own, so it moves when the start does. */
+export const chosenDays = (days: string[], startDay: string): string[] =>
+  startDay && days.length === 1 && days[0] === weekdayId(startDay) ? [] : days;
 
 const whole = (value: string) => Math.max(Number.parseInt(value, 10) || 0, 0);
 
@@ -34,7 +40,7 @@ export const repeatDraft = (recurrence: Recurrence | null | undefined, dateConfi
     choice,
     every: interval > 1 ? `${interval}` : "3",
     unit: frequency,
-    days: byDay,
+    days: chosenDays(byDay, recurrence?.dtstart ? dates.formatDateKey(new Date(recurrence.dtstart), dateConfig) : ""),
     ends: endMode,
     until,
     count: count === null ? "" : `${count}`,
@@ -55,24 +61,15 @@ export const repeatRule = (draft: RepeatDraft): RecurrenceFormState => ({
   count: whole(draft.count) || null,
 });
 
-/**
- * The repetition as it is saved. A series that already exists keeps the days taken out of it, moved along with its start,
- * and a rule the person left alone keeps its own text, because it may say more than the form can ask.
- */
+/** The repetition as it is saved. A series that already exists keeps the days taken out of it, moved along with its start. */
 export const savedRepeat = (
   draft: RepeatDraft,
   startsAt: string,
   dateConfig: FormDateContext,
   series?: { recurrence?: Recurrence | null; startsAt?: string | null },
 ): Recurrence | null => {
-  const saved = (from: RepeatDraft) => recurrenceFromFormState(repeatRule(from), startsAt, dateConfig);
-  const next = saved(draft);
-  const before = series?.recurrence;
-  if (!next || !before || !series.startsAt) return next;
+  const saved = recurrenceFromFormState(repeatRule(draft), startsAt, dateConfig);
+  if (!saved || !series?.recurrence || !series.startsAt) return saved;
   const moved = Date.parse(startsAt) - Date.parse(series.startsAt);
-  return {
-    ...next,
-    rrule: saved(repeatDraft(before, dateConfig))?.rrule === next.rrule ? before.rrule : next.rrule,
-    exdate: before.exdate.map((day) => new Date(Date.parse(day) + moved).toISOString()),
-  };
+  return { ...saved, exdate: series.recurrence.exdate.map((day) => new Date(Date.parse(day) + moved).toISOString()) };
 };

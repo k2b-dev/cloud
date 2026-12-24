@@ -4,7 +4,7 @@ import { createStore } from "solid-js/store";
 import type { SpaceItemAssignee } from "@/contracts";
 import { isDateOnlyDeadline } from "@/presentation/deadline";
 import { instantFromLocalDateTime } from "./date";
-import { createEventTime, type FormDateContext, nextFullHour } from "./event-time";
+import { createEventTime, type EventTime, type FormDateContext, nextFullHour } from "./event-time";
 import { useItemFormMessages } from "./messages";
 import { type RepeatDraft, repeatDraft, repeatRule, savedRepeat } from "./repeat";
 import type { FieldErrors, ItemFormData, ItemFormProps, ItemType, Priority } from "./types";
@@ -37,12 +37,11 @@ export const createItemDraft = (props: ItemFormProps, dateConfig: FormDateContex
   });
   const [people, setPeople] = createSignal<SpaceItemAssignee[]>(item?.assignees ?? []);
   const given = item ?? defaults;
-  const time = createEventTime(
+  const openedAt: EventTime =
     given?.startsAt && given.endsAt
       ? { startsAt: given.startsAt, endsAt: given.endsAt, allDay: given.allDay ?? false }
-      : nextFullHour(new Date(), dateConfig),
-    dateConfig,
-  );
+      : nextFullHour(new Date(), dateConfig);
+  const time = createEventTime(openedAt, dateConfig);
   const [repeat, setRepeat] = createStore<RepeatDraft>(repeatDraft(given?.recurrence, dateConfig));
 
   /** The first thing that keeps the item from being saved, in the order of the form. */
@@ -81,19 +80,27 @@ export const createItemDraft = (props: ItemFormProps, dateConfig: FormDateContex
       removeAssigneeIds: before.filter((id) => !ids.includes(id)),
     };
   };
-  const eventData = (): Partial<ItemFormData> => ({
-    location: fields.place.trim() || (item ? null : undefined),
-    url: fields.link.trim() || (item ? null : undefined),
-    ...time.span(),
-    recurrence: savedRepeat(repeat, time.startsAt(), dateConfig, item),
-  });
+  // The form shows moments to the minute on the person's clock. What nobody changed is saved as it was, so another zone,
+  // a second or the hour that comes twice in autumn never moves an item by opening it.
+  const eventData = (): Partial<ItemFormData> => {
+    const when = item && !time.changed() ? openedAt : time.span();
+    return {
+      location: fields.place.trim() || (item ? null : undefined),
+      url: fields.link.trim() || (item ? null : undefined),
+      ...when,
+      recurrence: savedRepeat(repeat, when.startsAt, dateConfig, item),
+    };
+  };
+  const dueData = () => {
+    if (item?.deadline && fields.due === dueOf(item.deadline)) return item.deadline;
+    return fields.due.length > 10
+      ? instantFromLocalDateTime(fields.due.slice(0, 10), fields.due.slice(11), dateConfig)
+      : fields.due || undefined;
+  };
   const taskData = (): Partial<ItemFormData> => ({
     allDay: false,
     recurrence: null,
-    deadline:
-      fields.due.length > 10
-        ? instantFromLocalDateTime(fields.due.slice(0, 10), fields.due.slice(11), dateConfig)
-        : fields.due || undefined,
+    deadline: dueData(),
     estimatedDurationMinutes: fields.estimate ?? (item ? null : undefined),
   });
   const data = (): ItemFormData => ({

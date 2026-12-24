@@ -3,7 +3,7 @@ import { Choice, DateInput, Field, Input, Select } from "@k2b/ui/v2";
 import { Show } from "solid-js";
 import { repeatSentence, weekdayId, weekdayOptions } from "@/presentation/recurrence";
 import { useItemFormMessages } from "./messages";
-import { REPEAT_CHOICES, REPEAT_ENDS, REPEAT_UNITS, type RepeatDraft, repeatRule, repeatsWeekly } from "./repeat";
+import { chosenDays, REPEAT_CHOICES, REPEAT_ENDS, REPEAT_UNITS, type RepeatDraft, repeatRule, repeatsWeekly } from "./repeat";
 import type { FieldErrors } from "./types";
 
 /** How often an event repeats on the left, until when on the right, and both in one sentence below. */
@@ -69,7 +69,7 @@ export const RepeatFields = (props: {
                 wide
                 options={weekdays}
                 value={props.value.days.length || !props.day ? props.value.days : [weekdayId(props.day)]}
-                onChange={(days) => props.onChange({ days })}
+                onChange={(days) => props.onChange({ days: chosenDays(days, props.day) })}
               />
             </Field>
           </Show>

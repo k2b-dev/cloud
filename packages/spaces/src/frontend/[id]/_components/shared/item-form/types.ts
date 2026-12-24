@@ -42,6 +42,8 @@ export type DateProposals = { options: { value: string; label: string }[]; hint:
 export type ItemFormProps = {
   space: SpaceSign;
   item?: SpaceItem;
+  /** `item` is one event of a series, changed on its own: it repeats nothing itself. */
+  single?: boolean;
   quickCreate?: boolean;
   /** `templateId` opens a new item with that template chosen. */
   defaults?: Partial<ItemFormData> & { type?: ItemType; templateId?: string };
