@@ -1369,6 +1369,31 @@ export function schemaChangeSuite(host: Host) {
       expect((await previewSchema(base, swap(without))).blocked[0]).toMatchObject({ table: "invoice", field: lines.name });
     });
 
+    test("the values of a removed list column leave every stored row, and a later column of its name starts empty", async () => {
+      const base = await empty();
+      const list = (...fields: ListField[]): Table => ({
+        ...customers,
+        fields: [...customers.fields, { name: "lines", type: "list", maxItems: 10, search: ["label"], fields }],
+      });
+      const label: ListField = { name: "label", type: "text" };
+      const rate: ListField = { name: "rate", type: "integer" };
+      const place: ListField = { name: "place", type: "text" };
+      await apply(base, withTables(1, list(label, rate, place)));
+      const lines = Array.from({ length: 10 }, (_, at) => ({ label: `L${at}`, rate: at, ...(at % 2 ? { place: "Halle" } : {}) }));
+      const filled = await base.insert(anna, "customer", { name: "Mia", lines });
+      const blank = await base.insert(anna, "customer", { name: "Ben" });
+      await apply(base, withTables(2, list(label)));
+      const kept = lines.map((line) => ({ label: line.label }));
+      expect((await base.get("customer", filled))?.lines).toEqual(kept);
+      expect((await base.get("customer", blank))?.lines).toEqual([]);
+      await apply(base, withTables(3, list(label, rate, place)));
+      expect((await base.get("customer", filled))?.lines).toEqual(kept);
+      // the rules are back: the record takes a value of the new column, and only one of its kind
+      await base.update(anna, "customer", filled, { lines: [{ label: "L0", rate: 7 }] });
+      expect(await code(base.update(anna, "customer", filled, { lines: [{ label: "L0", rate: "viel" }] }))).not.toBe("ok");
+      await verify(base);
+    });
+
     test("an empty table that finalises can be removed; its running number goes with it", async () => {
       const receipts: Table = {
         name: "receipt",

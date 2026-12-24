@@ -5,7 +5,7 @@ section: Operations
 order: 1125
 description: Choose Cloud applications and identify their infrastructure, secrets, feature dependencies, startup order, and verification checks.
 tags: [deployment, dependencies, infrastructure, configuration, bootstrap]
-updated: 2026-12-12
+updated: 2026-12-24
 ---
 
 # Deployment requirements
@@ -729,7 +729,11 @@ See [Keep Gotenberg offline](/en/docs/operations/deployment-services#keep-gotenb
    setup, identity initialization and readiness before starting dependent
    apps. Start the gateway with private app reachability and keep public
    access restricted during setup.
-4. Start the selected apps. OAuth checks Core at startup. Enroll its app key
+4. Create the application keys, then start the selected apps.
+   `compose.prod.yml` mounts one key file per application, so the keys must
+   exist first. Sign in as described in step 5 and follow
+   [Create the first application keys](/en/docs/operations/app-key-upgrade#create-the-first-application-keys).
+   OAuth checks Core at startup. Enroll its app key
    before starting it, or keep the legacy broker secret for this release.
    The development and production Compose files
    wait for Core's readiness healthcheck before starting OAuth.

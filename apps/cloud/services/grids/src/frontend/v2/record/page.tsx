@@ -8,6 +8,7 @@ import { recordView } from "../../../v2/record-views";
 import { gridsPageContext, tableIdentity } from "../../../v2/resource-context";
 import { frameBase } from "../bases/frame-base";
 import { basesMessages } from "../bases/messages";
+import { switcherOf } from "../bases/page";
 import { startBaseCode } from "../code/code-nav";
 import { recordTitle, viewTable } from "../record-values";
 import { recordsMessages } from "../records-messages";
@@ -28,7 +29,10 @@ export default ssr<AuthContext>(async (c) => {
   const id = c.req.param("recordId") ?? "";
   const code = startBaseCode(c, c.req.param("baseId") ?? "");
   const liveCursor = await gridsLive.cursor();
-  const view = await recordView(c.req.param("baseId") ?? "", c.req.param("tableId") ?? "", id === NEW_RECORD ? null : id, caller);
+  const [view, bases] = await Promise.all([
+    recordView(c.req.param("baseId") ?? "", c.req.param("tableId") ?? "", id === NEW_RECORD ? null : id, caller),
+    switcherOf(caller),
+  ]);
   if (!view.ok) return ssr.error(c, view.error.status);
   const canWrite = hasPermission(view.data.base.permission, "write");
   // a reader cannot make a record: the address of a new one does not exist for them
@@ -64,12 +68,14 @@ export default ssr<AuthContext>(async (c) => {
     >
       <RecordScreen
         base={base}
+        bases={bases}
         table={table}
         tableId={tableId}
         record={view.data.record}
         start={start}
         titles={view.data.titles}
         titleField={view.data.titleField}
+        factFields={view.data.factFields}
         people={view.data.people}
         history={view.data.history}
         changes={view.data.changes}

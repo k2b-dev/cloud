@@ -499,12 +499,21 @@ time, and the later ones wait for it; see
 [Use lifecycle hooks](#use-lifecycle-hooks).
 
 On `SIGTERM` or `SIGINT`, an application immediately changes readiness to
-HTTP 503 and closes HTTP admission. Bun stops accepting new connections and
-lets current responses finish for up to **30 seconds**, matching the existing
-worker drain deadline. At that deadline, Cloud forcibly closes remaining
-connections, including SSE streams and WebSockets; the native request signal
-cancels request work. Only after HTTP has drained or been closed does Cloud run
-lifecycle stop hooks and release its dependencies, ending with Sync.
+HTTP 503 and closes HTTP admission. It closes its live WebSockets and every
+socket guarded by `guardAppAccessSocket` with **1012 (service restart)**, so
+clients reconnect to a running replica. A socket whose handshake is still
+running closes the same way as soon as it opens. The application also ends the
+Server-Sent Events responses that it guards with app access checks, such as
+the Assistant's conversation stream. None of them holds up the shutdown.
+
+Bun stops accepting new connections and lets current responses finish for up
+to **30 seconds**, matching the existing worker drain deadline. At that
+deadline, Cloud forcibly closes remaining connections, including other SSE
+streams and WebSockets; the native request signal cancels request work. An
+application that upgrades a WebSocket without the guard waits until this
+deadline while the socket is open. Only after HTTP has drained or been closed
+does Cloud run lifecycle stop hooks and release its dependencies, ending with
+Sync.
 
 An unfinished response body can still break at the deadline, so streaming
 clients must reconnect. A request without response headers can still become a

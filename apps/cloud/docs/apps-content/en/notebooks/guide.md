@@ -5,7 +5,7 @@ section: Work
 order: 121
 description: Create a note, share a notebook, read in Book, and recover from common editing problems.
 tags: [notebooks, guide, markdown, collaboration]
-updated: 2026-12-23
+updated: 2026-12-24
 ---
 
 # Write and share notes
@@ -176,6 +176,23 @@ Use **Ctrl/⌘+Shift+7/8/9** for numbered lists, bullets, and checklists;
 **Ctrl/⌘+Enter** checks the current task. **Alt+Up/Down** moves a list item
 with its children. Each formatting action and Enter is its own undo step;
 undo preserves other people's concurrent text.
+
+### Calculate in a table
+
+Start a table cell with `=` to calculate, for example `=SUM(Price)` for the
+column **Price**. While you type, the editor suggests functions and column
+names and shows the result below the cell.
+
+Write the numbers in the cells as you are used to: `1234.5`, `1,234.50`,
+`1.234,50`, or `1 234,50`, also with a currency or a unit. A single dot or
+comma before exactly three digits, as in `1.234`, follows the other numbers in
+its column, or else in the rest of the table; without such a number, a dot is
+a decimal point and a comma is an error. If those numbers disagree, both are
+errors.
+
+If a formula cannot read a cell as one number, for example `10-20`, it shows
+**⚠** and the text of that cell instead of a result. Open the formula cell to
+read which column and row to correct.
 
 ## Use the note side panel
 

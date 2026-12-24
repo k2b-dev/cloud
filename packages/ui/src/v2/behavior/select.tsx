@@ -74,6 +74,10 @@ export type SelectParts = {
   /** Its children show only while no option matches. */
   Empty: (props: EmptyProps) => JSX.Element;
   Clear: SlotComponent;
+  /** The popup alone, for a popup that holds more than the options: a `List` with the options, and lines beside it. */
+  Surface: SlotComponent;
+  /** The options inside a `Surface`; `option` renders each item core lists. */
+  List: SelectParts["Popup"];
   /**
    * Core's form input: a visually hidden input under `name` that a form sends and validates (`required` blocks an empty
    * submit), that a form's reset puts back to the first value, that autofill fills, and that fires `change`.
@@ -145,12 +149,40 @@ const valueComponent =
       }),
     );
 
+export type ListSearchParts = {
+  /** A search inside the open list's `Surface`: it narrows the options and holds the focus while the list is open. */
+  Input: SlotComponent;
+  /** Opens the list. `"touch"` leaves the focus on the list, so no on-screen keyboard comes up. */
+  show: (by?: "touch") => void;
+  /** Empties the search and marks this option, so a second Enter takes back what the first one chose. */
+  startOver: (value: string) => void;
+};
+
 /** A select: one value, or several with `multiple`. */
-export function useSelect(options: () => SelectOptions | MultiSelectOptions): SelectParts {
+export function useSelect(
+  options: () => (SelectOptions | MultiSelectOptions) & {
+    /** Whether the option of this value stays in the list for the text in its `Input`. */
+    matches?: (value: string, query: string) => boolean;
+    /** `sheet` brings the list from the bottom of the screen instead of beside its trigger. */
+    presentation?: "popover" | "sheet";
+  },
+): SelectParts & ListSearchParts {
   const announcement = listAnnouncement(useBehaviorMessages(), useCoreBehaviorMessages());
-  const handle = usePrimitive(selectPrimitive, () => ({ ...options(), announcement }));
+  // the same function every time: core keeps what it filtered as long as its filter stays
+  const filter = (item: { value: unknown }, query: string) => options().matches?.(String(item.value), query) ?? true;
+  const handle = usePrimitive(selectPrimitive, () => ({ ...options(), matches: undefined, filter, announcement }));
   prepareLabels(handle);
   return {
+    Input: slotComponent(handle, "input", "input"),
+    show: (by) => handle.api.internal.show({ by, reason: "trigger-press" }),
+    startOver: (value) => {
+      if (!handle.api.getQuery()) return;
+      handle.api.setQuery("");
+      const { listbox, keyOf } = handle.api.internal;
+      listbox.highlight(keyOf(value), { focus: false });
+    },
+    Surface: popupComponent(handle, "content"),
+    List: listPopup(slotComponent(handle, "list", "div"), () => options().items),
     Label: slotComponent(handle, "label", "div"),
     Trigger: slotComponent(handle, "trigger", "button"),
     Value: valueComponent(slotComponent(handle, "value", "span")),
@@ -170,10 +202,6 @@ export type ComboboxParts = SelectParts & {
   Chips: SlotComponent;
   Chip: SlotComponent;
   ChipRemove: SlotComponent;
-  /** The popup alone, for a popup that holds more than the options: a `List` with the options, and lines beside it. */
-  Surface: SlotComponent;
-  /** The options inside a `Surface`; `option` renders each item core lists. */
-  List: SelectParts["Popup"];
   /** Marks the first or last option of the open list, or none. */
   highlight: (to: "first" | "last" | { value: string } | null) => void;
 };

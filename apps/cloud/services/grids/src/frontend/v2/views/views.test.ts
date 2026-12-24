@@ -145,6 +145,8 @@ describe("records as tiles and calendar entries", () => {
       // the option's own colour (emerald), not a colour by its place among the options
       color: "#047857",
       tone: "emerald",
+      // and what that colour stands for, in words
+      category: "Regal B",
       start: "2026-12-03T09:00:00Z",
       revision: 3,
       href: "/app/grids/00000000-0000-4000-8000-000000000001/ersatzteile/7",
@@ -159,6 +161,11 @@ describe("records as tiles and calendar entries", () => {
     ]);
     // an option without a colour is grey
     expect(entryOf({ ...row, lagerort: "Regal A" }, ctx)?.color).toBe("#71717a");
+    // the further fields that name the category already are not repeated; a record without one says nothing
+    const named = { ...ctx, display: { ...ctx.display, tiles: { ...ctx.display.tiles, fields: ["lagerort"] } } };
+    expect(entryOf(row, named)).toMatchObject({ meta: "Regal B" });
+    expect(entryOf(row, named)).not.toHaveProperty("category");
+    expect(entryOf({ ...row, lagerort: null }, ctx)).not.toHaveProperty("category");
   });
 
   test("values read in the page's language", () => {

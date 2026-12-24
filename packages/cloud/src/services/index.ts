@@ -49,7 +49,17 @@ export type {
   TraceWindow,
 } from "./logging";
 export { audit } from "./audit";
-export type { AuditActionGroup, AuditActor, AuditEvent, AuditListFilter, AuditOutcome, AuditRecordParams, AuditTarget } from "./audit";
+export type {
+  AuditActionGroup,
+  AuditActor,
+  AuditBrowseConfig,
+  AuditBrowsePage,
+  AuditEvent,
+  AuditListFilter,
+  AuditOutcome,
+  AuditRecordParams,
+  AuditTarget,
+} from "./audit";
 
 export {
   GATEWAY_TELEMETRY_TENANT,

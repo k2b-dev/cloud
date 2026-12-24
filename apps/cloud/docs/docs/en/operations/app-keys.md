@@ -5,7 +5,7 @@ section: Operations
 order: 1144
 description: Enroll, export, rotate and revoke an application's Ed25519 key without sending its private seed to Core.
 tags: [operations, identity, credentials, cli]
-updated: 2026-11-05
+updated: 2026-12-24
 ---
 
 # App keys
@@ -51,6 +51,11 @@ no separate operator approval toggle. Removing a permission from that
 declaration takes effect at the next Core admission.
 
 ## Create keys with cld
+
+Install the administration commands once with
+`cld --profile operator plugins install admin`. On a fresh installation,
+`cld login` is not available yet; see
+[Create the first application keys](/en/docs/operations/app-key-upgrade#create-the-first-application-keys).
 
 Select the intended administrator profile explicitly:
 

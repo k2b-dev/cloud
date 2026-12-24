@@ -39,13 +39,16 @@ const memberEntries = async (id: string, caller: BaseCaller, locale: string) => 
   return access?.id ? listBaseAccess(access.id, undefined, locale) : null;
 };
 
-/** The bases of the switcher, by name; a failed read leaves the open base alone in it. */
+/** The bases of the switcher, by name; none when they could not be read (`GridsV2Frame` offers to read them again). */
 export const switcherOf = async (caller: BaseCaller) => {
   const listed = await listBases(caller, { limit: SWITCHER_LIMIT });
   return listed.ok
     ? listed.data.map(({ id, name, icon, color }) => ({ id, name, icon, color })).sort((a, b) => a.name.localeCompare(b.name))
     : [];
 };
+
+/** What the address asks a base's home to make (the sidebar's "Neu"): a table or a page. */
+const newAsked = (what: string | undefined) => (what === "table" || what === "page" ? what : undefined);
 
 /**
  * `/app/grids`: Grids has no overview of bases (decided 29.11.). With a base it opens the one changed last, and
@@ -107,7 +110,7 @@ export const homePage = ssr<AuthContext>(async (c) => {
         timeZone={dateConfig.timeZone ?? "UTC"}
         since={since}
         liveCursor={liveCursor}
-        create={c.req.query("new") === "table"}
+        create={newAsked(c.req.query("new"))}
         newBase={newBaseAsked(c.req.query(), templateSummaries(getLocale(c)))}
         importing={importing}
         code={nav}

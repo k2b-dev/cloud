@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.22.3
+
+### Patch Changes
+
+- Updated dependencies [d7eb3b7]
+- Updated dependencies [6aa9649]
+  - @k2b/ui@0.78.0
+
 ## [0.22.2](https://github.com/k2b-dev/cloud/compare/npm-editor-v0.22.1...npm-editor-v0.22.2) (2026-12-24)
 
 

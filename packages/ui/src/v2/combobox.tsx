@@ -1,5 +1,5 @@
 import { isComposingKey } from "@k2b/stdlib/browser";
-import { createEffect, createSignal, on, onCleanup, Show } from "solid-js";
+import { createEffect, createSignal, createUniqueId, on, onCleanup, Show } from "solid-js";
 import { useUiMessages } from "../intl/messages";
 import { type ChoiceItem, useCombobox } from "./behavior/select";
 import { Button } from "./button";
@@ -29,7 +29,10 @@ export type ComboboxProps = {
   onChange: (text: string, item?: LookupItem) => void;
   /** The person explicitly cleared a selection. Typing an empty search does not clear it. */
   onClear?: () => void;
-  /** Loads the suggestions for the typed text, as `Lookup` does; the app filters, also on a server. */
+  /**
+   * Loads the suggestions for the typed text, as `Lookup` does; the app filters, also on a server. `limit` is one more
+   * than the list shows, so it knows of more.
+   */
   load: LookupLoad;
   /**
    * Any typed text is a value (the default), such as a brand that is not in the list yet; the suggestions only help.
@@ -38,7 +41,7 @@ export type ComboboxProps = {
   allowCustom?: boolean;
   /** Characters the text needs before suggestions load; 1 by default. */
   minChars?: number;
-  /** How many suggestions show: 8 by default, at most 50. */
+  /** How many suggestions show: 8 by default, at most 50. A line says so when there are more. */
   limit?: number;
   /** Words in the empty field, such as "Marke"; the field keeps its name from its `Field` or `label`. */
   placeholder?: string;
@@ -70,7 +73,12 @@ export const Combobox = (incoming: ComboboxProps) => {
   const words = useUiMessages();
   const custom = () => props.allowCustom !== false;
   const limit = () => Math.min(Math.max(props.limit ?? 8, 1), 50);
-  const found = useLookupSearch({ load: () => props.load, limit, minChars: () => props.minChars ?? 1 });
+  const found = useLookupSearch({
+    load: () => props.load,
+    // one more than the list shows, so it knows whether more match
+    limit: () => Math.min(limit() + 1, 50),
+    minChars: () => props.minChars ?? 1,
+  });
   // the suggestion the text came from, until it is typed on; and the last text taken, which a text no one chose
   // goes back to without `allowCustom`
   const [chosen, setChosen] = createSignal<LookupItem>();
@@ -128,7 +136,16 @@ export const Combobox = (incoming: ComboboxProps) => {
   const choices = (): ChoiceItem[] =>
     slow() || found.phase() === "error" || found.phase() === "idle"
       ? []
-      : found.items().map((item) => ({ value: item.value, label: item.label, disabled: item.unavailable !== undefined }));
+      : found
+          .items()
+          .slice(0, limit())
+          .map((item) => ({ value: item.value, label: item.label, disabled: item.unavailable !== undefined }));
+  const noteId = createUniqueId();
+  /** The quiet line under the suggestions while more match than they show. */
+  const more = () =>
+    choices().length > 0 && (found.items().length > limit() || found.items().length >= 50)
+      ? t().firstOnly({ count: choices().length })
+      : undefined;
   const take = (text: string, item?: LookupItem) => {
     editing = false;
     taken = { text, item };
@@ -227,7 +244,7 @@ export const Combobox = (incoming: ComboboxProps) => {
           placeholder={props.placeholder}
           aria-labelledby={field?.label}
           aria-label={field?.label ? undefined : props.label}
-          aria-describedby={field?.described}
+          aria-describedby={[field?.described, open() && more() ? noteId : undefined].filter(Boolean).join(" ") || undefined}
           aria-invalid={field?.invalid ? "true" : undefined}
           aria-required={field?.required ? "true" : undefined}
           autocomplete="off"
@@ -270,6 +287,13 @@ export const Combobox = (incoming: ComboboxProps) => {
           );
         }}
       >
+        <Show when={more()}>
+          {(line) => (
+            <p class="k2-select-note" role="presentation" id={noteId} data-more="">
+              {line()}
+            </p>
+          )}
+        </Show>
         <Show when={slow()}>
           <div class="k2-lookup-skel" data-shown="" aria-hidden="true">
             <span class="k2-skel" />

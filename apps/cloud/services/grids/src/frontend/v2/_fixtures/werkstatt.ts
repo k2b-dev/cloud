@@ -1,3 +1,4 @@
+import type { BaseLink } from "../bases/api";
 import type { Base, DryRun, Field, TableConfig } from "../model";
 
 /**
@@ -5,6 +6,12 @@ import type { Base, DryRun, Field, TableConfig } from "../model";
  * "Werkstatt" with its tables, the schema of "Rechnungen" and "Kunden", and what a dry run of a change finds. The v2
  * screens render from these until the engine's API (slices 5b and 6b) answers; no real person or address is in them.
  */
+
+/** The bases of the switcher on the pages of "Werkstatt": itself and one more. */
+export const WERKSTATT_BASES: BaseLink[] = [
+  { id: "inventar", name: "Inventar", icon: "box", color: "blue" },
+  { id: "werkstatt", name: "Werkstatt", icon: "tool", color: "orange" },
+];
 
 export const WERKSTATT: Base = {
   id: "werkstatt",
@@ -216,13 +223,15 @@ const asDecimal = (value: string, scale: number, unit?: string) => {
  * leaves every stored value as it is.
  */
 export const dryRunFixture = (tableId: string, before: Field, after: Field): DryRun => {
-  if (before.type === after.type) return { kind: "none" };
-  if (tableId === "rechnungen" && before.id === "bestellnummer") return { kind: "blocked", finalised: 205 };
+  if (before.type === after.type) return { backup: false, conversions: [] };
+  if (tableId === "rechnungen" && before.id === "bestellnummer")
+    return { backup: true, blocked: { field: before.name, finalised: 205 }, conversions: [] };
   if (tableId === "kunden" && before.id === "rabatt" && (after.type === "decimal" || after.type === "integer" || after.type === "money")) {
     const scale = after.type === "decimal" ? after.scale : after.type === "money" ? (after.scale ?? 2) : 0;
     const unit = after.type === "decimal" ? after.unit : after.type === "money" ? after.currency : undefined;
     const samples = discounts.map((row) => ({ ...row, after: asDecimal(row.now, scale, unit) }));
-    return { kind: "convert", convertible: 338, empty: 3, failing: 1, samples, failingWord: "zehn" };
+    return { backup: true, conversions: [{ field: before.name, convertible: 338, empty: 3, failing: 1, samples }] };
   }
-  return { kind: "convert", convertible: TABLE_CONFIGS[tableId]?.records ?? 0, empty: 0, failing: 0, samples: [], failingWord: "" };
+  const convertible = TABLE_CONFIGS[tableId]?.records ?? 0;
+  return { backup: true, conversions: [{ field: before.name, convertible, empty: 0, failing: 0, samples: [] }] };
 };

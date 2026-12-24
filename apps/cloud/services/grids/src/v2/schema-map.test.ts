@@ -4,7 +4,7 @@ import { anna, frozenClock } from "../engine/engine.test-fixture";
 import { MemoryHost } from "../engine/memory-store";
 import type { BaseSchema } from "../engine/model";
 import { parseSchema } from "../engine/schema";
-import { applySchema } from "../engine/schema-change";
+import { applySchema, previewSchema } from "../engine/schema-change";
 import { TABLE_CONFIGS } from "../frontend/v2/_fixtures/werkstatt";
 import type { Field as UiField } from "../frontend/v2/model";
 import { fieldsOfTable, identifierOf, withTableFields } from "./schema-map";
@@ -93,6 +93,65 @@ describe("v2 schema mapping", () => {
     expect(fieldsOfTable(renamed, "rechnungen").find((f) => f.id === "offen")).toMatchObject({ expression: "Gesamt − Bezahlt" });
   });
 
+  test("a renamed list, column or number keeps the sums and formulas that still name it as it was", () => {
+    const schema = mapped(start, "rechnungen", invoice);
+    const renamed = mapped(
+      schema,
+      "rechnungen",
+      fieldsOfTable(schema, "rechnungen").map((f): UiField => {
+        if (f.id === "brutto") return { ...f, name: "Gesamt" };
+        if (f.type !== "list") return f;
+        const names: Record<string, string> = { menge: "Anzahl", netto: "Betrag" };
+        return { ...f, name: "Posten", columns: f.columns.map((c) => ({ ...c, name: names[c.id] ?? c.name })) };
+      }),
+    );
+    const [before, after] = [schema, renamed].map((s) => s.tables.find((x) => x.name === "rechnungen")!.fields);
+    const plain = (fields: typeof before) => JSON.parse(JSON.stringify(fields, (key, value) => (key === "label" ? undefined : value)));
+    // only the names changed: what each sum and formula reads is the same
+    expect(plain(after)).toEqual(plain(before));
+    const shown = fieldsOfTable(renamed, "rechnungen");
+    expect(shown.find((f) => f.id === "netto")).toMatchObject({ from: "Posten", of: "Betrag" });
+    expect(shown.find((f) => f.id === "offen")).toMatchObject({ expression: "Gesamt − Bezahlt" });
+    expect(shown.find((f) => f.id === "positionen")).toMatchObject({
+      columns: expect.arrayContaining([expect.objectContaining({ id: "netto", expression: "Anzahl × Einzelpreis" })]),
+    });
+  });
+
+  test("a new field or column with the name of one deleted in the same change starts empty; the old values go", async () => {
+    const base = await GridsBase.create(
+      new MemoryHost(),
+      "map",
+      {
+        version: 1,
+        tables: [
+          {
+            name: "kunden",
+            label: "Kunden",
+            fields: [
+              { name: "rabatt", label: "Rabatt", type: "text" },
+              { name: "orte", label: "Orte", type: "list", maxItems: 10, fields: [{ name: "ort", label: "Ort", type: "text" }] },
+            ],
+            rules: {},
+          },
+        ],
+      },
+      frozenClock(),
+    );
+    const id = await base.insert(anna, "kunden", { rabatt: "zehn", orte: [{ ort: "Halle" }] });
+    const next = mapped(base.schema, "kunden", [
+      { id: "orte", name: "Orte", type: "list", maxItems: 10, columns: [{ id: "neue-spalte", name: "Ort", type: "text" }] },
+      { id: "neues-feld", name: "Rabatt", type: "text" },
+    ]);
+    // the dialog says that the values go, so the base takes them away, and makes its backup first
+    const preview = await previewSchema(base, next);
+    expect(preview.destructive).toBe(true);
+    await applySchema(base, anna, { ...next, version: 1 }, { expectVersion: 1, backupName: "pre" });
+    const row = await base.get("kunden", id);
+    expect(JSON.stringify(row)).not.toContain("zehn");
+    expect(JSON.stringify(row)).not.toContain("Halle");
+    expect(fieldsOfTable(base.schema, "kunden").map((field) => field.name)).toEqual(["Orte", "Rabatt"]);
+  });
+
   test("settings the screens do not show stay while a field keeps its type", () => {
     const schema: BaseSchema = {
       version: 1,
@@ -136,6 +195,10 @@ describe("v2 schema mapping", () => {
     expect(issues([{ id: "a", name: "A", type: "sequence", format: "RE-#-2026" }])).toEqual(["a:format"]);
     expect(issues([{ id: "a", name: "A", type: "sum", from: "Kunden", of: "Name" }])).toEqual(["a:sum"]);
     expect(issues([{ id: "a", name: "A", type: "sum", from: "Lager", of: "Menge" }])).toEqual(["a:sum"]);
+    expect(issues([{ id: "a", name: "A", type: "select", options: [] }])).toEqual(["a:options"]);
+    expect(
+      issues([{ id: "a", name: "A", type: "list", maxItems: 5, columns: [{ id: "b", name: "B", type: "select", options: [] }] }]),
+    ).toEqual(["a:options"]);
   });
 
   test("identifiers are plain, unique and never a system column", () => {

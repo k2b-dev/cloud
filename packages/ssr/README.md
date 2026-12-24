@@ -132,13 +132,16 @@ SPA routing.
 ## Install
 
 ```bash
-bun add @k2b/ssr solid-js
+bun add @k2b/ssr 'solid-js@^1.9.0'
 
 # choose adapter deps you need
-bun add hono
+bun add 'hono@^4.0.0'
 # or
-bun add elysia
+bun add 'elysia@^1.0.0'
 ```
+
+`@k2b/ssr` supports SolidJS 1.9 and Hono 4. A plain `bun add solid-js hono`
+installs newer major versions that do not work with it.
 
 `@k2b/ssr` brings its own JSX transform (`babel-preset-solid`) and serializer (`seroval`) as dependencies; you only add `solid-js` and an adapter.
 

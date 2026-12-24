@@ -11,7 +11,7 @@ import type { Browser } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../../../../packages/ui/test/browser";
 import { registerSsrTestPlugin } from "../../../../../../../packages/ui/test/ssr-test-plugin";
 import { stubRailSnapshot } from "../../../../../../../tests/fixtures/rail-snapshot";
-import { denseAuditEvents } from "../audit/render-fixture";
+import { auditPage, denseAuditEvents } from "../audit/render-fixture";
 import { adminApp, BATCH_ID, batch, recipient } from "../notifications/render-fixture";
 import { DELETED, REMINDERS } from "./render-fixture";
 
@@ -41,14 +41,9 @@ const spies = [
     entries.map((entry) => ({ ...entry, displayName: undefined })),
   ),
   spyOn(accountsAppService.accountRequest, "countPending").mockResolvedValue(3),
-  spyOn(audit, "list").mockResolvedValue({
-    items: denseAuditEvents(now, 40),
-    page: 1,
-    perPage: 100,
-    total: 1_284,
-    hasNext: true,
-    hiddenAutomaticCount: 32,
-  }),
+  spyOn(audit, "browse").mockResolvedValue(
+    auditPage({ items: denseAuditEvents(now, 40), total: 1_284, hasNext: true, hiddenAutomaticCount: 32 }),
+  ),
   spyOn(notificationBatches, "list").mockResolvedValue({ items: batches, total: batches.length, page: 1, perPage: 50 }),
   spyOn(notificationBatches, "get").mockResolvedValue(batch(2, { selection: { userIds: [], groupIds: [] } })),
   spyOn(notificationBatches, "listRecipients").mockResolvedValue({ items: recipients, total: recipients.length, page: 1, perPage: 100 }),

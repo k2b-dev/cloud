@@ -28,6 +28,7 @@ import type { Row } from "../../../engine/base";
 import { cursorOf, PAGE_MAX, type PageCursor } from "../../../engine/page";
 import type { V2RecordPage } from "../../../v2/records";
 import GridsV2Frame from "../_frame/GridsV2Frame";
+import type { BaseLink } from "../bases/api";
 import type { Base } from "../model";
 import { v2Paths } from "../paths";
 import { labelOf, type ValueWords, type ViewTable, valueText } from "../record-values";
@@ -36,14 +37,18 @@ import { recordsMessages } from "../records-messages";
 import KindSwitch from "../views/KindSwitch";
 import { viewMessages } from "../views/messages";
 import { viewAddress, viewParams } from "../views/view-address";
-import { kindIcon, type ViewKind, type ViewSummary } from "../views/view-kind";
+import { kindIcon, kindMenu, unavailableKinds, type ViewKind, type ViewSummary } from "../views/view-kind";
 import { nameOf, pageQueryOf, type TableListState, tableQuery } from "./query";
 import { createRecordColumns } from "./record-columns";
 import type { CellWrite } from "./record-editor";
 
 export type TableScreenProps = {
   base: Base;
+  /** The bases the person may open, for the switcher (`GridsV2Frame`). */
+  bases: readonly BaseLink[];
   table: ViewTable;
+  /** The field the table's display names its records by (`V2Display.title`); null while nobody chose one. */
+  titleField?: string | null;
   layout?: { key: string; initial?: TableLayoutValue };
   /** The list state the server parsed from the address. */
   state: TableListState;
@@ -353,6 +358,7 @@ export default function TableScreen(props: TableScreenProps) {
   };
   const columns = createRecordColumns({
     table: props.table,
+    titleField: props.titleField ?? null,
     sample: props.page.rows,
     layout: props.layout,
     today: props.today,
@@ -413,6 +419,17 @@ export default function TableScreen(props: TableScreenProps) {
   const filtered = () => first().matching !== first().total;
   const count = () => (filtered() ? `${number(first().matching)} ${t().ofTotal({ total: number(first().total) })}` : first().total);
   const newRecord = () => v2Paths.record(props.base.id, props.table.id, "neu");
+  const kinds = {
+    kind: "table",
+    unavailable: props.views ? unavailableKinds(props.views.calendar) : (["tiles", "calendar"] as const),
+    href: (kind: ViewKind) => href(state(), kind),
+  } as const;
+  const kindLabels = () => ({ group: k().kindGroup, table: k().kindTable, tiles: k().kindTiles, calendar: k().kindCalendar });
+  // the kind switch leaves the head on the phone: the other kinds wait in the phone bar's "…", as in tiles and calendar
+  const menu = () => {
+    const items = kindMenu({ ...kinds, labels: kindLabels() });
+    return items.length > 0 ? { label: k().tableMenu({ table: props.table.name }), items } : undefined;
+  };
   return (
     <Show
       when={!unavailable()}
@@ -426,6 +443,7 @@ export default function TableScreen(props: TableScreenProps) {
     >
       <GridsV2Frame
         base={props.base}
+        bases={props.bases}
         current={props.table.id}
         live={
           // invalidate settles only with a new snapshot, so the live client acknowledges what the page shows
@@ -434,6 +452,7 @@ export default function TableScreen(props: TableScreenProps) {
             : { cursor: props.liveCursor, records: props.table.id, refresh: () => records.invalidate() }
         }
         primary={canWrite() ? { label: props.table.recordName, icon: "plus", href: newRecord() } : undefined}
+        menu={menu()}
       >
         <Pane
           label={props.table.name}
@@ -512,13 +531,7 @@ export default function TableScreen(props: TableScreenProps) {
                   <ColumnMenu layout={columns.layout} />
                   {/* the kind of the view (mockup `.kindsw`), the same part as the tiles and calendar views */}
                   <Canvas label={k().kindGroup}>
-                    <KindSwitch
-                      kind="table"
-                      // tiles always, a calendar once the table chose a begin (Darstellung)
-                      unavailable={props.views ? (props.views.calendar ? [] : ["calendar"]) : ["tiles", "calendar"]}
-                      href={(kind) => href(state(), kind)}
-                      labels={{ group: k().kindGroup, table: k().kindTable, tiles: k().kindTiles, calendar: k().kindCalendar }}
-                    />
+                    <KindSwitch kind={kinds.kind} unavailable={kinds.unavailable} href={kinds.href} labels={kindLabels()} />
                   </Canvas>
                 </>
               }

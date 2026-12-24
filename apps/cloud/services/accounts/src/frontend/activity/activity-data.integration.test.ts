@@ -36,8 +36,8 @@ const kind = (statement: string) =>
         ? "open requests"
         : statement.includes("auth.screen_preferences")
           ? "screen preferences"
-          : statement.startsWith("SELECT COUNT(*)::int AS count, COUNT(*) FILTER (WHERE (metadata->>'provenance' = 'system'")
-            ? "audit count"
+          : statement.startsWith("SELECT COUNT(*)::int AS matching, COUNT(*) FILTER (WHERE automatic)::int AS automatic FROM ( SELECT")
+            ? "audit bounded counts"
             : statement.includes("audit.events")
               ? "audit page"
               : statement.includes("notifications.batches")
@@ -52,10 +52,6 @@ const kind = (statement: string) =>
                       : "deleted page"
                     : statement;
 
-/** The plan of a query as one text, for the index it reads. */
-const plan = async (query: string) =>
-  (await sql.unsafe<{ "QUERY PLAN": string }[]>(`EXPLAIN ${query}`)).map((row) => row["QUERY PLAN"]).join("\n");
-
 suite("the activity page's data on its real path (integration)", () => {
   afterAll(async () => {
     await sql`DELETE FROM auth.deleted_accounts WHERE uid LIKE ${`activity-data-${tag}-%`}`;
@@ -63,7 +59,7 @@ suite("the activity page's data on its real path (integration)", () => {
     for (const id of created) await sql`DELETE FROM auth.users WHERE id = ${id}::uuid`;
   });
 
-  test("each kind loads in a fixed number of statements; the audit page's plan is logged for the Daten line", async () => {
+  test("each kind loads in a fixed number of statements", async () => {
     const [admin] = await sql<{ id: string }[]>`
       INSERT INTO auth.users (uid, provider, profile, display_name, admin, last_login_local)
       VALUES (${`activity-data-${tag}`}, 'local', 'user', ${`Ada ${tag}`}, true, now())
@@ -89,7 +85,7 @@ suite("the activity page's data on its real path (integration)", () => {
     app.route("/", new Hono<AuthContext>().get("/app/accounts/activity", auth.requireRole("admin", ssr.access), ...activityPage));
     const page = (address: string) => app.request(`/app/accounts/activity${address}`, { headers });
     const budget: Record<string, string[]> = {
-      "": ["audit count", "audit page"],
+      "": ["audit bounded counts", "audit page"],
       "?kind=notifications": ["batches page"],
       "?kind=reminders": ["reminders count", "reminders page"],
       "?kind=deleted": ["deleted count", "deleted page"],
@@ -139,14 +135,59 @@ suite("the activity page's data on its real path (integration)", () => {
     } finally {
       rail.mockRestore();
     }
-
-    // the page of the log as `audit.list` reads it with automatic entries hidden: today from the time index, the
-    // visibility filter checked per row; a partial index for it comes with the audit service's cursor paging (lane S2)
-    const visible = await plan(`
-      SELECT * FROM audit.events
-      WHERE TRUE AND created_at >= now() - '30 days'::interval
-        AND NOT ((metadata->>'provenance' = 'system' AND metadata->>'service' = 'app-workload') IS TRUE)
-      ORDER BY created_at DESC, id DESC LIMIT 100 OFFSET 0`);
-    console.info(`audit page plan:\n${visible}`);
   }, 120_000);
+
+  test("the next page starts after the last event shown, also when new events arrived meanwhile", async () => {
+    const uid = `activity-pages-${tag}`;
+    const [admin] = await sql<{ id: string }[]>`
+      INSERT INTO auth.users (uid, provider, profile, display_name, admin, last_login_local)
+      VALUES (${uid}, 'local', 'user', ${`Bo ${tag}`}, true, now())
+      RETURNING id`;
+    created.push(admin!.id);
+    const label = `activity-data-${tag}-page`;
+    const record = (from: number, to: number) => sql`
+      INSERT INTO audit.events (created_at, action, outcome, actor_uid, target_type, target_label)
+      SELECT now() - interval '1 day' + n * interval '1 second', 'accounts.user.update', 'allowed', ${uid}, 'user', ${label} || lpad(n::text, 4, '0')
+      FROM generate_series(${from}::int, ${to}::int) AS n`;
+    await record(1, 250);
+    const headers = { cookie: `session_token=${await createTestSession(admin!.id)}`, "x-forwarded-for": uniqueCallerAddress() };
+    const rail = stubRailSnapshot();
+    const app = new Hono<AuthContext & { Variables: { runtime: CloudRuntime } }>();
+    app.use("*", async (c, next) => {
+      c.set("runtime", { apps: [] });
+      await next();
+    });
+    app.route("/", new Hono<AuthContext>().get("/app/accounts/activity", auth.requireRole("admin", ssr.access), ...activityPage));
+    const open = async (address: string) => {
+      const response = await app.request(address, { headers });
+      expect(response.status, address).toBe(200);
+      const html = await response.text();
+      return {
+        shown: [...new Set([...html.matchAll(new RegExp(`${label}(\\d{4})`, "g"))].map((match) => Number(match[1])))].sort((a, b) => b - a),
+        link: (page: number) =>
+          [...html.matchAll(/href="([^"]+)"/g)]
+            .map((match) => match[1]!.replaceAll("&amp;", "&"))
+            .find((href) => href.includes(`page=${page}`)),
+      };
+    };
+    const numbers = (from: number, to: number) => Array.from({ length: from - to + 1 }, (_, index) => from - index);
+    try {
+      const first = await open(`/app/accounts/activity?target=${label}`);
+      expect(first.shown).toEqual(numbers(250, 151));
+      await record(251, 257);
+      const address = first.link(2)!;
+      const second = await open(address);
+      expect(second.shown).toEqual(numbers(150, 51));
+      // reload
+      expect((await open(address)).shown).toEqual(second.shown);
+      const third = await open(second.link(3)!);
+      expect(third.shown).toEqual(numbers(50, 1));
+      expect(third.link(4)).toBeUndefined();
+      expect((await open(third.link(2)!)).shown).toEqual(second.shown);
+      // an address from before the pages had a place still opens
+      expect((await open(`/app/accounts/activity?target=${label}&page=3`)).shown).toEqual(numbers(57, 1));
+    } finally {
+      rail.mockRestore();
+    }
+  }, 60_000);
 });

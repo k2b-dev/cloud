@@ -121,6 +121,8 @@ export type FieldSchema =
       icon?: string;
       activeIcon?: string;
       clearable?: boolean;
+      /** As in `Select`: left out, the open list has a search from 8 options on. */
+      searchable?: boolean;
     })
   | (PromptFieldBase<string[]> & {
       type: "tags";

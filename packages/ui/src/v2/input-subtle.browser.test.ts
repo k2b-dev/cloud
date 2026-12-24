@@ -237,6 +237,29 @@ test("a subtle input fits a dense cell only as its direct child, including in an
   );
 });
 
+test("a subtle choice in a dense cell takes the row's height, one line and the cell's square focus, before and after opening", async () => {
+  await withPage(
+    async (page) => {
+      const choice = page.getByRole("combobox", { name: "Zustand" });
+      const free = await choice.boundingBox();
+      await choice.evaluate((trigger) => document.querySelector("td")?.append(trigger));
+      const dense = await choice.evaluate((trigger) => Number.parseFloat(getComputedStyle(trigger).getPropertyValue("--k2-h-dense")));
+      expect(free?.height).toBeGreaterThan(dense);
+      expect((await choice.boundingBox())?.height).toBe(dense - 1);
+      await choice.evaluate((trigger) => {
+        const words = trigger.querySelector(".k2-input-value");
+        if (words) words.textContent = "Gebraucht mit sehr vielen Worten zum Zustand der Ware";
+      });
+      expect((await choice.boundingBox())?.height).toBe(dense - 1);
+      await choice.focus();
+      await settled(page);
+      expect(await choice.evaluate((trigger) => getComputedStyle(trigger).borderRadius)).toBe("0px");
+      expect((await appearance(choice)).look.ring).toContain("inset");
+    },
+    { body: '<table style="width:160px"><tbody><tr><td></td></tr></tbody></table>' },
+  );
+});
+
 test("an inline record value commits once editing ends and its choice stays subtle after opening", async () => {
   await withPage(async (page) => {
     const input = page.locator("#subtle");

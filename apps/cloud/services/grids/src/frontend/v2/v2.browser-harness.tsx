@@ -20,7 +20,7 @@ import { fixtureFieldsStore } from "./_fixtures/fields-store";
 import { beyondConsole, sqlConsoleFixture } from "./_fixtures/sql";
 import { templatesFixture } from "./_fixtures/templates";
 import { largeTrashFixture, TRASH_TABLE, trashFixture } from "./_fixtures/trash";
-import { PEOPLE, TABLE_CONFIGS, WERKSTATT } from "./_fixtures/werkstatt";
+import { PEOPLE, TABLE_CONFIGS, WERKSTATT, WERKSTATT_BASES } from "./_fixtures/werkstatt";
 import BaseHome from "./bases/BaseHome";
 import BaseSettings from "./bases/BaseSettings";
 import { newBaseAsked } from "./bases/CreateBaseDialog";
@@ -52,6 +52,7 @@ const automationBases = params.has("duplicate-base")
   : SWITCHER;
 // what the server page reads from its query, as it reads it
 const query = Object.fromEntries(params);
+const newAsked = query.new === "table" || query.new === "page" ? query.new : undefined;
 const [baseId, tableId, area, configTab] = location.pathname.slice(GRIDS_BASE.length + 1).split("/");
 const found = [WERKSTATT_BASE, EMPTY_BASE].find((base) => base.id === baseId);
 // `?viele`: the base with more tables and longer changes than a screen holds
@@ -85,6 +86,8 @@ const view =
 const transfer: Transfer | undefined = query.import
   ? await fetch(`/api/grids/transfers/${query.import}`).then((response) => (response.ok ? response.json() : undefined))
   : undefined;
+// `?bases=fail`: the switcher's list could not be read
+const switcher = query.bases === "fail" ? [] : WERKSTATT_BASES;
 const importing = transfer && { transfer, name: query.name, file: query.file };
 
 performance.mark("grids-render-start");
@@ -153,11 +156,16 @@ const dispose = render(
       ) : base && tableId === "-" && area === "sql" ? (
         <SqlConsole base={base} bases={SWITCHER} data={sqlData} />
       ) : view && rulesTab ? (
-        <RulesScreen base={WERKSTATT} {...(view as Omit<RulesScreenProps, "base">)} />
+        <RulesScreen base={WERKSTATT} bases={switcher} {...(view as Omit<RulesScreenProps, "base" | "bases">)} />
       ) : view && area === undefined ? (
-        <TableScreen base={WERKSTATT} {...(view as Omit<TableScreenProps, "base">)} />
+        <TableScreen base={WERKSTATT} bases={switcher} {...(view as Omit<TableScreenProps, "base" | "bases">)} />
       ) : view ? (
-        <RecordScreen base={WERKSTATT} timeZone="Europe/Berlin" {...(view as Omit<RecordScreenProps, "base" | "timeZone">)} />
+        <RecordScreen
+          base={WERKSTATT}
+          bases={switcher}
+          timeZone="Europe/Berlin"
+          {...(view as Omit<RecordScreenProps, "base" | "bases" | "timeZone">)}
+        />
       ) : !baseId ? (
         <FirstStart templates={templatesFixture} asked={newBaseAsked(query, templatesFixture)} importing={importing} />
       ) : base && !tableId ? (
@@ -169,7 +177,7 @@ const dispose = render(
           now={FIXTURE_NOW}
           timeZone={FIXTURE_TIME_ZONE}
           assistant={{ provider: "assistant", label: "Gustav" }}
-          create={params.get("new") === "table"}
+          create={newAsked}
           newBase={newBaseAsked(query, templatesFixture)}
           importing={importing}
         />
@@ -188,11 +196,12 @@ const dispose = render(
           timeZone={FIXTURE_TIME_ZONE}
         />
       ) : area === "konfiguration" && config && configTab === "regeln" ? (
-        <ConfigPending base={WERKSTATT} config={config} tab="regeln" />
+        <ConfigPending base={WERKSTATT} bases={switcher} config={config} tab="regeln" />
       ) : area === "konfiguration" && config ? (
         <FieldsScreen
           liveCursor={params.has("live") ? "0" : undefined}
           base={WERKSTATT}
+          bases={switcher}
           config={config}
           field={params.get("field") ?? undefined}
           store={

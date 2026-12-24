@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.78.0
+
+### Minor Changes
+
+- d7eb3b7: **Breaking:** `Empty` and the `empty` of a `Table` or `Board` no longer take an `icon`. Choose the motif with `illustration={<Illustration name="filter" />}`, or leave it out for the general one.
+- 6aa9649: People, tags and dependencies of a task change right on their value, in a list that opens at once. `@k2b/ui` has the new `Picker` for this.
+
 ## [0.77.0](https://github.com/k2b-dev/cloud/compare/npm-ui-v0.76.0...npm-ui-v0.77.0) (2026-12-24)
 
 

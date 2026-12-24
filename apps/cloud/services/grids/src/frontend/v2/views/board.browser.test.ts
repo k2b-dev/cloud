@@ -805,6 +805,34 @@ describe("a board of tiles", () => {
     }
   }, 90_000);
 
+  test("“N weitere” waits while the board is read in another order: its place belongs to the order before", async () => {
+    const engine = await boardEngine("aufgaben");
+    const late = Promise.withResolvers<void>();
+    let reads: PageQuery[] = [];
+    const { context, tab, errors } = await open(wide, "/app/grids/projekte/aufgaben/view-board", async (tab) => {
+      reads = (await serveBoard(tab, engine, "aufgaben", [], undefined, (query) => (firstPage(query) ? late.promise : undefined))).reads;
+    });
+    try {
+      const more = column(tab, "Erledigt").locator(".gb-more");
+      await more.waitFor();
+      await tab.evaluate(() => {
+        history.pushState(null, "", `${location.pathname}?group=status&sort=titel.asc&stand=eigen`);
+        dispatchEvent(new PopStateEvent("popstate"));
+      });
+      await tab.waitForFunction(() => document.querySelector('.gb-col[aria-label="Erledigt"] .gb-more')?.hasAttribute("disabled"));
+      await more.click({ force: true });
+      late.resolve();
+      await tab.waitForFunction(
+        () => document.querySelector('.gb-col[aria-label="Erledigt"] .gb-kt')?.textContent?.trim() === "Altes Formular 1 entfernen",
+      );
+      expect(reads).toHaveLength(1);
+      expect(await more.isEnabled()).toBe(true);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 90_000);
+
   test("a live change while a move runs waits for its answer: the refused card is back once, in its column", async () => {
     const engine = await boardEngine("deals");
     const live = liveSocket();

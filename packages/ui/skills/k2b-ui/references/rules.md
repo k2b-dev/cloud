@@ -71,11 +71,16 @@ at the old entry. Follow [the approval process](mockups.md#from-brief-to-approve
 - Keep optional [Add actions](recipes.md#list-detailtsx-a-list-beside-the-open-entry) alike on one left edge.
 - Use [`Select load`](recipes.md#owner-field) for people. A magnifier leads the field. Nothing opens on focus. Matches start with the first letter.
   For the few people of one team or space give it `openOnFocus`: the first page is there at once, under an arrow.
-  Use `Lookup` for an open picker, plain `Select` for short fixed choices and
-  `Combobox` for suggested text. Give priority words their icon in choices and values.
+  Use `Lookup` for an open picker, plain `Select` for fixed choices and
+  `Combobox` for suggested text. From 8 options on, a plain `Select` opens with
+  its own search. Set `search={false}` when the options are only a first page.
+  Give priority words their icon in choices and values.
   A status keeps its dot and word. Show all selected tags
   in both record and editor. Use `Inline wrap` and keep removal reachable.
   Follow [section heads](look.md#9-dense-not-busy) and [editable values](look.md#13-calm-surfaces-light-lines-no-grey-bands).
+- Without a `<form>`, check `onValidityChange` of each `DateInput`, `TimeInput`
+  and `DateTimeInput` in the save handler. Text that is no date never reaches
+  `onInput`, so the page would save the last one. Set the message there too.
 
 **States**
 

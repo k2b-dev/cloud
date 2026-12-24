@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.89.1
+
+### Patch Changes
+
+- d7eb3b7: Empty and failed places say in one sentence what is the matter and offer at most one underlined action. The titles above these sentences are gone.
+- Updated dependencies [d7eb3b7]
+- Updated dependencies [6aa9649]
+  - @k2b/ui@0.78.0
+  - @k2b/editor@0.22.3
+
 ## [0.89.0](https://github.com/k2b-dev/cloud/compare/npm-cloud-v0.88.0...npm-cloud-v0.89.0) (2026-12-24)
 
 

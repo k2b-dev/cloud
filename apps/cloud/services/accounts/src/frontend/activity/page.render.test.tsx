@@ -9,7 +9,7 @@ import { accountsAppService, audit, notificationBatches } from "@k2b/cloud/servi
 import { Hono } from "hono";
 import { registerSsrTestPlugin } from "../../../../../../../packages/ui/test/ssr-test-plugin";
 import { stubRailSnapshot } from "../../../../../../../tests/fixtures/rail-snapshot";
-import { AUDIT_EVENTS } from "../audit/render-fixture";
+import { auditPage } from "../audit/render-fixture";
 import { ADMIN, adminApp, BATCH_ID, BATCHES } from "../notifications/render-fixture";
 import { DELETED, REMINDERS } from "./render-fixture";
 
@@ -28,13 +28,7 @@ const { default: formerDeleted } = await import("../deleted-accounts/page");
 
 const services = () => {
   const spies = {
-    audit: spyOn(audit, "list").mockResolvedValue({
-      items: AUDIT_EVENTS,
-      page: 1,
-      perPage: 100,
-      total: AUDIT_EVENTS.length,
-      hasNext: false,
-    }),
+    audit: spyOn(audit, "browse").mockResolvedValue(auditPage()),
     batches: spyOn(notificationBatches, "list").mockResolvedValue({ items: BATCHES, total: BATCHES.length, page: 1, perPage: 50 }),
     batch: spyOn(notificationBatches, "get").mockResolvedValue(BATCHES[0]!),
     recipients: spyOn(notificationBatches, "listRecipients").mockResolvedValue({ items: [], total: 0, page: 1, perPage: 100 }),

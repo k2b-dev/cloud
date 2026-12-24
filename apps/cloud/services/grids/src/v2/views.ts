@@ -12,6 +12,8 @@ import {
   displayIssue,
   displayOf,
   listTable,
+  namingOf,
+  type RecordNaming,
   type V2Display,
   type V2TableViews,
   type V2View,
@@ -46,8 +48,8 @@ const VIEW_ID = /^[1-9][0-9]{0,15}$/;
 
 export const displayKey = (table: string) => `display:${table}`;
 
-/** A table's views and display in one statement. */
-export async function readTableViews(base: GridsBase, t: Table): Promise<V2TableViews> {
+/** A table's views and display in one statement, and the field someone chose to name its records by (`namingOf`). */
+export async function readTableViews(base: GridsBase, t: Table): Promise<V2TableViews & Pick<RecordNaming, "titleField">> {
   const [row] = await base.store.query(
     `SELECT json_object(
       'views', json((SELECT json_group_array(json_object('id', id, 'name', name, 'kind', kind, 'config', json(config)))
@@ -60,9 +62,11 @@ export async function readTableViews(base: GridsBase, t: Table): Promise<V2Table
     views?: { id: number; name: string; kind: ViewKind; config: unknown }[];
     display?: string | null;
   };
+  const stored: unknown = read.display ? JSON.parse(read.display) : null;
   return {
     views: (read.views ?? []).map((view) => ({ id: String(view.id), name: view.name, kind: view.kind, config: configOf(t, view.config) })),
-    display: displayOf(t, read.display ? JSON.parse(read.display) : null),
+    display: displayOf(t, stored),
+    titleField: namingOf(t, stored).titleField,
   };
 }
 
@@ -126,7 +130,8 @@ export const listViews = async (baseId: string, table: string, caller: BaseCalle
   const opened = await open(baseId, table, caller, "read");
   if (!opened.ok) return opened;
   try {
-    return ok(await readTableViews(opened.data.base, opened.data.table));
+    const { views, display } = await readTableViews(opened.data.base, opened.data.table);
+    return ok({ views, display });
   } catch (error) {
     return refused(error);
   }
@@ -226,12 +231,18 @@ export const displayTab = async (baseId: string, table: string, caller: BaseCall
   if (!opened.ok) return opened;
   const { base, table: t } = opened.data;
   try {
-    const [read, page] = await Promise.all([readTableViews(base, t), tablePage(base, t.name, { limit: 1 })]);
+    const [{ views, display }, page] = await Promise.all([readTableViews(base, t), tablePage(base, t.name, { limit: 1 })]);
     const row = page.rows[0];
     const ids = row
       ? t.fields.flatMap((f) => (f.type === "person" ? [row[f.name]].flat().filter((id): id is string => typeof id === "string") : []))
       : [];
-    return ok({ ...read, table: t, sample: row ? { row, titles: page.titles } : null, people: Object.fromEntries(await people(ids)) });
+    return ok({
+      views,
+      display,
+      table: t,
+      sample: row ? { row, titles: page.titles } : null,
+      people: Object.fromEntries(await people(ids)),
+    });
   } catch (error) {
     return refused(error);
   }

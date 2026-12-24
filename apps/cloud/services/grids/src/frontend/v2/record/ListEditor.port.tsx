@@ -1,5 +1,5 @@
 import { isComposingKey } from "@k2b/stdlib/browser";
-import { Input } from "@k2b/ui/v2";
+import { Input, Select } from "@k2b/ui/v2";
 import { For, Show } from "solid-js";
 import type { V2Words } from "../messages";
 
@@ -9,6 +9,8 @@ export type GridColumn = {
   name: string;
   /** Numbers stand right aligned. */
   number?: boolean;
+  /** The values its schema allows, for a choice: the cell is a Select over them. */
+  options?: readonly string[];
   /** Computed: read only, on its quiet tint, with a lock in its head. */
   computed?: boolean;
   required?: boolean;
@@ -19,6 +21,12 @@ export type GridColumn = {
   /** Hears every keystroke before the cell is left, so typing counts as an unsaved change at once. */
   type?: (row: number, text: string) => void;
 };
+
+/** Numbers and choices keep a narrow column; the text columns share the rest. */
+const width = (column: GridColumn) => (column.number ? "gv-num" : column.options ? "gv-choice" : undefined);
+
+/** The options of a choice's Select, led by its empty value. */
+export const choices = (options: readonly string[]) => [{ value: "", label: "–" }, ...options];
 
 export type ListEditorProps = {
   t: V2Words;
@@ -49,7 +57,7 @@ export type ListEditorProps = {
 export default function ListEditor(props: ListEditorProps) {
   let grid: HTMLTableElement | undefined;
   const focusCell = (row: number, column: number) =>
-    grid?.querySelector<HTMLInputElement>(`td[data-row="${row}"][data-column="${column}"] input`)?.focus();
+    grid?.querySelector<HTMLElement>(`td[data-row="${row}"][data-column="${column}"] :is(input, button)`)?.focus();
   const key = (event: KeyboardEvent, row: number, column: number) => {
     if (isComposingKey(event)) return;
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
@@ -75,7 +83,7 @@ export default function ListEditor(props: ListEditorProps) {
             </th>
             <For each={props.columns}>
               {(column) => (
-                <th scope="col" class={column.number ? "gv-num" : undefined}>
+                <th scope="col" class={width(column)}>
                   {column.name}
                   <Show when={column.computed}>
                     {" "}
@@ -96,25 +104,35 @@ export default function ListEditor(props: ListEditorProps) {
                 <td class="gv-pos">{row + 1}</td>
                 <For each={props.columns}>
                   {(column, columnIndex) => (
-                    <td
-                      class={column.number ? "gv-num" : undefined}
-                      data-ro={column.computed ? "" : undefined}
-                      data-row={row}
-                      data-column={columnIndex()}
-                    >
+                    <td class={width(column)} data-ro={column.computed ? "" : undefined} data-row={row} data-column={columnIndex()}>
                       <Show when={!column.computed && !props.readOnly} fallback={column.show(row)}>
-                        <Input
-                          variant="subtle"
-                          label={`${column.name}, ${props.t.rowNumber({ row: row + 1 })}`}
-                          invalid={props.errors.has(`${row}:${column.id}`)}
-                          placeholder={column.required ? column.name : "–"}
-                          value={column.show(row)}
-                          inputMode={column.number ? "decimal" : undefined}
-                          align={column.number ? "end" : undefined}
-                          onInput={(text) => column.type?.(row, text)}
-                          onCommit={(text) => column.set?.(row, text)}
-                          onKeyDown={(event) => key(event, row, columnIndex())}
-                        />
+                        <Show
+                          when={column.options}
+                          fallback={
+                            <Input
+                              variant="subtle"
+                              label={`${column.name}, ${props.t.rowNumber({ row: row + 1 })}`}
+                              invalid={props.errors.has(`${row}:${column.id}`)}
+                              placeholder={column.required ? column.name : "–"}
+                              value={column.show(row)}
+                              inputMode={column.number ? "decimal" : undefined}
+                              align={column.number ? "end" : undefined}
+                              onInput={(text) => column.type?.(row, text)}
+                              onCommit={(text) => column.set?.(row, text)}
+                              onKeyDown={(event) => key(event, row, columnIndex())}
+                            />
+                          }
+                        >
+                          {(options) => (
+                            <Select
+                              variant="subtle"
+                              label={`${column.name}, ${props.t.rowNumber({ row: row + 1 })}`}
+                              options={choices(options())}
+                              value={column.show(row)}
+                              onChange={(choice) => column.set?.(row, choice)}
+                            />
+                          )}
+                        </Show>
                       </Show>
                     </td>
                   )}

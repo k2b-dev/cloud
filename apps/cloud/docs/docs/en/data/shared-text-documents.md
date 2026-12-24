@@ -5,7 +5,7 @@ section: Data
 order: 430
 description: Let people and agents edit the same text through a retained log and application-owned snapshots.
 tags: [data, text, collaboration, sync, yjs]
-updated: 2026-12-12
+updated: 2026-12-24
 ---
 
 # Shared text documents
@@ -855,6 +855,8 @@ For the application-entry socket guard, pass
 Its `eventOnly` option is deprecated: kept for compatibility, with no effect.
 The guard revalidates application access on events and periodically for every
 protected connection; the room itself continues to revalidate through events.
+It also closes the socket with 1012 when the application stops; a socket
+without the guard delays the shutdown.
 
 ### Check access at connect or join, revoke through events
 

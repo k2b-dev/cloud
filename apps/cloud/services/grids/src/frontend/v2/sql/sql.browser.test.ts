@@ -577,6 +577,45 @@ describe("Grids v2 SQL console", () => {
     }
   }, 30_000);
 
+  test("a query on its way to be kept holds its dialog, and a refusal lets it go again", async () => {
+    const answer = Promise.withResolvers<void>();
+    let sent = 0;
+    const { context, tab, errors } = await openConsole(wide, `${CONSOLE}?draft`, async (tab) => {
+      await serve(tab);
+      await tab.route(/\/sql\/saved$/, async (route) => {
+        if (route.request().method() !== "POST") return route.fallback();
+        sent++;
+        await answer.promise;
+        await route.fulfill({ status: 409, json: { message: "full" } });
+      });
+    });
+    try {
+      await tab.getByRole("button", { name: "Weitere Aktionen", exact: true }).click();
+      await tab.getByRole("menuitem", { name: "Merken", exact: true }).click();
+      const naming = tab.getByRole("dialog", { name: "Abfrage merken" });
+      const cancel = naming.getByRole("button", { name: "Abbrechen", exact: true });
+      await naming.getByRole("textbox", { name: "Name", exact: true }).fill("Umsatz je Monat");
+      await Promise.all([
+        tab.waitForRequest((request) => request.method() === "POST" && request.url().endsWith("/sql/saved")),
+        tab.keyboard.press("Enter"),
+      ]);
+      // Enter again keeps no second copy, and neither key nor button lets go of a query that may be kept already
+      await tab.keyboard.press("Enter");
+      await tab.keyboard.press("Escape");
+      await settled(tab);
+      await naming.waitFor({ state: "visible" });
+      expect(await cancel.isDisabled()).toBe(true);
+      answer.resolve();
+      await cancel.and(tab.locator(":enabled")).click();
+      await naming.waitFor({ state: "hidden" });
+      expect(sent).toBe(1);
+      expect(errors).toEqual([]);
+    } finally {
+      answer.resolve();
+      await context.close();
+    }
+  }, 30_000);
+
   test("opening another query ends a slow run: its answer never shows, and the new query runs at once", async () => {
     let release = () => {};
     const slow = new Promise<void>((resolve) => {

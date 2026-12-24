@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { Locator, Page } from "playwright";
 import { hoverInPlace, launchHookMs, settled } from "../../../../../../../../packages/ui/test/browser";
-import type { GridsBase } from "../../../engine/base";
+import type { GridsBase, Row } from "../../../engine/base";
 import { tablePage } from "../../../engine/page";
 import { applySchema } from "../../../engine/schema-change";
 import { serveWerkstatt, werkstattEngine, werkstattSchema } from "../_fixtures/werkstatt-engine";
@@ -18,6 +18,7 @@ import {
   v2BuildMs,
   wide,
 } from "../v2.browser-fixture";
+import { defaultDisplay } from "../views/view-model";
 
 // A table's view on Grids v2 (mockup cloud-dev/grids-v2-neu v19, part 1) on a real engine, in a real browser inside the
 // Cloud shell: the records in their groups with the groups' sums, the order and the filters in the address, other
@@ -845,6 +846,61 @@ describe("Tabelle", () => {
     }
   }, 60_000);
 
+  test("the text the display names the records by leads each row and links it, not the first text", async () => {
+    const own = await werkstattEngine();
+    const customers = own.engine.schema.tables.find((t) => t.name === "kunden")!;
+    const [row] = await own.engine.store.query("SELECT id, name FROM kunden ORDER BY id DESC LIMIT 1");
+    await own.engine.update({ id: "account:anna" }, "kunden", Number(row!.id), { e_mail: "werkstatt@beispiel.example" });
+    await own.engine.writeOwn({ id: "account:anna" }, [
+      { kind: "display.set", table: "kunden", value: { ...defaultDisplay(customers), title: "e_mail" } },
+    ]);
+    for (const view of [wide, phone]) {
+      const { context, tab, errors } = await open(CUSTOMERS, view, own.engine);
+      try {
+        await rows(tab).first().waitFor();
+        const link = rows(tab)
+          .first()
+          .getByRole("link", { name: /werkstatt@beispiel\.example/ })
+          .first();
+        await link.waitFor({ state: "visible" });
+        expect(await link.getAttribute("href")).toBe(`${CUSTOMERS}/${row!.id}`);
+        // the first text keeps its own place beside it
+        expect(await words(rows(tab).first())).toContain(String(row!.name));
+        // a record without that text is still named, by the next field that holds something
+        expect(await rows(tab).nth(1).getByRole("link").first().getAttribute("href")).toBe(`${CUSTOMERS}/${Number(row!.id) - 1}`);
+        expect((await words(rows(tab).nth(1))).trim()).not.toBe("");
+        await tab.mouse.move(0, 0);
+        await shoot(tab, `table-title-light-${view.name}`);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 60_000);
+
+  test("the phone's amount is the same field in every row, also at zero or without a value", async () => {
+    const own = await werkstattEngine();
+    // three finalised-looking amounts of the same table: a gross amount, none at all, and a gross amount of zero
+    const customer = Number((await own.engine.store.query("SELECT id FROM kunden LIMIT 1"))[0]!.id);
+    const lines = [{ bezeichnung: "Kulanz", menge: 1_000, einzelpreis: 250_000 }];
+    const add = (values: Row) =>
+      own.engine.insert({ id: "account:anna" }, "rechnungen", { kunde: customer, datum: "2026-12-01", ...values });
+    const zero = await add({ positionen: lines, ust: 0, brutto: 0 });
+    const none = await add({ positionen: lines });
+    const some = await add({ positionen: lines, ust: 475, brutto: 2_975 });
+    const { context, tab, errors } = await open(TABLE, phone, own.engine);
+    try {
+      const amountOf = (id: number) =>
+        words(tab.locator(".k2-table-phone .k2-row", { has: tab.locator(`a[href$="/${id}"]`) }).locator(".k2-row-time"));
+      await tab.locator(`.k2-table-phone a[href$="/${some}"]`).waitFor();
+      expect([await amountOf(some), await amountOf(none), await amountOf(zero)]).toEqual(["29,75 €", "–", "0,00 €"]);
+      await shoot(tab, "table-amounts-light-390");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
   test("a record leads with its face on the desktop and a selection box on the phone", async () => {
     for (const view of [wide, phone]) {
       const { context, tab, errors } = await open(ALLE, view);
@@ -865,6 +921,78 @@ describe("Tabelle", () => {
       }
     }
   }, 60_000);
+
+  test("on the phone the bar's “…” leads to the kinds the table can show, with its filters; a wide screen has the switch", async () => {
+    // the shell is marked as the table's server render marks it (phone-page-menu.render.test)
+    const onPhone = (address: string) =>
+      openV2(phone, address, (tab) => serveWerkstatt(tab, werkstatt.engine), shellOf(address), { pageMenu: true });
+    const { context, tab, errors } = await onPhone(`${TABLE}?state=draft`);
+    try {
+      await tab.locator(".layout-header").getByRole("button", { name: "Mehr zu Rechnungen", exact: true }).click();
+      const kinds = tab.getByRole("menuitem");
+      await kinds.first().waitFor({ state: "visible" });
+      expect((await kinds.allInnerTexts()).map((text) => text.trim())).toEqual(["Kacheln", "Kalender"]);
+      expect(await kinds.evaluateAll((all) => all.map((entry) => entry.getAttribute("href")))).toEqual([
+        `${TABLE}?state=draft&art=kacheln`,
+        `${TABLE}?state=draft&art=kalender`,
+      ]);
+      await shoot(tab, "table-kinds-light-390");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+    // a table without a date has nothing to begin an entry at: no calendar, in the menu as in the switch
+    const plain = await onPhone(CUSTOMERS);
+    try {
+      await plain.tab.locator(".layout-header").getByRole("button", { name: "Mehr zu Kunden", exact: true }).click();
+      await plain.tab.getByRole("menuitem").first().waitFor({ state: "visible" });
+      expect((await plain.tab.getByRole("menuitem").allInnerTexts()).map((text) => text.trim())).toEqual(["Kacheln"]);
+    } finally {
+      await plain.context.close();
+    }
+    const desk = await open(CUSTOMERS, wide);
+    try {
+      const kinds = desk.tab.getByRole("navigation", { name: "Art der Ansicht" });
+      await kinds.waitFor({ state: "visible" });
+      expect(await kinds.getByRole("link").allInnerTexts()).toEqual(["Tabelle", "Kacheln"]);
+      expect(await desk.tab.getByRole("button", { name: "Mehr zu Kunden" }).filter({ visible: true }).count()).toBe(0);
+    } finally {
+      await desk.context.close();
+    }
+  }, 60_000);
+
+  test("the switcher offers the person's other bases on every page of a base, not the open one alone", async () => {
+    const record = werkstatt.ids.get("re-mia");
+    for (const address of [TABLE, `${TABLE}/${record}`, `${TABLE}/konfiguration`, `${TABLE}/konfiguration/regeln`]) {
+      const { context, tab, errors } = await open(address);
+      try {
+        await tab.getByRole("button", { name: "Base wechseln, jetzt Werkstatt" }).click();
+        const bases = tab.getByRole("menuitemradio");
+        await bases.first().waitFor({ state: "visible" });
+        expect((await bases.allInnerTexts()).map((text) => text.trim())).toEqual(["Inventar", "Werkstatt"]);
+        expect(await tab.getByRole("menuitemradio", { checked: true }).innerText()).toBe("Werkstatt");
+        if (address === TABLE) await shoot(tab, "table-bases-light-1440");
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+    // a list that could not be read is no person with one base: the switcher says so and reads the page again
+    const { context, tab, errors } = await open(`${TABLE}?bases=fail`);
+    try {
+      await tab.getByRole("button", { name: "Base wechseln, jetzt Werkstatt" }).click();
+      const again = tab.getByRole("menuitem", { name: /Basen erneut laden/ });
+      await again.waitFor({ state: "visible" });
+      expect(await again.innerText()).toContain("Deine anderen Basen ließen sich nicht laden.");
+      await shoot(tab, "table-bases-failed-light-1440");
+      const read = tab.waitForRequest((request) => new URL(request.url()).pathname === TABLE);
+      await again.click();
+      await read;
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 90_000);
 
   test("a table is set up on a computer: no settings on the phone, and its configuration says so there", async () => {
     for (const view of [wide, phone]) {

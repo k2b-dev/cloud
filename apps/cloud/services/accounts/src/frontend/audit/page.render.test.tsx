@@ -7,7 +7,7 @@ import * as services from "@k2b/cloud/services";
 import { registerSsrTestPlugin } from "../../../../../../../packages/ui/test/ssr-test-plugin";
 import { stubRailSnapshot } from "../../../../../../../tests/fixtures/rail-snapshot";
 import { adminApp } from "../notifications/render-fixture";
-import { ACTOR_ID, AUDIT_EVENTS, SERVICE_ACCOUNT_ID, TARGET_USER_ID } from "./render-fixture";
+import { ACTOR_ID, auditPage, FIRST_ENTRY, LAST_ENTRY, SERVICE_ACCOUNT_ID, TARGET_USER_ID } from "./render-fixture";
 
 const root = mkdtempSync(join(tmpdir(), "accounts-audit-render-"));
 // the pages group and word dates by "today": one fixed day for every run (the samples' 20 Nov 2026)
@@ -18,21 +18,14 @@ process.once("exit", () => rmSync(root, { recursive: true, force: true }));
 const { default: handler } = await import("../activity/page");
 const { default: formerPage } = await import("./page");
 
-const page = (total = AUDIT_EVENTS.length, hiddenAutomaticCount = 0) => ({
-  items: AUDIT_EVENTS,
-  page: 1,
-  perPage: 100,
-  total,
-  hasNext: false,
-  hiddenAutomaticCount,
-});
-
 const withAudit = async (
-  list: ReturnType<typeof page> | Error,
-  run: (app: ReturnType<typeof adminApp>, spy: ReturnType<typeof spyOn<typeof services.audit, "list">>) => Promise<void>,
+  list: services.AuditBrowsePage | Error,
+  run: (app: ReturnType<typeof adminApp>, spy: ReturnType<typeof spyOn<typeof services.audit, "browse">>) => Promise<void>,
 ) => {
   const spy =
-    list instanceof Error ? spyOn(services.audit, "list").mockRejectedValue(list) : spyOn(services.audit, "list").mockResolvedValue(list);
+    list instanceof Error
+      ? spyOn(services.audit, "browse").mockRejectedValue(list)
+      : spyOn(services.audit, "browse").mockResolvedValue(list);
   const spies = [
     spy,
     stubRailSnapshot(),
@@ -65,12 +58,13 @@ const hrefs = (html: string) => [...html.matchAll(/href="([^"]+)"/g)].map((match
 
 test("the address filters the log on the server and the statements name what it filters by", async () => {
   const filters = `days=7&outcome=denied&action=accounts.user.create&actor=${ACTOR_ID}&target=${TARGET_USER_ID}&serviceAccountId=${SERVICE_ACCOUNT_ID}&actionGroup=service_accounts&provider=local&q=Runtime`;
-  await withAudit(page(), async (app, list) => {
+  await withAudit(auditPage(), async (app, list) => {
     const response = await app.request(`/app/accounts/activity?${filters}`, { headers: { "Accept-Language": "de" } });
     const html = await response.text();
     expect(response.status, html.slice(0, 300)).toBe(200);
     expect(list.mock.calls.at(-1)?.[0]).toEqual({
-      pagination: { page: 1, perPage: 100 },
+      perPage: 100,
+      at: { page: 1 },
       filter: {
         automatic: "hide",
         search: "Runtime",
@@ -104,7 +98,7 @@ test("the address filters the log on the server and the statements name what it 
 });
 
 test("without a kind the activity is the audit log, 30 days back, and an address of the former audit page leads to the same log", async () => {
-  await withAudit(page(), async (app, list) => {
+  await withAudit(auditPage(), async (app, list) => {
     const plain = await app.request("/app/accounts/activity");
     expect(plain.status).toBe(200);
     expect(list.mock.calls.at(-1)?.[0]?.filter?.days).toBe(30);
@@ -117,7 +111,7 @@ test("without a kind the activity is the audit log, 30 days back, and an address
 test("automatic app entries stay hidden with a chip that shows them, every filter kept, and an old address still shows them", async () => {
   const filters = "actor=Ada&outcome=allowed&days=7&q=Runtime";
   for (const locale of ["en", "de"]) {
-    await withAudit(page(7, 32), async (app, list) => {
+    await withAudit(auditPage({ total: 7, hiddenAutomaticCount: 32 }), async (app, list) => {
       const hidden = await app.request(`/app/accounts/activity?${filters}&page=1`, { headers: { "Accept-Language": locale } });
       const html = await hidden.text();
       expect(list.mock.calls.at(-1)?.[0]?.filter?.automatic).toBe("hide");
@@ -138,10 +132,82 @@ test("automatic app entries stay hidden with a chip that shows them, every filte
       expect(list.mock.calls.at(-1)?.[0]?.filter?.automatic).toBe("include");
     });
   }
-  await withAudit(page(7, 0), async (app) => {
+  await withAudit(auditPage({ total: 7 }), async (app) => {
     const html = await (await app.request("/app/accounts/activity", { headers: { "Accept-Language": "en" } })).text();
     // nothing hidden: no chip that shows automatic entries
     expect(hrefs(html).some((href) => href.includes("automatic=yes"))).toBe(false);
+  });
+});
+
+test("the pager names the entry a page starts at, so reload and back show the same events; a filter starts at the newest", async () => {
+  const pager = (html: string) => hrefs(html).filter((href) => href.includes("after=") || href.includes("before="));
+  const address = "/app/accounts/activity?outcome=allowed";
+  await withAudit(auditPage({ total: 250, hasNext: true }), async (app, browse) => {
+    const get = async (path: string) => (await app.request(path, { headers: { "Accept-Language": "en" } })).text();
+    const first = await get(address);
+    expect(first).toContain("Page 1 of 3");
+    expect(pager(first)).toEqual([`${address}&page=2&after=${LAST_ENTRY}`]);
+
+    const second = await get(`${address}&page=2&after=${LAST_ENTRY}`);
+    expect(browse.mock.calls.at(-1)?.[0]).toMatchObject({ at: { olderThan: LAST_ENTRY } });
+    expect(second).toContain("Page 2 of 3");
+    expect(pager(second)).toEqual([`${address}&page=3&after=${LAST_ENTRY}`]);
+    // the first page is always the newest entries, never the ones before a cursor
+    expect(hrefs(second)).toContain(address);
+
+    const third = await get(`${address}&page=3&after=${LAST_ENTRY}`);
+    expect(pager(third)).toContain(`${address}&page=2&before=${FIRST_ENTRY}`);
+    await get(`${address}&page=2&before=${FIRST_ENTRY}`);
+    expect(browse.mock.calls.at(-1)?.[0]).toMatchObject({ at: { newerThan: FIRST_ENTRY } });
+
+    // an address from before the cursors, and one with a damaged cursor, still open their page
+    await get(`${address}&page=2`);
+    expect(browse.mock.calls.at(-1)?.[0]).toMatchObject({ at: { page: 2 } });
+    const damaged = await get(`${address}&page=2&after=nonsense`);
+    expect(browse.mock.calls.at(-1)?.[0]).toMatchObject({ at: { page: 2 } });
+    expect(damaged).toContain("after=nonsense");
+  });
+});
+
+test("a page past the end leads to the last page once, with every filter kept", async () => {
+  const empty = { items: [], cursors: null };
+  await withAudit(auditPage({ ...empty, total: 150 }), async (app) => {
+    for (const place of ["page=9", `page=9&after=${LAST_ENTRY}`]) {
+      const response = await app.request(`/app/accounts/activity?outcome=allowed&${place}`);
+      expect(response.headers.get("location")).toBe("/app/accounts/activity?outcome=allowed&page=2");
+    }
+  });
+  await withAudit(auditPage({ ...empty, total: 0 }), async (app) => {
+    expect((await app.request("/app/accounts/activity?page=2")).headers.get("location")).toBe("/app/accounts/activity");
+    expect((await app.request("/app/accounts/activity")).status).toBe(200);
+  });
+});
+
+test("counts that stopped at their bound say so, and the pages go on past it", async () => {
+  const bounded = auditPage({
+    hasNext: true,
+    total: 10_000,
+    hiddenAutomaticCount: 40_000,
+    countsAreLowerBounds: true,
+  });
+  await withAudit(bounded, async (app) => {
+    for (const [locale, words] of [
+      ["en", ["10,000+", "Page 100 of at least 101", "40,000+"]],
+      ["de", ["10.000+", "Seite 100 von mindestens 101", "40.000+"]],
+    ] as const) {
+      const response = await app.request(`/app/accounts/activity?page=100&after=${LAST_ENTRY}`, { headers: { "Accept-Language": locale } });
+      const html = await response.text();
+      for (const word of words) expect(html).toContain(word);
+      expect(hrefs(html)).toContain(`/app/accounts/activity?page=101&after=${LAST_ENTRY}`);
+    }
+  });
+  // the last page of such a log knows its number
+  await withAudit({ ...bounded, hasNext: false }, async (app) => {
+    const html = await (
+      await app.request(`/app/accounts/activity?page=131&after=${LAST_ENTRY}`, { headers: { "Accept-Language": "en" } })
+    ).text();
+    expect(html).toContain("Page 131 of 131");
+    expect(html).not.toContain("page=132");
   });
 });
 
