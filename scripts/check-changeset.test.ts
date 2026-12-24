@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { checkChangesets, entryFindings, requirement } from "./check-changeset";
 import { bumped, entry, releaseRepository } from "./fixtures/release-repository";
-import { applyVersions, parseEntry } from "./release";
+import { parseEntry, writeRelease } from "./release";
 import { releaseUnits, workspacePackages } from "./workspace";
 
 const product = "@k2b/cloud-product";
@@ -122,13 +124,53 @@ describe("a pull request that releases nothing", () => {
       '.changeset/b.md has no text. Say what changes below the second "---".',
     ]);
   });
+});
 
-  test("a revert of an unreleased change takes its entry back", async () => {
-    repository.commit("feature", { "packages/ui/src/index.ts": "new", ".changeset/a.md": entry({ "@k2b/ui": "minor" }) });
-    const base = repository.git("rev-parse", "HEAD");
-    repository.git("revert", "--no-edit", "HEAD");
-    expect((await checkChangesets({ root: repository.root, base })).findings).toEqual([]);
+describe("a pull request that deletes an entry", () => {
+  /** An unreleased change on main, and a pull request that deletes its entry and commits these files. */
+  const revert = async (files: Record<string, string>) => {
+    const base = repository.commit("feature", { "packages/ui/src/index.ts": "new", ".changeset/a.md": entry({ "@k2b/ui": "minor" }) });
+    repository.git("rm", "--quiet", ".changeset/a.md");
+    repository.commit("revert", files);
+    return (await checkChangesets({ root: repository.root, base })).findings;
+  };
+
+  test("the deleted entry covers no change of its package", async () => {
+    const findings = await revert({ "packages/ui/src/other.ts": "" });
+    expect(findings).toHaveLength(1);
+    expect(findings[0]).toStartWith("packages/ui/src/other.ts changed, but no entry of this pull request names @k2b/ui.");
+    expect(findings[0]).toEndWith(
+      "This pull request deletes .changeset/a.md. If it takes that change back, add an entry without a package that says so.",
+    );
   });
+
+  test("the deleted entry covers no other file either", async () => {
+    expect((await revert({ Dockerfile: "" }))[0]).toStartWith("Dockerfile can change what Cloud ships.");
+  });
+
+  test("a revert says in an empty entry that nothing is released", async () => {
+    const files = { "packages/ui/src/index.ts": "old", ".changeset/b.md": entry({}, "Takes the new list back before its release.") };
+    expect(await revert(files)).toEqual([]);
+  });
+
+  test("the empty entry of a revert covers only the packages of the deleted one", async () => {
+    const findings = await revert({ "packages/ssr/src/index.ts": "", ".changeset/b.md": entry({}, "Takes the new list back.") });
+    expect(findings).toHaveLength(1);
+    expect(findings[0]).toStartWith("packages/ssr/src/index.ts changed, but no entry of this pull request names @k2b/ssr.");
+  });
+});
+
+test("only entries, the guide and the configuration belong into .changeset, also in the merge queue", async () => {
+  // Changesets reads pre/ and skips the hidden and the uppercase name without a word.
+  const stray = [".changeset/.hidden.md", ".changeset/AGENTS.md", ".changeset/note.txt", ".changeset/pre/a.md"];
+  const content = entry({ "@k2b/ui": "patch" });
+  const files = { ".changeset/README.md": "Guide", ...Object.fromEntries(stray.map((file) => [file, content])) };
+  const expected = stray.map(
+    (file) => `${file} is no release entry. Put an entry directly into .changeset/, with a lowercase name such as mail-lists.md.`,
+  );
+  expect((await check(files, { event: "merge_group" })).findings).toEqual(expected);
+  // Later pull requests see them too, so they cannot stay unnoticed.
+  expect((await check({ "scripts/tool.ts": "" })).findings).toEqual(expected);
 });
 
 test("Dependabot gets a note instead of a red check, but only for dependency files", async () => {
@@ -149,8 +191,16 @@ test("the merge queue does not ask for entries again", async () => {
 describe("the release pull request", () => {
   const release = () => {
     const base = repository.git("rev-parse", "HEAD");
-    applyVersions(repository.root);
+    writeRelease(repository.root);
     repository.commit("chore: release main");
+    return base;
+  };
+  /** Commits a release pull request in which this file was edited. */
+  const edited = (file: string, edit: (content: string) => string) => {
+    const base = release();
+    const content = readFileSync(join(repository.root, file), "utf8");
+    expect(edit(content)).not.toBe(content);
+    repository.commit("edit", { [file]: edit(content) });
     return base;
   };
   const findings = async (base: string, event = "pull_request") => (await checkChangesets({ root: repository.root, base, event })).findings;
@@ -180,6 +230,34 @@ describe("the release pull request", () => {
     expect(found).toContain(
       ".changeset/b.md is not part of this release. The release pull request is out of date; wait until Main has refreshed it.",
     );
+  });
+
+  test("every file that a release writes has to be what the entries give", async () => {
+    const text = "Islands keep their focus.";
+    const stale =
+      "is not what the entries on the base branch give. The release pull request is out of date; wait until Main has refreshed it.";
+    const cases: [file: string, edit: (content: string) => string][] = [
+      // Without its section, the release has no notes and its run stops after the first tags.
+      ["packages/ssr/CHANGELOG.md", (content) => content.replace(/## [\s\S]*/, "")],
+      ["packages/ssr/CHANGELOG.md", (content) => content.replace(text, "Something else.")],
+      ["packages/editor/package.json", (content) => content.replace(/("@k2b\/ui": ")[^"]+/, "$10.1.0")],
+      ["packages/ui/package.json", (content) => content.replace(/("@k2b\/ssr": "\^)[^"]+/, "$10.1.0")],
+      ["bun.lock", (content) => content.replace(/("name": "@k2b\/ssr",\s+"version": ")[^"]+/, "$10.1.0")],
+    ];
+    const start = repository.commit("a", { ".changeset/a.md": entry({ "@k2b/ssr": "patch" }, text) });
+    for (const [file, edit] of cases) {
+      const base = edited(file, edit);
+      expect(await findings(base, "merge_group")).toEqual([`${file} ${stale}`]);
+      repository.git("reset", "--quiet", "--hard", start);
+    }
+  });
+
+  test("the commit names in a changelog do not matter", async () => {
+    repository.commit("a", { ".changeset/a.md": entry({ "@k2b/ssr": "patch" }) });
+    const base = edited("packages/ui/CHANGELOG.md", (content) =>
+      content.replace(/^(- Updated dependencies) \[[0-9a-f]{7}\]$/m, "$1 [0123abc]"),
+    );
+    expect(await findings(base)).toEqual([]);
   });
 
   test("a version edited by hand is no release", async () => {

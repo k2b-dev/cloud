@@ -11,7 +11,7 @@ import { type ReleaseUnit, releaseUnits, workspacePackages, workspaceRoot } from
 export const releaseRepository = () => {
   const root = mkdtempSync(join(tmpdir(), "cloud-release-test-"));
   const manifests = workspacePackages().map((dir) => `${dir}/package.json`);
-  for (const file of ["package.json", "bun.lock", ".changeset/config.json", ...manifests])
+  for (const file of ["package.json", "bun.lock", "bunfig.toml", "patches", ".changeset/config.json", ...manifests])
     cpSync(join(workspaceRoot, file), join(root, file), { recursive: true });
 
   const git = (...args: string[]) =>
