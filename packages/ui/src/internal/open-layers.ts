@@ -13,7 +13,7 @@ type OpenLayer = {
 /**
  * The layers open on this page, the topmost last; nothing until a script of v2 has loaded. `@ui-sdk/core` keeps them on
  * `globalThis`, so that its copies in separate scripts share one stack, and raises the number in the key when their
- * shape changes. `open-layers.test.ts` fails when an update of the package does.
+ * shape changes. `v2/behavior/open-layers.test.ts` fails when an update of the package does.
  */
 export const openLayers = (): OpenLayer[] | undefined => {
   const page: { stack: OpenLayer[] } | undefined = Reflect.get(globalThis, Symbol.for("ui-sdk.layers@2"));

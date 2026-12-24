@@ -1,12 +1,12 @@
 import { createComponent, type JSX, onCleanup } from "solid-js";
 import { render } from "solid-js/web";
 import { returnFocus } from "../internal/focus-return";
+import { standAbove } from "../internal/open-layers";
 import { getK2bPortalRoot } from "../internal/portal";
 import { applyUiScope, readUiScope } from "../internal/portal-scope";
 import { RenderErrorBoundary } from "../internal/render-error";
 import { keepScroll, restoreScroll } from "../internal/scroll-places";
 import { resolveUiMessages } from "../intl/messages";
-import { standAbove } from "../v2/behavior/open-layers";
 import { type DialogCall, notePageDisposal, pageDisposals, readDialogCall } from "./dialog-call";
 import type { FrameMotion } from "./dialog-frame-motion";
 import { isPointInsideToast } from "./toast-hit";

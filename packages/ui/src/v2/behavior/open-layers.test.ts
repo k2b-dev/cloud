@@ -1,15 +1,28 @@
 import { expect, test } from "bun:test";
-import { openLayers, standAbove } from "./open-layers";
+import { openLayers, standAbove } from "../../internal/open-layers";
+
+const frame = { contains: () => true } as unknown as HTMLElement;
 
 // `standAbove` joins a stack that `@ui-sdk/core` shares between its copies but does not export. An update that moves it
 // would leave every dialog of `dialogCore` unprotected above a v2 dialog, without any error (#6691).
 test("the open layers are the stack @ui-sdk/core keeps on the page", async () => {
-  expect(openLayers()).toBeUndefined();
   await import("@ui-sdk/core");
   expect(openLayers()).toEqual([]);
 });
 
-const frame = { contains: () => true } as unknown as HTMLElement;
+test("a page without @ui-sdk/core has no open layers", () => {
+  // Other test files of this process load the package too, so its place is emptied instead of expected to be empty.
+  const place = Symbol.for("ui-sdk.layers@2");
+  const page = Reflect.get(globalThis, place);
+  Reflect.deleteProperty(globalThis, place);
+  try {
+    expect(openLayers()).toBeUndefined();
+    standAbove(frame, () => true)();
+  } finally {
+    Reflect.set(globalThis, place, page);
+  }
+});
+
 /** A modal layer that counts how often it was asked to keep an element live, and how often to let go of it. */
 const modalLayer = () => {
   const calls = { kept: 0, released: 0 };
