@@ -29,7 +29,6 @@ import { ADMIN_PAGE_SIZE, keptRow } from "../../admin-rows";
 import { keptListHref } from "../../admin-sections";
 import { mailKeptAdminMessages } from "../../kept-admin-messages";
 import { downloadKeptConversations } from "../kept-admin-download";
-import { mailRetry } from "../mail-failure-text";
 import { keptMark } from "./mail-admin-kept-mark";
 import { createAdminPages, MailAdminAccessLost } from "./mail-admin-pages";
 
@@ -211,8 +210,7 @@ export default function MailAdminKeptList(props: MailAdminKeptListProps) {
           fallback={
             <Failed
               illustration={<Illustration name="error" />}
-              title={t().loadFailedTitle}
-              {...mailRetry(locale(), props.failure ?? undefined)}
+              text={t().loadFailed}
               onRetry={() => void swapPage(location.href, { replace: true })}
             />
           }
@@ -243,15 +241,14 @@ export default function MailAdminKeptList(props: MailAdminKeptListProps) {
               props.query
                 ? {
                     illustration: <Illustration name="search" />,
-                    title: t().noMatchTitle({ query: props.query }),
-                    text: t().noMatch,
+                    text: t().noMatch({ query: props.query }),
                     inlineAction: {
                       label: t().clearSearchInline,
                       href: keptListHref({}),
                       onNavigate: ({ href }) => swapPage(href, { replace: true }),
                     },
                   }
-                : { illustration: <Illustration name="folder" />, title: t().emptyTitle, text: t().emptyDescription }
+                : { illustration: <Illustration name="folder" />, text: t().emptyDescription }
             }
             phone={(row) => ({
               mark: keptMark(row.mailboxDeleted),

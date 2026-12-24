@@ -134,7 +134,7 @@ describe("MailDraftsView", () => {
 
   test("explains an empty Drafts folder", () => {
     const html = render({ items: [], nextCursor: null, total: 0 });
-    expect(html).toContain("No drafts");
+    expect(html).toContain("Drafts saved in Mail or in another mail program appear here until they are sent or discarded.");
     expect(html).toMatch(/<h1[^>]*class="sr-only"[^>]*>Drafts<\/h1>/);
   });
 });

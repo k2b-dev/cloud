@@ -14,7 +14,6 @@ import MailMessageBody from "./MailMessageBody";
 import { formatMailAddress } from "./mail-compose-derivation";
 import { mailComposerMessages } from "./mail-composer-messages";
 import { isOutgoingMessage, mergeLatestMessagePages } from "./mail-conversation-history";
-import { mailRetry } from "./mail-failure-text";
 import { formatMailMessageDateTime } from "./mail-message-presentation";
 import type { MailReplyPosition } from "./mail-workspace-preferences";
 
@@ -112,7 +111,7 @@ const MailComposerHistoryBody = (props: {
                     <Placeholder
                       state={message().hydrationStatus === "failed" ? "error" : "empty"}
                       variant="inline"
-                      title={message().hydrationStatus === "failed" ? t().bodySyncFailed : t().noMessageBody}
+                      description={message().hydrationStatus === "failed" ? t().bodySyncFailed : t().noMessageBody}
                     />
                   }
                 >
@@ -287,7 +286,6 @@ export default function MailComposerHistory(props: {
                     state="empty"
                     variant="panel"
                     illustration={<Illustration name="welcome" />}
-                    title={t().noEarlierMessages}
                     description={t().noEarlierMessagesDescription}
                   />
                 }
@@ -295,9 +293,8 @@ export default function MailComposerHistory(props: {
                 <Placeholder
                   state="error"
                   variant="panel"
-                  title={t().historyFailedTitle}
-                  description={mailRetry(locale()).text}
-                  inlineAction={{ label: mailRetry(locale()).retryLabel, onClick: () => void history.refresh() }}
+                  description={t().historyFailed}
+                  inlineAction={{ label: t().retry, onClick: () => void history.refresh() }}
                 />
               </Show>
             }

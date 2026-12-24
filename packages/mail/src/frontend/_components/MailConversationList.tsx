@@ -441,7 +441,6 @@ export default function MailConversationList(props: {
             <Placeholder
               state="error"
               variant="panel"
-              title={messages().couldNotLoad}
               description={
                 props.error === "invalid_search"
                   ? messages().invalidSearch
@@ -462,22 +461,11 @@ export default function MailConversationList(props: {
             <Placeholder
               variant="panel"
               illustration={<Illustration name="done" />}
-              title={messages().allDoneTitle}
-              titleLevel={2}
               description={messages().allDoneText({ done: props.doneToday.done, automated: props.doneToday.automated })}
             />
           ) : empty() ? (
             <Placeholder
               variant="panel"
-              title={
-                searchActive()
-                  ? messages().noMatchingMessages
-                  : props.assignedGroups
-                    ? messages().nothingAssigned
-                    : props.listMode === "conversations"
-                      ? messages().noConversations
-                      : messages().noMessages
-              }
               description={
                 searchActive()
                   ? messages().changeFilters

@@ -992,7 +992,7 @@ describe("Mail on the v2", () => {
     try {
       const notice = failed.locator('[data-k2-part="Notice"][data-tone="bad"]');
       await notice.waitFor({ state: "visible" });
-      expect(await notice.textContent()).toContain("Versuche es gleich noch einmal.");
+      expect(await notice.textContent()).toContain("Die Unterhaltungen konnten nicht geladen werden.");
       expect(await notice.textContent()).not.toContain("load_failed");
       expect(await notice.getByRole("button", { name: "Erneut versuchen" }).count()).toBe(1);
     } finally {

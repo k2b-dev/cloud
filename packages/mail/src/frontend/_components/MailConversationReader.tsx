@@ -983,19 +983,13 @@ export default function MailConversationReader(props: {
       data-print-region={printing() ? "" : undefined}
     >
       <Show when={props.error}>
-        {(error) => {
-          const message = error();
-          return (
-            <Placeholder
-              state="error"
-              variant="panel"
-              title={t().couldNotLoadMessage}
-              description={message}
-              illustration={<Illustration name="error" />}
-              inlineAction={{ label: t().retry, onClick: () => void props.onReconcile() }}
-            />
-          );
-        }}
+        <Placeholder
+          state="error"
+          variant="panel"
+          description={t().couldNotLoadMessage}
+          illustration={<Illustration name="error" />}
+          inlineAction={{ label: t().retry, onClick: () => void props.onReconcile() }}
+        />
       </Show>
       <Show when={!props.error && props.totalMessageCount > props.messages.length}>
         <NoticeCard tone="warning" class="mx-3 mt-3" role="status">
@@ -1006,12 +1000,7 @@ export default function MailConversationReader(props: {
         when={props.messages.length > 0}
         fallback={
           <Show when={!props.error}>
-            <Placeholder
-              variant="panel"
-              title={t().chooseConversationTitle}
-              description={t().chooseConversationDescription}
-              illustration={<Illustration name="preview" />}
-            />
+            <Placeholder variant="panel" description={t().chooseConversationDescription} illustration={<Illustration name="preview" />} />
           </Show>
         }
       >

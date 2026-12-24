@@ -63,8 +63,7 @@ export default function MailScheduledView(props: {
           fallback={
             <Placeholder
               state="error"
-              title={t().scheduledUnavailable}
-              description={props.error!}
+              description={t().scheduledUnavailable}
               illustration={<Illustration name="error" />}
               inlineAction={{ label: t().retry, busy: props.loading, onClick: props.onRetry }}
             />
@@ -72,13 +71,7 @@ export default function MailScheduledView(props: {
         >
           <Show
             when={props.page.items.length > 0}
-            fallback={
-              <Placeholder
-                title={t().noScheduled}
-                description={t().noScheduledDescription}
-                illustration={<Illustration name="calendar" />}
-              />
-            }
+            fallback={<Placeholder description={t().noScheduledDescription} illustration={<Illustration name="calendar" />} />}
           >
             <div class="flex flex-col gap-2">
               <For each={props.page.items}>

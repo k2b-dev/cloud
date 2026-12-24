@@ -12,14 +12,7 @@ export const chooseBulkTags = (tags: LocalTag[]): Promise<string[] | null | unde
         <div class="flex flex-col gap-4">
           <Show
             when={tags.length > 0}
-            fallback={
-              <Placeholder
-                illustration={<Illustration name="welcome" />}
-                title={t.noTagsTitle}
-                titleLevel={3}
-                description={t.createTagFromDetails}
-              />
-            }
+            fallback={<Placeholder illustration={<Illustration name="welcome" />} description={t.createTagFromDetails} />}
           >
             <p class="text-sm text-secondary">{t.chooseTagsHint}</p>
             <MultiSelectInput
@@ -55,14 +48,7 @@ export const chooseConversationTags = (tags: LocalTag[], selectedTags: LocalTag[
         <div class="flex flex-col gap-4">
           <Show
             when={tags.length > 0}
-            fallback={
-              <Placeholder
-                illustration={<Illustration name="welcome" />}
-                title={t.noTagsTitle}
-                titleLevel={3}
-                description={t.createTagInSettings}
-              />
-            }
+            fallback={<Placeholder illustration={<Illustration name="welcome" />} description={t.createTagInSettings} />}
           >
             <MultiSelectInput
               label={t.tags}

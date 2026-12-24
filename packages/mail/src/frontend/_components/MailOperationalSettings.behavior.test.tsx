@@ -82,13 +82,10 @@ describe("Mail folder maintenance", () => {
       await Bun.sleep(0);
       // no provider to name limits of, and nothing done yet: each section says its own
       expect(
-        Array.from(dom.root.querySelectorAll('[data-k2-part="Empty"]'), (place) => [
-          place.querySelector("h4")?.textContent,
-          place.querySelector(".k2-state-text")?.textContent,
-        ]),
+        Array.from(dom.root.querySelectorAll('[data-k2-part="Empty"]'), (place) => place.querySelector(".k2-state-text")?.textContent),
       ).toEqual([
-        ["No mail provider connected", "Connect one to inspect its published limits."],
-        ["No maintenance activity yet", "Synchronization and repair work for this mailbox appears here."],
+        "Connect a mail provider to check its published limits.",
+        "Synchronization and repair work for this mailbox appears here.",
       ]);
       expect(dom.root.textContent).not.toContain("Mailbox synchronized");
     } finally {
@@ -124,12 +121,12 @@ describe("Mail folder maintenance", () => {
       first.resolve(Response.json({ message: "Unavailable" }, { status: 503 }));
       await Bun.sleep(0);
       const failed = dom.root.querySelector('[data-k2-part="Failed"]')!;
-      expect(failed.querySelector("h4")?.textContent).toBe("Maintenance status not loaded");
-      expect(failed.querySelector(".k2-state-text")?.textContent).toBe("Unavailable. You can try again.");
+      expect(failed.querySelector(".k2-state-title")).toBeNull();
+      expect(failed.querySelector(".k2-state-text")?.textContent).toBe("The maintenance status could not be loaded. Retry");
       failed.querySelector<HTMLButtonElement>("button")!.click();
       await Bun.sleep(0);
       expect(requests).toBe(2);
-      expect(dom.root.textContent).not.toContain("Unavailable");
+      expect(dom.root.textContent).not.toContain("could not be loaded");
       const list = dom.root.querySelector('[role="list"][aria-label="Recent mailbox activity"][data-timeline]');
       const rows = list!.querySelectorAll('[data-k2-part="Digest.Entry"]');
       expect(rows).toHaveLength(2);

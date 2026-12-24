@@ -9,7 +9,7 @@ import { mailComposeWindowMessages } from "./mail-compose-window-messages";
 import type { UnfinishedDraftUpload } from "./mail-composer-attachment-manager";
 import { createDefaultMailComposerPanesLayout, readMailComposerPanesFromCookieHeader } from "./mail-composer-panes";
 import type { MailComposerSignatures } from "./mail-composer-signature";
-import { mailRetry } from "./mail-failure-text";
+import { mailFailure } from "./mail-failure-text";
 
 /** The draft is gone for this person: sent, discarded, deleted, or no longer theirs to see. */
 class InlineDraftUnavailable extends Error {}
@@ -60,11 +60,11 @@ export default function MailInlineDraft(props: {
       apiClient.mailboxes[":mailboxId"]["compose-signature-defaults"].$get({ param }),
     ]);
     if (draftResponse && !draftResponse.ok) {
-      const message = await readApiError(draftResponse, t().draftCouldNotBeSaved);
+      const message = await readApiError(draftResponse, t().draftFailed);
       throw [403, 404, 410].includes(draftResponse.status) ? new InlineDraftUnavailable(message) : new Error(message);
     }
     const draft = draftResponse ? await draftResponse.json() : props.initialDraft!;
-    if (draft.state !== "draft" && props.onUnavailable) throw new InlineDraftUnavailable(t().draftCouldNotBeSaved);
+    if (draft.state !== "draft" && props.onUnavailable) throw new InlineDraftUnavailable(t().draftFailed);
     // Uploads and signatures make the draft complete, but a draft without them is still safe to edit.
     const uploads = uploadsResponse.ok ? await uploadsResponse.json() : [];
     const templates = templatesResponse.ok ? await templatesResponse.json() : [];
@@ -95,13 +95,9 @@ export default function MailInlineDraft(props: {
           <Placeholder
             state={data.error ? "error" : "loading"}
             variant="panel"
-            title={data.error ? t().draftFailedTitle : t().preparingDraft}
-            description={
-              data.error
-                ? mailRetry(locale(), data.error instanceof Error ? data.error.message : undefined, t().draftCouldNotBeSaved).text
-                : ""
-            }
-            inlineAction={data.error ? { label: mailRetry(locale()).retryLabel, onClick: () => void refetch() } : undefined}
+            title={data.error ? undefined : t().preparingDraft}
+            description={data.error ? mailFailure(data.error instanceof Error ? data.error.message : undefined, t().draftFailed) : ""}
+            inlineAction={data.error ? { label: t().retry, onClick: () => void refetch() } : undefined}
           />
         </div>
       }

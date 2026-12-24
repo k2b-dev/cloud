@@ -60,18 +60,11 @@ export default function MailScheduledListV2(props: {
     <>
       <Show
         when={!props.error}
-        fallback={
-          <Failed
-            illustration={<Illustration name="error" />}
-            title={t().scheduledUnavailable}
-            text={props.error ?? ""}
-            onRetry={props.onRetry}
-          />
-        }
+        fallback={<Failed illustration={<Illustration name="error" />} text={t().scheduledUnavailable} onRetry={props.onRetry} />}
       >
         <Show
           when={props.page.items.length > 0}
-          fallback={<Empty illustration={<Illustration name="calendar" />} title={t().noScheduled} text={t().noScheduledDescription} />}
+          fallback={<Empty illustration={<Illustration name="calendar" />} text={t().noScheduledDescription} />}
         >
           <List label={props.label}>
             <For each={props.page.items}>
