@@ -14,7 +14,8 @@ the files into versions and changelogs.
 - `patch` fixes, `minor` adds. Below 1.0, a breaking change is `minor` and its text starts with `**Breaking:**`; it
   needs the maintainer's approval.
 - Name the published package you changed: `@k2b/cloud`, `@k2b/ui`, `@k2b/ssr`, `@k2b/stdlib` or `@k2b/editor`. Name
-  `@k2b/cloud-product` for an application, a PWA, a website or the CLI.
+  `@k2b/cloud-product` for an application, a PWA, a website or the CLI, and also when people who use or operate Cloud
+  notice the change of a package.
 - If nothing is released, leave out the package line and write the reason as text.
 
 Check it with `bun scripts/check-changeset.ts`. The rules are in the

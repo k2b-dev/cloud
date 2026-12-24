@@ -29,9 +29,9 @@ the form `type(scope): outcome`, such as
 change in the history. It does not decide the next version; the entry does.
 
 A change to a runtime contract (configuration, routes, permissions, data
-format, deployment) needs a `minor` entry and a note on the matching
-[Operations](/en/docs/operations) page. It lands in the next `cloud-vX.Y.Z`
-automatically.
+format, deployment) needs a `minor` entry for `@k2b/cloud-product` and a note on
+the matching [Operations](/en/docs/operations) page. It lands in the next
+`cloud-vX.Y.Z` automatically.
 
 When a pull request for a built-in app shows screenshots of the UI, take them
 in light mode; use dark mode only when the change is about dark rendering. Use
@@ -86,6 +86,10 @@ pull request that changes several packages can name them in one entry with the
 same text or in several entries with their own text. Do not name a package only
 because it uses the changed one: every package that ships a released package
 gets a patch release by itself, up to `@k2b/cloud-product`.
+
+The Cloud changelog lists such a library only as an updated dependency, without
+its text. When people who use or operate Cloud notice the change, name
+`@k2b/cloud-product` as well.
 
 The `check` job reads the pull request's own files and entries and prints the
 missing entry ready to paste. Run it on your commits before you push:
@@ -207,6 +211,20 @@ built again from the same commit:
 - **The run stopped before or while it created the tags, or GitHub dropped it:**
   the next push to `main` finds the versions without a tag and finishes the
   release at its own commit. To avoid waiting, start `main.yml` without a version.
+- **The tag step fails with `Resource not accessible by integration`:** a workflow
+  file changed on `main` after the release commit. GitHub then refuses the tag from
+  the run's own token, and every later run stops at the same place. A maintainer
+  creates the tags from a current checkout of `main`, with a `gh` login that has
+  the `workflow` scope, and then starts the release from them:
+
+  ```bash
+  gh auth refresh --scopes workflow
+  bun scripts/release.ts tag
+  gh workflow run main.yml --ref main -f version=X.Y.Z
+  ```
+
+  To avoid this, merge no workflow change between the release pull request and the
+  `release-plan` job of its run.
 
 `bun scripts/release.ts tag --dry-run` shows what the next run would create.
 Starting a workflow is a maintainer step.

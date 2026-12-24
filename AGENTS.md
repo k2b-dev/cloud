@@ -126,7 +126,8 @@ Mail keeps list subscriptions after a provider restart.
 ```
 
 Name the published package you changed (`@k2b/cloud`, `ui`, `ssr`, `stdlib`,
-`editor`); everything else ships as `@k2b/cloud-product`. Use `patch` for a fix
+`editor`); everything else ships as `@k2b/cloud-product`. Name both when Cloud
+users or operators notice a package change. Use `patch` for a fix
 and `minor` for a new feature. A breaking change is `minor` below 1.0, starts
 its text with `**Breaking:**` and requires explicit maintainer approval. Write
 the text for the person who uses the change. Tests, scripts, workflows and
@@ -215,8 +216,8 @@ Before calling a change complete, decide which of these apply:
   through `scripts/workspace.ts`; the `app-set` check fails on drift between
   the workspace, Compose files, and CI.
 - **Release surface:** a runtime-contract change needs a `minor` release entry
-  and an operations documentation note, because it lands in the next
-  `cloud-vX.Y.Z` automatically.
+  for `@k2b/cloud-product` and an operations documentation note, because it
+  lands in the next `cloud-vX.Y.Z` automatically.
 - **Knowledge:** observable public behavior, examples, tests, Fibel pages, and
   the published skill tell one story.
 
