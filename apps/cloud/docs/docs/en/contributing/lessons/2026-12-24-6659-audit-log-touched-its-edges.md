@@ -1,0 +1,6 @@
+### The audit log touched the edges and cut off its quick filters
+
+- **What happened:** In the activity log of Accounts the initials stood on the left edge of the pane and the times on the right edge ([#6659](https://github.com/k2b-dev/cloud/issues/6659)). At 1440 px the filter row was 161 px wider than the pane, so the quick filters beside the search were cut off. The render, browser and layout tests were green.
+- **Root cause:** The page draws in a `Canvas`, which gives no edge. A `Digest` with `timeline` starts at the padding of the markup around it, and the page gave it none. `FilterBar` is as wide as its place and never shrinks. The page tried to shrink it with a rule for the first child of the row, but the rule of the library is more specific and wins.
+- **Error class:** A page places library parts in its own markup and expects an edge or a width from them that only the place gives.
+- **Guard:** `activity-screens.browser.test.ts` measures search, quick filters, days, events and pagination against both edges at 1440, 1024 and 390 px, with long names, a full page and no events. `measureV2Layout` leaves the inside of a `Canvas` to the page. A page that draws its list in a `Canvas` needs such a test.
