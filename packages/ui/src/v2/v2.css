@@ -8,7 +8,11 @@
    Write relations as usual (`>`, `+`, `~`, `:first-child`, `:last-child`, `:has(> …)`): the build ships every one
    also through an island wrapper of @k2b/ssr (scripts/v2-island-css.ts), so a primitive keeps its layout inside a
    small island. A form that cannot do that (`:nth-*`, `:*-of-type`, `:empty`) fails the build; only placeholders
-   (`.k2-skel`) may use `:nth-*`. */
+   (`.k2-skel`) may use `:nth-*`.
+
+   A touch browser keeps `:hover` on what was tapped last. So every `:hover` stands in `@media (hover: hover) and
+   (pointer: fine)`, beside the rule for focus, press or an open menu; what must show without a hovering pointer
+   stands in the exact opposite, `not all and (hover: hover) and (pointer: fine)`. */
 
 .k2-ui {
   /* neutral scale */
@@ -444,11 +448,17 @@
       background: color-mix(in srgb, var(--k2-n500) 45%, transparent);
       background-clip: padding-box;
     }
-    :where(.k2-ui:not(body), .k2-ui *)::-webkit-scrollbar-thumb:hover,
     :where(.k2-ui:not(body), .k2-ui *)::-webkit-scrollbar-thumb:active {
       border-width: 0.0625rem;
       background: color-mix(in srgb, var(--k2-n500) 80%, transparent);
       background-clip: padding-box;
+    }
+    @media (hover: hover) and (pointer: fine) {
+      :where(.k2-ui:not(body), .k2-ui *)::-webkit-scrollbar-thumb:hover {
+        border-width: 0.0625rem;
+        background: color-mix(in srgb, var(--k2-n500) 80%, transparent);
+        background-clip: padding-box;
+      }
     }
   }
   @supports not selector(::-webkit-scrollbar) {
@@ -521,8 +531,13 @@
   text-decoration-color: color-mix(in srgb, var(--k2-app-text) 60%, var(--k2-surface));
   text-underline-offset: 3px;
 }
-.k2-ui .k2-link[href]:is(:hover, :focus-visible) {
+.k2-ui .k2-link[href]:focus-visible {
   text-decoration-color: currentColor;
+}
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-link[href]:hover {
+    text-decoration-color: currentColor;
+  }
 }
 .k2-ui .k2-link[href]:focus-visible {
   outline: 2px solid var(--k2-blue);
@@ -570,8 +585,13 @@
 .k2-ui .k2-link:has(> .k2-mk:first-child) {
   text-decoration: none;
 }
-.k2-ui .k2-link:has(> .k2-mk:first-child):is(:hover, :focus-visible) {
+.k2-ui .k2-link:has(> .k2-mk:first-child):focus-visible {
   text-decoration: underline;
+}
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-link:has(> .k2-mk:first-child):hover {
+    text-decoration: underline;
+  }
 }
 
 /* ── Workspace: columns side by side, one hairline between two columns, a grip on a line that moves ─────────── */
@@ -842,8 +862,13 @@
   outline: none;
   opacity: 0;
 }
-.k2-ui .k2-grip:is(:hover, :focus-visible:not([data-pointer-focus]), [data-dragging]) {
+.k2-ui .k2-grip:is(:focus-visible:not([data-pointer-focus]), [data-dragging]) {
   opacity: 1;
+}
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-grip:hover {
+    opacity: 1;
+  }
 }
 /* without a hovering pointer as the only pointer (touch, a touch laptop, a tablet with a trackpad) every grip stays */
 @media (hover: none), (any-pointer: coarse) {
@@ -884,15 +909,26 @@
 }
 /* the line itself turns blue: the seam's own 1 px, on whole pixels, rather than a stripe drawn over it on a tall layer,
    which left half-pixel artefacts while dragging (#5387) */
-.k2-ui .k2-seam:has(> .k2-grip:is(:hover, :focus-visible:not([data-pointer-focus]), [data-dragging])) {
+.k2-ui .k2-seam:has(> .k2-grip:is(:focus-visible:not([data-pointer-focus]), [data-dragging])) {
   background: var(--k2-blue);
 }
-.k2-ui .k2-grip:hover,
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-seam:has(> .k2-grip:hover) {
+    background: var(--k2-blue);
+  }
+}
 .k2-ui .k2-grip:focus-visible:not([data-pointer-focus]),
 .k2-ui .k2-grip[data-dragging] {
   --k2-pill: var(--k2-blue-tint);
   --k2-pill-edge: var(--k2-blue);
   --k2-dot: var(--k2-blue);
+}
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-grip:hover {
+    --k2-pill: var(--k2-blue-tint);
+    --k2-pill-edge: var(--k2-blue);
+    --k2-dot: var(--k2-blue);
+  }
 }
 
 /* ── Pane: a column that scrolls; no padding, no gutter ─────────────────────────────────────────────────────── */
@@ -2202,8 +2238,13 @@
   /* its line adds no height to the number's */
   margin-block: -4px;
 }
-.k2-ui .k2-number-link[href]:is(:hover, :focus-visible) {
+.k2-ui .k2-number-link[href]:focus-visible {
   text-decoration: underline;
+}
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-number-link[href]:hover {
+    text-decoration: underline;
+  }
 }
 .k2-ui .k2-number-link[href]:focus-visible {
   outline: 2px solid var(--k2-blue);
@@ -2358,9 +2399,11 @@
   color: var(--k2-subtle);
   text-decoration: none;
 }
-.k2-ui .k2-figure-link[href]:hover {
-  color: var(--k2-text);
-  text-decoration: underline;
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-figure-link[href]:hover {
+    color: var(--k2-text);
+    text-decoration: underline;
+  }
 }
 /* Figures on their way (Figures loading, as Cells and Facts): a bar on each value and on the quiet line, the labels
    stay. A value not there yet holds a short bar of its line; one that is there keeps its room unseen under the bar, and
@@ -2634,8 +2677,10 @@
   /* a card fills its track of the grid: no cap of a small tile holds it narrower */
   max-width: none;
 }
-.k2-ui .k2-tiles[data-variant="card"] > .k2-tile[data-open]:hover {
-  background: var(--k2-n50);
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-tiles[data-variant="card"] > .k2-tile[data-open]:hover {
+    background: var(--k2-n50);
+  }
 }
 /* A card's preview: a glance of what it holds across its top, edge to edge above its name, on the quiet surface with a
    line under it; a small table or page stands in it on the card's surface, its top corners round, its foot cut off by
@@ -2916,13 +2961,20 @@
   /* a media tile fills its track of the grid, as a card does */
   max-width: none;
 }
-.k2-ui .k2-tiles[data-variant="media"] > .k2-tile[data-open]:hover {
-  background: var(--k2-n100);
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-tiles[data-variant="media"] > .k2-tile[data-open]:hover {
+    background: var(--k2-n100);
+  }
 }
-.k2-ui .k2-tiles[data-variant="media"] > .k2-tile[data-selected],
-.k2-ui .k2-tiles[data-variant="media"] > .k2-tile[data-selected]:hover {
+.k2-ui .k2-tiles[data-variant="media"] > .k2-tile[data-selected] {
   background: var(--k2-blue-tint);
   box-shadow: inset 0 0 0 2px var(--k2-blue);
+}
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-tiles[data-variant="media"] > .k2-tile[data-selected]:hover {
+    background: var(--k2-blue-tint);
+    box-shadow: inset 0 0 0 2px var(--k2-blue);
+  }
 }
 .k2-ui .k2-tile > .k2-tile-media {
   position: relative;
@@ -2999,12 +3051,17 @@
 }
 /* `:focus-visible` on the tile, never `:focus-within`: a `:focus-within` rule makes WebKit check the ancestors of every
    focus change on the page (a table of 10 000 rows took 600 ms per key). The box itself shows while it has the focus. */
-.k2-ui .k2-tiles > .k2-tile:is(:hover, :focus-visible, [data-selected]) > .k2-tile-media > .k2-tile-check,
+.k2-ui .k2-tiles > .k2-tile:is(:focus-visible, [data-selected]) > .k2-tile-media > .k2-tile-check,
 .k2-ui .k2-tile-check:has(> .k2-mark > .k2-mark-input:focus-visible),
 .k2-ui .k2-tiles[data-selecting] .k2-tile-check {
   opacity: 1;
 }
-@media (hover: none) {
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-tiles > .k2-tile:hover > .k2-tile-media > .k2-tile-check {
+    opacity: 1;
+  }
+}
+@media not all and (hover: hover) and (pointer: fine) {
   .k2-ui .k2-tile-check {
     opacity: 1;
   }
@@ -3237,8 +3294,10 @@
   font-weight: 500;
   color: var(--k2-text);
 }
-.k2-ui .k2-file-drop-note > .k2-btn:hover {
-  text-decoration: underline;
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-file-drop-note > .k2-btn:hover {
+    text-decoration: underline;
+  }
 }
 .k2-ui .k2-file-drop-note > .k2-btn > .k2-icon {
   display: none;
@@ -3272,9 +3331,6 @@
     background: var(--k2-surface);
     font: var(--k2-t-row);
     font-weight: 500;
-  }
-  .k2-ui .k2-file-drop-note > .k2-btn:hover {
-    text-decoration: none;
   }
   .k2-ui .k2-file-drop-note > .k2-btn > .k2-icon {
     display: inline-block;
@@ -4096,7 +4152,7 @@
   --k2-box: 1;
   --k2-box-press: auto;
 }
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
   .k2-ui .k2-row[data-select]:hover {
     --k2-box: 1;
     --k2-box-press: auto;
@@ -4152,7 +4208,7 @@
 /* an end that shows on hover (Row endOnHover, and a Table row's "…", Table menu): it keeps its place unseen until the
    pointer is over the row, the focus is in it or its menu is open; a touch screen does not draw it (the row's deeds are
    a long press away) */
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
   .k2-ui .k2-row[data-end-hover]:not(:hover, :focus-within, [data-menu-open], :has(> .k2-row-end [aria-expanded="true"])) > .k2-row-end,
   .k2-ui .k2-table tr:not(:hover, :focus-within, [data-menu-open]) > td[data-row-menu] > .k2-btn {
     opacity: 0;
@@ -4174,7 +4230,7 @@
 .k2-ui .k2-row[tabindex]:focus-visible {
   box-shadow: inset 0 0 0 2px var(--k2-blue);
 }
-@media (hover: none) {
+@media not all and (hover: hover) and (pointer: fine) {
   .k2-ui .k2-row[data-end-hover] > .k2-row-end,
   .k2-ui .k2-table td[data-row-menu] > .k2-btn {
     display: none;
@@ -4271,7 +4327,7 @@
 .k2-ui .k2-cell-line > .k2-row-open:focus-visible {
   --k2-row-underline: currentColor;
 }
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
   /* Match the click passed on by Table's openRow. A control in another cell keeps its own target. */
   .k2-ui .k2-row:not([data-pending]):has(> .k2-row-open:hover),
   .k2-ui .k2-table tr[data-open]:hover:not([data-pending]):not(
@@ -4450,16 +4506,27 @@
   border: 1px solid transparent;
   box-sizing: border-box;
 }
-.k2-ui .k2-row[data-message]:is(:hover, :focus-within) .k2-message-read[type="button"]::before {
+.k2-ui .k2-row[data-message]:focus-within .k2-message-read[type="button"]::before {
   border-color: var(--k2-subtle);
+}
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-row[data-message]:hover .k2-message-read[type="button"]::before {
+    border-color: var(--k2-subtle);
+  }
 }
 .k2-ui .k2-row[data-message][data-unread] .k2-message-read::before {
   background: var(--k2-blue);
   border: 0;
 }
-.k2-ui .k2-row[data-message]:not([data-avatar]) .k2-message-read[type="button"]:is(:hover, :focus-visible)::before {
+.k2-ui .k2-row[data-message]:not([data-avatar]) .k2-message-read[type="button"]:focus-visible::before {
   outline: 2px solid var(--k2-blue);
   outline-offset: 2px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-row[data-message]:not([data-avatar]) .k2-message-read[type="button"]:hover::before {
+    outline: 2px solid var(--k2-blue);
+    outline-offset: 2px;
+  }
 }
 .k2-ui .k2-message-read[type="button"]:focus-visible {
   outline: 2px solid var(--k2-blue);
@@ -4507,8 +4574,13 @@
   background: var(--k2-blue);
   opacity: 1;
 }
-.k2-ui .k2-row[data-message][data-avatar] > button.k2-message-read:is(:hover, :focus-visible)::before {
+.k2-ui .k2-row[data-message][data-avatar] > button.k2-message-read:focus-visible::before {
   opacity: 1;
+}
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-row[data-message][data-avatar] > button.k2-message-read:hover::before {
+    opacity: 1;
+  }
 }
 .k2-ui .k2-message-contact {
   display: grid;
@@ -4829,11 +4901,21 @@
   background: transparent;
   border-color: transparent;
 }
-.k2-ui .k2-table tr:is(:hover, :has(a:focus-visible, button:focus-visible, input:focus-visible)) > td > .k2-row-actions > .k2-btn[data-icon-only]:not(:disabled, [aria-pressed]) {
+.k2-ui .k2-table tr:has(a:focus-visible, button:focus-visible, input:focus-visible) > td > .k2-row-actions > .k2-btn[data-icon-only]:not(:disabled, [aria-pressed]) {
   color: var(--k2-blue-ink);
 }
-.k2-ui .k2-table tr:is(:hover, :has(a:focus-visible, button:focus-visible, input:focus-visible)) > td > .k2-row-actions > .k2-btn[data-icon-only][data-danger]:not(:disabled) {
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-table tr:hover > td > .k2-row-actions > .k2-btn[data-icon-only]:not(:disabled, [aria-pressed]) {
+    color: var(--k2-blue-ink);
+  }
+}
+.k2-ui .k2-table tr:has(a:focus-visible, button:focus-visible, input:focus-visible) > td > .k2-row-actions > .k2-btn[data-icon-only][data-danger]:not(:disabled) {
   color: var(--k2-button-danger);
+}
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-table tr:hover > td > .k2-row-actions > .k2-btn[data-icon-only][data-danger]:not(:disabled) {
+    color: var(--k2-button-danger);
+  }
 }
 .k2-ui .k2-table tr > td > .k2-row-actions > .k2-btn[data-icon-only][aria-pressed]:not(:disabled) {
   color: var(--k2-primary);
@@ -5265,7 +5347,7 @@
 .k2-ui .k2-tick-face > .k2-icon {
   font-size: 12px;
 }
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
   .k2-ui .k2-tick:hover > .k2-tick-face:not([data-checked]) {
     border-color: var(--k2-ok);
     color: var(--k2-ok);
@@ -5280,7 +5362,7 @@
 .k2-ui .k2-tick-face[data-disabled] {
   opacity: 0.5;
 }
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
   .k2-ui .k2-tick:hover > .k2-tick-face[data-disabled]:not([data-checked]) {
     border-color: var(--k2-n400);
     color: transparent;
@@ -5552,7 +5634,7 @@
 .k2-ui .k2-pending-item > .k2-row:is(:focus-within, :has([aria-expanded="true"])) {
   background: var(--k2-n50);
 }
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
   .k2-ui .k2-pending-item > .k2-row:hover {
     background: var(--k2-n50);
   }
@@ -5688,8 +5770,10 @@
   animation: k2-edge-in linear both;
   animation-timeline: scroll(nearest inline);
 }
-.k2-ui .k2-table[data-grid] tbody tr:not([data-group], [aria-current], [data-selected]):hover > td {
-  background: var(--k2-n50);
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-table[data-grid] tbody tr:not([data-group], [aria-current], [data-selected]):hover > td {
+    background: var(--k2-n50);
+  }
 }
 /* The open row (`current`) is tinted in every table that knows its rows, not only in a large one. */
 .k2-ui .k2-table tbody tr[aria-current] > td {
@@ -5744,8 +5828,10 @@
   text-align: inherit;
   white-space: nowrap;
 }
-.k2-ui .k2-th-sort:hover {
-  color: var(--k2-text);
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-th-sort:hover {
+    color: var(--k2-text);
+  }
 }
 .k2-ui .k2-th-sort[data-sorting] > .k2-icon {
   color: var(--k2-blue-ink);
@@ -5804,13 +5890,23 @@
 .k2-ui .k2-th-filter > .k2-icon {
   font-size: 14px;
 }
-.k2-ui .k2-table th:hover > .k2-th-filter,
 .k2-ui .k2-th-filter:is(:focus-visible, [aria-expanded="true"], [data-active]) {
   opacity: 1;
 }
-.k2-ui .k2-th-filter:is(:hover, [aria-expanded="true"]) {
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-table th:hover > .k2-th-filter {
+    opacity: 1;
+  }
+}
+.k2-ui .k2-th-filter[aria-expanded="true"] {
   background: var(--k2-n100);
   color: var(--k2-text);
+}
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-th-filter:hover {
+    background: var(--k2-n100);
+    color: var(--k2-text);
+  }
 }
 .k2-ui .k2-th-filter[data-active] {
   color: var(--k2-blue-ink);
@@ -5927,10 +6023,12 @@
   color: inherit;
   text-decoration: none;
 }
-.k2-ui .k2-group-toggle:hover .k2-group-label,
-.k2-ui .k2-group-label > a:hover {
-  text-decoration: underline;
-  text-underline-offset: 3px;
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-group-toggle:hover .k2-group-label,
+  .k2-ui .k2-group-label > a:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
 }
 .k2-ui .k2-group-toggle:focus-visible,
 .k2-ui .k2-group-label:has(> a:focus-visible) {
@@ -6047,8 +6145,10 @@
 .k2-ui .k2-table[data-lines="2"] .k2-tree-chev {
   top: 18px;
 }
-.k2-ui .k2-tree-chev[data-branch]:hover {
-  background: var(--k2-n100);
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-tree-chev[data-branch]:hover {
+    background: var(--k2-n100);
+  }
 }
 .k2-ui .k2-tree-chev > .k2-icon:not(:first-child),
 .k2-ui .k2-tree-chev:is([data-loading], [data-failed]) > .k2-icon:first-child,
@@ -6099,9 +6199,11 @@
 .k2-ui .k2-table[data-lines="2"] td[data-expand-cell] > .k2-row-expand {
   top: 18px;
 }
-.k2-ui .k2-row-expand:hover {
-  background: var(--k2-n100);
-  color: var(--k2-text);
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-row-expand:hover {
+    background: var(--k2-n100);
+    color: var(--k2-text);
+  }
 }
 .k2-ui .k2-row-expand:focus-visible {
   outline: 2px solid var(--k2-blue);
@@ -6285,17 +6387,24 @@
   grid-area: marks;
 }
 /* a tap on a shortcut draws no box, as the pointer draws none in the table; the symbol alone stands there */
-.k2-ui .k2-table-phone .k2-row-end > .k2-btn[data-icon-only]:not([aria-pressed="true"], :focus-visible):is(:hover, :active),
-.k2-ui .k2-table-phone .k2-row-end > .k2-row-edit > .k2-btn[data-icon-only]:not(:focus-visible):is(:hover, :active) {
+.k2-ui .k2-table-phone .k2-row-end > .k2-btn[data-icon-only]:not([aria-pressed="true"], :focus-visible):active,
+.k2-ui .k2-table-phone .k2-row-end > .k2-row-edit > .k2-btn[data-icon-only]:not(:focus-visible):active {
   background: transparent;
   border-color: transparent;
 }
-@media (hover: none) {
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-table-phone .k2-row-end > .k2-btn[data-icon-only]:not([aria-pressed="true"], :focus-visible):hover,
+  .k2-ui .k2-table-phone .k2-row-end > .k2-row-edit > .k2-btn[data-icon-only]:not(:focus-visible):hover {
+    background: transparent;
+    border-color: transparent;
+  }
+}
+@media not all and (hover: hover) and (pointer: fine) {
   .k2-ui .k2-table-phone .k2-row-end > [data-row-deeds] {
     display: none;
   }
 }
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
   .k2-ui .k2-table-phone .k2-row:not(:hover, :focus-within, [data-menu-open]) > .k2-row-end > [data-row-deeds] {
     opacity: 0;
   }
@@ -6352,15 +6461,30 @@
   pointer-events: none;
 }
 /* the whole cell answers, over the tint of its row */
-.k2-ui .k2-table tbody > tr > td[data-edit-column]:has(> .k2-cell-edit:is(:hover, :focus-visible)) {
+.k2-ui .k2-table tbody > tr > td[data-edit-column]:has(> .k2-cell-edit:focus-visible) {
   background: var(--k2-blue-tint);
 }
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-table tbody > tr > td[data-edit-column]:has(> .k2-cell-edit:hover) {
+    background: var(--k2-blue-tint);
+  }
+}
 /* a chosen row has that tint already: the cell goes one step further */
-.k2-ui .k2-table tbody > tr[data-selected] > td[data-edit-column]:has(> .k2-cell-edit:is(:hover, :focus-visible)) {
+.k2-ui .k2-table tbody > tr[data-selected] > td[data-edit-column]:has(> .k2-cell-edit:focus-visible) {
   background: color-mix(in srgb, var(--k2-blue) 14%, var(--k2-blue-tint));
 }
-.k2-ui .k2-cell-edit:is(:hover, :focus-visible) > .k2-icon {
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-table tbody > tr[data-selected] > td[data-edit-column]:has(> .k2-cell-edit:hover) {
+    background: color-mix(in srgb, var(--k2-blue) 14%, var(--k2-blue-tint));
+  }
+}
+.k2-ui .k2-cell-edit:focus-visible > .k2-icon {
   opacity: 1;
+}
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-cell-edit:hover > .k2-icon {
+    opacity: 1;
+  }
 }
 .k2-ui .k2-cell-edit:focus-visible {
   outline: 2px solid var(--k2-blue);
@@ -6498,13 +6622,15 @@
   color: var(--k2-blue-ink);
 }
 /* the editor's frame is the box already: its check and its x answer the pointer with the symbol alone */
-.k2-ui .k2-cell-actions > .k2-btn[data-icon-only]:not(:disabled, [aria-disabled="true"]):hover {
-  background: transparent;
-  border-color: transparent;
-  color: var(--k2-text);
-}
-.k2-ui .k2-cell-actions > .k2-btn[data-icon-only]:last-child:not(:disabled, [aria-disabled="true"]):hover {
-  color: var(--k2-blue);
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-cell-actions > .k2-btn[data-icon-only]:not(:disabled, [aria-disabled="true"]):hover {
+    background: transparent;
+    border-color: transparent;
+    color: var(--k2-text);
+  }
+  .k2-ui .k2-cell-actions > .k2-btn[data-icon-only]:last-child:not(:disabled, [aria-disabled="true"]):hover {
+    color: var(--k2-blue);
+  }
 }
 .k2-ui .k2-cell-editor[data-text] {
   padding: 0 2px 0 0;
@@ -6592,7 +6718,7 @@
   color: var(--k2-text);
 }
 /* a finger has no hover: the pencil stays in sight; a mouse beside a touch screen keeps the quiet table */
-@media (hover: none) {
+@media not all and (hover: hover) and (pointer: fine) {
   .k2-ui .k2-cell-edit:enabled > .k2-icon {
     opacity: 0.8;
   }
@@ -6649,9 +6775,15 @@
 .k2-ui .k2-cgrip[data-pair] {
   inset-inline: auto -9px;
 }
-.k2-ui .k2-cgrip:is(:hover, :focus-visible, :active, [data-dragging]),
-.k2-ui .k2-table thead:is(:hover, [data-focused]) .k2-cgrip {
+.k2-ui .k2-cgrip:is(:focus-visible, :active, [data-dragging]),
+.k2-ui .k2-table thead[data-focused] .k2-cgrip {
   opacity: 1;
+}
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-cgrip:hover,
+  .k2-ui .k2-table thead:hover .k2-cgrip {
+    opacity: 1;
+  }
 }
 @media (hover: none), (any-pointer: coarse) {
   .k2-ui .k2-table:has(> thead .k2-cgrip, > thead .k2-th-filter) {
@@ -6692,8 +6824,13 @@
   background: radial-gradient(circle, var(--k2-dot) 1.4px, transparent 1.5px) center / 3px 5px repeat-y;
   pointer-events: none;
 }
-.k2-ui .k2-cgrip:is(:hover, :focus-visible, [data-dragging]) {
+.k2-ui .k2-cgrip:is(:focus-visible, [data-dragging]) {
   --k2-dot: var(--k2-blue);
+}
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-cgrip:hover {
+    --k2-dot: var(--k2-blue);
+  }
 }
 .k2-ui .k2-cgrip:focus-visible:not([data-pointer-focus]) {
   outline: 2px solid var(--k2-blue);
@@ -6722,8 +6859,10 @@
   padding-inline: 10px;
   border-radius: var(--k2-r-control);
 }
-.k2-ui .k2-column-menu > .k2-choice:not([data-disabled]):hover {
-  background: var(--k2-n100);
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-column-menu > .k2-choice:not([data-disabled]):hover {
+    background: var(--k2-n100);
+  }
 }
 .k2-ui .k2-column-menu .k2-choice-text {
   display: flex;
@@ -7773,8 +7912,10 @@
   background: var(--k2-primary);
   color: var(--k2-primary-ink);
 }
-.k2-ui .k2-calendar-day:not([aria-disabled]):hover {
-  background: var(--k2-blue-tint);
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-calendar-day:not([aria-disabled]):hover {
+    background: var(--k2-blue-tint);
+  }
 }
 .k2-ui :is(.k2-calendar-day[aria-disabled], .k2-calendar-date:disabled, .k2-calendar-event:not([href], [type])) {
   cursor: default;
@@ -7809,10 +7950,16 @@
   margin-bottom: -2px;
   font-weight: 500;
 }
-.k2-ui .k2-calendar-event:is([href], [type]):is(:hover, :focus-visible) .k2-calendar-title,
+.k2-ui .k2-calendar-event:is([href], [type]):focus-visible .k2-calendar-title,
 .k2-ui .k2-calendar-more {
   text-decoration: underline;
   text-underline-offset: 2px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-calendar-event:is([href], [type]):hover .k2-calendar-title {
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
 }
 .k2-ui .k2-calendar-more {
   position: relative;
@@ -8594,8 +8741,10 @@
   font: var(--k2-t-body);
   font-weight: 600;
 }
-.k2-ui .k2-image-button:not(:disabled):hover > img {
-  filter: brightness(0.94);
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-image-button:not(:disabled):hover > img {
+    filter: brightness(0.94);
+  }
 }
 .k2-ui .k2-image-button:not(:disabled):active > img {
   filter: brightness(0.82);
@@ -8640,9 +8789,15 @@
   color: var(--k2-text);
 }
 /* A neutral fill with a matching edge keeps the same box as the other variants and their focus rings. */
-.k2-ui .k2-btn:where(:not([data-variant]), [data-variant="secondary"]):where(:not([data-danger], :disabled, [aria-disabled="true"])):is(:hover, :active) {
+.k2-ui .k2-btn:where(:not([data-variant]), [data-variant="secondary"]):where(:not([data-danger], :disabled, [aria-disabled="true"])):active {
   background: var(--k2-secondary-hover);
   border-color: var(--k2-secondary-hover);
+}
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-btn:where(:not([data-variant]), [data-variant="secondary"]):where(:not([data-danger], :disabled, [aria-disabled="true"])):hover {
+    background: var(--k2-secondary-hover);
+    border-color: var(--k2-secondary-hover);
+  }
 }
 .k2-ui .k2-btn:focus-visible {
   outline: none;
@@ -8722,26 +8877,45 @@
   border-color: var(--k2-primary-edge);
   color: var(--k2-app-ink);
 }
-.k2-ui .k2-btn:is([data-variant="primary"], [data-variant="ai"]):is(:hover, :active, [aria-pressed="true"]):not(:disabled, [aria-disabled="true"]),
+.k2-ui .k2-btn:is([data-variant="primary"], [data-variant="ai"]):is(:active, [aria-pressed="true"]):not(:disabled, [aria-disabled="true"]),
 .k2-ui .k2-dialog .k2-btn[data-variant="primary"][data-danger] {
   background: var(--k2-btn-fill);
   border-color: var(--k2-btn-fill);
   color: var(--k2-white);
 }
-.k2-ui [data-k2-accent] .k2-btn[data-variant="primary"]:not([data-danger], :disabled, [aria-disabled="true"]):is(:hover, :active) {
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-btn:is([data-variant="primary"], [data-variant="ai"]):hover:not(:disabled, [aria-disabled="true"]) {
+    background: var(--k2-btn-fill);
+    border-color: var(--k2-btn-fill);
+    color: var(--k2-white);
+  }
+}
+.k2-ui [data-k2-accent] .k2-btn[data-variant="primary"]:not([data-danger], :disabled, [aria-disabled="true"]):active {
   background: var(--k2-primary);
   color: var(--k2-primary-ink);
 }
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui [data-k2-accent] .k2-btn[data-variant="primary"]:not([data-danger], :disabled, [aria-disabled="true"]):hover {
+    background: var(--k2-primary);
+    color: var(--k2-primary-ink);
+  }
+}
 .k2-ui .k2-danger-row > .k2-btn,
-.k2-ui .k2-btn[data-danger]:not([data-variant]),
-.k2-ui .k2-btn[data-danger]:is([data-variant="ghost"], [data-variant="text"]):not(:disabled, [aria-disabled="true"]):hover {
+.k2-ui .k2-btn[data-danger]:not([data-variant]) {
   background: color-mix(in srgb, var(--k2-btn-tone) 7%, var(--k2-surface));
   border-color: transparent;
   color: var(--k2-btn-tone);
 }
-.k2-ui .k2-danger-row > .k2-btn:not(:disabled, [aria-disabled="true"]):hover,
-.k2-ui .k2-btn[data-danger]:not([data-variant="primary"], [data-variant="ai"], :disabled, [aria-disabled="true"]):hover {
-  border-color: color-mix(in srgb, var(--k2-btn-tone) 21%, var(--k2-surface));
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-btn[data-danger]:is([data-variant="ghost"], [data-variant="text"]):not(:disabled, [aria-disabled="true"]):hover {
+    background: color-mix(in srgb, var(--k2-btn-tone) 7%, var(--k2-surface));
+    border-color: transparent;
+    color: var(--k2-btn-tone);
+  }
+  .k2-ui .k2-danger-row > .k2-btn:not(:disabled, [aria-disabled="true"]):hover,
+  .k2-ui .k2-btn[data-danger]:not([data-variant="primary"], [data-variant="ai"], :disabled, [aria-disabled="true"]):hover {
+    border-color: color-mix(in srgb, var(--k2-btn-tone) 21%, var(--k2-surface));
+  }
 }
 .k2-ui .k2-btn:is([data-variant="ghost"], [data-variant="text"])[data-danger] {
   color: var(--k2-btn-tone);
@@ -8784,8 +8958,10 @@
   font-weight: 500;
   color: var(--k2-text);
 }
-.k2-ui .k2-btn:is([data-variant="ghost"], [data-variant="text"]):where(:not(:disabled, [aria-disabled="true"], [data-danger])):hover {
-  background: var(--k2-n100);
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-btn:is([data-variant="ghost"], [data-variant="text"]):where(:not(:disabled, [aria-disabled="true"], [data-danger])):hover {
+    background: var(--k2-n100);
+  }
 }
 .k2-ui .k2-btn[data-variant="text"] > .k2-icon {
   font-size: 14px;
@@ -9098,7 +9274,7 @@
   outline: 2px solid var(--k2-blue);
   outline-offset: 1px;
 }
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
   .k2-ui .k2-preset:not([aria-pressed="true"]):hover {
     background: var(--k2-n100);
     color: var(--k2-text);
@@ -9226,7 +9402,7 @@
   margin: 0;
   opacity: 0;
 }
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
   .k2-ui .k2-tile-button:where(:not(:disabled, [aria-disabled="true"], [data-disabled], :has(input:disabled))):hover {
     background: var(--k2-n100);
   }
@@ -9277,7 +9453,7 @@
 .k2-ui .k2-input[data-variant="subtle"]:not([data-select], [data-disabled]) {
   cursor: text;
 }
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
   .k2-ui .k2-input[data-variant="subtle"]:hover {
     --k2-subtle-fill: var(--k2-n50);
     --k2-subtle-pencil: 1;
@@ -9420,8 +9596,10 @@
 .k2-ui .k2-seg-item > .k2-icon {
   font-size: 16px;
 }
-.k2-ui .k2-seg-item:where(:not([aria-disabled="true"])):hover {
-  color: var(--k2-text-2);
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-seg-item:where(:not([aria-disabled="true"])):hover {
+    color: var(--k2-text-2);
+  }
 }
 .k2-ui .k2-seg-item:is([aria-checked="true"], [aria-current="true"]),
 .k2-ui .k2-bar-end > .k2-tools[aria-label] > .k2-btn[aria-pressed="true"][data-icon-only]:not(:focus-visible) {
@@ -9924,8 +10102,10 @@
 .k2-ui .k2-field-action > a.k2-btn {
   color: var(--k2-blue-ink);
 }
-.k2-ui .k2-field-action > a.k2-btn:hover {
-  text-decoration: underline;
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-field-action > a.k2-btn:hover {
+    text-decoration: underline;
+  }
 }
 /* the press area reaches the grip of a control (44 px on the phone) while the button draws 20 px */
 .k2-ui .k2-field-action > .k2-btn::after {
@@ -10354,9 +10534,15 @@
   color: inherit;
   text-decoration: none;
 }
-.k2-ui .k2-chip[data-compact] > .k2-chip-text > a:is(:hover, :focus-visible) {
+.k2-ui .k2-chip[data-compact] > .k2-chip-text > a:focus-visible {
   text-decoration: underline;
   text-underline-offset: 2px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-chip[data-compact] > .k2-chip-text > a:hover {
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
 }
 @media not (any-pointer: coarse) {
   .k2-ui .k2-chip[data-kind="tag"][data-compact] {
@@ -10369,9 +10555,11 @@
     border-radius: 0 5px 5px 0;
   }
 }
-.k2-ui .k2-chip-x:hover {
-  background: var(--k2-n200);
-  color: var(--k2-text);
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-chip-x:hover {
+    background: var(--k2-n200);
+    color: var(--k2-text);
+  }
 }
 .k2-ui .k2-chip-x:focus-visible {
   outline: none;
@@ -10507,8 +10695,15 @@
 .k2-ui .k2-input[data-search-select][data-disabled] :is(.k2-chip-x, .k2-select-open) {
   opacity: 0.5;
 }
-.k2-ui .k2-input[data-search-select][data-variant="subtle"][data-filled]:not(:hover, :focus-within, [data-invalid], [data-disabled]) {
-  border-color: transparent;
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-input[data-search-select][data-variant="subtle"][data-filled]:not(:hover, :focus-within, [data-invalid], [data-disabled]) {
+    border-color: transparent;
+  }
+}
+@media not all and (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-input[data-search-select][data-variant="subtle"][data-filled]:not(:focus-within, [data-invalid], [data-disabled]) {
+    border-color: transparent;
+  }
 }
 /* an image: its preview, then its buttons; the preview takes dropped and pasted files */
 .k2-ui .k2-image {
@@ -10795,8 +10990,10 @@
   overflow-wrap: anywhere;
   overflow: hidden;
 }
-.k2-ui .k2-icons-cell:hover {
-  background: var(--k2-n100);
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-icons-cell:hover {
+    background: var(--k2-n100);
+  }
 }
 .k2-ui .k2-icons-cell[aria-selected="true"] {
   background: var(--k2-blue-tint);
@@ -11072,8 +11269,10 @@
   font: var(--k2-t-row);
   font-weight: 600;
 }
-.k2-ui .k2-disc[data-inline] > .k2-disc-head:hover {
-  background: none;
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-disc[data-inline] > .k2-disc-head:hover {
+    background: none;
+  }
 }
 .k2-ui .k2-disc[data-inline] > .k2-disc-head:focus-visible {
   box-shadow: none;
@@ -11083,7 +11282,7 @@
   outline-offset: 2px;
   border-radius: 3px;
 }
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
   .k2-ui
     :is([data-port], .k2-pane[data-side])
     .k2-disc[data-inline]:not(.k2-dialog *, .k2-pop *)
@@ -11095,8 +11294,10 @@
 .k2-ui .k2-disc[data-inline] > .k2-disc-body {
   padding-inline: 0;
 }
-.k2-ui .k2-disc-head:hover {
-  background: var(--k2-n50);
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-disc-head:hover {
+    background: var(--k2-n50);
+  }
 }
 .k2-ui .k2-disc-head:focus-visible {
   outline: none;
@@ -11513,17 +11714,32 @@
   height: 24px;
   opacity: 0;
 }
-.k2-ui .k2-ni-row:is(:hover, :has(:focus-visible)) > .k2-btn,
+.k2-ui .k2-ni-row:has(:focus-visible) > .k2-btn,
 .k2-ui .k2-ni-row > .k2-btn[aria-expanded="true"] {
   opacity: 1;
 }
-.k2-ui .k2-ni-row:is(:hover, :has(:focus-visible), :has(> .k2-btn[aria-expanded="true"])) > .k2-ni {
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-ni-row:hover > .k2-btn {
+    opacity: 1;
+  }
+}
+.k2-ui .k2-ni-row:is(:has(:focus-visible), :has(> .k2-btn[aria-expanded="true"])) > .k2-ni {
   padding-right: 32px;
 }
-.k2-ui .k2-ni-row:is(:hover, :has(:focus-visible), :has(> .k2-btn[aria-expanded="true"])) > .k2-ni > .k2-ni-count {
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-ni-row:hover > .k2-ni {
+    padding-right: 32px;
+  }
+}
+.k2-ui .k2-ni-row:is(:has(:focus-visible), :has(> .k2-btn[aria-expanded="true"])) > .k2-ni > .k2-ni-count {
   display: none;
 }
-@media (hover: none) {
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-ni-row:hover > .k2-ni > .k2-ni-count {
+    display: none;
+  }
+}
+@media not all and (hover: hover) and (pointer: fine) {
   .k2-ui .k2-ni-row > .k2-btn {
     opacity: 1;
     top: 2px;
@@ -12002,19 +12218,34 @@
   width: 24px;
   height: 24px;
 }
-.k2-ui .k2-nt-row:is(:hover, [data-menu-open], :has(.k2-btn[aria-expanded="true"])) > .k2-nt-menu,
+.k2-ui .k2-nt-row:is([data-menu-open], :has(.k2-btn[aria-expanded="true"])) > .k2-nt-menu,
 .k2-ui .k2-nt-item:focus-visible > .k2-nt-row > .k2-nt-menu {
   opacity: 1;
 }
-.k2-ui .k2-nt-row[data-has-menu]:is(:hover, [data-menu-open], :has(.k2-btn[aria-expanded="true"])),
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-nt-row:hover > .k2-nt-menu {
+    opacity: 1;
+  }
+}
+.k2-ui .k2-nt-row[data-has-menu]:is([data-menu-open], :has(.k2-btn[aria-expanded="true"])),
 .k2-ui .k2-nt-item:focus-visible > .k2-nt-row[data-has-menu] {
   padding-right: 32px;
 }
-.k2-ui .k2-nt-row[data-has-menu]:is(:hover, [data-menu-open], :has(.k2-btn[aria-expanded="true"])) > .k2-ni-count,
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-nt-row[data-has-menu]:hover {
+    padding-right: 32px;
+  }
+}
+.k2-ui .k2-nt-row[data-has-menu]:is([data-menu-open], :has(.k2-btn[aria-expanded="true"])) > .k2-ni-count,
 .k2-ui .k2-nt-item:focus-visible > .k2-nt-row[data-has-menu] > .k2-ni-count {
   display: none;
 }
-@media (hover: none) {
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-nt-row[data-has-menu]:hover > .k2-ni-count {
+    display: none;
+  }
+}
+@media not all and (hover: hover) and (pointer: fine) {
   .k2-ui .k2-nt-menu {
     opacity: 1;
     top: 2px;
@@ -12245,8 +12476,15 @@
 .k2-ui .k2-bar[data-selecting] {
   background: var(--k2-blue-tint);
 }
-.k2-ui .k2-bar[data-selecting] .k2-status-acts > .k2-btn:not([data-variant]):where(:not(:hover, :active), :disabled, [aria-disabled="true"]) {
-  background: var(--k2-surface);
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-bar[data-selecting] .k2-status-acts > .k2-btn:not([data-variant]):where(:not(:hover, :active), :disabled, [aria-disabled="true"]) {
+    background: var(--k2-surface);
+  }
+}
+@media not all and (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-bar[data-selecting] .k2-status-acts > .k2-btn:not([data-variant]):where(:not(:active), :disabled, [aria-disabled="true"]) {
+    background: var(--k2-surface);
+  }
 }
 /* The bar measures its own column, not the window. Where the words do not fit, the actions keep only their symbols
    (below 600 px), then the way out keeps only its × (below 400 px); the words stay the buttons' names. The × of the
@@ -12648,8 +12886,13 @@
   text-underline-offset: 3px;
   text-decoration-color: var(--k2-subtle);
 }
-.k2-ui .k2-notice-text > .k2-btn:is(:hover, :focus-visible) u {
+.k2-ui .k2-notice-text > .k2-btn:focus-visible u {
   text-decoration-color: currentColor;
+}
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-notice-text > .k2-btn:hover u {
+    text-decoration-color: currentColor;
+  }
 }
 /* Notice deeds (approved Notebooks proposal A of 03.12.): up to four deeds on a line of their own under the words, on
    their edge, of one size (a small framed first, quiet text after it on its baseline), wrapping two to a line on a
@@ -12736,8 +12979,15 @@
   --k2-notice-deed: var(--k2-h-control);
 }
 /* The note itself is grey. Keep a distinct surface there at rest. */
-.k2-ui .k2-notice .k2-btn:not([data-variant]):where(:not(:hover, :active), :disabled, [aria-disabled="true"]) {
-  background: var(--k2-surface);
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-notice .k2-btn:not([data-variant]):where(:not(:hover, :active), :disabled, [aria-disabled="true"]) {
+    background: var(--k2-surface);
+  }
+}
+@media not all and (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-notice .k2-btn:not([data-variant]):where(:not(:active), :disabled, [aria-disabled="true"]) {
+    background: var(--k2-surface);
+  }
 }
 .k2-ui .k2-notice[data-tone="bad"] {
   background: var(--k2-bad-tint);
@@ -13025,7 +13275,7 @@
   outline-offset: 2px;
   border-radius: 3px;
 }
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
   .k2-ui .k2-event:where(:not([data-timeline])) > .k2-row[data-activity]:hover:not([data-selected]) {
     background: var(--k2-n50);
   }
@@ -13313,7 +13563,7 @@
   --k2-event-ink: var(--k2-blue-ink);
   --k2-event-line: underline 1px;
 }
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
   .k2-ui .k2-event[data-timeline] > .k2-row:has(> .k2-event-toggle:hover),
   .k2-ui .k2-event[data-timeline] > .k2-row > .k2-row-l1 > .k2-row-open:hover {
     --k2-event-ink: var(--k2-blue-ink);
@@ -13427,9 +13677,11 @@
   white-space: nowrap;
   text-decoration: none;
 }
-.k2-ui .k2-pager-at:hover {
-  color: var(--k2-text);
-  text-decoration: underline;
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-pager-at:hover {
+    color: var(--k2-text);
+    text-decoration: underline;
+  }
 }
 .k2-ui .k2-pager-at:focus-visible {
   outline: 2px solid var(--k2-blue);
@@ -13624,17 +13876,33 @@
 .k2-ui .k2-ohead[data-compact] .k2-record-title[data-clamp] {
   letter-spacing: -0.4px;
 }
-.k2-ui .k2-ohead[data-compact]:has(.k2-record-title[data-clamp]) .k2-ohead-end > .k2-btn[data-variant="ghost"]:not(:disabled, :hover, :focus-visible) {
-  color: var(--k2-text-2);
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-ohead[data-compact]:has(.k2-record-title[data-clamp]) .k2-ohead-end > .k2-btn[data-variant="ghost"]:not(:disabled, :hover, :focus-visible) {
+    color: var(--k2-text-2);
+  }
+  .k2-ui .k2-ohead[data-compact]:has(.k2-record-title[data-clamp]) .k2-ohead-deeds .k2-btn[data-variant="text"]:not(:disabled, :hover, :focus-visible) {
+    color: var(--k2-subtle);
+  }
+  .k2-ui .k2-ohead[data-compact]:has(.k2-record-title[data-clamp]) .k2-ohead-deeds .k2-btn[data-variant="text"]:has(.k2-dot):not(:disabled, :hover, :focus-visible) {
+    color: var(--k2-text);
+  }
+  .k2-ui .k2-ohead[data-compact]:has(.k2-record-title[data-clamp]) :is(.k2-ohead-deeds .k2-btn[data-variant="text"]:has(.k2-icon[data-name="plus"]), .k2-ohead-end > .k2-btn[data-k2-offers]):not(:disabled, :hover, :focus-visible) {
+    color: var(--k2-muted);
+  }
 }
-.k2-ui .k2-ohead[data-compact]:has(.k2-record-title[data-clamp]) .k2-ohead-deeds .k2-btn[data-variant="text"]:not(:disabled, :hover, :focus-visible) {
-  color: var(--k2-subtle);
-}
-.k2-ui .k2-ohead[data-compact]:has(.k2-record-title[data-clamp]) .k2-ohead-deeds .k2-btn[data-variant="text"]:has(.k2-dot):not(:disabled, :hover, :focus-visible) {
-  color: var(--k2-text);
-}
-.k2-ui .k2-ohead[data-compact]:has(.k2-record-title[data-clamp]) :is(.k2-ohead-deeds .k2-btn[data-variant="text"]:has(.k2-icon[data-name="plus"]), .k2-ohead-end > .k2-btn[data-k2-offers]):not(:disabled, :hover, :focus-visible) {
-  color: var(--k2-muted);
+@media not all and (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-ohead[data-compact]:has(.k2-record-title[data-clamp]) .k2-ohead-end > .k2-btn[data-variant="ghost"]:not(:disabled, :focus-visible) {
+    color: var(--k2-text-2);
+  }
+  .k2-ui .k2-ohead[data-compact]:has(.k2-record-title[data-clamp]) .k2-ohead-deeds .k2-btn[data-variant="text"]:not(:disabled, :focus-visible) {
+    color: var(--k2-subtle);
+  }
+  .k2-ui .k2-ohead[data-compact]:has(.k2-record-title[data-clamp]) .k2-ohead-deeds .k2-btn[data-variant="text"]:has(.k2-dot):not(:disabled, :focus-visible) {
+    color: var(--k2-text);
+  }
+  .k2-ui .k2-ohead[data-compact]:has(.k2-record-title[data-clamp]) :is(.k2-ohead-deeds .k2-btn[data-variant="text"]:has(.k2-icon[data-name="plus"]), .k2-ohead-end > .k2-btn[data-k2-offers]):not(:disabled, :focus-visible) {
+    color: var(--k2-muted);
+  }
 }
 .k2-ui .k2-ohead[data-compact] > .k2-ohead-under {
   margin-top: 4px;
@@ -15356,9 +15624,15 @@
 .k2-ui :is(.k2-lightbox-head, .k2-lightbox-strip, .k2-lightbox-search) .k2-btn > .k2-icon {
   font-size: 19px;
 }
-.k2-ui :is(.k2-lightbox-head, .k2-lightbox-strip, .k2-lightbox-search) .k2-btn:is(:hover, [aria-expanded="true"], [aria-pressed="true"]):not(:disabled) {
+.k2-ui :is(.k2-lightbox-head, .k2-lightbox-strip, .k2-lightbox-search) .k2-btn:is([aria-expanded="true"], [aria-pressed="true"]):not(:disabled) {
   background: var(--k2-secondary);
   color: var(--k2-text);
+}
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui :is(.k2-lightbox-head, .k2-lightbox-strip, .k2-lightbox-search) .k2-btn:hover:not(:disabled) {
+    background: var(--k2-secondary);
+    color: var(--k2-text);
+  }
 }
 .k2-ui :is(.k2-lightbox-head, .k2-lightbox-strip, .k2-lightbox-search) .k2-btn:disabled {
   opacity: 0.36;
@@ -15690,8 +15964,10 @@
   font: var(--k2-t-meta);
   cursor: pointer;
 }
-.k2-ui .k2-lightbox-pages button:hover {
-  background: var(--k2-secondary);
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-lightbox-pages button:hover {
+    background: var(--k2-secondary);
+  }
 }
 .k2-ui .k2-lightbox-pages span {
   display: block;
@@ -15967,8 +16243,15 @@
   padding: 0 14px;
 }
 /* the quiet fill of a second command is nearly the colour of the ground, so here it is white like a sheet */
-.k2-ui .k2-lightbox-notice-actions > .k2-btn:not([data-variant], :hover) {
-  background: var(--k2-surface);
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-lightbox-notice-actions > .k2-btn:not([data-variant], :hover) {
+    background: var(--k2-surface);
+  }
+}
+@media not all and (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-lightbox-notice-actions > .k2-btn:not([data-variant]) {
+    background: var(--k2-surface);
+  }
 }
 
 /* A table fills the view: the format of a CSV file above it, the sheets of a workbook below. */
@@ -16039,9 +16322,11 @@
   font-weight: 500;
   cursor: pointer;
 }
-.k2-ui .k2-lightbox-tabs > button:hover {
-  background: var(--k2-secondary);
-  color: var(--k2-text);
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-lightbox-tabs > button:hover {
+    background: var(--k2-secondary);
+    color: var(--k2-text);
+  }
 }
 .k2-ui .k2-lightbox-tabs > button[aria-pressed="true"] {
   background: var(--k2-lightbox-table-tint);
@@ -16106,8 +16391,10 @@
 .k2-ui .k2-lightbox-row button[data-numeric] {
   text-align: end;
 }
-.k2-ui .k2-lightbox-row:hover {
-  background: var(--k2-secondary);
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-lightbox-row:hover {
+    background: var(--k2-secondary);
+  }
 }
 .k2-ui .k2-lightbox-row[data-first] button {
   background: color-mix(in srgb, var(--k2-surface) 60%, var(--k2-lightbox-ground));
@@ -16165,9 +16452,11 @@
 .k2-ui :is(.k2-lightbox-thumb, .k2-lightbox-edge) > .k2-icon {
   font-size: 19px;
 }
-.k2-ui .k2-lightbox-thumb:hover {
-  border-color: var(--k2-line-control);
-  background: var(--k2-secondary);
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-lightbox-thumb:hover {
+    border-color: var(--k2-line-control);
+    background: var(--k2-secondary);
+  }
 }
 .k2-ui .k2-lightbox-thumb > img {
   box-sizing: border-box;
@@ -16218,8 +16507,10 @@
   color: var(--k2-text-2);
   cursor: pointer;
 }
-.k2-ui .k2-lightbox-edge:hover {
-  background: var(--k2-secondary);
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-lightbox-edge:hover {
+    background: var(--k2-secondary);
+  }
 }
 .k2-ui .k2-lightbox-edge:focus-visible {
   outline: 2px solid var(--k2-data-blue);
@@ -16665,8 +16956,10 @@
   background: var(--k2-n100);
 }
 /* a menu that leaves the focus where it is (Menu keepFocus): the pointer marks its entry by hovering, without a focus */
-.k2-ui .k2-menu[data-keep-focus] .k2-mi:not([data-disabled]):hover {
-  background: var(--k2-n100);
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-menu[data-keep-focus] .k2-mi:not([data-disabled]):hover {
+    background: var(--k2-n100);
+  }
 }
 /* An entry in a palette colour (MenuItem accent): its words and symbol in the colour's step for the theme, a little
    towards the ink, so the words keep 4.5:1 on the menu and on a marked entry, light and dark (palette.test.ts).
@@ -17048,9 +17341,11 @@
   opacity: 0.6;
   font-size: 12px;
 }
-.k2-ui .k2-picker-field .k2-chip-x:hover {
-  opacity: 1;
-  background: none;
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-picker-field .k2-chip-x:hover {
+    opacity: 1;
+    background: none;
+  }
 }
 .k2-ui .k2-picker-measure {
   position: absolute;
@@ -17327,8 +17622,10 @@
   color: var(--k2-text-2);
   outline: none;
 }
-.k2-ui .k2-cal-day:hover:not([data-disabled], [data-selected]) {
-  background: var(--k2-n100);
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-cal-day:hover:not([data-disabled], [data-selected]) {
+    background: var(--k2-n100);
+  }
 }
 .k2-ui .k2-cal-day:focus-visible {
   box-shadow: 0 0 0 2px var(--k2-blue);
@@ -17510,8 +17807,10 @@
   font-variant-numeric: tabular-nums;
   color: var(--k2-subtle);
 }
-.k2-ui .k2-period-side [role="option"]:hover {
-  background: var(--k2-n50);
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-period-side [role="option"]:hover {
+    background: var(--k2-n50);
+  }
 }
 .k2-ui .k2-period-side [aria-selected="true"] {
   color: var(--k2-blue-ink);
@@ -17587,10 +17886,16 @@
   width: var(--k2-h-control-small);
   height: var(--k2-h-control-small);
 }
-.k2-ui .k2-period-bound button:hover,
-.k2-ui .k2-period-title:is(:hover, [aria-expanded="true"]) {
+.k2-ui .k2-period-title[aria-expanded="true"] {
   color: var(--k2-text);
   background: var(--k2-n100);
+}
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-period-bound button:hover,
+  .k2-ui .k2-period-title:hover {
+    color: var(--k2-text);
+    background: var(--k2-n100);
+  }
 }
 .k2-ui .k2-period-bound button:focus-visible,
 .k2-ui .k2-period-title:focus-visible {
@@ -17728,8 +18033,10 @@
 .k2-ui .k2-period-cell[data-in]:not([data-preview]) .k2-cal-day {
   color: var(--k2-blue-ink);
 }
-.k2-ui .k2-period-cell[data-in]:not([data-preview]) .k2-cal-day:hover {
-  background: color-mix(in srgb, var(--k2-blue-tint), var(--k2-blue) 12%);
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-period-cell[data-in]:not([data-preview]) .k2-cal-day:hover {
+    background: color-mix(in srgb, var(--k2-blue-tint), var(--k2-blue) 12%);
+  }
 }
 .k2-ui .k2-period-cell:is([data-start], [data-end]) .k2-cal-day,
 .k2-ui .k2-period-months .k2-cal-day[aria-selected="true"] {
@@ -17771,10 +18078,19 @@
 .k2-ui .k2-period-confirm .k2-btn {
   padding-inline: 13px;
 }
-.k2-ui .k2-period-confirm .k2-btn[data-variant="primary"]:enabled:not(:hover, :active) {
-  background: var(--k2-primary);
-  border-color: var(--k2-primary);
-  color: var(--k2-primary-ink);
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-period-confirm .k2-btn[data-variant="primary"]:enabled:not(:hover, :active) {
+    background: var(--k2-primary);
+    border-color: var(--k2-primary);
+    color: var(--k2-primary-ink);
+  }
+}
+@media not all and (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-period-confirm .k2-btn[data-variant="primary"]:enabled:not(:active) {
+    background: var(--k2-primary);
+    border-color: var(--k2-primary);
+    color: var(--k2-primary-ink);
+  }
 }
 .k2-ui .k2-period-confirm .k2-btn:disabled {
   background: var(--k2-n100);
@@ -17963,8 +18279,10 @@
   :scope .k2-btn.k2-btn.k2-btn:not([data-variant="primary"], [data-variant="ai"]) > .k2-icon {
     color: var(--k2-bar-quiet);
   }
-  :scope .k2-btn.k2-btn.k2-btn:not([data-variant="primary"], [data-variant="ai"], :disabled):hover {
-    background: var(--k2-bar-hover);
+  @media (hover: hover) and (pointer: fine) {
+    :scope .k2-btn.k2-btn.k2-btn:not([data-variant="primary"], [data-variant="ai"], :disabled):hover {
+      background: var(--k2-bar-hover);
+    }
   }
   :scope .k2-btn.k2-btn.k2-btn[data-variant="primary"] {
     border-color: var(--k2-bar-ink);
@@ -17978,8 +18296,10 @@
     background: color-mix(in srgb, var(--k2-bar-bg) 86%, #000000);
     color: var(--k2-bar-ink);
   }
-  :scope.k2-selbar:is([data-k2-touch] *) .k2-btn.k2-btn.k2-btn:not(:disabled, [aria-disabled="true"]):hover {
-    background: color-mix(in srgb, var(--k2-bar-bg) 76%, #000000);
+  @media (hover: hover) and (pointer: fine) {
+    :scope.k2-selbar:is([data-k2-touch] *) .k2-btn.k2-btn.k2-btn:not(:disabled, [aria-disabled="true"]):hover {
+      background: color-mix(in srgb, var(--k2-bar-bg) 76%, #000000);
+    }
   }
   :scope.k2-selbar:is([data-k2-touch] *) .k2-btn.k2-btn.k2-btn:not(:disabled, [aria-disabled="true"]):active {
     background: color-mix(in srgb, var(--k2-bar-bg) 66%, #000000);
@@ -18712,8 +19032,10 @@
   text-decoration-color: var(--k2-n400);
   text-underline-offset: 3px;
 }
-.k2-ui .k2-toast > .k2-btn:hover > .k2-btn-label {
-  text-decoration-color: currentColor;
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-toast > .k2-btn:hover > .k2-btn-label {
+    text-decoration-color: currentColor;
+  }
 }
 .k2-ui .k2-toast > .k2-btn[data-variant="text"][data-icon-only] {
   width: 26px;
@@ -19101,8 +19423,10 @@
 .k2-ui .k2-reactions > .k2-chip[data-kind="control"]:not([data-pressed]) {
   background: var(--k2-n100);
 }
-.k2-ui .k2-reactions > .k2-chip[data-kind="control"]:not([data-pressed]):hover {
-  background: var(--k2-n200);
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-reactions > .k2-chip[data-kind="control"]:not([data-pressed]):hover {
+    background: var(--k2-n200);
+  }
 }
 .k2-ui .k2-reactions > .k2-chip[data-kind="control"][data-pressed] {
   color: var(--k2-app-text);
@@ -19114,9 +19438,15 @@
   border-radius: var(--k2-r-round);
   color: var(--k2-subtle);
 }
-.k2-ui .k2-reactions > .k2-btn:is(:hover, [aria-expanded="true"]) {
+.k2-ui .k2-reactions > .k2-btn[aria-expanded="true"] {
   background: var(--k2-n100);
   color: var(--k2-text);
+}
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-reactions > .k2-btn:hover {
+    background: var(--k2-n100);
+    color: var(--k2-text);
+  }
 }
 .k2-ui .k2-reaction-choices {
   display: grid;
@@ -19171,9 +19501,13 @@
   font-variant-emoji: emoji;
   cursor: pointer;
 }
-.k2-ui .k2-emoji-cell:hover,
 .k2-ui .k2-emoji-cell:focus-visible {
   background: var(--k2-n100);
+}
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-emoji-cell:hover {
+    background: var(--k2-n100);
+  }
 }
 .k2-ui .k2-emoji-cell:focus-visible {
   outline: 2px solid var(--k2-blue);
@@ -19233,8 +19567,10 @@
 .k2-ui [data-slot="head"] > .k2-bar > .k2-bar-end > .k2-input[data-head-search]:not([data-filled], [data-held], [data-with-end], :focus-within) > .k2-icon {
   color: var(--k2-muted);
 }
-.k2-ui [data-slot="head"] > .k2-bar > .k2-bar-end > .k2-input[data-head-search]:not([data-filled], [data-held], [data-with-end], :focus-within):hover > .k2-icon {
-  color: var(--k2-text);
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui [data-slot="head"] > .k2-bar > .k2-bar-end > .k2-input[data-head-search]:not([data-filled], [data-held], [data-with-end], :focus-within):hover > .k2-icon {
+    color: var(--k2-text);
+  }
 }
 .k2-ui [data-slot="head"] > .k2-bar > .k2-bar-end > .k2-input[data-head-search]:not([data-filled], [data-held], [data-with-end], :focus-within) > input {
   position: absolute;
@@ -20460,8 +20796,10 @@
   color: var(--k2-subtle);
   cursor: pointer;
 }
-.k2-ui .k2-es-invite:hover {
-  color: var(--k2-text);
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-es-invite:hover {
+    color: var(--k2-text);
+  }
 }
 .k2-ui .k2-es-invite:focus-visible {
   outline: none;
@@ -20647,8 +20985,10 @@
 .k2-ui .k2-state-inline[aria-busy="true"] {
   cursor: progress;
 }
-.k2-ui .k2-state-inline:not([aria-disabled]):hover {
-  text-decoration-thickness: 2px;
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-state-inline:not([aria-disabled]):hover {
+    text-decoration-thickness: 2px;
+  }
 }
 .k2-ui .k2-state-inline:focus-visible {
   outline: 2px solid currentColor;
@@ -21211,8 +21551,13 @@
   background: transparent;
   padding: 0 7px;
 }
-.k2-ui :is(.k2-fbar-add, .k2-fbar-tail .k2-order, .k2-fbar-display) .k2-btn[data-menu]:is(:hover, [aria-expanded="true"]) {
+.k2-ui :is(.k2-fbar-add, .k2-fbar-tail .k2-order, .k2-fbar-display) .k2-btn[data-menu][aria-expanded="true"] {
   background: var(--k2-n100);
+}
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui :is(.k2-fbar-add, .k2-fbar-tail .k2-order, .k2-fbar-display) .k2-btn[data-menu]:hover {
+    background: var(--k2-n100);
+  }
 }
 .k2-ui :is(.k2-fbar-add, .k2-fbar-tail .k2-order, .k2-fbar-display) .k2-btn[data-menu] > .k2-icon:last-child:not(:first-child) {
   display: none;
@@ -21340,8 +21685,10 @@
   white-space: nowrap;
   min-width: 0;
 }
-.k2-ui .k2-stmt:hover {
-  --k2-stmt-bg: color-mix(in srgb, var(--k2-app-tint), var(--k2-app, var(--k2-blue)) 7%);
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-stmt:hover {
+    --k2-stmt-bg: color-mix(in srgb, var(--k2-app-tint), var(--k2-app, var(--k2-blue)) 7%);
+  }
 }
 .k2-ui .k2-stmt:active {
   --k2-stmt-bg: color-mix(in srgb, var(--k2-app-tint), var(--k2-app, var(--k2-blue)) 13%);
@@ -21397,8 +21744,10 @@
 .k2-ui .k2-stmt-x > .k2-icon {
   font-size: 12px;
 }
-.k2-ui .k2-stmt-x:hover {
-  background: color-mix(in srgb, var(--k2-app-tint), var(--k2-app, var(--k2-blue)) 20%);
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-stmt-x:hover {
+    background: color-mix(in srgb, var(--k2-app-tint), var(--k2-app, var(--k2-blue)) 20%);
+  }
 }
 .k2-ui .k2-stmt-x:focus-visible {
   box-shadow: 0 0 0 2px var(--k2-blue);
@@ -21417,9 +21766,11 @@
   --k2-stmt-bg: var(--k2-surface);
   box-shadow: inset 0 0 0 1px var(--k2-line-control);
 }
-.k2-ui .k2-stmt[data-fixed]:hover {
-  --k2-stmt-bg: var(--k2-n50);
-  box-shadow: inset 0 0 0 1px var(--k2-n400);
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-stmt[data-fixed]:hover {
+    --k2-stmt-bg: var(--k2-n50);
+    box-shadow: inset 0 0 0 1px var(--k2-n400);
+  }
 }
 .k2-ui .k2-stmt[data-fixed] .k2-stmt-b b {
   color: var(--k2-text);
@@ -21509,9 +21860,13 @@
   flex-direction: column;
   padding: 0 4px 4px;
 }
-.k2-ui .k2-fed-bounds > .k2-mi:hover,
 .k2-ui .k2-fed-bounds > .k2-mi:focus-visible {
   background: var(--k2-n100);
+}
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-fed-bounds > .k2-mi:hover {
+    background: var(--k2-n100);
+  }
 }
 .k2-ui .k2-fed-bounds > .k2-mi:focus-visible {
   box-shadow: inset 0 0 0 2px var(--k2-blue);
@@ -21629,8 +21984,13 @@
   user-select: none;
   -webkit-user-select: none;
 }
-.k2-ui .k2-opt:is(:hover, [data-highlighted]) {
+.k2-ui .k2-opt[data-highlighted] {
   background: var(--k2-n100);
+}
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-opt:hover {
+    background: var(--k2-n100);
+  }
 }
 .k2-ui .k2-opt:focus-visible {
   background: var(--k2-n100);
@@ -22230,8 +22590,10 @@
   font: var(--k2-t-row);
   white-space: nowrap;
 }
-.k2-ui .k2-stmt[data-button] > .k2-stmt-b:hover {
-  background: var(--k2-n100);
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-stmt[data-button] > .k2-stmt-b:hover {
+    background: var(--k2-n100);
+  }
 }
 .k2-ui .k2-stmt[data-button] > .k2-stmt-b > .k2-icon {
   font-size: 14px;
@@ -22603,9 +22965,11 @@
   color: var(--k2-n400);
   font-size: 16px;
 }
-.k2-ui .k2-board-go:hover {
-  background: var(--k2-n100);
-  color: var(--k2-text);
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-board-go:hover {
+    background: var(--k2-n100);
+    color: var(--k2-text);
+  }
 }
 .k2-ui .k2-board-go:focus-visible {
   outline: 2px solid var(--k2-blue);
@@ -22740,9 +23104,15 @@
   font: inherit;
 }
 /* a link or deed of the foot under the pointer or the keyboard: underlined in the ink of links, its box unchanged */
-.k2-ui .k2-board-foot :is(a, .k2-btn):is(:hover, :focus-visible) {
+.k2-ui .k2-board-foot :is(a, .k2-btn):focus-visible {
   color: var(--k2-blue-ink);
   text-decoration: underline;
+}
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-board-foot :is(a, .k2-btn):hover {
+    color: var(--k2-blue-ink);
+    text-decoration: underline;
+  }
 }
 /* the phone: 16 px around, a medium or large tile the whole width, two small ones side by side, each as high as
    its content */
@@ -22911,11 +23281,21 @@
 /* on the terminal's dark ground its button keeps light ink in every state, light and dark: still, under the pointer,
    with the keys' focus, and with what came of a copy */
 .k2-ui .k2-codeline[data-terminal] > .k2-codeline-copy > .k2-btn,
-.k2-ui .k2-codeline[data-terminal] > .k2-codeline-copy > .k2-btn:is(:hover, :focus-visible, :active) {
+.k2-ui .k2-codeline[data-terminal] > .k2-codeline-copy > .k2-btn:is(:focus-visible, :active) {
   color: var(--k2-terminal-ink);
 }
-.k2-ui .k2-codeline[data-terminal] > .k2-codeline-copy > .k2-btn:is(:hover, :active) {
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-codeline[data-terminal] > .k2-codeline-copy > .k2-btn:hover {
+    color: var(--k2-terminal-ink);
+  }
+}
+.k2-ui .k2-codeline[data-terminal] > .k2-codeline-copy > .k2-btn:active {
   background: var(--k2-terminal-hover);
+}
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-codeline[data-terminal] > .k2-codeline-copy > .k2-btn:hover {
+    background: var(--k2-terminal-hover);
+  }
 }
 .k2-ui .k2-codeline[data-terminal] > .k2-codeline-copy[data-said="copied"] > .k2-btn {
   color: var(--k2-terminal-ok);
@@ -23648,7 +24028,7 @@
 .k2-ui .k2-field[data-setting]:focus-within {
   background: var(--k2-canvas);
 }
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
   .k2-ui .k2-field[data-setting]:hover,
   .k2-ui .k2-settings-rail > button[aria-selected="false"]:enabled:hover {
     background: var(--k2-secondary);
@@ -23921,7 +24301,7 @@
 .k2-ui .k2-ws[data-k2-touch] .k2-virtual-item:has(+ .k2-virtual-item > .k2-row[data-touch-press]) > .k2-row {
   --k2-row-edge: transparent;
 }
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
   .k2-ui .k2-ws[data-k2-touch] .k2-row:is([data-open], [data-select-row]):hover:not([data-selected]) {
     background: var(--k2-n100);
   }
@@ -24101,7 +24481,7 @@
 .k2-ui .k2-table[data-select-row] > tbody > tr:has(+ tr[data-touch-press]) {
   --k2-row-edge: transparent;
 }
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
   .k2-ui .k2-table[data-select-row] > tbody > tr[data-select-row]:hover,
   .k2-ui .k2-table[data-select-row] > tbody > tr:has(+ tr[data-select-row]:hover) {
     --k2-row-edge: transparent;

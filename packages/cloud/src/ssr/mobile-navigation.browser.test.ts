@@ -271,6 +271,43 @@ test("in the phone menu a row without a symbol starts its words on the edge of t
   }
 }, 20_000);
 
+// A touch browser keeps `:hover` on what was tapped last: "Mehr" stayed grey after a tap, as if it were chosen (#5072).
+for (const touch of [true, false])
+  test(`in the phone menu ${touch ? "a tapped fold looks as before the tap" : "a mouse still sees the entry under it"}`, async () => {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: touch, isMobile: touch });
+    try {
+      const html =
+        `<!doctype html><html lang="de" data-folds><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${css}</style>` +
+        '</head><body class="k2b-ui"><div id="workspace"></div></body></html>';
+      await page.route("http://localhost/mobile-navigation", (route) => route.fulfill({ contentType: "text/html", body: html }));
+      await page.goto("http://localhost/mobile-navigation");
+      await page.addScriptTag({ content: harness });
+      const open = page.getByRole("button", { name: "Open menu", exact: true });
+      await (touch ? open.tap() : open.click());
+      const more = page.locator("dialog").getByRole("button", { name: "Mehr", exact: true });
+      await more.waitFor({ state: "visible" });
+      await settled(page);
+      const background = () => more.evaluate((element) => getComputedStyle(element).backgroundColor);
+      const resting = await background();
+      if (touch) {
+        const folded = await more.getAttribute("aria-expanded");
+        await more.tap();
+        await page.locator(`dialog button[aria-expanded="${folded === "true" ? "false" : "true"}"]`, { hasText: "Mehr" }).waitFor();
+        // the press (`:active`) of a tap ends by itself, `:hover` stays
+        await page.waitForFunction(() => document.querySelector(":active") === null);
+        await settled(page);
+        expect(await more.evaluate((element) => element.matches(":hover"))).toBe(true);
+        expect(await background()).toBe(resting);
+      } else {
+        await more.hover();
+        await settled(page);
+        expect(await background()).not.toBe(resting);
+      }
+    } finally {
+      await page.close();
+    }
+  }, 20_000);
+
 // On a v2 page whose head has its own search, the phone bar's search button opens that search; the global search
 // stays one tap away as the sheet's first entry, "Search everywhere". Other pages keep the bar's global search and
 // show no such entry.

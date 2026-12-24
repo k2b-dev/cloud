@@ -14,6 +14,7 @@ Offers of a workshop. The head holds the views, a hint on the refresh button, a 
 
 - Use `Nav primary`, the "+" beside the app's name, to create an entry. Put the open record's main action in its header as a tinted primary button with `floats`. Pass the same action to `Workspace primary` on the phone.
 - A default `Button` (`secondary`) has a soft neutral fill in both themes. Hover darkens it in light mode and lightens it in dark mode. Destructive actions keep their warning colour.
+- Hover paint shows only under a pointer that hovers (`@media (hover: hover) and (pointer: fine)`). After a tap a part looks as it did before; focus, press and a chosen state show on every device.
 - An action that cannot be taken now is `disabled`, and a sentence beside it says why, such as the `Notice` "Approval missing".
 - An action under way is `busy`: the button keeps its width, its look and the focus, and takes no second press.
 - A toggle is `pressed`: `true` on, `false` off. Never on a link or on the primary action.

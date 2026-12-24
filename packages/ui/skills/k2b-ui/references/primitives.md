@@ -48,6 +48,10 @@ handler moves history with `push` or `replaceWith`, or loads the page with
 
 ## Frame
 
+Write your own hover paint inside `@media (hover: hover) and (pointer: fine)`:
+a touch browser keeps `:hover` on what was tapped last, so the part would look
+chosen. Keep focus, press and a chosen state outside of it.
+
 ### Workspace
 
 For a dedicated touch screen set `touch` on the Workspace. It keeps large targets at
