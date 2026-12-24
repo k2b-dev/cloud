@@ -373,8 +373,10 @@ then run the fleet preflight against the running installation:
 CLOUD_IMAGE_TAG=v0.7.0 bun run release:preflight
 ```
 
-The preflight needs `CLOUD_IMAGE_TAG`, `SYNC_NAMESPACE`, `CLOUD_CORE_URL`, and
-`CLOUD_ADMIN_TOKEN` in the process environment. Check migration compatibility
+The preflight takes a release tag `vX.Y.Z` or a `sha-<commit>` tag; see
+[Roll out a release](/en/docs/operations/build-and-deploy#roll-out-a-release)
+for what it compares. It needs `CLOUD_IMAGE_TAG`, `SYNC_NAMESPACE`,
+`CLOUD_CORE_URL`, and `CLOUD_ADMIN_TOKEN` in the process environment. Check migration compatibility
 before rolling back across a release that changed the database; the changelog
 marks such releases.
 

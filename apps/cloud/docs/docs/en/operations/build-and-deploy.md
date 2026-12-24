@@ -5,7 +5,7 @@ section: Operations
 order: 1130
 description: Build a standalone application image and connect it to a Cloud deployment.
 tags: [build, docker, deployment]
-updated: 2026-12-08
+updated: 2026-12-24
 ---
 
 # Build and deploy
@@ -816,6 +816,14 @@ administrator bearer credential). Supply these through the process environment;
 do not confuse that API credential with Core's temporary `ADMIN_LOGIN_TOKEN`
 used on the sign-in page. If you adapt Compose, adapt the preflight's Compose
 target and expected service inventory too.
+
+Set `CLOUD_IMAGE_TAG` to the same value as in the deployment: a release tag
+`vX.Y.Z`, or an immutable `sha-<commit>` tag. The preflight compares that tag
+with the Cloud images in Compose, with the running Cloud containers and with
+what each app reports: its version for `vX.Y.Z`, its build for `sha-<commit>`.
+Images pinned by digest pass the image check. Postgres, NATS and other
+services in the same Compose project keep their own versions and are not
+compared.
 
 ## Check the rollout
 

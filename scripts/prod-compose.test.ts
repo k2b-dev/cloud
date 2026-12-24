@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { env } from "../packages/cloud/src/config/env";
 import { appIds } from "./workspace";
 
 const compose = await Bun.file(new URL("../compose.prod.yml", import.meta.url)).text();
@@ -42,6 +43,30 @@ describe("production Compose release set", () => {
     expect(images.some((line) => line.includes("/cloud-app-pulse:"))).toBeTrue();
     expect(images.every((line) => line.endsWith(":${CLOUD_IMAGE_TAG:?CLOUD_IMAGE_TAG is required}"))).toBeTrue();
     expect(images.some((line) => /:(?:latest|main)$/.test(line))).toBeFalse();
+  });
+  test("gives no variable a value that Cloud itself reports as deprecated", () => {
+    const deprecated = new Set(
+      Object.entries(env.$specs)
+        .filter(([, spec]) => spec.doc.startsWith("Deprecated"))
+        .map(([name]) => name),
+    );
+    expect(deprecated.size).toBeGreaterThan(0);
+    // Passing an operator's own value through (`${NAME:-}`) is fine; a value of the template's own warns every operator.
+    const own = compose.split(/\r?\n/).flatMap((line) => {
+      const [, name, value] = /^ +([A-Z][A-Z0-9_]*): (.+)$/.exec(line) ?? [];
+      return name && deprecated.has(name) && value !== `\${${name}:-}` ? [name] : [];
+    });
+    expect(own).toEqual([]);
+  });
+  test("sends operators to a page that exists for the services it leaves out", async () => {
+    const header = compose.slice(0, compose.indexOf("x-shared-env:"));
+    const pages = [...header.matchAll(/apps\/cloud\/docs\/docs\/en\/([\w/-]+)\.md/g)].map((match) => match[1]);
+    expect(pages).toContain("operations/deployment-infrastructure");
+    for (const page of pages) {
+      expect(await Bun.file(new URL(`../apps/cloud/docs/docs/en/${page}.md`, import.meta.url)).exists()).toBeTrue();
+      expect(header).toContain(`https://cloud.k2b.dev/en/docs/${page}`);
+    }
+    expect(header).not.toContain("README");
   });
   test.each(["app-pwa", "app-chat"])("starts the unreleased %s only with its profile", (name) => {
     const service = new RegExp(`^  ${name}:\\n((?: {4}.*\\n)*)`, "m").exec(compose)?.[1];
