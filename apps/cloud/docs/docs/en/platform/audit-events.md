@@ -145,10 +145,10 @@ if (first.cursors && first.hasNext) {
 ```
 
 - `cursors` names the first and the last entry of the page. `olderThan` reads
-  the entries after a cursor and `newerThan` the ones before it. Put the cursor
-  in the address of the next page: a reload then shows the same entries, also
-  when new ones arrived. `{ page }` skips every entry before that page, so use it
-  for the first page.
+  the next older entries from a cursor, `newerThan` the next newer ones. Put the
+  cursor in the address of the next page. A reload then shows the same entries,
+  also when new ones arrived. `{ page }` reads past every entry before that page,
+  so use it only for the first page.
 - `total` and `hiddenAutomaticCount` are exact below 50,000 matching entries.
   With `countsAreLowerBounds` they cover only the newest 50,000. Show them as
   "at least".
