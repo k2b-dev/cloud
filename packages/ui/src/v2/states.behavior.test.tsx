@@ -13,7 +13,7 @@ test("the action in an empty state keeps focus while busy and only admits anothe
     setBusy(true);
   };
   const dispose = render(
-    () => <Empty icon="mail" text="You can {action} here." inlineAction={{ label: "create a mailbox", onClick: submit, busy: busy() }} />,
+    () => <Empty text="You can {action} here." inlineAction={{ label: "create a mailbox", onClick: submit, busy: busy() }} />,
     dom.root,
   );
   try {

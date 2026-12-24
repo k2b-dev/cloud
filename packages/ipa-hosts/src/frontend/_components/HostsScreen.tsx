@@ -859,7 +859,6 @@ export default function HostsScreen(props: HostsScreenProps) {
                 >
                   <Empty
                     illustration={<Illustration name="welcome" />}
-                    title={t().emptyTitle}
                     text={t().emptyText({ schedule: scheduleWords() })}
                     inlineAction={{ label: t().syncFirst, busy: sync.loading(), onClick: () => void sync.mutate() }}
                   />

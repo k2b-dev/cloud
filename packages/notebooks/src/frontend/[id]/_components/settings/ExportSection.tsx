@@ -155,9 +155,7 @@ function SnapshotLogsSection(props: { entries: LogTableEntry[]; loading: boolean
       fallback={
         <Placeholder
           state="error"
-          title={t().snapshotLogsNotLoadedTitle}
-          titleLevel={4}
-          description={t().tryAgainOffer}
+          description={t().snapshotLogsNotLoaded}
           inlineAction={{ label: t().tryAgain, onClick: () => props.onRetry() }}
         />
       }
@@ -165,10 +163,7 @@ function SnapshotLogsSection(props: { entries: LogTableEntry[]; loading: boolean
       <Show
         when={props.entries.length > 0}
         fallback={
-          <Show
-            when={props.loading}
-            fallback={<Placeholder title={t().noSnapshotLogsTitle} titleLevel={4} description={t().noSnapshotLogs} />}
-          >
+          <Show when={props.loading} fallback={<Placeholder description={t().noSnapshotLogs} />}>
             <Placeholder state="loading" title={t().loadingSnapshotLogs} />
           </Show>
         }
@@ -382,9 +377,7 @@ export function ExportSection(props: { notebook: Notebook; settings: import("@k2
               <Placeholder
                 state="error"
                 variant="panel"
-                title={t().snapshotSettingsNotLoadedTitle}
-                titleLevel={4}
-                description={t().tryAgainOffer}
+                description={t().snapshotSettingsNotLoaded}
                 inlineAction={{ label: t().tryAgain, onClick: () => void status.refresh() }}
               />
             }

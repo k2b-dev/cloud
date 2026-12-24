@@ -7,9 +7,8 @@ const messages = i18n.define({
     en: {
       search: "Search topics",
       app: "App",
-      noMatches: "No matches",
-      tryAgain: "Search all apps or try another term.",
-      clear: "Clear filters",
+      noMatch: "No topic matches your search. You can {action}.",
+      showAll: "show all topics",
       refreshFailed: "Your changes were saved. The list could not be refreshed.",
       retry: "Try again",
       allow: "Allow notifications",
@@ -29,9 +28,8 @@ const messages = i18n.define({
     de: {
       search: "Themen suchen",
       app: "App",
-      noMatches: "Keine Treffer",
-      tryAgain: "Suche in allen Apps oder versuche einen anderen Begriff.",
-      clear: "Filter löschen",
+      noMatch: "Kein Thema passt zu deiner Suche. Du kannst {action}.",
+      showAll: "alle Themen anzeigen",
       refreshFailed: "Deine Änderungen sind gespeichert. Die Liste konnte nicht aktualisiert werden.",
       retry: "Erneut versuchen",
       allow: "Hinweise erlauben",

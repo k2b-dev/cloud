@@ -8,7 +8,6 @@ export const workspaceMessages = i18n.define({
   messages: {
     en: {
       resource: "Resource",
-      resourceFailedTitle: "Resource not loaded",
       resourceUnavailable: "This resource is unavailable or you no longer have access.",
       resourceOpen: "Open",
       resourceRetry: "Try again",
@@ -52,7 +51,6 @@ export const workspaceMessages = i18n.define({
     },
     de: {
       resource: "Ressource",
-      resourceFailedTitle: "Ressource nicht geladen",
       resourceUnavailable: "Diese Ressource ist nicht verfügbar oder du hast keinen Zugriff mehr.",
       resourceOpen: "Öffnen",
       resourceRetry: "Erneut versuchen",

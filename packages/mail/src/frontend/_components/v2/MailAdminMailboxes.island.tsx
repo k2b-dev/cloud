@@ -250,15 +250,14 @@ export default function MailAdminMailboxes(props: MailAdminMailboxesProps) {
             props.query
               ? {
                   illustration: <Illustration name="search" />,
-                  title: t().noMatchTitle({ query: props.query }),
-                  text: t().noMatch,
+                  text: t().noMatch({ query: props.query }),
                   inlineAction: {
                     label: t().clearSearchInline,
                     href: "/admin/mail",
                     onNavigate: ({ href }) => swapPage(href, { replace: true }),
                   },
                 }
-              : { illustration: <Illustration name="folder" />, title: t().noActiveMailboxesTitle, text: t().noActiveMailboxes }
+              : { illustration: <Illustration name="folder" />, text: t().noActiveMailboxes }
           }
           phone={(row) => ({
             // each mailbox its own face: its initials on the colour Cloud gives that name everywhere

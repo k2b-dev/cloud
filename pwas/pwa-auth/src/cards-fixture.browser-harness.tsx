@@ -222,7 +222,7 @@ window.showCards = async ({ scenario, locale }) => {
             when={scenario !== "empty"}
             fallback={
               <section class="auth-welcome">
-                <Placeholder illustration={<Illustration name="welcome" />} title={t.emptyTitle} description={t.emptyDescription} />
+                <Placeholder illustration={<Illustration name="welcome" />} description={t.emptyDescription} />
                 <Button>{t.addCloud}</Button>
               </section>
             }

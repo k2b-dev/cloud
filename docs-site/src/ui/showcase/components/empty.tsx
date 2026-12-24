@@ -6,8 +6,8 @@ export default showcase((_: EmptyProps & { drawing?: IllustrationName }) => null
   lead: "Says why there is nothing here and what to do next.",
   start: {
     drawing: "folder",
-    title: "This folder is empty",
-    text: "Drag files here or {action}.",
+    title: "",
+    text: "Drop files here or {action}.",
     inline: "choose them",
     action: "",
     secondary: "",
@@ -42,12 +42,17 @@ export default showcase((_: EmptyProps & { drawing?: IllustrationName }) => null
   ],
   variants: {
     "Nothing yet": {},
-    "No matches": { drawing: "filter", title: "No orders match", text: "Try another date or {action}.", inline: "clear the filters" },
-    "No access": { drawing: "lock", title: "You cannot open this folder", text: "You can {action}.", inline: "ask Lea Brandt for access" },
-    "In a list": { drawing: "inbox", title: "", text: "Nothing has arrived today.", inline: "", fill: false },
+    "No matches": { drawing: "filter", text: "No orders match these filters. You can {action}.", inline: "clear the filters" },
+    "No access": { drawing: "lock", text: "You cannot open this folder, but you can {action}.", inline: "ask Lea Brandt for access" },
+    "In a list": { drawing: "inbox", text: "Nothing has arrived today.", inline: "", fill: false },
+    "Whole page": {
+      drawing: "missing",
+      title: "Page not found",
+      text: "It may have moved. You can {action}.",
+      inline: "go to the start page",
+    },
     "With buttons": {
       drawing: "filter",
-      title: "",
       text: "No orders from this customer in November.",
       inline: "",
       action: "Clear the filter",
@@ -56,8 +61,7 @@ export default showcase((_: EmptyProps & { drawing?: IllustrationName }) => null
     },
     "Closed for now": {
       drawing: "missing",
-      title: "The archive is being moved",
-      text: "It opens again on Monday at 08:00.",
+      text: "The archive is being moved and opens again on Monday at 08:00.",
       inline: "",
     },
   },

@@ -111,16 +111,11 @@ export default function WorkshopOrders(props: Props) {
       <Pane.Split>
         <Pane label="Orders" width={{ min: 360, default: 400 }} scrollKey="workshop-orders">
           {props.failed ? (
-            <Failed
-              illustration={<Illustration name="error" />}
-              title="Orders not loaded"
-              text="{action} to see which jobs are open."
-              onRetry={() => location.reload()}
-            />
+            <Failed illustration={<Illustration name="error" />} text="The orders could not be loaded." onRetry={() => location.reload()} />
           ) : props.loading ? (
             <Loading rows={rows.length} lines={2} lead="icon" time />
           ) : rows.length === 0 ? (
-            <Empty illustration={<Illustration name="done" />} title="No open orders" text="Find completed orders under Done." />
+            <Empty illustration={<Illustration name="done" />} text="No order is open. You find completed orders under Done." />
           ) : (
             <List label="Open orders">
               {rows.map((order) => (

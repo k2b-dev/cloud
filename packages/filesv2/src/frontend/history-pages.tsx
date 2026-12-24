@@ -14,8 +14,7 @@ export function OlderState(props: { failed: boolean; hasMore: boolean; loading: 
     <Placeholder
       class="filesv2-history-state"
       state={props.failed ? "error" : "empty"}
-      title={!props.failed ? h().nothingYet : props.hasMore ? h().olderNotLoaded : h().errorTitle}
-      description={props.loading ? "{action}" : props.failed ? s().againText : s().can}
+      description={props.loading ? "{action}" : !props.failed ? h().nothingYet : props.hasMore ? h().olderNotLoaded : h().activityFailed}
       illustration={<Illustration name={props.failed ? "error" : "search"} />}
       inlineAction={{
         label: props.loading ? h().loadingOlder : props.failed ? s().again : h().loadOlderInline,

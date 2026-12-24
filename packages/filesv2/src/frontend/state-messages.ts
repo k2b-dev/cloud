@@ -6,22 +6,18 @@ export const stateMessages = i18n.define({
   baseLocale: "en",
   messages: {
     en: {
-      again: "try again",
-      againText: "You can {action}.",
-      againFilters: "You can {action} with the same filters.",
-      can: "You can {action}.",
+      again: "Try again",
+      noResults: (query: string) => `No results for “${query}”. You can {action}.`,
+      noneFiltered: "No entry matches these filters. You can {action}.",
       clearSearch: "clear the search",
       resetFilters: "reset the filters",
-      resetKeepsSearch: "You can {action} and keep your search.",
     },
     de: {
-      again: "erneut versuchen",
-      againText: "Du kannst es {action}.",
-      againFilters: "Du kannst es mit denselben Filtern {action}.",
-      can: "Du kannst {action}.",
+      again: "Erneut versuchen",
+      noResults: (query: string) => `Keine Treffer für „${query}“. Du kannst {action}.`,
+      noneFiltered: "Kein Eintrag passt zu diesen Filtern. Du kannst {action}.",
       clearSearch: "die Suche leeren",
       resetFilters: "die Filter zurücksetzen",
-      resetKeepsSearch: "Du kannst {action} und deine Suche behalten.",
     },
   },
 });

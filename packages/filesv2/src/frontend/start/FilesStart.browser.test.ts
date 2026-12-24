@@ -253,7 +253,7 @@ const expectations: Record<string, (page: Page) => Promise<void>> = {
     await onePlace(page, "folder", ["Dateien, die du öffnest oder herunterlädst, erscheinen hier."]);
   },
   fehler: async (page) => {
-    await onePlace(page, "error", ["Favoriten und letzte Dateien nicht geladen", "Du kannst es erneut versuchen."]);
+    await onePlace(page, "error", ["Deine Favoriten und letzten Dateien konnten nicht geladen werden. Erneut versuchen"]);
   },
   "aenderungen-fehler": async (page) => {
     // the lists stay, so the failure is one quiet line beside them
@@ -390,10 +390,10 @@ const pageExpectations: Record<string, (page: Page, width: number) => Promise<vo
     await onePlace(page, "done", ["Der Papierkorb dieser Ablage ist leer."]);
   },
   "freigaben-leer": async (page) => {
-    await onePlace(page, "welcome", ["Keine aktiven Links", "Teile eine Datei oder einen Ordner über sein Menü."]);
+    await onePlace(page, "welcome", ["Teile eine Datei oder einen Ordner über sein Menü."]);
   },
   "freigaben-kein-treffer": async (page) => {
-    await onePlace(page, "search", ["Kein Link passt zu „Lagerhalle“", "Du kannst die Suche leeren."]);
+    await onePlace(page, "search", ["Kein Link passt zu „Lagerhalle“. Du kannst die Suche leeren."]);
   },
   "papierkorb-ohne-ort": async (page) => {
     // the day it was deleted stands once, on the phone too

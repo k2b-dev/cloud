@@ -336,7 +336,7 @@ function RailEditorList(props: { saver: RailSaver; apps: RailApp[] }) {
         }}
       </SortableList>
       <Show when={managed().length === 0 && settings().shortcuts.length === 0}>
-        <Placeholder illustration={<Illustration name="welcome" />} title={t().empty} />
+        <Placeholder illustration={<Illustration name="welcome" />} description={t().empty} />
       </Show>
       <Show
         when={adding()}

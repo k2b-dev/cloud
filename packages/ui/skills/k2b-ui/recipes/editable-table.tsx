@@ -415,15 +415,13 @@ export default function EditableTable(props: { scene?: Scene }) {
               ? {
                   fill: true,
                   illustration: <Illustration name="search" />,
-                  title: `No matches for “${state().search}”`,
-                  text: "You can {action} or enter another term.",
+                  text: `No results for “${state().search}”. You can {action}.`,
                   inlineAction: { label: "clear the search", onClick: clearSearch },
                 }
               : {
                   fill: true,
                   illustration: <Illustration name="filter" />,
-                  title: "No orders match these filters",
-                  text: "You can {action} to see more results.",
+                  text: "No orders match these filters. You can {action}.",
                   inlineAction: { label: "clear the filters", onClick: () => setState({ ...state(), filters: query.reset().filters }) },
                 }
           }

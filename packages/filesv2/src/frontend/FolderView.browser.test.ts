@@ -202,9 +202,7 @@ test("an empty folder names itself and offers the files in one sentence, without
       const pane = page.locator(".filesv2-browser__collection");
       const choose = pane.getByRole("button", { name: "wähle sie aus" });
       await choose.waitFor();
-      expect((await pane.innerText()).replace(/\s+/g, " ").trim()).toBe(
-        "Dieser Ordner ist leer Ziehe Dateien in den Ordner oder wähle sie aus.",
-      );
+      expect((await pane.innerText()).replace(/\s+/g, " ").trim()).toBe("Ziehe Dateien in den Ordner oder wähle sie aus.");
       expect(await pane.getByRole("columnheader").count()).toBe(0);
       expect(await pane.locator(".k2-ill").getAttribute("data-name")).toBe("folder");
       // The motif stands in the middle of the free place, beside the room kept for a scrollbar.

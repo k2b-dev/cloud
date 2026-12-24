@@ -116,8 +116,7 @@ export default function Admission() {
           <Empty
             fill
             illustration={<Illustration name="search" />}
-            title="No guests found"
-            text="Search for a name or ticket number."
+            text="No guest matches this search. Try a name or a ticket number."
             action={{ label: "Clear search", onClick: () => search("") }}
           />
         }

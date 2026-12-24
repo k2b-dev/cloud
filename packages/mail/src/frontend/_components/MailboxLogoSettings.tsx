@@ -9,7 +9,6 @@ import { apiClient } from "../../api/client";
 import { type MailboxComposeLogo, mailboxLogoDisplayHeight } from "../../contracts";
 import { readApiError } from "./api-response";
 import { useMailSettings } from "./MailSettingsControls";
-import { mailRetry } from "./mail-failure-text";
 import { mailSettingsMessages } from "./mail-settings-messages";
 
 type Logo = NonNullable<MailboxComposeLogo["logo"]>;
@@ -257,16 +256,14 @@ export default function MailboxLogoSettings(props: { mailboxId: string; canManag
               </Match>
               <Match when={logo() === null}>
                 {/* The small motif a Placeholder chooses itself: the stage is too low for the full picture over two lines. */}
-                <Placeholder title={messages().noLogoTitle} titleLevel={4} description={messages().noLogo} />
+                <Placeholder description={messages().noLogo} />
               </Match>
               <Match when={!logoQuery.loading() && logoQuery.error()}>
                 {(error) => (
                   <Placeholder
                     state="error"
-                    title={messages().logoFailedTitle}
-                    titleLevel={4}
-                    description={mailRetry(locale(), error().message, messages().failedLoadLogo).text}
-                    inlineAction={{ label: mailRetry(locale()).retryLabel, onClick: () => void logoQuery.refresh() }}
+                    description={messages().failedLoadLogo}
+                    inlineAction={{ label: messages().retry, onClick: () => void logoQuery.refresh() }}
                   />
                 )}
               </Match>

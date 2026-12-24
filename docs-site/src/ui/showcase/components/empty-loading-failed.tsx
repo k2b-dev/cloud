@@ -45,7 +45,6 @@ export default showcase((_: EmptyProps | LoadingProps | FailedProps) => null, {
         <Failed
           text="The members could not be loaded."
           illustration={p.illustration ? <Illustration name="error" /> : undefined}
-          title={p.illustration ? "Something went wrong" : undefined}
           onRetry={() => setReady(true)}
         />
       </Show>
@@ -54,7 +53,6 @@ export default showcase((_: EmptyProps | LoadingProps | FailedProps) => null, {
         {p.illustration ? (
           <Empty
             illustration={<Illustration name="inbox" />}
-            title="No members yet"
             text="Invite the people who work on this project."
             action={p.action ? { label: "Invite people", icon: "user-plus", onClick: () => setReady(true) } : undefined}
           />

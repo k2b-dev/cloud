@@ -98,15 +98,14 @@ for (const locale of ["en", "de"]) {
   describe(`Contacts empty results SSR (${locale})`, () => {
     const t = resultsMessages.resolve([locale]).t;
     const cases = [
-      ["all", t.emptyAllTitle, t.emptyAllHint],
-      ["favorites", t.emptyFavoritesTitle, t.emptyFavoritesHint],
-      ["book", t.emptyBookTitle, t.emptyBookHint],
-      ["noBooks", t.emptyNoBooksTitle, t.emptyNoBooksHint],
-    ] satisfies [ContactsScope, string, string][];
-    for (const [scope, title, hint] of cases) {
-      test(`renders the ${scope} title and hint from the initial snapshot`, () => {
+      ["all", t.emptyAllHint],
+      ["favorites", t.emptyFavoritesHint],
+      ["book", t.emptyBookHint],
+      ["noBooks", t.emptyNoBooksHint],
+    ] satisfies [ContactsScope, string][];
+    for (const [scope, hint] of cases) {
+      test(`renders the ${scope} sentence from the initial snapshot`, () => {
         const html = renderEmpty(locale, scope, scope === "favorites" ? "/app/contacts?favorites=true" : "/app/contacts");
-        expect(html).toContain(title);
         expect(html).toContain(hint);
         if (scope === "noBooks") {
           expect(html).toContain(locale === "de" ? "Neues Adressbuch" : "New book");
@@ -121,24 +120,20 @@ for (const locale of ["en", "de"]) {
 
     test("a tag filter shows no matches rather than an unfiltered empty hint", () => {
       const html = renderEmpty(locale, "all", "/app/contacts?tag_id=vip");
-      expect(html).toContain(t.noMatchingContacts);
       expect(html).toContain(t.noMatchingFiltersHint);
       expect(html).toContain('data-name="filter"');
-      expect(html).not.toContain(t.emptyAllTitle);
-      expect(html).not.toContain("No contacts yet");
+      expect(html).not.toContain(t.emptyAllHint);
     });
 
     test("noBooks still offers book creation with a search and filters", () => {
       const html = renderEmpty(locale, "noBooks", "/app/contacts?search=Ada&tag_id=vip&email=yes&favorites=true");
-      expect(html).toContain(t.emptyNoBooksTitle);
       expect(html).toContain(t.emptyNoBooksHint);
-      expect(html).not.toContain(t.noMatchingContacts);
+      expect(html).not.toContain(t.noMatchingContactsHint);
     });
 
     for (const scope of ["all", "book"] satisfies ContactsScope[]) {
       test(`read-only ${scope} explains how contacts appear`, () => {
         const html = renderEmpty(locale, scope, "/app/contacts", false);
-        expect(html).toContain(scope === "all" ? t.emptyAllTitle : t.emptyBookTitle);
         expect(html).toContain(t.emptyReadOnlyHint);
         expect(html).not.toContain(scope === "all" ? t.emptyAllHint : t.emptyBookHint);
       });

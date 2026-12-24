@@ -79,18 +79,12 @@ export const mailV2Messages = i18n.define({
       factTags: "Tags",
       since: ({ value }: { value: string }) => `since ${value}`,
       toMe: "to me",
-      empty: "No messages here",
       composePrompt: "You can {action}.",
       composeInline: "write a new message",
-      searchAgain: "You can {action} or enter another term.",
-      filterAgain: "You can {action} and see all messages again.",
       clearSearchInline: "clear the search",
       clearFiltersInline: "reset the filters",
       emptyInbox: "New messages appear here as soon as they arrive.",
       emptyAll: "Messages of this mailbox appear here as soon as they arrive.",
-      emptyInboxTitle: "Your inbox is empty",
-      emptyAllTitle: "No messages",
-      emptyFolderTitle: "This folder is empty",
       emptyFolder: ({ role }: { role: string }): string =>
         role === "sent"
           ? "Messages you send appear here."
@@ -102,10 +96,9 @@ export const mailV2Messages = i18n.define({
                 ? "Messages recognised as spam appear here."
                 : "Messages you move here appear here.",
       emptyView: "Conversations that fit this view appear here.",
-      noResultsFor: ({ query }: { query: string }) => `No results for “${query}”`,
-      noResults: "No matching messages",
-      noResultsQuery: "Check the spelling or search with other words.",
-      listFailedTitle: "Could not be loaded",
+      noResultsFor: ({ query }: { query: string }) => `No results for “${query}”. You can {action}.`,
+      noResults: "No message matches these filters. You can {action}.",
+      noResultsQuery: ({ query }: { query: string }) => `No results for “${query}”. Check the spelling or search with other words.`,
       loadMore: "Load more",
       senderRequired: "You need a verified sender to send email.",
       noteAvailable: "You can still write an internal note.",
@@ -242,18 +235,12 @@ export const mailV2Messages = i18n.define({
       factTags: "Tags",
       since: ({ value }: { value: string }) => `seit ${value}`,
       toMe: "an mich",
-      empty: "Hier sind keine Nachrichten",
       composePrompt: "Du kannst {action}.",
       composeInline: "eine neue Nachricht schreiben",
-      searchAgain: "Du kannst {action} oder einen anderen Begriff eingeben.",
-      filterAgain: "Du kannst {action} und so wieder alle Nachrichten sehen.",
       clearSearchInline: "die Suche leeren",
       clearFiltersInline: "die Filter zurücksetzen",
       emptyInbox: "Neue Nachrichten erscheinen hier, sobald sie ankommen.",
       emptyAll: "Nachrichten dieses Postfachs erscheinen hier, sobald sie ankommen.",
-      emptyInboxTitle: "Dein Posteingang ist leer",
-      emptyAllTitle: "Keine Nachrichten",
-      emptyFolderTitle: "Dieser Ordner ist leer",
       emptyFolder: ({ role }: { role: string }): string =>
         role === "sent"
           ? "Nachrichten, die du sendest, erscheinen hier."
@@ -265,10 +252,10 @@ export const mailV2Messages = i18n.define({
                 ? "Nachrichten, die als Spam erkannt werden, erscheinen hier."
                 : "Nachrichten, die du hierher verschiebst, erscheinen hier.",
       emptyView: "Unterhaltungen, die zu dieser Ansicht passen, erscheinen hier.",
-      noResultsFor: ({ query }: { query: string }) => `Keine Treffer für „${query}“`,
-      noResults: "Keine passenden Nachrichten",
-      noResultsQuery: "Prüf die Schreibweise oder such mit anderen Wörtern.",
-      listFailedTitle: "Konnte nicht geladen werden",
+      noResultsFor: ({ query }: { query: string }) => `Keine Treffer für „${query}“. Du kannst {action}.`,
+      noResults: "Keine Nachricht passt zu diesen Filtern. Du kannst {action}.",
+      noResultsQuery: ({ query }: { query: string }) =>
+        `Keine Treffer für „${query}“. Prüf die Schreibweise oder such mit anderen Wörtern.`,
       loadMore: "Weitere laden",
       senderRequired: "Zum Senden fehlt ein bestätigter Absender.",
       noteAvailable: "Du kannst schon eine interne Notiz schreiben.",

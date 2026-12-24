@@ -78,13 +78,13 @@ at the old entry. Follow [the approval process](mockups.md#from-brief-to-approve
 
 **States**
 
-- Centre a shared motif, a title and one sentence in every empty content
-  area, including a section within a page. The title names the state in
-  two to five words. The sentence says what the area is for or what helps
-  next. Never repeat the title in other words.
-- Leave 4 px between the drawing (about 90 × 90 px) and the title, then
-  6 px to the sentence. Keep the sentence at most 352 px wide. Its action
-  wraps with the text. Use at most one underlined `inlineAction` in `Empty`.
+- Centre a shared motif and one sentence in every empty content area,
+  including a section within a page. Leave the title out: the sentence alone
+  says what is the matter or what a person can do there, such as “Write the
+  first note here.” Never glue a title and a sentence together. Only a whole
+  page without a heading of its own, such as “Page not found”, has a title.
+- Keep the sentence at most 352 px wide. Its action wraps with the text.
+  Use at most one underlined `inlineAction` in `Empty`.
   Keep the motif in proportion without a frame or tint. Reserve a button
   for the first start. See [state props](primitives.md#states).
 - Name the situation with `illustration={<Illustration name="…" />}`.
@@ -93,9 +93,9 @@ at the old entry. Follow [the approval process](mockups.md#from-brief-to-approve
   Just after someone finishes a queue, `Done` may show the `done` motif
   alone with a screen reader label.
 - With no matches, keep the controls above the results. Remove the empty
-  preview and its divider. For `search`, use the title `No matches for “…”`
-  and `You can {action} or enter another term.` Underline “clear the search”.
-  When filters hide everything, use `filter` and “clear the filters”.
+  preview and its divider. For `search`, write `No results for “…”. You can
+  {action}.` and underline “clear the search”. When filters hide everything,
+  use `filter` and “clear the filters”.
 - Only a menu, suggestion list, `Combobox`, `Lookup` or `Select` popover,
   or a single sidebar row gets one quiet line without a motif. Shared
   controls draw it. Never write that line yourself.
@@ -175,7 +175,7 @@ The recipes are in `recipes/`. [Recipes](recipes.md) describes each one.
 | a token, key or ID to read and copy; a command or code to copy (a terminal's output) | `Facts` item with `mono` and `copy`; `Code` (`terminal`) | – |
 | a free drawing (map, plan) | `Canvas` inside a primitive | `content.tsx`, `record.tsx` |
 | a chart in a v2 screen | `Chart` from `@k2b/ui` (data types in `@k2b/ui/charts`) with `style={{ height: "100%" }}` in a `Canvas` with `height`, directly in its `Section`; loading, failed or no data: `Loading`, `Failed` or `Empty` inside it | – |
-| free space or no matches | [states](#before-building-a-screen), `Empty` with the matching motif and a `title` | `illustrated-states.tsx` |
+| free space or no matches | [states](#before-building-a-screen), `Empty` with the matching motif and one sentence | `illustrated-states.tsx` |
 | server data and changes | [data](data.md) | `states.tsx` |
 | a simple search in a head | `HeadSearch` with `label`, `value` and `onInput`. It supplies the icon, keyboard shortcut and hint. For lists with filters, use the search row below the tabs | – |
 | a search beside the filter button | `Input type="search"` in `FilterBar search`, with `statements="below"` | `filtered-table.tsx` |

@@ -226,8 +226,7 @@ function DestinationPicker(props: {
                   <Placeholder
                     state="error"
                     class="filesv2-picker__state"
-                    title={b().folderNotLoaded}
-                    description={s().againText}
+                    description={b().loadFailed}
                     illustration={<Illustration name="error" />}
                     inlineAction={{ label: s().again, onClick: () => void load(next() ?? undefined) }}
                   />

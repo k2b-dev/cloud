@@ -469,7 +469,6 @@ export default function VenueScreen(props: VenueWorkspaceProps) {
               fallback={
                 <Empty
                   illustration={<Illustration name="calendar" />}
-                  title={canWrite(venue()) ? t().noUpcomingShifts : undefined}
                   text={canWrite(venue()) ? t().joinShift : t().noUpcomingShifts}
                   inlineAction={canWrite(venue()) ? { label: t().joinShiftAction, onClick: signup.onClick } : undefined}
                 />

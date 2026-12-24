@@ -1,4 +1,4 @@
-import { Bar, Button, Inline, PeriodPanel, Table, Text } from "@k2b/ui/v2";
+import { Bar, Button, Illustration, Inline, PeriodPanel, Table, Text } from "@k2b/ui/v2";
 import { field, type PeriodValue, resolvePeriod, stepPeriod } from "@k2b/ui/v2/list-query";
 import { createSignal } from "solid-js";
 import { showcase } from "../showcase";
@@ -102,7 +102,7 @@ export default showcase(PeriodPanel<string>, {
             { title: "Orders", cell: (row) => row.orders, align: "end" },
             { title: "Revenue", cell: (row) => euro(row.revenue), align: "end" },
           ]}
-          empty={{ icon: "calendar-off", text: "No sales in this period." }}
+          empty={{ illustration: <Illustration name="calendar" />, text: "No sales in this period." }}
           phone={(row) => ({ lines: [date.format(new Date(row.week)), `${row.orders} orders`], time: euro(row.revenue) })}
         />
       </>

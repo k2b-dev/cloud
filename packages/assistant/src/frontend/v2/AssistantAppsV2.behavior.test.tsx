@@ -88,17 +88,17 @@ test("an example sentence starts a chat with its words, the create action withou
   expect(view.started).toEqual(["Fasse mir jeden Montag meine offenen Angebote zusammen", undefined]);
 });
 
-test("without own Code a failed or partial read of places keeps its notice instead of 'No Code yet', and recovers", async () => {
+test("without own Code a failed or partial read of places keeps its notice instead of the empty list's sentence, and recovers", async () => {
   const failed = mount({ initial: EMPTY, managed: null }, () => Response.json(page([])));
-  expect(failed.text()).not.toContain("Noch kein Code");
+  expect(failed.text()).not.toContain("Sag Gustav, was regelmäßig für dich passieren soll");
   expect(failed.text()).toContain("Code der Orte, die du verwaltest, konnte nicht geladen werden.");
   failed.button("Erneut versuchen")!.click();
   // A whole answer without Code: now the list is empty.
-  await failed.until(() => failed.text().includes("Noch kein Code"));
+  await failed.until(() => failed.text().includes("Sag Gustav, was regelmäßig für dich passieren soll"));
   expect(failed.requests).toEqual(["GET /api/assistant/code-list/managed"]);
 
   const partial = mount({ initial: EMPTY, managed: page([], { partial: true }) }, () => Response.json(page([])));
-  expect(partial.text()).not.toContain("Noch kein Code");
+  expect(partial.text()).not.toContain("Sag Gustav, was regelmäßig für dich passieren soll");
   expect(partial.text()).toContain("Einige Orte haben nicht geantwortet, ihr Code fehlt hier.");
 });
 

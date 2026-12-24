@@ -404,9 +404,7 @@ export default function Approvals(props: ApprovalsProps) {
         >
           <Show
             when={items().length > 0}
-            fallback={
-              <Placeholder title={t().emptyTitle} description={t().emptyBody} variant="panel" illustration={<Illustration name="done" />} />
-            }
+            fallback={<Placeholder description={t().emptyBody} variant="panel" illustration={<Illustration name="done" />} />}
           >
             {/* A single request needs no count: the card is the count, and the navigation already shows it. The row
                 depends on the shown requests, which stay in place when decided, so deciding never moves the list. */}

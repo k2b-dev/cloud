@@ -140,14 +140,12 @@ describe("shared page access and error responses", () => {
     const pwa = appPwaMessages.resolve(locale).t;
     for (const message of [
       ...Object.values(page),
-      code.noAccessTitle,
       code.noAccessDescription({ name: "Lager" }),
       code.personalNoAccessDescription,
       pwa.workerFailed,
     ]) {
       expect(message).not.toMatch(/\b(du|dich|dir|dein(?:e[rmns]?)?|versuche?|verbinde)\b/i);
     }
-    expect(code.noAccessTitle).toBe("Kein Zugriff auf diesen Code");
     expect(pwa.workerFailed).toContain("Online fortfahren oder erneut versuchen");
   });
   for (const path of ["/admin?tab=details", "/user", "/account", "/resource"]) {

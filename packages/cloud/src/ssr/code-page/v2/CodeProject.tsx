@@ -143,16 +143,18 @@ function Notice(props: { data: CodePageData; text: CodeProjectText }) {
         {(hidden) => <CodeProjectHiddenBody data={props.data} text={props.text} pages={hidden().pages ?? null} />}
       </Match>
       <Match when={props.data.state.kind === "no-access"}>
-        <Empty motif="lock" title={t().noAccessTitle} text={personal(props.data) ? t().personalNoAccessDescription : null} />
+        <Empty
+          motif="lock"
+          text={personal(props.data) ? t().personalNoAccessDescription : t().noAccessDescription({ name: props.data.owner.title })}
+        />
       </Match>
       <Match when={props.data.state.kind === "none"}>
-        <Empty motif="welcome" title={t().emptyCodeTitle({ name: props.data.owner.title })} text={null} />
+        <Empty motif="welcome" text={t().emptyCodeTitle({ name: props.data.owner.title })} />
       </Match>
       <Match when={true}>
         <Empty
           motif="error"
-          title={personal(props.data) ? t().personalFailed : t().pageFailed}
-          text={null}
+          text={personal(props.data) ? t().personalFailed : t().pageFailed}
           retry={{ label: props.text.v().tryAgain, onClick: () => refreshCurrentPath() }}
         />
       </Match>

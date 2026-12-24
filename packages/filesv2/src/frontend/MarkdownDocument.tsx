@@ -190,14 +190,14 @@ export default function MarkdownDocument(props: {
           fallback={
             <Placeholder
               state="error"
-              title={t().failed}
-              description={error() === t().failed ? undefined : error()}
+              description={error() === t().failed ? b().editorFailed : error()}
+              // the document fills the window, so its failure keeps the way back beside the retry, as the office editor does
               action={
-                <>
-                  <Button onClick={props.onBack}>{t().back}</Button>
-                  <Button onClick={() => void load()}>{t().retry}</Button>
-                </>
+                <Button type="button" size="sm" variant="secondary" onClick={props.onBack}>
+                  {t().back}
+                </Button>
               }
+              onRetry={() => void load()}
             />
           }
         >

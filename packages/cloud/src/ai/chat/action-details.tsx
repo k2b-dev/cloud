@@ -1,4 +1,4 @@
-import { Button, Placeholder } from "@k2b/ui";
+import { Placeholder } from "@k2b/ui";
 import { createSignal, For, type JSX, onCleanup, onMount, Show } from "solid-js";
 import { type BlockDraftState, BlockTree } from "../../blocks/BlockTree";
 import type { Block } from "../../blocks/schema";
@@ -39,13 +39,9 @@ function CompleteView(props: { source: CapabilityReviewContentRef; card: ActionC
         <Show when={failed()} fallback={<Placeholder state="loading" title={t().fullReviewLoading} variant="inline" />}>
           <Placeholder
             state="error"
-            title={actionMessages(props.card.locale).fullReviewFailed}
+            description={actionMessages(props.card.locale).fullReviewFailed}
             variant="inline"
-            action={
-              <Button variant="secondary" size="sm" onClick={() => void load()}>
-                {t().fullReviewRetry}
-              </Button>
-            }
+            inlineAction={{ label: t().fullReviewRetry, onClick: () => void load() }}
           />
         </Show>
       }

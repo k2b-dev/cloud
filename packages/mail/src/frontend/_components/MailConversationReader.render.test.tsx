@@ -186,7 +186,7 @@ describe("Mail conversation reader", () => {
     const unavailable = renderReader([], { messages: [], error: "Connection failed." });
     expect(unavailable).toContain('data-name="error"');
     expect(unavailable).not.toContain('data-name="preview"');
-    expect(unavailable).toContain("Connection failed.");
+    expect(unavailable).toContain("The conversation could not be loaded.");
     expect(renderReader([], { messages: [] })).toContain('data-name="preview"');
   });
   test("renders one HTML body with a whitespace-only alternative in every theme", () => {
@@ -207,15 +207,15 @@ describe("Mail conversation reader", () => {
     expect(html).toContain('data-state="loading"');
     expect(html).toContain("Mail loads the body from the mailbox first.");
     expect(html).not.toContain("data-mail-body-waiting");
-    expect(html).not.toContain("Message body not here yet");
+    expect(html).not.toContain("The message body is not here yet.");
   });
 
   test("renders a failed body as an error with its retry", () => {
     const html = renderReader([], { messages: [{ ...message, hydrationStatus: "failed", plainText: null, sanitizedHtml: null }] });
     expect(html).toContain('data-state="error"');
     expect(html).toContain('data-name="error"');
-    expect(html).toMatch(/k2b-placeholder__title[^>]*>Message body not loaded</);
-    expect(html).toMatch(/You can .*<button [^>]*>.*try again.*<\/button>/);
+    expect(html).not.toContain("k2b-placeholder__title");
+    expect(html).toMatch(/The message body could not be loaded\..*<button [^>]*>.*Retry.*<\/button>/);
   });
 
   test("Automatic shows only HTML in dark mode even when real plain text exists", () => {

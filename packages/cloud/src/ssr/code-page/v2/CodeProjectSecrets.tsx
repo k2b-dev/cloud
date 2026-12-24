@@ -34,7 +34,7 @@ export function CodeSecretsList(props: {
     return open && open.kind === kind ? open.secret : null;
   };
   return (
-    <Show when={secrets()} fallback={<Failed quiet text={`${t().secretLoadFailedTitle}.`} onRetry={() => void refreshCurrentPath()} />}>
+    <Show when={secrets()} fallback={<Failed quiet text={t().secretLoadFailed} onRetry={() => void refreshCurrentPath()} />}>
       {(list) => (
         <>
           <SecretNotices

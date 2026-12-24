@@ -161,13 +161,7 @@ export default function AssistantAllChatsDialogV2(props: {
             when={all.feed.pages().length > 0}
             fallback={
               <Show when={all.feed.error()} fallback={<Loading rows={6} lines={1} />}>
-                <Failed
-                  title={text("Chats not loaded")}
-                  titleLevel={3}
-                  text={text("You can {action}.")}
-                  retryLabel={text("try again")}
-                  onRetry={() => void all.feed.refresh()}
-                />
+                <Failed text={text("Could not load chats.")} onRetry={() => void all.feed.refresh()} />
               </Show>
             }
           >
@@ -176,9 +170,7 @@ export default function AssistantAllChatsDialogV2(props: {
               fallback={
                 <Empty
                   illustration={<Illustration name={emptyViewMotif(all.view(), all.query().trim())} />}
-                  title={all.query().trim() ? copy().noMatchFor({ query: all.query().trim() }) : emptyViewWords(all.view(), text).title}
-                  titleLevel={3}
-                  text={all.query().trim() ? text("You can {action} or enter another term.") : emptyViewWords(all.view(), text).text}
+                  text={all.query().trim() ? copy().noMatches({ query: all.query().trim() }) : emptyViewWords(all.view(), text)}
                   inlineAction={
                     all.query().trim()
                       ? {

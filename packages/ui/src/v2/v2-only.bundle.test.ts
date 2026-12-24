@@ -35,7 +35,6 @@ const allowed: Record<string, number> = {
   // Both entry points draw the same illustrations and inline actions without importing one another's surfaces.
   "internal/illustration.tsx": 7_708, // 6,285 B
   "internal/menu-groups.ts": 560, // 448 B, the hint to group a long menu, shared with the original Dropdown
-  "internal/motif-for.ts": 732, // 585 B, the motif an older call's icon stands for
   "internal/motif-frame.tsx": 413, // 330 B, the frame of one motif
   "internal/state-drawings.ts": 1_727, // 1,381 B with the motif of an unchosen detail, shared with the standalone Balance Flow frame
   "internal/state-action.tsx": 970, // 776 B

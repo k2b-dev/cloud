@@ -40,8 +40,7 @@ function DeletedMailboxesDialog(props: { close: (mailboxId?: string) => void }) 
                 <Placeholder
                   state="error"
                   variant="panel"
-                  title={text().failedLoadDeletedMailboxes}
-                  description={error().message}
+                  description={text().failedLoadDeletedMailboxes}
                   inlineAction={{ label: text().retry, onClick: () => void results.refresh() }}
                 />
               )}

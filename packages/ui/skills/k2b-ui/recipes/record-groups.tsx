@@ -69,20 +69,13 @@ export default function CustomerDeliveries(props: Props) {
           {props.failed ? (
             <Failed
               illustration={<Illustration name="error" />}
-              title="Service requests not loaded"
-              titleLevel={3}
-              text="{action} to see this customer’s requests."
+              text="The service requests could not be loaded."
               onRetry={() => location.reload()}
             />
           ) : props.loading ? (
             <Loading rows={3} lines={2} />
           ) : props.empty ? (
-            <Empty
-              illustration={<Illustration name="welcome" />}
-              title="No service requests yet"
-              titleLevel={3}
-              text="Create a request to track work for this customer."
-            />
+            <Empty illustration={<Illustration name="welcome" />} text="Create a request to track work for this customer." />
           ) : (
             <>
               <Group

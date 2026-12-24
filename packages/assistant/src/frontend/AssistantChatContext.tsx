@@ -195,10 +195,10 @@ function AssistantChatContextView(
   /** What a tab without entries says; the knowledge tab has none only in a chat without a Project. */
   const emptyCategory = () =>
     props.category === "files"
-      ? { title: text("No files yet"), text: text("Files you attach and files Gustav creates appear here.") }
+      ? text("Files you attach and files Gustav creates appear here.")
       : props.category === "sources"
-        ? { title: text("No sources yet"), text: text("Sources Gustav uses for its answers appear here.") }
-        : { title: text("No Project knowledge"), text: text("This chat belongs to no Project.") };
+        ? text("Sources Gustav uses for its answers appear here.")
+        : text("This chat belongs to no Project.");
   const openMarkdown = (title: string, markdown: string, icon?: string) =>
     props.onOpenView
       ? props.onOpenView({
@@ -299,10 +299,8 @@ function AssistantChatContextView(
       fallback={
         <Placeholder
           state={props.state.error() ? "error" : "loading"}
-          title={props.state.error() ? text("Context not loaded") : undefined}
-          titleLevel={3}
-          description={props.state.error() ? text("You can {action}.") : ""}
-          inlineAction={props.state.error() ? { label: text("try again"), onClick: () => void props.state.refresh() } : undefined}
+          description={props.state.error() ? text("Could not load context.") : ""}
+          inlineAction={props.state.error() ? { label: text("Try again"), onClick: () => void props.state.refresh() } : undefined}
         />
       }
     >
@@ -433,9 +431,7 @@ function AssistantChatContextView(
               <div role="status">
                 <Placeholder
                   state={search().trim() ? "no-results" : "empty"}
-                  title={search().trim() ? copy().noMatchFor({ query: search().trim() }) : emptyCategory().title}
-                  titleLevel={3}
-                  description={search().trim() ? text("You can {action} or enter another term.") : emptyCategory().text}
+                  description={search().trim() ? copy().noMatches({ query: search().trim() }) : emptyCategory()}
                   inlineAction={
                     search().trim()
                       ? {

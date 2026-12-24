@@ -152,7 +152,6 @@ export default function ProvidersScreen(props: { nav: NavProps; data: AiProvider
       open={(entry) => ({ href: providerHref(entry.id) })}
       empty={{
         illustration: <Illustration name="welcome" />,
-        title: t().emptyTitle,
         text: t().emptySteps,
         inlineAction: { label: t().emptyAct, onClick: () => setAdding("provider") },
       }}
