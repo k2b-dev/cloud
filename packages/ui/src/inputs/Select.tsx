@@ -247,9 +247,11 @@ export function Select(props: SelectProps): JSX.Element {
     } else if ((event.key === "Enter" || event.key === " ") && !popover.open()) {
       event.preventDefault();
       open();
-    } else if (event.key === "Enter" && focusedOption()) {
+    } else if (event.key === "Enter" && (focusedOption() || event.target === searchRef)) {
+      // Enter in the search never sends the form around the field, also when nothing matches.
       event.preventDefault();
-      select(focusedOption()!);
+      const option = focusedOption();
+      if (option) select(option);
     } else if (event.key === "Escape" && popover.open()) {
       // Only swallow Escape while the list is open — a closed select must let
       // the key bubble to an enclosing dialog or drawer.

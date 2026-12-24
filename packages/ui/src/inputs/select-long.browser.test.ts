@@ -159,6 +159,27 @@ test("a list that grows while it is open gets its search with the next opening",
   });
 }, 30_000);
 
+test("Enter without a match chooses nothing and does not send the form around the field", async () => {
+  await withPage({}, async (page) => {
+    await page.getByRole("button", { name: "Auftrag", exact: true }).click();
+    await page.locator("dialog[open]").waitFor();
+    await settled(page);
+    await open(page, "Standort");
+    await page.keyboard.type("nirgends");
+    await list(page).getByText("Keine Ergebnisse").waitFor();
+    await page.keyboard.press("Enter");
+    await settled(page);
+    expect(await list(page).count()).toBe(1);
+    await close(page);
+    await open(page, "Standort");
+    await page.keyboard.type("leip");
+    await page.keyboard.press("Enter");
+    await page.locator("dialog[open] button[type='submit']").click();
+    await page.waitForFunction(() => window.listAnswers!.length > 0);
+    expect(await page.evaluate(() => window.listAnswers)).toEqual(['dialog|{"site":"leipzig"}']);
+  });
+}, 30_000);
+
 test("the list keeps its place and its height while someone types, also above its field", async () => {
   await withPage({}, async (page) => {
     for (const name of ["Acht", "Unten"]) {
