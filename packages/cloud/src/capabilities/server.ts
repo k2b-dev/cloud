@@ -209,6 +209,7 @@ export async function transferCapabilityStream(
 
 export { signCodeOwnerRead, verifyCodeOwnerRead } from "../code/owner-proof";
 export type { CapabilityInvocationBody, NormalizedCapabilityCall } from "../contracts/capabilities";
+export { type AppStatusProvider, appStatusProviders } from "./app-status-providers";
 export {
   CALENDAR_VIEW_MAX_RANGE_MS,
   type CalendarReadResult,
