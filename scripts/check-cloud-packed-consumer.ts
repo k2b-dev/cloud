@@ -8,10 +8,10 @@ import { packedSiblings, resolvePackedConsumerPins } from "./fixtures/packed-con
 import { packedTypesMatch } from "./fixtures/packed-consumer-surface";
 
 const args = process.argv.slice(2);
-const unknown = args.filter((arg) => arg !== "--help" && arg !== "--release");
+const unknown = args.filter((arg) => !["--help", "--newest-typescript", "--release"].includes(arg));
 if (unknown.length) throw new Error(`Unknown argument(s): ${unknown.join(", ")}. Run with --help for usage.`);
 if (args.includes("--help")) {
-  console.log(`Usage: bun scripts/check-cloud-packed-consumer.ts [--release] [--help]
+  console.log(`Usage: bun scripts/check-cloud-packed-consumer.ts [--release | --newest-typescript] [--help]
 
 Pack @k2b/cloud, @k2b/ui, @k2b/ssr, @k2b/editor and @k2b/stdlib with npm, then install, typecheck,
 build an island page and run it against disposable services outside the workspace.
@@ -23,9 +23,15 @@ surface with same-version workspace tarballs. An already-published Cloud snapsho
 uses current tarballs for changed sources; a new Cloud release requires a version
 bump. Unpublished sibling pins must match the workspace version. Registry failures
 fail the check.
+--newest-typescript: install the newest TypeScript that the repository's minimum
+release age allows instead of the repository's own version, and stop after the
+typecheck. Application authors compile the published sources with a version of
+their choice. Needs no Docker. Nightly runs it.
 --help: print this usage and exit.`);
   process.exit(0);
 }
+const newestTypescript = args.includes("--newest-typescript");
+if (newestTypescript && args.includes("--release")) throw new Error("Use either --release or --newest-typescript");
 const mode = args.includes("--release") ? "release" : "workspace";
 const exactVersion = z.string().regex(/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/);
 const versionManifest = z.object({ version: exactVersion });
@@ -88,7 +94,7 @@ const run = async (label: string, cmd: string[], cwd: string, env: Record<string
   return runPackedConsumerCommand(cmd, cwd, env, 300_000);
 };
 
-try {
+consumerCheck: try {
   const cloudManifest = z
     .object({
       version: exactVersion,
@@ -191,7 +197,7 @@ try {
         overrides: siblingSpecs,
         devDependencies: {
           "@types/bun": cloudManifest.devDependencies["@types/bun"],
-          typescript: cloudManifest.devDependencies.typescript,
+          typescript: newestTypescript ? "latest" : cloudManifest.devDependencies.typescript,
         },
       },
       null,
@@ -324,11 +330,18 @@ export default await app.start({ fetch: router.fetch, port: Number(process.env.P
     throw new Error("Packed UI is missing its public type entry; rebuild UI and rerun");
   }
   await Bun.write(join(consumer, "src/runtime-check.ts"), Bun.file(join(root, "scripts/fixtures/packed-consumer-runtime.ts")));
+  const compiler = versionManifest.parse(await Bun.file(join(consumer, "node_modules/typescript/package.json")).json());
   await run(
-    "Strict public-source typecheck",
+    `Strict public-source typecheck with TypeScript ${compiler.version}`,
     [process.execPath, "node_modules/typescript/bin/tsc", "--project", "tsconfig.json"],
     consumer,
   );
+  if (newestTypescript) {
+    console.log(
+      `Packed checkout typechecks with TypeScript ${compiler.version}; the repository uses ${cloudManifest.devDependencies.typescript}.`,
+    );
+    break consumerCheck;
+  }
   await run(
     "Load the minimal app through the installed preload",
     [process.execPath, "--preload", "./node_modules/@k2b/cloud/scripts/preload.ts", "./src/config.ts"],

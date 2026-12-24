@@ -1,11 +1,14 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import cloudPackage from "../packages/cloud/package.json";
 import {
   assessFleetState,
+  assessImages,
   type FleetResourceReport,
   findReleaseMismatches,
   isImmutableImage,
+  main,
   parseComposeFiles,
+  parseFleetInventory,
 } from "./prod-upgrade-preflight";
 
 const scriptSource = await Bun.file(new URL("./prod-upgrade-preflight.ts", import.meta.url)).text();
@@ -17,7 +20,7 @@ const app = {
   description: "Core",
   baseUrl: "http://core:3000",
   routes: ["/"],
-  runtime: { release: "sha-aabbccd", syncVersion },
+  runtime: { version: "1.2.3", release: "sha-aabbccd", syncVersion },
 };
 const report: FleetResourceReport = {
   appId: "core",
@@ -45,6 +48,7 @@ describe("production v6 fleet preflight", () => {
   });
   test("passes a complete ready fleet on the expected release and namespace", () => {
     expect(assess()).toEqual([]);
+    expect(assess({ expectedRelease: "v1.2.3" })).toEqual([]);
   });
   test("missing app registration cannot produce a successful partial fleet report", () => {
     expect(assess({ expectedAppIds: ["core", "mail"] })).toContain("Expected app mail is missing from the live registry.");
@@ -77,6 +81,67 @@ describe("production v6 fleet preflight", () => {
       "core=sha-aabbccd",
       "old=unknown",
     ]);
+    // An image names its version, a release tag the same version with a "v"; an app from before versions stays unknown.
+    const unversioned = { ...app, id: "old", runtime: { release: "sha-aabbccd", syncVersion } };
+    expect(findReleaseMismatches([app, unversioned], "v1.2.4")).toEqual(["core=v1.2.3", "old=unknown"]);
+    expect(findReleaseMismatches(parseFleetInventory({ apps: [app] }), "v1.2.3")).toEqual([]);
+  });
+  test("accepts every immutable tag the deployment files and the guides name, and no moving one", async () => {
+    const guides = await Promise.all(
+      [
+        ".env.prod.example",
+        "apps/cloud/docs/docs/en/operations/build-and-deploy.md",
+        "apps/cloud/docs/docs/en/contributing/release-process.md",
+      ].map((file) => Bun.file(new URL(`../${file}`, import.meta.url)).text()),
+    );
+    const documented = guides.map((text) =>
+      [...text.matchAll(/\bCLOUD_IMAGE_TAG=([\w.-]+)/g)].map((match) => (match[1] ?? "").replace("X.Y.Z", "1.2.3")),
+    );
+    for (const tags of documented) expect(tags.length).toBeGreaterThan(0);
+    const previous = process.env.CLOUD_IMAGE_TAG;
+    const errors: unknown[] = [];
+    const error = spyOn(console, "error").mockImplementation((message) => void errors.push(message));
+    const refused = "CLOUD_IMAGE_TAG must be a release tag (vX.Y.Z) or an immutable sha-<commit> tag.";
+    // Without the Core address the command stops right after the tag, before it touches Docker or the network.
+    const connection = ["CLOUD_CORE_URL", "CLOUD_ADMIN_TOKEN", "SYNC_NAMESPACE"].map((name) => [name, process.env[name]] as const);
+    try {
+      for (const [name] of connection) delete process.env[name];
+      const answer = async (tag: string) => {
+        process.env.CLOUD_IMAGE_TAG = tag;
+        errors.length = 0;
+        expect(await main([])).toBe(1);
+        return errors[0];
+      };
+      for (const tag of [...documented.flat(), "v0.98.0", "sha-0123456789ab"]) expect([tag, await answer(tag)]).not.toEqual([tag, refused]);
+      for (const tag of ["latest", "main", "v1", "v1.2", "0.98.0", "sha-xyz", "sha-0123456789ab-dirty"])
+        expect([tag, await answer(tag)]).toEqual([tag, refused]);
+    } finally {
+      error.mockRestore();
+      for (const [name, value] of [...connection, ["CLOUD_IMAGE_TAG", previous] as const])
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+    }
+  });
+  test("compares Cloud's images only: Postgres and NATS of the same project have their own versions", () => {
+    const infrastructure = ["postgres:18.1", "nats:2.12.2-alpine", "registry.example:5000/acme/inventory:7"];
+    const release = [
+      "ghcr.io/k2b-dev/cloud-core:v1.2.3",
+      "ghcr.io/k2b-dev/cloud-app-mail:v1.2.3",
+      "mirror.example:5000/cloud-gateway:v1.2.3",
+    ];
+    const images = [...release, ...infrastructure];
+    expect(assessImages({ configured: images, running: images, expectedTag: "v1.2.3" })).toEqual([]);
+    expect(assessImages({ configured: images, running: infrastructure, expectedTag: "v1.2.3" })).toEqual([
+      "Production Compose has no running Cloud containers; live readiness is unverified.",
+    ]);
+    const old = "ghcr.io/k2b-dev/cloud-app-mail:v1.2.2";
+    expect(assessImages({ configured: images, running: [release[0]!, old, "postgres:18.1"], expectedTag: "v1.2.3" })).toEqual([
+      `Running Cloud containers do not use v1.2.3 or a digest: ${old}`,
+      "Running Cloud containers use mixed image tags: v1.2.2, v1.2.3",
+    ]);
+    expect(assessImages({ configured: infrastructure, running: [], expectedTag: "v1.2.3" })[0]).toBe(
+      "Production Compose rendered no Cloud images.",
+    );
   });
   test("reads compose.prod.yml unless --compose files are given", () => {
     expect(parseComposeFiles([])).toEqual(["compose.prod.yml"]);

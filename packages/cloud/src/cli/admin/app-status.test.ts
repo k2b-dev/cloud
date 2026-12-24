@@ -79,6 +79,35 @@ test("status includes rejected starts and attention reasons in text and machine 
   expect(text.output).toContain("mail: last_rejected_start");
   expect(text.output).toContain("mail: lastRejectedStart 2030-01-02T00:00:00.000Z · revoked · key unknown");
 });
+test("text output says what an app without a live instance needs and which services the check leaves out", async () => {
+  const app = (appId: string, attentionReasons: string[]) => ({
+    appId,
+    status: attentionReasons.length ? "stopped" : "core",
+    expectedBy: ["keys"],
+    allowedEnv: false,
+    needsAttention: attentionReasons.length > 0,
+    attentionReasons,
+    lastRejectedStart: null,
+    instances: [],
+    probes: [],
+  });
+  const result = (apps: ReturnType<typeof app>[]) => ({
+    needsAttention: apps.some((entry) => entry.needsAttention),
+    registryIssues: [],
+    observation: { startedAt: null, lastLegacyUseAt: null, observedAt: "2030-01-02T00:00:00.000Z", windowSeconds: 1, complete: true },
+    apps,
+  });
+  const hint = "no_live_instance: start the app, or leave it out of --expect and revoke its key if this installation does not run it";
+  const open = await invoke(["migration", "status"], {}, result([app("mail", []), app("pwa", ["no_live_instance"])]), "text");
+  expect(open.code).toBe(1);
+  expect(open.output).toContain(hint);
+  const complete = await invoke(["migration", "status"], {}, result([app("mail", [])]), "text");
+  expect(complete.code).toBe(0);
+  expect(complete.output).not.toContain(hint);
+  expect(complete.output).toContain(
+    "Not part of this check: core and gateway keep their environment values, the Code runner never receives any",
+  );
+});
 test("observation begins through the administrator write endpoint", async () => {
   const result = { startedAt: "2030-01-02T00:00:00.000Z" };
   expect((await invoke(["migration", "observe"], {}, result)).requests).toEqual([

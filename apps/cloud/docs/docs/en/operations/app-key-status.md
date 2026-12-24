@@ -5,7 +5,7 @@ section: Operations
 order: 1147
 description: Check every application and deployed key, and observe legacy broker usage before retiring old credentials.
 tags: [app-keys, migration, status, operations]
-updated: 2026-10-31
+updated: 2026-12-24
 ---
 
 # Check application migration evidence
@@ -56,7 +56,9 @@ that interval, so the clean window may start up to five seconds later.
 ## Check the complete inventory
 
 Write one intended app ID per line in `apps.txt`, including stopped and
-third-party apps; exclude `core` and `gateway`. Then run:
+third-party apps; exclude `core` and `gateway`. Leave out apps that this
+installation does not run, such as `chat` and `pwa`, which Compose starts only
+with the `unreleased` profile. Then run:
 
 ```bash
 cld --profile migration admin apps migration status --strict --json --observation-seconds "$OBSERVATION_SECONDS" --expect "$(paste -sd, apps.txt)"
@@ -68,10 +70,22 @@ key ID, per-value sources and protocol/format support. Old or malformed
 metadata, empty inventory, stopped expected apps and mixed replicas cannot
 silently pass. Retired keys do not create expected apps on their own.
 
+An app with an active key must run. If it reports `no_live_instance`, start it.
+If this installation does not run the app, remove it from `apps.txt` and revoke
+its key with `cld admin apps keys revoke <app> <keyId> --yes`.
+
+The check leaves out three services. Core and Gateway keep their environment
+values. The Code runner needs a key, but Core never gives it connection values
+and it has no HTTP entry that could register, so it has nothing to migrate.
+`runner` may stay in `apps.txt`. To see that Core accepts the runner's key, read
+`lastUsedAt` in the output of `cld admin apps keys list runner --json`.
+
 For every deployed key, Core asks the application to send a signed broker
 probe. Keys with `oauth:issue` also send a signed OAuth probe. These use the
 same live key/grant, admission and replay checks as signed broker requests;
-they issue no token and perform no domain operation. Core requires fresh,
+they issue no token and perform no domain operation. Core's probe route needs
+no Cloud session. The signed, single-use proof is its only credential, its body
+is limited to 256 bytes, and Gateway does not publish it. Core requires fresh,
 matching receipts. Status uses `POST /api/admin/apps/status` because probes
 write receipts and key activity; OAuth credentials require `write` or `admin`
 scope. Four probes may run at once, each with a 1.5-second timeout and a shared

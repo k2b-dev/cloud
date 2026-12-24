@@ -135,7 +135,7 @@ export default ssr<AuthContext>(async (c) => {
   const signal = c.req.raw.signal;
   const user = c.get("user");
   const localized = new Map(getLocalizedRuntimeContext(c).apps.map((app) => [app.id, app]));
-  // One reader per render: discovery and every provider call share one budget (1.5 s, 512 KB, 4 at a time).
+  // One reader per render: discovery and every provider call share one budget (1.5 s, 512 KB of answers, 4 at a time).
   const status = createAppStatusReader();
 
   // Level 1: every app the registry, Core or a provider knows. The registry failing is the list failing; the apps run on.

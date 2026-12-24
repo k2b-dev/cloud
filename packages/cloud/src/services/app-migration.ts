@@ -14,6 +14,11 @@ import { coreEvidenceIssues, readAppMigrationObservation } from "./app-migration
 import { signMigrationProbe } from "./identity/invocation-token";
 
 export type MigrationInstance = { appId: string; instanceId: string; hostname: string; bootstrap?: unknown; legacyEvidence?: unknown };
+/**
+ * Core and Gateway keep their environment values. Core refuses the Code runner any connection, and the runner has no
+ * HTTP entry to register: it had nothing to migrate and can never report a live instance.
+ */
+const NOT_MIGRATED = ["core", "gateway", "runner"];
 /** A missing process or an old producer cannot prove completion. Check every replica. */
 export const evaluateAppMigration = (input: {
   activeKeys: { appId: string; keyId: string }[];
@@ -35,8 +40,7 @@ export const evaluateAppMigration = (input: {
   };
   const keyedApps = [...new Set(input.activeKeys.map((key) => key.appId))];
   const ids = new Set([...keyedApps, ...input.registeredApps, ...input.instances.map((i) => i.appId), ...input.expect]);
-  ids.delete("core");
-  ids.delete("gateway");
+  for (const appId of NOT_MIGRATED) ids.delete(appId);
   const apps: AppMigrationStatus["apps"] = [...ids].sort().map((appId) => {
     const allowedEnv = input.allowEnv.includes(appId);
     const instances: AppMigrationStatus["apps"][number]["instances"] = input.instances

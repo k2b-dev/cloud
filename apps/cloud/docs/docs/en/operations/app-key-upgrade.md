@@ -58,7 +58,10 @@ Never generate a new `APP_SECRET` for this migration.
    not container file paths.
 3. Write the complete intended app inventory into `apps.txt`, one app ID per
    line, including installed third-party apps and apps that are currently
-   stopped. Exclude `core` and `gateway`. Create the keys locally:
+   stopped. Exclude `core` and `gateway`. Keep `runner`: it needs a key too.
+   Leave out `chat` and `pwa` unless you start them with the `unreleased`
+   profile, because an app with an active key must run to pass step 6.
+   Create the keys locally:
 
    ```bash
    # The supplied deployment includes oauth; issuance is an explicit key grant.

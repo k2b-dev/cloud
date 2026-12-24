@@ -1,10 +1,14 @@
 import cloudPackage from "../packages/cloud/package.json";
 import { assessRuntimeCompatibility } from "../packages/cloud/src/_internal/runtime-compatibility";
 import type { AppRegistryEntry } from "../packages/cloud/src/contracts/registry";
+import { releaseImages } from "./workspace";
 
 const DEFAULT_COMPOSE_FILE = "compose.prod.yml";
 const EXPECTED_SYNC_VERSION = cloudPackage.dependencies["@k2b/sync"];
 const MAX_RESPONSE_BYTES = 4 * 1024 * 1024;
+/** The two immutable tags every release image carries: the release itself, or the exact build behind it. */
+const RELEASE_TAG = /^(?:v\d+\.\d+\.\d+|sha-[0-9a-f]{7,40})$/;
+const cloudImages = new Set(releaseImages().map(({ image }) => image));
 const record = (value: unknown): Record<string, unknown> => {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Expected a JSON object");
   return Object.fromEntries(Object.entries(value));
@@ -32,7 +36,15 @@ export const parseFleetInventory = (value: unknown): AppRegistryEntry[] =>
       description: string(app.description),
       baseUrl: string(app.baseUrl),
       routes: array(app.routes).map(string),
-      ...(runtime ? { runtime: { release: string(runtime.release), syncVersion: string(runtime.syncVersion) } } : {}),
+      ...(runtime
+        ? {
+            runtime: {
+              ...(runtime.version === undefined ? {} : { version: string(runtime.version) }),
+              release: string(runtime.release),
+              syncVersion: string(runtime.syncVersion),
+            },
+          }
+        : {}),
     };
   });
 export const parseFleetResources = (value: unknown) => {
@@ -86,8 +98,35 @@ export const isImmutableImage = (image: string, expectedTag: string): boolean =>
   return reference === expectedTag || reference.startsWith("sha256:");
 };
 
-export const findReleaseMismatches = (apps: readonly AppRegistryEntry[], expectedRelease: string): string[] =>
-  apps.filter((app) => app.runtime?.release !== expectedRelease).map((app) => `${app.id}=${app.runtime?.release ?? "unknown"}`);
+/** Postgres, NATS and other services of the same Compose project have versions of their own. */
+export const isCloudImage = (image: string): boolean => cloudImages.has(image.slice(image.lastIndexOf("/") + 1).split(/[:@]/, 1)[0] ?? "");
+
+export const assessImages = (input: { configured: readonly string[]; running: readonly string[]; expectedTag: string }): string[] => {
+  const failures: string[] = [];
+  const outside = (images: readonly string[]) => images.filter((image) => !isImmutableImage(image, input.expectedTag));
+  const configured = input.configured.filter(isCloudImage);
+  const running = input.running.filter(isCloudImage);
+  if (!configured.length) failures.push("Production Compose rendered no Cloud images.");
+  if (outside(configured).length)
+    failures.push(`Compose contains Cloud images outside ${input.expectedTag}: ${outside(configured).join(", ")}`);
+  if (!running.length) failures.push("Production Compose has no running Cloud containers; live readiness is unverified.");
+  if (outside(running).length)
+    failures.push(`Running Cloud containers do not use ${input.expectedTag} or a digest: ${outside(running).join(", ")}`);
+  const tags = new Set(running.map(imageReference).filter((reference) => !reference.startsWith("sha256:")));
+  if (tags.size > 1) failures.push(`Running Cloud containers use mixed image tags: ${[...tags].sort().join(", ")}`);
+  return failures;
+};
+
+/** An app reports the version and the build it was made from: `v1.2.3` names the version, `sha-…` the build. */
+const reportedTag = (app: AppRegistryEntry, expectedTag: string): string | undefined => {
+  if (!expectedTag.startsWith("v")) return app.runtime?.release;
+  return app.runtime?.version === undefined ? undefined : `v${app.runtime.version}`;
+};
+export const findReleaseMismatches = (apps: readonly AppRegistryEntry[], expectedTag: string): string[] =>
+  apps
+    .map((app) => ({ id: app.id, tag: reportedTag(app, expectedTag) }))
+    .filter(({ tag }) => tag !== expectedTag)
+    .map(({ id, tag }) => `${id}=${tag ?? "unknown"}`);
 
 export const assessFleetState = (input: {
   apps: readonly AppRegistryEntry[];
@@ -188,8 +227,8 @@ export const main = async (argv: readonly string[] = Bun.argv.slice(2)): Promise
   }
   const compose = ["docker", "compose", ...composeFiles.flatMap((file) => ["-f", file])];
   const expectedTag = process.env.CLOUD_IMAGE_TAG?.trim();
-  if (!expectedTag || !/^sha-[0-9a-f]{7,40}$/.test(expectedTag)) {
-    console.error("CLOUD_IMAGE_TAG must be an immutable sha-<git-sha> tag.");
+  if (!expectedTag || !RELEASE_TAG.test(expectedTag)) {
+    console.error("CLOUD_IMAGE_TAG must be a release tag (vX.Y.Z) or an immutable sha-<commit> tag.");
     return 1;
   }
   const coreUrl = process.env.CLOUD_CORE_URL?.trim();
@@ -214,26 +253,20 @@ export const main = async (argv: readonly string[] = Bun.argv.slice(2)): Promise
   let expectedAppIds: string[] = [];
   console.log(`Expected Cloud release: ${expectedTag}; Sync namespace: ${namespace}`);
   try {
-    const images = (await run([...compose, "config", "--images"])).split(/\r?\n/).filter(Boolean);
-    const mismatched = images.filter((image) => !isImmutableImage(image, expectedTag));
-    if (!images.length) failures.push("Production Compose rendered no runtime images.");
-    if (mismatched.length) failures.push(`Compose contains images outside ${expectedTag}: ${mismatched.join(", ")}`);
+    const configured = (await run([...compose, "config", "--images"])).split(/\r?\n/).filter(Boolean);
     expectedAppIds = (await run([...compose, "config", "--services"]))
       .split(/\r?\n/)
       .filter((name) => name.startsWith("app-"))
       .map((name) => name.slice(4));
     const containerIds = (await run([...compose, "ps", "-q"])).split(/\r?\n/).filter(Boolean);
-    if (containerIds.length) {
-      const runningImages = (await run(["docker", "inspect", "--format", "{{.Config.Image}}", ...containerIds]))
-        .split(/\r?\n/)
-        .filter(Boolean);
-      const tags = new Set(runningImages.map(imageReference));
-      const mutable = runningImages.filter((image) => !isImmutableImage(image, expectedTag));
-      if (mutable.length) failures.push(`Running containers do not use ${expectedTag} or a digest: ${mutable.join(", ")}`);
-      const plainTags = [...tags].filter((tag) => !tag.startsWith("sha256:"));
-      if (plainTags.length > 1) failures.push(`Running Cloud containers use mixed image tags: ${plainTags.sort().join(", ")}`);
-      console.log(`Running containers: ${containerIds.length}; image references: ${[...tags].sort().join(", ")}`);
-    } else failures.push("Production Compose has no running containers; live readiness is unverified.");
+    const running = containerIds.length
+      ? (await run(["docker", "inspect", "--format", "{{.Config.Image}}", ...containerIds])).split(/\r?\n/).filter(Boolean)
+      : [];
+    failures.push(...assessImages({ configured, running, expectedTag }));
+    const cloud = running.filter(isCloudImage);
+    console.log(
+      `Running Cloud containers: ${cloud.length}; image references: ${[...new Set(cloud.map(imageReference))].sort().join(", ")}`,
+    );
   } catch (error) {
     failures.push(error instanceof Error ? error.message : String(error));
   }
@@ -246,7 +279,7 @@ export const main = async (argv: readonly string[] = Bun.argv.slice(2)): Promise
         const result = parseFleetResources(await readCoreJson(origin, `/api/admin/sync/${encodeURIComponent(app.id)}/resources`, token));
         reports.push({ appId: app.id, result });
         console.log(
-          `${app.id}: release ${app.runtime?.release ?? "unknown"}, @k2b/sync ${app.runtime?.syncVersion ?? "unknown"}, ${result.resources.length} resources, ${result.health.state}`,
+          `${app.id}: version ${app.runtime?.version ?? "unknown"}, build ${app.runtime?.release ?? "unknown"}, @k2b/sync ${app.runtime?.syncVersion ?? "unknown"}, ${result.resources.length} resources, ${result.health.state}`,
         );
       } catch (error) {
         reports.push({ appId: app.id, result: null, error: error instanceof Error ? error.message : String(error) });

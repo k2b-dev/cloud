@@ -54,7 +54,10 @@ const loadRegistries = async (): Promise<Registry[]> => {
 
 /** Values the compose files interpolate that no Cloud process reads; `optional` entries stay commented in `.env.example`. */
 const composeInputs: Record<string, { value: string; doc: string; optional?: true }> = {
-  CLOUD_IMAGE_TAG: { value: "sha-0123456789ab", doc: "Immutable image tag from a successful full Docker release-set job." },
+  CLOUD_IMAGE_TAG: {
+    value: "vX.Y.Z",
+    doc: "Replace with the release to run, for example v1.2.3, or an immutable sha-<commit> tag from its release.json. Never main or latest.",
+  },
   POSTGRES_USER: {
     value: "cloud",
     doc: "Postgres user for every app's DATABASE_URL and the postgres service you define alongside the compose file.",
