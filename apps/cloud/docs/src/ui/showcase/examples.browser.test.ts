@@ -146,6 +146,7 @@ describe("the frame", () => {
     ["select?variant=several", "List open", 0],
     ["select?variant=several", "List open", 300],
     ["picker?p.open=true", "Open", 0],
+    ["picker?p.open=true", "Open", 300],
   ] as const)
     test(`the switch beside a field closes its list and opens it again (${path}, scripts ${late} ms late)`, async () => {
       const { page, errors } = await open(`/en/ui/v2/forms-and-input/${path}`, 1440, late);
@@ -156,11 +157,25 @@ describe("the frame", () => {
         // It opened by itself, so nothing may close it but the switch: not the focus that goes back to the page either.
         await page.waitForTimeout(400);
         await list(true);
-        expect(await page.evaluate(() => document.activeElement?.tagName)).not.toBe("IFRAME");
+        // However late the component focuses itself, the page keeps the focus until someone uses the preview.
+        const focusItself = () =>
+          stageOf(page)
+            .locator("[aria-expanded]")
+            .first()
+            .evaluate((element) => (element as HTMLElement).focus());
+        const focusedInPage = () => page.evaluate(() => document.activeElement?.tagName);
+        await focusItself();
+        expect(await focusedInPage()).not.toBe("IFRAME");
+        await list(true);
         await shown.click();
         await list(false);
         await shown.click();
         await list(true);
+        await stageOf(page)
+          .locator(".ui-stage")
+          .click({ position: { x: 2, y: 2 } });
+        await focusItself();
+        expect(await focusedInPage()).toBe("IFRAME");
         expect(errors).toEqual([]);
       } finally {
         await page.close();

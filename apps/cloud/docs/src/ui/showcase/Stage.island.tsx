@@ -22,12 +22,16 @@ const OPEN_AFTER_MS = 140;
 /** The longest wait for a component that loads its behaviour on the first use. */
 const LOADED_WITHIN_MS = 5000;
 
-/** Ends the quiet phase that still runs. */
+/** What a reader does in the preview itself. */
+const USES = ["pointerdown", "keydown", "click"];
+
+/** Ends the quiet that still holds. */
 let loudAgain: (() => void) | undefined;
 
 /**
  * Opens or closes a component without taking the focus: it stays with the reader, who may be typing in an option. A
- * component that loads its behaviour on the first use focuses itself only then, so the quiet lasts until it is `done`.
+ * component that loads its behaviour on the first use focuses itself only then, on a slow machine long after it opened.
+ * So nothing in here focuses itself until the reader uses the preview.
  */
 const quietly = (act: () => void, done: () => boolean) => {
   loudAgain?.();
@@ -36,13 +40,17 @@ const quietly = (act: () => void, done: () => boolean) => {
   const focused = page?.activeElement;
   const until = performance.now() + LOADED_WITHIN_MS;
   let timer: ReturnType<typeof setTimeout>;
+  // the presses `act` makes are not trusted
+  const used = (event: Event) => {
+    if (event.isTrusted) loudAgain?.();
+  };
   loudAgain = () => {
     clearTimeout(timer);
     HTMLElement.prototype.focus = focus;
+    for (const type of USES) window.removeEventListener(type, used, true);
     loudAgain = undefined;
   };
   const giveBack = () => {
-    loudAgain?.();
     // The browser itself moves the focus into a dialog. It goes back to the page and is not just dropped: a list closes
     // when its field loses the focus within this window, and stays open when another window takes it.
     if (!page || document.activeElement === document.body || focused?.tagName === "IFRAME") return;
@@ -53,6 +61,7 @@ const quietly = (act: () => void, done: () => boolean) => {
     timer = done() || performance.now() > until ? setTimeout(giveBack, 100) : setTimeout(wait, 20);
   };
   HTMLElement.prototype.focus = () => {};
+  for (const type of USES) window.addEventListener(type, used, true);
   act();
   wait();
 };
