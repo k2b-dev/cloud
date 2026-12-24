@@ -1,41 +1,28 @@
 name: Release
 
-# Reusable release pipeline called from main.yml after release-please created
+# Reusable release pipeline called from main.yml after scripts/release.ts tagged
 # a release. The images were already built once by main.yml for this commit
 # (tagged sha-<12> and vX.Y.Z); this workflow consumes that run's
-# `release-images` artifact instead of building again. Runs on refs/heads/main,
-# so the Cosign certificate identity of checksums.txt is
+# `release-images` artifact instead of building again. main.yml calls it as
+# `release.yml@main`, also from a run on a tag, so the Cosign certificate
+# identity of checksums.txt is always
 # `.github/workflows/release.yml@refs/heads/main`.
 
 on:
   workflow_call:
     inputs:
       version:
-        description: Cloud version (X.Y.Z) of the root component release
+        description: Cloud version (X.Y.Z) of this release
         required: true
         type: string
       sha:
         description: Commit the release was cut from
         required: true
         type: string
-      cloud_released:
+      released:
+        description: JSON array with the names of the released packages; @k2b/cloud-product is Cloud itself
         required: true
-        type: boolean
-      npm_cloud_released:
-        required: true
-        type: boolean
-      npm_ui_released:
-        required: true
-        type: boolean
-      npm_ssr_released:
-        required: true
-        type: boolean
-      npm_editor_released:
-        required: true
-        type: boolean
-      npm_stdlib_released:
-        required: true
-        type: boolean
+        type: string
 
 permissions:
   contents: read
@@ -46,7 +33,7 @@ env:
 
 jobs:
   verify-tag:
-    if: inputs.cloud_released
+    if: contains(fromJSON(inputs.released), '@k2b/cloud-product')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -64,7 +51,7 @@ jobs:
           git fetch --quiet origin "refs/tags/cloud-v$VERSION:refs/tags/cloud-v$VERSION"
           tagged=$(git rev-list -n1 "cloud-v$VERSION")
           [[ "$tagged" == "$SHA" ]] || { echo "Tag cloud-v$VERSION points at $tagged, expected $SHA." >&2; exit 1; }
-          [[ "$(jq -r .version packages/cloud-cli/package.json)" == "$VERSION" ]] || { echo "packages/cloud-cli/package.json is not $VERSION." >&2; exit 1; }
+          [[ "$(jq -r .version apps/cloud/package.json)" == "$VERSION" ]] || { echo "apps/cloud/package.json is not $VERSION." >&2; exit 1; }
 
   cli-build:
     needs: verify-tag
@@ -187,36 +174,6 @@ jobs:
           set -euo pipefail
           missing=$(jq -r --arg tag "v$VERSION" '.[] | select(.tags | index($tag) | not) | .image' release-images.json)
           [[ -z "$missing" ]] || { echo "Images were not built for v$VERSION: $missing" >&2; exit 1; }
-      - name: Write release.json
-        env:
-          VERSION: ${{ inputs.version }}
-          SHA: ${{ inputs.sha }}
-          OWNER: ${{ github.repository_owner }}
-        working-directory: release
-        run: |
-          set -euo pipefail
-          jq -n \
-            --arg version "$VERSION" \
-            --arg commit "$SHA" \
-            --arg release "sha-${SHA:0:12}" \
-            --arg registry "ghcr.io/${OWNER,,}" \
-            --arg cloud "$(jq -r .version ../packages/cloud/package.json)" \
-            --arg ui "$(jq -r .version ../packages/ui/package.json)" \
-            --arg ssr "$(jq -r .version ../packages/ssr/package.json)" \
-            --arg editor "$(jq -r .version ../packages/editor/package.json)" \
-            --arg stdlib "$(jq -r .version ../packages/stdlib/package.json)" \
-            --slurpfile images release-images.json \
-            --rawfile checksums checksums.txt \
-            '{
-              version: $version,
-              commit: $commit,
-              release: $release,
-              registry: $registry,
-              images: $images[0],
-              cli: ($checksums | split("\n") | map(select(length > 0) | split("  ") | {asset: .[1], sha256: .[0]})),
-              npm: {"@k2b/cloud": $cloud, "@k2b/ui": $ui, "@k2b/ssr": $ssr, "@k2b/editor": $editor, "@k2b/stdlib": $stdlib}
-            }' > release.json
-          jq . release.json
       - name: Upload assets to the GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -228,7 +185,7 @@ jobs:
           gh release upload "cloud-v$VERSION" --clobber \
             cld_darwin_arm64 cld_darwin_x64 cld_linux_arm64 cld_linux_x64 \
             cloud-cli-skill.tar.gz checksums.txt checksums.txt.sigstore.json checksums.txt.sig checksums.txt.pem \
-            release-images.json release.json
+            release-images.json
 
   release-smoke:
     needs: [verify-tag, publish]
@@ -365,7 +322,7 @@ jobs:
   npm-cloud:
     needs: [npm-ui, npm-ssr, npm-editor, npm-stdlib]
     if: >-
-      ${{ !cancelled() && inputs.npm_cloud_released &&
+      ${{ !cancelled() && contains(fromJSON(inputs.released), '@k2b/cloud') &&
       (needs.npm-ui.result == 'success' || needs.npm-ui.result == 'skipped') &&
       (needs.npm-ssr.result == 'success' || needs.npm-ssr.result == 'skipped') &&
       (needs.npm-editor.result == 'success' || needs.npm-editor.result == 'skipped') &&
@@ -399,13 +356,12 @@ jobs:
           version=$(jq -r .version packages/cloud/package.json)
           git fetch --quiet origin "refs/tags/npm-cloud-v$version:refs/tags/npm-cloud-v$version"
           [[ "$(git rev-list -n1 "npm-cloud-v$version")" == "$SHA" ]] || { echo "npm-cloud-v$version is not at $SHA." >&2; exit 1; }
-          echo "NPM_TAG=$([[ "$version" == *-* ]] && echo next || echo latest)" >> "$GITHUB_ENV"
       - name: Wait until the pinned @k2b/ui, @k2b/ssr, @k2b/editor and @k2b/stdlib are installable from npm
         env:
-          UI_RELEASED: ${{ inputs.npm_ui_released }}
-          SSR_RELEASED: ${{ inputs.npm_ssr_released }}
-          EDITOR_RELEASED: ${{ inputs.npm_editor_released }}
-          STDLIB_RELEASED: ${{ inputs.npm_stdlib_released }}
+          UI_RELEASED: ${{ contains(fromJSON(inputs.released), '@k2b/ui') }}
+          SSR_RELEASED: ${{ contains(fromJSON(inputs.released), '@k2b/ssr') }}
+          EDITOR_RELEASED: ${{ contains(fromJSON(inputs.released), '@k2b/editor') }}
+          STDLIB_RELEASED: ${{ contains(fromJSON(inputs.released), '@k2b/stdlib') }}
         run: |
           set -euo pipefail
           cloud=$(jq -r .version packages/cloud/package.json)
@@ -447,21 +403,16 @@ jobs:
             echo "$name@$version is installable from npm."
           done
       - name: Publish unless this version is already on npm (a finished release may run again)
-        working-directory: packages/cloud
-        run: |
-          set -euo pipefail
-          version=$(jq -r .version package.json)
-          if [[ "$(npm view "@k2b/cloud@$version" version 2>/dev/null || true)" == "$version" ]]; then
-            echo "@k2b/cloud@$version is already published."; exit 0
-          fi
-          npm publish --provenance --access public --tag "$NPM_TAG"
+        run: .github/npm-publish.sh packages/cloud
 
-  # @k2b/ui pins an exact @k2b/stdlib, so it publishes after npm-stdlib finished (or was
-  # not part of this release) and the pinned version is installable.
+  # @k2b/ui pins an exact @k2b/stdlib and needs a matching @k2b/ssr as its peer, so it
+  # publishes after npm-ssr and npm-stdlib finished (or were not part of this release)
+  # and both versions are installable.
   npm-ui:
-    needs: [npm-stdlib]
+    needs: [npm-ssr, npm-stdlib]
     if: >-
-      ${{ !cancelled() && inputs.npm_ui_released &&
+      ${{ !cancelled() && contains(fromJSON(inputs.released), '@k2b/ui') &&
+      (needs.npm-ssr.result == 'success' || needs.npm-ssr.result == 'skipped') &&
       (needs.npm-stdlib.result == 'success' || needs.npm-stdlib.result == 'skipped') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -490,37 +441,36 @@ jobs:
           version=$(jq -r .version packages/ui/package.json)
           git fetch --quiet origin "refs/tags/npm-ui-v$version:refs/tags/npm-ui-v$version"
           [[ "$(git rev-list -n1 "npm-ui-v$version")" == "$SHA" ]] || { echo "npm-ui-v$version is not at $SHA." >&2; exit 1; }
-          echo "NPM_TAG=$([[ "$version" == *-* ]] && echo next || echo latest)" >> "$GITHUB_ENV"
-      - name: Wait until the pinned @k2b/stdlib is installable from npm
+      - name: Wait until the pinned @k2b/ssr and @k2b/stdlib are installable from npm
         env:
-          STDLIB_RELEASED: ${{ inputs.npm_stdlib_released }}
+          SSR_RELEASED: ${{ contains(fromJSON(inputs.released), '@k2b/ssr') }}
+          STDLIB_RELEASED: ${{ contains(fromJSON(inputs.released), '@k2b/stdlib') }}
         run: |
           set -euo pipefail
-          version=$(jq -r '.dependencies["@k2b/stdlib"]' packages/ui/package.json)
-          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || { echo "@k2b/ui must pin an exact @k2b/stdlib version, found '$version'." >&2; exit 1; }
-          # A version published by this run may take minutes to become installable; an older pin must be installable already.
-          deadline=$((SECONDS + $([[ "$STDLIB_RELEASED" == "true" ]] && echo 1200 || echo 60)))
-          # A new version reaches npm's full metadata, the install metadata, and the tarball download at different times.
-          until [[ "$(npm view "@k2b/stdlib@$version" version --prefer-online 2>/dev/null || true)" == "$version" ]] &&
-            curl -fsS --max-time 60 -H 'Accept: application/vnd.npm.install-v1+json' https://registry.npmjs.org/@k2b%2fstdlib | jq -e --arg v "$version" '.versions[$v]' >/dev/null &&
-            curl -fsS --max-time 120 -o /dev/null "$(npm view "@k2b/stdlib@$version" dist.tarball --prefer-online)"; do
-            ((SECONDS < deadline)) || { echo "@k2b/stdlib@$version is not installable from npm after ${SECONDS}s. Publish it first, then run the release again." >&2; exit 1; }
-            echo "@k2b/stdlib@$version is not installable yet; checking again in 15s."
-            sleep 15
+          # Both budgets count from the same start, so the waits together stay within the job timeout.
+          start=$SECONDS
+          for name in @k2b/ssr @k2b/stdlib; do
+            # The development pin of @k2b/ssr is the version that the published peer range starts at.
+            version=$(jq -r --arg name "$name" '(.dependencies + .devDependencies)[$name]' packages/ui/package.json)
+            [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || { echo "@k2b/ui must pin an exact $name version, found '$version'." >&2; exit 1; }
+            released=$([[ "$name" == "@k2b/ssr" ]] && echo "$SSR_RELEASED" || echo "$STDLIB_RELEASED")
+            # A version published by this run may take minutes to become installable; an older pin must be installable already.
+            deadline=$((start + $([[ "$released" == "true" ]] && echo 1200 || echo 60)))
+            # A new version reaches npm's full metadata, the install metadata, and the tarball download at different times.
+            until [[ "$(npm view "$name@$version" version --prefer-online 2>/dev/null || true)" == "$version" ]] &&
+              curl -fsS --max-time 60 -H 'Accept: application/vnd.npm.install-v1+json' "https://registry.npmjs.org/${name/\//%2f}" | jq -e --arg v "$version" '.versions[$v]' >/dev/null &&
+              curl -fsS --max-time 120 -o /dev/null "$(npm view "$name@$version" dist.tarball --prefer-online)"; do
+              ((SECONDS < deadline)) || { echo "$name@$version is not installable from npm after ${SECONDS}s. Publish it first, then run the release again." >&2; exit 1; }
+              echo "$name@$version is not installable yet; checking again in 15s."
+              sleep 15
+            done
           done
       - name: Publish unless this version is already on npm (a finished release may run again)
-        working-directory: packages/ui
-        run: |
-          set -euo pipefail
-          version=$(jq -r .version package.json)
-          if [[ "$(npm view "@k2b/ui@$version" version 2>/dev/null || true)" == "$version" ]]; then
-            echo "@k2b/ui@$version is already published."; exit 0
-          fi
-          npm publish --provenance --access public --tag "$NPM_TAG"
+        run: .github/npm-publish.sh packages/ui
 
   # @k2b/ssr ships its TypeScript source, so it publishes without a build.
   npm-ssr:
-    if: inputs.npm_ssr_released
+    if: contains(fromJSON(inputs.released), '@k2b/ssr')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -530,6 +480,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.sha }}
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "22"
@@ -543,20 +496,12 @@ jobs:
           version=$(jq -r .version packages/ssr/package.json)
           git fetch --quiet origin "refs/tags/npm-ssr-v$version:refs/tags/npm-ssr-v$version"
           [[ "$(git rev-list -n1 "npm-ssr-v$version")" == "$SHA" ]] || { echo "npm-ssr-v$version is not at $SHA." >&2; exit 1; }
-          echo "NPM_TAG=$([[ "$version" == *-* ]] && echo next || echo latest)" >> "$GITHUB_ENV"
       - name: Publish unless this version is already on npm (a finished release may run again)
-        working-directory: packages/ssr
-        run: |
-          set -euo pipefail
-          version=$(jq -r .version package.json)
-          if [[ "$(npm view "@k2b/ssr@$version" version 2>/dev/null || true)" == "$version" ]]; then
-            echo "@k2b/ssr@$version is already published."; exit 0
-          fi
-          npm publish --provenance --access public --tag "$NPM_TAG"
+        run: .github/npm-publish.sh packages/ssr
 
   # @k2b/stdlib ships its TypeScript source, so it publishes without a build.
   npm-stdlib:
-    if: inputs.npm_stdlib_released
+    if: contains(fromJSON(inputs.released), '@k2b/stdlib')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -566,6 +511,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.sha }}
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "22"
@@ -579,24 +527,18 @@ jobs:
           version=$(jq -r .version packages/stdlib/package.json)
           git fetch --quiet origin "refs/tags/npm-stdlib-v$version:refs/tags/npm-stdlib-v$version"
           [[ "$(git rev-list -n1 "npm-stdlib-v$version")" == "$SHA" ]] || { echo "npm-stdlib-v$version is not at $SHA." >&2; exit 1; }
-          echo "NPM_TAG=$([[ "$version" == *-* ]] && echo next || echo latest)" >> "$GITHUB_ENV"
       - name: Publish unless this version is already on npm (a finished release may run again)
-        working-directory: packages/stdlib
-        run: |
-          set -euo pipefail
-          version=$(jq -r .version package.json)
-          if [[ "$(npm view "@k2b/stdlib@$version" version 2>/dev/null || true)" == "$version" ]]; then
-            echo "@k2b/stdlib@$version is already published."; exit 0
-          fi
-          npm publish --provenance --access public --tag "$NPM_TAG"
+        run: .github/npm-publish.sh packages/stdlib
 
   # @k2b/editor ships its TypeScript source and pins exact @k2b/ui and @k2b/stdlib
   # versions, so it publishes after npm-ui and npm-stdlib finished (or were not part
-  # of this release) and the pinned versions are installable.
+  # of this release) and the pinned versions are installable. A failed npm-ssr skips
+  # npm-ui, so npm-ssr counts here too.
   npm-editor:
-    needs: [npm-ui, npm-stdlib]
+    needs: [npm-ssr, npm-ui, npm-stdlib]
     if: >-
-      ${{ !cancelled() && inputs.npm_editor_released &&
+      ${{ !cancelled() && contains(fromJSON(inputs.released), '@k2b/editor') &&
+      (needs.npm-ssr.result == 'success' || needs.npm-ssr.result == 'skipped') &&
       (needs.npm-ui.result == 'success' || needs.npm-ui.result == 'skipped') &&
       (needs.npm-stdlib.result == 'success' || needs.npm-stdlib.result == 'skipped') }}
     runs-on: ubuntu-24.04
@@ -608,6 +550,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.sha }}
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "22"
@@ -621,11 +566,10 @@ jobs:
           version=$(jq -r .version packages/editor/package.json)
           git fetch --quiet origin "refs/tags/npm-editor-v$version:refs/tags/npm-editor-v$version"
           [[ "$(git rev-list -n1 "npm-editor-v$version")" == "$SHA" ]] || { echo "npm-editor-v$version is not at $SHA." >&2; exit 1; }
-          echo "NPM_TAG=$([[ "$version" == *-* ]] && echo next || echo latest)" >> "$GITHUB_ENV"
       - name: Wait until the pinned @k2b/ui and @k2b/stdlib are installable from npm
         env:
-          UI_RELEASED: ${{ inputs.npm_ui_released }}
-          STDLIB_RELEASED: ${{ inputs.npm_stdlib_released }}
+          UI_RELEASED: ${{ contains(fromJSON(inputs.released), '@k2b/ui') }}
+          STDLIB_RELEASED: ${{ contains(fromJSON(inputs.released), '@k2b/stdlib') }}
         run: |
           set -euo pipefail
           # Both budgets count from the same start, so the waits together stay within the job timeout.
@@ -646,11 +590,63 @@ jobs:
             done
           done
       - name: Publish unless this version is already on npm (a finished release may run again)
-        working-directory: packages/editor
+        run: .github/npm-publish.sh packages/editor
+
+  # `release.json` says that a release is complete: images, CLI and every package. It
+  # comes last, because `scripts/release.ts resume` finishes a release that lacks it.
+  complete:
+    needs: [publish, npm-cloud, npm-ui, npm-ssr, npm-stdlib, npm-editor]
+    if: >-
+      ${{ !cancelled() && needs.publish.result == 'success' &&
+      !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.sha }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: cli-assets
+          path: release
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-images
+          path: release
+      - name: Write release.json
+        env:
+          VERSION: ${{ inputs.version }}
+          SHA: ${{ inputs.sha }}
+          OWNER: ${{ github.repository_owner }}
+        working-directory: release
         run: |
           set -euo pipefail
-          version=$(jq -r .version package.json)
-          if [[ "$(npm view "@k2b/editor@$version" version 2>/dev/null || true)" == "$version" ]]; then
-            echo "@k2b/editor@$version is already published."; exit 0
-          fi
-          npm publish --provenance --access public --tag "$NPM_TAG"
+          jq -n \
+            --arg version "$VERSION" \
+            --arg commit "$SHA" \
+            --arg release "sha-${SHA:0:12}" \
+            --arg registry "ghcr.io/${OWNER,,}" \
+            --arg cloud "$(jq -r .version ../packages/cloud/package.json)" \
+            --arg ui "$(jq -r .version ../packages/ui/package.json)" \
+            --arg ssr "$(jq -r .version ../packages/ssr/package.json)" \
+            --arg editor "$(jq -r .version ../packages/editor/package.json)" \
+            --arg stdlib "$(jq -r .version ../packages/stdlib/package.json)" \
+            --slurpfile images release-images.json \
+            --rawfile checksums checksums.txt \
+            '{
+              version: $version,
+              commit: $commit,
+              release: $release,
+              registry: $registry,
+              images: $images[0],
+              cli: ($checksums | split("\n") | map(select(length > 0) | split("  ") | {asset: .[1], sha256: .[0]})),
+              npm: {"@k2b/cloud": $cloud, "@k2b/ui": $ui, "@k2b/ssr": $ssr, "@k2b/editor": $editor, "@k2b/stdlib": $stdlib}
+            }' > release.json
+          jq . release.json
+      - name: Mark the GitHub release as complete
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: gh release upload "cloud-v$VERSION" --clobber release/release.json

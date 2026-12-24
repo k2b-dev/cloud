@@ -1,8 +1,5 @@
 # Changelog
 
-release-please maintains this file from the next release on. Do not edit it by
-hand; entries come from squash-commit titles on `main`.
-
 ## [0.97.0](https://github.com/k2b-dev/cloud/compare/cloud-v0.96.0...cloud-v0.97.0) (2026-12-24)
 
 
@@ -4478,7 +4475,7 @@ hand; entries come from squash-commit titles on `main`.
 * **release:** start the changelog at the 0.7.0 release commit ([#36](https://github.com/k2b-dev/cloud/issues/36)) ([153f340](https://github.com/k2b-dev/cloud/commit/153f34035f046b32ea252cf749449bb0f0947fe3))
 * **test:** bind the default Redis handle to the test target before Bun starts ([#43](https://github.com/k2b-dev/cloud/issues/43)) ([9b3a0da](https://github.com/k2b-dev/cloud/commit/9b3a0daba07943eea255d004b8cca8458a6c65e7)), closes [#39](https://github.com/k2b-dev/cloud/issues/39)
 
-## 0.7.0
+## [0.7.0]
 
 The last release before automated releases. It shipped `@k2b/cloud` 0.7.0,
 `@k2b/ui` 0.3.0, the Cloud CLI 0.1.0, and the matching application images.

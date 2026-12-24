@@ -41,9 +41,24 @@ cd ../cloud-wt/<slug> && bun install --frozen-lockfile && bun run --cwd packages
 
 The PR title becomes the commit and must be a Conventional Commit:
 `type(scope): outcome`, for example `fix(mail): keep list subscriptions after
-provider restart`. `feat` releases a minor version, `fix` a patch, `feat!` a
-major. Never edit `version` fields or `CHANGELOG.md`; release-please owns them.
-See [Release process](docs-site/docs/en/contributing/release-process.md).
+provider restart`.
+
+A pull request that changes something Cloud ships adds a release entry, a new
+file `.changeset/<any-name>.md`:
+
+```markdown
+---
+"@k2b/cloud-product": patch
+---
+
+Mail keeps list subscriptions after a provider restart.
+```
+
+Name the published package you changed, such as `@k2b/ui`, or
+`@k2b/cloud-product` for an application or the CLI. `patch` fixes, `minor` adds.
+`bun scripts/check-changeset.ts` tells you what is missing. Never edit `version`
+fields or a `CHANGELOG.md`; the release pull request writes them. See
+[Release process](docs-site/docs/en/contributing/release-process.md#describe-the-change).
 
 Before opening the pull request, run the typecheck and the focused tests of
 each package you changed, for example for Grids:

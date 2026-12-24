@@ -88,7 +88,7 @@
 
 * **stdlib:** optional peers solid-js and lean-qr name the versions stdlib supports ([#4048](https://github.com/k2b-dev/cloud/issues/4048)) ([f7efa78](https://github.com/k2b-dev/cloud/commit/f7efa7817631ed6e3d74c1dbcb53546eecfeaab3))
 
-## 0.36.0 — 2026-11-19
+## [0.36.0] — 2026-11-19
 
 - Add optional `DatevPosting.documentGuid`: EXTF 700/13 column 20 (Beleglink)
   links to a Belegtransfer document as `BEDI "<GUID>"`, with doubled inner quotes
@@ -109,7 +109,7 @@
   additional inbox booking proposal. Release verification note:
   Ein Testimport in DATEV ist hier nicht möglich; die Kanzlei muss einmal Testimport plus Beleglink prüfen.
 
-## 0.35.0 — 2026-11-19
+## [0.35.0] — 2026-11-19
 
 - Expand `ServiceError.status` to the HTTP error statuses used by consumers,
   including 413, 422, 429, 502, 503 and 504. Custom domain codes such as
@@ -123,7 +123,7 @@
   restriction. Consumers with exhaustive status/code mappings may need to
   handle the new union members.
 
-## 0.34.1 — 2026-11-18
+## [0.34.1] — 2026-11-18
 
 - Date displays reuse a bounded set of Intl formatters by locale, timezone and
   format. `formatDateTime()` formats its existing 24-hour clock directly from
@@ -132,7 +132,7 @@
   the requested timezone directly, including at DST boundaries, without a
   host-local parsing roundtrip. Calendar arithmetic is unchanged.
 
-## 0.34.0 — 2026-11-16
+## [0.34.0] — 2026-11-16
 
 - Solid `mutation.create()` exposes `status()` (`idle`, `pending` while `onBefore`
   runs, `loading`, `success`, `error`, `aborted`) and `settledAt()`, the time of the
@@ -179,7 +179,7 @@
   `onBefore` while an older run loads no longer writes an end in the middle of that
   run, and a success clears `error()`.
 
-## 0.33.0 — 2026-11-16
+## [0.33.0] — 2026-11-16
 
 - `err.conflict(message)` takes its full sentence as given and appends nothing.
   It used to append " already exists", which turned sentences such as
@@ -191,7 +191,7 @@
   need no change. This message change requires a minor release under the 0.x
   convention.
 
-## 0.32.2 — 2026-11-14
+## [0.32.2] — 2026-11-14
 
 - Highlight presets keep their output while bounding delimiter scans: unfinished
   block comments in the code and SQL presets run through EOF, failed quoted-token
@@ -202,7 +202,7 @@
   identifiers and shell `${...}` variables; only unfinished block comments still
   highlight through EOF.
 
-## 0.32.1 — 2026-11-14
+## [0.32.1] — 2026-11-14
 
 - Highlight presets consume unfinished block comments and quoted strings through
   EOF instead of rescanning the rest of the input at each repeated opener; SQL
@@ -212,7 +212,7 @@
 - Output change: an unfinished quoted string is highlighted as a string through
   EOF, where 0.32.0 left the rest of the input plain.
 
-## 0.32.0 — 2026-11-09
+## [0.32.0] — 2026-11-09
 
 - Accept omitted or empty seller/buyer address line 1 (BT-35/BT-50), omit empty
   CII `LineOne`, and accept its absence in strict XML/PDF readers (#21).
@@ -223,13 +223,13 @@
   nonempty address lines produce byte-identical XML. Add Schematron 1.3.16,
   XSD, XML/PDF round-trip and legacy-byte regression coverage.
 
-## 0.31.1 — 2026-11-08
+## [0.31.1] — 2026-11-08
 
 - Let applications theme pointer drag previews through `--stdlib-dnd-ghost-shadow`,
   `--stdlib-dnd-badge-shadow`, and `--stdlib-dnd-badge-bg` without `!important` (#19).
   Existing shadows and badge background remain the defaults.
 
-## 0.31.0 — 2026-10-22
+## [0.31.0] — 2026-10-22
 
 - Add explicit BT-114 payment rounding through
   `einvoice.calculate(lines, { roundingAmount })`, `InvoiceCalculationOptions`,
@@ -243,7 +243,7 @@
 - Reject malformed rounding, negative amounts due, inconsistent declared
   totals and generated totals beyond the existing supported range.
 
-## 0.30.0 — 2026-10-18
+## [0.30.0] — 2026-10-18
 
 - Add DATEV XML-Schnittstelle online 6.0 packages for DATEV Belegtransfer:
   `datevXml.validate` and `datevXml.serialize` in `@k2b/stdlib/finance` build a
@@ -268,7 +268,7 @@
   outside the period, duplicate GUIDs, file names, types and sizes (20 MB per
   file), and DATEV's package limits (4999 documents, 5000 lines, 465 MB).
 
-## 0.29.0 — 2026-10-12
+## [0.29.0] — 2026-10-12
 
 - Add German public holidays by federal state: `publicHolidays(year, region)`
   returns the statutory holidays of `"DE"` or `"DE-<state>"` as dates with stable
@@ -279,7 +279,7 @@
   minified down to about 1.5 KB). If you use dayjs directly, register its `utc`
   and `timezone` plugins yourself (#9).
 
-## 0.28.0 — 2026-10-08
+## [0.28.0] — 2026-10-08
 
 - Keep errors thrown by components and computations that read Solid primitive
   signals out of the primitive's own state. `query.create`, `query.createInfinite`,
@@ -299,7 +299,7 @@
 - Clipboard `copy()` rejects with reader errors during copy feedback instead of
   reporting a failed copy, and `wasCopied()` always resets.
 
-## 0.27.0 — 2026-09-29
+## [0.27.0] — 2026-09-29
 
 - Make E-Invoice payment instructions optional. Support cash (10), credit
   transfer (30/58), online payment services (68), and clearing (97), with optional
@@ -320,7 +320,7 @@
 - Add payment, period, and correction round trips, legacy XML byte regression,
   XSD checks, official CII Schematron cases, and migration examples.
 
-## 0.26.0 — 2026-09-23
+## [0.26.0] — 2026-09-23
 
 - Generate and read CII EN16931 invoices with VAT categories S, Z, E, AE, K, G,
   and O. Omitted categories still mean S; existing S XML output is unchanged.

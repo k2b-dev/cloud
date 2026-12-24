@@ -6,7 +6,7 @@ WORKDIR /workspace
 COPY package.json bun.lock bunfig.toml ./
 COPY patches/ patches/
 COPY scripts/ci-install.ts scripts/
-COPY --parents packages/*/package.json pwas/*/package.json fixtures/*/package.json docs-site/package.json ./
+COPY --parents apps/*/package.json packages/*/package.json pwas/*/package.json fixtures/*/package.json docs-site/package.json ./
 COPY tsconfig.base.json ./
 COPY packages/ui/tsconfig.json packages/ui/tsconfig.build.json packages/ui/
 RUN bun scripts/ci-install.ts --image --ignore-scripts --filter @k2b/pwa-auth --filter ./

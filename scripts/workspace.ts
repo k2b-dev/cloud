@@ -10,11 +10,12 @@
  *   bun scripts/workspace.ts images    # image names for the release set (JSON)
  */
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 
 export const workspaceRoot = join(import.meta.dir, "..");
 
 type RootPackage = { workspaces?: { packages?: string[] } };
+type WorkspaceManifest = { name?: string; version?: string; private?: boolean };
 
 /** Packages that live under `packages/` but are libraries or tools, not deployable applications. */
 const nonApplicationPackages = new Set(["cloud", "ui", "ssr", "editor", "stdlib", "cloud-cli", "speedtest"]);
@@ -45,6 +46,26 @@ export const imageName = (appId: string): string => (appId === "gateway" || appI
 
 /** Service name of an application in `compose.dev.yml`. */
 export const devServiceName = (appId: string): string => (appId === "gateway" || appId === "runner" ? appId : `app-${appId}`);
+
+/** The private workspace that carries the Cloud product's version and changelog. */
+export const productPackage = "@k2b/cloud-product";
+
+export type ReleaseUnit = { name: string; dir: string; version: string; tagPrefix: string };
+
+/**
+ * Everything with its own version, changelog and Git tag: the Cloud product (`cloud-vX.Y.Z`) and each
+ * published package (`npm-<directory>-vX.Y.Z`). Every other workspace ships as part of the product.
+ */
+export const releaseUnits = (root = workspaceRoot): ReleaseUnit[] =>
+  workspacePackages(root).flatMap((dir) => {
+    const {
+      name = dir,
+      version = "",
+      private: isPrivate,
+    } = JSON.parse(readFileSync(join(root, dir, "package.json"), "utf8")) as WorkspaceManifest;
+    if (name === productPackage) return [{ name, dir, version, tagPrefix: "cloud-v" }];
+    return isPrivate ? [] : [{ name, dir, version, tagPrefix: `npm-${basename(dir)}-v` }];
+  });
 
 export type ReleaseImage = { image: string; dockerfile: string; appId?: string };
 

@@ -39,7 +39,7 @@ const evaluateCondition = (expression: string, eventName: string, draft?: boolea
     {
       changes: {
         outputs: Object.fromEntries(
-          [...pathFiltered, "cloud", "mail", "release", "releasebody", "runner", "integrationtests"].map((id) => [
+          [...pathFiltered, "cloud", "mail", "release", "runner", "integrationtests"].map((id) => [
             id,
             changed ? "true" : id === "bundles" ? "" : "false",
           ]),
@@ -253,8 +253,8 @@ test("the rule rejects widening skip allowances or dropping draft guards", async
         "ci.yml may grant `actions: write` only to its stop jobs, not to the workflow",
       ],
       [
-        "      pull-requests: read\n",
-        "      pull-requests: read\n      actions: write\n",
+        "  check:\n    needs: setup\n",
+        "  check:\n    needs: setup\n    permissions:\n      actions: write\n",
         "check may not have `actions: write`; only the stop jobs may",
       ],
       [
