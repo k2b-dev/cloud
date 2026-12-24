@@ -1,6 +1,6 @@
 name: Report a bug
 description: Something does not work as expected.
-labels: [bug, needs-triage]
+labels: [bug, new]
 body:
   - type: dropdown
     id: product
