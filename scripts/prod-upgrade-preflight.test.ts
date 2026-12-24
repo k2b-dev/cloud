@@ -174,7 +174,15 @@ describe("the Compose project of an installation", () => {
     folder: "/srv/cloud",
   });
   const assessProject = (overrides: Partial<Parameters<typeof assessComposeProject>[0]>) =>
-    assessComposeProject({ project: "deploy", named: false, configuredVolumes: ["postgres"], containers: [], volumes: [], ...overrides });
+    assessComposeProject({
+      project: "deploy",
+      named: false,
+      envFile: "apps/cloud/deploy/.env",
+      configuredVolumes: ["postgres"],
+      containers: [],
+      volumes: [],
+      ...overrides,
+    });
   const volumesOf = (...projects: string[]) => projects.map((project) => ({ project, volume: "postgres" }));
 
   test("stops when the name comes from the folder and Cloud is here under another one", () => {
@@ -200,8 +208,7 @@ describe("the Compose project of an installation", () => {
     for (const [state, input] of states) {
       const { failure } = assessProject(input);
       expect(failure, state).toContain('Nothing sets the name of this Compose project, so Compose takes "deploy" from the folder.');
-      expect(failure, state).toContain('"cloud"');
-      expect(failure, state).toContain("set COMPOSE_PROJECT_NAME in the .env");
+      expect(failure, state).toContain('If your data is in "cloud", set COMPOSE_PROJECT_NAME=cloud in apps/cloud/deploy/.env and run');
     }
   });
 
@@ -215,8 +222,16 @@ describe("the Compose project of an installation", () => {
     ]) {
       const { failure } = wrong(input);
       expect(failure).toContain('Starting "cluod" would create a second, empty installation');
-      expect(failure).toContain('"cloud"');
+      expect(failure).toContain('If your data is in "cloud", set COMPOSE_PROJECT_NAME=cloud in apps/cloud/deploy/.env and run');
     }
+  });
+
+  test("names what to set when several other projects or the current one can be right", () => {
+    const { failure: several } = assessProject({ volumes: volumesOf("cloud", "old") });
+    expect(several).toContain('If your data is in "cloud" or "old", set COMPOSE_PROJECT_NAME in apps/cloud/deploy/.env to that name');
+    expect(several).toContain("If you want a separate installation, set a name of its own there");
+    const { failure: both } = assessProject({ volumes: volumesOf("cloud", "deploy") });
+    expect(both).toContain('If your data is in "deploy", set COMPOSE_PROJECT_NAME=deploy there.');
   });
 
   test("passes a set name that has an installation, and names the other one", () => {
@@ -230,7 +245,7 @@ describe("the Compose project of an installation", () => {
       const { failure, note } = kept(input);
       expect(failure).toBeUndefined();
       expect(note).toContain('"deploy"');
-      expect(note).toContain("If your data is there, do not start; set COMPOSE_PROJECT_NAME");
+      expect(note).toContain("If your data is there, do not start, but set COMPOSE_PROJECT_NAME=deploy in");
     }
     expect(kept({ volumes: volumesOf("cloud") })).toEqual({});
   });

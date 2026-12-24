@@ -1,4 +1,4 @@
-import { dirname, resolve } from "node:path";
+import { dirname, relative, resolve } from "node:path";
 import cloudPackage from "../packages/cloud/package.json";
 import { assessRuntimeCompatibility } from "../packages/cloud/src/_internal/runtime-compatibility";
 import type { AppRegistryEntry } from "../packages/cloud/src/contracts/registry";
@@ -124,12 +124,14 @@ export const assessComposeProject = (input: {
   project: string;
   /** Something sets the name, so it is no accident of the folder. */
   named: boolean;
+  /** The `.env` that Compose reads for these files. */
+  envFile: string;
   /** Volumes these files name after the project. */
   configuredVolumes: readonly string[];
   containers: readonly ComposeContainer[];
   volumes: readonly ComposeVolume[];
 }): { failure?: string; note?: string } => {
-  const { project, configuredVolumes } = input;
+  const { project, configuredVolumes, envFile } = input;
   // Core or a gateway makes an installation; Notes or Speedtest may run in a project of their own. An installation with
   // image names of its own shows by the service of Core.
   const core = devServiceName("core");
@@ -152,7 +154,9 @@ export const assessComposeProject = (input: {
   const known = own.some(({ state }) => state !== "created") || data.some((entry) => entry.project === project);
 
   const names = (list: readonly { project: string }[]) => [...new Set(list.map((entry) => `"${entry.project}"`))].sort().join(", ");
-  const setName = "set COMPOSE_PROJECT_NAME in the .env next to the first Compose file to its name and run this check again";
+  const other = [...new Set([...others, ...left].map((entry) => entry.project))].sort();
+  const setName = `set COMPOSE_PROJECT_NAME${other.length === 1 ? `=${other[0]} in ${envFile}` : ` in ${envFile} to that name`} and run this check again`;
+  const ifThere = `If your data is in ${other.map((name) => `"${name}"`).join(" or ")}, ${setName}.`;
   const found = [
     others.length ? `Cloud runs or ran here as ${names(others)}` : "",
     left.length ? `${names(left)} has the volumes ${[...new Set(left.map(({ volume }) => volume))].sort().join(", ")} of these files` : "",
@@ -164,24 +168,24 @@ export const assessComposeProject = (input: {
     const foreign = input.volumes.filter((entry) => entry.project !== project && !separate.has(entry.project));
     if (known || configuredVolumes.length || !foreign.length) return {};
     return {
-      failure: `Compose project "${project}" has no Cloud containers yet, and these files name no volumes after the project. So this check cannot tell whether the volumes of ${names(foreign)} belong to an installation that was shut down. Name every Compose file that you start with --compose. If you did, compare the name yourself: if "${project}" is your installation or a new one, start it without this check; otherwise ${setName}.`,
+      failure: `Compose project "${project}" has no Cloud containers yet, and these files name no volumes after the project. So this check cannot tell whether the volumes of ${names(foreign)} belong to an installation that was shut down. Name every Compose file that you start with --compose. If you did, compare the name yourself: if "${project}" is your installation or a new one, start it without this check; otherwise set COMPOSE_PROJECT_NAME in ${envFile} to the name of your installation and run this check again.`,
     };
   }
   if (!input.named)
     return {
-      failure: `Nothing sets the name of this Compose project, so Compose takes "${project}" from the folder. But ${found}. Starting "${project}" can create a second, empty installation or go on with one. Find the installation that has your data, ${setName}.`,
+      failure: `Nothing sets the name of this Compose project, so Compose takes "${project}" from the folder. But ${found}. Starting "${project}" can create a second, empty installation or go on with one. ${ifThere} ${known ? `If your data is in "${project}", set COMPOSE_PROJECT_NAME=${project} there.` : "If you want a separate installation, set a name of its own there and start it without this check."}`,
     };
   if (!known)
     return {
-      failure: `Compose project "${project}" has no containers or volumes of Cloud yet, but ${found}. Starting "${project}" would create a second, empty installation. If your data is in the other one, ${setName}. If you want a separate installation, start it without this check.`,
+      failure: `Compose project "${project}" has no containers or volumes of Cloud yet, but ${found}. Starting "${project}" would create a second, empty installation. ${ifThere} If you want a separate installation, start it without this check.`,
     };
   const twins = others.filter(({ state, route }) => state === "running" && routes.has(route));
   if (twins.length)
     return {
-      failure: `Compose projects "${project}" and ${names(twins)} both serve ${[...routes].join(", ")}. One of them is a second installation; compare their data before you stop one.`,
+      failure: `Compose projects "${project}" and ${names(twins)} both serve ${[...routes].join(", ")}. One of them is a second installation; compare their data before you stop one. Then set COMPOSE_PROJECT_NAME in ${envFile} to the name of the one that you keep.`,
     };
   return {
-    note: `Compose project "${project}" has containers or volumes here, but ${found} too. If your data is there, do not start; ${setName}.`,
+    note: `Compose project "${project}" has containers or volumes here, but ${found} too. If your data is there, do not start, but ${setName}.`,
   };
 };
 
@@ -300,9 +304,9 @@ const textOf = (path: string) =>
     .catch(() => "");
 
 /** Whether the shell, the `.env` that Compose reads, or a Compose file sets the project name. */
-const projectIsNamed = async (composeFiles: readonly string[], folder: string): Promise<boolean> => {
+const projectIsNamed = async (envFile: string, composeFiles: readonly string[]): Promise<boolean> => {
   if (process.env.COMPOSE_PROJECT_NAME?.trim()) return true;
-  if (/^\s*(?:export\s+)?COMPOSE_PROJECT_NAME\s*=\s*["']?[^\s"'#]/m.test(await textOf(resolve(folder, ".env")))) return true;
+  if (/^\s*(?:export\s+)?COMPOSE_PROJECT_NAME\s*=\s*["']?[^\s"'#]/m.test(await textOf(envFile))) return true;
   const files = await Promise.all(composeFiles.map((file) => textOf(resolve(topFolder, file))));
   return files.some((text) => /^name\s*:/m.test(text));
 };
@@ -343,6 +347,7 @@ const checkComposeProject = async (compose: readonly string[], composeFiles: rea
   ]);
   console.log(`Compose project: ${project}`);
   const folder = dirname(resolve(topFolder, composeFiles[0] ?? DEFAULT_COMPOSE_FILE));
+  const envFile = resolve(folder, ".env");
   const elsewhere = new Set(
     containers.flatMap((entry) => (entry.project === project && entry.folder !== folder ? entry.folder || [] : [])),
   );
@@ -352,7 +357,8 @@ const checkComposeProject = async (compose: readonly string[], composeFiles: rea
     );
   const { failure, note } = assessComposeProject({
     project,
-    named: await projectIsNamed(composeFiles, folder),
+    named: await projectIsNamed(envFile, composeFiles),
+    envFile: relative(topFolder, envFile).startsWith("..") ? envFile : relative(topFolder, envFile),
     configuredVolumes: configured.filter(([key, value]) => record(value ?? {}).name === `${project}_${key}`).map(([key]) => key),
     containers,
     volumes: rows(volumes).map(([owner = "", volume = ""]) => ({ project: owner, volume })),
