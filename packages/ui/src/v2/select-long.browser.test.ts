@@ -283,7 +283,7 @@ test("a finger opens a sheet and no keyboard: the search takes the focus when so
   });
 }, 60_000);
 
-test("a narrow window worked with the keyboard shows the marked option; a finger sees none", async () => {
+test("a narrow window worked with the keyboard or a mouse shows the marked option; a finger sees none", async () => {
   const fill = (page: Page) =>
     list(page)
       .locator("[data-highlighted]")
@@ -298,6 +298,14 @@ test("a narrow window worked with the keyboard shows the marked option; a finger
     expect(await marked(page)).toBe("Messe Augsburg");
     expect(await fill(page)).not.toBe("rgba(0, 0, 0, 0)");
     await shot(page, "keyboard-800");
+  });
+  await withPage({ width: 800 }, async (page) => {
+    await open(page, "Ort");
+    const row = options(page).filter({ hasText: "Lager München" });
+    await row.hover();
+    await settled(page);
+    expect(await marked(page)).toBe("Lager München");
+    expect(await fill(page)).not.toBe("rgba(0, 0, 0, 0)");
   });
   await withPage({ width: 390, touch: true }, async (page) => {
     await open(page, "Ort", "tap");
