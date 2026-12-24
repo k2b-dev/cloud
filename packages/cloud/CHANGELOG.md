@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.90.1
+
+### Patch Changes
+
+- b90ddb1: The production build of an application compresses its static files on all cores at once. On four cores, an application with many islands builds in less than half the time. The files stay the same.
+- 3cb5adc: Update the bundled libraries, among them Hono, DOMPurify, sanitize-html and Papa Parse.
+- 9017041: A dialog never saves another date than its field shows. When a typed date or time is none, such as 31.11.2026, the button saves nothing, the field says why and takes the focus. Before, the earlier date was stored, or none, so an API key could end up without an expiry. This affects API keys, account expiry, new and edited people, shifts and opening hours, due dates in Spaces, records in Grids, metrics tokens, alarms, the export of the file history and the choice of older mail for a Code. The example in the message is written as the field writes a date. An emptied field still means no date. In `@k2b/ui`, `createTypedFields` asks all date and time fields before a button outside a form saves, and a `DatePicker` or `DateRangePicker` with refused text now stops a native form.
+- 3cb5adc: Every app can build its missing database indexes in the background again. Before, only the first app that built an index could take the shared lock, and the others kept running with slower queries.
+- Updated dependencies [788f86c]
+- Updated dependencies [b90ddb1]
+- Updated dependencies [0643347]
+- Updated dependencies [c023f1d]
+- Updated dependencies [3930ec7]
+- Updated dependencies [0db463e]
+- Updated dependencies [3cb5adc]
+- Updated dependencies [0643347]
+- Updated dependencies [8b64855]
+- Updated dependencies [9017041]
+- Updated dependencies [0643347]
+- Updated dependencies [7d1a39b]
+- Updated dependencies [c023f1d]
+  - @k2b/ui@0.80.0
+  - @k2b/ssr@0.26.2
+  - @k2b/editor@0.22.5
+
 ## 0.90.0
 
 ### Minor Changes

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.26.2
+
+### Patch Changes
+
+- 3cb5adc: Update the bundled libraries, among them Hono, DOMPurify, sanitize-html and Papa Parse.
+
 ## 0.26.1
 
 ### Patch Changes

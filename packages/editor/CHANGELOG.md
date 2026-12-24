@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.22.5
+
+### Patch Changes
+
+- c023f1d: In a new message, To, Cc and Bcc grow with their recipients and move the subject down. Before, the second line of recipients lay over the subject, and a tap on the subject could remove a recipient. After four lines the field scrolls, so there is always room to write. A tap on the subject now also counts right after you empty a recipient you were changing. In `@k2b/editor`, the label and the end of a `Composer` field stay beside the first line when its value needs several.
+- Updated dependencies [788f86c]
+- Updated dependencies [b90ddb1]
+- Updated dependencies [0643347]
+- Updated dependencies [c023f1d]
+- Updated dependencies [3930ec7]
+- Updated dependencies [0db463e]
+- Updated dependencies [3cb5adc]
+- Updated dependencies [0643347]
+- Updated dependencies [8b64855]
+- Updated dependencies [9017041]
+- Updated dependencies [0643347]
+- Updated dependencies [7d1a39b]
+  - @k2b/ui@0.80.0
+
 ## 0.22.4
 
 ### Patch Changes
