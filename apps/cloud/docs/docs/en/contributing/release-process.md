@@ -18,7 +18,12 @@ Merging it publishes. Nobody edits version numbers or a changelog by hand.
 ## Branch and merge
 
 `main` is protected. Work on a feature branch, open a pull request, and let the
-`gate` check pass. A green pull request enters the merge queue, which runs the
+`gate` check pass. An independent review then looks at exactly this commit, and a
+change to a path in `factory.json` also needs an approval from the project lead.
+[CONTRIBUTING.md](https://github.com/k2b-dev/cloud/blob/main/CONTRIBUTING.md#open-a-pull-request)
+lists the steps, and the
+[software factory](https://github.com/k2b-dev/software-factory) defines the
+roles. The maintainers put the pull request into the merge queue, which runs the
 gate once more on the exact merge result and squash-merges it, so the PR title
 becomes the commit on `main`. `main` itself is not verified again; `main.yml`
 starts straight from the push.
@@ -80,8 +85,9 @@ Choose the bump by what the reader has to do:
 | Something new that keeps existing use working | `minor` | `minor` |
 | A breaking change | `minor`, and the text starts with `**Breaking:**` | `major` |
 
-A breaking change needs explicit maintainer approval. All packages are below
-1.0 today. Changesets would turn `major` into 1.0.0, so the check refuses it.
+A breaking change needs a yes from the maintainer before it is built. All
+packages are below 1.0 today. Changesets would turn `major` into 1.0.0, so the
+check refuses it.
 
 Write the text for the person who uses the result, in one to three sentences.
 Say what changes for them and, for a breaking change, what they have to do. A
@@ -120,6 +126,32 @@ releases do not depend on db-ip.com. To ship newer data, run
 [sign-in location snapshot details](/en/docs/operations/sign-in-locations).
 The pull request's `mirror` job copies the new month to the mirror. Merge it
 while DB-IP still serves that month: the current or previous month.
+
+## Decide on a release
+
+| The pending entries hold | Who decides |
+| --- | --- |
+| No breaking change | Nobody has to be asked. The project lead releases when the last nightly run on `main` passed |
+| A breaking change | The maintainer says yes to exactly this release. The last nightly run on `main` must have passed too |
+
+A breaking change is an entry whose text starts with `**Breaking:**`. The release
+pull request shows all pending entries. A yes counts for the entries it showed at
+that time: when another breaking change joins them, the project lead asks again.
+The yes to build a breaking change is not a yes to release it.
+
+This command shows the last nightly run on `main`. A run on another branch does not
+count:
+
+```bash
+gh run list --workflow nightly.yml --branch main --limit 1
+```
+
+If it failed, fix the cause first. After the fix is on `main`, wait for the next
+nightly run or start one with `gh workflow run nightly.yml --ref main`.
+
+A release publishes images, packages, and the CLI. It does not update an
+installation; its operator does that, see
+[Roll out a release](/en/docs/operations/build-and-deploy#roll-out-a-release).
 
 ## Cut the release
 
@@ -175,8 +207,13 @@ not releases: they carry no changelog entry and no support commitment.
 
 ### Merge the release pull request
 
+The project lead approves the release pull request once the release is
+[decided](#decide-on-a-release), and puts it into the merge queue. It needs no
+review, because `main.yml` writes it and the `check` job compares it with the
+entries.
+
 The release pull request runs the normal CI. Every push to `main` with pending
-entries rewrites it, so merge it when no other merge is on its way. The
+entries rewrites it, so queue it when no other merge is on its way. The
 `check` job compares it with the entries of its base, on the pull request and
 again in the merge queue. Versions, pins, changelogs, and `bun.lock` must be
 exactly what these entries give. The job fails when a merge ahead of the pull
@@ -248,7 +285,7 @@ as they are, and only missing ones are added.
   release pull request and the `release-plan` job of its run.
 
 `bun scripts/release.ts resume --dry-run` shows the unfinished releases and
-changes nothing. Starting a workflow is a maintainer step. Releases from before
+changes nothing. Starting a release again is a maintainer step. Releases from before
 Changesets, up to the one that added `apps/cloud/package.json`, cannot start again.
 
 ### Set up the identities
@@ -271,7 +308,8 @@ creation fails, the job stops before updating the PR. Remove the variable to
 restore the previous credentials. Manual runs and repositories without that
 variable use `RELEASE_PLEASE_TOKEN` if configured, otherwise `GITHUB_TOKEN`.
 With the latter, GitHub asks a maintainer to approve the PR's workflows.
-The required gate, merge queue and maintainer's release decision stay in place.
+The required gate, the merge queue, and the [release decision](#decide-on-a-release)
+stay in place.
 
 Each package publishes through an npm Trusted Publisher for `k2b-dev/cloud`
 with the workflow file `main.yml`. Configure it for a new package, such as
@@ -353,16 +391,19 @@ dropped in a later release.
 
 ## Ship a hotfix
 
-Branch from the release tag, not from `main`:
+A hotfix is the smallest fix for a bug that is live and urgent. Branch from the
+release tag, not from `main`, so that the fix is tried on the version that has the
+bug:
 
 ```bash
-git switch -c fix/mail-subscriptions cloud-v0.7.0
+git switch -c hotfix/mail-subscriptions cloud-v0.7.0
 ```
 
-Open the pull request against `main` as usual, with an entry. The next release
-includes the fix. If `main` already contains unreleased minor changes,
-the fix ships with them; a separate patch line for an old minor is not
-maintained.
+Open the pull request against `main` as usual, with an entry. The review, the
+merge queue, and the [release decision](#decide-on-a-release) apply as for every
+other change, and the queue runs the full gate. The next release includes the fix. If `main` already contains
+unreleased changes, the fix ships with them; a separate patch line for an old
+minor is not maintained.
 
 ## Roll back
 
@@ -384,6 +425,7 @@ marks such releases.
 
 - edit `version` fields or a `CHANGELOG.md`, or run `changeset version` in a pull request;
 - create tags without `scripts/release.ts`, or move or delete them;
-- push to `main` directly;
+- push to `main` directly, or merge a pull request around the merge queue;
+- release without the [decision](#decide-on-a-release) it needs;
 - re-run a release for a tag that already exists, except to
   [resume an interrupted release](#resume-an-interrupted-release). Otherwise, fix forward with a new patch release.

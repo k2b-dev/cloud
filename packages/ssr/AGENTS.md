@@ -17,7 +17,7 @@ History up to v0.15.0 is in the former
   adds its conventions in `@k2b/cloud/ssr`.
 - Public exports are `.`, `./bun`, `./elysia`, `./hono`, and `./nav`. A
   change to their behavior needs a release entry for `@k2b/ssr`; a breaking
-  change needs maintainer approval.
+  change needs a yes from the maintainer before it is built.
 - `@k2b/ui` declares `@k2b/ssr` as a peer range and pins it as a development
   dependency. Every `@k2b/ssr` release moves both and cuts a `@k2b/ui` patch
   release.

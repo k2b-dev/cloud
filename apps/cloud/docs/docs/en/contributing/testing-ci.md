@@ -24,8 +24,8 @@ runs after ready for review", even when all light checks pass. Run focused
 tests locally while the PR is a draft.
 
 Marking a PR ready for review (`ready_for_review`) starts the full gate,
-even without a new commit. Wait for the **new full gate run** to pass before
-merging or enabling auto-merge: its `gate` job appears only after its
+even without a new commit. A pull request enters the merge queue only
+after the **new full gate run** passed: its `gate` job appears only after its
 dependencies finish, and the previous draft gate remains red until then.
 Opening, reopening, or pushing to a non-draft PR
 also runs the full gate. Every `merge_group` and manual workflow run uses
