@@ -9310,7 +9310,7 @@
   padding: 0 7px;
   contain: inline-size;
 }
-@media (min-width: 1024px) {
+@media (min-width: 64rem) {
   .k2-ui .k2-input[data-variant="subtle"][data-select]:is(td > *):not([data-multiple]) {
     min-height: 0;
   }
