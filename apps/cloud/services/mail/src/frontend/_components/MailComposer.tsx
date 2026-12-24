@@ -680,27 +680,28 @@ export default function MailComposer(props: {
       (isShared() ? Boolean(shared() && !sharedState()?.terminal) : !leaseConflict()),
   );
   const editable = createMemo(() => canEditDraft() && composerTransition.active() === null);
+  // A page the server drew holds no input until its browser runs; the opening draft takes it from then on.
+  const [mounted, setMounted] = createSignal(false);
+  onMount(() => setMounted(true));
+  const opening = createMemo(() => draftSession.opening() && verifiedIdentities().length > 0);
   /**
-   * A short pause, not a read-only draft: the draft opens, sends, or waits for a dialog. Text and fields keep the
-   * caret, the focus, a phone keyboard, and their toolbar; only input waits.
+   * Text, subject, and recipients take input: also while the draft still opens, because their caret stands from the
+   * first moment and every key pressed there counts. Actions wait for `editable`; they need the opened draft.
    */
-  const paused = createMemo(
-    () =>
-      !editable() &&
-      verifiedIdentities().length > 0 &&
-      (canEditDraft() ||
-        ((status() === "preparing" || (draftSession.materializedLeasePending() && isShared() && !shared())) &&
-          !sharedState()?.terminal &&
-          status() !== "readonly")),
-  );
+  const writable = createMemo(() => (canEditDraft() || (opening() && mounted())) && composerTransition.active() === null);
+  /**
+   * A short pause, not a read-only draft: the draft sends, or waits for a dialog. Text and fields keep the caret, the
+   * focus, a phone keyboard, and their toolbar; only input waits.
+   */
+  const paused = createMemo(() => !writable() && (canEditDraft() || opening()));
   /** The draft cannot be edited here at all: read-only, without a sender, or ended. */
-  const fieldsDisabled = () => !editable() && !paused();
+  const fieldsDisabled = () => !writable() && !paused();
   let editorController: TextEditorController | undefined;
   let editorActions: MailTextEditorActions | undefined;
   /** A click into the draft's empty room below the text puts the caret at the end of the text. */
   const focusEditorAtEnd = () => {
     const view = editorController?.view;
-    if (!view || !editable()) return;
+    if (!view || !writable()) return;
     view.dispatch({ selection: { anchor: view.state.doc.length } });
     view.focus();
   };
@@ -713,10 +714,10 @@ export default function MailComposer(props: {
   // What had the focus when the draft appeared, usually the Reply or Compose button that opened it.
   const focusAtOpen = typeof document === "undefined" ? null : document.activeElement;
   // A new draft, and a draft someone opened inside its conversation, start with the caret in the text once the
-  // editor is ready AND the draft takes input; an opening lease can arrive after the editor.
+  // editor is ready AND the draft takes input, which it does while its lock or its live document is still on the way.
   createEffect(() => {
     const element = readyEditor();
-    if (!element || initialEditorFocusApplied || !editable() || (!props.initialSeed && !props.host)) return;
+    if (!element || initialEditorFocusApplied || !writable() || (!props.initialSeed && !props.host)) return;
     // The reply box is always there: opening a conversation never moves the focus into it, only a person's request does.
     if (props.host?.box && !props.host.box.autofocus) return;
     initialEditorFocusApplied = true;
@@ -2890,7 +2891,7 @@ export default function MailComposer(props: {
                       format={format}
                       body={body}
                       onBodyInput={setBody}
-                      editable={editable}
+                      editable={writable}
                       paused={paused}
                       completions={slashCompletion}
                       panes={currentComposerPanes}
@@ -3213,7 +3214,7 @@ export default function MailComposer(props: {
                 format={format}
                 body={body}
                 onBodyInput={setBody}
-                editable={editable}
+                editable={writable}
                 paused={paused}
                 completions={slashCompletion}
                 panes={currentComposerPanes}
@@ -3639,7 +3640,7 @@ export default function MailComposer(props: {
                   format={format}
                   body={body}
                   onBodyInput={setBody}
-                  editable={editable}
+                  editable={writable}
                   paused={paused}
                   completions={slashCompletion}
                   panes={currentComposerPanes}
@@ -3905,7 +3906,7 @@ export default function MailComposer(props: {
               format={format}
               body={body}
               onBodyInput={setBody}
-              editable={editable}
+              editable={writable}
               paused={paused}
               completions={slashCompletion}
               panes={currentComposerPanes}
@@ -4536,7 +4537,7 @@ export default function MailComposer(props: {
           format={format}
           body={body}
           onBodyInput={setBody}
-          editable={editable}
+          editable={writable}
           paused={paused}
           completions={slashCompletion}
           panes={currentComposerPanes}

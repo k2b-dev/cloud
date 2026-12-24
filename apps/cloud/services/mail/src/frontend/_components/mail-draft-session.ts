@@ -15,6 +15,7 @@ import {
   type MailDraft,
   type MailDraftSeed,
 } from "../../contracts";
+import { joinDraftContents } from "../../lib/draft-document";
 import { type MailDraftDocumentClient, type MailSharedDraftState, openMailDraftDocumentClient } from "../../lib/draft-document-client";
 import {
   MailUserDraftStorageEndedError,
@@ -124,6 +125,8 @@ export const createMailDraftSession = (options: {
   const [shared, setShared] = createSignal<MailDraftDocumentClient | null>(null);
   const [sharedState, setSharedState] = createSignal<MailSharedDraftState | null>(null);
   const sharedController = new AbortController();
+  /** The client `shared` shows; also one that opened while this composer closed, so its last input is still saved. */
+  let sharedClient: MailDraftDocumentClient | null = null;
   const isShared = () => draft()?.editMode === "shared";
   const [lease, setLease] = createSignal<AcquiredDraftLease | null>(null);
   const [authenticationRequired, setAuthenticationRequired] = createSignal(false);
@@ -134,6 +137,8 @@ export const createMailDraftSession = (options: {
   const [statusMessage, setStatusMessage] = createSignal(options.initialSeed ? "" : t().preparingDraft);
   const [lifecycleTransition, setLifecycleTransition] = createSignal<MailDraftLifecycleTransition | null>(null);
   const [initialized, setInitialized] = createSignal(false);
+  /** The first attempt to open an existing draft here is over, whether it worked or not. */
+  const [openingSettled, setOpeningSettled] = createSignal(false);
   const [revisionConflict, setRevisionConflict] = createSignal(false);
   let pendingSave: { revision: number; content: DraftEditableContent; reconciled?: boolean } | null = null;
   let conflictBaseRevision: number | null = null;
@@ -147,7 +152,9 @@ export const createMailDraftSession = (options: {
   let regainPromise: Promise<RegainLeaseResult> | null = null;
   let lastInputAt = 0;
   let needsLeaseValidation = true;
-  let observedInput = serializeMailDraftContent(options.content());
+  /** The server's content this composer's text grew from. What differs from it before the draft opened was typed here. */
+  let openedFrom = options.content();
+  let observedInput = serializeMailDraftContent(openedFrom);
   let waitingForConnection = false;
   // A retried acquire whose answer was lost gets this instance's lease back instead of reading it as another tab.
   const editorId = crypto.randomUUID();
@@ -156,7 +163,7 @@ export const createMailDraftSession = (options: {
   let seedAbandoned = false;
   /** A first save went out without a definite answer (connection lost, server error): the server may hold its draft. */
   let materializationUnresolved = false;
-  let lastSavedContent = seedBaseline ?? "";
+  let lastSavedContent = seedBaseline ?? observedInput;
   const [confirmedContent, setConfirmedContent] = createSignal(lastSavedContent);
   const [journalContent, setJournalContent] = createSignal<string | null>(null);
   let confirmedDigest: { content: string; digest: string } | null = null;
@@ -168,6 +175,19 @@ export const createMailDraftSession = (options: {
   const serializeMutation = createSerializedDraftMutationQueue();
 
   const serializedContent = () => serializeMailDraftContent(options.content());
+  /** Typed into a shared draft that has no live document yet, so nothing but this composer holds it. */
+  const typedBeforeOpen = () => isShared() && !shared() && serializedContent() !== serializeMailDraftContent(openedFrom);
+  const holdsUnsavedInput = () => (isShared() ? typedBeforeOpen() : serializedContent() !== lastSavedContent);
+  /**
+   * The draft is on its way: the answer about its lock or its live document is still open. Its caret stands already, so
+   * it takes input, and that input joins the draft once it is there. Another person's lock, a closed draft or a
+   * missing sign-in ends this at once.
+   */
+  const opening = createMemo(() => {
+    const current = draft();
+    if (!current || isClosedMailDraft(current) || status() === "readonly" || leaseConflict() || authenticationRequired()) return false;
+    return materializedLeasePending() ? isShared() && !shared() : !options.initialSeed && !openingSettled();
+  });
   const saveStatus = createMemo<MailDraftSaveStatus>(() => {
     if (isShared()) {
       const next = sharedState();
@@ -634,7 +654,18 @@ export const createMailDraftSession = (options: {
       pendingSave = journal.pendingSave;
     }
     if (options.isDisposed()) return false;
-    options.applyDraftContent(journal.content);
+    const typed = untrack(options.content);
+    try {
+      options.applyDraftContent(joinDraftContents(openedFrom, journal.content, typed));
+    } catch {
+      // Both stay: the older copy on the screen, what was just typed as a recovery copy.
+      if (draftId)
+        draftStorage().setItem(
+          `${key}:editor:recovery:${crypto.randomUUID()}`,
+          JSON.stringify({ revision: journal.revision, content: typed } satisfies MailDraftJournal),
+        );
+      options.applyDraftContent(journal.content);
+    }
     return true;
   };
 
@@ -649,6 +680,7 @@ export const createMailDraftSession = (options: {
       locale: options.locale,
       signal: sharedController.signal,
       rememberDevice,
+      input: () => ({ base: openedFrom, current: untrack(options.content) }),
       onAuthenticationRequired: () => {
         if (!options.isDisposed()) waitForSignIn();
       },
@@ -684,10 +716,13 @@ export const createMailDraftSession = (options: {
         void refreshDraftLifecycle().catch(() => undefined);
       },
     });
-    if (options.isDisposed()) {
+    if (sharedController.signal.aborted) {
       client.dispose();
       return null;
     }
+    sharedClient = client;
+    // A composer that closed meanwhile saves what was typed into it and then ends this client (onCleanup).
+    if (options.isDisposed()) return null;
     markSaved(draftEditableContent(currentDraft));
     setShared(client);
     if (!client.state().terminal && currentDraft.generation !== client.generation) {
@@ -773,7 +808,8 @@ export const createMailDraftSession = (options: {
   const ensureDraft = (): Promise<MailDraft | null> => {
     if (authenticationRequired()) return Promise.resolve(null);
     if (initializePromise) return initializePromise;
-    if (draft() && initialized()) return Promise.resolve(draft());
+    // A seed is initialized before its draft exists; a shared draft is ready only with its live document.
+    if (draft() && initialized() && (!isShared() || shared())) return Promise.resolve(draft());
     initializePromise = initialize()
       .catch((error: unknown) => {
         if (!options.isDisposed() && !authenticationRequired()) {
@@ -790,6 +826,7 @@ export const createMailDraftSession = (options: {
       })
       .finally(() => {
         initializePromise = null;
+        setOpeningSettled(true);
       });
     return initializePromise;
   };
@@ -865,7 +902,8 @@ export const createMailDraftSession = (options: {
           setStatusMessage(t().replyDraftOccupiedLocal);
           return null;
         }
-        markSaved(draftEditableContent(currentDraft));
+        openedFrom = draftEditableContent(currentDraft);
+        markSaved(openedFrom);
         batch(() => {
           setMaterializedLeasePending(true);
           setDraft(currentDraft);
@@ -879,12 +917,10 @@ export const createMailDraftSession = (options: {
         }
         if (options.isDisposed()) return currentDraft;
         if (currentDraft.editMode === "shared") {
-          const latestInput = untrack(options.content);
           try {
             await initializeShared(currentDraft);
             const client = shared();
             if (!client) return null;
-            client.edit(latestInput);
             await client.save();
             return authenticationRequired() ? null : draft();
           } catch (error) {
@@ -1274,7 +1310,7 @@ export const createMailDraftSession = (options: {
     }
     // A shell swap does not fire beforeunload. Keep this editor until the autosave succeeds or the user closes it.
     onBeforeLeave((event) => {
-      if (navigationAllowed || isShared() || serializedContent() === lastSavedContent) return;
+      if (navigationAllowed || !holdsUnsavedInput()) return;
       event.preventDefault();
       void event.restored.then(() => toast.error(t().saveBeforeLeaving, { title: t().draftNotSavedTitle }));
     });
@@ -1283,7 +1319,7 @@ export const createMailDraftSession = (options: {
         navigationAllowed = false;
         return;
       }
-      if (!isShared() && serializedContent() !== lastSavedContent) {
+      if (holdsUnsavedInput()) {
         event.preventDefault();
         event.returnValue = "";
       }
@@ -1368,12 +1404,20 @@ export const createMailDraftSession = (options: {
     };
     // A shared draft sends what the server has not admitted yet, and keeps it on the device, before its connection
     // closes; if neither works, the person hears it instead of losing the text in silence.
-    const client = shared();
     const saveSharedBeforeClose = async () => {
-      if (!client || (!sharedState()?.dirty && !sharedState()?.rejectedEdit)) return;
+      if (typedBeforeOpen()) {
+        // The live document takes the input when it opens: wait for the attempt on its way, or make one.
+        await (persistPromise ?? initializePromise);
+        const current = draft();
+        if (!sharedClient && current) await initializeShared(current).catch(() => null);
+        if (!sharedClient) return options.onClosedUnsaved?.();
+      }
+      const client = sharedClient;
+      const unsaved = () => Boolean(client && (client.state().dirty || client.state().rejectedEdit));
+      if (!client || !unsaved()) return;
       await Promise.race([client.save().catch(() => undefined), new Promise((resolve) => setTimeout(resolve, 5_000))]);
       const kept = await client.flushLocal().catch(() => false);
-      if (!kept && (sharedState()?.dirty || sharedState()?.rejectedEdit)) options.onClosedUnsaved?.();
+      if (!kept && unsaved()) options.onClosedUnsaved?.();
     };
     // A seed (the reply box before its first save) that holds typing creates its draft on the way out, unless another
     // send still holds the reply place; then the journal keeps the text on this device.
@@ -1387,11 +1431,19 @@ export const createMailDraftSession = (options: {
       serializedContent() !== seedBaseline;
     stopScheduledSave();
     stopHeartbeat();
-    if (seedUnsaved) void persist();
-    void saveSharedBeforeClose().finally(() => {
-      sharedController.abort();
-      client?.dispose();
-    });
+    const closeShared = () =>
+      saveSharedBeforeClose().finally(() => {
+        sharedController.abort();
+        sharedClient?.dispose();
+      });
+    if (seedUnsaved) {
+      // The first save may be on its way with older text: what was typed since follows once its draft exists.
+      void persist()
+        .then(() => (isShared() ? undefined : saveLockBeforeRelease()))
+        .finally(closeShared);
+      return;
+    }
+    void closeShared();
     if (lockUnsaved()) void saveLockBeforeRelease().finally(() => releaseLeaseOnExit());
     else void releaseLeaseOnExit();
   });
@@ -1484,6 +1536,7 @@ export const createMailDraftSession = (options: {
     shared,
     sharedState,
     isShared,
+    opening,
     retryShared: (remember?: boolean) => {
       rememberDevice = remember ?? true;
       return ensureDraft();
@@ -1588,7 +1641,7 @@ export const createMailDraftSession = (options: {
     },
     hasUnsavedChanges: () =>
       isShared()
-        ? Boolean(sharedState()?.rejectedEdit) || (sharedState()?.dirty ?? false)
+        ? Boolean(sharedState()?.rejectedEdit) || (sharedState()?.dirty ?? false) || typedBeforeOpen()
         : !draft() && options.initialSeed
           ? draftSeedContentChanged(options.initialSeed, options.content())
           : serializedContent() !== lastSavedContent,

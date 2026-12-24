@@ -2,7 +2,7 @@ import { importOnDemand } from "@k2b/cloud/browser/reload";
 import { type Completion, Panes, type PanesItem, type PanesLayout, Placeholder, useLocale } from "@k2b/ui";
 import type { TextEditorController } from "@k2b/ui/text-editor";
 import type { Accessor, JSX } from "solid-js";
-import { createEffect, createMemo, createSignal, For, on, onMount, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
 import type { ComposePreview } from "../../contracts";
 import type { MailDraftDocumentClient, MailSharedDraftState } from "../../lib/draft-document-client";
 import MailFormattingWarnings from "./MailFormattingWarnings";
@@ -72,11 +72,24 @@ export default function MailComposerEditor(props: {
   // hand off a selection if the writer was still in that view when it left.
   let current: TextEditorController | undefined;
   let handoff: { anchor: number; head: number } | undefined;
-  const binding = createMemo(() => {
+  // A word that an input method still composes belongs to the view it began in: cut off there, the method would write it
+  // a second time into the next one. The exchange waits for its end; until then the composer passes the text on.
+  const [recheck, setRecheck] = createSignal(undefined, { equals: false });
+  let composed = false;
+  const binding = createMemo<MailDraftDocumentClient | null>((previous) => {
     const next = props.shared?.() ?? null;
+    const composing = current?.view.compositionStarted ?? false;
+    if (next !== previous && (composing || composed)) {
+      recheck();
+      // One more round after its end, because the view can take over the finished word a moment later.
+      composed = composing;
+      const timer = setTimeout(() => setRecheck(undefined), 50);
+      onCleanup(() => clearTimeout(timer));
+      return previous;
+    }
     handoff = next && current?.view.hasFocus ? current.view.state.selection.main : undefined;
     return next;
-  });
+  }, null);
   const writeSurface = () => (
     <Show
       when={editorModule()}

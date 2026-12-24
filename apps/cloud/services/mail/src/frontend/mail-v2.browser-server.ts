@@ -46,7 +46,7 @@ const buildIslands = (mode: IslandBuild) => {
   return built;
 };
 
-const { default: Fixture, mailV2Data, mailV2ReceivedPerDay, MAIL_V2_SIGNATURE } = await import("./mail-v2.browser-fixture");
+const { default: Fixture, mailV2Data, mailV2ReceivedPerDay, MAIL_V2_SENDER, MAIL_V2_SIGNATURE } = await import("./mail-v2.browser-fixture");
 // Cloud's app bar for the images (`?rail=1`), loaded after the SSR plugin like the fixture
 const { default: LayoutRail } = await import("@k2b/cloud/ssr/LayoutRail");
 const { ShellDataProvider } = await import("@k2b/cloud/ssr/shell-data");
@@ -301,7 +301,7 @@ throw error;
             ? [
                 // the mailbox's own sender, the same the workspace's data brings (mail-shell fixture), so a draft from
                 // New message names it in its window
-                sender("00000000-0000-4000-8000-0000000000a1", "Kontakt", "kontakt@solberg-kramer.example", true),
+                sender(MAIL_V2_SENDER, "Kontakt", "kontakt@solberg-kramer.example", true),
                 sender("Send02", "Mira Solberg", "mira@solberg-kramer.example", false),
               ]
             : owner === "Box002"
