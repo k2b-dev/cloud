@@ -101,11 +101,12 @@ requests. `group` is the active group value or `null` for all options. Pass
 result arrives, or `selectedOptions` for `MultiSelectInput`.
 
 Remote sources always show the search field. A static `Select` shows it from
-8 options on, where it filters labels, descriptions, and values in the
-browser. An option with an empty value clears the choice and does not count.
-The list decides when it opens and keeps the search until it closes; its height
-stays the same while someone types. `searchable` shows the search in a shorter
-list, and `searchable={false}` leaves it out. Leave it out when the options are
+8 options on, where it filters labels and descriptions in the browser. An
+option with an empty value clears the choice and does not count. The list
+decides when it opens and keeps the search until it closes; its height stays
+the same while someone types. `searchable` shows the search in a shorter list
+and also matches values, for values that people know, such as codes.
+`searchable={false}` leaves the search out. Leave it out when the options are
 only the first page of a larger set, because the search would miss the rest.
 On a touch screen the keyboard comes up when someone taps the search.
 

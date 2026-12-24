@@ -19,17 +19,21 @@ export type ChoiceOption<T extends string = string> = {
 
 export type ChoiceOptionsLoader<T extends string = string> = (query: string, signal: AbortSignal) => Promise<readonly ChoiceOption<T>[]>;
 
-/** Matches label, description, value, and optional extra keywords. */
+/**
+ * Matches label, description, value, and optional extra keywords. `byValue: false` leaves the value out: nobody sees it,
+ * and an ID matches almost any letter.
+ */
 export const filterChoiceOptions = <
   O extends Pick<ChoiceOption<string>, "label" | "description" | "value"> & { keywords?: readonly string[] },
 >(
   options: readonly O[],
   query: string,
+  byValue = true,
 ): readonly O[] => {
   const normalized = query.trim().toLocaleLowerCase();
   if (!normalized) return options;
   return options.filter((option) =>
-    [option.label, option.description, option.value, ...(option.keywords ?? [])].some((part) =>
+    [option.label, option.description, byValue ? option.value : undefined, ...(option.keywords ?? [])].some((part) =>
       part?.toLocaleLowerCase().includes(normalized),
     ),
   );

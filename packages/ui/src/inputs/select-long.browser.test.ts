@@ -46,6 +46,8 @@ render(
     field("Mit Suche", sites(3), { searchable: true }),
     field("Wachsend", () => sites(count())),
     field("Linie", () => line()),
+    field("Kennung", sites(9).map((site, index) => ({ ...site, value: "zz-" + index }))),
+    field("Kennung bekannt", sites(9).map((site, index) => ({ ...site, value: "zz-" + index })), { searchable: true }),
     createComponent(Button, {
       children: "Auftrag",
       onClick: async () => window.listAnswers.push("dialog|" + JSON.stringify(await prompts.form({
@@ -190,6 +192,23 @@ test("Enter without a match chooses nothing and does not send the form around th
     expect(await page.evaluate(() => window.listAnswers)).toEqual(['dialog|{"site":"leipzig"}']);
   });
 }, 30_000);
+
+test("the search a long list opens with finds what people read, never a value they cannot see", async () => {
+  await withPage({}, async (page) => {
+    for (const [name, found] of [
+      ["Kennung", 0],
+      ["Kennung bekannt", 9],
+    ] as const) {
+      await open(page, name);
+      await search(page).fill("zz-");
+      await settled(page);
+      expect({ name, found: await options(page).count() }).toEqual({ name, found });
+      await search(page).fill("ber");
+      await options(page).getByText("Berlin").waitFor();
+      await close(page);
+    }
+  });
+});
 
 test("the arrows keep the marked option in view, also in a narrowed list", async () => {
   await withPage({}, async (page) => {

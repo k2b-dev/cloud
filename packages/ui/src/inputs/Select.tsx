@@ -53,8 +53,9 @@ export type SelectProps = ValueFieldProps<string | null> &
     fetchDebounceMs?: number;
     debounceMs?: number;
     /**
-     * A search at the top of the open list. Left out, the list has one from 8 options on; an entry that clears the
-     * choice does not count. It is decided when the list opens. A loader always searches.
+     * A search at the top of the open list. Left out, the list has one from 8 options on, which matches labels and
+     * descriptions; an entry that clears the choice does not count. It is decided when the list opens. `true` matches
+     * values too. A loader always searches.
      */
     searchable?: boolean;
     /** Optional synchronous filter for static options. */
@@ -142,7 +143,7 @@ export function Select(props: SelectProps): JSX.Element {
       ? groupedOptions()
       : props.filterOptions
         ? [...props.filterOptions(groupedOptions(), query())]
-        : filterChoiceOptions(groupedOptions(), query()),
+        : filterChoiceOptions(groupedOptions(), query(), props.searchable === true),
   );
   const plain = () => props.appearance === "plain";
   // A plain select has no room for a clear button beside its value, so
