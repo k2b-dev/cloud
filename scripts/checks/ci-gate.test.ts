@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
 import { workspaceRoot } from "../workspace";
-import { gateStep, rule, stopCommand, stopCondition, stopJobId, stoppedJobs, workflowSchema } from "./ci-gate";
+import { gateStep, lockCommands, lockCondition, rule, stopCommand, stopCondition, stopJobId, stoppedJobs, workflowSchema } from "./ci-gate";
 
 // The gate step runs jq, as it does on the runner; name the missing tool instead of failing every case.
 if (!Bun.which("jq")) throw new Error("scripts/checks/ci-gate.test.ts needs jq on PATH to run the gate step from ci.yml");
@@ -178,7 +178,7 @@ test("a failed merge group stops its run; a pull request and a passing merge gro
   expect(stops("merge_group", false)).toBeFalse();
   expect(stops("pull_request", true)).toBeFalse();
   expect(stops("workflow_dispatch", true)).toBeFalse();
-  expect(stoppedJobs).toEqual(["check", "docs"]);
+  expect(stoppedJobs).toEqual(["check", "docs", "changes"]);
   for (const target of stoppedJobs) {
     const job = workflow.jobs[stopJobId(target)];
     expect(job?.needs).toEqual([target]);
@@ -187,6 +187,25 @@ test("a failed merge group stops its run; a pull request and a passing merge gro
     // The gate never waits for a stop job, so a green run reports as soon as its jobs end.
     expect(jobs).not.toContain(stopJobId(target));
   }
+});
+
+test("the review lock runs in the merge queue only, before the first test and before the gate decides", () => {
+  for (const [id, command] of Object.entries(lockCommands)) {
+    const steps = workflow.jobs[id]?.steps ?? [];
+    const lock = steps.findIndex((step) => step.run === command);
+    expect(steps[lock]?.if).toBe(lockCondition);
+    expect(lock).toBeLessThan(steps.findIndex((step) => step.run?.startsWith("set -euo pipefail")));
+  }
+  for (const [eventName, runs] of [
+    ["merge_group", true],
+    ["pull_request", false],
+    ["workflow_dispatch", false],
+  ] as const)
+    expect(evaluateCondition(lockCondition, eventName)).toBe(runs);
+  // Outside the queue the gate has one step left, the same as without the lock.
+  expect(workflow.jobs.gate?.steps.filter((step) => step.if !== lockCondition)).toEqual(step ? [step] : []);
+  // A refused entry fails `changes`, so every job that needs it is skipped.
+  expect(jobs.filter((id) => !workflow.jobs[id]?.needs.includes("changes"))).toEqual(["changes", "mirror", "setup", "check"]);
 });
 
 test("only the stop jobs may write actions; every other job keeps a read-only token for actions", () => {
@@ -258,6 +277,21 @@ test("the rule rejects widening skip allowances or dropping draft guards", async
         "check may not have `actions: write`; only the stop jobs may",
       ],
       [
+        "        run: bun scripts/review-lock.ts\n",
+        "        run: echo skipped\n",
+        `changes must run \`${lockCommands.changes}\` with GH_TOKEN and \`if: ${lockCondition}\`, and fail with it`,
+      ],
+      [
+        "        run: bun scripts/review-lock.ts --carried\n",
+        "        continue-on-error: true\n        run: bun scripts/review-lock.ts --carried\n",
+        `gate must run \`${lockCommands.gate}\` with GH_TOKEN and \`if: ${lockCondition}\`, and fail with it`,
+      ],
+      [
+        "  images:\n    needs: [changes, mirror]",
+        "  images:\n    needs: [mirror]",
+        "images must need changes, so that no test starts before the review lock",
+      ],
+      [
         "    needs: [changes, mirror, setup, check,",
         "    needs: [changes, mirror, setup, check, stop-after-check,",
         "jobs.gate.needs lists stop-after-check, which it must not",
@@ -310,8 +344,11 @@ test("reports a gate that misses a job, allows a skip that is not a path filter,
       "MAY_SKIP lists lint, which it must not",
       "MAY_SKIP lists setup, which it must not",
       "site needs ui, which may be skipped; a cascading skip would hide in the gate",
+      `changes must run \`${lockCommands.changes}\` with GH_TOKEN and \`if: ${lockCondition}\`, and fail with it`,
+      `gate must run \`${lockCommands.gate}\` with GH_TOKEN and \`if: ${lockCondition}\`, and fail with it`,
       "stop-after-check must stop a failed merge group run after check",
       "stop-after-docs must stop a failed merge group run after docs",
+      "stop-after-changes must stop a failed merge group run after changes",
     ]);
   } finally {
     await rm(root, { recursive: true, force: true });

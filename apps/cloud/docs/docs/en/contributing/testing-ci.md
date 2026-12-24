@@ -35,14 +35,40 @@ never cancelled by this concurrency policy.
 This reduces draft runner demand but does not give merge queue jobs a
 scheduler priority over other jobs already queued.
 
-A failed merge queue run cancels itself when `check` or `docs` fails. These
-jobs fail early, while the test shards still run or wait for runners. The
-jobs `stop-after-check` and `stop-after-docs` then cancel the rest of the
-run, and the `gate` reports the failure and the cancelled jobs. They are the
+A failed merge queue run cancels itself when `changes`, `check` or `docs`
+fails. These jobs fail early, while other jobs still run or wait for runners.
+The jobs `stop-after-changes`, `stop-after-check` and `stop-after-docs` then
+cancel the rest of the run, and the `gate` reports the failure. They are the
 only jobs whose token may write actions; they check out nothing and run one
 command. Pull requests keep running every job, because their run shows every
 failure. A job that runs into its `timeout-minutes` ends as cancelled and
 does not start a stop job. The `ci-gate` check enforces these rules.
+
+### Only reviewed commits land
+
+In the merge queue, `gate` fails for a pull request whose head commit does not
+have the successful status `review`. A pull request that touches a critical path
+also needs the status `approval`. The release pull request needs `approval` and
+no `review`. On a pull request outside the queue, `gate` reports only the tests.
+
+The critical paths are the globs in `factory.json` on `main`. A moved file
+counts with its old and its new name. GitHub lists at most 3,000 files of a pull
+request, so a larger one always needs `approval`.
+
+`scripts/review-lock.ts` reads the statuses twice: in `changes`, before any test
+starts, and in `gate`, right before it turns green. The second time it also
+checks the pull requests ahead in the queue that the tested commit contains.
+The run shows which pull request is stopped and what is missing. After the
+missing status is set, put the pull request into the queue again.
+
+If GitHub does not answer after three attempts, or `factory.json` is missing on
+`main`, nothing lands and the run says why. If the lock itself is broken, revert
+it with a pull request. The queue runs the workflow of the entry itself, so the
+revert lands without the two statuses.
+
+For the same reason, the lock does not stop somebody with write access who
+removes it on purpose. The `ci-gate` check fails when a change drops the lock
+from the workflow by accident.
 
 The full `gate` runs `bun run check`, `bun run test`, and the
 integration suites against PostgreSQL 17, NATS JetStream, Valkey,
