@@ -244,6 +244,9 @@
   /* numbers keep a narrow column; the text column takes the rest (the mockup's widths) */
   width: 96px;
 }
+.gv-grid .gv-choice {
+  width: 112px;
+}
 .gv-grid .gv-pos {
   width: 28px;
   color: var(--k2-n400);
