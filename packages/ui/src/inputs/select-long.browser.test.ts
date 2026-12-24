@@ -199,6 +199,7 @@ test("the arrows keep the marked option in view, also in a narrowed list", async
     await page.keyboard.type("5");
     expect(await options(page).count()).toBe(15);
     for (let step = 0; step < 14; step += 1) await page.keyboard.press("ArrowDown");
+    await settled(page);
     expect(await marked.textContent()).toBe("Halt 59");
     expect(await inView(marked)).toBe(true);
     await page.keyboard.press("Enter");
