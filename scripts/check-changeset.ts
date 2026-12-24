@@ -32,6 +32,7 @@ const notShipped = [
   /(?:^|\/)(?:AGENTS|CHANGELOG|CLAUDE)\.md$/,
   /(?:^|\/)(?:test|tests|bench|evals|fixture|fixtures|__snapshots__)\//,
   /\.(?:test|spec|bench|(?:[\w-]+-)?(?:fixture|harness|suite))\.[jt]sx?$/,
+  /\/scripts\/test(?:-[\w-]+)?\.ts$/,
 ];
 
 /** Build files of an application. They seldom change what it does, so an entry with a reason is enough. */
