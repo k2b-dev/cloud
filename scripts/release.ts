@@ -1,13 +1,16 @@
 /**
  * Versions, tags and GitHub releases from the entries in `.changeset/`.
  *
- *   bun scripts/release.ts version              write versions, changelogs and bun.lock from the pending entries
- *   bun scripts/release.ts tag --dry-run        show what the next `tag` would create
- *   bun scripts/release.ts tag --since <sha>    create the missing tags and GitHub releases of the last release commit
- *   bun scripts/release.ts tag --version X.Y.Z  resume an existing release
+ *   bun scripts/release.ts version                 write versions, changelogs and bun.lock from the pending entries
+ *   bun scripts/release.ts tag                     tag the release that this commit is, and say what to build
+ *   bun scripts/release.ts resume                  start main.yml for the unfinished release of an earlier commit
+ *   bun scripts/release.ts resume --version X.Y.Z  start main.yml again for this release
  *
- * main.yml runs both commands. `tag` prints GitHub step outputs. Neither command moves a tag or overwrites a
- * release, so an interrupted run can simply run again.
+ * `--dry-run` shows what `tag` and `resume` would do. main.yml runs all commands and reads the output of `tag`.
+ *
+ * npm and GitHub record the commit of the workflow run as the source of what it publishes. A run therefore only
+ * publishes the release of its own commit. Any other release gets a run of its own, on its tag. No command moves a
+ * tag or overwrites a release, so an interrupted run can simply run again.
  */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -34,7 +37,8 @@ export const parseEntry = (file: string, source: string): ReleaseEntry => {
   };
 };
 
-export const isEntryFile = (path: string): boolean => /^\.changeset\/(?!README\.md$)[^/]+\.md$/.test(path);
+/** Changesets skips hidden files and names such as AGENTS.md without a word, so an entry has a lowercase name. */
+export const isEntryFile = (path: string): boolean => /^\.changeset\/(?!readme\.md$)[a-z0-9][^/]*\.md$/.test(path);
 
 /** The entries that wait for the next release. Entries without a package only explain a pull request. */
 export const pendingEntries = (root = workspaceRoot): ReleaseEntry[] => {
@@ -66,6 +70,13 @@ export const applyVersions = (root = workspaceRoot): void => {
   run([process.execPath, join(workspaceRoot, "node_modules/@changesets/cli/bin.js"), "version"], root);
 };
 
+/** Everything a release pull request changes: versions, pins, changelogs, and bun.lock, which repeats the versions. */
+export const writeRelease = (root = workspaceRoot): void => {
+  applyVersions(root);
+  // `bun pm pack` resolves internal versions from the lockfile. Nothing external changes, so this needs no network.
+  run([process.execPath, "install", "--lockfile-only"], root);
+};
+
 /** The section of one version, without its heading. */
 export const changelogSection = (changelog: string, version: string): string => {
   const [, ...sections] = changelog.split(/^## (?=\[?\d+\.\d+\.\d+)/m);
@@ -74,68 +85,9 @@ export const changelogSection = (changelog: string, version: string): string => 
   return section.slice(section.indexOf("\n") + 1).trim();
 };
 
-type Release = { name: string; dir: string; tag: string; version: string };
-export type ReleasePlan = { commit: string; releases: Release[] };
+export type Release = { name: string; dir: string; tag: string; version: string };
 
-/** What `tag` reads from Git. `introduced` is the commit on main that gave a unit its current version. */
-export type ReleaseState = {
-  units: ReleaseUnit[];
-  /** Remote tag → commit. */
-  tags: Map<string, string>;
-  introduced: (unit: ReleaseUnit) => string;
-  /** Whether this push brought the commit to main. */
-  pushed: (commit: string) => boolean;
-  oldestFirst: (commits: string[]) => string[];
-};
-
-/**
- * The release this run has to finish. All versions that one commit introduced are one release. It is due while one
- * of them has no tag, and it stays due for every run of the push that brought it, so a repeated run resumes instead
- * of doing nothing. The release belongs to the commit that introduced the versions: the merge queue can land later
- * commits in the same push, and a run that GitHub dropped from the queue is caught up by the next one.
- */
-export const dueRelease = ({ units, tags, introduced, pushed, oldestFirst }: ReleaseState): ReleasePlan | undefined => {
-  const byCommit = new Map<string, Release[]>();
-  for (const unit of units) {
-    const tag = `${unit.tagPrefix}${unit.version}`;
-    const commit = introduced(unit);
-    // A moved package introduces its version again. Its tag stays at the release it came from.
-    if ((tags.get(tag) ?? commit) !== commit) continue;
-    byCommit.set(commit, [...(byCommit.get(commit) ?? []), { name: unit.name, dir: unit.dir, tag, version: unit.version }]);
-  }
-  const due = [...byCommit].filter(([commit, releases]) => pushed(commit) || releases.some(({ tag }) => !tags.has(tag)));
-  const [commit, ...later] = oldestFirst(due.map(([commit]) => commit));
-  if (later.length > 0) console.error(`::warning::More releases are due at ${later.join(", ")}. Run main.yml again after this one.`);
-  return commit === undefined ? undefined : { commit, releases: byCommit.get(commit) ?? [] };
-};
-
-/** An existing release: every unit whose tag points at the commit of `cloud-v<version>`. */
-export const existingRelease = (version: string, { units, tags }: Pick<ReleaseState, "units" | "tags">): ReleasePlan => {
-  const commit = tags.get(`cloud-v${version}`);
-  if (commit === undefined) throw new Error(`cloud-v${version} has no tag on the remote; only an existing release can be resumed`);
-  return {
-    commit,
-    releases: units.flatMap(({ name, dir, tagPrefix }) =>
-      [...tags]
-        .filter(([tag, target]) => target === commit && tag.startsWith(tagPrefix))
-        .map(([tag]) => ({ name, dir, tag, version: tag.slice(tagPrefix.length) })),
-    ),
-  };
-};
-
-/** The step outputs of main.yml. Without a due Cloud release, the images get a `-next` version and only their sha tag. */
-export const releaseOutputs = (plan: ReleasePlan | undefined, head: string, productVersion: string, pending: boolean) => {
-  const sha = plan?.commit ?? head;
-  const cloud = plan?.releases.find((release) => release.name === productPackage);
-  return {
-    sha,
-    sha12: sha.slice(0, 12),
-    version: cloud?.version ?? `${productVersion}-next.${sha.slice(0, 12)}`,
-    tags: JSON.stringify(cloud ? [`v${cloud.version}`] : []),
-    released: JSON.stringify(plan?.releases.map((release) => release.name) ?? []),
-    pending: String(pending),
-  };
-};
+const productTag = (version: string) => `cloud-v${version}`;
 
 const remoteTags = (root: string): Map<string, string> => {
   const tags = new Map<string, string>();
@@ -147,62 +99,198 @@ const remoteTags = (root: string): Map<string, string> => {
   return tags;
 };
 
-export const gitState = (root: string, since: string): ReleaseState => {
+/** What Git knows about the releases of this checkout. */
+const releaseState = (root: string) => {
   const git = (...args: string[]) => run(["git", ...args], root);
-  const history = git("rev-list", "--first-parent", "HEAD").split("\n");
-  const known = since !== "" && !/^0+$/.test(since);
-  const pushed = new Set(known ? git("rev-list", "--first-parent", `${since}..HEAD`).split("\n") : []);
+  if (git("rev-parse", "--is-shallow-repository") === "true") throw new Error("Releases need the full history; run git fetch --unshallow");
+  const units = releaseUnits(root);
+  const product = units.find((unit) => unit.name === productPackage);
+  if (!product) throw new Error(`No workspace is named ${productPackage}`);
+  const tags = remoteTags(root);
+
+  const productVersion = (commit: string): string | undefined => {
+    const path = `${product.dir}/package.json`;
+    if (!git("ls-tree", "--name-only", commit, "--", path)) return undefined;
+    return (JSON.parse(git("show", `${commit}:${path}`)) as { version?: string }).version;
+  };
+  /**
+   * The product version that a commit releases: every release gives the product a new one. The commit that adds the
+   * manifest releases nothing, and older releases, which had none, belong to another workflow.
+   */
+  const releasedBy = (commit: string): string | undefined => {
+    const [, parent] = git("rev-list", "--parents", "--max-count=1", commit).split(" ");
+    const before = parent && productVersion(parent);
+    const version = before && productVersion(commit);
+    return version === before ? undefined : version;
+  };
+  /** The commit that a unit's current version comes from. A moved package keeps the commit of its tag. */
+  const commitOf = ({ dir, version, tagPrefix }: ReleaseUnit): string => {
+    const tagged = tags.get(`${tagPrefix}${version}`);
+    if (tagged !== undefined) return tagged;
+    const commit = git("log", "--first-parent", "-n1", "--format=%H", `-S"version": "${version}"`, "--", `${dir}/package.json`);
+    if (!commit) throw new Error(`No commit introduces version ${version} in ${dir}/package.json`);
+    return commit;
+  };
+  const onMain = git("rev-list", "--max-count=1", "origin/main..HEAD") === "";
+  return { units, product, tags, head: git("rev-parse", "HEAD"), onMain, releasedBy, commitOf };
+};
+
+type ReleaseState = ReturnType<typeof releaseState>;
+
+/**
+ * The release that HEAD is, complete also when some of its tags exist, or nothing for any other commit. The branch
+ * of the release pull request looks like a release too, but only main releases.
+ */
+const releaseOfHead = ({ units, product, head, onMain, releasedBy, commitOf }: ReleaseState): Release[] => {
+  const released = onMain ? releasedBy(head) : undefined;
+  if (released === undefined) return [];
+  if (commitOf(product) !== head) throw new Error(`${productTag(released)} already belongs to commit ${commitOf(product)}`);
+  return units
+    .filter((unit) => commitOf(unit) === head)
+    .map(({ name, dir, version, tagPrefix }) => ({ name, dir, version, tag: `${tagPrefix}${version}` }));
+};
+
+/** The step outputs of main.yml. Any commit but a release gets a `-next` version and only its sha image tag. */
+export const releaseOutputs = (releases: Release[], head: string, productVersion: string, pending: boolean) => {
+  const cloud = releases.find((release) => release.name === productPackage);
   return {
-    units: releaseUnits(root),
-    tags: remoteTags(root),
-    introduced: ({ dir, version }) => {
-      const commit = git("log", "--first-parent", "-n1", "--format=%H", `-S"version": "${version}"`, "--", `${dir}/package.json`);
-      if (!commit) throw new Error(`No commit introduces version ${version} in ${dir}/package.json; fetch the full history`);
-      return commit;
-    },
-    pushed: (commit) => pushed.has(commit),
-    oldestFirst: (commits) => commits.toSorted((a, b) => history.indexOf(b) - history.indexOf(a)),
+    sha12: head.slice(0, 12),
+    version: cloud?.version ?? `${productVersion}-next.${head.slice(0, 12)}`,
+    tags: JSON.stringify(cloud ? [`v${cloud.version}`] : []),
+    released: JSON.stringify(releases.map((release) => release.name)),
+    pending: String(pending),
   };
 };
 
+export type WorkflowRun = { event: string; status: string; conclusion: string; url: string };
+/** The GitHub operations of a release. Tests replace them. */
+export type GitHub = {
+  /** The file names of a GitHub release, or nothing when it does not exist. */
+  assets: (tag: string) => string[] | undefined;
+  createRelease: (release: { tag: string; commit: string; title: string; notes: string; latest: boolean }) => void;
+  /** The runs of main.yml for one commit. */
+  runs: (commit: string) => WorkflowRun[];
+  start: (tag: string) => void;
+};
+
+export const github = (root: string): GitHub => ({
+  assets: (tag) => {
+    const view = Bun.spawnSync(["gh", "release", "view", tag, "--json", "assets", "--jq", ".assets[].name"], {
+      cwd: root,
+      timeout: 60_000,
+    });
+    if (view.exitCode === 0) return view.stdout.toString().split("\n").filter(Boolean);
+    if (view.stderr.toString().includes("release not found")) return undefined;
+    throw new Error(`gh release view ${tag} failed: ${view.stderr}`);
+  },
+  createRelease: ({ tag, commit, title, notes, latest }) => {
+    const options = ["--target", commit, "--title", title, "--notes-file", "-", `--latest=${latest}`];
+    run(["gh", "release", "create", tag, ...options], root, notes);
+  },
+  runs: (commit) =>
+    JSON.parse(run(["gh", "run", "list", "--workflow", "main.yml", "--commit", commit, "--json", "event,status,conclusion,url"], root)),
+  start: (tag) => void run(["gh", "workflow", "run", "main.yml", "--ref", tag], root),
+});
+
 /** Creates the tag and the GitHub release in one API call. An existing release stays as it is. */
-const publishRelease = ({ name, dir, tag, version }: Release, commit: string, root: string) => {
-  if (Bun.spawnSync(["gh", "release", "view", tag, "--json", "tagName"], { cwd: root, timeout: 60_000 }).exitCode === 0) {
+const publishRelease = (
+  { product, tags }: ReleaseState,
+  root: string,
+  commit: string,
+  { name, dir, tag, version }: Release,
+  api: GitHub,
+) => {
+  if (api.assets(tag)) {
     console.error(`${tag} already has a GitHub release.`);
     return;
   }
   const section = changelogSection(run(["git", "show", `${commit}:${dir}/CHANGELOG.md`], root), version);
   // GitHub refuses release notes above 125,000 characters.
   const notes = section.length < 120_000 ? section : `The notes are too long for this page. See \`${dir}/CHANGELOG.md\` at this tag.`;
+  // GitHub shows one release as the latest: the newest of the product, never a package or a release finished late.
+  const newer = [productTag(product.version), ...tags.keys()].some(
+    (other) => /^cloud-v\d+\.\d+\.\d+$/.test(other) && Bun.semver.order(other.slice("cloud-v".length), version) > 0,
+  );
   const title = `${tag.slice(0, tag.lastIndexOf("-v"))}: v${version}`;
-  // GitHub shows one release as the latest: the product, never a package.
-  const latest = `--latest=${name === productPackage}`;
-  run(["gh", "release", "create", tag, "--target", commit, "--title", title, "--notes-file", "-", latest], root, notes);
+  api.createRelease({ tag, commit, title, notes, latest: name === productPackage && !newer });
   console.error(`Created ${tag} at ${commit}.`);
 };
 
+export const tagRelease = (root: string, api: GitHub): Release[] => {
+  const state = releaseState(root);
+  const releases = releaseOfHead(state);
+  for (const release of releases) publishRelease(state, root, state.head, release, api);
+  return releases;
+};
+
+export type Resumed = { tag: string; commit: string; state: "started" | "running" | "failed"; url?: string };
+
+/**
+ * Finishes the releases of earlier commits: the merge queue landed them together with later commits, GitHub dropped
+ * their run from the queue, or the run failed. release.yml uploads `release.json` last, so a release without it is
+ * unfinished. It gets one run of its own, on its tag. When it already has a run, a person re-runs the failed jobs
+ * there: starting another one on every push would repeat a lasting failure without end.
+ */
+export const resumeReleases = (root: string, api: GitHub, requested = ""): Resumed[] => {
+  const state = releaseState(root);
+  const { units, product, tags, head, releasedBy, commitOf } = state;
+  if (requested) {
+    const tag = productTag(requested);
+    const commit = tags.get(tag);
+    if (!commit) throw new Error(`${tag} has no tag on the remote. Without --version, resume finds a release that has none yet.`);
+    if (releasedBy(commit) !== requested) throw new Error(`${tag} was released by an older workflow, which cannot run again.`);
+    api.start(tag);
+    return [{ tag, commit, state: "started" }];
+  }
+  return [...new Set(units.map(commitOf))].flatMap((commit): Resumed[] => {
+    const version = commit === head ? undefined : releasedBy(commit);
+    if (version === undefined) return [];
+    const tag = productTag(version);
+    if (api.assets(tag)?.includes("release.json")) return [];
+    publishRelease(state, root, commit, { name: product.name, dir: product.dir, tag, version }, api);
+    // A newer push drops a waiting run from the queue, which GitHub also calls cancelled. Any other run stays the only one.
+    const owner = api.runs(commit).find((item) => item.event === "workflow_dispatch" || item.conclusion !== "cancelled");
+    if (owner) return [{ tag, commit, state: owner.status === "completed" ? "failed" : "running", url: owner.url }];
+    api.start(tag);
+    return [{ tag, commit, state: "started" }];
+  });
+};
+
+/** Reads like the real API and writes nothing. */
+const dryRun = (api: GitHub): GitHub => ({
+  ...api,
+  createRelease: ({ tag, commit }) => console.error(`Would create ${tag} at ${commit}.`),
+  start: (tag) => console.error(`Would start main.yml on ${tag}.`),
+});
+
 const usage = `usage: bun scripts/release.ts version
-       bun scripts/release.ts tag [--since <sha> | --version X.Y.Z] [--dry-run]`;
+       bun scripts/release.ts tag [--dry-run]
+       bun scripts/release.ts resume [--version X.Y.Z] [--dry-run]`;
 
 if (import.meta.main) {
   const [command, ...args] = Bun.argv.slice(2);
-  const option = (name: string) => (args.includes(name) ? (args[args.indexOf(name) + 1] ?? "") : "");
+  const api = args.includes("--dry-run") ? dryRun(github(workspaceRoot)) : github(workspaceRoot);
   if (command === "version") {
     if (pendingEntries().length === 0) {
       console.log("No entry in .changeset names a package; nothing to version.");
     } else {
-      applyVersions();
-      // bun.lock repeats the workspace versions, and `bun pm pack` resolves internal versions from it.
-      run([process.execPath, "install", "--lockfile-only"], workspaceRoot);
+      writeRelease();
       for (const { name, version } of releaseUnits()) console.log(`${name} ${version}`);
     }
   } else if (command === "tag") {
-    const state = gitState(workspaceRoot, option("--since"));
-    const plan = option("--version") ? existingRelease(option("--version"), state) : dueRelease(state);
-    if (!args.includes("--dry-run")) for (const release of plan?.releases ?? []) publishRelease(release, plan!.commit, workspaceRoot);
-    const product = state.units.find((unit) => unit.name === productPackage)?.version ?? "";
-    const outputs = releaseOutputs(plan, run(["git", "rev-parse", "HEAD"], workspaceRoot), product, pendingEntries().length > 0);
+    const releases = tagRelease(workspaceRoot, api);
+    const product = releaseUnits().find((unit) => unit.name === productPackage)?.version ?? "";
+    const outputs = releaseOutputs(releases, run(["git", "rev-parse", "HEAD"], workspaceRoot), product, pendingEntries().length > 0);
     for (const [key, value] of Object.entries(outputs)) console.log(`${key}=${value}`);
+  } else if (command === "resume") {
+    const requested = args.includes("--version") ? (args[args.indexOf("--version") + 1] ?? "") : "";
+    const resumed = resumeReleases(workspaceRoot, api, requested);
+    if (resumed.length === 0) console.log("Every earlier release is finished.");
+    for (const { tag, state, url } of resumed) {
+      if (state === "started") console.log(`Started main.yml on ${tag}.`);
+      else if (state === "running") console.log(`${tag} is still running: ${url}`);
+      else console.log(`::warning title=Unfinished release::${tag} is not finished. Re-run the failed jobs of ${url}`);
+    }
   } else {
     console.log(usage);
     process.exit(command === "--help" ? 0 : 2);

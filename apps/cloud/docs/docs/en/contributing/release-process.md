@@ -41,9 +41,12 @@ theme lets reviewers compare screenshots across changes.
 
 ## Describe the change
 
-Add one Markdown file to `.changeset/` in the same pull request. Any filename
-works; name it after the change. Between the `---` lines stands one line per
-package with its bump, and below them the text for the changelog:
+Add one Markdown file directly to `.changeset/` in the same pull request. Give it
+a lowercase name after the change, such as `mail-lists.md`. The check refuses
+every other file there except `README.md` and `config.json`, because Changesets
+skips some of them and reads others that nobody sees. Between the `---` lines
+stands one line per package with its bump, and below them the text for the
+changelog:
 
 ```markdown
 ---
@@ -98,9 +101,13 @@ missing entry ready to paste. Run it on your commits before you push:
 bun scripts/check-changeset.ts
 ```
 
-It also prints the versions that all pending entries give. A revert of an
-unreleased change deletes the entry again, which counts as its description. A
-Dependabot pull request passes without an entry, and its update ships with the
+It also prints the versions that all pending entries give.
+
+To take an unreleased change back, delete its entry and add one without a package
+that says what you take back. The deleted entry alone covers nothing, because it
+does not say whether the whole change is gone.
+
+A Dependabot pull request passes without an entry, and its update ships with the
 next release. If it changes a published package, add the entry in a pull request
 of its own; the `packed` check refuses a release that would keep the old version
 for changed contents.
@@ -116,21 +123,21 @@ while DB-IP still serves that month: the current or previous month.
 
 ## Cut the release
 
-`main.yml` runs on every push to `main`. Its `release-plan` job works from the
-entries that are pending at that commit:
+`main.yml` runs on every push to `main`:
 
-1. It runs `bun scripts/release.ts version` and writes the result to the branch
+1. While entries are pending, its `release-pr` job runs
+   `bun scripts/release.ts version` and writes the result to the branch
    `changeset-release/main`. The release pull request `chore: release main`
    shows every package with its new version and text. It deletes the entries,
    updates `version`, `CHANGELOG.md`, and the pins between the packages, and
    refreshes `bun.lock`. The product version is in `apps/cloud/package.json`,
    its changelog in `apps/cloud/CHANGELOG.md`. The `cld` CLI, all images, the
    website, and the PWAs carry the product version and never appear themselves.
-2. Merging the release pull request starts `main.yml` again. The job finds
-   versions without a tag and creates the tag and the GitHub release at the
-   commit that introduced them: `cloud-vX.Y.Z` for Cloud and `npm-cloud-vX.Y.Z`,
-   `npm-ui-vX.Y.Z`, `npm-ssr-vX.Y.Z`, `npm-editor-vX.Y.Z`, and
-   `npm-stdlib-vX.Y.Z` for the packages.
+2. Merging the release pull request starts `main.yml` again. The `release-plan`
+   job sees that this commit gives the product a new version. It creates a tag
+   and a GitHub release for everything the commit versions: `cloud-vX.Y.Z` for
+   Cloud and `npm-cloud-vX.Y.Z`, `npm-ui-vX.Y.Z`, `npm-ssr-vX.Y.Z`,
+   `npm-editor-vX.Y.Z`, and `npm-stdlib-vX.Y.Z` for the packages.
 3. No workflow starts from these tags. The same run continues: its `images` job
    builds every image of the release set once
    (one per application from `scripts/workspace.ts` plus `cloud-website`,
@@ -140,19 +147,28 @@ entries that are pending at that commit:
    tried again after 60 and 180 seconds, so a short transparency-log outage
    does not fail the run; after the third failure the run fails. `main.yml` then calls
    `release.yml`, which reuses these images instead of
-   building them again, builds the CLI binaries, and attaches the binaries
-   and `release.json` to the `cloud-vX.Y.Z` GitHub release.
+   building them again, builds the CLI binaries, and attaches them to the
+   `cloud-vX.Y.Z` GitHub release.
 4. `release.yml` also publishes each released package with npm provenance.
    `bun pm pack` writes the archive with exact versions, and `npm publish`
    uploads that archive. A prerelease version such as `0.8.0-rc.1` publishes under the
-   `next` dist-tag; a stable version publishes under `latest`. `@k2b/cloud`
+   `next` dist-tag; a stable version publishes under `latest`. If npm already has
+   a newer `latest`, the version gets the dist-tag `older`, so a release that
+   finishes late never takes `latest` back. `@k2b/cloud`
    pins exact `@k2b/ui`, `@k2b/ssr`, `@k2b/editor`, and `@k2b/stdlib` versions, so it publishes only after
    all four are installable from npm. When the same release publishes any of
    them, the workflow waits up to 20 minutes in total; otherwise the pinned
    version must already be on npm, or `@k2b/cloud` stays unpublished and the
-   release fails. `@k2b/ui` pins an exact `@k2b/stdlib` version, and
-   `@k2b/editor` pins exact `@k2b/ui` and `@k2b/stdlib` versions; both wait
-   for their pins the same way.
+   release fails. `@k2b/ui` pins an exact `@k2b/stdlib` version and needs a
+   matching `@k2b/ssr` as its peer, and `@k2b/editor` pins exact `@k2b/ui` and
+   `@k2b/stdlib` versions; both wait the same way.
+5. The last job, `complete`, attaches `release.json`. A release without this file
+   is not finished.
+
+A run publishes only the release of its own commit, because npm and GitHub record
+the commit of the run as the source. For every other unfinished release, the
+`resume` job of a run on `main` starts one run of `main.yml` on its tag
+`cloud-vX.Y.Z`.
 
 Every push to `main` also builds `sha-<12>` images for staging. Those tags are
 not releases: they carry no changelog entry and no support commitment.
@@ -162,9 +178,11 @@ not releases: they carry no changelog entry and no support commitment.
 The release pull request runs the normal CI. Every push to `main` with pending
 entries rewrites it, so merge it when no other merge is on its way. The
 `check` job compares it with the entries of its base, on the pull request and
-again in the merge queue. It fails when a merge ahead of it brought a new entry,
-when a version was edited by hand, or when it holds any other change. Wait for
-the `release-plan` job of the latest `main.yml` run, then queue it again.
+again in the merge queue. Versions, pins, changelogs, and `bun.lock` must be
+exactly what these entries give. The job fails when a merge ahead of the pull
+request brought a new entry, when one of these files was edited by hand, or when
+the pull request holds any other change. Wait for the `release-pr` job of the
+latest `main.yml` run, then queue it again.
 In [#1221](https://github.com/k2b-dev/cloud/issues/1221), a stale release PR
 left `@k2b/ui` unbumped, so published Cloud code imported an export its pinned
 UI version did not have.
@@ -193,41 +211,45 @@ The UI consumer test checks the range against the installed SSR archive.
 
 ### Resume an interrupted release
 
-A release always finishes with the versions it started with. Existing tags,
-GitHub releases, and npm versions stay as they are; images and CLI files are
-built again from the same commit:
+A release is finished when its GitHub release `cloud-vX.Y.Z` has `release.json`.
+Until then, every run on `main` looks at it again. It always finishes with the
+versions it started with: tags, GitHub releases, and npm versions that exist stay
+as they are, and only missing ones are added.
 
-- **The run failed after it created the tags:** re-run its failed jobs, or start
-  the release again from its tags. This also works days later, when `main` has
-  moved on:
+- **A job failed:** re-run the failed jobs of that run. The `resume` job of later
+  runs shows its address in the warning `Unfinished release`. It starts no second
+  run, because the same job would fail again on every push.
+- **The release reached `main` in one push with later commits, or GitHub dropped
+  its run from the queue:** the `resume` job of the next run on `main` creates
+  `cloud-vX.Y.Z` and starts the release on it. To avoid waiting, start `main.yml`
+  without a version.
+- **A re-run does not help,** because it needs a fix in `release.yml` that `main` has
+  by now, or because the files it hands from job to job are gone. GitHub keeps the
+  image parts for one day and the CLI files for seven. Start the release again. The
+  new run builds everything on the tag, but takes `release.yml` from `main`:
 
   ```bash
   gh workflow run main.yml --ref main -f version=X.Y.Z
   ```
 
-  It checks out the commit of `cloud-vX.Y.Z`, builds the images there, publishes
-  the packages that npm does not have yet, and uploads the CLI files and
-  `release.json` again.
-- **The run stopped before or while it created the tags, or GitHub dropped it:**
-  the next push to `main` finds the versions without a tag and finishes the
-  release at its own commit. To avoid waiting, start `main.yml` without a version.
-- **The tag step fails with `Resource not accessible by integration`:** a workflow
-  file changed on `main` after the release commit. GitHub then refuses the tag from
-  the run's own token, and every later run stops at the same place. A maintainer
-  creates the tags from a current checkout of `main`, with a `gh` login that has
-  the `workflow` scope, and then starts the release from them:
+- **`release-plan` or `resume` fails with `Resource not accessible by integration`:**
+  a workflow file changed on `main` after the release commit. GitHub then refuses
+  the first tag on this commit from the run's own token. A maintainer creates it
+  from a current checkout of `main`, with a `gh` login that has the `workflow`
+  scope:
 
   ```bash
   gh auth refresh --scopes workflow
-  bun scripts/release.ts tag
-  gh workflow run main.yml --ref main -f version=X.Y.Z
+  bun scripts/release.ts resume
   ```
 
-  To avoid this, merge no workflow change between the release pull request and the
-  `release-plan` job of its run.
+  The command starts the release on its tag, or names the failed run. Then re-run
+  the failed jobs there. To avoid this, merge no workflow change between the
+  release pull request and the `release-plan` job of its run.
 
-`bun scripts/release.ts tag --dry-run` shows what the next run would create.
-Starting a workflow is a maintainer step.
+`bun scripts/release.ts resume --dry-run` shows the unfinished releases and
+changes nothing. Starting a workflow is a maintainer step. Releases from before
+Changesets, up to the one that added `apps/cloud/package.json`, cannot start again.
 
 ### Set up the identities
 

@@ -8,10 +8,6 @@ name: Build images
 on:
   workflow_call:
     inputs:
-      sha:
-        description: Commit to build; a resumed release is older than the workflow files on main
-        required: true
-        type: string
       version:
         description: Cloud version embedded as CLOUD_VERSION
         required: true
@@ -46,8 +42,6 @@ jobs:
       owner: ${{ steps.list.outputs.owner }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ inputs.sha }}
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: ${{ env.BUN_VERSION }}
@@ -77,8 +71,6 @@ jobs:
             runner: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ inputs.sha }}
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
           # BuildKit from the mirror instead of Docker Hub (.github/mirror-images.txt).
@@ -100,7 +92,7 @@ jobs:
           labels: |
             org.opencontainers.image.title=${{ matrix.image.image }}
             org.opencontainers.image.version=${{ inputs.version }}
-            org.opencontainers.image.revision=${{ inputs.sha }}
+            org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.licenses=AGPL-3.0-or-later
           build-args: |

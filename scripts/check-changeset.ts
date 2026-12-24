@@ -11,14 +11,17 @@
  * - an application, PWA, website or the CLI ships with Cloud and needs an entry that names @k2b/cloud-product;
  * - anything else, such as documentation, a Dockerfile, Compose or the lockfile, needs any entry; one without a
  *   package says in its text why nothing is released.
+ * Deleting an entry never counts as one. Taking an unreleased change back deletes its entry and adds one without a
+ * package that says so.
  *
  * Dependabot cannot write an entry, so its updates only get the finding as a note. If one changes a published
  * package, add the entry in a pull request of its own: the packed consumer check refuses the release without it.
  */
+import { existsSync, readFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { applyVersions, isEntryFile, parseEntry, pendingEntries, type ReleaseEntry, run } from "./release";
+import { applyVersions, isEntryFile, parseEntry, pendingEntries, type ReleaseEntry, run, writeRelease } from "./release";
 import { productPackage, type ReleaseUnit, releaseUnits, workspacePackages, workspaceRoot } from "./workspace";
 
 /** Tests, tooling and contributor text. A change here alters nothing that Cloud ships. */
@@ -54,6 +57,13 @@ export const requirement = (file: string, units: ReleaseUnit[], workspaces: stri
 const example = (name: string) =>
   `Add .changeset/<any-name>.md:\n\n---\n"${name}": patch\n---\n\nOne sentence that says what changes for the person who uses it.`;
 
+/** Files that Changesets and this check would read differently, such as `.changeset/pre/a.md` or `.changeset/.a.md`. */
+export const strayFiles = (files: string[]): string[] =>
+  files
+    .filter((file) => file.startsWith(".changeset/") && !isEntryFile(file))
+    .filter((file) => file !== ".changeset/README.md" && file !== ".changeset/config.json")
+    .map((file) => `${file} is no release entry. Put an entry directly into .changeset/, with a lowercase name such as mail-lists.md.`);
+
 /** What is wrong with one added or edited entry. */
 export const entryFindings = ({ file, releases, text }: ReleaseEntry, units: ReleaseUnit[]): string[] => {
   const named = Object.entries(releases);
@@ -79,23 +89,27 @@ export type PullRequest = {
   workspaces: string[];
   /** Entries the pull request adds or edits. */
   entries: ReleaseEntry[];
-  /** Entries it deletes. A revert of an unreleased change takes its entry back, which covers the same packages. */
+  /** Entries it deletes. */
   removed: ReleaseEntry[];
 };
 
 export const pullRequestFindings = ({ changed, units, workspaces, entries, removed }: PullRequest): string[] => {
   const findings = entries.flatMap((entry) => entryFindings(entry, units));
   const required = changed.flatMap((file) => requirement(file, units, workspaces) ?? []);
-  const named = new Set([...entries, ...removed].flatMap(({ releases }) => Object.keys(releases)));
+  // Taking an unreleased change back names nothing, because nothing is released. It has to say so in an entry.
+  const explained = entries.some(({ releases, text }) => Object.keys(releases).length === 0 && text !== "");
+  const named = new Set((explained ? [...entries, ...removed] : entries).flatMap(({ releases }) => Object.keys(releases)));
   const owners = Map.groupBy(
     required.filter((item) => item.owner !== undefined && !named.has(item.owner)),
     (item) => item.owner ?? "",
   );
   for (const [owner, [first, ...more]] of owners) {
     const files = `${first?.file}${more.length ? ` and ${more.length} more` : ""}`;
-    findings.push(`${files} changed, but no entry of this pull request names ${owner}. ${example(owner)}`);
+    const undone = removed.find(({ releases }) => releases[owner]);
+    const revert = `\n\nThis pull request deletes ${undone?.file}. If it takes that change back, add an entry without a package that says so.`;
+    findings.push(`${files} changed, but no entry of this pull request names ${owner}. ${example(owner)}${undone ? revert : ""}`);
   }
-  if (owners.size === 0 && entries.length + removed.length === 0 && required[0])
+  if (owners.size === 0 && entries.length === 0 && required[0])
     findings.push(
       `${required[0].file} can change what Cloud ships. ${example(productPackage)}\n\nIf nothing is released, leave out the package line and say why.`,
     );
@@ -104,35 +118,47 @@ export const pullRequestFindings = ({ changed, units, workspaces, entries, remov
 
 export type ReleasePullRequest = {
   changed: string[];
-  units: ReleaseUnit[];
-  /** The versions that the entries on the base branch produce. */
-  expected: ReleaseUnit[];
-  /** Entries that are still pending after the release. */
-  left: ReleaseEntry[];
+  /** The tree of the pull request, and the tree that the entries on the base branch give. */
+  actual: string;
+  expected: string;
 };
 
-/** A release pull request consumes every entry of its base and contains nothing that the release script does not write. */
-export const releaseFindings = ({ changed, units, expected, left }: ReleasePullRequest): string[] => {
-  const written = new Set(["bun.lock", ...units.flatMap(({ dir }) => [`${dir}/package.json`, `${dir}/CHANGELOG.md`])]);
+/** Changesets adds the commit of an entry when it can find it, which depends on the clone and not on the release. */
+const withoutCommits = (changelog: string): string =>
+  changelog.replace(/^- [0-9a-f]{7}: /gm, "- ").replace(/^(- Updated dependencies) \[[0-9a-f]{7}\]$/gm, "$1");
+
+/** A release pull request is exactly what the release script writes from the entries of its base. */
+export const releaseFindings = ({ changed, actual, expected }: ReleasePullRequest): string[] => {
+  const units = releaseUnits(actual);
+  const planned = releaseUnits(expected);
   const stale = "The release pull request is out of date; wait until Main has refreshed it.";
+  const wrongVersions = units.filter(({ name, version }) => planned.find((unit) => unit.name === name)?.version !== version);
+  const written = ["bun.lock", ...units.flatMap(({ dir }) => [`${dir}/package.json`, `${dir}/CHANGELOG.md`])];
+  const read = (root: string, file: string) => (existsSync(join(root, file)) ? withoutCommits(readFileSync(join(root, file), "utf8")) : "");
   return [
-    ...units.flatMap(({ name, version }) => {
-      const planned = expected.find((unit) => unit.name === name)?.version;
-      return planned === version ? [] : [`${name} is ${version}, but the entries on the base branch give ${planned}. ${stale}`];
+    ...wrongVersions.map(({ name, version }) => {
+      const right = planned.find((unit) => unit.name === name)?.version;
+      return `${name} is ${version}, but the entries on the base branch give ${right}. ${stale}`;
     }),
-    ...left.map(({ file }) => `${file} is not part of this release. ${stale}`),
+    ...pendingEntries(actual).map(({ file }) => `${file} is not part of this release. ${stale}`),
+    // Wrong versions repeat in pins, changelogs and the lockfile, so these files say more once the versions are right.
+    ...written
+      .filter((file) => wrongVersions.length === 0 && read(actual, file) !== read(expected, file))
+      .map((file) => `${file} is not what the entries on the base branch give. ${stale}`),
     ...changed
-      .filter((file) => !written.has(file) && !isEntryFile(file))
+      .filter((file) => !written.includes(file) && !isEntryFile(file))
       .map((file) => `${file} does not belong into a release. Versions change only through scripts/release.ts.`),
   ];
 };
 
-/** Extracts the manifests and entries of a commit, which is all that versioning reads. */
+/** Extracts what a release reads and writes: manifests, lockfile, dependency patches, entries and changelogs. */
 const treeAt = async (commit: string, root: string): Promise<string> => {
   const dir = await mkdtemp(join(tmpdir(), "cloud-release-"));
   const paths = run(["git", "ls-tree", "-r", "--name-only", commit], root)
     .split("\n")
-    .filter((path) => /^(?:bun\.lock|\.changeset\/.+|(?:.+\/)?package\.json)$/.test(path));
+    .filter((path) =>
+      /^(?:bun\.lock|bunfig\.toml|(?:\.changeset|patches)\/.+|(?:.+\/)?package\.json|(?:apps|packages)\/.+\/CHANGELOG\.md)$/.test(path),
+    );
   const archive = Bun.spawnSync(["git", "archive", "--format=tar", commit, "--", ...paths], { cwd: root, timeout: 60_000 });
   if (archive.exitCode !== 0) throw new Error(`git archive ${commit} failed: ${archive.stderr}`);
   const extract = Bun.spawnSync(["tar", "-x", "-C", dir], { stdin: archive.stdout, timeout: 60_000 });
@@ -160,10 +186,10 @@ export const checkChangesets = async ({ root = workspaceRoot, base = "origin/mai
     const units = releaseUnits(after);
     const release = newVersions(old, units);
     if (release.length > 0) {
-      const planned = { expected: nextVersions(before), left: pendingEntries(after) };
-      return { release: true, findings: releaseFindings({ changed, units, ...planned }), notes: [], next: release };
+      if (pendingEntries(before).length > 0) writeRelease(before);
+      return { release: true, findings: releaseFindings({ changed, actual: after, expected: before }), notes: [], next: release };
     }
-    const findings: string[] = [];
+    const findings = strayFiles(git("ls-tree", "-r", "--name-only", "HEAD", "--", ".changeset/").split("\n"));
     const notes: string[] = [];
     // The merge queue tests a merge that already passed this part as a pull request.
     if (event === "pull_request") {

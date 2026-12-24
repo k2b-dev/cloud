@@ -349,10 +349,13 @@ the asynchronous runner, process-group cleanup and signal forwarding.
 
 The `check` job also runs `scripts/check-changeset.ts`. On a pull request it
 requires a release entry for what the changed files ship. On a release pull
-request, and again in the merge queue, it computes the versions from the entries
-of the base commit and fails when they differ. It reads only Git and the
-installed Changesets, so it needs no network. `scripts/check-changeset.test.ts`
-and `scripts/release.test.ts` run both cases on a copy of the real manifests. See
+request, and again in the merge queue, it writes the release from the entries of
+the base commit into a temporary folder and fails when a version, a pin, a
+changelog or `bun.lock` differs. It reads only Git, the installed Changesets and
+Bun, so it needs no network. `scripts/check-changeset.test.ts` and
+`scripts/release.test.ts` run both cases on a copy of the real manifests.
+`scripts/release-workflows.test.ts` compares the order of the npm jobs in
+`release.yml` with the dependencies and peers in the manifests. See
 [Describe the change](/en/docs/contributing/release-process#describe-the-change).
 
 Jobs of the CI and nightly workflows install workspace dependencies through
