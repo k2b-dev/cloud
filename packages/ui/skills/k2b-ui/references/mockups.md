@@ -8,7 +8,9 @@ existing screen. A draft can start from the nearest [recipe](recipes.md).
 
 1. Write a [brief](look.md#1-write-the-screen-brief). Name the task,
    established workflows, main action, ranked information and what can
-   move or disappear at each width.
+   move or disappear at each width. For a rebuild, first list what the old
+   screen can do. Each function keeps a place, or the brief names the
+   decision to drop it.
 2. Start from `mockup/starter.html`. Load the target package's styles and
    fonts. Use the real application frame. Show realistic data, long words,
    empty collections, no matches, loading, failures and relevant interaction

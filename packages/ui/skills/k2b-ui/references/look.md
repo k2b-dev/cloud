@@ -372,6 +372,8 @@ figure use their own roles.
 
 Numbers in a column use tabular figures; a figure that stands alone does not.
 A count is meta text, never a heading.
+Words in the same place keep their size in every state. For the colour of a
+state see [rule 7](#7-colour-only-for-problems).
 
 ### 9. Dense, not busy
 
@@ -504,6 +506,11 @@ The surface is white and calm; structure comes from type, one clear line
 and air, not from grey grounds. A screen that stacks grey bands (a grey
 column head, a grey hint row, boxed figure tiles) reads as an old admin
 page even when every value is right.
+
+A calm screen still needs a centre: the open object or the main figure in
+[the app's colour](#2-the-apps-colour-says-whose-thing-it-is), a clear step
+in type and real data. Do not imitate depth with bevels, gloss or textures.
+Add no colour without a meaning.
 
 - **No grey bands.** Column heads, group heads, a "next step" line and a
   strip of stage counts stand on the surface. A column head is quiet meta

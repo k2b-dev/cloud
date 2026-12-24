@@ -101,6 +101,10 @@ when the host narrows the toolbar on a wide screen. The filter icon follows
 `end` and marks active filters with a dot. To pin fields before they have
 values, pass `fields` directly to `FilterBar` alongside `search`. Omit `statements`.
 
+The text in the search field belongs to the person. An answer, also a late one,
+never changes it and never moves the focus or the caret. Drop an answer whose
+query is no longer the current one.
+
 ## Field kinds
 
 | Kind | Statement | Editor |
