@@ -21,6 +21,7 @@ import {
   v2BuildMs,
   wide,
 } from "../v2.browser-fixture";
+import { defaultDisplay } from "../views/view-model";
 
 // A record of Grids v2 (mockup cloud-dev/grids-v2-neu v19, part 5, approved) on a real engine, in a real browser inside
 // the Cloud shell: the flat field list with the compact list editor, computed sums that follow the rows with the
@@ -1436,6 +1437,45 @@ describe("Datensatz", () => {
       expect(errors).toEqual([]);
     } finally {
       await second.context.close();
+    }
+  }, 60_000);
+
+  test("the head and the question before finalising show the title and the facts the display chose", async () => {
+    const own = await werkstattEngine();
+    const id = own.ids.get("re-mia")!;
+    const invoices = own.engine.schema.tables.find((t) => t.name === "rechnungen")!;
+    await own.engine.update({ id: "account:anna" }, "rechnungen", id, { bestellnummer: "B-2207", ust: 4_129, brutto: 25_861 });
+    await own.engine.writeOwn({ id: "account:anna" }, [
+      {
+        kind: "display.set",
+        table: "rechnungen",
+        value: { ...defaultDisplay(invoices), title: "bestellnummer", facts: ["zustaendig", "brutto"] },
+      },
+    ]);
+    for (const view of [wide, phone]) {
+      const { context, tab, errors } = await open(mia(own.ids), view, own.engine);
+      try {
+        const head = tab.locator('[data-k2-part="RecordHead"]').filter({ visible: true }).first();
+        // the title leads, its date follows
+        await head
+          .getByText(/^B-2207 · /)
+          .first()
+          .waitFor({ state: "visible" });
+        const read = await words(head);
+        expect(read).toContain("Anna Roth");
+        expect(read).toContain("258,61 €");
+        // the numbers the page chooses by itself give way to the chosen facts
+        expect(read).not.toContain("Offen");
+        await shoot(tab, `record-facts-light-${view.name}`);
+        await tab.getByRole("button", { name: "Finalisieren" }).filter({ visible: true }).first().click();
+        const dialog = tab.getByRole("dialog", { name: "Rechnung finalisieren?" });
+        await dialog.getByText(/^RE-2026-\d{5}$/).waitFor();
+        expect(await words(dialog)).toContain("B-2207 · Anna Roth · 258,61 €");
+        await shoot(tab, `record-facts-finalise-light-${view.name}`);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
     }
   }, 60_000);
 

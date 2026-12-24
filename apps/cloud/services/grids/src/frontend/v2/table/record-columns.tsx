@@ -33,6 +33,7 @@ import { type CellWrite, recordEditor } from "./record-editor";
 type Options = {
   t: RecordsWords;
   table: ViewTable;
+  titleField: string | null;
   words: ValueWords;
   sample: Row[];
   layout?: { key: string; initial?: TableLayoutValue };
@@ -58,8 +59,15 @@ const cellFields = (table: ViewTable) =>
       !(field.type === "person" && field.multiple),
   );
 
-/** The column a row's name and face stand in, its link: the first text or reference, else the first column. */
-const leadOf = (fields: Field[]) => fields.find((field) => field.type === "text" || field.type === "reference") ?? fields[0];
+/**
+ * The column a row's name and face stand in, its link: the text or reference the display names the records by, else the
+ * first one, else the first column. A running number never leads: it has its own column beside the name, as it stands
+ * beside it in a record's head.
+ */
+const leadOf = (fields: Field[], titleField: string | null) => {
+  const names = fields.filter((field) => field.type === "text" || field.type === "reference");
+  return names.find((field) => field.name === titleField) ?? names[0] ?? fields[0];
+};
 
 // Table owns the scroll window, editable cells and actions. Grids supplies the field values,
 // their presentation and the server's totals, including records in later pages.
@@ -69,7 +77,7 @@ export function createRecordColumns(props: Options) {
   const fields = createMemo(() =>
     cellFields(props.table).filter((f) => !(props.table.reversal && f.name === "reverses_id" && props.grouped !== f.name)),
   );
-  const lead = createMemo(() => leadOf(fields()));
+  const lead = createMemo(() => leadOf(fields(), props.titleField));
   const year = () => props.today.slice(0, 4);
   // a day of this year as the mockup writes it ("Mo., 30.11."), any other with its year
   const day = (value: unknown, time?: boolean) => {
@@ -81,7 +89,7 @@ export function createRecordColumns(props: Options) {
   };
   const text = (field: Field, row: Row) =>
     field.type === "date" ? day(row[field.name], field.time) : valueText(field, row[field.name], props.words);
-  const title = (row: Row) => recordTitle(props.table, row, props.words.titles);
+  const title = (row: Row) => recordTitle(props.table, row, props.words.titles, props.titleField);
   const final = (row: Row) => row.state === "final";
   // a finalised reversal names the original it cancels, a cancelled original the reversal: by the number's own part,
   // without the table's prefix, as the mockup writes them ("Storno zu 00209", "Storniert durch 00211")
@@ -93,18 +101,20 @@ export function createRecordColumns(props: Options) {
     return field?.type === "sequence" ? field.prefix : "";
   };
   const short = (number: string) => (prefix() && number.startsWith(prefix()) ? number.slice(prefix().length) : number);
-  /** The phone's quiet line: the two next values that are no numbers, and its amount: the first number with a value. */
+  /** The phone's quiet line: the two next values that are no numbers. */
   const quiet = (row: Row) =>
     fields()
       .filter((field) => field !== lead() && !numeric(field) && text(field, row))
       .slice(0, 2);
-  // the phone's amount: the last number a person or Code entered (a finalised invoice's Brutto), else the first number
-  // Grids computed (a draft's Netto)
+  // the phone's amount stands without its name, so it is the same field in every row, also at zero: the last number a
+  // person or Code enters (an invoice's Brutto), else the first one Grids computes
+  const amountField = createMemo(() => {
+    const numbers = fields().filter(numeric);
+    return numbers.findLast((field) => !computed(field)) ?? numbers[0];
+  });
   const amount = (row: Row) => {
-    const held = (entry: Field) => numeric(entry) && typeof row[entry.name] === "number" && row[entry.name] !== 0;
-    const field =
-      [...fields()].reverse().find((entry) => held(entry) && !computed(entry)) ?? fields().find((entry) => held(entry) && computed(entry));
-    return field ? numberText(field, row[field.name], props.words.locale) : "";
+    const field = amountField();
+    return field ? numberText(field, row[field.name], props.words.locale) || "–" : "";
   };
   const groupField = () =>
     fields().find((field) => field.name === props.grouped) ?? props.table.fields.find((field) => field.name === props.grouped);

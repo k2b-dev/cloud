@@ -2,6 +2,7 @@ import { type PickedPrincipal, PrincipalPicker } from "@k2b/cloud/access/v2";
 import { publishPageContext } from "@k2b/cloud/browser/panel";
 import type { Principal } from "@k2b/cloud/contracts";
 import { navigate, refreshCurrentPath, swapPage } from "@k2b/ssr/nav";
+import { text } from "@k2b/stdlib";
 import { showFileDialog } from "@k2b/stdlib/browser";
 import { mutation } from "@k2b/stdlib/solid";
 import { MarkdownEditor } from "@k2b/ui";
@@ -77,6 +78,8 @@ export type RecordScreenProps = {
   titles: Record<string, string>;
   /** The field the table's display names its records by (`V2Display.title`): a reference heads it with that record's title. */
   titleField?: string | null;
+  /** The fields the display shows beside the name (`V2Display.facts`); without them the first and the last number. */
+  factFields?: string[] | null;
   people: Record<string, V2Person>;
   history: V2RecordChange[];
   changes: number;
@@ -240,12 +243,15 @@ export default function RecordScreen(props: RecordScreenProps) {
     titles: referenceTitles(),
     people: named(),
   });
-  // the head is the stored record's identity: its title follows the draft only while the record was never stored
+  // the head is the stored record's identity: its title follows the draft only while the record was never stored, by
+  // the field that names the table's records, else by the first text
   const draftTitle = () =>
-    props.table.fields
-      .filter((entry) => entry.type === "text")
-      .map((entry) => draft.value()[entry.name])
-      .find((value): value is string => typeof value === "string" && value.trim() !== "");
+    [
+      ...props.table.fields.filter((entry) => entry.name === props.titleField),
+      ...props.table.fields.filter((entry) => entry.type === "text"),
+    ]
+      .map((entry) => valueText(entry, draft.value()[entry.name], words()))
+      .find((value) => value.trim() !== "");
   const title = () => {
     const stored = row();
     if (!stored) return draftTitle() ?? t().newRecordTitle({ record: props.table.recordName });
@@ -303,14 +309,19 @@ export default function RecordScreen(props: RecordScreenProps) {
     return answer.message;
   };
 
-  // ── the record's facts in its head: its state and its first and last number
+  // ── the record's facts in its head: its state and the fields the display chose, else its first and last number
   const numbers = () => props.table.fields.filter(numeric);
-  const facts = () => [...new Set([numbers()[0], numbers().at(-1)].filter((entry) => entry !== undefined))];
+  const facts = () =>
+    [...new Set(props.factFields?.map(field) ?? [numbers()[0], numbers().at(-1)])]
+      // what an app keeps in a field is no word a person reads
+      .filter((entry) => entry !== undefined && entry.type !== "app");
+  /** A fact in one line: a long text gives its beginning. */
+  const factText = (fact: EngineField) => text.truncate(valueText(fact, preview()[fact.name], words()).replace(/\s+/g, " "), 80);
   const headFacts = (): RecordFact[] => [
     ...(props.table.finalise
       ? [{ label: t().state, value: final() ? t().stateFinal : t().stateDraft, ...(final() ? { status: "ok" as const } : {}) }]
       : []),
-    ...facts().map((fact) => ({ label: labelOf(fact), value: valueText(fact, preview()[fact.name], words()) || "–" })),
+    ...facts().map((fact) => ({ label: labelOf(fact), value: factText(fact) || "–" })),
   ];
 
   // ── lists
@@ -688,8 +699,7 @@ export default function RecordScreen(props: RecordScreenProps) {
   /** The dialog: the fields still missing a value, or the number the record takes (and whether it changed meanwhile). */
   const [finalising, setFinalising] = createSignal<{ missing: string[]; number?: string; changed?: boolean; failed?: boolean }>();
   /** What the record is in one line for the dialog: its title and its facts. */
-  const summary = () =>
-    [title(), ...facts().map((fact) => valueText(fact, preview()[fact.name], words()))].filter((part) => part !== "").join(" · ");
+  const summary = () => [title(), ...facts().map(factText)].filter((part) => part !== "").join(" · ");
   const fieldList = (labels: string[]) => new Intl.ListFormat(locale(), { type: "conjunction" }).format(labels);
   const readNumber = async (changed = false) => {
     setFinalising((open) => open && { missing: open.missing });

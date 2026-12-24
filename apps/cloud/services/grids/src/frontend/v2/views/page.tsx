@@ -40,6 +40,8 @@ export type OpenedView = {
   table: Table;
   views: V2View[];
   display: V2Display;
+  /** The field someone chose to name the table's records by; null while nobody did. */
+  titleField: string | null;
   /** The open saved view; null when the table has none yet. */
   view: V2View | null;
   /** The kind shown: the view's own, or the one `art` asks for. */
@@ -79,7 +81,7 @@ export async function resolveView<E extends AuthContext>(c: Context<E>): Promise
   const table = engine.data.schema.tables.find((entry) => entry.name === c.req.param("tableId"));
   if (!table) return ssr.error(c, 404);
   const locale = getLocale(c);
-  const { views, display } = await readTableViews(engine.data, table);
+  const { views, display, titleField } = await readTableViews(engine.data, table);
   const params = new URL(c.req.url).searchParams;
   // a view the address names must be one of this table's; only an address that names none opens the first
   // (an empty `view=` names none of them either)
@@ -118,6 +120,7 @@ export async function resolveView<E extends AuthContext>(c: Context<E>): Promise
     table,
     views,
     display,
+    titleField,
     view,
     kind,
     list,

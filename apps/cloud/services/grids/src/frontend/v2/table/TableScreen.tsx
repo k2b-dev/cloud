@@ -44,6 +44,8 @@ import type { CellWrite } from "./record-editor";
 export type TableScreenProps = {
   base: Base;
   table: ViewTable;
+  /** The field the table's display names its records by (`V2Display.title`); null while nobody chose one. */
+  titleField?: string | null;
   layout?: { key: string; initial?: TableLayoutValue };
   /** The list state the server parsed from the address. */
   state: TableListState;
@@ -353,6 +355,7 @@ export default function TableScreen(props: TableScreenProps) {
   };
   const columns = createRecordColumns({
     table: props.table,
+    titleField: props.titleField ?? null,
     sample: props.page.rows,
     layout: props.layout,
     today: props.today,
