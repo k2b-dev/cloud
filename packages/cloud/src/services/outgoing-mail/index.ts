@@ -2,9 +2,11 @@ import { fail, ok, type Result } from "@k2b/stdlib";
 import { z } from "zod";
 import { getProcessApplicationId, getProcessPlatformPermissions } from "../../_internal/process-identity";
 import {
+  MailAcceptWithinSchema,
   MailBatchSchema,
   type MailContent,
   type MailContentContext,
+  type MailEnqueueOptions,
   type MailFilter,
   MailFilterSchema,
   type MailMessage,
@@ -14,9 +16,11 @@ import {
   MailPageParamsSchema,
   type MailProfile,
   type MailRecord,
+  type MailSendOptions,
   type MailServiceError,
 } from "../../contracts/outgoing-mail";
 import { ServiceAccountSchema, UserSchema } from "../../contracts/shared";
+import { type MailAcceptanceCall, startMailAcceptance } from "./acceptance";
 import { cancelMailStreams } from "./attachments";
 import { enqueueMail } from "./enqueue";
 import { outgoingMailMessages, recordMailBatch, recordMailSend } from "./messages";
@@ -45,6 +49,21 @@ const failure = (error: unknown): MailServiceError => {
     ...("used" in error && typeof error.used === "number" ? { used: error.used } : {}),
     ...("requested" in error && typeof error.requested === "number" ? { requested: error.requested } : {}),
   };
+};
+/** Every code except `mail_unavailable` is a definite refusal. */
+const notAccepted = (error: MailServiceError, call: MailAcceptanceCall): MailServiceError => ({
+  ...error,
+  acceptance: error.code === "mail_unavailable" ? call.acceptance : "not_accepted",
+});
+/** An invalid limit starts no timer; the call is refused as `bad_input`. */
+const startCall = (keyed: boolean, options?: MailEnqueueOptions) => {
+  const limit = MailAcceptWithinSchema.safeParse(options?.acceptWithinMs);
+  return { valid: limit.success, call: startMailAcceptance({ keyed, withinMs: limit.data }) };
+};
+const badLimit: MailServiceError = {
+  code: "bad_input",
+  message: "acceptWithinMs must be a whole number of milliseconds, at least 1.",
+  status: 400,
 };
 // Runtime validation protects the transport boundary; authentication is owned by the caller's
 // trusted server context. Unknown actor fields never reach the read audit.
@@ -107,30 +126,37 @@ export const mail = {
       return fail(failure(error));
     }
   },
-  async enqueue(messages: MailMessage[]): Promise<Result<{ batchId: string; ids: string[] }, MailServiceError>> {
-    const caller = identity();
-    const parsed = caller.ok ? MailBatchSchema.safeParse(messages) : undefined;
-    const cancel = () => {
-      if (Array.isArray(messages)) for (const message of messages) cancelMailStreams(message?.attachments);
-    };
-    if (!caller.ok || !parsed?.success) {
-      cancel();
-      const appId = getProcessApplicationId();
-      const issue: MailServiceError = caller.ok
-        ? { code: "bad_input", message: "Provide 1–1000 valid messages with distinct keys.", status: 400 }
-        : caller.error;
-      if (appId)
-        await recordMailBatch(appId, Array.isArray(messages) ? messages : [], [], undefined, undefined, issue.code).catch(() => {});
-      return fail(issue);
-    }
-    try {
-      return ok(await enqueueMail(caller.data, parsed.data));
-    } catch (error) {
-      cancel();
-      const issue = failure(error);
-      await recordMailBatch(caller.data, parsed.data, [], undefined, undefined, issue.code).catch(() => {});
-      return fail(issue);
-    }
+  async enqueue(
+    messages: MailMessage[],
+    options?: MailEnqueueOptions,
+  ): Promise<Result<{ batchId: string; ids: string[] }, MailServiceError>> {
+    const { valid, call } = startCall(Array.isArray(messages) && messages.some((message) => message?.key !== undefined), options);
+    return call.run(async () => {
+      const caller = identity();
+      const parsed = caller.ok && valid ? MailBatchSchema.safeParse(messages) : undefined;
+      const cancel = () => {
+        if (Array.isArray(messages)) for (const message of messages) cancelMailStreams(message?.attachments);
+      };
+      if (!caller.ok || !parsed?.success) {
+        cancel();
+        const appId = getProcessApplicationId();
+        const issue: MailServiceError = !caller.ok
+          ? caller.error
+          : valid
+            ? { code: "bad_input", message: "Provide 1–1000 valid messages with distinct keys.", status: 400 }
+            : badLimit;
+        if (appId) await call.tidy(recordMailBatch(appId, Array.isArray(messages) ? messages : [], [], undefined, undefined, issue.code));
+        return fail(notAccepted(issue, call));
+      }
+      try {
+        return ok(await enqueueMail(caller.data, parsed.data, undefined, call));
+      } catch (error) {
+        cancel();
+        const issue = notAccepted(failure(error), call);
+        await call.tidy(recordMailBatch(caller.data, parsed.data, [], undefined, undefined, issue.code));
+        return fail(issue);
+      }
+    });
   },
   async profiles(): Promise<Result<MailProfile[], MailServiceError>> {
     const caller = identity();
@@ -141,28 +167,31 @@ export const mail = {
       return fail(failure(undefined));
     }
   },
-  async send(message: MailMessage, options?: { signal?: AbortSignal }): Promise<Result<MailRecord, MailServiceError>> {
-    const caller = identity();
-    if (!caller.ok) {
-      cancelMailStreams(message?.attachments);
-      const appId = getProcessApplicationId();
-      if (appId) await recordMailSend(appId, message, undefined, undefined, caller.error.code).catch(() => {});
-      return caller;
-    }
-    const parsed = MailMessageSchema.safeParse(message);
-    if (!parsed.success) {
-      cancelMailStreams(message?.attachments);
-      await recordMailSend(caller.data, message, undefined, undefined, "bad_input").catch(() => {});
-      return fail({ code: "bad_input", message: "Invalid outgoing mail message.", status: 400 });
-    }
-    try {
-      return ok(await sendMail(caller.data, parsed.data, options?.signal));
-    } catch (error) {
-      cancelMailStreams(message?.attachments);
-      const issue = failure(error);
-      await recordMailSend(caller.data, parsed.data, undefined, undefined, issue.code).catch(() => {});
-      return fail(issue);
-    }
+  async send(message: MailMessage, options?: MailSendOptions): Promise<Result<MailRecord, MailServiceError>> {
+    const { valid, call } = startCall(message?.key !== undefined, options);
+    return call.run(async () => {
+      const caller = identity();
+      if (!caller.ok) {
+        cancelMailStreams(message?.attachments);
+        const appId = getProcessApplicationId();
+        if (appId) await call.tidy(recordMailSend(appId, message, undefined, undefined, caller.error.code));
+        return fail(notAccepted(caller.error, call));
+      }
+      const parsed = MailMessageSchema.safeParse(message);
+      if (!valid || !parsed.success) {
+        cancelMailStreams(message?.attachments);
+        await call.tidy(recordMailSend(caller.data, message, undefined, undefined, "bad_input"));
+        return fail(notAccepted(valid ? { code: "bad_input", message: "Invalid outgoing mail message.", status: 400 } : badLimit, call));
+      }
+      try {
+        return ok(await sendMail(caller.data, parsed.data, options?.signal, undefined, call));
+      } catch (error) {
+        cancelMailStreams(message?.attachments);
+        const issue = notAccepted(failure(error), call);
+        await call.tidy(recordMailSend(caller.data, parsed.data, undefined, undefined, issue.code));
+        return fail(issue);
+      }
+    });
   },
   async list(filter: MailFilter = {}, page: MailPageParams = {}): Promise<Result<MailPage, MailServiceError>> {
     const caller = identity(true);

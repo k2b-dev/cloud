@@ -412,7 +412,8 @@ suiteFor(
       let reads = 0;
       const known = outgoingMailMessages.known;
       const lookup = spyOn(outgoingMailMessages, "known").mockImplementation((...args) =>
-        ++reads === 1 ? Promise.resolve(undefined) : known(...args),
+        // Neither the first read nor the one under the key lock sees the winner yet.
+        ++reads <= 2 ? Promise.resolve(undefined) : known(...args),
       );
       const failed = spyOn(outgoingMailMessages, "accept").mockRejectedValue(new Error("Acceptance transaction failed"));
       try {
