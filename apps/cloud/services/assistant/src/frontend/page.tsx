@@ -15,7 +15,7 @@ import { aiLive } from "@k2b/cloud/ai/live";
 import { loadPlaceAssistant } from "@k2b/cloud/ai/server";
 import { invokeCapabilityWithDataSchema } from "@k2b/cloud/capabilities/server";
 import type { AuthContext } from "@k2b/cloud/server";
-import { auth, expectUserBackedActor, getLocale, getTimeZone, loadPendingApprovals } from "@k2b/cloud/server";
+import { auth, expectUserBackedActor, getLocale, getTimeZone, loadPendingApprovals, REQUEST_IDLE_TIMEOUT_SECONDS } from "@k2b/cloud/server";
 import { coreSettings } from "@k2b/cloud/services";
 import { publicCloudOrigin } from "@k2b/cloud/shared";
 import { getLocalizedRuntimeContext, Layout, loadCodePage, PanelLayout, readPanelContext } from "@k2b/cloud/ssr";
@@ -38,6 +38,13 @@ import { loadCodeCardExtras, localDay } from "./code-overview";
 import { assistantMessages } from "./messages";
 import { readChatPanelCookie } from "./v2/chat-panel-state";
 import { describeWakeupLine } from "./wakeup-line";
+
+/**
+ * How long one picture waits for Core, for all its reads together. The rest of the request's idle window is left for the
+ * database and for drawing the page. A read that Core has not answered by then has failed: its part of the page says so
+ * and offers to try again. Without this limit the server would close the connection, and the person would get no page.
+ */
+const CORE_READS_TIMEOUT_MS = (REQUEST_IDLE_TIMEOUT_SECONDS - 4) * 1000;
 
 export default ssr<AuthContext>(async (c) => {
   const embedded = c.req.path === "/app/assistant/panel";
@@ -67,14 +74,11 @@ export default ssr<AuthContext>(async (c) => {
   const prefsSkill = prefsTab ? assistantPrefsSkillFromHref(url.href) : null;
   const panelContext = embedded ? readPanelContext(c) : null;
   // Gustav reads Code through Core's public queries with the person's own credentials, like any application.
-  const codeCaller = {
-    cookie: c.req.header("cookie"),
-    authorization: c.req.header("authorization"),
-    locale,
-    signal: c.req.raw.signal,
-    requestId: c.req.header("x-request-id"),
+  const coreCaller = {
+    ...openQuestionsCaller(c),
+    signal: AbortSignal.any([c.req.raw.signal, AbortSignal.timeout(CORE_READS_TIMEOUT_MS)]),
   };
-  const invokeCode: CodeQueryInvoke = (invocation, schema) => invokeCapabilityWithDataSchema(invocation, schema, codeCaller);
+  const invokeCode: CodeQueryInvoke = (invocation, schema) => invokeCapabilityWithDataSchema(invocation, schema, coreCaller);
   const owner = { kind: "person" as const, userId: user.id };
   const panelScope = panelContext?.scope;
   const subject = { type: "user" as const, userId: user.id };
@@ -84,7 +88,7 @@ export default ssr<AuthContext>(async (c) => {
   // every listed Code in one read each (Core's overview: managed, days, failures once per picture). Null: unreadable.
   const loadCodeList = async () => {
     const day = { day: localDay(timeZone, new Date()), timeZone };
-    const managedRead = loadManagedCodeRows(codeCaller, catalog, getLocalizedRuntimeContext(c).apps).catch(() => null);
+    const managedRead = loadManagedCodeRows(coreCaller, catalog, getLocalizedRuntimeContext(c).apps).catch(() => null);
     const listed = await loadCodeItems(invokeCode, owner).catch(() => null);
     // One history supplies both the last run and the card. Start the rows as soon as their IDs are authorized.
     const rows = Promise.all(
@@ -99,7 +103,7 @@ export default ssr<AuthContext>(async (c) => {
     // One batch only, so a picture costs Core's overview three reads (managed, days, failures), the budget its limiter
     // gives one render; own Code first. The browser reads the rest of a long first page after it shows.
     const first = [...ownIds, ...managedIds].slice(0, CODE_STATS_FIRST);
-    const [items, stats] = await Promise.all([rows, loadCodeStats(codeCaller, first, timeZone)]);
+    const [items, stats] = await Promise.all([rows, loadCodeStats(coreCaller, first, timeZone)]);
     const own = listed ? { ...listed, items } : null;
     const only = (ids: string[]) => Object.fromEntries(ids.flatMap((id) => (stats[id] ? [[id, stats[id]] as const] : [])));
     return { own, managed: managed ? { ...managed, stats: only(managedIds) } : null, stats: only(ownIds) };
@@ -167,7 +171,7 @@ export default ssr<AuthContext>(async (c) => {
       getLiveDictationStatus(c.get("accessSubject")),
       loadAssistantSidebarSnapshot(
         { actor: c.get("actor"), accessSubject: c.get("accessSubject") },
-        { locale, timeZone, caller: openQuestionsCaller(c) },
+        { locale, timeZone, caller: coreCaller },
         placeAppsFromCatalog(catalog),
       ),
       coreSettings.get<string>("app.url"),

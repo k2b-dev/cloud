@@ -106,10 +106,15 @@ afterEach(() => {
   setSystemTime();
 });
 beforeEach(() => {
-  // Core's Code queries answer empty unless a test says otherwise; no test reaches a real Core.
+  // Core's Code queries and overview reads answer empty unless a test says otherwise; no test reaches a real Core.
   codeInvoke = spyOn(capabilityServer, "invokeCapabilityWithDataSchema");
   spies.push(codeInvoke);
   mockCodeQueries([]);
+  spies.push(
+    spyOn(server.codeOverview, "managed").mockResolvedValue({ items: [], nextCursor: null, partial: false }),
+    spyOn(server.codeOverview, "days").mockResolvedValue({ items: [] }),
+    spyOn(server.codeOverview, "failures").mockResolvedValue({ items: [] }),
+  );
   spies.push(spyOn(ai, "getAiChatQuotas").mockResolvedValue({ enabled: false, balances: [] }));
   spies.push(
     spyOn(rail, "readRailSnapshot").mockResolvedValue({
@@ -1015,6 +1020,46 @@ test("the Code list loads today's timeline for each card on the server, for the 
   });
   // The old whole-day count is gone; the timeline carries the day's runs.
   expect(codeInvoke.mock.calls.some(([invocation]) => invocation.capabilityId === "code.run.count")).toBe(false);
+});
+
+test.each([
+  {
+    silent: "the Code of places",
+    listed: true,
+    words: ["Weekly sales report", "Code of places you manage could not be loaded.", "Try again"],
+  },
+  { silent: "any Code read", listed: false, words: ["Your automations could not be loaded.", "Retry"] },
+])("a Core that never answers $silent holds the Code list for six seconds at most, then the page says so", async ({ listed, words }) => {
+  quietSidebar();
+  // The page's own limit runs out as soon as Core stays silent, so the test waits for no clock.
+  const limit = new AbortController();
+  const limits = spyOn(AbortSignal, "timeout").mockReturnValue(limit.signal);
+  spies.push(limits);
+  const silence = (signal: AbortSignal | undefined) =>
+    new Promise<never>((_, reject) => {
+      if (signal?.aborted) reject(signal.reason);
+      signal?.addEventListener("abort", () => reject(signal.reason), { once: true });
+      queueMicrotask(() => limit.abort(new DOMException("The operation timed out.", "TimeoutError")));
+    });
+  if (listed) mockCodeQueries([codeItem]);
+  else
+    codeInvoke.mockImplementation((_invocation, _schema, caller) =>
+      silence(caller.signal).catch(() => ({ ok: false, error: { code: "APP_UNAVAILABLE", message: "Core is unavailable", status: 503 } })),
+    );
+  spies.push(
+    spyOn(server.codeOverview, "managed").mockImplementation((_input, caller) => silence(caller.signal)),
+    spyOn(server.codeOverview, "days").mockImplementation((_input, caller) => silence(caller.signal)),
+    spyOn(server.codeOverview, "failures").mockImplementation((_input, caller) => silence(caller.signal)),
+  );
+  const response = await request("https://cloud.example.test/app/assistant?code=1");
+  expect(response.status).toBe(200);
+  const html = await response.text();
+  for (const word of words) expect(html).toContain(word);
+  expect(html).not.toMatch(appsLoading);
+  // Core's reads share one limit, which ends before the server closes the silent connection after ten seconds. The
+  // sidebar's questions to Core stand under the same limit.
+  expect(limits).toHaveBeenCalledWith(6_000);
+  expect(spyOn(sidebar, "loadAssistantSidebarSnapshot").mock.calls[0]?.[1].caller.signal?.aborted).toBe(true);
 });
 
 test("Waiting for you renders the row's own list: versions from the shared questions, automations by kind, no Code of places", async () => {
