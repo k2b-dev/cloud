@@ -13077,6 +13077,17 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
 }
 
 /* scrollbars: central rule end */
+/* A surface that opens above the page lies in the top layer but stays a child of the thing that opened it, and
+   `pointer-events` is inherited: from hidden actions that take no clicks it took none either once the pointer had left
+   them, and a press on it reached what lay under it (#6683). So every surface takes the pointer itself, with the lowest
+   weight and in the components layer: one that takes none on purpose (a tooltip, a file drop's veil) says so and keeps
+   it. v2.css holds the same rule for `.k2-ui`. */
+@layer components {
+  [popover]:where(.k2b-ui, .k2b-ui *),
+  dialog:where(.k2b-ui, .k2b-ui *) {
+    pointer-events: auto;
+  }
+}
 
 .k2b-ui .k2b-chat-timeline__viewport:focus-visible {
   outline: var(--k2b-focus-width) solid var(--k2b-focus-ring);
