@@ -359,7 +359,7 @@ marks such releases.
 ## Do not
 
 - edit `version` fields or a `CHANGELOG.md`, or run `changeset version` in a pull request;
-- create, move, or delete tags;
+- create tags without `scripts/release.ts`, or move or delete them;
 - push to `main` directly;
 - re-run a release for a tag that already exists, except to
   [resume an interrupted release](#resume-an-interrupted-release). Otherwise, fix forward with a new patch release.
