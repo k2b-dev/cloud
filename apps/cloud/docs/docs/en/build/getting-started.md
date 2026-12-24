@@ -5,7 +5,7 @@ section: Build an app
 order: 110
 description: Build an inventory service with Bun. Verify that GET /api/inventory/health returns a status of ok through the Cloud gateway.
 tags: [applications, getting-started, standalone]
-updated: 2026-12-13
+updated: 2026-12-24
 ---
 
 # Your first Cloud application
@@ -26,9 +26,12 @@ mkdir -p src
 Add the Cloud package and its public peer dependencies:
 
 ```bash
-bun add @k2b/cloud hono solid-js zod
+bun add @k2b/cloud 'hono@^4.12.25' 'solid-js@^1.9.10' 'zod@^4.3.4'
 bun add --dev @types/bun typescript
 ```
+
+Keep these version ranges. Without them Bun installs the newest major versions
+of Hono and SolidJS, which Cloud does not support.
 
 Pin `@k2b/cloud` to the version used by the target Cloud deployment
 before committing the lockfile. An application and its platform must agree on
@@ -49,11 +52,16 @@ Create `tsconfig.json`:
     "noEmit": true,
     "strict": true,
     "skipLibCheck": true,
-    "noUncheckedIndexedAccess": true
+    "noUncheckedIndexedAccess": true,
+    "jsx": "preserve",
+    "jsxImportSource": "solid-js"
   },
   "include": ["src/**/*.ts", "src/**/*.tsx"]
 }
 ```
+
+`@k2b/cloud` ships TypeScript and TSX sources, so the two `jsx` options are
+needed even for an application without pages.
 
 The application imports only published package entry points. It does not need
 the Cloud source repository, workspace aliases, or another application package.

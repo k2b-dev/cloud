@@ -2,7 +2,7 @@ import { openPanel } from "@k2b/cloud/browser/panel";
 import { replaceUrl, swapPage } from "@k2b/ssr/nav";
 import { mutation } from "@k2b/stdlib/solid";
 import { Dialog, type MenuEntry, useLocale, useToast } from "@k2b/ui/v2";
-import { createSignal } from "solid-js";
+import { createSignal, onMount } from "solid-js";
 import GridsV2Frame, { OVERVIEW } from "../_frame/GridsV2Frame";
 import type { BaseCode } from "../model";
 import { GRIDS_BASE, v2Paths } from "../paths";
@@ -25,8 +25,11 @@ export type BaseHomeProps = {
   timeZone: string;
   /** The Cloud assistant that writes code, for "Seite oder Automation mit …"; none when no panel offers it. */
   assistant?: { provider: string; label: string };
-  /** The address asks for a new table (`?new=table`, the sidebar's "Neu"): the dialog opens with the page. */
-  create?: boolean;
+  /**
+   * What the address asks for (`?new=`, the sidebar's "Neu"): a table opens its dialog with the page, a page asks the
+   * assistant that writes code.
+   */
+  create?: "table" | "page";
   /** The address asks for a new base (`?new=base`, the switcher's "Neue Base"): its dialog opens with the page. */
   newBase?: NewBaseAsked;
   /** The address names an import (`?import=<id>`, from "Aus einer Datei"): its dialog opens with the page. */
@@ -45,19 +48,25 @@ export default function BaseHome(props: BaseHomeProps) {
   const [base, setBase] = createSignal(props.base);
   const locale = useLocale();
   const t = () => basesMessages.resolve([locale()]).t;
-  const [creating, setCreating] = createSignal(props.create === true && base().permission === "admin");
   const manages = () => base().permission === "admin";
-  // the address asks for the dialog only while it is open: closed, a reload no longer opens it
-  const keepCreating = (open: boolean) => {
-    setCreating(open);
+  const [creating, setCreating] = createSignal(props.create === "table" && manages());
+  /** The address asked once: what it asked for is under way, so a reload or Back does not ask again. */
+  const asked = () => {
     const url = new URL(location.href);
-    if (open || url.searchParams.get("new") !== "table") return;
+    if (url.searchParams.get("new") !== props.create) return;
     url.searchParams.delete("new");
     replaceUrl(`${url.pathname}${url.search}${url.hash}`);
   };
+  // the address asks for the dialog only while it is open: closed, a reload no longer opens it
+  const keepCreating = (open: boolean) => {
+    setCreating(open);
+    if (!open) asked();
+  };
 
+  // a page or an automation is written with the assistant; where no panel takes the question (no assistant writes code,
+  // or the shell offers no panel here), the base's Code page says how to start
   const ask = () => {
-    if (props.assistant) openPanel(props.assistant.provider);
+    if (!props.assistant || !openPanel(props.assistant.provider)) void swapPage(v2Paths.automations(base().id));
   };
   // what "Neu" makes: a table, and with an assistant that writes code a page or an automation
   const create = (): MenuEntry[] => [
@@ -76,6 +85,12 @@ export default function BaseHome(props: BaseHomeProps) {
       : []),
   ];
   const toast = useToast();
+  onMount(() => {
+    if (props.create === undefined || creating()) return;
+    asked();
+    if (manages()) ask();
+    else toast(t().needsManage, { status: "bad" });
+  });
   // the base to the trash, as its settings do it; an administrator can restore it from there
   const remove = mutation.create({
     onBefore: async (_intent: void, { cancel }) => {

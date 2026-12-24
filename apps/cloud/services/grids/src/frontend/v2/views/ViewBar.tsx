@@ -37,6 +37,8 @@ export type ViewTools = {
   kind: ViewKind;
   /** The open view shown as another kind. */
   href: (kind: ViewKind) => string;
+  /** Kinds this table cannot show yet (`unavailableKinds`). */
+  unavailable: readonly ViewKind[];
 };
 
 /** A view's count in the page's words, for `ViewCount`. */
@@ -143,7 +145,8 @@ export default function ViewBar(props: ViewBarProps) {
               </Canvas>
             )}
           </Show>
-          <Button variant="ghost" icon="settings" label={t().tableSettings} href={props.paths.settings} />
+          {/* a table is set up on a computer: on the phone its settings are not offered, as in the table view */}
+          <Button variant="ghost" icon="settings" label={t().tableSettings} href={props.paths.settings} wideOnly />
           <Button variant="primary" icon="plus" href={props.paths.newRecord} floats>
             {props.record}
           </Button>

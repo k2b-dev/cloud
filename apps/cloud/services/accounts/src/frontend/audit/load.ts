@@ -23,13 +23,19 @@ export const loadAudit = async (
   const { t } = accountsMessages.resolve([locale]);
   const query = auditQuery(locale);
   const address = parseAuditAddress(query, url.searchParams);
-  const { state } = address;
+  const { state, page } = address;
   const eventsPage = await audit
-    .list({ pagination: { page: address.page, perPage: AUDIT_PER_PAGE }, filter: auditFilterOf(state, address.automatic) })
+    .browse({
+      filter: auditFilterOf(state, address.automatic),
+      perPage: AUDIT_PER_PAGE,
+      // a later page starts at the entry its address names; an address with a number alone counts to it
+      at: page > 1 && address.after ? { olderThan: address.after } : page > 1 && address.before ? { newerThan: address.before } : { page },
+    })
     .catch(() => null);
   // A page past the end, from an old link or after a narrower filter, opens the last page with the same filters.
-  const pages = Math.max(1, Math.ceil((eventsPage?.total ?? 0) / AUDIT_PER_PAGE));
-  if (eventsPage && address.page > pages) return { redirect: auditHref(query, state, { page: pages }) };
+  const counted = Math.max(1, Math.ceil((eventsPage?.total ?? 0) / AUDIT_PER_PAGE));
+  if (eventsPage && page > 1 && eventsPage.items.length === 0)
+    return { redirect: auditHref(query, state, { page: Math.min(page, counted) }) };
 
   // Chosen identities are named even when no event on this page carries them; some writers record only the actor's
   // user ID, so those actors are named in the same batch.
@@ -109,9 +115,13 @@ export const loadAudit = async (
   return {
     props: {
       state,
-      page: address.page,
-      pages,
+      page,
+      // entries that arrive while someone pages change the count, never which page is the last one
+      pages: !eventsPage ? 1 : eventsPage.hasNext ? Math.max(counted, page + 1) : page,
+      morePages: Boolean(eventsPage?.hasNext && eventsPage.countsAreLowerBounds),
+      cursors: eventsPage?.cursors ?? null,
       total: eventsPage?.total ?? 0,
+      moreEvents: eventsPage?.countsAreLowerBounds ?? false,
       rows,
       names,
       automatic: {

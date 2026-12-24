@@ -6,7 +6,7 @@ import * as server from "@k2b/cloud/server";
 import { accountsAppService, audit, notificationBatches } from "@k2b/cloud/services";
 import { registerSsrTestPlugin } from "../../../../../../../packages/ui/test/ssr-test-plugin";
 import { stubRailSnapshot } from "../../../../../../../tests/fixtures/rail-snapshot";
-import { AUDIT_EVENTS } from "../audit/render-fixture";
+import { auditPage } from "../audit/render-fixture";
 import { ADMIN, adminApp, BATCH_ID, BATCHES, batch, pageWeight, RECIPIENTS } from "../notifications/render-fixture";
 import { DELETED, REMINDERS } from "./render-fixture";
 
@@ -29,14 +29,7 @@ test("every kind of the activity page and a batch render their first picture wit
       entries.map((entry) => ({ ...entry, displayName: "Ada Renz" })),
     ),
     spyOn(accountsAppService.accountRequest, "countPending").mockResolvedValue(2),
-    spyOn(audit, "list").mockResolvedValue({
-      items: AUDIT_EVENTS,
-      page: 1,
-      perPage: 100,
-      total: AUDIT_EVENTS.length,
-      hasNext: false,
-      hiddenAutomaticCount: 3,
-    }),
+    spyOn(audit, "browse").mockResolvedValue(auditPage({ hiddenAutomaticCount: 3 })),
     spyOn(notificationBatches, "list").mockResolvedValue({ items: BATCHES, total: BATCHES.length, page: 1, perPage: 50 }),
     spyOn(notificationBatches, "get").mockResolvedValue(batch(0, { selection: { userIds: [], groupIds: [] } })),
     spyOn(notificationBatches, "listRecipients").mockResolvedValue({ items: RECIPIENTS, total: RECIPIENTS.length, page: 1, perPage: 100 }),

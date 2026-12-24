@@ -116,6 +116,19 @@ export function displayOf(t: Table, stored: unknown): V2Display {
   };
 }
 
+/** What a stored display says about naming a record and the facts in its head; null where the pages choose themselves. */
+export type RecordNaming = { titleField: string | null; factFields: string[] | null };
+
+/**
+ * The title and the facts someone chose for a table's records. A table without a stored display has none, and one
+ * without chosen facts keeps the pages' own: saving any other setting stores an empty list of facts with it.
+ */
+export function namingOf(t: Table, stored: unknown): RecordNaming {
+  if (!stored) return { titleField: null, factFields: null };
+  const { title, facts } = displayOf(t, stored);
+  return { titleField: title, factFields: facts.length > 0 ? facts : null };
+}
+
 /** Why a display does not fit the table, or null when it does. Every place names a field of the fitting type. */
 export function displayIssue(t: Table, display: V2Display): string | null {
   const check = (name: string | null, role: FieldRole, place: string) =>

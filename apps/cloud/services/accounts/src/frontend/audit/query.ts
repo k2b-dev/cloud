@@ -3,7 +3,7 @@
  * The SSR page reads and the browser writes the address only through it, so reload, back and a shared link show the
  * same events.
  *
- * Accounts filters on the server (`audit.list`); the declaration only names fields, values and bounds. The parameters
+ * Accounts filters on the server (`audit.browse`); the declaration only names fields, values and bounds. The parameters
  * keep their names from the former audit page (`days`, `outcome`, `action`, `actor`, …); only the search moved from
  * `search` to `q` (`legacyAuditHref`). Automatic app entries and the page are page parameters beside the query.
  */
@@ -29,6 +29,11 @@ export const AUDIT_PER_PAGE = 100;
 export const AUDIT_TEXT_MAX = 200;
 /** Last page the list opens. */
 export const AUDIT_PAGE_MAX = 10_000;
+/** The entry a page starts after, or ends before, beside its number: a cursor of `audit.browse`. */
+const PLACES = ["after", "before"] as const;
+const CURSOR = /^\d{1,16}\.\d{1,16}$/;
+/** A page of the log. The first page always shows the newest entries, so only a later one carries its place. */
+export type AuditPlace = { page: number; after?: string; before?: string };
 
 /** The days a time range reaches back, as the pre-v2 filter offered them; 30 when the address names none. */
 export type AuditDays = "7" | "30" | "90";
@@ -119,7 +124,7 @@ export const auditQuery = (locale: string, lookups?: AuditLookups) => {
     },
     search: { label: t.searchAudit },
     sort: { fixed: { field: "time", direction: "desc", label: words.newestFirst } },
-    pageParams: ["page", KIND_PARAM],
+    pageParams: ["page", ...PLACES, KIND_PARAM],
   });
 };
 
@@ -127,7 +132,7 @@ export type AuditQuery = ReturnType<typeof auditQuery>;
 export type AuditState = ListQueryStateOf<AuditQuery>;
 
 /** What the page reads from an address: the list state, the page, whether automatic entries show, and what was dropped. */
-export type AuditAddress = { state: AuditState; page: number; automatic: boolean; issues: readonly ListQueryIssue[] };
+export type AuditAddress = AuditPlace & { state: AuditState; automatic: boolean; issues: readonly ListQueryIssue[] };
 
 /** Reads an address with the declaration and holds every value to the list's bounds. Never throws. */
 export const parseAuditAddress = (query: AuditQuery, input: URLSearchParams): AuditAddress => {
@@ -159,7 +164,14 @@ export const parseAuditAddress = (query: AuditQuery, input: URLSearchParams): Au
   const page = pageRaw === null ? 1 : Number(pageRaw);
   const valid = Number.isSafeInteger(page) && page >= 1 && page <= AUDIT_PAGE_MAX;
   if (!valid) issues.push({ code: "invalid", param: "page", value: pageRaw ?? "" });
-  return { state, page: valid ? page : 1, automatic: state.filters.automatic === true, issues };
+  const place: AuditPlace = { page: valid ? page : 1 };
+  for (const name of PLACES) {
+    const cursor = params.get(name);
+    if (cursor === null) continue;
+    if (CURSOR.test(cursor)) place[name] = cursor;
+    else issues.push({ code: "invalid", param: name, value: cursor });
+  }
+  return { ...place, state, automatic: state.filters.automatic === true, issues };
 };
 
 /** The days a state reaches back. */
@@ -182,10 +194,13 @@ export const auditFilterOf = (state: AuditState, automatic: boolean): AuditListF
   days: auditDays(state),
 });
 
-/** The address of a state, with its page. */
-export const auditHref = (query: AuditQuery, state: AuditState, extra: { page?: number } = {}): string => {
+/** The address of a state, with its page and the place of that page. */
+export const auditHref = (query: AuditQuery, state: AuditState, place: AuditPlace = { page: 1 }): string => {
   const params = withKind("audit", query.serialize(state));
-  if (extra.page && extra.page > 1) params.set("page", String(extra.page));
+  if (place.page > 1) {
+    params.set("page", String(place.page));
+    for (const name of PLACES) if (place[name]) params.set(name, place[name]);
+  }
   const text = params.toString();
   return text ? `${AUDIT_PAGE_PATH}?${text}` : AUDIT_PAGE_PATH;
 };

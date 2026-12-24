@@ -4,15 +4,17 @@ import { describeField, FIELD_ICONS } from "../describe";
 import { v2Messages } from "../messages";
 import type { DryRun } from "../model";
 import { WordsText } from "./FieldList";
-import type { FieldChange } from "./schema-change";
+import { type FieldChange, removedColumns } from "./schema-change";
 
 export type SchemaChangeDialogProps = {
   open: boolean;
   table: { name: string; recordName: string; records: number; schemaVersion: number };
   base: string;
   changes: FieldChange[];
-  /** What the dry run of the one type change found; `none` for changes that leave every stored value. */
+  /** What the dry run found for all of them. */
   dryRun: DryRun;
+  /** The change is on its way: the dialog holds still until the base answers. */
+  busy?: boolean;
   /** The address of a record whose value fails, to correct it there. */
   recordHref: (id: string) => string;
   /** The person changes the schema; `clearFailing` empties the values that fail. */
@@ -24,9 +26,11 @@ export type SchemaChangeDialogProps = {
 
 /**
  * The schema change dialog, ported from cloud-dev/grids-v2-neu v19 (part 6): every change to the fields goes through
- * it. It names the change, shows the dry run with its counts and a few values before and after, offers to empty the
- * values that fail, says which backup Grids makes, and changes only when nothing fails. A change that finalised
- * records forbid is refused with the way out: a new field. On the phone it is a sheet with the failing values only.
+ * it. It names every change, what goes with a deleted field or column, and the dry run of every field whose values
+ * convert, with its counts and a few values before and after; it offers to empty the values that fail, names the
+ * backup when Grids makes one, and changes only when nothing fails. What takes values away is a red button. A change
+ * that finalised records forbid is refused, a new type with the way out: a new field. On the phone it is a sheet with
+ * the failing values only.
  */
 export default function SchemaChangeDialog(props: SchemaChangeDialogProps) {
   const locale = useLocale();
@@ -40,28 +44,17 @@ export default function SchemaChangeDialog(props: SchemaChangeDialogProps) {
     onCleanup(() => clearInterval(timer));
   });
   const one = () => (props.changes.length === 1 ? props.changes[0] : undefined);
-  const title = createMemo(() => {
-    const change = one();
-    if (!change) return t().changesOf({ count: props.changes.length, table: props.table.name });
-    switch (change.kind) {
-      case "type":
-        return t().becomes({ name: change.before.name, type: t().type(change.after.type) });
-      case "rename":
-        return t().isRenamed({ name: change.before.name, next: change.after.name });
-      case "add":
-        return t().addsField({ name: change.after.name });
-      case "remove":
-        return t().removesField({ name: change.before.name });
-      case "edit":
-        return t().changesField({ name: change.after.name });
-      default:
-        return t().reorders;
-    }
-  });
-  const blocked = () => (props.dryRun.kind === "blocked" ? props.dryRun : undefined);
-  const convert = () => (props.dryRun.kind === "convert" ? props.dryRun : undefined);
-  const failing = () => convert()?.failing ?? 0;
-  const ready = () => !blocked() && (failing() === 0 || clearFailing());
+  const blocked = () => props.dryRun.blocked;
+  const failing = () => props.dryRun.conversions.some((run) => run.failing > 0);
+  const ready = () => !blocked() && (!failing() || clearFailing());
+  /** The columns a changed list loses. */
+  const columnsOf = (change: FieldChange) =>
+    change.kind === "edit" && change.before.type === "list" && change.after.type === "list"
+      ? removedColumns(change.before, change.after)
+      : [];
+  /** The change takes values away: a field, a column, or the values that fail. */
+  const deletes = () =>
+    props.changes.some((change) => change.kind === "remove" || columnsOf(change).length > 0) || (failing() && clearFailing());
   const typeChange = () => {
     const change = one();
     return change?.kind === "type" ? change : undefined;
@@ -82,10 +75,16 @@ export default function SchemaChangeDialog(props: SchemaChangeDialogProps) {
         return t().reorders;
     }
   };
+  const title = createMemo(() => {
+    const change = one();
+    if (!change) return t().changesOf({ count: props.changes.length, table: props.table.name });
+    return change.kind === "remove" ? t().deleteFieldQuestion({ name: change.before.name }) : lineOf(change);
+  });
   return (
     <Dialog
       title={title()}
       open={props.open}
+      busy={props.busy}
       onOpenChange={(open) => {
         if (!open) props.onCancel();
       }}
@@ -95,16 +94,26 @@ export default function SchemaChangeDialog(props: SchemaChangeDialogProps) {
           fallback={
             <>
               <Button onClick={() => props.onCancel()}>{t().cancel}</Button>
-              <Button variant="primary" icon="plus" onClick={() => props.onAddInstead()}>
-                {t().addInstead}
-              </Button>
+              <Show when={typeChange()}>
+                <Button variant="primary" icon="plus" onClick={() => props.onAddInstead()}>
+                  {t().addInstead}
+                </Button>
+              </Show>
             </>
           }
         >
           <Text type="meta">{t().dryRunAgo({ seconds: seconds() })}</Text>
-          <Button onClick={() => props.onCancel()}>{t().cancel}</Button>
-          <Button variant="primary" disabled={!ready()} onClick={() => props.onChange({ clearFailing: clearFailing() })}>
-            {t().change}
+          <Button disabled={props.busy} onClick={() => props.onCancel()}>
+            {t().cancel}
+          </Button>
+          <Button
+            variant="primary"
+            danger={deletes()}
+            busy={props.busy}
+            disabled={!ready()}
+            onClick={() => props.onChange({ clearFailing: clearFailing() })}
+          >
+            {one()?.kind === "remove" ? t().deleteField : t().change}
           </Button>
         </Show>
       }
@@ -119,11 +128,12 @@ export default function SchemaChangeDialog(props: SchemaChangeDialogProps) {
                   <Icon name="lock" />
                   <span>
                     <b>{t().cannot}</b>{" "}
-                    {t().blockedFinalised({
+                    {t()[refusal().adds ? "blockedComputed" : "blockedFinalised"]({
                       formatted: number(refusal().finalised),
                       records: props.table.name,
-                      field: typeChange()?.before.name ?? "",
+                      field: refusal().field,
                     })}
+                    <Show when={typeChange()}> {t().insteadHint}</Show>
                   </span>
                 </div>
               )}
@@ -151,7 +161,14 @@ export default function SchemaChangeDialog(props: SchemaChangeDialogProps) {
                 when={typeChange()}
                 fallback={
                   <ul class="gv-sc-list">
-                    <For each={props.changes}>{(change) => <li>{lineOf(change)}</li>}</For>
+                    <For each={props.changes}>
+                      {(change) => (
+                        <li>
+                          {lineOf(change)}
+                          <For each={columnsOf(change)}>{(column) => <p>{t().removesColumn({ name: column.name })}</p>}</For>
+                        </li>
+                      )}
+                    </For>
                   </ul>
                 }
               >
@@ -169,32 +186,38 @@ export default function SchemaChangeDialog(props: SchemaChangeDialogProps) {
                   </div>
                 )}
               </Show>
-              <Show when={convert() && typeChange() && convert()} fallback={<p class="gv-sc-none">{t().noValuesChange}</p>}>
+              <Show when={!props.dryRun.backup && props.dryRun.conversions.length === 0}>
+                <p class="gv-sc-none">{t().noValuesChange}</p>
+              </Show>
+              <For each={props.dryRun.conversions}>
                 {(run) => (
                   <>
+                    <Show when={!typeChange()}>
+                      <p class="gv-dry-of">{run.field}</p>
+                    </Show>
                     <dl class="gv-dry">
                       <div>
                         <dt>
                           <Icon name="circle-check" />
                           {t().convertible}
                         </dt>
-                        <dd>{number(run().convertible)}</dd>
+                        <dd>{number(run.convertible)}</dd>
                       </div>
                       <div>
                         <dt>{t().empty}</dt>
-                        <dd>{number(run().empty)}</dd>
+                        <dd>{number(run.empty)}</dd>
                       </div>
-                      <div data-bad={run().failing > 0 ? "" : undefined}>
+                      <div data-bad={run.failing > 0 ? "" : undefined}>
                         <dt>
-                          <Show when={run().failing > 0}>
+                          <Show when={run.failing > 0}>
                             <Icon name="alert-circle" />
                           </Show>
                           {t().notANumber}
                         </dt>
-                        <dd>{number(run().failing)}</dd>
+                        <dd>{number(run.failing)}</dd>
                       </div>
                     </dl>
-                    <Show when={run().samples.length > 0}>
+                    <Show when={run.samples.length > 0}>
                       <table class="gv-samp">
                         <thead>
                           <tr>
@@ -207,7 +230,7 @@ export default function SchemaChangeDialog(props: SchemaChangeDialogProps) {
                           </tr>
                         </thead>
                         <tbody>
-                          <For each={run().samples}>
+                          <For each={run.samples}>
                             {(sample) => (
                               <tr data-fails={sample.after === undefined ? "" : undefined}>
                                 <td>{sample.title}</td>
@@ -236,23 +259,26 @@ export default function SchemaChangeDialog(props: SchemaChangeDialogProps) {
                         </tbody>
                       </table>
                     </Show>
-                    <Show when={run().failing > 0}>
-                      <div class="gv-opt">
-                        <Check
-                          label={t().clearFailing}
-                          description={t().clearFailingDetail}
-                          checked={clearFailing()}
-                          onChange={(checked) => setClearFailing(checked)}
-                        />
-                      </div>
-                    </Show>
                   </>
                 )}
+              </For>
+              <Show when={failing()}>
+                <div class="gv-opt">
+                  <Check
+                    label={t().clearFailing}
+                    description={t().clearFailingDetail}
+                    disabled={props.busy}
+                    checked={clearFailing()}
+                    onChange={(checked) => setClearFailing(checked)}
+                  />
+                </div>
               </Show>
-              <p class="gv-safe">
-                <Icon name="shield-check" />
-                <span>{t().backup({ base: props.base, version: props.table.schemaVersion + 1 })}</span>
-              </p>
+              <Show when={props.dryRun.backup}>
+                <p class="gv-safe">
+                  <Icon name="shield-check" />
+                  <span>{t().backup({ base: props.base, version: props.table.schemaVersion + 1 })}</span>
+                </p>
+              </Show>
             </Match>
           </Switch>
         </div>

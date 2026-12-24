@@ -69,21 +69,33 @@ export const tableConfigOf = (config: V2TableConfig, t: V2Words, locale: string)
   };
 };
 
-/** The dry run of the first type change, or the change as a whole when it changes no type. */
+/** The dry run of a change as the dialog shows it: every field it touches, by its stored name. */
 export const dryRunOf = (preview: SchemaPreview, table: string, changes: FieldChange[]): DryRun => {
-  const retype = changes.find((change) => change.kind === "type");
-  const field = retype?.kind === "type" ? retype.before.id : undefined;
-  const blocked = preview.blocked.find((entry) => entry.table === table && (!field || entry.field === field));
-  if (blocked) return { kind: "blocked", finalised: blocked.finalised };
-  const run = field ? preview.conversions.find((entry) => entry.table === table && entry.field === field) : undefined;
-  if (!run) return { kind: "none" };
+  const stored = new Map(changes.flatMap((change) => ("before" in change ? [[change.before.id, change.before.name] as const] : [])));
+  const blocked = preview.blocked.find((entry) => entry.table === table);
+  /** The name of a field the base does not know yet: the one new computed field, else the name the base gives it. */
+  const added = (id: string) => {
+    const computed = changes.flatMap((change) =>
+      change.kind === "add" && (change.after.type === "formula" || change.after.type === "sum") ? [change.after.name] : [],
+    );
+    return computed.length === 1 && computed[0] ? computed[0] : id;
+  };
+  const refusal = (id: string, finalised: number) => {
+    const name = stored.get(id);
+    return name === undefined ? { field: added(id), finalised, adds: true } : { field: name, finalised };
+  };
   return {
-    kind: "convert",
-    convertible: run.convertible,
-    empty: run.empty,
-    failing: run.failingCount,
-    samples: run.failing.map((value) => ({ id: String(value.id), title: `#${value.id}`, now: String(value.value) })),
-    failingWord: run.failing[0] ? String(run.failing[0].value) : "",
+    backup: preview.destructive,
+    ...(blocked ? { blocked: refusal(blocked.field ?? "", blocked.finalised) } : {}),
+    conversions: preview.conversions
+      .filter((run) => run.table === table)
+      .map((run) => ({
+        field: stored.get(run.field) ?? run.field,
+        convertible: run.convertible,
+        empty: run.empty,
+        failing: run.failingCount,
+        samples: run.failing.map((value) => ({ id: String(value.id), title: `#${value.id}`, now: String(value.value) })),
+      })),
   };
 };
 

@@ -21,6 +21,7 @@ import {
   v2BuildMs,
   wide,
 } from "../v2.browser-fixture";
+import { defaultDisplay } from "../views/view-model";
 
 // A record of Grids v2 (mockup cloud-dev/grids-v2-neu v19, part 5, approved) on a real engine, in a real browser inside
 // the Cloud shell: the flat field list with the compact list editor, computed sums that follow the rows with the
@@ -513,6 +514,187 @@ describe("Datensatz", () => {
     }
   }, 60_000);
 
+  test("removing a row keeps what is typed in the rows below; a refused save leads to that cell, on the phone in its opened row", async () => {
+    const { context, tab, errors } = await open(mia());
+    try {
+      await cell(tab, "Menge", 2).fill("2,5005");
+      await cell(tab, "Menge", 2).press("Tab");
+      await cell(tab, "Menge", 1).hover();
+      await tab.locator(".gv-rm").first().click();
+      expect(await cell(tab, "Menge", 1).inputValue()).toBe("2,5005");
+      expect(await cell(tab, "Menge", 1).getAttribute("aria-invalid")).toBe("true");
+      await bar(tab).getByRole("button", { name: "Speichern" }).click();
+      await tab.locator('.gv-grid td[data-row="0"] input[aria-invalid="true"]:focus').waitFor();
+      await tab.setViewportSize({ width: 390, height: 844 });
+      await bar(tab).getByRole("button", { name: "Speichern" }).click();
+      const dialog = tab.getByRole("dialog", { name: "Zeile 1" });
+      const amount = dialog.getByRole("textbox", { name: "Menge" });
+      const reason = dialog.getByText("Zeile 1: Menge hat höchstens 3 Nachkommastellen.");
+      await reason.waitFor();
+      expect(await amount.inputValue()).toBe("2,5005");
+      expect(await amount.getAttribute("aria-invalid")).toBe("true");
+      await settled(tab);
+      await shoot(tab, "record-row-invalid-light-390");
+      await amount.fill("3");
+      await reason.waitFor({ state: "detached" });
+      await dialog.getByRole("button", { name: "Fertig" }).click();
+      await tab.locator(".gv-perr, #gv-e-positionen").waitFor({ state: "detached" });
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a save without a required value leads to its field, whatever control it has, on both widths", async () => {
+    const own = await werkstattEngine();
+    const schema = own.engine.schema;
+    await applySchema(
+      own.engine,
+      { id: "account:anna" },
+      {
+        ...schema,
+        tables: [
+          ...schema.tables,
+          {
+            name: "pruefungen",
+            label: "Prüfungen",
+            record: "Prüfung",
+            fields: [
+              { name: "titel", label: "Titel", type: "text" },
+              { name: "bericht", label: "Bericht", type: "longtext", required: true },
+              { name: "ergebnis", label: "Ergebnis", type: "select", options: ["Gut", "Mangel"], required: true },
+              { name: "beginn", label: "Beginn", type: "date", time: true, required: true },
+              { name: "sicher", label: "Sicher", type: "boolean", required: true },
+              {
+                name: "teile",
+                label: "Teile",
+                type: "list",
+                required: true,
+                maxItems: 20,
+                fields: [{ name: "teil", label: "Teil", type: "text" }],
+              },
+            ],
+            rules: {},
+          },
+        ],
+      },
+      { expectVersion: schema.version, backupName: "vor Prüfungen" },
+    );
+    for (const view of [wide, phone]) {
+      const { context, tab, errors } = await open("/app/grids/werkstatt/pruefungen/neu", view, own.engine);
+      try {
+        await tab.locator("#gv-f-titel").fill("Bremse");
+        const save = () => bar(tab).getByRole("button", { name: "Speichern" }).click();
+        const focused = (name: string) =>
+          tab.waitForFunction(
+            (field) => document.activeElement?.closest("dd")?.previousElementSibling?.textContent === field && document.hasFocus(),
+            name,
+          );
+        await save();
+        await focused("Bericht");
+        await tab.keyboard.type("Läuft rund");
+        await save();
+        await focused("Ergebnis");
+        await tab.getByRole("combobox", { name: "Ergebnis" }).click();
+        await tab.getByRole("option", { name: "Gut" }).click();
+        await save();
+        await focused("Beginn");
+        await tab.getByRole("group", { name: "Beginn" }).getByRole("textbox").first().fill("01.12.2026");
+        await tab.getByRole("group", { name: "Beginn" }).getByRole("textbox").last().fill("09:30");
+        await tab.keyboard.press("Tab");
+        await save();
+        await focused("Sicher");
+        await tab.keyboard.press("Space");
+        await save();
+        await focused("Teile");
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 120_000);
+
+  test("a list choice offers only its options in the grid and the phone editor", async () => {
+    const own = await werkstattEngine();
+    const schema = own.engine.schema;
+    await applySchema(
+      own.engine,
+      { id: "account:anna" },
+      {
+        ...schema,
+        tables: schema.tables.map((table) =>
+          table.name !== "rechnungen"
+            ? table
+            : {
+                ...table,
+                fields: table.fields.map((field) =>
+                  field.type !== "list"
+                    ? field
+                    : { ...field, fields: [...field.fields, { name: "art", label: "Art", type: "select", options: ["Ware", "Zeit"] }] },
+                ),
+              },
+        ),
+      },
+      { expectVersion: schema.version, backupName: "vor Art" },
+    );
+    const calls: Calls = [];
+    const { context, tab, errors } = await open(mia(own.ids), wide, own.engine, calls);
+    try {
+      expect(await tab.getByRole("textbox", { name: "Art, Zeile 1" }).count()).toBe(0);
+      await tab.getByRole("combobox", { name: "Art, Zeile 1" }).click();
+      await tab.getByRole("option", { name: "Zeit" }).click();
+      // the whole choice reads in its cell, and the cell keeps the row's height
+      const cell = tab.getByRole("combobox", { name: "Art, Zeile 1" });
+      await settled(tab);
+      expect(
+        await cell.evaluate((control) =>
+          [control, ...control.querySelectorAll("*")].some(
+            (part) => part.scrollWidth > part.clientWidth && getComputedStyle(part).display !== "inline",
+          ),
+        ),
+      ).toBe(false);
+      expect(
+        await tab
+          .locator(".gv-grid tbody tr")
+          .first()
+          .evaluate((row) => row.getBoundingClientRect().height),
+      ).toBe(32);
+      await shoot(tab, "record-list-choice-light-1440");
+      await tab.setViewportSize({ width: 390, height: 844 });
+      await tab.locator(".gv-pr").first().click();
+      const choice = tab.getByRole("dialog").getByRole("combobox", { name: "Art" });
+      expect(await choice.innerText()).toContain("Zeit");
+      await settled(tab);
+      await shoot(tab, "record-list-choice-light-390");
+      await choice.click();
+      await tab.getByRole("option", { name: "Ware" }).click();
+      await tab.getByRole("button", { name: "Fertig" }).click();
+      await tab.setViewportSize({ width: 1280, height: 900 });
+      await settled(tab);
+      // on a laptop the grid has less room than its columns want: the choice keeps its text, and the grid stays in its pane
+      expect(await tab.getByRole("combobox", { name: "Art, Zeile 1" }).innerText()).toContain("Ware");
+      expect(
+        await tab
+          .getByRole("combobox", { name: "Art, Zeile 1" })
+          .locator(".k2-input-value")
+          .evaluate((value) => value.clientWidth > 0 && value.scrollWidth <= value.clientWidth),
+      ).toBe(true);
+      expect(
+        await tab.locator(".gv-dmain").evaluate((pane) => {
+          const list = pane.querySelector(".gv-blk")!;
+          return list.getBoundingClientRect().right <= pane.getBoundingClientRect().right && pane.scrollWidth <= pane.clientWidth;
+        }),
+      ).toBe(true);
+      await shoot(tab, "record-list-choice-light-1280");
+      await bar(tab).getByRole("button", { name: "Speichern" }).click();
+      await bar(tab).waitFor({ state: "detached" });
+      expect((calls[0]!.body as { values: { positionen: Record<string, unknown>[] } }).values.positionen[0]?.art).toBe("Ware");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
   test("a number with more places than its field is refused with the reason, never rounded", async () => {
     const { context, tab, errors } = await open(mia());
     try {
@@ -651,6 +833,58 @@ describe("Datensatz", () => {
       await context.close();
     }
   }, 60_000);
+
+  test("what is typed in a list while a save runs stays at its row, also below a row nobody filled in", async () => {
+    for (const view of [wide, phone]) {
+      const own = await werkstattEngine();
+      const id = own.ids.get("re-mia")!;
+      let gate: PromiseWithResolvers<void> | undefined;
+      const { context, tab, errors } = await openV2(wide, mia(own.ids), (tab) =>
+        serveWerkstatt(tab, own.engine, [], () => gate?.promise ?? Promise.resolve()),
+      );
+      const rows = async () =>
+        ((await own.engine.get("rechnungen", id))!.positionen as { bezeichnung: string }[]).map((row) => row.bezeichnung);
+      try {
+        const before = await rows();
+        const first = before.length + 1;
+        // three new rows, the first of them blank
+        for (let row = first; row < first + 3; row++) await tab.getByRole("button", { name: "Zeile", exact: true }).click();
+        for (const [row, name] of [
+          [first + 1, "Kette"],
+          [first + 2, "Bremszug"],
+        ] as const) {
+          await cell(tab, "Bezeichnung", row).fill(name);
+          await cell(tab, "Menge", row).fill("1");
+          await cell(tab, "Einzelpreis", row).fill("10");
+          await cell(tab, "Einzelpreis", row).press("Tab");
+        }
+        await tab.setViewportSize({ width: view.width, height: view.height });
+        gate = Promise.withResolvers<void>();
+        await bar(tab).getByRole("button", { name: "Speichern" }).click();
+        await bar(tab).locator('[aria-busy="true"]').waitFor();
+        // the write is held at the base while the person goes on in the row "Kette"
+        if (view === wide) {
+          const names = tab.getByRole("textbox", { name: /^Bezeichnung, Zeile/ });
+          const at = await names.evaluateAll((cells) => cells.findIndex((entry) => (entry as HTMLInputElement).value === "Kette"));
+          await names.nth(at).fill("Kette 11-fach");
+        } else {
+          await tab.locator(".gv-pr", { hasText: "Kette" }).click();
+          await tab.getByRole("dialog").getByRole("textbox", { name: "Bezeichnung" }).fill("Kette 11-fach");
+        }
+        gate.resolve();
+        await bar(tab).locator('[aria-busy="true"]').waitFor({ state: "detached" });
+        expect(await rows()).toEqual([...before, "Kette", "Bremszug"]);
+        if (view === phone) await tab.getByRole("dialog").getByRole("button", { name: "Fertig" }).click();
+        await bar(tab).getByRole("button", { name: "Speichern" }).click();
+        await bar(tab).waitFor({ state: "detached" });
+        expect(await rows()).toEqual([...before, "Kette 11-fach", "Bremszug"]);
+        expect(errors).toEqual([]);
+      } finally {
+        gate?.resolve();
+        await context.close();
+      }
+    }
+  }, 90_000);
 
   test("on the phone the foot and the bar save one new record: a second press while the first write runs makes no second", async () => {
     const own = await werkstattEngine();
@@ -838,12 +1072,173 @@ describe("Datensatz", () => {
       await again.setFiles({ name: "noch-eine.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.7 2") });
       await tab.locator("#gv-e-pdf").getByText("Die Base nimmt gerade keine weiteren Dateien an.").waitFor();
       await tab.unroute("**/tables/rechnungen/files?**");
+      // the refused file stays as its name with the way to send it again, and a save does not pass over it
+      await field.getByText("noch-eine.pdf").waitFor();
+      await bar(tab).getByRole("button", { name: "Speichern" }).click();
+      await field.locator("button:focus").waitFor();
+      await field.getByRole("button", { name: "Erneut versuchen" }).click();
+      await tab.locator("#gv-e-pdf").waitFor({ state: "detached" });
+      await field.getByRole("button", { name: "Erneut versuchen" }).waitFor({ state: "detached" });
+      await field.getByText("noch-eine.pdf").waitFor();
       // the upload's claim is gone before the save (it expired): the base refuses the file, the page says why at it
       await claims.redeem([...claims.keys]);
       await bar(tab).getByRole("button", { name: "Speichern" }).click();
       await tab.locator("#gv-e-pdf").getByText("Diese Datei wurde nicht für dieses Feld hochgeladen. Lade sie noch einmal hoch.").waitFor();
       expect(errors).toEqual([]);
     } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a save waits for a file that is still uploading and sets it", async () => {
+    const own = await werkstattEngine();
+    const calls: Calls = [];
+    const { context, tab, errors } = await open(mia(own.ids), wide, own.engine, calls);
+    const gate = Promise.withResolvers<void>();
+    try {
+      await tab.route("**/files?**", async (route) => {
+        await gate.promise;
+        await route.fallback();
+      });
+      await cell(tab, "Menge", 1).fill("3");
+      const [chooser] = await Promise.all([tab.waitForEvent("filechooser"), tab.getByRole("button", { name: "Datei hinzufügen" }).click()]);
+      await Promise.all([
+        tab.waitForRequest("**/files?**"),
+        chooser.setFiles({ name: "scan.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.7") }),
+      ]);
+      await bar(tab).getByRole("button", { name: "Speichern" }).click();
+      await bar(tab).locator('[aria-busy="true"]').waitFor();
+      expect(calls).toEqual([]);
+      gate.resolve();
+      await bar(tab).waitFor({ state: "detached" });
+      expect(calls.map((call) => call.method)).toEqual(["POST", "PATCH"]);
+      expect(JSON.stringify(calls[1]?.body)).toContain("scan.pdf");
+      expect(errors).toEqual([]);
+    } finally {
+      gate.resolve();
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a row filled in on the phone while a save waits for a file stays, new or stored", async () => {
+    const own = await werkstattEngine();
+    const id = own.ids.get("re-mia")!;
+    const rows = async () =>
+      ((await own.engine.get("rechnungen", id))!.positionen as { bezeichnung: string }[]).map((row) => row.bezeichnung);
+    const before = await rows();
+    for (const [name, expected] of [
+      ["Kette", [...before, "Kette"]],
+      ["Riemen", ["Riemen", ...before.slice(1), "Kette"]],
+    ] as const) {
+      const calls: Calls = [];
+      const { context, tab, errors } = await open(mia(own.ids), phone, own.engine, calls);
+      const gate = Promise.withResolvers<void>();
+      try {
+        await tab.route("**/files?**", async (route) => {
+          await gate.promise;
+          await route.fallback();
+        });
+        const [chooser] = await Promise.all([
+          tab.waitForEvent("filechooser"),
+          tab.getByRole("button", { name: "Datei hinzufügen" }).click(),
+        ]);
+        await Promise.all([
+          tab.waitForRequest("**/files?**"),
+          chooser.setFiles({ name: `${name}.pdf`, mimeType: "application/pdf", buffer: Buffer.from(`%PDF-1.7 ${name}`) }),
+        ]);
+        await tab.locator('[data-slot="foot"]').getByRole("button", { name: "Speichern" }).click();
+        if (name === "Kette") {
+          await tab.getByRole("button", { name: "Zeile", exact: true }).filter({ visible: true }).click();
+          await tab.locator(".gv-pr").last().click();
+        } else await tab.locator(".gv-pr").first().click();
+        const dialog = tab.getByRole("dialog");
+        await dialog.getByRole("textbox", { name: "Bezeichnung" }).fill(name);
+        if (name === "Kette") {
+          await dialog.getByRole("textbox", { name: "Menge" }).fill("1");
+          await dialog.getByRole("textbox", { name: "Einzelpreis" }).fill("10");
+        }
+        const saved = tab.waitForResponse((response) => response.request().method() === "PATCH");
+        gate.resolve();
+        await saved;
+        await settled(tab);
+        await dialog.getByRole("button", { name: "Fertig" }).click();
+        await bar(tab).getByRole("button", { name: "Speichern" }).click();
+        await bar(tab).waitFor({ state: "detached" });
+        expect(await rows()).toEqual([...expected]);
+        expect(errors).toEqual([]);
+      } finally {
+        gate.resolve();
+        await context.close();
+      }
+      if (name === "Kette") await own.engine.update({ id: "account:anna" }, "rechnungen", id, { pdf: null });
+    }
+  }, 90_000);
+
+  test("Finalisieren waits for a file that is still uploading: the finalised record holds it", async () => {
+    const own = await werkstattEngine();
+    const calls: Calls = [];
+    const { context, tab, errors } = await open(mia(own.ids), wide, own.engine, calls);
+    const gate = Promise.withResolvers<void>();
+    try {
+      await tab.route("**/files?**", async (route) => {
+        await gate.promise;
+        await route.fallback();
+      });
+      await tab.locator("#gv-f-ust").fill("41,29");
+      await tab.locator("#gv-f-brutto").fill("258,61");
+      const [chooser] = await Promise.all([tab.waitForEvent("filechooser"), tab.getByRole("button", { name: "Datei hinzufügen" }).click()]);
+      await Promise.all([
+        tab.waitForRequest("**/files?**"),
+        chooser.setFiles({ name: "scan.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.7") }),
+      ]);
+      const finalise = tab.getByRole("button", { name: "Finalisieren", exact: true });
+      await finalise.click();
+      await tab.waitForFunction(() => document.activeElement?.getAttribute("aria-busy") === "true");
+      const dialog = tab.getByRole("dialog", { name: "Rechnung finalisieren?" });
+      expect(await dialog.count()).toBe(0);
+      gate.resolve();
+      await dialog.getByText(/^RE-2026-/).waitFor();
+      await dialog.getByRole("button", { name: "Finalisieren", exact: true }).click();
+      await dialog.waitFor({ state: "detached" });
+      const stored = await own.engine.get("rechnungen", own.ids.get("re-mia")!);
+      expect(stored?.state).toBe("final");
+      expect(String(stored?.pdf)).toContain("scan.pdf");
+      expect(errors).toEqual([]);
+    } finally {
+      gate.resolve();
+      await context.close();
+    }
+  }, 60_000);
+
+  test("Verwerfen on the phone ends a save that waits for a file: nothing is written, and the page is as stored", async () => {
+    const own = await werkstattEngine();
+    const calls: Calls = [];
+    const { context, tab, errors } = await open(mia(own.ids), phone, own.engine, calls);
+    const gate = Promise.withResolvers<void>();
+    try {
+      await tab.route("**/files?**", async (route) => {
+        await gate.promise;
+        await route.fallback();
+      });
+      await tab.locator("#gv-f-bestellnummer").fill("BN-77");
+      const [chooser] = await Promise.all([tab.waitForEvent("filechooser"), tab.getByRole("button", { name: "Datei hinzufügen" }).click()]);
+      await Promise.all([
+        tab.waitForRequest("**/files?**"),
+        chooser.setFiles({ name: "scan.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.7") }),
+      ]);
+      const foot = tab.locator('[data-slot="foot"]');
+      await foot.getByRole("button", { name: "Speichern" }).click();
+      await foot.locator('[aria-busy="true"]').waitFor();
+      await bar(tab).getByRole("button", { name: "Verwerfen" }).click();
+      // the upload ends with it, so the save does not hang on until the file has arrived
+      await foot.locator('[aria-busy="true"]').waitFor({ state: "detached" });
+      expect(await bar(tab).count()).toBe(0);
+      expect(await tab.locator('[data-gv-field="pdf"]').getByText("scan.pdf").count()).toBe(0);
+      expect(await tab.locator("#gv-f-bestellnummer").inputValue()).toBe("");
+      expect(calls.filter((call) => call.method === "PATCH")).toEqual([]);
+      expect(errors).toEqual([]);
+    } finally {
+      gate.resolve();
       await context.close();
     }
   }, 60_000);
@@ -899,11 +1294,15 @@ describe("Datensatz", () => {
         ]);
         await large.setFiles({ name: "scan.pdf", mimeType: "application/pdf", buffer: Buffer.alloc(1024 * 1024 + 1) });
         await tab.locator("#gv-e-pdf").getByText("Die Datei ist größer, als diese Cloud annimmt.").waitFor();
-        expect(await bar(tab).count()).toBe(0);
+        expect(await bar(tab).innerText()).toContain("1 Änderung");
         // the picture shows the field with its sentence, also on the phone where it stands below the fold
         await tab.locator("#gv-e-pdf").scrollIntoViewIfNeeded();
         await settled(tab);
         await shoot(tab, `file-too-large-light-${view.name}`);
+        // its "×" goes back to the field as it is stored
+        await field.getByRole("button", { name: "Datei aus PDF entfernen" }).click();
+        await bar(tab).waitFor({ state: "detached" });
+        expect(await tab.locator("#gv-e-pdf").count()).toBe(0);
       } finally {
         await context.close();
       }
@@ -1006,6 +1405,20 @@ describe("Datensatz", () => {
       } finally {
         await context.close();
       }
+    }
+  }, 60_000);
+
+  test("Verwerfen brings a reference back by its name", async () => {
+    const { context, tab, errors } = await open(mia());
+    try {
+      await tab.getByRole("button", { name: "Kunde ändern" }).click();
+      await tab.getByRole("searchbox", { name: "Kunde" }).fill("Haus");
+      await tab.getByRole("option", { name: "Haus Bergmann" }).click();
+      await bar(tab).getByRole("button", { name: "Verwerfen" }).click();
+      expect(await tab.locator(".gv-refv .gv-ref").innerText()).toBe("Mia Lindqvist");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
     }
   }, 60_000);
 
@@ -1145,6 +1558,45 @@ describe("Datensatz", () => {
       expect(errors).toEqual([]);
     } finally {
       await second.context.close();
+    }
+  }, 60_000);
+
+  test("the head and the question before finalising show the title and the facts the display chose", async () => {
+    const own = await werkstattEngine();
+    const id = own.ids.get("re-mia")!;
+    const invoices = own.engine.schema.tables.find((t) => t.name === "rechnungen")!;
+    await own.engine.update({ id: "account:anna" }, "rechnungen", id, { bestellnummer: "B-2207", ust: 4_129, brutto: 25_861 });
+    await own.engine.writeOwn({ id: "account:anna" }, [
+      {
+        kind: "display.set",
+        table: "rechnungen",
+        value: { ...defaultDisplay(invoices), title: "bestellnummer", facts: ["zustaendig", "brutto"] },
+      },
+    ]);
+    for (const view of [wide, phone]) {
+      const { context, tab, errors } = await open(mia(own.ids), view, own.engine);
+      try {
+        const head = tab.locator('[data-k2-part="RecordHead"]').filter({ visible: true }).first();
+        // the title leads, its date follows
+        await head
+          .getByText(/^B-2207 · /)
+          .first()
+          .waitFor({ state: "visible" });
+        const read = await words(head);
+        expect(read).toContain("Anna Roth");
+        expect(read).toContain("258,61 €");
+        // the numbers the page chooses by itself give way to the chosen facts
+        expect(read).not.toContain("Offen");
+        await shoot(tab, `record-facts-light-${view.name}`);
+        await tab.getByRole("button", { name: "Finalisieren" }).filter({ visible: true }).first().click();
+        const dialog = tab.getByRole("dialog", { name: "Rechnung finalisieren?" });
+        await dialog.getByText(/^RE-2026-\d{5}$/).waitFor();
+        expect(await words(dialog)).toContain("B-2207 · Anna Roth · 258,61 €");
+        await shoot(tab, `record-facts-finalise-light-${view.name}`);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
     }
   }, 60_000);
 

@@ -33,7 +33,8 @@ background calls.
 
 Use the same Compose infrastructure overlay and CLI profile throughout.
 The commands below use profile `migration`, already signed in as a Cloud
-administrator to the installation being upgraded. Keep the previous release's
+administrator to the installation being upgraded. They need the administration
+plugin: `cld --profile migration plugins install admin`. Keep the previous release's
 immutable image tag, Compose files, environment and still-valid credentials
 for rollback. Back up Postgres and the encryption keys before upgrading.
 Never generate a new `APP_SECRET` for this migration.
@@ -168,13 +169,39 @@ for the status command and its evidence fields.
 ## Start a fresh installation
 
 Start infrastructure, then Core and Gateway with their infrastructure
-environment. Sign in with `ADMIN_LOGIN_TOKEN`, create keys for the complete
-app inventory as in step 3, explicitly granting `oauth:issue` to the built-in
-OAuth app, and then start the apps using this release's Compose template.
+environment. Sign in with `ADMIN_LOGIN_TOKEN`, create the application keys as
+described below, and then start the apps using this release's Compose template.
 Begin observation and run the strict check as above before retiring legacy
 configuration. An app can
 be enrolled before it ever registers; a stopped app with an active key remains visible
 in the status result.
+
+### Create the first application keys
+
+On a fresh installation `cld login` cannot work yet, because the OAuth app
+needs its key before it starts. The `ADMIN_LOGIN_TOKEN` account cannot create
+API keys either. Until a normal administrator exists, `cld` uses the browser
+session of that account:
+
+1. Open `/auth/login?method=admin`, enter the `ADMIN_LOGIN_TOKEN` and accept
+   the legal documents.
+2. Copy the value of the `session_token` cookie from the browser's developer
+   tools into a file that only you can read, for example `./session-token`.
+   Treat the file like a password.
+3. Create a profile with this file, install the administration commands and
+   create the keys. Write `apps.txt` as in step 3 of the upgrade:
+
+   ```bash
+   cld profile set setup --server https://cloud.example.org --token-file ./session-token
+   cld --profile setup plugins install admin
+   cld --profile setup admin apps keys create oauth --grant oauth:issue --out-dir ./secrets
+   awk '$0 != "oauth"' apps.txt > apps-without-oauth.txt
+   cld --profile setup admin apps keys create --all --apps ./apps-without-oauth.txt --no-grant --out-dir ./secrets
+   ```
+
+4. Start the apps, create a normal administrator and sign in with it through
+   `cld login`. Then sign the setup account out in the browser and delete
+   `./session-token`.
 
 ## Mount app keys in Kubernetes
 

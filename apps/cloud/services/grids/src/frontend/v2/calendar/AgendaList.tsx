@@ -16,8 +16,8 @@ export type AgendaListProps = {
 
 /**
  * The week of a calendar view as a day list for the phone (mockup `cloud-dev/grids-v2-neu` v19, part 3, phone,
- * `.agenda`): each day with entries under its date, each entry with its time, a dot in its colour, its title and its
- * further fields; every row links to its record. A drawing for a `Canvas` (`styles/grids-calendar.port.css`).
+ * `.agenda`): each day with entries under its date, each entry with its time, a dot in its colour, its title, then what
+ * the colour stands for (the phone shows no legend) and its further fields; every row links to its record. A drawing for a `Canvas` (`styles/grids-calendar.port.css`).
  * k2b-ui gap: the Calendar has no day-list layout of a week for the phone; this list stands in until it does.
  */
 export default function AgendaList(props: AgendaListProps) {
@@ -69,8 +69,8 @@ export default function AgendaList(props: AgendaListProps) {
                         <span class="gc-dot" style={{ "--c": dotColor(entry) }} aria-hidden="true" />
                         <span class="gc-main">
                           <span class="gc-name">{entry.title}</span>
-                          <Show when={entry.meta}>
-                            <span class="gc-meta">{entry.meta}</span>
+                          <Show when={[entry.category, entry.meta].filter(Boolean).join(" · ")}>
+                            {(line) => <span class="gc-meta">{line()}</span>}
                           </Show>
                         </span>
                       </a>

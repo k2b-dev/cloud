@@ -11,14 +11,20 @@ import { useAccountsMessages } from "../messages";
 import AuditHistory from "./AuditHistory";
 import { entityLookup } from "./entities";
 import { useAuditMessages } from "./messages";
-import { AUDIT_PAGE_PATH, type AuditState, auditHref, auditQuery } from "./query";
+import { AUDIT_PAGE_PATH, type AuditPlace, type AuditState, auditHref, auditQuery } from "./query";
 import type { AuditRow } from "./rows";
 
 export type AuditScreenProps = {
   state: AuditState;
   page: number;
   pages: number;
+  /** The log may have more pages than `pages`: the count stopped at its bound. */
+  morePages: boolean;
+  /** The first and the last event of this page, from which the pages beside it start; null without events. */
+  cursors: { first: string; last: string } | null;
   total: number;
+  /** There may be more than `total` events and `automatic.hidden` automatic ones: the count stopped at its bound. */
+  moreEvents: boolean;
   /** The events of this page, worded on the server; null when the log could not be read. */
   rows: AuditRow[] | null;
   /** Names of the identities and the action the address filters by, which the server resolved. */
@@ -51,7 +57,10 @@ export default function AuditScreen(props: AuditScreenProps) {
   const [ignored, setIgnored] = createSignal(props.ignored);
   const number = (value: number) => new Intl.NumberFormat(locale()).format(value);
   const changed = () => query().serialize(state()).toString() !== query().serialize(query().reset()).toString();
-  const href = (next: AuditState, page = 1) => auditHref(query(), next, { page });
+  const href = (next: AuditState, place?: AuditPlace) => auditHref(query(), next, place);
+  /** A count as text, also when it stopped at its bound. */
+  const counted = (value: number) => (props.moreEvents ? words().atLeast({ count: number(value) }) : number(value));
+  const countedShort = (value: number) => `${number(value)}${props.moreEvents ? "+" : ""}`;
 
   // The arriving page owns the new address. A cancelled request keeps the existing entry.
   const change = (next: AuditState) => {
@@ -84,12 +93,16 @@ export default function AuditScreen(props: AuditScreenProps) {
     }
     return groups;
   });
-  const results = () => (props.rows ? words().events({ count: number(props.total) }) : words().loadFailed);
+  const results = () => (props.rows ? words().events({ count: counted(props.total) }) : words().loadFailed);
 
   return (
     <Workspace
       sidebar={<AccountsNav active="activity" pendingRequests={props.pendingRequests} />}
-      head={<Bar start={<ActivityTabs kind="audit" count={props.rows ? props.total : undefined} />} />}
+      head={
+        <Bar
+          start={<ActivityTabs kind="audit" count={!props.rows ? undefined : props.moreEvents ? countedShort(props.total) : props.total} />}
+        />
+      }
     >
       <Pane label={t().auditLog}>
         <Canvas label={t().auditLog} height="fill">
@@ -144,10 +157,10 @@ export default function AuditScreen(props: AuditScreenProps) {
                   )}
                 </Show>
                 <Show when={!props.automatic.shown && props.automatic.hidden > 0}>
-                  <Popover tip={words().automaticHiddenHint({ count: number(props.automatic.hidden) })}>
+                  <Popover tip={words().automaticHiddenHint({ count: counted(props.automatic.hidden) })}>
                     <a class="acp-q" href={props.automatic.href}>
                       <Icon name="robot" />
-                      {words().automaticHidden({ count: number(props.automatic.hidden) })}
+                      {words().automaticHidden({ count: countedShort(props.automatic.hidden) })}
                     </a>
                   </Popover>
                 </Show>
@@ -199,11 +212,23 @@ export default function AuditScreen(props: AuditScreenProps) {
             </Show>
             <Show when={props.pages > 1}>
               <div class="acp-pager">
-                <span>{list().pageOf({ page: props.page, pages: props.pages })}</span>
-                <Button icon="chevron-left" href={href(state(), props.page - 1)} disabled={props.page <= 1}>
+                <span>
+                  {props.morePages
+                    ? words().pageOfAtLeast({ page: number(props.page), pages: number(props.pages) })
+                    : list().pageOf({ page: props.page, pages: props.pages })}
+                </span>
+                <Button
+                  icon="chevron-left"
+                  href={href(state(), { page: props.page - 1, before: props.cursors?.first })}
+                  disabled={props.page <= 1}
+                >
                   {list().previous}
                 </Button>
-                <Button href={href(state(), props.page + 1)} disabled={props.page >= props.pages} forward>
+                <Button
+                  href={href(state(), { page: props.page + 1, after: props.cursors?.last })}
+                  disabled={props.page >= props.pages}
+                  forward
+                >
                   {list().next}
                 </Button>
               </div>

@@ -9,8 +9,9 @@ import { GridsDbError } from "../../../engine/store";
 import { activeTableIdentity } from "../../../engine/table-lifetimes";
 import { checkFileRefs, fileOfRecord, readUpload, storeFile, type UploadClaims } from "../../../v2/files";
 import type { V2Person } from "../../../v2/people";
-import { personIds, readChanges, readRecord } from "../../../v2/record-views";
+import { personIds, readChanges, readNaming, readRecord } from "../../../v2/record-views";
 import { fieldsOfTable } from "../../../v2/schema-map";
+import { readTableViews } from "../../../v2/views";
 import type { TableConfig } from "../model";
 import { viewTable } from "../record-values";
 import { pageQueryOf, tableQuery } from "../table/query";
@@ -230,7 +231,15 @@ export async function tableProps(engine: GridsBase, path: string, search: string
   const table = viewTable(t, engine.schema.tables, engine.schema.version, true);
   const { state } = tableQuery(BASE, table, "de").parse(new URLSearchParams(search));
   const page = await tablePage(engine, name, pageQueryOf(table, state));
-  return { table, state, page: { ...page, people: PEOPLE }, today: "2026-12-01", timeZone: "Europe/Berlin" };
+  // the table has no saved view, so its one tab is the whole table (`viewTabs`)
+  const { titleField, display } = await readTableViews(engine, t);
+  const views = {
+    tabs: [{ id: "", name: "Alle", kind: "table" as const, count: page.total }],
+    open: "",
+    query: "",
+    calendar: display.calendar.start !== null,
+  };
+  return { table, titleField, views, state, page: { ...page, people: PEOPLE }, today: "2026-12-01", timeZone: "Europe/Berlin" };
 }
 
 /** The props of the record page, as `frontend/v2/record/page.tsx` renders them; `neu` is a new record. */
@@ -240,7 +249,8 @@ export async function recordProps(engine: GridsBase, path: string) {
   if (!t) return undefined;
   const table = viewTable(t, engine.schema.tables, engine.schema.version, true);
   const tableId = await activeTableIdentity(engine.store, name);
-  if (record === "neu") return { table, tableId, record: null, titles: {}, people: PEOPLE, history: [], changes: 0 };
+  if (record === "neu")
+    return { table, tableId, ...(await readNaming(engine, t)), record: null, titles: {}, people: PEOPLE, history: [], changes: 0 };
   const read = /^\d+$/.test(record) ? await readRecord(engine, t, Number(record)) : null;
   // as the server reads them: the names of the people the record and its history name, no others
   const named =

@@ -25,6 +25,7 @@ import {
   type EvalContext,
   evaluateFormula,
   formatValue,
+  formulaErrorText,
   isFormula,
   isTotalRow,
   type ProgressValue,
@@ -68,11 +69,12 @@ const renderCell = (alignCls: string, originalText: string, ctx: EvalContext, ht
     // hand-typed. Hover-title shows the original formula source.
     return `<td><span class="md-table-cell md-formula-ok${alignCls}" title="${escapeHtml(originalText)}"><i class="ti ti-math-function"></i>${escapeHtml(formatValue(result.value))}</span></td>`;
   }
-  // Error: show the original formula in red + ⚠ icon, hover title
-  // carries the full diagnostic. Pattern matches `md-formula-error`
-  // styling in `utilities-markdown-table.css`.
+  // Error: show the original formula in red + ⚠ icon, with the text it
+  // could not read as a number; the hover title carries the full
+  // diagnostic. Pattern matches `md-formula-error` styling in
+  // `utilities-markdown-table.css`.
   const tooltip = result.suggestion ? `${result.message}\n→ Suggestion: ${result.suggestion}` : result.message;
-  return `<td><span class="md-table-cell md-formula-error${alignCls}" title="${escapeHtml(tooltip)}">⚠ ${escapeHtml(originalText)}</span></td>`;
+  return `<td><span class="md-table-cell md-formula-error${alignCls}" title="${escapeHtml(tooltip)}">⚠ ${escapeHtml(formulaErrorText(originalText, result))}</span></td>`;
 };
 
 export function tablesExtension(plain = false): MarkedExtension {

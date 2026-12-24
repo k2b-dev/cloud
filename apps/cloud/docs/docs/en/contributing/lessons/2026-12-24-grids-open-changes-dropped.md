@@ -1,0 +1,6 @@
+### Grids closed, saved and described changes after looking at only part of them
+
+- **What happened:** Saving a record could drop a half-typed amount in another line item or leave out an attachment that was still on its way. A schema change saved fields that were edited after its dry run, and its dialog promised a backup that Grids does not make. Cancel closed "New table" while the table was being made. A last change under Display was lost when the person left the tab at once.
+- **Root cause:** An open change lives in several places at once: what is typed, the draft, the version that was checked, and the request on its way. Each screen acted on one of them and did not ask the others. The dialogs described the usual case instead of reading the dry run.
+- **Error class:** A screen closes, saves or describes an open change after looking at only part of it.
+- **Guard:** Browser tests hold the request open and then edit, close, or leave: `record.browser.test.ts`, `config.browser.test.ts`, `storage-refusal.browser.test.ts`, `settings-b.browser.test.ts`, `bases.browser.test.ts`, `sql.browser.test.ts`, and `import-flow.browser.test.ts` in Grids. `fields-store.test.ts` checks that the dialog reads each conversion and the backup from the dry run.

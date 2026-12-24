@@ -13,7 +13,12 @@ export type FieldChange =
 export type FieldsDraft = Record<string, Field | string[] | undefined>;
 export const ORDER = "__order";
 
-export const draftOf = (fields: Field[]): FieldsDraft => ({
+/**
+ * The draft of the stored fields. A field of `before` they do not have is named as gone: a new field gets its lasting
+ * id when it is saved, and its draft id must not stay behind as one more new field.
+ */
+export const draftOf = (fields: Field[], before: FieldsDraft = {}): FieldsDraft => ({
+  ...Object.fromEntries(Object.keys(before).map((id) => [id, undefined])),
   [ORDER]: fields.map((field) => field.id),
   ...Object.fromEntries(fields.map((field) => [field.id, field])),
 });
@@ -32,6 +37,18 @@ export const fieldsOf = (draft: FieldsDraft): Field[] => {
   const added = Object.keys(draft).filter((id) => id !== ORDER && !order.includes(id));
   return [...order, ...added].map((id) => fieldAt(draft, id)).filter((field) => field !== undefined);
 };
+
+/** Ids in their order once a dragged row lands on another: it takes that row's place. */
+export const moved = (ids: string[], id: string, to: string): string[] => {
+  const next = ids.filter((entry) => entry !== id);
+  next.splice(next.indexOf(to) + (ids.indexOf(to) > ids.indexOf(id) ? 1 : 0), 0, id);
+  return next;
+};
+
+type List = Extract<Field, { type: "list" }>;
+/** The columns a changed list no longer has: their values go with them. */
+export const removedColumns = (before: List, after: List) =>
+  before.columns.filter((column) => !after.columns.some((kept) => kept.id === column.id));
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 

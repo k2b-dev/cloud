@@ -238,24 +238,31 @@ describe("fields screen store", () => {
     }
   });
 
-  test("the dry run of a type change comes from the engine's conversion or block", () => {
+  test("the dry run names every converted and blocked field and says whether there is a backup", () => {
     const failing = preview({
       conversions: [
         { table: "kunden", field: "rabatt", convertible: 338, empty: 3, failingCount: 1, failing: [{ id: 12, value: "zehn" }] },
       ],
     });
-    expect(dryRunOf(failing, "kunden", retype)).toEqual({
-      kind: "convert",
-      convertible: 338,
-      empty: 3,
-      failing: 1,
-      samples: [{ id: "12", title: "#12", now: "zehn" }],
-      failingWord: "zehn",
-    });
-    expect(dryRunOf(preview({ blocked: [{ table: "kunden", field: "rabatt", finalised: 205 }] }), "kunden", retype)).toEqual({
-      kind: "blocked",
-      finalised: 205,
-    });
-    expect(dryRunOf(preview({}), "kunden", [{ kind: "order" }])).toEqual({ kind: "none" });
+    const run = { convertible: 338, empty: 3, failing: 1, samples: [{ id: "12", title: "#12", now: "zehn" }] };
+    expect(dryRunOf(failing, "kunden", retype)).toEqual({ backup: true, conversions: [{ field: "Rabatt", ...run }] });
+    // with another change beside it the conversion still shows, each under its field's name
+    const [conversion] = failing.conversions;
+    const two = { ...failing, conversions: [{ ...conversion!, field: "skonto", failingCount: 0, failing: [] }, conversion!] };
+    const skonto: FieldChange = {
+      kind: "type",
+      before: { id: "skonto", name: "Skonto", type: "text" },
+      after: { id: "skonto", name: "Skonto", type: "integer" },
+    };
+    expect(dryRunOf(two, "kunden", [skonto, ...retype]).conversions.map(({ field, failing }) => [field, failing])).toEqual([
+      ["Skonto", 0],
+      ["Rabatt", 1],
+    ]);
+    const blocked = (field: string) => preview({ blocked: [{ table: "kunden", field, finalised: 205 }] });
+    expect(dryRunOf(blocked("rabatt"), "kunden", retype).blocked).toEqual({ field: "Rabatt", finalised: 205 });
+    // a new computed field writes into finalised records; the base knows it by the name it will give it
+    const sum: FieldChange = { kind: "add", after: { id: "neues-feld", name: "Summe Netto", type: "sum", from: "Posten", of: "Netto" } };
+    expect(dryRunOf(blocked("summe_netto"), "kunden", [sum]).blocked).toEqual({ field: "Summe Netto", finalised: 205, adds: true });
+    expect(dryRunOf(preview({ destructive: false }), "kunden", [{ kind: "order" }])).toEqual({ backup: false, conversions: [] });
   });
 });

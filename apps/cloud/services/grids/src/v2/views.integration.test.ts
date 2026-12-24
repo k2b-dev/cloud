@@ -232,7 +232,7 @@ describe("Grids v2 views and display", () => {
     expect(after.display.calendar.color).toBeNull();
   });
 
-  baseTest("a page of tiles or a week costs one permission check, the base's directory row and the names it shows", async () => {
+  baseTest("a page of tiles or a week costs one permission check, the base's row, the switcher and the names it shows", async () => {
     const { id } = await workshop();
     const tiles = must(await createView(id, "teile", { name: "Katalog", kind: "tiles", config: { query: "sort=name.asc" } }, anna.caller));
     const week = must(await createView(id, "teile", { name: "Woche", kind: "calendar", config: {} }, anna.caller));
@@ -266,8 +266,9 @@ describe("Grids v2 views and display", () => {
       expect(opened.kind).toBe("tiles");
       const weekStatements = await meter.during(async () => pages.request(`/${id}/teile?view=${week.id}&woche=2026-12-01`));
       expect(opened.kind).toBe("calendar");
-      // DATA-13: the base's directory row and its Read, the names of the base home's last writers; no statement per record
-      expect({ tiles: tilesStatements.length, week: weekStatements.length }).toEqual({ tiles: 3, week: 3 });
+      // DATA-13: the base's directory row and its Read, the bases of the switcher in one statement, the names of the base
+      // home's last writers; no statement per record
+      expect({ tiles: tilesStatements.length, week: weekStatements.length }).toEqual({ tiles: 4, week: 4 });
     } finally {
       await meter.close();
     }

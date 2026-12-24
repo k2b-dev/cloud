@@ -1,5 +1,5 @@
 /** Invented audit events for the audit log's render and browser tests; fixed dates, so nothing depends on today. */
-import type { AuditEvent } from "@k2b/cloud/services";
+import type { AuditBrowsePage, AuditEvent } from "@k2b/cloud/services";
 
 export const ACTOR_ID = "55555555-5555-4555-8555-000000000001";
 export const TARGET_USER_ID = "55555555-5555-4555-8555-000000000002";
@@ -84,3 +84,18 @@ export const denseAuditEvents = (now: Date, length = 28): AuditEvent[] =>
       reason,
     };
   });
+
+/** The entries a pager's addresses name on an `auditPage`. */
+export const FIRST_ENTRY = "1795188600000000.12";
+export const LAST_ENTRY = "1795160000000000.4";
+
+/** What `audit.browse` answers: one page that holds the whole log, unless `more` says otherwise. */
+export const auditPage = (more: Partial<AuditBrowsePage> = {}): AuditBrowsePage => ({
+  items: AUDIT_EVENTS,
+  cursors: { first: FIRST_ENTRY, last: LAST_ENTRY },
+  hasNext: false,
+  total: AUDIT_EVENTS.length,
+  hiddenAutomaticCount: 0,
+  countsAreLowerBounds: false,
+  ...more,
+});

@@ -5,7 +5,7 @@ section: Operations
 order: 1140
 description: Configure application containers, platform connections, and environment-specific values.
 tags: [configuration, environment, settings]
-updated: 2026-12-08
+updated: 2026-12-24
 ---
 
 # Runtime configuration
@@ -186,7 +186,10 @@ Set `CLOUD_DATABASE_POOL_MAX` in each application process or container before
 startup to limit its global Cloud SQL pool. The default remains 10; accepted
 values are integers from 1 to 2147483647 (Bun's signed 32-bit pool range).
 Choose a small value within the database's connection budget, counting every
-replica, worker, smoke-test process and separately owned pool. This is a
+replica, worker, smoke-test process and separately owned pool. A complete
+installation needs more than the Postgres default of 100 connections; see
+[Prepare the common infrastructure](/en/docs/operations/deployment-infrastructure#prepare-the-common-infrastructure).
+This is a
 per-process ceiling, not an installation-wide limit or a number of connections
 opened immediately. Connections open on use; work beyond the pool limit waits
 for a connection to become available. Restart the process to apply a change.

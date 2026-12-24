@@ -5,7 +5,7 @@ section: Operations
 order: 1131
 description: Select application dependencies and configure optional services before testing features.
 tags: [deployment, dependencies, infrastructure, configuration, bootstrap]
-updated: 2026-12-12
+updated: 2026-12-24
 ---
 
 # Prepare application dependencies
@@ -82,6 +82,13 @@ to public storage by default; internal S3-compatible storage requires an operato
 allowlist as described below. Files (`filesv2`) uses
 the Filegate 7.1.0 root and lease API; see [Files](/en/apps/filesv2) and the
 [Filegate upgrade procedure](/en/docs/operations/deployment-requirements#upgrade-filegate-to-710).
+
+The command `filegate status` calls the configured `public_url`, not the local
+listener. Do not use it as the container healthcheck when the reverse proxy for
+that address routes only to healthy containers, as Traefik does: the proxy then
+waits for Filegate and Filegate waits for the proxy. Check
+`https://files.example.org/v1/system` from outside instead. It answers `401`
+without a token when DNS, TLS, proxy and Filegate work.
 
 Cloud refuses person- and administrator-chosen outbound requests from the Webhook Tester,
 workflow HTTP steps, assistant file downloads, web push, Mail endpoints, Pulse metrics sources, Notebook S3 snapshots, Notebook PDF external images, health webhooks, Geo city search, Core Code RSQL, and outgoing mail SMTP and bounce IMAP connections to
