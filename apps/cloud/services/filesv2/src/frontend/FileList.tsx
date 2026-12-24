@@ -22,6 +22,10 @@ export type FileOperationView = {
   actions: readonly { label: string; danger?: false; onClick: () => void }[];
 };
 
+/** Each poll brings new objects: a row that says the same is left alone. A file in the making carries functions and is always drawn. */
+const sameRow = (before: FileRow, after: FileRow) =>
+  before === after || (!before.operation && !after.operation && JSON.stringify(before) === JSON.stringify(after));
+
 /** A search hit's name and folder below the searched folder, each with the matches inside it. */
 export function hitParts(path: string, base: string, ranges: FileRow["highlight"] = []) {
   const relative = Array.from(base ? path.slice(base.length + 1) : path);
@@ -91,17 +95,16 @@ export default function FileList(props: {
   );
   const size = (row: FileRow) => formatFileViewSize(row.size, locale());
   const active = (row: FileRow) => !props.selecting && props.selection.selected().has(row.path);
-  const icon = (row: FileRow) => {
-    const busy = props.opening === row.path;
-    if (busy) return <i class="ti ti-loader-2 animate-spin" aria-hidden="true" />;
-    if (row.directory && active(row))
-      return (
+  // The conditions stand in `Show`, so opening a file or a fresh listing leaves every other row's preview as it is.
+  const icon = (row: () => FileRow) => (
+    <Show when={props.opening !== row().path} fallback={<i class="ti ti-loader-2 animate-spin" aria-hidden="true" />}>
+      <Show when={row().directory && active(row())} fallback={<FileThumbnail baseId={props.baseId} entry={row()} />}>
         <span class="filesv2-thumbnail" aria-hidden="true">
-          <FileTypeIcon name={row.name} folder open />
+          <FileTypeIcon name={row().name} folder open />
         </span>
-      );
-    return <FileThumbnail baseId={props.baseId} entry={row} />;
-  };
+      </Show>
+    </Show>
+  );
   const ariaSort = (key: "name" | "modified" | "size") =>
     props.sort?.key === key ? (props.sort.direction === "asc" ? "ascending" : "descending") : undefined;
   const header = (key: "name" | "modified" | "size", label: string, columns?: number) => (
@@ -166,7 +169,7 @@ export default function FileList(props: {
       </div>
       <For each={paths()}>
         {(path) => {
-          const row = createMemo<FileRow>((previous) => rowsByPath().get(path) ?? previous, rowsByPath().get(path)!);
+          const row = createMemo<FileRow>((previous) => rowsByPath().get(path) ?? previous, rowsByPath().get(path)!, { equals: sameRow });
           return (
             <Show
               when={!row().operation}
@@ -228,7 +231,7 @@ export default function FileList(props: {
                     when={props.selecting}
                     fallback={
                       <>
-                        {icon(row())}
+                        {icon(row)}
                         {/* for the pointer alone: the keyboard chooses with the row's own keys, a finger with "Select" */}
                         <button
                           type="button"
