@@ -633,3 +633,68 @@ for (const { expires, before } of [
       expect(await heard(page)).toEqual(["sent none none none"]);
     });
   }, 30_000);
+
+// `pending()`: the page counts what a field has not handed over as an unsaved change (#6693).
+
+/** The answers of `pending()` since the last look. */
+const pending = (page: Page, which: "all" | "end" = "all") => page.evaluate((which) => window.__k2Pending![which].splice(0), which);
+
+test("pending: text counts from the first key until the page has it, without a gap; refused text keeps counting", async () => {
+  await withPage({ scene: "saving", expires: "2026-11-20" }, async (page) => {
+    for (const { name, wrong, right, held, sent } of [
+      { name: "Läuft ab", wrong: "31.11.2026", right: "30.11.2026", held: "30.11.2026", sent: "2026-11-30" },
+      { name: "Weckzeit", wrong: "99", right: "7", held: "07:00", sent: "07:00" },
+    ]) {
+      await pending(page);
+      await field(page, name).fill(wrong);
+      expect(await pending(page)).toEqual([true]);
+      await field(page, name).press("Tab");
+      await field(page, name).fill(right);
+      // leaving the field with refused text and typing again are no moment without unsaved text
+      expect(await pending(page)).toEqual([]);
+      await field(page, name).press("Tab");
+      expect(await pending(page)).toEqual([false]);
+      expect(await field(page, name).inputValue()).toBe(held);
+      await button(page, "Speichern").click();
+      expect((await heard(page))[0]).toContain(sent);
+      // typed back to what the field holds: nothing is unsaved
+      await field(page, name).fill(wrong);
+      await field(page, name).fill(held);
+      expect(await pending(page)).toEqual([true, false]);
+      await field(page, name).press("Tab");
+      expect(await pending(page)).toEqual([]);
+    }
+    // a field that goes away takes its text along
+    await button(page, "Beginn").click();
+    await field(page, "Gilt ab").fill("nie");
+    expect(await pending(page)).toEqual([true]);
+    await button(page, "Beginn").click();
+    expect(await pending(page)).toEqual([false]);
+  });
+}, 30_000);
+
+test("pending: a day without its time counts until the time is there, by the name of its fields too", async () => {
+  await withPage({ scene: "moments" }, async (page) => {
+    const [start, due, end] = [moment(page, "Beginn"), moment(page, "Fällig"), moment(page, "Ende")];
+    expect([await pending(page), await pending(page, "end")]).toEqual([[false], [false]]);
+    await start.day.fill("30.11.2026");
+    await start.day.press("Tab");
+    expect(await pending(page)).toEqual([true]);
+    await start.time.fill("9");
+    await start.time.press("Tab");
+    expect(await pending(page)).toEqual([false]);
+
+    // of a deadline a day alone is a value
+    await due.day.fill("30.11.2026");
+    await due.day.press("Tab");
+    expect(await pending(page)).toEqual([true, false]);
+    expect(await pending(page, "end")).toEqual([]);
+
+    await end.time.fill("10:15");
+    await end.time.press("Tab");
+    expect([await pending(page), await pending(page, "end")]).toEqual([[true], [true]]);
+    await end.time.fill("");
+    await end.time.press("Tab");
+    expect([await pending(page), await pending(page, "end")]).toEqual([[false], [false]]);
+  });
+}, 30_000);

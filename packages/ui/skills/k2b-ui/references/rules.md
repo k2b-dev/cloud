@@ -94,6 +94,11 @@ Follow [the approval process](mockups.md#from-brief-to-approved-screen).
   so the page would save the last one. A `DateTimeInput` with only a day or
   only a time passes `""`, which would delete the stored moment. The field
   says why by itself.
+- A page that asks before leaving counts `typed.pending()` as a change: text
+  that a date or time field refused, a day without its time, and text in the
+  making are in no draft. `<typed.Fields name="due">` and `pending("due")`
+  speak of one field, so a changed field counts once. "Discard" also calls
+  `reset` of the field's `ref`.
 
 **States**
 
