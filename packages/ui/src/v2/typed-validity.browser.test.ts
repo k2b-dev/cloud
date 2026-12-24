@@ -49,7 +49,7 @@ const pinPageClock = (at: number) => {
 
 /** `failing`: a handler of the page throws in this test, so one page error is expected. */
 type Options = {
-  scene?: "absence" | "shift" | "again" | "saving";
+  scene?: "absence" | "shift" | "again" | "saving" | "moments" | "moments-form";
   expires?: string;
   width?: number;
   touch?: boolean;
@@ -447,3 +447,189 @@ test("a control without a Field has the browser say why, and takes the focus", a
     expect(await heard(page)).toEqual(["saved - never 2026-11-02T09:30 07:00"]);
   });
 }, 30_000);
+
+// A day without its time, or a time without its day, is no moment and also not "no moment": a save must not take it.
+
+const timeMissing = "Bitte auch eine Uhrzeit eingeben.";
+const dayMissing = "Bitte auch einen Tag eingeben.";
+const moment = (page: Page, name: string) => {
+  const pair = page.getByRole("group", { name, exact: true });
+  const [day, time] = [pair.getByRole("textbox").first(), pair.getByRole("textbox").last()];
+  return {
+    day,
+    time,
+    line: page.locator(".k2-field").filter({ hasText: name }).locator(".k2-field-message"),
+    /** Types both parts and leaves the field; "" empties a part. */
+    fill: async (nextDay: string, nextTime: string) => {
+      await day.fill(nextDay);
+      await time.fill(nextTime);
+      await time.press("Tab");
+    },
+    marks: async () => [await day.getAttribute("aria-invalid"), await time.getAttribute("aria-invalid")],
+    focus: async () =>
+      (await day.evaluate((input) => input === document.activeElement))
+        ? "day"
+        : (await time.evaluate((input) => input === document.activeElement))
+          ? "time"
+          : "elsewhere",
+  };
+};
+
+for (const { width, how } of [
+  { width: 1440, how: "click" },
+  { width: 390, how: "tap" },
+] as const)
+  for (const { expires, before } of [
+    { expires: "", before: "an empty field" },
+    { expires: "2027-01-31T08:00", before: "an earlier moment" },
+  ])
+    test(`${width} px, ${before}: a ${how} on the button saves no half moment, and the field asks for the other part`, async () => {
+      await withPage({ scene: "moments", expires, width, touch: how === "tap" }, async (page) => {
+        const start = moment(page, "Beginn");
+        for (const { day, time, words, missing } of [
+          { day: "30.11.2026", time: "", words: timeMissing, missing: "time" },
+          { day: "", time: "09:30", words: dayMissing, missing: "day" },
+        ]) {
+          await start.fill(day, time);
+          // nothing is wrong yet while someone types
+          expect(await start.line.count()).toBe(0);
+          expect(await start.marks()).toEqual([null, null]);
+          await button(page, "Speichern")[how]();
+          expect(await heard(page)).toEqual(["nothing saved"]);
+          expect(await start.line.innerText()).toBe(words);
+          expect(await start.line.getAttribute("role")).toBe("alert");
+          expect(await start.focus()).toBe(missing);
+          expect(await start.marks()).toEqual([missing === "day" ? "true" : null, missing === "time" ? "true" : null]);
+          expect([await start.day.inputValue(), await start.time.inputValue()]).toEqual([day, time]);
+          if (shots) {
+            mkdirSync(shots, { recursive: true });
+            await settled(page);
+            await page.screenshot({ path: resolve(shots, `half-moment-${missing}-${width}.png`) });
+          }
+          expect((await measureV2Layout(page)).problems).toEqual([]);
+
+          // the words leave with the other part, and the button waits where it is
+          const place = await top(page, "Speichern");
+          await start.fill("30.11.2026", "09:30");
+          expect(await start.line.innerText()).toBe("");
+          expect(await start.marks()).toEqual([null, null]);
+          await settled(page);
+          expect(await top(page, "Speichern")).toBe(place);
+          await button(page, "Speichern")[how]();
+          expect(await heard(page)).toEqual(["saved 2026-11-30T09:30 none none"]);
+          expect(await start.line.count()).toBe(0);
+        }
+
+        // both parts empty say "no moment" and are no mistake
+        await start.fill("", "");
+        await button(page, "Speichern")[how]();
+        expect(await heard(page)).toEqual(["saved none none none"]);
+        expect(await start.line.count()).toBe(0);
+      });
+    }, 30_000);
+
+test("text that is none comes before the part that is missing, and neither is said again before the next save", async () => {
+  await withPage({ scene: "moments", expires: "2027-01-31T08:00" }, async (page) => {
+    const start = moment(page, "Beginn");
+    const save = button(page, "Speichern");
+    for (const { wrong, words, marked: part, mended, missing } of [
+      { wrong: ["31.11.2026", ""], words: noDate, marked: "day", mended: ["30.11.2026", ""], missing: timeMissing },
+      { wrong: ["", "99"], words: noTime, marked: "time", mended: ["", "10"], missing: dayMissing },
+    ] as const) {
+      await start.fill(wrong[0], wrong[1]);
+      await save.click();
+      expect(await start.line.innerText()).toBe(words);
+      expect(await start.focus()).toBe(part);
+      expect(await start.marks()).toEqual([part === "day" ? "true" : null, part === "time" ? "true" : null]);
+      // corrected, the field waits for the next save before it asks for the other part
+      await start.fill(mended[0], mended[1]);
+      expect(await start.line.innerText()).toBe("");
+      expect(await start.marks()).toEqual([null, null]);
+      await save.click();
+      expect(await start.line.innerText()).toBe(missing);
+      // emptied and typed anew, it is as quiet as at first
+      await start.fill("", "");
+      await start.fill(mended[0], mended[1]);
+      expect(await start.line.innerText()).toBe("");
+      expect(await start.marks()).toEqual([null, null]);
+    }
+    expect((await heard(page)).filter((entry) => entry !== "nothing saved")).toEqual([
+      "start right false",
+      "start right true",
+      "start right false",
+      "start right true",
+    ]);
+  });
+}, 30_000);
+
+test("a shortcut that saves reads the part that was just emptied, and a deadline takes a day without a time", async () => {
+  await withPage({ scene: "moments", expires: "2027-01-31T08:00" }, async (page) => {
+    const start = moment(page, "Beginn");
+    await start.time.fill("");
+    await start.time.press("Control+s");
+    expect(await heard(page)).toEqual(["nothing saved"]);
+    expect(await start.line.innerText()).toBe(timeMissing);
+    await start.time.fill("9");
+    await start.time.press("Control+s");
+    expect(await heard(page)).toEqual(["saved 2027-01-31T09:00 none none"]);
+
+    await moment(page, "Fällig").day.fill("30.11.2026");
+    await button(page, "Speichern").click();
+    expect(await heard(page)).toEqual(["saved 2027-01-31T09:00 2026-11-30 none"]);
+  });
+}, 30_000);
+
+test("without a Field the browser asks for the missing part", async () => {
+  await withPage({ scene: "moments" }, async (page) => {
+    const end = moment(page, "Ende");
+    await end.day.fill("30.11.2026");
+    await page.evaluate(() => {
+      const say = HTMLInputElement.prototype.reportValidity;
+      HTMLInputElement.prototype.reportValidity = function (this: HTMLInputElement) {
+        window.__k2Log!.push(`browser: ${this.validationMessage}`);
+        return say.call(this);
+      };
+    });
+    await button(page, "Speichern").click();
+    expect(await heard(page)).toEqual([`browser: ${timeMissing}`, "nothing saved"]);
+    expect(await end.focus()).toBe("time");
+  });
+}, 30_000);
+
+for (const { expires, before } of [
+  { expires: "", before: "an empty field" },
+  { expires: "2027-01-31T08:00", before: "an earlier moment" },
+  // a page that hands over a day alone shows half a moment from the start
+  { expires: "2027-01-31", before: "a day alone" },
+])
+  test(`${before}: the browser sends no form with half a moment`, async () => {
+    await withPage({ scene: "moments-form", expires }, async (page) => {
+      const start = moment(page, "Beginn");
+      const send = button(page, "Speichern");
+      const asks = (part: "day" | "time") => start[part].evaluate((input) => (input as HTMLInputElement).validationMessage);
+      if (expires.length === 10) {
+        await send.click();
+        expect(await heard(page)).toEqual([]);
+        expect(await start.focus()).toBe("time");
+        expect(await asks("time")).toBe(timeMissing);
+      }
+      for (const { day, time, words, missing } of [
+        { day: "30.11.2026", time: "", words: timeMissing, missing: "time" },
+        { day: "", time: "09:30", words: dayMissing, missing: "day" },
+      ] as const) {
+        await start.fill(day, time);
+        expect(await start.marks()).toEqual([null, null]);
+        // Playwright's WebKit draws the browser's words into the page, over the button, so the key presses it
+        await send.press("Enter");
+        expect(await heard(page)).toEqual([]);
+        expect(await start.focus()).toBe(missing);
+        expect(await asks(missing)).toBe(words);
+      }
+      await start.fill("30.11.2026", "09:30");
+      await send.press("Enter");
+      expect(await heard(page)).toEqual(["sent 2026-11-30T09:30 none none"]);
+      await start.fill("", "");
+      await send.press("Enter");
+      expect(await heard(page)).toEqual(["sent none none none"]);
+    });
+  }, 30_000);

@@ -1879,7 +1879,10 @@ For mutation outcomes follow [Changes](data.md#changes).
   label (`DateInput` and `TimeInput`, also on the phone): `value` and
   `onInput` as "YYYY-MM-DDTHH:MM" ("" while a part is missing; the other
   part stays), `timeZone` (which day is "today"), `name`, `label`. The
-  field's label names the pair; "Day" and "Time" name its parts.
+  field's label names the pair; "Day" and "Time" name its parts. With only
+  one part a `<form>` is not sent and `createTypedFields().check()` returns
+  `false`: the field asks for the other part. Only "" with both parts empty
+  means "no moment", so ask before you store it.
   `timeOptional` is for a deadline: a day alone is a value too
   ("YYYY-MM-DD"), and the empty time says "Time".
 - `Presets`: three to five usual values as quiet buttons under the one

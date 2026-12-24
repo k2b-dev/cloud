@@ -91,7 +91,9 @@ Follow [the approval process](mockups.md#from-brief-to-approved-screen).
 - Without a `<form>`, put `createTypedFields` around each `DateInput`,
   `TimeInput` and `DateTimeInput` and start the save handler with
   `if (!typed.check()) return;`. Text that is no date never reaches `onInput`,
-  so the page would save the last one. The field says why by itself.
+  so the page would save the last one. A `DateTimeInput` with only a day or
+  only a time passes `""`, which would delete the stored moment. The field
+  says why by itself.
 
 **States**
 

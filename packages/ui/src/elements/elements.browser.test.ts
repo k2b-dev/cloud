@@ -94,6 +94,45 @@ test("plain HTML fields contribute their real values exactly once, including res
   );
 }, 30000);
 
+test("a date and time element with only one part stops its form and asks for the other", async () => {
+  await exercise(
+    `<form lang="en"><k2-date-time-input label="Start" name="start" value="2026-12-15T12:45"></k2-date-time-input><button>Send</button></form>`,
+    async (page) => {
+      await page.evaluate(() => {
+        const sent: unknown[] = [];
+        Object.assign(window, { sent });
+        document.forms[0]!.addEventListener("submit", (event) => {
+          event.preventDefault();
+          sent.push(new FormData(document.forms[0]!).get("start"));
+        });
+      });
+      const sent = () => page.evaluate(() => (window as unknown as { sent: unknown[] }).sent.splice(0));
+      const part = (index: number) => page.locator("k2-date-time-input input[type=text]").nth(index);
+      const send = page.getByRole("button", { name: "Send" });
+      for (const [empty, words] of [
+        [1, "Enter a time too."],
+        [0, "Enter a day too."],
+      ] as const) {
+        const filled = await part(empty).inputValue();
+        await part(empty).fill("");
+        await send.press("Enter");
+        expect(await sent()).toEqual([]);
+        expect(
+          await part(empty).evaluate((input) => [input === document.activeElement, (input as HTMLInputElement).validationMessage]),
+        ).toEqual([true, words]);
+        await part(empty).fill(filled);
+        await send.press("Enter");
+        expect(await sent()).toEqual(["2026-12-15T12:45"]);
+      }
+      // without a day and a time it is a form without a date
+      await part(0).fill("");
+      await part(1).fill("");
+      await send.press("Enter");
+      expect(await sent()).toEqual([""]);
+    },
+  );
+});
+
 test("table search and stable numeric sort preserve row nodes and the original order", async () => {
   await exercise(
     `<k2-table searchable sortable><table><thead><tr><th>Name</th><th data-type="number">Stück</th></tr></thead><tbody>

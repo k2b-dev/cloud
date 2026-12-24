@@ -167,7 +167,7 @@ replace the element. Keep form processing and validation on the server.
 | --- | --- |
 | `k2-select` | Add `option` children. `multiple` uses an array and submits repeated names. Read them with `FormData.getAll`. |
 | `k2-combobox` | Searches local options and accepts free text. |
-| `k2-date-input`, `k2-date-time-input` | Calendar day or local date and time, such as `2026-12-15` or `2026-12-15T09:30`. `time-zone` supplies the reference zone for relative dates. |
+| `k2-date-input`, `k2-date-time-input` | Calendar day or local date and time, such as `2026-12-15` or `2026-12-15T09:30`. `time-zone` supplies the reference zone for relative dates. With only a day or only a time, the form is not sent and the field asks for the other part. |
 | `k2-money` | Localized number with `currency` (default `EUR`). The submitted value uses a decimal point. |
 | `k2-markdown-editor` | Markdown text or a `value` attribute. The UI editor owns the toolbar and selection. |
 | `k2-file-drop` | `accept`, `single` and `max-size` in bytes. Read `.files` or listen for `reject`. Use multipart encoding for native uploads. |
