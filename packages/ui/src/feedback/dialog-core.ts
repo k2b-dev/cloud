@@ -6,6 +6,7 @@ import { applyUiScope, readUiScope } from "../internal/portal-scope";
 import { RenderErrorBoundary } from "../internal/render-error";
 import { keepScroll, restoreScroll } from "../internal/scroll-places";
 import { resolveUiMessages } from "../intl/messages";
+import { standAbove } from "../v2/behavior/open-layers";
 import { type DialogCall, notePageDisposal, pageDisposals, readDialogCall } from "./dialog-call";
 import type { FrameMotion } from "./dialog-frame-motion";
 import { isPointInsideToast } from "./toast-hit";
@@ -855,6 +856,9 @@ export const createDialogCore = () => {
           onCleanup(() => {
             for (const type of acts) document.removeEventListener(type, act, { capture: true });
           });
+          // A v2 dialog below takes no press in this level for one outside itself, and leaves Escape to it (#6691). A
+          // modeless level blocks nothing and lies below that dialog's backdrop, so it is no layer above it.
+          onCleanup(standAbove(dialog, () => entry.modal && state.stack.includes(entry)));
           return createComponent(RenderErrorBoundary, {
             content: () =>
               view(closeTyped, {
