@@ -523,6 +523,39 @@ describe("an account's API keys and directory access as record sections", () => 
     }
   }, 60_000);
 
+  for (const view of [wide, phone])
+    test(`${view.name} px: a last day that is no date creates no key, whatever day stood there before`, async () => {
+      const answers = api();
+      const { context, tab, errors } = await open(view, record, answers);
+      try {
+        await tab.getByRole("button", { name: "API Key erstellen" }).first().click();
+        await dialog(tab).getByRole("textbox", { name: /Name/ }).fill("Nachtlauf");
+        const day = dialog(tab).getByRole("textbox", { name: /Läuft ab/ });
+        const create = dialog(tab).getByRole("button", { name: "API Key erstellen" });
+        for (const before of ["", "30.11.2099"]) {
+          await day.fill(before);
+          await day.press("Tab");
+          await day.fill("31.11.2026");
+          await create.click();
+          await settled(tab);
+          expect(answers.posts).toEqual([]);
+          await dialog(tab)
+            .getByText(/^Kein gültiges Datum/)
+            .waitFor();
+          expect(await day.evaluate((input) => input === document.activeElement)).toBe(true);
+          await shoot(tab, `record-key-refused-${before ? "earlier" : "empty"}-light-${view.name}`);
+        }
+        // emptied, the key never expires, as the field says
+        await day.fill("");
+        await create.click();
+        await dialog(tab).getByText(TOKEN).waitFor();
+        expect(answers.posts.map((post) => post.body)).toEqual([{ name: "Nachtlauf", access: "models", expiresAt: null }]);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+
   test("revoke asks once; a legacy key is replaced by a new one and revoked only on request", async () => {
     const answers = api();
     const { context, tab, errors } = await open(wide, record, answers);

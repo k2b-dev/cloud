@@ -61,11 +61,11 @@ restores the saved value. A refused text keeps Enter, and its native custom
 validity stops a validating form from submitting. A form with `noValidate`
 checks its own values before it saves.
 
-A page that saves without a form uses `onValidityChange`. It says `false` when
-the field refuses its text and `true` once it no longer does. `false` comes with
-Enter or on leaving the field, before the press on a button acts. Check it in
-the handler of the button, as [date pickers](date-picker#type-a-date-or-pick-one)
-show. A disabled or read-only field refuses nothing. When a limit moves, such as
+A page that saves without a form puts `createTypedFields` around the field and
+calls `check` first in the handler of the button, as
+[date pickers](date-picker#type-a-date-or-pick-one) show. A page that only wants
+to know uses `onValidityChange`. It says `false` when the field refuses its text,
+on Enter or on leaving the field, and `true` once it no longer does. A disabled or read-only field refuses nothing. When a limit moves, such as
 a `min` from another field, the field reads its refused text again and takes it
 if it is allowed now.
 

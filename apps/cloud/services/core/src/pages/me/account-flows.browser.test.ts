@@ -398,6 +398,40 @@ describe("account deeds on v2", () => {
     }
   }, 30_000);
 
+  test("a key until a day that is no date is not created, whatever day stood there before", async () => {
+    const { context, tab, errors, seen } = await open("keys", "/me/security?view=keys", {
+      "POST /api/me/api-keys": [{ status: 500, json: { code: "INTERNAL" } }],
+    });
+    try {
+      await tab.getByRole("button", { name: "Create key" }).first().click();
+      await dialog(tab).getByRole("textbox").first().fill("Backup");
+      await dialog(tab).locator('[data-k2-part="Select"]').click();
+      await tab.getByRole("option", { name: "Custom date…" }).click();
+      const day = dialog(tab).getByRole("textbox", { name: "Expires on" });
+      const create = dialog(tab).getByRole("button", { name: "Create key" });
+      const keys = () => seen.filter((entry) => entry.path === "/api/me/api-keys");
+      for (const before of ["12/15/2026", ""]) {
+        await day.fill(before);
+        await day.press("Tab");
+        await day.fill("11/31/2026");
+        await create.click();
+        await settled(tab);
+        expect(keys()).toEqual([]);
+        await dialog(tab)
+          .getByText(/^Not a date/)
+          .waitFor();
+        expect(await day.evaluate((input) => input === document.activeElement)).toBe(true);
+      }
+      await day.fill("12/16/2026");
+      await create.click();
+      await eventually(() => keys().length === 1);
+      expect((keys()[0]?.body as { expiresAt: string }).expiresAt).toBe("2026-12-16T22:59:59.999Z");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 30_000);
+
   test("a quiet period is changed in its dialog and saved at once, as the whole quiet hours", async () => {
     const saved = {
       doNotDisturbUntil: null,

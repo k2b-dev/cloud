@@ -48,8 +48,14 @@ const pinPageClock = (at: number) => {
 };
 
 /** `failing`: a handler of the page throws in this test, so one page error is expected. */
-type Options = { scene?: "absence" | "shift" | "again"; width?: number; touch?: boolean; failing?: boolean };
-const withPage = async ({ scene = "absence", width = 1440, touch, failing }: Options, run: (page: Page) => Promise<void>) => {
+type Options = {
+  scene?: "absence" | "shift" | "again" | "saving";
+  expires?: string;
+  width?: number;
+  touch?: boolean;
+  failing?: boolean;
+};
+const withPage = async ({ scene = "absence", expires = "", width = 1440, touch, failing }: Options, run: (page: Page) => Promise<void>) => {
   const page = await browser.newPage({ viewport: { width, height: 900 }, deviceScaleFactor: 2, hasTouch: touch, reducedMotion: "reduce" });
   page.setDefaultTimeout(3000);
   const errors = pageErrors(page);
@@ -57,7 +63,7 @@ const withPage = async ({ scene = "absence", width = 1440, touch, failing }: Opt
     // setContent writes into this same window, so the pin holds for the fixture.
     await page.evaluate(pinPageClock, Date.parse("2026-11-10T10:00:00.000Z"));
     await page.setContent(
-      `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${fonts}\n${css}</style><style>body{margin:0}#root{display:flex;height:100vh}</style></head><body class="k2-ui"><div id="root" data-scene="${scene}"></div></body></html>`,
+      `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${fonts}\n${css}</style><style>body{margin:0}#root{display:flex;height:100vh}</style></head><body class="k2-ui"><div id="root" data-scene="${scene}" data-expires="${expires}"></div></body></html>`,
     );
     await page.addScriptTag({ content: client });
     await page.waitForFunction(() => window.__k2Mounted);
@@ -302,5 +308,142 @@ test("a button of the page brings back the value a field holds with the field's 
     expect(await heard(page)).toEqual(["moment empty"]);
     await button(page, "Abholung leeren").click();
     expect([await day.inputValue(), await time.inputValue()]).toEqual(["", ""]);
+  });
+}, 30_000);
+
+// `createTypedFields`: the button asks the fields itself, and each field says why it refuses its text.
+
+const noDate = "Kein gültiges Datum. Bitte im Kalenderformat eingeben, etwa 24.11.2026.";
+const noTime = "Keine gültige Uhrzeit. Beispiel: 14:30.";
+const focused = (page: Page) => page.evaluate(() => (document.activeElement as HTMLInputElement).value);
+const top = async (page: Page, name: string) => (await button(page, name).boundingBox())!.y;
+
+for (const { width, how } of [
+  { width: 1440, how: "click" },
+  { width: 390, how: "tap" },
+] as const)
+  for (const { expires, before } of [
+    { expires: "", before: "an empty field" },
+    { expires: "2027-01-31", before: "an earlier date" },
+  ])
+    test(`${width} px, ${before}: a ${how} on the button saves nothing until the typed date is one`, async () => {
+      await withPage({ scene: "saving", expires, width, touch: how === "tap" }, async (page) => {
+        const line = page.locator(".k2-field").filter({ hasText: "Läuft ab" }).locator(".k2-field-message");
+        await field(page, "Läuft ab").fill("31.11.2026");
+        await button(page, "Speichern")[how]();
+        expect(await heard(page)).toEqual(["nothing saved"]);
+        expect(await line.innerText()).toBe(noDate);
+        expect(await line.getAttribute("role")).toBe("alert");
+        expect(await focused(page)).toBe("31.11.2026");
+        expect(await field(page, "Läuft ab").getAttribute("aria-describedby")).toBe(await line.getAttribute("id"));
+        if (shots) {
+          mkdirSync(shots, { recursive: true });
+          await settled(page);
+          await page.screenshot({ path: resolve(shots, `refused-date-${width}.png`) });
+        }
+        expect((await measureV2Layout(page)).problems).toEqual([]);
+
+        // the words leave with the correction, but the button waits where it is for the press that follows
+        const place = await top(page, "Speichern");
+        await field(page, "Läuft ab").fill("30.11.2026");
+        await field(page, "Läuft ab").press("Tab");
+        expect(await line.innerText()).toBe("");
+        expect(await line.getAttribute("role")).toBeNull();
+        await settled(page);
+        expect(await top(page, "Speichern")).toBe(place);
+        await field(page, "Läuft ab").fill("29.11.2026");
+        await button(page, "Speichern")[how]();
+        expect(await heard(page)).toEqual(["saved - 2026-11-29 2026-11-02T09:30 08:00"]);
+        // asked again, the field gives the room back
+        expect(await line.count()).toBe(0);
+
+        // emptied, it says "no date" and is no mistake
+        await field(page, "Läuft ab").fill("");
+        await button(page, "Speichern")[how]();
+        expect(await heard(page)).toEqual(["saved - never 2026-11-02T09:30 08:00"]);
+      });
+    }, 30_000);
+
+test("a shortcut that saves while the text is still being typed refuses it, and takes a date with it", async () => {
+  await withPage({ scene: "saving", expires: "2027-01-31" }, async (page) => {
+    await field(page, "Läuft ab").fill("31.11.2026");
+    await field(page, "Läuft ab").press("Control+s");
+    expect(await heard(page)).toEqual(["nothing saved"]);
+    await page.getByText(noDate).waitFor();
+    await field(page, "Läuft ab").fill("30.11.2026");
+    await field(page, "Läuft ab").press("Control+s");
+    expect(await heard(page)).toEqual(["saved - 2026-11-30 2026-11-02T09:30 08:00"]);
+    // refused, then typed again as what the field still holds
+    for (const [name, wrong, held] of [
+      ["Läuft ab", "31.11.2026", "30.11.2026"],
+      ["Weckzeit", "25:00", "08:00"],
+    ] as const) {
+      await field(page, name).fill(wrong);
+      await field(page, name).press("Control+s");
+      expect(await heard(page)).toEqual(["nothing saved"]);
+      await field(page, name).fill(held);
+      await field(page, name).press("Control+s");
+      expect(await heard(page)).toEqual(["saved - 2026-11-30 2026-11-02T09:30 08:00"]);
+      expect(await field(page, name).getAttribute("aria-invalid")).toBeNull();
+    }
+  });
+}, 30_000);
+
+test("several refused fields: each says why, the first on the page has the focus, and a right part stays unmarked", async () => {
+  await withPage({ scene: "saving" }, async (page) => {
+    // this field comes to the page last and stands first
+    await button(page, "Beginn").click();
+    const pair = page.getByRole("group", { name: "Übergabe" });
+    const [day, time] = [pair.getByRole("textbox").first(), pair.getByRole("textbox").last()];
+    const line = page.locator(".k2-field").filter({ hasText: "Übergabe" }).locator(".k2-field-message");
+    await day.fill("31.11.2026");
+    await field(page, "Gilt ab").fill("nie");
+    await button(page, "Speichern").click();
+    expect(await heard(page)).toEqual(["nothing saved"]);
+    expect(await focused(page)).toBe("nie");
+    expect(await page.getByText(noDate).count()).toBe(2);
+    expect([await day.getAttribute("aria-invalid"), await time.getAttribute("aria-invalid")]).toEqual(["true", null]);
+
+    // a field that went away takes its text along; of a day with a time each part says its own words
+    await button(page, "Beginn").click();
+    await time.fill("99");
+    await button(page, "Speichern").click();
+    expect(await focused(page)).toBe("31.11.2026");
+    expect(await line.innerText()).toBe(noDate);
+    await settled(page);
+    const height = (await line.boundingBox())!.height;
+    await day.fill("30.11.2026");
+    await day.press("Enter");
+    expect(await line.innerText()).toBe(noTime);
+    await button(page, "Speichern").click();
+    expect(await focused(page)).toBe("99");
+    await time.fill("10");
+    await time.press("Enter");
+    // the hint is back in its place, and the line keeps its height
+    expect(await line.innerText()).toBe("Der Zugang gilt ab diesem Moment.");
+    await settled(page);
+    expect((await line.boundingBox())!.height).toBe(height);
+    await button(page, "Speichern").click();
+    expect(await heard(page)).toEqual(["nothing saved", "nothing saved", "saved - never 2026-11-30T10:00 08:00"]);
+  });
+}, 30_000);
+
+test("a control without a Field has the browser say why, and takes the focus", async () => {
+  await withPage({ scene: "saving" }, async (page) => {
+    await field(page, "Weckzeit").fill("25:00");
+    await page.evaluate(() => {
+      const say = HTMLInputElement.prototype.reportValidity;
+      HTMLInputElement.prototype.reportValidity = function (this: HTMLInputElement) {
+        window.__k2Log!.push(`browser: ${this.validationMessage}`);
+        return say.call(this);
+      };
+    });
+    await button(page, "Speichern").click();
+    expect(await heard(page)).toEqual([`browser: ${noTime}`, "nothing saved"]);
+    expect(await focused(page)).toBe("25:00");
+    await field(page, "Weckzeit").fill("7");
+    // Playwright's WebKit draws the browser's words into the page, over the button, so the key presses it
+    await button(page, "Speichern").press("Enter");
+    expect(await heard(page)).toEqual(["saved - never 2026-11-02T09:30 07:00"]);
   });
 }, 30_000);

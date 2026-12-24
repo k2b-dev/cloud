@@ -88,9 +88,10 @@ Follow [the approval process](mockups.md#from-brief-to-approved-screen).
   A status keeps its dot and word. Show all selected tags
   in both record and editor. Use `Inline wrap` and keep removal reachable.
   Follow [section heads](look.md#9-dense-not-busy) and [editable values](look.md#13-calm-surfaces-light-lines-no-grey-bands).
-- Without a `<form>`, check `onValidityChange` of each `DateInput`, `TimeInput`
-  and `DateTimeInput` in the save handler. Text that is no date never reaches
-  `onInput`, so the page would save the last one. Set the message there too.
+- Without a `<form>`, put `createTypedFields` around each `DateInput`,
+  `TimeInput` and `DateTimeInput` and start the save handler with
+  `if (!typed.check()) return;`. Text that is no date never reaches `onInput`,
+  so the page would save the last one. The field says why by itself.
 
 **States**
 

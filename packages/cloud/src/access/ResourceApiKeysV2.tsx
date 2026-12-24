@@ -4,6 +4,7 @@ import { useLocale } from "@k2b/ui";
 import {
   Button,
   Chip,
+  createTypedFields,
   DateInput,
   Empty,
   Facts,
@@ -70,6 +71,7 @@ export function ResourceApiKeysV2(props: ResourceApiKeysV2Props) {
   const [level, setLevel] = createSignal<Grantable>("read");
   const [expiry, setExpiry] = createSignal<Expiry>("90");
   const [date, setDate] = createSignal("");
+  const typed = createTypedFields();
   const [nameError, setNameError] = createSignal<string>();
   const [dateError, setDateError] = createSignal<string>();
   const [createFailed, setCreateFailed] = createSignal<string>();
@@ -89,6 +91,7 @@ export function ResourceApiKeysV2(props: ResourceApiKeysV2Props) {
   const create = async () => {
     if (busy() || blocked()) return;
     const trimmed = name().trim();
+    if (!typed.check()) return;
     if (!trimmed) return void setNameError(t().nameRequired);
     const until = expiresAt();
     if (until === undefined) return void setDateError(t().dateInvalid);
@@ -256,15 +259,17 @@ export function ResourceApiKeysV2(props: ResourceApiKeysV2Props) {
           />
         </Field>
         <Show when={expiry() === "date"}>
-          <Field label={t().expiryDate} name="key-expiry-date" error={dateError()}>
-            <DateInput
-              value={date()}
-              onInput={(value) => {
-                setDate(value);
-                setDateError(undefined);
-              }}
-            />
-          </Field>
+          <typed.Fields>
+            <Field label={t().expiryDate} name="key-expiry-date" error={dateError()}>
+              <DateInput
+                value={date()}
+                onInput={(value) => {
+                  setDate(value);
+                  setDateError(undefined);
+                }}
+              />
+            </Field>
+          </typed.Fields>
         </Show>
         <Show when={createFailed()}>{(message) => <Notice tone="bad">{message()}</Notice>}</Show>
         <Inline wrap>

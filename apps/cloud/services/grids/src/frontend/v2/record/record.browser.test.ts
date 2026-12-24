@@ -614,6 +614,61 @@ describe("Datensatz", () => {
     }
   }, 120_000);
 
+  test("a record with a moment that is none is not saved, whatever moment stood there before", async () => {
+    const own = await werkstattEngine();
+    const schema = own.engine.schema;
+    await applySchema(
+      own.engine,
+      { id: "account:anna" },
+      {
+        ...schema,
+        tables: [
+          ...schema.tables,
+          {
+            name: "pruefungen",
+            label: "Prüfungen",
+            record: "Prüfung",
+            fields: [
+              { name: "titel", label: "Titel", type: "text" },
+              { name: "beginn", label: "Beginn", type: "date", time: true },
+            ],
+            rules: {},
+          },
+        ],
+      },
+      { expectVersion: schema.version, backupName: "vor Prüfungen" },
+    );
+    for (const view of [wide, phone]) {
+      const calls: Calls = [];
+      const { context, tab, errors } = await open("/app/grids/werkstatt/pruefungen/neu", view, own.engine, calls);
+      try {
+        await tab.locator("#gv-f-titel").fill("Bremse");
+        const moment = tab.getByRole("group", { name: "Beginn" });
+        const [day, time] = [moment.getByRole("textbox").first(), moment.getByRole("textbox").last()];
+        const save = bar(tab).getByRole("button", { name: "Speichern" });
+        for (const before of ["", "30.11.2026"]) {
+          await day.fill(before);
+          await time.fill(before ? "09:30" : "");
+          await day.fill("31.11.2026");
+          await save.click();
+          await settled(tab);
+          expect(calls).toEqual([]);
+          await tab.getByText(/^Kein gültiges Datum/).waitFor();
+          expect(await day.evaluate((input) => input === document.activeElement)).toBe(true);
+        }
+        await shoot(tab, `record-moment-refused-light-${view.width}`);
+        await day.fill("01.12.2026");
+        await time.fill("10:15");
+        await save.click();
+        await bar(tab).waitFor({ state: "hidden" });
+        expect(calls[0]).toMatchObject({ method: "POST", body: { values: { titel: "Bremse", beginn: "2026-12-01T09:15:00Z" } } });
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 120_000);
+
   test("a list choice offers only its options in the grid and the phone editor", async () => {
     const own = await werkstattEngine();
     const schema = own.engine.schema;

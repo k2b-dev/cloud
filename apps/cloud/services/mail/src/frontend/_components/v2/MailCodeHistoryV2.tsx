@@ -63,6 +63,7 @@ export default function MailCodeHistoryV2(props: { data: MailCodeHistoryData }):
       <DayPickPort
         field={
           // a picked day opens at once: the step is an address, so reload and back return to it
+          // refused-dates: allow a day opens at once and nothing is saved
           <DateInput
             label={v().day}
             value={props.data.dayInvalid ? undefined : props.data.day}

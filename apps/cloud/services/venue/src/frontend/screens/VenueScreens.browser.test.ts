@@ -156,7 +156,7 @@ const answer = async (route: Route, calls: Call[]) => {
   if (call.path.endsWith("/dashboard"))
     return route.fulfill({ json: variant === "worst" ? worstDashboard() : variant === "empty" ? emptyDashboard() : fixtureDashboard() });
   if (call.method === "POST" && call.path.includes("/signup-weeks")) return route.fulfill({ status: 201, json: [{}, {}, {}] });
-  if (call.method === "POST" && call.path.endsWith("/signup")) return route.fulfill({ status: 201, json: {} });
+  if (call.method === "POST" && /\/(free-)?signup$/.test(call.path)) return route.fulfill({ status: 201, json: {} });
   if (call.method === "DELETE") return route.fulfill({ json: { message: "Shift cancelled" } });
   if (call.path.endsWith("/settings-context")) return route.fulfill({ json: fixtureSettings() });
   if (call.path.endsWith("/public-preview")) return route.fulfill({ json: fixturePreview() });
@@ -771,6 +771,55 @@ describe("Venue on v2", () => {
     }
   }, 90_000);
 
+  for (const [view, width] of [
+    [desktop, 1440],
+    [phone, 390],
+  ] as const)
+    test(`${width} px: a free shift whose day or time is none signs nobody up`, async () => {
+      const { context, tab, errors, calls } = await open(view, schedule, { permission: "write" });
+      try {
+        await tab.getByRole("button", { name: "Eintragen" }).first().click();
+        const dialog = tab.getByRole("dialog");
+        await dialog.getByText("Freier Zeitraum", { exact: true }).click();
+        // both fields come filled in, so a refused text would leave the moment that stood there before
+        const from = dialog.getByRole("group", { name: "Von" });
+        const until = dialog.getByRole("group", { name: "Bis" });
+        const fromDay = from.getByRole("textbox").first();
+        const untilTime = until.getByRole("textbox", { name: "Uhrzeit" });
+        const take = dialog.getByRole("button", { name: "Freie Schicht hinzufügen" });
+        await fromDay.fill("30.11.2026");
+        await from.getByRole("textbox", { name: "Uhrzeit" }).fill("09:00");
+        await until.getByRole("textbox").first().fill("30.11.2026");
+        await untilTime.fill("25:00");
+        await take.click();
+        await settled(tab);
+        expect(writes(calls)).toEqual([]);
+        await dialog.getByText(/^Keine gültige Uhrzeit/).waitFor();
+        expect(await untilTime.evaluate((input) => input === document.activeElement)).toBe(true);
+        await fromDay.fill("31.11.2026");
+        await take.click();
+        await dialog.getByText(/^Kein gültiges Datum/).waitFor();
+        expect(await fromDay.evaluate((input) => input === document.activeElement)).toBe(true);
+        expect(writes(calls)).toEqual([]);
+        await settled(tab);
+        await shoot(tab, `signup-refused-${width}`);
+        await fromDay.fill("30.11.2026");
+        await untilTime.fill("13:00");
+        await take.click();
+        await dialog.waitFor({ state: "detached" });
+        expect(writes(calls)).toEqual([
+          {
+            method: "POST",
+            path: "/api/venue/venues/Cafe01/free-signup",
+            body: { startsAt: "2026-11-30T08:00:00.000Z", endsAt: "2026-11-30T12:00:00.000Z", note: null },
+          },
+        ]);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+
   test("the sign-up dialog lists the open shifts by day and takes one", async () => {
     const { context, tab, errors, calls } = await open(desktop, schedule, { permission: "write" });
     try {
@@ -927,6 +976,32 @@ describe("Venue on v2", () => {
       expect(errors).toEqual([]);
     } finally {
       await context.close();
+    }
+  }, 60_000);
+
+  test("the dialogs of the schedule and of the public page save no time and no day that is none, and say which field it is", async () => {
+    for (const [page, button, choice, field, text, words] of [
+      ["settings/schedule", "Zeiten", undefined, "Ende", "25:00", /^Keine gültige Uhrzeit/],
+      ["settings/schedule", "Abweichung", undefined, "Datum", "31.11.2026", /^Kein gültiges Datum/],
+      ["settings/schedule", "Schicht", "Einmalig", "Datum", "31.11.2026", /^Kein gültiges Datum/],
+      ["public", "Abschnitt hinzufügen", "Speisekarte", "Verfügbar ab", "31.11.2026", /^Kein gültiges Datum/],
+    ] as const) {
+      const { context, tab, errors, calls } = await open(desktop, `/app/venue/Cafe01/${page}`);
+      try {
+        await tab.getByRole("button", { name: button, exact: true }).first().click();
+        const dialog = tab.getByRole("dialog");
+        if (choice) await dialog.getByText(choice, { exact: true }).click();
+        const input = dialog.getByRole("textbox", { name: field }).first();
+        await input.fill(text);
+        await dialog.getByRole("button", { name: /^(Abschnitt h|H)inzufügen$/ }).click();
+        await settled(tab);
+        expect(writes(calls)).toEqual([]);
+        await dialog.getByText(words).waitFor();
+        expect(await input.evaluate((element) => element === document.activeElement)).toBe(true);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
     }
   }, 60_000);
 

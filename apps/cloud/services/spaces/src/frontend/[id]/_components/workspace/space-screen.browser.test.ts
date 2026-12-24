@@ -1353,6 +1353,52 @@ for (const calendarView of ["month", "week"])
 
 const fact = (tab: Page, label: string) => tab.locator(".it-dfacts > div").filter({ has: tab.locator("dt", { hasText: label }) });
 
+for (const { title, before } of [
+  { title: "Clear out shelf B", before: "a due day" },
+  { title: "Renew the forklift lease", before: "no due day" },
+])
+  test(`the row's Due panel with ${before} saves no day that is none, and an emptied field as no due day`, async () => {
+    const writes: unknown[] = [];
+    const { tab, context, errors } = await open(wide, "/app/spaces/Space1?view=list", "usual", {
+      api: (_url, route) => {
+        if (route.request().method() !== "PATCH") return undefined;
+        writes.push(route.request().postDataJSON());
+        return {};
+      },
+    });
+    try {
+      const row = tab.locator(".sl-it").filter({ hasText: title });
+      const due = async () => {
+        await row.hover();
+        await row.getByRole("button", { name: "Due" }).click();
+      };
+      await due();
+      const panel = tab.locator('[data-k2-part="Popover"]');
+      const input = panel.getByRole("textbox", { name: "Date" });
+      const save = panel.getByRole("button", { name: "Save", exact: true });
+      await input.fill("11/31/2026");
+      await save.press("Enter");
+      await settled(tab);
+      expect(writes).toEqual([]);
+      // the example is written as the field writes a date
+      await panel.getByText("Not a date. Type it as on the calendar, such as 11/24/2026.").waitFor();
+      expect(await input.evaluate((element) => element === document.activeElement)).toBe(true);
+      await shoot(tab, `row-due-refused-${before.replaceAll(" ", "-")}.png`);
+      await input.fill("11/30/2026");
+      await save.press("Enter");
+      // the list reads again and draws the row anew
+      await panel.waitFor({ state: "detached" });
+      await due();
+      await input.fill("");
+      await save.press("Enter");
+      await panel.waitFor({ state: "detached" });
+      expect(writes).toEqual([{ deadline: "2026-11-30" }, { deadline: null }]);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
 test("saving an unchanged deadline keeps it and an invalid time cannot write", async () => {
   const writes: unknown[] = [];
   const { tab, context } = await open(wide, "/app/spaces/Space1?view=list&item=Item05", "usual", {
@@ -1386,6 +1432,44 @@ test("saving an unchanged deadline keeps it and an invalid time cannot write", a
     await context.close();
   }
 }, 60000);
+
+test("Enter in the Due panel saves the day and time in the fields, and nothing while one refuses its text", async () => {
+  const writes: unknown[] = [];
+  const { tab, context, errors } = await open(wide, "/app/spaces/Space1?view=list&item=Item05", "usual", {
+    api: (_url, route) => {
+      if (route.request().method() !== "PATCH") return undefined;
+      writes.push(route.request().postDataJSON());
+      return {};
+    },
+  });
+  try {
+    await fact(tab, "Due").getByRole("button").click();
+    const panel = tab.locator('[data-k2-part="Popover"]');
+    const day = panel.locator('[data-k2-part="DateInput"] input[type="text"]');
+    const time = panel.locator('[data-k2-part="TimeInput"] input[type="text"]');
+    const refused = async (input: typeof day, text: string) => {
+      await input.fill(text);
+      await input.press("Enter");
+      await settled(tab);
+      expect({ text, writes }).toEqual({ text, writes: [] });
+      expect(await input.evaluate((element) => element === document.activeElement)).toBe(true);
+      expect(await input.getAttribute("aria-invalid")).toBe("true");
+    };
+    // the panel holds a day by now, which Enter must not save in place of the text
+    await day.fill("11/30/2026");
+    await day.press("Tab");
+    await refused(day, "11/31/2026");
+    await day.fill("12/05/2026");
+    await refused(time, "99:99");
+    await time.fill("11:15");
+    await time.press("Enter");
+    await panel.waitFor({ state: "detached" });
+    expect(writes).toEqual([{ deadline: "2026-12-05T10:15:00.000Z" }]);
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+}, 60_000);
 
 test("all-day detail stops on the last included day", async () => {
   const { tab, context } = await open(wide, "/app/spaces/Space1?view=list&item=Cal002");

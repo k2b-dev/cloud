@@ -631,6 +631,37 @@ describe("the access dialog on v2", () => {
     }
   });
 
+  for (const view of [views[0]!, views[2]!])
+    test(`API keys at ${view.width} px: a day that is no date creates no key, whatever day stood there before`, async () => {
+      const { context, tab, dialog } = await open(view, "?keys");
+      try {
+        await dialog.getByRole("region", { name: "API keys" }).getByRole("button", { name: "Add" }).click();
+        const create = tab.getByRole("region", { name: "Create API key" });
+        await create.getByRole("textbox").first().fill("Monatsabschluss");
+        await create.getByRole("combobox").last().click();
+        await tab.getByRole("option", { name: "On a date" }).click();
+        const day = create.getByRole("textbox", { name: "Expires on" });
+        const made = async () => ((await calls(tab)) as Record<string, unknown>[]).filter((call) => "createKey" in call);
+        for (const before of ["2099-12-31", ""]) {
+          await day.fill(before);
+          await day.press("Tab");
+          await day.fill("2099-11-31");
+          await create.getByRole("button", { name: "Create key" }).click();
+          await settled(tab);
+          expect(await made()).toEqual([]);
+          await create.getByText(/^Not a date/).waitFor();
+          expect(await day.evaluate((input) => input === document.activeElement)).toBe(true);
+        }
+        if (shots) await tab.screenshot({ path: join(shots, `keys-refused-${view.name}.png`) });
+        await day.fill("2099-11-30");
+        await create.getByRole("button", { name: "Create key" }).click();
+        await tab.getByRole("region", { name: /API key created/i }).waitFor();
+        expect(await made()).toEqual([{ createKey: "Monatsabschluss", permission: "read", expires: true }]);
+      } finally {
+        await context.close();
+      }
+    });
+
   test("a key that cannot be revoked stays with its inline error and retry", async () => {
     const { context, tab, dialog } = await open(views[0]!, "?keys&revokeFails");
     try {

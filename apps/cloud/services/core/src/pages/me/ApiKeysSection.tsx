@@ -7,6 +7,7 @@ import {
   Chip,
   Choice,
   confirm,
+  createTypedFields,
   DateInput,
   Dialog,
   Empty,
@@ -83,6 +84,7 @@ export const useApiKeys = (props: {
   const [expiry, setExpiry] = createSignal<Expiry>("15m");
   // the day a key chosen "until a day" works through, as a date key
   const [expiryDay, setExpiryDay] = createSignal("");
+  const typed = createTypedFields();
   const [tried, setTried] = createSignal(false);
   const busy = () => createMutation.loading();
   const [error, setError] = createSignal<string | null>(null);
@@ -110,7 +112,6 @@ export const useApiKeys = (props: {
   const createMutation = mutation.create({
     onBefore: () => ({ intent: { name: name(), expiry: expiry(), expiryDay: expiryDay(), access: access() } }),
     mutation: async (_: void, { abortSignal, intent }) => {
-      setTried(true);
       const trimmed = intent.name.trim();
       const expiresAt = expiryInstant(intent.expiry, intent.expiryDay, props.timeZone);
       if (!trimmed || expiresAt === undefined || (intent.access === "models" && !modelsAvailable)) return;
@@ -140,7 +141,10 @@ export const useApiKeys = (props: {
       }
     },
   });
-  const create = async () => createMutation.mutate();
+  const create = async () => {
+    setTried(true);
+    if (typed.check()) await createMutation.mutate();
+  };
 
   // Back from "Confirm identity": continue where the person started, with what they entered.
   onMount(() => {
@@ -333,14 +337,16 @@ export const useApiKeys = (props: {
                 />
               </Field>
               <Show when={expiry() === "date"}>
-                <Field
-                  name="expiresOn"
-                  label={t().expiryDate}
-                  error={tried() && expiryInstant("date", expiryDay(), props.timeZone) === undefined ? t().expiryDateRequired : undefined}
-                  required
-                >
-                  <DateInput value={expiryDay()} onInput={setExpiryDay} timeZone={props.timeZone} />
-                </Field>
+                <typed.Fields>
+                  <Field
+                    name="expiresOn"
+                    label={t().expiryDate}
+                    error={tried() && expiryInstant("date", expiryDay(), props.timeZone) === undefined ? t().expiryDateRequired : undefined}
+                    required
+                  >
+                    <DateInput value={expiryDay()} onInput={setExpiryDay} timeZone={props.timeZone} />
+                  </Field>
+                </typed.Fields>
               </Show>
               <Text icon="clock" muted={expiry() !== "never"} tone={expiry() === "never" ? "warn" : undefined} type="meta">
                 <span role="status">{hint()}</span>

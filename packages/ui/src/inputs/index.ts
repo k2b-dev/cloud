@@ -1,3 +1,4 @@
+export { createTypedFields, type TypedFields } from "../internal/typed-validity";
 export type { AutocompleteEditorProps } from "./AutocompleteEditor";
 export { AutocompleteEditor } from "./AutocompleteEditor";
 export type {

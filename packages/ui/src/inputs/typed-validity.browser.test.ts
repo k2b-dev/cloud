@@ -14,7 +14,7 @@ const entry = resolve(import.meta.dir, "typed-validity.fixture.ts");
 const fixture = `
 import { createSignal, Show } from "solid-js";
 import { createComponent, render } from "solid-js/web";
-import { Button, DatePicker, DateRangePicker, prompts, TimeInput } from ${JSON.stringify(resolve(ui, "dist/browser/index.js"))};
+import { Button, createTypedFields, DatePicker, DateRangePicker, prompts, TimeInput } from ${JSON.stringify(resolve(ui, "dist/browser/index.js"))};
 
 const dateConfig = { timeZone: "UTC", locale: "de-DE" };
 window.heard = [];
@@ -82,6 +82,45 @@ render(
   ],
   document.getElementById("app"),
 );
+
+// A button that asks its fields with createTypedFields, and a form that the browser sends.
+const area = createTypedFields();
+const expiry = typed("expiry", null);
+const report = typed("report", { start: null, end: null });
+const alarm = typed("alarm", null);
+const value = ({ value, onValueChange }) => ({ value, onValueChange });
+render(
+  () => [
+    createComponent(Button, {
+      children: "Sichern",
+      onClick: () => log(area.check() ? "saved " + JSON.stringify([expiry.value(), report.value(), alarm.value()]) : "nothing saved"),
+    }),
+    createComponent(area.Fields, {
+      get children() {
+        return [
+          createComponent(DatePicker, { label: "Ablauf", dateConfig, get min() { return from.value(); }, ...value(expiry.props) }),
+          createComponent(DateRangePicker, { label: "Bericht", dateConfig, ...value(report.props) }),
+          createComponent(TimeInput, { label: "Weckzeit", ...value(alarm.props) }),
+        ];
+      },
+    }),
+  ],
+  document.getElementById("area"),
+);
+const form = document.getElementById("form");
+form.addEventListener("submit", (event) => { event.preventDefault(); log("submitted"); });
+render(
+  () => [
+    createComponent(Button, { children: "Absenden", type: "submit" }),
+    createComponent(DatePicker, { label: "Stichtag", dateConfig, value: null }),
+    createComponent(DateRangePicker, { label: "Auswertung", dateConfig, value: { start: null, end: null } }),
+    // their limits are the values of other fields
+    createComponent(DatePicker, { label: "Frist", dateConfig, get min() { return from.value(); }, value: null }),
+    createComponent(DateRangePicker, { label: "Laufzeit", dateConfig, get min() { return from.value(); }, value: { start: null, end: null } }),
+    createComponent(TimeInput, { label: "Anpfiff", get min() { return opens.value(); }, value: null }),
+  ],
+  form,
+);
 `;
 const build = await Bun.build({ entrypoints: [entry], files: { [entry]: fixture }, target: "browser", format: "iife" });
 if (!build.success) throw new AggregateError(build.logs, "Could not bundle the typed validity fixture for the browser.");
@@ -133,7 +172,7 @@ const withPage = async (how: keyof typeof viewports, run: (page: Page) => Promis
         body:
           `<!doctype html><html lang="de"><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style>` +
           `<style>*, *::before, *::after { transition: none !important; animation: none !important }</style></head>` +
-          `<body class="k2b-ui"><main id="app" style="display:flex;flex-direction:column;align-items:flex-start;gap:12px;padding:24px;max-width:420px"></main></body></html>`,
+          `<body class="k2b-ui"><main id="app" style="display:flex;flex-direction:column;align-items:flex-start;gap:12px;padding:24px;max-width:420px"></main><section id="area" style="padding:24px;max-width:420px"></section><form id="form" style="padding:24px;max-width:420px"></form></body></html>`,
       }),
     );
     await page.goto("https://validity.test/");
@@ -302,5 +341,76 @@ test("the dialog of a prompt stays open while its date field refuses the text", 
     await save.click();
     await page.waitForFunction(() => window.heard!.length > 0);
     expect(await heard(page)).toEqual(['dialog {"due":"2026-11-30"}']);
+  });
+}, 30_000);
+
+for (const how of ["click", "tap"] as const)
+  test(`createTypedFields: a ${how} on the button saves nothing while a field refuses its text, and that field has the focus`, async () => {
+    await withPage(how, async (page) => {
+      const invalid = () => page.evaluate(() => (document.activeElement as HTMLInputElement).value);
+      const end = page.getByRole("combobox", { name: /^Bericht.*Ende|Ende.*Bericht/ });
+      const start = page.getByRole("combobox", { name: /^Bericht/ }).first();
+      await time(page, "Weckzeit").fill("99");
+      await field(page, "Ablauf").fill("31.11.2026");
+      await press(page, "Sichern", how);
+      expect(await heard(page)).toEqual(["nothing saved"]);
+      expect(await invalid()).toBe("31.11.2026");
+      expect(await field(page, "Ablauf").getAttribute("aria-invalid")).toBe("true");
+
+      // refused for a limit: once that moved, the field takes the day by itself
+      await field(page, "Ablauf").fill("5.11.2026");
+      await field(page, "Von").fill("1.11.2026");
+      await field(page, "Von").press("Enter");
+      expect(await heard(page)).toEqual(['from "2026-11-01"', 'expiry "2026-11-05"']);
+      await start.fill("2.11.2026");
+      await end.fill("31.11.2026");
+      await press(page, "Sichern", how);
+      expect(await heard(page)).toEqual(["nothing saved"]);
+      expect(await invalid()).toBe("31.11.2026");
+      await end.fill("30.11.2026");
+      await press(page, "Sichern", how);
+      expect(await heard(page)).toEqual(['report {"start":"2026-11-02","end":"2026-11-30"}', "nothing saved"]);
+      expect(await invalid()).toBe("99");
+      await time(page, "Weckzeit").fill("");
+      await press(page, "Sichern", how);
+      expect(await heard(page)).toEqual(['saved ["2026-11-05",{"start":"2026-11-02","end":"2026-11-30"},null]']);
+    });
+  }, 30_000);
+
+test("a form that the browser sends stops at a refused day and at a refused end of a range", async () => {
+  await withPage("click", async (page) => {
+    const end = page.getByRole("combobox", { name: /^Auswertung.*Ende|Ende.*Auswertung/ });
+    const start = page.getByRole("combobox", { name: /^Auswertung/ }).first();
+    await field(page, "Stichtag").fill("31.11.2026");
+    await press(page, "Absenden");
+    expect(await field(page, "Stichtag").evaluate((input) => input === document.activeElement)).toBe(true);
+    await field(page, "Stichtag").fill("30.11.2026");
+    await start.fill("2.11.2026");
+    await end.fill("1.11.2026");
+    await press(page, "Absenden");
+    expect(await end.evaluate((input) => input === document.activeElement)).toBe(true);
+    expect(await heard(page)).toEqual([]);
+    await end.fill("3.11.2026");
+    await press(page, "Absenden");
+    expect(await heard(page)).toEqual(["submitted"]);
+  });
+}, 30_000);
+
+test("a form that stopped at a limit is sent once the limit moved and allows the text", async () => {
+  await withPage("click", async (page) => {
+    const end = page.getByRole("combobox", { name: /^Laufzeit.*Ende|Ende.*Laufzeit/ });
+    const start = page.getByRole("combobox", { name: /^Laufzeit/ }).first();
+    await field(page, "Frist").fill("5.11.2026");
+    await start.fill("5.11.2026");
+    await end.fill("6.11.2026");
+    await time(page, "Anpfiff").fill("09:00");
+    await press(page, "Absenden");
+    expect(await heard(page)).toEqual([]);
+    await field(page, "Von").fill("1.11.2026");
+    await field(page, "Von").press("Enter");
+    await time(page, "Öffnet").fill("08:00");
+    await time(page, "Öffnet").press("Enter");
+    await press(page, "Absenden");
+    expect(await heard(page)).toEqual(['from "2026-11-01"', 'opens "08:00"', "submitted"]);
   });
 }, 30_000);

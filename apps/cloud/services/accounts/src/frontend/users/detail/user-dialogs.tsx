@@ -2,7 +2,7 @@ import { groupDisplayName } from "@k2b/cloud/shared";
 import { isComposingKey } from "@k2b/stdlib/browser";
 import { mutation } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
-import { Button, DateInput, Dialog, Facts, Field, Input, type LookupLoad, Notice, Select, Text } from "@k2b/ui/v2";
+import { Button, createTypedFields, DateInput, Dialog, Facts, Field, Input, type LookupLoad, Notice, Select, Text } from "@k2b/ui/v2";
 import { createSignal, For, onCleanup, Show } from "solid-js";
 import { z } from "zod";
 import type { User } from "@/contracts";
@@ -193,6 +193,7 @@ export function ExpiryDialog(props: { user: User; open: boolean; close: Close })
   const busy = saving.loading;
   const error = () => saving.error()?.message;
   onCleanup(saving.abort);
+  const typed = createTypedFields();
   const day = () => dayFromText(text());
   const save = async (value: string | null) => {
     if ((await saving.mutate(value)) === "success") props.close(true);
@@ -208,6 +209,7 @@ export function ExpiryDialog(props: { user: User; open: boolean; close: Close })
   };
   const set = () => {
     setTried(true);
+    if (!typed.check()) return;
     const value = day();
     if (value) void save(value);
   };
@@ -229,16 +231,18 @@ export function ExpiryDialog(props: { user: User; open: boolean; close: Close })
         </>
       }
     >
-      <Field
-        name="expiry"
-        label={t().expiryDate}
-        hint={t().expiryDescription}
-        error={tried() && !day() ? r().invalidDate : undefined}
-        required
-      >
-        {/* k2b-ui gap: v2 DateInput has no picker yet; the field takes the day as text ("2026-12-31" or "31.12.2026"). */}
-        <DateInput value={text()} placeholder={r().datePlaceholder} onInput={setText} />
-      </Field>
+      <typed.Fields>
+        <Field
+          name="expiry"
+          label={t().expiryDate}
+          hint={t().expiryDescription}
+          error={tried() && !day() ? r().invalidDate : undefined}
+          required
+        >
+          {/* k2b-ui gap: v2 DateInput has no picker yet; the field takes the day as text ("2026-12-31" or "31.12.2026"). */}
+          <DateInput value={text()} placeholder={r().datePlaceholder} onInput={setText} />
+        </Field>
+      </typed.Fields>
       <Show when={error()}>
         {(message) => (
           <Notice tone="bad" icon="alert-circle">

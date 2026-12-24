@@ -87,10 +87,6 @@ export function TimeInput(props: TimeInputProps): JSX.Element {
       setFailure(undefined);
     }),
   );
-  reportValidity(
-    () => Boolean(rest.disabled || rest.readOnly) || !failure(),
-    () => local.onValidityChange,
-  );
   // A form that validates does not submit a refused text.
   createEffect(() => input?.setCustomValidity(failure() ?? ""));
 
@@ -105,13 +101,18 @@ export function TimeInput(props: TimeInputProps): JSX.Element {
     setText(outcome.value ?? "");
     if (outcome.value !== value()) commitFieldValue(local, outcome.value);
   };
+  reportValidity(
+    () => Boolean(rest.disabled || rest.readOnly) || !failure(),
+    () => local.onValidityChange,
+    { input: () => input, settle: () => (dirty() || failure()) && commit() },
+  );
   // A limit that moved, such as the other end of a span, may allow the refused text now. It is read again as on leaving
-  // the field: a page that waits for "right" would wait for good otherwise.
+  // the field: a form or a page that waits for "right" would wait for good otherwise.
   createEffect(
     on(
       [limits, () => local.step, () => local.required],
       () => {
-        if (local.onValidityChange && failure() && !dirty()) commit();
+        if (failure() && !dirty()) commit();
       },
       { defer: true },
     ),
