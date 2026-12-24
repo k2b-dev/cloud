@@ -69,6 +69,9 @@ const announcements = async (document: Document) => {
   return [...document.querySelectorAll('[data-k2b-live] [role="status"] > div')].map((line) => line.textContent);
 };
 
+/** What the foot of the open dialog says, such as why it was not saved. */
+const dialogStatus = () => document.querySelector('[role="dialog"] [role="status"]')?.textContent?.trim();
+
 let completionAnswers: Response[] = [];
 const completions: unknown[] = [];
 const moves: unknown[] = [];
@@ -226,8 +229,8 @@ describe("Spaces feedback channels", () => {
     let controller: ReturnType<typeof createItemController> | undefined;
     const dispose = render(() => {
       controller = createItemController({
-        get spaceId() {
-          return spaceId;
+        get space() {
+          return { id: spaceId, name: "Website relaunch", color: "#2563eb" };
         },
         columns: [{ id: "Col001", spaceId: "SpaceA", name: "Open", color: null, rank: "1024", isDone: false }],
         tags: [],
@@ -239,18 +242,14 @@ describe("Spaces feedback channels", () => {
     createAnswers = [Response.json({ message: "Spaces is unavailable" }, { status: 503 })];
     const created = controller!.createItem({ returnTo: "/app/mail/inbox" });
     await flush();
-    const title = dom.document.querySelector<HTMLInputElement>('input[placeholder="What needs to be done?"]')!;
+    const title = dom.document.querySelector<HTMLTextAreaElement>('textarea[placeholder="What needs to be done?"]')!;
     title.value = "Order name labels";
     title.dispatchEvent(new Event("input", { bubbles: true }));
     sendDialog(dom);
     await flush();
 
     // The form stays with the input and the reason; nothing is retried from a toast.
-    // The form's own notice; the people picker loads (and fails) on its own here, without an API for it.
-    const alerts = [...dom.document.querySelectorAll('[data-k2-part="Notice"][role="alert"]')]
-      .map((alert) => alert.textContent?.trim())
-      .filter(Boolean);
-    expect(alerts).toEqual(["Spaces is unavailable"]);
+    expect(dialogStatus()).toBe("Not saved. Spaces is unavailable");
     expect(title.value).toBe("Order name labels");
     expect(dom.document.querySelectorAll('[data-k2-part="Toast"]')).toHaveLength(0);
     expect(assign).not.toHaveBeenCalled();
@@ -278,7 +277,7 @@ describe("Spaces feedback channels", () => {
     const columns = [{ id: "Col001", spaceId: item.spaceId, name: "Open", color: null, rank: "1024", isDone: false }];
 
     const saved = openEditItemDialog({
-      spaceId: item.spaceId,
+      space: { id: item.spaceId, name: "Website relaunch", color: "#2563eb" },
       item: { ...item, columnId: "Col001" },
       columns,
       tags: [],
@@ -288,11 +287,7 @@ describe("Spaces feedback channels", () => {
     sendDialog(dom);
     await flush();
 
-    // The form's own notice; the people picker loads (and fails) on its own here, without an API for it.
-    const alerts = [...dom.document.querySelectorAll('[data-k2-part="Notice"][role="alert"]')]
-      .map((alert) => alert.textContent?.trim())
-      .filter(Boolean);
-    expect(alerts).toEqual(["Spaces is unavailable"]);
+    expect(dialogStatus()).toBe("Not saved. Spaces is unavailable");
     expect(dom.document.querySelector('[role="dialog"]')).not.toBeNull();
     expect(dom.document.querySelectorAll('[data-k2-part="Toast"]')).toHaveLength(0);
 
@@ -310,7 +305,7 @@ describe("Spaces feedback channels", () => {
     const person = { id: "44444444-4444-4444-8444-444444444444", kind: "user" as const, displayName: "Kim Example", avatarHash: null };
     created.length = 0;
     const saved = openEditItemDialog({
-      spaceId: item.spaceId,
+      space: { id: item.spaceId, name: "Website relaunch", color: "#2563eb" },
       item: {
         ...item,
         columnId: "Col001",

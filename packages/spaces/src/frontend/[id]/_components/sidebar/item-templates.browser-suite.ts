@@ -283,18 +283,19 @@ describe(`Spaces templates in the new item dialog in ${browserName}`, () => {
         const blank = await layout(page);
 
         // Hovering or focusing an option moves nothing.
-        if (!view.touch) await hoverInPlace(templateGroup.getByText("Release check"));
+        if (!view.touch) await hoverInPlace(templateGroup.getByRole("radio", { name: "Release check" }));
         await templateGroup.getByRole("radio", { name: "Blank" }).focus();
         await settle(page);
         expect(await layout(page)).toEqual(blank);
 
-        await tap(page, templateGroup.getByText("Weekly report"));
+        await tap(page, templateGroup.getByRole("radio", { name: "Weekly report" }));
         await settle(page);
         const proposals = proposeTemplateDates(weekly, { now: new Date(), timeZone: TIME_ZONE });
-        const dates = page.getByRole("radiogroup", { name: "Due" });
-        expect(await dates.getByRole("radio", { name: formatTemplateDate(proposals[0]!, "en") }).isChecked()).toBe(true);
+        const dates = page.getByRole("group", { name: "Day", exact: true });
+        const proposal = (index: number) => dates.getByRole("button", { name: formatTemplateDate(proposals[index]!, "en"), exact: true });
+        expect(await proposal(0).getAttribute("aria-pressed")).toBe("true");
         expect(await page.getByText("From the template: 3 checklist items · Report · Medium · You").count()).toBe(1);
-        expect(await page.locator('input[placeholder="What needs to be done?"]').inputValue()).toStartWith("Weekly report week ");
+        expect(await page.locator('textarea[placeholder="What needs to be done?"]').inputValue()).toStartWith("Weekly report week ");
         await shoot(page, `${label}-02-template`);
 
         // Another proposal changes values only; no row grows or jumps. On the phone the form is taller than the sheet, so
@@ -302,10 +303,10 @@ describe(`Spaces templates in the new item dialog in ${browserName}`, () => {
         await dates.scrollIntoViewIfNeeded();
         await settle(page);
         const filled = await layout(page);
-        await tap(page, dates.getByText(formatTemplateDate(proposals[1]!, "en"), { exact: true }));
+        await tap(page, proposal(1));
         await settle(page);
         expect(await layout(page)).toEqual(filled);
-        expect(await dates.getByRole("radio", { name: formatTemplateDate(proposals[1]!, "en") }).isChecked()).toBe(true);
+        expect(await proposal(1).getAttribute("aria-pressed")).toBe("true");
 
         await tap(page, form(page).getByRole("button", { name: "Create Task" }));
         await form(page).waitFor({ state: "detached" });
@@ -323,7 +324,7 @@ describe(`Spaces templates in the new item dialog in ${browserName}`, () => {
     }, 60_000);
   }
 
-  test("German phone: labels, local date options, and keyboard selection", async () => {
+  test("German phone: labels, local proposals, and keyboard selection", async () => {
     const page = await openDialog(phone, "de");
     try {
       const group = page.getByRole("radiogroup", { name: "Vorlage" });
@@ -332,14 +333,16 @@ describe(`Spaces templates in the new item dialog in ${browserName}`, () => {
       await settle(page);
       expect(await group.getByRole("radio", { name: "Weekly report" }).isChecked()).toBe(true);
       const [first] = proposeTemplateDates(weekly, { now: new Date(), timeZone: TIME_ZONE });
-      const dates = page.getByRole("radiogroup", { name: "Fällig" });
-      expect(await dates.getByRole("radio", { name: formatTemplateDate(first!, "de") }).isChecked()).toBe(true);
+      const dates = page.getByRole("group", { name: "Tag", exact: true });
+      const proposal = dates.getByRole("button", { name: formatTemplateDate(first!, "de"), exact: true });
+      expect(await proposal.getAttribute("aria-pressed")).toBe("true");
       expect(await page.getByText("Vorschlag aus der Vorlage · Mi oder Do · ganztägig").count()).toBe(1);
       expect(await page.getByText("Aus der Vorlage: 3 Checklistenpunkte · Report · Mittel · Du").count()).toBe(1);
-      await tap(page, dates.getByText("Anderes Datum…"));
+      await tap(page, dates.getByRole("button", { name: "Kein Datum" }));
       await settle(page);
-      expect(await page.getByText("Fälligkeitsdatum").count()).toBeGreaterThan(0);
-      await shoot(page, "phone-de-other-date");
+      expect(await proposal.getAttribute("aria-pressed")).toBe("false");
+      expect(await form(page).getByRole("textbox", { name: "Tag", exact: true }).inputValue()).toBe("");
+      await shoot(page, "phone-de-no-date");
     } finally {
       await page.context().close();
     }
@@ -384,7 +387,7 @@ describe(`Spaces templates in the new item dialog in ${browserName}`, () => {
       await settle(page);
       const group = page.getByRole("radiogroup", { name: "Template" });
       expect(await group.getByRole("radio", { name: "Weekly report" }).isChecked()).toBe(true);
-      expect(await page.locator('input[placeholder="What needs to be done?"]').inputValue()).toStartWith("Weekly report week ");
+      expect(await page.locator('textarea[placeholder="What needs to be done?"]').inputValue()).toStartWith("Weekly report week ");
       await shoot(page, "desktop-04-from-menu");
     } finally {
       await page.context().close();

@@ -17,8 +17,8 @@ export const createSpaceCommands = (options: { current?: () => SpaceDetail | und
   const t = () => spaceCommandMessages.resolve([locale()]).t;
   const [space, setSpace] = createSignal<SpaceDetail>();
   const controller = createItemController({
-    get spaceId() {
-      return space()?.id ?? "";
+    get space() {
+      return { id: space()?.id ?? "", name: space()?.name ?? "", color: space()?.color ?? "" };
     },
     get columns() {
       return space()?.columns ?? [];

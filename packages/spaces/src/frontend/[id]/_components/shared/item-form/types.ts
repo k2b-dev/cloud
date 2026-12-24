@@ -1,5 +1,5 @@
 import type { DateContext } from "@k2b/stdlib";
-import type { Recurrence, SpaceColumn, SpaceItem, SpaceItemResourceReferenceInput, SpaceItemTemplate, SpaceTag } from "@/contracts";
+import type { Recurrence, Space, SpaceColumn, SpaceItem, SpaceItemResourceReferenceInput, SpaceItemTemplate, SpaceTag } from "@/contracts";
 
 export type Priority = "low" | "medium" | "high" | "urgent";
 export type ItemType = "task" | "event";
@@ -30,8 +30,17 @@ export type ItemFormData = {
   assignCreator?: boolean;
 };
 
+/** The Space an item belongs to, as the dialog shows it: the name under the title and the colour of its sign. */
+export type SpaceSign = Pick<Space, "id" | "name" | "color">;
+
+/** The fields that can keep an item from being saved, each with its sentence. */
+export type FieldErrors = Partial<Record<"title" | "start" | "end" | "until" | "count" | "link" | "status", string>>;
+
+/** The days a template proposes for the new item, as quick values under the date, and the rule they come from. */
+export type DateProposals = { options: { value: string; label: string }[]; hint: string; onPick: (day: string) => void };
+
 export type ItemFormProps = {
-  spaceId: string;
+  space: SpaceSign;
   item?: SpaceItem;
   quickCreate?: boolean;
   /** `templateId` opens a new item with that template chosen. */
@@ -45,8 +54,5 @@ export type ItemFormProps = {
   /** May return a promise: the form then stays busy until it settles and shows a rejection as its error. */
   onSubmit: (data: ItemFormData, signal?: AbortSignal) => void | Promise<void>;
   onCancel: () => void;
-  submitLabel?: string;
-  title?: string;
-  icon?: string;
   dateConfig?: DateContext;
 };

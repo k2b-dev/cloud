@@ -55,7 +55,7 @@ const mount = async (options: {
         locale: "de",
         get children() {
           return createComponent(ItemForm, {
-            spaceId: "Space1",
+            space: { id: "Space1", name: "Website relaunch", color: "#2563eb" },
             item: options.item === null ? undefined : { ...task, ...options.item },
             columns,
             tags: [],
@@ -90,7 +90,7 @@ else {
       try {
         const input = document.querySelector<HTMLInputElement>('input[name="estimate"]')!;
         expect(input.value).toBe(String(value ?? ""));
-        expect(input.placeholder).toBe("");
+        expect(input.placeholder).toBe("0");
         expect(input.min).toBe("1");
         expect(document.querySelector('[data-k2-part="Notice"][data-tone="ai"]')).toBeNull();
         expect((await submit()).estimatedDurationMinutes).toBe(value);

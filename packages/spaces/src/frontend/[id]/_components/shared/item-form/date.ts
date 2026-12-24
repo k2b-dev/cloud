@@ -1,6 +1,8 @@
 import { type DateContext, dates } from "@k2b/stdlib";
-import type { DatePreset, DateRangeValue, DurationPreset } from "@k2b/ui";
+import type { DatePreset, DateRangeValue } from "@k2b/ui";
+import { addCalendarDays, localNow } from "@/presentation/item-templates";
 import { spaceMessages } from "../../../messages";
+import { itemFormMessages } from "./messages";
 
 const pickerContext = (dateConfig?: DateContext): DateContext => ({ weekStartsOn: 1, ...dateConfig });
 
@@ -38,26 +40,29 @@ export const dateOnlyRange = (start: string, end: string, dateConfig?: DateConte
   end: end ? dateOnlyEndKey(end, dateConfig) : null,
 });
 
-export const scheduleDatePresets = (dateConfig?: DateContext): DatePreset<string | null>[] => {
-  const { t } = spaceMessages.resolve(dateConfig?.locale ? [dateConfig.locale] : []);
-  const context = pickerContext(dateConfig);
-  const today = dates.today(context);
-  const tomorrow = dates.addDays(today, 1, context);
-  const nextWeek = dates.addWeeks(today, 1, context);
-  return [
-    { label: t.today, value: dateKey(today, context) },
-    { label: t.tomorrow, value: dateKey(tomorrow, context) },
-    { label: t.nextWeek, value: dateKey(nextWeek, context) },
-  ];
-};
+export type DayPreset = { value: string; label: string };
 
-export const EVENT_DURATION_PRESETS: DurationPreset[] = [
-  { label: "30m", minutes: 30 },
-  { label: "1h", minutes: 60 },
-  { label: "1.5h", minutes: 90 },
-  { label: "2h", minutes: 120 },
-  { label: "3h", minutes: 180 },
-];
+/**
+ * The next days people mean most, as quick values under a date in the person's zone. A name that falls on a day an
+ * earlier name already has is left out: on a Thursday, tomorrow is the Friday.
+ */
+export const dayPresets = (
+  locale: string,
+  timeZone: string,
+): Partial<Record<"today" | "tomorrow" | "friday" | "nextMonday", DayPreset>> => {
+  const { t } = itemFormMessages.resolve([locale]);
+  const today = localNow(new Date(), timeZone).date;
+  const weekday = new Date(`${today}T12:00:00Z`).getUTCDay();
+  const tomorrow = { value: addCalendarDays(today, 1), label: t.tomorrow };
+  const friday = { value: addCalendarDays(today, (5 - weekday + 7) % 7), label: t.friday };
+  const nextMonday = { value: addCalendarDays(today, (1 - weekday + 7) % 7 || 7), label: t.nextMonday };
+  return {
+    today: { value: today, label: t.today },
+    tomorrow,
+    friday: friday.value === today || friday.value === tomorrow.value ? undefined : friday,
+    nextMonday: nextMonday.value === tomorrow.value ? undefined : nextMonday,
+  };
+};
 
 /** The time a deadline starts with when someone adds one; a deadline without a time lasts the whole day. */
 export const DEADLINE_DEFAULT_TIME = "17:00";

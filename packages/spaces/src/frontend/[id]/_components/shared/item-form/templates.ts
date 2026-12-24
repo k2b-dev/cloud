@@ -5,7 +5,7 @@ import type { TemplateDraftSource } from "@/presentation/item-templates";
 export const BLANK_TEMPLATE = "blank";
 /** Up to this many templates show as chips; more open a searchable list instead. */
 export const MAX_TEMPLATE_CHIPS = 6;
-export const OTHER_DATE = "other";
+/** The quick value that takes a proposed date away again. */
 export const NO_DATE = "none";
 
 export const templateDraftSource = (template: SpaceItemTemplate): TemplateDraftSource => ({
