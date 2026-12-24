@@ -58,7 +58,11 @@ bun run --cwd apps/cloud/services/mail typecheck
 bun run test --filter apps/cloud/services/mail
 ```
 
-This includes browser tests. Integration tests are skipped without a test
+Before you add or change a test, read
+[Testing](apps/cloud/docs/docs/en/contributing/testing.md). It has the rules for
+clocks, waiting, mocks, and processes that a test starts.
+
+The test command includes browser tests. Integration tests are skipped without a test
 database. When you change server code, also run
 `bun run test --integration --filter <folder>`, see
 [Integration testing](apps/cloud/docs/docs/en/contributing/testing-integration.md).
