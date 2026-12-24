@@ -64,8 +64,8 @@ const expected: Record<State, { de: string[]; en: string[] }> = {
     en: ["100 messages from Nov 1", "At most 100 go at once", "Apply to 100 messages"],
   },
   "vorschau-leer": {
-    de: ["Keine Mails für die Automation Diese Auswahl enthält keine. Du kannst unten eine andere treffen.", "Andere Auswahl"],
-    en: ["No mail for the automation This selection has none. You can make another one below.", "Other selection"],
+    de: ["Diese Auswahl enthält keine Mails für die Automation. Du kannst unten eine andere treffen.", "Andere Auswahl"],
+    en: ["This selection has no mail for the automation. You can make another one below.", "Other selection"],
   },
   laeuft: {
     de: [

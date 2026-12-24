@@ -146,30 +146,24 @@ export default function MailDraftPanel(props: MailDraftPanelProps) {
       tick();
     },
   };
-  /** What happens to the message now, or that this draft is not edited here: a title and, for a send, what comes next. */
-  const place = (): { title: string; next?: string } => {
+  /** What happens to the message now, or that this draft is not edited here. */
+  const place = (): string => {
     const current = delivery();
-    if (!current) return { title: windowText().draftNotEditableTitle };
+    if (!current) return windowText().draftNotEditable;
     if (current.scheduledAt && callable()) {
-      return {
-        title: windowText().messageScheduledTitle,
-        next: windowText().scheduledFor({ value: dates.formatDateTime(current.scheduledAt, props.dateConfig) }),
-      };
+      return windowText().scheduledFor({ value: dates.formatDateTime(current.scheduledAt, props.dateConfig) });
     }
     const end = deadline();
-    if (end === null || !callable()) return { title: windowText().messageSentTitle, next: windowText().sent };
-    return {
-      title: windowText().messageSendingTitle,
-      next: windowText().sendingIn({ seconds: Math.ceil((end - now()) / 1000) }),
-    };
+    if (end === null || !callable()) return windowText().sent;
+    return windowText().sendingIn({ seconds: Math.ceil((end - now()) / 1000) });
   };
   /** Undo while the send waits, Change for a planned send: both bring the draft back here, until the deadline. */
   const takeBack = (): Action | undefined => {
     if (!callable() || reopenError()) return undefined;
     return { label: delivery()?.scheduledAt ? windowText().change : windowText().undo, busy: reopening(), onClick: () => void reopen() };
   };
-  /** The sentence under the title; the way to the current draft is part of it while nothing can be taken back. */
-  const sentence = () => [place().next, takeBack() ? undefined : windowText().openCurrentDraftSentence].filter(Boolean).join(" ");
+  /** The place in one sentence; the way to the current draft is part of it while nothing can be taken back. */
+  const sentence = () => [place(), takeBack() ? undefined : windowText().openCurrentDraftSentence].filter(Boolean).join(" ");
   return (
     <MailContactDirectoryProvider value={props.contactDirectory}>
       <Show when={callable() && reopenError()}>
@@ -188,7 +182,6 @@ export default function MailDraftPanel(props: MailDraftPanelProps) {
           <Empty
             fill
             illustration={<Illustration name={delivery()?.scheduledAt ? "calendar" : delivery() ? "inbox" : "preview"} />}
-            title={place().title}
             text={sentence()}
             inlineAction={takeBack() ? undefined : { label: windowText().openCurrentDraftInline, href: props.returnHref }}
             action={takeBack()}

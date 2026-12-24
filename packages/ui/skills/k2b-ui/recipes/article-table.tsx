@@ -619,9 +619,7 @@ export default function ArticleTable(props: {
           <Match when={failed()}>
             <Failed
               illustration={<Illustration name="error" />}
-              title="Items not loaded"
-              text="You can {action} with the same filters."
-              retryLabel="try again"
+              text="The items could not be loaded."
               onRetry={() => (failedStart() ? setFailedStart(false) : void pages.refresh())}
             />
           </Match>
@@ -630,16 +628,14 @@ export default function ArticleTable(props: {
               <Empty
                 fill
                 illustration={<Illustration name="search" />}
-                title={`No matches for “${term()}”`}
-                text="You can {action} or enter another term."
+                text={`No results for “${term()}”. You can {action}.`}
                 inlineAction={{ label: "clear the search", onClick: clearSearch }}
               />
             ) : (
               <Empty
                 fill
                 illustration={<Illustration name="filter" />}
-                title="No items match these filters"
-                text="You can {action} to see more results."
+                text="No items match these filters. You can {action}."
                 inlineAction={{ label: "clear the filters", onClick: () => setState({ ...state(), filters: declaration.reset().filters }) }}
               />
             )}

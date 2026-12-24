@@ -10,6 +10,7 @@ import {
   Failed,
   Field,
   FilterBar,
+  Illustration,
   Inline,
   Input,
   List,
@@ -335,7 +336,7 @@ export const EmptyWaysScreen = () => {
           <Failed text="Die Umgebung konnte nicht geladen werden." onRetry={() => setFailed(false)} />
         ) : (
           <Empty
-            icon="filter-off"
+            illustration={<Illustration name="filter" />}
             text="Keine Notizen in der Umgebung mit diesem Filter."
             action={{ label: "Filter zurücksetzen", onClick: () => {} }}
             secondary={{ label: "Ganzes Notizbuch zeigen", href: "#notizbuch" }}

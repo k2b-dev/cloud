@@ -13,7 +13,6 @@ import {
   describeChanges,
   Failed,
   Field,
-  Illustration,
   Input,
   Loading,
   Menu,
@@ -439,13 +438,7 @@ export function SkillEditorView(props: { editor: SkillEditor; onBack?: () => voi
         when={e.creating || skill()}
         fallback={
           <Show when={e.failed() && !e.loading()} fallback={<Loading rows={3} lines={2} />}>
-            <Failed
-              fill
-              title={text("Skill not loaded")}
-              text={text("You can {action}.")}
-              retryLabel={text("try again")}
-              onRetry={() => e.retry()}
-            />
+            <Failed fill text={text("Could not load the skill.")} onRetry={() => e.retry()} />
           </Show>
         }
       >

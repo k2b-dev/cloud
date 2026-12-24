@@ -1004,8 +1004,7 @@ describe("global search v2 (mockup port)", () => {
             beside: dialog.querySelectorAll('.gs-pv, .gs-body [role="separator"]').length,
           };
         });
-      await state.getByRole("heading", { name: "Keine Treffer für „zwetschgenkuchen“", exact: true }).waitFor();
-      await state.getByText("Du kannst die Suche leeren oder einen anderen Begriff eingeben.").waitFor();
+      await state.getByText("Keine Treffer für „zwetschgenkuchen“. Du kannst die Suche leeren.", { exact: true }).waitFor();
       await settled(page);
       expect(await drawn()).toEqual({ motif: "search", centred: true, middle: true, beside: 0 });
       await shoot(page, "nothing-found-1440");
@@ -1021,7 +1020,7 @@ describe("global search v2 (mockup port)", () => {
 
       // an action nobody has stands alone too, and a hit brings the preview back
       await port(page).locator('input[role="combobox"]').fill(">zwetschge");
-      await state.getByText("Keine passende Aktion").waitFor();
+      await state.getByText("Keine Aktion passt.").waitFor();
       await settled(page);
       // the line that explains actions keeps its place at the top, so the state has the middle of the rest
       expect(await drawn()).toMatchObject({ motif: "search", centred: true, beside: 0 });
@@ -1039,7 +1038,7 @@ describe("global search v2 (mockup port)", () => {
       const { page, close } = await open(view, "q=zwetschgenkuchen");
       try {
         const state = port(page).locator(".gs-list .k2-state");
-        await state.getByRole("heading", { name: "Keine Treffer für „zwetschgenkuchen“", exact: true }).waitFor();
+        await state.getByText("Keine Treffer für „zwetschgenkuchen“. Du kannst die Suche leeren.", { exact: true }).waitFor();
         await settled(page);
         const room = await state.evaluate((element) => {
           const list = element.closest(".gs-list")!.getBoundingClientRect();

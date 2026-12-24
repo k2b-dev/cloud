@@ -1,4 +1,4 @@
-import { Bar, PeriodPicker, Table } from "@k2b/ui/v2";
+import { Bar, Illustration, PeriodPicker, Table } from "@k2b/ui/v2";
 import { field, type PeriodPreset, type PeriodValue, resolvePeriod } from "@k2b/ui/v2/list-query";
 import { createSignal } from "solid-js";
 import { showcase } from "../showcase";
@@ -88,7 +88,7 @@ export default showcase(PeriodPicker<string>, {
             { title: "Date", cell: (row) => day(row.date) },
             { title: "Total", cell: (row) => row.total, align: "end" },
           ]}
-          empty={{ icon: "calendar-off", text: "No invoice in this period." }}
+          empty={{ illustration: <Illustration name="calendar" />, text: "No invoice in this period." }}
           phone={(row) => ({ lines: [row.customer, `${row.number} · ${day(row.date)}`], time: row.total })}
         />
       </>

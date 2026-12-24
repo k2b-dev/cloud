@@ -452,7 +452,7 @@ describe("Filesv2 progressive navigation", () => {
     await flush();
     expect(dom.window.location.search).toBe("?base=missing");
     const placeholder = dom.root.querySelector(".k2b-app-workspace__main .k2b-placeholder")!;
-    expect(placeholder.textContent).toContain("Missing");
+    expect(placeholder.textContent).toContain("This directory is missing.");
     expect(placeholder.getAttribute("data-variant")).toBe("panel");
     expect(placeholder.parentElement!.className).toContain("items-center justify-center");
     dom.window.history.replaceState(null, "", initial.source);
@@ -473,7 +473,7 @@ describe("Filesv2 progressive navigation", () => {
     await flush();
     // a folder opened from the list keeps the list's order and filter
     expect(dom.window.location.search).toStartWith("?base=home&path=Documents&sort=name");
-    expect(dom.root.querySelector(".k2b-app-workspace__main")!.textContent).toContain("This folder is empty");
+    expect(dom.root.querySelector(".k2b-app-workspace__main")!.textContent).toContain("Drop files here or choose them.");
     expect(apiRequests.map((request) => request.kind)).toEqual(["bases", "bases", "entries", "bases", "entries"]);
   });
   test("a marked folder is the open place of the sidebar, and leaves it when its star goes, or stays when the server refuses", async () => {
@@ -561,15 +561,15 @@ describe("Filesv2 progressive navigation", () => {
     const failing = { items: [base], issues: [{ area: "cloud" as const, code: "local_linux_disabled" }], editor: null };
     let dispose = await mount({ source, bases: failing, selectedId: base.id, directory });
     expect(notices()).toEqual(["Cloud: Personal and group Cloud storage requires local Linux identities to be enabled."]);
-    expect(dom.root.textContent).toContain("This folder is empty");
+    expect(dom.root.textContent).toContain("Drop files here or choose them.");
     dispose();
     dispose = await mount({ source, bases: { items: [base], issues: [], editor: null }, selectedId: base.id, directory });
     expect(notices()).toEqual([]);
-    expect(dom.root.textContent).toContain("This folder is empty");
+    expect(dom.root.textContent).toContain("Drop files here or choose them.");
     dispose();
     await mount({ source: "/app/filesv2" });
     expect(notices()).toEqual([]);
-    expect(dom.root.textContent).toContain("No storage available");
+    expect(dom.root.textContent).toContain("Once your administrator has set up storage for you, refresh the page.");
     // nothing is open there, and least of all "Recent"
     const nav = dom.root.querySelector('[data-k2-part="Nav"]')!;
     expect(nav.textContent).toContain("Recent");
@@ -632,7 +632,7 @@ describe("Filesv2 progressive navigation", () => {
     await flush();
     for (const request of apiRequests.slice(2)) request.resolve(Response.json({ favorite: false }));
     await flush();
-    expect(dom.root.textContent).toContain("Noch keine Favoriten");
+    expect(dom.root.textContent).toContain("mit dem Stern markierst, erscheinen hier.");
   });
 
   test("a shares link loads the shares page of its own, which belongs to the account and not to a storage", async () => {
@@ -801,7 +801,7 @@ describe("Filesv2 progressive navigation", () => {
     const reset = [...dom.root.querySelectorAll("button")].find((button) => button.textContent?.trim() === "Reset filters")!;
     reset.click();
     await flush();
-    expect(dom.root.textContent).not.toContain("This folder is empty");
+    expect(dom.root.textContent).not.toContain("Drop files here");
     expect(apiRequests[4]!.kind).toBe("bases");
     apiRequests[4]!.resolve(Response.json({ items: [base], issues: [], editor: null }));
     await flush();

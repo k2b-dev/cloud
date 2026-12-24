@@ -167,7 +167,7 @@ export const SelectSearch = (props: {
     if (input && document.activeElement === input && input.value !== label()) {
       setTyped(input.value);
       reach();
-    }
+    } else if (select.openOnFocus && input && document.activeElement === input) reach();
     whenIdle(() => void loadSearchLive().then(takeOver, () => undefined));
     const reset = (event: Event) => {
       if (event.defaultPrevented || !(event.target instanceof HTMLFormElement) || form?.form !== event.target) return;
@@ -178,6 +178,9 @@ export const SelectSearch = (props: {
     onCleanup(() => document.removeEventListener("reset", reset));
   });
   const keys = (box: HTMLElement) => {
+    const enter = (event: FocusEvent) => {
+      if (select.openOnFocus && event.target === input && !Live()) reach();
+    };
     const press = (event: KeyboardEvent) => {
       if (event.target !== input || isComposingKey(event)) return;
       const last = values().at(-1);
@@ -206,11 +209,13 @@ export const SelectSearch = (props: {
       afterwards = undefined;
       if (run) setTimeout(run);
     };
+    box.addEventListener("focusin", enter);
     box.addEventListener("keydown", press);
     box.addEventListener("focusout", leave);
     box.addEventListener("compositionstart", start);
     box.addEventListener("compositionend", stop);
     onCleanup(() => {
+      box.removeEventListener("focusin", enter);
       box.removeEventListener("keydown", press);
       box.removeEventListener("focusout", leave);
       box.removeEventListener("compositionstart", start);

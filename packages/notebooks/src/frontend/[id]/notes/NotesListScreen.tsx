@@ -195,10 +195,10 @@ export default function NotesListScreen(
   /** The search is the only condition: the way out clears it, and no filter goes with it. */
   const onlySearch = () => Boolean(state().search) && !state().filters.tag && state().filters.favorite === undefined;
   const empty = () => {
-    if (onlySearch()) return { title: sidebar.t().noHitsTitle({ query: state().search ?? "" }), text: sidebar.t().searchOffer };
-    if (filtered()) return { title: onlyTag() ? t().tagWithoutNotesTitle : t().noMatchesTitle, text: t().resetOffer };
-    if (inFavorites()) return { title: t().noFavoritesTitle, text: t().noFavoritesYet };
-    return { title: sidebar.t().noNotesTitle, text: sidebar.canWrite ? sidebar.t().firstNoteOffer : sidebar.t().notesAppear };
+    if (onlySearch()) return sidebar.t().noHits({ query: state().search ?? "" });
+    if (filtered()) return onlyTag() ? t().tagWithoutNotes : t().noMatches;
+    if (inFavorites()) return t().noFavoritesYet;
+    return sidebar.canWrite ? sidebar.t().firstNoteOffer : sidebar.t().notesAppear;
   };
   const timeOf = (note: PageListEntry) => when(state().sort.field === "created" ? note.createdAt : note.updatedAt);
   const tagHref = (tag: string) => href(query().set(query().reset(), "tag", tag) ?? query().reset());
@@ -292,17 +292,11 @@ export default function NotesListScreen(
         when={rows().length > 0 || pages.hasMore() || props.page > 1}
         fallback={
           props.onRetry ? (
-            <Failed
-              title={sidebar.t().notesNotLoadedTitle}
-              text={sidebar.t().tryAgainOffer}
-              retryLabel={sidebar.t().tryAgain}
-              onRetry={props.onRetry}
-            />
+            <Failed text={sidebar.t().notesNotLoaded} onRetry={props.onRetry} />
           ) : (
             <Empty
               illustration={<Illustration name={state().search ? "search" : filtered() ? "filter" : "folder"} />}
-              title={empty().title}
-              text={empty().text}
+              text={empty()}
               inlineAction={
                 filtered()
                   ? {

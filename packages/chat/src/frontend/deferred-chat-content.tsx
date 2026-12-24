@@ -58,9 +58,9 @@ export function DeferredChatContent<P extends object>(props: {
             <Placeholder
               class="flex-1"
               state={failed() ? "error" : "loading"}
-              title={failed() ? t().viewFailedTitle : t().loadingCode}
-              description={failed() ? t().retryText : ""}
-              inlineAction={failed() ? { label: t().retryInline, onClick: () => void load() } : undefined}
+              title={failed() ? undefined : t().loadingCode}
+              description={failed() ? t().viewFailed : ""}
+              inlineAction={failed() ? { label: t().retry, onClick: () => void load() } : undefined}
             />
           </div>
         }

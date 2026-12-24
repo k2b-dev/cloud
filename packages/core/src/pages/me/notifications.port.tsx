@@ -155,9 +155,8 @@ export function NotificationTopics(props: Topics) {
         fallback={
           <Empty
             illustration={<Illustration name="search" />}
-            title={labels().noMatches}
-            text={labels().tryAgain}
-            inlineAction={{ label: labels().clear, onClick: props.clear }}
+            text={labels().noMatch}
+            inlineAction={{ label: labels().showAll, onClick: props.clear }}
           />
         }
       >

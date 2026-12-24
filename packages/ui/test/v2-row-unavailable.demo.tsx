@@ -1,4 +1,5 @@
 import { createSignal, For } from "solid-js";
+import { Illustration } from "../src/internal/illustration";
 import { List, Row, Table, Text } from "../src/v2/content";
 import { Pane, Workspace } from "../src/v2/layout";
 import { Section } from "../src/v2/structure";
@@ -61,7 +62,7 @@ export const Demo = (props: { tree?: boolean }) => {
               emptyState() === "none"
                 ? undefined
                 : {
-                    icon: "file-invoice",
+                    illustration: <Illustration name="filter" />,
                     text: "No invoice with this filter.",
                     action: emptyState() === "way" ? { label: "Reset filter", onClick: () => setFiltered("all") } : undefined,
                   }

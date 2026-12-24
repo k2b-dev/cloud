@@ -293,7 +293,7 @@ export default function QuickCreate(props: {
       />
       {/* The item-kind choice keeps its natural width; the summary has its own line. */}
       <div class="sp-qc-kind">
-        {/* k2b-ui gap: Choice inline supports multiple values only; this is one item-kind value, not a view. */}
+        {/* The kind is one value of the new item, not a view of the page. */}
         <SegmentedControl
           disabled={submitting()}
           label={t.type}

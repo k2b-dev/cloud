@@ -15,17 +15,15 @@ export type ChatView = "open" | "done" | "all" | "running" | "needs_attention" |
 
 const PER_PAGE = 20;
 
-/** What a view without chats says: what is the matter, and when a chat stands there. */
-export const emptyViewWords = (view: ChatView, text: (value: string) => string): { title: string; text: string } => {
-  if (view === "done") return { title: text("No finished chats yet"), text: text("Chats you mark as done appear here.") };
-  if (view === "archived") return { title: text("No archived chats"), text: text("Chats you archive can be found and restored here.") };
-  if (view === "running")
-    return { title: text("No running chats"), text: text("While Gustav is working on an answer, the chat appears here.") };
-  if (view === "needs_attention")
-    return { title: text("No chat is waiting for you"), text: text("When Gustav needs something from you, the chat appears here.") };
-  if (view === "failed") return { title: text("No failed chats"), text: text("If an answer fails, the chat appears here.") };
-  if (view === "unread") return { title: text("No new responses"), text: text("Chats with responses you have not read yet appear here.") };
-  return { title: text("No open chats"), text: text("Chats stand here until you mark them as done or archive them.") };
+/** What a view without chats says: when a chat stands there. */
+export const emptyViewWords = (view: ChatView, text: (value: string) => string): string => {
+  if (view === "done") return text("Chats you mark as done appear here.");
+  if (view === "archived") return text("Chats you archive can be found and restored here.");
+  if (view === "running") return text("While Gustav is working on an answer, the chat appears here.");
+  if (view === "needs_attention") return text("When Gustav needs something from you, the chat appears here.");
+  if (view === "failed") return text("If an answer fails, the chat appears here.");
+  if (view === "unread") return text("Chats with responses you have not read yet appear here.");
+  return text("Chats stand here until you mark them as done or archive them.");
 };
 
 /** The motif beside `emptyViewWords`: a view that waits for nothing is done, not broken. */

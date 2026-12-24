@@ -309,13 +309,13 @@ describe("Files history components", () => {
     expect(dom.root.querySelector("[aria-busy='true']")).not.toBeNull();
     replies[0]!.reject(new Error("down"));
     await flush();
-    expect(dom.root.textContent).toContain("Aktivität nicht geladen");
+    expect(dom.root.textContent).toContain("Die Aktivität konnte nicht geladen werden.");
     expect(dom.root.querySelectorAll('.k2b-placeholder [data-k2-part="Illustration"]')).toHaveLength(1);
-    buttonNamed(dom.root, "erneut versuchen")!.click();
+    buttonNamed(dom.root, "Erneut versuchen")!.click();
     await flush();
     replies.at(-1)!.resolve(page([]));
     await flush();
-    expect(dom.root.textContent).toContain("Keine Einträge für diese Filter");
+    expect(dom.root.textContent).toContain("Kein Eintrag passt zu diesen Filtern.");
     expect(dom.root.textContent).toContain("Du kannst die Filter zurücksetzen.");
     expect(dom.root.querySelectorAll('.k2b-placeholder [data-k2-part="Illustration"]')).toHaveLength(1);
     expect(changes).toEqual([]);
@@ -1454,20 +1454,20 @@ describe("Files history components", () => {
       />
     ));
     const words = () => [...dom.root.querySelectorAll(".k2b-placeholder > :not(svg)")].map((element) => element.textContent);
-    expect(words()).toEqual(["Auch im Verlauf nichts zu „Angebote“", "Du kannst die Filter zurücksetzen und deine Suche behalten."]);
+    expect(words()).toEqual(["Kein Eintrag passt zu diesen Filtern. Du kannst die Filter zurücksetzen."]);
     buttonNamed(dom.root, "die Filter zurücksetzen")!.click();
     setOlder({ hasMore: true, loadingMore: false });
-    expect(words()).toEqual(["Bisher nichts Passendes", "Du kannst ältere Einträge laden."]);
+    expect(words()).toEqual(["Bisher passt nichts, du kannst aber ältere Einträge laden."]);
     const more = buttonNamed(dom.root, "ältere Einträge laden")!;
     more.click();
     setOlder({ hasMore: true, loadingMore: true });
-    expect(words()).toEqual(["Bisher nichts Passendes", "Ältere Einträge laden …"]);
+    expect(words()).toEqual(["Ältere Einträge laden …"]);
     // the same button, so the focus stays; a second press waits
     expect(buttonNamed(dom.root, "Ältere Einträge laden …")).toBe(more);
     more.click();
     setState("error");
-    expect(words()).toEqual(["Der Verlauf konnte nicht durchsucht werden", "Du kannst es mit denselben Filtern erneut versuchen."]);
-    buttonNamed(dom.root, "erneut versuchen")!.click();
+    expect(words()).toEqual(["Der Verlauf konnte nicht durchsucht werden. Erneut versuchen"]);
+    buttonNamed(dom.root, "Erneut versuchen")!.click();
     expect(did).toEqual(["reset", "more", "retry"]);
   });
 

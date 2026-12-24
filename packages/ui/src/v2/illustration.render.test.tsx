@@ -17,6 +17,7 @@ registerSsrTestPlugin({ dev: true, rootDir: root });
 process.once("exit", () => rmSync(root, { recursive: true, force: true }));
 
 const { Empty, Failed, Illustration } = await import("./index");
+const { default: Placeholder } = await import("../surfaces/Placeholder");
 
 const names: IllustrationName[] = [
   "welcome",
@@ -133,11 +134,21 @@ describe("Empty and Failed with an illustration", () => {
   });
   test("without one they choose a motif themselves, and no icon or circle is drawn", () => {
     const motif = (html: string) => html.match(/<svg class="k2-ill" data-k2-part="Illustration" data-name="([a-z]+)" data-auto=""/)?.[1];
-    // no icon needed: the first entry of a place
+    // the first entry of a place, whatever the place is about
     const plain = renderToString(() => createComponent(Empty, { text: "Noch nichts." }));
     expect(motif(plain)).toBe("welcome");
     expect(plain).not.toContain("k2-state-title");
-    // an older call site names an icon: it only chooses the motif that fits
+    expect(plain).not.toContain("ti-");
+    expect(motif(renderToString(() => createComponent(Empty, { tone: "bad", text: "Nicht geöffnet." })))).toBe("error");
+    const failed = renderToString(() => createComponent(Failed, { text: "Nicht geladen.", onRetry: () => {} }));
+    expect(motif(failed)).toBe("error");
+    expect(failed).not.toContain("ti-");
+    // beside content that stays: one line, no motif
+    const quiet = renderToString(() => createComponent(Failed, { quiet: true, text: "Nicht gespeichert.", onRetry: () => {} }));
+    expect(quiet).toContain('data-quiet=""');
+    expect(quiet).not.toContain("k2-ill");
+  });
+  test("a Placeholder of an older call names an icon: it only chooses the motif that fits", () => {
     for (const [icon, name] of [
       ["search-off", "search"],
       ["filter-off", "filter"],
@@ -158,18 +169,10 @@ describe("Empty and Failed with an illustration", () => {
       ["alert-triangle", "error"],
       ["package", "welcome"],
     ]) {
-      const html = renderToString(() => createComponent(Empty, { icon, text: "Noch nichts." }));
-      expect(motif(html), icon).toBe(name);
+      const html = renderToString(() => createComponent(Placeholder, { icon: `ti ti-${icon}`, description: "Noch nichts." }));
+      expect(html, icon).toContain(`data-name="${name}"`);
       expect(html).not.toContain("ti-");
     }
-    expect(motif(renderToString(() => createComponent(Empty, { icon: "clock", tone: "bad", text: "Nicht geöffnet." })))).toBe("error");
-    const failed = renderToString(() => createComponent(Failed, { text: "Nicht geladen.", onRetry: () => {} }));
-    expect(motif(failed)).toBe("error");
-    expect(failed).not.toContain("ti-");
-    // beside content that stays: one line, no motif
-    const quiet = renderToString(() => createComponent(Failed, { quiet: true, text: "Nicht gespeichert.", onRetry: () => {} }));
-    expect(quiet).toContain('data-quiet=""');
-    expect(quiet).not.toContain("k2-ill");
   });
 });
 

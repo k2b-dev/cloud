@@ -616,7 +616,8 @@ describe("the small viewer in the details", () => {
     try {
       session.failing.add("README.md");
       await tab.evaluate(() => window.preview.readme({ name: "README.md", size: 700 }));
-      await tab.getByText("Storage is unavailable").waitFor();
+      const failed = tab.getByText("The description of this folder could not be loaded.");
+      await failed.waitFor();
       await tab.getByRole("button", { name: "Try again" }).click();
       const words = tab.getByRole("link", { name: "Riverside meadow" });
       await words.waitFor();
@@ -625,7 +626,7 @@ describe("the small viewer in the details", () => {
       // Another folder: its own README, or its own failure, and never the words of the folder before.
       await tab.route("**/content", (route) => route.abort("connectionreset"));
       await tab.evaluate(() => window.preview.readme({ name: "Programme.md", size: 900 }));
-      await tab.getByText("The preview could not be loaded").waitFor();
+      await failed.waitFor();
       expect(await words.count()).toBe(0);
     } finally {
       await tab.context().close();

@@ -221,16 +221,9 @@ export function CodeProjectRuns(props: { data: CodePageData; state: CodePageRead
   return (
     <Show
       when={props.state.runs}
-      fallback={
-        <Empty
-          motif="error"
-          title={t().runsLoadFailed}
-          text={null}
-          retry={{ label: v().tryAgain, onClick: () => void refreshCurrentPath() }}
-        />
-      }
+      fallback={<Empty motif="error" text={t().runsLoadFailed} retry={{ label: v().tryAgain, onClick: () => void refreshCurrentPath() }} />}
     >
-      <Show when={all().length > 0} fallback={<Empty motif="calendar" title={t().runsEmptyTitle} text={t().runsEmptyManual} />}>
+      <Show when={all().length > 0} fallback={<Empty motif="calendar" text={t().runsEmptyManual} />}>
         <div class="cp-runs">
           <Show when={props.state.runDays}>{(days) => <CodeRunChart days={days()} text={props.text} />}</Show>
           <div class="cp-split">
@@ -275,7 +268,7 @@ export function CodeProjectRuns(props: { data: CodePageData; state: CodePageRead
                 )}
               </Show>
               <div class="cp-rscroll">
-                <Show when={listed().length > 0 || cursor()} fallback={<Empty motif="filter" title={t().runsFilterEmpty} text={null} />}>
+                <Show when={listed().length > 0 || cursor()} fallback={<Empty motif="filter" text={t().runsFilterEmpty} />}>
                   {/* One column: each run is one link over its whole row (mockup `a.rr`), its reason inside it. */}
                   <table class="cp-rtable" aria-label={r().listLabel} aria-rowcount={cursor() ? -1 : undefined}>
                     <VirtualTableBody
@@ -314,7 +307,7 @@ export function CodeProjectRuns(props: { data: CodePageData; state: CodePageRead
                 when={props.state.run}
                 fallback={
                   <Show when={props.state.selectionFailed}>
-                    <Empty motif="error" title={t().runFailedToLoad} text={t().selectionKeeps} />
+                    <Empty motif="error" text={t().runFailedToLoad} />
                   </Show>
                 }
               >
@@ -615,7 +608,7 @@ function RunDetail(props: {
           </ul>
         </Show>
       </section>
-      <Show when={calls()} fallback={<Empty motif="lock" title={v().callsHidden} text={null} />}>
+      <Show when={calls()} fallback={<Empty motif="lock" text={v().callsHidden} />}>
         {(list) => (
           <>
             <section class="cp-ds">

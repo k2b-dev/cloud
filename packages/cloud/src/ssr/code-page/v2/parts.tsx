@@ -17,21 +17,15 @@ export const copyText = async (value: string, toast: ShowToast, v: CodeProjectMe
 /** An empty or failed place in the Code page: the motif, one sentence and at most one way on in it. */
 export function Empty(props: {
   motif: IllustrationName;
-  title: string;
-  text: string | null;
+  text: string;
+  /** Loads the place again after a failure. */
   retry?: { label: string; onClick: () => void };
-  /** A way on from here, such as the versions while Files shows none. */
+  /** A way on from an empty place, such as the versions while Files shows none. */
   link?: { label: string; href: string };
 }) {
   return (
     <div class="cp-empty">
-      <State
-        illustration={<Illustration name={props.motif} />}
-        title={props.text === null ? undefined : props.title}
-        text={props.text ?? props.title}
-        inlineAction={props.retry ?? props.link}
-        secondary={props.retry && props.link}
-      />
+      <State illustration={<Illustration name={props.motif} />} text={props.text} inlineAction={props.retry ?? props.link} />
     </div>
   );
 }

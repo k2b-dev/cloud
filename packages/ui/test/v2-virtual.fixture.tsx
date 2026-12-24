@@ -468,7 +468,7 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
               },
             },
           ]}
-          empty={{ icon: "list", text: "No entries" }}
+          empty={{ text: "No entries" }}
           label="Entries"
           sticky={props.grid}
           virtual={props.nonVirtual ? undefined : { initialKey, restoreKey: props.noKey ? undefined : placeKey(), lines: props.lines }}

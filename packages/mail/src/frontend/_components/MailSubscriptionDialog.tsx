@@ -30,7 +30,6 @@ import { parseMailLiveEvent } from "../../live-event";
 import { assertCursorProgress } from "../pagination";
 import { readApiError } from "./api-response";
 import { useMailSettings } from "./MailSettingsControls";
-import { mailRetry } from "./mail-failure-text";
 import { reloadAfterMailDisconnect } from "./mail-feedback";
 import { mailSettingsMessages } from "./mail-settings-messages";
 
@@ -246,14 +245,7 @@ export default function MailSubscriptions(props: {
         when={subscriptions.pages().length}
         fallback={
           <Show when={subscriptions.error()} fallback={<Loading rows={4} />}>
-            {(error) => (
-              <Failed
-                title={messages().mailingListsFailedTitle}
-                titleLevel={4}
-                {...mailRetry(locale(), error().message, messages().failedLoadMailingLists)}
-                onRetry={() => void subscriptions.refresh()}
-              />
-            )}
+            <Failed text={messages().failedLoadMailingLists} onRetry={() => void subscriptions.refresh()} />
           </Show>
         }
       >
@@ -266,14 +258,7 @@ export default function MailSubscriptions(props: {
         </Show>
         <Show
           when={items().length}
-          fallback={
-            <Empty
-              illustration={<Illustration name="welcome" />}
-              title={messages().noMailingListsFoundTitle}
-              titleLevel={4}
-              text={messages().noMailingListsFound}
-            />
-          }
+          fallback={<Empty illustration={<Illustration name="welcome" />} text={messages().noMailingListsFound} />}
         >
           <VirtualList
             label={messages().mailingLists}

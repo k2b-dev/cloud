@@ -93,18 +93,14 @@ export function TemplatePicker(props: { close: (value: FileTemplate | null) => v
         />
       </form>
       <Show when={!loading()} fallback={<Loading lead="mark" lines={2} />}>
-        <Show
-          when={!list.error()}
-          fallback={<Failed title={t().notLoaded} text={s().againText} retryLabel={s().again} onRetry={() => void list.refresh()} />}
-        >
+        <Show when={!list.error()} fallback={<Failed text={t().notLoaded} onRetry={() => void list.refresh()} />}>
           <Show
             when={list.data()?.items.length}
             fallback={
               request().q ? (
                 <Empty
                   illustration={<Illustration name="search" />}
-                  title={t().noMatches}
-                  text={s().can}
+                  text={s().noResults(request().q)}
                   inlineAction={{
                     label: s().clearSearch,
                     onClick: () => {
@@ -114,7 +110,7 @@ export function TemplatePicker(props: { close: (value: FileTemplate | null) => v
                   }}
                 />
               ) : (
-                <Empty illustration={<Illustration name="folder" />} title={t().empty} text={t().emptyDetail} />
+                <Empty illustration={<Illustration name="folder" />} text={t().emptyDetail} />
               )
             }
           >

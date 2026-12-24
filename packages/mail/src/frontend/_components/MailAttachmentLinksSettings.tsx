@@ -9,7 +9,6 @@ import type { AttachmentLink, AttachmentLinkPage } from "../../contracts";
 import { assertCursorProgress } from "../pagination";
 import { readApiError } from "./api-response";
 import { useMailSettings } from "./MailSettingsControls";
-import { mailRetry } from "./mail-failure-text";
 import { mailSettingsMessages } from "./mail-settings-messages";
 
 const linkStatus = (link: AttachmentLink): "active" | "expired" | "exhausted" | "revoked" => {
@@ -97,14 +96,7 @@ export default function MailAttachmentLinksSettings(props: { mailboxId: string; 
         when={linkPages.pages().length}
         fallback={
           <Show when={linkPages.error()} fallback={<Loading rows={3} />}>
-            {(error) => (
-              <Failed
-                title={messages().attachmentLinksFailedTitle}
-                titleLevel={4}
-                {...mailRetry(locale(), error().message, messages().failedLoadAttachmentLinks)}
-                onRetry={() => void linkPages.refresh()}
-              />
-            )}
+            <Failed text={messages().failedLoadAttachmentLinks} onRetry={() => void linkPages.refresh()} />
           </Show>
         }
       >
@@ -113,17 +105,7 @@ export default function MailAttachmentLinksSettings(props: { mailboxId: string; 
             {messages().sharedLinksRefreshFailed}
           </Notice>
         </Show>
-        <Show
-          when={links().length}
-          fallback={
-            <Empty
-              illustration={<Illustration name="welcome" />}
-              title={messages().noSharedLinksTitle}
-              titleLevel={4}
-              text={messages().noSharedLinks}
-            />
-          }
-        >
+        <Show when={links().length} fallback={<Empty illustration={<Illustration name="welcome" />} text={messages().noSharedLinks} />}>
           <VirtualList
             label={messages().sharedLinks}
             items={links()}

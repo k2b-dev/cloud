@@ -472,9 +472,9 @@ test("a note without a version says so once, over the whole width", async () => 
     try {
       await page.locator('[data-k2-part="Empty"] svg.k2-ill[data-name="welcome"]').waitFor();
       const empty = page.locator('[data-k2-part="Empty"]');
-      expect(await empty.getByRole("heading", { level: 2 }).allTextContents()).toEqual(["Noch keine Versionen"]);
+      expect(await empty.getByRole("heading").count()).toBe(0);
       expect(await empty.locator(".k2-state-text").allTextContents()).toEqual([
-        "Sie werden automatisch gespeichert, wenn jemand die Notiz bearbeitet.",
+        "Versionen werden automatisch gespeichert, wenn jemand die Notiz bearbeitet.",
       ]);
       expect(await emptyPlace(page).count()).toBe(0);
       await shot(page, `empty-${viewport.options.viewport!.width}`);

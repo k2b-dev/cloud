@@ -202,7 +202,7 @@ describe("Mailbox logo settings", () => {
       const page = await load(context, { locale: "de", permission: "admin", logo: null });
       try {
         await page.evaluate(() => window.answerLogoLoad());
-        await page.getByText("Noch kein Logo").waitFor();
+        await page.getByText("Ohne Logo bleibt sein Platz in Signaturen leer.").waitFor();
         const empty = await controls(page);
         const file = await page.evaluate(async () => {
           const logo = await window.demoLogo(300, 100, 200);
@@ -227,17 +227,17 @@ describe("Mailbox logo settings", () => {
     }, 30_000);
 
     // The stage has a fixed height and cuts what stands outside it, so the words must fit under the motif.
-    test(`shows the whole title and sentence of a missing and a failed logo on ${device}`, async () => {
-      for (const [logo, title] of [
-        [null, "Noch kein Logo"],
-        ["fail", "Logo nicht geladen"],
+    test(`shows the whole sentence of a missing and a failed logo on ${device}`, async () => {
+      for (const [logo, sentence] of [
+        [null, "Ohne Logo bleibt sein Platz in Signaturen leer."],
+        ["fail", "Das Logo konnte nicht geladen werden. Erneut versuchen"],
       ] as const) {
         const page = await load(context, { locale: "de", permission: "admin", logo });
         try {
           await page.evaluate(() => window.answerLogoLoad());
-          await page.getByRole("heading", { name: title, exact: true }).waitFor();
+          await page.getByText(sentence, { exact: true }).waitFor();
           const stage = await rect(page, "[data-mail-logo-stage]");
-          for (const part of ["svg", ".k2b-placeholder__title", ".k2b-placeholder__description"]) {
+          for (const part of ["svg", ".k2b-placeholder__description"]) {
             const box = await rect(page, `[data-mail-logo-stage] ${part}`);
             expect({ part, above: box.y >= stage.y, below: box.y + box.height <= stage.y + stage.height }).toEqual({
               part,

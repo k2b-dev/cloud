@@ -8,7 +8,6 @@ import { type HistoryState, type MailCodeHistoryData, mailCodeHistoryHref } from
 import { mailCodeHistoryMessages } from "../../mail-code-history-messages";
 import { historyEffects, historyOutcome, historyReason, historyStateLabel } from "../../mail-code-history-words";
 import { mailCodeV2Messages } from "../../mail-code-v2-messages";
-import { mailRetry } from "../mail-failure-text";
 import { DayPickPort, DetailLinkPort, DetailPort, NotePort, type PortTone, SectionPort } from "./mail-code.port";
 
 /** Good states stay neutral; colour only for a problem (look rule 7). */
@@ -88,10 +87,7 @@ export default function MailCodeHistoryV2(props: { data: MailCodeHistoryData }):
           </Show>
         }
       >
-        <Show
-          when={props.data.items.length}
-          fallback={<Empty illustration={<Illustration name="calendar" />} title={t().emptyTitle} titleLevel={3} text={t().empty} />}
-        >
+        <Show when={props.data.items.length} fallback={<Empty illustration={<Illustration name="calendar" />} text={t().empty} />}>
           <Digest
             timeline
             label={t().log({ day: heading() })}
@@ -144,20 +140,11 @@ export default function MailCodeHistoryV2(props: { data: MailCodeHistoryData }):
           <Show
             when={props.data.runs}
             fallback={
-              <Failed
-                illustration={<Illustration name="error" />}
-                title={t().runsFailedTitle}
-                titleLevel={3}
-                {...mailRetry(locale())}
-                onRetry={() => void swapPage(href(current()))}
-              />
+              <Failed illustration={<Illustration name="error" />} text={t().runsFailed} onRetry={() => void swapPage(href(current()))} />
             }
           >
             {(runs) => (
-              <Show
-                when={runs().items.length}
-                fallback={<Empty illustration={<Illustration name="welcome" />} title={t().noRunsTitle} titleLevel={3} text={t().noRuns} />}
-              >
+              <Show when={runs().items.length} fallback={<Empty illustration={<Illustration name="welcome" />} text={t().noRuns} />}>
                 <Digest
                   timeline
                   label={t().runs}

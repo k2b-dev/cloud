@@ -144,7 +144,7 @@ export function CodeVersions(props: { data: CodePageData; state: CodePageReady; 
   };
   return (
     <div class="cloud-code__body">
-      <Show when={!props.state.versionsFailed} fallback={<Failed title={t().versionsFailed} detail={t().loadKeeps} />}>
+      <Show when={!props.state.versionsFailed} fallback={<Failed text={t().versionsFailed} />}>
         <div class="cloud-code__md" data-phone={props.state.versionSelected ? "detail" : "list"}>
           <div class="cloud-code__list-col">
             <Island title={t().tabVersions} class="cloud-code__list-island">
@@ -165,9 +165,9 @@ export function CodeVersions(props: { data: CodePageData; state: CodePageReady; 
               fallback={
                 <Show
                   when={props.state.selectionFailed || selected()}
-                  fallback={<Placeholder variant="panel" title={t().pickVersion} illustration={<Illustration name="preview" />} />}
+                  fallback={<Placeholder variant="panel" description={t().pickVersion} illustration={<Illustration name="preview" />} />}
                 >
-                  <Failed title={t().versionLoadFailed} detail={t().selectionKeeps} />
+                  <Failed text={t().versionLoadFailed} />
                 </Show>
               }
             >

@@ -30,7 +30,8 @@ export type FailedProps = {
   /** The failure is all a page-high `Canvas` holds: it keeps the motif at full size, as `Empty fill` does. */
   fill?: boolean;
   /**
-   * A few words above the sentence, such as "Konnte nicht geladen werden"; a heading for assistive technology.
+   * A heading of a few words above the sentence, only for a failure that is a whole page without a heading of its own.
+   * Everywhere else the sentence alone names what could not be loaded.
    */
   title?: string;
   /**

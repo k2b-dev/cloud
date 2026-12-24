@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mailComposerMessages } from "./_components/mail-composer-messages";
 import { mailConversationListMessages } from "./_components/mail-conversation-list-messages";
 import { mailConversationUiMessages } from "./_components/mail-conversation-ui-messages";
-import { mailFailureMessages, mailRetry } from "./_components/mail-failure-text";
+import { mailFailure } from "./_components/mail-failure-text";
 import { mailMailboxDetailsMessages } from "./_components/mail-mailbox-details-messages";
 import { mailMailboxViewMessages } from "./_components/mail-mailbox-view-messages";
 import { mailMessageMessages } from "./_components/mail-message-messages";
@@ -29,7 +29,6 @@ const catalogs = [
   mailPresetDescriptionMessages,
   mailMailboxViewMessages,
   mailCodeHistoryMessages,
-  mailFailureMessages,
 ];
 
 describe("Mail browser message catalogs", () => {
@@ -55,13 +54,12 @@ describe("Mail browser message catalogs", () => {
     expect(mailRemainingMessages.resolve(["fr"]).t.overview).toBe("Overview");
   });
 
-  test("a failed place says its reason before the retry, but not the words its title already says", () => {
+  test("a failed place says its reason, or what is missing, in one sentence with a full stop", () => {
     const generic = "Mailinglisten konnten nicht geladen werden.";
-    expect(mailRetry("de")).toEqual({ text: "Du kannst es {action}.", retryLabel: "erneut versuchen" });
-    expect(mailRetry("de", generic, generic).text).toBe("Du kannst es {action}.");
-    expect(mailRetry("de", "Mailinglisten konnten nicht geladen werden", generic).text).toBe("Du kannst es {action}.");
-    expect(mailRetry("de", "Du bist offline", generic).text).toBe("Du bist offline. Du kannst es {action}.");
-    expect(mailRetry("en", "Is the server up?").text).toBe("Is the server up? You can {action}.");
+    expect(mailFailure(undefined, generic)).toBe(generic);
+    expect(mailFailure("  ", generic)).toBe(generic);
+    expect(mailFailure("Du bist offline", generic)).toBe("Du bist offline.");
+    expect(mailFailure("Is the server up?", generic)).toBe("Is the server up?");
   });
 
   test("messages in both the mailbox view and the remaining catalog read the same", () => {

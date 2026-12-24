@@ -313,7 +313,7 @@ export default function Calendar(props: CalendarProps) {
     load: async (itemId, { abortSignal }) => {
       if (!itemId) throw new Error(t.recurringSeriesMissing);
       const response = await apiClient[":id"].items[":itemId"].$get(
-        { param: { id: props.spaceId, itemId } },
+        { param: { id: props.space.id, itemId } },
         { init: { signal: abortSignal } },
       );
       if (!response.ok) throw new Error(await readResponseError(response, t.eventLoadFailed));
@@ -428,7 +428,7 @@ export default function Calendar(props: CalendarProps) {
   };
   const createItem = async (data: ItemFormData & { recurringEventId?: string; recurrenceId?: string }) => {
     const res = await apiClient[":id"].items.$post({
-      param: { id: props.spaceId },
+      param: { id: props.space.id },
       json: normalizeCreatePayload(data),
     });
     if (!res.ok) throw new Error(await readResponseError(res, t.eventCreateFailed));
@@ -438,7 +438,7 @@ export default function Calendar(props: CalendarProps) {
     data: { startsAt?: string; endsAt?: string; allDay?: boolean; recurrence?: Recurrence | null },
   ) => {
     const res = await apiClient[":id"].items[":itemId"].$patch({
-      param: { id: props.spaceId, itemId },
+      param: { id: props.space.id, itemId },
       json: data,
     });
     if (!res.ok) throw new Error(await readResponseError(res, t.eventUpdateFailed));
@@ -467,7 +467,7 @@ export default function Calendar(props: CalendarProps) {
   const splitRecurringSeries = async (parent: SpaceItem, recurrenceId: string, next: CalendarEventTimeChange) => {
     if (!parent.recurrence) throw new Error(t.recurringDataMissing);
     const res = await apiClient[":id"].items[":itemId"].recurrence.split.$post({
-      param: { id: props.spaceId, itemId: parent.id },
+      param: { id: props.space.id, itemId: parent.id },
       json: {
         recurrenceId,
         startsAt: next.start.toISOString(),
@@ -551,7 +551,7 @@ export default function Calendar(props: CalendarProps) {
       showTimes(undo.eventId, undo.shown);
       try {
         const res = await apiClient[":id"].items[":itemId"].$patch({
-          param: { id: props.spaceId, itemId: undo.itemId },
+          param: { id: props.space.id, itemId: undo.itemId },
           json: undo.previous,
         });
         if (!res.ok) throw new Error(await readResponseError(res, undo.failure));
@@ -609,7 +609,7 @@ export default function Calendar(props: CalendarProps) {
       if (sourceItem?.deadline && !sourceItem.startsAt) {
         const itemId = event.data?.spaceItemId ?? event.id;
         const res = await apiClient[":id"].items[":itemId"].$patch({
-          param: { id: props.spaceId, itemId },
+          param: { id: props.space.id, itemId },
           json: { deadline: movedDeadline(sourceItem.deadline, next), startsAt: null, endsAt: null, allDay: false },
         });
         if (!res.ok) throw new Error(await readResponseError(res, t.deadlineUpdateFailed));
@@ -622,7 +622,7 @@ export default function Calendar(props: CalendarProps) {
       // A task planned into a time slot keeps its deadline when its slot moves.
       const itemId = event.data?.spaceItemId ?? event.id;
       const res = await apiClient[":id"].items[":itemId"].$patch({
-        param: { id: props.spaceId, itemId },
+        param: { id: props.space.id, itemId },
         json: {
           startsAt: next.start.toISOString(),
           endsAt: next.end.toISOString(),
@@ -688,7 +688,7 @@ export default function Calendar(props: CalendarProps) {
           ? { deadline: movedDeadline(item.deadline, next), recurrence: null }
           : { startsAt: next.start.toISOString(), endsAt: next.end.toISOString(), allDay: next.allDay ?? false, recurrence: null },
       );
-      const res = await apiClient[":id"].items.$post({ param: { id: props.spaceId }, json: normalizeCreatePayload(data) });
+      const res = await apiClient[":id"].items.$post({ param: { id: props.space.id }, json: normalizeCreatePayload(data) });
       if (!res.ok) throw new Error(await readResponseError(res, t.entryCopyFailed));
       toast(t.entryCopied({ item: item.title }), { status: "ok" });
       reconcileAfterWrite();
@@ -710,18 +710,18 @@ export default function Calendar(props: CalendarProps) {
   const openCreateDialog = async (defaults: QuickCreateDefaults, full = false) => {
     if (createDialogOpen()) return;
     setCreateDialogOpen(true);
-    const spaceId = props.spaceId;
+    const space = props.space;
     try {
       // The dialog stays open until the create answers, so a failure shows in it with the input still there.
       const item = await openDialog<SpaceItem | null>(locale(), (close) => (
         <ItemForm
-          spaceId={spaceId}
+          space={space}
           columns={props.columns}
           tags={props.tags}
           templates={props.templates}
           quickCreate={!full}
           defaults={{ ...filterDefaults(), ...defaults }}
-          onSubmit={async (data, signal) => close(await createSpaceItem(spaceId, data, t.createItemFailed, signal))}
+          onSubmit={async (data, signal) => close(await createSpaceItem(space.id, data, t.createItemFailed, signal))}
           onCancel={() => close(null)}
           dateConfig={props.dateConfig}
         />
@@ -803,7 +803,7 @@ export default function Calendar(props: CalendarProps) {
       void createFromTemplate(choice.template, target?.days, target?.time);
     } else
       void openTemplateDialog({
-        spaceId: props.spaceId,
+        spaceId: props.space.id,
         kind: choice.kind,
         tags: props.tags,
         templates: props.templates ?? [],
@@ -841,7 +841,7 @@ export default function Calendar(props: CalendarProps) {
     };
     let previous: SpaceItem;
     try {
-      const response = await apiClient[":id"].items[":itemId"].$get({ param: { id: props.spaceId, itemId } });
+      const response = await apiClient[":id"].items[":itemId"].$get({ param: { id: props.space.id, itemId } });
       if (!response.ok) throw new Error(await readResponseError(response, t.updateFailed));
       previous = await response.json();
     } catch (error) {
@@ -851,19 +851,19 @@ export default function Calendar(props: CalendarProps) {
     if (!claim) throw new Error("declined");
     let changed: SpaceItem;
     try {
-      changed = await setItemCompleted({ spaceId: props.spaceId, itemId, completed, ...claim }, t.updateFailed);
+      changed = await setItemCompleted({ spaceId: props.space.id, itemId, completed, ...claim }, t.updateFailed);
     } catch (error) {
       throw failed(error);
     }
     // The toast confirms it and offers Undo; the month and the week keep the task struck through, the day lets it go.
-    confirmCompletion({ spaceId: props.spaceId, previous, changed, currentUserId: props.currentUserId }, t, toast);
+    confirmCompletion({ spaceId: props.space.id, previous, changed, currentUserId: props.currentUserId }, t, toast);
     reconcileAfterWrite();
   };
 
   /** Why the task cannot be planned as the server has it now, or null when it can or the read fails. */
   const readPlanBlock = async (itemId: string) => {
     try {
-      const response = await apiClient[":id"].items[":itemId"].$get({ param: { id: props.spaceId, itemId } });
+      const response = await apiClient[":id"].items[":itemId"].$get({ param: { id: props.space.id, itemId } });
       return response.ok ? taskTrayPlanBlock(await response.json()) : null;
     } catch {
       return null;
@@ -1018,7 +1018,7 @@ export default function Calendar(props: CalendarProps) {
             props.canWrite
               ? (range, { create, close }) => (
                   <QuickCreate
-                    spaceId={props.spaceId}
+                    spaceId={props.space.id}
                     days={daysOf(range)}
                     time={range.allDay ? undefined : { start: range.start.toISOString(), end: range.end.toISOString() }}
                     kind={quickCreateKind(create, daysOf(range))}
@@ -1047,7 +1047,7 @@ export default function Calendar(props: CalendarProps) {
       {/* A day has no place for overdue and undated tasks, so they wait in a row below it. */}
       <Show when={props.view === "day" && taskTrayFilters(props.filter)}>
         <TaskTray
-          spaceId={props.spaceId}
+          spaceId={props.space.id}
           tray={props.tray ?? null}
           filtered={taskTrayFiltered(props.filter)}
           canCheck={props.canWrite}

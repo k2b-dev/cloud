@@ -9,7 +9,7 @@ import MailFormattingWarnings from "./MailFormattingWarnings";
 import type { MailTextEditorActions } from "./MailTextEditor";
 import { mailComposerMessages } from "./mail-composer-messages";
 import { createDefaultMailComposerPanesLayout, reconcileMailComposerPanes } from "./mail-composer-panes";
-import { mailRetry } from "./mail-failure-text";
+import { mailFailure } from "./mail-failure-text";
 
 /** The preview loads nothing from the network: the mailbox logo and every other image arrive as `data:` URLs. */
 const PREVIEW_POLICY =
@@ -85,9 +85,9 @@ export default function MailComposerEditor(props: {
           state={editorFailed() ? "error" : "loading"}
           variant="panel"
           class={props.inline ? "min-h-12" : "h-full min-h-72"}
-          title={editorFailed() ? t().editorFailedTitle : t().preparingDraft}
-          description={editorFailed() ? mailRetry(locale()).text : ""}
-          inlineAction={editorFailed() ? { label: mailRetry(locale()).retryLabel, onClick: () => void loadEditor() } : undefined}
+          title={editorFailed() ? undefined : t().preparingDraft}
+          description={editorFailed() ? t().editorLoadFailed : ""}
+          inlineAction={editorFailed() ? { label: t().retry, onClick: () => void loadEditor() } : undefined}
         />
       }
     >
@@ -167,10 +167,9 @@ export default function MailComposerEditor(props: {
             state="error"
             variant="panel"
             class="h-full min-h-72 overflow-y-auto"
-            title={t().previewFailedTitle}
-            description={mailRetry(locale(), message(), t().previewFailed).text}
+            description={mailFailure(message(), t().previewFailed)}
             inlineAction={{
-              label: mailRetry(locale()).retryLabel,
+              label: t().retry,
               busy: props.previewPending(),
               onClick: () => props.onRetryPreview(),
             }}

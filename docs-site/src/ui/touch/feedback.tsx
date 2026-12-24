@@ -183,12 +183,11 @@ function States() {
       </Field>
       <Switch>
         <Match when={state() === "Empty"}>
-          <Empty illustration={<Illustration name="welcome" />} title="No items yet" text="Add the first item to this list." />
+          <Empty illustration={<Illustration name="welcome" />} text="Add the first item to this list." />
         </Match>
         <Match when={state() === "No results"}>
           <Empty
             illustration={<Illustration name="search" />}
-            title="No results"
             text="No item matches your filters."
             action={{ label: "Clear filters", onClick: () => show("Empty") }}
           />

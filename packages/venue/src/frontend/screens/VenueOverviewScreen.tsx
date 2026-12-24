@@ -153,7 +153,6 @@ export default function VenueOverviewScreen(props: VenueOverviewProps) {
   const firstVenue = () => (
     <Empty
       illustration={<Illustration name="welcome" />}
-      title={t().noVenues}
       text={t().noVenuesDescription}
       inlineAction={{ label: t().firstVenue, onClick: () => setCreateOpen(true) }}
     />
@@ -206,8 +205,7 @@ export default function VenueOverviewScreen(props: VenueOverviewProps) {
                 noShifts={
                   <Empty
                     illustration={<Illustration name="calendar" />}
-                    title={props.venues[0] ? words().noShiftsSoon({ days: SHIFT_DAYS }) : undefined}
-                    text={props.venues[0] ? words().chooseShift : words().noShiftsSoon({ days: SHIFT_DAYS })}
+                    text={(props.venues[0] ? words().chooseShift : words().noShiftsSoon)({ days: SHIFT_DAYS })}
                     inlineAction={props.venues[0] ? { label: words().toSchedule, href: scheduleHref(props.venues[0].id) } : undefined}
                   />
                 }
@@ -230,10 +228,9 @@ export default function VenueOverviewScreen(props: VenueOverviewProps) {
                   props.initialQuery ? (
                     <Empty
                       illustration={<Illustration name="search" />}
-                      title={t().noMatchingVenues}
-                      text={t().noMatchingVenuesDescription}
+                      text={t().noMatchingVenue}
                       inlineAction={{
-                        label: t().clearSearch,
+                        label: t().clearTheSearch,
                         href: "/app/venue",
                         onNavigate: () => swapPage("/app/venue", { replace: true }),
                       }}

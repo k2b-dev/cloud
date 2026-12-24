@@ -243,7 +243,7 @@ describe.skipIf(isServer)("Mail draft windows", () => {
       undoUntil: "2026-11-13T07:00:00.000Z",
     });
     hosts.get("Drf001")!.leave("sent");
-    await waitFor(() => toastText().includes("Scheduled") && toastText().includes("It goes out on"));
+    await waitFor(() => toastText().includes("Scheduled") && toastText().includes("The message goes out on"));
     expect(document.querySelector(".k2b-toast__title")?.textContent).toBe("Scheduled");
     toastAction("Change")!.click();
     await waitFor(() => frames().length === 1);

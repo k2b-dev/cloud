@@ -130,8 +130,7 @@ function DuplicateReviewDialog(props: { bookId: string; close: (changed: boolean
             fallback={
               <Placeholder
                 state="error"
-                title={t().couldNotCheckDuplicates}
-                description={t().duplicatesErrorRecovery}
+                description={t().couldNotCheckDuplicates}
                 variant="panel"
                 inlineAction={{ label: t().retry, onClick: () => void matches.refresh() }}
               />
@@ -139,7 +138,7 @@ function DuplicateReviewDialog(props: { bookId: string; close: (changed: boolean
           >
             <Show
               when={(matches.data() ?? []).length > 0}
-              fallback={<Placeholder illustration={<Illustration name="done" />} title={t().noDuplicatesFound} variant="panel" />}
+              fallback={<Placeholder illustration={<Illustration name="done" />} description={t().noDuplicatesFound} variant="panel" />}
             >
               <div class="flex flex-col gap-2">
                 <For each={matches.data() ?? []}>

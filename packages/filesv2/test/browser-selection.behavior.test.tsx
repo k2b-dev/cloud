@@ -105,7 +105,7 @@ test("view changes preserve selection; superseded details cannot replace current
   setSource("/app/filesv2?base=home&path=A");
   await flush();
   expect(shown()).toBeUndefined();
-  expect(dom.root.textContent).toContain("This folder is empty");
+  expect(dom.root.textContent).toContain("Drop files here or choose them.");
 });
 
 test("the star stands in the details' head, suppresses duplicate requests and cannot leak across bases", async () => {

@@ -7,6 +7,7 @@ import {
   Empty,
   Failed,
   HeadSearch,
+  Illustration,
   Inline,
   List,
   Loading,
@@ -134,7 +135,7 @@ export function Fixture() {
               </Match>
               <Match when={state() === "empty"}>
                 <Empty
-                  icon="inbox"
+                  illustration={<Illustration name="inbox" />}
                   text="Keine Unterhaltungen in diesem Ordner."
                   action={{ label: "Filter zurücksetzen", onClick: () => seen("reset") }}
                 />
@@ -171,7 +172,7 @@ export function Fixture() {
                 ]}
                 rows={state() === "loaded" ? orders : []}
                 loading={state() === "loading"}
-                empty={{ icon: "table", text: "Keine Aufträge mit diesem Filter." }}
+                empty={{ illustration: <Illustration name="filter" />, text: "Keine Aufträge mit diesem Filter." }}
                 open={(order) => ({ href: `#${order.id}`, onNavigate: inPlace(`order-${order.id}`) })}
                 phone={(order) => ({ lines: [order.name, order.sum] })}
               />

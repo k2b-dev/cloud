@@ -237,15 +237,14 @@ function RunDetail(props: { data: CodePageData; state: CodePageReady; detail: Co
   );
 }
 
-/** One failed load as a quiet block: what did not load, that nothing changed, and "Try again". */
-export function Failed(props: { title: string; detail: string }) {
+/** One failed load as a quiet block: what did not load, and "Try again". */
+export function Failed(props: { text: string }) {
   const locale = useLocale();
   return (
     <Placeholder
       state="error"
       variant="panel"
-      title={props.title}
-      description={props.detail}
+      description={props.text}
       illustration={<Illustration name="error" />}
       inlineAction={{ label: codePageMessages.resolve([locale()]).t.tryAgain, onClick: () => refreshCurrentPath() }}
     />
@@ -326,7 +325,6 @@ export function CodeRuns(props: { data: CodePageData; state: CodePageReady; text
     return (
       <Placeholder
         variant="panel"
-        title={t().runsEmptyTitle}
         description={next ? t().runsEmptyNext({ when: props.text.moment(next) }) : t().runsEmptyManual}
         illustration={<Illustration name="calendar" />}
       />
@@ -334,7 +332,7 @@ export function CodeRuns(props: { data: CodePageData; state: CodePageReady; text
   };
   return (
     <div class="cloud-code__body">
-      <Show when={props.state.runs} fallback={<Failed title={t().runsLoadFailed} detail={t().loadKeeps} />}>
+      <Show when={props.state.runs} fallback={<Failed text={t().runsLoadFailed} />}>
         <Show when={all().length > 0} fallback={empty()}>
           <div class="cloud-code__md" data-phone={props.state.runSelected ? "detail" : "list"}>
             <div class="cloud-code__list-col">
@@ -387,9 +385,9 @@ export function CodeRuns(props: { data: CodePageData; state: CodePageReady; text
                 fallback={
                   <Show
                     when={props.state.selectionFailed}
-                    fallback={<Placeholder variant="panel" title={t().pickRun} illustration={<Illustration name="preview" />} />}
+                    fallback={<Placeholder variant="panel" description={t().pickRun} illustration={<Illustration name="preview" />} />}
                   >
-                    <Failed title={t().runFailedToLoad} detail={t().selectionKeeps} />
+                    <Failed text={t().runFailedToLoad} />
                   </Show>
                 }
               >

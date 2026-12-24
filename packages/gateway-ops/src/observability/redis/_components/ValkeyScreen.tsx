@@ -82,7 +82,7 @@ export default function ValkeyScreen(props: ValkeyScreenProps) {
         <KeyCells cells={props.cells} />
         <Show
           when={!props.error}
-          fallback={<Failed title={t().redisDiagnosticsUnavailable} text={props.error ?? ""} onRetry={() => void refreshCurrentPath()} />}
+          fallback={<Failed text={t().redisFailed({ reason: props.error ?? "" })} onRetry={() => void refreshCurrentPath()} />}
         >
           <For each={props.warnings}>
             {(warning) => (

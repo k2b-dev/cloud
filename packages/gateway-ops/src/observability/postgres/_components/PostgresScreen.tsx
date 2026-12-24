@@ -128,9 +128,7 @@ export default function PostgresScreen(props: PostgresScreenProps) {
         <KeyCells cells={props.runtime} />
         <Show
           when={!props.error}
-          fallback={
-            <Failed title={t().postgresDiagnosticsUnavailable} text={props.error ?? ""} onRetry={() => void refreshCurrentPath()} />
-          }
+          fallback={<Failed text={t().postgresFailed({ reason: props.error ?? "" })} onRetry={() => void refreshCurrentPath()} />}
         >
           <For each={props.warnings}>
             {(warning) => (

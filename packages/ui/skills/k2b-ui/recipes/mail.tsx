@@ -174,16 +174,14 @@ export default function MailScreen(props: Props) {
             <Empty
               fill
               illustration={<Illustration name="filter" />}
-              title="No matches"
-              text="You can {action} to see more results."
+              text="No messages match these filters. You can {action}."
               inlineAction={{ label: "clear the filters", onClick: clearFilters }}
             />
           ) : !rows().length ? (
             <Empty
               fill
               illustration={<Illustration name="search" />}
-              title={`No matches for “${search().trim()}”`}
-              text="You can {action} or enter another term."
+              text={`No results for “${search().trim()}”. You can {action}.`}
               inlineAction={{ label: "clear the search", onClick: () => setSearch("") }}
             />
           ) : (

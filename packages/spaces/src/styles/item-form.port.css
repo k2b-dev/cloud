@@ -1,0 +1,20 @@
+/* MOCKUP-PORT STANDARD: the approved draft of the item dialogs ("New task", "Edit item", "New event", "Edit event").
+   Everything the parts of v2 draw stays theirs; this is only the layout between them. Un-tokened numbers of the draft:
+   12 px between fields (the dialog's own rhythm), 24 px before a topic (12 + 12), 8 px between its head and its fields,
+   96 px for the number of an interval. */
+.sp-if { display: flex; min-width: 0; flex-direction: column; gap: 12px; padding: 0 var(--k2-edge); }
+.sp-if[data-busy] { opacity: .55; }
+.sp-if-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; }
+.sp-if-apart { margin-top: 12px; }
+/* the quick values stand 20 px above the next field: 4 px of the field, 4 px here, the rhythm */
+.sp-if-cell { min-width: 0; padding-bottom: 4px; }
+.sp-if-column { display: flex; min-width: 0; flex-direction: column; gap: 12px; }
+.sp-if-every { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 8px; }
+.sp-if-topic { display: flex; min-width: 0; flex-direction: column; gap: 12px; margin-top: 12px; }
+.sp-if-topic-head { display: flex; min-height: 24px; align-items: center; justify-content: space-between; margin-bottom: -4px; }
+.sp-if-topic-head h3 { margin: 0; color: var(--k2-text); font: var(--k2-t-body); font-weight: 600; }
+.sp-if-words { margin: -4px 0 0; color: var(--k2-text-2); font: var(--k2-t-meta); }
+/* a text button begins with its words: its own edge of 9 px stands outside the fields' */
+.sp-if-end { display: flex; margin-inline-start: -9px; }
+/* the phone's sheet has one column; the number and the unit of an interval stay side by side */
+@media not all and (min-width: 1024px) { .sp-if-pair { grid-template-columns: minmax(0, 1fr); } }

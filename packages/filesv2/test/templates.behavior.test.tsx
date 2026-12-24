@@ -142,8 +142,8 @@ test("a new search hides the old templates and cursor, and clearing no matches r
   expect(button("More")).toBeUndefined();
   queries[1]!.resolve(Response.json({ items: [], next: null }));
   await next();
-  expect(body.textContent).toContain("No matching templates");
-  expect(body.textContent).not.toContain("No templates available");
+  expect(body.textContent).toContain("No results for “absent”. You can clear the search.");
+  expect(body.textContent).not.toContain("Templates appear here");
   button("clear the search")!.click();
   await next();
   expect(queries[2]!.q).toBe("");
@@ -151,8 +151,7 @@ test("a new search hides the old templates and cursor, and clearing no matches r
   expect(dom.document.querySelector<HTMLInputElement>("input")!.value).toBe("");
   queries[2]!.resolve(Response.json({ items: [], next: null }));
   await next();
-  expect(body.textContent).toContain("No templates available");
-  expect(body.textContent).toContain("An administrator");
+  expect(body.textContent).toContain("Templates appear here as soon as");
 });
 
 test("paging keeps the search, retries exactly that page and selects its file with the keyboard", async () => {

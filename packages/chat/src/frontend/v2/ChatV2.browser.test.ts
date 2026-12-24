@@ -336,8 +336,9 @@ for (const [width, height] of [
       const field = page.getByRole("searchbox", { name: "Suchen", exact: true }).filter({ visible: true });
       await field.fill("Zebra");
       const nothing = page.locator('[data-k2-part="Empty"]:has(> .k2-ill[data-name="search"])').filter({ visible: true });
-      await nothing.getByRole("heading", { name: "Keine Treffer für „Zebra“", level: 2, exact: true }).waitFor();
-      expect(await nothing.locator(".k2-state-text").innerText()).toBe("Du kannst die Suche leeren oder einen anderen Begriff eingeben.");
+      await nothing.waitFor();
+      expect(await nothing.locator(".k2-state-text").innerText()).toBe("Keine Treffer für „Zebra“. Du kannst die Suche leeren.");
+      expect(await nothing.getByRole("heading").count()).toBe(0);
       expect(Math.abs(await offMiddle(nothing))).toBeLessThanOrEqual(8);
       const layout = await measureV2Layout(page, { root: "[data-k2-workspace]" });
       expect(layout.problems).toEqual([]);
@@ -664,7 +665,6 @@ test("a chat the reader may not see says so without naming it, and leads back to
   try {
     const detail = page.locator('[data-k2-part="Pane"][data-detail]');
     await detail.locator('[data-k2-part="Empty"]').waitFor();
-    expect(await detail.getByRole("heading", { name: "No access", level: 2, exact: true }).count()).toBe(1);
     expect(await detail.getByText("This chat does not exist, or you are not a member of it.").count()).toBe(1);
     const layout = await measureV2Layout(page, { root: "[data-k2-workspace]" });
     expect(layout.problems).toEqual([]);
@@ -827,7 +827,7 @@ test("the chat list draws only the rows in sight and loads the next page at its 
 }, 120_000);
 
 // Last in this file: it starts from an empty harness. A list without chats still has the discussions about places to
-// read, so it keeps its end until they answered; "No chats yet" shows only when every source is read to its end. When the
+// read, so it keeps its end until they answered; the empty place shows only when every source is read to its end. When the
 // discussions fail, the list's end says so and loads them again only when asked.
 test("a list without chats keeps its end until the discussions answered, says when they failed and loads them only on retry", async () => {
   harness.reset();
@@ -841,7 +841,7 @@ test("a list without chats keeps its end until the discussions answered, says wh
     await retry.waitFor();
     const asked = () => harness.systemRequests.filter((request) => request.path === "/api/chat/system-chats").length;
     expect(asked()).toBe(1);
-    expect(await page.getByText("No chats yet", { exact: true }).count()).toBe(0);
+    expect(await page.getByText("Chats you belong to appear here.", { exact: true }).count()).toBe(0);
     // nothing loads by itself while the failure stands
     for (let frame = 0; frame < 3; frame++) await settled(page);
     expect(asked()).toBe(1);
@@ -849,7 +849,7 @@ test("a list without chats keeps its end until the discussions answered, says wh
     await list.locator('[data-k2-part="Row"]', { hasText: "Lager Süd" }).waitFor();
     expect(asked()).toBe(2);
     await list.locator('[data-k2-part="Failed"]').waitFor({ state: "detached" });
-    expect(await page.getByText("No chats yet", { exact: true }).count()).toBe(0);
+    expect(await page.getByText("Chats you belong to appear here.", { exact: true }).count()).toBe(0);
     expect(errors).toEqual([]);
   } finally {
     await close();
@@ -915,7 +915,7 @@ test("a list without chats says there are none only once the discussions answere
   try {
     const asked = () => harness.systemRequests.filter((request) => request.path === "/api/chat/system-chats").length;
     const none = page.locator('[data-k2-part="Empty"]:has(> .k2-ill[data-name="welcome"])');
-    await none.getByRole("heading", { name: "No chats yet", level: 2, exact: true }).waitFor();
+    await none.getByText("Chats you belong to appear here.", { exact: true }).waitFor();
     expect(Math.abs(await offMiddle(none))).toBeLessThanOrEqual(8);
     expect(asked()).toBe(1);
     expect(await page.locator('[data-k2-part="Loading"]').count()).toBe(0);

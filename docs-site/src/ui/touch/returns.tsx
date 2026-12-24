@@ -186,8 +186,7 @@ export default function Returns() {
             <Empty
               fill
               illustration={<Illustration name="search" />}
-              title="No items found"
-              text="Change the search or filters."
+              text="No items match this search and these filters."
               action={{ label: "Clear search and filters", onClick: () => change(query.parse("").state) }}
             />
           }

@@ -428,8 +428,7 @@ export default function ContactDetailPanel(props: Props) {
               variant="panel"
               align="left"
               class="h-full min-h-0 justify-center"
-              title={t().couldNotLoadContact}
-              description={error().message}
+              description={t().couldNotLoadContact}
               illustration={<Illustration name="error" />}
               inlineAction={{ label: t().tryAgain, onClick: retrySelectedContact }}
             />

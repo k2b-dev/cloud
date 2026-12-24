@@ -476,8 +476,7 @@ export default function Directory(props: Props) {
     ) : (
       <Empty
         illustration={<Illustration name="welcome" />}
-        title={t().empty}
-        text={!books().length ? t().noBook : defaultBook() ? t().emptyText : t().chooseWritable}
+        text={!books().length ? t().noBook : defaultBook() ? t().emptyText : t().emptyReadOnly}
         inlineAction={
           !books().length
             ? { label: t().noBookAct, onClick: () => void addBook() }
@@ -614,8 +613,7 @@ export default function Directory(props: Props) {
             <Pane detail label={d().newContact} back={{ label: t().contacts, onClick: cancel }}>
               <Empty
                 illustration={<Illustration name="lock" />}
-                title={t().cannotCreate}
-                text={t().chooseWritable}
+                text={t().cannotCreate}
                 inlineAction={{ label: t().close, onClick: cancel }}
               />
             </Pane>
@@ -675,7 +673,6 @@ export default function Directory(props: Props) {
                           fallback={
                             <Empty
                               illustration={<Illustration name="missing" />}
-                              title={d().addressUnavailableTitle}
                               text={d().addressUnavailableDescription}
                               inlineAction={{ label: d().backToContact, onClick: cancel }}
                             />

@@ -382,15 +382,13 @@ export default function ReceiptTable(props: { scene?: Scene; initial?: State; la
                 ? {
                     fill: true,
                     illustration: <Illustration name="search" />,
-                    title: `No matches for “${term()}”`,
-                    text: "You can {action} or enter another term.",
+                    text: `No results for “${term()}”. You can {action}.`,
                     inlineAction: { label: "clear the search", onClick: clearSearch },
                   }
                 : {
                     fill: true,
                     illustration: <Illustration name="filter" />,
-                    title: "No receipts match these filters",
-                    text: "You can {action} to see more results.",
+                    text: "No receipts match these filters. You can {action}.",
                     inlineAction: { label: "clear the filters", onClick: () => change({ ...state(), filters: receipts.reset().filters }) },
                   }
             }
