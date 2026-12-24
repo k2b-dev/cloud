@@ -139,8 +139,8 @@ The unit runner also checks this 810-second planning cap against each completed
 suite's observed time. An overrun emits a warning naming the suite, its elapsed
 time, the cap and the weight-refresh hint before the next suite starts. It does
 not change the exit code or stop the shard because runner speeds vary.
-Runner tests verify that UI, Spaces and Notebooks parts cover every test file exactly once,
-including behavior tests and files inside bracketed route directories.
+Runner tests verify that the parts of UI, Cloud, the documentation, Core, Grids, Spaces and Notebooks
+cover every test file exactly once, including behavior tests and files inside bracketed route directories.
 A shard names each suite that ran more than 1.2 times its weight, so the table
 is refreshed before the shard reaches its budget. Each suite runs in a session of
 its own. A process that is still running in that session after the suite
@@ -189,15 +189,15 @@ WebKit, 15 for unit and integration) stays green and gets a warning annotation
 that asks for a weight refresh. The budget also includes NATS housekeeping and
 integration database bootstrap.
 To refresh the weights, run
-`bun scripts/test-weights.ts --run <id> <id> <id>` with recent completed runs,
-including slow or failed runs, using `gh-agent` authentication; add
-`--mode integration` to refresh only integration timings. The script keeps the
-maximum measurement in the selected runs, including completed suites from
-failed jobs. It retains previous measurements for suites an aborted job
+`bun scripts/test-weights.ts --run <id> <id> <id>` with at least three recent
+completed runs, including slow or failed runs, using `gh-agent` authentication; add
+`--mode integration` to refresh only integration timings. The script writes the
+median of each suite over the selected runs, including completed suites from
+failed jobs, so one slow runner cannot set a weight. The planning target already
+reserves time for a slow runner. The script retains previous measurements for suites an aborted job
 did not finish and removes suites no longer in the checkout. An interrupted
 suite's elapsed time is only a lower bound, so it does not replace a complete
-measurement. Later refreshes replace observed weights, so an exceptional slow
-runner does not increase them permanently. The script plans the current checkout,
+measurement. The script plans the current checkout,
 excluding Grids from integration.
 It reports the smallest shard count whose predicted slowest shard fits 11
 minutes for WebKit, or 15 for unit and integration. For example, refresh WebKit
@@ -207,9 +207,11 @@ just fits can fail the runner guard as soon as another browser file is added.
 If one suite alone exceeds that target, split the suite: `test:part:<name>`
 scripts in the package become the suites `<package> <name>` in place of its `test`
 script, and together they must run the same files. Cloud runs `src/ssr`,
-`src/ai`, and `src/code` as separate `ssr`, `ai`, and `code` parts; its `rest`
-part excludes these trees,
-and browser behavior tests keep their separate suite. When splitting a suite,
+`src/ai`, and `src/code` as separate `ssr`, `ai`, and `code` parts, and the shell's
+files of `src/ssr` as `ssr-shell`; its `rest` part excludes these files,
+and browser behavior tests keep their separate suite. A WebKit suite is one test
+file, so split the file. Each new file imports `packages/ui/test/browser` itself,
+because the runner finds WebKit files by that import. When splitting a suite,
 the importer cannot divide its old aggregate measurement between new names.
 Derive initial weights from completed file-group timestamps, account for
 process overhead, and record the source run and calculation in the pull request.
@@ -261,16 +263,12 @@ fifteen shards at 10.97 minutes, leaving too little room for new browser files:
 adding one file in [#2810](https://github.com/k2b-dev/cloud/pull/2810) tipped
 the runner guard to 660.45 seconds against its 660-second target.
 
-The current browser weights use maxima from the WebKit jobs of runs
-[45486435794](https://github.com/k2b-dev/cloud/actions/runs/45486435794), a
-main merge queue run, and
-[45498231860](https://github.com/k2b-dev/cloud/actions/runs/45498231860), a
-failed pull request run. The table covers all 514 current files. Nineteen
-shards predict 724.8 seconds, above the target, and twenty-one predict 655.9
-seconds, only 4.1 seconds below it. Twenty-two predict 626.1 seconds
-(10.44 minutes), leaving 33.9 seconds (5.1%) below the target. Replaying the
-plan with ten additional unmeasured files at the table's 11.6-second median
-gives 631.3 seconds, still 28.7 seconds below the target.
+The current weights are the medians of seven green merge queue runs of
+24 December 2026, [51585063714](https://github.com/k2b-dev/cloud/actions/runs/51585063714)
+to [51600177665](https://github.com/k2b-dev/cloud/actions/runs/51600177665).
+The unit suites take 346.5 minutes in total and the WebKit files 595.8 minutes.
+With the 15% reserve this gives 28 unit shards of at most 12.7 minutes and
+64 WebKit shards of at most 9.6 minutes.
 These are historical planning estimates, not new CI wall times or a guarantee
 for files of any size. Keep contexts isolated between tests, as required above.
 Refresh the weights and reconsider the matrix when the measured workload grows;

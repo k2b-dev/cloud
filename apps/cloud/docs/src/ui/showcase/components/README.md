@@ -51,4 +51,5 @@ it, what to use instead, and what a developer has to know. It never repeats what
 ## Check
 
 - `bun run check` fails when a component has no file here or `index.ts` is out of date.
-- `showcase/examples.browser.test.ts` opens every variant wide and on a phone, and compiles its code.
+- `showcase/examples.browser.test.ts` and `control-examples.browser.test.ts` open every variant wide and on a phone. The
+  first also compiles the code of all variants.

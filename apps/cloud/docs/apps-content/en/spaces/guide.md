@@ -5,7 +5,7 @@ section: Work
 order: 131
 description: Create your first board, share work, plan dates, and recover from common Spaces problems.
 tags: [spaces, tasks, calendar, guide]
-updated: 2026-12-23
+updated: 2026-12-24
 ---
 
 # Plan work in Spaces
@@ -134,8 +134,9 @@ cards. Automatic **Blocked** and **Overdue** columns gather matching tasks from
 other statuses. They are not drop destinations. A task shown there still has its
 original status, shown on the card.
 
-Calendar has day, week, month, and year views. Week and month retain completed
-tasks crossed out. Select free time to create an event. Drag an undated
+Calendar has day, week, month, and year views. There is no timeline view, and an
+event is never tentative; only an answer to an invitation can be. Week and month
+retain completed tasks crossed out. Select free time to create an event. Drag an undated
 task into free time to give it a timed deadline. You can also choose **Schedule**
 beside the task and enter a date, start time and duration. **With details** opens
 the full form with the time you selected. Moving a dated task preserves

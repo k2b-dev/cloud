@@ -128,7 +128,7 @@ describe("root test orchestration", () => {
     const suites = await discoverTestSuites(workspaceRoot);
     const names = suites.map((suite) => suite.name);
 
-    expect(names).toContain("@k2b/cloud-docs");
+    expect(names).toContain("@k2b/cloud-docs rest");
     expect(names).toContain("@k2b/cloud-app-gateway");
     expect(names).toContain("@k2b/cloud-app-tools");
     expect(names.slice(-2)).toEqual(["workspace root tests", "workspace root scripts"]);
@@ -593,10 +593,11 @@ for (const mode of ["unit", "webkit", "integration"] as const) {
   });
 }
 
-test.each(["ui", "spaces", "notebooks", "core", "grids"])(
+test.each(["ui", "cloud", "docs", "spaces", "notebooks", "core", "grids"])(
   "CI unit shards run every %s test file exactly once, including behavior tests",
   async (workspace) => {
-    const cwd = join(workspaceRoot, packageDir(workspace));
+    // The documentation site lies beside the services, so it has no package id.
+    const cwd = join(workspaceRoot, workspace === "docs" ? "apps/cloud/docs" : packageDir(workspace));
     const files = await listTestFiles(cwd);
     const { scripts } = z.object({ scripts: z.record(z.string(), z.string()) }).parse(await Bun.file(join(cwd, "package.json")).json());
     const filesForScript = (script: string): string[] => {
@@ -669,7 +670,9 @@ test.each(["ui", "spaces", "notebooks", "core", "grids"])(
       if (script.includes("bun run scripts/check-packed-consumer.ts")) packedChecks += 1;
       selected.push(...filesForScript(script));
     }
-    expect([...filesForScript(scripts.test!), ...files.filter((file) => behaviorTest.test(file))].toSorted()).toEqual(expected.toSorted());
+    // A package without its own script runs what the runner would start for it.
+    const whole = scripts.test ?? `bun test --path-ignore-patterns '${behaviorIgnore.split("=")[1]}'`;
+    expect([...filesForScript(whole), ...files.filter((file) => behaviorTest.test(file))].toSorted()).toEqual(expected.toSorted());
     expect(packedChecks).toBe(workspace === "ui" ? 1 : 0);
     expect(selected.toSorted()).toEqual(expected.toSorted());
     expect(new Set(selected).size).toBe(expected.length);
@@ -747,6 +750,7 @@ test("a package's test parts run every file: the rest part excludes exactly what
   for (const [workspace, name] of [
     ["apps/cloud/services/chat", "@k2b/cloud-app-chat"],
     ["packages/cloud", "@k2b/cloud"],
+    ["apps/cloud/docs", "@k2b/cloud-docs"],
     ["apps/cloud/services/core", "@k2b/cloud-app-core"],
     ["apps/cloud/services/grids", "@k2b/cloud-app-grids"],
     ["apps/cloud/services/mail", "@k2b/cloud-app-mail"],

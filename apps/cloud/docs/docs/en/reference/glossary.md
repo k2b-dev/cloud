@@ -5,7 +5,7 @@ section: Reference
 order: 1245
 description: Use one English and one German term for each Cloud product concept in interface text.
 tags: [glossary, terminology, writing, english, german]
-updated: 2026-12-08
+updated: 2026-12-24
 ---
 
 # Cloud glossary
@@ -52,6 +52,7 @@ use the terms above.
 | app | App | A Cloud application such as Mail or Spaces. | `application`, `applications` | `Anwendung`, `Anwendungen`, `Applikation*` |
 | public site | Webseite | An app-owned website on domains assigned to the app; visitors use its own session. | — | — |
 | app domain | App-Domain | A host assigned to one app’s public site. | — | — |
+| item | Element | A thing in an app, such as a note, a task, or a message. Name its type or its app. When neither is known, write “from an app”, „aus einer App“. | `Cloud resource`, `Cloud resources`, `Cloud element`, `Cloud elements` | `Cloud-Ressource*`, `Cloud-Element*` |
 | delete | löschen | Destroy an object or move it to the trash. | — | — |
 | remove | entfernen | Take an object out of a list, a group, or a link. The object continues to exist. | — | — |
 | trash | Papierkorb | Deleted items wait here until Cloud deletes them permanently. | `bin`, `recycle bin`, `wastebasket` | `Mülleimer` |
@@ -85,4 +86,6 @@ new interface text follows the glossary.
 - Spaces labels “take over a claim” **Übernehmen**, the same word as the claim,
   and “release a claim” **Übernahme freigeben**.
 - The Mail editor labels “apply” **Übernehmen**.
+- The Assistant, Chat, Spaces, and shared result cards still say **Cloud
+  resource** or **Cloud element**, **Cloud-Ressource** or **Cloud-Element**.
 - German sign-in messages ask people to contact „einen Administrator“.

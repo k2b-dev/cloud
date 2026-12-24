@@ -5,7 +5,7 @@ section: Reference
 order: 551
 description: Create a Grids v2 base from a typed template, with optional example records.
 tags: [grids, templates]
-updated: 2026-12-08
+updated: 2026-12-24
 ---
 
 # Grids v2 base templates
@@ -103,7 +103,7 @@ skip this work.
 Base export includes the original template source. After importing, open
 **Automations** and install it for the new base. It binds to that base through
 the SDK's `owner`; accounts, grants, approvals and activation do not transfer.
-Changes made later in Core's Code editor are separate from the original template
+Later changes to the Code are separate from the original template
 source: use the Code source download to preserve those edits.
 
 With `examples: true`, it adds three invented customers, four draft invoices

@@ -276,6 +276,13 @@ export const discoverTestSuites = async (workspaceRoot: string, options: Options
  */
 export const unmeasuredRank = (integration: boolean): number => (integration ? 0.9 : 0.5);
 
+/** The middle value; of an even number of values the mean of the middle two. */
+export const median = (values: readonly number[]): number => {
+  const sorted = values.toSorted((a, b) => a - b);
+  const middle = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 1 ? sorted[middle]! : sorted[middle - 1]! / 2 + sorted[middle]! / 2;
+};
+
 /** Unknown or invalid weights use the table's median, or at another `rank` its nearest-rank percentile. */
 export const suiteWeight = (name: string, table: Record<string, number>, rank = 0.5): number => {
   const valid = (value: number): boolean => Number.isFinite(value) && value >= 0;
@@ -285,9 +292,7 @@ export const suiteWeight = (name: string, table: Record<string, number>, rank = 
     .filter(valid)
     .sort((a, b) => a - b);
   if (values.length === 0) return 1;
-  if (rank !== 0.5) return values[Math.max(0, Math.ceil(values.length * rank) - 1)]!;
-  const middle = Math.floor(values.length / 2);
-  return values.length % 2 === 1 ? values[middle]! : values[middle - 1]! / 2 + values[middle]! / 2;
+  return rank === 0.5 ? median(values) : values[Math.max(0, Math.ceil(values.length * rank) - 1)]!;
 };
 
 /** The suites of a shard without a measured weight, as one notice in the job's log. */

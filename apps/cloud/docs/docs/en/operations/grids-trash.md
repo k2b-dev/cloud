@@ -5,7 +5,7 @@ section: Operations
 order: 822
 description: Preserve deleted drafts and bases, and recover interrupted removals from trash.
 tags: [operations, grids, sqlite, retention]
-updated: 2026-12-10
+updated: 2026-12-24
 ---
 
 # Operate Grids v2 trash
@@ -21,7 +21,8 @@ Base hold routes and explicit review/removal of expired drafts are also
 available under `/api/grids/bases/:id/retention`; see the
 [retention reference](/en/docs/reference/grids-retention) for payloads and
 per-item outcomes. Base Manage can set and release holds and remove reviewed
-drafts; Read can list them. They do not change copy retention or enable destruction of copies.
+drafts; Read can list them. They do not change how long copies are kept.
+Copies are destroyed only through a confirmed destruction job.
 
 Base managers can now set or clear each table's draft-trash period under
 **Rules → Retention** on a computer, or through

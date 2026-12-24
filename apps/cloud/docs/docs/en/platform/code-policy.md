@@ -5,7 +5,7 @@ section: Platform services
 order: 569
 description: Set classification rules for Code, preview affected versions and understand policy pauses.
 tags: [code, administration, policy, permissions]
-updated: 2026-11-15
+updated: 2026-12-24
 ---
 
 # Code policy
@@ -14,6 +14,10 @@ Cloud administrators control whether Code classifications run automatically,
 need a Cloud administrator's version approval, or never run. A policy never
 grants access to an application or resource. Activation and every capability
 call must still satisfy their own access checks.
+
+Within this policy the author decides what the Code stores, which files it uses
+and when it leaves a decision to a person. Cloud prescribes no workflow for Code
+that uses AI.
 
 ## Choose a table
 

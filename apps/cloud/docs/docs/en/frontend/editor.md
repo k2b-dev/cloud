@@ -279,6 +279,8 @@ application supplies every part and puts its editor in `children`. It imports
   edge.
 - In a band or a fill, a click in the room around the text calls `onWrite`.
   Editable text and controls take their own clicks.
+- In a band the text shows no focus ring. The caret shows the focus, and a ring
+  would draw a box inside the band. Every control keeps its own ring.
 - At rest, without `children`, a composer shows its head, the room it will
   write in, the signature and the foot, so starting moves nothing. With
   `rest="line"` it rests as one line instead: `head`, the hint text

@@ -211,12 +211,13 @@
   },
   "scripts": {
     "test": "bun test --isolate --path-ignore-patterns '**/*.behavior.test.*'",
-    "test:part:ssr": "bun test --isolate --path-ignore-patterns '**/*.behavior.test.*' ./src/ssr",
+    "test:part:ssr": "bun test --isolate --path-ignore-patterns 'src/ssr/compact-shell*' --path-ignore-patterns 'src/ssr/soft-shell*' --path-ignore-patterns 'src/ssr/shell-*' --path-ignore-patterns 'src/ssr/panel*' --path-ignore-patterns 'src/ssr/rail-*' --path-ignore-patterns 'src/ssr/page-swap*' --path-ignore-patterns 'src/ssr/page-trail*' --path-ignore-patterns '**/*.behavior.test.*' ./src/ssr",
+    "test:part:ssr-shell": "bun test --isolate --path-ignore-patterns '**/*.behavior.test.*' src/ssr/compact-shell src/ssr/soft-shell src/ssr/shell- src/ssr/panel src/ssr/rail- src/ssr/page-swap src/ssr/page-trail",
     "test:part:ai": "bun test --isolate --path-ignore-patterns '**/*.behavior.test.*' ./src/ai",
     "test:part:code": "bun test --isolate --path-ignore-patterns '**/*.behavior.test.*' ./src/code",
     "test:part:access-browser-approvals": "bun test --isolate --path-ignore-patterns '**/*.behavior.test.*' ./src/access ./src/browser ./src/approvals",
     "test:part:distribution": "bun test --isolate --path-ignore-patterns '**/*.behavior.test.*' ./scripts ./examples ./test",
-    "test:part:rest": "bun test --isolate --path-ignore-patterns '**/*.behavior.test.*' --path-ignore-patterns 'src/ssr/**' --path-ignore-patterns 'src/ai/**' --path-ignore-patterns 'src/code/**' --path-ignore-patterns 'src/access/**' --path-ignore-patterns 'src/browser/**' --path-ignore-patterns 'src/approvals/**' --path-ignore-patterns 'scripts/**' --path-ignore-patterns 'examples/**' --path-ignore-patterns 'test/**'",
+    "test:part:rest": "bun test --isolate --path-ignore-patterns '**/*.behavior.test.*' --path-ignore-patterns 'src/ssr/**' --path-ignore-patterns 'src/ssr/compact-shell*' --path-ignore-patterns 'src/ssr/soft-shell*' --path-ignore-patterns 'src/ssr/shell-*' --path-ignore-patterns 'src/ssr/panel*' --path-ignore-patterns 'src/ssr/rail-*' --path-ignore-patterns 'src/ssr/page-swap*' --path-ignore-patterns 'src/ssr/page-trail*' --path-ignore-patterns 'src/ai/**' --path-ignore-patterns 'src/code/**' --path-ignore-patterns 'src/access/**' --path-ignore-patterns 'src/browser/**' --path-ignore-patterns 'src/approvals/**' --path-ignore-patterns 'scripts/**' --path-ignore-patterns 'examples/**' --path-ignore-patterns 'test/**'",
     "typecheck": "tsc --checkers 2 -p tsconfig.json --noEmit --pretty false"
   },
   "dependencies": {

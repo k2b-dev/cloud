@@ -5,7 +5,7 @@ section: Work
 order: 141
 description: Create a sample base, share tables, save records, and recover changes safely.
 tags: [grids, guide, records, tables]
-updated: 2026-12-21
+updated: 2026-12-24
 ---
 
 # Work with Grids bases
@@ -48,7 +48,8 @@ query into the editor. Run it explicitly to get fresh results.
 
 Open the base's **Settings → Access → Edit access**. Add the person, group, or
 account and save. Everyone listed can read every table; a filtered view does
-not restrict that access.
+not restrict that access. To show people only their own records, such as their
+bookings, use a [Code page](/en/docs/platform/code-files-and-pages).
 
 | Access | What it permits |
 | --- | --- |
@@ -89,10 +90,12 @@ field. Escape returns to the formatted text and keeps your draft. Choose
 ### Finalize and correct a record
 
 Finalization is permanent. Review the record and attachments before choosing
-**Finalise** and confirming. The record receives the next number and becomes
-locked. You cannot edit or delete it afterward. In a table configured for
-reversals, create a reversal draft and finalize that separately; otherwise
-create a counter-entry. The original remains in history.
+**Finalise** and confirming. Anyone with **Edit** can finalize a record, also
+one they created. Grids does not ask a second person to confirm. The record
+receives the next number and becomes locked. You cannot edit or delete it
+afterward. In a table configured for reversals, create a reversal draft and
+finalize that separately; otherwise create a counter-entry. The original
+remains in history.
 
 The base home links to unfinished drafts in tables that finalize. Follow that
 link to finish the waiting records. Finalized reversals identify their original,
