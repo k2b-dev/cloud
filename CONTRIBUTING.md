@@ -1,10 +1,11 @@
 # Contributing
 
 Thank you for helping. Small, focused bug fixes and improvements to reliability
-and performance are welcome. Before you build a new feature, use the form
+and performance are welcome without asking first. Before you build a new
+feature, use the form
 [Request a feature](https://github.com/k2b-dev/cloud/issues/new?template=feature.yml)
-and wait for an answer. Rewrites and pull requests that mix unrelated changes
-are likely to be closed.
+and wait until the issue has the label `ready`. It then says what to build.
+Rewrites and pull requests that mix unrelated changes are likely to be closed.
 
 Report a vulnerability privately as described in [SECURITY.md](SECURITY.md).
 This project follows the [code of conduct](CODE_OF_CONDUCT.md).
@@ -21,11 +22,16 @@ This project follows the [code of conduct](CODE_OF_CONDUCT.md).
 | `apps/cloud/deploy/` | The files an operator needs to run Cloud: `compose.prod.yml`, `.env.prod.example`, and the security profiles of the Code runner |
 | `apps/notes/`, `apps/speedtest/` | The standalone web apps |
 | `skills/` | Skills for coding agents. `bash scripts/install-skills.sh` links them on your computer |
-| `scripts/checks/` | Repository rules. `bun run check` finds every file that exports `rule` |
+| `scripts/checks/` | Repository rules, one file each. `bun scripts/check.ts --help` lists them |
+| `.github/workflows/` | The checks of a pull request (`ci.yml`), the nightly run (`nightly.yml`), and the release (`main.yml`, `release.yml`) |
 
 The skills [`cloud-dev`](skills/cloud-dev/SKILL.md) and
 [`cloud-ui`](skills/cloud-ui/SKILL.md) hold the design rules for Cloud apps,
-[`AGENTS.md`](AGENTS.md) the rules for maintainers and coding agents.
+[`AGENTS.md`](AGENTS.md) the rules for maintainers and coding agents. In
+`packages/ssr`, also read its own [`AGENTS.md`](packages/ssr/AGENTS.md).
+Maintainers work with the
+[software factory](https://github.com/k2b-dev/software-factory): it defines how
+an issue becomes `ready`, and how a change is reviewed and reaches `main`.
 
 ## Set up
 
@@ -38,7 +44,8 @@ bun run dev
 ```
 
 Cloud then runs at `http://localhost:3000`. The libraries, Notes, and Speedtest do
-not need `bun run dev`. See
+not need `bun run dev`. Run the first two commands in every new worktree, and the
+first one again whenever `bun.lock` changed. See
 [Monorepo development](apps/cloud/docs/docs/en/operations/monorepo-development.md)
 for the sign-in and the commands for single apps.
 
@@ -53,8 +60,15 @@ bun run --cwd apps/cloud/services/mail typecheck
 bun run test --filter apps/cloud/services/mail
 ```
 
-This includes browser tests. Integration tests are skipped without a test
-database, see [Testing](apps/cloud/docs/docs/en/contributing/testing.md). Run the
+Before you add or change a test, read
+[Testing](apps/cloud/docs/docs/en/contributing/testing.md). It has the rules for
+clocks, waiting, mocks, and processes that a test starts.
+
+The test command includes browser tests. Integration tests are skipped without a test
+database. When you change server code, also run
+`bun run test --integration --filter <folder>`, see
+[Integration testing](apps/cloud/docs/docs/en/contributing/testing-integration.md).
+Build the image with `docker build` when you change what goes into it. Run the
 full `bun run check` and `bun run test` only when you change the checks, the
 build, or many folders.
 [What CI runs](apps/cloud/docs/docs/en/contributing/testing-ci.md#what-ci-runs)
@@ -64,6 +78,9 @@ When observable behavior changes, update its page in `apps/cloud/docs/docs/en` i
 the same pull request and run `bun run --cwd apps/cloud/docs verify:docs`.
 [Document Cloud core changes](apps/cloud/docs/docs/en/contributing/document-cloud-core-changes.md)
 says which page that is.
+
+A new script in `scripts/` explains itself with `--help`. It gets an entry under
+`scripts` in `package.json` only when CI or the documentation uses it.
 
 ## Describe the change for the release
 
@@ -81,27 +98,47 @@ Mail keeps list subscriptions after a provider restart.
 - Name the library you changed, such as `@k2b/ui`. Name `@k2b/cloud-product` for
   everything under `apps/`, and also when Cloud users notice a library change.
 - Use `patch` for a fix and `minor` for something new. A breaking change needs a
-  maintainer's approval; it is `minor`, and its text starts with `**Breaking:**`.
+  yes from the maintainer before you build it; it is `minor`, and its text starts with
+  `**Breaking:**`.
 - Write the text for the person who uses the change.
 
 `bun scripts/check-changeset.ts` says what your commits still need. Do not edit
 `version` fields or a `CHANGELOG.md`. See
 [Release process](apps/cloud/docs/docs/en/contributing/release-process.md#describe-the-change)
-for the remaining cases.
+for the remaining cases. That page also says
+[who decides on a release](apps/cloud/docs/docs/en/contributing/release-process.md#decide-on-a-release).
 
 ## Open a pull request
 
 - The title becomes the commit on `main`. Write it as a Conventional Commit,
   `type(scope): outcome`, such as
   `fix(mail): keep list subscriptions after provider restart`.
-- Name the issue it closes (`Closes #n`), or say in one line why there is none.
+- Name the issue it closes with `Closes #n`. Write `Refs #n` when a part of the
+  issue stays open. Without an issue, say in one line why there is none.
+- Read your whole diff once as a stranger would, and run
+  `git diff --check origin/main...HEAD`, which finds stray spaces and conflict markers.
+- Say what you saw that shows the change works, and what you could not check. For a
+  visible change, add pictures in light mode.
 - For a fix, answer "How do we prevent this next time?" with a check, a test, or a
   convention, or say why there is none, and
   [add a lesson](apps/cloud/docs/docs/en/contributing/lessons-learned.md#add-a-lesson).
-- Use demo data in screenshots.
+- Everything here is public. Use demo data in pictures and examples, and leave out
+  names of people and customers, host names, local paths, and passwords.
 
-The `gate` check must pass. It always fails on a draft, which runs only the light
-checks. The merge queue tests the result once more and squash-merges it.
+A change reaches `main` through a pull request:
+
+1. The `gate` check must pass. It always fails on a draft, which runs only the light
+   checks.
+2. An independent review looks at exactly the commit that will land. New changes
+   need a new review.
+3. A change to a path in [`factory.json`](factory.json), such as sign-in,
+   permissions, or a migration, also needs an approval from the project lead.
+4. The maintainers put the pull request into the merge queue. The queue tests the
+   result once more and squash-merges it. Nobody pushes to `main` or merges by hand.
+
+The one exception is a fix for a vulnerability that is not public yet. It is
+reviewed in its private advisory, and the maintainer merges it there, see
+[Release a fix merged from a security advisory](apps/cloud/docs/docs/en/contributing/release-process.md#release-a-fix-merged-from-a-security-advisory).
 
 ## Add an app to Cloud
 

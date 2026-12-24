@@ -59,14 +59,18 @@ propose one fix per root cause instead of separate fixes for each symptom.
 Search the tracker for open issues before filing a report. Add evidence to an
 existing issue when it already describes the same problem.
 
-In `k2b-dev/cloud`, file one GitHub issue per root cause using the **Agent
-report** issue form, with labels `via-agent` and `needs-triage`. Use its four
-sections exactly:
+In `k2b-dev/cloud`, file one GitHub issue per root cause with the form
+[Report a bug](https://github.com/k2b-dev/cloud/issues/new?template=bug.yml), and
+answer its questions from the finding:
 
-- **What is wrong**: IDs, severity, and observed vs. expected behavior.
-- **How to reproduce**: the reproduction recorded for the finding.
-- **Suspected cause**: the location (`file:line`) with one sentence explaining why.
-- **Proposal**: the fix, or a decision needed from the maintainer.
+- **What happened?**: the observed behavior and the steps that reproduce it.
+- **What did you expect to happen?**: the expected behavior and the rule's ID.
+- **Additional information**: the severity, and the suspected cause with its
+  location. Say how certain you are about the cause.
+
+An issue filed without the form gets the same content and the labels `bug` and
+`new`. Report a security problem
+[privately](https://github.com/k2b-dev/cloud/security/advisories/new) instead.
 
 Use demo data only. Include no personal data or screenshots with personal
 content; redact secrets and machine-specific paths. A third-party application

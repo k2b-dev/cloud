@@ -24,8 +24,8 @@ runs after ready for review", even when all light checks pass. Run focused
 tests locally while the PR is a draft.
 
 Marking a PR ready for review (`ready_for_review`) starts the full gate,
-even without a new commit. Wait for the **new full gate run** to pass before
-merging or enabling auto-merge: its `gate` job appears only after its
+even without a new commit. A pull request enters the merge queue only
+after the **new full gate run** passed: its `gate` job appears only after its
 dependencies finish, and the previous draft gate remains red until then.
 Opening, reopening, or pushing to a non-draft PR
 also runs the full gate. Every `merge_group` and manual workflow run uses
@@ -726,8 +726,8 @@ in one does not hide the other's result. A smoke that fails prints what its page
 show, because the stack is gone when someone reads the log.
 
 The last job, `report`, keeps one issue titled "Nightly is red". A run on `main`
-with a failed or cancelled job opens the issue, or adds a comment to the open one,
-with the red jobs and a link to the run. A job that reaches its time limit counts
+with a failed or cancelled job opens the issue with the labels `new` and `bug`, or
+adds a comment to the open one, with the red jobs and a link to the run. A job that reaches its time limit counts
 as cancelled. The next run in which every job passes closes the issue. A run on
 another branch only prints its red jobs.
 
