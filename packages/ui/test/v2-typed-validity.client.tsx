@@ -272,6 +272,61 @@ const Saving = () => {
   );
 };
 
+/**
+ * A moment, a deadline whose time may stay open, and a moment without a `Field`. A button saves them with
+ * `createTypedFields`, or the browser sends them in a `<form>`.
+ */
+const Moments = (props: { native?: boolean }) => {
+  const typed = createTypedFields();
+  const [start, setStart] = createSignal(root?.dataset.expires ?? "");
+  const [due, setDue] = createSignal("");
+  const [end, setEnd] = createSignal("");
+  const save = () => log(typed.check() ? `saved ${[start(), due(), end()].map((value) => value || "none").join(" ")}` : "nothing saved");
+  const shortcut = (event: KeyboardEvent) => event.key === "s" && event.ctrlKey && (event.preventDefault(), save());
+  document.addEventListener("keydown", shortcut);
+  onCleanup(() => document.removeEventListener("keydown", shortcut));
+  const Fields = () => (
+    <>
+      <Field label="Beginn" name="start">
+        <DateTimeInput value={start()} onInput={setStart} onValidityChange={(right) => log(`start right ${right}`)} />
+      </Field>
+      <Field label="Fällig" name="due">
+        <DateTimeInput timeOptional value={due()} onInput={setDue} />
+      </Field>
+      <DateTimeInput label="Ende" name="end" value={end()} onInput={setEnd} />
+    </>
+  );
+  const send = (event: SubmitEvent & { currentTarget: HTMLFormElement }) => {
+    event.preventDefault();
+    const sent = new FormData(event.currentTarget);
+    log(`sent ${["start", "due", "end"].map((name) => sent.get(name) || "none").join(" ")}`);
+  };
+  return (
+    <Pane label="Termin">
+      <Section title="Termin">
+        <Show
+          when={props.native}
+          fallback={
+            <typed.Fields>
+              <Fields />
+              <Button variant="primary" onClick={save}>
+                Speichern
+              </Button>
+            </typed.Fields>
+          }
+        >
+          <form onSubmit={send}>
+            <Fields />
+            <Button variant="primary" type="submit">
+              Speichern
+            </Button>
+          </form>
+        </Show>
+      </Section>
+    </Pane>
+  );
+};
+
 const root = document.getElementById("root");
 if (!root) throw new Error("typed validity: #root is missing");
 render(
@@ -287,6 +342,12 @@ render(
           </Match>
           <Match when={root.dataset.scene === "saving"}>
             <Saving />
+          </Match>
+          <Match when={root.dataset.scene === "moments"}>
+            <Moments />
+          </Match>
+          <Match when={root.dataset.scene === "moments-form"}>
+            <Moments native />
           </Match>
         </Switch>
       </Workspace>

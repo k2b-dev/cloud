@@ -820,6 +820,35 @@ describe("Venue on v2", () => {
       }
     }, 60_000);
 
+  test("a free shift with half a start signs nobody up, and only one message says what is missing", async () => {
+    const { context, tab, errors, calls } = await open(desktop, schedule, { permission: "write" });
+    try {
+      await tab.getByRole("button", { name: "Eintragen" }).first().click();
+      const dialog = tab.getByRole("dialog");
+      await dialog.getByText("Freier Zeitraum", { exact: true }).click();
+      const from = dialog.getByRole("group", { name: "Von" });
+      const [day, time] = [from.getByRole("textbox").first(), from.getByRole("textbox", { name: "Uhrzeit" })];
+      const take = dialog.getByRole("button", { name: "Freie Schicht hinzufügen" });
+      const both = dialog.getByText("Wähle Beginn und Ende.");
+      const half = dialog.getByText("Bitte auch eine Uhrzeit eingeben.");
+      await day.fill("");
+      await time.fill("");
+      await take.click();
+      await both.waitFor();
+      expect(await half.count()).toBe(0);
+      await day.fill("30.11.2026");
+      await take.click();
+      await half.waitFor();
+      expect(await both.count()).toBe(0);
+      expect(await time.evaluate((input) => input === document.activeElement)).toBe(true);
+      await settled(tab);
+      expect(writes(calls)).toEqual([]);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
   test("the sign-up dialog lists the open shifts by day and takes one", async () => {
     const { context, tab, errors, calls } = await open(desktop, schedule, { permission: "write" });
     try {
