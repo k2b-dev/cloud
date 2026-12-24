@@ -5,7 +5,7 @@ section: Operations
 order: 1130
 description: Build a standalone application image and connect it to a Cloud deployment.
 tags: [build, docker, deployment]
-updated: 2026-12-08
+updated: 2026-12-24
 ---
 
 # Build and deploy
@@ -135,9 +135,7 @@ before the first machine member is added.
 
 The updated applications resolve local group grants for active standalone
 and agent accounts. Spaces assignee eligibility and group coverage include
-these members.
-and agent accounts. Group coverage includes these members.
-Existing memberships and grants are preserved. IPA groups, directory
+these members. Existing memberships and grants are preserved. IPA groups, directory
 visibility, human group management, resource bindings, and credential scope
 limits keep their existing rules.
 
