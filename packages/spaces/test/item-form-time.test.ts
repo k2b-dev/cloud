@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, setSystemTime, test } from "bu
 import { dayPresets } from "../src/frontend/[id]/_components/shared/item-form/date";
 import { createEventTime, nextFullHour } from "../src/frontend/[id]/_components/shared/item-form/event-time";
 import { itemFormMessages } from "../src/frontend/[id]/_components/shared/item-form/messages";
-import { repeatDraft, repeatRule } from "../src/frontend/[id]/_components/shared/item-form/repeat";
+import { repeatDraft, repeatRule, savedRepeat } from "../src/frontend/[id]/_components/shared/item-form/repeat";
 import { recurrenceFromFormState } from "../src/presentation/recurrence";
 
 const berlin = { locale: "de", timeZone: "Europe/Berlin" };
@@ -98,6 +98,25 @@ describe("how often an event repeats in the form", () => {
     const draft = repeatDraft({ rrule: "FREQ=WEEKLY;INTERVAL=3;BYDAY=TU,TH", dtstart: start, exdate: [] }, berlin);
     expect(repeatRule({ ...draft, unit: "monthly" })).toMatchObject({ frequency: "monthly", interval: 3, byDay: [] });
     expect(repeatRule({ ...draft, every: "" }).interval).toBe(1);
+  });
+
+  test("editing a series keeps the days taken out of it, moved along with its start", () => {
+    const series = { recurrence: { rrule: "FREQ=WEEKLY;BYDAY=TH", dtstart: start, exdate: ["2027-01-21T09:00:00.000Z"] }, startsAt: start };
+    const draft = repeatDraft(series.recurrence, berlin);
+    expect(savedRepeat(draft, start, berlin, series)).toEqual(series.recurrence);
+    expect(savedRepeat({ ...draft, ends: "after", count: "8" }, "2027-01-14T11:00:00.000Z", berlin, series)).toEqual({
+      rrule: "FREQ=WEEKLY;BYDAY=TH;COUNT=8",
+      dtstart: "2027-01-14T11:00:00.000Z",
+      exdate: ["2027-01-21T11:00:00.000Z"],
+    });
+    expect(savedRepeat({ ...draft, choice: "never" }, start, berlin, series)).toBeNull();
+  });
+
+  test("a rule that says more than the form asks stays as it is until the person changes it", () => {
+    const series = { recurrence: { rrule: "FREQ=MONTHLY;BYDAY=2TH", dtstart: start, exdate: [] }, startsAt: start };
+    const draft = repeatDraft(series.recurrence, berlin);
+    expect(savedRepeat(draft, start, berlin, series)?.rrule).toBe("FREQ=MONTHLY;BYDAY=2TH");
+    expect(savedRepeat({ ...draft, choice: "yearly" }, start, berlin, series)?.rrule).toBe("FREQ=YEARLY");
   });
 });
 

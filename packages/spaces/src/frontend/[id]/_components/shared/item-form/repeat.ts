@@ -3,6 +3,7 @@ import {
   type RecurrenceEndMode,
   type RecurrenceFormState,
   type RecurrenceFrequency,
+  recurrenceFromFormState,
   recurrenceToFormState,
 } from "@/presentation/recurrence";
 import type { FormDateContext } from "./event-time";
@@ -53,3 +54,25 @@ export const repeatRule = (draft: RepeatDraft): RecurrenceFormState => ({
   until: draft.until,
   count: whole(draft.count) || null,
 });
+
+/**
+ * The repetition as it is saved. A series that already exists keeps the days taken out of it, moved along with its start,
+ * and a rule the person left alone keeps its own text, because it may say more than the form can ask.
+ */
+export const savedRepeat = (
+  draft: RepeatDraft,
+  startsAt: string,
+  dateConfig: FormDateContext,
+  series?: { recurrence?: Recurrence | null; startsAt?: string | null },
+): Recurrence | null => {
+  const saved = (from: RepeatDraft) => recurrenceFromFormState(repeatRule(from), startsAt, dateConfig);
+  const next = saved(draft);
+  const before = series?.recurrence;
+  if (!next || !before || !series.startsAt) return next;
+  const moved = Date.parse(startsAt) - Date.parse(series.startsAt);
+  return {
+    ...next,
+    rrule: saved(repeatDraft(before, dateConfig))?.rrule === next.rrule ? before.rrule : next.rrule,
+    exdate: before.exdate.map((day) => new Date(Date.parse(day) + moved).toISOString()),
+  };
+};

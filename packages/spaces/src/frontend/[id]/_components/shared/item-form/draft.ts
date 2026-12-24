@@ -3,11 +3,10 @@ import { createSignal } from "solid-js";
 import { createStore } from "solid-js/store";
 import type { SpaceItemAssignee } from "@/contracts";
 import { isDateOnlyDeadline } from "@/presentation/deadline";
-import { recurrenceFromFormState } from "@/presentation/recurrence";
 import { instantFromLocalDateTime } from "./date";
 import { createEventTime, type FormDateContext, nextFullHour } from "./event-time";
 import { useItemFormMessages } from "./messages";
-import { type RepeatDraft, repeatDraft, repeatRule } from "./repeat";
+import { type RepeatDraft, repeatDraft, repeatRule, savedRepeat } from "./repeat";
 import type { FieldErrors, ItemFormData, ItemFormProps, ItemType, Priority } from "./types";
 
 const PRIORITIES: readonly Priority[] = ["low", "medium", "high", "urgent"];
@@ -86,7 +85,7 @@ export const createItemDraft = (props: ItemFormProps, dateConfig: FormDateContex
     location: fields.place.trim() || (item ? null : undefined),
     url: fields.link.trim() || (item ? null : undefined),
     ...time.span(),
-    recurrence: recurrenceFromFormState(repeatRule(repeat), time.startsAt(), dateConfig),
+    recurrence: savedRepeat(repeat, time.startsAt(), dateConfig, item),
   });
   const taskData = (): Partial<ItemFormData> => ({
     allDay: false,
