@@ -18,8 +18,10 @@ Generic TypeScript utility library -- crypto, encoding, dates, display helpers, 
 bun add @k2b/stdlib
 
 # Install optional dependencies for QR and SolidJS helpers
-bun add solid-js lean-qr
+bun add 'solid-js@^1.9.0' 'lean-qr@^2.7.0'
 ```
+
+The SolidJS helpers need SolidJS 1.9. They do not work with SolidJS 2.
 
 ## Entry Points
 
