@@ -1,0 +1,26 @@
+{
+  "gh": "gh-agent",
+  "critical": [
+    "factory.json",
+    "AGENTS.md",
+    ".github/**",
+    ".changeset/config.json",
+    "scripts/check.ts",
+    "scripts/check-changeset.ts",
+    "scripts/run-tests.ts",
+    "scripts/affected-workspaces.ts",
+    "scripts/release.ts",
+    "packages/cloud/src/access/**",
+    "packages/cloud/src/account/**",
+    "packages/cloud/src/approvals/**",
+    "packages/cloud/src/server/middleware/**",
+    "packages/cloud/src/server/services/{access,access-revision,permission-context}.ts",
+    "packages/cloud/src/services/{accounts,approvals,auth-flows,identity,ipa,mandates,providers,session}/**",
+    "packages/cloud/src/services/{secrets,service-accounts,service-account-credentials,webauthn,webauthn-rp}.ts",
+    "apps/cloud/services/oauth/**",
+    "apps/cloud/services/proxy-auth/**",
+    "apps/cloud/services/core/src/migrate/**",
+    "**/migrate.ts",
+    "**/*-migrate.ts"
+  ]
+}

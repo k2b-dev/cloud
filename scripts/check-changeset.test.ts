@@ -304,6 +304,7 @@ test("every kind of path has one owner", () => {
     "apps/cloud/compose.dev.yml": undefined,
     "apps/cloud/Dockerfile.dev": undefined,
     "scripts/fixtures/compose.test-s3.yml": undefined,
+    "factory.json": undefined,
     "tests/rail.test.ts": undefined,
     "packages/ui/test/select.entry.tsx": undefined,
     "apps/cloud/services/mail/scripts/test-integration.ts": undefined,

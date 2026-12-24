@@ -173,7 +173,6 @@ function SignupForm(props: { dashboard: VenueDashboard; userId: string; close: (
   };
   const freeSignup = mutation.create({
     mutation: async (json: { startsAt: string; endsAt: string; note: string | null }, { abortSignal }) => {
-      setError(null);
       const response = await apiClient.venues[":id"]["free-signup"].$post(
         { param: { id: venue().id }, json },
         { init: { signal: abortSignal } },
@@ -184,6 +183,8 @@ function SignupForm(props: { dashboard: VenueDashboard; userId: string; close: (
     onError: (failure) => setError(failure.message || t().signupFailed),
   });
   const signUpFree = async () => {
+    setError(null);
+    // a day without its time, or a time without its day, asks for the other part at its field
     if (!typed.check()) return;
     const start = instantAt(span().from, venue().timezone);
     const end = instantAt(span().until, venue().timezone);

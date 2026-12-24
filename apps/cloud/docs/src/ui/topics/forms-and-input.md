@@ -633,10 +633,12 @@ The value, such as `2026-12-15T09:30`, has no time zone. Store the zone with it,
 
 #### Details
 
-- **One part missing.** The value is an empty string until both parts are there. The part people already typed stays.
-- **Text that is no day or no time.** A save button outside a `<form>` asks with `createTypedFields`, as in a [DateInput](/en/ui/v2/forms-and-input/date-input), and `onValidityChange` says `false` until both parts are right again. A missing part is not wrong. A button that sets the value calls `reset` of the `ref`, also to clear the field while a part is missing.
+- **One part missing.** A day without a time is not saved, and neither is a time without a day. `check` of `createTypedFields` returns `false`, and a `<form>` is not sent. The field then asks for the other part, such as “Enter a time too.”, and the empty part takes the focus. Nothing is marked before that, and the field never fills in a time by itself. Until both parts are there, `onInput` passes an empty string.
+- **Both parts empty.** The value is an empty string too. It means “no date” and is saved.
+- **Text that is no day or no time.** It is refused as in a [DateInput](/en/ui/v2/forms-and-input/date-input), and the field names it before a missing part. A button that sets the value calls `reset` of the `ref`, also to clear the field while a part is missing.
+- **Without `check`.** `onValidityChange` only speaks about refused text. For a missing part you get the same empty string as for an emptied field, so ask with `createTypedFields` before you save.
 - **A day without a time.** For a deadline set `timeOptional`. A day alone is then a value too, such as `2026-12-15`, and the empty time says “Time”. A time typed first takes today, and without its day the time goes too.
-- **Required.** `required` on the `Field` has no effect here. Check for the empty string before saving and set `error`.
+- **Required.** `required` on the `Field` has no effect here. After `check`, look for the empty string and set `error`.
 - **Today.** `timeZone` only decides which day “today” is. It does not convert the value.
 - **Locked.** There is no `disabled`. Put the field in a `<fieldset disabled>`.
 - **A span.** Use two fields, “Starts” and “Ends”, and check the order yourself.

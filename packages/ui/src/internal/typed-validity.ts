@@ -8,6 +8,8 @@ type TypedField = {
   settle: () => void;
   /** The page asked: says why the field refuses its text, or takes such words away. A field that always says it leaves this out. */
   say?: (refused: boolean) => void;
+  /** Whether a save may take the field, when that is more than the page hears about its text: a part may be missing. */
+  accepts?: () => boolean;
 };
 
 const TypedFieldsContext = createContext<(field: TypedField & { accepts: () => boolean }) => void>();
@@ -24,7 +26,7 @@ export const reportValidity = (accepts: () => boolean, listener: () => ((valid: 
     told = valid;
     untrack(() => listener()?.(valid));
   };
-  if (field) useContext(TypedFieldsContext)?.({ ...field, accepts });
+  if (field) useContext(TypedFieldsContext)?.({ accepts, ...field });
   createRenderEffect(() => tell(accepts()));
   onCleanup(() => {
     // The page may read what went away with the field, such as the entry of a `Show`, and that throws. The error is still

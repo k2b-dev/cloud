@@ -614,7 +614,8 @@ describe("Datensatz", () => {
     }
   }, 120_000);
 
-  test("a record with a moment that is none is not saved, whatever moment stood there before", async () => {
+  /** The workshop with a table whose records have a day with a time, which may be empty. */
+  const withMoments = async () => {
     const own = await werkstattEngine();
     const schema = own.engine.schema;
     await applySchema(
@@ -638,6 +639,17 @@ describe("Datensatz", () => {
       },
       { expectVersion: schema.version, backupName: "vor Prüfungen" },
     );
+    return own;
+  };
+  const beginn = (tab: Page) => {
+    const parts = tab.getByRole("group", { name: "Beginn" }).getByRole("textbox");
+    return [parts.first(), parts.last()] as const;
+  };
+  /** What the page sent to store, in order. */
+  const written = (calls: Calls) => calls.map((call) => [call.method, (call.body as { values: Record<string, unknown> }).values]);
+
+  test("a record with a moment that is none is not saved, whatever moment stood there before", async () => {
+    const own = await withMoments();
     for (const view of [wide, phone]) {
       const calls: Calls = [];
       const { context, tab, errors } = await open("/app/grids/werkstatt/pruefungen/neu", view, own.engine, calls);
@@ -668,6 +680,109 @@ describe("Datensatz", () => {
       }
     }
   }, 120_000);
+
+  // a moment with one part is neither a moment nor "no moment": saved as the second, it deleted the stored one
+  for (const stored of [false, true])
+    test(`${stored ? "an existing" : "a new"} record is not saved while its moment has only a day or only a time`, async () => {
+      const own = await withMoments();
+      const anna = { id: "account:anna" };
+      for (const view of [wide, phone]) {
+        const values = { titel: "Bremse", beginn: "2026-12-01T09:15:00Z" };
+        const id = stored ? await own.engine.insert(anna, "pruefungen", values) : "neu";
+        const calls: Calls = [];
+        const { context, tab, errors } = await open(`/app/grids/werkstatt/pruefungen/${id}`, view, own.engine, calls);
+        try {
+          const [day, time] = beginn(tab);
+          const save = bar(tab).getByRole("button", { name: "Speichern" });
+          await tab.locator("#gv-f-titel").fill("Bremse vorn");
+          for (const { filled, words, missing } of [
+            { filled: ["01.12.2026", ""], words: "Bitte auch eine Uhrzeit eingeben.", missing: time },
+            { filled: ["", "10:15"], words: "Bitte auch einen Tag eingeben.", missing: day },
+          ] as const) {
+            await day.fill(filled[0]);
+            await time.fill(filled[1]);
+            await save.click();
+            await settled(tab);
+            expect(written(calls)).toEqual([]);
+            await tab.getByText(words).waitFor();
+            expect(await missing.evaluate((input) => input === document.activeElement)).toBe(true);
+            expect([await day.inputValue(), await time.inputValue()]).toEqual([...filled]);
+            await shoot(tab, `record-half-moment-${stored ? "stored" : "new"}-${missing === day ? "day" : "time"}-light-${view.width}`);
+          }
+          // both parts empty say "no moment"
+          await day.fill("");
+          await time.fill("");
+          await save.click();
+          await bar(tab).waitFor({ state: "hidden" });
+          expect(written(calls)).toEqual(
+            stored ? [["PATCH", { titel: "Bremse vorn", beginn: null }]] : [["POST", { titel: "Bremse vorn" }]],
+          );
+          expect(errors).toEqual([]);
+        } finally {
+          await context.close();
+        }
+      }
+    }, 120_000);
+
+  test("Verwerfen empties a moment that has only its day, and brings the stored one back over refused text", async () => {
+    const own = await withMoments();
+    const id = await own.engine.insert({ id: "account:anna" }, "pruefungen", { titel: "Bremse", beginn: "2026-12-01T09:15:00Z" });
+    for (const { record, typed, shown } of [
+      { record: "neu", typed: ["01.12.2026", ""], shown: ["", ""] },
+      { record: id, typed: ["31.11.2026", "10:15"], shown: ["01.12.2026", "10:15"] },
+    ]) {
+      const calls: Calls = [];
+      const { context, tab, errors } = await open(`/app/grids/werkstatt/pruefungen/${record}`, wide, own.engine, calls);
+      try {
+        const [day, time] = beginn(tab);
+        await tab.locator("#gv-f-titel").fill("Bremse vorn");
+        await day.fill(typed[0]!);
+        await time.fill(typed[1]!);
+        await bar(tab).getByRole("button", { name: "Speichern" }).click();
+        await tab.locator(".k2-field-message[role=alert]").waitFor();
+        await bar(tab).getByRole("button", { name: "Verwerfen" }).click();
+        await bar(tab).waitFor({ state: "hidden" });
+        expect([await day.inputValue(), await time.inputValue()]).toEqual(shown);
+        expect(await tab.locator(".k2-field-message[role=alert]").count()).toBe(0);
+        expect(written(calls)).toEqual([]);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 60_000);
+
+  test("Finalisieren asks for the missing time instead of opening its dialog", async () => {
+    const own = await werkstattEngine();
+    const schema = own.engine.schema;
+    await applySchema(
+      own.engine,
+      { id: "account:anna" },
+      {
+        ...schema,
+        tables: schema.tables.map((table) =>
+          table.name !== "rechnungen"
+            ? table
+            : { ...table, fields: [...table.fields, { name: "beginn", label: "Beginn", type: "date", time: true }] },
+        ),
+      },
+      { expectVersion: schema.version, backupName: "vor Beginn" },
+    );
+    const calls: Calls = [];
+    const { context, tab, errors } = await open(mia(own.ids), wide, own.engine, calls);
+    try {
+      const [day, time] = beginn(tab);
+      await day.fill("01.12.2026");
+      await tab.getByRole("button", { name: "Finalisieren", exact: true }).click();
+      await tab.getByText("Bitte auch eine Uhrzeit eingeben.").waitFor();
+      expect(await time.evaluate((input) => input === document.activeElement)).toBe(true);
+      expect(await tab.getByRole("dialog").count()).toBe(0);
+      expect(written(calls)).toEqual([]);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
 
   test("a list choice offers only its options in the grid and the phone editor", async () => {
     const own = await werkstattEngine();

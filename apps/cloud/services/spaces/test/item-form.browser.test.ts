@@ -209,6 +209,56 @@ describe("the dialogs for a task and an event", () => {
       });
     }, 30_000);
 
+  for (const view of [wide, phone])
+    test(`${view.name} px: a start with only its day or only its time asks for the other part, and nothing else does`, async () => {
+      await withForm("edit-event", { view }, async (tab, sent) => {
+        const parts = field(tab, "Beginn").locator('input:not([type="hidden"])');
+        const none = tab.getByText("Der Termin braucht einen Beginn.");
+        const [day, time] = (await moment(tab, "Beginn")).split(" ") as [string, string];
+        for (const { part, index, filled, words } of [
+          { part: "time", index: 1, filled: time, words: "Bitte auch eine Uhrzeit eingeben." },
+          { part: "day", index: 0, filled: day, words: "Bitte auch einen Tag eingeben." },
+        ] as const) {
+          await write(tab, "Beginn", part, "");
+          await main(tab).click();
+          const half = tab.getByText(words);
+          await half.waitFor();
+          expect(await none.count()).toBe(0);
+          expect(await parts.nth(index).evaluate((input) => input === document.activeElement)).toBe(true);
+          await settled(tab);
+          expect(
+            await half.evaluate((element) => {
+              const body = element.closest(".k2-dialog-body")!.getBoundingClientRect();
+              const box = element.getBoundingClientRect();
+              return box.top >= body.top && box.bottom <= body.bottom;
+            }),
+          ).toBe(true);
+          await write(tab, "Beginn", part, filled);
+        }
+        await write(tab, "Beginn", "day", "");
+        await write(tab, "Beginn", "time", "");
+        await main(tab).click();
+        await none.waitFor();
+        expect(await tab.locator(".k2-field-message[role=alert]").count()).toBe(1);
+        expect(sent).toEqual([]);
+        await write(tab, "Beginn", "day", day);
+        await write(tab, "Beginn", "time", time);
+        await main(tab).click();
+        await tab.getByRole("dialog").waitFor({ state: "detached" });
+        expect(sent).toHaveLength(1);
+      });
+    }, 30_000);
+
+  test("a day that is none says so at its field and saves nothing", async () => {
+    await withForm("edit-event", {}, async (tab, sent) => {
+      await write(tab, "Beginn", "day", "31.11.2026");
+      await main(tab).click();
+      await tab.getByText(/^Kein gültiges Datum/).waitFor();
+      expect(await tab.evaluate(() => (document.activeElement as HTMLInputElement).value)).toBe("31.11.2026");
+      expect(sent).toEqual([]);
+    });
+  }, 30_000);
+
   test("people and tags: the list is open with the focus, a name is found by its start, and every pick is a chip", async () => {
     await withForm("edit-task-empty", {}, async (tab, sent) => {
       const people = field(tab, "Zuständig");
