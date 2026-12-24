@@ -172,6 +172,10 @@ people who can only read see the values that are set. Only open dependencies
 count as outstanding. Events show the location beside the date when
 there is room. In a narrow pane the location follows the date.
 
+Select the people, tags or dependencies to open a list. Type to narrow it
+down. Select an entry to add it or select it again to remove it. Each change
+saves immediately. Press **Escape** or click outside the list to close it.
+
 Select the title of a task or an event to change it where it stands. **Enter**
 or a click elsewhere saves it, **Escape** keeps the old one. An empty title is
 not saved. If saving fails, your text stays and **Retry** saves it again. For a

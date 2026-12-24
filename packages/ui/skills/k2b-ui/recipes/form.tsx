@@ -2,7 +2,7 @@
 // blocks saving. The form state lives in the app; the primitives only show it. This form has a page of its own; a
 // form over the page is a `Dialog`. Its buttons are the pane's `foot`: a bar at its end on a wide screen, fixed at the
 // bottom of the phone's window, so "Save" stays in reach from every field.
-import { Band, Button, Check, Choice, Combobox, Field, Input, Notice, Pane, Select, Workspace } from "@k2b/ui/v2";
+import { Band, Button, Check, Choice, Combobox, Facts, Field, Input, Notice, Pane, Picker, Select, Workspace } from "@k2b/ui/v2";
 import type { LookupItem } from "@k2b/ui/v2/list-query";
 import { createSignal } from "solid-js";
 
@@ -117,6 +117,38 @@ export const states = {
   saving: () => <SourceForm errors={{}} conflict={false} saving />,
   // who looks after it, picked from the directory: people with their faces, a group with its mark
   people: () => <SourceForm errors={{}} conflict={false} people />,
+  // several values changed where they stand, each at once; the rest of the form is not involved
+  picker: () => {
+    const [names, setNames] = createSignal(["Planning", "Sales"]);
+    return (
+      <Workspace>
+        <Pane label="Price list">
+          <Band>
+            <Facts
+              items={[
+                { label: "Valid from", value: "1 March 2026" },
+                {
+                  label: "Teams",
+                  value: (
+                    <Picker
+                      label="Teams"
+                      placeholder="Search teams"
+                      noResults="No team found"
+                      options={["Planning", "Sales", "Support", "Design"]}
+                      value={names()}
+                      onChange={setNames}
+                    >
+                      {names().join(", ") || "Add teams"}
+                    </Picker>
+                  ),
+                },
+              ]}
+            />
+          </Band>
+        </Pane>
+      </Workspace>
+    );
+  },
   // who made it: any text, with the usual spellings suggested while typing
   maker: () => <SourceForm errors={{}} conflict={false} maker />,
 };

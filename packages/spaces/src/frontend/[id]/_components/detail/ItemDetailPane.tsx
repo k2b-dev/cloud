@@ -27,9 +27,9 @@ import {
   menuKeys,
   Pane,
   type Person,
+  Picker,
   Popover,
   Prose,
-  Select,
   Text,
   TimeInput,
   useToast,
@@ -279,50 +279,42 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
    */
   const createPropertyEdit = <T,>(current: () => T, patch: (value: T, previous: T) => Record<string, unknown>) => {
     const [value, setValue] = createSignal<T>(current());
+    type Edit = { itemId: string; next: T; previous: T; data: Record<string, unknown> };
+    let saving: Edit | undefined;
+    const waiting = new Map<string, Edit>();
     createEffect(() => {
+      const row = item().id;
       const next = current();
-      setValue(() => next);
+      const pending = waiting.get(row) ?? (saving?.itemId === row ? saving : undefined);
+      setValue(() => (pending ? pending.next : next));
     });
-    let saved = false;
-    const mutation = mutations.create<SpaceItem, { itemId: string; next: T; previous: T }, { previous: T }>({
-      onBefore: (intent) => ({ previous: intent.previous }),
-      mutation: (intent) => patchItem(intent.itemId, patch(intent.next, intent.previous)),
-      onSuccess: () => {
-        saved = true;
-        reconcileAfterWrite();
-      },
-      onError: (err, context) => {
-        if (context) setValue(() => context.previous);
-        failed(err);
-      },
-      onAbort: (context) => {
-        if (context) setValue(() => context.previous);
-      },
+    const mutation = mutations.create<SpaceItem, Edit>({
+      mutation: (edit) => patchItem(edit.itemId, edit.data),
+      onError: failed,
     });
-    const same = (left: T, right: T) => JSON.stringify(left) === JSON.stringify(right);
-    let saving = false;
-    let waiting: { next: T } | undefined;
     const update = async (next: T) => {
-      if (saving) {
-        waiting = { next };
-        setValue(() => next);
+      const itemId = item().id;
+      const previous = saving?.itemId === itemId ? saving.next : (waiting.get(itemId)?.previous ?? value());
+      setValue(() => next);
+      if (JSON.stringify(next) === JSON.stringify(previous)) {
+        waiting.delete(itemId);
         return;
       }
-      let intent = { itemId: item().id, next, previous: value() };
-      if (same(intent.next, intent.previous)) return;
-      saving = true;
-      try {
-        for (;;) {
-          saved = false;
-          setValue(() => intent.next);
-          await mutation.mutate(intent);
-          const queued = waiting;
-          waiting = undefined;
-          if (!saved || !queued || same(queued.next, intent.next)) break;
-          intent = { itemId: intent.itemId, next: queued.next, previous: intent.next };
+      waiting.set(itemId, { itemId, next, previous, data: patch(next, previous) });
+      if (saving) return;
+      // Coalesce edits only within the same item. A refresh during a write keeps the pending value.
+      for (const edit of waiting.values()) {
+        waiting.delete(edit.itemId);
+        saving = edit;
+        try {
+          const outcome = await mutation.mutate(edit);
+          if (outcome !== "success") {
+            waiting.delete(edit.itemId);
+            if (item().id === edit.itemId) setValue(() => edit.previous);
+          } else if (!waiting.has(edit.itemId)) reconcileAfterWrite();
+        } finally {
+          saving = undefined;
         }
-      } finally {
-        saving = false;
       }
     };
     return { value, update, loading: mutation.loading };
@@ -360,14 +352,18 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
     await columnEdit.update(columnId);
   };
 
-  /** The claim the last change of the people ends, as the server asks for it. */
+  /** A later press can join the same save after removal of the holder was confirmed. */
   let endedClaim: ClaimFields = {};
   const assigneesEdit = createPropertyEdit<SpaceItemAssignee[]>(
     () => item().assignees ?? [],
     (next, previous) => ({
       addAssigneeIds: next.filter((person) => !previous.some((known) => known.id === person.id)).map((person) => person.id),
       removeAssigneeIds: previous.filter((person) => !next.some((kept) => kept.id === person.id)).map((person) => person.id),
-      ...endedClaim,
+      ...(item().claim &&
+      previous.some((person) => person.id === item().claim?.actor.id) &&
+      !next.some((person) => person.id === item().claim?.actor.id)
+        ? endedClaim
+        : {}),
     }),
   );
   /** People a search brought, by their id, so a new one shows with name and face before the server answers. */
@@ -378,7 +374,7 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
     const before = assigneesEdit.value();
     const claim = await resolveAssigneeClaim(item().claim, props.currentUserId, before, ids, t);
     if (!claim || item().id !== itemId) return;
-    endedClaim = claim;
+    if (claim.claimId) endedClaim = claim;
     await assigneesEdit.update(
       ids.flatMap((id) => {
         const person = before.find((known) => known.id === id) ?? peopleSeen.get(id);
@@ -387,17 +383,57 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
     );
   };
 
-  const blockerMutation = mutations.create<void, { add: boolean; id: string }>({
-    mutation: async ({ add, id }, { abortSignal }) => {
-      const target = { param: { id: spaceId, itemId: item().id }, json: { blockerItemId: id } };
+  type BlockerChange = { itemId: string; add: boolean; id: string };
+  const blockerMutation = mutations.create<void, BlockerChange>({
+    mutation: async ({ add, id, itemId }, { abortSignal }) => {
+      const target = { param: { id: spaceId, itemId }, json: { blockerItemId: id } };
       const response = add
         ? await apiClient[":id"].items[":itemId"].blockers.$post(target, { init: { signal: abortSignal } })
         : await apiClient[":id"].items[":itemId"].blockers.$delete(target, { init: { signal: abortSignal } });
       if (!response.ok) throw new Error(await readResponseError(response, add ? t.addBlockerFailed : t.removeBlockerFailed));
     },
-    onSuccess: () => reconcileAfterWrite(),
     onError: failed,
   });
+  const blockerChoice = (task: { id: string; title: string }) => ({
+    value: task.id,
+    label: task.title,
+    face: { mark: { icon: "square" } },
+  });
+  const persistedBlockers = () => props.detail.blockedBy.map(({ blocker }) => blocker.id);
+  const [blockerIds, setBlockerIds] = createSignal(persistedBlockers());
+  const pending: BlockerChange[] = [];
+  createEffect(() => {
+    const ids = persistedBlockers();
+    const itemId = item().id;
+    if (!pending.some((change) => change.itemId === itemId)) setBlockerIds(ids);
+  });
+  const applyBlocker = (ids: string[], change: BlockerChange) =>
+    change.add ? [...ids.filter((id) => id !== change.id), change.id] : ids.filter((id) => id !== change.id);
+  // One request per edge. A failed press rolls back only its edge, keeping later presses in order.
+  const changeBlocker = async (id: string, add: boolean) => {
+    const change = { itemId: item().id, id, add };
+    pending.push(change);
+    setBlockerIds((ids) => applyBlocker(ids, change));
+    if (pending.length > 1) return;
+    while (pending.length) {
+      const current = pending[0]!;
+      const result = await blockerMutation.mutate(current);
+      pending.shift();
+      if (
+        result !== "success" &&
+        current.itemId === item().id &&
+        !pending.some((next) => next.itemId === current.itemId && next.id === current.id)
+      )
+        setBlockerIds((ids) => applyBlocker(ids, { ...current, add: !current.add }));
+    }
+    reconcileAfterWrite();
+  };
+  const updateBlockers = (ids: string[]) => {
+    const added = ids.find((id) => !blockerIds().includes(id));
+    const removed = blockerIds().find((id) => !ids.includes(id));
+    if (added) void changeBlocker(added, true);
+    else if (removed) void changeBlocker(removed, false);
+  };
   const loadBlockers = async (search: string, context: { signal: AbortSignal; limit: number }) => {
     const response = await apiClient[":id"].items.filter.$post(
       {
@@ -407,12 +443,7 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
       { init: { signal: context.signal } },
     );
     if (!response.ok) throw new Error(await readResponseError(response, t.searchTasksFailed));
-    const excluded = new Set([item().id, ...props.detail.blockedBy.map((dependency) => dependency.blocker.id)]);
-    return {
-      items: (await response.json()).items
-        .filter((candidate) => !excluded.has(candidate.id))
-        .map((candidate) => ({ value: candidate.id, label: candidate.title })),
-    };
+    return { items: (await response.json()).items.filter((candidate) => candidate.id !== item().id).map(blockerChoice) };
   };
   const loadPeople = async (search: string, context: { signal: AbortSignal; limit: number }) => {
     const response = await apiClient[":id"]["assignable-users"].$get(
@@ -422,7 +453,7 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
     if (!response.ok) throw new Error(await readResponseError(response, t.loadAssigneesFailed));
     const found = (await response.json()).slice(0, context.limit);
     for (const { uid: _uid, description: _description, ...person } of found) peopleSeen.set(person.id, person);
-    return { items: found.map(assigneeChoice) };
+    return { items: found.map((person) => assigneeChoice(search.includes("@") ? person : { ...person, uid: undefined })) };
   };
 
   /** Someone else's claim is taken over after one question; the answer belongs to the item it named. */
@@ -1041,7 +1072,6 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
 
   /** Open tasks this one waits for first; more than three stay behind one press. */
   const [blockersOpen, setBlockersOpen] = createSignal(false);
-  const [addingBlocker, setAddingBlocker] = createSignal(false);
   const orderedBlockers = () =>
     [...props.detail.blockedBy].sort(
       (left, right) => Number(Boolean(left.blocker.completedAt)) - Number(Boolean(right.blocker.completedAt)),
@@ -1207,25 +1237,17 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
               </Fact>
               <Fact label={isEvent() ? t.participants : t.assignedPeople} when={canEditItem() || people().length > 0}>
                 <Editable plain={<PeopleFace />}>
-                  <Popover
-                    variant="text"
-                    title={isEvent() ? t.participants : t.assignedPeople}
-                    content={
-                      // Many accounts can have access, so people are searched, never listed.
-                      <Select
-                        multiple
-                        label={isEvent() ? t.participants : t.assignedPeople}
-                        placeholder={t.findPerson}
-                        noResults={t.nobodyFound}
-                        value={people().map((assignee) => assignee.id)}
-                        known={people().map(assigneeChoice)}
-                        load={loadPeople}
-                        onChange={(ids) => void updateAssignees(ids)}
-                      />
-                    }
+                  <Picker
+                    label={isEvent() ? t.participants : t.assignedPeople}
+                    placeholder={t.findPerson}
+                    noResults={t.nobodyFound}
+                    value={people().map((assignee) => assignee.id)}
+                    known={people().map(assigneeChoice)}
+                    load={loadPeople}
+                    onChange={(ids) => void updateAssignees(ids)}
                   >
                     <PeopleFace />
-                  </Popover>
+                  </Picker>
                 </Editable>
               </Fact>
               <Fact label={t.when} start when={isEvent()}>
@@ -1357,31 +1379,20 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
                     </Face>
                   }
                 >
-                  <Menu
-                    variant="text"
-                    items={[
-                      {
-                        title: t.tags,
-                        items: props.space.tags.map((tag) => ({
-                          label: tag.name,
-                          color: hex(tag.color),
-                          checked: tagsEdit.value().includes(tag.id),
-                          onClick: () =>
-                            void tagsEdit.update(
-                              tagsEdit.value().includes(tag.id)
-                                ? tagsEdit.value().filter((id) => id !== tag.id)
-                                : [...tagsEdit.value(), tag.id],
-                            ),
-                        })),
-                      },
-                    ]}
+                  <Picker
+                    label={t.tags}
+                    placeholder={t.findTag}
+                    noResults={t.noTagFound}
+                    options={props.space.tags.map((tag) => ({ value: tag.id, label: tag.name, color: hex(tag.color) }))}
+                    value={tagsEdit.value()}
+                    onChange={(ids) => void tagsEdit.update(ids)}
                   >
                     <Face sign={sign("tags")} unset={itemTags().length === 0}>
                       <Show when={itemTags().length > 0} fallback={t.addTags}>
                         <TagChips />
                       </Show>
                     </Face>
-                  </Menu>
+                  </Picker>
                 </Editable>
               </Fact>
               <Fact label={t.reactions} start={!hasTags()} when={canReact() || (!isGeneratedOccurrence() && !!item().reactions?.length)}>
@@ -1414,30 +1425,19 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
               </Show>
               <Fact label={t.blockedBy} wide when={!isEvent() && (canEditItem() || hasBlockers())}>
                 <Editable plain={<Face sign={sign("git-branch")}>{t.blockedBy}</Face>}>
-                  <Popover
-                    variant="text"
-                    title={t.addDependency}
-                    open={addingBlocker()}
-                    onOpenChange={setAddingBlocker}
-                    content={
-                      <Select
-                        label={t.addDependency}
-                        placeholder={t.searchTasks}
-                        noResults={t.noTaskFound}
-                        value=""
-                        load={loadBlockers}
-                        onChange={(id) => {
-                          if (!id) return;
-                          setAddingBlocker(false);
-                          void blockerMutation.mutate({ add: true, id });
-                        }}
-                      />
-                    }
+                  <Picker
+                    label={hasBlockers() ? t.addDependency : t.blockedBy}
+                    placeholder={t.searchTasks}
+                    noResults={t.noTaskFound}
+                    value={blockerIds()}
+                    known={props.detail.blockedBy.map(({ blocker }) => blockerChoice(blocker))}
+                    load={loadBlockers}
+                    onChange={updateBlockers}
                   >
                     <Face sign={sign("git-branch")} unset={!hasBlockers()}>
                       {hasBlockers() ? t.blockedBy : t.addDependency}
                     </Face>
-                  </Popover>
+                  </Picker>
                 </Editable>
                 <Show when={hasBlockers()}>
                   <ul class="it-tasks">
@@ -1452,7 +1452,7 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
                                 icon="x"
                                 label={t.removeBlockerNamed({ title: dependency.blocker.title })}
                                 disabled={blockerMutation.loading()}
-                                onClick={() => void blockerMutation.mutate({ add: false, id: dependency.blocker.id })}
+                                onClick={() => void changeBlocker(dependency.blocker.id, false)}
                               />
                             </span>
                           </Show>

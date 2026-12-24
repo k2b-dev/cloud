@@ -52,7 +52,8 @@ const withPage = async ({ scene = "form", width = 1440, dark, asleep, touch }: O
     await asleep?.(page);
     await page.addScriptTag({ content: client });
     // the behaviour takes over once the browser is idle
-    await page.waitForFunction(() => document.querySelectorAll("[data-search-select] input[id^=ui-sdk]").length >= 7);
+    if (scene !== "picker")
+      await page.waitForFunction(() => document.querySelectorAll("[data-search-select] input[id^=ui-sdk]").length >= 7);
     await settled(page);
     await run(page);
     expect(errors).toEqual([]);
@@ -527,4 +528,106 @@ test("what a person types before the page wakes is kept and searched", async () 
       expect(await field(page, "Zuständig").evaluate((input) => input === document.activeElement)).toBe(true);
     },
   );
+}, 30_000);
+
+test("Picker opens on the value, keeps its list in place and returns focus", async () => {
+  await withPage({ scene: "picker" }, async (page) => {
+    const trigger = page.getByRole("button", { name: /Team/ });
+    const face = await trigger.locator(".k2-av").boundingBox();
+    await trigger.click();
+    const panel = page.locator(".k2-picker");
+    const input = panel.getByRole("combobox");
+    const rows = panel.getByRole("option");
+    await rows.first().waitFor();
+    await settled(page);
+    expect(await page.evaluate(() => window.__k2Loads)).toEqual(["|9"]);
+    expect(await input.evaluate((el) => document.activeElement === el)).toBe(true);
+    const chip = await panel.locator(".k2-chip .k2-av").boundingBox();
+    expect(Math.abs(chip!.x - face!.x)).toBeLessThanOrEqual(1);
+    expect(Math.abs(chip!.y + chip!.height / 2 - face!.y - face!.height / 2)).toBeLessThanOrEqual(1);
+    const first = await rows.first().boundingBox();
+    // What each frame shows, read once it is painted: the chips take new lines, the list under the pointer never moves.
+    await page.evaluate(() => {
+      const tops: number[] = [];
+      const painted = new MessageChannel();
+      painted.port1.onmessage = () => {
+        const row = document.querySelector(".k2-picker [role=option]");
+        if (row) tops.push(row.getBoundingClientRect().top);
+        requestAnimationFrame(() => painted.port2.postMessage(0));
+      };
+      painted.port2.postMessage(0);
+      Object.assign(window, { __k2Tops: tops });
+    });
+    for (const index of [2, 3, 4]) await rows.nth(index).click();
+    await settled(page);
+    const tops = await page.evaluate(() => (window as typeof window & { __k2Tops: number[] }).__k2Tops);
+    expect(tops.length).toBeGreaterThan(3);
+    expect(Math.max(...tops) - Math.min(...tops)).toBeLessThanOrEqual(1);
+    expect(await panel.locator(".k2-chip").count()).toBe(4);
+    expect(Math.abs((await rows.first().boundingBox())!.y - first!.y)).toBeLessThanOrEqual(1);
+    await page.keyboard.press("Backspace");
+    expect(await panel.locator(".k2-chip").count()).toBe(3);
+    await input.fill("Finn");
+    await rows.first().filter({ hasText: "Finn Alt" }).waitFor();
+    await page.keyboard.press("Enter");
+    expect(await input.inputValue()).toBe("");
+    expect(await panel.locator(".k2-chip").last().textContent()).toContain("Finn Alt");
+    await page.keyboard.press("Escape");
+    await panel.waitFor({ state: "hidden" });
+    await settled(page);
+    expect(await trigger.evaluate((el) => document.activeElement === el)).toBe(true);
+    await trigger.evaluate((el) => {
+      if (el.parentElement) el.parentElement.style.left = "90%";
+    });
+    await trigger.click();
+    await rows.first().waitFor();
+    await settled(page);
+    const box = await panel.boundingBox();
+    expect(box!.width).toBe(360);
+    expect(box!.x + box!.width).toBeLessThanOrEqual(1432);
+    // A shadow does not part two dark surfaces: there the panel draws the hairline of every menu, at the same width.
+    const edge = () =>
+      panel.evaluate((el) => {
+        const line = document.createElement("i");
+        line.style.color = "var(--k2-line)";
+        el.append(line);
+        const color = getComputedStyle(line).color;
+        line.remove();
+        return getComputedStyle(el).boxShadow.includes(`${color} 0px 0px 0px 1px`);
+      });
+    expect(await edge()).toBe(false);
+    await page.evaluate(() => document.documentElement.classList.add("dark"));
+    expect(await edge()).toBe(true);
+    expect((await panel.boundingBox())!.width).toBe(360);
+    await page.mouse.click(10, 10);
+    await panel.waitFor({ state: "hidden" });
+  });
+}, 30_000);
+
+test("Picker retries in a phone sheet that keeps its height", async () => {
+  await withPage({ scene: "picker", width: 390, touch: true }, async (page) => {
+    await page.evaluate(() => {
+      window.__k2LoadFails = true;
+    });
+    await page.getByRole("button", { name: /Team/ }).tap();
+    const panel = page.locator(".k2-picker");
+    const retry = panel.getByRole("button", { name: "Erneut versuchen" });
+    await retry.waitFor();
+    await settled(page);
+    const height = (await panel.boundingBox())!.height;
+    await page.evaluate(() => {
+      window.__k2LoadFails = false;
+    });
+    await retry.tap();
+    await panel.getByRole("option").first().waitFor();
+    await settled(page);
+    expect((await panel.boundingBox())!.height).toBe(height);
+    expect((await panel.getByRole("option").first().boundingBox())!.height).toBe(44);
+    for (const index of [2, 3, 4]) await panel.getByRole("option").nth(index).tap();
+    await settled(page);
+    expect((await panel.boundingBox())!.height).toBe(height);
+    await panel.getByRole("combobox").fill("missing");
+    await panel.getByText("Niemand gefunden").waitFor();
+    expect((await panel.boundingBox())!.height).toBe(height);
+  });
 }, 30_000);

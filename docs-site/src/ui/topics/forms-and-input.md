@@ -305,6 +305,18 @@ Give it a `placeholder` such as “Choose a customer” when nothing is chosen a
 
 <Props of="Select SelectOption" />
 
+### Picker
+
+Use `Picker` to change several values right where you read them. Its children show the current value on a button. Press it to search and toggle entries. Each change calls `onChange` immediately. The chips follow `value`, so you can decline a change or undo a failed save. Use `Select multiple` in a form and `Lookup` when the list should always be visible.
+
+Choose the **Picker** state in [A form on its own page](#a-form-on-its-own-page) to try the team list.
+
+Pass `options` for a list you already have. For a directory, pass the same `load`, `known`, `resolve` and `limit` as a searching Select. Opening calls `load("", { signal, limit })`. Return a limited first page even when the query is empty. A choice clears the search and keeps the list open. On phones the field and list open in a sheet.
+
+Use the arrows to move, Enter to toggle, Backspace in the empty input to remove the last chip and Escape to return to the button.
+
+<Props of="Picker" />
+
 ### Combobox
 
 Use a combobox when the typed text is the value and suggestions help with it, such as a brand. To choose one or several entries of a known list, such as a customer among thousands, use a [Select](/en/ui/v2/forms-and-input/select) with `load`. For several values people type, use [TagsInput](/en/ui/v2/forms-and-input/tags-input).

@@ -138,6 +138,7 @@ The recipes are in `recipes/`. [Recipes](recipes.md) describes each one.
 | a searchable list with filters | [list queries](list-queries.md) | `filtered-table.tsx` |
 | work due above a list | `Pending` in the same scrolling pane, one item per kind, no section when empty | `filtered-table.tsx` |
 | filter values that load (people, groups) | a `lookup` field. `FilterBar` opens `Lookup` | `filtered-table.tsx` |
+| several values edited on the value itself | `Picker` for changes in place, `Select multiple` for a form field, `Lookup` for a list that stays visible in a filter or panel | `form.tsx` (state `picker`) |
 | people, groups or records chosen in a form or a dialog, one or several | `Select load={…}` in a `Field`, with `placeholder` and `noResults`, `multiple` for several; never a `Lookup`, whose list stays open between the fields | `form.tsx` (state `people`) |
 | a period in a filter, a report or a column header | Use `field.dateRange` in a list query, `PeriodPicker` for a standalone pill or `PeriodPanel` for a custom trigger. | `period-picker.tsx` |
 | saved views of a list | `FilterBar views` with the app's `ViewStore`s (cookie, own table, none); leave it out and nothing is saved | – |
