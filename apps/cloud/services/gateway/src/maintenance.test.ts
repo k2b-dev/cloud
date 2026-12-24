@@ -8,7 +8,7 @@ import {
   MAINTENANCE_BYPASS_TTL_MS,
   maintenanceBypassCookieName,
 } from "@k2b/cloud/services/maintenance-bypass";
-import { useUnitClients } from "../../../scripts/fixtures/unit-clients";
+import { useUnitClients } from "../../../../../scripts/fixtures/unit-clients";
 import { cloudHostSet, type DomainSnapshot } from "./app-domains";
 import { appIconColor, createAvailability, MAX_VANISHED_APPS, tintAppIcon, UPSTREAM_FAILURE_MS, VANISHED_APP_MS } from "./availability";
 import { createGatewayHandler } from "./handler";

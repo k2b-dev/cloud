@@ -31,7 +31,7 @@ export const isProtectedLocalPath = (path: string): boolean =>
   /^(?:\.env(?:\..*)?|.*\.(?:pem|key|p12)|id_rsa.*|id_ed25519.*|\.npmrc|\.netrc|\.git-credentials)$/i.test(basename(path)) ||
   path.split(sep).some((segment) => [".ssh", ".gnupg", ".aws", ".git"].includes(segment.toLowerCase()));
 
-/** Keep these real configuration locations aligned with packages/cloud-cli/src/config.ts. */
+/** Keep these real configuration locations aligned with apps/cloud/cli/src/config.ts. */
 export const getLocalConfigPaths = (home = homedir()) => {
   home = realPath(resolve(home));
   const configDirectory = realPath(resolve(process.env.XDG_CONFIG_HOME || join(home, ".config"), "cloud", "cld"));

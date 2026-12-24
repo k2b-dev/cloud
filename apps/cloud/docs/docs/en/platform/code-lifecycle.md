@@ -71,7 +71,7 @@ Administration clients use `POST /api/code/cleanup` with
 `{ data: { items, nextCursor } }`; reuse `nextCursor` as the next `cursor`.
 
 Core exports `listCodeCleanupJobs`, `codeLifecycleContracts`,
-`CodeCleanupJobSchema` and `CodeCleanupJob` from `packages/core/src/code` for
+`CodeCleanupJobSchema` and `CodeCleanupJob` from `apps/cloud/services/core/src/code` for
 Administration › Code. Every item includes the Code title, job kind (`code.delete` or `database.delete`),
 attempt count, next retry time and a stable `lastError` code. Its state is
 `pending`, `running` or `waiting`. Completed jobs disappear. The deletion job remains visible until cleanup succeeds.

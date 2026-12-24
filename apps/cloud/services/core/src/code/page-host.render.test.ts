@@ -8,8 +8,8 @@ import * as server from "@k2b/cloud/server";
 import { Hono } from "hono";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
-import { stubConnections } from "../../../../scripts/fixtures/platform";
-import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
+import { registerSsrTestPlugin } from "../../../../../../packages/ui/test/ssr-test-plugin";
+import { stubConnections } from "../../../../../../scripts/fixtures/platform";
 import type { CodePageLabel } from "./page-provenance-contracts";
 import type { CodeRequestOwner } from "./requests";
 

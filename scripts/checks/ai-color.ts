@@ -1,6 +1,6 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
-import { isTestFile, listFiles } from "./files";
+import { existsSync, readFileSync } from "node:fs";
+import { basename, join } from "node:path";
+import { isTestFile, listPackageFiles, packageFolders } from "./files";
 import type { Finding, Rule } from "./rule";
 
 /**
@@ -93,11 +93,10 @@ export const rule: Rule = {
       }
     };
 
-    const packages = join(workspaceRoot, "packages");
-    const apps = existsSync(packages) ? readdirSync(packages, { withFileTypes: true }).filter((entry) => entry.isDirectory()) : [];
-    for (const app of apps.map((entry) => entry.name).sort()) {
+    for (const folder of packageFolders(workspaceRoot)) {
+      const app = basename(folder);
       if (AI_APPS.has(app)) continue;
-      const file = join(packages, app, "src", "config.ts");
+      const file = join(folder, "src", "config.ts");
       if (!existsSync(file)) continue;
       const source = readFileSync(file, "utf8");
       for (const match of source.matchAll(/\bappearance\s*:/g)) {
@@ -117,7 +116,7 @@ export const rule: Rule = {
         message: `${MACHINE_TOKEN} must mix var(--k2b-ai-accent) at most ${MACHINE_MIX_MAX}% into var(--k2b-surface-muted); it is the one named machine-written plum.`,
       });
     }
-    for (const file of listFiles(packages, /\.(?:css|ts|tsx)$/)) {
+    for (const file of listPackageFiles(workspaceRoot, /\.(?:css|ts|tsx)$/)) {
       if (file === tokens || isTestFile(file)) continue;
       const source = readFileSync(file, "utf8");
       for (const match of source.matchAll(MACHINE_MIX))

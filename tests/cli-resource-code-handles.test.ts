@@ -1,12 +1,12 @@
 import { expect, test } from "bun:test";
-import assistant from "../packages/assistant/src/cli";
+import assistant from "../apps/cloud/services/assistant/src/cli";
+import contacts from "../apps/cloud/services/contacts/src/cli";
+import mail from "../apps/cloud/services/mail/src/cli";
+import notebooks from "../apps/cloud/services/notebooks/src/cli";
+import pulse from "../apps/cloud/services/pulse/src/cli";
+import spaces from "../apps/cloud/services/spaces/src/cli";
+import venue from "../apps/cloud/services/venue/src/cli";
 import type { CloudCliContext } from "../packages/cloud/src/cli";
-import contacts from "../packages/contacts/src/cli";
-import mail from "../packages/mail/src/cli";
-import notebooks from "../packages/notebooks/src/cli";
-import pulse from "../packages/pulse/src/cli";
-import spaces from "../packages/spaces/src/cli";
-import venue from "../packages/venue/src/cli";
 
 const id = "Rs2345",
   account = "11111111-1111-4111-8111-111111111111",

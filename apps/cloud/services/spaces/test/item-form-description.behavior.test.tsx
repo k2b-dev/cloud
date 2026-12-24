@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { createComponent } from "solid-js";
 import { isServer, render } from "solid-js/web";
 import type { SpaceColumn } from "@/contracts";
-import { createDomTestHarness } from "../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../packages/ui/test/dom";
 import { buttonNamed, installV2Globals, writeMarkdownField } from "./v2-dom";
 
 // The description of a task or event is written in the Markdown field of @k2b/editor: it reads as the item will show

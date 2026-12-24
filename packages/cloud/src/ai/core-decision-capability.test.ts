@@ -3,10 +3,13 @@ import * as ai from "@k2b/cloud/ai";
 import { CapabilityErrorSchema, type CapabilityExecutionContext } from "@k2b/cloud/contracts";
 import { geoTestContext } from "@k2b/cloud/services/geo/geo.test-fixture";
 import { z } from "zod";
-import { type aiDecisionData, aiDecisionInput, aiDecisionQuery } from "../../../core/src/ai-decision-capability";
-import { decisionInputFixture as input, decisionResultFixture as result } from "../../../core/src/ai-decision-capability.test-fixture";
-import { aiCapabilities } from "../../../core/src/capabilities";
-import { codeSettings } from "../../../core/src/code/settings";
+import { type aiDecisionData, aiDecisionInput, aiDecisionQuery } from "../../../../apps/cloud/services/core/src/ai-decision-capability";
+import {
+  decisionInputFixture as input,
+  decisionResultFixture as result,
+} from "../../../../apps/cloud/services/core/src/ai-decision-capability.test-fixture";
+import { aiCapabilities } from "../../../../apps/cloud/services/core/src/capabilities";
+import { codeSettings } from "../../../../apps/cloud/services/core/src/code/settings";
 import { compileCapabilities, invokeCompiledCapability, serializeCapabilityProviderResult } from "../_internal/capabilities";
 import { buildAiCapabilityCatalog, createLoadedAiCapabilityTools } from "./capabilities";
 

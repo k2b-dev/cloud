@@ -19,15 +19,15 @@ import { createSync, type Sync, type Worker } from "@k2b/sync";
 import { Hono } from "hono";
 import { createLocalJWKSet, exportJWK, generateKeyPair } from "jose";
 import { z } from "zod";
-import { APP_KEY_FIXTURES } from "../../../../scripts/fixtures/app-key-fixtures";
+import { APP_KEY_FIXTURES } from "../../../../../../scripts/fixtures/app-key-fixtures";
 import {
   type AcceptanceProvider,
   AcceptanceProviderSchema,
   acceptanceProvider,
   loadCodePage,
-} from "../../../../scripts/fixtures/code-acceptance-provider";
-import { codeOwnerProofs, signCodeOwnerRead } from "../../../../scripts/fixtures/code-platform";
-import { connectTestNats, suiteFor, testSyncNamespace } from "../../../../scripts/fixtures/test-infra";
+} from "../../../../../../scripts/fixtures/code-acceptance-provider";
+import { codeOwnerProofs, signCodeOwnerRead } from "../../../../../../scripts/fixtures/code-platform";
+import { connectTestNats, suiteFor, testSyncNamespace } from "../../../../../../scripts/fixtures/test-infra";
 import type { MailRequestContext } from "../../../mail/src/service/auth";
 import { aiCapabilities } from "../capabilities";
 import { acceptanceChecker, acceptanceDispatch, acceptanceRunners } from "./acceptance.test-fixture";

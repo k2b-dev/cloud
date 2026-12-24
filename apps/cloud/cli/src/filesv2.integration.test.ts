@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { installFirstPartyModules } from "../test/fixtures/first-party";
 
-const repoRoot = resolve(import.meta.dir, "../../..");
+const repoRoot = resolve(import.meta.dir, "../../../..");
 const directories: string[] = [];
 const servers: ReturnType<typeof Bun.serve>[] = [];
 const transferServers: Server[] = [];
@@ -54,7 +54,7 @@ async function start(args: string[], options: { server?: string; stdin?: string;
     cmd: [
       process.execPath,
       "run",
-      "packages/cloud-cli/src/index.ts",
+      "apps/cloud/cli/src/index.ts",
       ...(options.server ? ["--server", options.server, "--token", cloudToken] : []),
       ...args,
     ],
@@ -1348,13 +1348,13 @@ test("the documented loop finds a file in every area and names the areas with mo
       return Response.json({ base: team, path: "", query: "report", items: [hit("Q3/report.ods"), hit("Q4/report.ods")], next: "cursor" });
     return Response.json({ code: "search_limited", message: "search_limited" }, { status: 413 });
   });
-  const reference = await readFile(join(repoRoot, "packages/filesv2/src/cli-references/index.md"), "utf8");
+  const reference = await readFile(join(repoRoot, "apps/cloud/services/filesv2/src/cli-references/index.md"), "utf8");
   const loop = reference.split("### Find a file in every area")[1]!.match(/```bash\n([\s\S]*?)```/)![1]!;
   const bin = await directory();
   const config = join(bin, "config.json");
   await writeFile(config, "{}", { mode: 0o600 });
   // `cld` on PATH runs this checkout's CLI against the fake Cloud, as an installed `cld` would.
-  const cli = `"${process.execPath}" run "${join(repoRoot, "packages/cloud-cli/src/index.ts")}" --server "${cloud.url.href}" --token ${cloudToken}`;
+  const cli = `"${process.execPath}" run "${join(repoRoot, "apps/cloud/cli/src/index.ts")}" --server "${cloud.url.href}" --token ${cloudToken}`;
   await writeFile(join(bin, "cld"), `#!/bin/sh\nexec ${cli} "$@"\n`, { mode: 0o755 });
   const env: NodeJS.ProcessEnv = {
     ...process.env,

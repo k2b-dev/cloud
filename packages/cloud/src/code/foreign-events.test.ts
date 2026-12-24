@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import { resolve } from "node:path";
+import { acceptanceChecker } from "../../../../apps/cloud/services/core/src/code/acceptance.test-fixture";
 import { CHECKER_TEST_TIMEOUT } from "../../../../scripts/fixtures/checker-isolate";
-import { acceptanceChecker } from "../../../core/src/code/acceptance.test-fixture";
 import { CapabilityManifestSchema } from "../contracts/capabilities";
 import { generateCodeSdk } from "./generator";
 
@@ -16,7 +16,7 @@ const compile = Bun.spawnSync(
 const { compileCapabilityManifest } = await import(${JSON.stringify(resolve(import.meta.dir, "../capabilities/testing.ts"))});
 const manifests = [];
 for (const [appId, name] of [["spaces", "spacesCapabilities"], ["notebooks", "notebooksCapabilities"], ["chat", "chatCapabilities"], ["contacts", "contactsCapabilities"], ["filesv2", "filesCapabilities"]]) {
-  const definitions = await import(${JSON.stringify(resolve(import.meta.dir, "../../.."))} + "/" + appId + "/src/capabilities.ts");
+  const definitions = await import(${JSON.stringify(resolve(import.meta.dir, "../../../../apps/cloud/services"))} + "/" + appId + "/src/capabilities.ts");
   manifests.push(compileCapabilityManifest(appId, definitions[name]));
 }
 process.stdout.write(JSON.stringify(manifests));`,

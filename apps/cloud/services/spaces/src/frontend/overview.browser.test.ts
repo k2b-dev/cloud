@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
-import { launchHookMs, settled } from "../../../ui/test/browser";
+import { launchHookMs, settled } from "../../../../../../packages/ui/test/browser";
 import { createScreenBrowser, layoutProblems, narrow, ORIGIN, phone, type View, wide } from "../../test/v2-screen-browser";
 import type { OverviewWork } from "../overview-contracts";
 import { OVERVIEW_NOW, overviewSpaces, overviewWorkFor } from "./overview.fixture";
@@ -82,7 +82,7 @@ describe("the Spaces home on v2", () => {
       const { context, tab, errors } = await open(view, "/app/spaces", state);
       try {
         if (process.env.SPACES_SCREENSHOTS) {
-          const directory = resolve(import.meta.dir, "../../../..", process.env.SPACES_SCREENSHOTS!);
+          const directory = resolve(import.meta.dir, "../../../../../..", process.env.SPACES_SCREENSHOTS!);
           await mkdir(directory, { recursive: true });
           await tab.screenshot({ path: resolve(directory, `overview-done-${view.width}-${state}.png`) });
         }
@@ -200,7 +200,7 @@ describe("the Spaces home on v2", () => {
           });
         });
         if (process.env.SPACES_SCREENSHOTS) {
-          const directory = resolve(import.meta.dir, "../../../..", process.env.SPACES_SCREENSHOTS);
+          const directory = resolve(import.meta.dir, "../../../../../..", process.env.SPACES_SCREENSHOTS);
           await mkdir(directory, { recursive: true });
           await tab.screenshot({ path: resolve(directory, `overview-times-${locale}.png`) });
         }
@@ -478,7 +478,7 @@ for (const view of [wide, phone]) {
       if (view === wide) expect(during).toEqual(before);
       expect(await tab.locator(".xp-lpane .xp-t").count()).toBe(0);
       if (process.env.SPACES_SCREENSHOTS) {
-        const directory = resolve(import.meta.dir, "../../../..", process.env.SPACES_SCREENSHOTS!);
+        const directory = resolve(import.meta.dir, "../../../../../..", process.env.SPACES_SCREENSHOTS!);
         await mkdir(directory, { recursive: true });
         await tab.screenshot({ path: resolve(directory, `overview-later-load-${view.width}.png`) });
         console.info(
@@ -526,7 +526,7 @@ for (const view of [wide, phone]) {
       await tab.waitForFunction(() => document.querySelectorAll('.xp-tick[aria-busy="true"]').length === 2);
       expect(answers.length).toBe(2);
       if (process.env.SPACES_SCREENSHOTS) {
-        const directory = resolve(import.meta.dir, "../../../..", process.env.SPACES_SCREENSHOTS!);
+        const directory = resolve(import.meta.dir, "../../../../../..", process.env.SPACES_SCREENSHOTS!);
         await mkdir(directory, { recursive: true });
         await tab.screenshot({ path: resolve(directory, `overview-busy-${view.width}.png`) });
       }
@@ -536,7 +536,7 @@ for (const view of [wide, phone]) {
       expect(await tab.getByText("Completion refused", { exact: true }).count()).toBe(1);
       if (process.env.SPACES_SCREENSHOTS) {
         await tab.screenshot({
-          path: resolve(import.meta.dir, "../../../..", process.env.SPACES_SCREENSHOTS!, `overview-failure-${view.width}.png`),
+          path: resolve(import.meta.dir, "../../../../../..", process.env.SPACES_SCREENSHOTS!, `overview-failure-${view.width}.png`),
         });
       }
       await tab.getByRole("button", { name: "Try again", exact: true }).click();

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { isServer, render } from "solid-js/web";
-import { createDomTestHarness } from "../../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../../packages/ui/test/dom";
 import { createHealthWebhookQueries, type HealthWebhook } from "./health-webhook-queries";
 
 const deferred = <T,>() => {

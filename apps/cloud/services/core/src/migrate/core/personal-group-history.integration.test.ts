@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { sql } from "@k2b/cloud";
-import { databaseSuite, useFreshDatabase } from "../../../../../scripts/fixtures/test-infra";
+import { databaseSuite, useFreshDatabase } from "../../../../../../../scripts/fixtures/test-infra";
 import { migrate as migrateAudit } from "./audit";
 import { migrate as migrateAuth } from "./auth";
 import { migratePersonalGroupHistory, scanPersonalGroupHistory, startPersonalGroupHistory } from "./personal-group-history";

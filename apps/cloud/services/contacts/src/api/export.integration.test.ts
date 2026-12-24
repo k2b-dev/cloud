@@ -3,10 +3,10 @@ import { sql } from "@k2b/cloud";
 import { ErrorResponseSchema } from "@k2b/cloud/contracts";
 import { toPgTextArray } from "@k2b/cloud/services";
 import { createTestSession } from "@k2b/cloud/services/session/session.test-fixture";
-import { uniqueCallerAddress } from "../../../../scripts/fixtures/caller-address";
-import { suiteFor } from "../../../../scripts/fixtures/test-infra";
-import { testShortId } from "../../../../scripts/fixtures/test-short-id";
-import "../../../../scripts/fixtures/authorization-preload";
+import { uniqueCallerAddress } from "../../../../../../scripts/fixtures/caller-address";
+import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
+import { testShortId } from "../../../../../../scripts/fixtures/test-short-id";
+import "../../../../../../scripts/fixtures/authorization-preload";
 import { newShortId } from "../lib/short-id";
 import contactsApi from ".";
 

@@ -11,8 +11,8 @@ import {
 } from "@k2b/cloud/shared-text";
 import { findTables, gridLine, setAlign } from "@k2b/ui/text-editor/model";
 import * as Y from "yjs";
-import { connectTestNats, testFor, testSyncNamespace } from "../../../../scripts/fixtures/test-infra";
-import { testShortId } from "../../../../scripts/fixtures/test-short-id";
+import { connectTestNats, testFor, testSyncNamespace } from "../../../../../../scripts/fixtures/test-infra";
+import { testShortId } from "../../../../../../scripts/fixtures/test-short-id";
 import { decodeTableFocus } from "../lib/table-actions";
 
 // Real persistence/attribution coverage. Run only with the established explicit

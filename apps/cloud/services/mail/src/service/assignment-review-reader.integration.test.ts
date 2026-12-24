@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
-import { meterSql } from "../../../../scripts/fixtures/sql-meter";
-import { suiteFor, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
+import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
+import { suiteFor, useMigratedDatabase } from "../../../../../../scripts/fixtures/test-infra";
 import { assignmentReviewChangeQuery, loadAssignmentReviewChange } from "./capability-review-readers";
 
 const id = (kind: number, n: number) => `${kind.toString(16).padStart(8, "0")}-0000-4000-8000-${n.toString(16).padStart(12, "0")}`;

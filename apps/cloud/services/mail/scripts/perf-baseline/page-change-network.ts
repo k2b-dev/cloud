@@ -1,5 +1,5 @@
 import type { CDPSession, Page, Request } from "playwright";
-import { validatePage } from "../../../../scripts/perf-baseline/model";
+import { validatePage } from "../../../../../../scripts/perf-baseline/model";
 
 type ByteKey = "htmlBytes" | "jsBytes" | "cssBytes";
 const byteKey = (type: string, url: string, target: string): ByteKey | null => {

@@ -4,14 +4,14 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, BrowserContext, Page } from "playwright";
-import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../../ui/test/browser";
+import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../../../../../packages/ui/test/browser";
 import { measureSidebarGutter, SIDEBAR_GUTTER } from "../_components/sidebar/sidebar-gutter.test-fixture";
 import { sampleNotes } from "./notes-list.fixture";
 
 // The notes list in a real browser: a tag filter and the search write the address and the list follows it, favorites
 // are a tab, a reader stays in Book, the phone shows the worst case without sideways scrolling, and 1,200 notes keep
 // a small window of rows. The test stands in for the server: the page renders the sample for its address.
-const ui = resolve(import.meta.dir, "../../../../../ui");
+const ui = resolve(import.meta.dir, "../../../../../../../../packages/ui");
 const origin = "https://cloud.example.test";
 const shots = process.env.CLOUD_NOTEBOOKS_NOTES_SHOTS ?? process.env.NOTEBOOKS_V2_SHOTS;
 const PATH = "/app/notebooks/Lager1/notes";
@@ -47,7 +47,9 @@ const buildHarness = async (): Promise<string> => {
 };
 
 const buildCss = async (entry: string): Promise<string> => {
-  const tailwind = (await import(Bun.resolveSync("bun-plugin-tailwind", `${resolve(import.meta.dir, "../../../../../cloud")}/`))).default;
+  const tailwind = (
+    await import(Bun.resolveSync("bun-plugin-tailwind", `${resolve(import.meta.dir, "../../../../../../../../packages/cloud")}/`))
+  ).default;
   const build = await Bun.build({ entrypoints: [entry], plugins: [tailwind] });
   if (!build.success) throw new AggregateError(build.logs, `Could not compile ${entry}`);
   return build.outputs[0]!.text();
@@ -66,7 +68,7 @@ beforeAll(async () => {
   icons = { css: iconCss.replace(fontAsset, "/tabler-icons.woff2"), font: fileURLToPath(new URL(fontAsset, iconCssUrl)) };
   // the sidebar body is still v1 (k2b-ui gap: Nav tree), so the page loads Cloud's and the app's stylesheets beside v2
   const [globalCss, appCss] = await Promise.all([
-    buildCss(resolve(import.meta.dir, "../../../../../../styles.css")),
+    buildCss(resolve(import.meta.dir, "../../../../../../../../styles.css")),
     buildCss(resolve(import.meta.dir, "../../../styles/app.css")),
   ]);
   const v2Css = readFileSync(fileURLToPath(import.meta.resolve("@k2b/ui/v2.css")), "utf8");

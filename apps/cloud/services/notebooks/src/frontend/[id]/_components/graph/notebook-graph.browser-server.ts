@@ -37,7 +37,7 @@ const tree = (graph: NoteGraph): BookTreeNode[] => {
  * and Back are real.
  */
 export async function startGraphServer() {
-  const ui = `${resolve(import.meta.dir, "../../../../../../ui")}/`;
+  const ui = `${resolve(import.meta.dir, "../../../../../../../../../packages/ui")}/`;
   const { transformAsync } = await import(Bun.resolveSync("@babel/core", ui));
   const typescript = (await import(Bun.resolveSync("@babel/preset-typescript", ui))).default;
   const solid = (await import(Bun.resolveSync("babel-preset-solid", ui))).default;
@@ -65,7 +65,10 @@ export async function startGraphServer() {
   });
   if (!build.success) throw new AggregateError(build.logs, "Could not bundle the graph harness.");
   const bundle = await build.outputs[0]!.text();
-  const stylesheets = [resolve(import.meta.dir, "../../../../styles/app.css"), resolve(import.meta.dir, "../../../../../../../styles.css")];
+  const stylesheets = [
+    resolve(import.meta.dir, "../../../../styles/app.css"),
+    resolve(import.meta.dir, "../../../../../../../../../styles.css"),
+  ];
   const outputs = await Promise.all(
     stylesheets.map(async (entry) => {
       const output = await Bun.build({ entrypoints: [entry], plugins: [tailwind] });

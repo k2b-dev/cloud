@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mutation, query } from "@k2b/stdlib/solid";
 import { createEffect, createSignal } from "solid-js";
 import { isServer, render } from "solid-js/web";
-import { createDomTestHarness } from "../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../packages/ui/test/dom";
 import { invalidateSpacesData, subscribeToSpacesDataInvalidation } from "../src/frontend/[id]/_components/workspace/workspace-events";
 
 const deferred = <T>() => {

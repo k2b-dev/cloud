@@ -36,7 +36,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # c-cpp covers packages/runner/native; build-mode none needs no compiler.
+        # c-cpp covers apps/cloud/services/runner/native; build-mode none needs no compiler.
         language: [actions, c-cpp, javascript-typescript]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

@@ -1,6 +1,6 @@
 import { createSignal } from "solid-js";
 import { render } from "solid-js/web";
-import { RunLogDemos } from "../../../docs-site/src/ui/demo-sections/run-log";
+import { RunLogDemos } from "../../../apps/cloud/docs/src/ui/demo-sections/run-log";
 import { RunLog, type RunLogProps } from "../src/content/RunLog";
 import { LocaleProvider } from "../src/intl/locale";
 

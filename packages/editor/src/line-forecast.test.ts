@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { renderChartSvg } from "@k2b/ui/charts/core";
-import { liquidityForecastSpec } from "../../../docs-site/src/ui/demo-sections/charts/liquidity-forecast";
+import { liquidityForecastSpec } from "../../../apps/cloud/docs/src/ui/demo-sections/charts/liquidity-forecast";
 import { chartKinds, chartRenderOptions, chartSchema, chartTable, chartTooltip, drawChart } from "./charts";
 import { renderNotebookChartFigure } from "./markdown/lib/chart-blocks";
 

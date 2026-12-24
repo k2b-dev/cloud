@@ -1,7 +1,7 @@
 import { afterEach, beforeAll, expect, setDefaultTimeout, setSystemTime, test } from "bun:test";
 import { sql } from "@k2b/cloud";
-import { databaseSuite } from "../../../../scripts/fixtures/test-infra";
-import "../../../../scripts/fixtures/authorization-preload";
+import { databaseSuite } from "../../../../../../scripts/fixtures/test-infra";
+import "../../../../../../scripts/fixtures/authorization-preload";
 import { newShortId } from "../lib/short-id";
 import { migrate } from "../migrate";
 import { listCalendar } from "./items";

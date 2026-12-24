@@ -52,7 +52,9 @@ function frontendFiles(directory: string): string[] {
 
 test("Contacts frontend uses shared controls and feedback without connector lines", () => {
   const root = import.meta.dir;
-  const violations = frontendFiles(root).flatMap((file) => scan(readFileSync(file, "utf8"), relative(join(root, "../../../.."), file)));
+  const violations = frontendFiles(root).flatMap((file) =>
+    scan(readFileSync(file, "utf8"), relative(join(root, "../../../../../.."), file)),
+  );
   expect(violations, violations.join("\n")).toEqual([]);
 });
 

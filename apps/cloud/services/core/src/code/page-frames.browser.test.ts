@@ -10,10 +10,10 @@ import * as server from "@k2b/cloud/server";
 import tailwind from "bun-plugin-tailwind";
 import { Hono } from "hono";
 import type { Browser, Frame, Page } from "playwright";
-import { stubConnections } from "../../../../scripts/fixtures/platform";
-import { launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
-import { plexPreloads } from "../../../ui/test/plex-preloads";
-import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
+import { launchBrowser, pageErrors, settled } from "../../../../../../packages/ui/test/browser";
+import { plexPreloads } from "../../../../../../packages/ui/test/plex-preloads";
+import { registerSsrTestPlugin } from "../../../../../../packages/ui/test/ssr-test-plugin";
+import { stubConnections } from "../../../../../../scripts/fixtures/platform";
 import { deliveryKit } from "./delivery-kit.test-fixture";
 
 // Where a Code page stands, in Chromium, as hosting sends it: a public route in the Empfang frame of the visitor pages
@@ -234,7 +234,7 @@ beforeAll(async () => {
   );
   const styles = [
     resolve(import.meta.dir, "../styles/app.css"),
-    resolve(import.meta.dir, "../../../../styles.css"),
+    resolve(import.meta.dir, "../../../../../../styles.css"),
     resolve(import.meta.dir, "../../../grids/src/styles/app.css"),
   ];
   const built = await Promise.all(styles.map((entry) => Bun.build({ entrypoints: [entry], plugins: [tailwind] })));
@@ -243,7 +243,7 @@ beforeAll(async () => {
   if (appCss === undefined || globalCss === undefined || gridsCss === undefined) throw new Error("Missing compiled stylesheet");
   Object.assign(css, { app: appCss, global: globalCss, grids: gridsCss });
   // The bridge island over its server markup, with the props the server wrote, as the island runtime mounts it.
-  const ui = resolve(import.meta.dir, "../../../ui");
+  const ui = resolve(import.meta.dir, "../../../../../../packages/ui");
   const { transformAsync } = await import(Bun.resolveSync("@babel/core", `${ui}/`));
   const typescript = (await import(Bun.resolveSync("@babel/preset-typescript", `${ui}/`))).default;
   const solid = (await import(Bun.resolveSync("babel-preset-solid", `${ui}/`))).default;
@@ -297,7 +297,8 @@ render(() => createComponent(Bridge, props), island);`;
       if (path === "/public/grids/app.css") return new Response(css.grids, { headers: { "Content-Type": "text/css" } });
       if (path === "/public/core/app.css") return new Response(css.app, { headers: { "Content-Type": "text/css" } });
       // Core's own default logo, as `/branding/logo` serves it without an uploaded one
-      if (path === "/branding/logo") return new Response(Bun.file(resolve(import.meta.dir, "../../../cloud/public/logo.svg")));
+      if (path === "/branding/logo")
+        return new Response(Bun.file(resolve(import.meta.dir, "../../../../../../packages/cloud/public/logo.svg")));
       // The kit and the typeface, as Core's static files answer them: public, with CORS for the opaque frame.
       if (path.startsWith("/public/")) {
         // fonts.css only once the preloaded faces are served, so the first frame shows Plex

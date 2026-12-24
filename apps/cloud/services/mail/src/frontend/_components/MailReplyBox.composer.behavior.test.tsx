@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { EditorView } from "@codemirror/view";
 import { createSignal } from "solid-js";
 import { delegateEvents, isServer, render } from "solid-js/web";
-import { createDomTestHarness, type DomTestHarness } from "../../../../ui/test/dom";
+import { createDomTestHarness, type DomTestHarness } from "../../../../../../../packages/ui/test/dom";
 import type { ConversationDraftSummary, MailDraft, SenderIdentity } from "../../contracts";
 import type { MessageDetail } from "../../service/messages";
 import type { MailReplyBoxApi } from "./MailReplyBox";

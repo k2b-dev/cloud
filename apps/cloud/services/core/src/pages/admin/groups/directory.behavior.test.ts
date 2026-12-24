@@ -1,7 +1,7 @@
 import { expect, spyOn, test } from "bun:test";
 import { createRoot } from "solid-js";
 import { isServer } from "solid-js/web";
-import { createDomTestHarness } from "../../../../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../../../../packages/ui/test/dom";
 import { groups as entries, membersPage, page, workshop } from "./groups.fixture";
 import { groupsMessages } from "./messages";
 import { groupsHref } from "./query";

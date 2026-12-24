@@ -245,7 +245,7 @@ test("policy transport contracts compile to capability JSON Schema", () => {
 });
 
 test("operators can recognize and recover the asking-action migration pause", async () => {
-  const docs = await Bun.file(new URL("../../../../docs-site/docs/en/operations/code-activation.md", import.meta.url)).text();
+  const docs = await Bun.file(new URL("../../../../docs/docs/en/operations/code-activation.md", import.meta.url)).text();
   expect(docs).toContain("visibly pauses active versions");
   expect(docs).toContain("group overrides to **Never**");
   expect(docs).toContain("Replace asking Actions with silent Actions");

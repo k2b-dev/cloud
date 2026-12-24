@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { launchBrowser, pageErrors } from "../../../packages/ui/test/browser";
+import { launchBrowser, pageErrors } from "../../../../../packages/ui/test/browser";
 import { buildUiAssets } from "../build-assets";
 
 type Browser = Awaited<ReturnType<typeof launchBrowser>>;

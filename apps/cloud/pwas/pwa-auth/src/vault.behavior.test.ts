@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, mock, test } from "bun:test";
 import { type AppVaultSession, appApproval } from "@k2b/cloud/browser/app-approval";
 import { createRoot } from "solid-js";
-import { createDomTestHarness, type DomTestHarness } from "../../../packages/ui/test/dom";
+import { createDomTestHarness, type DomTestHarness } from "../../../../../packages/ui/test/dom";
 import type { VaultHeader } from "./vault-storage";
 
 let header: VaultHeader | undefined;

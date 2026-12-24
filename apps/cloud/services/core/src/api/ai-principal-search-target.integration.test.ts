@@ -1,8 +1,8 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { crypto as stdCrypto } from "@k2b/stdlib";
-import { withAdminOAuth } from "../../../../scripts/fixtures/admin-oauth";
-import { suiteFor } from "../../../../scripts/fixtures/test-infra";
-import "../../../../scripts/fixtures/authorization-preload";
+import { withAdminOAuth } from "../../../../../../scripts/fixtures/admin-oauth";
+import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
+import "../../../../../../scripts/fixtures/authorization-preload";
 import { sql } from "@k2b/cloud";
 import { aiProjects, aiSkills, migrateCloudAi } from "@k2b/cloud/ai";
 import { createCoreApiRouter } from "@k2b/cloud/api";

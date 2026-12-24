@@ -7,7 +7,7 @@ import { rule } from "./message-listeners";
 const lines = async (source: string) => {
   const root = await mkdtemp(join(tmpdir(), "cloud-message-listeners-"));
   try {
-    const path = join(root, "packages/demo/src/frame.ts");
+    const path = join(root, "apps/cloud/services/demo/src/frame.ts");
     await mkdir(dirname(path), { recursive: true });
     await writeFile(path, source);
     return (await rule.run({ workspaceRoot: root, fix: false, flags: new Set() })).map((finding) => finding.line);

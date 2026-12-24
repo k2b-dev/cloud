@@ -5,7 +5,7 @@ import { generateCodeSdk } from "@k2b/cloud/code";
 import { encodeChatValue } from "@k2b/cloud/code/chat-run";
 import { CapabilityFileMetadataSchema, type CapabilityManifest } from "@k2b/cloud/contracts";
 import { z } from "zod";
-import { useUnitClients } from "../../../../scripts/fixtures/unit-clients";
+import { useUnitClients } from "../../../../../../scripts/fixtures/unit-clients";
 import { RuntimeCapabilityRequest, runtimeCapabilities } from "./capability-runtime";
 import { runChatRunnerFixture } from "./runner-code.test-fixture";
 import { createRunnerCodeHost as createManagedCodeHost } from "./runner-code-host";

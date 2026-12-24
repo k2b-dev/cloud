@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import ts from "@typescript/typescript6";
-import { appIds } from "../workspace";
+import { appIds, packageDir } from "../workspace";
 import { isTestFile, listFiles, parseSource } from "./files";
 import type { Finding, Rule } from "./rule";
 
@@ -585,7 +585,7 @@ export const rule: Rule = {
       return texts.get(path) ?? null;
     };
     for (const app of appIds(workspaceRoot)) {
-      const root = join(workspaceRoot, "packages", app);
+      const root = join(workspaceRoot, packageDir(app));
       for (const path of listFiles(root, /\.(?:ts|tsx)$/)) {
         // a browser harness mounts an island into the server's markup for a test (where its Canvas already stands): no screen
         if (isTestFile(path) || path.endsWith(".d.ts") || path.endsWith(".browser-harness.tsx")) continue;

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { redis, sql } from "@k2b/cloud";
-import { suiteFor } from "../../../../scripts/fixtures/test-infra";
-import { testShortId } from "../../../../scripts/fixtures/test-short-id";
+import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
+import { testShortId } from "../../../../../../scripts/fixtures/test-short-id";
 import { ItemEventsPageSchema } from "../service/contracts";
 import { mockDiscussionCatalog, standardData } from "../service/discussions.test-fixture";
 import { accessKey, authorizationKey, resourceReaderDependencies } from "../service/resource-access";

@@ -8,6 +8,7 @@ import { appAccentStyle, appV2InkStyle } from "@k2b/cloud/ssr/app-appearance";
 import { ok } from "@k2b/stdlib";
 import type { Browser } from "playwright";
 import { z } from "zod";
+import { launchBrowser, launchHookMs, pageErrors } from "../../../../../../../packages/ui/test/browser";
 import type { ChatWorkspaceSnapshot, SaveChatWorkspaceInput } from "../../../../assistant/src/chat-workspace";
 import {
   FIXTURE_MESSAGES,
@@ -16,7 +17,6 @@ import {
   fixtureConversations,
   fixtureProjects,
 } from "../../../../assistant/src/frontend/v2/assistant-v2.fixture";
-import { launchBrowser, launchHookMs, pageErrors } from "../../../../ui/test/browser";
 import { draftEditableContentInputSchema, type MailDraft } from "../../contracts";
 
 // #4809 as a person meets it: Gustav's page inside Cloud's shell (rail, bar, chat), the chat's result opened in the
@@ -30,8 +30,8 @@ const roundtripTimeout = 15_000;
 const shots = process.env.ASSISTANT_SCREENSHOT_DIR?.trim();
 const assistant = resolve(import.meta.dir, "../../../../assistant/src/frontend/v2/AssistantV2.browser-harness.tsx");
 const fakeLive = resolve(import.meta.dir, "MailDraftPanel.shell-live.ts");
-const ui = resolve(import.meta.dir, "../../../../ui");
-const cloud = resolve(import.meta.dir, "../../../../cloud");
+const ui = resolve(import.meta.dir, "../../../../../../../packages/ui");
+const cloud = resolve(import.meta.dir, "../../../../../../../packages/cloud");
 const plum = "#8e1b6f";
 const chatId = FIXTURE_OPEN_ID;
 const title = "Rückfrage zu Rechnung 2026-118";
@@ -310,7 +310,7 @@ beforeAll(async () => {
   composer = await new Response(child.stdout).text();
   if (await child.exited) throw new Error(await new Response(child.stderr).text());
   const v2Css = readFileSync(fileURLToPath(import.meta.resolve("@k2b/ui/v2.css")), "utf8");
-  const root = resolve(import.meta.dir, "../../../../../styles.css");
+  const root = resolve(import.meta.dir, "../../../../../../../styles.css");
   css = [
     fonts,
     "@layer properties, theme, base, components, utilities;",

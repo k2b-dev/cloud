@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { resolve } from "node:path";
-import { appHostCss } from "../../../../ui/test/app-host-fixture";
-import { browserName, launchBrowser, settled } from "../../../../ui/test/browser";
+import { appHostCss } from "../../../../../../../packages/ui/test/app-host-fixture";
+import { browserName, launchBrowser, settled } from "../../../../../../../packages/ui/test/browser";
 import type {} from "./ImageConverter.browser-harness";
 import { buildHarness } from "./image-intake/browser-harness";
 

@@ -2,10 +2,10 @@ import { afterAll, afterEach, beforeAll, expect, spyOn, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import type { CapabilityExecutionContext, DashboardWidgetSize, User } from "@k2b/cloud/contracts";
 import { weatherService } from "@k2b/cloud/services";
-import { meterSql } from "../../../scripts/fixtures/sql-meter";
-import { databaseSuite } from "../../../scripts/fixtures/test-infra";
-import { testShortId } from "../../../scripts/fixtures/test-short-id";
-import { timingUser } from "../../../scripts/fixtures/widget-timing";
+import { meterSql } from "../../../../../scripts/fixtures/sql-meter";
+import { databaseSuite } from "../../../../../scripts/fixtures/test-infra";
+import { testShortId } from "../../../../../scripts/fixtures/test-short-id";
+import { timingUser } from "../../../../../scripts/fixtures/widget-timing";
 import { weatherCapabilities } from "./capabilities";
 
 // What the weather tile costs and shows: a bounded read of the person's places, and one forecast per place it shows.

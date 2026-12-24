@@ -1,9 +1,9 @@
 import { expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { serviceAccountCredentials } from "@k2b/cloud/services";
-import { databaseSuite } from "../../../../scripts/fixtures/test-infra";
-import { testShortId } from "../../../../scripts/fixtures/test-short-id";
-import "../../../../scripts/fixtures/authorization-preload";
+import { databaseSuite } from "../../../../../../scripts/fixtures/test-infra";
+import { testShortId } from "../../../../../../scripts/fixtures/test-short-id";
+import "../../../../../../scripts/fixtures/authorization-preload";
 import { notebooksService } from "../service";
 import * as workspaceEvents from "../service/workspace-events";
 import notebooksApi from ".";

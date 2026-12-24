@@ -5,8 +5,8 @@ import { join } from "node:path";
 import { sql } from "@k2b/cloud";
 import type { User } from "@k2b/cloud/contracts";
 import { encryptSecret } from "@k2b/cloud/services";
-import { testFor } from "../../../scripts/fixtures/test-infra";
-import { installFirstPartyModules } from "../../cloud-cli/test/fixtures/first-party";
+import { testFor } from "../../../../../scripts/fixtures/test-infra";
+import { installFirstPartyModules } from "../../../cli/test/fixtures/first-party";
 
 /** The mail module as a package plugin in a private config home; cld loads it like any installed module. */
 const cliHome = await mkdtemp(join(tmpdir(), "cld-mail-cli-"));
@@ -30,7 +30,7 @@ if (process.env.MAIL_CLI_CHILD !== "1") {
           process.execPath,
           "test",
           "--preload",
-          new URL("../../../scripts/fixtures/test-infra.ts", import.meta.url).pathname,
+          new URL("../../../../../scripts/fixtures/test-infra.ts", import.meta.url).pathname,
           "--preload",
           new URL("../test/integration-preload.ts", import.meta.url).pathname,
           import.meta.path,
@@ -53,7 +53,7 @@ if (process.env.MAIL_CLI_CHILD !== "1") {
 } else {
   // Each scenario launches several cold CLI processes.
   setDefaultTimeout(60_000);
-  const cliEntry = new URL("../../cloud-cli/src/index.ts", import.meta.url).pathname;
+  const cliEntry = new URL("../../../cli/src/index.ts", import.meta.url).pathname;
   const suffix = crypto.randomUUID().slice(0, 8);
   const mailboxName = `CLI Support ${suffix}`;
   let home = "";

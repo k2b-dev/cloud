@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import ts from "@typescript/typescript6";
-import { packageIds } from "../workspace";
+import { packageDir, packageIds } from "../workspace";
 import { isTestFile, listFiles, parseSource } from "./files";
 import type { Finding, Rule } from "./rule";
 
@@ -54,10 +54,10 @@ const readCssFiles = (dir: string): string[] => {
 };
 
 /** Application JSX must not consume the removed `detail-*` utilities. */
-const checkDetailPanelMigration = (packagesRoot: string, packageNames: string[], report: Report): void => {
+const checkDetailPanelMigration = (workspaceRoot: string, packageNames: string[], report: Report): void => {
   const legacy = /(?:^|[\s"'`])detail-(?:stack|header|section(?:-compact|-label)?|row(?:-icon|-label)?|facts|fact-key)(?=[\s"'`]|$)/;
   for (const name of packageNames) {
-    for (const file of listFiles(join(packagesRoot, name, "src"), /\.tsx$/)) {
+    for (const file of listFiles(join(workspaceRoot, packageDir(name), "src"), /\.tsx$/)) {
       if (isTestFile(file)) continue;
       const { sourceFile: source, findings: unparsed } = parseSource(file, readFileSync(file, "utf8"));
       for (const { message } of unparsed) report(file, message);
@@ -154,11 +154,11 @@ export const rule: Rule = {
     const report: Report = (file, message) => findings.push({ file, message });
 
     checkEmbeddableUiStyles(packagesRoot, report);
-    checkDetailPanelMigration(packagesRoot, packageNames, report);
+    checkDetailPanelMigration(workspaceRoot, packageNames, report);
 
     const sharedStylesheets = readCssFiles(sharedStylesRoot);
     const appStylesheets = packageNames
-      .map((packageName) => join(packagesRoot, packageName, "src", "styles", "app.css"))
+      .map((packageName) => join(workspaceRoot, packageDir(packageName), "src", "styles", "app.css"))
       .filter(existsSync)
       .sort();
 
@@ -174,7 +174,7 @@ export const rule: Rule = {
       if (source.includes("cloud-soft-ui")) report(file, "legacy cloud-soft-ui selectors are forbidden");
     }
 
-    for (const file of packageNames.flatMap((name) => listFiles(join(packagesRoot, name), /\.(?:css|js|jsx|ts|tsx)$/))) {
+    for (const file of packageNames.flatMap((name) => listFiles(join(workspaceRoot, packageDir(name)), /\.(?:css|js|jsx|ts|tsx)$/))) {
       const raw = readFileSync(file, "utf8");
       if (!isTestFile(file)) {
         for (const { line, owner } of focusShadowMisuses(raw)) {
@@ -240,7 +240,7 @@ export const rule: Rule = {
     // A screen ported from its mockup keeps its CSS in `<screen>.port.css` (beside it or under styles/) and maps its
     // values to the v2 tokens there. Only those readings are collected from it: a v2 token it names must exist, and its
     // own custom properties (a colour the screen sets at runtime) stay the screen's business.
-    const portStylesheets = packageNames.flatMap((name) => listFiles(join(packagesRoot, name, "src"), /\.port\.css$/)).sort();
+    const portStylesheets = packageNames.flatMap((name) => listFiles(join(workspaceRoot, packageDir(name), "src"), /\.port\.css$/)).sort();
     for (const file of portStylesheets) {
       const source = withoutCssComments(readFileSync(file, "utf8"));
       for (const match of source.matchAll(/var\(\s*(--k2-[A-Za-z0-9_-]+)/g)) {

@@ -2,8 +2,8 @@ import { expect, spyOn, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import type { User } from "@k2b/cloud/contracts";
 import { z } from "zod";
-import { connectTestNats, testFor, testSyncNamespace } from "../../../../scripts/fixtures/test-infra";
-import { testShortId } from "../../../../scripts/fixtures/test-short-id";
+import { connectTestNats, testFor, testSyncNamespace } from "../../../../../../scripts/fixtures/test-infra";
+import { testShortId } from "../../../../../../scripts/fixtures/test-short-id";
 
 const PublicNoteSchema = z.object({
   id: z.string(),

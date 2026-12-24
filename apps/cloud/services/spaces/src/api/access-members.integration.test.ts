@@ -1,9 +1,9 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { serviceAccountCredentials } from "@k2b/cloud/services";
-import { databaseSuite } from "../../../../scripts/fixtures/test-infra";
-import "../../../../scripts/fixtures/authorization-preload";
-import { meterSql } from "../../../../scripts/fixtures/sql-meter";
+import { databaseSuite } from "../../../../../../scripts/fixtures/test-infra";
+import "../../../../../../scripts/fixtures/authorization-preload";
+import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
 import { newShortId } from "../lib/short-id";
 import { spaceMember, spaceRule } from "../permissions";
 import { testRequest } from "../permissions.test-fixture";

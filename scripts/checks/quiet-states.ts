@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import ts from "@typescript/typescript6";
+import { inPackageFolder, packageRoots, siteRoots } from "../workspace";
 import { isTestFile, listFiles, parseSource } from "./files";
 import type { Rule } from "./rule";
 
@@ -21,15 +22,15 @@ export const PAGES = new Set([
   // "Page not found" and every other failed page in the installed app
   "packages/cloud/src/ssr/PageError.tsx",
   // the page an administrator area shows to a person without the right
-  "packages/core/src/pages/admin/code/NoAccessScreen.tsx",
+  "apps/cloud/services/core/src/pages/admin/code/NoAccessScreen.tsx",
   // the start of the installed app when the account is blocked or the server is out of reach
-  "packages/pwa/src/frontend/start.page.tsx",
+  "apps/cloud/services/pwa/src/frontend/start.page.tsx",
   // the gates before Cloud Login opens: remove the old PIN, reset the app, pair again
-  "pwas/pwa-auth/src/App.tsx",
+  "apps/cloud/pwas/pwa-auth/src/App.tsx",
 ]);
 
 const inScope = (file: string) =>
-  /^(?:packages|pwas)\/[^/]+\/src\//.test(file) &&
+  (inPackageFolder(file, "src") || /^(?:apps\/cloud\/pwas\/[^/]+|apps\/notes)\/src\//.test(file)) &&
   file.endsWith(".tsx") &&
   !LIBRARIES.test(file) &&
   !PAGES.has(file) &&
@@ -78,7 +79,7 @@ export const rule: Rule = {
   name: "quiet-states",
   description: "Empty and failed places in the apps are a motif and one sentence, without a title",
   run: async ({ workspaceRoot }) =>
-    ["packages", "pwas"]
+    [...packageRoots, ...siteRoots]
       .map((folder) => join(workspaceRoot, folder))
       .filter((folder) => existsSync(folder))
       .flatMap((folder) => listFiles(folder, /\.tsx$/))

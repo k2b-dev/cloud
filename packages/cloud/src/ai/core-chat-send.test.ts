@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
-import { aiChatSendAction } from "../../../core/src/ai-chat-send";
-import { aiCapabilities } from "../../../core/src/capabilities";
+import { aiChatSendAction } from "../../../../apps/cloud/services/core/src/ai-chat-send";
+import { aiCapabilities } from "../../../../apps/cloud/services/core/src/capabilities";
 import { compileCapabilities, invokeCompiledCapability } from "../_internal/capabilities";
 import { analyzeCode } from "../code/checker-analysis";
 import { generateCodeSdk } from "../code/generator";

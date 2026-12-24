@@ -1,8 +1,8 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { sql } from "@k2b/cloud";
-import { collectPages, descending } from "../../../../scripts/fixtures/stable-paging";
-import { testFor, testInfra } from "../../../../scripts/fixtures/test-infra";
-import { testShortId } from "../../../../scripts/fixtures/test-short-id";
+import { collectPages, descending } from "../../../../../../scripts/fixtures/stable-paging";
+import { testFor, testInfra } from "../../../../../../scripts/fixtures/test-infra";
+import { testShortId } from "../../../../../../scripts/fixtures/test-short-id";
 import { migrate } from "../migrate";
 import { searchPaginated } from "./attachments";
 import { listPaged, listVersions } from "./notes";

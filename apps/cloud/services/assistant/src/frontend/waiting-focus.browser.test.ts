@@ -1,9 +1,9 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
-import { launchBrowser } from "../../../ui/test/browser";
+import { launchBrowser } from "../../../../../../packages/ui/test/browser";
 
-const ui = resolve(import.meta.dir, "../../../ui");
+const ui = resolve(import.meta.dir, "../../../../../../packages/ui");
 
 const buildHarness = async (): Promise<string> => {
   const { transformAsync } = await import(Bun.resolveSync("@babel/core", ui));

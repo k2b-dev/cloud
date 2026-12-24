@@ -1,8 +1,8 @@
 import { afterAll, beforeAll, expect } from "bun:test";
 import { sql } from "@k2b/cloud";
-import { meterSql } from "../../../../scripts/fixtures/sql-meter";
-import { testFor, testInfra } from "../../../../scripts/fixtures/test-infra";
-import { testShortId } from "../../../../scripts/fixtures/test-short-id";
+import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
+import { testFor, testInfra } from "../../../../../../scripts/fixtures/test-infra";
+import { testShortId } from "../../../../../../scripts/fixtures/test-short-id";
 import { bookPager } from "../lib/book-pager";
 import { migrate } from "../migrate";
 import { type InsertedFixtureNotebook, insertFixtureNotebook, removeFixtureNotebooks } from "./large-notebook.test-fixture";

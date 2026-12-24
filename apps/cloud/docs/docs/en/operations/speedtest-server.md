@@ -24,7 +24,7 @@ server or choose another target before directing traffic to it.
 Build the dedicated image from the repository root:
 
 ```bash
-docker build -f packages/speedtest/Dockerfile -t speedtest .
+docker build -f apps/speedtest/Dockerfile -t speedtest .
 docker run --rm -p 127.0.0.1:8080:8080 \
   -e SPEEDTEST_PUBLIC_URL=https://speedtest.example.com speedtest
 ```
@@ -61,7 +61,7 @@ and SEO links. Serve the page only at this origin; redirect alternate hosts
 there so the same-origin security policy permits measurements. Point HTTPS
 ingress at the same service for the pages,
 `/assets/*`, `/_ssr/*` and measurement routes; do not cache HTML. The build
-command `bun packages/speedtest/scripts/build.ts` emits the server, CLI and
+command `bun apps/speedtest/scripts/build.ts` emits the server, CLI and
 hashed local assets together. Deploy this directory as one unit.
 
 The page loads fonts, icons and scripts locally. It sets no cookies, uses no

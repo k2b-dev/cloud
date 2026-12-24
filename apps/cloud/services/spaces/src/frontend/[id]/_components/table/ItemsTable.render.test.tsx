@@ -5,8 +5,8 @@ import { join } from "node:path";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
 import type { SpaceItem } from "@/contracts";
-import { selectHtml } from "../../../../../../../tests/fixtures/select-html";
-import { registerSsrTestPlugin } from "../../../../../../ui/test/ssr-test-plugin";
+import { registerSsrTestPlugin } from "../../../../../../../../../packages/ui/test/ssr-test-plugin";
+import { selectHtml } from "../../../../../../../../../tests/fixtures/select-html";
 
 const root = mkdtempSync(join(tmpdir(), "spaces-items-table-render-tests-"));
 registerSsrTestPlugin({ dev: true, rootDir: root });

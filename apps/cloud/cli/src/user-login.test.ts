@@ -129,7 +129,7 @@ const startServer = (
 
 const startCli = (config: string, args: string[]) => {
   const proc = Bun.spawn({
-    cmd: [process.execPath, "run", "packages/cloud-cli/src/index.ts", ...args],
+    cmd: [process.execPath, "run", "apps/cloud/cli/src/index.ts", ...args],
     cwd: process.cwd(),
     env: {
       ...process.env,

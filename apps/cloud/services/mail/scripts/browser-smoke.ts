@@ -30,7 +30,7 @@ const { values: options } = parseArgs({
   },
 });
 if (options.help) {
-  console.log(`Usage: bun packages/mail/scripts/browser-smoke.ts [options]
+  console.log(`Usage: bun apps/cloud/services/mail/scripts/browser-smoke.ts [options]
 
 Options:
   --base-url <url>             Running Cloud dev server (default http://localhost:3000)

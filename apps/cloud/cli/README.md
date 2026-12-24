@@ -55,7 +55,7 @@ In an SSH session or with `--no-open`, the normal `cld login` suggests
 Run it from the workspace without installing a binary:
 
 ```bash
-bun run packages/cloud-cli/src/index.ts --server http://localhost:3000 --token cld_... notebooks ls
+bun run apps/cloud/cli/src/index.ts --server http://localhost:3000 --token cld_... notebooks ls
 ```
 
 ## Plugins
@@ -81,7 +81,7 @@ verified bundle with skill references and live in
 `cld <module> reference [file]` works for every installed module. Package modules
 appear with profile `*` in the skill table, which syncs after install and
 removal. Both run unsandboxed with your Cloud credentials. See
-[Application CLI modules](../../docs-site/docs/en/platform/cli-modules.md) for
+[Application CLI modules](../docs/docs/en/platform/cli-modules.md) for
 the manifest and the security model.
 
 ## Profiles
@@ -105,11 +105,11 @@ bundles remain in the shared store so other config files can still use them. It 
 terminal) and refuses the current profile while other profiles exist.
 
 ```bash
-bun run packages/cloud-cli/src/index.ts profile set \
+bun run apps/cloud/cli/src/index.ts profile set \
   --server http://localhost:3000 \
   --token cld_...
 
-bun run packages/cloud-cli/src/index.ts notebooks ls
+bun run apps/cloud/cli/src/index.ts notebooks ls
 ```
 
 Token lookup order:
@@ -124,7 +124,7 @@ Token lookup order:
 fd0 example:
 
 ```bash
-bun run packages/cloud-cli/src/index.ts profile set local \
+bun run apps/cloud/cli/src/index.ts profile set local \
   --server http://localhost:3000 \
   --fd0 cloud-local-token \
   --fd0-scope stuve
@@ -135,10 +135,10 @@ bun run packages/cloud-cli/src/index.ts profile set local \
 After `cld plugins install notebooks` for the profile:
 
 ```bash
-bun run packages/cloud-cli/src/index.ts notebooks ls
-bun run packages/cloud-cli/src/index.ts notebooks tree <notebook>
-bun run packages/cloud-cli/src/index.ts notebooks search "query" --notebook <notebook>
-bun run packages/cloud-cli/src/index.ts notebooks cat <notebook>:<path> --numbered
-bun run packages/cloud-cli/src/index.ts notebooks edit <notebook>:<path> --dry-run --insert-after-line 1 --content "New line"
-bun run packages/cloud-cli/src/index.ts notebooks pull <notebook> ./mirror
+bun run apps/cloud/cli/src/index.ts notebooks ls
+bun run apps/cloud/cli/src/index.ts notebooks tree <notebook>
+bun run apps/cloud/cli/src/index.ts notebooks search "query" --notebook <notebook>
+bun run apps/cloud/cli/src/index.ts notebooks cat <notebook>:<path> --numbered
+bun run apps/cloud/cli/src/index.ts notebooks edit <notebook>:<path> --dry-run --insert-after-line 1 --content "New line"
+bun run apps/cloud/cli/src/index.ts notebooks pull <notebook> ./mirror
 ```

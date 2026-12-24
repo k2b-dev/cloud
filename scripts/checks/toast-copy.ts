@@ -1,7 +1,8 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import ts from "@typescript/typescript6";
-import { isTestFile, listFiles, parseSource } from "./files";
+import { inPackageFolder, packagePath } from "../workspace";
+import { isTestFile, listPackageFiles, parseSource } from "./files";
 import type { Finding, Rule } from "./rule";
 
 /**
@@ -26,7 +27,7 @@ export type ToastCopyFinding = { file: string; line: number; key: string; messag
 export type Catalogs = Map<string, Map<string, string[]>>;
 
 const inScope = (file: string) =>
-  /^packages\/[^/]+\/src\//.test(file) &&
+  inPackageFolder(file, "src") &&
   /\.(?:ts|tsx)$/.test(file) &&
   !isTestFile(file) &&
   !/\.browser-(?:harness|fixture|suite)\./.test(file) &&
@@ -259,14 +260,14 @@ export const checkToastCopySource = (file: string, source: string, catalogs: Cat
     key: `${file} | parse | ${message}`,
     message,
   }));
-  const packageRoot = file.split("/").slice(0, 3).join("/");
+  const packageId = packagePath(file)?.id;
   const imported = importedFiles(file, sourceFile).filter((path) => catalogs.has(path));
   const lookup = (key: string): string[] | null => {
     for (const path of [...imported, file]) {
       const texts = catalogs.get(path)?.get(key);
       if (texts) return texts;
     }
-    const all = [...catalogs].filter(([path]) => path.startsWith(`${packageRoot}/`)).flatMap(([, entries]) => entries.get(key) ?? []);
+    const all = [...catalogs].filter(([path]) => packagePath(path)?.id === packageId).flatMap(([, entries]) => entries.get(key) ?? []);
     return all.length ? all : null;
   };
   const add = (node: ts.Node, kind: string, message: string) =>
@@ -334,9 +335,9 @@ export const readCatalogs = (workspaceRoot: string, files: string[]): Catalogs =
 };
 
 export const collectToastCopyFindings = (workspaceRoot: string): ToastCopyFinding[] => {
-  const files = listFiles(join(workspaceRoot, "packages"), /\.(?:ts|tsx)$/)
+  const files = listPackageFiles(workspaceRoot, /\.(?:ts|tsx)$/)
     .map((path) => relative(workspaceRoot, path))
-    .filter((file) => /^packages\/[^/]+\/src\//.test(file) && !isTestFile(file))
+    .filter((file) => inPackageFolder(file, "src") && !isTestFile(file))
     .sort();
   const catalogs = readCatalogs(workspaceRoot, files);
   return files.flatMap((file) => checkToastCopySource(file, readFileSync(join(workspaceRoot, file), "utf8"), catalogs));

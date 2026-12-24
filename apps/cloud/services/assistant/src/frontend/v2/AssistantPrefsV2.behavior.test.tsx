@@ -2,7 +2,7 @@ import { afterEach, expect, spyOn, test } from "bun:test";
 import type { AiApprovalPreferenceView, AiMemory, AiSkill, AiSkillSummary, AiUserPrefs } from "@k2b/cloud/ai";
 import { createSignal } from "solid-js";
 import { delegateEvents, render } from "solid-js/web";
-import { createDomTestHarness } from "../../../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../../../packages/ui/test/dom";
 import type { AssistantPrefsTab } from "../assistant-navigation";
 import type { OpenAiApiAccess } from "./assistant-prefs-tabs.port";
 

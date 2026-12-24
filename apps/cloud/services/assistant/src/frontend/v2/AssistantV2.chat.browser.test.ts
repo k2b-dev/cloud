@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import type { AiInvalidation } from "@k2b/cloud/ai/live-events";
 import { visibleCount } from "@k2b/ui/v2/testing";
-import { checkSmallViewer } from "../../../../../scripts/fixtures/small-viewer";
-import { hoverInPlace, settled, storedCookie } from "../../../../ui/test/browser";
-import { pdfFixture } from "../../../../ui/test/pdf-fixture";
+import { hoverInPlace, settled, storedCookie } from "../../../../../../../packages/ui/test/browser";
+import { pdfFixture } from "../../../../../../../packages/ui/test/pdf-fixture";
+import { checkSmallViewer } from "../../../../../../../scripts/fixtures/small-viewer";
 import { FIXTURE_NOW as APPS_NOW } from "../code-overview.fixture";
 import {
   contextOf,

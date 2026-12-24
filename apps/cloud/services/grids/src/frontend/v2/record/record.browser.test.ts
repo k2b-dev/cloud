@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { Page, WebSocketRoute } from "playwright";
-import { publishedDetails } from "../../../../../../scripts/fixtures/panel-references";
-import { browserName, launchHookMs, settled } from "../../../../../ui/test/browser";
+import { browserName, launchHookMs, settled } from "../../../../../../../../packages/ui/test/browser";
+import { publishedDetails } from "../../../../../../../../scripts/fixtures/panel-references";
 import type { GridsBase } from "../../../engine/base";
 import { applySchema } from "../../../engine/schema-change";
 import { activeTableIdentity } from "../../../engine/table-lifetimes";

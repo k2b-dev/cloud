@@ -12,7 +12,7 @@ const compile = Bun.spawnSync([
   "-e",
   `
   import { compileCapabilityManifest } from ${JSON.stringify(resolve(import.meta.dir, "../capabilities/testing.ts"))};
-  import { spacesCapabilities } from ${JSON.stringify(resolve(import.meta.dir, "../../../spaces/src/capabilities.ts"))};
+  import { spacesCapabilities } from ${JSON.stringify(resolve(import.meta.dir, "../../../../apps/cloud/services/spaces/src/capabilities.ts"))};
   console.log(JSON.stringify(compileCapabilityManifest("spaces", spacesCapabilities)));
 `,
 ]);

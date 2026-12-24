@@ -1,6 +1,6 @@
 import { expect } from "bun:test";
 import { sql } from "@k2b/cloud";
-import { testFor } from "../../../../scripts/fixtures/test-infra";
+import { testFor } from "../../../../../../scripts/fixtures/test-infra";
 import { migrate } from "../migrate";
 import { webhookTesterService } from "./webhooks";
 

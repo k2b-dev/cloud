@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, type Mock, spyOn, test } from "bun:test";
 import { createSignal } from "solid-js";
 import { delegateEvents, isServer, render } from "solid-js/web";
-import { createDomTestHarness, type DomTestHarness } from "../../../../ui/test/dom";
+import { createDomTestHarness, type DomTestHarness } from "../../../../../../../packages/ui/test/dom";
 import type { ConversationDraftSummary, MailDraft, MailDraftSeed, SenderIdentity } from "../../contracts";
 import type { MessageDetail } from "../../service/messages";
 import type { MailComposerHost, MailInlineDraftControls } from "./MailComposer";

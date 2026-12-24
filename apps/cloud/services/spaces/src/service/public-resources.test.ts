@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
-import { testFor } from "../../../../scripts/fixtures/test-infra";
+import { testFor } from "../../../../../../scripts/fixtures/test-infra";
 import { newShortId } from "../lib/short-id";
 import { resolvePublicId, resolvePublicIds } from "./public-resources";
 

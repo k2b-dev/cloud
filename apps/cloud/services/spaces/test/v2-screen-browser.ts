@@ -4,14 +4,14 @@ import { fileURLToPath } from "node:url";
 import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, BrowserContext, Page, Route } from "playwright";
-import { launchBrowser, pageErrors, settled } from "../../ui/test/browser";
+import { launchBrowser, pageErrors, settled } from "../../../../../packages/ui/test/browser";
 
 /**
  * A browser for one v2 screen of Spaces: it builds a harness entry (a `.tsx` that renders the screen from invented
  * data into `#root`), serves it at any page address, and lets the test answer the API. The harness reads the address
  * and the `data-state` of the document, as the page would.
  */
-const ui = resolve(import.meta.dir, "../../ui");
+const ui = resolve(import.meta.dir, "../../../../../packages/ui");
 export const ORIGIN = "https://cloud.example.test";
 
 export type View = { width: number; height: number; touch: boolean; name: string };
@@ -67,7 +67,7 @@ export const createScreenBrowser = (entry: string) => {
     const fontAsset = iconCss.match(/url\((\.\/[^)"']+\.woff2(?:[?#][^)"']*)?)\)/)?.[1];
     if (!fontAsset) throw new Error("@k2b/ui Tabler preset does not reference a WOFF2 asset");
     icons = { css: iconCss.replace(fontAsset, "/tabler-icons.woff2"), font: fileURLToPath(new URL(fontAsset, iconCssUrl)) };
-    const styles = [resolve(import.meta.dir, "../src/styles/app.css"), resolve(import.meta.dir, "../../../styles.css")];
+    const styles = [resolve(import.meta.dir, "../src/styles/app.css"), resolve(import.meta.dir, "../../../../../styles.css")];
     const built = await Promise.all(styles.map((path) => Bun.build({ entrypoints: [path], plugins: [tailwind] })));
     for (const build of built) if (!build.success) throw new AggregateError(build.logs, "Could not compile the stylesheets.");
     const [appCss, globalCss] = await Promise.all(built.map((build) => build.outputs[0]!.text()));

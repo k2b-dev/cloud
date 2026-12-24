@@ -6,7 +6,7 @@ import { calendarDateInTimeZone } from "./calendar-timezones";
 import { MAX_OCCURRENCE_LOOKUP_STEPS } from "./recurrence";
 
 const exchangeInvitation = readFileSync(
-  new URL("../../../../scripts/fixtures/exchange-invitation.ics", import.meta.url),
+  new URL("../../../../../../scripts/fixtures/exchange-invitation.ics", import.meta.url),
   "utf8",
 ).replaceAll("\n", "\r\n");
 

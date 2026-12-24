@@ -3,13 +3,13 @@ import { readFileSync } from "node:fs";
 import { basename, resolve } from "node:path";
 import type { AiConversation } from "@k2b/cloud/ai";
 import type { Browser } from "playwright";
-import { chatDoneFact, chatDoneMessage } from "../../../../scripts/fixtures/chat-done";
-import { launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
+import { launchBrowser, pageErrors, settled } from "../../../../../../packages/ui/test/browser";
+import { chatDoneFact, chatDoneMessage } from "../../../../../../scripts/fixtures/chat-done";
 import { emptySidebarSnapshot } from "./AssistantChatSidebar.fixture";
 
 // Full Assistant workspace: the activity arrives through its live invalidation, and its link uses real navigation.
-const ui = resolve(import.meta.dir, "../../../ui");
-const cloud = resolve(import.meta.dir, "../../../cloud");
+const ui = resolve(import.meta.dir, "../../../../../../packages/ui");
+const cloud = resolve(import.meta.dir, "../../../../../../packages/cloud");
 const now = "2026-11-19T10:20:00.000Z";
 const conversation = (id: string, title: string): AiConversation => ({
   id,
@@ -39,7 +39,7 @@ let staticAsset: (request: Request) => Response | undefined;
 const entry = resolve(import.meta.dir, "chat-done.browser-entry.tsx");
 const fakeLive = resolve(import.meta.dir, "chat-done.browser-live.ts");
 const entrySource = `import { LocaleProvider } from "@k2b/ui";
-import { mount } from ${JSON.stringify(resolve(import.meta.dir, "../../../ssr/src/mount.ts"))};
+import { mount } from ${JSON.stringify(resolve(import.meta.dir, "../../../../../../packages/ssr/src/mount.ts"))};
 import { toJSON } from ${JSON.stringify(Bun.resolveSync("seroval", cloud))};
 import AssistantWorkspace from ${JSON.stringify(resolve(import.meta.dir, "AssistantWorkspace.island.tsx"))};
 import AssistantPanel from ${JSON.stringify(resolve(import.meta.dir, "AssistantPanel.island.tsx"))};
@@ -84,7 +84,7 @@ beforeAll(async () => {
   scripts.set("/harness.js", entryOutput);
   const tailwind = (await import(Bun.resolveSync("bun-plugin-tailwind", cloud))).default;
   const styles: string[] = [];
-  for (const path of [resolve(import.meta.dir, "../styles/app.css"), resolve(import.meta.dir, "../../../../styles.css")]) {
+  for (const path of [resolve(import.meta.dir, "../styles/app.css"), resolve(import.meta.dir, "../../../../../../styles.css")]) {
     const built = await Bun.build({ entrypoints: [path], plugins: [tailwind], minify: true });
     if (!built.success) throw new AggregateError(built.logs, "Could not compile workspace styles.");
     styles.push(await built.outputs[0]!.text());

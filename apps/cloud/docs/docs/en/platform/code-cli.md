@@ -370,7 +370,7 @@ Core defines these schemas once in `code/authoring-contracts.ts`:
 `CodeAuthoringPermissionSchema`, and `CodeAuthoringConflictSchema`, with
 `CodeAuthoringInput<K>` and `CodeAuthoringData<K>`. `codeAuthoringServices`
 exposes the matching permission-aware service operations for C19 chat tools.
-They are re-exported from `packages/core/src/code/index.ts`. HTTP clients POST
+They are re-exported from `apps/cloud/services/core/src/code/index.ts`. HTTP clients POST
 inputs to `/api/code/authoring/<contract-key>` and receive the schema's data
 value directly. Check/test/simulate use C13b's runner hosts; callers cannot
 supply compiler paths, SDK metadata or budget overrides.

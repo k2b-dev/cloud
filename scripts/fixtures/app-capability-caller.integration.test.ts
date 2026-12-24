@@ -2,6 +2,11 @@ import { afterAll, beforeAll, expect, setSystemTime, spyOn, test } from "bun:tes
 import { Hono } from "hono";
 import { createLocalJWKSet, exportJWK, generateKeyPair } from "jose";
 import { z } from "zod";
+import { createIdentityInvocationRoutes } from "../../apps/cloud/services/core/src/api/identity-invocation";
+import { runGeoQuery } from "../../apps/cloud/services/core/src/geo-capability-result";
+import { migrate as migrateAudit } from "../../apps/cloud/services/core/src/migrate/core/audit";
+import { migrate as migrateAuth } from "../../apps/cloud/services/core/src/migrate/core/auth";
+import { migrate as migrateSettings } from "../../apps/cloud/services/core/src/migrate/core/settings";
 import { createAppCapabilityRoutes } from "../../packages/cloud/src/_internal/app-capabilities";
 import { compileCapabilities } from "../../packages/cloud/src/_internal/capabilities";
 import { deriveAppPublicKey } from "../../packages/cloud/src/app-key";
@@ -15,11 +20,6 @@ import { sql } from "../../packages/cloud/src/runtime/clients";
 import { appKeys, getInstallationId } from "../../packages/cloud/src/services/app-keys";
 import { GeoError } from "../../packages/cloud/src/services/geo/errors";
 import * as invocation from "../../packages/cloud/src/services/identity/invocation-token";
-import { createIdentityInvocationRoutes } from "../../packages/core/src/api/identity-invocation";
-import { runGeoQuery } from "../../packages/core/src/geo-capability-result";
-import { migrate as migrateAudit } from "../../packages/core/src/migrate/core/audit";
-import { migrate as migrateAuth } from "../../packages/core/src/migrate/core/auth";
-import { migrate as migrateSettings } from "../../packages/core/src/migrate/core/settings";
 import { suiteFor, useFreshDatabase } from "../../scripts/fixtures/test-infra";
 import { APP_KEY_FIXTURES } from "./app-key-fixtures";
 

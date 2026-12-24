@@ -2,7 +2,7 @@ import { beforeAll, test } from "bun:test";
 import { ok } from "node:assert/strict";
 import { request } from "node:http";
 import { z } from "zod";
-import { requireInfraUrl, suiteFor } from "../../../../../scripts/fixtures/test-infra";
+import { requireInfraUrl, suiteFor } from "../../../../../../../scripts/fixtures/test-infra";
 import { downloadJmapEmailSource, readJmapEmailBlobs } from "./jmap";
 import {
   callJmap,

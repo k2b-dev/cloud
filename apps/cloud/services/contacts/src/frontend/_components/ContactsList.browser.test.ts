@@ -4,8 +4,8 @@ import { appAccentStyle } from "@k2b/cloud/ssr/app-appearance";
 import { appColors } from "@k2b/cloud/ssr/app-color";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
-import { appHostCss } from "../../../../ui/test/app-host-fixture";
-import { launchBrowser, settled } from "../../../../ui/test/browser";
+import { appHostCss } from "../../../../../../../packages/ui/test/app-host-fixture";
+import { launchBrowser, settled } from "../../../../../../../packages/ui/test/browser";
 import type { Contact, ContactTreeNode } from "../../service";
 import "./ssr-test-plugin";
 

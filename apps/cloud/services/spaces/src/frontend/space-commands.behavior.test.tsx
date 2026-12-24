@@ -1,6 +1,6 @@
 import { expect, mock, test } from "bun:test";
 import { isServer, render } from "solid-js/web";
-import { createDomTestHarness } from "../../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../../packages/ui/test/dom";
 import { buttonNamed, installV2Globals } from "../../test/v2-dom";
 
 if (!isServer)

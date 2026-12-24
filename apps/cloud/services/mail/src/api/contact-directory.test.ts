@@ -5,7 +5,7 @@ import { auth } from "@k2b/cloud/server";
 import * as platformServices from "@k2b/cloud/services";
 import { oauthTokens, settingsService } from "@k2b/cloud/services";
 import { Hono } from "hono";
-import { useUnitClients } from "../../../../scripts/fixtures/unit-clients";
+import { useUnitClients } from "../../../../../../scripts/fixtures/unit-clients";
 import { requestContactDirectoryConfig, resolveMailContactDirectory } from "../contact-directory-settings";
 import { contactDirectory, conversationContext, mailboxAccess, publicResources } from "../service";
 import * as directoryService from "../service/contact-directory";

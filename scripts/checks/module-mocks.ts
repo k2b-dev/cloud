@@ -177,7 +177,7 @@ export const rule: Rule = {
         findings.push({
           file,
           line: source.slice(0, index).split("\n").length,
-          message: `\`${suite.name}\` shares one process across its test files, so this module replacement depends on file import order; add \`--isolate\` to the package test script or run the mock in a child process like packages/notebooks/src/ws-lifecycle.test.ts`,
+          message: `\`${suite.name}\` shares one process across its test files, so this module replacement depends on file import order; add \`--isolate\` to the package test script or run the mock in a child process like apps/cloud/services/notebooks/src/ws-lifecycle.test.ts`,
         });
       }
     }

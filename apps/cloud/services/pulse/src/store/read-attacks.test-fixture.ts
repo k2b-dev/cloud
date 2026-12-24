@@ -1,4 +1,4 @@
-import { clickhouseAdminQuery } from "../../../../scripts/fixtures/test-clickhouse";
+import { clickhouseAdminQuery } from "../../../../../../scripts/fixtures/test-clickhouse";
 import { READ_VIEWS } from "./base-schema";
 import { quoteIdentifier as q } from "./validation";
 

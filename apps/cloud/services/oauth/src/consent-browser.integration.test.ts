@@ -9,12 +9,12 @@ import { createTestSession } from "@k2b/cloud/services/session/session.test-fixt
 import type { Server } from "bun";
 import { Hono } from "hono";
 import type { Browser, Page } from "playwright";
-import { uniqueCallerAddress } from "../../../scripts/fixtures/caller-address";
-import { suiteFor } from "../../../scripts/fixtures/test-infra";
-import { registerSsrTestPlugin } from "../../ui/test/ssr-test-plugin";
-import "../../../scripts/fixtures/authorization-preload";
+import { registerSsrTestPlugin } from "../../../../../packages/ui/test/ssr-test-plugin";
+import { uniqueCallerAddress } from "../../../../../scripts/fixtures/caller-address";
+import { suiteFor } from "../../../../../scripts/fixtures/test-infra";
+import "../../../../../scripts/fixtures/authorization-preload";
 import { sql } from "@k2b/cloud";
-import { launchBrowser } from "../../ui/test/browser";
+import { launchBrowser } from "../../../../../packages/ui/test/browser";
 
 // A person approves or denies an MCP client in a real browser: dynamic registration, authorization,
 // the consent page with its real headers and form, the loopback callback, and the code exchange; and approves a

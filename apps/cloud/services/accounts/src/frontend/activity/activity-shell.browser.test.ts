@@ -8,9 +8,9 @@ import { accountsAppService, audit, notificationBatches } from "@k2b/cloud/servi
 import { measureV2Layout } from "@k2b/ui/v2/testing";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser } from "playwright";
-import { stubRailSnapshot } from "../../../../../tests/fixtures/rail-snapshot";
-import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../ui/test/browser";
-import { registerSsrTestPlugin } from "../../../../ui/test/ssr-test-plugin";
+import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../../../../packages/ui/test/browser";
+import { registerSsrTestPlugin } from "../../../../../../../packages/ui/test/ssr-test-plugin";
+import { stubRailSnapshot } from "../../../../../../../tests/fixtures/rail-snapshot";
 import { denseAuditEvents } from "../audit/render-fixture";
 import { adminApp, BATCH_ID, batch, recipient } from "../notifications/render-fixture";
 import { DELETED, REMINDERS } from "./render-fixture";
@@ -74,7 +74,7 @@ const styles: Record<string, string> = {};
 let iconFont = "";
 beforeAll(async () => {
   const sources = {
-    "/public/global.css": resolve(import.meta.dir, "../../../../../styles.css"),
+    "/public/global.css": resolve(import.meta.dir, "../../../../../../../styles.css"),
     "/public/accounts/app.css": resolve(import.meta.dir, "../../styles/app.css"),
   };
   for (const [path, entry] of Object.entries(sources)) {

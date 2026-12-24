@@ -1,11 +1,15 @@
 import { expect, test } from "bun:test";
+import {
+  LEGACY_WIDGET_PRESENTATION,
+  migrateLegacyDashboardLayout,
+  normalizeLegacyDashboardLayout,
+} from "../apps/cloud/services/dashboard/src/shared";
+import { notebooksCapabilities } from "../apps/cloud/services/notebooks/src/capabilities";
+import { notebooksCapabilityPresentation } from "../apps/cloud/services/notebooks/src/capability-presentation";
 import { compileCapabilities } from "../packages/cloud/src/_internal/capabilities";
 import { dashboardWidgetsOf } from "../packages/cloud/src/_internal/registry";
 import type { AppRegistryEntry, CapabilityRegistryEntry } from "../packages/cloud/src/contracts/registry";
 import { type DashboardWidgetPresentation, widgetKey } from "../packages/cloud/src/contracts/widgets";
-import { LEGACY_WIDGET_PRESENTATION, migrateLegacyDashboardLayout, normalizeLegacyDashboardLayout } from "../packages/dashboard/src/shared";
-import { notebooksCapabilities } from "../packages/notebooks/src/capabilities";
-import { notebooksCapabilityPresentation } from "../packages/notebooks/src/capability-presentation";
 
 // A board saved before widgets had sizes, converted with the catalog the dashboard really gets: the tiles that moved to
 // capability Queries declare no zone or width any more, and keep the place and size the person saw.

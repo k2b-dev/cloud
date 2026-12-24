@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import type { AiOpenQuestion } from "@k2b/cloud/ai";
 import { createRoot } from "solid-js";
 import { render } from "solid-js/web";
-import { createDomTestHarness } from "../../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../../packages/ui/test/dom";
 
 // A secret Gustav asks for counts in "Waiting for you": the page lists it beside that count, and the jump lands in the
 // card's field only in the window that holds the request.

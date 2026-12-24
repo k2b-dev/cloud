@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { isAbsolute, join, normalize } from "node:path";
 import { z } from "zod";
-import { aggregate, metricsSchema, staticSchema } from "../../../../scripts/perf-baseline/model";
+import { aggregate, metricsSchema, staticSchema } from "../../../../../../scripts/perf-baseline/model";
 import { pageChangesSchema, renderPageChanges } from "./page-change-model";
 
 export const engines = ["chromium", "webkit"] as const;

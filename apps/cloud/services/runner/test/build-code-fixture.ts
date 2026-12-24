@@ -5,8 +5,8 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { CODE_CHECK_LIMITS, codeSdkHash } from "@k2b/cloud/code";
 import { z } from "zod";
-import { prepareCodeBundle } from "../../cloud/scripts/code-check-analysis";
-import type { CodeVersionManifest } from "../../cloud/src/code/checker-contract";
+import { prepareCodeBundle } from "../../../../../packages/cloud/scripts/code-check-analysis";
+import type { CodeVersionManifest } from "../../../../../packages/cloud/src/code/checker-contract";
 import { ACCEPTANCE_SOURCE, sdk } from "./test-kit.fixtures";
 
 if (Bun.argv.includes("--help")) {
@@ -33,11 +33,14 @@ if (Bun.argv.includes("--help")) {
         ),
       ),
     );
-    const child = Bun.spawn([process.execPath, resolve(import.meta.dir, "../../cloud/scripts/code-check-worker.ts"), "bundle", request], {
-      stdout: "pipe",
-      stderr: "pipe",
-      env: {},
-    });
+    const child = Bun.spawn(
+      [process.execPath, resolve(import.meta.dir, "../../../../../packages/cloud/scripts/code-check-worker.ts"), "bundle", request],
+      {
+        stdout: "pipe",
+        stderr: "pipe",
+        env: {},
+      },
+    );
     const [exit, stdout, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
     if (exit !== 0) throw new Error(`Acceptance bundle build failed: ${stderr}`);
     const { bundle } = z.object({ bundle: z.string() }).parse(JSON.parse(stdout));

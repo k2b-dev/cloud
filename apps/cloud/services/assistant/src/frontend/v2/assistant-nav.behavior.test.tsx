@@ -3,7 +3,7 @@ import type { AiConversation, AiProject } from "@k2b/cloud/ai";
 import type { MenuEntry, NavGroup, NavItem } from "@k2b/ui/v2";
 import { createSignal } from "solid-js";
 import { render } from "solid-js/web";
-import { createDomTestHarness } from "../../../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../../../packages/ui/test/dom";
 
 // The sidebar's deeds on v2: opening a chat, marking it done, and the search on mod+shift+k.
 const bootstrap = createDomTestHarness();

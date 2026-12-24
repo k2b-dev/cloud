@@ -1,8 +1,8 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { toPgTextArray } from "@k2b/cloud/services";
-import { meterSql } from "../../../../../scripts/fixtures/sql-meter";
-import { databaseSuite, useFreshDatabase } from "../../../../../scripts/fixtures/test-infra";
+import { meterSql } from "../../../../../../../scripts/fixtures/sql-meter";
+import { databaseSuite, useFreshDatabase } from "../../../../../../../scripts/fixtures/test-infra";
 import { migrate as auth } from "./auth";
 import { migrate as events } from "./events";
 import { migrate } from "./room-access-events";

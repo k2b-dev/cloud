@@ -6,8 +6,8 @@ import tailwind from "bun-plugin-tailwind";
 import type { Browser, Page } from "playwright";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
-import { browserName, launchBrowser, settled } from "../../../../ui/test/browser";
-import { registerSsrTestPlugin } from "../../../../ui/test/ssr-test-plugin";
+import { browserName, launchBrowser, settled } from "../../../../../../../packages/ui/test/browser";
+import { registerSsrTestPlugin } from "../../../../../../../packages/ui/test/ssr-test-plugin";
 import {
   type CalendarRange,
   type CalendarSourceRead,
@@ -36,7 +36,7 @@ registerSsrTestPlugin({ dev: false, verbose: false, rootDir: root, componentRoot
 process.once("exit", () => rmSync(root, { recursive: true, force: true }));
 const { default: CloudCalendarFixture } = await import("./cloud-calendar.browser-fixture");
 
-const ui = resolve(import.meta.dir, "../../../../ui/dist");
+const ui = resolve(import.meta.dir, "../../../../../../../packages/ui/dist");
 /** Light screenshots for review; one dark one checks the theme. */
 const shots = join(tmpdir(), "spaces-cloud-calendar", browserName);
 mkdirSync(shots, { recursive: true });
@@ -139,9 +139,10 @@ const pageHtml = (data: Case, url: URL) => {
 
 beforeAll(async () => {
   const builds = await Promise.all(
-    [resolve(import.meta.dir, "../../styles/app.css"), resolve(import.meta.dir, "../../../../cloud/src/styles/global.css")].map((entry) =>
-      Bun.build({ entrypoints: [entry], plugins: [tailwind] }),
-    ),
+    [
+      resolve(import.meta.dir, "../../styles/app.css"),
+      resolve(import.meta.dir, "../../../../../../../packages/cloud/src/styles/global.css"),
+    ].map((entry) => Bun.build({ entrypoints: [entry], plugins: [tailwind] })),
   );
   for (const build of builds) if (!build.success) throw new AggregateError(build.logs, "Could not compile the stylesheets.");
   css = [

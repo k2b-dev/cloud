@@ -16,7 +16,7 @@ test("reports each direct browser cookie store read with its location", () => {
         message.includes("storedCookie(page, name)") &&
         message.includes("packages/ui/test/browser") &&
         message.includes("WebKit stores document.cookie writes asynchronously") &&
-        message.includes("docs-site/docs/en/contributing/testing.md"),
+        message.includes("apps/cloud/docs/docs/en/contributing/testing.md"),
     ),
   ).toBe(true);
 });
@@ -61,16 +61,18 @@ test("checks test files, browser suites, and browser harnesses but excludes the 
   try {
     const source = "await page.context().cookies();";
     const files = {
-      "package.json": JSON.stringify({ workspaces: { packages: ["packages/demo", "packages/ui", "pwas/demo", "docs-site"] } }),
-      "packages/demo/src/cookies.browser.test.ts": source,
-      "packages/demo/src/cookies.spec.tsx": source,
-      "packages/demo/src/cookies.browser-suite.ts": source,
-      "packages/demo/src/cookies.browser-harness.tsx": source,
-      "pwas/demo/src/cookies.browser.test.ts": source,
-      "docs-site/src/cookies.test.ts": source,
+      "package.json": JSON.stringify({
+        workspaces: { packages: ["apps/cloud/services/demo", "packages/ui", "apps/cloud/pwas/demo", "apps/cloud/docs"] },
+      }),
+      "apps/cloud/services/demo/src/cookies.browser.test.ts": source,
+      "apps/cloud/services/demo/src/cookies.spec.tsx": source,
+      "apps/cloud/services/demo/src/cookies.browser-suite.ts": source,
+      "apps/cloud/services/demo/src/cookies.browser-harness.tsx": source,
+      "apps/cloud/pwas/demo/src/cookies.browser.test.ts": source,
+      "apps/cloud/docs/src/cookies.test.ts": source,
       "scripts/cookies.test.ts": source,
       "tests/cookies.test.ts": source,
-      "packages/demo/src/production.ts": source,
+      "apps/cloud/services/demo/src/production.ts": source,
       "packages/ui/test/browser.ts": source,
     };
     for (const [path, content] of Object.entries(files)) {
@@ -80,12 +82,12 @@ test("checks test files, browser suites, and browser harnesses but excludes the 
     }
     const findings = await rule.run({ workspaceRoot: root, fix: false, flags: new Set() });
     expect(findings.map(({ file }) => relative(root, file!))).toEqual([
-      "docs-site/src/cookies.test.ts",
-      "packages/demo/src/cookies.browser-harness.tsx",
-      "packages/demo/src/cookies.browser-suite.ts",
-      "packages/demo/src/cookies.browser.test.ts",
-      "packages/demo/src/cookies.spec.tsx",
-      "pwas/demo/src/cookies.browser.test.ts",
+      "apps/cloud/docs/src/cookies.test.ts",
+      "apps/cloud/pwas/demo/src/cookies.browser.test.ts",
+      "apps/cloud/services/demo/src/cookies.browser-harness.tsx",
+      "apps/cloud/services/demo/src/cookies.browser-suite.ts",
+      "apps/cloud/services/demo/src/cookies.browser.test.ts",
+      "apps/cloud/services/demo/src/cookies.spec.tsx",
       "scripts/cookies.test.ts",
       "tests/cookies.test.ts",
     ]);

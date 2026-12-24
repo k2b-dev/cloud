@@ -8,7 +8,7 @@ import { createSignal } from "solid-js";
 import { isServer, render } from "solid-js/web";
 import { yCollab } from "y-codemirror.next";
 import * as Y from "yjs";
-import { createDomTestHarness } from "../../../../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../../../../packages/ui/test/dom";
 
 const loading = createDomTestHarness();
 const { basicExtensions, markdownExtension } = await import("@k2b/editor/markdown");

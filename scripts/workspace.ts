@@ -9,7 +9,7 @@
  *   bun scripts/workspace.ts apps      # application ids, one per line
  *   bun scripts/workspace.ts images    # image names for the release set (JSON)
  */
-import { readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 
 export const workspaceRoot = join(import.meta.dir, "..");
@@ -17,23 +17,69 @@ export const workspaceRoot = join(import.meta.dir, "..");
 type RootPackage = { workspaces?: { packages?: string[] } };
 type WorkspaceManifest = { name?: string; version?: string; private?: boolean };
 
-/** Packages that live under `packages/` but are libraries or tools, not deployable applications. */
-const nonApplicationPackages = new Set(["cloud", "ui", "ssr", "editor", "stdlib", "cloud-cli", "speedtest"]);
+/** Folders that hold the platform's code: the libraries, every Cloud service, the `cld` host and Speedtest. */
+export const packageRoots = ["packages", "apps/cloud/services", "apps/cloud/cli", "apps/speedtest"];
 
-export const workspacePackages = (root = workspaceRoot): string[] => {
+/** Folders of the standalone websites that ship with Cloud: Cloud Login and Notes. */
+export const siteRoots = ["apps/cloud/pwas", "apps/notes"];
+
+const servicesDir = "apps/cloud/services/";
+const librariesDir = "packages/";
+const libraryIds = new Set(["cloud", "editor", "ssr", "stdlib", "ui"]);
+/** Workspaces of `packageRoots` whose folder does not end in their id. */
+const toolDirs: Record<string, string> = { "cloud-cli": "apps/cloud/cli", speedtest: "apps/speedtest" };
+
+/** Every folder with a workspace manifest: the `folder/*` patterns of the root `package.json`, expanded. */
+export const workspaceManifests = (root = workspaceRoot): string[] => {
   const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as RootPackage;
-  return (pkg.workspaces?.packages ?? []).toSorted();
+  return (pkg.workspaces?.packages ?? [])
+    .flatMap((entry) => {
+      if (!entry.endsWith("/*")) return [entry];
+      const parent = entry.slice(0, -2);
+      if (!existsSync(join(root, parent))) return [];
+      return readdirSync(join(root, parent))
+        .map((name) => `${parent}/${name}`)
+        .filter((dir) => existsSync(join(root, dir, "package.json")));
+    })
+    .toSorted();
 };
 
-/** Every `packages/<id>` workspace id (applications, libraries, and tools), alphabetically. */
+/**
+ * Every workspace that owns the files below it. `apps/cloud` has a manifest for the product version, but its
+ * services, sites and documentation are workspaces of their own, so it is not one of these.
+ */
+export const workspacePackages = (root = workspaceRoot): string[] =>
+  workspaceManifests(root).filter((dir, _, dirs) => !dirs.some((other) => other.startsWith(`${dir}/`)));
+
+/** Splits `apps/cloud/services/mail/src/x.ts` into the package id `mail` and `src/x.ts`; `undefined` outside `packageRoots`. */
+export const packagePath = (path: string): { id: string; file: string } | undefined => {
+  for (const [id, dir] of Object.entries(toolDirs))
+    if (path === dir || path.startsWith(`${dir}/`)) return { id, file: path.slice(dir.length + 1) };
+  const parent = [servicesDir, librariesDir].find((dir) => path.startsWith(dir));
+  const [id, ...rest] = parent ? path.slice(parent.length).split("/") : [];
+  return id ? { id, file: rest.join("/") } : undefined;
+};
+
+/** Whether a repository path lies in one of these folders of a package, as `packages/ui/src/x.ts` lies in `src`. */
+export const inPackageFolder = (path: string, ...folders: string[]): boolean => {
+  const file = packagePath(path)?.file;
+  return file !== undefined && folders.some((folder) => file.startsWith(`${folder}/`));
+};
+
+/** Repository folder of a library, a Cloud service, the `cld` host or Speedtest. */
+export const packageDir = (id: string): string => toolDirs[id] ?? `${libraryIds.has(id) ? librariesDir : servicesDir}${id}`;
+
+/** Id of every library, Cloud service and tool, alphabetically. */
 export const packageIds = (root = workspaceRoot): string[] =>
   workspacePackages(root)
-    .filter((entry) => entry.startsWith("packages/"))
-    .map((entry) => entry.slice("packages/".length));
+    .flatMap((dir) => packagePath(dir)?.id ?? [])
+    .toSorted();
 
 /** Application ids in a stable order: `gateway`, `core`, then the rest alphabetically. */
 export const appIds = (root = workspaceRoot): string[] => {
-  const ids = packageIds(root).filter((id) => !nonApplicationPackages.has(id));
+  const ids = workspacePackages(root)
+    .filter((dir) => dir.startsWith(servicesDir))
+    .map((dir) => dir.slice(servicesDir.length));
   const ordered = ["gateway", "core"].filter((id) => ids.includes(id));
   return [...ordered, ...ids.filter((id) => !ordered.includes(id)).toSorted()];
 };
@@ -57,7 +103,7 @@ export type ReleaseUnit = { name: string; dir: string; version: string; tagPrefi
  * published package (`npm-<directory>-vX.Y.Z`). Every other workspace ships as part of the product.
  */
 export const releaseUnits = (root = workspaceRoot): ReleaseUnit[] =>
-  workspacePackages(root).flatMap((dir) => {
+  workspaceManifests(root).flatMap((dir) => {
     const {
       name = dir,
       version = "",
@@ -73,13 +119,13 @@ export type ReleaseImage = { image: string; dockerfile: string; appId?: string }
 export const releaseImages = (): ReleaseImage[] => [
   ...appIds().map((appId) => ({
     image: imageName(appId),
-    dockerfile: appId === "runner" ? "packages/runner/Dockerfile" : "Dockerfile",
+    dockerfile: appId === "runner" ? "apps/cloud/services/runner/Dockerfile" : "Dockerfile",
     appId,
   })),
-  { image: "cloud-speedtest", dockerfile: "packages/speedtest/Dockerfile" },
-  { image: "cloud-website", dockerfile: "docs-site/Dockerfile" },
-  { image: "cloud-pwa-auth", dockerfile: "pwas/pwa-auth/Dockerfile" },
-  { image: "cloud-notes", dockerfile: "pwas/notes/Dockerfile" },
+  { image: "cloud-speedtest", dockerfile: "apps/speedtest/Dockerfile" },
+  { image: "cloud-website", dockerfile: "apps/cloud/docs/Dockerfile" },
+  { image: "cloud-pwa-auth", dockerfile: "apps/cloud/pwas/pwa-auth/Dockerfile" },
+  { image: "cloud-notes", dockerfile: "apps/notes/Dockerfile" },
 ];
 
 if (import.meta.main) {

@@ -236,7 +236,7 @@ secret source token through `POST /api/pulse/ingest`. No Beacon; never put a
 token in browser code. Use canonical paths without query strings and opaque
 pseudonymous session IDs. Send forms only after acceptance; omit form content,
 IP addresses and email addresses. The executable backend example and fictional
-five-event delivery are in `packages/pulse/examples/website-tracking.ts` and
+five-event delivery are in `apps/cloud/services/pulse/examples/website-tracking.ts` and
 `website-delivery.json`; see the Pulse guide's backend tracking section.
 Read counts with `sql.run`, and show them on a Code page. Sessions
 come from the website, and grouped session counts do not measure unique people.

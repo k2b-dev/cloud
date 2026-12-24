@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, expect, setSystemTime, test } from "bun:test";
 import { delegateEvents, render } from "solid-js/web";
-import { createDomTestHarness } from "../../../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../../../packages/ui/test/dom";
 import type { CodeListStatsMap, ManagedCodePage, ManagedCodeRow } from "../code-list-v4";
 import type { CodeOverviewPage } from "../code-overview";
 

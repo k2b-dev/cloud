@@ -1,8 +1,8 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { createComponent } from "solid-js";
 import { isServer, render } from "solid-js/web";
-import { publishedDetails } from "../../../../../../../scripts/fixtures/panel-references";
-import { createDomTestHarness } from "../../../../../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../../../../../packages/ui/test/dom";
+import { publishedDetails } from "../../../../../../../../../scripts/fixtures/panel-references";
 import { dispatchWorkspaceEvent } from "../sidebar/workspace-events";
 import {
   answerBookState,

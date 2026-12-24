@@ -139,7 +139,7 @@ input offer Copy URL. Route URLs come from one server projection with the
 page (`routeLinks`) that follows the page-link selection `canDescribeCodePages`
 from `@k2b/cloud/contracts`; the browser does not build them. A route whose URL
 cannot be built is listed without Copy URL. Core's server-only `describeCodePages(codeId,
-{ id: versionId, manifest })` in `packages/core/src/code/page-links.ts`
+{ id: versionId, manifest })` in `apps/cloud/services/core/src/code/page-links.ts`
 is the single selection for the Code page and version handoffs. It returns
 `{ versionId, homeUrl, pages: [{ entrypoint, title, path, isRoot, href }] }`;
 `homeUrl` is null when no route qualifies. Each `href` is the checked route

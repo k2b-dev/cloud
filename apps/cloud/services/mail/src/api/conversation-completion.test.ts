@@ -5,7 +5,7 @@ import * as platformServices from "@k2b/cloud/services";
 import { oauthTokens } from "@k2b/cloud/services";
 import { hc } from "hono/client";
 import { generateSpecs } from "hono-openapi";
-import { useUnitClients } from "../../../../scripts/fixtures/unit-clients";
+import { useUnitClients } from "../../../../../../scripts/fixtures/unit-clients";
 import { collaboration, mailboxAccess, publicResources } from "../service";
 import app, { type ApiType } from ".";
 

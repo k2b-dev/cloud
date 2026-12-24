@@ -1,7 +1,7 @@
 import { expect, mock, test } from "bun:test";
 import type { AiProject } from "@k2b/cloud/ai";
 import type { AccessEntry } from "@k2b/cloud/contracts";
-import { createDomTestHarness } from "../../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../../packages/ui/test/dom";
 
 type DialogProps = {
   initialEntries?: AccessEntry[];

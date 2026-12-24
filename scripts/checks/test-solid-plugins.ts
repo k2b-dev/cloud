@@ -13,7 +13,7 @@ const registrations = new Set([
 /** Files that still register the SSR compiler and write JSX of their own; each one has its issue. */
 const ownJsxPending = new Set([
   // #4456
-  "packages/chat/src/frontend/ChatPanel.browser-fixture.tsx",
+  "apps/cloud/services/chat/src/frontend/ChatPanel.browser-fixture.tsx",
 ]);
 const testFile =
   /\.(?:test|spec)\.tsx?$|(?:fixture|harness|suite|browser-server|ssr-test-plugin)\.tsx?$|(?:^|\/)(?:test|tests)\/|^scripts\/fixtures\//;
@@ -82,7 +82,7 @@ export const rule: Rule = {
   name: "test-solid-plugins",
   description: "tests share the island-aware SSR compiler; process-wide compile modes belong to sanctioned test helpers",
   run: async ({ workspaceRoot }) =>
-    ["packages", "pwas", "fixtures", "docs-site", "scripts", "tests"]
+    ["packages", "apps", "fixtures", "scripts", "tests"]
       .flatMap((root) => listFiles(join(workspaceRoot, root), /\.tsx?$/))
       .filter((file) => testFile.test(relative(workspaceRoot, file)))
       .flatMap((file) => checkSource(relative(workspaceRoot, file), readFileSync(file, "utf8")))

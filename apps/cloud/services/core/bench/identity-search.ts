@@ -4,11 +4,11 @@ import { connect, createServer, type Socket } from "node:net";
 import { cpus, loadavg } from "node:os";
 import { RedisClient, SQL } from "bun";
 import { Hono } from "hono";
-import { bindProcessApplicationId } from "../../cloud/src/_internal/process-identity";
+import { bindProcessApplicationId } from "../../../../../packages/cloud/src/_internal/process-identity";
 import { benchmarkConfiguration } from "./configuration";
 import { summary } from "./statistics";
 
-// Run through packages/core/scripts/bench-identity.ts. The default SQL handle connects to a
+// Run through apps/cloud/services/core/scripts/bench-identity.ts. The default SQL handle connects to a
 // real, metered, disposable PostgreSQL database. Authentication is not mocked.
 const source = new URL(process.env.DATABASE_URL!);
 assert.match(source.pathname, /^\/cloud_identity_bench_[a-z0-9]+$/);
@@ -111,7 +111,7 @@ const redisSnapshot = async (): Promise<Counts> => {
 await sql`SELECT 1`;
 assert.equal(counts["pg.other"] ?? 0, metered ? 1 : 0, "The real default SQL handle must use the selected transport");
 // Maintainer-only harness: exercise the actual internal router, not a new public API.
-const { createSearchRoutes } = await import("../../cloud/src/api/search");
+const { createSearchRoutes } = await import("../../../../../packages/cloud/src/api/search");
 const { auth } = await import("@k2b/cloud/server");
 const { createProviderFixture, ProviderStats, providerResult } = await import("./provider-fixture");
 const identity = await import("@k2b/cloud/services/identity");

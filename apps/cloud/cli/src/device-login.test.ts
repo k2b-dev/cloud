@@ -70,7 +70,7 @@ const localDesktop = { SSH_CONNECTION: "", SSH_TTY: "", DISPLAY: ":0" };
 
 const runCli = async (config: string, args: string[], env: Record<string, string> = localDesktop) => {
   const proc = Bun.spawn({
-    cmd: [process.execPath, "run", "packages/cloud-cli/src/index.ts", ...args],
+    cmd: [process.execPath, "run", "apps/cloud/cli/src/index.ts", ...args],
     cwd: process.cwd(),
     env: { ...process.env, CLD_LOCALE: "", LC_ALL: "", LC_MESSAGES: "", LANG: "C", ...env, CLD_CONFIG: config },
     stdout: "pipe",
@@ -227,7 +227,7 @@ describe("cld login without --device", () => {
   const firstLines = async (env: Record<string, string>, args: string[] = []) => {
     const config = await configPath();
     const proc = Bun.spawn({
-      cmd: [process.execPath, "run", "packages/cloud-cli/src/index.ts", "login", "--server", "http://127.0.0.1:9", ...args],
+      cmd: [process.execPath, "run", "apps/cloud/cli/src/index.ts", "login", "--server", "http://127.0.0.1:9", ...args],
       cwd: process.cwd(),
       env: { ...process.env, CLD_LOCALE: "", LC_ALL: "", LC_MESSAGES: "", LANG: "C", ...env, CLD_CONFIG: config },
       stdin: "ignore",

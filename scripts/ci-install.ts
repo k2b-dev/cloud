@@ -20,6 +20,7 @@
 import { readFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
+import { Glob } from "bun";
 
 const root = join(import.meta.dir, "..");
 
@@ -52,9 +53,9 @@ const scheduleTimer = (callback: () => void, ms: number): (() => void) => {
 
 const cleanNodeModules = async (cwd: string) => {
   const manifest: { workspaces?: { packages: string[] } } = JSON.parse(readFileSync(join(cwd, "package.json"), "utf8"));
-  await Promise.all(
-    [".", ...(manifest.workspaces?.packages ?? [])].map((path) => rm(join(cwd, path, "node_modules"), { recursive: true, force: true })),
-  );
+  // Images copy this file alone, so it expands the workspace patterns itself.
+  const workspaces = (manifest.workspaces?.packages ?? []).flatMap((pattern) => [...new Glob(pattern).scanSync({ cwd, onlyFiles: false })]);
+  await Promise.all([".", ...workspaces].map((path) => rm(join(cwd, path, "node_modules"), { recursive: true, force: true })));
 };
 
 export const install = async ({

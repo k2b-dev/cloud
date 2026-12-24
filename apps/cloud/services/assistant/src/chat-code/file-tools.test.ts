@@ -2,7 +2,7 @@ import { afterEach, expect, mock, spyOn, test } from "bun:test";
 import * as ai from "@k2b/cloud/ai";
 import type { AuthContext } from "@k2b/cloud/server";
 import { Hono } from "hono";
-import { useUnitClients } from "../../../../scripts/fixtures/unit-clients";
+import { useUnitClients } from "../../../../../../scripts/fixtures/unit-clients";
 import { chatCodeToolRoutes } from "./code-tool-routes";
 import { testIdentity } from "./test-identity";
 

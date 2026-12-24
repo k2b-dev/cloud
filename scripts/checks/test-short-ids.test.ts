@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { checkTestShortIdsSource, rule } from "./test-short-ids";
 
-const file = "packages/demo/src/fixture.integration.test.ts";
+const file = "apps/cloud/services/demo/src/fixture.integration.test.ts";
 const check = (source: string) => checkTestShortIdsSource(file, source);
 
 const rejected = [
@@ -102,21 +102,21 @@ test("reports SQL hash cuts across interpolations at their actual lines", () => 
 test("scans package test and fixture names only, without a baseline", async () => {
   const root = await mkdtemp(join(tmpdir(), "cloud-test-short-ids-"));
   const included = [
-    "packages/demo/src/api.test.ts",
-    "packages/demo/src/view.test.tsx",
-    "packages/demo/src/api.integration.test.ts",
-    "packages/demo/src/api.spec.ts",
-    "packages/demo/src/api-fixture.ts",
-    "packages/demo/src/api.test-fixture.ts",
-    "packages/demo/src/test-helper.ts",
-    "packages/demo/src/view.fixtures.ts",
+    "apps/cloud/services/demo/src/api.test.ts",
+    "apps/cloud/services/demo/src/view.test.tsx",
+    "apps/cloud/services/demo/src/api.integration.test.ts",
+    "apps/cloud/services/demo/src/api.spec.ts",
+    "apps/cloud/services/demo/src/api-fixture.ts",
+    "apps/cloud/services/demo/src/api.test-fixture.ts",
+    "apps/cloud/services/demo/src/test-helper.ts",
+    "apps/cloud/services/demo/src/view.fixtures.ts",
   ];
   const excluded = [
     "scripts/fixtures/test-helper.ts",
-    "docs-site/src/view.test.ts",
-    "packages/demo/src/api.ts",
-    "packages/demo/node_modules/dep/api.test.ts",
-    "packages/demo/dist/api.test.ts",
+    "apps/cloud/docs/src/view.test.ts",
+    "apps/cloud/services/demo/src/api.ts",
+    "apps/cloud/services/demo/node_modules/dep/api.test.ts",
+    "apps/cloud/services/demo/dist/api.test.ts",
   ];
   try {
     for (const path of [...included, ...excluded]) {

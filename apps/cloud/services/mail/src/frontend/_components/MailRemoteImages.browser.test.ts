@@ -3,7 +3,7 @@ import { mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
-import { launchBrowser, settled } from "../../../../ui/test/browser";
+import { launchBrowser, settled } from "../../../../../../../packages/ui/test/browser";
 import type { RemoteContentAllowRule } from "../../service/remote-content";
 import type {} from "./MailMessageBody.browser-harness";
 import { context as mailboxContext } from "./mailbox-settings.test-fixture";
@@ -11,7 +11,7 @@ import { context as mailboxContext } from "./mailbox-settings.test-fixture";
 // The external-images row must keep one 48px height through every state, keep the focus, and open its menu as a
 // sheet on phones. That needs real layout and the shipped styles, so the real message body runs in a browser.
 const buildHarness = async (): Promise<string> => {
-  const ui = new URL("../../../../ui/", import.meta.url).pathname;
+  const ui = new URL("../../../../../../../packages/ui/", import.meta.url).pathname;
   const { transformAsync } = await import(Bun.resolveSync("@babel/core", ui));
   const typescript = (await import(Bun.resolveSync("@babel/preset-typescript", ui))).default;
   const solid = (await import(Bun.resolveSync("babel-preset-solid", ui))).default;
@@ -42,7 +42,9 @@ const buildHarness = async (): Promise<string> => {
 };
 
 const buildCss = async (entry: string): Promise<string> => {
-  const tailwind = (await import(Bun.resolveSync("bun-plugin-tailwind", new URL("../../../../cloud/", import.meta.url).pathname))).default;
+  const tailwind = (
+    await import(Bun.resolveSync("bun-plugin-tailwind", new URL("../../../../../../../packages/cloud/", import.meta.url).pathname))
+  ).default;
   const build = await Bun.build({ entrypoints: [entry], plugins: [tailwind] });
   if (!build.success) throw new AggregateError(build.logs, `Could not compile ${entry}`);
   return build.outputs[0]!.text();
@@ -81,7 +83,7 @@ let imageRequests = 0;
 
 const harness = await buildHarness();
 const css =
-  (await buildCss(resolve(import.meta.dir, "../../../../../styles.css"))) +
+  (await buildCss(resolve(import.meta.dir, "../../../../../../../styles.css"))) +
   (await buildCss(resolve(import.meta.dir, "../../styles/app.css")));
 // The icon font the row's tile, chevron, and menu icons draw with.
 const iconsUrl = import.meta.resolve("@k2b/ui/icons/tabler.css");

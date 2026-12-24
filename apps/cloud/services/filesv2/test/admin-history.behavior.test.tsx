@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { createSignal, type JSX } from "solid-js";
 import { delegateEvents, isServer, render } from "solid-js/web";
-import { createDomTestHarness } from "../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../packages/ui/test/dom";
 import type { ActivityBasesPage, ActivityEntry, ActivityPage, ActivitySide } from "../src/activity-contracts";
 import type { AdminActivityBase, AdminActivityFilters, AdminBasesLoader } from "../src/frontend/admin-history";
 import type { HistoryEnvironment } from "../src/frontend/history-actions";
@@ -79,9 +79,8 @@ const settle = async () => {
 };
 // Wait on the same compiled UI instance the application imports, after its own Back removes the entry.
 const dialogBack = async (action: () => void) => {
-  const { dialogHistorySettled }: Pick<typeof import("../../ui/src/feedback/dialog-core"), "dialogHistorySettled"> = await import(
-    new URL("./feedback/dialog-core.js", import.meta.resolve("@k2b/ui")).href
-  );
+  const { dialogHistorySettled }: Pick<typeof import("../../../../../packages/ui/src/feedback/dialog-core"), "dialogHistorySettled"> =
+    await import(new URL("./feedback/dialog-core.js", import.meta.resolve("@k2b/ui")).href);
   action();
   await flush();
   await dialogHistorySettled();

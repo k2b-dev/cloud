@@ -9,11 +9,11 @@ RUN sed -i 's|http://deb.debian.org|https://deb.debian.org|g' /etc/apt/sources.l
 COPY package.json bun.lock bunfig.toml ./
 COPY patches/ patches/
 COPY scripts/ci-install.ts scripts/
-COPY --parents apps/*/package.json packages/*/package.json pwas/*/package.json fixtures/*/package.json docs-site/package.json ./
+COPY --parents packages/*/package.json apps/*/package.json apps/cloud/*/package.json apps/cloud/pwas/*/package.json apps/cloud/services/*/package.json fixtures/*/package.json ./
 RUN bun scripts/ci-install.ts --image --ignore-scripts
 COPY packages/cloud/src packages/cloud/src
 COPY packages/cloud/scripts/code-check*.ts packages/cloud/scripts/
-COPY packages/runner/native/checker-isolate.c packages/runner/native/namespace-filter.h /app/
+COPY apps/cloud/services/runner/native/checker-isolate.c apps/cloud/services/runner/native/namespace-filter.h /app/
 RUN mkdir -p /checker/node_modules/@typescript \
     && cc -O2 -Wall -Wextra -Werror /app/checker-isolate.c -o /checker/checker-isolate \
     && bun build packages/cloud/scripts/code-check.ts --target=bun --outfile=/checker/checker.js \

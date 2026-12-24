@@ -1,28 +1,28 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { exampleFiles } from "../../docs-site/src/ui/demo-sections/charts/examples/files";
-import { exampleRegistrySource } from "../../docs-site/src/ui/demo-sections/charts/examples/generate";
-import { showcaseFiles, showcaseIndexSource } from "../../docs-site/src/ui/showcase/components/generate";
-import { partSlug } from "../../docs-site/src/ui/showcase/slug";
+import { exampleFiles } from "../../apps/cloud/docs/src/ui/demo-sections/charts/examples/files";
+import { exampleRegistrySource } from "../../apps/cloud/docs/src/ui/demo-sections/charts/examples/generate";
+import { showcaseFiles, showcaseIndexSource } from "../../apps/cloud/docs/src/ui/showcase/components/generate";
+import { partSlug } from "../../apps/cloud/docs/src/ui/showcase/slug";
 import type { Finding, Rule } from "./rule";
 
 /** Each folder of example files with the list its `generate.ts` writes beside them. */
 const registries = [
   {
-    folder: "docs-site/src/ui/demo-sections/charts/examples",
+    folder: "apps/cloud/docs/src/ui/demo-sections/charts/examples",
     target: "registry.generated.ts",
     expected: (folder: string) => exampleRegistrySource(exampleFiles(folder)),
   },
   {
-    folder: "docs-site/src/ui/showcase/components",
+    folder: "apps/cloud/docs/src/ui/showcase/components",
     target: "index.ts",
     expected: (folder: string) => showcaseIndexSource(showcaseFiles(folder)),
   },
 ];
 const imported = (source: string) => [...source.matchAll(/from "\.\/([^"]+)"/g)].map((match) => match[1]!);
 
-const topics = "docs-site/src/ui/topics";
-const examples = "docs-site/src/ui/showcase/components";
+const topics = "apps/cloud/docs/src/ui/topics";
+const examples = "apps/cloud/docs/src/ui/showcase/components";
 
 /** A component with a table of props has a page of its own, and that page is its running example. */
 const withoutExample = (root: string): Finding[] => {

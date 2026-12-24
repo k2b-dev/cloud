@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { rule } from "./app-public-route";
 
-const findings = async (source: string, file = "packages/demo/src/config.ts") => {
+const findings = async (source: string, file = "apps/cloud/services/demo/src/config.ts") => {
   const root = await mkdtemp(join(tmpdir(), "cloud-app-public-route-"));
   try {
     const path = join(root, file);
@@ -21,7 +21,7 @@ const findings = async (source: string, file = "packages/demo/src/config.ts") =>
 
 test("reports pages without the public prefix that serves their stylesheet", async () => {
   const found = await findings('export const app = defineApp({\n  id: "demo",\n  routes: ["/api/demo", "/app/demo", "/admin/demo"],\n});');
-  expect(found).toEqual([{ location: "packages/demo/src/config.ts:3", message: expect.stringContaining('"/public/<id>"') }]);
+  expect(found).toEqual([{ location: "apps/cloud/services/demo/src/config.ts:3", message: expect.stringContaining('"/public/<id>"') }]);
 });
 
 test("requires the app's own public prefix, not a sibling or a narrower path", async () => {
@@ -34,5 +34,7 @@ test("requires the app's own public prefix, not a sibling or a narrower path", a
 test("accepts apps with the public prefix and API-only apps", async () => {
   expect(await findings('defineApp({ id: "demo", routes: ["/api/demo", "/app/demo", "/public/demo"] });')).toEqual([]);
   expect(await findings('defineApp({ id: "api", routes: ["/api/api"] });')).toEqual([]);
-  expect(await findings('defineApp({ id: "demo", routes: ["/app/demo"] });', "packages/demo/src/page.browser-harness.tsx")).toEqual([]);
+  expect(
+    await findings('defineApp({ id: "demo", routes: ["/app/demo"] });', "apps/cloud/services/demo/src/page.browser-harness.tsx"),
+  ).toEqual([]);
 });

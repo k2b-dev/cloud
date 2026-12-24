@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import * as navigation from "@k2b/ssr/nav";
 import { createRoot } from "solid-js";
-import { createDomTestHarness } from "../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../packages/ui/test/dom";
 import { usePageSwap } from "../src/frontend/lib/page-swap";
 
 describe("Accounts page swaps", () => {

@@ -8,7 +8,7 @@ import { auditPrimaryColors } from "../../test/primary-scope-audit";
 const ui = resolve(import.meta.dir, "../..");
 const repo = resolve(ui, "../..");
 const css = readFileSync(resolve(ui, "dist/styles.css"), "utf8");
-const catalogCss = readFileSync(resolve(repo, "docs-site/assets/ui-catalog.css"), "utf8");
+const catalogCss = readFileSync(resolve(repo, "apps/cloud/docs/assets/ui-catalog.css"), "utf8");
 const assets = "http://k2b-ui.test/";
 const fonts = readFileSync(resolve(ui, "dist/onest.css"), "utf8").replace(/url\((["']?)(?:\.\/)?(?!data:|https?:)/g, `url($1${assets}`);
 const icons = readFileSync(resolve(ui, "dist/tabler.css"), "utf8").replace(/url\((["']?)(?:\.\/)?(?!data:|https?:)/g, `url($1${assets}`);
@@ -19,17 +19,17 @@ import { createSignal } from "solid-js";
 import { Button, Panes, createPanesLayout, prompts, toast } from ${JSON.stringify(resolve(ui, "dist/browser/index.js"))};
 import { getK2bPortalRoot } from ${JSON.stringify(resolve(ui, "dist/browser/internal/portal.js"))};
 import { readUiScope } from ${JSON.stringify(resolve(ui, "dist/browser/internal/portal-scope.js"))};
-import { PrimaryScopeControls } from ${JSON.stringify(resolve(repo, "docs-site/src/ui/PrimaryScopeDemo.island.tsx"))};
-import aiDemos from ${JSON.stringify(resolve(repo, "docs-site/src/ui/demo-sections/ai.tsx"))};
-import inputDemos from ${JSON.stringify(resolve(repo, "docs-site/src/ui/demo-sections/input.tsx"))};
-import actionsDemos from ${JSON.stringify(resolve(repo, "docs-site/src/ui/demo-sections/actions.tsx"))};
-import layoutDemos from ${JSON.stringify(resolve(repo, "docs-site/src/ui/demo-sections/layout.tsx"))};
-import surfacesDemos from ${JSON.stringify(resolve(repo, "docs-site/src/ui/demo-sections/surfaces.tsx"))};
-import feedbackDemos from ${JSON.stringify(resolve(repo, "docs-site/src/ui/demo-sections/feedback.tsx"))};
-import contentDemos from ${JSON.stringify(resolve(repo, "docs-site/src/ui/demo-sections/content.tsx"))};
-import widgetsDemos from ${JSON.stringify(resolve(repo, "docs-site/src/ui/demo-sections/widgets.tsx"))};
-import cloudDemos from ${JSON.stringify(resolve(repo, "docs-site/src/ui/demo-sections/cloud.tsx"))};
-import * as charts from ${JSON.stringify(resolve(repo, "docs-site/src/ui/demo-sections/charts.tsx"))};
+import { PrimaryScopeControls } from ${JSON.stringify(resolve(repo, "apps/cloud/docs/src/ui/PrimaryScopeDemo.island.tsx"))};
+import aiDemos from ${JSON.stringify(resolve(repo, "apps/cloud/docs/src/ui/demo-sections/ai.tsx"))};
+import inputDemos from ${JSON.stringify(resolve(repo, "apps/cloud/docs/src/ui/demo-sections/input.tsx"))};
+import actionsDemos from ${JSON.stringify(resolve(repo, "apps/cloud/docs/src/ui/demo-sections/actions.tsx"))};
+import layoutDemos from ${JSON.stringify(resolve(repo, "apps/cloud/docs/src/ui/demo-sections/layout.tsx"))};
+import surfacesDemos from ${JSON.stringify(resolve(repo, "apps/cloud/docs/src/ui/demo-sections/surfaces.tsx"))};
+import feedbackDemos from ${JSON.stringify(resolve(repo, "apps/cloud/docs/src/ui/demo-sections/feedback.tsx"))};
+import contentDemos from ${JSON.stringify(resolve(repo, "apps/cloud/docs/src/ui/demo-sections/content.tsx"))};
+import widgetsDemos from ${JSON.stringify(resolve(repo, "apps/cloud/docs/src/ui/demo-sections/widgets.tsx"))};
+import cloudDemos from ${JSON.stringify(resolve(repo, "apps/cloud/docs/src/ui/demo-sections/cloud.tsx"))};
+import * as charts from ${JSON.stringify(resolve(repo, "apps/cloud/docs/src/ui/demo-sections/charts.tsx"))};
 render(() => createComponent(PrimaryScopeControls, {}), document.getElementById("controls"));
 render(() => [
  createComponent(Button, { children: "Outside action", id: "outside-action", onClick: () => void prompts.confirm("Outside notes", {title: "Outside dialog"}) }),
@@ -99,7 +99,7 @@ const { parseAsync, transformAsync } = await import("@babel/core");
 // Derive cases from the actual demo registry, so new demos join the guard automatically.
 const demos: { section: string; slug: string }[] = [];
 for (const section of ["ai", "input", "actions", "layout", "surfaces", "feedback", "content", "widgets", "cloud", "charts"]) {
-  const source = readFileSync(resolve(repo, `docs-site/src/ui/demo-sections/${section}.tsx`), "utf8");
+  const source = readFileSync(resolve(repo, `apps/cloud/docs/src/ui/demo-sections/${section}.tsx`), "utf8");
   const ast = await parseAsync(source, { babelrc: false, configFile: false, parserOpts: { plugins: ["typescript", "jsx"] } });
   if (!ast) throw new Error(`Could not read ${section} demos`);
   for (const statement of ast.program.body) {

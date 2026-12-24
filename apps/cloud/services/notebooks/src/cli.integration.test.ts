@@ -4,9 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { sql } from "@k2b/cloud";
 import type { User } from "@k2b/cloud/contracts";
-import { tinyPng } from "../../../scripts/fixtures/image-metadata";
-import { connectTestNats, testFor, testSyncNamespace } from "../../../scripts/fixtures/test-infra";
-import { installFirstPartyModules } from "../../cloud-cli/test/fixtures/first-party";
+import { tinyPng } from "../../../../../scripts/fixtures/image-metadata";
+import { connectTestNats, testFor, testSyncNamespace } from "../../../../../scripts/fixtures/test-infra";
+import { installFirstPartyModules } from "../../../cli/test/fixtures/first-party";
 
 /** The notebooks module as a package plugin in a private config home; cld loads it like any installed module. */
 const cliHome = await mkdtemp(join(tmpdir(), "cld-notebooks-cli-"));
@@ -38,7 +38,7 @@ if (process.env.NOTEBOOKS_CLI_CHILD !== "1") {
     240_000,
   );
 } else {
-  const cliEntry = new URL("../../cloud-cli/src/index.ts", import.meta.url).pathname;
+  const cliEntry = new URL("../../../cli/src/index.ts", import.meta.url).pathname;
   let home = "";
   let serverUrl = "";
   let cleanup: () => Promise<void> = async () => undefined;

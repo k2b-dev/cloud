@@ -28,14 +28,14 @@ test("application data declarations load before platform startup", async () => {
     "weather",
   ];
   const modules = apps
-    .flatMap((app) => ["config.ts", "migrate.ts", "service/index.ts"].map((entry) => `packages/${app}/src/${entry}`))
+    .flatMap((app) => ["config.ts", "migrate.ts", "service/index.ts"].map((entry) => `apps/cloud/services/${app}/src/${entry}`))
     .filter((path) => existsSync(resolve(root, path)));
   modules.push(
-    "packages/gateway-ops/src/observability/telemetry/service.ts",
-    "packages/notebooks/src/service/tree-levels.ts",
-    "packages/spaces/src/service/item-templates.ts",
-    "packages/spaces/src/service/items.ts",
-    "packages/filesv2/src/service/templates.ts",
+    "apps/cloud/services/gateway-ops/src/observability/telemetry/service.ts",
+    "apps/cloud/services/notebooks/src/service/tree-levels.ts",
+    "apps/cloud/services/spaces/src/service/item-templates.ts",
+    "apps/cloud/services/spaces/src/service/items.ts",
+    "apps/cloud/services/filesv2/src/service/templates.ts",
   );
   const child = Bun.spawn(
     [process.execPath, "--no-env-file", "-e", `for (const path of ${JSON.stringify(modules)}) await import('./'+path);`],

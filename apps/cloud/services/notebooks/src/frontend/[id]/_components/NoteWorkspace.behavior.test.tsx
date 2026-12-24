@@ -1,7 +1,7 @@
 import { expect, spyOn, test } from "bun:test";
 import { createComponent } from "solid-js";
 import { delegateEvents, isServer, render } from "solid-js/web";
-import { createDomTestHarness } from "../../../../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../../../../packages/ui/test/dom";
 import { NOTES_NOW, notesContext, sampleNotes } from "../notes/notes-list.fixture";
 import { PRESENCE_EVENT, RICH_MODE_CHANGED_EVENT, SYNC_STATE_REQUEST_EVENT } from "./detail/events";
 import type { NoteDetailsProps } from "./detail/NoteDetails";

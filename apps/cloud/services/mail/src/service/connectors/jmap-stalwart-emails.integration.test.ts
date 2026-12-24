@@ -3,7 +3,7 @@ import { ok } from "node:assert/strict";
 import { request } from "node:http";
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
-import { requireInfraUrl, suiteFor } from "../../../../../scripts/fixtures/test-infra";
+import { requireInfraUrl, suiteFor } from "../../../../../../../scripts/fixtures/test-infra";
 import { JMAP_EMAIL_RESPONSE_BYTES, readJmapEmails } from "./jmap";
 import {
   callJmap,

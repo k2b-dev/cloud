@@ -5,7 +5,7 @@ import { readWidthCookie } from "@k2b/ui/v2";
 import { measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, Page } from "playwright";
 import { createComponent } from "solid-js";
-import { launchBrowser, settled, storedCookie } from "../../../ui/test/browser";
+import { launchBrowser, settled, storedCookie } from "../../../../../../packages/ui/test/browser";
 import { createFilesShell } from "./v2/files-shell.fixture";
 
 // One sidebar on every page of Files (files-leicht v3): the same entries at the same place on "Zuletzt", the shares, the

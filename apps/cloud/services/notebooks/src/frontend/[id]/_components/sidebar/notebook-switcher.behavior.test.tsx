@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import * as navigation from "@k2b/ssr/nav";
 import { createComponent, createRoot } from "solid-js";
 import { isServer, render } from "solid-js/web";
-import { createDomTestHarness, type DomTestHarness } from "../../../../../../ui/test/dom";
+import { createDomTestHarness, type DomTestHarness } from "../../../../../../../../../packages/ui/test/dom";
 
 describe("notebooks container switcher loader", () => {
   if (isServer) {

@@ -1,9 +1,9 @@
 import { expect, spyOn, test } from "bun:test";
 import { providers } from "@k2b/cloud/services";
 import { z } from "zod";
-import { assertAdminMutationsRejectReadOAuth, withAdminOAuth } from "../../../../scripts/fixtures/admin-oauth";
-import { suiteFor } from "../../../../scripts/fixtures/test-infra";
-import "../../../../scripts/fixtures/authorization-preload";
+import { assertAdminMutationsRejectReadOAuth, withAdminOAuth } from "../../../../../../scripts/fixtures/admin-oauth";
+import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
+import "../../../../../../scripts/fixtures/authorization-preload";
 import routes from "./index";
 
 suiteFor(

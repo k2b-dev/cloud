@@ -2,8 +2,8 @@ import { readFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import ts from "@typescript/typescript6";
 import { charts } from "../../packages/ui/src/charts/core/svg";
-import { packageIds } from "../workspace";
-import { isTestFile, listFiles, sourceFilePattern } from "./files";
+import { inPackageFolder, packageDir, packageIds, packagePath } from "../workspace";
+import { isTestFile, listFiles, listPackageFiles, sourceFilePattern } from "./files";
 import type { Finding, Rule } from "./rule";
 
 const RENDERERS = new Set([
@@ -28,11 +28,11 @@ const ALLOWED_RENDERERS = new Map([
     "The shared bar renderer behind Chart; Chart calls it with inspect: true and attaches createChartInspection.",
   ],
   [
-    "packages/assistant/src/chat-code/runtime/lib.ts",
+    "apps/cloud/services/assistant/src/chat-code/runtime/lib.ts",
     "Studio cloud.chart() runs in a sandbox whose frame prelude enhances SVG with inspectChart.",
   ],
   [
-    "packages/assistant/src/chat-code/runtime/chart-renderers-rare.ts",
+    "apps/cloud/services/assistant/src/chat-code/runtime/chart-renderers-rare.ts",
     "Offline cloud.chart() drawings use inspect: true; the frame attaches inspectChart after loading. Script/PDF output stays inert.",
   ],
   ["packages/editor/src/charts.ts", "Reads SVG marks for validation and tables; the SVG never reaches the DOM."],
@@ -40,10 +40,10 @@ const ALLOWED_RENDERERS = new Map([
 
 // These raw parts share the dispatcher's inspection contract: cloud.chart()
 // passes inspect: true and the frame enhances SVG; scripts/PDFs stay inert.
-const APP_CHART_KIND = /^packages\/assistant\/src\/chat-code\/runtime\/chart-kind-[a-z][a-zA-Z0-9-]*\.ts$/;
+const APP_CHART_KIND = /^apps\/cloud\/services\/assistant\/src\/chat-code\/runtime\/chart-kind-[a-z][a-zA-Z0-9-]*\.ts$/;
 
 const skipped = (file: string): boolean =>
-  isTestFile(file) || /\.browser-(?:harness|fixture|suite)\.tsx?$/.test(file) || /^packages\/[^/]+\/fixture\//.test(file);
+  isTestFile(file) || /\.browser-(?:harness|fixture|suite)\.tsx?$/.test(file) || inPackageFolder(file, "fixture");
 
 const moduleName = (node: ts.Expression | undefined): string | undefined => (node && ts.isStringLiteral(node) ? node.text : undefined);
 
@@ -288,13 +288,13 @@ export const rule: Rule = {
         .map((id) => [id, new Map<string, string>()]),
     );
     const files = [
-      ...listFiles(join(workspaceRoot, "packages"), sourceFilePattern),
-      ...listFiles(join(workspaceRoot, "docs-site", "src"), sourceFilePattern),
+      ...listPackageFiles(workspaceRoot, sourceFilePattern),
+      ...listFiles(join(workspaceRoot, "apps/cloud/docs", "src"), sourceFilePattern),
     ].sort();
     for (const file of files) {
       const path = relative(workspaceRoot, file).split(sep).join("/");
-      const pkg = /^packages\/([^/]+)\/src\//.exec(path)?.[1];
-      if (skipped(path) || (!pkg && !path.startsWith("docs-site/src/"))) continue;
+      const pkg = inPackageFolder(path, "src") ? packagePath(path)?.id : undefined;
+      if (skipped(path) || (!pkg && !path.startsWith("apps/cloud/docs/src/"))) continue;
       const text = readFileSync(file, "utf8");
       if (pkg) apps.get(pkg)?.set(file, text);
       if (ALLOWED_RENDERERS.has(path) || APP_CHART_KIND.test(path) || !text.includes("@k2b/ui/charts")) continue;
@@ -308,7 +308,7 @@ export const rule: Rule = {
       });
     }
     for (const [id, texts] of apps) {
-      const src = join(workspaceRoot, "packages", id, "src");
+      const src = join(workspaceRoot, packageDir(id), "src");
       const modules = new Map<string, ChartModule>();
       const module = (file: string): ChartModule => {
         let parsed = modules.get(file);

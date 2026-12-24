@@ -1,6 +1,6 @@
 /**
  * Shared browser harness for an application's page swaps (see "Swap stability" in
- * docs-site/docs/en/frontend/url-state-and-navigation.md). It serves the application's real SSR pages through the
+ * apps/cloud/docs/docs/en/frontend/url-state-and-navigation.md). It serves the application's real SSR pages through the
  * real Cloud Layout and ShellRuntime for one signed-in fixture person, builds the islands those pages use, and
  * runs the platform contract in Chromium or WebKit (`TEST_BROWSER`):
  *
@@ -40,7 +40,7 @@ export const installSsrTransform = (appRoot: string): void => {
 export type PageSwapEnvironment = { Variables: AuthContext["Variables"] & { runtime: RuntimeContext } };
 
 export type PageSwapAppOptions = {
-  /** The application package, for example `packages/tools`. Island ids are relative to it. */
+  /** The application package, for example `apps/cloud/services/tools`. Island ids are relative to it. */
   appRoot: string;
   /** Directories that hold the islands of the served pages. */
   componentRoots: readonly string[];

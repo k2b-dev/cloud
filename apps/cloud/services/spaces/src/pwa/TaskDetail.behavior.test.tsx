@@ -1,7 +1,7 @@
 import { afterEach, expect, mock, spyOn, test } from "bun:test";
 import { createComponent, createSignal } from "solid-js";
 import { delegateEvents, isServer, render } from "solid-js/web";
-import { createDomTestHarness, type DomTestHarness } from "../../../ui/test/dom";
+import { createDomTestHarness, type DomTestHarness } from "../../../../../../packages/ui/test/dom";
 import { myTasksMessages } from "./messages";
 import type { TaskDetailState } from "./TaskDetail";
 import type { PwaTask } from "./task";

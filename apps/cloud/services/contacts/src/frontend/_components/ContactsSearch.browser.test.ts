@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
-import { launchBrowser, pageErrors } from "../../../../ui/test/browser";
+import { launchBrowser, pageErrors } from "../../../../../../../packages/ui/test/browser";
 import { jana, startContactsGeoHarness } from "./ContactAddressGeo.browser-fixture";
 
 // The contacts filter searches while the person types (a short pause sends it). Its answer must never put back other

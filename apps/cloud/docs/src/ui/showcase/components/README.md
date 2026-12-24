@@ -7,7 +7,7 @@ tests all come from it. There is nothing else to keep in step.
 
 1. Create `<slug>.tsx`. The slug is the part's heading in `topics/*.md` in kebab case: `TileButton` → `tile-button`,
    `Dialog.confirm` → `dialog-confirm`. Charts use `chart-<kind>`.
-2. Run `bun docs-site/src/ui/showcase/components/generate.ts` from the repository root. It writes `index.ts`.
+2. Run `bun apps/cloud/docs/src/ui/showcase/components/generate.ts` from the repository root. It writes `index.ts`.
 3. Look at `/en/ui/stage/<slug>` and at the component's page, wide and at 390 px.
 
 `showcase.ts` documents every setting. `button.tsx` is the smallest complete file, `menu.tsx` keeps state, `dialog.tsx`

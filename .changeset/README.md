@@ -20,4 +20,4 @@ A pull request that changes something Cloud ships adds one Markdown file to this
   deletes the entry of an unreleased change.
 
 Check it with `bun scripts/check-changeset.ts`. The rules are in the
-[release process](../docs-site/docs/en/contributing/release-process.md#describe-the-change).
+[release process](../apps/cloud/docs/docs/en/contributing/release-process.md#describe-the-change).

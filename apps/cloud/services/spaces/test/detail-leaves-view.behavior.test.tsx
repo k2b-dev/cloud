@@ -2,7 +2,7 @@ import { describe, expect, mock, test } from "bun:test";
 import { createComponent } from "solid-js";
 import { isServer, render } from "solid-js/web";
 import type { SpaceItem, SpaceWormhole } from "@/contracts";
-import { createDomTestHarness } from "../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../packages/ui/test/dom";
 import { buttonNamed, installV2Globals } from "./v2-dom";
 
 // An item that leaves the Space closes its detail. The board, list or calendar beside it reads again because the detail

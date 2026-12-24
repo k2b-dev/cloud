@@ -12,9 +12,9 @@ import {
   createCodeOwnerRoutes,
   invokeCompiledCapability,
   codeOwnerProofs as proofs,
-} from "../../../../scripts/fixtures/code-platform";
-import { meterSql } from "../../../../scripts/fixtures/sql-meter";
-import { suiteFor } from "../../../../scripts/fixtures/test-infra";
+} from "../../../../../../scripts/fixtures/code-platform";
+import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
+import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import type { MailRequestContext } from "../../../mail/src/service/auth";
 import { migrate as migrateCode } from "../migrate/core/code";
 import { migrate as migrateLifecycle } from "../migrate/core/code-lifecycle";

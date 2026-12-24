@@ -11,7 +11,7 @@ test("retained Mail helpers load without rule adapters", async () => {
         name: "no-mail-rule-adapters",
         setup(build) {
           build.onResolve({ filter: /(?:workflows\/|service\/workflow-|\.\/workflow-|automation-effect-state)/ }, ({ importer, path }) => {
-            if (importer.includes("/packages/mail/src/"))
+            if (importer.includes("/services/mail/src/"))
               throw new Error(`Retained Mail helper loads a rule adapter: ${importer} -> ${path}`);
           });
         },

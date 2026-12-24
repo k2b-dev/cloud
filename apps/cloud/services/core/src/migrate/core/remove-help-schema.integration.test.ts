@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
-import { meterSql } from "../../../../../scripts/fixtures/sql-meter";
-import { suiteFor, useFreshDatabase } from "../../../../../scripts/fixtures/test-infra";
+import { meterSql } from "../../../../../../../scripts/fixtures/sql-meter";
+import { suiteFor, useFreshDatabase } from "../../../../../../../scripts/fixtures/test-infra";
 import { migrate } from "./remove-help-schema";
 
 // Final Help DDL from 5a24369ecd^:packages/cloud/src/services/help/store.ts.

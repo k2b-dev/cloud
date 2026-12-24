@@ -3,7 +3,7 @@ import { sql } from "@k2b/cloud";
 import type { CapabilityExecutionContext } from "@k2b/cloud/contracts";
 import { accounts } from "@k2b/cloud/services";
 import { unwrap } from "@k2b/stdlib";
-import { suiteFor } from "../../../../scripts/fixtures/test-infra";
+import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { mailCapabilities } from "../capabilities";
 import { newShortId } from "../lib/short-id";
 import { withAuthority } from "../permissions.test-fixture";

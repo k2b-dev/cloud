@@ -6,7 +6,7 @@ import { appEventFixture, deliverAppEvent } from "@k2b/cloud/events/testing";
 import { toPgUuidArray } from "@k2b/cloud/services";
 import * as settings from "@k2b/cloud/services/settings";
 import { testRequest, withAuthority } from "@/permissions.test-fixture";
-import { databaseSuite, testInfra, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
+import { databaseSuite, testInfra, useMigratedDatabase } from "../../../../../../scripts/fixtures/test-infra";
 import * as producer from "../app-events";
 import { spacesCapabilities } from "../capabilities";
 import { newShortId } from "../lib/short-id";

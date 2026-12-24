@@ -303,7 +303,7 @@ as the invoice template. Import creates no active Code or grant.
 ## Declare and describe a template
 
 The application owns the typed TypeScript declarations in
-`packages/grids/src/v2/templates/`: schema, table display settings, saved views
+`apps/cloud/services/grids/src/v2/templates/`: schema, table display settings, saved views
 and optional examples and Code source. Optional `code: { entry, files }` stores
 portable source in the base archive. Grids asks the platform to save its first
 checked version after publishing the base and manager grant. This step never

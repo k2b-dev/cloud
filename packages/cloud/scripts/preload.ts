@@ -7,7 +7,7 @@
  *
  *   Monorepo (this repo):
  *     APP_ID=<id> bun run --preload=packages/cloud/scripts/preload.ts ...
- *     # appDir defaults to packages/<APP_ID>, run from workspace root.
+ *     # appDir defaults to apps/cloud/services/<APP_ID>, run from workspace root.
  *
  *   Standalone (npm consumer, see cloud-template):
  *     APP_ID=<id> APP_DIR=. bun run --preload=node_modules/@k2b/cloud/scripts/preload.ts ...
@@ -40,7 +40,7 @@ const frameworkDir = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 // App dir — APP_DIR override for standalone consumers, defaults to monorepo
 // convention. Resolved against cwd if relative.
-const appDir = process.env.APP_DIR ? resolve(root, process.env.APP_DIR) : resolve(root, "packages", appId);
+const appDir = process.env.APP_DIR ? resolve(root, process.env.APP_DIR) : resolve(root, "apps/cloud/services", appId);
 if (!existsSync(appDir)) throw new Error(`Unknown app dir: ${appDir} (set APP_DIR or check APP_ID)`);
 // Share the resolved source directory with defineApp before importing config.
 process.env.APP_DIR = appDir;
@@ -83,7 +83,7 @@ const appCssPath = resolve(appDir, "src/styles/app.css");
 
 const buildAppCss = async () => {
   // `naming: "app.css"` is essential — without it, Bun.build with `root` set
-  // preserves the directory structure (packages/<id>/src/styles/app.css) inside
+  // preserves the directory structure (apps/cloud/services/<id>/src/styles/app.css) inside
   // outdir, so Layout's `<link href="/public/<id>/app.css">` 404s and only
   // global.css's classes reach the browser. That's why responsive grid
   // utilities went missing on dashboard.

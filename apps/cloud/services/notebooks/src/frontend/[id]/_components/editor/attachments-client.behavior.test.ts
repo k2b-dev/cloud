@@ -3,7 +3,7 @@ import { Compartment, EditorState, type Transaction } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { findTables } from "@k2b/ui/text-editor/model";
 import { isServer } from "solid-js/web";
-import { createDomTestHarness } from "../../../../../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../../../../../packages/ui/test/dom";
 
 const loading = createDomTestHarness();
 const { insertAttachment, uploadAndInsert } = await import("./attachments-client");

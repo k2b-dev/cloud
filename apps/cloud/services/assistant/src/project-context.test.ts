@@ -5,7 +5,7 @@ import type { AppRegistryEntry } from "@k2b/cloud/contracts/registry";
 import type { RequestAuthority } from "@k2b/cloud/server";
 import { canUseApp, oauthTokens } from "@k2b/cloud/services";
 import * as settings from "@k2b/cloud/services/settings";
-import { useUnitClients } from "../../../scripts/fixtures/unit-clients";
+import { useUnitClients } from "../../../../../scripts/fixtures/unit-clients";
 import api from "./api";
 import { testIdentity } from "./chat-code/test-identity";
 import { loadAssistantProjectContextSnapshot } from "./project-context";

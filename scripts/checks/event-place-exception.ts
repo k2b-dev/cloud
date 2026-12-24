@@ -8,7 +8,7 @@ const ALLOWED = new Set([
   // Defines the option and the exception.
   "packages/cloud/src/capabilities/resource-readers.ts",
   // Code binds an event registration to its place, not to a container.
-  "packages/core/src/code/event-access.ts",
+  "apps/cloud/services/core/src/code/event-access.ts",
 ]);
 
 export const rule: Rule = {
@@ -45,7 +45,7 @@ export const rule: Rule = {
         file: match[1],
         line: Number(match[2]),
         message:
-          "`eventPlace` is reserved for Code's event-place check in packages/core/src/code/event-access.ts (#3539). Other callers pass the expected container.",
+          "`eventPlace` is reserved for Code's event-place check in apps/cloud/services/core/src/code/event-access.ts (#3539). Other callers pass the expected container.",
       });
     }
     return findings;

@@ -70,7 +70,7 @@ const runtime: CloudRuntime = {
   ],
 };
 
-/** The gateway's `503` problems, as `packages/gateway/src/unavailable-answer.ts` writes them. */
+/** The gateway's `503` problems, as `apps/cloud/services/gateway/src/unavailable-answer.ts` writes them. */
 const problem = (body: Record<string, unknown>, signal: UnavailableSignal, retryAfter: number): Response =>
   new Response(JSON.stringify({ type: "about:blank", status: 503, ...body }), {
     status: 503,

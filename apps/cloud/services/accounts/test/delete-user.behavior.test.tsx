@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { createRenderEffect, createRoot } from "solid-js";
 import { isServer } from "solid-js/web";
-import { createDomTestHarness } from "../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../packages/ui/test/dom";
 
 const requests: Array<{ id: string; resolve: (response: Response) => void }> = [];
 const refreshed = mock(() => {});

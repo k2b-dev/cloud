@@ -2,8 +2,8 @@ import { afterEach, expect, mock, spyOn, test } from "bun:test";
 import type { User } from "@k2b/cloud/contracts";
 import { oauthTokens } from "@k2b/cloud/services";
 import { err, fail, ok } from "@k2b/stdlib";
-import { uniqueCallerAddress } from "../../../../scripts/fixtures/caller-address";
-import { databaseSuite } from "../../../../scripts/fixtures/test-infra";
+import { uniqueCallerAddress } from "../../../../../../scripts/fixtures/caller-address";
+import { databaseSuite } from "../../../../../../scripts/fixtures/test-infra";
 import { commands, composeTemplates, drafts, mailboxAccess, publicResources } from "../service";
 import app from ".";
 

@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import ts from "@typescript/typescript6";
+import { packageRoots, siteRoots } from "../workspace";
 import { isTestFile, listFiles, parseSource } from "./files";
 import type { Finding, Rule } from "./rule";
 
@@ -46,10 +47,10 @@ const V2_PARTS = "packages/ui/src/v2/";
  * `data-k2-tip`.
  */
 const TITLES_STAY = new Set([
-  "packages/filesv2/src/frontend/v2/FolderHead.port.tsx",
-  "packages/notebooks/src/frontend/[id]/_components/sidebar/NewNoteMenu.tsx",
-  "packages/spaces/src/frontend/[id]/_components/calendar/TaskTray.port.tsx",
-  "packages/spaces/src/frontend/[id]/_components/kanban/KanbanBoard.port.tsx",
+  "apps/cloud/services/filesv2/src/frontend/v2/FolderHead.port.tsx",
+  "apps/cloud/services/notebooks/src/frontend/[id]/_components/sidebar/NewNoteMenu.tsx",
+  "apps/cloud/services/spaces/src/frontend/[id]/_components/calendar/TaskTray.port.tsx",
+  "apps/cloud/services/spaces/src/frontend/[id]/_components/kanban/KanbanBoard.port.tsx",
 ]);
 const V2_IMPORT = /import\s+\{([^}]*)\}\s+from\s+"@k2b\/ui\/v2"/g;
 
@@ -98,7 +99,7 @@ export const rule: Rule = {
   name: "icon-controls",
   description: "icon-only controls use IconButton or IconButtonLink, native ones carry an accessible name, and v2 symbols no title",
   run: async ({ workspaceRoot }) => {
-    const sourceRoots = [join(workspaceRoot, "packages"), join(workspaceRoot, "pwas"), join(workspaceRoot, "docs-site", "src")];
+    const sourceRoots = [...packageRoots, ...siteRoots, "apps/cloud/docs/src"].map((dir) => join(workspaceRoot, dir));
     const findings: Finding[] = [];
 
     for (const file of sourceRoots.flatMap((root) => listFiles(root, /\.tsx$/)).sort()) {

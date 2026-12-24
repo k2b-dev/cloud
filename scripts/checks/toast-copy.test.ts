@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
 import { type Catalogs, checkToastCopySource, isShortLabel, readCatalog, sentences } from "./toast-copy";
 
-const file = "packages/example/src/frontend/Example.tsx";
-const catalogFile = "packages/example/src/frontend/example-messages.ts";
+const file = "apps/cloud/services/example/src/frontend/Example.tsx";
+const catalogFile = "apps/cloud/services/example/src/frontend/example-messages.ts";
 const catalogSource = `import { i18n } from "@k2b/stdlib";
 export const exampleMessages = i18n.define({
   baseLocale: "en",
@@ -63,9 +63,9 @@ test("finds a tone glyph passed as icon, but allows a glyph that says more", () 
 
 test("ignores other calls, tests, and the component itself", () => {
   expect(check(`notify(t().sendingIn({ seconds: 20 }));\nhandle.toast?.update("x");`)).toEqual([]);
-  expect(checkToastCopySource("packages/example/src/Example.test.tsx", `toast("A whole sentence that explains a lot");`, catalogs)).toEqual(
-    [],
-  );
+  expect(
+    checkToastCopySource("apps/cloud/services/example/src/Example.test.tsx", `toast("A whole sentence that explains a lot");`, catalogs),
+  ).toEqual([]);
   expect(checkToastCopySource("packages/ui/src/feedback/toast.ts", `toast("A whole sentence that explains a lot");`, catalogs)).toEqual([]);
 });
 

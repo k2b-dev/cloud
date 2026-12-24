@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { createSignal } from "solid-js";
 import { delegateEvents, isServer, render } from "solid-js/web";
-import { createDomTestHarness } from "../../../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../../../packages/ui/test/dom";
 import { DEFAULT_MAIL_CONTACT_DIRECTORY } from "../../contact-directory";
 
 // This is a DOM behavior test: no browser process or network is used.

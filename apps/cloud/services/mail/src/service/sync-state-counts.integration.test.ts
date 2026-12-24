@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect } from "bun:test";
 import { SQL } from "bun";
-import { createMigratedDatabase, ownTestDatabase, testFor, testInfra } from "../../../../scripts/fixtures/test-infra";
+import { createMigratedDatabase, ownTestDatabase, testFor, testInfra } from "../../../../../../scripts/fixtures/test-infra";
 import { mailboxSyncStateCountsQuery } from "./sync-state-counts";
 
 const test = testFor("database");

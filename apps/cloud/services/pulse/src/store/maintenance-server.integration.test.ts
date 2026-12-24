@@ -1,6 +1,6 @@
 import { describe, expect, spyOn, test } from "bun:test";
-import { clickhouseAdminQuery, clickhouseTestAdmin, clickhouseTestPrefix } from "../../../../scripts/fixtures/test-clickhouse";
-import { suiteFor } from "../../../../scripts/fixtures/test-infra";
+import { clickhouseAdminQuery, clickhouseTestAdmin, clickhouseTestPrefix } from "../../../../../../scripts/fixtures/test-clickhouse";
+import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { clickhouseQuery, type QueryOptions, StoreQueryError } from "./client";
 import { createMaintenanceQuery, MAINTENANCE_LEASE_MS } from "./maintenance-query";
 import { quoteIdentifier } from "./validation";

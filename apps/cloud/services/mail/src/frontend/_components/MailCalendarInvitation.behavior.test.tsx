@@ -1,7 +1,7 @@
 import { expect, spyOn, test } from "bun:test";
 import { createSignal } from "solid-js";
 import { isServer, render } from "solid-js/web";
-import { createDomTestHarness } from "../../../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../../../packages/ui/test/dom";
 
 // Load once outside any test, so the cold Solid transform of the invitation's source graph does not count against the
 // 5 s test timeout. The @k2b/ui browser build needs a document while its modules evaluate.

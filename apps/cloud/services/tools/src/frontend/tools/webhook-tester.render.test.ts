@@ -9,7 +9,7 @@ import { LocaleProvider } from "@k2b/ui";
 import { Hono } from "hono";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
-import { registerSsrTestPlugin } from "../../../../ui/test/ssr-test-plugin";
+import { registerSsrTestPlugin } from "../../../../../../../packages/ui/test/ssr-test-plugin";
 import { webhookTesterService } from "../../service/webhooks";
 import type { WebhookTesterData } from "./webhook-page-data";
 import { instant } from "./webhook-queries";

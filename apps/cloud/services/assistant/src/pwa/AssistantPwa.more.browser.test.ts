@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
-import { launchBrowser, settled, viewTransitionEnded } from "../../../ui/test/browser";
+import { launchBrowser, settled, viewTransitionEnded } from "../../../../../../packages/ui/test/browser";
 import { pinAssistantPwaClock, startAssistantPwaHarness } from "./AssistantPwa.browser-fixture";
 
 // Attachments, every chat with its search, and a chat's "…" in the Cloud app, in a real engine with invented data.

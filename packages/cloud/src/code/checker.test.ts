@@ -4,25 +4,25 @@ import { chmod, copyFile, cp, mkdir, mkdtemp, readdir, rmdir, unlink, writeFile 
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { z } from "zod";
-import { CHECKER_TEST_TIMEOUT, getCheckerIsolate } from "../../../../scripts/fixtures/checker-isolate";
-import { chatCapabilities } from "../../../chat/src/capabilities";
-import { aiDecisionQuery } from "../../../core/src/ai-decision-capability";
-import { aiGenerationQuery } from "../../../core/src/ai-generation-capability";
-import { aiCapabilities } from "../../../core/src/capabilities";
-import codeCli from "../../../core/src/cli/code";
+import { chatCapabilities } from "../../../../apps/cloud/services/chat/src/capabilities";
+import { aiDecisionQuery } from "../../../../apps/cloud/services/core/src/ai-decision-capability";
+import { aiGenerationQuery } from "../../../../apps/cloud/services/core/src/ai-generation-capability";
+import { aiCapabilities } from "../../../../apps/cloud/services/core/src/capabilities";
+import codeCli from "../../../../apps/cloud/services/core/src/cli/code";
 import {
   CODE_INITIAL_SOURCE,
   CODE_PROJECT_TSCONFIG,
   codeAuthoringContracts,
   codeInitialFiles,
-} from "../../../core/src/code/authoring-contracts";
-import { generatedFileQueries } from "../../../core/src/code/files/capabilities";
-import { readCodeCheckLimits } from "../../../core/src/code/runner-jobs";
-import { CODE_SETTINGS, codeSettings } from "../../../core/src/code/settings";
-import { inventoryReadme, inventorySource } from "../../../grids/src/v2/templates/inventory-source";
-import { invoiceReadme, invoiceSource } from "../../../grids/src/v2/templates/invoice-source";
-import { receiptReadme, receiptSource } from "../../../grids/src/v2/templates/receipt-source";
-import { mailCapabilities } from "../../../mail/src/capabilities";
+} from "../../../../apps/cloud/services/core/src/code/authoring-contracts";
+import { generatedFileQueries } from "../../../../apps/cloud/services/core/src/code/files/capabilities";
+import { readCodeCheckLimits } from "../../../../apps/cloud/services/core/src/code/runner-jobs";
+import { CODE_SETTINGS, codeSettings } from "../../../../apps/cloud/services/core/src/code/settings";
+import { inventoryReadme, inventorySource } from "../../../../apps/cloud/services/grids/src/v2/templates/inventory-source";
+import { invoiceReadme, invoiceSource } from "../../../../apps/cloud/services/grids/src/v2/templates/invoice-source";
+import { receiptReadme, receiptSource } from "../../../../apps/cloud/services/grids/src/v2/templates/receipt-source";
+import { mailCapabilities } from "../../../../apps/cloud/services/mail/src/capabilities";
+import { CHECKER_TEST_TIMEOUT, getCheckerIsolate } from "../../../../scripts/fixtures/checker-isolate";
 import { buildCodeStdlib, codeStdlibDeclarationNames } from "../../scripts/code-check-stdlib";
 import { capabilityHash } from "../_internal/capability-schemas";
 import { compileCapabilityManifest } from "../capabilities/testing";
@@ -117,7 +117,9 @@ test.each([
   ["de", '["invoice-preparers"]'],
 ])("the shipped invoice template checks against the Grids owner contract (%s, %s)", async (locale, audience) => {
   // Load the app through its own tsconfig; validate its public manifest at this boundary.
-  const fixture: unknown = await import(new URL("../../../grids/src/code-acceptance.test-fixture.ts", import.meta.url).href);
+  const fixture: unknown = await import(
+    new URL("../../../../apps/cloud/services/grids/src/code-acceptance.test-fixture.ts", import.meta.url).href
+  );
   const { provider } = z.object({ provider: z.object({ manifest: CapabilityManifestSchema }) }).parse(fixture);
   const sdk = generateCodeSdk([compileCapabilityManifest("core", aiCapabilities), provider.manifest], {
     mode: "resource",
@@ -146,7 +148,9 @@ const schedule = (body: string) =>
 
 test.each(["en", "de"])("the shipped inventory template checks with separate page audiences (%s)", async (locale) => {
   expect(inventoryReadme(locale)).not.toMatch(/borrowerGroupIds|deskGroupIds/);
-  const fixture: unknown = await import(new URL("../../../grids/src/code-acceptance.test-fixture.ts", import.meta.url).href);
+  const fixture: unknown = await import(
+    new URL("../../../../apps/cloud/services/grids/src/code-acceptance.test-fixture.ts", import.meta.url).href
+  );
   const { provider } = z.object({ provider: z.object({ manifest: CapabilityManifestSchema }) }).parse(fixture);
   const sdk = generateCodeSdk([compileCapabilityManifest("core", aiCapabilities), provider.manifest], {
     mode: "resource",
@@ -178,7 +182,9 @@ test.each([
   ["de", '["bookkeepers"]'],
   ["en", '["bookkeepers"]'],
 ])("the shipped receipt export checks against the Grids owner contract (%s, %s)", async (locale, audience) => {
-  const fixture: unknown = await import(new URL("../../../grids/src/code-acceptance.test-fixture.ts", import.meta.url).href);
+  const fixture: unknown = await import(
+    new URL("../../../../apps/cloud/services/grids/src/code-acceptance.test-fixture.ts", import.meta.url).href
+  );
   const { provider } = z.object({ provider: z.object({ manifest: CapabilityManifestSchema }) }).parse(fixture);
   const sdk = generateCodeSdk([provider.manifest], {
     mode: "resource",
@@ -541,8 +547,8 @@ test("cld code init's html page passes cld code check and its generated editor t
 test("core.ai.decide is AI in the generated SDK and mail triage checks category before urgency", async () => {
   const manifests = [compileCapabilityManifest("core", { protocolVersion: 2, queries: { "ai.decide": aiDecisionQuery } })];
   const sdk = generateCodeSdk(manifests, { mode: "code_run" });
-  const docs = await Bun.file(resolve(import.meta.dir, "../../../../docs-site/docs/en/platform/code-ai-examples.md")).text();
-  // The Code authoring skill's own examples are checked by its examples test in packages/assistant.
+  const docs = await Bun.file(resolve(import.meta.dir, "../../../../apps/cloud/docs/docs/en/platform/code-ai-examples.md")).text();
+  // The Code authoring skill's own examples are checked by its examples test in apps/cloud/services/assistant.
   const snippet = (text: string) => text.split("<!-- ai1-mail-triage -->")[1]!.split("```ts\n")[1]!.split("```")[0]!.trim();
   const source = snippet(docs);
   const checked = await check(source, {
@@ -598,7 +604,7 @@ export default app;`,
 });
 
 test("the documented query loop checks against a third-party SDK with a bounded page budget", async () => {
-  const docs = await Bun.file(resolve(import.meta.dir, "../../../../docs-site/docs/en/platform/code-sdk.md")).text();
+  const docs = await Bun.file(resolve(import.meta.dir, "../../../../apps/cloud/docs/docs/en/platform/code-sdk.md")).text();
   const source = docs.split("<!-- code-query-pagination -->")[1]!.split("```ts\n")[1]!.split("```")[0]!.trim();
   const checked = await check(source, { sdk: generateCodeSdk([sdkFixture()], { mode: "code_run" }) });
   if (!checked.ok) throw new Error(JSON.stringify(checked.diagnostics));
@@ -607,7 +613,7 @@ test("the documented query loop checks against a third-party SDK with a bounded 
 
 test("text and JSON generation SDK example passes the real checker as AI for one-off and lasting Code", async () => {
   const manifests = [compileCapabilityManifest("core", { protocolVersion: 2, queries: { "ai.generate": aiGenerationQuery } })];
-  const docs = await Bun.file(resolve(import.meta.dir, "../../../../docs-site/docs/en/platform/code-ai-examples.md")).text();
+  const docs = await Bun.file(resolve(import.meta.dir, "../../../../apps/cloud/docs/docs/en/platform/code-ai-examples.md")).text();
   const source = docs.split("<!-- gate-1a-generation -->")[1]!.split("```ts\n")[1]!.split("```")[0]!.trim();
   const aiOperations = ["core.ai.generate"];
   const checked = await check(source, { sdk: generateCodeSdk(manifests, { mode: "code_run" }), aiOperations });
@@ -1398,7 +1404,7 @@ export default app;`,
   for (const runtime of ["solid-js", "hono", "react/jsx-runtime"]) expect(result.bundle).not.toContain(runtime);
 }, 30000);
 test("the page example in the docs checks and builds an html page", async () => {
-  const docs = await Bun.file(resolve(import.meta.dir, "../../../../docs-site/docs/en/platform/code-files-and-pages.md")).text();
+  const docs = await Bun.file(resolve(import.meta.dir, "../../../../apps/cloud/docs/docs/en/platform/code-files-and-pages.md")).text();
   const snippet = (text: string) => text.split("<!-- code-page-example -->")[1]!.split("```ts\n")[1]!.split("```")[0]!.trim();
   const source = snippet(docs);
   const result = await checkCode(
@@ -1417,8 +1423,8 @@ test("the page example in the docs checks and builds an html page", async () => 
 test("the survey template is identical in skill and Fibel and declares a public page in the visitor frame", async () => {
   const sources = await Promise.all(
     [
-      "../../../../docs-site/docs/en/platform/code-files-and-pages.md",
-      "../../../assistant/src/skills/code-authoring/templates/survey.md",
+      "../../../../apps/cloud/docs/docs/en/platform/code-files-and-pages.md",
+      "../../../../apps/cloud/services/assistant/src/skills/code-authoring/templates/survey.md",
     ].map((path) => Bun.file(resolve(import.meta.dir, path)).text()),
   );
   const snippet = (text: string) => text.split("<!-- code-survey-example -->")[1]!.split("```ts\n")[1]!.split("```")[0]!.trim();
@@ -1435,9 +1441,9 @@ test("the survey template is identical in skill and Fibel and declares a public 
 test("the invoice template is identical in skill and Fibel, checks against the live Mail SDK and passes FileRefs", async () => {
   const sources = await Promise.all(
     [
-      "../../../../docs-site/docs/en/platform/code-files-and-pages.md",
-      "../../../../docs-site/docs/en/platform/capability-invocation.md",
-      "../../../assistant/src/skills/code-authoring/templates/mail-invoices.md",
+      "../../../../apps/cloud/docs/docs/en/platform/code-files-and-pages.md",
+      "../../../../apps/cloud/docs/docs/en/platform/capability-invocation.md",
+      "../../../../apps/cloud/services/assistant/src/skills/code-authoring/templates/mail-invoices.md",
     ].map((path) => Bun.file(resolve(import.meta.dir, path)).text()),
   );
   const snippet = (text: string) => text.split("<!-- code-file-example -->")[1]!.split("```ts\n")[1]!.split("```")[0]!.trim();
@@ -1984,7 +1990,7 @@ test("event titles are checked plain literals for both owner and explicit places
 });
 
 test("the documented photo upload forwards its handle and streams the result in bounded parts", async () => {
-  const docs = await Bun.file(resolve(import.meta.dir, "../../../../docs-site/docs/en/platform/code-files-and-pages.md")).text();
+  const docs = await Bun.file(resolve(import.meta.dir, "../../../../apps/cloud/docs/docs/en/platform/code-files-and-pages.md")).text();
   const source = docs.split("<!-- code-photo-upload -->")[1]!.split("```ts\n")[1]!.split("```")[0]!.trim();
   const result = await check(source, { sdk: generateCodeSdk([], { mode: "personal" }) });
   if (!result.ok) throw new Error(JSON.stringify(result.diagnostics));
@@ -2034,11 +2040,13 @@ test("the documented photo upload forwards its handle and streams the result in 
 });
 
 test.each([false, true])("the delivery kit checks as private pages with the normal script approval (next version: %j)", async (next) => {
-  const docs = await Bun.file(resolve(import.meta.dir, "../../../../docs-site/docs/en/platform/code-files-and-pages.md")).text();
+  const docs = await Bun.file(resolve(import.meta.dir, "../../../../apps/cloud/docs/docs/en/platform/code-files-and-pages.md")).text();
   const block = (name: string) => docs.split(`<!-- code-delivery-${name} -->`)[1]!.split("```ts\n")[1]!.split("```")[0]!;
   const extra = next ? block("hint") : "";
   const source = block("kit").replace("export default app;", extra + "\nexport default app;");
-  const fixture: unknown = await import(new URL("../../../grids/src/code-acceptance.test-fixture.ts", import.meta.url).href);
+  const fixture: unknown = await import(
+    new URL("../../../../apps/cloud/services/grids/src/code-acceptance.test-fixture.ts", import.meta.url).href
+  );
   const { provider } = z.object({ provider: z.object({ manifest: CapabilityManifestSchema }) }).parse(fixture);
   const sdk = generateCodeSdk([compileCapabilityManifest("core", aiCapabilities), provider.manifest], {
     mode: "resource",

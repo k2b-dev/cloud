@@ -7,8 +7,8 @@ import { accountIdentities, previews, secrets } from "@k2b/cloud/services";
 import { type ExecutionIdentity, Filegate, FilegateError, type Node, type WriteOptions } from "@k2b/filegate";
 import { Hono, type MiddlewareHandler } from "hono";
 import { z } from "zod";
-import { meterSql } from "../../../../scripts/fixtures/sql-meter";
-import { suiteFor } from "../../../../scripts/fixtures/test-infra";
+import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
+import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { migrate as migrateAudit } from "../../../core/src/migrate/core/audit";
 import { migrateGroupLabels } from "../../../core/src/migrate/core/group-labels";
 import { migratePosix } from "../../../core/src/migrate/core/posix";
@@ -1894,9 +1894,9 @@ suite("Files service and durable bindings", () => {
 
       // the old folder page, as the server renders it, with all three pages of the folder
       const { resolve } = await import("node:path");
-      const { registerSsrTestPlugin } = await import("../../../ui/test/ssr-test-plugin");
+      const { registerSsrTestPlugin } = await import("../../../../../../packages/ui/test/ssr-test-plugin");
       registerSsrTestPlugin({ dev: true, rootDir: resolve(import.meta.dir, "../.."), componentRoots: [] });
-      const { stubRailSnapshot } = await import("../../../../tests/fixtures/rail-snapshot");
+      const { stubRailSnapshot } = await import("../../../../../../tests/fixtures/rail-snapshot");
       const settings = await import("@k2b/cloud/server/middleware/settings");
       const consent = await import("@k2b/cloud/ssr/panel-consent");
       spies.push(

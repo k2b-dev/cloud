@@ -1,51 +1,51 @@
 # Toasts that do not follow the @k2b/ui toast contract yet: short title, the message as description, the icon from the tone.
 # One occurrence per line: <file> | <title|untitled|tone-icon> | <expression>.
 # The rule never adds lines; `bun scripts/check.ts toast-copy --fix` removes resolved findings. This list only shrinks.
-packages/assistant/src/frontend/AssistantChatSidebar.tsx | untitled | error instanceof Error ? error.message : String(error)
-packages/assistant/src/frontend/AssistantChatSidebar.tsx | untitled | error instanceof Error ? error.message : String(error)
-packages/assistant/src/frontend/AssistantChatSidebar.tsx | untitled | error instanceof Error ? error.message : String(error)
-packages/assistant/src/frontend/AssistantProjectView.tsx | untitled | error instanceof Error ? error.message : String(error)
-packages/assistant/src/frontend/AssistantProjectView.tsx | untitled | success
-packages/assistant/src/frontend/AssistantProjectsDialog.tsx | untitled | text("Project created")
-packages/assistant/src/frontend/assistant-dictation.tsx | untitled | t().alreadyInserted
-packages/assistant/src/frontend/assistant-workspace.tsx | untitled | contextText("Failed to dismiss the suggestion")
-packages/assistant/src/frontend/assistant-workspace.tsx | untitled | t().tabsNotSaved
-packages/assistant/src/frontend/lazy-action.ts | untitled | t.partLoadFailed
-packages/chat/src/frontend/ChatConversation.tsx | tone-icon | "ti ti-info-circle"
-packages/chat/src/frontend/ChatConversation.tsx | tone-icon | "ti ti-info-circle"
-packages/chat/src/frontend/ChatConversation.tsx | tone-icon | "ti ti-info-circle"
-packages/chat/src/frontend/ChatConversation.tsx | untitled | t().attachmentFileTooLarge({ name: file.name })
-packages/chat/src/frontend/ChatConversation.tsx | untitled | t().tooManyAttachments
-packages/chat/src/frontend/ChatConversation.tsx | untitled | t().tooManyResources({ count: MAX_MESSAGE_REFS })
-packages/chat/src/frontend/ChatDeviceNotice.tsx | untitled | errorMessage(failure, t().enableFailed)
-packages/chat/src/frontend/ChatDeviceNotice.tsx | untitled | t().endDoNotDisturbFailed
-packages/chat/src/frontend/ChatInfoPanel.tsx | untitled | errorMessage(failure, t().requestFailed)
-packages/chat/src/frontend/ChatInfoPanel.tsx | untitled | errorMessage(failure, t().requestFailed)
-packages/chat/src/frontend/ChatInfoPanel.tsx | untitled | t().removedKeptThroughGroup({ name: member.displayName })
-packages/chat/src/frontend/DiscoverChannels.tsx | untitled | t().requestFailed
-packages/chat/src/frontend/FollowToggle.tsx | untitled | errorMessage(failure, t().followFailed)
-packages/chat/src/frontend/LeaveChatDialog.tsx | untitled | t().leftKeptThroughGroup
-packages/chat/src/frontend/chat-quote-selection.tsx | tone-icon | "ti ti-info-circle"
-packages/chat/src/frontend/chat-quote-selection.tsx | untitled | notice
-packages/chat/src/frontend/chat-workspace.tsx | tone-icon | "ti ti-info-circle"
-packages/chat/src/frontend/chat-workspace.tsx | untitled | archived ? t().archiveFailed : t().restoreFailed
-packages/chat/src/frontend/chat-workspace.tsx | untitled | error instanceof ChatRequestError ? error.message : t().requestFailed
-packages/chat/src/frontend/chat-workspace.tsx | untitled | t().copyFailed
-packages/chat/src/frontend/chat-workspace.tsx | untitled | t().itemThreadFailed
-packages/chat/src/frontend/chat-workspace.tsx | untitled | t().markedUnreadFrom({ name: from.authorName.split(" ")[0] ?? from.authorName })
-packages/chat/src/frontend/chat-workspace.tsx | untitled | t().openFailed
-packages/chat/src/frontend/chat-workspace.tsx | untitled | t().openFailed
-packages/chat/src/frontend/chat-workspace.tsx | untitled | t().quotedSendRejected
-packages/chat/src/frontend/chat-workspace.tsx | untitled | t().quotesReplaced
-packages/chat/src/frontend/chat-workspace.tsx | untitled | t().readStateFailed
-packages/chat/src/frontend/chat-workspace.tsx | untitled | t().requestFailed
-packages/chat/src/frontend/chat-workspace.tsx | untitled | t().requestFailed
-packages/chat/src/frontend/chat-workspace.tsx | untitled | t().requestFailed
-packages/chat/src/frontend/chat-workspace.tsx | untitled | t().requestFailed
-packages/chat/src/frontend/chat-workspace.tsx | untitled | t().requestFailed
-packages/chat/src/frontend/chat-workspace.tsx | untitled | t().savingList
-packages/chat/src/frontend/chat-workspace.tsx | untitled | t().savingList
-packages/chat/src/frontend/chat-workspace.tsx | untitled | t().sendPreparing
+apps/cloud/services/assistant/src/frontend/AssistantChatSidebar.tsx | untitled | error instanceof Error ? error.message : String(error)
+apps/cloud/services/assistant/src/frontend/AssistantChatSidebar.tsx | untitled | error instanceof Error ? error.message : String(error)
+apps/cloud/services/assistant/src/frontend/AssistantChatSidebar.tsx | untitled | error instanceof Error ? error.message : String(error)
+apps/cloud/services/assistant/src/frontend/AssistantProjectView.tsx | untitled | error instanceof Error ? error.message : String(error)
+apps/cloud/services/assistant/src/frontend/AssistantProjectView.tsx | untitled | success
+apps/cloud/services/assistant/src/frontend/AssistantProjectsDialog.tsx | untitled | text("Project created")
+apps/cloud/services/assistant/src/frontend/assistant-dictation.tsx | untitled | t().alreadyInserted
+apps/cloud/services/assistant/src/frontend/assistant-workspace.tsx | untitled | contextText("Failed to dismiss the suggestion")
+apps/cloud/services/assistant/src/frontend/assistant-workspace.tsx | untitled | t().tabsNotSaved
+apps/cloud/services/assistant/src/frontend/lazy-action.ts | untitled | t.partLoadFailed
+apps/cloud/services/chat/src/frontend/ChatConversation.tsx | tone-icon | "ti ti-info-circle"
+apps/cloud/services/chat/src/frontend/ChatConversation.tsx | tone-icon | "ti ti-info-circle"
+apps/cloud/services/chat/src/frontend/ChatConversation.tsx | tone-icon | "ti ti-info-circle"
+apps/cloud/services/chat/src/frontend/ChatConversation.tsx | untitled | t().attachmentFileTooLarge({ name: file.name })
+apps/cloud/services/chat/src/frontend/ChatConversation.tsx | untitled | t().tooManyAttachments
+apps/cloud/services/chat/src/frontend/ChatConversation.tsx | untitled | t().tooManyResources({ count: MAX_MESSAGE_REFS })
+apps/cloud/services/chat/src/frontend/ChatDeviceNotice.tsx | untitled | errorMessage(failure, t().enableFailed)
+apps/cloud/services/chat/src/frontend/ChatDeviceNotice.tsx | untitled | t().endDoNotDisturbFailed
+apps/cloud/services/chat/src/frontend/ChatInfoPanel.tsx | untitled | errorMessage(failure, t().requestFailed)
+apps/cloud/services/chat/src/frontend/ChatInfoPanel.tsx | untitled | errorMessage(failure, t().requestFailed)
+apps/cloud/services/chat/src/frontend/ChatInfoPanel.tsx | untitled | t().removedKeptThroughGroup({ name: member.displayName })
+apps/cloud/services/chat/src/frontend/DiscoverChannels.tsx | untitled | t().requestFailed
+apps/cloud/services/chat/src/frontend/FollowToggle.tsx | untitled | errorMessage(failure, t().followFailed)
+apps/cloud/services/chat/src/frontend/LeaveChatDialog.tsx | untitled | t().leftKeptThroughGroup
+apps/cloud/services/chat/src/frontend/chat-quote-selection.tsx | tone-icon | "ti ti-info-circle"
+apps/cloud/services/chat/src/frontend/chat-quote-selection.tsx | untitled | notice
+apps/cloud/services/chat/src/frontend/chat-workspace.tsx | tone-icon | "ti ti-info-circle"
+apps/cloud/services/chat/src/frontend/chat-workspace.tsx | untitled | archived ? t().archiveFailed : t().restoreFailed
+apps/cloud/services/chat/src/frontend/chat-workspace.tsx | untitled | error instanceof ChatRequestError ? error.message : t().requestFailed
+apps/cloud/services/chat/src/frontend/chat-workspace.tsx | untitled | t().copyFailed
+apps/cloud/services/chat/src/frontend/chat-workspace.tsx | untitled | t().itemThreadFailed
+apps/cloud/services/chat/src/frontend/chat-workspace.tsx | untitled | t().markedUnreadFrom({ name: from.authorName.split(" ")[0] ?? from.authorName })
+apps/cloud/services/chat/src/frontend/chat-workspace.tsx | untitled | t().openFailed
+apps/cloud/services/chat/src/frontend/chat-workspace.tsx | untitled | t().openFailed
+apps/cloud/services/chat/src/frontend/chat-workspace.tsx | untitled | t().quotedSendRejected
+apps/cloud/services/chat/src/frontend/chat-workspace.tsx | untitled | t().quotesReplaced
+apps/cloud/services/chat/src/frontend/chat-workspace.tsx | untitled | t().readStateFailed
+apps/cloud/services/chat/src/frontend/chat-workspace.tsx | untitled | t().requestFailed
+apps/cloud/services/chat/src/frontend/chat-workspace.tsx | untitled | t().requestFailed
+apps/cloud/services/chat/src/frontend/chat-workspace.tsx | untitled | t().requestFailed
+apps/cloud/services/chat/src/frontend/chat-workspace.tsx | untitled | t().requestFailed
+apps/cloud/services/chat/src/frontend/chat-workspace.tsx | untitled | t().requestFailed
+apps/cloud/services/chat/src/frontend/chat-workspace.tsx | untitled | t().savingList
+apps/cloud/services/chat/src/frontend/chat-workspace.tsx | untitled | t().savingList
+apps/cloud/services/chat/src/frontend/chat-workspace.tsx | untitled | t().sendPreparing
 packages/cloud/src/browser/app-access-recovery.ts | untitled | t.accessChanged
 packages/cloud/src/browser/choose-files.tsx | untitled | why
 packages/cloud/src/browser/cloud-id.ts | untitled | t().copyFailed
@@ -68,127 +68,127 @@ packages/cloud/src/ssr/profile-actions.ts | title | messages().markedTitle
 packages/cloud/src/ssr/profile-actions.ts | untitled | messages().failed
 packages/cloud/src/ssr/profile-actions.ts | untitled | messages().unmarked
 packages/cloud/src/ssr/profile-actions.ts | untitled | preferences.messages().signOutFailed
-packages/contacts/src/frontend/_components/BookSettingsForm.tsx | untitled | successMessage
-packages/contacts/src/frontend/_components/ContactDetailPanel.actions.tsx | untitled | error instanceof Error ? error.message : t().moveContactFailed
-packages/contacts/src/frontend/_components/ContactDetailPanel.actions.tsx | untitled | error instanceof Error ? error.message : t().removeMemberFailed
-packages/contacts/src/frontend/_components/ContactDetailPanel.actions.tsx | untitled | error.message
-packages/contacts/src/frontend/_components/ContactFavoriteButton.tsx | untitled | error.message
-packages/contacts/src/frontend/_components/ContactNotesSection.tsx | untitled | err.message
-packages/contacts/src/frontend/_components/ContactNotesSection.tsx | untitled | t().commentSavedReloadFailed
-packages/contacts/src/frontend/_components/ContactsLiveEvents.island.tsx | untitled | t().liveUpdatesStopped
+apps/cloud/services/contacts/src/frontend/_components/BookSettingsForm.tsx | untitled | successMessage
+apps/cloud/services/contacts/src/frontend/_components/ContactDetailPanel.actions.tsx | untitled | error instanceof Error ? error.message : t().moveContactFailed
+apps/cloud/services/contacts/src/frontend/_components/ContactDetailPanel.actions.tsx | untitled | error instanceof Error ? error.message : t().removeMemberFailed
+apps/cloud/services/contacts/src/frontend/_components/ContactDetailPanel.actions.tsx | untitled | error.message
+apps/cloud/services/contacts/src/frontend/_components/ContactFavoriteButton.tsx | untitled | error.message
+apps/cloud/services/contacts/src/frontend/_components/ContactNotesSection.tsx | untitled | err.message
+apps/cloud/services/contacts/src/frontend/_components/ContactNotesSection.tsx | untitled | t().commentSavedReloadFailed
+apps/cloud/services/contacts/src/frontend/_components/ContactsLiveEvents.island.tsx | untitled | t().liveUpdatesStopped
 packages/editor/src/markdown/mermaid-viewport.tsx | untitled | t().exportFailed
 packages/editor/src/markdown/notebook-charts.tsx | untitled | t().copyFailed
-packages/filesv2/src/frontend/Browser.tsx | untitled | [b().opCreated(result.entry.name), operation.summary].filter(Boolean).join(" · ")
-packages/filesv2/src/frontend/Browser.tsx | untitled | b().hiddenLeftOut(input.hidden)
-packages/filesv2/src/frontend/Browser.tsx | untitled | b().opUndone
-packages/filesv2/src/frontend/Browser.tsx | untitled | b().uploadUnavailable
-packages/filesv2/src/frontend/Browser.tsx | untitled | created.length === 1 ? b().folderCreated(first.path) : b().foldersCreated({ count: created.length, name: first.path })
-packages/filesv2/src/frontend/Browser.tsx | untitled | error instanceof Error ? error.message : t().unavailable
-packages/filesv2/src/frontend/Browser.tsx | untitled | error.message
-packages/filesv2/src/frontend/Browser.tsx | untitled | error.message
-packages/filesv2/src/frontend/Browser.tsx | untitled | failures.map((result) => `${result.path}: ${result.error ?? t().unavailable}`).join("\n")
-packages/filesv2/src/frontend/Browser.tsx | untitled | message
-packages/filesv2/src/frontend/Browser.tsx | untitled | message(succeeded)
-packages/filesv2/src/frontend/FavoritesPage.tsx | untitled | error instanceof Error && error.message ? error.message : h().actionFailed
-packages/filesv2/src/frontend/FileInspector.tsx | untitled | error instanceof Error ? error.message : f().downloadFailed
-packages/filesv2/src/frontend/FileInspector.tsx | untitled | error instanceof Error ? error.message : f().unavailable
-packages/filesv2/src/frontend/ShareDialog.tsx | untitled | b().quotaInvalid
-packages/filesv2/src/frontend/ShareDialog.tsx | untitled | error instanceof Error ? error.message : b().shareCreateFailed
-packages/filesv2/src/frontend/TrashView.tsx | untitled | error instanceof Error ? error.message : t().unavailable
-packages/filesv2/src/frontend/Workspace.island.tsx | untitled | error instanceof Error && error.message ? error.message : h().actionFailed
-packages/filesv2/src/frontend/Workspace.island.tsx | untitled | error instanceof Error && error.message ? error.message : h().actionFailed
-packages/filesv2/src/frontend/Workspace.island.tsx | untitled | h().actionFailed
-packages/filesv2/src/frontend/file-lightbox.ts | untitled | t.failed
-packages/mail/src/frontend/_components/MailCalendarInvitation.tsx | untitled | result.outcome === "created" ? messages().eventAdded : result.outcome === "unchanged" ? messages().eventUpToDate : messages().eventUpdated
-packages/mail/src/frontend/_components/MailConnectionSettings.tsx | untitled | messages().providerConnectedSendingPending
-packages/mail/src/frontend/_components/MailConnectionSettings.tsx | untitled | messages().readyToSend({ address: identity.fromAddress })
-packages/mail/src/frontend/_components/MailConnectionSettings.tsx | untitled | messages().verificationQueued
-packages/mail/src/frontend/_components/MailConnectionSettings.tsx | untitled | result.replaced ? messages().connectedAccountUpdated : result.senderCreated ? messages().providerAndIdentityConnected : messages().providerConnected
-packages/mail/src/frontend/_components/MailConnectionSettings.tsx | untitled | result.senderCreated ? messages().providerAndIdentityConnected : messages().providerConnected
-packages/mail/src/frontend/_components/MailConversationReader.tsx | untitled | t().referenceCopyFailed
-packages/mail/src/frontend/_components/MailFocusNotice.tsx | untitled | error instanceof Error ? error.message : messages().failedCloseFocusNotice
-packages/mail/src/frontend/_components/MailFolderSettings.tsx | untitled | action === "delete" ? messages().folderDeleted : action === "dismiss" ? messages().unavailableFolderRemoved : messages().providerSubscriptionUpdated
-packages/mail/src/frontend/_components/MailIdentitySettings.tsx | untitled | messages().mailboxSmtpSelected
-packages/mail/src/frontend/_components/MailIdentitySettings.tsx | untitled | messages().smtpVerifiedAndSaved
-packages/mail/src/frontend/_components/MailIdentitySettings.tsx | untitled | messages().verificationQueued
-packages/mail/src/frontend/_components/MailMessageAttachments.tsx | untitled | messages.textNotCopied
-packages/mail/src/frontend/_components/MailMessageAttachments.tsx | untitled | reader().downloadAllFailed
-packages/mail/src/frontend/_components/MailMessageCard.tsx | untitled | error instanceof Error ? error.message : messages().bodyRequestFailed
-packages/mail/src/frontend/_components/MailOperationalSettings.tsx | untitled | lastCommand() === "sync_mailbox" ? messages().mailboxSyncQueued : lastCommand() === "verify_binding" ? messages().providerVerificationStarted : messages().folderDiscoveryStarted
-packages/mail/src/frontend/_components/MailOperationalSettings.tsx | untitled | messages().operatorActionQueued
-packages/mail/src/frontend/_components/MailRemoteContentRulesDialog.tsx | untitled | messages().remoteImagePreferenceSaved
-packages/mail/src/frontend/_components/MailSearchBuilder.tsx | untitled | updated ? messages().savedViewUpdated : messages().savedViewCreated
-packages/mail/src/frontend/_components/MailSenderMessageActions.tsx | untitled | t().reportSubmitted
-packages/mail/src/frontend/_components/MailSubscriptionDialog.tsx | untitled | error instanceof Error ? error.message : messages().mailingListsRefreshFailed
-packages/mail/src/frontend/_components/MailSubscriptionDialog.tsx | untitled | error instanceof Error ? error.message : messages().mailingListsRefreshFailed
-packages/mail/src/frontend/_components/MailSubscriptionDialog.tsx | untitled | messages().unsubscribeRequestedFor({ name: item.name })
-packages/mail/src/frontend/_components/MailSubscriptionDialog.tsx | untitled | result.commandCount === 0 ? messages().noMessagesNeededMoving({ name: item.name }) : messages().messageMovesQueued({ count: result.commandCount })
-packages/mail/src/frontend/_components/MailboxSettings.tsx | untitled | messages().mailboxSettingsSaved
-packages/mail/src/frontend/_components/mail-cloud-id.tsx | untitled | copied
-packages/mail/src/frontend/_components/mail-cloud-id.tsx | untitled | copied
-packages/mail/src/frontend/_components/mail-cloud-id.tsx | untitled | t().copyFailed
-packages/mail/src/frontend/_components/mail-composer-attachment-manager.ts | untitled | t().publicLinkInserted
-packages/mail/src/frontend/_components/mail-conversation-links.ts | untitled | await readApiError(response, t().couldNotUnlinkSpaceItem)
-packages/mail/src/frontend/_components/mail-conversation-links.ts | untitled | error instanceof Error ? error.message : t().couldNotLoadSpaces
-packages/mail/src/frontend/_components/mail-conversation-links.ts | untitled | error instanceof Error ? error.message : t().linkedSpacesRefreshFailed
-packages/mail/src/frontend/_components/mail-draft-delete.ts | untitled | code === LEASE_HELD ? t().draftInUse : code === "CONFLICT" ? t().draftChangedBeforeDelete : error.message
-packages/mail/src/frontend/_components/mail-feedback.ts | title | options.title
-packages/mail/src/frontend/_components/mail-mailbox-management.ts | untitled | overviewText().mailboxRestored
-packages/mail/src/frontend/_components/mail-mailbox-preferences.ts | untitled | error instanceof Error ? error.message : messages().failedSaveMailboxPreference
-packages/mail/src/frontend/_components/mail-mailbox-preferences.ts | untitled | preference === "pinned" ? messages().pinLimitReached({ count }) : messages().hideLimitReached({ count })
-packages/mail/src/frontend/_components/mail-scheduled-cancel.ts | untitled | disposition === "draft" ? t().cancelledDraftRestored : t().scheduledDiscarded
-packages/mail/src/frontend/mail-workspace.tsx | title | report.conversationCount === 1 ? t().changeNotApplied : t().changesNotApplied({ failed: report.failures.length, total: report.conversationCount })
-packages/mail/src/frontend/mail-workspace.tsx | untitled | context?.keep === false ? conversationText().stopKeepingDone : conversationText().keepSaved
-packages/mail/src/frontend/mail-workspace.tsx | untitled | error instanceof Error ? error.message : t().updateConversationsFailed
-packages/mail/src/frontend/mail-workspace.tsx | untitled | message
-packages/mail/src/frontend/mail-workspace.tsx | untitled | message
-packages/mail/src/frontend/mail-workspace.tsx | untitled | remainingText().bulkLaterFailed({ failed, total: items.length })
-packages/mail/src/frontend/mail-workspace.tsx | untitled | result.updatedConversationIds.length === 0 ? t().tagsAlreadyPresent : t().tagsAdded({ count: result.updatedConversationIds.length })
-packages/mail/src/frontend/mail-workspace.tsx | untitled | t().actionMoved({ actionId, count, messages: messageRows, folder })
-packages/mail/src/frontend/mail-workspace.tsx | untitled | t().changeListViewFailed
-packages/mail/src/frontend/mail-workspace.tsx | untitled | t().closeConversationFailed
-packages/mail/src/frontend/mail-workspace.tsx | untitled | t().healthRefreshFailed
-packages/mail/src/frontend/mail-workspace.tsx | untitled | t().listWidthSaveFailed
-packages/mail/src/frontend/mail-workspace.tsx | untitled | t().messageMoved
-packages/mail/src/frontend/mail-workspace.tsx | untitled | t().openConversationFailed
-packages/mail/src/frontend/mail-workspace.tsx | untitled | t().openConversationFailed
-packages/mail/src/frontend/mail-workspace.tsx | untitled | t().restoreViewFailed
-packages/mail/src/frontend/mail-workspace.tsx | untitled | t().restoreViewFailed
-packages/mail/src/frontend/mail-workspace.tsx | untitled | t().settingsRefreshFailed
-packages/notebooks/src/frontend/[id]/_components/comments/comments-ui.ts | untitled | error instanceof CommentRequestError ? error.message : options.t().actionFailed
-packages/notebooks/src/frontend/[id]/_components/comments/comments-ui.ts | untitled | options.t().actionFailed
-packages/notebooks/src/frontend/[id]/_components/comments/comments-ui.ts | untitled | options.t().undoFailed
-packages/notebooks/src/frontend/[id]/_components/detail/duplicate-note.ts | untitled | err.message
-packages/notebooks/src/frontend/[id]/_components/editor/page-templates.ts | untitled | error instanceof Error ? error.message : messages(locale).failedApplyTemplate
-packages/notebooks/src/frontend/[id]/_components/editor/sync-ended.tsx | untitled | t().contentCopied
-packages/notebooks/src/frontend/[id]/_components/editor/sync-ended.tsx | untitled | t().contentCopyFailed
-packages/notebooks/src/frontend/[id]/_components/settings/TemplatesSection.tsx | untitled | error.message
-packages/notebooks/src/frontend/[id]/_components/settings/TemplatesSection.tsx | untitled | error.message
-packages/notebooks/src/frontend/[id]/_components/sidebar/NoteTree.tsx | untitled | err.message
-packages/notebooks/src/frontend/[id]/_components/sidebar/NoteTree.tsx | untitled | err.message
-packages/notebooks/src/frontend/[id]/_components/sidebar/NoteTree.tsx | untitled | err.message
-packages/notebooks/src/frontend/[id]/_components/sidebar/NoteTree.tsx | untitled | err.message
-packages/notebooks/src/frontend/[id]/_components/sidebar/NoteTree.tsx | untitled | err.message
-packages/notebooks/src/frontend/[id]/_components/sidebar/WorkspaceEventBridge.island.tsx | untitled | t().liveUpdatesStopped
-packages/notebooks/src/frontend/[id]/_components/sidebar/useFavoriteNotes.ts | untitled | t().favoriteUpdateFailed
-packages/notebooks/src/frontend/[id]/_components/versions/restore-notice.ts | untitled | error instanceof Error ? error.message : t.restoreFailed
-packages/notebooks/src/frontend/[id]/_components/versions/restore-notice.ts | untitled | t.restoreUndone
-packages/notebooks/src/frontend/lib/attachment-preview.tsx | untitled | t.previewAttachmentFailed
-packages/pwa/src/frontend/_components/PairingNotice.island.tsx | tone-icon | "ti ti-info-circle"
-packages/pwa/src/frontend/_components/PairingNotice.island.tsx | untitled | text
-packages/pwa/src/frontend/_components/PhoneSettings.island.tsx | untitled | answer.status === 0 ? t().offline : t().failed
-packages/pwa/src/frontend/_components/PhoneSettings.island.tsx | untitled | t().draftUnavailable
-packages/pwa/src/frontend/_components/SignOutButton.tsx | untitled | answer.status === 0 ? t().offline : t().failed
-packages/spaces/src/pwa/SpacesPwa.island.tsx | untitled | t().createdHidden
-packages/spaces/src/pwa/SpacesPwa.island.tsx | untitled | t().linkCopyFailed
-packages/spaces/src/pwa/SpacesPwa.island.tsx | untitled | t().linkCopyFailed
-packages/spaces/src/pwa/TaskComment.tsx | untitled | response.status === 403 ? t().notAllowed({ space: props.task.spaceName }) : t().gone({ title: props.task.title })
-packages/spaces/src/pwa/TaskComment.tsx | untitled | t().commentChanged
-packages/spaces/src/pwa/TaskDetail.tsx | untitled | response.status === 403 ? t().notAllowed({ space: current.spaceName }) : t().gone({ title: current.title })
-packages/spaces/src/pwa/TaskFields.tsx | untitled | await readResponseError(response, t().assigneesFailed({ title: task.title }))
-packages/spaces/src/pwa/TaskFields.tsx | untitled | await readResponseError(response, t().dueFailed({ title: task.title }))
-packages/spaces/src/pwa/TaskFields.tsx | untitled | response && response.status < 500 ? await readResponseError(response, t().titleFailed) : t().titleFailed
-packages/spaces/src/pwa/TaskFields.tsx | untitled | t().movedTo({ title: task.title, status: next.name })
-packages/spaces/src/pwa/completion.ts | untitled | message
-packages/spaces/src/pwa/feedback.ts | untitled | message
+apps/cloud/services/filesv2/src/frontend/Browser.tsx | untitled | [b().opCreated(result.entry.name), operation.summary].filter(Boolean).join(" · ")
+apps/cloud/services/filesv2/src/frontend/Browser.tsx | untitled | b().hiddenLeftOut(input.hidden)
+apps/cloud/services/filesv2/src/frontend/Browser.tsx | untitled | b().opUndone
+apps/cloud/services/filesv2/src/frontend/Browser.tsx | untitled | b().uploadUnavailable
+apps/cloud/services/filesv2/src/frontend/Browser.tsx | untitled | created.length === 1 ? b().folderCreated(first.path) : b().foldersCreated({ count: created.length, name: first.path })
+apps/cloud/services/filesv2/src/frontend/Browser.tsx | untitled | error instanceof Error ? error.message : t().unavailable
+apps/cloud/services/filesv2/src/frontend/Browser.tsx | untitled | error.message
+apps/cloud/services/filesv2/src/frontend/Browser.tsx | untitled | error.message
+apps/cloud/services/filesv2/src/frontend/Browser.tsx | untitled | failures.map((result) => `${result.path}: ${result.error ?? t().unavailable}`).join("\n")
+apps/cloud/services/filesv2/src/frontend/Browser.tsx | untitled | message
+apps/cloud/services/filesv2/src/frontend/Browser.tsx | untitled | message(succeeded)
+apps/cloud/services/filesv2/src/frontend/FavoritesPage.tsx | untitled | error instanceof Error && error.message ? error.message : h().actionFailed
+apps/cloud/services/filesv2/src/frontend/FileInspector.tsx | untitled | error instanceof Error ? error.message : f().downloadFailed
+apps/cloud/services/filesv2/src/frontend/FileInspector.tsx | untitled | error instanceof Error ? error.message : f().unavailable
+apps/cloud/services/filesv2/src/frontend/ShareDialog.tsx | untitled | b().quotaInvalid
+apps/cloud/services/filesv2/src/frontend/ShareDialog.tsx | untitled | error instanceof Error ? error.message : b().shareCreateFailed
+apps/cloud/services/filesv2/src/frontend/TrashView.tsx | untitled | error instanceof Error ? error.message : t().unavailable
+apps/cloud/services/filesv2/src/frontend/Workspace.island.tsx | untitled | error instanceof Error && error.message ? error.message : h().actionFailed
+apps/cloud/services/filesv2/src/frontend/Workspace.island.tsx | untitled | error instanceof Error && error.message ? error.message : h().actionFailed
+apps/cloud/services/filesv2/src/frontend/Workspace.island.tsx | untitled | h().actionFailed
+apps/cloud/services/filesv2/src/frontend/file-lightbox.ts | untitled | t.failed
+apps/cloud/services/mail/src/frontend/_components/MailCalendarInvitation.tsx | untitled | result.outcome === "created" ? messages().eventAdded : result.outcome === "unchanged" ? messages().eventUpToDate : messages().eventUpdated
+apps/cloud/services/mail/src/frontend/_components/MailConnectionSettings.tsx | untitled | messages().providerConnectedSendingPending
+apps/cloud/services/mail/src/frontend/_components/MailConnectionSettings.tsx | untitled | messages().readyToSend({ address: identity.fromAddress })
+apps/cloud/services/mail/src/frontend/_components/MailConnectionSettings.tsx | untitled | messages().verificationQueued
+apps/cloud/services/mail/src/frontend/_components/MailConnectionSettings.tsx | untitled | result.replaced ? messages().connectedAccountUpdated : result.senderCreated ? messages().providerAndIdentityConnected : messages().providerConnected
+apps/cloud/services/mail/src/frontend/_components/MailConnectionSettings.tsx | untitled | result.senderCreated ? messages().providerAndIdentityConnected : messages().providerConnected
+apps/cloud/services/mail/src/frontend/_components/MailConversationReader.tsx | untitled | t().referenceCopyFailed
+apps/cloud/services/mail/src/frontend/_components/MailFocusNotice.tsx | untitled | error instanceof Error ? error.message : messages().failedCloseFocusNotice
+apps/cloud/services/mail/src/frontend/_components/MailFolderSettings.tsx | untitled | action === "delete" ? messages().folderDeleted : action === "dismiss" ? messages().unavailableFolderRemoved : messages().providerSubscriptionUpdated
+apps/cloud/services/mail/src/frontend/_components/MailIdentitySettings.tsx | untitled | messages().mailboxSmtpSelected
+apps/cloud/services/mail/src/frontend/_components/MailIdentitySettings.tsx | untitled | messages().smtpVerifiedAndSaved
+apps/cloud/services/mail/src/frontend/_components/MailIdentitySettings.tsx | untitled | messages().verificationQueued
+apps/cloud/services/mail/src/frontend/_components/MailMessageAttachments.tsx | untitled | messages.textNotCopied
+apps/cloud/services/mail/src/frontend/_components/MailMessageAttachments.tsx | untitled | reader().downloadAllFailed
+apps/cloud/services/mail/src/frontend/_components/MailMessageCard.tsx | untitled | error instanceof Error ? error.message : messages().bodyRequestFailed
+apps/cloud/services/mail/src/frontend/_components/MailOperationalSettings.tsx | untitled | lastCommand() === "sync_mailbox" ? messages().mailboxSyncQueued : lastCommand() === "verify_binding" ? messages().providerVerificationStarted : messages().folderDiscoveryStarted
+apps/cloud/services/mail/src/frontend/_components/MailOperationalSettings.tsx | untitled | messages().operatorActionQueued
+apps/cloud/services/mail/src/frontend/_components/MailRemoteContentRulesDialog.tsx | untitled | messages().remoteImagePreferenceSaved
+apps/cloud/services/mail/src/frontend/_components/MailSearchBuilder.tsx | untitled | updated ? messages().savedViewUpdated : messages().savedViewCreated
+apps/cloud/services/mail/src/frontend/_components/MailSenderMessageActions.tsx | untitled | t().reportSubmitted
+apps/cloud/services/mail/src/frontend/_components/MailSubscriptionDialog.tsx | untitled | error instanceof Error ? error.message : messages().mailingListsRefreshFailed
+apps/cloud/services/mail/src/frontend/_components/MailSubscriptionDialog.tsx | untitled | error instanceof Error ? error.message : messages().mailingListsRefreshFailed
+apps/cloud/services/mail/src/frontend/_components/MailSubscriptionDialog.tsx | untitled | messages().unsubscribeRequestedFor({ name: item.name })
+apps/cloud/services/mail/src/frontend/_components/MailSubscriptionDialog.tsx | untitled | result.commandCount === 0 ? messages().noMessagesNeededMoving({ name: item.name }) : messages().messageMovesQueued({ count: result.commandCount })
+apps/cloud/services/mail/src/frontend/_components/MailboxSettings.tsx | untitled | messages().mailboxSettingsSaved
+apps/cloud/services/mail/src/frontend/_components/mail-cloud-id.tsx | untitled | copied
+apps/cloud/services/mail/src/frontend/_components/mail-cloud-id.tsx | untitled | copied
+apps/cloud/services/mail/src/frontend/_components/mail-cloud-id.tsx | untitled | t().copyFailed
+apps/cloud/services/mail/src/frontend/_components/mail-composer-attachment-manager.ts | untitled | t().publicLinkInserted
+apps/cloud/services/mail/src/frontend/_components/mail-conversation-links.ts | untitled | await readApiError(response, t().couldNotUnlinkSpaceItem)
+apps/cloud/services/mail/src/frontend/_components/mail-conversation-links.ts | untitled | error instanceof Error ? error.message : t().couldNotLoadSpaces
+apps/cloud/services/mail/src/frontend/_components/mail-conversation-links.ts | untitled | error instanceof Error ? error.message : t().linkedSpacesRefreshFailed
+apps/cloud/services/mail/src/frontend/_components/mail-draft-delete.ts | untitled | code === LEASE_HELD ? t().draftInUse : code === "CONFLICT" ? t().draftChangedBeforeDelete : error.message
+apps/cloud/services/mail/src/frontend/_components/mail-feedback.ts | title | options.title
+apps/cloud/services/mail/src/frontend/_components/mail-mailbox-management.ts | untitled | overviewText().mailboxRestored
+apps/cloud/services/mail/src/frontend/_components/mail-mailbox-preferences.ts | untitled | error instanceof Error ? error.message : messages().failedSaveMailboxPreference
+apps/cloud/services/mail/src/frontend/_components/mail-mailbox-preferences.ts | untitled | preference === "pinned" ? messages().pinLimitReached({ count }) : messages().hideLimitReached({ count })
+apps/cloud/services/mail/src/frontend/_components/mail-scheduled-cancel.ts | untitled | disposition === "draft" ? t().cancelledDraftRestored : t().scheduledDiscarded
+apps/cloud/services/mail/src/frontend/mail-workspace.tsx | title | report.conversationCount === 1 ? t().changeNotApplied : t().changesNotApplied({ failed: report.failures.length, total: report.conversationCount })
+apps/cloud/services/mail/src/frontend/mail-workspace.tsx | untitled | context?.keep === false ? conversationText().stopKeepingDone : conversationText().keepSaved
+apps/cloud/services/mail/src/frontend/mail-workspace.tsx | untitled | error instanceof Error ? error.message : t().updateConversationsFailed
+apps/cloud/services/mail/src/frontend/mail-workspace.tsx | untitled | message
+apps/cloud/services/mail/src/frontend/mail-workspace.tsx | untitled | message
+apps/cloud/services/mail/src/frontend/mail-workspace.tsx | untitled | remainingText().bulkLaterFailed({ failed, total: items.length })
+apps/cloud/services/mail/src/frontend/mail-workspace.tsx | untitled | result.updatedConversationIds.length === 0 ? t().tagsAlreadyPresent : t().tagsAdded({ count: result.updatedConversationIds.length })
+apps/cloud/services/mail/src/frontend/mail-workspace.tsx | untitled | t().actionMoved({ actionId, count, messages: messageRows, folder })
+apps/cloud/services/mail/src/frontend/mail-workspace.tsx | untitled | t().changeListViewFailed
+apps/cloud/services/mail/src/frontend/mail-workspace.tsx | untitled | t().closeConversationFailed
+apps/cloud/services/mail/src/frontend/mail-workspace.tsx | untitled | t().healthRefreshFailed
+apps/cloud/services/mail/src/frontend/mail-workspace.tsx | untitled | t().listWidthSaveFailed
+apps/cloud/services/mail/src/frontend/mail-workspace.tsx | untitled | t().messageMoved
+apps/cloud/services/mail/src/frontend/mail-workspace.tsx | untitled | t().openConversationFailed
+apps/cloud/services/mail/src/frontend/mail-workspace.tsx | untitled | t().openConversationFailed
+apps/cloud/services/mail/src/frontend/mail-workspace.tsx | untitled | t().restoreViewFailed
+apps/cloud/services/mail/src/frontend/mail-workspace.tsx | untitled | t().restoreViewFailed
+apps/cloud/services/mail/src/frontend/mail-workspace.tsx | untitled | t().settingsRefreshFailed
+apps/cloud/services/notebooks/src/frontend/[id]/_components/comments/comments-ui.ts | untitled | error instanceof CommentRequestError ? error.message : options.t().actionFailed
+apps/cloud/services/notebooks/src/frontend/[id]/_components/comments/comments-ui.ts | untitled | options.t().actionFailed
+apps/cloud/services/notebooks/src/frontend/[id]/_components/comments/comments-ui.ts | untitled | options.t().undoFailed
+apps/cloud/services/notebooks/src/frontend/[id]/_components/detail/duplicate-note.ts | untitled | err.message
+apps/cloud/services/notebooks/src/frontend/[id]/_components/editor/page-templates.ts | untitled | error instanceof Error ? error.message : messages(locale).failedApplyTemplate
+apps/cloud/services/notebooks/src/frontend/[id]/_components/editor/sync-ended.tsx | untitled | t().contentCopied
+apps/cloud/services/notebooks/src/frontend/[id]/_components/editor/sync-ended.tsx | untitled | t().contentCopyFailed
+apps/cloud/services/notebooks/src/frontend/[id]/_components/settings/TemplatesSection.tsx | untitled | error.message
+apps/cloud/services/notebooks/src/frontend/[id]/_components/settings/TemplatesSection.tsx | untitled | error.message
+apps/cloud/services/notebooks/src/frontend/[id]/_components/sidebar/NoteTree.tsx | untitled | err.message
+apps/cloud/services/notebooks/src/frontend/[id]/_components/sidebar/NoteTree.tsx | untitled | err.message
+apps/cloud/services/notebooks/src/frontend/[id]/_components/sidebar/NoteTree.tsx | untitled | err.message
+apps/cloud/services/notebooks/src/frontend/[id]/_components/sidebar/NoteTree.tsx | untitled | err.message
+apps/cloud/services/notebooks/src/frontend/[id]/_components/sidebar/NoteTree.tsx | untitled | err.message
+apps/cloud/services/notebooks/src/frontend/[id]/_components/sidebar/WorkspaceEventBridge.island.tsx | untitled | t().liveUpdatesStopped
+apps/cloud/services/notebooks/src/frontend/[id]/_components/sidebar/useFavoriteNotes.ts | untitled | t().favoriteUpdateFailed
+apps/cloud/services/notebooks/src/frontend/[id]/_components/versions/restore-notice.ts | untitled | error instanceof Error ? error.message : t.restoreFailed
+apps/cloud/services/notebooks/src/frontend/[id]/_components/versions/restore-notice.ts | untitled | t.restoreUndone
+apps/cloud/services/notebooks/src/frontend/lib/attachment-preview.tsx | untitled | t.previewAttachmentFailed
+apps/cloud/services/pwa/src/frontend/_components/PairingNotice.island.tsx | tone-icon | "ti ti-info-circle"
+apps/cloud/services/pwa/src/frontend/_components/PairingNotice.island.tsx | untitled | text
+apps/cloud/services/pwa/src/frontend/_components/PhoneSettings.island.tsx | untitled | answer.status === 0 ? t().offline : t().failed
+apps/cloud/services/pwa/src/frontend/_components/PhoneSettings.island.tsx | untitled | t().draftUnavailable
+apps/cloud/services/pwa/src/frontend/_components/SignOutButton.tsx | untitled | answer.status === 0 ? t().offline : t().failed
+apps/cloud/services/spaces/src/pwa/SpacesPwa.island.tsx | untitled | t().createdHidden
+apps/cloud/services/spaces/src/pwa/SpacesPwa.island.tsx | untitled | t().linkCopyFailed
+apps/cloud/services/spaces/src/pwa/SpacesPwa.island.tsx | untitled | t().linkCopyFailed
+apps/cloud/services/spaces/src/pwa/TaskComment.tsx | untitled | response.status === 403 ? t().notAllowed({ space: props.task.spaceName }) : t().gone({ title: props.task.title })
+apps/cloud/services/spaces/src/pwa/TaskComment.tsx | untitled | t().commentChanged
+apps/cloud/services/spaces/src/pwa/TaskDetail.tsx | untitled | response.status === 403 ? t().notAllowed({ space: current.spaceName }) : t().gone({ title: current.title })
+apps/cloud/services/spaces/src/pwa/TaskFields.tsx | untitled | await readResponseError(response, t().assigneesFailed({ title: task.title }))
+apps/cloud/services/spaces/src/pwa/TaskFields.tsx | untitled | await readResponseError(response, t().dueFailed({ title: task.title }))
+apps/cloud/services/spaces/src/pwa/TaskFields.tsx | untitled | response && response.status < 500 ? await readResponseError(response, t().titleFailed) : t().titleFailed
+apps/cloud/services/spaces/src/pwa/TaskFields.tsx | untitled | t().movedTo({ title: task.title, status: next.name })
+apps/cloud/services/spaces/src/pwa/completion.ts | untitled | message
+apps/cloud/services/spaces/src/pwa/feedback.ts | untitled | message
 packages/ui/src/inputs/file-drop.ts | untitled | fileDropRejectionMessage(rejected, options, messages, entry.locale())

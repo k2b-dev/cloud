@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 import { parseArgs } from "node:util";
 
-export const help = `Usage: bun --smol --no-env-file packages/mail/scripts/draft-document-load.ts [options]
+export const help = `Usage: bun --smol --no-env-file apps/cloud/services/mail/scripts/draft-document-load.ts [options]
 
 Runs real Mail Yjs WebSockets, SQL and JetStream in two server processes and a separate client process, with simulated
 browser identity only. Uses CLOUD_TEST_DATABASE_URL (ending _test),

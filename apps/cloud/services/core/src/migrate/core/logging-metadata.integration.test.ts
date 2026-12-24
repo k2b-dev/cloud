@@ -1,7 +1,7 @@
 import { expect } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { logging } from "@k2b/cloud/services";
-import { testFor } from "../../../../../scripts/fixtures/test-infra";
+import { testFor } from "../../../../../../../scripts/fixtures/test-infra";
 import { migrateLogMetadataReader } from "./logging-metadata";
 
 const readWebVitals = logging.webVitals;

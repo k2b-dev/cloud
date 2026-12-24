@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
-import { databaseSuite } from "../../../../../scripts/fixtures/test-infra";
+import { databaseSuite } from "../../../../../../../scripts/fixtures/test-infra";
 import { migrate } from "./notifications";
 
 /** Reported as skipped rather than silently passing when the backing service is absent. */

@@ -1,12 +1,12 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import type { Browser, BrowserContext, Page } from "playwright";
-import { launchBrowser, pageErrors } from "../../../../ui/test/browser";
+import { launchBrowser, pageErrors } from "../../../../../../../packages/ui/test/browser";
 import { type DraftEditableContent, type DraftRecoveryCopy, draftEditableContentInputSchema, type MailDraft } from "../../contracts";
 import type {} from "./MailComposerEditor.browser-harness";
 
 const buildHarness = async (): Promise<string> => {
-  const ui = new URL("../../../../ui/", import.meta.url).pathname;
+  const ui = new URL("../../../../../../../packages/ui/", import.meta.url).pathname;
   const { transformAsync } = await import(Bun.resolveSync("@babel/core", ui));
   const typescript = (await import(Bun.resolveSync("@babel/preset-typescript", ui))).default;
   const solid = (await import(Bun.resolveSync("babel-preset-solid", ui))).default;
@@ -38,7 +38,9 @@ const buildHarness = async (): Promise<string> => {
 
 const buildCss = async (entry: string): Promise<string> => {
   // The production stylesheets compile through Cloud's Tailwind plugin.
-  const tailwind = (await import(Bun.resolveSync("bun-plugin-tailwind", new URL("../../../../cloud/", import.meta.url).pathname))).default;
+  const tailwind = (
+    await import(Bun.resolveSync("bun-plugin-tailwind", new URL("../../../../../../../packages/cloud/", import.meta.url).pathname))
+  ).default;
   const build = await Bun.build({ entrypoints: [entry], plugins: [tailwind] });
   if (!build.success) throw new AggregateError(build.logs, `Could not compile ${entry}`);
   return build.outputs[0]!.text();
@@ -48,7 +50,7 @@ const harness = await buildHarness();
 const css =
   "@layer properties, theme, base, components, utilities;" +
   (await buildCss(resolve(import.meta.dir, "../../styles/app.css"))) +
-  (await buildCss(resolve(import.meta.dir, "../../../../../styles.css")));
+  (await buildCss(resolve(import.meta.dir, "../../../../../../../styles.css")));
 const now = "2026-10-11T10:00:00.000Z";
 const initial = (): MailDraft => ({
   id: "Draft1",

@@ -5,9 +5,9 @@ import { compileCapabilityManifest } from "@k2b/cloud/capabilities/testing";
 import type { CapabilityExecutionContext } from "@k2b/cloud/contracts";
 import { accounts, toPgUuidArray } from "@k2b/cloud/services";
 import { withAuthority } from "@/permissions.test-fixture";
-import { meterSql } from "../../../../scripts/fixtures/sql-meter";
-import "../../../../scripts/fixtures/authorization-preload";
-import { databaseSuite } from "../../../../scripts/fixtures/test-infra";
+import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
+import "../../../../../../scripts/fixtures/authorization-preload";
+import { databaseSuite } from "../../../../../../scripts/fixtures/test-infra";
 import { spacesCapabilities } from "../capabilities";
 
 // The all-Spaces calendar's server render reads its week through the platform's calendar read, which follows the

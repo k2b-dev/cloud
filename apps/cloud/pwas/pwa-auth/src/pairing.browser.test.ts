@@ -1,8 +1,8 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdir } from "node:fs/promises";
 import type { Browser, BrowserContext, BrowserContextOptions, Page } from "playwright";
-import { APP_APPROVAL_LIMITS, APP_APPROVAL_PROTOCOL } from "../../../packages/cloud/src/contracts/app-approval";
-import { launchBrowser } from "../../../packages/ui/test/browser";
+import { APP_APPROVAL_LIMITS, APP_APPROVAL_PROTOCOL } from "../../../../../packages/cloud/src/contracts/app-approval";
+import { launchBrowser } from "../../../../../packages/ui/test/browser";
 import { pairingPage } from "./pairing.browser-harness";
 
 let browser: Browser;

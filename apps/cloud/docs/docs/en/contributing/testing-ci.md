@@ -79,7 +79,7 @@ shards test only the affected workspaces: the changed ones, every workspace
 that depends on them transitively through its `package.json` dependencies,
 and every workspace whose source names a path in them. A workspace whose tests
 walk every workspace (through `packageIds()`,
-`appIds()`, `workspacePackages()` or a `packages/*` glob), such as Cloud's
+`appIds()`, `workspacePackages()` or a `packages/*` or `services/*` glob), such as Cloud's
 capability catalog test, runs with every application selection. Changes are compared
 against the merge base of the PR head and base, so changes that landed on the
 base branch alone do not select tests. A moved file counts at its old and
@@ -88,12 +88,12 @@ browser tests. The workspace root unit suites under `tests/` and `scripts/`
 always run; application selections also include the root browser and
 integration suites.
 The full set runs when a change touches a shared workspace (`packages/cloud`,
-`packages/core`, `packages/editor`, `packages/gateway`, `packages/ssr`,
+`apps/cloud/services/core`, `packages/editor`, `apps/cloud/services/gateway`, `packages/ssr`,
 `packages/stdlib`, `packages/ui`) or a shared input outside a workspace:
 root configuration, `bun.lock`, `styles.css`, `scripts/` (including rules),
 `.github/`, patches, or shared test fixtures. Selection or test discovery
 errors also run the full set. Documentation can be an input to application
-tests: changes under `docs-site/docs/` select the documentation workspace and
+tests: changes under `apps/cloud/docs/docs/` select the documentation workspace and
 the packages whose tests read it. Skill files and Markdown outside a workspace
 select the full set. The existing documentation path filter still applies.
 The `check` job always runs every rule over the whole repository. The merge
@@ -102,7 +102,7 @@ queue, `workflow_dispatch`, and nightly keep their full test sets.
 
 ```bash
 git diff --name-only --no-renames origin/main...HEAD | bun scripts/affected-workspaces.ts --event pull_request
-bun run test --workspaces "packages/mail packages/chat"
+bun run test --workspaces "apps/cloud/services/mail apps/cloud/services/chat"
 ```
 
 `gate` runs with `always()` and rejects draft PR events before aggregation,
@@ -428,13 +428,13 @@ Locally, run the typecheck and the focused tests of each package you touched,
 for example:
 
 ```bash
-bun run --cwd packages/grids typecheck
-bun run test --filter packages/grids
+bun run --cwd apps/cloud/services/grids typecheck
+bun run test --filter apps/cloud/services/grids
 ```
 
 The focused run includes the package's behavior tests and its browser tests in
 Chromium, so it also covers a UI change. When you changed server code, add
-`bun run test --integration --filter packages/grids` with the `CLOUD_TEST_*`
+`bun run test --integration --filter apps/cloud/services/grids` with the `CLOUD_TEST_*`
 targets from [Run integration tests](/en/docs/contributing/testing#run-integration-tests). A documentation
 change runs the checks in
 [Document Cloud core changes](/en/docs/contributing/document-cloud-core-changes#run-the-relevant-checks).
@@ -848,7 +848,7 @@ empty however many rows it holds. If `EXPLAIN (ANALYZE, BUFFERS)` shows a
 different plan after an `ANALYZE` of the table, the statistics were the cause.
 A test that measures a query runs `ANALYZE` on every table it bulk-loads that
 the query reads before it measures, as
-`packages/mail/src/service/view-counts.integration.test.ts` does.
+`apps/cloud/services/mail/src/service/view-counts.integration.test.ts` does.
 
 The log is bounded: Docker keeps two log files of 4 MB for each PostgreSQL
 container and drops the oldest entries when both are full. A full local

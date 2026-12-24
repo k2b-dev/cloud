@@ -1,11 +1,11 @@
 /** Builds the actual Notebook editor composition from source with fictional data. */
 import { basename, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createBrowserTableServer } from "../../../../../../../scripts/fixtures/notebooks-text-editor-browser";
+import { createBrowserTableServer } from "../../../../../../../../../scripts/fixtures/notebooks-text-editor-browser";
 
 const buildHarness = async () => {
   // Resolve from the directory: `[id]` in a filesystem path is not a URL segment.
-  const ui = `${resolve(import.meta.dir, "../../../../../../ui")}/`;
+  const ui = `${resolve(import.meta.dir, "../../../../../../../../../packages/ui")}/`;
   const { transformAsync } = await import(Bun.resolveSync("@babel/core", ui));
   const typescript = (await import(Bun.resolveSync("@babel/preset-typescript", ui))).default;
   const solid = (await import(Bun.resolveSync("babel-preset-solid", ui))).default;
@@ -46,8 +46,9 @@ const buildHarness = async () => {
 };
 
 const buildCss = async (entry: string) => {
-  const tailwind = (await import(Bun.resolveSync("bun-plugin-tailwind", `${resolve(import.meta.dir, "../../../../../../cloud")}/`)))
-    .default;
+  const tailwind = (
+    await import(Bun.resolveSync("bun-plugin-tailwind", `${resolve(import.meta.dir, "../../../../../../../../../packages/cloud")}/`))
+  ).default;
   const build = await Bun.build({ entrypoints: [entry], plugins: [tailwind] });
   if (!build.success) throw new AggregateError(build.logs, `Could not compile ${entry}`);
   return build.outputs[0]!.text();
@@ -62,9 +63,9 @@ export const startNotebookEditorFixture = async (port = 0) => {
   if (!iconFile) throw new Error("Missing UI icon font asset");
   const scripts = await buildHarness();
   const css =
-    (await buildCss(resolve(import.meta.dir, "../../../../../../../styles.css"))) +
+    (await buildCss(resolve(import.meta.dir, "../../../../../../../../../styles.css"))) +
     (await buildCss(resolve(import.meta.dir, "../../../../styles/app.css"))) +
-    (await Bun.file(resolve(import.meta.dir, "../../../../../../ui/src/styles/text-editor.css")).text());
+    (await Bun.file(resolve(import.meta.dir, "../../../../../../../../../packages/ui/src/styles/text-editor.css")).text());
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port,

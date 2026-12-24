@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { resolve } from "node:path";
-import { appHostCss } from "../../../../ui/test/app-host-fixture";
-import { launchBrowser, pageErrors, settled } from "../../../../ui/test/browser";
+import { appHostCss } from "../../../../../../../packages/ui/test/app-host-fixture";
+import { launchBrowser, pageErrors, settled } from "../../../../../../../packages/ui/test/browser";
 import { buildHarness } from "./image-intake/browser-harness";
 
 // The speed test of Tools on v2 (the shared `@k2b/speedtest/pane`, drawn as its approved mockup, in the Tools frame),

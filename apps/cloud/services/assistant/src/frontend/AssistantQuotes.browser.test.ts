@@ -4,15 +4,15 @@ import { resolve } from "node:path";
 import type { AiConversation, AiOpenQuestions, AiStoredMessage } from "@k2b/cloud/ai";
 import { aiQuoteModelText } from "@k2b/cloud/ai/browser";
 import type { Browser, Page, Route } from "playwright";
-import { hoverInPlace, launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
+import { hoverInPlace, launchBrowser, pageErrors, settled } from "../../../../../../packages/ui/test/browser";
 import { emptySidebarSnapshot } from "./AssistantChatSidebar.fixture";
 
 // Quoting in Gustav's chat: text selected in a finished answer or in the person's own message offers "Quote"; the passage
 // joins the draft above the field and is saved with it, and a sent message shows what it quoted above its text. The
 // whole workspace runs here against routes that answer like the Assistant's server.
 
-const ui = resolve(import.meta.dir, "../../../ui");
-const cloud = resolve(import.meta.dir, "../../../cloud");
+const ui = resolve(import.meta.dir, "../../../../../../packages/ui");
+const cloud = resolve(import.meta.dir, "../../../../../../packages/cloud");
 const entry = resolve(import.meta.dir, "AssistantQuotes.browser-entry.tsx");
 const fakeLive = resolve(import.meta.dir, "AssistantQuotes.browser-live.ts");
 const entrySource = `
@@ -210,7 +210,7 @@ beforeAll(async () => {
   if (!build.success) throw new AggregateError(build.logs, "Could not bundle the Assistant workspace harness.");
   script = await build.outputs[0]!.text();
   const tailwind = (await import(Bun.resolveSync("bun-plugin-tailwind", cloud))).default;
-  const stylesheets = [resolve(import.meta.dir, "../styles/app.css"), resolve(import.meta.dir, "../../../../styles.css")];
+  const stylesheets = [resolve(import.meta.dir, "../styles/app.css"), resolve(import.meta.dir, "../../../../../../styles.css")];
   const outputs = await Promise.all(
     stylesheets.map(async (path) => {
       const output = await Bun.build({ entrypoints: [path], plugins: [tailwind] });

@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
-import { packageIds } from "../workspace";
+import { packageDir, packageIds } from "../workspace";
 import { isTestFile, listFiles, sourceFilePattern } from "./files";
 import type { Finding, Rule } from "./rule";
 
@@ -32,9 +32,9 @@ const guardImport = /from\s*["'](?:@k2b\/cloud\/services\/network-security|\.[^"
 const mailGuardImport = /from\s*["'](?:@k2b\/cloud\/services\/outgoing-mail\/resolve-host|\.[^"']*\/resolve-host)["']/;
 const resolvingMailClient = /\bnew\s+ImapFlow\s*\(|\bcreateTransport\s*\(|\bnew\s+SMTPConnection\s*\(/g;
 export const guardedServerRoots = [
-  "packages/pulse/src/",
-  "packages/notebooks/src/",
-  "packages/gateway-ops/src/health-webhooks.ts",
+  "apps/cloud/services/pulse/src/",
+  "apps/cloud/services/notebooks/src/",
+  "apps/cloud/services/gateway-ops/src/health-webhooks.ts",
   // The shared transport behind the HTTP endpoints above: node:http there must keep its pinned lookup.
   "packages/cloud/src/services/allowed-network-fetch.ts",
   "packages/cloud/src/services/app-domain-check.ts",
@@ -80,7 +80,7 @@ export const rule: Rule = {
           message: "Mail clients must import the platform network guard or outgoing-mail resolve-host and connect to checked addresses",
         });
     }
-    const roots = packageIds(workspaceRoot).map((id) => join(workspaceRoot, "packages", id));
+    const roots = packageIds(workspaceRoot).map((id) => join(workspaceRoot, packageDir(id)));
     for (const file of roots.flatMap((root) => listFiles(root, sourceFilePattern)).sort()) {
       const path = relative(workspaceRoot, file);
       // The gateway routes registry-owned internal service origins, which must
@@ -89,8 +89,8 @@ export const rule: Rule = {
       // Standalone UDP CLI diagnostics also resolve on the caller's machine.
       if (
         path === owner ||
-        path === "packages/gateway/src/upstream.ts" ||
-        path === "packages/speedtest/src/udp-client.ts" ||
+        path === "apps/cloud/services/gateway/src/upstream.ts" ||
+        path === "apps/speedtest/src/udp-client.ts" ||
         isTestFile(path)
       )
         continue;

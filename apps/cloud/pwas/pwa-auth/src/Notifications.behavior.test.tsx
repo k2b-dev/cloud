@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { createComponent, createRoot, createSignal } from "solid-js";
 import { render } from "solid-js/web";
-import { createDomTestHarness, type DomTestHarness } from "../../../packages/ui/test/dom";
+import { createDomTestHarness, type DomTestHarness } from "../../../../../packages/ui/test/dom";
 import type { Installation } from "./install";
 import type { Push, PushState } from "./push";
 

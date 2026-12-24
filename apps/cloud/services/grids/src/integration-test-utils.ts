@@ -1,14 +1,14 @@
 import { createHash } from "node:crypto";
 import { sql } from "@k2b/cloud";
 import type { SQL } from "bun";
-import { testFor } from "../../../scripts/fixtures/test-infra";
-import { testShortId } from "../../../scripts/fixtures/test-short-id";
+import { testFor } from "../../../../../scripts/fixtures/test-infra";
+import { testShortId } from "../../../../../scripts/fixtures/test-short-id";
 
 export const postgresTest = testFor("database");
 export const testUuid = () => Bun.randomUUIDv7();
 // A process that issues more short IDs than the milliseconds it runs, like the 25,001-record evidence
 // export test, deletes the rows of that test and of every later test in the process (see testShortId).
-export { TEST_SHORT_ID_MARK, testShortId } from "../../../scripts/fixtures/test-short-id";
+export { TEST_SHORT_ID_MARK, testShortId } from "../../../../../scripts/fixtures/test-short-id";
 
 /**
  * The Record change feed withholds a change until every older transaction on

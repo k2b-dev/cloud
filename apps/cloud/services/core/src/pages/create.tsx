@@ -5,7 +5,7 @@ import { authFlows, coreSettings, legalConsent } from "@k2b/cloud/services";
 import { resolveHomePath } from "@k2b/cloud/shared";
 import { getRuntimeContext, hasDedicatedRuntimeRoute } from "@k2b/cloud/ssr";
 import { Hono } from "hono";
-import cliInstaller from "../../../cloud-cli/scripts/install.sh" with { type: "text" };
+import cliInstaller from "../../../../cli/scripts/install.sh" with { type: "text" };
 import browserNotificationServiceWorker from "../browser-notifications/service-worker.js" with { type: "text" };
 import { ssr } from "../config";
 import aiAdminPage from "./admin/ai/page";

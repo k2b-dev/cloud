@@ -4,8 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as server from "@k2b/cloud/server";
 import * as services from "@k2b/cloud/services";
-import { stubRailSnapshot } from "../../../../../tests/fixtures/rail-snapshot";
-import { registerSsrTestPlugin } from "../../../../ui/test/ssr-test-plugin";
+import { registerSsrTestPlugin } from "../../../../../../../packages/ui/test/ssr-test-plugin";
+import { stubRailSnapshot } from "../../../../../../../tests/fixtures/rail-snapshot";
 import { adminApp } from "../notifications/render-fixture";
 import { ACTOR_ID, AUDIT_EVENTS, SERVICE_ACCOUNT_ID, TARGET_USER_ID } from "./render-fixture";
 

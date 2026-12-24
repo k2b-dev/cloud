@@ -4,9 +4,9 @@
  * each app kept its own runs.
  */
 import { expect, test } from "bun:test";
+import { migrate } from "../../../../../apps/cloud/services/core/src/migrate/core/workflows";
 import { meterSql } from "../../../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../../../scripts/fixtures/test-infra";
-import { migrate } from "../../../../core/src/migrate/core/workflows";
 import { createWorkflowIntegrationFixture } from "../../../test/workflows/integration-fixture";
 import { sql } from "../../runtime/clients";
 import { settleBackgroundIndexBuilds } from "../../services/concurrent-index";

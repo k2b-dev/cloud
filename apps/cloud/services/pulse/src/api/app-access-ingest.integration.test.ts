@@ -4,7 +4,7 @@ import type { AuthContext } from "@k2b/cloud/server";
 import { requireAppAccess } from "@k2b/cloud/server/middleware/app-access";
 import { type AuthenticatedServiceAccountCredential, serviceAccountCredentials } from "@k2b/cloud/services/service-account-credentials";
 import { Hono } from "hono";
-import { suiteFor } from "../../../../scripts/fixtures/test-infra";
+import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { app as pulse } from "../config";
 import { migrate } from "../migrate";
 import { pulseService } from "../service";

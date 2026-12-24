@@ -1,9 +1,9 @@
 import { afterEach, expect, setDefaultTimeout, setSystemTime, test } from "bun:test";
 import { redis, sql } from "@k2b/cloud";
 import { env } from "@k2b/cloud/config";
-import { inLockOrder } from "../../../../scripts/fixtures/lock-order";
-import { meterSql } from "../../../../scripts/fixtures/sql-meter";
-import { suiteFor } from "../../../../scripts/fixtures/test-infra";
+import { inLockOrder } from "../../../../../../scripts/fixtures/lock-order";
+import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
+import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { app } from "../config";
 import { resolveConversation } from "../conversation-entry";
 import { readConversation } from "../service/access";

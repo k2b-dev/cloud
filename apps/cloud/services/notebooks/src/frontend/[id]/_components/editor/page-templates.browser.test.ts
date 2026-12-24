@@ -8,12 +8,12 @@ import { mkdir } from "node:fs/promises";
 import { basename, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
-import { launchBrowser, settled } from "../../../../../../ui/test/browser";
+import { launchBrowser, settled } from "../../../../../../../../../packages/ui/test/browser";
 import type { PageTemplateSummary } from "../../../../lib/page-templates";
 import type { NotebookContext } from "../sidebar/types";
 
 setDefaultTimeout(30_000);
-const ui = `${resolve(import.meta.dir, "../../../../../../ui")}/`;
+const ui = `${resolve(import.meta.dir, "../../../../../../../../../packages/ui")}/`;
 
 const buildHarness = async (): Promise<string> => {
   const { transformAsync } = await import(Bun.resolveSync("@babel/core", ui));
@@ -46,8 +46,9 @@ const buildHarness = async (): Promise<string> => {
 };
 
 const buildCss = async (entry: string): Promise<string> => {
-  const tailwind = (await import(Bun.resolveSync("bun-plugin-tailwind", `${resolve(import.meta.dir, "../../../../../../cloud")}/`)))
-    .default;
+  const tailwind = (
+    await import(Bun.resolveSync("bun-plugin-tailwind", `${resolve(import.meta.dir, "../../../../../../../../../packages/cloud")}/`))
+  ).default;
   const build = await Bun.build({ entrypoints: [entry], plugins: [tailwind] });
   if (!build.success) throw new AggregateError(build.logs, `Could not compile ${entry}`);
   return build.outputs[0]!.text();
@@ -174,7 +175,7 @@ const iconCss = await Bun.file(resolve(fonts, "tabler.css")).text();
 const iconFile = /tabler-icons-[\w-]+\.woff2/.exec(iconCss)?.[0];
 const harness = await buildHarness();
 const css =
-  (await buildCss(resolve(import.meta.dir, "../../../../../../../styles.css"))) +
+  (await buildCss(resolve(import.meta.dir, "../../../../../../../../../styles.css"))) +
   (await buildCss(resolve(import.meta.dir, "../../../../styles/app.css"))) +
   (await Bun.file(resolve(ui, "src/styles/text-editor.css")).text());
 const server = Bun.serve({

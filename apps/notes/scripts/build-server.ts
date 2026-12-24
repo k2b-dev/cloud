@@ -37,7 +37,7 @@ export const buildServer = async () => {
 if (import.meta.main) {
   if (process.argv.includes("--help"))
     console.log(
-      "Usage: bun pwas/notes/scripts/build-server.ts\nBundles the Notes server and copies the current architecture's native canvas runtime.",
+      "Usage: bun apps/notes/scripts/build-server.ts\nBundles the Notes server and copies the current architecture's native canvas runtime.",
     );
   else await buildServer();
 }

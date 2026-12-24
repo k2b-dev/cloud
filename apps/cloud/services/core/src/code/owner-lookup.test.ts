@@ -2,7 +2,7 @@ import { afterEach, expect, mock, spyOn, test } from "bun:test";
 import * as capabilities from "@k2b/cloud/capabilities/server";
 import { codeOwnerLookup, UserSchema } from "@k2b/cloud/contracts";
 import { auth } from "@k2b/cloud/server";
-import { useUnitClients } from "../../../../scripts/fixtures/unit-clients";
+import { useUnitClients } from "../../../../../../scripts/fixtures/unit-clients";
 import { createCodeAuthoringRoutes } from "../api/code-authoring";
 import { type CodeContext, CodeOwnerUnavailableError } from "./access";
 import { resolveCodeOwner } from "./owner-lookup";

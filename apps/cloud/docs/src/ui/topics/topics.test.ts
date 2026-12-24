@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { registerSsrTestPlugin } from "../../../../packages/ui/test/ssr-test-plugin";
+import { registerSsrTestPlugin } from "../../../../../../packages/ui/test/ssr-test-plugin";
 
 // The topic pages of the UI section: every recipe file is registered, every finished topic keeps the fixed shape, and
 // the Markdown twin that search and read_doc return carries the recipe's code and the generated props.

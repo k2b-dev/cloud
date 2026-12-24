@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, mock, test } from "bun:test";
 import { createComponent, createSignal } from "solid-js";
 import { render } from "solid-js/web";
-import { createDomTestHarness, type DomTestHarness } from "../../../packages/ui/test/dom";
+import { createDomTestHarness, type DomTestHarness } from "../../../../../packages/ui/test/dom";
 import type { ActionView, Authenticator } from "./authenticator";
 import type { Installation } from "./install";
 import type { Preferences } from "./preferences";
@@ -174,7 +174,7 @@ test("the welcome screen has no recovery footer", async () => {
 async function style(viewport: { width: number; height: number }) {
   dom.window.happyDOM.setViewport(viewport);
   dom.document.body.classList.add("k2b-ui");
-  for (const url of [new URL("../../../packages/ui/dist/styles.css", import.meta.url), new URL("./styles.css", import.meta.url)]) {
+  for (const url of [new URL("../../../../../packages/ui/dist/styles.css", import.meta.url), new URL("./styles.css", import.meta.url)]) {
     const sheet = dom.document.createElement("style");
     sheet.textContent = await Bun.file(url).text();
     dom.document.head.append(sheet);

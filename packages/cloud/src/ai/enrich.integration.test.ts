@@ -1,9 +1,9 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Message } from "@k2b/nessi";
+import { migrate as migrateAudit } from "../../../../apps/cloud/services/core/src/migrate/core/audit";
+import { migrate as migrateAuth } from "../../../../apps/cloud/services/core/src/migrate/core/auth";
+import { migrate as migrateEvents } from "../../../../apps/cloud/services/core/src/migrate/core/events";
 import { databaseSuite, useFreshDatabase } from "../../../../scripts/fixtures/test-infra";
-import { migrate as migrateAudit } from "../../../core/src/migrate/core/audit";
-import { migrate as migrateAuth } from "../../../core/src/migrate/core/auth";
-import { migrate as migrateEvents } from "../../../core/src/migrate/core/events";
 import { sql } from "../runtime/clients";
 import { migrateCloudAi } from "./migrate";
 import { aiConversations } from "./store";

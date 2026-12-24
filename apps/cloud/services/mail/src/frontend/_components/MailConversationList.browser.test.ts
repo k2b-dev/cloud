@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { appAccentStyle } from "@k2b/cloud/ssr/app-appearance";
 import { appColors } from "@k2b/cloud/ssr/app-color";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
-import { launchBrowser, settled } from "../../../../ui/test/browser";
+import { launchBrowser, settled } from "../../../../../../../packages/ui/test/browser";
 import type { MailConversationPreview } from "../../contracts";
 import type { MailFolderView } from "../../service/messages";
 import type { MailListHarnessOptions } from "./MailConversationList.browser-harness";
@@ -12,7 +12,7 @@ import type { MailListItem } from "./mail-navigation";
 // Pointer types, the top layer, real layout, and timers decide when and where
 // the quick look opens, so the real list runs in a browser beside a reader.
 const buildHarness = async (): Promise<string> => {
-  const ui = new URL("../../../../ui/", import.meta.url).pathname;
+  const ui = new URL("../../../../../../../packages/ui/", import.meta.url).pathname;
   const { transformAsync } = await import(Bun.resolveSync("@babel/core", ui));
   const typescript = (await import(Bun.resolveSync("@babel/preset-typescript", ui))).default;
   const solid = (await import(Bun.resolveSync("babel-preset-solid", ui))).default;
@@ -44,7 +44,9 @@ const buildHarness = async (): Promise<string> => {
 
 const buildCss = async (entry: string): Promise<string> => {
   // The production stylesheets compile through Cloud's Tailwind plugin.
-  const tailwind = (await import(Bun.resolveSync("bun-plugin-tailwind", new URL("../../../../cloud/", import.meta.url).pathname))).default;
+  const tailwind = (
+    await import(Bun.resolveSync("bun-plugin-tailwind", new URL("../../../../../../../packages/cloud/", import.meta.url).pathname))
+  ).default;
   const build = await Bun.build({ entrypoints: [entry], plugins: [tailwind] });
   if (!build.success) throw new AggregateError(build.logs, `Could not compile ${entry}`);
   return build.outputs[0]!.text();
@@ -131,7 +133,7 @@ const previewFor = (id: string): MailConversationPreview =>
 const harness = await buildHarness();
 const css =
   (await Bun.file(import.meta.resolve("@k2b/ui/v2.css").replace("file://", "")).text()) +
-  (await buildCss(resolve(import.meta.dir, "../../../../../styles.css"))) +
+  (await buildCss(resolve(import.meta.dir, "../../../../../../../styles.css"))) +
   (await buildCss(resolve(import.meta.dir, "../../styles/app.css")));
 /** Milliseconds the preview endpoint waits before it answers. */
 let previewDelay = 0;

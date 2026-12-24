@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { isServer } from "solid-js/web";
-import { createDomTestHarness } from "../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../packages/ui/test/dom";
 
 // A personal group's kind, its owner link and why it cannot be deleted are checked where they render: the group record's
 // render test (`src/frontend/groups/detail/page.render.test.tsx`) and browser test (`group-screen.browser.test.ts`).

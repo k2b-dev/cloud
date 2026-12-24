@@ -1,6 +1,6 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join, relative } from "node:path";
-import { isDirectory, isTestFile, listFiles, sourceFilePattern } from "./files";
+import { isTestFile, listFiles, packageFolders, sourceFilePattern } from "./files";
 import type { Finding, Rule } from "./rule";
 
 /**
@@ -18,7 +18,8 @@ const SELF = "scripts/checks/concurrent-index-builds.ts";
  * whose file no longer has one is reported, so the list only shrinks.
  */
 export const ALLOWED: Record<string, string> = {
-  "packages/mail/src/migrate.ts": "Mail replacement UNIQUE indexes and BM25 access-method repair; optional builds use the shared helper",
+  "apps/cloud/services/mail/src/migrate.ts":
+    "Mail replacement UNIQUE indexes and BM25 access-method repair; optional builds use the shared helper",
 };
 
 // Also `CREATE ${unique}INDEX` and lower case; REINDEX's object may stand between it and CONCURRENTLY.
@@ -40,11 +41,7 @@ export const rule: Rule = {
   name: "concurrent-index-builds",
   description: "Concurrent index statements run only through the background helper, never awaited at startup",
   run: async ({ workspaceRoot }) => {
-    const roots: string[] = [join(workspaceRoot, "scripts")];
-    const packages = join(workspaceRoot, "packages");
-    if (isDirectory(packages))
-      for (const entry of readdirSync(packages, { withFileTypes: true }))
-        if (entry.isDirectory()) roots.push(join(packages, entry.name, "src"));
+    const roots = [join(workspaceRoot, "scripts"), ...packageFolders(workspaceRoot).map((folder) => join(folder, "src"))];
     const findings: Finding[] = [];
     const used = new Set<string>();
     for (const root of roots) {

@@ -10,9 +10,8 @@ import { sql } from "../../runtime/clients";
 
 import { expect, test } from "bun:test";
 import { Buffer } from "node:buffer";
-
+import { migrate } from "../../../../../apps/cloud/services/core/src/migrate/core/workflows";
 import { suiteFor } from "../../../../../scripts/fixtures/test-infra";
-import { migrate } from "../../../../core/src/migrate/core/workflows";
 import { createWorkflowIntegrationFixture } from "../../../test/workflows/integration-fixture";
 import type { WorkflowBoundPlan, WorkflowJsonValue } from "../contracts";
 import { createWorkflow, deleteWorkflowScope, publishWorkflowVersion } from "./definitions";

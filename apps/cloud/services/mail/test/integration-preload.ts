@@ -1,7 +1,7 @@
 import { afterAll } from "bun:test";
-import { createMigratedDatabase, initializeTestPlatform, requireInfra, testInfra } from "../../../scripts/fixtures/test-infra";
-import { deleteTestNamespace } from "../../../scripts/fixtures/test-sync";
-import { closePlatformClients } from "../../cloud/src/runtime/clients";
+import { closePlatformClients } from "../../../../../packages/cloud/src/runtime/clients";
+import { createMigratedDatabase, initializeTestPlatform, requireInfra, testInfra } from "../../../../../scripts/fixtures/test-infra";
+import { deleteTestNamespace } from "../../../../../scripts/fixtures/test-sync";
 
 /**
  * Integration runs never touch the developer database. The dev stack's

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { isServer } from "solid-js/web";
-import { createDomTestHarness } from "../../../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../../../packages/ui/test/dom";
 
 const userId = "11111111-1111-4111-8111-111111111111";
 

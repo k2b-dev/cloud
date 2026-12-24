@@ -17,7 +17,7 @@ const listFiles = async (directory: string, prefix = ""): Promise<string[]> => {
 
 describe("cloud-cli skill targets", () => {
   test("the embedded core skill equals skills/cloud-cli", async () => {
-    const source = new URL("../../../skills/cloud-cli/", import.meta.url).pathname;
+    const source = new URL("../../../../skills/cloud-cli/", import.meta.url).pathname;
     expect(Object.keys(CORE_SKILL_FILES).sort()).toEqual(await listFiles(source));
     for (const [path, content] of Object.entries(CORE_SKILL_FILES)) expect(content).toBe(await readFile(join(source, path), "utf8"));
   });

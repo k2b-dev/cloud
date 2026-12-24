@@ -20,7 +20,7 @@ export function getCheckerIsolate(): Promise<string> {
 }
 
 async function compileLauncher(): Promise<string> {
-  const native = resolve(import.meta.dir, "../../packages/runner/native");
+  const native = resolve(import.meta.dir, "../../apps/cloud/services/runner/native");
   const flags = ["-O2", "-Wall", "-Wextra", "-Werror"];
   const hash = createHash("sha256").update(JSON.stringify([process.platform, process.arch, flags]));
   for (const source of ["checker-isolate.c", "namespace-filter.h"]) hash.update(await readFile(join(native, source)));

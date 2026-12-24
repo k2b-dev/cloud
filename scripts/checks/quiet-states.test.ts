@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { checkQuietStateSource, PAGES, rule } from "./quiet-states";
 
-const tsx = "packages/example/src/Workspace.tsx";
+const tsx = "apps/cloud/services/example/src/Workspace.tsx";
 const named = (source: string, file = tsx) => checkQuietStateSource(file, source).map(({ message }) => message.split(" ")[0]);
 
 test("finds a title on an empty and a failed place", () => {
@@ -33,10 +33,10 @@ test("leaves one sentence, a loading place and the title of anything else alone"
 
 test("reads apps only, not the libraries, tests, harnesses and whole pages", () => {
   const place = "<Empty title={t.none} text={t.next} />";
-  expect(named(place, "pwas/example/src/App.tsx")).toEqual(["Empty"]);
+  expect(named(place, "apps/cloud/pwas/example/src/App.tsx")).toEqual(["Empty"]);
   expect(named(place, "packages/ui/src/v2/part.tsx")).toEqual([]);
-  expect(named(place, "packages/example/src/Workspace.render.test.tsx")).toEqual([]);
-  expect(named(place, "packages/example/src/Workspace.browser-harness.tsx")).toEqual([]);
+  expect(named(place, "apps/cloud/services/example/src/Workspace.render.test.tsx")).toEqual([]);
+  expect(named(place, "apps/cloud/services/example/src/Workspace.browser-harness.tsx")).toEqual([]);
   for (const page of PAGES) expect(named(place, page)).toEqual([]);
 });
 

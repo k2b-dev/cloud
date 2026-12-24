@@ -6,7 +6,7 @@ import { benchmarkConfiguration } from "../bench/configuration";
 
 // Disposable containers share an offline namespace. No development services,
 // published ports or persistent volumes are used or changed.
-const root = resolve(import.meta.dir, "../../..");
+const root = resolve(import.meta.dir, "../../../../..");
 const configuration = benchmarkConfiguration(process.env);
 const output = await mkdtemp(join(tmpdir(), "cloud-identity-perf-"));
 const prefix = `cloud-identity-bench-${crypto.randomUUID()}`;
@@ -111,7 +111,7 @@ try {
       "--volume",
       `${output}:/results:rw`,
       "--workdir",
-      "/workspace/packages/core",
+      "/workspace/apps/cloud/services/core",
       "--env",
       `DATABASE_URL=postgres://postgres:benchmark-only@127.0.0.1:5432/${database}?sslmode=disable`,
       "--env",

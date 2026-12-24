@@ -195,7 +195,7 @@ Chat-only inputs make draft parts optional, and `code_write` returns
 returns `CodeChatCheckDataSchema`: the CLI result without the checked bundle.
 Other success results remain unchanged. The shared HTTP/CLI contracts are
 `codeAuthoringContracts`, `CodeAuthoringInput<K>` and `CodeAuthoringData<K>` in
-`packages/core/src/code/authoring-contracts.ts`; `CodeProjectSchema`,
+`apps/cloud/services/core/src/code/authoring-contracts.ts`; `CodeProjectSchema`,
 `CodeAuthoringPermissionSchema` and `CodeAuthoringErrorSchema` describe metadata,
 permission rows and failures. Test and simulation reuse `CodeTestResultSchema`.
 `codeAuthoringServices` owns execution of these commands for both transports.

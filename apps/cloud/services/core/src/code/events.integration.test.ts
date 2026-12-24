@@ -16,8 +16,8 @@ import { resolveInvocationAuthority } from "@k2b/cloud/services/identity/invocat
 import * as issuance from "@k2b/cloud/services/identity/issue-invocation";
 import { createSync } from "@k2b/sync";
 import { z } from "zod";
-import { meterSql } from "../../../../scripts/fixtures/sql-meter";
-import { connectTestNats, suiteFor, testSyncNamespace, useFreshDatabase } from "../../../../scripts/fixtures/test-infra";
+import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
+import { connectTestNats, suiteFor, testSyncNamespace, useFreshDatabase } from "../../../../../../scripts/fixtures/test-infra";
 import { mailCapabilities } from "../../../mail/src/capabilities";
 import { aiCapabilities } from "../capabilities";
 import { migrate as migrateAppApproval } from "../migrate/core/app-approval";

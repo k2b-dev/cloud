@@ -6,8 +6,8 @@ import type { CloudRuntime, User } from "@k2b/cloud/contracts";
 import type { AuthContext } from "@k2b/cloud/server";
 import { session } from "@k2b/cloud/services";
 import { Hono } from "hono";
-import { suiteFor } from "../../../../scripts/fixtures/test-infra";
-import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
+import { registerSsrTestPlugin } from "../../../../../../packages/ui/test/ssr-test-plugin";
+import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { settingsFixture } from "../store/settings.test-fixture";
 
 // Pages render JSX on the server; the test installs the same SSR plugin the app uses.

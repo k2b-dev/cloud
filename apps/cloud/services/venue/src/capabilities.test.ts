@@ -8,8 +8,8 @@ import {
   capabilityResultSchema,
   type User,
 } from "@k2b/cloud/contracts";
-import { meterSql } from "../../../scripts/fixtures/sql-meter";
-import { testFor } from "../../../scripts/fixtures/test-infra";
+import { meterSql } from "../../../../../scripts/fixtures/sql-meter";
+import { testFor } from "../../../../../scripts/fixtures/test-infra";
 import { venueCapabilities } from "./capabilities";
 import { VenueListDataSchema } from "./capability-contracts";
 import { newShortId } from "./lib/short-id";

@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { compileCapabilityManifest } from "@k2b/cloud/capabilities/testing";
 import { appStatusIssues, type CapabilityExecutionContext } from "@k2b/cloud/contracts";
-import { adminAuthority } from "../../../scripts/fixtures/app-status";
+import { adminAuthority } from "../../../../../scripts/fixtures/app-status";
 import { forgetGatewayAppStatus, readGatewayAppStatusDetail, readGatewayAppStatusSummary } from "./app-status";
 import { gatewayOpsCapabilities } from "./capabilities";
 

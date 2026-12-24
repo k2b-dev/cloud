@@ -1,7 +1,7 @@
 import { beforeAll, expect, spyOn, test } from "bun:test";
 import { sql } from "@k2b/cloud";
-import { clickhouseAdminQuery as admin, clickhouseTestAdmin } from "../../../../scripts/fixtures/test-clickhouse";
-import { suiteFor } from "../../../../scripts/fixtures/test-infra";
+import { clickhouseAdminQuery as admin, clickhouseTestAdmin } from "../../../../../../scripts/fixtures/test-clickhouse";
+import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { userScope } from "../service/access.test-fixture";
 import { requireBaseWritable } from "../service/access-control";
 import { adminBaseAction, deleteOrphan, listAdminBases, listOrphans, retryBase } from "../service/base-admin";

@@ -14,7 +14,7 @@ const check = (name: string) => {
   console.log(`PASS ${name}`);
 };
 const start = async (role: "core" | "oauth", version: "baseline" | "current") => {
-  const directory = version === "baseline" ? "/baseline/packages/oauth" : "/workspace/packages/oauth";
+  const directory = version === "baseline" ? "/baseline/packages/oauth" : "/workspace/apps/cloud/services/oauth";
   const ready = Promise.withResolvers<void>();
   const revoked = Promise.withResolvers<void>();
   const child = Bun.spawn(["bun", "test/verification/server.ts"], {
@@ -323,12 +323,12 @@ try {
       [
         "bun",
         "test",
-        "packages/oauth/src/contracts.test.ts",
-        "packages/oauth/src/service/token-authority.test.ts",
+        "apps/cloud/services/oauth/src/contracts.test.ts",
+        "apps/cloud/services/oauth/src/service/token-authority.test.ts",
         "packages/cloud/src/services/identity/session-token.test.ts",
         "packages/cloud/src/services/session/session.integration.test.ts",
         "packages/cloud/src/services/session/user.integration.test.ts",
-        "packages/core/src/api/identity-oauth-issuance.test.ts",
+        "apps/cloud/services/core/src/api/identity-oauth-issuance.test.ts",
       ],
       {
         cwd: "/workspace",

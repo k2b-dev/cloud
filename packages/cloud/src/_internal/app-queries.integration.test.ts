@@ -191,7 +191,7 @@ suiteFor(
       },
     };
     // Use Core's actual signed/legacy broker without importing its program into Cloud's typecheck.
-    const brokerPath = "../../../core/src/api/identity-invocation";
+    const brokerPath = "../../../../apps/cloud/services/core/src/api/identity-invocation";
     const { createIdentityInvocationRoutes } = (await import(brokerPath)) as {
       createIdentityInvocationRoutes: (dependencies: {
         authenticateWorkload: typeof authenticateWorkloadCredential;

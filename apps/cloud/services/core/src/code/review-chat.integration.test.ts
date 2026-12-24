@@ -9,9 +9,14 @@ import { approvals } from "@k2b/cloud/services/approvals";
 import { PgOutboxDeferred } from "@k2b/cloud/services/outbox";
 import type { Provider } from "@k2b/nessi";
 import { z } from "zod";
-import { AiTurnExecutor, aiModelFixture, aiSettingsFixture, DEFAULT_COMPACTION_PROMPT } from "../../../../scripts/fixtures/code-platform";
-import { meterSql } from "../../../../scripts/fixtures/sql-meter";
-import { databaseSuite, useFreshDatabase } from "../../../../scripts/fixtures/test-infra";
+import {
+  AiTurnExecutor,
+  aiModelFixture,
+  aiSettingsFixture,
+  DEFAULT_COMPACTION_PROMPT,
+} from "../../../../../../scripts/fixtures/code-platform";
+import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
+import { databaseSuite, useFreshDatabase } from "../../../../../../scripts/fixtures/test-infra";
 import { beforeCoreChatTurn } from "../ai-chat-turn";
 import { migrate as appApproval } from "../migrate/core/app-approval";
 import { migrate as appEvents } from "../migrate/core/app-events";

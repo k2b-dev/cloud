@@ -1,10 +1,10 @@
 import { afterAll, beforeAll, expect, setSystemTime, test } from "bun:test";
 import { createSync, type Sync } from "@k2b/sync";
+import { migrate as migrateAuth } from "../../../../apps/cloud/services/core/src/migrate/core/auth";
+import { migrate as migrateEvents } from "../../../../apps/cloud/services/core/src/migrate/core/events";
+import { migrate as migrateSettings } from "../../../../apps/cloud/services/core/src/migrate/core/settings";
 import { meterSql, type SqlMeter } from "../../../../scripts/fixtures/sql-meter";
 import { connectTestNats, suiteFor, testSyncNamespace, useFreshDatabase } from "../../../../scripts/fixtures/test-infra";
-import { migrate as migrateAuth } from "../../../core/src/migrate/core/auth";
-import { migrate as migrateEvents } from "../../../core/src/migrate/core/events";
-import { migrate as migrateSettings } from "../../../core/src/migrate/core/settings";
 import { bindProcessSync, unbindProcessSync } from "../_internal/process-sync";
 import { liveTopic } from "../events/live-delivery";
 import { createLiveEngine, type LiveViewer } from "../events/live-engine";

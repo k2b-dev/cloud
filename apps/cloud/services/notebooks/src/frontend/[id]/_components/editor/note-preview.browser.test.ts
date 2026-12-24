@@ -7,7 +7,7 @@ import { toJSON } from "seroval";
 import type { ComponentProps } from "solid-js";
 import { createComponent, renderToString } from "solid-js/web";
 import * as Y from "yjs";
-import { launchBrowser } from "../../../../../../ui/test/browser";
+import { launchBrowser } from "../../../../../../../../../packages/ui/test/browser";
 import { renderNotebookBook } from "../../../../lib/book-renderer";
 import { notebooksYjs } from "../../../../lib/yjs";
 import type NoteEditor from "./NoteEditor";
@@ -233,7 +233,7 @@ let openedId = "note01";
 let routeStateDown = false;
 
 beforeAll(async () => {
-  const ui = `${resolve(import.meta.dir, "../../../../../../ui")}/`;
+  const ui = `${resolve(import.meta.dir, "../../../../../../../../../packages/ui")}/`;
   const { transformAsync } = await import(Bun.resolveSync("@babel/core", ui));
   const typescript = (await import(Bun.resolveSync("@babel/preset-typescript", ui))).default;
   const solid = (await import(Bun.resolveSync("babel-preset-solid", ui))).default;
@@ -269,7 +269,7 @@ beforeAll(async () => {
   if (!build.success) throw new AggregateError(build.logs, "Could not bundle the real note editor.");
   const bundle = await build.outputs[0]!.text();
   const outputs = await Promise.all(
-    [resolve(import.meta.dir, "../../../../styles/app.css"), resolve(import.meta.dir, "../../../../../../../styles.css")].map(
+    [resolve(import.meta.dir, "../../../../styles/app.css"), resolve(import.meta.dir, "../../../../../../../../../styles.css")].map(
       async (entry) => {
         const build = await Bun.build({ entrypoints: [entry], plugins: [tailwind] });
         if (!build.success) throw new AggregateError(build.logs, `Could not compile ${entry}.`);

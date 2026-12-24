@@ -1,7 +1,7 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { createComponent } from "solid-js";
 import { isServer, render } from "solid-js/web";
-import { createDomTestHarness } from "../../../../../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../../../../../packages/ui/test/dom";
 import type { PublicNotebookWorkspaceEvent } from "../../../../lib/workspace-events";
 import { NOTE_SOFT_NAVIGATED_EVENT } from "../detail/events";
 import { dispatchWorkspaceEvent } from "../sidebar/workspace-events";

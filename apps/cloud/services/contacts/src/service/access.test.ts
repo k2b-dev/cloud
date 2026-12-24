@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { User } from "@k2b/cloud/contracts";
 import type { RequestActor } from "@k2b/cloud/server";
 import type { ServiceAccount } from "@k2b/cloud/services";
-import { useUnitClients } from "../../../../scripts/fixtures/unit-clients";
+import { useUnitClients } from "../../../../../../scripts/fixtures/unit-clients";
 import { isContactsAdministrator, readableBookScope } from "./access";
 
 // Readable-book filters construct lazy SQL fragments.

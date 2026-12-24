@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import type { CapabilityCatalogClientResult, CapabilityClientResult } from "@k2b/cloud/capabilities";
 import type { FileSource } from "@k2b/ui";
-import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
+import { registerSsrTestPlugin } from "../../../../../../packages/ui/test/ssr-test-plugin";
 
 const root = mkdtempSync(resolve(tmpdir(), "assistant-context-content-"));
 registerSsrTestPlugin({ dev: true, rootDir: root });

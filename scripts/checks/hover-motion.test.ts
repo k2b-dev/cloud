@@ -8,8 +8,8 @@ test("rejects hover and focus motion and hover shadows across package sources", 
   const root = await mkdtemp(join(tmpdir(), "cloud-hover-motion-rule-"));
   try {
     const files = {
-      "package.json": JSON.stringify({ workspaces: { packages: ["packages/demo", "packages/ui"] } }),
-      "packages/demo/src/page.tsx": [
+      "package.json": JSON.stringify({ workspaces: { packages: ["apps/cloud/services/demo", "packages/ui"] } }),
+      "apps/cloud/services/demo/src/page.tsx": [
         '<div class="group-hover:translate-x-0.5" />',
         '<div class="hover:-translate-y-1" />',
         '<div class="hover:scale-105" />',
@@ -23,9 +23,9 @@ test("rejects hover and focus motion and hover shadows across package sources", 
         '<div class="hover:shadow-[0_1px_2px_red]" />',
       ].join("\n"),
       "packages/ui/src/classes.ts": 'const classes = `hover:scale-x-105`;\nconst conditional = ok ? "peer-hover/quick:rotate-3" : "";',
-      "packages/demo/src/valid.tsx":
+      "apps/cloud/services/demo/src/valid.tsx":
         '<main class="hover:bg-zinc-100 hover:shadow-none focus-visible:shadow-[var(--ui-focus)] hover:shadow-[inset_0_0_0_1px_red] active:scale-95 translate-x-1 -translate-x-1/2 group-hover:opacity-100 hover:shadow-blue-500 hover:drop-shadow-none shadow-xs transition-[opacity,transform] hover:shadow-inner focus:shadow-lg" />',
-      "packages/demo/src/app.css": [
+      "apps/cloud/services/demo/src/app.css": [
         ".a:hover { transform: translateY(0); }",
         ".b:hover { box-shadow: 0 1px 2px red; }",
         "@utility x { color: red; &:hover { scale: 1.02; } }",
@@ -53,13 +53,13 @@ test("rejects hover and focus motion and hover shadows across package sources", 
         ".s:hover { transform: none !important; rotate: none; scale: none; translate: none; }",
         "@utility x { transform: scale(2); }",
       ].join("\n"),
-      "packages/demo/src/selectors.css": ".card:hover:scale-105 { color: red; }",
-      "packages/demo/src/boundaries.ts":
+      "apps/cloud/services/demo/src/selectors.css": ".card:hover:scale-105 { color: red; }",
+      "apps/cloud/services/demo/src/boundaries.ts":
         'const text = "xhover:scale-105 -hover:scale-105 :hover:scale-105 /hover:scale-105 [hover:scale-105 .hover:scale-105";',
-      "packages/demo/src/page.test.tsx": '<div class="hover:scale-105" />',
-      "packages/demo/src/page.spec.tsx": '<div class="hover:scale-105" />',
-      "packages/demo/test/page.tsx": '<div class="hover:scale-105" />',
-      "packages/other/src/page.tsx": '<div class="hover:scale-105" />',
+      "apps/cloud/services/demo/src/page.test.tsx": '<div class="hover:scale-105" />',
+      "apps/cloud/services/demo/src/page.spec.tsx": '<div class="hover:scale-105" />',
+      "apps/cloud/services/demo/test/page.tsx": '<div class="hover:scale-105" />',
+      "apps/cloud/services/other/src/page.tsx": '<div class="hover:scale-105" />',
     };
     for (const [path, source] of Object.entries(files)) {
       const file = join(root, path);
@@ -69,8 +69,8 @@ test("rejects hover and focus motion and hover shadows across package sources", 
     const findings = await rule.run({ workspaceRoot: root, fix: false, flags: new Set() });
     expect(findings.map(({ file, line }) => `${file ? relative(root, file) : ""}:${line}`).sort()).toEqual(
       [
-        ...[1, 2, 3, 4, 5, 6, 7, 19, 20, 22, 24].map((line) => `packages/demo/src/app.css:${line}`),
-        ...[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map((line) => `packages/demo/src/page.tsx:${line}`),
+        ...[1, 2, 3, 4, 5, 6, 7, 19, 20, 22, 24].map((line) => `apps/cloud/services/demo/src/app.css:${line}`),
+        ...[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map((line) => `apps/cloud/services/demo/src/page.tsx:${line}`),
         "packages/ui/src/classes.ts:1",
         "packages/ui/src/classes.ts:2",
       ].sort(),

@@ -10,7 +10,7 @@ import * as railSnapshot from "@k2b/cloud/services/rail-snapshot";
 import { buildProjectedUser } from "@k2b/cloud/services/session/user";
 import type { RuntimeContext } from "@k2b/cloud/ssr";
 import { Hono } from "hono";
-import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
+import { registerSsrTestPlugin } from "../../../../../../packages/ui/test/ssr-test-plugin";
 
 const root = mkdtempSync(join(tmpdir(), "core-resource-links-"));
 registerSsrTestPlugin({ dev: true, rootDir: root });

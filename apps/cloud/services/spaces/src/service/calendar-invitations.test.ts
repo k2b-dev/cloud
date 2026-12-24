@@ -9,7 +9,7 @@ import {
 } from "./calendar-invitations";
 
 const exchangeInvitation = readFileSync(
-  new URL("../../../../scripts/fixtures/exchange-invitation.ics", import.meta.url),
+  new URL("../../../../../../scripts/fixtures/exchange-invitation.ics", import.meta.url),
   "utf8",
 ).replaceAll("\n", "\r\n");
 

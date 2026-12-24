@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, Page } from "playwright";
-import { hoverInPlace, launchBrowser } from "../../../../../../ui/test/browser";
+import { hoverInPlace, launchBrowser } from "../../../../../../../../../packages/ui/test/browser";
 import { renderNotebookBook } from "../../../../lib/book-renderer";
 import type { NoteQueryResult } from "../../../../service/note-query";
 
@@ -11,7 +11,10 @@ import type { NoteQueryResult } from "../../../../service/note-query";
 let browser: Browser;
 let css: string;
 beforeAll(async () => {
-  const stylesheets = [resolve(import.meta.dir, "../../../../styles/app.css"), resolve(import.meta.dir, "../../../../../../../styles.css")];
+  const stylesheets = [
+    resolve(import.meta.dir, "../../../../styles/app.css"),
+    resolve(import.meta.dir, "../../../../../../../../../styles.css"),
+  ];
   const outputs = await Promise.all(
     stylesheets.map(async (entry) => {
       const build = await Bun.build({ entrypoints: [entry], plugins: [tailwind] });

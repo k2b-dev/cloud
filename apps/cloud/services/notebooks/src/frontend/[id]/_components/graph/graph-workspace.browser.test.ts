@@ -3,10 +3,10 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, Page } from "playwright";
-import { launchBrowser, pageErrors } from "../../../../../../ui/test/browser";
+import { launchBrowser, pageErrors } from "../../../../../../../../../packages/ui/test/browser";
 import { HANDBOOK_IDS } from "./graph.fixtures";
 
-const ui = `${resolve(import.meta.dir, "../../../../../../ui")}/`;
+const ui = `${resolve(import.meta.dir, "../../../../../../../../../packages/ui")}/`;
 /** With CLOUD_NOTEBOOKS_GRAPH_SHOTS=<dir>, the run also writes light screenshots of the empty notebook's graph. */
 const shots = process.env.CLOUD_NOTEBOOKS_GRAPH_SHOTS;
 let server: ReturnType<typeof Bun.serve>;
@@ -39,8 +39,9 @@ beforeAll(async () => {
   });
   if (!build.success) throw new AggregateError(build.logs, "Could not bundle the graph workspace harness.");
   const bundle = await build.outputs[0]!.text();
-  const tailwind = (await import(Bun.resolveSync("bun-plugin-tailwind", `${resolve(import.meta.dir, "../../../../../../cloud")}/`)))
-    .default;
+  const tailwind = (
+    await import(Bun.resolveSync("bun-plugin-tailwind", `${resolve(import.meta.dir, "../../../../../../../../../packages/cloud")}/`))
+  ).default;
   const sheet = async (entry: string) => {
     const output = await Bun.build({ entrypoints: [entry], plugins: [tailwind] });
     if (!output.success) throw new AggregateError(output.logs, `Could not compile ${entry}.`);
@@ -50,7 +51,7 @@ beforeAll(async () => {
   const css = [
     "@layer properties, theme, base, components, utilities;",
     await sheet(resolve(import.meta.dir, "../../../../styles/app.css")),
-    await sheet(resolve(import.meta.dir, "../../../../../../../styles.css")),
+    await sheet(resolve(import.meta.dir, "../../../../../../../../../styles.css")),
     await Bun.file(fileURLToPath(import.meta.resolve("@k2b/ui/v2.css"))).text(),
   ].join("\n");
   server = Bun.serve({

@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { launchHookMs } from "../../../../ui/test/browser";
+import { launchHookMs } from "../../../../../../../packages/ui/test/browser";
 import {
   buildV2Browser,
   openV2,

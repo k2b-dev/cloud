@@ -4,8 +4,8 @@ import { serviceAccountCredentials } from "@k2b/cloud/services";
 import { prepareIdentitySigner } from "@k2b/cloud/services/identity/key-ring";
 import { getIdentityRuntimeConfig } from "@k2b/cloud/services/identity/runtime-config";
 import { SignJWT } from "jose";
-import { suiteFor } from "../../../../scripts/fixtures/test-infra";
-import "../../../../scripts/fixtures/authorization-preload";
+import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
+import "../../../../../../scripts/fixtures/authorization-preload";
 import groups from "./groups";
 
 const blockedBy = async (blocker: number, waiter?: number) => {

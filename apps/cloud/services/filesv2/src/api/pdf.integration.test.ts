@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import type { AuthContext } from "@k2b/cloud/server";
 import { type GotenbergConfig, renderHtmlToPdfWithConfig, runPdfToolWithConfig } from "@k2b/cloud/services/pdf";
 import { Hono } from "hono";
-import { requireInfraUrl, suiteFor } from "../../../../scripts/fixtures/test-infra";
+import { requireInfraUrl, suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { testActor, testCall } from "../../test/files-call";
 import type { BaseSummary } from "../contracts";
 import type { PdfEvent } from "../pdf-contracts";

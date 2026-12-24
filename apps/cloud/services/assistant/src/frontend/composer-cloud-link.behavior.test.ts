@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { isServer } from "solid-js/web";
-import { createDomTestHarness } from "../../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../../packages/ui/test/dom";
 import { watchPastedLink } from "./composer-cloud-link";
 
 if (isServer) test.skip("requires browser conditions and solid-dom-preload", () => {});

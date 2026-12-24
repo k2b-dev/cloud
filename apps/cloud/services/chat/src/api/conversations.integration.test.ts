@@ -7,11 +7,11 @@ import { type AuthContext, createAccess, type PermissionLevel, REQUEST_IDLE_TIME
 import { serviceAccountCredentials, toPgTextArray, toPgUuidArray } from "@k2b/cloud/services";
 import { createTestSession } from "@k2b/cloud/services/session/session.test-fixture";
 import { Hono } from "hono";
-import { uniqueCallerAddress } from "../../../../scripts/fixtures/caller-address";
-import { inLockOrder } from "../../../../scripts/fixtures/lock-order";
-import { meterSql } from "../../../../scripts/fixtures/sql-meter";
-import { suiteFor, testInfra, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
-import { testShortId } from "../../../../scripts/fixtures/test-short-id";
+import { uniqueCallerAddress } from "../../../../../../scripts/fixtures/caller-address";
+import { inLockOrder } from "../../../../../../scripts/fixtures/lock-order";
+import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
+import { suiteFor, testInfra, useMigratedDatabase } from "../../../../../../scripts/fixtures/test-infra";
+import { testShortId } from "../../../../../../scripts/fixtures/test-short-id";
 import { chatCapabilities } from "../capabilities";
 import { app as chatApp } from "../config";
 import { resolveConversation } from "../conversation-entry";
@@ -41,7 +41,7 @@ if (testInfra.database && testInfra.nats && testInfra.valkey) {
   const database = await useMigratedDatabase("chat_conversations");
   afterAll(() => database.drop());
 }
-await import("../../../../scripts/fixtures/authorization-preload");
+await import("../../../../../../scripts/fixtures/authorization-preload");
 
 setDefaultTimeout(30_000);
 const suite = suiteFor("database", "nats", "valkey");

@@ -4,7 +4,7 @@ import { EditorState } from "@codemirror/state";
 import { Decoration, EditorView } from "@codemirror/view";
 import type { Tree } from "@lezer/common";
 import { isServer } from "solid-js/web";
-import { createDomTestHarness } from "../../../../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../../../../packages/ui/test/dom";
 import { notebookTableOptions } from "../../../lib/table-options";
 
 // Notebook block scanners load the UI browser export after its DOM globals exist.

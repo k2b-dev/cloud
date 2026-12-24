@@ -7,9 +7,9 @@ import type { Browser, Page } from "playwright";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
 import type { SpaceColumn, SpaceItem, SpaceItemTemplate, SpaceTag } from "@/contracts";
-import { checkFixtureSessionOrigin } from "../../../../../../../scripts/fixtures/session-origin";
-import { browserName, hoverInPlace, launchBrowser, pageErrors } from "../../../../../../ui/test/browser";
-import { registerSsrTestPlugin } from "../../../../../../ui/test/ssr-test-plugin";
+import { browserName, hoverInPlace, launchBrowser, pageErrors } from "../../../../../../../../../packages/ui/test/browser";
+import { registerSsrTestPlugin } from "../../../../../../../../../packages/ui/test/ssr-test-plugin";
+import { checkFixtureSessionOrigin } from "../../../../../../../../../scripts/fixtures/session-origin";
 import { formatTemplateDate, proposeTemplateDates, templateSchedule } from "../../../../presentation/item-templates";
 import { templateDraftSource } from "../shared/item-form/templates";
 
@@ -27,10 +27,10 @@ const { TemplateForm } = await import("../edit/TemplatesSection");
 const { templateFromItem } = await import("../edit/template-from-item");
 const { LocaleProvider } = await import("@k2b/ui");
 
-const ui = resolve(import.meta.dir, "../../../../../../ui/dist");
+const ui = resolve(import.meta.dir, "../../../../../../../../../packages/ui/dist");
 const styleEntries = [
   resolve(import.meta.dir, "../../../../styles/app.css"),
-  resolve(import.meta.dir, "../../../../../../cloud/src/styles/global.css"),
+  resolve(import.meta.dir, "../../../../../../../../../packages/cloud/src/styles/global.css"),
 ];
 /** Light screenshots of the dialog, kept for review. */
 const shots = join(tmpdir(), "spaces-item-templates", browserName);

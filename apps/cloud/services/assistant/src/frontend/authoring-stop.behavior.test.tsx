@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, setSystemTime, test } from "bun:test";
 import type { AiChatTimelineSource } from "@k2b/cloud/ai/ui";
 import { createSignal } from "solid-js";
 import { isServer, render } from "solid-js/web";
-import { createDomTestHarness } from "../../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../../packages/ui/test/dom";
 import { authoringStopNow, authoringStopState, createStoppedAuthoringFixture } from "./authoring-stop.test-fixture";
 
 // Shared UI modules register DOM events when they load, as in neighbouring behavior tests.

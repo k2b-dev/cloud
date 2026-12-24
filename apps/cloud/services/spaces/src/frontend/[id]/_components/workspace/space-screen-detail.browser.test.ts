@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import type { Page } from "playwright";
-import { launchHookMs, settled } from "../../../../../../ui/test/browser";
+import { launchHookMs, settled } from "../../../../../../../../../packages/ui/test/browser";
 import { createScreenBrowser, layoutProblems, phone, wide } from "../../../../../test/v2-screen-browser";
 import { spaceOpener } from "./space-screen.browser-open";
 import { SPACE_NOW, spaceScreenProps } from "./space-screen.fixture";
@@ -17,7 +17,7 @@ const shoot = async (tab: Page, name: string) => {
   await settled(tab);
   const theme = await tab.evaluate(() => document.documentElement.className);
   await tab.screenshot({
-    path: resolve(import.meta.dir, "../../../../../../..", folder, `${name}-${theme}-${tab.viewportSize()!.width}.png`),
+    path: resolve(import.meta.dir, "../../../../../../../../..", folder, `${name}-${theme}-${tab.viewportSize()!.width}.png`),
   });
 };
 

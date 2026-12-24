@@ -3,12 +3,12 @@
 For local startup, see [README](README.md). From the repository root:
 
 ```sh
-bun run --cwd pwas/pwa-auth typecheck
-bun run --cwd pwas/pwa-auth test
-bun run --cwd pwas/pwa-auth build
-PORT=4189 bun pwas/pwa-auth/scripts/serve.ts
+bun run --cwd apps/cloud/pwas/pwa-auth typecheck
+bun run --cwd apps/cloud/pwas/pwa-auth test
+bun run --cwd apps/cloud/pwas/pwa-auth build
+PORT=4189 bun apps/cloud/pwas/pwa-auth/scripts/serve.ts
 # In another terminal:
-bun pwas/pwa-auth/scripts/check-http.ts
+bun apps/cloud/pwas/pwa-auth/scripts/check-http.ts
 ```
 
 The production server listens on port 3000 unless `PORT` is set. It requires
@@ -31,7 +31,7 @@ through the real Web Push transport to a local fake push service:
 
 ```sh
 CLOUD_TEST_DATABASE_URL=postgres://…/<name>_test CLOUD_TEST_NATS_SERVERS=nats://127.0.0.1:4222 \
-  CLOUD_TEST_NATS_CREDS_FILE=/path/to/cloud/.local/nats/test.creds bun test pwas/pwa-auth/server/push.integration.test.ts
+  CLOUD_TEST_NATS_CREDS_FILE=/path/to/cloud/.local/nats/test.creds bun test apps/cloud/pwas/pwa-auth/server/push.integration.test.ts
 ```
 
 `CLOUD_TEST_NATS_CREDS_FILE` is the absolute path of `.local/nats/test.creds` in
@@ -94,7 +94,7 @@ DB and initialize its test signing key. Then start the fixture with the same
 
 ```sh
 bun test packages/cloud/src/services/app-approval.integration.test.ts
-bun run pwas/pwa-auth/test/server.ts
+bun run apps/cloud/pwas/pwa-auth/test/server.ts
 ```
 
 The database must be `cloud_app_approval_test` on `127.0.0.1:55449`; the isolated
@@ -128,7 +128,7 @@ preserved connections, and reopening after reload without a PIN. Before running
 it through Playwright CLI, bundle the test-only SDK entry:
 
 ```sh
-bun build pwas/pwa-auth/test/vault-sdk.ts --target browser --outfile /tmp/cloud-login-test-sdk.js
+bun build apps/cloud/pwas/pwa-auth/test/vault-sdk.ts --target browser --outfile /tmp/cloud-login-test-sdk.js
 ```
 
 The flow intercepts a fixture-only URL to load that bundle; it is never shipped
@@ -140,7 +140,7 @@ Run behavior tests separately with the repository's browser conditions and
 Solid DOM preload, for example:
 
 ```sh
-bun test --conditions=browser --preload ./packages/ui/test/solid-dom-preload.ts pwas/pwa-auth/src/Clouds.behavior.test.tsx
+bun test --conditions=browser --preload ./packages/ui/test/solid-dom-preload.ts apps/cloud/pwas/pwa-auth/src/Clouds.behavior.test.tsx
 ```
 
 `test/native-flow.js` checks mobile target sizes, Back/Close behavior and theme
@@ -148,7 +148,7 @@ initialization while the app module is blocked. Manifest screenshots are real
 390×844 captures of the welcome and pairing views plus a 1280×720 desktop view.
 
 To verify a production worker without affecting the dev origin, run a production
-build, then `bun run pwas/pwa-auth/test/offline-server.ts`. This loopback-only
+build, then `bun run apps/cloud/pwas/pwa-auth/test/offline-server.ts`. This loopback-only
 fixture serves a private snapshot on `127.0.0.1:4179` and simulates two releases.
 Run `test/offline-flow.js` with Playwright CLI. It checks offline startup, a
 static-only cache, waiting updates, and activation after old windows close.

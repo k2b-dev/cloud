@@ -1,8 +1,8 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
+import { migrate as migrateAuth } from "../../../../apps/cloud/services/core/src/migrate/core/auth";
+import { migrate as migrateEvents } from "../../../../apps/cloud/services/core/src/migrate/core/events";
+import { migrate as migrateSettings } from "../../../../apps/cloud/services/core/src/migrate/core/settings";
 import { suiteFor, useFreshDatabase } from "../../../../scripts/fixtures/test-infra";
-import { migrate as migrateAuth } from "../../../core/src/migrate/core/auth";
-import { migrate as migrateEvents } from "../../../core/src/migrate/core/events";
-import { migrate as migrateSettings } from "../../../core/src/migrate/core/settings";
 import { sql } from "../runtime/clients";
 import { migrateCloudAi } from "./migrate";
 

@@ -4,7 +4,7 @@ import { UserSchema } from "@k2b/cloud/contracts";
 import { type RequestActor, resolveDisplayNames } from "@k2b/cloud/server";
 import { accountIdentities, secrets } from "@k2b/cloud/services";
 import { Filegate, FilegateError } from "@k2b/filegate";
-import { suiteFor, testInfra } from "../../../scripts/fixtures/test-infra";
+import { suiteFor, testInfra } from "../../../../../scripts/fixtures/test-infra";
 import { migrate as migrateAudit } from "../../core/src/migrate/core/audit";
 import { migrateGroupLabels } from "../../core/src/migrate/core/group-labels";
 import { migratePosix } from "../../core/src/migrate/core/posix";
@@ -357,7 +357,9 @@ suite("real Filegate directory lifecycle", () => {
 
   test("a video streams by range from its Files lease, as a browser plays and seeks it", async () => {
     const baseId = `freeipa:users:${id(ipaUser)}`;
-    const video = new Uint8Array(await Bun.file(new URL("../../ui/test/media/portrait-180x320.webm", import.meta.url)).arrayBuffer());
+    const video = new Uint8Array(
+      await Bun.file(new URL("../../../../../packages/ui/test/media/portrait-180x320.webm", import.meta.url)).arrayBuffer(),
+    );
     const total = video.byteLength;
     await client.root("freeipa").put(`${prefix}/home/${name(ipaUser)}/Reel.webm`, new Blob([video], { type: "video/webm" }), {
       ownership: { uid, gid, mode: "0600" },

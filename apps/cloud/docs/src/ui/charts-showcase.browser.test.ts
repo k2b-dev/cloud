@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { launchBrowser, pageErrors, settled } from "../../../packages/ui/test/browser";
-import { registerSsrTestPlugin } from "../../../packages/ui/test/ssr-test-plugin";
+import { launchBrowser, pageErrors, settled } from "../../../../../packages/ui/test/browser";
+import { registerSsrTestPlugin } from "../../../../../packages/ui/test/ssr-test-plugin";
 import { showcaseMounted, testVariants } from "./showcase/preview.browser-fixture";
 
 // Both dashboards render on the server, start without a console error into the same markup, and keep every frame in

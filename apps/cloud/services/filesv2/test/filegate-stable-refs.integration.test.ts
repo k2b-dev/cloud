@@ -8,7 +8,7 @@ import { UserSchema } from "@k2b/cloud/contracts";
 import { type RequestActor, resolveDisplayNames } from "@k2b/cloud/server";
 import { type AccountIdentityGroup, accountIdentities, secrets } from "@k2b/cloud/services";
 import { Filegate, type RootClient } from "@k2b/filegate";
-import { suiteFor } from "../../../scripts/fixtures/test-infra";
+import { suiteFor } from "../../../../../scripts/fixtures/test-infra";
 import { migrate as migrateAudit } from "../../core/src/migrate/core/audit";
 import { migrateGroupLabels } from "../../core/src/migrate/core/group-labels";
 import { migratePosix } from "../../core/src/migrate/core/posix";

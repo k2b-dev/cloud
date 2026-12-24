@@ -3,8 +3,8 @@ import {
   clickhouseAdminQuery as admin,
   clickhouseTestAdmin,
   clickhouseTestPrefix as prefix,
-} from "../../../../scripts/fixtures/test-clickhouse";
-import { suiteFor } from "../../../../scripts/fixtures/test-infra";
+} from "../../../../../../scripts/fixtures/test-clickhouse";
+import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { checkStore } from "./check";
 import { clickhouseQuery } from "./client";
 import { buildSetupSql, hashServicePassword, randomHex } from "./setup-sql";

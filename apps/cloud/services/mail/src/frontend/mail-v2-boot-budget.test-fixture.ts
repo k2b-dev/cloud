@@ -1,7 +1,7 @@
 // Explicit entry point: nightly runs this file; ordinary unit discovery excludes test fixtures.
 import { afterAll, beforeAll, expect, setSystemTime, test } from "bun:test";
 import type { Browser } from "playwright";
-import { browserName, launchBrowser } from "../../../ui/test/browser";
+import { browserName, launchBrowser } from "../../../../../../packages/ui/test/browser";
 import { MAIL_V2_NOW } from "./mail-v2.browser-clock";
 import { mailV2Page } from "./mail-v2-ready.test-fixture";
 

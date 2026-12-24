@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { chartCatalogEntries, chartCatalogIssues, chartCatalogSources, staleChartCatalog } from "../generate-chart-catalog";
 import type { Rule } from "./rule";
 
-const showcase = "docs-site/src/ui/demo-sections/charts/examples";
+const showcase = "apps/cloud/docs/src/ui/demo-sections/charts/examples";
 
 /**
  * What the chart tool and Code tell the model about each chart kind is generated from the chart showcase examples;

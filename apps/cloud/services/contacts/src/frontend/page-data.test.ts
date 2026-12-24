@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import type { AccessSubject, RequestActor } from "@k2b/cloud/server";
 import * as cloudAccess from "@k2b/cloud/server";
-import { useUnitClients } from "../../../../scripts/fixtures/unit-clients";
+import { useUnitClients } from "../../../../../../scripts/fixtures/unit-clients";
 import { createBookContext } from "../permissions.test-fixture";
 import type { ContactBook } from "../service";
 

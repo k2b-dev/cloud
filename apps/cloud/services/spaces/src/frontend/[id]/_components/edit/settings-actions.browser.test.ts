@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { resolve } from "node:path";
-import { launchHookMs } from "../../../../../../ui/test/browser";
+import { launchHookMs } from "../../../../../../../../../packages/ui/test/browser";
 import { createScreenBrowser, wide } from "../../../../../test/v2-screen-browser";
 
 const screen = createScreenBrowser(resolve(import.meta.dir, "settings-actions.browser-harness.tsx"));

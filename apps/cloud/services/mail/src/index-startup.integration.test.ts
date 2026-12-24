@@ -1,7 +1,7 @@
 import { expect, spyOn, test } from "bun:test";
 import { lazySync, sql } from "@k2b/cloud";
 import { CONCURRENT_INDEX_BUILD_MUTEX_OPTIONS, settleBackgroundIndexBuilds } from "@k2b/cloud/services/concurrent-index";
-import { suiteFor } from "../../../scripts/fixtures/test-infra";
+import { suiteFor } from "../../../../../scripts/fixtures/test-infra";
 import { buildBackfillActivityIndex, buildCommandTargetIndex, buildOptionalSearchIndex, migrate, startMailIndexBuilds } from "./migrate";
 import { migrateReplyDrafts } from "./migrate-reply-drafts";
 import { migrateRoomAccessIndexes } from "./service/room-access-events";

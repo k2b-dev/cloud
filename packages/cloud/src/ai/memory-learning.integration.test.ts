@@ -1,10 +1,10 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { z } from "zod";
+import { migrate as migrateAudit } from "../../../../apps/cloud/services/core/src/migrate/core/audit";
+import { migrate as migrateAuth } from "../../../../apps/cloud/services/core/src/migrate/core/auth";
+import { migrate as migrateLogging } from "../../../../apps/cloud/services/core/src/migrate/core/logging";
+import { migrate as migrateSettings } from "../../../../apps/cloud/services/core/src/migrate/core/settings";
 import { databaseSuite, useFreshDatabase } from "../../../../scripts/fixtures/test-infra";
-import { migrate as migrateAudit } from "../../../core/src/migrate/core/audit";
-import { migrate as migrateAuth } from "../../../core/src/migrate/core/auth";
-import { migrate as migrateLogging } from "../../../core/src/migrate/core/logging";
-import { migrate as migrateSettings } from "../../../core/src/migrate/core/settings";
 import { installLiveOutbox } from "../events/testing";
 import { sql } from "../runtime/clients";
 import { AUTOMATION_TURN_BUDGET } from "./code-authoring-turn";

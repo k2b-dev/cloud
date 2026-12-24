@@ -20,7 +20,7 @@ suite("Core screen preferences persistence", () => {
     db = new SQL(disposable.url);
     await db`CREATE SCHEMA IF NOT EXISTS auth`.simple();
     await db`CREATE TABLE IF NOT EXISTS auth.users (id UUID PRIMARY KEY, uid TEXT NOT NULL, provider TEXT NOT NULL, profile TEXT NOT NULL)`.simple();
-    const { migrate } = await import("../../../core/src/migrate/core/screen-preferences");
+    const { migrate } = await import("../../../../apps/cloud/services/core/src/migrate/core/screen-preferences");
     await migrate(db);
     await migrate(db);
     await db`INSERT INTO auth.users(id, uid, provider, profile) VALUES (${first}::uuid, ${first}, 'local', 'user'), (${second}::uuid, ${second}, 'local', 'user')`;

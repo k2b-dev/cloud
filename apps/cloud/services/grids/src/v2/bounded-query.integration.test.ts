@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { sql } from "@k2b/cloud";
-import { testFor, testInfra, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
+import { testFor, testInfra, useMigratedDatabase } from "../../../../../../scripts/fixtures/test-infra";
 import { runBoundedQuery, stopBoundedQueryPool } from "./bounded-query";
 
 const postgresTest = testFor("database");
@@ -77,7 +77,7 @@ describe("bounded query", () => {
         "-e",
         `
           import { sql } from "@k2b/cloud";
-          const { initializeTestPlatform } = await import("../../../../scripts/fixtures/platform");
+          const { initializeTestPlatform } = await import("../../../../../../scripts/fixtures/platform");
           await initializeTestPlatform("grids");
           const { runBoundedQuery, stopBoundedQueryPool } = await import("./bounded-query");
           const timedOut = await Promise.allSettled(

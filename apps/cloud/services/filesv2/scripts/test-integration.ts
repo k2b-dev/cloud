@@ -1,8 +1,8 @@
 import { relative, resolve } from "node:path";
-import { listIntegrationFiles } from "../../../scripts/run-tests";
+import { listIntegrationFiles } from "../../../../../scripts/run-tests";
 
 const filesRoot = resolve(import.meta.dir, "..");
-const workspaceRoot = resolve(filesRoot, "../..");
+const workspaceRoot = resolve(filesRoot, "../../../..");
 
 /** Keep the private-database preload, selecting only concrete infrastructure files. */
 export const filesIntegrationCommand = async (only: string[] = []): Promise<string[]> => {
@@ -27,7 +27,7 @@ if (import.meta.main) {
   const args = Bun.argv.slice(2);
   if (args.includes("--help")) {
     console.log(
-      "Usage: bun run test:integration [<file>...]\n       bun run test:integration --list\n\nRuns Filesv2 infrastructure files with its private-database preload and APP_DIR.\nGiven files are relative to packages/filesv2; each must be an infrastructure file.\n--list prints the files without loading either preload.",
+      "Usage: bun run test:integration [<file>...]\n       bun run test:integration --list\n\nRuns Filesv2 infrastructure files with its private-database preload and APP_DIR.\nGiven files are relative to apps/cloud/services/filesv2; each must be an infrastructure file.\n--list prints the files without loading either preload.",
     );
   } else {
     const files = args.filter((arg) => arg !== "--list");
@@ -42,7 +42,7 @@ if (import.meta.main) {
     else {
       const child = Bun.spawn(command, {
         cwd: workspaceRoot,
-        env: { ...process.env, APP_DIR: "packages/filesv2" },
+        env: { ...process.env, APP_DIR: "apps/cloud/services/filesv2" },
         stdin: "inherit",
         stdout: "inherit",
         stderr: "inherit",

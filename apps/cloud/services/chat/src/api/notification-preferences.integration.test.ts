@@ -4,10 +4,10 @@ import type { CapabilityExecutionContext } from "@k2b/cloud/contracts";
 import { createAccess } from "@k2b/cloud/server";
 import { serviceAccountCredentials } from "@k2b/cloud/services";
 import { z } from "zod";
-import { withAdminOAuth } from "../../../../scripts/fixtures/admin-oauth";
-import { personalApiKeys } from "../../../../scripts/fixtures/personal-api-keys";
-import { suiteFor } from "../../../../scripts/fixtures/test-infra";
-import { testShortId } from "../../../../scripts/fixtures/test-short-id";
+import { withAdminOAuth } from "../../../../../../scripts/fixtures/admin-oauth";
+import { personalApiKeys } from "../../../../../../scripts/fixtures/personal-api-keys";
+import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
+import { testShortId } from "../../../../../../scripts/fixtures/test-short-id";
 import { chatCapabilities } from "../capabilities";
 import {
   ChatLiveEventSchema,

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { Locator, Page } from "playwright";
-import { launchHookMs, settled } from "../../../../../ui/test/browser";
+import { launchHookMs, settled } from "../../../../../../../../packages/ui/test/browser";
 import { applySchema } from "../../../engine/schema-change";
 import { serveWerkstatt, werkstattEngine } from "../_fixtures/werkstatt-engine";
 import {

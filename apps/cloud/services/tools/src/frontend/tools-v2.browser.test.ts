@@ -3,10 +3,10 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
-import { checkSmallViewer } from "../../../../scripts/fixtures/small-viewer";
-import { appHostCss } from "../../../ui/test/app-host-fixture";
-import { launchBrowser, pageErrors, settled, waitInPage } from "../../../ui/test/browser";
-import { pdfFixture } from "../../../ui/test/pdf-fixture";
+import { appHostCss } from "../../../../../../packages/ui/test/app-host-fixture";
+import { launchBrowser, pageErrors, settled, waitInPage } from "../../../../../../packages/ui/test/browser";
+import { pdfFixture } from "../../../../../../packages/ui/test/pdf-fixture";
+import { checkSmallViewer } from "../../../../../../scripts/fixtures/small-viewer";
 import { buildHarness } from "./tools/image-intake/browser-harness";
 
 // Every Tools screen on v2 at 1440, 1024 and 390 px: no outline problem, no layout problem, no loader in the first
@@ -126,9 +126,12 @@ beforeAll(async () => {
       const url = new URL(request.url);
       const asset = /^\/pdf-viewer-(engine|worker)(?:-[a-zA-Z0-9]+)?\.js$/.exec(url.pathname);
       if (asset)
-        return new Response(Bun.file(resolve(import.meta.dir, `../../../ui/dist/browser/content/pdf-viewer-${asset[1]}.js`)), {
-          headers: { "Content-Type": "application/javascript" },
-        });
+        return new Response(
+          Bun.file(resolve(import.meta.dir, `../../../../../../packages/ui/dist/browser/content/pdf-viewer-${asset[1]}.js`)),
+          {
+            headers: { "Content-Type": "application/javascript" },
+          },
+        );
       if (url.pathname === "/styles.css") return new Response(styles, { headers: { "Content-Type": "text/css" } });
       if (url.pathname === "/fonts.css") return new Response(fontsCss, { headers: { "Content-Type": "text/css" } });
       if (url.pathname === "/tabler-icons.css") return new Response(icons.css, { headers: { "Content-Type": "text/css" } });
@@ -665,7 +668,7 @@ test("a cancelled document conversion unlocks the picker and its late answer nev
 
 // The ported document screen (u2-tools-mockup v1) is drawn in a Canvas, which the layout rules do not measure; axe
 // checks what a person with assistive technology meets there: the file's head, both columns and the reading text.
-const axeSource = readFileSync(Bun.resolveSync("axe-core/axe.min.js", resolve(import.meta.dir, "../../../ui")), "utf8");
+const axeSource = readFileSync(Bun.resolveSync("axe-core/axe.min.js", resolve(import.meta.dir, "../../../../../../packages/ui")), "utf8");
 test("the ported Document to Markdown screen passes axe at 1440 and 390 px", async () => {
   for (const width of [1440, 390]) {
     const page = await browser.newPage({ viewport: { width, height: 900 } });

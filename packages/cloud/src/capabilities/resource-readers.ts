@@ -33,7 +33,7 @@ export const readResourcePrincipals = async (
     requestId?: string;
   } & (
     | { container?: { type: string; id: string }; eventPlace?: undefined }
-    /** Reserved for Code's event-place check (`packages/core/src/code/event-access.ts`); see #3539 below and the
+    /** Reserved for Code's event-place check (`apps/cloud/services/core/src/code/event-access.ts`); see #3539 below and the
      * `event-place-exception` repository check. */
     | { container?: never; eventPlace: true }
   ),

@@ -2,12 +2,12 @@ import { expect, spyOn, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { aiConversations } from "@k2b/cloud/ai";
 import { accounts } from "@k2b/cloud/services";
-import { withAdminOAuth } from "../../../../scripts/fixtures/admin-oauth";
-import { personalApiKeys } from "../../../../scripts/fixtures/personal-api-keys";
-import { suiteFor } from "../../../../scripts/fixtures/test-infra";
-import "../../../../scripts/fixtures/authorization-preload";
+import { withAdminOAuth } from "../../../../../../scripts/fixtures/admin-oauth";
+import { personalApiKeys } from "../../../../../../scripts/fixtures/personal-api-keys";
+import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
+import "../../../../../../scripts/fixtures/authorization-preload";
 import * as network from "@k2b/cloud/services/network-security";
-import { firecrawl } from "../../../../scripts/fixtures/web-reader";
+import { firecrawl } from "../../../../../../scripts/fixtures/web-reader";
 import routes from ".";
 
 suiteFor(

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { networkTransportFixture } from "../../../../scripts/fixtures/network-transport";
+import { networkTransportFixture } from "../../../../../../scripts/fixtures/network-transport";
 import { __test, mailingListMetadata, subscriptionLink } from "./list-subscriptions";
 import { EMPTY_MESSAGE_PROTOCOL_FACTS } from "./message-protocol";
 

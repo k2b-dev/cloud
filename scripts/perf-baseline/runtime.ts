@@ -5,6 +5,7 @@ import { mkdir, readFile, realpath, rename, rm, writeFile } from "node:fs/promis
 import { createServer } from "node:net";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { z } from "zod";
+import { packageDir } from "../workspace";
 
 export const repository = resolve(import.meta.dir, "../..");
 export const buildRoot = join(repository, ".local/perf-baseline/build");
@@ -218,7 +219,7 @@ export class Runtime {
       const progress = setInterval(() => console.log(`Building ${id}: ${Math.round((performance.now() - started) / 1000)} s`), 30_000);
       try {
         await command(["bun", "run", "packages/cloud/scripts/build.ts"], {
-          env: { ...env, APP_ID: id, APP_DIR: join(repository, "packages", id) },
+          env: { ...env, APP_ID: id, APP_DIR: join(repository, packageDir(id)) },
           timeoutMs: 600_000,
           signal: this.signal,
         });

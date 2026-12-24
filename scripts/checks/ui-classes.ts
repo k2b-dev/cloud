@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import ts from "@typescript/typescript6";
-import { isTestFile, listFiles, parseSource } from "./files";
+import { packageRoots, siteRoots } from "../workspace";
+import { isTestFile, listFiles, listPackageFiles, parseSource } from "./files";
 import type { Finding, Rule } from "./rule";
 
 /** Class tokens written in a JSX `class` value, including string parts of expressions. */
@@ -29,9 +30,8 @@ export const rule: Rule = {
   name: "ui-classes",
   description: "Markup outside @k2b/ui names only k2b-* classes that a shipped stylesheet defines",
   run: async ({ workspaceRoot }) => {
-    const packages = join(workspaceRoot, "packages");
     const defined = new Set<string>(HOOK_CLASSES);
-    for (const file of [...listFiles(packages, /\.css$/), join(workspaceRoot, "styles.css")]) {
+    for (const file of [...listPackageFiles(workspaceRoot, /\.css$/), join(workspaceRoot, "styles.css")]) {
       let source: string;
       try {
         source = readFileSync(file, "utf8");
@@ -41,9 +41,9 @@ export const rule: Rule = {
       for (const match of source.matchAll(/\.(k2b-[\w-]+)/g)) defined.add(match[1]!);
     }
     const findings: Finding[] = [];
-    const sources = [packages, join(workspaceRoot, "pwas"), join(workspaceRoot, "docs-site", "src")]
-      .flatMap((root) => listFiles(root, /\.tsx$/))
-      .filter((file) => !isTestFile(file) && !file.startsWith(join(packages, "ui", "")))
+    const sources = [...packageRoots, ...siteRoots, "apps/cloud/docs/src"]
+      .flatMap((root) => listFiles(join(workspaceRoot, root), /\.tsx$/))
+      .filter((file) => !isTestFile(file) && !file.startsWith(join(workspaceRoot, "packages/ui/")))
       .sort();
     for (const file of sources) {
       const source = readFileSync(file, "utf8");

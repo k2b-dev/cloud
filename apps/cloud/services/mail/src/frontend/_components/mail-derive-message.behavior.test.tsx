@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { createRoot } from "solid-js";
 import { isServer } from "solid-js/web";
-import { createDomTestHarness, type DomTestHarness } from "../../../../ui/test/dom";
+import { createDomTestHarness, type DomTestHarness } from "../../../../../../../packages/ui/test/dom";
 import type { SenderIdentity } from "../../contracts";
 import type { MailWorkspaceMessage } from "../../service/workspace";
 

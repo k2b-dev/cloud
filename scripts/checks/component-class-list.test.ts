@@ -7,7 +7,7 @@ import { rule } from "./component-class-list";
 const findings = async (source: string) => {
   const root = await mkdtemp(join(tmpdir(), "cloud-component-class-list-"));
   try {
-    const path = join(root, "packages/demo/src/Panel.tsx");
+    const path = join(root, "apps/cloud/services/demo/src/Panel.tsx");
     await mkdir(dirname(path), { recursive: true });
     await writeFile(path, source);
     const found = await rule.run({ workspaceRoot: root, fix: false, flags: new Set() });
@@ -31,5 +31,9 @@ test("reports classList on components and keeps it on native elements", async ()
         ");",
       ].join("\n"),
     ),
-  ).toEqual(["packages/demo/src/Panel.tsx:3", "packages/demo/src/Panel.tsx:4", "packages/demo/src/Panel.tsx:5"]);
+  ).toEqual([
+    "apps/cloud/services/demo/src/Panel.tsx:3",
+    "apps/cloud/services/demo/src/Panel.tsx:4",
+    "apps/cloud/services/demo/src/Panel.tsx:5",
+  ]);
 });

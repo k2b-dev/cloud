@@ -1,11 +1,11 @@
 import { Chart, LocaleProvider } from "@k2b/ui";
 import { onCleanup, onMount } from "solid-js";
 import { render } from "solid-js/web";
-import { TimeChart } from "../../../core/src/pages/admin/ai/insight-chart";
+import { TimeChart } from "../../../../apps/cloud/services/core/src/pages/admin/ai/insight-chart";
+import { sqlResultChart } from "../../../../apps/cloud/services/pulse/src/frontend/workspace/sql-result-chart";
 import { chartKinds } from "../../../editor/src/charts";
 import { renderNotebookChartFigure } from "../../../editor/src/markdown/lib/chart-blocks";
 import { enhanceNotebookCharts } from "../../../editor/src/markdown/notebook-charts";
-import { sqlResultChart } from "../../../pulse/src/frontend/workspace/sql-result-chart";
 import { lineForecastFixture } from "../../../ui/test/line-forecast-fixture";
 import { CloudChartBlock } from "../../src/ai/chat/chart-block";
 

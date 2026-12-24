@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import type { Browser, Page } from "playwright";
-import { launchBrowser, settled } from "../../../ui/test/browser";
+import { launchBrowser, settled } from "../../../../../../packages/ui/test/browser";
 import { startModelChooserHarness } from "./model-chooser.browser-fixture";
 
 // The chip grows to the left. Its right edge and the controls beside it stay fixed.

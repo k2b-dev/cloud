@@ -1,5 +1,5 @@
 import { type AccessSubject, createPermissionContext } from "@k2b/cloud/server";
-import { acceptanceProvider } from "../../../scripts/fixtures/code-acceptance-provider";
+import { acceptanceProvider } from "../../../../../scripts/fixtures/code-acceptance-provider";
 import { spacesCapabilities } from "./capabilities";
 import { spaceRule } from "./permissions";
 import { testAuthority } from "./permissions.test-fixture";

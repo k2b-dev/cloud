@@ -10,9 +10,9 @@ import { measureV2Layout } from "@k2b/ui/v2/testing";
 import tailwind from "bun-plugin-tailwind";
 import { Hono } from "hono";
 import type { Browser, Page } from "playwright";
-import { stubRailSnapshot } from "../../../../../tests/fixtures/rail-snapshot";
-import { launchBrowser, launchHookMs, settled } from "../../../../ui/test/browser";
-import { registerSsrTestPlugin } from "../../../../ui/test/ssr-test-plugin";
+import { launchBrowser, launchHookMs, settled } from "../../../../../../../packages/ui/test/browser";
+import { registerSsrTestPlugin } from "../../../../../../../packages/ui/test/ssr-test-plugin";
+import { stubRailSnapshot } from "../../../../../../../tests/fixtures/rail-snapshot";
 import { parseUsersAddress, USERS_PER_PAGE, usersQuery } from "./query";
 import { FIXTURE_ACCOUNTS, FIXTURE_GROUPS, FIXTURE_NOW, fixtureDirectory, fixtureSummary } from "./users-screen.fixture";
 
@@ -112,7 +112,7 @@ let icons: { css: string; font: string };
 beforeAll(async () => {
   // the page reads "now" for its dates and "today" on the server: the sample's day, whatever day the test runs
   setSystemTime(new Date(FIXTURE_NOW));
-  const styles = [resolve(import.meta.dir, "../../../../../styles.css"), resolve(import.meta.dir, "../../styles/app.css")];
+  const styles = [resolve(import.meta.dir, "../../../../../../../styles.css"), resolve(import.meta.dir, "../../styles/app.css")];
   const built = await Promise.all(styles.map((entry) => Bun.build({ entrypoints: [entry], plugins: [tailwind] })));
   for (const build of built) if (!build.success) throw new AggregateError(build.logs, "Could not compile the stylesheets.");
   const [globalCss, appCss] = await Promise.all(built.map((build) => build.outputs[0]!.text()));

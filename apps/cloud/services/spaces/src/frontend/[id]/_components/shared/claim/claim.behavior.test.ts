@@ -1,6 +1,6 @@
 import { afterAll, afterEach, expect, mock, test } from "bun:test";
 import type { SpaceItemClaim } from "@/contracts";
-import { createDomTestHarness } from "../../../../../../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../../../../../../packages/ui/test/dom";
 
 // The prompts and their components load against a document.
 const dom = createDomTestHarness();

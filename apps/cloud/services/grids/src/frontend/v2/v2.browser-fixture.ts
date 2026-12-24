@@ -5,16 +5,16 @@ import { fileURLToPath } from "node:url";
 import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Env, Hono } from "hono";
 import type { Browser, BrowserContext, Page } from "playwright";
-import { type Crumb, renderCloudShell } from "../../../../../tests/fixtures/cloud-shell";
-import { launchBrowser, pageErrors, settled } from "../../../../ui/test/browser";
-import { recordResizeObservers } from "../../../../ui/test/resize-observers";
+import { launchBrowser, pageErrors, settled } from "../../../../../../../packages/ui/test/browser";
+import { recordResizeObservers } from "../../../../../../../packages/ui/test/resize-observers";
+import { type Crumb, renderCloudShell } from "../../../../../../../tests/fixtures/cloud-shell";
 
 /**
  * The Grids v2 screens in a real browser inside the real Cloud shell: the harness (v2.browser-harness.tsx) mounts the
  * screen for the address from the fixtures, the test stands in for the server. A test passes `shots` (its
  * `GRIDS_V2_SHOTS=<dir>`) to save pictures.
  */
-const ui = resolve(import.meta.dir, "../../../../ui");
+const ui = resolve(import.meta.dir, "../../../../../../../packages/ui");
 export const origin = "https://cloud.example.test";
 
 export type View = { width: number; height: number; touch: boolean; name: string };
@@ -58,7 +58,8 @@ const buildHarness = async (): Promise<{ entry: string; scripts: Map<string, str
 };
 
 const buildCss = async (entry: string): Promise<string> => {
-  const tailwind = (await import(Bun.resolveSync("bun-plugin-tailwind", resolve(import.meta.dir, "../../../../cloud")))).default;
+  const tailwind = (await import(Bun.resolveSync("bun-plugin-tailwind", resolve(import.meta.dir, "../../../../../../../packages/cloud"))))
+    .default;
   const build = await Bun.build({ entrypoints: [entry], plugins: [tailwind] });
   if (!build.success) throw new AggregateError(build.logs, `Could not compile ${entry}`);
   return build.outputs[0]!.text();
@@ -95,7 +96,7 @@ export const buildV2Browser = async () => {
   // Cloud global.css already includes the shipped v2 sheet. Load it once, as in production.
   const css = [
     "@layer properties, theme, base, components, utilities;",
-    await buildCss(resolve(import.meta.dir, "../../../../../styles.css")),
+    await buildCss(resolve(import.meta.dir, "../../../../../../../styles.css")),
     await buildCss(resolve(import.meta.dir, "../../styles/app.css")),
   ].join("\n");
   built = { css, harness, icons, plex };

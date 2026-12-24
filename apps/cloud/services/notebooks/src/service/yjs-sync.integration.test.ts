@@ -2,7 +2,7 @@ import { expect, spyOn } from "bun:test";
 import { bindProcessSync, unbindProcessSync } from "@k2b/cloud";
 import { createSync, RetentionGapError } from "@k2b/sync";
 import * as Y from "yjs";
-import { connectTestNats, testFor, testSyncNamespace } from "../../../../scripts/fixtures/test-infra";
+import { connectTestNats, testFor, testSyncNamespace } from "../../../../../../scripts/fixtures/test-infra";
 import { createYjsTopic, MalformedSyncEventError, NODE_ID, replayYjsTopicToCursor, toBase64 } from "./yjs-sync";
 
 testFor("nats")(

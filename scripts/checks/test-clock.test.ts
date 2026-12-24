@@ -4,13 +4,13 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { checkTestClockSource, formatBaseline, rule } from "./test-clock";
 
-const file = "packages/demo/src/view.behavior.test.tsx";
+const file = "apps/cloud/services/demo/src/view.behavior.test.tsx";
 const baseline = "scripts/checks/test-clock.baseline";
 const check = (source: string) => checkTestClockSource(file, source).map(({ line }) => line);
-const browserFile = "packages/demo/src/view.browser.test.ts";
+const browserFile = "apps/cloud/services/demo/src/view.browser.test.ts";
 const pin = 'await page.clock.setFixedTime(new Date("2026-10-09T08:00:00Z"));';
 const playwrightClockMessage =
-  "Playwright's clock.setFixedTime/setSystemTime also installs its fake clock (timers, animation frames, performance); pin only Date with a page script (see pinPageClock in packages/chat/src/frontend/ChatWorkspace.browser.test.ts), or add // playwright clock: <reason> when fake timers are the subject of the test.";
+  "Playwright's clock.setFixedTime/setSystemTime also installs its fake clock (timers, animation frames, performance); pin only Date with a page script (see pinPageClock in apps/cloud/services/chat/src/frontend/ChatWorkspace.browser.test.ts), or add // playwright clock: <reason> when fake timers are the subject of the test.";
 
 test("flags Playwright date pins on any receiver with a fake-clock explanation", () => {
   expect(checkTestClockSource(browserFile, pin)).toEqual([{ file: browserFile, line: 1, message: playwrightClockMessage }]);
@@ -241,14 +241,18 @@ test("baseline counts Playwright pins together with clock reads without raising 
 test("scopes UI tests, fixtures, harnesses and suites across every source root", async () => {
   const included = [
     file,
-    "packages/demo/view.browser.test.ts",
-    "packages/demo/view.render.test.tsx",
-    "packages/demo/view-browser-harness.tsx",
-    "packages/demo/view.browser-fixture.ts",
-    "pwas/demo/view-browser-suite.ts",
-    "docs-site/src/browser-harness.tsx",
+    "apps/cloud/services/demo/view.browser.test.ts",
+    "apps/cloud/services/demo/view.render.test.tsx",
+    "apps/cloud/services/demo/view-browser-harness.tsx",
+    "apps/cloud/services/demo/view.browser-fixture.ts",
+    "apps/cloud/pwas/demo/view-browser-suite.ts",
+    "apps/cloud/docs/src/browser-harness.tsx",
   ];
-  const excluded = ["packages/demo/view.test.ts", "packages/demo/browser.ts", "packages/demo/almostbrowser-harness.tsx"];
+  const excluded = [
+    "apps/cloud/services/demo/view.test.ts",
+    "apps/cloud/services/demo/browser.ts",
+    "apps/cloud/services/demo/almostbrowser-harness.tsx",
+  ];
   const { root, locations } = await workspace(Object.fromEntries([...included, ...excluded].map((path) => [path, "new Date();"])));
   try {
     expect(await locations()).toEqual(included.sort().map((path) => `${path}:1`));
@@ -258,8 +262,8 @@ test("scopes UI tests, fixtures, harnesses and suites across every source root",
 });
 
 test("integration tests report Playwright pins but may read the real clock (#4099)", async () => {
-  const integration = "pwas/demo/server/sync.integration.test.ts";
-  const component = "packages/demo/view.integration.test.tsx";
+  const integration = "apps/cloud/pwas/demo/server/sync.integration.test.ts";
+  const component = "apps/cloud/services/demo/view.integration.test.tsx";
   const { root, locations } = await workspace({
     [integration]: `const started = Date.now();\n${pin}\nnew Date();`,
     [component]: `// playwright clock: drives fake timers\n${pin}\nnew Date();`,
@@ -289,8 +293,8 @@ test("an excess reports every finding in that file and fix never raises its coun
 });
 
 test("lower counts fail until fix lowers them and removes empty or missing entries", async () => {
-  const empty = "packages/demo/empty.browser.test.ts";
-  const missing = "pwas/demo/missing.render.test.ts";
+  const empty = "apps/cloud/services/demo/empty.browser.test.ts";
+  const missing = "apps/cloud/pwas/demo/missing.render.test.ts";
   const counts = new Map([
     [file, 2],
     [empty, 1],
@@ -315,7 +319,7 @@ test("lower counts fail until fix lowers them and removes empty or missing entri
 });
 
 test("fix lowers known counts without adding a new file or hiding its findings", async () => {
-  const other = "packages/demo/other.browser.test.ts";
+  const other = "apps/cloud/services/demo/other.browser.test.ts";
   const { root, locations } = await workspace({ [file]: "new Date();", [other]: "Date.now();" }, new Map([[file, 2]]));
   try {
     expect(await locations(true)).toEqual([`${other}:1`]);

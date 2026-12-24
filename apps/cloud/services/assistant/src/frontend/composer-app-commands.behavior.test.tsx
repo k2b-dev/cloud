@@ -3,7 +3,7 @@ import type { AiConversation, AiPeopleModels, AiProject } from "@k2b/cloud/ai";
 import type { CloudComposerCommand } from "@k2b/cloud/browser/composer-insert";
 import { batch } from "solid-js";
 import { delegateEvents, render } from "solid-js/web";
-import { createDomTestHarness } from "../../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../../packages/ui/test/dom";
 
 const bootstrap = createDomTestHarness();
 const { LocaleProvider } = await import("@k2b/ui");

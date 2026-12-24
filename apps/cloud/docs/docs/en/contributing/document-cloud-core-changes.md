@@ -35,13 +35,13 @@ unless a maintainer workflow requires them.
 
 ## Update the canonical source
 
-Developer documentation lives in `docs-site/docs/en/`. Update the page that
+Developer documentation lives in `apps/cloud/docs/docs/en/`. Update the page that
 owns the changed capability instead of repeating the rule on several pages.
 Use cross-links when another page owns a prerequisite or adjacent workflow.
 
-Shared component documentation lives in `docs-site/src/ui/context/`. Most pages
+Shared component documentation lives in `apps/cloud/docs/src/ui/context/`. Most pages
 follow the `<section>/<page>.md` layout. The matching demo is registered through
-`docs-site/src/ui/catalog.ts` and `docs-site/src/ui/demo-sections/`.
+`apps/cloud/docs/src/ui/catalog.ts` and `apps/cloud/docs/src/ui/demo-sections/`.
 
 The Markdown context is the source for people, search, the AI assistant, MCP,
 raw Markdown routes, and `llms.txt`. Do not recover documentation from rendered
@@ -72,7 +72,7 @@ curl --fail --silent http://localhost:4187/health | rg '"/en/docs"'
 If it does not, start the documentation site from the current checkout:
 
 ```bash
-docker compose -f docs-site/compose.yml up --build -d --wait --renew-anon-volumes
+docker compose -f apps/cloud/docs/compose.yml up --build -d --wait --renew-anon-volumes
 ```
 
 This builds and starts one isolated Docker Compose service, then waits for its
@@ -82,15 +82,15 @@ Markdown so Fibel rebuilds its in-memory search and MCP index. Cached image
 layers are reused. Follow or stop it with:
 
 ```bash
-docker compose -f docs-site/compose.yml logs -f
-docker compose -f docs-site/compose.yml down --volumes
+docker compose -f apps/cloud/docs/compose.yml logs -f
+docker compose -f apps/cloud/docs/compose.yml down --volumes
 ```
 
 It listens on port `4187` by default. If that port belongs to another local
 process, choose a free host port:
 
 ```bash
-FIBEL_PORT=4199 docker compose -f docs-site/compose.yml up --build -d --wait --renew-anon-volumes
+FIBEL_PORT=4199 docker compose -f apps/cloud/docs/compose.yml up --build -d --wait --renew-anon-volumes
 ```
 
 Search and read the pages by HTTP:
@@ -138,7 +138,7 @@ endpoint.
 
 If the MCP connection is unavailable or still targets an older local instance,
 the agent should say so instead of silently relying on stale knowledge.
-When the connection cannot be added, read `docs-site/docs/en` directly and
+When the connection cannot be added, read `apps/cloud/docs/docs/en` directly and
 state that the task is using that reduced documentation mode.
 
 ## Keep the contract complete
@@ -170,12 +170,12 @@ Do not copy API details from a changed guide into a published skill. Fibel
 search, MCP, raw Markdown, and `llms.txt` expose the canonical page directly.
 Change a skill only when the stable public application workflow or a
 cross-cutting application invariant changes. Add or update its cases in
-`docs-site/evals/<skill>/evals.json` when that workflow changes.
+`apps/cloud/docs/evals/<skill>/evals.json` when that workflow changes.
 
 ## Run the relevant checks
 
 ```bash
-bun run --cwd docs-site verify:docs
+bun run --cwd apps/cloud/docs verify:docs
 ```
 
 This runs the frontmatter, link, API-surface, example-coverage, skills,

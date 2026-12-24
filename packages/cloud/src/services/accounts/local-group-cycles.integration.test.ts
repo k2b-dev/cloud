@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
+import { migrateGroupLabels } from "../../../../../apps/cloud/services/core/src/migrate/core/group-labels";
 import { databaseSuite, useFreshDatabase } from "../../../../../scripts/fixtures/test-infra";
-import { migrateGroupLabels } from "../../../../core/src/migrate/core/group-labels";
 import { sql } from "../../runtime/clients";
 import * as localGroups from "./local-groups";
 

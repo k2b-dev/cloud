@@ -7,8 +7,8 @@ import tailwind from "bun-plugin-tailwind";
 import { Hono } from "hono";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
-import { plexPreloads } from "../../../../../ui/test/plex-preloads";
-import { registerSsrTestPlugin } from "../../../../../ui/test/ssr-test-plugin";
+import { plexPreloads } from "../../../../../../../../packages/ui/test/plex-preloads";
+import { registerSsrTestPlugin } from "../../../../../../../../packages/ui/test/ssr-test-plugin";
 import { adminShellAsset, adminShellRuntime } from "../admin-v2.shell-fixture";
 import {
   CODE_FIXTURE_STATES,
@@ -50,7 +50,7 @@ export async function codeAreaBrowserFixture(options: { port?: number } = {}) {
   const { codeAdminMessages } = await import("./messages");
   const { codeAreaSection, parseCodeAreaQuery } = await import("./area");
   const { codeNav } = await import("./nav");
-  const ui = resolve(import.meta.dir, "../../../../../ui");
+  const ui = resolve(import.meta.dir, "../../../../../../../../packages/ui");
   const { transformAsync } = await import(Bun.resolveSync("@babel/core", `${ui}/`));
   const typescript = (await import(Bun.resolveSync("@babel/preset-typescript", `${ui}/`))).default;
   const solid = (await import(Bun.resolveSync("babel-preset-solid", `${ui}/`))).default;
@@ -79,7 +79,7 @@ export async function codeAreaBrowserFixture(options: { port?: number } = {}) {
   if (!bundle.success) throw new AggregateError(bundle.logs, "Could not compile the Code area islands");
   const script = await bundle.outputs[0]!.text();
   const styles = await Promise.all(
-    [resolve(import.meta.dir, "../../../styles/app.css"), resolve(import.meta.dir, "../../../../../../styles.css")].map((entry) =>
+    [resolve(import.meta.dir, "../../../styles/app.css"), resolve(import.meta.dir, "../../../../../../../../styles.css")].map((entry) =>
       Bun.build({ entrypoints: [entry], plugins: [tailwind] }),
     ),
   );

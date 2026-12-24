@@ -3,7 +3,7 @@ import { dates } from "@k2b/stdlib";
 import { query } from "@k2b/stdlib/solid";
 import { createComponent, createRoot } from "solid-js";
 import { isServer, render } from "solid-js/web";
-import { createDomTestHarness, type DomTestHarness } from "../../ui/test/dom";
+import { createDomTestHarness, type DomTestHarness } from "../../../../../packages/ui/test/dom";
 import { subscribeToSpacesDataInvalidation } from "../src/frontend/[id]/_components/workspace/workspace-events";
 
 class FakeWebSocket {

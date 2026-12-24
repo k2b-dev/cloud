@@ -6,7 +6,7 @@ import { DEFAULT_LINUX_IDENTITY_CONFIGURATION } from "@k2b/cloud/contracts";
 import type { PosixCandidate } from "@k2b/cloud/services";
 import { createComponent, type JSX } from "solid-js";
 import { renderToString } from "solid-js/web";
-import { registerSsrTestPlugin } from "../../../../../ui/test/ssr-test-plugin";
+import { registerSsrTestPlugin } from "../../../../../../../../packages/ui/test/ssr-test-plugin";
 
 // The Sign-in & security sections on v2 as the server renders them: the data of the first picture, no loader.
 const root = mkdtempSync(join(tmpdir(), "core-signin-v2-render-"));

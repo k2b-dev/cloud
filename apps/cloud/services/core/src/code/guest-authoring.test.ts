@@ -3,7 +3,7 @@ import * as capabilityActor from "@k2b/cloud/ai";
 import { type AiRuntimeTool, aiConversations } from "@k2b/cloud/ai";
 import { UserSchema } from "@k2b/cloud/contracts";
 import { auth } from "@k2b/cloud/server";
-import { useUnitClients } from "../../../../scripts/fixtures/unit-clients";
+import { useUnitClients } from "../../../../../../scripts/fixtures/unit-clients";
 import { createCodeAuthoringRoutes } from "../api/code-authoring";
 import type { CodeContext } from "./access";
 import { createCodeAuthoringChatTools } from "./chat-tools";

@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, spyOn, test } from "bun:test";
-import { prepareNoTransformRouterTest } from "../../../scripts/fixtures/no-transform";
+import { prepareNoTransformRouterTest } from "../../../../../scripts/fixtures/no-transform";
 
 prepareNoTransformRouterTest();
 const storeService = await import("./store/service");
