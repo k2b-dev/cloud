@@ -203,7 +203,7 @@ For a message with a title and actions use a [Notice](/en/ui/v2/states-and-notic
 
 Use it for the details of one record: phone number, customer ID, payment terms. Put it in a [Section](/en/ui/v2/record-and-detail/section). For the few facts that sum up a record use the `facts` of its [RecordHead](/en/ui/v2/record-and-detail/record-head), and for many records with the same fields use a [Table](/en/ui/v2/lists-and-tables/table).
 
-Add `copy` to values that people paste elsewhere, and `mono` to keys and IDs.
+Add `copy` to values that people paste elsewhere, and `mono` to keys, IDs and addresses. A long `mono` text breaks after its signs, such as `/`, `.` or `_`, and not inside a word.
 
 #### Details
 

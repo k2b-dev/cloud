@@ -1212,8 +1212,9 @@ such as what a template makes (its tables, views and rules). Not with
 `inline`.
 
 `copy` adds a copy button with that text; `mono` shows a value read sign by
-sign (a token, a key, an ID) in monospace, broken at any sign and selected
-whole by one click. `inline` puts all on one
+sign (a token, a key, an ID, an address) in monospace, broken after its
+signs (`/`, `.`, `?`, `_` …) and not inside a word, and selected whole by
+one click. `inline` puts all on one
 line with `end` (such as a print button). `loading` while the values are on
 their way: labels, hints and copy buttons (not yet usable) stay, and a
 quiet bar lies on each value. A value that is there (a refresh) keeps its

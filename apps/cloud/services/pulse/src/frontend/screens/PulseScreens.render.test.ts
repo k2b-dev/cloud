@@ -41,7 +41,8 @@ const render = (screen: () => JSX.Element) => {
     action: state.querySelector(".k2-state-text .k2-state-inline")?.textContent,
   }));
   const loading = body.querySelectorAll('[data-k2-part="Loading"]').length;
-  for (const element of body.querySelectorAll("*")) element.after(" ");
+  // a place where a long value may break (`<wbr>`) is no space
+  for (const element of body.querySelectorAll(":not(wbr)")) element.after(" ");
   // the fields by their names, which are no text of the page
   const fields = [...body.querySelectorAll("input")].map((input) => input.getAttribute("aria-label") ?? input.getAttribute("placeholder"));
   return { text: body.textContent?.replace(/\s+/g, " ") ?? "", loading, fields, states };

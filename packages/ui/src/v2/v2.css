@@ -6857,17 +6857,16 @@
     align-items: center;
   }
 }
-/* a value read sign by sign (a token, an ID): monospace, broken at any sign, selected whole by one click */
+/* a value read sign by sign (a token, an ID, an address): monospace, broken after its signs (the `<wbr>` of `Facts`),
+   within a part only where that part alone is longer than the line, selected whole by one click */
 .k2-ui .k2-fact-value[data-mono] {
   font-family: var(--k2-font-mono);
-  word-break: break-all;
   -webkit-user-select: all;
   user-select: all;
 }
-/* the quiet word under it is no part of the value: selected and broken as text */
+/* the quiet word under it is no part of the value: selected as text */
 .k2-ui .k2-fact-value[data-mono] > small {
   font-family: var(--k2-font);
-  word-break: normal;
   -webkit-user-select: text;
   user-select: text;
 }
