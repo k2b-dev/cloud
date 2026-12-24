@@ -595,7 +595,7 @@
   * dependencies
     * @k2b/ui bumped from 0.37.0 to 0.38.0
 
-## 0.1.0 (2026-10-30)
+## [0.1.0] (2026-10-30)
 
 
 ### Features

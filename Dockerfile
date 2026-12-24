@@ -19,7 +19,7 @@ WORKDIR /app
 COPY package.json bun.lock bunfig.toml ./
 COPY patches/ patches/
 COPY scripts/ci-install.ts scripts/
-COPY --parents packages/*/package.json pwas/*/package.json fixtures/*/package.json docs-site/package.json ./
+COPY --parents apps/*/package.json packages/*/package.json pwas/*/package.json fixtures/*/package.json docs-site/package.json ./
 
 # --production keeps CI/dev-only tools (Biome, TypeScript, @types, etc.) out
 # of production images. This avoids optional platform binaries in multi-arch

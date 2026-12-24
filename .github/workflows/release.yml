@@ -1,6 +1,6 @@
 name: Release
 
-# Reusable release pipeline called from main.yml after release-please created
+# Reusable release pipeline called from main.yml after scripts/release.ts tagged
 # a release. The images were already built once by main.yml for this commit
 # (tagged sha-<12> and vX.Y.Z); this workflow consumes that run's
 # `release-images` artifact instead of building again. Runs on refs/heads/main,
@@ -11,31 +11,17 @@ on:
   workflow_call:
     inputs:
       version:
-        description: Cloud version (X.Y.Z) of the root component release
+        description: Cloud version (X.Y.Z) of this release
         required: true
         type: string
       sha:
         description: Commit the release was cut from
         required: true
         type: string
-      cloud_released:
+      released:
+        description: JSON array with the names of the released packages; @k2b/cloud-product is Cloud itself
         required: true
-        type: boolean
-      npm_cloud_released:
-        required: true
-        type: boolean
-      npm_ui_released:
-        required: true
-        type: boolean
-      npm_ssr_released:
-        required: true
-        type: boolean
-      npm_editor_released:
-        required: true
-        type: boolean
-      npm_stdlib_released:
-        required: true
-        type: boolean
+        type: string
 
 permissions:
   contents: read
@@ -46,7 +32,7 @@ env:
 
 jobs:
   verify-tag:
-    if: inputs.cloud_released
+    if: contains(fromJSON(inputs.released), '@k2b/cloud-product')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -64,7 +50,10 @@ jobs:
           git fetch --quiet origin "refs/tags/cloud-v$VERSION:refs/tags/cloud-v$VERSION"
           tagged=$(git rev-list -n1 "cloud-v$VERSION")
           [[ "$tagged" == "$SHA" ]] || { echo "Tag cloud-v$VERSION points at $tagged, expected $SHA." >&2; exit 1; }
-          [[ "$(jq -r .version packages/cloud-cli/package.json)" == "$VERSION" ]] || { echo "packages/cloud-cli/package.json is not $VERSION." >&2; exit 1; }
+          # Releases before the product manifest existed carry the version in the CLI manifest.
+          manifest=apps/cloud/package.json
+          [[ -f "$manifest" ]] || manifest=packages/cloud-cli/package.json
+          [[ "$(jq -r .version "$manifest")" == "$VERSION" ]] || { echo "$manifest is not $VERSION." >&2; exit 1; }
 
   cli-build:
     needs: verify-tag
@@ -365,7 +354,7 @@ jobs:
   npm-cloud:
     needs: [npm-ui, npm-ssr, npm-editor, npm-stdlib]
     if: >-
-      ${{ !cancelled() && inputs.npm_cloud_released &&
+      ${{ !cancelled() && contains(fromJSON(inputs.released), '@k2b/cloud') &&
       (needs.npm-ui.result == 'success' || needs.npm-ui.result == 'skipped') &&
       (needs.npm-ssr.result == 'success' || needs.npm-ssr.result == 'skipped') &&
       (needs.npm-editor.result == 'success' || needs.npm-editor.result == 'skipped') &&
@@ -402,10 +391,10 @@ jobs:
           echo "NPM_TAG=$([[ "$version" == *-* ]] && echo next || echo latest)" >> "$GITHUB_ENV"
       - name: Wait until the pinned @k2b/ui, @k2b/ssr, @k2b/editor and @k2b/stdlib are installable from npm
         env:
-          UI_RELEASED: ${{ inputs.npm_ui_released }}
-          SSR_RELEASED: ${{ inputs.npm_ssr_released }}
-          EDITOR_RELEASED: ${{ inputs.npm_editor_released }}
-          STDLIB_RELEASED: ${{ inputs.npm_stdlib_released }}
+          UI_RELEASED: ${{ contains(fromJSON(inputs.released), '@k2b/ui') }}
+          SSR_RELEASED: ${{ contains(fromJSON(inputs.released), '@k2b/ssr') }}
+          EDITOR_RELEASED: ${{ contains(fromJSON(inputs.released), '@k2b/editor') }}
+          STDLIB_RELEASED: ${{ contains(fromJSON(inputs.released), '@k2b/stdlib') }}
         run: |
           set -euo pipefail
           cloud=$(jq -r .version packages/cloud/package.json)
@@ -454,14 +443,18 @@ jobs:
           if [[ "$(npm view "@k2b/cloud@$version" version 2>/dev/null || true)" == "$version" ]]; then
             echo "@k2b/cloud@$version is already published."; exit 0
           fi
-          npm publish --provenance --access public --tag "$NPM_TAG"
+          # npm publishes the specifiers of a workspace unchanged; Bun writes the real versions into its archive.
+          bun pm pack --destination "$RUNNER_TEMP/pack"
+          archive=("$RUNNER_TEMP"/pack/*.tgz)
+          if tar -xOf "${archive[0]}" package/package.json | grep -E '"(workspace|catalog):'; then echo "The archive still names a workspace version." >&2; exit 1; fi
+          npm publish "${archive[0]}" --provenance --access public --tag "$NPM_TAG"
 
   # @k2b/ui pins an exact @k2b/stdlib, so it publishes after npm-stdlib finished (or was
   # not part of this release) and the pinned version is installable.
   npm-ui:
     needs: [npm-stdlib]
     if: >-
-      ${{ !cancelled() && inputs.npm_ui_released &&
+      ${{ !cancelled() && contains(fromJSON(inputs.released), '@k2b/ui') &&
       (needs.npm-stdlib.result == 'success' || needs.npm-stdlib.result == 'skipped') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -493,7 +486,7 @@ jobs:
           echo "NPM_TAG=$([[ "$version" == *-* ]] && echo next || echo latest)" >> "$GITHUB_ENV"
       - name: Wait until the pinned @k2b/stdlib is installable from npm
         env:
-          STDLIB_RELEASED: ${{ inputs.npm_stdlib_released }}
+          STDLIB_RELEASED: ${{ contains(fromJSON(inputs.released), '@k2b/stdlib') }}
         run: |
           set -euo pipefail
           version=$(jq -r '.dependencies["@k2b/stdlib"]' packages/ui/package.json)
@@ -516,11 +509,15 @@ jobs:
           if [[ "$(npm view "@k2b/ui@$version" version 2>/dev/null || true)" == "$version" ]]; then
             echo "@k2b/ui@$version is already published."; exit 0
           fi
-          npm publish --provenance --access public --tag "$NPM_TAG"
+          # npm publishes the specifiers of a workspace unchanged; Bun writes the real versions into its archive.
+          bun pm pack --destination "$RUNNER_TEMP/pack"
+          archive=("$RUNNER_TEMP"/pack/*.tgz)
+          if tar -xOf "${archive[0]}" package/package.json | grep -E '"(workspace|catalog):'; then echo "The archive still names a workspace version." >&2; exit 1; fi
+          npm publish "${archive[0]}" --provenance --access public --tag "$NPM_TAG"
 
   # @k2b/ssr ships its TypeScript source, so it publishes without a build.
   npm-ssr:
-    if: inputs.npm_ssr_released
+    if: contains(fromJSON(inputs.released), '@k2b/ssr')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -530,6 +527,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.sha }}
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "22"
@@ -552,11 +552,15 @@ jobs:
           if [[ "$(npm view "@k2b/ssr@$version" version 2>/dev/null || true)" == "$version" ]]; then
             echo "@k2b/ssr@$version is already published."; exit 0
           fi
-          npm publish --provenance --access public --tag "$NPM_TAG"
+          # npm publishes the specifiers of a workspace unchanged; Bun writes the real versions into its archive.
+          bun pm pack --destination "$RUNNER_TEMP/pack"
+          archive=("$RUNNER_TEMP"/pack/*.tgz)
+          if tar -xOf "${archive[0]}" package/package.json | grep -E '"(workspace|catalog):'; then echo "The archive still names a workspace version." >&2; exit 1; fi
+          npm publish "${archive[0]}" --provenance --access public --tag "$NPM_TAG"
 
   # @k2b/stdlib ships its TypeScript source, so it publishes without a build.
   npm-stdlib:
-    if: inputs.npm_stdlib_released
+    if: contains(fromJSON(inputs.released), '@k2b/stdlib')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -566,6 +570,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.sha }}
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "22"
@@ -588,7 +595,11 @@ jobs:
           if [[ "$(npm view "@k2b/stdlib@$version" version 2>/dev/null || true)" == "$version" ]]; then
             echo "@k2b/stdlib@$version is already published."; exit 0
           fi
-          npm publish --provenance --access public --tag "$NPM_TAG"
+          # npm publishes the specifiers of a workspace unchanged; Bun writes the real versions into its archive.
+          bun pm pack --destination "$RUNNER_TEMP/pack"
+          archive=("$RUNNER_TEMP"/pack/*.tgz)
+          if tar -xOf "${archive[0]}" package/package.json | grep -E '"(workspace|catalog):'; then echo "The archive still names a workspace version." >&2; exit 1; fi
+          npm publish "${archive[0]}" --provenance --access public --tag "$NPM_TAG"
 
   # @k2b/editor ships its TypeScript source and pins exact @k2b/ui and @k2b/stdlib
   # versions, so it publishes after npm-ui and npm-stdlib finished (or were not part
@@ -596,7 +607,7 @@ jobs:
   npm-editor:
     needs: [npm-ui, npm-stdlib]
     if: >-
-      ${{ !cancelled() && inputs.npm_editor_released &&
+      ${{ !cancelled() && contains(fromJSON(inputs.released), '@k2b/editor') &&
       (needs.npm-ui.result == 'success' || needs.npm-ui.result == 'skipped') &&
       (needs.npm-stdlib.result == 'success' || needs.npm-stdlib.result == 'skipped') }}
     runs-on: ubuntu-24.04
@@ -608,6 +619,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.sha }}
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "22"
@@ -624,8 +638,8 @@ jobs:
           echo "NPM_TAG=$([[ "$version" == *-* ]] && echo next || echo latest)" >> "$GITHUB_ENV"
       - name: Wait until the pinned @k2b/ui and @k2b/stdlib are installable from npm
         env:
-          UI_RELEASED: ${{ inputs.npm_ui_released }}
-          STDLIB_RELEASED: ${{ inputs.npm_stdlib_released }}
+          UI_RELEASED: ${{ contains(fromJSON(inputs.released), '@k2b/ui') }}
+          STDLIB_RELEASED: ${{ contains(fromJSON(inputs.released), '@k2b/stdlib') }}
         run: |
           set -euo pipefail
           # Both budgets count from the same start, so the waits together stay within the job timeout.
@@ -653,4 +667,8 @@ jobs:
           if [[ "$(npm view "@k2b/editor@$version" version 2>/dev/null || true)" == "$version" ]]; then
             echo "@k2b/editor@$version is already published."; exit 0
           fi
-          npm publish --provenance --access public --tag "$NPM_TAG"
+          # npm publishes the specifiers of a workspace unchanged; Bun writes the real versions into its archive.
+          bun pm pack --destination "$RUNNER_TEMP/pack"
+          archive=("$RUNNER_TEMP"/pack/*.tgz)
+          if tar -xOf "${archive[0]}" package/package.json | grep -E '"(workspace|catalog):'; then echo "The archive still names a workspace version." >&2; exit 1; fi
+          npm publish "${archive[0]}" --provenance --access public --tag "$NPM_TAG"

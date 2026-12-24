@@ -2,10 +2,13 @@ name: Main
 
 # Runs on every push to main. The merge queue already verified the exact
 # merge result with the CI gate, so no second CI run happens here: this
-# workflow keeps the release-please PR current, then builds every image
-# exactly once for the commit (tagged sha-<12>, plus vX.Y.Z when this commit
-# is a release) and finishes the release from that build. Only a merged
-# release PR starts publication. The release PR itself runs the normal CI.
+# workflow keeps the release PR current, then builds every image exactly once
+# for the commit (tagged sha-<12>, plus vX.Y.Z when this commit is a release)
+# and finishes the release from that build. Only a merged release PR starts
+# publication. The release PR itself runs the normal CI.
+#
+# Changesets plans the versions from the entries in .changeset. The tags,
+# GitHub releases and publication are ours (scripts/release.ts, release.yml).
 
 on:
   push:
@@ -21,8 +24,9 @@ on:
 permissions:
   contents: read
 
-# One release path at a time: two quick pushes never run release-please or
-# the release jobs concurrently. Never cancelled, a run always finishes.
+# One release path at a time: two quick pushes never plan or publish
+# concurrently. Never cancelled, a run always finishes. GitHub keeps only one
+# run waiting, so a run also finishes a release whose own run was dropped.
 concurrency:
   group: main-release
   cancel-in-progress: false
@@ -51,10 +55,12 @@ jobs:
           path: ~/.bun/install/cache
           key: ${{ steps.install.outputs.cache-key }}
 
-  release-please:
+  release-plan:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    # The app checks this OIDC claim as well as repository, workflow, branch and event.
+    # The GitHub App that writes the release PR checks the OIDC token of this job: repository,
+    # workflow file, branch, event and the environment name. Renaming the environment or this file
+    # breaks it, so both keep the name of the tool they were set up for.
     environment:
       name: release-please
       deployment: false
@@ -63,21 +69,30 @@ jobs:
       pull-requests: write
       id-token: write
     outputs:
-      sha: ${{ steps.context.outputs.sha }}
-      sha12: ${{ steps.context.outputs.sha12 }}
-      version: ${{ steps.context.outputs.version }}
-      tags: ${{ steps.context.outputs.tags }}
-      cloud_released: ${{ steps.context.outputs.cloud_released }}
-      npm_cloud_released: ${{ steps.context.outputs.npm_cloud_released }}
-      npm_ui_released: ${{ steps.context.outputs.npm_ui_released }}
-      npm_ssr_released: ${{ steps.context.outputs.npm_ssr_released }}
-      npm_editor_released: ${{ steps.context.outputs.npm_editor_released }}
-      npm_stdlib_released: ${{ steps.context.outputs.npm_stdlib_released }}
+      sha: ${{ steps.tag.outputs.sha }}
+      sha12: ${{ steps.tag.outputs.sha12 }}
+      version: ${{ steps.tag.outputs.version }}
+      tags: ${{ steps.tag.outputs.tags }}
+      released: ${{ steps.tag.outputs.released }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # A redo checks out the released commit; the workflow files still come from main.
-          ref: ${{ inputs.version != '' && format('refs/tags/cloud-v{0}', inputs.version) || github.sha }}
+          # The history names the commit of a version and of each entry.
+          fetch-depth: 0
+          filter: blob:none
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      # After a merged release PR this creates the missing tags and GitHub releases. Without one it only names the build.
+      - id: tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$VERSION" ]]; then args=(--version "$VERSION"); else args=(--since "$BEFORE"); fi
+          bun scripts/release.ts tag "${args[@]}" | tee -a "$GITHUB_OUTPUT"
       - id: release-app
         if: github.event_name == 'push' && vars.RELEASE_PLEASE_APP_CLIENT_ID != ''
         uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
@@ -87,61 +102,20 @@ jobs:
           permission-contents: write
           permission-issues: write
           permission-pull-requests: write
-      - id: release
-        if: inputs.version == ''
-        uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0, release-please 17.6.0
+      - uses: ./.github/actions/install
+        if: inputs.version == '' && steps.tag.outputs.pending == 'true'
+      # Rewrites the branch changeset-release/main from this commit and opens or updates its PR.
+      - uses: changesets/action/version@8e7ff653316c02f4d48119ea3c54515d9625d65a # v2.2.0
+        if: inputs.version == '' && steps.tag.outputs.pending == 'true'
         with:
           # A PR written with GITHUB_TOKEN needs manual approval before its CI can run.
-          token: ${{ steps.release-app.outputs.token || secrets.RELEASE_PLEASE_TOKEN || secrets.GITHUB_TOKEN }}
-          config-file: release-please-config.json
-          manifest-file: .release-please-manifest.json
-          target-branch: main
-      - id: context
-        env:
-          RELEASED: ${{ steps.release.outputs.release_created == 'true' }}
-          RELEASE_VERSION: ${{ steps.release.outputs.version }}
-          NPM_CLOUD_RELEASED: ${{ steps.release.outputs['packages/cloud--release_created'] == 'true' }}
-          NPM_UI_RELEASED: ${{ steps.release.outputs['packages/ui--release_created'] == 'true' }}
-          NPM_SSR_RELEASED: ${{ steps.release.outputs['packages/ssr--release_created'] == 'true' }}
-          NPM_EDITOR_RELEASED: ${{ steps.release.outputs['packages/editor--release_created'] == 'true' }}
-          NPM_STDLIB_RELEASED: ${{ steps.release.outputs['packages/stdlib--release_created'] == 'true' }}
-          REDO_VERSION: ${{ inputs.version }}
-        run: |
-          set -euo pipefail
-          sha=$(git rev-parse HEAD)
-          cloud_released="$RELEASED"; npm_cloud_released="$NPM_CLOUD_RELEASED"; npm_ui_released="$NPM_UI_RELEASED"; npm_ssr_released="$NPM_SSR_RELEASED"; npm_editor_released="$NPM_EDITOR_RELEASED"; npm_stdlib_released="$NPM_STDLIB_RELEASED"
-          if [[ -n "$REDO_VERSION" ]]; then
-            # Finish an existing release again (HEAD is cloud-v$REDO_VERSION): every component whose tag points here is released.
-            cloud_released=true
-            npm_cloud_released=$(git ls-remote --tags origin "npm-cloud-v$(jq -r .version packages/cloud/package.json)" | grep -q "$sha" && echo true || echo false)
-            npm_ui_released=$(git ls-remote --tags origin "npm-ui-v$(jq -r .version packages/ui/package.json)" | grep -q "$sha" && echo true || echo false)
-            npm_ssr_released=$(git ls-remote --tags origin "npm-ssr-v$(jq -r .version packages/ssr/package.json)" | grep -q "$sha" && echo true || echo false)
-            npm_editor_released=$(git ls-remote --tags origin "npm-editor-v$(jq -r .version packages/editor/package.json)" | grep -q "$sha" && echo true || echo false)
-            npm_stdlib_released=$(git ls-remote --tags origin "npm-stdlib-v$(jq -r .version packages/stdlib/package.json)" | grep -q "$sha" && echo true || echo false)
-            RELEASED=true; RELEASE_VERSION="$REDO_VERSION"
-          fi
-          if [[ "$RELEASED" == "true" ]]; then
-            version="$RELEASE_VERSION"
-            tags="[\"v$RELEASE_VERSION\"]"
-          else
-            version="$(jq -r '."."' .release-please-manifest.json)-next.${sha:0:12}"
-            tags="[]"
-          fi
-          {
-            echo "sha=$sha"
-            echo "sha12=${sha:0:12}"
-            echo "version=$version"
-            echo "tags=$tags"
-            echo "cloud_released=$cloud_released"
-            echo "npm_cloud_released=$npm_cloud_released"
-            echo "npm_ui_released=$npm_ui_released"
-            echo "npm_ssr_released=$npm_ssr_released"
-            echo "npm_editor_released=$npm_editor_released"
-            echo "npm_stdlib_released=$npm_stdlib_released"
-          } | tee -a "$GITHUB_OUTPUT"
+          github-token: ${{ steps.release-app.outputs.token || secrets.RELEASE_PLEASE_TOKEN || secrets.GITHUB_TOKEN }}
+          script: bun scripts/release.ts version
+          commit-message: "chore: release main"
+          pr-title: "chore: release main"
 
   images:
-    needs: release-please
+    needs: release-plan
     uses: ./.github/workflows/build-images.yml
     permissions:
       contents: read
@@ -150,20 +124,15 @@ jobs:
       attestations: write
     secrets: inherit
     with:
-      version: ${{ needs.release-please.outputs.version }}
-      release: sha-${{ needs.release-please.outputs.sha12 }}
-      tags: ${{ needs.release-please.outputs.tags }}
+      sha: ${{ needs.release-plan.outputs.sha }}
+      version: ${{ needs.release-plan.outputs.version }}
+      release: sha-${{ needs.release-plan.outputs.sha12 }}
+      tags: ${{ needs.release-plan.outputs.tags }}
       push: true
 
   release:
-    needs: [release-please, images]
-    if: >-
-      needs.release-please.outputs.cloud_released == 'true' ||
-      needs.release-please.outputs.npm_cloud_released == 'true' ||
-      needs.release-please.outputs.npm_ui_released == 'true' ||
-      needs.release-please.outputs.npm_ssr_released == 'true' ||
-      needs.release-please.outputs.npm_editor_released == 'true' ||
-      needs.release-please.outputs.npm_stdlib_released == 'true'
+    needs: [release-plan, images]
+    if: needs.release-plan.outputs.released != '[]'
     uses: ./.github/workflows/release.yml
     permissions:
       contents: write
@@ -172,11 +141,6 @@ jobs:
       attestations: write
     secrets: inherit
     with:
-      version: ${{ needs.release-please.outputs.version }}
-      sha: ${{ needs.release-please.outputs.sha }}
-      cloud_released: ${{ needs.release-please.outputs.cloud_released == 'true' }}
-      npm_cloud_released: ${{ needs.release-please.outputs.npm_cloud_released == 'true' }}
-      npm_ui_released: ${{ needs.release-please.outputs.npm_ui_released == 'true' }}
-      npm_ssr_released: ${{ needs.release-please.outputs.npm_ssr_released == 'true' }}
-      npm_editor_released: ${{ needs.release-please.outputs.npm_editor_released == 'true' }}
-      npm_stdlib_released: ${{ needs.release-please.outputs.npm_stdlib_released == 'true' }}
+      version: ${{ needs.release-plan.outputs.version }}
+      sha: ${{ needs.release-plan.outputs.sha }}
+      released: ${{ needs.release-plan.outputs.released }}

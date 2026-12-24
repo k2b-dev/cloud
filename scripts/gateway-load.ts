@@ -4,6 +4,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { loadavg } from "node:os";
 import { join, resolve } from "node:path";
 import { compare, PHASES, type Phase, type Round, type Sample, summarize } from "./gateway-load-metrics";
+import { productPackage, releaseUnits } from "./workspace";
 
 // Reuse the measured #5660 profile: one arrival per 50 ms and a two-second client deadline.
 export const PROFILE = {
@@ -39,9 +40,8 @@ export const imageTags = (version: unknown, sha: string | undefined) => {
 export const runComparison = async () => {
   const began = performance.now();
   check(loadavg()[0]! < 32, "Load is at least 32; no load experiment started");
-  const manifest: unknown = await Bun.file(join(ROOT, ".release-please-manifest.json")).json();
-  check(manifest && typeof manifest === "object" && "." in manifest, "Missing Cloud release manifest");
-  const tags = imageTags(manifest["."], process.env.GITHUB_SHA);
+  const product = releaseUnits(ROOT).find((unit) => unit.name === productPackage);
+  const tags = imageTags(product?.version, process.env.GITHUB_SHA);
   const run = `gateway-load-${randomBytes(4).toString("hex")}`;
   // Retain scratch; it contains only disposable test credentials and is never uploaded as an artifact.
   const scratch = join(ROOT, ".local", run);

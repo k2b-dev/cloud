@@ -18,6 +18,7 @@
  * shared workspace (`fullSetWorkspaces`). The workspace root suites under
  * `tests/` and `scripts/` run in every selection.
  *
+ * A release entry (`.changeset/<name>.md`) is text for the next changelog, so it selects nothing.
  * Documentation can be a test input too: it selects its workspace and readers,
  * or the full set outside a workspace. Selection or discovery errors run the full set.
  */
@@ -148,6 +149,8 @@ export const workspaceGraph = (root = workspaceRoot) => {
 
 type Graph = ReturnType<typeof workspaceGraph>;
 
+const releaseEntry = /^\.changeset\/[^/]+\.md$/;
+
 /**
  * The workspaces a change to these files can break, or `all` when the full set must run: the changed
  * workspaces, their consumers through declared dependencies, transitively, and every workspace whose
@@ -157,7 +160,7 @@ type Graph = ReturnType<typeof workspaceGraph>;
 export const affectedWorkspaces = (changed: string[], graph: Graph): string[] | "all" => {
   const dirs = [...graph.keys()].sort((a, b) => b.length - a.length);
   const touched = new Set<string>();
-  for (const file of changed.map((line) => line.trim()).filter(Boolean)) {
+  for (const file of changed.map((line) => line.trim()).filter((path) => path && !releaseEntry.test(path))) {
     const dir = dirs.find((candidate) => file.startsWith(`${candidate}/`));
     if (!dir || fullSetWorkspaces.includes(dir)) return "all";
     touched.add(dir);

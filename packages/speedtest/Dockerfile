@@ -5,7 +5,7 @@ WORKDIR /app
 COPY package.json bun.lock bunfig.toml tsconfig.base.json ./
 COPY patches/ patches/
 COPY scripts/ci-install.ts scripts/
-COPY --parents packages/*/package.json pwas/*/package.json fixtures/*/package.json docs-site/package.json ./
+COPY --parents apps/*/package.json packages/*/package.json pwas/*/package.json fixtures/*/package.json docs-site/package.json ./
 RUN bun scripts/ci-install.ts --image --ignore-scripts
 COPY packages/ssr/src packages/ssr/src
 COPY packages/stdlib/src packages/stdlib/src

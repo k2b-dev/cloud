@@ -1,0 +1,206 @@
+/**
+ * Checks that a pull request describes what it ships in `.changeset/`, and that a release pull request is
+ * exactly what `scripts/release.ts version` writes.
+ *
+ *   bun scripts/check-changeset.ts                      committed changes since origin/main
+ *   bun scripts/check-changeset.ts --base HEAD^1 --event pull_request --author <login>
+ *
+ * Who must be named follows from the path of each changed file:
+ * - tests, repository scripts, CI, and contributor documentation ship nothing and need no entry;
+ * - a published package needs an entry that names it;
+ * - an application, PWA, website or the CLI ships with Cloud and needs an entry that names @k2b/cloud-product;
+ * - anything else, such as documentation, a Dockerfile, Compose or the lockfile, needs any entry; one without a
+ *   package says in its text why nothing is released.
+ */
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { applyVersions, isEntryFile, parseEntry, pendingEntries, type ReleaseEntry, run } from "./release";
+import { productPackage, type ReleaseUnit, releaseUnits, workspacePackages, workspaceRoot } from "./workspace";
+
+/** Tests, tooling and contributor text. A change here alters nothing that Cloud ships. */
+const notShipped = [
+  /^(?:\.changeset|\.github|fixtures|scripts|tests)\//,
+  /^docs-site\/(?:docs\/en\/contributing|evals)\//,
+  /^(?:biome\.json|\.gitignore|Dockerfile\.dev|compose\.(?:dev|scale-test|sync-test|test-s3)\.yml|[^/]+\.md)$/,
+  /(?:^|\/)(?:AGENTS|CHANGELOG|CLAUDE)\.md$/,
+  /(?:^|\/)(?:test|tests|bench|evals|fixture|fixtures|__snapshots__)\//,
+  /\.(?:test|spec|bench|(?:[\w-]+-)?(?:fixture|harness|suite))\.[jt]sx?$/,
+];
+
+const dependencyFile = /(?:^|\/)(?:package\.json|bun\.lock|Dockerfile|[\w-]+\.Dockerfile)$/;
+
+export type Requirement = { file: string; owner: string } | { file: string; owner?: undefined };
+
+/** The package an entry must name for a changed file, no owner when any entry will do, or nothing. */
+export const requirement = (file: string, units: ReleaseUnit[], workspaces: string[]): Requirement | undefined => {
+  if (notShipped.some((pattern) => pattern.test(file))) return undefined;
+  const unit = units.find(({ dir, name }) => name !== productPackage && file.startsWith(`${dir}/`));
+  if (unit) return { file, owner: unit.name };
+  // The documentation site is a workspace too, but a text correction may wait for the next release.
+  const application = workspaces.some((dir) => dir !== "docs-site" && file.startsWith(`${dir}/`));
+  return application || file.startsWith("skills/cloud-cli/") ? { file, owner: productPackage } : { file };
+};
+
+const example = (name: string) =>
+  `Add .changeset/<any-name>.md:\n\n---\n"${name}": patch\n---\n\nOne sentence that says what changes for the person who uses it.`;
+
+/** What is wrong with one added or edited entry. */
+export const entryFindings = ({ file, releases, text }: ReleaseEntry, units: ReleaseUnit[]): string[] => {
+  const named = Object.entries(releases);
+  if (!text) return [`${file} has no text. ${named.length ? "Say what changes" : "Say why nothing is released"} below the second "---".`];
+  return named.flatMap(([name, bump]) => {
+    const unit = units.find((candidate) => candidate.name === name);
+    if (!unit)
+      return [`${file} names ${name}, which has no version of its own. Name ${productPackage} for everything that ships with Cloud.`];
+    if (!["patch", "minor", "major"].includes(bump)) return [`${file}: "${bump}" is no bump for ${name}; write patch or minor.`];
+    const breaking = text.startsWith("**Breaking:**");
+    if (unit.version.startsWith("0.") && bump === "major")
+      return [
+        `${file}: major would release ${name} 1.0.0. Below 1.0, write minor and start the text with "**Breaking:**"; the maintainer must approve it.`,
+      ];
+    if (breaking && bump === "patch") return [`${file}: a breaking change needs minor for ${name}, not patch.`];
+    return [];
+  });
+};
+
+export type PullRequest = {
+  changed: string[];
+  units: ReleaseUnit[];
+  workspaces: string[];
+  /** Entries the pull request adds or edits. */
+  entries: ReleaseEntry[];
+  /** Entries it deletes. A revert of an unreleased change takes its entry back, which covers the same packages. */
+  removed: ReleaseEntry[];
+  author?: string;
+};
+
+export const pullRequestFindings = ({ changed, units, workspaces, entries, removed, author }: PullRequest): string[] => {
+  const findings = entries.flatMap((entry) => entryFindings(entry, units));
+  const required = changed.flatMap((file) => requirement(file, units, workspaces) ?? []);
+  // Dependabot cannot write an entry. Its version updates ship with the next release, as they always have.
+  if (author === "dependabot[bot]" && required.every(({ file }) => dependencyFile.test(file))) return findings;
+
+  const named = new Set([...entries, ...removed].flatMap(({ releases }) => Object.keys(releases)));
+  const owners = Map.groupBy(
+    required.filter((item) => item.owner !== undefined && !named.has(item.owner)),
+    (item) => item.owner ?? "",
+  );
+  for (const [owner, [first, ...more]] of owners) {
+    const files = `${first?.file}${more.length ? ` and ${more.length} more` : ""}`;
+    findings.push(`${files} changed, but no entry of this pull request names ${owner}. ${example(owner)}`);
+  }
+  if (owners.size === 0 && entries.length + removed.length === 0 && required[0])
+    findings.push(
+      `${required[0].file} can change what Cloud ships. ${example(productPackage)}\n\nIf nothing is released, leave out the package line and say why.`,
+    );
+  return findings;
+};
+
+export type ReleasePullRequest = {
+  changed: string[];
+  units: ReleaseUnit[];
+  /** The versions that the entries on the base branch produce. */
+  expected: ReleaseUnit[];
+  /** Entries that are still pending after the release. */
+  left: ReleaseEntry[];
+};
+
+/** A release pull request consumes every entry of its base and contains nothing that the release script does not write. */
+export const releaseFindings = ({ changed, units, expected, left }: ReleasePullRequest): string[] => {
+  const written = new Set(["bun.lock", ...units.flatMap(({ dir }) => [`${dir}/package.json`, `${dir}/CHANGELOG.md`])]);
+  const stale = "The release pull request is out of date; wait until Main has refreshed it.";
+  return [
+    ...units.flatMap(({ name, version }) => {
+      const planned = expected.find((unit) => unit.name === name)?.version;
+      return planned === version ? [] : [`${name} is ${version}, but the entries on the base branch give ${planned}. ${stale}`];
+    }),
+    ...left.map(({ file }) => `${file} is not part of this release. ${stale}`),
+    ...changed
+      .filter((file) => !written.has(file) && !isEntryFile(file))
+      .map((file) => `${file} does not belong into a release. Versions change only through scripts/release.ts.`),
+  ];
+};
+
+/** Extracts the manifests and entries of a commit, which is all that versioning reads. */
+const treeAt = async (commit: string, root: string): Promise<string> => {
+  const dir = await mkdtemp(join(tmpdir(), "cloud-release-"));
+  const paths = run(["git", "ls-tree", "-r", "--name-only", commit], root)
+    .split("\n")
+    .filter((path) => /^(?:bun\.lock|\.changeset\/.+|(?:.+\/)?package\.json)$/.test(path));
+  const archive = Bun.spawnSync(["git", "archive", "--format=tar", commit, "--", ...paths], { cwd: root, timeout: 60_000 });
+  if (archive.exitCode !== 0) throw new Error(`git archive ${commit} failed: ${archive.stderr}`);
+  const extract = Bun.spawnSync(["tar", "-x", "-C", dir], { stdin: archive.stdout, timeout: 60_000 });
+  if (extract.exitCode !== 0) throw new Error(`Extracting ${commit} failed: ${extract.stderr}`);
+  return dir;
+};
+
+/** The versions after the next release of the tree in `dir`, computed by Changesets itself. Changes the tree. */
+const nextVersions = (dir: string): ReleaseUnit[] => {
+  if (pendingEntries(dir).length > 0) applyVersions(dir);
+  return releaseUnits(dir);
+};
+
+/** The units of `after` whose version differs. A unit that `before` lacks is new, not released. */
+const newVersions = (before: ReleaseUnit[], after: ReleaseUnit[]): ReleaseUnit[] =>
+  after.filter(({ name, version }) => before.some((unit) => unit.name === name && unit.version !== version));
+
+export const checkChangesets = async ({ root = workspaceRoot, base = "origin/main", event = "pull_request", author = "" } = {}) => {
+  const git = (...args: string[]) => run(["git", ...args], root);
+  const from = git("merge-base", base, "HEAD");
+  const changed = git("diff", "--name-only", "--no-renames", from, "HEAD").split("\n").filter(Boolean);
+  const [before, after] = await Promise.all([treeAt(from, root), treeAt("HEAD", root)]);
+  try {
+    const old = releaseUnits(before);
+    const units = releaseUnits(after);
+    const release = newVersions(old, units);
+    if (release.length > 0) {
+      const planned = { expected: nextVersions(before), left: pendingEntries(after) };
+      return { release: true, findings: releaseFindings({ changed, units, ...planned }), next: release };
+    }
+    // The merge queue tests a group that already passed this check on each pull request.
+    const findings: string[] = [];
+    if (event === "pull_request") {
+      const touched = git("diff", "--name-only", "--no-renames", "--diff-filter=d", from, "HEAD", "--", ".changeset").split("\n");
+      const deleted = git("diff", "--name-only", "--no-renames", "--diff-filter=D", from, "HEAD", "--", ".changeset").split("\n");
+      const read = (commit: string, files: string[]) =>
+        files.filter(isEntryFile).map((file) => parseEntry(file, git("show", `${commit}:${file}`)));
+      findings.push(
+        ...pullRequestFindings({
+          changed,
+          units,
+          workspaces: workspacePackages(after),
+          entries: read("HEAD", touched),
+          removed: read(from, deleted),
+          author,
+        }),
+      );
+    }
+    // Changesets must be able to read what lands on main, or the next release pull request cannot be written.
+    const next = findings.length > 0 ? [] : newVersions(units, nextVersions(after));
+    return { release: false, findings, next };
+  } finally {
+    await Promise.all([before, after].map((dir) => rm(dir, { recursive: true, force: true })));
+  }
+};
+
+if (import.meta.main) {
+  const args = Bun.argv.slice(2);
+  const option = (name: string) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
+  if (args.includes("--help")) {
+    console.log("usage: bun scripts/check-changeset.ts [--base <commit>] [--event <github.event_name>] [--author <login>]");
+    process.exit(0);
+  }
+  const { release, findings, next } = await checkChangesets({
+    base: option("--base"),
+    event: option("--event"),
+    author: option("--author"),
+  });
+  for (const finding of findings) console.error(`${finding}\n`);
+  if (findings.length > 0) {
+    console.error("See docs-site/docs/en/contributing/release-process.md#describe-the-change.");
+    process.exit(1);
+  }
+  const versions = next.map(({ name, version }) => `${name} ${version}`).join(", ") || "nothing";
+  console.log(release ? `Release pull request: ${versions}.` : `Release entries pass. The next release contains ${versions}.`);
+}

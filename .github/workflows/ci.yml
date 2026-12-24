@@ -67,7 +67,6 @@ jobs:
       runner: ${{ steps.filter.outputs.runner }}
       packed: ${{ steps.filter.outputs.packed }}
       release: ${{ steps.filter.outputs.release }}
-      releasebody: ${{ steps.filter.outputs.releasebody }}
       webkit: ${{ steps.filter.outputs.webkit }}
       bundles: ${{ steps.filter.outputs.bundles }}
       # The test selection from scripts/affected-workspaces.ts: `all` or workspace directories, and shard numbers.
@@ -94,12 +93,12 @@ jobs:
         run: |
           set -euo pipefail
           apps=$(bun scripts/workspace.ts http-apps | xargs)
-          # Without the base, a commit that changes the release manifest against its parent still
+          # Without the base, a commit that changes the Cloud changelog against its parent still
           # gets the release checks. Without a parent, it gets them too: they are only stricter.
           all() {
-            for key in cloud grids mail stdlib ui docs images runner packed webkit releasebody; do echo "$key=true" >> "$GITHUB_OUTPUT"; done
+            for key in cloud grids mail stdlib ui docs images runner packed webkit; do echo "$key=true" >> "$GITHUB_OUTPUT"; done
             echo "bundles=$apps" >> "$GITHUB_OUTPUT"
-            echo "release=$(git diff --quiet HEAD^1 HEAD -- .release-please-manifest.json 2>/dev/null && echo false || echo true)" | tee -a "$GITHUB_OUTPUT"
+            echo "release=$(git diff --quiet --diff-filter=M HEAD^1 HEAD -- apps/cloud/CHANGELOG.md 2>/dev/null && echo false || echo true)" | tee -a "$GITHUB_OUTPUT"
             bun scripts/affected-workspaces.ts --all | tee -a "$GITHUB_OUTPUT"
           }
           if [[ "$EVENT" == "workflow_dispatch" || -z "$BASE" || "$BASE" == "0000000000000000000000000000000000000000" ]]; then
@@ -131,8 +130,8 @@ jobs:
             echo "images=$(match '^(packages/speedtest/|Dockerfile|\.dockerignore|docs-site/Dockerfile|packages/runner/|pwas/|compose[^/]*\.yml)')"
             echo "runner=$(match "$shared|^packages/runner/|^compose[^/]*\.yml$")"
             echo "packed=$(match '^(packages/cloud/|packages/gateway/src/config\.ts|packages/ui/|packages/ssr/|packages/editor/|packages/stdlib/|packages/core/src/|scripts/check-cloud-packed-consumer\.ts|scripts/fixtures/packed-consumer-)')"
-            echo "releasebody=$(match '^(scripts/(check-)?release-pr-body(\.test)?\.ts|scripts/fixtures/release-pr-body/[^/]+|\.github/workflows/main\.yml)$')"
-            echo "release=$(match '^\.release-please-manifest\.json$')"
+            # Only a release edits the changelog; moving the file is no release.
+            echo "release=$(git diff --quiet --diff-filter=M "$BASE" "$TARGET" -- apps/cloud/CHANGELOG.md && echo false || echo true)"
             echo "bundles=${bundles[*]}"
           } | tee -a "$GITHUB_OUTPUT"
           # Unit, WebKit, and integration test only the affected workspaces and their consumers. Only a pull
@@ -176,11 +175,11 @@ jobs:
     needs: setup
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    permissions:
-      contents: read
-      pull-requests: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The first parent is the base branch, for the release entry check.
+          fetch-depth: 2
       - name: Require a Conventional Commit pull request title
         if: github.event_name == 'pull_request'
         env:
@@ -195,11 +194,12 @@ jobs:
         with:
           bun-version: ${{ env.BUN_VERSION }}
       - uses: ./.github/actions/install
-      # Parses with the installed release-please devDependency; only the PR text comes from the API.
-      - name: Keep the squash message parseable and release notes free of HTML-like markup
+      # The merge queue repeats the release PR part, because a merge ahead of it can bring new entries.
+      - name: Require a release entry for what ships
+        if: github.event_name != 'workflow_dispatch'
         env:
-          GH_TOKEN: ${{ github.token }}
-        run: bun scripts/check-release-pr-body.ts --message
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+        run: bun scripts/check-changeset.ts --base HEAD^1 --event "$GITHUB_EVENT_NAME" --author "$AUTHOR"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ui-dist
@@ -851,28 +851,6 @@ jobs:
         continue-on-error: true
         run: docker rm --force packed-nats
 
-  # HTML-like release notes can swallow another release section (#1298).
-  release-body:
-    needs: changes
-    if: (github.event_name != 'pull_request' || github.event.pull_request.draft != true) && (needs.changes.outputs.release == 'true' || needs.changes.outputs.releasebody == 'true')
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-      pull-requests: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: ${{ env.BUN_VERSION }}
-      - uses: ./.github/actions/install
-      - run: bun scripts/check-release-pr-body.ts --self-test
-      - name: Check the live release PR body
-        if: needs.changes.outputs.release == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: bun scripts/check-release-pr-body.ts --pr
-
   # The production build rejects what development and the tests accept, such
   # as a Bun builtin reaching browser code. Run the build step of each affected
   # application's image, without Docker.
@@ -1248,7 +1226,7 @@ jobs:
         run: gh run cancel "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY"
 
   gate:
-    needs: [changes, mirror, setup, check, unit, webkit, mail-bm25, integration, grids, stdlib, ui, docs, packed, release-body, bundles, images, runner-attacks]
+    needs: [changes, mirror, setup, check, unit, webkit, mail-bm25, integration, grids, stdlib, ui, docs, packed, bundles, images, runner-attacks]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -1258,7 +1236,7 @@ jobs:
           IS_DRAFT: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft == true }}
           # The path-filtered jobs, whose `if:` reads the `changes` outputs.
           # Ready PRs and merge groups allow only these skips (`ci-gate` check); integration may skip only in a PR selection.
-          MAY_SKIP: webkit mail-bm25 grids stdlib ui docs packed release-body bundles images runner-attacks
+          MAY_SKIP: webkit mail-bm25 grids stdlib ui docs packed bundles images runner-attacks
           PR_MAY_SKIP: integration
           EVENT: ${{ github.event_name }}
         run: |

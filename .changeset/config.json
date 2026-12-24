@@ -1,0 +1,20 @@
+{
+  "$schema": "https://unpkg.com/@changesets/config@4.1.0/schema.json",
+  "changelog": "@changesets/cli/changelog",
+  "commit": false,
+  "access": "public",
+  "baseBranch": "main",
+  "format": false,
+  "updateInternalDependencies": "patch",
+  "privatePackages": { "version": true, "tag": false },
+  "ignore": [
+    "@k2b/cloud-app-*",
+    "@k2b/cloud-cli",
+    "@k2b/cloud-docs",
+    "@k2b/notes-site",
+    "@k2b/pwa-auth",
+    "@k2b/speedtest",
+    "@k2b/ui-ssr-fixture"
+  ],
+  "___experimentalUnsafeOptions_WILL_CHANGE_IN_PATCH": { "updateInternalDependents": "always" }
+}

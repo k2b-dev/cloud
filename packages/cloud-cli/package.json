@@ -1,6 +1,5 @@
 {
   "name": "@k2b/cloud-cli",
-  "version": "0.96.0",
   "private": true,
   "type": "module",
   "module": "src/index.ts",
