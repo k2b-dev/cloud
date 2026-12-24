@@ -58,6 +58,8 @@ const app = () => {
 const read = (html: string) =>
   html
     .replace(/<script[\s\S]*?<\/script>/g, "")
+    // a place where a long value may break is no space
+    .replace(/<wbr[^>]*>/g, "")
     .replace(/<[^>]+>/g, " ")
     .replace(/&amp;/g, "&")
     .replace(/\s+/g, " ");

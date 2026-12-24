@@ -271,6 +271,8 @@ const open = async (
     readOnly?: boolean;
     /** Holds every image response until the returned page's `releaseMedia()` runs. */
     holdMedia?: boolean;
+    /** Leaves `k2-emoji` to load when a row first draws an emoji, as on a page. */
+    lateEmoji?: boolean;
   } = {},
 ): Promise<Page & { releaseMedia: () => void }> => {
   const width = options.width ?? 720;
@@ -307,7 +309,13 @@ const open = async (
   await page.route(`${assets}page`, (route) => route.fulfill({ contentType: "text/html; charset=utf-8", body: html }));
   await page.goto(`${assets}page`);
   // Fonts first: a font that arrives late changes every text's height, which is not the row's doing.
-  await page.evaluate(async () => {
+  await page.evaluate(async (lateEmoji) => {
+    // The face of the colour emoji is local: a system without one fails it at once, and it never loads.
+    await Promise.all(
+      Array.from(document.fonts)
+        .filter((face) => /k2-emoji/.test(face.family) && !lateEmoji)
+        .map((face) => face.load().catch(() => face)),
+    );
     // Tabler 3.50 splits glyphs across unicode ranges; loading a space only warms the first face.
     await Promise.all(
       Array.from(document.fonts)
@@ -330,7 +338,7 @@ const open = async (
     (window as unknown as { preloaded: Set<FontFace> }).preloaded = new Set(
       Array.from(document.fonts).filter((face) => face.status === "loaded"),
     );
-  });
+  }, options.lateEmoji ?? false);
   await page.evaluate(
     ([locale, messages, rich, readOnly]) => {
       (window as unknown as { fixtureOptions: object }).fixtureOptions = { locale, messages, rich, readOnly };
@@ -355,13 +363,14 @@ const open = async (
   await page.addScriptTag({ content: script });
   await page.locator(`[data-key="${options.messages?.at(-1)?.id ?? (options.rich ? "m16" : "m10")}"] .k2b-message-row`).waitFor();
   // Layout requests every face the rows use, so one missing from the list above shows here, not as a late shift.
+  // `lateEmoji` leaves the emoji's face out on purpose; the test that sets it measures what its arrival moves.
   expect(
-    await page.evaluate(() => {
+    await page.evaluate((lateEmoji) => {
       const { preloaded } = window as unknown as { preloaded: Set<FontFace> };
       return Array.from(document.fonts)
-        .filter((face) => face.status !== "unloaded" && !preloaded.has(face))
+        .filter((face) => face.status !== "unloaded" && !preloaded.has(face) && !(lateEmoji && /k2-emoji/.test(face.family)))
         .map((face) => `${face.style} ${face.weight} ${face.family}`);
-    }),
+    }, options.lateEmoji ?? false),
   ).toEqual([]);
   if (!options.touch) await page.mouse.move(width - 1, 1399);
   return Object.assign(page, { releaseMedia });
@@ -1050,6 +1059,36 @@ describe(`MessageRow in ${browserName}`, () => {
       expect(await focused()).toMatchObject({ same: true, pressed: "false" });
       expect(await rowOf(page, "m11").locator(".k2b-reaction-bar__chip").count()).toBe(2);
       expect((await recorded(page)).toggled).toEqual(["m11 👍", "m11 👍"]);
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
+
+  // On a page nothing preloads `k2-emoji`: it loads once a row draws an emoji. Rows without one stand first, then a
+  // one-line message gets one. Its row is measured in the same task, before the face can arrive, and again after.
+  test("the emoji's face arriving after the rows stand moves no row", async () => {
+    const page = await open({ width: 390, lateEmoji: true });
+    try {
+      const rows = () =>
+        page.evaluate(() =>
+          Array.from(document.querySelectorAll<HTMLElement>(".k2b-virtual-feed__item"), (row) => {
+            const box = row.getBoundingClientRect();
+            return `${row.dataset.key} ${box.top.toFixed(2)} ${box.height.toFixed(2)}`;
+          }),
+        );
+      const status = () => page.evaluate(() => Array.from(document.fonts).find((face) => /k2-emoji/.test(face.family))?.status);
+      expect(await status()).toBe("unloaded");
+      // settled: the rows in the moment before the emoji's face arrives are the subject.
+      const drawn = await page.evaluate(() => {
+        fixture.setTexts({ m7: "Looks good to me 👍" });
+        return Array.from(document.querySelectorAll<HTMLElement>(".k2b-virtual-feed__item"), (row) => {
+          const box = row.getBoundingClientRect();
+          return `${row.dataset.key} ${box.top.toFixed(2)} ${box.height.toFixed(2)}`;
+        });
+      });
+      await page.waitForFunction(() => Array.from(document.fonts).some((face) => /k2-emoji/.test(face.family) && face.status === "loaded"));
+      await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+      expect(await rows()).toEqual(drawn);
     } finally {
       await page.close();
     }

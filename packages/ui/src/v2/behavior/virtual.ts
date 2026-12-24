@@ -1060,9 +1060,12 @@ export const useVirtualRows = (options: {
       // Replay at the loaded edge so tree tails are requested only while actually in the viewport.
       if (scroller && options.count() < restoring.count && !failed) {
         const edge = Math.min(restoring.offset, Math.max(0, origin + total() - view().height));
-        if (scroller.scrollTop !== edge) {
+        const before = scroller.scrollTop;
+        if (before !== edge) {
           scroller.scrollTop = edge;
-          untrack(read);
+          // The browser rounds and clamps an offset, so the list may never stand at the edge itself. Only a list that
+          // moved is read again: reading runs this effect once more.
+          if (scroller.scrollTop !== before) untrack(read);
         }
       }
       if (options.count() < restoring.count && !failed && options.more?.()) untrack(() => batch(() => options.load?.()));

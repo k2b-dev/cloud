@@ -1466,6 +1466,41 @@ test("a list keeps its place under its restoreKey, also after its address change
   });
 });
 
+// On a phone a row is seldom a whole number of pixels high, and the browser rounds the offset of a scroller. A list that
+// comes back with fewer rows, after a search or a deletion, stands at its end and does not try again and again.
+test("a place beyond the end of a list with fewer rows comes back to its end, also with rows of 40.37 px", async () => {
+  await withPage(
+    { mode: "list", initial: 40, total: 40 },
+    async (page) => {
+      await page.addInitScript(() =>
+        document.addEventListener(
+          "readystatechange",
+          () => {
+            const style = document.createElement("style");
+            style.textContent = "[data-virtual-index] { box-sizing: content-box !important; padding-bottom: 0.37px !important; }";
+            document.head.append(style);
+          },
+          { once: true },
+        ),
+      );
+      await page.evaluate(() =>
+        addEventListener("pagehide", () => sessionStorage.setItem("k2-virtual:entries", JSON.stringify({ offset: 50_000, count: 500 }))),
+      );
+      await page.reload();
+      await page.waitForFunction(() => window.__virtualHydrated);
+      await settled(page);
+      const { top, end } = await scroller(page).evaluate((element) => ({
+        top: element.scrollTop,
+        end: element.scrollHeight - element.clientHeight,
+      }));
+      expect(top).toBeGreaterThan(0);
+      expect(Math.abs(end - top)).toBeLessThanOrEqual(1);
+      expect(await page.getByRole("button", { name: "Entry 39", exact: true }).count()).toBe(1);
+    },
+    390,
+  );
+});
+
 // Rows that exist only in the browser (a visitor's uploads) start anew on a reload: a list without `restoreKey` neither
 // stores its place nor takes one that session storage holds, also under the names a keyed list would use.
 for (const [mode, width] of [
