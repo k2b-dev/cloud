@@ -2,7 +2,21 @@ import { MarkdownField } from "@k2b/editor/field";
 import { isComposingKey } from "@k2b/stdlib/browser";
 import { mutation } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
-import { Button, Canvas, Chip, Choice, Dialog, Field, Inline, Input, phoneQuery, SegmentedControl, Select, Text } from "@k2b/ui/v2";
+import {
+  Button,
+  Canvas,
+  Chip,
+  Choice,
+  createTypedFields,
+  Dialog,
+  Field,
+  Inline,
+  Input,
+  phoneQuery,
+  SegmentedControl,
+  Select,
+  Text,
+} from "@k2b/ui/v2";
 import { createSignal, For, onMount, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import type { SpaceItemAssignee } from "@/contracts";
@@ -77,18 +91,25 @@ export default function ItemForm(props: ItemFormProps) {
   });
   let attempt: { input: string; key: string } | undefined;
   let confirming = false;
+  const typed = createTypedFields();
   const submit = async () => {
     if (save.loading() || confirming) return;
+    setErrors({});
+    setFailure("");
+    // A date or time that is none, or a moment without its day or its time, says so at its field.
+    if (!typed.check()) {
+      setAgain(false);
+      return;
+    }
     const problem = draft.check();
     setErrors(problem);
-    setFailure("");
     if (Object.keys(problem).length > 0) {
       setAgain(false);
       if (problem.status) setShort(false);
       queueMicrotask(() => focusProblem(form));
       return;
     }
-    // A date or time that is only half written says so itself.
+    // A number the browser cannot read says so itself.
     const unreadable = form?.querySelector<HTMLInputElement>("input:invalid");
     if (unreadable) {
       unreadable.reportValidity();
@@ -275,20 +296,22 @@ export default function ItemForm(props: ItemFormProps) {
             />
           </Field>
           <Show when={isEvent()}>
-            <TimeFields time={time} timeZone={timeZone} errors={errors()} proposals={proposals()} onChange={changeTime}>
-              <Show when={!short() && !props.single}>
-                <RepeatFields
-                  value={repeat}
-                  day={time.firstDay()}
-                  timeZone={timeZone}
-                  errors={errors()}
-                  onChange={(change) => {
-                    correct("until", "count");
-                    setRepeat(change);
-                  }}
-                />
-              </Show>
-            </TimeFields>
+            <typed.Fields>
+              <TimeFields time={time} timeZone={timeZone} errors={errors()} proposals={proposals()} onChange={changeTime}>
+                <Show when={!short() && !props.single}>
+                  <RepeatFields
+                    value={repeat}
+                    day={time.firstDay()}
+                    timeZone={timeZone}
+                    errors={errors()}
+                    onChange={(change) => {
+                      correct("until", "count");
+                      setRepeat(change);
+                    }}
+                  />
+                </Show>
+              </TimeFields>
+            </typed.Fields>
             <Show when={!short()}>
               <Pair apart>
                 <Field label={spaces.location} name="location">
@@ -341,13 +364,15 @@ export default function ItemForm(props: ItemFormProps) {
             </Field>
           </Show>
           <Show when={showsPlan()}>
-            <PlanFields
-              due={fields.due}
-              onDue={changeDue}
-              proposals={proposals()}
-              timeZone={timeZone}
-              estimate={short() ? undefined : { minutes: fields.estimate, onChange: (minutes) => setFields("estimate", minutes) }}
-            />
+            <typed.Fields>
+              <PlanFields
+                due={fields.due}
+                onDue={changeDue}
+                proposals={proposals()}
+                timeZone={timeZone}
+                estimate={short() ? undefined : { minutes: fields.estimate, onChange: (minutes) => setFields("estimate", minutes) }}
+              />
+            </typed.Fields>
           </Show>
           <Show
             when={!short()}
