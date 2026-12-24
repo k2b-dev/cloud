@@ -1,0 +1,14 @@
+{
+  "name": "@k2b/cloud-product",
+  "version": "0.97.0",
+  "private": true,
+  "description": "Version, changelog and shipped libraries of the Cloud product. Every application image, website, PWA and the cld CLI carry this version.",
+  "license": "AGPL-3.0-or-later",
+  "dependencies": {
+    "@k2b/cloud": "workspace:*",
+    "@k2b/editor": "workspace:*",
+    "@k2b/ssr": "workspace:*",
+    "@k2b/stdlib": "workspace:*",
+    "@k2b/ui": "workspace:*"
+  }
+}

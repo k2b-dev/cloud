@@ -16,13 +16,11 @@ History up to v0.15.0 is in the former
 - The package depends on no Cloud package, route, or domain state; Cloud
   adds its conventions in `@k2b/cloud/ssr`.
 - Public exports are `.`, `./bun`, `./elysia`, `./hono`, and `./nav`. A
-  change to their behavior is a `feat` or `fix` with the `ssr` scope and
-  releases as the `npm-ssr` component; a breaking change needs maintainer
-  approval.
-- `@k2b/ui` declares `@k2b/ssr` as a peer range. When a release moves
-  `@k2b/ssr` outside that range, the `dependencies` check fails; widen the
-  range on `main` first. `@k2b/ui` also pins `@k2b/ssr` as a development
-  dependency, so every `@k2b/ssr` release cuts a `@k2b/ui` patch release.
+  change to their behavior needs a release entry for `@k2b/ssr`; a breaking
+  change needs maintainer approval.
+- `@k2b/ui` declares `@k2b/ssr` as a peer range and pins it as a development
+  dependency. Every `@k2b/ssr` release moves both and cuts a `@k2b/ui` patch
+  release.
 
 ## Verify
 

@@ -289,14 +289,15 @@ fresh project outside the workspace, typechecks the public source, builds a
 page with an island using the installed production build script, and starts
 the app against disposable services. Normal pull requests use the workspace
 tarballs. On a release pull request, whose diff changes
-`.release-please-manifest.json`, it runs with `--release`, also in the merge
+`apps/cloud/CHANGELOG.md`, it runs with `--release`, also in the merge
 queue. Older sibling pins still come from npm. For a published pin equal to the
 workspace version, it compares the tarballs’ TypeScript files and public package
 metadata before choosing npm. If Cloud’s own version is already published, the
 checkout is a snapshot: changed sibling sources use current tarballs. If Cloud’s
 version is unpublished, changed same-version sibling sources fail with “source
-changed without a version bump”. Refresh a stale release PR, or land a scoped
-`fix`/`feat` commit for the affected package so release-please bumps it. This is a
+changed without a version bump”. Merge a
+[release entry](/en/docs/contributing/release-process#describe-the-change) for
+the affected package, or wait until a stale release PR is refreshed. This is a
 byte comparison, so shipped comments and compiler output changes also count.
 Matching
 published types come from npm, and unpublished sibling pins must match the
@@ -346,24 +347,16 @@ and disposable-infrastructure helpers. Cloud commands retain their existing
 five-minute limit while sharing
 the asynchronous runner, process-group cleanup and signal forwarding.
 
-The release checks parse with the `release-please` root devDependency, which
-`bun install` provides, so they need no download. The `release-please-version`
-check keeps it on the version that the comment of `main.yml`'s
-release-please-action pin names, as in `# v5.0.0, release-please 17.6.0`.
-When you bump that pin, update the comment and the devDependency together.
-
-The `release-body` job parses the live release PR body with that parser,
-including in the merge queue. It fails if a bumped component is missing, has
-another version, or swallowed another section. It also tests historical
-fixtures when the guard, its fixtures, or the parser pin changes. Its self-test
-then also reads the pinned action's `package-lock.json` and fails when the
-action bundles another release-please than the comment names. The `check` job
-runs `bun scripts/check-release-pr-body.ts --message` on pull requests and
-again in the merge queue. It reads the live PR title and body, refuses
-HTML-like markup in the parts that release-please copies into release notes,
-and parses the squash message that the merge will write. After fixing the
-text, re-run the failed `check` job to check it again. See
-[Release process](/en/docs/contributing/release-process#let-release-please-cut-the-release).
+The `check` job also runs `scripts/check-changeset.ts`. On a pull request it
+requires a release entry for what the changed files ship. On a release pull
+request, and again in the merge queue, it writes the release from the entries of
+the base commit into a temporary folder and fails when a version, a pin, a
+changelog or `bun.lock` differs. It reads only Git, the installed Changesets and
+Bun, so it needs no network. `scripts/check-changeset.test.ts` and
+`scripts/release.test.ts` run both cases on a copy of the real manifests.
+`scripts/release-workflows.test.ts` compares the order of the npm jobs in
+`release.yml` with the dependencies and peers in the manifests. See
+[Describe the change](/en/docs/contributing/release-process#describe-the-change).
 
 Jobs of the CI and nightly workflows install workspace dependencies through
 `.github/actions/install`. It restores the Bun install cache that `main.yml`
@@ -555,7 +548,7 @@ replica B is replica A.
 ### Release versus main under load
 
 The nightly `gateway-load` job compares the latest Cloud release recorded in
-`.release-please-manifest.json` with the exact main commit selected by the
+`apps/cloud/package.json` with the exact main commit selected by the
 workflow. It pulls immutable `vX.Y.Z` and `sha-<12>` gateway and Core images
 and records their resolved image identities in `.local/gateway-load-report.json`.
 Image pulls have five attempts with five- to twenty-second backoffs and a
