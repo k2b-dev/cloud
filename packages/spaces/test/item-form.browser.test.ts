@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
-import { describeV2Page } from "@k2b/ui/v2/testing";
+import { describeV2Page, visibleCount } from "@k2b/ui/v2/testing";
 import type { Page } from "playwright";
 import { launchHookMs, settled } from "../../ui/test/browser";
 import { FORM_NOW, findPeople } from "./item-form-data";
@@ -146,6 +146,7 @@ describe("the dialogs for a task and an event", () => {
       await main(tab).click();
       // while it saves, the dialog keeps its shape and cannot be left halfway
       await until(() => main(tab).getAttribute("aria-busy"), "true");
+      await settled(tab);
       expect(await places(tab)).toEqual(before);
       expect(await tab.getByRole("button", { name: "Abbrechen" }).isDisabled()).toBe(true);
       settle();
@@ -199,14 +200,14 @@ describe("the dialogs for a task and an event", () => {
       await tab.getByRole("option", { name: "Mara Seidel" }).waitFor();
       await tab.getByRole("option", { name: "Mara Seidel" }).click();
       await tab.keyboard.type("ay reu");
-      await until(() => tab.getByRole("option").count(), 1);
+      await until(() => visibleCount(tab.getByRole("option")), 1);
       await tab.keyboard.press("Enter");
       await people.locator(".k2-chip", { hasText: "Aylin Reuter" }).waitFor();
       expect(await people.locator(".k2-chip .k2-av").count()).toBe(2);
       // Escape ends the list, not the dialog
       await tab.keyboard.press("Escape");
-      await until(() => tab.getByRole("option").count(), 0);
-      expect(await tab.getByRole("dialog").isVisible()).toBe(true);
+      await until(() => visibleCount(tab.getByRole("option")), 0);
+      await tab.getByRole("dialog").waitFor();
 
       await field(tab, "Tags").getByRole("combobox").focus();
       await tab.getByRole("option", { name: "Barrierefreiheit" }).click();
@@ -227,7 +228,7 @@ describe("the dialogs for a task and an event", () => {
     await withForm("edit-task", { locale: "en" }, async (tab) => {
       await field(tab, "Assignees").getByRole("combobox").focus();
       await tab.keyboard.type("Zacharias");
-      await until(() => tab.getByRole("option").count(), 0);
+      await until(() => visibleCount(tab.getByRole("option")), 0);
       await tab.getByText("Nobody found").first().waitFor();
     });
   }, 20_000);

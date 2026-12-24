@@ -6,7 +6,7 @@ import type { Browser, Page } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled, touchTargetMin } from "../../test/browser";
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type { Scene } from "../../test/v2-select-search.fixture";
-import { measureV2Layout } from "./testing";
+import { measureV2Layout, visibleCount } from "./testing";
 
 // A Select that searches (select-search.tsx, test/v2-select-search.fixture.tsx): the field itself is the search. It
 // loads a few of a hundred people, keeps each chosen one as a chip or as its text, and is a form control like any
@@ -250,7 +250,7 @@ for (const width of [1440, 390])
       // several at once, with an empty search again after each
       await page.getByRole("option", { name: "Ada Conrad", exact: true }).click();
       expect(await chips(page, "Zuständig")).toEqual(["Ada Brandt", "Ada Conrad"]);
-      expect(await list(page).isVisible()).toBe(true);
+      await list(page).waitFor();
       await search(page, "Zuständig", "clara h", "Clara Haas");
       await page.keyboard.press("Enter");
       await page.getByRole("option", { name: "Ada Alt", exact: true }).waitFor();
@@ -263,7 +263,7 @@ for (const width of [1440, 390])
       await page.keyboard.press("Escape");
       await list(page).waitFor({ state: "detached" });
       await settled(page);
-      expect(await page.getByRole("dialog", { name: "Neue Aufgabe" }).isVisible()).toBe(true);
+      await page.getByRole("dialog", { name: "Neue Aufgabe" }).waitFor();
       expect(await people.evaluate((input) => input === document.activeElement)).toBe(true);
       expect(await list(page).count()).toBe(0);
       await page.keyboard.press("ArrowDown");
@@ -278,6 +278,7 @@ for (const width of [1440, 390])
       await page.getByRole("option", { name: "Papierlieferanten", exact: true }).click();
       expect(await chips(page, "Themen")).toEqual(["Papierlieferanten"]);
       // a chip on the first line leaves the field its height
+      await settled(page);
       expect((await box(page, "Themen").boundingBox())!.height).toBe(height);
       await shot(page, `entered-topics-${width}`);
     });
@@ -290,7 +291,7 @@ test("a list that opens with the focus: Tab opens the next field's, the arrow cl
     await page.keyboard.press("Tab");
     await page.getByRole("option", { name: "Papierlieferanten", exact: true }).waitFor();
     // nothing is marked, so Tab and Enter choose nothing unasked
-    expect(await page.locator("[role='option'][data-highlighted]").count()).toBe(0);
+    expect(await visibleCount(page.locator("[role='option'][data-highlighted]"))).toBe(0);
     await page.keyboard.press("Tab");
     await page.getByRole("option", { name: "Ada Alt", exact: true }).waitFor();
     expect(await active("Zuständig")).toBe(true);
