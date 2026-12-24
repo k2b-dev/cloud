@@ -256,6 +256,33 @@ if (process.env.UI_BROWSER_RECOVERY_CHILD === "1") {
       }
     });
 
+  test("settled() reports no resize loop when the fonts become ready inside a resize delivery", async () => {
+    const context = await browser.newContext();
+    try {
+      const page = await context.newPage();
+      const failures = pageErrors(page);
+      await page.setContent('<div id="sample">sample</div>');
+      await page.evaluate(() => {
+        // The helper's read of fonts.ready starts the page's own observer, whose first delivery then makes the fonts ready.
+        let ready: Promise<FontFaceSet> | undefined;
+        Object.defineProperty(document.fonts, "ready", {
+          get: () =>
+            (ready ??= new Promise((resolve) => {
+              const sizes = new ResizeObserver(() => {
+                sizes.disconnect();
+                resolve(document.fonts);
+              });
+              sizes.observe(document.documentElement);
+            })),
+        });
+      });
+      await settled(page);
+      expect(failures).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  });
+
   test("a retried hover() scrolls the page, and hoverInPlace() never does", async () => {
     const context = await browser.newContext({ viewport: { width: 400, height: 600 } });
     try {
