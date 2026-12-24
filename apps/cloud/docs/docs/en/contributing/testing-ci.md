@@ -5,7 +5,7 @@ section: Contributing
 order: 1309
 description: Understand the pull request gate, scale acceptance, CI images, and failure artifacts.
 tags: [contributing, testing, ci]
-updated: 2026-12-12
+updated: 2026-12-24
 ---
 
 # Continuous integration checks
@@ -716,12 +716,20 @@ the tests start. Each download attempt is limited to 120 seconds.
 
 The nightly workflow repeats the integration suites against PostgreSQL 15, the
 oldest supported version, 17, and 18, which production runs but the supported
-range does not include yet. It also runs the longer acceptance checks that are too
-slow for every pull request. Its `browser-smoke` job builds the Core, gateway,
-Accounts, Grids, Mail, and Chat images, boots them against fresh infrastructure,
-and runs the Grids, Mail, and Chat browser smokes against that stack. It runs
-independently of the Assistant browser suites, so a failure in one does not hide
-the other's result.
+range does not include yet. Each version runs in three shards, because one job
+reached its 60-minute limit before the last suites. It also runs the longer
+acceptance checks that are too slow for every pull request. Its `browser-smoke`
+job builds the Core, gateway, Accounts, Grids, Mail, and Chat images, boots them
+against fresh infrastructure, and runs the Mail and Chat browser smokes against
+that stack. It runs independently of the Assistant browser suites, so a failure
+in one does not hide the other's result. A smoke that fails prints what its pages
+show, because the stack is gone when someone reads the log.
+
+The last job, `report`, keeps one issue titled "Nightly is red". A run on `main`
+with a failed or cancelled job opens the issue, or adds a comment to the open one,
+with the red jobs and a link to the run. A job that reaches its time limit counts
+as cancelled. The next run in which every job passes closes the issue. A run on
+another branch only prints its red jobs.
 
 Timing budgets run nightly, not in the pull request gate, which checks
 deterministic work. The `mail-v2-boot` job boots Mail v2 nine times per state
@@ -738,12 +746,10 @@ The smokes accept pending legal documents using the version
 rendered in the consent page's `data-legal-version` attribute; they must not read
 island props, whose encoding is internal.
 
-Grids and Chat also receive `--app-url` for the public origin. When the browser
-reaches the stack over loopback, their smokes relay the application's session
-live socket with that public origin and the fixture's session cookie. The
-application's origin checks still apply. Grids reports only known refusal
-codes and close metadata; it does not print cookies, frame bodies, or arbitrary
-close reasons.
+Both smokes receive `--app-url` for the public origin. When the browser reaches
+the stack over loopback, `relayPublicOrigin` in `scripts/fixtures/browser-smoke.ts`
+sends the page's mutations and opens its live sockets with that origin and the
+fixture's session cookie. The application's origin checks still apply.
 
 ### Read what a failed suite left running
 

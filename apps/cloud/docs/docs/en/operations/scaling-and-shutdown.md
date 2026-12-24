@@ -24,22 +24,28 @@ the distribution behind that address; Cloud has tested Docker DNS, not ClusterIP
 
 The gateway waits at most ten seconds for DNS and stops waiting when the client
 disconnects. The system resolver may finish its shared work afterward.
-After a refused or unreachable connection, a bodyless idempotent request may
-make one fresh lookup and one attempt at a different address. POST, PATCH,
-streamed uploads, peer resets, timeouts and HTTP error responses are not
-retried. Existing request deadlines cover both attempts.
+After a refused connect, the gateway makes one fresh lookup and tries every other
+address at most once. This covers every method and uploads, because a refused
+connect delivered nothing. When a host is unreachable, only a request without a
+body and with an idempotent method tries another address. Peer resets, timeouts
+and HTTP error responses are not retried, because the replica may already have
+handled the request. Existing request deadlines cover all attempts.
 
-After a refused or unreachable connect, the gateway remembers the last failed
-address per service origin for ten seconds, matching its DNS-wait budget. New
-requests prefer another currently resolved address while that timer runs. A
-service with only one returned address can reconnect there immediately.
+The gateway remembers every refused or unreachable address per service origin for
+ten seconds, matching its DNS-wait budget. New requests prefer the other currently
+resolved addresses while that timer runs. When no other address is left, the
+gateway tries a remembered one again, so a service with only one returned address
+can reconnect there immediately.
 
 ## Known limits during replica replacement
 
-Fresh resolution removes the runtime cache delay, but Docker DNS can briefly
-return a stopped container while its network detaches. A connect may first be
-refused, then stall on the same address. The gateway retries the refusal under
-the rules above; it does not replay a timeout with unknown delivery.
+Fresh resolution removes the runtime cache delay, but Docker DNS lists a
+container from its start, before the application listens, and briefly after its
+stop, while its network detaches. When a service scales up, several new replicas
+can refuse connects at the same time; the gateway skips all of them. During a
+stop, a connect may first be refused, then stall on the same address. The gateway
+retries the refusal under the rules above; it does not replay a timeout with
+unknown delivery.
 
 A Docker/Core test with probes every 50 ms measured 137/0/0 failed probes and
 a nine-second cache outage before the fix. With DNS refresh alone, an instrumented

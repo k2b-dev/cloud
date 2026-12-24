@@ -5,7 +5,7 @@ section: Data
 order: 420
 description: Evolve application schemas safely and keep related writes atomic.
 tags: [data, postgres, migrations, transactions]
-updated: 2026-12-04
+updated: 2026-12-24
 ---
 
 # Migrations and transactions
@@ -156,8 +156,9 @@ For correctness constraints, use synchronous migration DDL before workers start.
 and ends that call. To continue after one table fails, call the wrapper once
 per table and await those calls in sequence inside your background task.
 
-By default, the platform mutex `cloud:concurrent-index-build` serializes builds
-by table within the process Sync namespace. Both helpers accept an optional
+By default, the platform mutex `cloud:index-build` serializes builds by table
+within the process Sync namespace. The platform owns this mutex, so every
+application can open it. Both helpers accept an optional
 `serializationKey` to serialize builds across tables whose partial or expression
 indexes can wait on snapshots held by other builds. Choose a stable app-prefixed key,
 such as `mail:indexes`. Like Sync mutex resource names, it must contain 1–96
@@ -170,7 +171,7 @@ during its busy backoff or its wait for maintenance stage Ruhe to end before
 starting the next attempt. Never hold an outer lease across the wrapper. An app with a specialized
 build path must use the exported `CONCURRENT_INDEX_BUILD_MUTEX_OPTIONS` from
 `@k2b/cloud/services/concurrent-index` when declaring its `lazySync` mutex, and
-acquire the same serialization key. These options own the mutex name, lease
+acquire the same serialization key. These options own the mutex name, owner, lease
 lifetime and single-attempt acquisition; renew a held lease every
 `CONCURRENT_INDEX_BUILD_MUTEX_OPTIONS.ttlMs / 3` and release it after the attempt.
 Do not copy the options into application code.

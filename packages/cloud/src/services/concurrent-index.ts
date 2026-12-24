@@ -40,9 +40,14 @@ export type ConcurrentIndexOptions = {
 };
 
 const IDENTIFIER = /^[a-z_][a-z0-9_]*$/;
-/** Shared Sync mutex options for specialized index builders; use the same serialization key and process Sync namespace. */
+/**
+ * Shared Sync mutex options for specialized index builders; use the same serialization key and process Sync namespace.
+ * The id and owner are a contract between applications and versions: Sync refuses a resource whose stored owner differs.
+ * The former `cloud:concurrent-index-build` named no owner and belongs to whichever application opened it first.
+ */
 export const CONCURRENT_INDEX_BUILD_MUTEX_OPTIONS = {
-  id: "cloud:concurrent-index-build",
+  id: "cloud:index-build",
+  owner: "cloud",
   // Long enough for a renewal every third of it; a crashed holder frees the resource after it.
   ttlMs: 60_000,
   retry: { maxAttempts: 1 },

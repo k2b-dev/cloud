@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { z } from "zod";
 
-test("Nightly supplies Chat with the configured public origin", async () => {
+test("Nightly supplies Mail and Chat with the configured public origin", async () => {
   const workflow = z
     .object({
       jobs: z.object({
@@ -35,7 +35,9 @@ test("Nightly supplies Chat with the configured public origin", async () => {
   expect(errors).toBe("");
   expect(code).toBe(0);
   const args = output.split("\n").filter((line) => line.startsWith("ARGS"));
-  expect(args.find((line) => line.includes("apps/cloud/services/chat/"))).toContain("<--app-url> <https://cloud.nightly-smoke.test>");
-  expect(args.find((line) => line.includes("apps/cloud/services/chat/"))).toContain("<--webkit-endpoint> <ws://127.0.0.1:3333/>");
-  expect(args.find((line) => line.includes("apps/cloud/services/mail/"))).not.toContain("<--app-url>");
+  const chat = args.find((line) => line.includes("apps/cloud/services/chat/"));
+  const mail = args.find((line) => line.includes("apps/cloud/services/mail/"));
+  for (const line of [chat, mail]) expect(line).toContain("<--app-url> <https://cloud.nightly-smoke.test>");
+  expect(chat).toContain("<--webkit-endpoint> <ws://127.0.0.1:3333/>");
+  expect(mail).not.toContain("<--webkit-endpoint>");
 });

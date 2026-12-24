@@ -3,17 +3,40 @@ import { REQUEST_IDLE_TIMEOUT_SECONDS } from "@k2b/cloud/server/request-timeout.
 import { withNetworkDeadline } from "@k2b/cloud/services/network-transport";
 
 const IDEMPOTENT_METHODS = new Set(["GET", "HEAD", "OPTIONS", "PUT", "DELETE", "TRACE"]);
-const CONNECT_ERRORS = new Set(["ECONNREFUSED", "EHOSTUNREACH", "ENETUNREACH", "ConnectionRefused"]);
+const REFUSED_ERRORS = new Set(["ECONNREFUSED", "ConnectionRefused"]);
+const UNREACHABLE_ERRORS = new Set(["EHOSTUNREACH", "ENETUNREACH"]);
 
-// A refused address can remain in Docker DNS briefly while its network detaches.
-// Keep only the latest refusal per origin, for one DNS-wait budget, and use it
-// only when DNS also supplies an alternative. This never delays single-address recovery.
-const refusedAddresses = new Map<string, { address: string; timer: ReturnType<typeof setTimeout> }>();
-const rememberRefusal = (origin: string, address: string) => {
-  clearTimeout(refusedAddresses.get(origin)?.timer);
-  const timer = setTimeout(() => refusedAddresses.delete(origin), REQUEST_IDLE_TIMEOUT_SECONDS * 1000);
+// Docker DNS lists a replica from container start until its network detaches, so
+// it also returns addresses that do not listen yet or no longer. Keep every such
+// address for one DNS-wait budget, and avoid it only while DNS also supplies
+// another one. This never delays single-address recovery.
+const failedAddresses = new Map<string, ReturnType<typeof setTimeout>>();
+const failedKey = (origin: string, address: string) => `${origin} ${address}`;
+const rememberFailure = (origin: string, address: string) => {
+  const key = failedKey(origin, address);
+  clearTimeout(failedAddresses.get(key));
+  const timer = setTimeout(() => failedAddresses.delete(key), REQUEST_IDLE_TIMEOUT_SECONDS * 1000);
   timer.unref();
-  refusedAddresses.set(origin, { address, timer });
+  failedAddresses.set(key, timer);
+};
+
+const errorCode = (error: unknown) =>
+  error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : undefined;
+
+/**
+ * May this request go to another address after `code`?
+ *
+ * A refused connect delivered nothing, whatever the method. The one exception is
+ * Bun's own replay of an idempotent request after its reused socket broke, and
+ * repeating an idempotent request is safe. Bun leaves the body untouched until a
+ * socket is open; a locked stream proves the opposite. An unreachable host can
+ * also end an established connection, so it stays limited to bodyless idempotent
+ * requests. A peer reset, a timeout or an HTTP response never gets here.
+ */
+const mayTryAnotherAddress = (code: string | undefined, init: BunFetchRequestInit) => {
+  if (code === undefined) return false;
+  if (REFUSED_ERRORS.has(code)) return !(init.body instanceof ReadableStream && init.body.locked);
+  return UNREACHABLE_ERRORS.has(code) && !init.body && IDEMPOTENT_METHODS.has(init.method ?? "GET");
 };
 
 const pendingLookups = new Map<string, Promise<Bun.DNSLookup[]>>();
@@ -46,13 +69,17 @@ export const fetchUpstream = async (target: URL, init: BunFetchRequestInit, requ
   const hostname = target.hostname.replace(/^\[|\]$/g, "");
   if (isIP(hostname)) return fetch(target.href, init);
   const signal = init.signal ?? undefined;
-  const addresses = await resolveAddresses(hostname, signal);
-  const alternatives = addresses.filter((address) => address !== refusedAddresses.get(target.origin)?.address);
-  const candidates = alternatives.length ? alternatives : addresses;
-  const address = candidates[requestIndex % candidates.length]!;
+  const tried = new Set<string>();
+  const pick = (addresses: string[]) => {
+    const untried = addresses.filter((address) => !tried.has(address));
+    const healthy = untried.filter((address) => !failedAddresses.has(failedKey(target.origin, address)));
+    const candidates = healthy.length ? healthy : untried;
+    return candidates.length ? candidates[requestIndex % candidates.length] : undefined;
+  };
   const send = async (address: string) => {
     const pinned = new URL(target);
     pinned.hostname = isIP(address) === 6 ? `[${address}]` : address;
+    tried.add(address);
     try {
       return await fetch(pinned.href, {
         ...init,
@@ -61,28 +88,24 @@ export const fetchUpstream = async (target: URL, init: BunFetchRequestInit, requ
         ...(target.protocol === "https:" ? { tls: { ...init.tls, serverName: hostname } } : {}),
       });
     } catch (error) {
-      const code = error instanceof Error && "code" in error ? error.code : undefined;
-      if (typeof code === "string" && CONNECT_ERRORS.has(code)) rememberRefusal(target.origin, address);
+      const code = errorCode(error);
+      if (code !== undefined && (REFUSED_ERRORS.has(code) || UNREACHABLE_ERRORS.has(code))) rememberFailure(target.origin, address);
       throw error;
     }
   };
-  try {
-    return await send(address);
-  } catch (error) {
-    const code = error instanceof Error && "code" in error ? error.code : undefined;
-    if (
-      signal?.aborted ||
-      init.body ||
-      !IDEMPOTENT_METHODS.has(init.method ?? "GET") ||
-      typeof code !== "string" ||
-      !CONNECT_ERRORS.has(code)
-    )
-      throw error;
-    // At most one fresh lookup and one other address. A peer reset, a timeout,
-    // an HTTP response or a streamed body cannot enter this replay path.
-    const fresh = (await resolveAddresses(hostname, signal)).filter((candidate) => candidate !== address);
-    const next = fresh.length ? fresh[requestIndex % fresh.length] : undefined;
-    if (!next) throw error;
-    return send(next);
+
+  let addresses = await resolveAddresses(hostname, signal);
+  let address = pick(addresses)!;
+  for (;;) {
+    try {
+      return await send(address);
+    } catch (error) {
+      if (signal?.aborted || !mayTryAnotherAddress(errorCode(error), init)) throw error;
+      // One fresh lookup per request, then every other address at most once.
+      if (tried.size === 1) addresses = await resolveAddresses(hostname, signal);
+      const next = pick(addresses);
+      if (!next) throw error;
+      address = next;
+    }
   }
 };

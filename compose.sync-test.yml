@@ -11,7 +11,8 @@ x-nats: &nats
     - source: nats_system_config
       target: /etc/nats/system.conf
   healthcheck:
-    test: ["CMD", "wget", "-q", "-O", "-", "http://127.0.0.1:8222/healthz?js-enabled-only=true"]
+    # Only js-meta-only waits for the meta leader; without one the first stream request gets no answer.
+    test: ["CMD", "wget", "-q", "-O", "-", "http://127.0.0.1:8222/healthz?js-meta-only=true"]
     interval: 2s
     timeout: 2s
     retries: 30

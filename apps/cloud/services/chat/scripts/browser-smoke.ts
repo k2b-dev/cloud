@@ -11,8 +11,9 @@ import { readFile } from "node:fs/promises";
 import { parseArgs } from "node:util";
 import { sql } from "@k2b/cloud";
 import { initializePlatform } from "@k2b/cloud/start";
-import { type BrowserContext, chromium, type Page, webkit } from "playwright";
+import { type BrowserContext, chromium, type Locator, type Page, webkit } from "playwright";
 import { z } from "zod";
+import { pageState, pressUntil, relayPublicOrigin } from "../../../../../scripts/fixtures/browser-smoke";
 import { CreateOutcomeSchema, SEND_CONVERSATION_WINDOW_SECONDS } from "../src/service/contracts";
 
 const { values: options } = parseArgs({
@@ -51,40 +52,8 @@ Options:
 const BASE_URL = options["base-url"];
 const APP_ORIGIN = new URL(options["app-url"] ?? BASE_URL).origin;
 const TIMEOUT = Number(options["timeout-ms"]);
-/**
- * Session sockets and cookie-authenticated mutations must come from the public origin. Nightly reaches its stack on
- * another address, and the browser keeps its real Origin even when a test sets one, so there the smoke relays the live
- * socket and sends the page's mutations itself with the public origin. Everything the page sends and receives still
- * passes unchanged.
- */
-const relayLiveSocket = async (context: BrowserContext, sessionToken: string) => {
-  if (APP_ORIGIN === new URL(BASE_URL).origin) return;
-  // Reads and other hosts pass unchanged.
-  const base = new URL(BASE_URL).origin;
-  await context.route(
-    (url) => url.origin === base,
-    async (route) => {
-      const request = route.request();
-      if (["GET", "HEAD", "OPTIONS"].includes(request.method())) return route.fallback();
-      const response = await route.fetch({ headers: { ...(await request.allHeaders()), origin: APP_ORIGIN }, maxRedirects: 0 });
-      await route.fulfill({ response });
-    },
-  );
-  await context.routeWebSocket(/\/api\/chat\/live$/, (route) => {
-    const upstream = new WebSocket(route.url(), { headers: { Origin: APP_ORIGIN, Cookie: `session_token=${sessionToken}` } });
-    const waiting: string[] = [];
-    upstream.onopen = () => {
-      for (const message of waiting.splice(0)) upstream.send(message);
-    };
-    upstream.onmessage = (event) => route.send(String(event.data));
-    upstream.onclose = (event) => route.close({ code: event.code, reason: event.reason });
-    route.onMessage((message) => {
-      if (upstream.readyState === WebSocket.OPEN) upstream.send(String(message));
-      else waiting.push(String(message));
-    });
-    route.onClose((code, reason) => upstream.close(code, reason));
-  });
-};
+const relay = (context: BrowserContext, sessionToken: string) =>
+  relayPublicOrigin(context, { baseUrl: BASE_URL, appOrigin: APP_ORIGIN, sessionToken });
 const ok = (message: string) => console.log(`✓ ${message}`);
 function fail(message: string): never {
   throw new Error(message);
@@ -179,10 +148,21 @@ const addCookies = async (context: BrowserContext, sessionToken: string, theme: 
   ]);
 };
 
+// The DOM types do not know this entry yet; only Chromium reports it.
+type LayoutShift = PerformanceEntry & {
+  hadRecentInput: boolean;
+  value: number;
+  sources: { node: Node | null; previousRect: DOMRectReadOnly; currentRect: DOMRectReadOnly }[];
+};
 declare global {
   interface Window {
     chatSmokeMembershipMarker: string;
-    chatSmokeShifts: { sum: number; observer: PerformanceObserver; supported: boolean };
+    chatSmokeShifts: {
+      moved: string[];
+      record: (entries: PerformanceEntryList) => void;
+      observer: PerformanceObserver;
+      supported: boolean;
+    };
   }
 }
 const settle = (page: Page) =>
@@ -193,13 +173,26 @@ const settle = (page: Page) =>
 const observeShifts = (page: Page) =>
   page.evaluate(() => {
     const supported = PerformanceObserver.supportedEntryTypes.includes("layout-shift");
-    const observer = new PerformanceObserver((list) => {
-      for (const entry of list.getEntries()) {
-        if ("hadRecentInput" in entry && !entry.hadRecentInput && "value" in entry && typeof entry.value === "number")
-          window.chatSmokeShifts.sum += entry.value;
+    const moved: string[] = [];
+    const place = ({ x, y, width, height }: DOMRectReadOnly) => [x, y, width, height].map(Math.round).join(" ");
+    const record = (entries: PerformanceEntryList) => {
+      for (const { hadRecentInput, value, sources } of entries as LayoutShift[]) {
+        if (hadRecentInput) continue;
+        // A chat shorter than its view stands at its lower edge: a new message lifts the ones above it, and only that.
+        const lifted = sources.every(
+          ({ node, previousRect, currentRect }) =>
+            node instanceof Element && node.matches(".k2b-virtual-feed__feed") && previousRect.bottom === currentRect.bottom,
+        );
+        if (sources.length && lifted) continue;
+        const parts = sources.map(({ node, previousRect, currentRect }) => {
+          const element = node instanceof Element ? node : node?.parentElement;
+          return `<${element?.localName} class="${element?.getAttribute("class")}"> from ${place(previousRect)} to ${place(currentRect)}`;
+        });
+        moved.push(`${value}: ${parts.join("; ")}`);
       }
-    });
-    window.chatSmokeShifts = { sum: 0, observer, supported };
+    };
+    const observer = new PerformanceObserver((list) => record(list.getEntries()));
+    window.chatSmokeShifts = { moved, record, observer, supported };
     if (supported) observer.observe({ type: "layout-shift" });
   });
 
@@ -264,7 +257,7 @@ const assertComposerInViewport = async (page: Page) => {
 /** Header and composer edges of the open chat; on WebKit, which has no Layout Instability API, these must not move. */
 const frameGeometry = (page: Page) =>
   page.evaluate(() =>
-    [".chat-conversation__header", ".chat-conversation__composer"].map((selector) => {
+    ['[data-k2-part="Pane"][data-detail] [data-slot="head"]', ".chat-conversation__composer"].map((selector) => {
       const box = document.querySelector(selector)?.getBoundingClientRect();
       if (!box) throw new Error(`${selector} is missing`);
       return { selector, top: box.top, bottom: box.bottom, left: box.left, right: box.right };
@@ -279,17 +272,35 @@ const assertGeometryKept = async (page: Page, before: Awaited<ReturnType<typeof 
   }
 };
 
+/** A chat's row in the list; its link covers the row. */
+const chatRow = (page: Page, id: string | null) =>
+  page.locator('[data-k2-part="Row"]').filter({ has: page.locator(`a[href^="/app/chat/c/${id}"]`) });
+
+const newChatDialog = async (page: Page) => {
+  const dialog = page.getByRole("dialog", { name: "New chat", exact: true });
+  await pressUntil(
+    page.getByRole("navigation", { name: "Chat", exact: true }).getByRole("button", { name: "New chat", exact: true }),
+    dialog,
+    TIMEOUT,
+  );
+  return dialog;
+};
+
+/** Takes a person with the platform's picker; its search stays open for the next one until Escape. */
+const pick = async (page: Page, dialog: Locator, personName: string) => {
+  await dialog.locator('button[aria-haspopup="dialog"]', { hasText: "Add" }).click();
+  const search = page.getByRole("searchbox", { name: "Search People", exact: true });
+  await search.fill(personName);
+  await page.getByRole("option", { name: personName }).click();
+  await page.keyboard.press("Escape");
+  await search.waitFor({ state: "hidden" });
+  await dialog.locator('[data-k2-part="Chip"]', { hasText: personName }).waitFor();
+};
+
 /** Every successful UI creation is tracked before asserting navigation, so failed steps still clean up. */
 const startThroughDialog = async (page: Page, personName?: string) => {
-  await page.locator(".k2b-app-workspace__sidebar").getByRole("button", { name: "New chat", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "New chat", exact: true });
-  if (personName) {
-    await dialog.getByRole("combobox").fill(personName);
-    await page
-      .getByRole("option")
-      .filter({ has: page.getByText(personName, { exact: true }) })
-      .click();
-  }
+  const dialog = await newChatDialog(page);
+  if (personName) await pick(page, dialog, personName);
   const result = async (action: "Start chat" | "Create a new chat anyway") => {
     const response = page.waitForResponse(
       (response) => response.request().method() === "POST" && new URL(response.url()).pathname === "/api/chat/conversations",
@@ -320,13 +331,8 @@ const startAndManage = async (
   chatId = await startThroughDialog(adminPage, fixture.personName);
   const pair = chatId;
   ok(`chat ${pair} created through New chat and opened`);
-  await adminPage.locator(".k2b-app-workspace__sidebar").getByRole("button", { name: "New chat", exact: true }).click();
-  const duplicate = adminPage.getByRole("dialog", { name: "New chat", exact: true });
-  await duplicate.getByRole("combobox").fill(fixture.personName);
-  await adminPage
-    .getByRole("option")
-    .filter({ has: adminPage.getByText(fixture.personName, { exact: true }) })
-    .click();
+  const duplicate = await newChatDialog(adminPage);
+  await pick(adminPage, duplicate, fixture.personName);
   const checked = adminPage.waitForResponse(
     (response) => response.request().method() === "POST" && new URL(response.url()).pathname === "/api/chat/conversations",
   );
@@ -347,7 +353,8 @@ const startAndManage = async (
   ok("New chat with the same person offers Open existing and returns to the same chat");
 
   const self = await startThroughDialog(adminPage);
-  await adminPage.locator(".chat-conversation__header").getByText("You", { exact: true }).waitFor();
+  const head = adminPage.locator('[data-k2-part="RecordHead"]');
+  await head.getByText("You", { exact: true }).waitFor();
   const secondPerson = await desktop.newContext({
     baseURL: BASE_URL,
     viewport: { width: 1440, height: 900 },
@@ -356,36 +363,33 @@ const startAndManage = async (
   });
   try {
     await addCookies(secondPerson, fixture.personToken, theme);
-    await relayLiveSocket(secondPerson, fixture.personToken);
+    await relay(secondPerson, fixture.personToken);
     const listPage = await secondPerson.newPage();
     listPage.setDefaultTimeout(TIMEOUT);
     const errors: string[] = [];
     listPage.on("pageerror", (error) => errors.push(error.message));
     await listPage.goto("/app/chat", { waitUntil: "load" });
-    await listPage.locator('.k2b-app-workspace[data-workspace-motion="true"]').waitFor();
-    await listPage.locator(".k2b-app-workspace__sidebar").getByRole("button", { name: "New chat", exact: true }).waitFor();
+    await chatRow(listPage, pair).waitFor();
     await settle(listPage);
-    const link = listPage.locator(`.k2b-app-workspace__sidebar a[href="/app/chat/c/${self}"]`);
-    if (await link.count()) fail("person B sees the self-chat before being added");
+    const added = chatRow(listPage, self);
+    if (await added.count()) fail("person B sees the self-chat before being added");
     await listPage.evaluate(() => {
       window.chatSmokeMembershipMarker = "waiting-for-membership";
     });
-    await adminPage.locator(".chat-conversation__header").getByRole("button", { name: "Add people", exact: true }).click();
+    await adminPage.getByRole("button", { name: "Chat actions", exact: true }).click();
+    await adminPage.getByRole("menuitem", { name: "Add people", exact: true }).click();
     const addition = adminPage.getByRole("dialog", { name: "Add people", exact: true });
-    await addition.getByRole("combobox").fill(fixture.personName);
-    await adminPage
-      .getByRole("option")
-      .filter({ has: adminPage.getByText(fixture.personName, { exact: true }) })
-      .click();
+    await pick(adminPage, addition, fixture.personName);
     await addition.getByText("1 person joins and can read the whole chat history.", { exact: true }).waitFor();
-    const added = adminPage.waitForResponse(
+    const saved = adminPage.waitForResponse(
       (response) =>
         response.request().method() === "POST" && new URL(response.url()).pathname === `/api/chat/conversations/${self}/members`,
     );
-    await addition.getByRole("button", { name: "Add", exact: true }).click();
-    if ((await added).status() !== 200) fail("Add people did not return 200");
+    // The picker's own "Add" only opens its search.
+    await addition.locator('button[data-variant="primary"]', { hasText: "Add" }).click();
+    if ((await saved).status() !== 200) fail("Add people did not return 200");
     await addition.waitFor({ state: "hidden" });
-    await link.waitFor();
+    await added.waitFor();
     if ((await listPage.evaluate(() => window.chatSmokeMembershipMarker)) !== "waiting-for-membership")
       fail("person B's list reloaded to discover the new membership");
     if (errors.length) fail(`person B's second browser errors: ${errors.join("\n")}`);
@@ -394,9 +398,8 @@ const startAndManage = async (
     await secondPerson.close();
   }
   await adminPage.goto(`/app/chat/c/${pair}?panel=info`, { waitUntil: "load" });
-  const info = adminPage.locator("#k2b-workspace-detail-chat-info");
-  await info.waitFor({ state: "visible" });
-  await info.getByRole("heading", { name: "Members", exact: true }).waitFor({ state: "visible" });
+  const info = adminPage.getByRole("region", { name: "Chat info", exact: true });
+  await info.getByRole("list", { name: "Members", exact: true }).getByRole("listitem").filter({ hasText: fixture.personName }).waitFor();
   ok("Chat info opens from its address after a reload");
   await adminPage.goto(`/app/chat/c/${pair}`, { waitUntil: "load" });
 };
@@ -431,8 +434,8 @@ const runSmoke = async (fixture: Awaited<ReturnType<typeof createFixture>>) => {
           try {
             await addCookies(admin, fixture.adminToken, theme);
             await addCookies(person, fixture.personToken, theme);
-            await relayLiveSocket(admin, fixture.adminToken);
-            await relayLiveSocket(person, fixture.personToken);
+            await relay(admin, fixture.adminToken);
+            await relay(person, fixture.personToken);
             const adminPage = await admin.newPage();
             const personPage = await person.newPage();
             const errors: string[] = [];
@@ -444,9 +447,6 @@ const runSmoke = async (fixture: Awaited<ReturnType<typeof createFixture>>) => {
               page.on("pageerror", (error) => errors.push(`${name}: ${error.message}`));
               if (name === "admin" && theme === "light") {
                 await page.goto("/app/chat", { waitUntil: "load" });
-                // The controller marks its mounted layout after two frames; the
-                // SSR entry alone does not prove its click handler is installed.
-                await page.locator('.k2b-app-workspace[data-workspace-motion="true"]').waitFor();
                 await startAndManage(page, desktop, fixture, theme);
               } else await page.goto(`/app/chat/c/${chatId}`, { waitUntil: "load" });
               await composer(page).waitFor();
@@ -483,15 +483,12 @@ const runSmoke = async (fixture: Awaited<ReturnType<typeof createFixture>>) => {
               for (const text of messages) await seeMessage(page, text);
               await settle(page);
               const shifts = await page.evaluate(() => {
-                const state = window.chatSmokeShifts;
-                for (const entry of state.observer.takeRecords()) {
-                  if ("hadRecentInput" in entry && !entry.hadRecentInput && "value" in entry && typeof entry.value === "number")
-                    state.sum += entry.value;
-                }
-                state.observer.disconnect();
-                return { sum: state.sum, supported: state.supported };
+                const { moved, record, observer, supported } = window.chatSmokeShifts;
+                record(observer.takeRecords());
+                observer.disconnect();
+                return { moved, supported };
               });
-              if (shifts.sum !== 0) fail(`${theme} layout-shift sum was ${shifts.sum} at ${page.url()}`);
+              if (shifts.moved.length) fail(`${theme}: content moved without input at ${page.url()}:\n${shifts.moved.join("\n")}`);
               if (!shifts.supported) console.log("WebKit has no Layout Instability API; header and composer geometry checked instead.");
             }
             // Another context of the first person stays on the list while device 1 reads.
@@ -503,44 +500,35 @@ const runSmoke = async (fixture: Awaited<ReturnType<typeof createFixture>>) => {
             });
             try {
               await addCookies(secondDevice, fixture.adminToken, theme);
-              await relayLiveSocket(secondDevice, fixture.adminToken);
+              await relay(secondDevice, fixture.adminToken);
               const listPage = await secondDevice.newPage();
               listPage.setDefaultTimeout(TIMEOUT);
               listPage.on("pageerror", (error) => errors.push(`second device: ${error.message}`));
-              await adminPage
-                .getByRole("link", { name: /unread/ })
-                .and(adminPage.locator(`a[href="/app/chat/c/${chatId}"]`))
-                .waitFor({ state: "hidden" });
+              const unread = (page: Page) => chatRow(page, chatId).and(page.locator("[data-unread]"));
+              await unread(adminPage).waitFor({ state: "detached" });
               await adminPage.goto("/app/chat", { waitUntil: "load" });
               await listPage.goto("/app/chat", { waitUntil: "load" });
-              const chatLink = listPage.getByRole("link").and(listPage.locator(`a[href="/app/chat/c/${chatId}"]`));
-              await chatLink.waitFor();
+              await chatRow(listPage, chatId).waitFor();
               await sendMessage(personPage, `${theme} another device unread`, true);
-              await listPage
-                .getByRole("link", { name: /, 1 unread$/ })
-                .and(chatLink)
-                .waitFor();
+              await unread(listPage).getByText("1", { exact: true }).waitFor();
               await adminPage.bringToFront();
               const reading = adminPage.waitForResponse(
                 (response) =>
                   response.request().method() === "POST" && new URL(response.url()).pathname === `/api/chat/conversations/${chatId}/read`,
               );
-              await adminPage
-                .getByRole("link")
-                .and(adminPage.locator(`a[href="/app/chat/c/${chatId}"]`))
-                .click();
+              await chatRow(adminPage, chatId).getByRole("link").click();
               if ((await reading).status() !== 200) fail("opening the chat did not report visible messages read");
-              await listPage
-                .getByRole("link", { name: /unread/ })
-                .and(chatLink)
-                .waitFor({ state: "hidden" });
-              await chatLink.waitFor();
+              await unread(listPage).waitFor({ state: "detached" });
+              await chatRow(listPage, chatId).waitFor();
               ok(`${theme}: device 2's unread count appears and clears after device 1 reads, without reload`);
             } finally {
               await secondDevice.close();
             }
             if (errors.length) fail(`browser errors:\n${errors.join("\n")}`);
-            ok(`${theme}: both people see all seven messages; phone header and composer stay in place; observed layout-shift sums are 0`);
+            ok(`${theme}: both people see all seven messages; phone header and composer stay in place; nothing moves without input`);
+          } catch (error) {
+            for (const page of [...admin.pages(), ...person.pages()]) console.error(`A page at the failure:\n${await pageState(page)}`);
+            throw error;
           } finally {
             await person.close();
           }

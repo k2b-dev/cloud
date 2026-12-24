@@ -5,7 +5,7 @@ section: Contributing
 order: 1306
 description: Where dependencies are declared, which root overrides and patches exist, why, and when each one can go.
 tags: [contributing, dependencies, security]
-updated: 2026-11-11
+updated: 2026-12-24
 ---
 
 # Dependency policy
@@ -51,7 +51,7 @@ regression checks before including it in another group.
 | `hucre` | `1.1.0` | The update bypasses the existing ODS row-container patch and loses spreadsheet values; `apps/cloud/services/assistant/src/artifacts/runtime/sheet.test.ts` checks the read and round trip. |
 | `hono-openapi` | `1.3.3` | The update drops UUID metadata for transformed principal IDs and changes response schemas; Chat OpenAPI and Grids document-route tests check those contracts. |
 | `seroval` | `1.6.7` | The update makes unused SSR code change the measured island bundle size through minifier naming and chunk hashes; `scripts/fixtures/island-bundle-size.test.ts` checks both dead-code independence and real compressed growth. |
-| `@tabler/icons-webfont` | `3.48.0` | Version `3.50.0` splits one font face into 48 and reproduces WebKit Dashboard click/state timeouts. A package bisect and a font-only reversal isolate the update; the three affected tests in `apps/cloud/services/dashboard/src/frontend/dashboard-home.browser.test.ts` pass with this pin and all other updates retained. Revisit split-font delivery and rendering under #3165 and #3166 before adoption. |
+| `@tabler/icons-webfont` | `3.49.0` | Version `3.50.0` splits one font face into 48 and reproduces WebKit Dashboard click/state timeouts. A package bisect and a font-only reversal isolate the update; the three affected tests in `apps/cloud/services/dashboard/src/frontend/dashboard-home.browser.test.ts` pass with this pin and all other updates retained. Revisit split-font delivery and rendering under #3165 and #3166 before adoption. |
 | `@babel/core`, `@babel/preset-typescript` in `@k2b/ssr` | `7.29.7` | The group upgrades these from major 7 to 8; the JSX builder, unused client imports, type-only island imports, and example compiler need a coordinated migration. Other packages retain their Babel 8 updates. |
 
 ## Root overrides
@@ -68,6 +68,8 @@ Each one exists for a reason and has a removal condition.
 | `nanoid` | Pin the 3.x line to a release above the predictable-ID advisory (GHSA-mwcw-c2x4-8c55) for dependents still on 3.x. | No dependency requires `nanoid@3`. |
 | `@xmldom/xmldom` | Pin above the multiple-root-element advisory (GHSA-crh6-fp67-6883) for XML consumers such as calendar and DATEV imports. | The transitive dependents resolve to a patched release. |
 | `svgo` | Pin the 3.x line used by icon and asset builds so a stray 2.x copy does not enter the tree. | All dependents share one range. |
+| `domutils` | One current major for Mail's CSS inliner and the HTML parser of `@k2b/cloud`; the inliner's packages still ask for 3.x. | The inliner's own ranges reach 4.x. |
+| `parse5` | One current major for Mail's CSS inliner and the JSX compiler of `@k2b/ssr`; both still ask for 7.x. | Both ranges reach 8.x. |
 | `lodash-es` | Pin above the `_.template` code-injection advisory (GHSA-r5fr-rjxr-66jc). Mermaid 12 requires chevrotain `~11.1.2`, and chevrotain 11.1.2 with its `@chevrotain/*` packages pins `lodash-es` exactly at the vulnerable 4.17.23, so no in-range update reaches the fix. | The chevrotain release that mermaid resolves reaches a patched `lodash-es` on its own. |
 
 The origin of each override is `git log -S'"<name>"' -- package.json`. The
@@ -85,6 +87,7 @@ cannot be upstreamed.
 | Patch | Reason | Remove when |
 | --- | --- | --- |
 | `hucre@1.1.0` | The ODS reader skipped rows nested in `table-row-group`, `table-header-rows`, and `table-rows`; Assistant code mode read incomplete workbooks. Added in `feat(assistant): read ODS workbooks in code mode`. | An upstream `hucre` release walks nested row containers. |
+| `domutils@4.1.2` | Version 4 no longer passes on the node checks of `domhandler` that the packages behind Mail's CSS inliner import from it, and without them no outgoing HTML mail renders. The patch exports them again; `apps/cloud/services/mail/src/service/compose-renderer.test.ts` renders through the inliner. | The `domutils` override goes. |
 | `bun-plugin-tailwind@0.1.2` | Bun 1.4.2 keeps only the first of adjacent `@supports` rules with the same condition ([oven-sh/bun#24770](https://github.com/oven-sh/bun/issues/24770)), so Tailwind's `color-mix()` polyfill lost mixed colors. The root patch keeps only the `@property` polyfill; `packages/cloud/src/styles/tokens.test.ts` checks mixed tokens and no color-mix polyfill. Standalone apps use `@k2b/cloud/scripts/tailwind.ts` through build and preload to remove generated color-mix fallbacks before bundling; Tailwind v4's supported browsers implement `color-mix()`. Wrapper tests in `packages/cloud/scripts/tailwind.test.ts` cover Tailwind 4.3.3's flat and the plugin's bundled 4.1.14 `& { }` shapes, shorthand/gradient values, matching importance, and byte-identical passthrough for mismatched importance. `scripts/check-cloud-packed-consumer.ts` builds a standalone app with the published, unpatched plugin. See [Styling and accessibility](/en/docs/frontend/styling-and-accessibility#mix-semantic-colors). | Bun merges same-condition `@supports` rules ([oven-sh/bun#38589](https://github.com/oven-sh/bun/pull/38589)) and mixed-value tests pass without either workaround; remove the color-mix transform, root patch, and polyfill-removal assertions, including the packed-consumer's no-polyfill assertion. Keep mixed-value assertions. |
 
 The Cloud build and preload also align the plugin's generated `@property`

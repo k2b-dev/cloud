@@ -39,6 +39,7 @@ import { useMailContactDirectory } from "../mail-contact-directory-context";
 import { mailConversationListMessages } from "../mail-conversation-list-messages";
 import { mailConversationRowMenuItems } from "../mail-conversation-menu";
 import { MAX_MAIL_CONVERSATION_SELECTION } from "../mail-conversation-selection";
+import { mailboxHealthPresentation } from "../mail-health-presentation";
 import { mailListRowKey } from "../mail-list-projection";
 import { createMailboxManagement } from "../mail-mailbox-management";
 import type { MailboxPreferences } from "../mail-mailbox-preferences";
@@ -124,6 +125,22 @@ export default function MailWorkspaceV2(props: {
   const requestUrl = () => mailRouteUrl(c().requestPath());
   const search = () => c().searchControls;
   const listText = createMemo(() => mailConversationListMessages.resolve([locale()]).t);
+  // A mailbox that cannot synchronize says so over its list; only its administrators can do something about it.
+  const healthNotice = createMemo(() => {
+    const health = mailboxHealthPresentation(c().data.mailbox, locale());
+    if (!health) return null;
+    const { title, message, action, actionLabel } = health;
+    const tab = action === "delivery" ? "delivery" : "status";
+    return {
+      title,
+      message,
+      tone: health.tone === "warning" ? ("warn" as const) : ("neutral" as const),
+      actions:
+        actionLabel && c().canAdmin() && !c().assignedOnly()
+          ? ([{ label: actionLabel, onClick: () => void c().openSettings(tab) }] as const)
+          : undefined,
+    };
+  });
   /** A list of mail, as conversations or as single messages (not Drafts, the Outbox or Events). */
   const mailList = () => !c().data.draftsMode && !c().data.scheduledMode && !c().data.eventsMode;
 
@@ -732,6 +749,13 @@ export default function MailWorkspaceV2(props: {
               </Show>
             }
           >
+            <Show when={healthNotice()}>
+              {(notice) => (
+                <Notice tone={notice().tone} title={notice().title} actions={notice().actions}>
+                  {notice().message}
+                </Notice>
+              )}
+            </Show>
             <Show when={c().liveUnavailable()}>
               <Notice tone="warn" actions={[{ label: text().retry, onClick: () => location.reload() }]}>
                 {listText().updatesPaused}

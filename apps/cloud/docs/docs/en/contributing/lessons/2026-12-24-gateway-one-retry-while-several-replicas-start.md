@@ -1,0 +1,6 @@
+### The gateway answered 503 while a healthy replica was running
+
+- **What happened:** The nightly scale acceptance failed every night since its introduction. Requests through the gateway got 503 while Chat went from two to four replicas, and a Mail draft save got 503 while one Mail replica restarted. At least one healthy replica was running each time.
+- **Root cause:** Docker DNS lists a container from its start, before the application listens. The gateway remembered one refused address and tried one other address, so two starting replicas were enough to use up both attempts. A request with a body got no second attempt at all, although a refused connect had delivered nothing.
+- **Error class:** A retry rule that counts attempts instead of asking what the failure proves about delivery.
+- **Guard:** `apps/cloud/services/gateway/src/upstream.test.ts` sends streamed PUT and POST requests over real sockets past two addresses that do not listen and checks that the body arrives complete. Another test breaks a reused connection after delivery and checks that the request is not sent again; it fails if Bun ever reports that case as refused. The nightly scale acceptance checks the same with real containers.

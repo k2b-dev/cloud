@@ -145,6 +145,33 @@ databaseSuite()("transient concurrent index failures", () => {
     }
   }, 30_000);
 
+  natsSuite()("shared build lock", () => {
+    test("two applications open the same lock, and one build excludes the other", async () => {
+      const connection = await connectTestNats();
+      const namespace = testSyncNamespace("index-lock");
+      const [first, second] = ["first-app", "second-app"].map((application) =>
+        createSync({ connection, namespace, application, defaults: { replicas: 1 } }),
+      );
+      try {
+        // Without a named owner, Sync gives the lock to the first application and refuses the second one.
+        const [held, waiting] = [first!.mutex(CONCURRENT_INDEX_BUILD_MUTEX_OPTIONS), second!.mutex(CONCURRENT_INDEX_BUILD_MUTEX_OPTIONS)];
+        await held.ready();
+        await waiting.ready();
+        const lease = await held.acquire({ resource: "index_retry.items" });
+        expect(lease).not.toBeNull();
+        expect(await waiting.acquire({ resource: "index_retry.items" })).toBeNull();
+        await held.release(lease!);
+        const next = await waiting.acquire({ resource: "index_retry.items" });
+        expect(next).not.toBeNull();
+        await waiting.release(next!);
+      } finally {
+        await first!.drain();
+        await second!.drain();
+        await connection.drain();
+      }
+    });
+  });
+
   natsSuite()("lease after maintenance", () => {
     test("a retry that lost its lease returns busy without touching the index", async () => {
       await sql`UPDATE index_retry.failure SET state='40P01', attempts=1`;

@@ -313,7 +313,8 @@ export const runComparison = async () => {
       for (const app of ["core", "gateway"]) {
         const image = `ghcr.io/k2b-dev/cloud-${app}:${tags[label]}`;
         await pullImage(image);
-        report.images[`${label}.${app}`] = await docker(["image", "inspect", "--format", '{{.Id}} {{join .RepoDigests ","}}', image]);
+        // `join` needs strings and fails on Docker versions whose template data are untyped lists; `json` takes both.
+        report.images[`${label}.${app}`] = await docker(["image", "inspect", "--format", "{{.Id}} {{json .RepoDigests}}", image]);
       }
     await save();
     const release = await boot("release");
