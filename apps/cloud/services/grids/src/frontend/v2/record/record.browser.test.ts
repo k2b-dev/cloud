@@ -1075,6 +1075,79 @@ describe("Datensatz", () => {
     }
   }, 60_000);
 
+  // The same list before and after finalising: its fields become plain values, which keep the distance to the line. A long
+  // name ends with "…" while its field rests; finalised, no field opens it, so it wraps and the amounts stay in view. The
+  // first row has the widest amounts that still fit at 1280 px, so a number column that takes more than it needs shows.
+  test("the values of a list keep their distance to the line when the record is finalised, and a long name never ends unseen", async () => {
+    const own = await werkstattEngine();
+    const anna = { id: "account:anna" };
+    const id = own.ids.get("re-mia")!;
+    const long = "Montage und Einweisung am Förderband in Halle 3 mit Abnahme";
+    await own.engine.update(anna, "rechnungen", id, {
+      positionen: [
+        { bezeichnung: long, menge: 1_250_000, einzelpreis: 480_375_000, ust_satz: 1_900 },
+        { bezeichnung: "Kabelbinder", menge: 3_000, einzelpreis: 3_333, ust_satz: 1_900 },
+      ],
+    });
+    /** Per row: how far each value stands from the line on the side it is aligned to. */
+    const distances = (tab: Page) =>
+      tab.locator(".gv-grid").evaluate((grid) =>
+        [...grid.querySelectorAll<HTMLElement>("tbody tr")].flatMap((row) => {
+          const cells = [...row.querySelectorAll<HTMLElement>("td[data-row]")];
+          if (cells.length === 0) return [];
+          return [
+            cells.map((cell) => {
+              const box = cell.getBoundingClientRect();
+              const text = document.createRange();
+              text.selectNodeContents(cell);
+              const value = (cell.querySelector("input") ?? text).getBoundingClientRect();
+              return Math.round(cell.matches(".gv-num") ? box.right - value.right : value.left - box.left);
+            }),
+          ];
+        }),
+      );
+    const even = [
+      [8, 8, 8, 8, 8],
+      [8, 8, 8, 8, 8],
+    ];
+    const address = `${TABLE}/${id}`;
+    const narrow = { ...wide, width: 1280 };
+    const draft = await open(address, narrow, own.engine);
+    try {
+      await settled(draft.tab);
+      expect(await distances(draft.tab)).toEqual(even);
+      const name = cell(draft.tab, "Bezeichnung", 1);
+      const end = () => name.evaluate((input) => [input.scrollWidth > input.clientWidth, getComputedStyle(input).textOverflow]);
+      expect(await end()).toEqual([true, "ellipsis"]);
+      await name.focus();
+      await settled(draft.tab);
+      expect(await end()).toEqual([true, "clip"]);
+      expect(draft.errors).toEqual([]);
+    } finally {
+      await draft.context.close();
+    }
+
+    const net = Number((await own.engine.get("rechnungen", id))?.netto);
+    await own.engine.finalise(anna, "rechnungen", id, { ust: 0, brutto: net });
+    for (const view of [narrow, wide]) {
+      const final = await open(address, view, own.engine);
+      try {
+        await settled(final.tab);
+        expect(await distances(final.tab)).toEqual(even);
+        const list = await final.tab.locator(".gv-fl .gv-blk").evaluate((block) => ({
+          sideways: block.scrollWidth > block.clientWidth,
+          cut: [...block.querySelectorAll("td")].filter((value) => value.scrollWidth > value.clientWidth).map((value) => value.innerText),
+          short: block.querySelectorAll("tbody tr")[1]!.getBoundingClientRect().height,
+        }));
+        expect(list).toEqual({ sideways: false, cut: [], short: 32 });
+        expect(await final.tab.locator('.gv-grid td[data-row="0"]').first().innerText()).toBe(long);
+        expect(final.errors).toEqual([]);
+      } finally {
+        await final.context.close();
+      }
+    }
+  }, 60_000);
+
   test("a record someone changed meanwhile is not overwritten; the page says so", async () => {
     const own = await werkstattEngine();
     const { context, tab, errors } = await open(mia(own.ids), wide, own.engine);

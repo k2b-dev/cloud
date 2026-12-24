@@ -47,16 +47,22 @@
   display: grid;
   grid-column: 1 / -1;
   grid-template-columns: subgrid;
-  align-items: center;
   column-gap: 10px;
-  min-height: var(--k2-h-row);
   padding: 0 calc(var(--k2-edge) - 8px) 0 var(--k2-edge);
   border-bottom: 1px solid var(--k2-line-subtle);
   font: var(--k2-t-row);
   color: var(--k2-text);
 }
+/* A row is 40 px with its line. A value of several lines, such as recipients that wrap, makes it taller; its label and
+   its end keep their place beside the first line. */
+.k2-ui .k2-composer-field > * {
+  align-self: start;
+  min-height: calc(var(--k2-h-row) - 1px);
+}
 .k2-ui .k2-composer-field-label {
+  display: flex;
   grid-column: 1;
+  align-items: center;
   font: var(--k2-t-meta);
   color: var(--k2-muted);
 }

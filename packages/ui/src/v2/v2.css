@@ -9495,6 +9495,10 @@
 .k2-ui .k2-input[data-variant="subtle"]:not([data-select], [data-disabled]) {
   cursor: text;
 }
+/* Without a frame a value that is cut looks whole: it ends in "…" until the field takes the focus and scrolls it. */
+.k2-ui .k2-input[data-variant="subtle"] > input:not(:focus) {
+  text-overflow: ellipsis;
+}
 @media (hover: hover) and (pointer: fine) {
   .k2-ui .k2-input[data-variant="subtle"]:hover {
     --k2-subtle-fill: var(--k2-n50);

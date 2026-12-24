@@ -75,7 +75,7 @@ export default function ListEditor(props: ListEditorProps) {
   const indexes = () => Array.from({ length: props.rows }, (_, index) => index);
   return (
     <>
-      <table class="gv-grid" data-port="" ref={grid} aria-label={props.label}>
+      <table class="gv-grid" data-port="" data-read={props.readOnly ? "" : undefined} ref={grid} aria-label={props.label}>
         <thead>
           <tr>
             <th class="gv-pos">
@@ -109,7 +109,7 @@ export default function ListEditor(props: ListEditorProps) {
                       data-ro={column.computed ? "" : undefined}
                       data-row={row}
                       data-column={columnIndex()}
-                      data-value={column.number && !column.computed ? column.show(row) : undefined}
+                      data-value={column.number && !column.computed && !props.readOnly ? column.show(row) : undefined}
                     >
                       <Show when={!column.computed && !props.readOnly} fallback={column.show(row)}>
                         <Show

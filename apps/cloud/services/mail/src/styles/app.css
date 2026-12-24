@@ -1251,8 +1251,12 @@
   --k2b-edge-color: transparent;
 }
 .k2b-ui .mail-inline-draft-recipients .mail-recipient-control {
-  height: 2rem;
   background: transparent;
+}
+/* One line that scrolls sideways. In a v2 frame the recipients wrap and the field grows with them (mailbox.port.css);
+   as this rule weighs the same and stands later, it leaves those frames out. */
+.k2b-ui .mail-inline-draft-recipients:where(:not(.mail-compose-frame-recipients, .mail-reply-frame-to)) .mail-recipient-control {
+  height: 2rem;
 }
 .k2b-ui .mail-inline-draft-recipients .mail-recipient-control > .ti-at {
   display: none;
@@ -2759,6 +2763,24 @@
 .k2b-ui .mail-compose-frame :is(.mail-compose-frame-recipients .mail-recipient-control, .mail-compose-frame-subject .k2b-input-shell) {
   max-width: none;
   font: inherit;
+}
+/* The row grows with its lines of recipients and moves the rows below it, so nothing ever lies over the subject. After
+   four lines the field scrolls instead, and half a line shows that there is more: a long list leaves room to write.
+   The spinner keeps its place at the field's edge while the lines scroll. */
+.k2b-ui .mail-compose-frame .mail-compose-frame-recipients {
+  margin-block: 2px;
+}
+.k2b-ui .mail-compose-frame .mail-compose-frame-recipients .mail-recipient-control {
+  position: static;
+  max-height: calc(34px + 3.5 * 30px);
+  overflow: hidden auto;
+}
+/* Every line of recipients starts where the subject does, so the chips of a wrapped row stand under each other. */
+.k2b-ui .mail-compose-frame .mail-recipient-control > :is(.mail-recipient-pill-shell, .mail-recipient-edit) {
+  margin-inline: -6px 6px;
+}
+.k2b-ui .mail-compose-frame .mail-recipient-control > .mail-recipient-pill-shell ~ input {
+  margin-inline-start: -6px;
 }
 /* A long recipient ends in "…" inside its row and keeps its ×; it never runs past the row's edge. */
 .k2b-ui .mail-compose-frame .mail-compose-frame-recipients .mail-recipient-control > .mail-recipient-pill-shell {

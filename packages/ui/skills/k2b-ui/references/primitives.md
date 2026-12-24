@@ -1632,7 +1632,8 @@ For mutation outcomes follow [Changes](data.md#changes).
   Use `variant="subtle"` for a value people usually keep. It reads as
   plain text, without a line or a frame; the pointer brings a light
   surface and a pencil, touch always shows the pencil, and focus brings
-  the ordinary frame without moving the text. It also works
+  the ordinary frame without moving the text. A value too long for its line
+  ends with "…" until the field has the focus. It also works
   with `multiline`. A single-line subtle input directly in a table cell fits a dense row
   and shows the cell's tint without a pencil.
   Keep the ordinary field for values people need to enter.
