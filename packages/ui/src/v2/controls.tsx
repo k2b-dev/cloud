@@ -2241,6 +2241,8 @@ export const DateInput = (incoming: DateInputProps) => {
       setText(shown(key));
     }
   };
+  // the example is a date as this field shows it
+  const refusal = () => t().unreadable({ example: formatDateInput("2026-11-24", locale()) });
   reportValidity(
     () => !unreadable(),
     () => props.onValidityChange,
@@ -2249,12 +2251,7 @@ export const DateInput = (incoming: DateInputProps) => {
       settle: () => {
         if (text() !== shown(own())) commit(text());
       },
-      say: createRefusal(
-        field,
-        unreadable,
-        () => t().unreadable,
-        () => input,
-      ),
+      say: createRefusal(field, unreadable, refusal, () => input),
     },
   );
   const popover = usePopover(() => ({ open: open(), onOpenChange: setOpen }));
@@ -2262,7 +2259,7 @@ export const DateInput = (incoming: DateInputProps) => {
   // text that is no date makes the form invalid too, so it never sends the date the field held before
   // (the message is read before the element is there, so the effect follows it from the start)
   createRenderEffect(() => {
-    const message = unreadable() ? t().unreadable : "";
+    const message = unreadable() ? refusal() : "";
     input?.setCustomValidity(message);
   });
   return (
@@ -2280,7 +2277,7 @@ export const DateInput = (incoming: DateInputProps) => {
         aria-labelledby={field?.label}
         aria-invalid={invalid() ? "true" : undefined}
         aria-describedby={weekday() ? [field?.described, weekdayId].filter(Boolean).join(" ") : field?.described}
-        title={unreadable() ? t().unreadable : undefined}
+        title={unreadable() ? refusal() : undefined}
         required={field?.required || undefined}
         onInput={(event) => setText(event.currentTarget.value)}
         onChange={(event) => commit(event.currentTarget.value)}

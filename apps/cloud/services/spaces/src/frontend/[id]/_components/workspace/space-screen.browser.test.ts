@@ -1376,7 +1376,8 @@ for (const { title, before } of [
       await save.press("Enter");
       await settled(tab);
       expect(writes).toEqual([]);
-      await panel.getByText(/^Not a date/).waitFor();
+      // the example is written as the field writes a date
+      await panel.getByText("Not a date. Type it as on the calendar, such as 11/24/2026.").waitFor();
       expect(await input.evaluate((element) => element === document.activeElement)).toBe(true);
       await shoot(tab, `row-due-refused-${before.replaceAll(" ", "-")}.png`);
       await input.fill("11/30/2026");
