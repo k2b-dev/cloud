@@ -12,7 +12,7 @@ const css = readFileSync(resolve(ui, "dist/styles.css"), "utf8");
 // Lives only in memory; its path makes bare imports resolve from this package.
 const entry = resolve(import.meta.dir, "typed-validity.fixture.ts");
 const fixture = `
-import { createSignal, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, on, Show } from "solid-js";
 import { createComponent, render } from "solid-js/web";
 import { Button, createTypedFields, DatePicker, DateRangePicker, prompts, TimeInput } from ${JSON.stringify(resolve(ui, "dist/browser/index.js"))};
 
@@ -85,12 +85,14 @@ render(
 
 // A button that asks its fields with createTypedFields, and a form that the browser sends.
 const area = createTypedFields();
+window.pending = [];
 const expiry = typed("expiry", null);
 const report = typed("report", { start: null, end: null });
 const alarm = typed("alarm", null);
 const value = ({ value, onValueChange }) => ({ value, onValueChange });
 render(
   () => [
+    createEffect(on(createMemo(() => area.pending()), (pending) => window.pending.push(pending))),
     createComponent(Button, {
       children: "Sichern",
       onClick: () => log(area.check() ? "saved " + JSON.stringify([expiry.value(), report.value(), alarm.value()]) : "nothing saved"),
@@ -129,6 +131,8 @@ const script = await build.outputs[0]!.text();
 declare global {
   interface Window {
     heard?: string[];
+    /** The answers of `pending()` that differ from the one before, in order. */
+    pending?: boolean[];
   }
 }
 
@@ -376,6 +380,35 @@ for (const how of ["click", "tap"] as const)
       expect(await heard(page)).toEqual(['saved ["2026-11-05",{"start":"2026-11-02","end":"2026-11-30"},null]']);
     });
   }, 30_000);
+
+test("createTypedFields: pending from the first key until the page has the text, without a gap; refused text keeps counting", async () => {
+  await withPage("click", async (page) => {
+    const pending = () => page.evaluate(() => window.pending!.splice(0));
+    const end = page.getByRole("combobox", { name: /^Bericht.*Ende|Ende.*Bericht/ });
+    const start = page.getByRole("combobox", { name: /^Bericht/ }).first();
+    expect(await pending()).toEqual([false]);
+    for (const { input, wrong, right, sent } of [
+      { input: field(page, "Ablauf"), wrong: "31.11.2026", right: "30.11.2026", sent: 'expiry "2026-11-30"' },
+      { input: time(page, "Weckzeit"), wrong: "99", right: "7", sent: 'alarm "07:00"' },
+    ]) {
+      await input.fill(wrong);
+      await input.press("Enter");
+      await input.fill(right);
+      expect(await pending()).toEqual([true]);
+      await input.press("Enter");
+      expect(await pending()).toEqual([false]);
+      expect(await heard(page)).toEqual([sent]);
+    }
+    // a range without its end is none
+    await start.fill("2.11.2026");
+    await start.press("Enter");
+    expect(await pending()).toEqual([true]);
+    await end.fill("4.11.2026");
+    await end.press("Enter");
+    expect(await pending()).toEqual([false]);
+    expect(await heard(page)).toEqual(['report {"start":"2026-11-02","end":"2026-11-04"}']);
+  });
+}, 30_000);
 
 test("a form that the browser sends stops at a refused day and at a refused end of a range", async () => {
   await withPage("click", async (page) => {

@@ -1,4 +1,4 @@
-import { createComponent, createContext, createRenderEffect, type JSX, onCleanup, untrack, useContext } from "solid-js";
+import { createComponent, createContext, createRenderEffect, createSignal, type JSX, onCleanup, untrack, useContext } from "solid-js";
 
 /** What a typed field offers the `createTypedFields` around it. */
 type TypedField = {
@@ -10,6 +10,29 @@ type TypedField = {
   say?: (refused: boolean) => void;
   /** Whether a save may take the field, when that is more than the page hears about its text: a part may be missing. */
   accepts?: () => boolean;
+  /** Whether the field shows something the page has not heard: refused text, a part without the other, or text in the making. */
+  pending: () => boolean;
+};
+
+/**
+ * What a field still holds while it hands text over: `now` runs what applies it and hears the page's answer. A field that
+ * was pending stays so until the page has the value, or a bar of unsaved changes would leave and come again under the
+ * pointer that is pressing it.
+ */
+export const createHandover = (pending: () => boolean) => {
+  const [handing, setHanding] = createSignal(false);
+  return {
+    pending: () => handing() || pending(),
+    now: (apply: () => void) => {
+      const nested = untrack(handing);
+      setHanding(nested || untrack(pending));
+      try {
+        apply();
+      } finally {
+        setHanding(nested);
+      }
+    },
+  };
 };
 
 const TypedFieldsContext = createContext<(field: TypedField & { accepts: () => boolean }) => void>();
@@ -42,13 +65,19 @@ export const reportValidity = (accepts: () => boolean, listener: () => ((valid: 
 };
 
 export type TypedFields = {
-  /** Around the fields the button saves, at any depth. It adds no element. */
-  Fields: (props: { children: JSX.Element }) => JSX.Element;
+  /** Around the fields the button saves, at any depth. It adds no element. `name` is for `pending`. */
+  Fields: (props: { name?: string; children: JSX.Element }) => JSX.Element;
   /**
    * Call it first when the button is pressed. `true`: every field holds what it shows. `false`: a field refused its text;
    * each such field says why, the first one has the focus, and nothing may be saved.
    */
   check: () => boolean;
+  /**
+   * Whether a field shows text the page has not got: it refuses the text, a day has no time or a time no day, or someone
+   * is still typing. Count it as an unsaved change and ask before leaving, or the text is lost without a word. With
+   * `name` it speaks only of the `Fields` with that name, so a field whose value changed too counts once.
+   */
+  pending: (name?: string) => boolean;
 };
 
 /**
@@ -56,22 +85,24 @@ export type TypedFields = {
  * so the button would save a date that nobody sees. A `<form>` stops by itself.
  */
 export const createTypedFields = (): TypedFields => {
-  const fields = new Set<TypedField & { accepts: () => boolean }>();
-  const add = (field: TypedField & { accepts: () => boolean }) => {
-    fields.add(field);
-    onCleanup(() => fields.delete(field));
+  type Added = TypedField & { accepts: () => boolean; name?: string };
+  const [added, setAdded] = createSignal<readonly Added[]>([]);
+  const add = (field: Added) => {
+    setAdded((current) => [...current, field]);
+    onCleanup(() => setAdded((current) => current.filter((other) => other !== field)));
   };
   return {
     Fields: (props) =>
       createComponent(TypedFieldsContext.Provider, {
-        value: add,
+        value: (field) => add({ ...field, name: props.name }),
         get children() {
           return props.children;
         },
       }),
     check: () => {
-      for (const field of [...fields]) field.settle();
-      const refused = [...fields].filter((field) => !field.accepts());
+      for (const field of untrack(added)) field.settle();
+      const fields = untrack(added);
+      const refused = fields.filter((field) => !field.accepts());
       // a field can come to the page later than one below it
       const [first] = refused
         .flatMap((field) => field.input() ?? [])
@@ -80,5 +111,6 @@ export const createTypedFields = (): TypedFields => {
       for (const field of fields) field.say?.(refused.includes(field));
       return refused.length === 0;
     },
+    pending: (name) => added().some((field) => (name === undefined || field.name === name) && field.pending()),
   };
 };

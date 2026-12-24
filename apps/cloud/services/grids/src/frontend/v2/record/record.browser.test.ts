@@ -752,6 +752,55 @@ describe("Datensatz", () => {
     }
   }, 60_000);
 
+  // what the field does not take reaches no value: the page has to ask the field, or it goes without a word (#6693)
+  const untaken = [
+    { kind: "a day without its time", typed: ["01.12.2026", ""], words: "Bitte auch eine Uhrzeit eingeben." },
+    { kind: "a time without its day", typed: ["", "10:15"], words: "Bitte auch einen Tag eingeben." },
+    { kind: "text that is no date", typed: ["31.11.2026", ""], words: "Kein gültiges Datum." },
+  ];
+  for (const [index, { kind, typed, words }] of untaken.entries())
+    test(`${kind} is an unsaved change: Speichern sends nothing, Verwerfen empties the field`, async () => {
+      const own = await withMoments();
+      const id = await own.engine.insert({ id: "account:anna" }, "pruefungen", { titel: "Bremse" });
+      const list = "/app/grids/werkstatt/pruefungen";
+      for (const view of [wide, phone]) {
+        const calls: Calls = [];
+        const { context, tab, errors } = await open(list, view, own.engine, calls);
+        try {
+          const record = `${list}/${id}`;
+          await tab.locator(`a[href="${record}"]:visible`).first().click();
+          await tab.waitForURL(`**${record}`);
+          const [day, time] = beginn(tab);
+          const shown = async () => [await day.inputValue(), await time.inputValue()];
+          await day.waitFor();
+          expect(await bar(tab).count()).toBe(0);
+          await day.fill(typed[0]!);
+          await time.fill(typed[1]!);
+          await time.press("Tab");
+          await bar(tab).getByText("1 Änderung").waitFor();
+          await settled(tab);
+          await shoot(tab, `record-untaken-${index}-light-${view.width}`);
+
+          // the question on leaving is tested on the server's page: page-swap.browser.test.ts
+          expect(await tab.evaluate(() => !window.dispatchEvent(new Event("beforeunload", { cancelable: true })))).toBe(true);
+
+          await bar(tab).getByRole("button", { name: "Speichern" }).click();
+          await tab.locator(".k2-field-message[role=alert]").getByText(words, { exact: false }).waitFor();
+          expect(written(calls)).toEqual([]);
+          await bar(tab).getByText("1 Änderung").waitFor();
+
+          await bar(tab).getByRole("button", { name: "Verwerfen" }).click();
+          await bar(tab).waitFor({ state: "detached" });
+          expect(await shown()).toEqual(["", ""]);
+          expect(await tab.locator(".k2-field-message[role=alert]").count()).toBe(0);
+          expect(await tab.evaluate(() => window.dispatchEvent(new Event("beforeunload", { cancelable: true })))).toBe(true);
+          expect(errors).toEqual([]);
+        } finally {
+          await context.close();
+        }
+      }
+    }, 120_000);
+
   test("Finalisieren asks for the missing time instead of opening its dialog", async () => {
     const own = await werkstattEngine();
     const schema = own.engine.schema;

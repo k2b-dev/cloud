@@ -1,4 +1,4 @@
-import { createSignal, type JSX, Match, onCleanup, Show, Switch } from "solid-js";
+import { createEffect, createMemo, createSignal, type JSX, Match, onCleanup, Show, Switch } from "solid-js";
 import { render } from "solid-js/web";
 import { LocaleProvider } from "../src/intl/locale";
 import {
@@ -14,6 +14,7 @@ import {
   Text,
   TimeInput,
   type TypedFieldHandle,
+  type TypedFields,
   Workspace,
 } from "../src/v2";
 
@@ -24,9 +25,18 @@ declare global {
   interface Window {
     __k2Mounted?: boolean;
     __k2Log?: string[];
+    /** The answers of `pending()` that differ from the one before, for all fields and for those named "end", in order. */
+    __k2Pending?: { all: boolean[]; end: boolean[] };
   }
 }
 window.__k2Log = [];
+window.__k2Pending = { all: [], end: [] };
+/** Follows `pending()` as a bar of unsaved changes does. */
+const follow = (typed: TypedFields) => {
+  const [all, end] = [createMemo(() => typed.pending()), createMemo(() => typed.pending("end"))];
+  createEffect(() => window.__k2Pending!.all.push(all()));
+  createEffect(() => window.__k2Pending!.end.push(end()));
+};
 const log = (entry: string) => window.__k2Log!.push(entry);
 
 /** A value with the word of its field on it, as a page keeps them. */
@@ -233,6 +243,7 @@ const Again = () => {
 /** A button below its fields asks them all with `createTypedFields` and saves only what they show. */
 const Saving = () => {
   const typed = createTypedFields();
+  follow(typed);
   const [starts, setStarts] = createSignal(false);
   const [start, setStart] = createSignal("2026-11-02");
   const [expires, setExpires] = createSignal(root?.dataset.expires ?? "");
@@ -278,6 +289,7 @@ const Saving = () => {
  */
 const Moments = (props: { native?: boolean }) => {
   const typed = createTypedFields();
+  follow(typed);
   const [start, setStart] = createSignal(root?.dataset.expires ?? "");
   const [due, setDue] = createSignal("");
   const [end, setEnd] = createSignal("");
@@ -293,7 +305,9 @@ const Moments = (props: { native?: boolean }) => {
       <Field label="Fällig" name="due">
         <DateTimeInput timeOptional value={due()} onInput={setDue} />
       </Field>
-      <DateTimeInput label="Ende" name="end" value={end()} onInput={setEnd} />
+      <typed.Fields name="end">
+        <DateTimeInput label="Ende" name="end" value={end()} onInput={setEnd} />
+      </typed.Fields>
     </>
   );
   const send = (event: SubmitEvent & { currentTarget: HTMLFormElement }) => {

@@ -1,7 +1,7 @@
 import { isComposingKey } from "@k2b/stdlib/browser";
 import { createEffect, createSignal, type JSX, mergeProps, on, splitProps } from "solid-js";
 import { createFieldMeta, Field, fieldControlAria } from "../internal/field";
-import { reportValidity } from "../internal/typed-validity";
+import { createHandover, reportValidity } from "../internal/typed-validity";
 import type { TypedValueProps, ValueFieldProps } from "./field-contract";
 import { commitFieldValue, resolveMaybeAccessor } from "./field-contract";
 import { useInputMessages } from "./input-messages";
@@ -90,7 +90,10 @@ export function TimeInput(props: TimeInputProps): JSX.Element {
   // A form that validates does not submit a refused text.
   createEffect(() => input?.setCustomValidity(failure() ?? ""));
 
-  const commit = () => {
+  const editable = () => !rest.disabled && !rest.readOnly;
+  const handover = createHandover(() => editable() && (dirty() || failure() !== undefined));
+  const commit = () => handover.now(read);
+  const read = () => {
     const outcome = resolve(text());
     setDirty(false);
     if ("failure" in outcome) {
@@ -102,9 +105,9 @@ export function TimeInput(props: TimeInputProps): JSX.Element {
     if (outcome.value !== value()) commitFieldValue(local, outcome.value);
   };
   reportValidity(
-    () => Boolean(rest.disabled || rest.readOnly) || !failure(),
+    () => !editable() || !failure(),
     () => local.onValidityChange,
-    { input: () => input, settle: () => (dirty() || failure()) && commit() },
+    { input: () => input, settle: () => (dirty() || failure()) && commit(), pending: handover.pending },
   );
   // A limit that moved, such as the other end of a span, may allow the refused text now. It is read again as on leaving
   // the field: a form or a page that waits for "right" would wait for good otherwise.

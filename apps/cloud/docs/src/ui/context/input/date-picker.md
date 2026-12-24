@@ -86,6 +86,11 @@ and `TimeInput` inside it. A page that only wants to know uses
 `onValidityChange`: `false` when a field refuses its text, on **Enter** or on
 leaving the field, and `true` once it no longer does.
 
+A page that asks before leaving with unsaved changes also counts
+`typed.pending()`. It is `true` while a field shows text that your state does not
+hold: the field refused it, or someone is still typing. Without it the page
+closes and the text is gone without a word.
+
 A disabled or read-only field refuses nothing, and a field that goes away
 reports `true`. When a limit moves, such as a `min` from another field, the
 field reads its refused text again and takes it if it is allowed now.

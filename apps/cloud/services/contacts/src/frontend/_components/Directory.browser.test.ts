@@ -1157,6 +1157,39 @@ test("an open editor answers links, Back and Forward with its notice and keeps t
   }
 }, 30_000);
 
+test("a birthday that the field refuses is not lost: Back, a link and a reload ask first, and the text stays", async () => {
+  const { page, errors } = await open(1440);
+  try {
+    await page.locator('[data-k2-part="RecordHead"]').getByRole("button", { name: "Bearbeiten", exact: true }).click();
+    const birthday = page.getByRole("textbox", { name: "Geburtstag" });
+    await birthday.fill("31.02.1991");
+    await birthday.press("Tab");
+    const editing = page.url();
+    const notice = page.locator(".k2-toast-text:not([data-seen])", { hasText: "Änderungen erst speichern oder abbrechen." });
+    for (const leave of [
+      () => page.evaluate(() => history.back()),
+      () =>
+        page.evaluate(() => {
+          const link = document.createElement("a");
+          link.href = "/app/contacts/elsewhere";
+          document.getElementById("root")!.append(link);
+          link.click();
+          link.remove();
+        }),
+    ]) {
+      await leave();
+      await notice.waitFor();
+      await notice.evaluate((element) => element.setAttribute("data-seen", ""));
+      await page.waitForURL(editing);
+      expect(await birthday.inputValue()).toBe("31.02.1991");
+    }
+    expect(await page.evaluate(() => window.dispatchEvent(new Event("beforeunload", { cancelable: true })))).toBe(false);
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 30000);
+
 test("sorting and filtering replace the entry of the list, a selection adds one", async () => {
   const { page, errors } = await open(1440);
   try {

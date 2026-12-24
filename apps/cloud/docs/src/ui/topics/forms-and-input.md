@@ -194,6 +194,8 @@ What people change while a save is running stays in the draft as a new change.
 
 **Other changes.** For something that is no form, such as a list of permissions, pass `changes` with `count`, `discard` and `save` instead of `draft` and `onSave`.
 
+**Typed dates and times.** The draft does not know text that a date or time field refused, or a day without its time. Count that with `pending` of `createTypedFields`, as in a [DateInput](/en/ui/v2/forms-and-input/date-input).
+
 <Props of="UnsavedBar UnsavedChanges" />
 
 ### RowBox
@@ -592,6 +594,29 @@ const save = async () => {
 
 An empty field is right, also a `required` one, so check for `""` as well. For a button that opens something at once and saves nothing, `onValidityChange` is enough.
 
+**A page that asks before leaving.** Text that the field refused, or that someone is still typing, is not in your state. An [UnsavedBar](/en/ui/v2/forms-and-input/unsaved-bar) that counts only the state stays away, and leaving the page loses the text without a word. `pending` says whether such text is there. Count it as a change, and call `reset` of each field's `ref` when people discard:
+
+```tsx
+const typed = createTypedFields();
+const draft = createDraft({ name: order.name, due: order.due });
+let due: TypedFieldHandle | undefined;
+
+const count = () => draft.changes() + (typed.pending("due") && !draft.changed("due") ? 1 : 0);
+const discard = () => {
+  draft.discard();
+  due?.reset();
+};
+
+<typed.Fields name="due">
+  <Field label="Due date">
+    <DateInput ref={(handle) => (due = handle)} value={draft.value().due} onInput={(value) => draft.set("due", value)} />
+  </Field>
+</typed.Fields>
+<UnsavedBar changes={{ count: count(), discard, save }} />
+```
+
+`save` still calls `check` first. The `name` of `Fields` lets `pending` speak of one field, so a field whose value changed too counts once. Without a name, `pending()` speaks of all of them.
+
 **A button that sets the date.** A new `value` replaces what stands in the field, also text that is no date. The field cannot see that you set the date it already had, so the refused text would stay. Call `reset` of its `ref` there. [Presets](/en/ui/v2/forms-and-input/presets) do this by themselves.
 
 ```tsx
@@ -637,6 +662,7 @@ The value, such as `2026-12-15T09:30`, has no time zone. Store the zone with it,
 - **Both parts empty.** The value is an empty string too. It means “no date” and is saved.
 - **Text that is no day or no time.** It is refused as in a [DateInput](/en/ui/v2/forms-and-input/date-input), and the field names it before a missing part. A button that sets the value calls `reset` of the `ref`, also to clear the field while a part is missing.
 - **Without `check`.** `onValidityChange` only speaks about refused text. For a missing part you get the same empty string as for an emptied field, so ask with `createTypedFields` before you save.
+- **Unsaved changes.** A day without a time is a change that your state does not hold. A page that asks before leaving counts it with `pending`, as in a [DateInput](/en/ui/v2/forms-and-input/date-input).
 - **A day without a time.** For a deadline set `timeOptional`. A day alone is then a value too, such as `2026-12-15`, and the empty time says “Time”. A time typed first takes today, and without its day the time goes too.
 - **Required.** `required` on the `Field` has no effect here. After `check`, look for the empty string and set `error`.
 - **Today.** `timeZone` only decides which day “today” is. It does not convert the value.

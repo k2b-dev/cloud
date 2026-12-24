@@ -63,7 +63,8 @@ checks its own values before it saves.
 
 A page that saves without a form puts `createTypedFields` around the field and
 calls `check` first in the handler of the button, as
-[date pickers](date-picker#type-a-date-or-pick-one) show. A page that only wants
+[date pickers](date-picker#type-a-date-or-pick-one) show. The same page says how
+a question on leaving counts text that is not saved yet. A page that only wants
 to know uses `onValidityChange`. It says `false` when the field refuses its text,
 on Enter or on leaving the field, and `true` once it no longer does. A disabled or read-only field refuses nothing. When a limit moves, such as
 a `min` from another field, the field reads its refused text again and takes it
