@@ -1,8 +1,10 @@
+import { dirname, resolve } from "node:path";
 import cloudPackage from "../packages/cloud/package.json";
 import { assessRuntimeCompatibility } from "../packages/cloud/src/_internal/runtime-compatibility";
 import type { AppRegistryEntry } from "../packages/cloud/src/contracts/registry";
-import { imageName, releaseImages } from "./workspace";
+import { devServiceName, imageName, releaseImages } from "./workspace";
 
+const topFolder = resolve(import.meta.dir, "..");
 const DEFAULT_COMPOSE_FILE = "apps/cloud/deploy/compose.prod.yml";
 const EXPECTED_SYNC_VERSION = cloudPackage.dependencies["@k2b/sync"];
 const MAX_RESPONSE_BYTES = 4 * 1024 * 1024;
@@ -100,7 +102,15 @@ export const parseArguments = (argv: readonly string[]): { composeFiles: string[
   return { composeFiles: files.length ? files : [DEFAULT_COMPOSE_FILE], projectOnly };
 };
 
-export type ComposeContainer = { project: string; state: string; image: string; route: string };
+export type ComposeContainer = {
+  project: string;
+  service: string;
+  state: string;
+  image: string;
+  route: string;
+  /** Folder that Compose started it from. */
+  folder: string;
+};
 export type ComposeVolume = { project: string; volume: string };
 
 /**
@@ -115,12 +125,19 @@ export const assessComposeProject = (input: {
   volumes: readonly ComposeVolume[];
 }): string[] => {
   const { project } = input;
-  // Core or a gateway makes an installation; Notes or Speedtest may run in a project of their own.
-  const cloud = input.containers.filter(({ image }) => [imageName("core"), imageName("gateway")].includes(repositoryName(image)));
+  // Core or a gateway makes an installation; Notes or Speedtest may run in a project of their own. An installation with
+  // image names of its own shows by the service of Core.
+  const core = devServiceName("core");
+  const named = ({ image }: ComposeContainer) => [imageName("core"), imageName("gateway")].includes(repositoryName(image));
+  const installations = new Set(input.containers.filter((entry) => named(entry) || entry.service === core).map((entry) => entry.project));
+  const cloud = input.containers.filter(
+    (entry) => installations.has(entry.project) && (named(entry) || [core, "gateway"].includes(entry.service)),
+  );
   const own = cloud.filter((container) => container.project === project);
   const others = cloud.filter((container) => container.project !== project);
   const names = (list: readonly { project: string }[]) => [...new Set(list.map((entry) => `"${entry.project}"`))].sort().join(", ");
-  const keepName = `If that is this installation, set COMPOSE_PROJECT_NAME to its name in the .env next to the first Compose file and run this check again. If you want a separate installation, start it without this check.`;
+  const setName = "set COMPOSE_PROJECT_NAME to its name in the .env next to the first Compose file and run this check again";
+  const keepName = `If that is this installation, ${setName}. If you want a separate installation, start it without this check.`;
   const running = ({ state }: ComposeContainer) => state === "running";
   const routes = new Set(own.filter(running).flatMap(({ route }) => route || []));
   const twins = others.filter((container) => running(container) && routes.has(container.route));
@@ -128,16 +145,27 @@ export const assessComposeProject = (input: {
     return [
       `Compose projects "${project}" and ${names(twins)} both serve ${[...routes].join(", ")}. One of them is a second installation; compare their data before you stop one.`,
     ];
+  if (own.some(running)) return [];
   // An interrupted `up` leaves containers that never ran, so those do not prove that this is the known installation.
-  if (own.some(({ state }) => state !== "created")) return [];
-  if (others.length)
+  const ran = own.some(({ state }) => state !== "created");
+  const kept = input.volumes.some((entry) => entry.project === project && input.configuredVolumes.includes(entry.volume));
+  const rivals = ran ? others.filter(running) : others;
+  if (rivals.length)
     return [
-      `Compose project "${project}" has no Cloud containers yet, but Cloud already runs or ran here as ${names(others)}. Starting "${project}" would create a second, empty installation beside it. ${keepName}`,
+      ran || kept
+        ? `Compose project "${project}" was started here before and does not run now, but Cloud also runs or ran here as ${names(rivals)}. One of them may be a second, empty installation that was started by mistake. If your data is in ${names(rivals)}, ${setName}. If "${project}" is the installation you want, start it without this check.`
+        : `Compose project "${project}" has no Cloud containers yet, but Cloud already runs or ran here as ${names(rivals)}. Starting "${project}" would create a second, empty installation beside it. ${keepName}`,
     ];
-  const left = input.volumes.filter(({ project: owner, volume }) => owner !== project && input.configuredVolumes.includes(volume));
+  if (ran || kept) return [];
+  const foreign = input.volumes.filter((entry) => entry.project !== project);
+  const left = foreign.filter(({ volume }) => input.configuredVolumes.includes(volume));
   if (left.length)
     return [
       `Compose project "${project}" has no Cloud containers yet, but ${names(left)} already has the volumes ${[...new Set(left.map(({ volume }) => volume))].sort().join(", ")} of these files. Starting "${project}" would begin with empty ones. ${keepName}`,
+    ];
+  if (foreign.length && !input.configuredVolumes.length)
+    return [
+      `Compose project "${project}" has no Cloud containers yet, and these files name no volumes. So this check cannot tell whether the volumes of ${names(foreign)} belong to an installation that was shut down. Name every Compose file that you start with --compose. If this is a new installation, start it without this check.`,
     ];
   return [];
 };
@@ -232,7 +260,7 @@ export const assessFleetState = (input: {
 };
 
 const run = async (command: string[]): Promise<string> => {
-  const child = Bun.spawn(command, { cwd: import.meta.dir + "/..", stdout: "pipe", stderr: "pipe" });
+  const child = Bun.spawn(command, { cwd: topFolder, stdout: "pipe", stderr: "pipe" });
   const [stdout, stderr, exitCode] = await Promise.all([
     new Response(child.stdout).text(),
     new Response(child.stderr).text(),
@@ -242,42 +270,63 @@ const run = async (command: string[]): Promise<string> => {
   return stdout.trim();
 };
 
-/** Tab-separated `--format` output of a Docker list command. */
+/** Tab-separated `--format` output of a Docker command. */
 const rows = (output: string): string[][] =>
   output
     .split(/\r?\n/)
     .filter(Boolean)
     .map((line) => line.split("\t"));
 
+const label = (name: string) => `{{index .Config.Labels "${name}"}}`;
+
 /** Without interpolation the output holds no secrets, and a missing `.env` does not hide a wrong project name. */
-const checkComposeProject = async (compose: readonly string[]): Promise<string[]> => {
+const checkComposeProject = async (compose: readonly string[], firstFile: string): Promise<string[]> => {
   const config = record(JSON.parse(await run([...compose, "config", "--no-interpolate", "--format", "json"])));
   const project = string(config.name);
-  const volumes = Object.entries(record(config.volumes ?? {}));
-  const containers = await run([
-    "docker",
-    "ps",
-    "--all",
-    "--filter",
-    "label=com.docker.compose.project",
-    "--format",
-    '{{.Label "com.docker.compose.project"}}\t{{.State}}\t{{.Image}}\t{{.Label "traefik.http.routers.cloud.rule"}}',
-  ]);
-  const existing = await run([
+  const configured = Object.entries(record(config.volumes ?? {}));
+  const inProject = ["--filter", "label=com.docker.compose.project"];
+  const ids = (await run(["docker", "ps", "--all", "--quiet", ...inProject])).split(/\r?\n/).filter(Boolean);
+  // `docker ps` shows only an ID for an image whose tag has moved on; the container still knows the name it was started with.
+  const format = [
+    label("com.docker.compose.project"),
+    label("com.docker.compose.service"),
+    "{{.State.Status}}",
+    "{{.Config.Image}}",
+    label("traefik.http.routers.cloud.rule"),
+    label("com.docker.compose.project.working_dir"),
+  ].join("\t");
+  const containers = rows(ids.length ? await run(["docker", "inspect", "--format", format, ...ids]) : "").map(
+    ([owner = "", service = "", state = "", image = "", route = "", folder = ""]) => ({
+      project: owner,
+      service,
+      state,
+      image,
+      route,
+      folder,
+    }),
+  );
+  const volumes = await run([
     "docker",
     "volume",
     "ls",
-    "--filter",
-    "label=com.docker.compose.project",
+    ...inProject,
     "--format",
     '{{.Label "com.docker.compose.project"}}\t{{.Label "com.docker.compose.volume"}}',
   ]);
   console.log(`Compose project: ${project}`);
+  const folder = dirname(resolve(topFolder, firstFile));
+  const elsewhere = new Set(
+    containers.flatMap((entry) => (entry.project === project && entry.folder !== folder ? entry.folder || [] : [])),
+  );
+  if (elsewhere.size)
+    console.log(
+      `Its containers were started in ${[...elsewhere].sort().join(", ")}, these files are in ${folder}. That is right after you moved the files. A second installation needs a name of its own: under this one it would replace those containers and use their data.`,
+    );
   return assessComposeProject({
     project,
-    configuredVolumes: volumes.filter(([key, value]) => record(value ?? {}).name === `${project}_${key}`).map(([key]) => key),
-    containers: rows(containers).map(([owner = "", state = "", image = "", route = ""]) => ({ project: owner, state, image, route })),
-    volumes: rows(existing).map(([owner = "", volume = ""]) => ({ project: owner, volume })),
+    configuredVolumes: configured.filter(([key, value]) => record(value ?? {}).name === `${project}_${key}`).map(([key]) => key),
+    containers,
+    volumes: rows(volumes).map(([owner = "", volume = ""]) => ({ project: owner, volume })),
   });
 };
 
@@ -332,11 +381,14 @@ export const main = async (argv: readonly string[] = Bun.argv.slice(2)): Promise
     return 1;
   }
   const compose = ["docker", "compose", ...options.composeFiles.flatMap((file) => ["-f", file])];
-  const projectFailures = () => checkComposeProject(compose).catch((error) => [error instanceof Error ? error.message : String(error)]);
+  const projectFailures = () =>
+    checkComposeProject(compose, options.composeFiles[0] ?? DEFAULT_COMPOSE_FILE).catch((error) => [
+      error instanceof Error ? error.message : String(error),
+    ]);
   if (options.projectOnly) {
     const failures = await projectFailures();
     if (failures.length) return blocked(failures);
-    console.log("These Compose files belong to the installation on this host, or no other one is here.");
+    console.log("These Compose files start the installation on this host, or no other one is here.");
     return 0;
   }
   const expectedTag = process.env.CLOUD_IMAGE_TAG?.trim();

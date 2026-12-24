@@ -167,9 +167,11 @@ describe("the Compose project of an installation", () => {
   const route = "Host(`cloud.example.com`)";
   const container = (project: string, state = "running", image = "ghcr.io/k2b-dev/cloud-gateway:v1.2.3") => ({
     project,
+    service: image.includes("cloud-gateway") ? "gateway" : "db",
     state,
     image,
     route: image.includes("cloud-gateway") ? route : "",
+    folder: "/srv/cloud",
   });
   const assessProject = (overrides: Partial<Parameters<typeof assessComposeProject>[0]>) =>
     assessComposeProject({ project: "deploy", configuredVolumes: ["postgres"], containers: [], volumes: [], ...overrides });
@@ -192,6 +194,38 @@ describe("the Compose project of an installation", () => {
     ];
     expect(assessProject({ volumes })[0]).toContain('"cloud" already has the volumes postgres of these files');
     expect(assessProject({ volumes: [volumes[1]!] })).toEqual([]);
+  });
+
+  test("says so when the files name no volumes and it cannot tell", () => {
+    const volumes = [{ project: "cloud", volume: "postgres" }];
+    expect(assessProject({ configuredVolumes: [], volumes })[0]).toContain('cannot tell whether the volumes of "cloud" belong');
+    expect(assessProject({ configuredVolumes: [] })).toEqual([]);
+    expect(assessProject({ configuredVolumes: [], volumes, project: "cloud", containers: [container("cloud")] })).toEqual([]);
+  });
+
+  test("knows an installation with image names of its own", () => {
+    const own = (project: string, service: string) => ({ ...container(project, "running", "registry.example.com/my:1"), service });
+    expect(assessProject({ containers: [own("cloud", "app-core"), own("cloud", "gateway")] })[0]).toContain('as "cloud"');
+    // A gateway without Core beside it is other software.
+    expect(assessProject({ containers: [own("shop", "gateway")] })).toEqual([]);
+  });
+
+  test("does not take a second installation that was started and stopped for the known one", () => {
+    const volumes = ["cloud", "deploy"].map((project) => ({ project, volume: "postgres" }));
+    for (const state of ["exited", "restarting"]) {
+      const [failure] = assessProject({ containers: [container("cloud"), container("deploy", state)], volumes });
+      expect(failure).toContain('"deploy" was started here before and does not run now, but Cloud also runs or ran here as "cloud"');
+      expect(failure).toContain('If your data is in "cloud", set COMPOSE_PROJECT_NAME');
+    }
+  });
+
+  test("does not call the volumes of the known installation empty after docker compose down", () => {
+    const volumes = ["cloud", "wiki"].map((project) => ({ project, volume: "postgres" }));
+    expect(assessProject({ project: "cloud", volumes })).toEqual([]);
+    // Beside another installation nobody but the operator knows which one is meant.
+    const [failure] = assessProject({ project: "cloud", volumes, containers: [container("staging")] });
+    expect(failure).not.toContain("empty installation beside it");
+    expect(failure).toContain('If "cloud" is the installation you want, start it without this check.');
   });
 
   test("passes when the name was kept, for copied files, and on a new host", () => {

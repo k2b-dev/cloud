@@ -46,6 +46,8 @@ time, with new and empty volumes. Step 3 keeps the old name.
    docker compose ls --all
    ```
 
+   After `docker compose down`, this list is empty. `docker volume ls` still shows
+   the volumes, such as `cloud_postgres`. The part before the `_` is the name.
 2. Check out the new release. Then move `.env`, `secrets/` and your own Compose
    files from the top folder to `apps/cloud/deploy`:
 
@@ -82,9 +84,22 @@ Compose then uses another name than your installation. Find the right one with
 `docker compose ls --all`, set it as `COMPOSE_PROJECT_NAME` in `.env` and list the
 containers again.
 
-In a checkout with Bun, `bun run release:preflight --project-only` makes the same
-check. It stops when Cloud already runs under another name and says which one.
-Name your Compose files with `--compose <file>` if you use more than one.
+If you removed the containers with `docker compose down`, both lists are empty. Set
+the name that `docker volume ls` shows before the `_`, such as `cloud` for
+`cloud_postgres`.
+
+In a checkout with Bun, a command looks for the same mistake. Run it in the top
+folder and name every Compose file that you start, with its path from there. In
+this example, your own file is `compose.infra.yml`:
+
+```bash
+bun run release:preflight --project-only \
+  --compose apps/cloud/deploy/compose.prod.yml \
+  --compose apps/cloud/deploy/compose.infra.yml
+```
+
+It stops when Cloud already runs under another name, and when it cannot tell which
+installation you mean. The list of containers above stays the proof.
 
 Then start with your usual command. Compose replaces the existing containers.
 Afterwards, `docker compose ls` shows your installation once and under its old

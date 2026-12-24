@@ -808,7 +808,7 @@ On an upgrade, `ps --all` must list your existing containers. An empty list mean
 that Compose uses another project name than your installation, and a start would
 create a second, empty one. Set `COMPOSE_PROJECT_NAME` in `.env` to the name that
 `docker compose ls --all` shows. In a checkout,
-`bun run release:preflight --project-only` makes the same check.
+[a command looks for the same mistake](/en/docs/operations/deployment-upgrades#check-the-installation-before-you-start-it).
 
 Pull every image successfully before stopping or recreating services. For the
 Sync v5 to v6 boundary (Redis to NATS JetStream), stop the complete old runtime

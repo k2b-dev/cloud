@@ -27,12 +27,14 @@ top folder of the repository. The old places hold no link and no copy.
   `seccomp.json` from the new folder, next to each other. Nothing else changes.
 - **You run from a checkout.** Move `.env`, `secrets/` and your own Compose files
   to `apps/cloud/deploy`, and set `COMPOSE_PROJECT_NAME` in that `.env` to the name
-  that `docker compose ls` shows. Without it, Compose starts a second, empty
+  that `docker compose ls --all` shows. Without it, Compose starts a second, empty
   installation. Follow the steps in
   [Move to the new deployment folder](/en/docs/operations/deployment-upgrades#move-to-the-new-deployment-folder).
 - **You develop Cloud.** The `bun run dev` commands keep your containers, volumes
   and the `.env` in the top folder. A `docker compose` command of your own needs the
-  new path and the project name; see
+  new path and the project name. If you open the checkout through a symbolic link,
+  the project now has the name of the real folder. Set `COMPOSE_PROJECT_NAME` in the
+  `.env` of the top folder to keep the old one. See
   [Keep one stack per checkout](/en/docs/operations/monorepo-development#keep-one-stack-per-checkout).
 - **You build the images.** Build in the top folder with
   `docker build -f apps/cloud/Dockerfile .`

@@ -103,8 +103,10 @@ const productionProject = {
   doc: [
     "Name of the Compose project, and with it of every container, network and volume.",
     "Without it, Compose takes the name of the folder.",
-    "If this installation already runs, use the name `docker compose ls` shows:",
+    "If this installation already exists, use the name `docker compose ls --all` shows:",
     "another name starts a second, empty installation beside it.",
+    "Give every further installation on this host a name of its own: with the same",
+    "name, it replaces the containers of the first one and uses its data.",
   ].join("\n"),
 };
 
