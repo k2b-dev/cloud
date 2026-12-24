@@ -126,13 +126,13 @@ await deleteProject("atlas");
 - `number`;
 - `image`;
 - `pin`;
-- `select`;
+- `select`, with a search in the open list from 8 options on or as `searchable` says (see [select inputs](/en/ui/input/select#select));
 - `tags`;
 - `boolean`;
 - `datetime`, with a date-only mode (`dateOnly`) or an optional time (`optionalTime`, see [date pickers](/en/ui/input/date-picker#add-a-time-only-when-needed));
 - `info`, which displays content and is excluded from the result.
 
-Fields share `label`, `description`, `placeholder`, `required`, `default`, and a `validate` function where applicable. Form-state validation checks required values, text-length and tag-count constraints, and the custom validator. Errors appear when the form is first submitted and follow each change after that. A required boolean field must be checked. Number bounds and PIN length configure their controls but do not create additional form-state error messages. The built-in messages follow the document locale ("At least 3 characters" / "Mindestens 3 Zeichen"); a `validate` result is shown as returned, so the app localizes it.
+Fields share `label`, `description`, `placeholder`, `required`, `default`, and a `validate` function where applicable. Form-state validation checks required values, text-length and tag-count constraints, and the custom validator. Errors appear when the form is first submitted and follow each change after that. A required boolean field must be checked. A `dateOnly` field that refuses its typed text says why, and the dialog stays open until the text is a date or empty. Number bounds and PIN length configure their controls but do not create additional form-state error messages. The built-in messages follow the document locale ("At least 3 characters" / "Mindestens 3 Zeichen"); a `validate` result is shown as returned, so the app localizes it.
 
 The field components of `prompts.form`, `prompts.prompt`, `prompts.promptNumber`, and a `confirmationPhrase` confirmation load on demand, so an island that only confirms or alerts does not carry them in its first script. The browser loads them when it is idle after the page starts (without idle callbacks, as in WebKit, on the first press or key), and a prompt opened earlier opens as soon as they arrive, fully drawn. If they cannot load, an error dialog says so and the prompt resolves like a cancel: `null` for a form, `false` for a confirmation. The next open requests them again; a browser that keeps the failed request answers the same until the page reloads, and the message shows each time.
 
@@ -346,6 +346,7 @@ type FieldSchema =
       icon?: string;
       activeIcon?: string;
       clearable?: boolean;
+      searchable?: boolean;
     })
   | (PromptFieldBase<string[]> & {
       type: "tags";

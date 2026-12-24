@@ -16961,6 +16961,14 @@
 .k2-ui .k2-picker[data-presentation="popover"] {
   width: 360px;
 }
+/* A long Select opens the same surface at its field: as wide as the field, 240 px at least. A long list fills its height
+   at every length, so it stays the same while someone types, and above its field the search never moves. */
+.k2-ui .k2-picker[data-listbox][data-presentation="popover"] {
+  width: max(240px, var(--anchor-width, 240px));
+}
+.k2-ui .k2-picker[data-listbox][data-presentation="popover"] > .k2-picker-list {
+  height: 224px;
+}
 /* The field draws no line, its shadow parts it from the page. On a dark page a shadow cannot, so the hairline does. */
 @media screen {
   .dark .k2-ui:not([data-theme="light"], [data-theme="light"] .k2-ui) .k2-picker[data-presentation="popover"],
@@ -17105,6 +17113,10 @@
   .k2-ui .k2-picker-frame {
     padding: 8px 16px;
   }
+  /* the search of a Select has no chips, so its words stand over the names */
+  .k2-ui .k2-picker[data-listbox] > .k2-picker-frame {
+    padding-inline-start: 12px;
+  }
   .k2-ui .k2-picker-field {
     gap: 8px;
     max-height: 112px;
@@ -17142,6 +17154,14 @@
   }
   .k2-ui .k2-picker .k2-mi[data-highlighted] {
     background: none;
+  }
+}
+/* a narrow window on a computer, worked with the keyboard: the mark is the only sign of what Enter takes */
+@media not all and (min-width: 1024px) {
+  @media (hover: hover) and (pointer: fine) {
+    .k2-ui .k2-picker[data-listbox][data-modality="keyboard"] .k2-mi[data-highlighted] {
+      background: var(--k2-n100);
+    }
   }
 }
 .k2-ui .k2-pop-title {

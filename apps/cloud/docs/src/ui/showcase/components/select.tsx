@@ -9,6 +9,22 @@ const priorities: SelectOption[] = [
   { value: "high", label: "High", icon: "arrow-up", color: "#ea580c" },
   { value: "low", label: "Low", icon: "arrow-down", color: "#2563eb" },
 ];
+const countries = [
+  "Austria",
+  "Belgium",
+  "Czechia",
+  "Denmark",
+  "Finland",
+  "France",
+  "Germany",
+  "Iceland",
+  "Italy",
+  "Netherlands",
+  "Norway",
+  "Poland",
+  "Sweden",
+  "Switzerland",
+];
 const weekdays = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"];
 const people = [
   "Lea Brandt",
@@ -31,13 +47,14 @@ const findNobody: LookupLoad = async () => ({ items: [] });
 const fails: LookupLoad = () => Promise.reject(new Error("offline"));
 
 export default showcase(Select, {
-  lead: "One or several choices from a list that opens, with a search in the field for long lists.",
+  lead: "One or several choices from a list that opens, with a search for long lists.",
   start: {
     open: false,
     label: "Status",
     value: "Sent",
     placeholder: "Choose a status",
     multiple: false,
+    long: false,
     icons: false,
     search: false,
     openOnFocus: false,
@@ -51,6 +68,7 @@ export default showcase(Select, {
     "label",
     "placeholder",
     "multiple",
+    { name: "long", label: "Long list" },
     { name: "icons", label: "Icons" },
     { name: "search", label: "Search people" },
     { name: "openOnFocus", label: "Opens with the focus" },
@@ -62,6 +80,7 @@ export default showcase(Select, {
   ],
   variants: {
     "List open": { open: true },
+    "Long list": { open: true, label: "Country", placeholder: "Choose a country", long: true, value: "Germany" },
     "With icons": { open: true, label: "Priority", icons: true, value: "high" },
     Several: { open: true, label: "Working days", multiple: true },
     "Search several": { open: true, label: "Assignees", placeholder: "Search people", search: true, multiple: true },
@@ -122,7 +141,7 @@ export default showcase(Select, {
           />
         ) : (
           <Select
-            options={p.icons ? priorities : states}
+            options={p.long ? countries : p.icons ? priorities : states}
             value={choice()}
             onChange={setChoice}
             placeholder={p.placeholder}

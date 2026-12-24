@@ -231,10 +231,9 @@ export function MultiSelectInput(props: MultiSelectInputProps): JSX.Element {
     }
     if (event.key === "Enter" && popover.open()) {
       const option = focusedOption();
-      if (option) {
-        event.preventDefault();
-        toggleOption(option);
-      }
+      // Enter in the search never sends the form around the field, also when nothing matches.
+      if (option || event.target === searchRef) event.preventDefault();
+      if (option) toggleOption(option);
       return;
     }
     if (event.key === "Backspace" && popover.open() && !query() && values().length > 0) {
