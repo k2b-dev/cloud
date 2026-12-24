@@ -1,7 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { type launchBrowser, pageErrors, settled } from "../../../../../../packages/ui/test/browser";
 import { recordResizeObservers } from "../../../../../../packages/ui/test/resize-observers";
+import { topicFiles } from "../topics/topic-files";
+import { formGroups } from "./form-groups";
 import type { AnyShowcase } from "./showcase";
+import { partSlug } from "./slug";
 import { variantSlug, variantValues } from "./values";
 
 type Browser = Awaited<ReturnType<typeof launchBrowser>>;
@@ -26,9 +29,22 @@ export async function visitPreview(page: Page, address: string) {
   await page.waitForFunction(showcaseMounted);
 }
 
-// The two suites run on separate workers. Select from the same registry so a new example always runs once.
+// What people operate: the form index, and the parts of the topics about actions, dialogs and filters. The headings come
+// from the Markdown itself, because `topics` needs the SSR plugin that a test file registers after this import.
+const controlTopics = ["actions-and-menus", "dialogs-and-overlays", "filter-sort-group"];
+const controls = new Set(
+  [
+    ...formGroups.flatMap(({ names }): readonly string[] => names),
+    ...topicFiles
+      .filter(([slug]) => controlTopics.includes(slug))
+      .flatMap(([, source]) => [...source.matchAll(/^### (.+)$/gm)].map((heading) => heading[1]!)),
+  ].map(partSlug),
+);
+const groupOf = (slug: string) => (slug.startsWith("chart-") ? "charts" : controls.has(slug) ? "controls" : "components");
+
+// Each group runs in a test file of its own. All select from the same registry, so a new example always runs once.
 export function testVariants(
-  group: "charts" | "components",
+  group: ReturnType<typeof groupOf>,
   showcases: Readonly<Record<string, AnyShowcase>>,
   scene: () => { browser: Browser; origin: string },
 ) {
@@ -50,7 +66,7 @@ export function testVariants(
       await Promise.all(pages.map((page) => page.close()));
     });
     for (const [slug, item] of Object.entries(showcases)) {
-      if (slug.startsWith("chart-") !== (group === "charts")) continue;
+      if (groupOf(slug) !== group) continue;
       test(slug, async () => {
         const problems = await Promise.all(
           pages.map(async (page, index) => {
@@ -69,7 +85,7 @@ export function testVariants(
                 if (parts < 2) found.push("draws nothing");
                 const beyond = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
                 if (beyond) found.push(`scrolls sideways by ${beyond} px`);
-                if (group === "components") found.push(...(await page.evaluate(browserHints)));
+                if (group !== "charts") found.push(...(await page.evaluate(browserHints)));
               } catch (error) {
                 found.push(String(error));
               }

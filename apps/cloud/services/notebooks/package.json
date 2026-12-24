@@ -12,8 +12,10 @@
     "typecheck": "tsc --checkers 2 -p tsconfig.json --noEmit --pretty false",
     "test": "bun test --isolate --path-ignore-patterns '**/*.behavior.test.*'",
     "test:part:editor-panels": "bun test --isolate --path-ignore-patterns '**/*.behavior.test.*' _components/editor/ _components/graph/ _components/comments/",
+    "test:part:note-panels": "bun test --isolate --path-ignore-patterns '**/*.behavior.test.*' _components/book/ _components/versions/ _components/detail/ _components/look/ _components/sidebar/ _components/settings/",
     "test:part:frontend-lib": "bun test --isolate --path-ignore-patterns '**/*.behavior.test.*' ./src/frontend/lib",
-    "test:part:rest": "bun test --isolate --path-ignore-patterns '**/*.behavior.test.*' --path-ignore-patterns 'src/frontend/lib/**' --path-ignore-patterns '**/_components/editor/**' --path-ignore-patterns '**/_components/graph/**' --path-ignore-patterns '**/_components/comments/**'"
+    "test:part:pages": "bun test --isolate --path-ignore-patterns 'src/frontend/lib/**' --path-ignore-patterns '**/_components/editor/**' --path-ignore-patterns '**/_components/graph/**' --path-ignore-patterns '**/_components/comments/**' --path-ignore-patterns '**/_components/book/**' --path-ignore-patterns '**/_components/versions/**' --path-ignore-patterns '**/_components/detail/**' --path-ignore-patterns '**/_components/look/**' --path-ignore-patterns '**/_components/sidebar/**' --path-ignore-patterns '**/_components/settings/**' --path-ignore-patterns '**/*.behavior.test.*' ./src/frontend",
+    "test:part:rest": "bun test --isolate --path-ignore-patterns '**/*.behavior.test.*' --path-ignore-patterns 'src/frontend/lib/**' --path-ignore-patterns '**/_components/editor/**' --path-ignore-patterns '**/_components/graph/**' --path-ignore-patterns '**/_components/comments/**' --path-ignore-patterns '**/_components/book/**' --path-ignore-patterns '**/_components/versions/**' --path-ignore-patterns '**/_components/detail/**' --path-ignore-patterns '**/_components/look/**' --path-ignore-patterns '**/_components/sidebar/**' --path-ignore-patterns '**/_components/settings/**' --path-ignore-patterns 'src/frontend/**'"
   },
   "dependencies": {
     "@codemirror/autocomplete": "catalog:",

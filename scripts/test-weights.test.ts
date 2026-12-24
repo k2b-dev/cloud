@@ -1,6 +1,14 @@
 import { expect, test } from "bun:test";
 import { shardTargetMinutes } from "./run-tests";
-import { collectJobTimes, jobMode, parseCutSuites, parseSuiteTimes, recommendShardCount, refreshSuiteWeights } from "./test-weights";
+import {
+  collectJobTimes,
+  jobMode,
+  medianTimes,
+  parseCutSuites,
+  parseSuiteTimes,
+  recommendShardCount,
+  refreshSuiteWeights,
+} from "./test-weights";
 
 test("parses bare and timestamped suite times, ignoring headers and keeping the maximum", () => {
   const log = [
@@ -85,6 +93,33 @@ test("retains the unexecuted tail after a failed job, prunes deleted suites, and
   );
   expect(slow).toEqual({ "full-width": 40, "live-turn": 244.5, "new-file": 6.4 });
   expect(refreshSuiteWeights(suites, slow, new Map([["live-turn", 65]]))).toEqual({ ...slow, "live-turn": 65 });
+});
+
+// #6641: with the maximum, one slow runner made twelve suites look three to six times as long as they are.
+test("a suite's weight is the median over the runs, so one slow runner cannot set it", () => {
+  const runs = [
+    new Map([
+      ["steady", 100],
+      ["grown", 300],
+    ]),
+    new Map([
+      ["steady", 610],
+      ["grown", 320],
+    ]),
+    new Map([
+      ["steady", 104],
+      ["new-file", 8],
+    ]),
+  ];
+  expect(medianTimes(runs)).toEqual(
+    new Map([
+      ["steady", 104],
+      ["grown", 310],
+      ["new-file", 8],
+    ]),
+  );
+  expect(medianTimes(runs.toReversed()).get("steady")).toBe(104);
+  expect(medianTimes([]).size).toBe(0);
 });
 
 // #4594: a suite that outgrew its stale weight was planned into a full shard and cut there every time; with only
