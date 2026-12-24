@@ -11,6 +11,7 @@
     "scripts/run-tests.ts",
     "scripts/affected-workspaces.ts",
     "scripts/release.ts",
+    "scripts/review-lock.ts",
     "scripts/workspace.ts",
     "packages/cloud/src/access/**",
     "packages/cloud/src/account/**",
