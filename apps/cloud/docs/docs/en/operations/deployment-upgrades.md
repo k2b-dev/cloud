@@ -93,7 +93,8 @@ name, and Cloud opens with your data.
 ### If a second installation started
 
 The first installation and its volumes are untouched. Remove the containers of
-the second one, set `COMPOSE_PROJECT_NAME` and check again:
+the second one with the same `-f` options as for the start. Then set
+`COMPOSE_PROJECT_NAME` and check again:
 
 ```bash
 docker compose -p deploy -f compose.prod.yml down
