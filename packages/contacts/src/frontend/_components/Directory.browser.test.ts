@@ -997,8 +997,7 @@ for (const target of ["Book02", "Gone01"]) {
     try {
       await page.goto(`${server.url.origin}/app/contacts?new=1&target=${target}`);
       await settled(page);
-      await page.getByRole("heading", { name: "Hier kannst du keinen Kontakt anlegen", level: 2 }).waitFor();
-      await page.getByText("Wähle ein Adressbuch, das du bearbeiten kannst.").waitFor();
+      await page.getByText("Hier kannst du keinen Kontakt anlegen.").waitFor();
       expect(await page.locator('input[name="firstName"]').count()).toBe(0);
       await page.getByRole("button", { name: "Schließen", exact: true }).click();
       await page.waitForURL(`${server.url.origin}/app/contacts`);
@@ -1092,7 +1091,7 @@ test("filters and a company draft stay in the directory and cancel restores the 
       .getByRole("link", { name: /Firmen/ })
       .first()
       .click();
-    await page.getByText("Keine Kontakte", { exact: true }).first().waitFor();
+    await page.getByText("oder ein anderes Adressbuch wählen.").first().waitFor();
     await page.goBack();
     await page.locator('a[href^="mailto:"]').waitFor();
     expect(documents).toEqual([]);

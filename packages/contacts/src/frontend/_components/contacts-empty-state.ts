@@ -17,12 +17,12 @@ type EmptyStateInput = {
 export function contactsEmptyState(
   input: EmptyStateInput,
   t: ResultsMessages,
-): { illustration: IllustrationName; title: string; description: string; action: "createBook" | null } {
+): { illustration: IllustrationName; description: string; action: "createBook" | null } {
   if (input.scope === "noBooks") {
-    return { title: t.emptyNoBooksTitle, illustration: "welcome", description: t.emptyNoBooksHint, action: "createBook" };
+    return { illustration: "welcome", description: t.emptyNoBooksHint, action: "createBook" };
   }
   if (input.search.trim()) {
-    return { title: t.noMatchingContacts, illustration: "search", description: t.noMatchingContactsHint, action: null };
+    return { illustration: "search", description: t.noMatchingContactsHint, action: null };
   }
   if (
     input.tagId ||
@@ -30,21 +30,19 @@ export function contactsEmptyState(
     input.phone !== "all" ||
     (input.favorites && (input.scope === "book" || input.scope === "all"))
   ) {
-    return { title: t.noMatchingContacts, illustration: "filter", description: t.noMatchingFiltersHint, action: null };
+    return { illustration: "filter", description: t.noMatchingFiltersHint, action: null };
   }
   if (input.scope === "favorites") {
-    return { title: t.emptyFavoritesTitle, illustration: "welcome", description: t.emptyFavoritesHint, action: null };
+    return { illustration: "welcome", description: t.emptyFavoritesHint, action: null };
   }
   if (input.scope === "book") {
     return {
-      title: t.emptyBookTitle,
       illustration: "welcome",
       description: input.canWrite ? t.emptyBookHint : t.emptyReadOnlyHint,
       action: null,
     };
   }
   return {
-    title: t.emptyAllTitle,
     illustration: "welcome",
     description: input.canWrite ? t.emptyAllHint : t.emptyReadOnlyHint,
     action: null,
