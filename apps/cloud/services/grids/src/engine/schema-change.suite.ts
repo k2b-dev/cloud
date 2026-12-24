@@ -1394,6 +1394,47 @@ export function schemaChangeSuite(host: Host) {
       await verify(base);
     });
 
+    test("the values of a removed field or list column leave the trash too, so a restored record brings none into a later field", async () => {
+      const base = await empty();
+      const bytes = new Uint8Array([1, 2]);
+      const sha256 = new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
+      await base.stageFileChunk(anna, { sha256, n: 0, bytes, maxBytes: 2 });
+      const { uploadId } = (await base.readFileUpload(sha256))!;
+      await base.publishFile(anna, { uploadId, sha256, type: "application/pdf", size: 2, chunks: 1 });
+      const place: Field = { name: "place", type: "text" };
+      const plan: Field = { name: "plan", type: "file" };
+      const label: ListField = { name: "label", type: "text" };
+      const rate: ListField = { name: "rate", type: "integer" };
+      const table = (fields: Field[], ...columns: ListField[]): Table => ({
+        ...customers,
+        fields: [...customers.fields, ...fields, { name: "lines", type: "list", maxItems: 10, fields: columns }],
+      });
+      await apply(base, withTables(1, table([place, plan], label, rate), orders));
+      const lines = Array.from({ length: 10 }, (_, at) => ({ label: `L${at}`, ...(at % 2 ? { rate: at } : {}) }));
+      const filled = await base.insert(anna, "customer", { name: "Mia", place: "Halle", plan: `file:${sha256}:plan.pdf`, lines });
+      const blank = await base.insert(anna, "customer", { name: "Ben" });
+      for (const id of [filled, blank]) await base.delete(anna, "customer", id);
+      const before = (await base.getTrashed("customer", filled))!;
+      const refs = () => base.store.query("SELECT sha256 FROM grids_file_trash_refs");
+      expect(await refs()).toEqual([{ sha256 }]);
+
+      await apply(base, withTables(base.schema.version, table([], label), orders));
+      const kept = lines.map((line) => ({ label: line.label }));
+      const { place: _place, plan: _plan, ...rest } = before.record;
+      // everything else of the trashed record stays: its other values, its revision and who deleted it when
+      expect(await base.getTrashed("customer", filled)).toEqual({ ...before, record: { ...rest, lines: kept } });
+      expect((await base.getTrashed("customer", blank))!.record.lines).toEqual([]);
+      expect(await refs()).toEqual([]);
+      // the guard is back: nobody edits a trashed record
+      await expect(base.store.transaction([{ sql: "UPDATE grids_trash SET record = record" }])).rejects.toMatchObject({ code: "trash" });
+
+      await apply(base, withTables(base.schema.version, table([place, plan], label, rate), orders));
+      for (const id of [filled, blank]) await base.restore(anna, "customer", id, { expectRevision: before.record.revision as number });
+      expect(await base.get("customer", filled)).toMatchObject({ name: "Mia", place: null, plan: null, lines: kept });
+      expect(await base.get("customer", blank)).toMatchObject({ name: "Ben", place: null, lines: [] });
+      await verify(base);
+    });
+
     test("an empty table that finalises can be removed; its running number goes with it", async () => {
       const receipts: Table = {
         name: "receipt",

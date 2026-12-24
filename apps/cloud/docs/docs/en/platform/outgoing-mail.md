@@ -5,7 +5,7 @@ section: Platform services
 order: 535
 description: Send application mail through operator-managed profiles and read its delivery status.
 tags: [mail, smtp, permissions, services]
-updated: 2026-10-22
+updated: 2026-12-24
 ---
 
 # Outgoing mail
@@ -72,7 +72,7 @@ to `mail.enqueue`; immediate `mail.send` delivery does not use it.
 
 ## Send a message
 
-`mail.send(message, { signal? })` accepts these fields:
+`mail.send(message, { signal?, acceptWithinMs? })` accepts these fields:
 
 | Field | Contract |
 | --- | --- |
@@ -95,9 +95,9 @@ registered application name (or application ID if offline). Mail sent as app
 The envelope sender is the profile address. Acceptance fixes `Message-ID` to
 `<record-id@sender-domain>`; retries retain that ID.
 
-A failed result normally means no message was recorded. `mail_unavailable`
-can also mean the outcome is unknown, for example after a lost database reply;
-retry with the same `key` to avoid a duplicate. Once accepted, the result
+A failed result says in `error.acceptance` whether a message may have been
+recorded; see [Limit a call and settle its outcome](#limit-a-call-and-settle-its-outcome).
+Once accepted, the result
 is successful even when delivery fails: inspect `data.status` and `data.error`.
 `send` waits up to 30 seconds for an attempt to settle, following wakeups and
 reading the durable log every two seconds. A timeout can return `queued` or
@@ -124,7 +124,7 @@ checked before attachments are uploaded. Cloud counts bytes and computes
 SHA-256 while uploading; oversized input stops the upload. All attachments of
 one send or enqueue call share one 60-second upload budget. Batch uploads are
 sequential; the budget covers the entire batch, rather than restarting for
-each message. An attachment is stored outside
+each message. `acceptWithinMs` can end the upload earlier. An attachment is stored outside
 Postgres, and the record keeps only filename, content type, byte size,
 and SHA-256. Core verifies size and checksum before delivery. Missing or
 changed attachments fail the record with `attachment_lost`. Terminal records
@@ -150,7 +150,7 @@ at-least-once SMTP caveat.
 
 ## Enqueue a batch
 
-Use `mail.enqueue(messages)` for bulk delivery. It accepts **1–1000 messages**
+Use `mail.enqueue(messages, { acceptWithinMs? })` for bulk delivery. It accepts **1–1000 messages**
 and returns `{ batchId, ids }` immediately after acceptance, without waiting
 for delivery. Each message uses the same fields, profile access rules, headers,
 sanitization, and attachment limits as `send`. Duplicate keys within one call
@@ -184,9 +184,9 @@ is known but spans batches or immediate sends, the new batch ID has no rows.
 Follow those existing records by their returned IDs in groups of at most 100.
 Concurrent losers delete their uploaded objects and return the winning records.
 
-After a storage outage during acceptance, `mail_unavailable` cannot prove that
-nothing was recorded; retrying with the same keys is safe and returns the
-accepted records.
+A failed call says in `error.acceptance` whether the batch may have been
+recorded. Repeating the call with the same keys is safe and returns the accepted
+records.
 
 Core paces the bulk lane per profile across applications and Core replicas.
 Each attempt consumes one slot at `60,000 / pacePerMinute` milliseconds;
@@ -209,6 +209,127 @@ the registry does not cancel mail. Queued mail of a deleted profile is cancelled
 with `profile_removed`: bulk rows by the next recovery scan, immediate rows
 before their next attempt. Delivery remains at least once: a crash after SMTP
 acceptance and before the log update can repeat a message.
+
+## Limit a call and settle its outcome
+
+Without a limit, a call takes as long as its steps need. The upload alone may
+take 60 seconds, and a wait for a database lock has no limit. Pass
+`acceptWithinMs` to limit the whole call until the mail is accepted:
+
+```ts
+const result = await mail.send(message, { acceptWithinMs: 5_000 });
+const batch = await mail.enqueue(messages, { acceptWithinMs: 20_000 });
+```
+
+The limit covers the access and quota checks, the check that mail storage is
+ready, attachment uploads, and every wait for a database connection or lock.
+When it passes, the call cancels its uploads and returns `mail_unavailable`. It
+never starts to commit the mail after that, and the database refuses a commit
+that arrives late. Use whole milliseconds from 1 to 2,147,483,647; any other
+value is `bad_input`.
+
+`signal` has a different job. It ends the wait for delivery after `send` has
+accepted the message:
+
+| Option | Ends | The message afterwards |
+| --- | --- | --- |
+| `acceptWithinMs` | The call before acceptance | Not accepted, or open as described below |
+| `signal` | The wait after acceptance | Accepted; Core delivers it |
+
+`acceptWithinMs` does not shorten the wait of up to 30 seconds after acceptance.
+Pass `signal: AbortSignal.abort()` as well to return as soon as the message is
+accepted.
+
+### Read the outcome of a failed call
+
+Every error of `send` and `enqueue` has the field `error.acceptance`:
+
+| `error.acceptance` | Meaning | What to do |
+| --- | --- | --- |
+| `not_accepted` | The call recorded nothing and will not record anything later. This also holds for earlier calls with the same `key` that have returned. | Show the error, correct the message, or send again. A new `key` is safe. |
+| `unknown` | A message may be recorded. The commit had started but its reply is missing, or Cloud could not look up the `key` yet. | Repeat the call with the same message and `key` until it returns a record or `not_accepted`. |
+
+Only `mail_unavailable` can be `unknown`. Every other code is a definite
+refusal. `bad_input` and `mail_not_declared` refuse this call only, because Cloud
+returns them before it looks up the `key`.
+
+A repeated call first waits until earlier calls with the same `key` have
+committed or rolled back. Its answer therefore settles them too. Do not send
+with a new `key` while an outcome is `unknown`, because the recipient can then
+get the mail twice. Without a `key`, a repeated call cannot settle the outcome;
+look for the record with `mail.list` and its `ref` instead.
+
+For `enqueue`, `not_accepted` means that the call recorded none of its messages.
+Messages that earlier calls recorded under their keys stay recorded.
+
+### Save the intent and send after the commit
+
+Do not call `mail.send` or `mail.enqueue` inside your own database transaction.
+Your transaction would hold its locks while Cloud uploads attachments and waits
+for its own locks. A rollback also cannot take back a mail that Cloud has
+already accepted.
+
+Save the intent to send in the same transaction as the change it reports. Send
+it after the commit with a `key` that stays the same on every attempt, such as
+the ID of the saved row. [`createPgOutbox()`](/en/docs/data/migrations-and-transactions#deliver-an-outbox)
+repeats a row until `publish` succeeds, also after a crash. The table
+`inventory.order_mails` has the [outbox columns](/en/docs/data/migrations-and-transactions#create-the-table),
+`order_id`, and `recipient`.
+
+```ts
+import { sql } from "@k2b/cloud";
+import { mail } from "@k2b/cloud/services";
+import { createPgOutbox } from "@k2b/cloud/services/outbox";
+
+type OrderMail = { id: string; attempts: number; order_id: string; recipient: string };
+
+export const orderMails = createPgOutbox<OrderMail>({
+  table: "inventory.order_mails",
+  name: "inventory:order-mails",
+  orderBy: "order_id",
+  sequence: "seq",
+  reconcileIntervalMs: 10_000,
+  publish: async (row) => {
+    const result = await mail.send(
+      {
+        to: [row.recipient],
+        subject: "Your order is ready",
+        text: "You can pick up your order.",
+        ref: { scope: "order", id: row.order_id },
+        key: `order-mail-${row.id}`,
+      },
+      // Return once the mail is accepted; the send log shows its delivery.
+      { acceptWithinMs: 10_000, signal: AbortSignal.abort() },
+    );
+    if (result.ok) return;
+    const { code, message } = result.error;
+    if (code === "bad_input") {
+      // This message can never be accepted. Show that on the order instead of repeating it.
+      await sql`UPDATE inventory.orders SET mail_error = ${message} WHERE id = ${row.order_id}::uuid`;
+      return;
+    }
+    // Keep the row. The next attempt uses the same key, so it also settles an unknown outcome.
+    throw new Error(`${code}: ${message}`);
+  },
+});
+
+export const completeOrder = async (orderId: string): Promise<boolean> => {
+  const completed = await sql.begin(async (tx) => {
+    const [order] = await tx`UPDATE inventory.orders SET status = 'ready' WHERE id = ${orderId}::uuid AND status = 'open' RETURNING email`;
+    if (!order) return false;
+    await tx`INSERT INTO inventory.order_mails (order_id, recipient) VALUES (${orderId}::uuid, ${order.email})`;
+    return true;
+  });
+  if (completed) void orderMails.notify();
+  return completed;
+};
+```
+
+Start and stop the outbox with the application, as described in
+[Define the dispatcher](/en/docs/data/migrations-and-transactions#define-the-dispatcher).
+Keep `acceptWithinMs` well below the outbox's `claimMs`, which is 30 seconds by
+default. After that time another replica may repeat the row. The shared `key`
+still prevents a second mail.
 
 ## Read application delivery status
 
@@ -399,7 +520,7 @@ Do not preload foreign bodies or embed them in SSR before authorization.
 | `backlog_full` | Bulk profile queue exceeds 24 hours at its configured pace; status 409 |
 | `attachments_too_large` | Total attachment bytes exceed the profile's limit |
 | `attachment_storage_full` | Attachment storage has no capacity |
-| `mail_unavailable` | Application not started, no profile configured, or required storage unavailable |
+| `mail_unavailable` | Application not started, no profile configured, required storage unavailable, or `acceptWithinMs` passed; read [`error.acceptance`](#read-the-outcome-of-a-failed-call) |
 
 Recorded delivery errors include `smtp_failed`, `attachment_lost`,
 `profile_removed`, `profile_not_allowed`, and `cancelled_by_admin`.

@@ -478,10 +478,15 @@
   cursor: pointer;
 }
 
-:is(.k2b-ui, .k2-ui) .k2b-chart .stdlib-chart a:hover .stdlib-chart-state-region,
 :is(.k2b-ui, .k2-ui) .k2b-chart .stdlib-chart a:focus .stdlib-chart-state-region {
   outline: none;
   opacity: 0.8;
+}
+@media (hover: hover) and (pointer: fine) {
+  :is(.k2b-ui, .k2-ui) .k2b-chart .stdlib-chart a:hover .stdlib-chart-state-region {
+    outline: none;
+    opacity: 0.8;
+  }
 }
 
 /* An empty chart shows the motif of every empty place, smaller: it gives its height to the words, and leaves where the

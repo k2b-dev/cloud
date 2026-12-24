@@ -298,9 +298,11 @@ beside distinct surfaces, thick colour strips and grey heading bands.
 - The clear line (`--k2-hairline`) separates what must be told
   apart: a head from its content, a column head from the rows, a list from
   its detail, one section from the next, a frame.
-- The quiet line (`--k2-hairline-subtle`) separates adjacent rows, including
-  selected, current and tinted rows. Lists and tables, including grids, end
-  without a line. No line separates a group heading from its first row.
+- The quiet line (`--k2-hairline-subtle`) separates adjacent rows. A current
+  or selected row parts by its tint alone: the lines above and below it lose
+  their ink and keep their place. The clear lines beside it stay. Lists and
+  tables, including grids, end without a line. No line separates a group
+  heading from its first row.
 - No lines between the columns of a table, and never two lines at one
   edge. When a table follows a head block, `StatusRow` or `FilterBar`
   directly, its column labels belong to that block: no line above them,

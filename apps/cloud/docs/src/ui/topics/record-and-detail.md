@@ -73,6 +73,7 @@ Give a person an `avatar`, and a thing or a place a `mark`. Show up to about fou
 - **Problems:** `note` has a title, a sentence and one action. `problem` is a single line. Use one of them.
 - **Paging:** `pager` adds “previous” and “next” for a record opened from a list. Leave out `prev` on the first record and `next` on the last.
 - **Side panels:** `compact` brings the parts closer together.
+- **Focus:** when the keyboard opens a detail, move focus to its name, so a screen reader says what opened: `document.querySelector<HTMLElement>("h1[data-k2-name]")?.focus()`. The Tab key never stops at the name, and it draws no focus ring. This also works for a head in a bar.
 
 **While scrolling**
 
@@ -202,11 +203,12 @@ For a message with a title and actions use a [Notice](/en/ui/v2/states-and-notic
 
 Use it for the details of one record: phone number, customer ID, payment terms. Put it in a [Section](/en/ui/v2/record-and-detail/section). For the few facts that sum up a record use the `facts` of its [RecordHead](/en/ui/v2/record-and-detail/record-head), and for many records with the same fields use a [Table](/en/ui/v2/lists-and-tables/table).
 
-Add `copy` to values that people paste elsewhere, and `mono` to keys and IDs.
+Add `copy` to values that people paste elsewhere, and `mono` to keys, IDs and addresses. A long `mono` text breaks after its signs, such as `/`, `.` or `_`, and not inside a word.
 
 #### Details
 
 - **Editing:** put a small button in the `end` of the fact: `end={<Button variant="ghost" icon="pencil" label="Change phone number" />}`. The ends of all rows line up. `end` has no effect with `inline` or `total`.
+- **Action as the value:** a text `Button` or a `Menu` with `flush` starts where the other values start and stands on the line of its label.
 - **Several sections:** set `fixedLabels` on every `Facts` of the record, so that all values start at the same place.
 - **Calculation:** pass the result as `total`. Give an amount that is added or subtracted its `sign`, and write the amount without one. Use the real minus sign “−” (U+2212), not a hyphen; the type accepts nothing else.
 - **Quotes:** `quote` marks a person's own words, such as a customer's request.

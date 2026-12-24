@@ -2,7 +2,8 @@
 
 Configurable Markdown editor for SolidJS. An editor, a toolbar, a bubble menu,
 and a slash menu share one editor state; applications place them where they
-want and describe their actions as data.
+want and describe their actions as data. The package is developed in the
+[k2b monorepo](https://github.com/k2b-dev/cloud).
 
 ```tsx
 import { Editor, Toolbar, createEditor, markdownActions } from "@k2b/editor";

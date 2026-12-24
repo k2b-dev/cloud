@@ -66,6 +66,8 @@ export const app = defineApp({
       "/api/_internal/geo/v1/autocomplete",
       "/api/_internal/identity/v1/invoke",
       "/api/_internal/identity/v1/invoke-child",
+      // A signed app proof is the only credential; the receipt it leaves decides the app key migration check.
+      "/api/_internal/identity/v1/migration-probe/:scope",
       "/api/_internal/ai/code/*",
       "/api/_internal/identity/v1/mandates/:mandateId",
       "/api/_internal/identity/v1/mandates/:mandateId/confirm",

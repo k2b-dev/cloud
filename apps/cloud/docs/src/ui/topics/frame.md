@@ -290,7 +290,7 @@ The bar turns amber at 75 % and red at 90 %. It is hidden while the sidebar is n
 
 ### Tabs
 
-Use tabs for views of the same thing: the open and finished orders of one list, or the areas of one customer. They stand in the `start` of a [Bar](/en/ui/v2/frame/bar) or as the `head` of a [Pane](/en/ui/v2/frame/pane).
+Use tabs for views of the same thing: the open and finished orders of one list, or the areas of one customer. They stand in the `start` of a [Bar](/en/ui/v2/frame/bar) or as the `head` of a [Pane](/en/ui/v2/frame/pane). For the areas of an open entry, put them in the `status` of its pane, under the head with its name.
 
 - Different places of the app belong in the [Nav](/en/ui/v2/frame/nav).
 - To choose a value, such as day, week or month, use a [SegmentedControl](/en/ui/v2/forms-and-input/segmented-control).

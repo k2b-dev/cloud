@@ -46,7 +46,13 @@ const apiAs = async (account: { id: string }, scopes: string[]) => {
   return (path: string, init?: { method?: string; body?: unknown }) =>
     gatedApi.request(`/api/spaces${path === "/" ? "" : path}`, {
       method: init?.method ?? "GET",
-      headers: { authorization, ...(init?.body === undefined ? {} : { "content-type": "application/json" }) },
+      // Requests without a session count against their address, 60 in a second for every test of the file together: a
+      // fast machine reaches that limit.
+      headers: {
+        authorization,
+        "x-forwarded-for": uniqueCallerAddress(),
+        ...(init?.body === undefined ? {} : { "content-type": "application/json" }),
+      },
       ...(init?.body === undefined ? {} : { body: JSON.stringify(init.body) }),
     });
 };

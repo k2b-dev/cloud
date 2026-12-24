@@ -1,4 +1,4 @@
-import { invokeCapability, listCapabilityCatalog } from "@k2b/cloud/capabilities/server";
+import { appStatusProviders, invokeCapability } from "@k2b/cloud/capabilities/server";
 import { type AppStatusDetailParams, type AppStatusSummaryParams, createAppStatusReader as createReader } from "./app-status-reader";
 import { rememberAppStatusReports } from "./known-apps";
 
@@ -14,7 +14,7 @@ export type {
 
 /** Create once per SSR render when reading both the list and one app's details. */
 export const createAppStatusReader = () => {
-  const reader = createReader({ catalog: listCapabilityCatalog, invoke: invokeCapability });
+  const reader = createReader({ providers: appStatusProviders, invoke: invokeCapability });
   return {
     ...reader,
     async readAppStatusSummaries(params: AppStatusSummaryParams) {

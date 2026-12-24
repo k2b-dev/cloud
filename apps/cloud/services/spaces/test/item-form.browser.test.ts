@@ -128,6 +128,23 @@ describe("the dialogs for a task and an event", () => {
     });
   }, 30_000);
 
+  test("a quick day takes the place of a day the field refused, also when it is the one from before", async () => {
+    await withForm("new-event", {}, async (tab) => {
+      const today = tab.getByRole("button", { name: "Heute", exact: true });
+      await today.click();
+      expect(await moment(tab, "Beginn")).toBe("06.01.2027 10:00");
+      await write(tab, "Beginn", "day", "31.11.2026");
+      expect(await moment(tab, "Beginn")).toBe("31.11.2026 10:00");
+      await today.click();
+      expect(await moment(tab, "Beginn")).toBe("06.01.2027 10:00");
+
+      await tab.getByRole("switch", { name: "Ganztägig" }).press("Space");
+      await write(tab, "Erster Tag", "day", "31.11.2026");
+      await today.click();
+      expect(await moment(tab, "Erster Tag")).toBe("06.01.2027");
+    });
+  }, 30_000);
+
   test("a failed save says so without moving anything, keeps what was typed, and the next attempt is the same one", async () => {
     let settle = () => {};
     const slow = new Promise<void>((done) => {

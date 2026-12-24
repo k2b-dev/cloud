@@ -38,11 +38,13 @@ export const uploadMailAttachments = async (
   attachments: readonly MailAttachment[],
   limit: number,
   uploadDeadline?: number,
+  callLimit?: AbortSignal,
 ): Promise<UploadedAttachments> => {
   const result: UploadedAttachments = { metadata: [], refs: [] };
   let total = 0;
   const controller = new AbortController();
-  // The caller's signal cancels the wait only. All attachments share one bounded upload.
+  // The caller's `signal` cancels the wait only. All attachments share one bounded upload, and the call's own limit ends it earlier.
+  const signal = callLimit ? AbortSignal.any([controller.signal, callLimit]) : controller.signal;
   if (uploadDeadline !== undefined && uploadDeadline <= Date.now() && attachments.length) {
     cancelMailStreams(attachments);
     throw new OutgoingMailError("mail_unavailable", "Attachment upload timed out.");
@@ -71,9 +73,9 @@ export const uploadMailAttachments = async (
               output.enqueue(chunk);
             },
           }),
-          { signal: controller.signal },
+          { signal },
         );
-        const ref = await mailAttachments().put({ tenantId: id, key, body: stream, signal: controller.signal });
+        const ref = await mailAttachments().put({ tenantId: id, key, body: stream, signal });
         result.refs.push(ref);
         result.metadata.push({ filename: attachment.filename, contentType: attachment.contentType, size, sha256: hash.digest("hex") });
       } catch (error) {
@@ -93,6 +95,8 @@ export const uploadMailAttachments = async (
         throw error;
       }
     }
+    // Nobody waits for an upload that ends after the call's limit, so it removes its own objects.
+    callLimit?.throwIfAborted();
     return result;
   } catch (error) {
     await deleteMailObjects(result.refs).catch(() => {});

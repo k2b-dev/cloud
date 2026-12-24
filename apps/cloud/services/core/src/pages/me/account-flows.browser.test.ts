@@ -116,6 +116,8 @@ const eventually = async (check: () => boolean, timeoutMs = 5_000) => {
 
 const PINNED = "2026-11-24T10:00:00.000Z";
 const dialog = (tab: Page) => tab.locator('[data-k2-part="Dialog"]');
+/** The visible toast. Its text also stands in the announcer for screen readers, where a page-wide search finds it twice. */
+const toasts = (tab: Page) => tab.getByRole("region", { name: "Notifications" });
 
 describe("account deeds on v2", () => {
   test("a quiet-time boundary keeps the pause row, open menu and keyboard focus mounted", async () => {
@@ -175,7 +177,7 @@ describe("account deeds on v2", () => {
       await tab.getByRole("alertdialog").getByRole("button", { name: "Cancel", exact: true }).click();
       await tab.getByRole("alertdialog").waitFor({ state: "detached" });
       await retry.click();
-      await tab.getByText("Device removed").waitFor();
+      await toasts(tab).getByText("Device removed").waitFor();
       expect(await tab.getByRole("alertdialog").count()).toBe(0);
       expect(seen.filter((call) => call.method === "DELETE").map((call) => call.path)).toEqual([path(0), path(0)]);
       expect(await tab.getByRole("button", { name: "Remove iPhone" }).count()).toBe(1);
@@ -194,7 +196,7 @@ describe("account deeds on v2", () => {
       await tab.getByRole("button", { name: "Add passkey" }).first().click();
       await dialog(tab).getByRole("textbox").fill("Laptop");
       await dialog(tab).getByRole("button", { name: "Add passkey" }).click();
-      await tab.getByText("This sign-in method is unavailable for this account.").waitFor();
+      await dialog(tab).getByText("This sign-in method is unavailable for this account.").waitFor();
       expect(navigations).toEqual([]);
       expect(seen.map((entry) => `${entry.method} ${entry.path}`)).toEqual(["POST /api/me/passkeys/registration/start"]);
       expect(errors).toEqual([]);
