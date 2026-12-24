@@ -7,6 +7,7 @@ import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/bro
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-table-phone-rows.client";
 import type { PhoneRows } from "../../test/v2-table-phone-rows.fixture";
+import { visibleCount } from "./testing";
 
 // The phone form of a long windowed table (`Table virtual phone`) stood every row at 56 px, and a row that needs more was
 // cut off (#6642). `virtual.phoneRowHeight` takes a number, the exact height of every row, or "auto": each row is as high
@@ -206,7 +207,7 @@ test(`"auto": placeholders keep the height of the rows they stand for, and nothi
     await page.evaluate(() => window.__phoneRows!.loading(true));
     await settled(page);
     await frames(page);
-    expect(await page.locator(".k2-table-phone .k2-virtual-item .k2-skel").count()).toBeGreaterThan(0);
+    expect(await visibleCount(page.locator(".k2-table-phone .k2-virtual-item .k2-skel"))).toBeGreaterThan(0);
     // the placeholder fills its slot, so the line under it stays where it was
     const filled = await page.evaluate(() =>
       [...document.querySelectorAll(".k2-table-phone .k2-virtual-item")].every(
