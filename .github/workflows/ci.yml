@@ -28,6 +28,10 @@ name: CI
 # Pull requests run the gate on the branch; the merge queue runs it once more
 # on the exact merge result and merges only when it passed. main itself is
 # never re-verified here: main.yml starts straight from the push.
+
+# The queue lands only reviewed commits: scripts/review-lock.ts runs in
+# `changes`, which every test job waits for, and once more in `gate`. It reads
+# the statuses of the pull requests and does nothing outside the queue.
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
@@ -56,6 +60,10 @@ jobs:
   changes:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions: &review-lock-permissions
+      contents: read
+      pull-requests: read
+      statuses: read
     outputs:
       cloud: ${{ steps.filter.outputs.cloud }}
       grids: ${{ steps.filter.outputs.grids }}
@@ -85,6 +93,11 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: ${{ env.BUN_VERSION }}
+      - name: Stop a pull request without a review before its tests start
+        if: github.event_name == 'merge_group'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bun scripts/review-lock.ts
       - id: filter
         env:
           EVENT: ${{ github.event_name }}
@@ -1197,8 +1210,8 @@ jobs:
         run: |
           docker ps -aq --filter 'name=^/code-c14-' | xargs -r docker rm --force
 
-  # A failed merge group cannot merge. check and docs fail early, while the test shards still run or
-  # wait for runners, so their failure cancels the rest of the run. These jobs alone may write actions;
+  # A failed merge group cannot merge. changes (with the review lock), check and docs fail early, while other
+  # jobs still run or wait for runners, so their failure cancels the rest of the run. These jobs alone may write actions;
   # they check out nothing and run one command. Pull requests run every job. The gate does not need
   # them (ci-gate: stoppedJobs). A job that runs into its timeout-minutes ends cancelled and stops nothing.
   stop-after-check:
@@ -1225,12 +1238,40 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: gh run cancel "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY"
 
+  stop-after-changes:
+    needs: changes
+    if: failure() && github.event_name == 'merge_group'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run cancel "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY"
+
   gate:
     needs: [changes, mirror, setup, check, unit, webkit, mail-bm25, integration, grids, stdlib, ui, docs, packed, bundles, images, runner-attacks]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions: *review-lock-permissions
     steps:
+      - if: github.event_name == 'merge_group'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: scripts/review-lock.ts
+          sparse-checkout-cone-mode: false
+      - if: github.event_name == 'merge_group'
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      # A review can be taken back while the tests run, and a merge can carry the entries ahead of this one.
+      - name: Let only reviewed pull requests land
+        if: github.event_name == 'merge_group'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bun scripts/review-lock.ts --carried
       - env:
           RESULTS: ${{ toJSON(needs) }}
           IS_DRAFT: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft == true }}
