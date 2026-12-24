@@ -2,7 +2,7 @@
  * The activity screens for the browser test, built from the invented samples as the server would build them for the
  * page's address: each kind's declaration reads the address and the sample is filtered like its service does. `worst`
  * swaps the samples for worst-case data (very long names, subjects and errors); `huge` stands for a list of thousands
- * of entries, of which the server sends one full page, as it does.
+ * of entries, of which the server sends one full page, as it does; `empty` is an audit log without an entry.
  */
 import { formatNumber } from "@k2b/cloud/shared";
 import { dates } from "@k2b/stdlib";
@@ -45,13 +45,12 @@ const worstEvents = (length = 24) =>
 /** The page's clock: the samples' "today" is 20 Nov 2026. */
 const NOW = new Date("2026-11-20T15:30:00.000Z");
 
-export const AuditFixture = (props: { worst?: boolean; huge?: boolean }) => {
+export const AuditFixture = (props: { worst?: boolean; huge?: boolean; empty?: boolean }) => {
   const query = auditQuery(locale);
   const address = parseAuditAddress(query, new URLSearchParams(location.search));
   const outcome = address.state.filters.outcome;
-  const events = (props.huge ? denseAuditEvents(NOW, 100) : props.worst ? worstEvents() : denseAuditEvents(NOW)).filter(
-    (event) => !outcome || event.outcome === outcome,
-  );
+  const sample = props.empty ? [] : props.huge ? denseAuditEvents(NOW, 100) : props.worst ? worstEvents() : denseAuditEvents(NOW);
+  const events = sample.filter((event) => !outcome || event.outcome === outcome);
   return (
     <AuditScreen
       state={address.state}
@@ -209,12 +208,17 @@ export const DeletedFixture = (props: { huge?: boolean }) => {
 };
 
 /** The screen of the address: a batch's record, or the activity list of the kind the address names. */
-export const ActivityFixture = (props: { worst?: boolean; huge?: boolean; status?: "draft" | "running" | "completed_with_errors" }) => {
+export const ActivityFixture = (props: {
+  worst?: boolean;
+  huge?: boolean;
+  empty?: boolean;
+  status?: "draft" | "running" | "completed_with_errors";
+}) => {
   if (location.pathname.startsWith(`${BATCH_PATH}/`))
     return <NotificationFixture status={props.status} worst={props.worst} huge={props.huge} />;
   const kind = activityKindOf(new URLSearchParams(location.search));
   return kind === "audit" ? (
-    <AuditFixture worst={props.worst} huge={props.huge} />
+    <AuditFixture worst={props.worst} huge={props.huge} empty={props.empty} />
   ) : kind === "notifications" ? (
     <NotificationsFixture worst={props.worst} huge={props.huge} />
   ) : kind === "reminders" ? (
