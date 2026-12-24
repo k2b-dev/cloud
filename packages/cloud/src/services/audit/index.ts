@@ -366,6 +366,109 @@ const buildWhere = (filter: AuditListFilter = {}) => {
   return conditions.reduce((acc, condition) => sql`${acc} AND ${condition}`);
 };
 
+/** An entry that an app's runtime key wrote on its own. Remove it when runtime keys are no longer issued (step 8). */
+const automaticEntry = () => sql`(metadata->>'provenance' = 'system' AND metadata->>'service' = 'app-workload') IS TRUE`;
+
+/**
+ * How many matching entries the counts of `browse` cover at most, so their cost does not grow with the log. That is
+ * 1,600 entries a day over the page's default 30 days, and took about 45 ms on a log of a million entries.
+ */
+export const AUDIT_COUNT_BOUND = 50_000;
+
+/** The exact time of an entry in microseconds since 1970, and its id: `1766563200123456.4711`. */
+const CURSOR = /^(\d{1,16})\.(\d{1,16})$/;
+
+export type AuditBrowseConfig = {
+  filter?: AuditListFilter;
+  perPage: number;
+  /**
+   * The entries right after the one a cursor names, or right before it. A page number counts from the newest entry and
+   * reads past every entry before the page; use it for the first page and for an address that has no cursor.
+   */
+  at: { page: number } | { olderThan: string } | { newerThan: string };
+};
+
+export type AuditBrowsePage = {
+  /** Newest first, whichever way the page was reached. */
+  items: AuditEvent[];
+  /** The cursors of the first and the last item: `newerThan: first` is the page before, `olderThan: last` the next one. */
+  cursors: { first: string; last: string } | null;
+  /** Whether older entries follow. */
+  hasNext: boolean;
+  /** The entries that match. */
+  total: number;
+  /** With `automatic: "hide"`: the automatic entries that match and are left out of the page and of `total`. */
+  hiddenAutomaticCount: number;
+  /** At least `AUDIT_COUNT_BOUND` entries match: both counts cover the newest of them only, so there may be more. */
+  countsAreLowerBounds: boolean;
+};
+
+/** The two statements of `browse`, not yet sent, also for a test that reads their plans. */
+export const auditBrowseStatements = ({ filter, perPage, at }: AuditBrowseConfig) => {
+  const where = buildWhere(filter);
+  const visible = filter?.automatic === "hide" ? sql`${where} AND NOT (${automaticEntry()})` : where;
+  const beyond = (cursor: string, side: SQL.Query<unknown>) => {
+    const [, micros, id] = CURSOR.exec(cursor) ?? [];
+    if (!micros || !id) throw new Error("Invalid audit cursor");
+    return sql`(created_at, id) ${side} (timestamptz 'epoch' + ${micros}::bigint * interval '1 microsecond', ${id}::bigint)`;
+  };
+  const newer = "newerThan" in at;
+  const place = "newerThan" in at ? beyond(at.newerThan, sql`>`) : "olderThan" in at ? beyond(at.olderThan, sql`<`) : sql`TRUE`;
+  return {
+    // One pass from the newest entry on counts both kinds. Two bounded counts would read a rare kind's whole range.
+    counts: sql<{ matching: number; automatic: number }[]>`
+      SELECT COUNT(*)::int AS matching, COUNT(*) FILTER (WHERE automatic)::int AS automatic
+      FROM (
+        SELECT ${automaticEntry()} AS automatic
+        FROM audit.events
+        WHERE ${where}
+        ORDER BY created_at DESC, id DESC
+        LIMIT ${AUDIT_COUNT_BOUND}
+      ) newest
+    `,
+    // One entry more than the page shows says whether another page follows.
+    rows: sql<(DbAuditRow & { cursor_micros: string })[]>`
+      SELECT *, (EXTRACT(EPOCH FROM created_at) * 1000000)::bigint::text AS cursor_micros
+      FROM audit.events
+      WHERE ${visible} AND ${place}
+      ORDER BY ${newer ? sql`created_at ASC, id ASC` : sql`created_at DESC, id DESC`}
+      LIMIT ${perPage + 1}
+      OFFSET ${"page" in at ? (Math.max(1, at.page) - 1) * perPage : 0}
+    `,
+  };
+};
+
+/**
+ * One page of the log for a person who reads it, newest first. Its cost does not grow with the log: a later page starts
+ * at a cursor instead of an offset, and the counts stop at `AUDIT_COUNT_BOUND`. The entries of a cursor page stay the
+ * same while new ones arrive. A filter that few entries match, such as a search, still reads its whole range.
+ */
+const browse = async (config: AuditBrowseConfig): Promise<AuditBrowsePage> => {
+  const statements = auditBrowseStatements(config);
+  const [countRows, found] = await Promise.all([statements.counts, statements.rows]);
+  const { matching = 0, automatic = 0 } = countRows[0] ?? {};
+  const hiddenAutomaticCount = config.filter?.automatic === "hide" ? automatic : 0;
+  const rows = found.slice(0, config.perPage);
+  const newer = "newerThan" in config.at;
+  if (newer) rows.reverse();
+  const cursorOf = (row: (typeof rows)[number]) => `${row.cursor_micros}.${row.id}`;
+  const first = rows[0];
+  const last = rows.at(-1);
+  return {
+    items: rows.map(mapRow),
+    cursors: first && last ? { first: cursorOf(first), last: cursorOf(last) } : null,
+    // The entry that a `newerThan` cursor names is itself older than this page.
+    hasNext: newer || found.length > config.perPage,
+    total: matching - hiddenAutomaticCount,
+    hiddenAutomaticCount,
+    countsAreLowerBounds: matching >= AUDIT_COUNT_BOUND,
+  };
+};
+
+/**
+ * A numbered page with the exact total of the whole match, as the API promises it. Its count reads every entry of the
+ * range and its offset every entry before the page, so a page that people open uses `browse`.
+ */
 const list = async (config: {
   pagination?: PageParams;
   filter?: AuditListFilter;
@@ -373,8 +476,7 @@ const list = async (config: {
   const { page, perPage, offset } = paginate(config.pagination);
   const where = buildWhere(config.filter);
   const hideAutomatic = config.filter?.automatic === "hide";
-  // Remove this predicate when runtime keys are no longer issued (step 8).
-  const automatic = sql`(metadata->>'provenance' = 'system' AND metadata->>'service' = 'app-workload') IS TRUE`;
+  const automatic = automaticEntry();
   const visibleWhere = hideAutomatic ? sql`${where} AND NOT (${automatic})` : where;
   const [countRows, rows] = await Promise.all([
     sql<{ count: number; automatic_count: number }[]>`
@@ -422,10 +524,7 @@ export type AuditLatest = {
 /** The one statement of `latest`, also for a test that reads its plan. */
 export const auditLatestQuery = (config: AuditLatest) => {
   const limit = Math.max(1, Math.min(Math.floor(config.limit), 50));
-  // Remove this predicate when runtime keys are no longer issued (step 8), as in `list`.
-  const conditions: SQL.Query<unknown>[] = [
-    sql`NOT ((metadata->>'provenance' = 'system' AND metadata->>'service' = 'app-workload') IS TRUE)`,
-  ];
+  const conditions: SQL.Query<unknown>[] = [sql`NOT (${automaticEntry()})`];
   if (config.target) conditions.push(sql`target_type = ${config.target.type} AND target_id = ${config.target.id}`);
   if (config.actions?.length) conditions.push(sql`action = ANY(${toPgTextArray([...config.actions])}::text[])`);
   if (config.outcome) conditions.push(sql`outcome = ${config.outcome}`);
@@ -487,6 +586,7 @@ export const audit = {
   recordResult,
   recordResultAfterSideEffect,
   deny,
+  browse,
   list,
   latest,
   listSelfServiceActivity,

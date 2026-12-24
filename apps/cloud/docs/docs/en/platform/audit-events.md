@@ -5,7 +5,7 @@ section: Platform services
 order: 550
 description: Record security-relevant and administrative actions as durable audit evidence.
 tags: [audit, security, operations]
-updated: 2026-12-08
+updated: 2026-12-24
 ---
 
 # Audit events
@@ -130,6 +130,33 @@ security operation.
 
 Use [logging](/en/docs/platform/logging) for diagnosis and
 [tracing](/en/docs/platform/tracing) for timing and execution flow.
+
+## List the log for administrators
+
+`audit.browse({ filter, perPage, at })` returns one page of the log, newest
+first, and is the read for a page that people open. Its cost does not grow with
+the log:
+
+```ts
+const first = await audit.browse({ filter: { days: 30, automatic: "hide" }, perPage: 100, at: { page: 1 } });
+if (first.cursors && first.hasNext) {
+  await audit.browse({ filter: { days: 30, automatic: "hide" }, perPage: 100, at: { olderThan: first.cursors.last } });
+}
+```
+
+- `cursors` names the first and the last entry of the page. `olderThan` reads
+  the next older entries from a cursor, `newerThan` the next newer ones. Put the
+  cursor in the address of the next page. A reload then shows the same entries,
+  also when new ones arrived. `{ page }` reads past every entry before that page,
+  so use it only for the first page.
+- `total` and `hiddenAutomaticCount` are exact below 50,000 matching entries.
+  With `countsAreLowerBounds` they cover only the newest 50,000. Show them as
+  "at least".
+- A filter that few entries match, such as a search, still reads its whole time
+  range. Set `days`.
+
+`audit.list({ filter, pagination })` returns numbered pages with the exact
+`total`. The API and the CLI use it. It counts the whole range on each call.
 
 ## Show a person their account activity
 
