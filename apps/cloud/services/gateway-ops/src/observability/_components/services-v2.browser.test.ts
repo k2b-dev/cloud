@@ -1156,4 +1156,40 @@ describe("the service pages of Observability on v2", () => {
       await context.close();
     }
   }, 60_000);
+
+  for (const view of [desktop, phone])
+    test(`a metrics token until a day that is no date is not created at ${view.width}px, whatever day stood there before`, async () => {
+      const posts: { expiresAt: string | null }[] = [];
+      const { context, tab, errors } = await open(view, "metrics", "/admin/observability/metrics", {
+        api: (route) => {
+          posts.push(route.request().postDataJSON());
+          return route.fulfill({ json: { token: "metrics_fixture_token", credential: { id: "t2" } } });
+        },
+      });
+      try {
+        await tab.getByRole("button", { name: "Neues Token" }).first().click();
+        const dialog = tab.getByRole("dialog");
+        await dialog.getByRole("radio", { name: "Eigenes Datum …" }).check();
+        const day = dialog.getByRole("textbox", { name: /^Eigenes Datum/ });
+        const create = dialog.getByRole("button", { name: "Erstellen" });
+        for (const before of ["15.12.2099", ""]) {
+          await day.fill(before);
+          await day.press("Tab");
+          await day.fill("31.11.2099");
+          await create.click();
+          await settled(tab);
+          expect(posts).toEqual([]);
+          await dialog.getByText(/^Kein gültiges Datum/).waitFor();
+          expect(await day.evaluate((input) => input === document.activeElement)).toBe(true);
+        }
+        if (shots) await tab.screenshot({ path: join(shots, `metrics-token-refused-${view.name}.png`) });
+        await day.fill("16.12.2099");
+        await create.click();
+        await tab.getByText("metrics_fixture_token").waitFor();
+        expect(posts.map((post) => post.expiresAt)).toEqual(["2099-12-16T22:59:00.000Z"]);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
 });

@@ -1,0 +1,6 @@
+### An example that was still loading failed the next one in WebKit
+
+- **What happened:** The WebKit run of the component examples failed at "Table" of the Lightbox with "Cannot load … pdf-viewer-worker … due to access control checks" (#6576). The table has nothing to do with that file.
+- **Root cause:** The test opens all examples of a component in one window. The example before, "PDF", loads its viewer, the engine and the worker one after another. WebKit refuses a worker that starts while the next page is already on its way, and reports that as a page error. `settled()` had returned earlier, because it waits for fonts, layout and animations, not for downloads.
+- **Error class:** A test leaves a page that still loads its parts, and the next check collects the error.
+- **Guard:** `testVariants` waits until an example asks for nothing more. Between the engine and the worker no request is open, so the page must also stay quiet for 250 ms, counted by the page itself. After 10 s the test fails and names the open requests. No error is ignored. Other suites pass `waitUntil: "networkidle"` for a page that they leave; the documentation's development server keeps its reload stream open, so its pages never reach that state.

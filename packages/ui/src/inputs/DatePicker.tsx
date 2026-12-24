@@ -551,10 +551,6 @@ function DateTextField(props: { owner: DatePickerProps; value: () => string | nu
     }),
   );
   onCleanup(() => clearTimeout(announceTimer));
-  reportValidity(
-    () => !interactive() || !failure(),
-    () => props.owner.onValidityChange,
-  );
 
   const externalError = () => resolveMaybeAccessor(props.owner.error);
   const invalid = () => Boolean(failure() || externalError());
@@ -611,13 +607,20 @@ function DateTextField(props: { owner: DatePickerProps; value: () => string | nu
     setVisibleMonth(parseDateValue(openingDay(props.value(), limits(), props.dateConfig()), props.dateConfig()));
     calendar.close();
   };
+  reportValidity(
+    () => !interactive() || !failure(),
+    () => props.owner.onValidityChange,
+    { input: () => input, settle: () => (dirty() || failure()) && commit() },
+  );
+  // A form that validates does not submit a refused text.
+  createEffect(() => input?.setCustomValidity(failure() ?? ""));
   // A limit that moved, such as the other day of a period, may allow the refused text now. It is read again as on leaving
-  // the field: a page that waits for "right" would wait for good otherwise.
+  // the field: a form or a page that waits for "right" would wait for good otherwise.
   createEffect(
     on(
       [limits, () => props.owner.required],
       () => {
-        if (props.owner.onValidityChange && failure() && !dirty()) commit();
+        if (failure() && !dirty()) commit();
       },
       { defer: true },
     ),
@@ -957,10 +960,6 @@ function DateRangeTextField(props: {
     }),
   );
   onCleanup(() => clearTimeout(announceTimer));
-  reportValidity(
-    () => !interactive() || !failure(),
-    () => props.owner.onValidityChange,
-  );
 
   const externalError = () => resolveMaybeAccessor(props.owner.error);
   const invalid = () => Boolean(failure() || externalError());
@@ -1011,12 +1010,24 @@ function DateRangeTextField(props: {
     }
     commitRange({ start: start.kind === "date" ? start.date : null, end: end.kind === "date" ? end.date : null });
   };
+  /** The half to correct: the start, unless only the end is wrong. */
+  const wrongInput = () => (parse(startText()).kind === "date" ? endInput : startInput);
+  reportValidity(
+    () => !interactive() || !failure(),
+    () => props.owner.onValidityChange,
+    { input: wrongInput, settle: () => (dirty() || failure()) && commit() },
+  );
+  createEffect(() => {
+    startInput?.setCustomValidity("");
+    endInput?.setCustomValidity("");
+    wrongInput()?.setCustomValidity(failure() ?? "");
+  });
   // As in the single field: a limit that moved may allow the refused days now.
   createEffect(
     on(
       [limits, () => props.owner.required],
       () => {
-        if (props.owner.onValidityChange && failure() && !dirty()) commit();
+        if (failure() && !dirty()) commit();
       },
       { defer: true },
     ),

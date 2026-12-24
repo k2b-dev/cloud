@@ -43,7 +43,8 @@ afterAll(async () => {
 testVariants("charts", showcases, () => ({ browser: browser!, origin }));
 
 test("the Fibel navigation starts at the viewport edge on a tablet and on a wide display", async () => {
-  const page = await browser!.newPage();
+  // A scroll past the top shrinks the header over 160 ms, which `settled` would report. This test is not about motion (#6661).
+  const page = await browser!.newPage({ reducedMotion: "reduce" });
   try {
     for (const path of ["/en/ui/v2/forms-and-input", "/en/docs"]) {
       await page.goto(origin + path);

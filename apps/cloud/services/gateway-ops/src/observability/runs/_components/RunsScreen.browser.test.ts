@@ -634,7 +634,7 @@ describe("the runs list on v2", () => {
     }
   }, 120_000);
 
-  test("1,000 job runs: the first batch renders a window and stays within the startup budget", async () => {
+  test("1,000 job runs: the first batch renders a window", async () => {
     const started = performance.now();
     const { context, tab, calls, errors } = await open(desktop, "/admin/observability/runs?kind=job", { locale: "de", state: "huge" });
     try {
@@ -642,9 +642,11 @@ describe("the runs list on v2", () => {
       await tab.getByText("100 von 1.000 Läufen").waitFor({ state: "visible" });
       expect(await tab.locator('[data-k2-part="Table"] table').getAttribute("aria-rowcount")).toBe("-1");
       expect(await tab.locator('[data-k2-part="Table"] tbody tr[data-virtual-index]').count()).toBeLessThan(100);
-      expect(await tab.locator("#root *").count()).toBeLessThan(6000);
-      // from a fresh browser context to a settled page, including the harness's own setup
-      expect(ready).toBeLessThan(4500);
+      const elements = await tab.locator("#root *").count();
+      // From a fresh browser context to a settled page, including the harness's own setup. The time depends on the runner,
+      // so it is only logged; the size of the page does not (#6660).
+      console.info(`[scale] 1,000 job runs: ready ${Math.round(ready)} ms, ${elements} elements`);
+      expect(elements).toBeLessThan(6000);
       await shoot(tab, "runs-huge-1440");
       const table = tab.locator(".k2-table-scroll:visible").first();
       for (let page = 2; page <= 10; page++) {

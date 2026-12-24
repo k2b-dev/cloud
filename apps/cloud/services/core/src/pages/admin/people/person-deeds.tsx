@@ -1,7 +1,20 @@
 import type { PersonRecord } from "@k2b/cloud/contracts";
 import { mutation } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
-import { Button, Check, Choice, DateInput, Dialog, Field, Input, type LookupLoad, Notice, Select, Text } from "@k2b/ui/v2";
+import {
+  Button,
+  Check,
+  Choice,
+  createTypedFields,
+  DateInput,
+  Dialog,
+  Field,
+  Input,
+  type LookupLoad,
+  Notice,
+  Select,
+  Text,
+} from "@k2b/ui/v2";
 import { createSignal, Show } from "solid-js";
 import type { PeopleMessages } from "./messages";
 
@@ -62,6 +75,7 @@ export function NewPersonDialog(props: {
   const [email, setEmail] = createSignal("");
   const [groups, setGroups] = createSignal<string[]>([]);
   const [lastDay, setLastDay] = createSignal("");
+  const typed = createTypedFields();
   const [invite, setInvite] = createSignal(true);
   const [tried, setTried] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
@@ -79,7 +93,7 @@ export function NewPersonDialog(props: {
       return;
     }
     setTried(true);
-    if (!givenname().trim() || !sn().trim() || mailMissing()) return;
+    if (!typed.check() || !givenname().trim() || !sn().trim() || mailMissing()) return;
     setError(null);
     const welcome = invite() && Boolean(email().trim());
     const answer = await personDeed<{ id: string; invited: boolean }>(
@@ -163,9 +177,11 @@ export function NewPersonDialog(props: {
         <Field name="groups" label={t().groups} optional={t().optional}>
           <Select multiple placeholder={t().findGroup} value={groups()} onChange={setGroups} load={props.loadGroups} />
         </Field>
-        <Field name="lastDay" label={t().ends} optional={t().optional} hint={kind() === "guest" ? t().guestEndHint : t().endHint}>
-          <DateInput value={lastDay()} onInput={setLastDay} timeZone={props.timeZone} placeholder={t().noEnd} />
-        </Field>
+        <typed.Fields>
+          <Field name="lastDay" label={t().ends} optional={t().optional} hint={kind() === "guest" ? t().guestEndHint : t().endHint}>
+            <DateInput value={lastDay()} onInput={setLastDay} timeZone={props.timeZone} placeholder={t().noEnd} />
+          </Field>
+        </typed.Fields>
         <Check label={t().sendInvite} checked={invite() && Boolean(email().trim())} disabled={!email().trim()} onChange={setInvite} />
       </Show>
       <Failure text={error()} />
@@ -182,12 +198,13 @@ export function EditPersonDialog(props: { t: PeopleMessages; record: PersonRecor
   const [displayName, setDisplayName] = createSignal(props.record.name);
   const [email, setEmail] = createSignal(props.record.mail ?? "");
   const [lastDay, setLastDay] = createSignal(dayOf(props.record.expires));
+  const typed = createTypedFields();
   const [tried, setTried] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
   const missing = (value: string) => (tried() && !value.trim() ? t().required : undefined);
   const save = async () => {
     setTried(true);
-    if (!givenname().trim() || !sn().trim()) return;
+    if (!typed.check() || !givenname().trim() || !sn().trim()) return;
     setError(null);
     const address = email().trim();
     const edited = await personDeed(
@@ -253,9 +270,11 @@ export function EditPersonDialog(props: { t: PeopleMessages; record: PersonRecor
       <Field name="email" label={t().email}>
         <Input type="email" value={email()} onInput={setEmail} />
       </Field>
-      <Field name="lastDay" label={t().ends} optional={t().optional}>
-        <DateInput value={lastDay()} onInput={setLastDay} timeZone={props.timeZone} placeholder={t().noEnd} />
-      </Field>
+      <typed.Fields>
+        <Field name="lastDay" label={t().ends} optional={t().optional}>
+          <DateInput value={lastDay()} onInput={setLastDay} timeZone={props.timeZone} placeholder={t().noEnd} />
+        </Field>
+      </typed.Fields>
       <Failure text={error()} />
     </Dialog>
   );
@@ -280,6 +299,7 @@ export function ExtendDialog(props: {
   };
   const [choice, setChoice] = createSignal("3");
   const [day, setDay] = createSignal(shifted(3));
+  const typed = createTypedFields();
   const target = () => (choice() === "3" ? shifted(3) : choice() === "12" ? shifted(12) : day());
   const [error, setError] = createSignal<string | null>(null);
   // a calendar day in the page's language; the day is a name already, so no time zone moves it
@@ -288,7 +308,7 @@ export function ExtendDialog(props: {
       new Date(`${iso}T00:00:00Z`),
     );
   const save = async () => {
-    if (!target()) return;
+    if (!typed.check() || !target()) return;
     const answer = await personDeed("PUT", `/${props.record.id}/last-day`, { lastDay: target() }, t().notDone);
     if (answer.ok) props.close(true);
     else setError(answer.message);
@@ -327,9 +347,11 @@ export function ExtendDialog(props: {
         ]}
       />
       <Show when={choice() === "other"}>
-        <Field name="day" label={t().newLastDay}>
-          <DateInput value={day()} onInput={setDay} timeZone={props.timeZone} />
-        </Field>
+        <typed.Fields>
+          <Field name="day" label={t().newLastDay}>
+            <DateInput value={day()} onInput={setDay} timeZone={props.timeZone} />
+          </Field>
+        </typed.Fields>
       </Show>
       <Failure text={error()} />
     </Dialog>

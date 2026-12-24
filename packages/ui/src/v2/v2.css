@@ -471,6 +471,17 @@
   }
 }
 /* scrollbars: central rule end */
+/* A surface that opens above the page (a popover, a menu, a dialog, the list or calendar of a field) lies in the top
+   layer but stays a child of the thing that opened it, and `pointer-events` is inherited. A row that takes no clicks for
+   its hidden actions gave the open panel `none` as soon as the pointer left the row, and a press on the panel reached
+   what lay under it (#6683). So every surface says itself that it takes the pointer: in the components layer, so one that
+   takes none on purpose (a hint, the frame around the toasts) says so in a plain rule or inline and keeps it. The
+   behaviour layer opens all of them as a `[popover]`; only the Lightbox is a `<dialog>`. */
+@layer components {
+  .k2-ui :is([popover], .k2-lightbox, .k2-lightbox-failed) {
+    pointer-events: auto;
+  }
+}
 .k2-ui .k2-icon {
   font-size: 16px;
   line-height: 1;
@@ -10181,11 +10192,13 @@
 .k2-ui .k2-presets + .k2-field-message {
   margin-block: 2px 4px;
 }
-.k2-ui .k2-field-message[data-error] {
+.k2-ui .k2-field-message:is([data-error], [data-held]) {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   align-items: start;
   column-gap: 4px;
+}
+.k2-ui .k2-field-message[data-error] {
   color: var(--k2-bad);
 }
 .k2-ui .k2-field-message[data-error] > .k2-icon {
@@ -10199,6 +10212,16 @@
   content: attr(data-hint);
   grid-row: 1;
   grid-column: 1 / -1;
+  visibility: hidden;
+}
+/* So do the words of a corrected text, beside the room of their sign: the button under the pointer stays where it is. */
+.k2-ui .k2-field-message[data-held] > * {
+  grid-area: 1 / 1 / auto / -1;
+}
+.k2-ui .k2-field-message[data-held]::before {
+  content: attr(data-held);
+  grid-area: 1 / 1 / auto / -1;
+  padding-left: 18px;
   visibility: hidden;
 }
 /* the error's sign, on the first line of its words */

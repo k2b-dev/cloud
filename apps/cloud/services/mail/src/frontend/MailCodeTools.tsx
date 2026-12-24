@@ -5,6 +5,7 @@ import { navigate, swapPage } from "@k2b/ssr/nav";
 import {
   Button,
   ButtonLink,
+  createTypedFields,
   DatePicker,
   Illustration,
   NoticeCard,
@@ -541,6 +542,12 @@ export default function MailCodeCatchUp(props: {
             ? t().reasonUnsupported
             : t().reasonOther;
 
+  // Every step that uses the days asks their fields first. A day read only then takes the shown preview away, so `at` is
+  // read after the question.
+  const typed = createTypedFields();
+  const preview = (at: () => MailCodeCatchUpPage | null) => {
+    if (typed.check()) void run(() => loadPreview(at()));
+  };
   const Pick = () => (
     <Section
       frame="line"
@@ -563,24 +570,26 @@ export default function MailCodeCatchUp(props: {
           clearable
           disabled={busy()}
         />
-        <DatePicker
-          label={t().from}
-          value={from}
-          max={to() ?? undefined}
-          onValueChange={(value) => changePick(() => setFrom(value))}
-          clearable
-          disabled={busy()}
-        />
-        <DatePicker
-          label={t().to}
-          value={to}
-          min={from() ?? undefined}
-          onValueChange={(value) => changePick(() => setTo(value))}
-          clearable
-          disabled={busy()}
-        />
+        <typed.Fields>
+          <DatePicker
+            label={t().from}
+            value={from}
+            max={to() ?? undefined}
+            onValueChange={(value) => changePick(() => setFrom(value))}
+            clearable
+            disabled={busy()}
+          />
+          <DatePicker
+            label={t().to}
+            value={to}
+            min={from() ?? undefined}
+            onValueChange={(value) => changePick(() => setTo(value))}
+            clearable
+            disabled={busy()}
+          />
+        </typed.Fields>
         <div class="mail-code-catchup__load">
-          <Button variant="secondary" loading={busy() && !selection()} disabled={busy()} onClick={() => void run(() => loadPreview(null))}>
+          <Button variant="secondary" loading={busy() && !selection()} disabled={busy()} onClick={() => preview(() => null)}>
             {t().loadPreview}
           </Button>
         </div>
@@ -598,7 +607,13 @@ export default function MailCodeCatchUp(props: {
         footer={
           <>
             <Show when={count() > 0}>
-              <Button disabled={busy()} loading={busy()} onClick={() => void run(start)}>
+              <Button
+                disabled={busy()}
+                loading={busy()}
+                onClick={() => {
+                  if (typed.check()) void run(start);
+                }}
+              >
                 {t().apply({ count: count() })}
               </Button>
             </Show>
@@ -667,7 +682,7 @@ export default function MailCodeCatchUp(props: {
             title={t().previewFailed}
             detail={t().nothingChanges}
             actions={
-              <Button size="sm" disabled={busy()} onClick={() => void run(() => loadPreview(page()))}>
+              <Button size="sm" disabled={busy()} onClick={() => preview(page)}>
                 {t().retry}
               </Button>
             }
@@ -745,7 +760,7 @@ export default function MailCodeCatchUp(props: {
                         : t().staleNothing({ version: current().version })
                     }
                     actions={
-                      <Button size="sm" disabled={busy()} loading={busy()} onClick={() => void run(() => loadPreview(page()))}>
+                      <Button size="sm" disabled={busy()} loading={busy()} onClick={() => preview(page)}>
                         <i class="ti ti-refresh" aria-hidden="true" />
                         {t().reloadPreview}
                       </Button>
@@ -890,7 +905,7 @@ export default function MailCodeCatchUp(props: {
                     </ButtonLink>
                     <Show when={next()}>
                       {(more) => (
-                        <Button size="sm" variant="secondary" disabled={busy()} onClick={() => void run(() => loadPreview(more()))}>
+                        <Button size="sm" variant="secondary" disabled={busy()} onClick={() => preview(more)}>
                           {t().nextMessages}
                         </Button>
                       )}

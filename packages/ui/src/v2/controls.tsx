@@ -73,7 +73,14 @@ export type FieldIds = {
   named: (focus: () => void) => void;
   /** A native control with an authored id keeps the label association before hydration too. */
   labelFor?: (id: () => string) => void;
+  /** A typed control says here why it refused its text, once the page asked (`createTypedFields`). */
+  refusal?: (said: () => Refusal | undefined) => void;
 };
+/**
+ * Why a field refused its text. Once the text is corrected the words are `settled`: they leave but keep their room, or
+ * the button would move away from under the pointer that is about to press it.
+ */
+type Refusal = { words: string; settled: boolean };
 /** The field around a control (internal to v2): a `Field`, or a cell of a `RowBox` that names its control the same way. */
 export const FieldContext = createContext<FieldIds>();
 
@@ -211,6 +218,14 @@ const FieldFrame = (frame: {
   let grouped = false;
   let named: (() => void) | undefined;
   let nativeId: (() => string) | undefined;
+  const [refusals, setRefusals] = createSignal<readonly (() => Refusal | undefined)[]>([]);
+  const refusal = (settled: boolean) =>
+    refusals()
+      .map((said) => said())
+      .find((said) => said?.settled === settled)?.words;
+  const error = () => refusal(false) ?? props.error;
+  /** The words of a corrected text, which only hold their room. */
+  const held = () => (error() ? undefined : refusal(true));
   const content = (
     <FieldContext.Provider
       value={{
@@ -219,6 +234,7 @@ const FieldFrame = (frame: {
           return hasLabel() ? label : undefined;
         },
         get invalid() {
+          // a control marks text it refused itself: beside a wrong day, the time of a `DateTimeInput` is right
           return !!props.error;
         },
         get required() {
@@ -228,7 +244,7 @@ const FieldFrame = (frame: {
           return props.name;
         },
         get described() {
-          return props.error || props.hint ? message : undefined;
+          return error() || props.hint ? message : undefined;
         },
         group: () => {
           grouped = true;
@@ -238,6 +254,10 @@ const FieldFrame = (frame: {
         },
         labelFor: (id) => {
           nativeId = id;
+        },
+        refusal: (said) => {
+          setRefusals((now) => [...now, said]);
+          onCleanup(() => setRefusals((now) => now.filter((other) => other !== said)));
         },
       }}
     >
@@ -259,23 +279,22 @@ const FieldFrame = (frame: {
     </>
   );
   const messageLine = (
-    <Show when={props.error || props.hint}>
-      {(text) => (
-        <span
-          class="k2-field-message"
-          id={message}
-          data-error={props.error ? "" : undefined}
-          // the hint an error replaces keeps its room, so nothing under the field moves when a save fails
-          data-hint={props.error ? props.hint : undefined}
-          role={props.error ? "alert" : undefined}
-        >
-          {/* an error carries its sign before its words, never its colour alone */}
-          <Show when={props.error} fallback={text()}>
-            <Icon name="alert-circle" />
-            <span>{text()}</span>
-          </Show>
-        </span>
-      )}
+    <Show when={error() || props.hint || held()}>
+      <span
+        class="k2-field-message"
+        id={message}
+        data-error={error() ? "" : undefined}
+        // the hint an error replaces keeps its room, so nothing under the field moves when a save fails
+        data-hint={error() ? props.hint : undefined}
+        data-held={held()}
+        role={error() ? "alert" : undefined}
+      >
+        {/* an error carries its sign before its words, never its colour alone */}
+        <Show when={error()} fallback={held() ? <span>{props.hint}</span> : props.hint}>
+          <Icon name="alert-circle" />
+          <span>{error()}</span>
+        </Show>
+      </span>
     </Show>
   );
   const part = frame.setting ? "Setting" : "Field";
@@ -2097,6 +2116,21 @@ type TypedFieldRef = TypedFieldHandle | ((handle: TypedFieldHandle) => void);
 /** Counts the quick values pressed in the `Presets` around a control. */
 const PickedContext = createContext<() => number>();
 
+/** A typed control in a `Field` says there why it refused its text. Without one, the browser says it at the focused control. */
+const createRefusal = (
+  field: FieldIds | undefined,
+  refused: () => boolean,
+  words: () => string,
+  input: () => HTMLInputElement | undefined,
+) => {
+  const [said, setSaid] = createSignal(false);
+  field?.refusal?.(() => (said() ? { words: words(), settled: !refused() } : undefined));
+  return (now: boolean) => {
+    setSaid(now);
+    if (now && !field?.refusal && input() === document.activeElement) input()?.reportValidity();
+  };
+};
+
 /** The two ways a page says that its `value` counts although it is the one from before: a quick value, and the `ref`. */
 const hearReset = (ref: TypedFieldRef | undefined, reset: () => void) => {
   if (typeof ref === "function") ref({ reset });
@@ -2173,10 +2207,6 @@ export const DateInput = (incoming: DateInputProps) => {
     setText(shown(props.value));
     setUnreadable(false);
   });
-  reportValidity(
-    () => !unreadable(),
-    () => props.onValidityChange,
-  );
   // Keep the weekday outside the editable value so focus and selection never rewrite the input.
   const weekdayId = createUniqueId();
   const weekday = createMemo(() => {
@@ -2211,12 +2241,26 @@ export const DateInput = (incoming: DateInputProps) => {
       setText(shown(key));
     }
   };
+  // the example is a date as this field shows it
+  const refusal = () => t().unreadable({ example: formatDateInput("2026-11-24", locale()) });
+  reportValidity(
+    () => !unreadable(),
+    () => props.onValidityChange,
+    {
+      input: () => input,
+      settle: () => {
+        // a refused text may since say again what the field holds
+        if (unreadable() || text() !== shown(own())) commit(text());
+      },
+      say: createRefusal(field, unreadable, refusal, () => input),
+    },
+  );
   const popover = usePopover(() => ({ open: open(), onOpenChange: setOpen }));
   const invalid = () => field?.invalid || unreadable();
   // text that is no date makes the form invalid too, so it never sends the date the field held before
   // (the message is read before the element is there, so the effect follows it from the start)
   createRenderEffect(() => {
-    const message = unreadable() ? t().unreadable : "";
+    const message = unreadable() ? refusal() : "";
     input?.setCustomValidity(message);
   });
   return (
@@ -2234,7 +2278,7 @@ export const DateInput = (incoming: DateInputProps) => {
         aria-labelledby={field?.label}
         aria-invalid={invalid() ? "true" : undefined}
         aria-describedby={weekday() ? [field?.described, weekdayId].filter(Boolean).join(" ") : field?.described}
-        title={unreadable() ? t().unreadable : undefined}
+        title={unreadable() ? refusal() : undefined}
         required={field?.required || undefined}
         onInput={(event) => setText(event.currentTarget.value)}
         onChange={(event) => commit(event.currentTarget.value)}
@@ -2358,10 +2402,6 @@ export const TimeInput = (incoming: TimeInputProps) => {
     setText(shown(props.value));
     setUnreadable(false);
   });
-  reportValidity(
-    () => Boolean(props.disabled) || !unreadable(),
-    () => props.onValidityChange,
-  );
   let input: HTMLInputElement | undefined;
   const take = (value: string) => {
     setUnreadable(false);
@@ -2393,10 +2433,23 @@ export const TimeInput = (incoming: TimeInputProps) => {
     if (next < 0 || next > (props.dayEnd ? DAY_MINUTES : DAY_MINUTES - 1)) return;
     take(hhmm(next));
   };
+  const refusal = () => t().timeUnreadable({ example: timeExample(locale()) });
+  reportValidity(
+    () => Boolean(props.disabled) || !unreadable(),
+    () => props.onValidityChange,
+    {
+      input: () => input,
+      settle: () => {
+        // a refused text may since say again what the field holds
+        if (unreadable() || text() !== shown(own())) commit(text());
+      },
+      say: createRefusal(field, unreadable, refusal, () => input),
+    },
+  );
   const invalid = () => field?.invalid || unreadable();
   // text that is no time makes the form invalid too, so it never sends the time the field held before
   createRenderEffect(() => {
-    const message = unreadable() ? t().timeUnreadable({ example: timeExample(locale()) }) : "";
+    const message = unreadable() ? refusal() : "";
     input?.setCustomValidity(message);
   });
   return (
@@ -2419,7 +2472,7 @@ export const TimeInput = (incoming: TimeInputProps) => {
         aria-label={field?.label ? undefined : props.label}
         aria-invalid={invalid() ? "true" : undefined}
         aria-describedby={field?.described}
-        title={unreadable() ? t().timeUnreadable({ example: timeExample(locale()) }) : undefined}
+        title={unreadable() ? refusal() : undefined}
         required={field?.required || undefined}
         onInput={(event) => setText(event.currentTarget.value)}
         onChange={(event) => commit(event.currentTarget.value)}
@@ -2518,6 +2571,7 @@ export const DateTimeInput = (incoming: DateTimeInputProps) => {
       required: false,
       group: () => {},
       named: () => {},
+      refusal: field.refusal,
     };
   const day = part();
   const time = part();

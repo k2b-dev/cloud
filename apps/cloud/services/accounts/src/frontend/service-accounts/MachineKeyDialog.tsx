@@ -2,7 +2,7 @@ import { coreClient } from "@k2b/cloud/clients/core";
 import { dates } from "@k2b/stdlib";
 import { isComposingKey } from "@k2b/stdlib/browser";
 import { mutation } from "@k2b/stdlib/solid";
-import { Button, Choice, DateInput, Dialog, Facts, Field, Input, Notice } from "@k2b/ui/v2";
+import { Button, Choice, createTypedFields, DateInput, Dialog, Facts, Field, Input, Notice } from "@k2b/ui/v2";
 import { createSignal, Show } from "solid-js";
 import { z } from "zod";
 import { useAccountsMessages } from "../messages";
@@ -51,6 +51,7 @@ export default function MachineKeyDialog(props: {
   const [name, setName] = createSignal("");
   const [access, setAccess] = createSignal<"full" | "models">(props.modelsAvailable ? "models" : "full");
   const [expires, setExpires] = createSignal("");
+  const typed = createTypedFields();
   const [tried, setTried] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
   // A lost answer may follow a created key: offer no second creation, the list shows what exists.
@@ -93,6 +94,7 @@ export default function MachineKeyDialog(props: {
   const busy = creation.loading;
   const create = async () => {
     setTried(true);
+    if (!typed.check()) return;
     const until = expiry();
     if (uncertain() || nameError() || expiresError() || until === undefined) return;
     if ((await creation.mutate({ name: name().trim(), access: access(), expiresAt: until })) === "success") {
@@ -173,10 +175,12 @@ export default function MachineKeyDialog(props: {
                 />
               </Field>
             </Show>
-            <Field name="expires" label={t().expires} optional={words().optional} hint={words().expiresHint} error={expiresError()}>
-              {/* k2b-ui gap: DateInput has no calendar picker, no time and no disabled state yet. */}
-              <DateInput value={expires()} placeholder={words().expiresPlaceholder} onInput={setExpires} />
-            </Field>
+            <typed.Fields>
+              <Field name="expires" label={t().expires} optional={words().optional} hint={words().expiresHint} error={expiresError()}>
+                {/* k2b-ui gap: DateInput has no calendar picker, no time and no disabled state yet. */}
+                <DateInput value={expires()} placeholder={words().expiresPlaceholder} onInput={setExpires} />
+              </Field>
+            </typed.Fields>
             <Show when={error()}>{(message) => <Notice tone="bad">{message()}</Notice>}</Show>
           </>
         }

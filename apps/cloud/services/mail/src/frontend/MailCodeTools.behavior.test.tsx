@@ -160,6 +160,58 @@ else {
     expect(location.search).not.toContain("preview=");
   });
 
+  const lastDay = () => {
+    const day = Array.from(dom.root.querySelectorAll("input")).find((input) => input.labels?.[0]?.textContent?.trim() === "To")!;
+    const type = (text: string) => {
+      day.value = text;
+      day.dispatchEvent(new dom.window.Event("input", { bubbles: true }) as unknown as Event);
+    };
+    return { day, type };
+  };
+
+  test("a day that is no date loads no preview, and the field says so and has the focus", async () => {
+    mount("auswahl");
+    await waitFor(() => find("Load preview")?.disabled === false);
+    const { day, type } = lastDay();
+    // the fixture's days stand there before
+    type("11/31/2026");
+    await click("Load preview");
+    expect(requests).toEqual([]);
+    expect(day.value).toBe("11/31/2026");
+    expect(text()).toContain("November 2026 has only 30 days.");
+    expect(document.activeElement).toBe(day);
+    type("11/12/2026");
+    await preview();
+    expect(requests[0]!.input).toEqual({ from: "2026-11-01T00:00:00.000Z", to: "2026-11-13T00:00:00.000Z" });
+  });
+
+  test("a shown preview is not applied while a day is no date, nor for another day than its own", async () => {
+    mount("auswahl");
+    await preview();
+    const { day, type } = lastDay();
+    type("11/31/2026");
+    await click("Apply to 1 message");
+    expect(starts()).toHaveLength(0);
+    expect(text()).toContain("November 2026 has only 30 days.");
+    expect(document.activeElement).toBe(day);
+    // a new day has no preview yet
+    type("11/12/2026");
+    await click("Apply to 1 message");
+    await waitFor(() => !find("Apply to 1 message"));
+    expect(starts()).toHaveLength(0);
+  });
+
+  test("a preview that failed is not loaded again while a day is no date", async () => {
+    mount("vorschau-fehler");
+    await waitFor(() => find("Try again")?.disabled === false);
+    const { day, type } = lastDay();
+    type("11/31/2026");
+    await click("Try again");
+    expect(requests).toEqual([]);
+    expect(day.value).toBe("11/31/2026");
+    expect(document.activeElement).toBe(day);
+  });
+
   test("applying pins the switched-on version and shows progress at the operation's own address", async () => {
     mount("auswahl");
     await preview();

@@ -8,6 +8,7 @@ import {
   Chip,
   Choice,
   confirm,
+  createTypedFields,
   DateInput,
   Dialog,
   Empty,
@@ -248,6 +249,7 @@ function CreateTokenDialog(props: { open: boolean; onOpenChange: (open: boolean)
   // the picked day as a date key ("2026-12-15"); the token expires at the end of that day in the person's zone
   const [day, setDay] = createSignal("");
   const [dayError, setDayError] = createSignal<string | null>(null);
+  const typed = createTypedFields();
   const expiryLabel = (value: (typeof EXPIRY)[number]) =>
     value === "never" ? t().expiryNever : value === "date" ? t().expiryOwnDate : t().expiryDays({ days: Number(value) });
   /** The end of a picked day in the person's zone, as an instant. */
@@ -273,6 +275,7 @@ function CreateTokenDialog(props: { open: boolean; onOpenChange: (open: boolean)
     onError: (error) => setFailure(error.message),
   });
   const submit = async () => {
+    if (!typed.check()) return;
     if (!name().trim()) return setFailure(t().required);
     if (expiry() === "date" && (!day() || endOfDay(day()).getTime() <= Date.now())) return setDayError(t().expiryDateFuture);
     setFailure(null);
@@ -327,16 +330,18 @@ function CreateTokenDialog(props: { open: boolean; onOpenChange: (open: boolean)
           />
         </Field>
         <Show when={expiry() === "date"}>
-          <Field label={t().expiryOwnDate} error={dayError() ?? undefined}>
-            <DateInput
-              value={day()}
-              timeZone={props.timeZone}
-              onInput={(value) => {
-                setDay(value);
-                setDayError(null);
-              }}
-            />
-          </Field>
+          <typed.Fields>
+            <Field label={t().expiryOwnDate} error={dayError() ?? undefined}>
+              <DateInput
+                value={day()}
+                timeZone={props.timeZone}
+                onInput={(value) => {
+                  setDay(value);
+                  setDayError(null);
+                }}
+              />
+            </Field>
+          </typed.Fields>
         </Show>
       </Dialog>
     </Show>

@@ -8,7 +8,7 @@ import { accountsAppService, appApproval, pwaDevices, serviceAccountCredentials 
 import { openShellPage, type ShellAssets } from "@k2b/cloud/ssr/shell-page.test-fixture";
 import { measureV2Layout } from "@k2b/ui/v2/testing";
 import { Hono } from "hono";
-import type { Browser } from "playwright";
+import type { Browser, Locator } from "playwright";
 import { launchBrowser, launchHookMs, settled } from "../../../../../../../../packages/ui/test/browser";
 import { registerSsrTestPlugin } from "../../../../../../../../packages/ui/test/ssr-test-plugin";
 import { stubRailSnapshot } from "../../../../../../../../tests/fixtures/rail-snapshot";
@@ -473,6 +473,100 @@ describe("Personen in the Cloud shell", () => {
       await context.close();
     }
   }, 60_000);
+
+  for (const width of [1440, 390])
+    test(`${width} px: a last day that is no date invites, saves and extends nobody`, async () => {
+      const id = ending.record!.id;
+      const made = "0193f2a4-71c8-7000-8000-000000000999";
+      const { context, tab, errors } = await openPeople("", { ...all, open: ending }, width, page(all.items!, all.total), {
+        [`PUT /api/admin/core/people/${id}/last-day`]: {},
+        [`PATCH /api/admin/core/people/${id}`]: {},
+        [`/api/admin/core/people/${id}`]: ending.record!,
+        "/api/accounts/entities": DIRECTORY,
+      });
+      try {
+        const sent: { deed: string; body: unknown }[] = [];
+        tab.on("request", (request) => {
+          const { pathname } = new URL(request.url());
+          if (request.method() !== "GET" && pathname.startsWith("/api/admin/core/people"))
+            sent.push({ deed: `${request.method()} ${pathname}`, body: request.postDataJSON() });
+        });
+        /** The day of the dialog refuses its text on its button, also with a good day before; corrected, it is sent. */
+        const refuse = async (dialog: Locator, button: string | RegExp, shot: string) => {
+          const day = dialog.getByRole("textbox", { name: /^Endet|^Neuer letzter Tag/ });
+          for (const before of ["30.11.2099", ""]) {
+            await day.fill(before);
+            await day.press("Tab");
+            await day.fill("31.11.2027");
+            await dialog.getByRole("button", { name: button }).click();
+            await settled(tab);
+            expect(sent).toEqual([]);
+            await dialog.getByText(/^Kein gültiges Datum/).waitFor();
+            expect(await day.evaluate((input) => input === document.activeElement)).toBe(true);
+          }
+          if (shots) await tab.screenshot({ path: join(shots, `dialog-refused-${shot}-${width}.png`) });
+          await day.fill("30.11.2027");
+          await dialog.getByRole("button", { name: button }).click();
+          await dialog.waitFor({ state: "hidden" });
+          return sent.splice(0);
+        };
+
+        await tab.getByRole("button", { name: "Verlängern" }).click();
+        const extend = tab.getByRole("dialog", { name: "Konto verlängern" });
+        await extend.getByText("Anderer Tag").click();
+        expect(await refuse(extend, /^Bis .* verlängern$|^Verlängern$/, "verlaengern")).toEqual([
+          { deed: `PUT /api/admin/core/people/${id}/last-day`, body: { lastDay: "2027-11-30" } },
+        ]);
+
+        if (width === 1440) {
+          await tab.getByRole("button", { name: "Bearbeiten" }).click();
+          const edit = tab.getByRole("dialog", { name: "Tom Oswald bearbeiten" });
+          expect((await refuse(edit, "Speichern", "bearbeiten")).find((entry) => entry.deed.startsWith("PUT"))).toEqual({
+            deed: `PUT /api/admin/core/people/${id}/last-day`,
+            body: { lastDay: "2027-11-30" },
+          });
+        }
+        expect(errors.filter((error) => !error.includes("404"))).toEqual([]);
+      } finally {
+        await context.close();
+      }
+
+      const list = await openPeople("", { ...all }, width, page([]), { "/api/accounts/entities": DIRECTORY });
+      try {
+        const invited: unknown[] = [];
+        await list.tab.route("**/api/admin/core/people", (route) => {
+          if (route.request().method() !== "POST") return route.fallback();
+          invited.push(route.request().postDataJSON());
+          return route.fulfill({
+            status: 201,
+            contentType: "application/json",
+            body: JSON.stringify({ id: made, uid: "jana.berg", invited: true }),
+          });
+        });
+        await list.tab.getByRole("button", { name: "Neue Person" }).first().click();
+        const dialog = list.tab.getByRole("dialog", { name: "Neue Person" });
+        await dialog.getByRole("textbox", { name: "Vorname" }).fill("Jana");
+        await dialog.getByRole("textbox", { name: "Nachname" }).fill("Berg");
+        await dialog.getByRole("textbox", { name: /E-Mail/ }).fill("jana.berg@holzwerk.example");
+        const day = dialog.getByRole("textbox", { name: /^Endet/ });
+        await day.fill("31.11.2027");
+        await dialog.getByRole("button", { name: "Person anlegen" }).click();
+        await settled(list.tab);
+        expect(invited).toEqual([]);
+        await dialog.getByText(/^Kein gültiges Datum/).waitFor();
+        expect(await day.evaluate((input) => input === document.activeElement)).toBe(true);
+        if (shots) await list.tab.screenshot({ path: join(shots, `dialog-refused-neue-person-${width}.png`) });
+        await day.fill("");
+        await dialog.getByRole("button", { name: "Person anlegen" }).click();
+        await dialog.waitFor({ state: "hidden" });
+        // emptied, the account has no last day
+        expect(invited).toHaveLength(1);
+        expect(invited[0]).not.toHaveProperty("lastDay");
+        expect(list.errors).toEqual([]);
+      } finally {
+        await list.context.close();
+      }
+    }, 90_000);
 
   test("a long list mounts what is in view, loads the next page while scrolling and keeps each account once", async () => {
     const rows = many(230);

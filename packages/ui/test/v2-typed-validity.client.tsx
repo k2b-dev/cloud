@@ -1,11 +1,13 @@
-import { createSignal, type JSX, Match, Show, Switch } from "solid-js";
+import { createSignal, type JSX, Match, onCleanup, Show, Switch } from "solid-js";
 import { render } from "solid-js/web";
 import { LocaleProvider } from "../src/intl/locale";
 import {
   Button,
+  createTypedFields,
   DateInput,
   DateTimeInput,
   Field,
+  Input,
   Pane,
   Presets,
   Section,
@@ -228,6 +230,48 @@ const Again = () => {
   );
 };
 
+/** A button below its fields asks them all with `createTypedFields` and saves only what they show. */
+const Saving = () => {
+  const typed = createTypedFields();
+  const [starts, setStarts] = createSignal(false);
+  const [start, setStart] = createSignal("2026-11-02");
+  const [expires, setExpires] = createSignal(root?.dataset.expires ?? "");
+  const [handover, setHandover] = createSignal("2026-11-02T09:30");
+  const [alarm, setAlarm] = createSignal("08:00");
+  const save = () =>
+    log(typed.check() ? `saved ${[starts() ? start() : "-", expires() || "never", handover(), alarm()].join(" ")}` : "nothing saved");
+  const shortcut = (event: KeyboardEvent) => event.key === "s" && event.ctrlKey && (event.preventDefault(), save());
+  document.addEventListener("keydown", shortcut);
+  onCleanup(() => document.removeEventListener("keydown", shortcut));
+  return (
+    <Pane label="Zugang">
+      <Section title="Zugang">
+        <typed.Fields>
+          <Show when={starts()}>
+            <Field label="Gilt ab">
+              <DateInput value={start()} onInput={setStart} />
+            </Field>
+          </Show>
+          <Field label="Läuft ab">
+            <DateInput value={expires()} onInput={setExpires} />
+          </Field>
+          <Field label="Übergabe" hint="Der Zugang gilt ab diesem Moment.">
+            <DateTimeInput value={handover()} onInput={setHandover} />
+          </Field>
+          <TimeInput label="Weckzeit" value={alarm()} onInput={setAlarm} />
+        </typed.Fields>
+        <Field label="Name">
+          <Input value="Nachtlauf" />
+        </Field>
+        <Button variant="primary" onClick={save}>
+          Speichern
+        </Button>
+        <Button onClick={() => setStarts(!starts())}>Beginn</Button>
+      </Section>
+    </Pane>
+  );
+};
+
 const root = document.getElementById("root");
 if (!root) throw new Error("typed validity: #root is missing");
 render(
@@ -240,6 +284,9 @@ render(
           </Match>
           <Match when={root.dataset.scene === "again"}>
             <Again />
+          </Match>
+          <Match when={root.dataset.scene === "saving"}>
+            <Saving />
           </Match>
         </Switch>
       </Workspace>

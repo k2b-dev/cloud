@@ -13,6 +13,7 @@ import {
   Canvas,
   Chip,
   confirm,
+  createTypedFields,
   DateInput,
   Dialog,
   Facts,
@@ -891,6 +892,7 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
   const [deadlineTime, setDeadlineTime] = createSignal("");
   const [dueOpen, setDueOpen] = createSignal(false);
   let dueForm: HTMLFormElement | undefined;
+  const dueTyped = createTypedFields();
   const beginDue = () => {
     const value = deadlineEdit.value();
     setDeadlineDay(value ? datePart(value, props.dateConfig) : "");
@@ -900,12 +902,14 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
     <form
       ref={(form) => {
         dueForm = form;
-        // Enter saves: the button stands outside the form, in the foot of the panel.
+        // Enter saves: the button stands outside the form, in the foot of the panel. This runs before the field reads its
+        // text on Enter, so `saveDue` asks the fields. `requestSubmit()` would ask the browser first, which only knows
+        // what the fields held before.
         form.addEventListener("keydown", (event) => {
           if (event.key !== "Enter" || event.defaultPrevented || isComposingKey(event) || !(event.target instanceof HTMLInputElement))
             return;
           event.preventDefault();
-          form.requestSubmit();
+          saveDue();
         });
       }}
       onSubmit={(event) => {
@@ -913,18 +917,20 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
         saveDue();
       }}
     >
-      <Field.Row>
-        <Field label={t.date} name="due-day" required>
-          <DateInput value={deadlineDay()} timeZone={props.dateConfig?.timeZone} onInput={setDeadlineDay} />
-        </Field>
-        <Field label={t.time} name="due-time" optional={t.optional}>
-          <TimeInput value={deadlineTime()} placeholder="09:00" onInput={setDeadlineTime} />
-        </Field>
-      </Field.Row>
+      <dueTyped.Fields>
+        <Field.Row>
+          <Field label={t.date} name="due-day" required>
+            <DateInput value={deadlineDay()} timeZone={props.dateConfig?.timeZone} onInput={setDeadlineDay} />
+          </Field>
+          <Field label={t.time} name="due-time" optional={t.optional}>
+            <TimeInput value={deadlineTime()} placeholder="09:00" onInput={setDeadlineTime} />
+          </Field>
+        </Field.Row>
+      </dueTyped.Fields>
     </form>
   );
   const saveDue = () => {
-    if (!dueForm?.reportValidity() || !deadlineDay()) return;
+    if (!dueTyped.check() || !dueForm?.reportValidity() || !deadlineDay()) return;
     const value = deadlineEdit.value();
     // Keep seconds and the original side of a repeated hour when the wall time did not change.
     if (

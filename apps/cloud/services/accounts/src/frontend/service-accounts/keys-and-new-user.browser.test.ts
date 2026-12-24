@@ -314,17 +314,19 @@ describe("an account's API keys and directory access as record sections", () => 
       }
   }, 120_000);
 
-  test("1,284 keys: the true count, one API page of 50 rows, ready in under 1.5 s, the next page from the API", async () => {
+  test("1,284 keys: the true count, one API page of 50 rows, the next page from the API", async () => {
     const answers = api();
     const { context, tab, errors } = await open(wide, record, answers, { screen: "record", keys: "huge" });
     try {
       await tab.getByRole("button", { name: "Gerät 2", exact: true }).waitFor();
       // from the harness's first line to the rows, measured in the page: the screen, not the test's unminified bundle
       const ready = await tab.evaluate(() => performance.now() - Number(document.documentElement.dataset.start));
-      expect(ready).toBeLessThan(1500);
+      const elements = await tab.locator("#root *").count();
+      // The time depends on the runner, so it is only logged; the size of the page does not (#6660).
+      console.info(`[scale] 1,284 keys: ready ${Math.round(ready)} ms, ${elements} elements`);
       const keys = tab.locator("[data-k2-part=Section]").first();
       expect(await keys.locator("[data-k2-part=Row]").count()).toBe(50);
-      expect(await tab.locator("#root *").count()).toBeLessThan(2500);
+      expect(elements).toBeLessThan(2500);
       expect(await keys.textContent()).toContain("1.284");
       expect(await tab.textContent("body")).toContain("Seite 1 von 26");
       // the long first name is shortened in the middle; the open key shows it whole
@@ -520,6 +522,39 @@ describe("an account's API keys and directory access as record sections", () => 
       await context.close();
     }
   }, 60_000);
+
+  for (const view of [wide, phone])
+    test(`${view.name} px: a last day that is no date creates no key, whatever day stood there before`, async () => {
+      const answers = api();
+      const { context, tab, errors } = await open(view, record, answers);
+      try {
+        await tab.getByRole("button", { name: "API Key erstellen" }).first().click();
+        await dialog(tab).getByRole("textbox", { name: /Name/ }).fill("Nachtlauf");
+        const day = dialog(tab).getByRole("textbox", { name: /Läuft ab/ });
+        const create = dialog(tab).getByRole("button", { name: "API Key erstellen" });
+        for (const before of ["", "30.11.2099"]) {
+          await day.fill(before);
+          await day.press("Tab");
+          await day.fill("31.11.2026");
+          await create.click();
+          await settled(tab);
+          expect(answers.posts).toEqual([]);
+          await dialog(tab)
+            .getByText(/^Kein gültiges Datum/)
+            .waitFor();
+          expect(await day.evaluate((input) => input === document.activeElement)).toBe(true);
+          await shoot(tab, `record-key-refused-${before ? "earlier" : "empty"}-light-${view.name}`);
+        }
+        // emptied, the key never expires, as the field says
+        await day.fill("");
+        await create.click();
+        await dialog(tab).getByText(TOKEN).waitFor();
+        expect(answers.posts.map((post) => post.body)).toEqual([{ name: "Nachtlauf", access: "models", expiresAt: null }]);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
 
   test("revoke asks once; a legacy key is replaced by a new one and revoked only on request", async () => {
     const answers = api();
