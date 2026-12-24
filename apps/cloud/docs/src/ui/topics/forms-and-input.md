@@ -245,7 +245,7 @@ A placeholder is an example, never the label: it disappears as soon as someone t
 
 **Secrets.** Use `type="password"` with `reveal` for a password or an API key, and add `mono` when the value is code. The eye button shows and hides the value. While it shows, spell checking and autocorrect are off, so the value never reaches a spelling service. Set `autocomplete` to `current-password`, `new-password` or `off`.
 
-**Subtle.** `variant="subtle"` is for a value people mostly read and rarely change. It looks like plain text. The pointer brings a light surface and a pencil, and touch always shows the pencil. Focus brings the ordinary frame, and the text stays in place.
+**Subtle.** `variant="subtle"` is for a value people mostly read and rarely change. It looks like plain text. A value too long for its line ends with “…” until the field has the focus. The pointer brings a light surface and a pencil, and touch always shows the pencil. Focus brings the ordinary frame, and the text stays in place.
 
 **Focus.** Use `autofocus` only when the page exists for this one field, such as a page that asks for a code. Never use it in a dialog or beside other content.
 

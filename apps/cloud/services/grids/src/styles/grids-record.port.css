@@ -262,6 +262,16 @@
   font-weight: 500;
   padding: 0 8px;
 }
+/* A finalised list holds plain values. They stand as far from the line as the text of a field does, so finalising moves
+   nothing sideways. Nobody can open a cell to read the rest of a long name, so it wraps and the amounts stay in view. */
+.gv-grid[data-read] td[data-row] {
+  padding: 5px 8px;
+}
+.gv-grid[data-read] td[data-row]:not(.gv-num) {
+  min-width: 112px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .gv-glock {
   font-size: 12px;
   color: var(--k2-n400);

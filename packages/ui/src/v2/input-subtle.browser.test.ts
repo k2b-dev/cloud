@@ -237,6 +237,24 @@ test("a subtle input fits a dense cell only as its direct child, including in an
   );
 });
 
+test("a subtle value too long for its line ends with an ellipsis until the field has the focus", async () => {
+  await withPage(async (page) => {
+    const field = page.locator('[data-k2-part="Input"]').nth(3);
+    const control = field.locator("input");
+    await field.evaluate((frame: HTMLElement) => {
+      frame.style.width = "120px";
+    });
+    await control.fill("Montage und Einweisung am Förderband");
+    const end = () =>
+      control.evaluate((input: HTMLInputElement) => [input.scrollWidth > input.clientWidth, getComputedStyle(input).textOverflow]);
+    await settled(page);
+    expect(await end()).toEqual([true, "clip"]);
+    await control.blur();
+    await settled(page);
+    expect(await end()).toEqual([true, "ellipsis"]);
+  });
+});
+
 test("a subtle choice in a dense cell takes the row's height, one line and the cell's square focus, before and after opening", async () => {
   await withPage(
     async (page) => {
