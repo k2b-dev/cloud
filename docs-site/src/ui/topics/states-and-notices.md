@@ -30,8 +30,8 @@ Two placeholders look the same in every app, so a person knows them at once. Bot
 
 ## Fill the available space
 
-Use the same open layout on a page, in a pane and in a section. Keep the
-title, one sentence and its action together below the drawing. The parent
+Use the same open layout on a page, in a pane and in a section. Keep
+one sentence and its action together below the drawing. The parent
 sets the available space. Use `fill` when this is the only content. A
 section needs no separate frame, divider or smaller design.
 
@@ -60,7 +60,7 @@ short status line. Leave those states to the control.
 ### Empty
 
 - The data loaded, and there is nothing (yet), or nothing that matches the filter.
-- Write a short title and one sentence with at most one underlined action. Use a second action only when people regularly need it.
+- Write one sentence with at most one underlined action, and no title. The sentence says alone what is the matter or what a person can do here. Use a second action only when people regularly need it.
 - It always shows a motif, in the middle of its place. There is no icon and no coloured circle. `illustration` names the situation; without it the motif is `welcome`, the first entry of a place.
 - In a menu, a list of suggestions, a lookup and the sidebar it is one quiet line in the middle, without a motif. The library does this by itself. Set `quiet` for that line only where content stays in sight, such as a calendar that keeps its empty days.
 - A place that is empty because something went wrong and that cannot be loaded again from there, such as an error page, takes `<Illustration name="error" />` and no retry; data to load again is `Failed`.
@@ -89,17 +89,16 @@ Each part in one line. Props are generated from the types of `@k2b/ui/v2`, so th
 
 Use `Empty` when the data has loaded and there is nothing to show. If loading failed, use [`Failed`](/en/ui/v2/states-and-notices/failed). If a list of work is finished, use [`Done`](/en/ui/v2/states-and-notices/done).
 
-- Say which case it is in the `title`: two to five words without a full stop, such as “No orders match”. “Nothing has arrived yet” and “No orders match” need different sentences and different ways out.
-- Say in the sentence what a person can do or expect. Do not repeat the title.
+- Say everything in one sentence and leave `title` out. “Write the first note here.” already tells that there is none.
+- “Nothing has arrived yet.” and “No orders match these filters.” need different sentences and different ways out.
 - Put the next step into the sentence: write `{action}` where the link belongs and pass it as `inlineAction`.
 - Choose the `illustration` by the situation, not by the thing: a list of calendars without a match is `search`. Leave it out for the first entry of a place.
-- Do not draw an empty line or an icon in a circle of your own. In Cloud, the repository check `state-motifs` reports both, and `state-titles` reports a place without a `title`.
+- Do not draw an empty line or an icon in a circle of your own. In Cloud, the repository check `state-motifs` reports both, and `quiet-states` reports a `title` in an app.
 
 ```tsx
 <Empty
   illustration={<Illustration name="filter" />}
-  title="No orders match"
-  text="Try another date or {action}."
+  text="No orders match these filters. You can {action}."
   inlineAction={{ label: "clear the filters", onClick: clearFilters }}
 />
 ```
@@ -111,7 +110,7 @@ Use `Empty` when the data has loaded and there is nothing to show. If loading fa
 - **Link or button.** Pass `href` when the action leads to another page and `onClick` when it changes this one. Set `busy` on it while it runs.
 - **Place.** The state stands in the middle of the free space of its page, pane or section. `fill` lets it take all of that space where nothing else stands.
 - **Old calls.** `tone="bad"` still chooses the motif `error`. Do not use `tone` in new code.
-- **Heading.** `title` is a level 2 heading. Set `titleLevel` when the state stands below another heading.
+- **Heading.** Use `title` only when the state is a whole page without a heading of its own. It is a level 2 heading; `titleLevel` changes the level.
 
 <Props of="Empty" />
 
@@ -210,7 +209,8 @@ If older content is still on screen, keep it and put a [`Notice`](/en/ui/v2/stat
 
 - **Focus.** After a retry with the keyboard, the focus moves to the first control of the content that arrives.
 - **The words of the button.** By default they stand after the sentence, in the language of the page. To place them inside, write `{action}` in `text` and pass matching words as `retryLabel`.
-- **Whole page.** Add `<Illustration name="error" />` and a `title` when the failed content fills the page. Leave both out in a list.
+- **Whole page.** Add `<Illustration name="error" />` when the failed content fills the page. Leave it out in a list.
+- **Heading.** Leave `title` out: the sentence names what is missing. Set it only when the failure is a whole page without a heading of its own.
 - **Screen readers.** The text is read at once when the state appears.
 
 <Props of="Failed" />
@@ -223,7 +223,7 @@ Do not use one in a dense list, a menu or a dialog. An icon and a short sentence
 
 #### Details
 
-The drawing takes the colour of the app and follows light and dark. It has one fixed size. Screen readers skip it, so the title and the sentence beside it must say everything.
+The drawing takes the colour of the app and follows light and dark. It has one fixed size. Screen readers skip it, so the sentence below it must say everything.
 
 <Props of="Illustration" />
 

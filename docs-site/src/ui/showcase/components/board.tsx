@@ -83,7 +83,6 @@ export default showcase(Board<BoardTile>, {
             : undefined
         }
         empty={{
-          title: "Your overview is empty",
           text: "You can {action} you want to see first in the morning.",
           inlineAction: { label: "add the tiles", onClick: () => setTiles(widgets) },
         }}

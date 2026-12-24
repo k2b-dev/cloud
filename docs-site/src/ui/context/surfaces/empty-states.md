@@ -8,7 +8,7 @@ The application owns the message and any recovery action.
 ## Use empty states
 
 Give a section, a pane, and an empty table the same treatment. Leave the space
-open, place one `Illustration` above a title and one short sentence, and put
+open, place one `Illustration` above one short sentence, and put
 the next action in that sentence. Leave `surface` at its default, even when the state fills
 the page. Use `variant="panel"` for a whole work area.
 
@@ -19,11 +19,12 @@ only for messages. The other names are `welcome`, `folder`, `calendar`,
 `Empty` and `Failed`. The picture is decorative. The words must make sense
 on their own.
 
-Say what is the matter in `title`: two to five words without a full stop,
-such as “No notes yet” or “Note not available”. Say in `description` what a
-person can do or expect, and do not repeat the title. Set `titleLevel` to the
-heading level of the place. The `state-titles` repository check reports a
-place without a title. A quiet line in a list or sidebar needs none.
+Say everything in `description` and leave `title` out. The sentence says alone
+what is the matter or what a person can do here, such as “Write the first note
+here.” or “This note is not available.” Use `title` only when the state is a
+whole page without a heading of its own, such as “Page not found”, and set
+`titleLevel` to the heading level of the place. In Cloud, the `quiet-states`
+repository check reports a `title` in an app.
 
 Give `inlineAction` a short label and either a real `href` or an `onClick`
 callback. The last `{action}` in the translated description sets the position
@@ -109,7 +110,7 @@ ownership of landmarks.
 
 ## Accessibility
 
-Write titles that distinguish an empty result from a failed request. Show an
+Write sentences that distinguish an empty result from a failed request. Show an
 empty state only after a read that succeeded: a failed read shows its error,
 not a claim that nothing is there. While the same region reloads, keep the
 empty state in place instead of swapping in an empty frame. Loading text should
@@ -133,9 +134,8 @@ browser code; an island owns any callback-based action.
 ```tsx
 <Placeholder
   illustration={<Illustration name="welcome" />}
-  title="No notes yet"
-  description="You can {action} in this workspace."
-  inlineAction={{ label: "create a note", onClick: createNote }}
+  description="Here you can {action}."
+  inlineAction={{ label: "write the first note", onClick: createNote }}
 />
 
 <Placeholder state="loading" variant="panel" title="Loading notes" />
@@ -143,8 +143,7 @@ browser code; an island owns any callback-based action.
 <Placeholder
   state="error"
   illustration={<Illustration name="error" />}
-  title="Notes unavailable"
-  description="Your selection is safe. {action}"
+  description="The notes could not be loaded. {action}"
   inlineAction={{ label: "Try again", onClick: reloadNotes }}
 />
 
