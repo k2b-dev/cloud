@@ -85,14 +85,57 @@ describe("Spaces create controls", () => {
       const dialog = tab.getByRole("dialog");
       const templates = dialog.getByRole("radiogroup", { name: "Template" });
       await templates.waitFor();
+      await dialog.locator("textarea[name=title]:focus").waitFor();
       const blank = templates.getByRole("radio", { name: "Blank" });
       expect(await blank.isChecked()).toBe(true);
       await blank.focus();
       await tab.keyboard.press("ArrowRight");
-      const weekly = templates.getByRole("radio", { name: /Weekly report/ });
-      expect(await weekly.isChecked()).toBe(true);
+      await templates.getByRole("radio", { name: /Weekly report/, checked: true }).waitFor();
       expect(await dialog.getByRole("textbox", { name: /Title/ }).inputValue()).toBe("Weekly report");
       expect(await dialog.innerText()).toContain("3 checklist items");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("the title of a new task takes the focus, but not from someone who already went to another field", async () => {
+    const { context, tab, errors } = await open(wide, "/app/spaces/Space1?view=kanban&templates");
+    try {
+      // The dialog and the title place the focus in frames of their own; the test draws them one by one.
+      await tab.evaluate(() => {
+        const page = window as Window & { nextFrame?: () => void };
+        let waiting: FrameRequestCallback[] = [];
+        window.requestAnimationFrame = (callback) => waiting.push(callback);
+        page.nextFrame = () => {
+          const due = waiting;
+          waiting = [];
+          for (const callback of due) callback(performance.now());
+        };
+      });
+      const nextFrame = () => tab.evaluate(() => (window as Window & { nextFrame?: () => void }).nextFrame?.());
+      const dialog = tab.getByRole("dialog");
+      const focused = () => dialog.locator(":focus").evaluate((element) => element.getAttribute("name") ?? element.textContent);
+      const create = tab.getByRole("button", { name: "New task in “To do”", exact: true });
+      const blank = dialog.getByRole("radio", { name: "Blank" });
+
+      await create.evaluate((button) => (button as HTMLElement).click());
+      await blank.waitFor({ state: "attached" });
+      await nextFrame();
+      expect(await focused()).toBe("Task");
+      for (let frame = 0; frame < 3; frame++) await nextFrame();
+      expect(await focused()).toBe("title");
+
+      await dialog.getByRole("button", { name: "Cancel", exact: true }).evaluate((button) => (button as HTMLElement).click());
+      for (let frame = 0; frame < 3; frame++) await nextFrame();
+      await dialog.waitFor({ state: "detached" });
+
+      await create.evaluate((button) => (button as HTMLElement).click());
+      await blank.waitFor({ state: "attached" });
+      await nextFrame();
+      await blank.evaluate((radio) => (radio as HTMLElement).focus());
+      for (let frame = 0; frame < 3; frame++) await nextFrame();
+      expect(await focused()).toBe("template");
       expect(errors).toEqual([]);
     } finally {
       await context.close();

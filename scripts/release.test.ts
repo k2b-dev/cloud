@@ -304,7 +304,8 @@ describe("releases", () => {
     const newer = release({ [product]: "minor" });
     const newerTag = productTag();
     push("later");
-    expect(resumeReleases(repository.root, api).toSorted((a, b) => a.tag.localeCompare(b.tag))).toEqual([
+    // By version, not by letter: after 0.99 comes 0.100.
+    expect(resumeReleases(repository.root, api).toSorted((a, b) => a.tag.localeCompare(b.tag, "en", { numeric: true }))).toEqual([
       { tag: olderTag, commit: older, state: "started" },
       { tag: newerTag, commit: newer, state: "started" },
     ]);
