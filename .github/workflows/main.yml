@@ -7,6 +7,10 @@ name: Main
 # and finishes the release from that build. Only a merged release PR starts
 # publication. The release PR itself runs the normal CI.
 #
+# A run only publishes the release of its own commit, because npm and GitHub
+# record that commit as the source. When a release PR lands in one push with
+# later commits, `resume` starts this workflow on the tag of the release.
+#
 # Changesets plans the versions from the entries in .changeset. The tags,
 # GitHub releases and publication are ours (scripts/release.ts, release.yml).
 
@@ -16,7 +20,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Finish an existing release again (X.Y.Z whose tags already exist); leave empty for a normal run
+        description: Run an existing release again on its tag (X.Y.Z); leave empty for a normal run
         required: false
         type: string
         default: ""
@@ -24,11 +28,12 @@ on:
 permissions:
   contents: read
 
-# One release path at a time: two quick pushes never plan or publish
-# concurrently. Never cancelled, a run always finishes. GitHub keeps only one
-# run waiting, so a run also finishes a release whose own run was dropped.
+# Two quick pushes never plan or publish concurrently. Never cancelled, a run
+# always finishes. GitHub keeps only one run waiting, which skips the images of
+# commits between two pushes. A release on its tag has a group of its own, so no
+# push can replace it.
 concurrency:
-  group: main-release
+  group: main-release-${{ github.ref }}-${{ inputs.version }}
   cancel-in-progress: false
 
 jobs:
@@ -36,6 +41,7 @@ jobs:
   # pull request and merge-queue run, so main writes the cache. PR runs only
   # restore it; no PR can write a cache that other runs restore.
   install-cache:
+    if: github.ref == 'refs/heads/main' && inputs.version == ''
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -56,6 +62,60 @@ jobs:
           key: ${{ steps.install.outputs.cache-key }}
 
   release-plan:
+    if: inputs.version == ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    outputs:
+      sha12: ${{ steps.tag.outputs.sha12 }}
+      version: ${{ steps.tag.outputs.version }}
+      tags: ${{ steps.tag.outputs.tags }}
+      released: ${{ steps.tag.outputs.released }}
+      pending: ${{ steps.tag.outputs.pending }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The history names the commit of each version.
+          fetch-depth: 0
+          filter: blob:none
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      # For the commit of a merged release PR this creates the missing tags and GitHub releases.
+      # For any other commit it only names the build.
+      - id: tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          bun scripts/release.ts tag | tee -a "$GITHUB_OUTPUT"
+
+  # Apart from the build, so a release that cannot be finished never blocks the images of main.
+  # Only main starts other runs, and at most one per release, so runs cannot start each other in a circle.
+  resume:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: write
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: bun scripts/release.ts resume ${VERSION:+--version "$VERSION"}
+
+  release-pr:
+    needs: release-plan
+    if: github.ref == 'refs/heads/main' && needs.release-plan.outputs.pending == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     # The GitHub App that writes the release PR checks the OIDC token of this job: repository,
@@ -68,31 +128,15 @@ jobs:
       contents: write
       pull-requests: write
       id-token: write
-    outputs:
-      sha: ${{ steps.tag.outputs.sha }}
-      sha12: ${{ steps.tag.outputs.sha12 }}
-      version: ${{ steps.tag.outputs.version }}
-      tags: ${{ steps.tag.outputs.tags }}
-      released: ${{ steps.tag.outputs.released }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # The history names the commit of a version and of each entry.
+          # The history names the commit of each entry.
           fetch-depth: 0
           filter: blob:none
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: ${{ env.BUN_VERSION }}
-      # After a merged release PR this creates the missing tags and GitHub releases. Without one it only names the build.
-      - id: tag
-        env:
-          GH_TOKEN: ${{ github.token }}
-          BEFORE: ${{ github.event.before }}
-          VERSION: ${{ inputs.version }}
-        run: |
-          set -euo pipefail
-          if [[ -n "$VERSION" ]]; then args=(--version "$VERSION"); else args=(--since "$BEFORE"); fi
-          bun scripts/release.ts tag "${args[@]}" | tee -a "$GITHUB_OUTPUT"
       - id: release-app
         if: github.event_name == 'push' && vars.RELEASE_PLEASE_APP_CLIENT_ID != ''
         uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
@@ -103,10 +147,8 @@ jobs:
           permission-issues: write
           permission-pull-requests: write
       - uses: ./.github/actions/install
-        if: inputs.version == '' && steps.tag.outputs.pending == 'true'
       # Rewrites the branch changeset-release/main from this commit and opens or updates its PR.
       - uses: changesets/action/version@8e7ff653316c02f4d48119ea3c54515d9625d65a # v2.2.0
-        if: inputs.version == '' && steps.tag.outputs.pending == 'true'
         with:
           # A PR written with GITHUB_TOKEN needs manual approval before its CI can run.
           github-token: ${{ steps.release-app.outputs.token || secrets.RELEASE_PLEASE_TOKEN || secrets.GITHUB_TOKEN }}
@@ -124,7 +166,6 @@ jobs:
       attestations: write
     secrets: inherit
     with:
-      sha: ${{ needs.release-plan.outputs.sha }}
       version: ${{ needs.release-plan.outputs.version }}
       release: sha-${{ needs.release-plan.outputs.sha12 }}
       tags: ${{ needs.release-plan.outputs.tags }}
@@ -133,7 +174,9 @@ jobs:
   release:
     needs: [release-plan, images]
     if: needs.release-plan.outputs.released != '[]'
-    uses: ./.github/workflows/release.yml
+    # With `@main` instead of `./`, the CLI signature names release.yml@refs/heads/main also in a run on a tag.
+    # Installed cld versions accept no other identity.
+    uses: k2b-dev/cloud/.github/workflows/release.yml@main
     permissions:
       contents: write
       packages: write
@@ -142,5 +185,5 @@ jobs:
     secrets: inherit
     with:
       version: ${{ needs.release-plan.outputs.version }}
-      sha: ${{ needs.release-plan.outputs.sha }}
+      sha: ${{ github.sha }}
       released: ${{ needs.release-plan.outputs.released }}

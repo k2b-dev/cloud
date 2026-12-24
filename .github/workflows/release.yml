@@ -3,8 +3,9 @@ name: Release
 # Reusable release pipeline called from main.yml after scripts/release.ts tagged
 # a release. The images were already built once by main.yml for this commit
 # (tagged sha-<12> and vX.Y.Z); this workflow consumes that run's
-# `release-images` artifact instead of building again. Runs on refs/heads/main,
-# so the Cosign certificate identity of checksums.txt is
+# `release-images` artifact instead of building again. main.yml calls it as
+# `release.yml@main`, also from a run on a tag, so the Cosign certificate
+# identity of checksums.txt is always
 # `.github/workflows/release.yml@refs/heads/main`.
 
 on:
@@ -50,10 +51,7 @@ jobs:
           git fetch --quiet origin "refs/tags/cloud-v$VERSION:refs/tags/cloud-v$VERSION"
           tagged=$(git rev-list -n1 "cloud-v$VERSION")
           [[ "$tagged" == "$SHA" ]] || { echo "Tag cloud-v$VERSION points at $tagged, expected $SHA." >&2; exit 1; }
-          # Releases before the product manifest existed carry the version in the CLI manifest.
-          manifest=apps/cloud/package.json
-          [[ -f "$manifest" ]] || manifest=packages/cloud-cli/package.json
-          [[ "$(jq -r .version "$manifest")" == "$VERSION" ]] || { echo "$manifest is not $VERSION." >&2; exit 1; }
+          [[ "$(jq -r .version apps/cloud/package.json)" == "$VERSION" ]] || { echo "apps/cloud/package.json is not $VERSION." >&2; exit 1; }
 
   cli-build:
     needs: verify-tag
@@ -176,36 +174,6 @@ jobs:
           set -euo pipefail
           missing=$(jq -r --arg tag "v$VERSION" '.[] | select(.tags | index($tag) | not) | .image' release-images.json)
           [[ -z "$missing" ]] || { echo "Images were not built for v$VERSION: $missing" >&2; exit 1; }
-      - name: Write release.json
-        env:
-          VERSION: ${{ inputs.version }}
-          SHA: ${{ inputs.sha }}
-          OWNER: ${{ github.repository_owner }}
-        working-directory: release
-        run: |
-          set -euo pipefail
-          jq -n \
-            --arg version "$VERSION" \
-            --arg commit "$SHA" \
-            --arg release "sha-${SHA:0:12}" \
-            --arg registry "ghcr.io/${OWNER,,}" \
-            --arg cloud "$(jq -r .version ../packages/cloud/package.json)" \
-            --arg ui "$(jq -r .version ../packages/ui/package.json)" \
-            --arg ssr "$(jq -r .version ../packages/ssr/package.json)" \
-            --arg editor "$(jq -r .version ../packages/editor/package.json)" \
-            --arg stdlib "$(jq -r .version ../packages/stdlib/package.json)" \
-            --slurpfile images release-images.json \
-            --rawfile checksums checksums.txt \
-            '{
-              version: $version,
-              commit: $commit,
-              release: $release,
-              registry: $registry,
-              images: $images[0],
-              cli: ($checksums | split("\n") | map(select(length > 0) | split("  ") | {asset: .[1], sha256: .[0]})),
-              npm: {"@k2b/cloud": $cloud, "@k2b/ui": $ui, "@k2b/ssr": $ssr, "@k2b/editor": $editor, "@k2b/stdlib": $stdlib}
-            }' > release.json
-          jq . release.json
       - name: Upload assets to the GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -217,7 +185,7 @@ jobs:
           gh release upload "cloud-v$VERSION" --clobber \
             cld_darwin_arm64 cld_darwin_x64 cld_linux_arm64 cld_linux_x64 \
             cloud-cli-skill.tar.gz checksums.txt checksums.txt.sigstore.json checksums.txt.sig checksums.txt.pem \
-            release-images.json release.json
+            release-images.json
 
   release-smoke:
     needs: [verify-tag, publish]
@@ -623,3 +591,62 @@ jobs:
           done
       - name: Publish unless this version is already on npm (a finished release may run again)
         run: .github/npm-publish.sh packages/editor
+
+  # `release.json` says that a release is complete: images, CLI and every package. It
+  # comes last, because `scripts/release.ts resume` finishes a release that lacks it.
+  complete:
+    needs: [publish, npm-cloud, npm-ui, npm-ssr, npm-stdlib, npm-editor]
+    if: >-
+      ${{ !cancelled() && needs.publish.result == 'success' &&
+      !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.sha }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: cli-assets
+          path: release
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-images
+          path: release
+      - name: Write release.json
+        env:
+          VERSION: ${{ inputs.version }}
+          SHA: ${{ inputs.sha }}
+          OWNER: ${{ github.repository_owner }}
+        working-directory: release
+        run: |
+          set -euo pipefail
+          jq -n \
+            --arg version "$VERSION" \
+            --arg commit "$SHA" \
+            --arg release "sha-${SHA:0:12}" \
+            --arg registry "ghcr.io/${OWNER,,}" \
+            --arg cloud "$(jq -r .version ../packages/cloud/package.json)" \
+            --arg ui "$(jq -r .version ../packages/ui/package.json)" \
+            --arg ssr "$(jq -r .version ../packages/ssr/package.json)" \
+            --arg editor "$(jq -r .version ../packages/editor/package.json)" \
+            --arg stdlib "$(jq -r .version ../packages/stdlib/package.json)" \
+            --slurpfile images release-images.json \
+            --rawfile checksums checksums.txt \
+            '{
+              version: $version,
+              commit: $commit,
+              release: $release,
+              registry: $registry,
+              images: $images[0],
+              cli: ($checksums | split("\n") | map(select(length > 0) | split("  ") | {asset: .[1], sha256: .[0]})),
+              npm: {"@k2b/cloud": $cloud, "@k2b/ui": $ui, "@k2b/ssr": $ssr, "@k2b/editor": $editor, "@k2b/stdlib": $stdlib}
+            }' > release.json
+          jq . release.json
+      - name: Mark the GitHub release as complete
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: gh release upload "cloud-v$VERSION" --clobber release/release.json
