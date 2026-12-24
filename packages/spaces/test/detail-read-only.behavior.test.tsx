@@ -117,13 +117,13 @@ const writes = [
   // The facts a writer changes in place: the due day, the people, the tags, the priority and the estimate.
   "Wed, Aug 12 in\u00a03\u00a0days",
   // the picture's initials stand before the name
-  "RERobin Example",
-  "Release",
+  "Assigned: RERobin Example",
+  "Tags: Release",
   "High",
   "Estimate · 1 h 30 min",
   "Add reaction",
   "Remove dependency on Freeze the branch",
-  "Depends on",
+  "Add dependency: Depends on",
   "Description",
   "Subtask",
   "Delete Write the notes",

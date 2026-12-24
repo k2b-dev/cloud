@@ -1426,7 +1426,7 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
               <Fact label={t.blockedBy} wide when={!isEvent() && (canEditItem() || hasBlockers())}>
                 <Editable plain={<Face sign={sign("git-branch")}>{t.blockedBy}</Face>}>
                   <Picker
-                    label={t.blockedBy}
+                    label={hasBlockers() ? t.addDependency : t.blockedBy}
                     placeholder={t.searchTasks}
                     noResults={t.noTaskFound}
                     value={blockerIds()}
