@@ -20,7 +20,7 @@ import {
   draftGenerationSchema,
   MAX_DRAFT_DOCUMENT_PAYLOAD,
 } from "../draft-document-contracts";
-import { DRAFT_BODY, draftRecipientConfirmation, readDraftDocument, writeLocalDraftHeaders } from "./draft-document";
+import { DRAFT_BODY, draftRecipientConfirmation, joinDraftContents, readDraftDocument, writeLocalDraftHeaders } from "./draft-document";
 import { draftRecoveryRequestId } from "./draft-document-client-recovery";
 import { decodeMailDraftDocumentMessage, MAIL_DRAFT_DOCUMENT_TERMINAL_CODES } from "./draft-document-protocol";
 import { compileDraftTextChanges } from "./draft-document-text-diff";
@@ -225,6 +225,11 @@ export async function openMailDraftDocumentClient(options: {
   locale: () => string;
   signal: AbortSignal;
   rememberDevice?: boolean;
+  /**
+   * What the composer showed when it started to open the draft, and what it holds now. A person types meanwhile; that
+   * input joins the document before `onContent` first reports it.
+   */
+  input: () => { base: DraftEditableContent; current: DraftEditableContent };
   onState: (state: MailSharedDraftState) => void;
   onContent: (content: DraftEditableContent) => void;
   onDurable: (content: DraftEditableContent, revision: number) => void;
@@ -671,8 +676,19 @@ export async function openMailDraftDocumentClient(options: {
       emit();
     };
     offline?.signal.addEventListener("abort", storeAborted, { once: true });
-    const edit = (next: DraftEditableContent) => {
-      if (disposed || state.terminal) return;
+    /** Keeps input the document cannot take as a proposal, on the screen and on this device. */
+    const refuse = (next: DraftEditableContent) => {
+      state.rejectedEdit = structuredClone(next);
+      if (remembering && proposalStorage && proposalKey) {
+        try {
+          proposalStorage.setItem(proposalKey, JSON.stringify(next));
+        } catch {
+          /* beforeunload and flushLocal retain the unsaved proposal guard. */
+        }
+      }
+      emit();
+    };
+    const write = (next: DraftEditableContent) => {
       if (JSON.stringify(next) === JSON.stringify(projection)) {
         return;
       }
@@ -684,22 +700,16 @@ export async function openMailDraftDocumentClient(options: {
         // Compile before changing ANY header or body field. Failure leaves the proposal available in the composer.
         bodyChanges = compileDraftTextChanges(before.body, next.body);
       } catch {
-        state.rejectedEdit = structuredClone(next);
-        if (remembering && proposalStorage && proposalKey) {
-          try {
-            proposalStorage.setItem(proposalKey, JSON.stringify(next));
-          } catch {
-            /* beforeunload and flushLocal retain the unsaved proposal guard. */
-          }
-        }
-        const error = new Error(t().bodyEditFailed);
-        emit();
-        throw error;
+        refuse(next);
+        throw new Error(t().bodyEditFailed);
       }
       doc.transact(() => {
         writeLocalDraftHeaders(doc, before, next);
         applyDraftTextChanges(doc.getText(DRAFT_BODY), bodyChanges);
       }, "mail-headers");
+    };
+    const edit = (next: DraftEditableContent) => {
+      if (!disposed && !state.terminal) write(next);
     };
     const discardRejectedEdit = () => {
       try {
@@ -831,6 +841,18 @@ export async function openMailDraftDocumentClient(options: {
         });
       return recovering;
     };
+    // Input typed while the draft opened joins it before the composer hears of the document for the first time: a
+    // projection without that input would take it off the screen, and its caret with it. A draft that closed meanwhile
+    // takes it too, so the recovery below keeps it.
+    const input = options.input();
+    let joined = input.current;
+    try {
+      joined = joinDraftContents(input.base, projection, input.current);
+      write(joined);
+    } catch {
+      refuse(joined);
+    }
+    if (closed) state.message = t().frozen;
     options.onContent(projection);
     emit();
     if (!closed) provider.connect();

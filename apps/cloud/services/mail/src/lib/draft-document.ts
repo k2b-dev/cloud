@@ -2,6 +2,7 @@ import { type Change, diffChars } from "diff";
 import * as Y from "yjs";
 import { z } from "zod";
 import { type DraftEditableContent, draftEditableContentInputSchema, mailAddressSchema } from "../contracts";
+import { compileDraftTextChanges } from "./draft-document-text-diff";
 
 // Body shares the platform editor's existing identity; headers belong to Mail.
 export const DRAFT_BODY = "codemirror";
@@ -253,6 +254,42 @@ const applyTextChanges = (text: Y.Text, changes: TextChange[]) => {
     if (inserted) text.insert(offset, inserted);
     if (removed) text.delete(offset + inserted.length, removed);
     offset += inserted.length;
+  }
+};
+
+/**
+ * Joins two versions that both grew from `base`: what others wrote, and what was typed here while the draft was still
+ * opening. Each keeps its own changes, as two writers of one live document do; typing at the same place follows theirs.
+ */
+export const joinDraftContents = (
+  base: DraftEditableContent,
+  theirs: DraftEditableContent,
+  typed: DraftEditableContent,
+): DraftEditableContent => {
+  const same = (left: DraftEditableContent, right: DraftEditableContent) =>
+    JSON.stringify(left) === JSON.stringify(right) ||
+    JSON.stringify(normalizeDraftDocumentContent(left)) === JSON.stringify(normalizeDraftDocumentContent(right));
+  if (same(base, typed)) return theirs;
+  if (same(base, theirs)) return typed;
+  const doc = createDraftDocument(base);
+  const other = new Y.Doc();
+  try {
+    Y.applyUpdate(other, Y.encodeStateAsUpdate(doc));
+    // Yjs orders concurrent changes by writer, so fixed writers join the same input the same way every time.
+    other.clientID = 1;
+    doc.clientID = 2;
+    const write = (target: Y.Doc, next: DraftEditableContent) => {
+      const body = compileDraftTextChanges(base.body, next.body);
+      writeLocalDraftHeaders(target, base, next);
+      target.transact(() => applyTextChanges(target.getText(DRAFT_BODY), body));
+    };
+    write(other, theirs);
+    write(doc, typed);
+    Y.applyUpdate(doc, Y.encodeStateAsUpdate(other));
+    return readDraftDocument(doc);
+  } finally {
+    doc.destroy();
+    other.destroy();
   }
 };
 

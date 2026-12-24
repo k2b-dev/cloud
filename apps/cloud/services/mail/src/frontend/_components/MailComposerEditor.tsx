@@ -2,7 +2,7 @@ import { importOnDemand } from "@k2b/cloud/browser/reload";
 import { type Completion, Panes, type PanesItem, type PanesLayout, Placeholder, useLocale } from "@k2b/ui";
 import type { TextEditorController } from "@k2b/ui/text-editor";
 import type { Accessor, JSX } from "solid-js";
-import { createEffect, createMemo, createSignal, For, on, onMount, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
 import type { ComposePreview } from "../../contracts";
 import type { MailDraftDocumentClient, MailSharedDraftState } from "../../lib/draft-document-client";
 import MailFormattingWarnings from "./MailFormattingWarnings";
@@ -68,15 +68,31 @@ export default function MailComposerEditor(props: {
   onMount(() => {
     if (!editorModule()) void loadEditor();
   });
-  // Binding the first saved seed to Yjs replaces the local CodeMirror view. Only
-  // hand off a selection if the writer was still in that view when it left.
+  // Binding the first saved seed to Yjs replaces the local CodeMirror view. The next one always takes over the caret,
+  // because a menu, a dialog or the large window reads it while the focus is elsewhere. It takes the focus only if the
+  // writer was still in the view that left. A view nobody wrote in has no caret to pass on.
   let current: TextEditorController | undefined;
-  let handoff: { anchor: number; head: number } | undefined;
-  const binding = createMemo(() => {
+  let handoff: { anchor: number; head: number; focused: boolean } | undefined;
+  // A word that an input method still composes belongs to the view it began in: cut off there, the method would write it
+  // a second time into the next one. The exchange waits for its end; until then the composer passes the text on.
+  const [recheck, setRecheck] = createSignal(undefined, { equals: false });
+  let composed = false;
+  const binding = createMemo<MailDraftDocumentClient | null>((previous) => {
     const next = props.shared?.() ?? null;
-    handoff = next && current?.view.hasFocus ? current.view.state.selection.main : undefined;
+    const composing = current?.view.compositionStarted ?? false;
+    if (next !== previous && (composing || composed)) {
+      recheck();
+      // One more round after its end, because the view can take over the finished word a moment later.
+      composed = composing;
+      const timer = setTimeout(() => setRecheck(undefined), 50);
+      onCleanup(() => clearTimeout(timer));
+      return previous;
+    }
+    const focused = current?.view.hasFocus ?? false;
+    const caret = current?.view.state.selection.main;
+    handoff = next && caret && (focused || caret.to > 0) ? { anchor: caret.anchor, head: caret.head, focused } : undefined;
     return next;
-  });
+  }, null);
   const writeSurface = () => (
     <Show
       when={editorModule()}
@@ -119,13 +135,14 @@ export default function MailComposerEditor(props: {
                   if (!selection) return;
                   queueMicrotask(() => {
                     const view = editor.view;
-                    if (!view.dom.isConnected || (document.activeElement !== document.body && !view.hasFocus)) return;
+                    if (!view.dom.isConnected) return;
+                    const writing = selection.focused && (document.activeElement === document.body || view.hasFocus);
                     const length = view.state.doc.length;
                     view.dispatch({
                       selection: { anchor: Math.min(length, selection.anchor), head: Math.min(length, selection.head) },
-                      scrollIntoView: true,
+                      scrollIntoView: writing,
                     });
-                    view.focus();
+                    if (writing) view.focus();
                   });
                 }}
                 onAttachImages={props.onAttachImages}

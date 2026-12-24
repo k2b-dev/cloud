@@ -8,7 +8,7 @@ import { isServer } from "solid-js/web";
 import * as Y from "yjs";
 import { createDomTestHarness, type DomTestHarness } from "../../../../../../../packages/ui/test/dom";
 import type { DraftEditableContent, DraftLease, MailDraft, MailDraftSeed } from "../../contracts";
-import { createDraftDocument } from "../../lib/draft-document";
+import { createDraftDocument, readDraftDocument } from "../../lib/draft-document";
 import { openMailUserDraftStorage } from "../../lib/mail-user-draft-storage";
 import { mailDraftJournalKey } from "./mail-draft-journal";
 
@@ -296,7 +296,9 @@ describe("Mail draft session", () => {
         const closeSave =
           (request.method === "PUT" && url.endsWith(`/drafts/${DRAFT_ID}`)) ||
           (request.method === "DELETE" && url.endsWith("/lease")) ||
-          (request.method === "POST" && url.endsWith("/document/snapshot"));
+          (request.method === "POST" && url.endsWith("/document/snapshot")) ||
+          // A draft that closes while it opens still opens its live document to save what was typed.
+          (request.method === "GET" && url.endsWith("/document"));
         const violation =
           origin.closed || origin !== serverFixture
             ? "after fixture completion"
@@ -404,7 +406,12 @@ describe("Mail draft session", () => {
     }
   }
 
-  const sharedFixture = async (fromSeed = false, initializing = false) => {
+  const sharedFixture = async (
+    fromSeed = false,
+    initializing = false,
+    /** Holds or replaces an answer; nothing leaves the fixture's own. */
+    answer?: (method: string, url: string) => Promise<Response | undefined>,
+  ) => {
     const editable = content("Saved shared text", "first@example.test");
     const currentDraft: MailDraft = { ...draft(3, editable), editMode: "shared", generation: "1" };
     const document = createDraftDocument(editable);
@@ -420,7 +427,22 @@ describe("Mail draft session", () => {
       durable: snapshot,
       frozen: null,
     };
-    respondWith((_method, url) => {
+    const live = createDraftDocument(editable);
+    const receivePublished = () => {
+      for (const socket of FakeWebSocket.instances)
+        for (const packet of socket.sent)
+          if (packet.type === "syncPublish" && packet.payload?.payload) Y.applyUpdate(live, encoding.fromBase64(packet.payload.payload));
+    };
+    let revision = 3;
+    const closedUnsaved = jest.fn();
+    respondWith(async (method, url) => {
+      const replaced = await answer?.(method, url);
+      if (replaced) return replaced;
+      if (answer && url.endsWith("/document/snapshot")) {
+        receivePublished();
+        const stored = { state: encoding.toBase64(Y.encodeStateAsUpdate(live)), cursor: "s6t.fixture.1", content: readDraftDocument(live) };
+        return Response.json({ generation: "1", status: "saved", revision: ++revision, durable: stored });
+      }
       if (url === "/api/me/browser")
         return browserSignIn === "active"
           ? Response.json({ sharedWorkstation: false, idle: null })
@@ -451,6 +473,7 @@ describe("Mail draft session", () => {
         isDisposed: () => disposed,
         onRecovered: () => undefined,
         onMaterialized: () => undefined,
+        onClosedUnsaved: closedUnsaved,
         locale: () => "en",
       });
     });
@@ -466,8 +489,113 @@ describe("Mail draft session", () => {
       await client.flushLocal();
     };
     sharedClosers.push(close);
-    return { session, current, setCurrent, close };
+    /** What the server holds: every update the page published to the live document. */
+    const saved = () => {
+      receivePublished();
+      return readDraftDocument(live).body;
+    };
+    return { session, current, setCurrent, close, closeRoot, closedUnsaved, saved };
   };
+
+  describe("input while a shared draft opens", () => {
+    beforeEach(() => localStorage.setItem(`cloud:mail:shared:Usr001:${DRAFT_ID}:1:remember`, "no"));
+    /** Holds the answer to `path` until `release`, then lets the fixture answer, or fails it `failures` times. */
+    const heldAnswer = (path: string, failures = 0) => {
+      const reached = Promise.withResolvers<void>();
+      const released = Promise.withResolvers<void>();
+      return {
+        reached: reached.promise,
+        release: () => released.resolve(),
+        answer: async (_method: string, url: string) => {
+          if (!url.endsWith(path)) return undefined;
+          reached.resolve();
+          await released.promise;
+          return failures-- > 0 ? Response.json({ message: "Mail is not available" }, { status: 503 }) : undefined;
+        },
+      };
+    };
+
+    test("the draft takes input from the start and counts it as unsaved until the document has it", async () => {
+      const document = heldAnswer("/document");
+      const f = await sharedFixture(false, false, document.answer);
+      await document.reached;
+      expect({ opening: f.session.opening(), unsaved: f.session.hasUnsavedChanges() }).toEqual({ opening: true, unsaved: false });
+      f.setCurrent({ ...f.current(), body: "Saved shared text and more" });
+      expect(f.session.hasUnsavedChanges()).toBe(true);
+      document.release();
+      await f.session.ensureDraft();
+      expect(f.current().body).toBe("Saved shared text and more");
+      expect(f.session.shared()?.content().body).toBe("Saved shared text and more");
+      await waitFor(() => !f.session.opening());
+    });
+
+    test("closing meanwhile still opens the document once and saves the input", async () => {
+      const document = heldAnswer("/document");
+      const f = await sharedFixture(false, false, document.answer);
+      await document.reached;
+      f.setCurrent({ ...f.current(), body: "Typed and closed at once" });
+      f.closeRoot();
+      document.release();
+      await waitFor(() => f.saved() === "Typed and closed at once");
+      expect(requests.filter((request) => request.url.endsWith("/document"))).toHaveLength(1);
+      expect(f.closedUnsaved).not.toHaveBeenCalled();
+      const socket = FakeWebSocket.instances.find((entry) => entry.url.includes("/document/socket"))!;
+      await waitFor(() => socket.readyState === FakeWebSocket.CLOSED);
+    });
+
+    test("closing without input ends the opening and saves nothing", async () => {
+      const document = heldAnswer("/document");
+      const f = await sharedFixture(false, false, document.answer);
+      await document.reached;
+      f.closeRoot();
+      document.release();
+      await f.session.ensureDraft();
+      await Bun.sleep(0);
+      expect(FakeWebSocket.instances.filter((entry) => entry.url.includes("/document/socket"))).toHaveLength(0);
+      expect(f.closedUnsaved).not.toHaveBeenCalled();
+    });
+
+    test("closing says so when the document never opens", async () => {
+      const document = heldAnswer("/document", Number.POSITIVE_INFINITY);
+      const f = await sharedFixture(false, false, document.answer);
+      await document.reached;
+      f.setCurrent({ ...f.current(), body: "Typed without a server" });
+      f.closeRoot();
+      document.release();
+      await waitFor(() => f.closedUnsaved.mock.calls.length > 0);
+      expect(f.closedUnsaved).toHaveBeenCalledTimes(1);
+    });
+
+    test.each([false, true])("a failed opening keeps the input for the next try (created by this first save: %p)", async (fromSeed) => {
+      const document = heldAnswer("/document", 1);
+      const f = await sharedFixture(fromSeed, false, document.answer);
+      if (fromSeed) {
+        f.setCurrent({ ...f.current(), body: "First words" });
+        void f.session.persist();
+      }
+      await document.reached;
+      f.setCurrent({ ...f.current(), body: "First words and the rest" });
+      document.release();
+      await waitFor(() => f.session.status() === "error");
+      expect({ opening: f.session.opening(), body: f.current().body }).toEqual({ opening: false, body: "First words and the rest" });
+      await f.session.persist();
+      expect(f.saved()).toBe("First words and the rest");
+      expect(f.current().body).toBe("First words and the rest");
+    });
+
+    test("closing while the first save creates the draft adds what was typed since", async () => {
+      const creating = heldAnswer("/materialize");
+      const f = await sharedFixture(true, false, creating.answer);
+      f.setCurrent({ ...f.current(), body: "First words" });
+      void f.session.persist();
+      await creating.reached;
+      f.setCurrent({ ...f.current(), body: "First words and the rest" });
+      f.closeRoot();
+      creating.release();
+      await waitFor(() => f.saved() === "First words and the rest");
+      expect(f.closedUnsaved).not.toHaveBeenCalled();
+    });
+  });
 
   /**
    * The sign-in state with the steps before it: did the shared client open, did the save reach the server? A failure
@@ -1316,6 +1444,55 @@ describe("Mail draft session", () => {
       globalThis.setTimeout = originalSetTimeout;
     }
   });
+  test("closing while the first save creates a draft with a lock adds what was typed since", async () => {
+    const { createMailDraftSession } = await import("./mail-draft-session");
+    const creating = Promise.withResolvers<void>();
+    const reached = Promise.withResolvers<void>();
+    const bodies: string[] = [];
+    respondWith(async (method, url, body) => {
+      if (url.endsWith("/materialize")) {
+        reached.resolve();
+        await creating.promise;
+        return Response.json(draft(1, (body as { draft: DraftEditableContent }).draft));
+      }
+      if (method === "PUT") {
+        const next = body as { expectedRevision: number; draft: DraftEditableContent };
+        bodies.push(next.draft.body);
+        return Response.json(draft(next.expectedRevision + 1, next.draft));
+      }
+      return Response.json(null);
+    });
+    const [current, setCurrent] = createSignal(content("", "first@example.test"));
+    let disposed = false;
+    const session = createRoot((disposeRoot) => {
+      dispose = () => {
+        disposed = true;
+        disposeRoot();
+      };
+      return createMailDraftSession({
+        mailboxId: MAILBOX_ID,
+        currentActor: { kind: "user", id: "Usr001" },
+        initialSeed: seed,
+        hasVerifiedIdentity: () => true,
+        content: current,
+        applyDraftContent: setCurrent,
+        isDisposed: () => disposed,
+        onRecovered: () => undefined,
+        onMaterialized: () => undefined,
+        locale: () => "en",
+      });
+    });
+    await session.ensureDraft();
+    setCurrent(content("First words", "first@example.test"));
+    void session.persist();
+    await reached.promise;
+    setCurrent(content("First words and the rest", "first@example.test"));
+    dispose();
+    creating.resolve();
+    await waitFor(() => bodies.length > 0);
+    expect(bodies).toEqual(["First words and the rest"]);
+  });
+
   describe("own write treated as foreign", () => {
     const flush = async () => {
       for (let i = 0; i < 60; i++) await Promise.resolve();
@@ -2303,6 +2480,40 @@ describe("Mail draft session", () => {
         proceed.resolve();
         hash.mockRestore();
       }
+    });
+
+    test("input typed before the lock answers joins this device's recovered text", async () => {
+      openMailUserDraftStorage(localStorage, "Usr001").setItem(
+        mailDraftJournalKey(MAILBOX_ID, DRAFT_ID),
+        JSON.stringify({ revision: 3, content: content("Recovered. Local text", "ada@example.test") }),
+      );
+      const answered = Promise.withResolvers<void>();
+      const server = globalThis.fetch;
+      globalThis.fetch = Object.assign(
+        async (...args: Parameters<typeof fetch>) => {
+          const request = args[0] instanceof Request ? args[0] : new Request(new URL(String(args[0]), "http://localhost"), args[1]);
+          if (request.method === "GET" && new URL(request.url).pathname.endsWith("/lease")) await answered.promise;
+          return server(...args);
+        },
+        { preconnect: server.preconnect },
+      );
+      const state = await mountSession(undefined, false);
+      expect(state.session.opening()).toBe(true);
+      expect(state.session.hasUnsavedChanges()).toBe(false);
+      state.setCurrent({ ...state.current(), body: "Local text, typed" });
+      expect(state.session.hasUnsavedChanges()).toBe(true);
+      answered.resolve();
+      await state.session.ensureDraft();
+      expect(state.current().body).toBe("Recovered. Local text, typed");
+      expect(state.session.opening()).toBe(false);
+      await state.session.persist();
+      expect(stored.body).toBe("Recovered. Local text, typed");
+    });
+
+    test("another person's lock ends the opening and keeps what was typed until then", async () => {
+      heldLease = { ...lease, holder: { ...lease.holder, id: "Usr002", displayName: "Grace Example" } };
+      const state = await mountSession(undefined, false);
+      expect({ opening: state.session.opening(), status: state.session.status() }).toEqual({ opening: false, status: "readonly" });
     });
 
     test("reacquiring does not reload another tab's journal over current typing", async () => {

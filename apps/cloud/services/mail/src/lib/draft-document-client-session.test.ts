@@ -270,7 +270,22 @@ const fixture = (generation = "1", closed = false, unavailableStorage = false) =
       saveFails = false;
     },
     lastRevision: () => lastRevision,
-    open: async (ssrGeneration = generation, rememberDevice = false) => {
+    /** What a peer writes into the live document while this page has only read the draft. */
+    peer: (body: string) => {
+      const text = document.getText("codemirror");
+      text.insert(text.length, body);
+    },
+    recoverySource: () => {
+      const rest = requests.find((request) => new URL(request.url, "http://localhost").pathname.endsWith("/rest"));
+      if (!rest) return null;
+      return snapshot(encoding.fromBase64((rest.body as { state: string }).state)).content;
+    },
+    open: async (
+      ssrGeneration = generation,
+      rememberDevice = false,
+      typed: () => DraftEditableContent = () => base,
+      onContent: (content: DraftEditableContent) => void = () => {},
+    ) => {
       client = await openMailDraftDocumentClient({
         mailboxId: "Box001",
         draft: draft(ssrGeneration),
@@ -278,7 +293,8 @@ const fixture = (generation = "1", closed = false, unavailableStorage = false) =
         signal: controller.signal,
         rememberDevice,
         locale: () => "en",
-        onContent: () => {},
+        input: () => ({ base, current: typed() }),
+        onContent,
         onState: () => {},
         onFrozen: () => {},
         onAuthenticationRequired: () => {
@@ -1280,6 +1296,68 @@ test("a same-generation offline journal stays unsaved through peer replay until 
   } finally {
     offline.mockRestore();
     peer.destroy();
+    await f.cleanup();
+  }
+});
+
+test("input typed while the draft opens is in the first content it reports and reaches the server with the peer's", async () => {
+  const f = fixture();
+  try {
+    f.peer(" from Ada");
+    let current = base;
+    const reported: DraftEditableContent[] = [];
+    const opening = f.open(
+      "1",
+      false,
+      () => current,
+      (content) => reported.push(content),
+    );
+    // The answer about the live document is still on its way.
+    current = { ...base, subject: "Offer, week 49", body: "Dear all, Hello" };
+    const client = await opening;
+    const both = { subject: "Offer, week 49", body: "Dear all, Hello from Ada" };
+    expect(reported[0]).toMatchObject(both);
+    expect(reported.every((content) => content.body === both.body)).toBe(true);
+    expect((await client.save()).durable.content).toMatchObject(both);
+    expect(client.state().dirty).toBe(false);
+  } finally {
+    await f.cleanup();
+  }
+});
+
+test("opening a draft nobody typed into changes nothing in its document", async () => {
+  const f = fixture();
+  try {
+    const client = await f.open();
+    expect(client.state()).toMatchObject({ dirty: false, changes: 0, rejectedEdit: null });
+    expect(f.sockets[0]?.sent.some((raw) => JSON.parse(raw).type === "syncPublish")).toBe(false);
+  } finally {
+    await f.cleanup();
+  }
+});
+
+test("input typed into a draft that closed meanwhile stays on the screen and goes into its recovery copy", async () => {
+  const f = fixture("1", true);
+  try {
+    const client = await f.open("1", false, () => ({ ...base, body: "Hello, one more thing" }));
+    expect(client.state()).toMatchObject({ terminal: true });
+    expect(client.content().body).toBe("Hello, one more thing");
+    await until(() => f.recoverySource() !== null);
+    expect(f.recoverySource()?.body).toBe("Hello, one more thing");
+  } finally {
+    await f.cleanup();
+  }
+});
+
+test("input the document cannot take safely stays as a proposal instead of disappearing", async () => {
+  const f = fixture();
+  try {
+    // The same address in To and Cc has no place in a shared document.
+    const typed = { ...base, body: "Hello there", cc: base.to };
+    const client = await f.open("1", false, () => typed);
+    expect(client.state().rejectedEdit).toEqual(typed);
+    expect(client.content()).toMatchObject({ body: "Hello", cc: [] });
+  } finally {
     await f.cleanup();
   }
 });

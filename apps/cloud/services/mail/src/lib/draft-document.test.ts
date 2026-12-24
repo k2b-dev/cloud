@@ -7,6 +7,7 @@ import {
   DRAFT_BODY,
   DRAFT_SUBJECT,
   draftRecipientConfirmation,
+  joinDraftContents,
   normalizeDraftDocumentContent,
   readDraftDocument,
   writeLocalDraftHeaders,
@@ -310,4 +311,42 @@ test("a local header change cannot recreate a peer-deleted recipient from a stal
   writeLocalDraftHeaders(doc, original, { ...original, to: [original.to[0]!] });
   writeLocalDraftHeaders(doc, original, { ...original, subject: "New subject" });
   expect(readDraftDocument(doc)).toMatchObject({ to: [original.to[0]!], subject: "New subject" });
+});
+
+describe("input typed while a draft opens", () => {
+  test("joins what others wrote meanwhile: text, subject, recipients and settings of both stay", () => {
+    const base = initial();
+    const theirs = {
+      ...base,
+      body: "Alpha edited middle Omega",
+      subject: "Project notes, week 49",
+      cc: [{ address: "cleo@example.test", name: null }],
+    };
+    const typed = {
+      ...base,
+      body: "Alpha middle Omega and more",
+      subject: "New project notes",
+      to: [...base.to, { address: "dan@example.test", name: null }],
+      priority: "high" as const,
+    };
+    expect(joinDraftContents(base, theirs, typed)).toMatchObject({
+      body: "Alpha edited middle Omega and more",
+      subject: "New project notes, week 49",
+      to: typed.to,
+      cc: theirs.cc,
+      priority: "high",
+    });
+  });
+  test("follows their text at the same place, the same way every time", () => {
+    const base = initial({ body: "Hello" });
+    const joined = () => joinDraftContents(base, { ...base, body: "Hello from Ada" }, { ...base, body: "Hello, Ben" }).body;
+    const bodies = new Set(Array.from({ length: 20 }, joined));
+    expect([...bodies]).toEqual(["Hello from Ada, Ben"]);
+  });
+  test("leaves either version as it is when only one of them changed", () => {
+    const base = initial();
+    const changed = { ...base, body: "Alpha middle Omega." };
+    expect(joinDraftContents(base, changed, base)).toBe(changed);
+    expect(joinDraftContents(base, base, changed)).toBe(changed);
+  });
 });

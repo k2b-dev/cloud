@@ -32,13 +32,13 @@ const minutesAgo = (now: number, minutes: number) => new Date(now - minutes * 60
 
 /** The unsaved new message of `?seedPage=1`, as the browser holds it for Mira until it is saved. */
 export const MAIL_V2_SEED_ID = "20000000-0000-4000-8000-0000000000c1";
-/** The sender the seed writes from, by its public id as the page has it. */
-const MAIL_V2_SEED_SENDER = "Send01";
+/** The mailbox's own sender, by a public id as the server's contracts take it. */
+export const MAIL_V2_SENDER = "Send01";
 export const mailV2SeedStorage = (createdAt: string): Record<string, string> => {
   const key = `cloud:mail:draft-seed:Box001:${MAIL_V2_SEED_ID}`;
   const content = {
     quoteSource: null,
-    senderIdentityId: MAIL_V2_SEED_SENDER,
+    senderIdentityId: MAIL_V2_SENDER,
     to: [{ name: null, address: "petra.lindqvist@example.org" }],
     cc: [],
     bcc: [],
@@ -70,7 +70,7 @@ export const mailV2SeedStorage = (createdAt: string): Record<string, string> => 
 };
 const DAY = 24 * 60;
 /** The demo's signature, as the mockup shows it under the reply. */
-export const MAIL_V2_SIGNATURE = { id: "DemoSig1", name: "Kontakt", text: "Mira Solberg\nTischlerei Solberg & Kramer" };
+export const MAIL_V2_SIGNATURE = { id: "DemSig", name: "Kontakt", text: "Mira Solberg\nTischlerei Solberg & Kramer" };
 
 const people = [
   { id: "user-mira", displayName: "Mira Solberg" },
@@ -510,6 +510,7 @@ export const mailV2Data = (url: URL, now: number): MailboxPageData => {
     // `?sender=none`: no sender identity, so this mailbox cannot send
     identities: (url.searchParams.get("sender") === "none" ? [] : base.identities).map((identity) => ({
       ...identity,
+      id: MAIL_V2_SENDER,
       label: "Kontakt",
       displayName: "Kontakt",
       fromAddress: "kontakt@solberg-kramer.example",
@@ -1065,7 +1066,7 @@ export default function MailV2Fixture(props: {
           mailboxId="Box001"
           currentActor={{ kind: "user", id: "user-mira" }}
           seedId={MAIL_V2_SEED_ID}
-          identities={mailV2Data(url, props.now).identities.map((identity) => ({ ...identity, id: MAIL_V2_SEED_SENDER }))}
+          identities={mailV2Data(url, props.now).identities}
           signatures={{ templates: [], personalDefaults: [] }}
           initialPanes={readMailComposerPanesFromCookieHeader(props.cookieHeader ?? "")}
           returnHref="/app/mail/Box001"
