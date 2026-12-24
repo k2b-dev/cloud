@@ -2298,6 +2298,54 @@ for (const [details, renamed] of [
     });
   });
 
+// Rows can arrive inside the delivery of another resize observer: WebKit runs the microtasks of a read there. The list
+// mounts then, below the delivered box, and must not start to watch its scroller and the page above that box (#6543).
+for (const mode of ["list", "table"] as const)
+  for (const reveal of [false, true])
+    test(`a ${mode} whose rows arrive in another observer's delivery fills its view at once, without a ResizeObserver loop, reveal=${reveal}`, async () => {
+      await withPage({ mode, initial: 200, total: 200, arriving: true }, async (page) => {
+        const frames = await page.evaluate(async (reveal) => {
+          const view = document.querySelector<HTMLElement>(".k2-pane > .k2-scroll")!;
+          const probe = document.querySelector<HTMLElement>("[data-probe]")!;
+          const loops: string[] = [];
+          window.addEventListener("error", (event) => loops.push(event.message));
+          const frame = () => new Promise((done) => requestAnimationFrame(done));
+          const observer = new ResizeObserver(() => {
+            if (probe.offsetHeight === 20) queueMicrotask(() => window.__virtual.arrive());
+          });
+          observer.observe(probe);
+          await frame();
+          await frame();
+          probe.style.height = "20px";
+          await frame();
+          await new Promise((done) => setTimeout(done, 0));
+          // all-forms: the rows the list has drawn, seen or not yet
+          const rows = [document.querySelectorAll("[data-virtual-index]").length];
+          // before the list's first frame, as an app that shows the open row as soon as the rows are there
+          const found = reveal ? window.__virtual.reveal("row-150") : true;
+          for (let index = 0; index < 4; index++) {
+            await frame();
+            await new Promise((done) => setTimeout(done, 0));
+          }
+          rows.push(document.querySelectorAll("[data-virtual-index]").length);
+          return { loops, rows, found, offset: view.scrollTop };
+        }, reveal);
+        expect(frames.loops).toEqual([]);
+        expect(frames.rows[0]!).toBeGreaterThan(10);
+        expect(frames.found).toBe(true);
+        if (reveal) expect(await revealed(page)).toMatchObject({ name: "Entry 150", inView: true });
+        // from then on it follows its scroller and its size
+        await scroll(page, 4000);
+        // all-forms: the rows the list has drawn, seen or not yet
+        const drawn = () => page.locator("[data-virtual-index]").count();
+        const before = await drawn();
+        await page.setViewportSize({ width: 1440, height: 1600 });
+        await settled(page);
+        // 800 px more hold at least ten more rows
+        expect(await drawn()).toBeGreaterThan(before + 10);
+      });
+    });
+
 // Rows that change while the list is out of sight: it keeps a window of rows that exist, and shows again with them.
 test("a list whose rows changed while it was out of sight shows again with rows in its first frame", async () => {
   await withPage({ mode: "list", initial: 200, total: 200, hideable: true }, async (page) => {

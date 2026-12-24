@@ -65,6 +65,8 @@ export type VirtualScene = {
    * tabs do; while it is out, details of the given height stand in the same scroller instead.
    */
   hideable?: boolean;
+  /** The list comes only with `arrive`, beside a box (`data-probe`) that stands one level above it, as rows that load. */
+  arriving?: boolean;
   /** The list's own words in this language (`LocaleProvider`), such as the German failure at its end; English without. */
   locale?: "de";
 };
@@ -124,6 +126,8 @@ declare global {
       changeAndReveal: (ids: readonly string[], added: number, rowKey: string) => boolean;
       /** Takes the list's part out of the page (`display: none`) for details of `details` px, or shows it again. */
       hide: (hidden: boolean, details?: number) => void;
+      /** Mounts the list of an `arriving` scene. */
+      arrive: () => void;
     };
     __virtualHydrated: boolean;
     __virtualDev: boolean;
@@ -145,6 +149,7 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
   const [source, setSource] = createSignal(0);
   const [override, setOverride] = createSignal<readonly Entry[]>();
   const [hidden, setHidden] = createSignal(false);
+  const [arrived, setArrived] = createSignal(!props.arriving);
   const [details, setDetails] = createSignal(0);
   let added = 0;
   const [selected, setSelected] = createSignal<readonly string[]>([]);
@@ -229,6 +234,7 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
         setDetails(details);
         setHidden(hidden);
       }),
+    arrive: () => setArrived(true),
   };
   const rowKey = createMemo(() => {
     const prefix = keyPrefix();
@@ -535,6 +541,13 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
             <>
               <div style={{ display: hidden() ? "none" : undefined }}>{content()}</div>
               <div data-details="" style={{ display: hidden() ? undefined : "none", height: `${details()}px` }} />
+            </>
+          ) : props.arriving ? (
+            <>
+              <div data-probe="" style={{ height: "10px" }} />
+              <div>
+                <Show when={arrived()}>{content()}</Show>
+              </div>
             </>
           ) : (
             content()

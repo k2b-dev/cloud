@@ -428,6 +428,13 @@ export const useVirtualRows = (options: {
   let origin = 0;
   let scroller: HTMLElement | undefined;
   let core: ReturnType<typeof createVirtualizer> | undefined;
+  /** Set from the list's mount until its first frame, while neither it nor its engine watches a box yet. */
+  let watch: (() => void) | undefined;
+  /** The engine where it reads or moves the scroller, connected to it now if that still waited for the first frame. */
+  const engine = () => {
+    watch?.();
+    return core;
+  };
   let frame = 0;
   /** The list's last look: its offset and how many rows it held, and the `restoreKey` it was shown under. */
   let saved: Place | undefined;
@@ -760,7 +767,7 @@ export const useVirtualRows = (options: {
           root.getBoundingClientRect().top +
           scroller.scrollTop -
           (scroller === document.documentElement ? 0 : scroller.getBoundingClientRect().top);
-        core?.refresh();
+        engine()?.refresh();
         read();
       };
       measureWindow = measure;
@@ -788,8 +795,22 @@ export const useVirtualRows = (options: {
         cancelAnimationFrame(placing);
         placing = requestAnimationFrame(measure);
       });
-      // Observe ancestors too: opening a contextual panel can change the owning scrollport without changing row height.
-      for (let element: HTMLElement | null = root; element; element = element.parentElement) observer.observe(element);
+      // The list can mount inside another observer's delivery, when its rows arrive there: a box above the delivered one
+      // that is first observed then stays undelivered in it, with the same error (#6543). So the list places itself at
+      // once, and it and its engine, which observes the scroller while it is connected, watch from the next frame.
+      let mounting = requestAnimationFrame(() => watch?.());
+      queueMicrotask(() => {
+        if (!mounting) return;
+        disconnect?.();
+        disconnect = undefined;
+        watch = () => {
+          watch = undefined;
+          disconnect?.();
+          if (scroller) disconnect = core?.connect(scroller);
+          // Observe ancestors too: opening a contextual panel can change the owning scrollport without changing row height.
+          for (let element: HTMLElement | null = root; element; element = element.parentElement) observer.observe(element);
+        };
+      });
       /**
        * The list's row that focus belongs to: the row holding it, or the row whose popup at the page's end (its context
        * menu, `PageLayer`) holds it.
@@ -826,6 +847,9 @@ export const useVirtualRows = (options: {
       document.addEventListener("keydown", keyed, true);
       onCleanup(() => {
         measureWindow = undefined;
+        watch = undefined;
+        cancelAnimationFrame(mounting);
+        mounting = 0;
         recycleVersion++;
         retainedFocus = undefined;
         retainedOffset = undefined;
@@ -894,7 +918,7 @@ export const useVirtualRows = (options: {
       // the spacers grow only with the next window, so the browser may clamp the offset until then; sync's restore
       // sets it again once the window stands
       if (scroller && offset !== undefined && scroller.scrollTop !== offset) scroller.scrollTop = offset;
-      core?.refresh();
+      engine()?.refresh();
       sync();
       if (offset !== undefined) retainedOffset = offset;
       hold(offset);
@@ -970,7 +994,7 @@ export const useVirtualRows = (options: {
     }
     // the rows the last step drew, measured, in the end
     options.measure?.();
-    core?.refresh();
+    engine()?.refresh();
     const now = origin + total();
     const still = end !== undefined && Math.abs(now - end) < 0.5 ? calm + 1 : 0;
     const further = still < 2 && left > 0;
@@ -984,7 +1008,7 @@ export const useVirtualRows = (options: {
       setRestore(undefined);
     }
     if (scroller) scroller.scrollTop = offset;
-    core?.refresh();
+    engine()?.refresh();
     read();
     // WebKit can clamp the live offset while the old spacers leave. Reapply the intended
     // position after the keyed rows settle, when the scrollport knows its final height.
@@ -1092,7 +1116,7 @@ export const useVirtualRows = (options: {
     },
     scrollToIndex: (index: number) => {
       setRestore(undefined);
-      core?.scrollToIndex(index);
+      engine()?.scrollToIndex(index);
       read();
     },
   };
