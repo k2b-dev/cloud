@@ -2,7 +2,7 @@ import { appRegistry, capabilityRegistry } from "@k2b/cloud";
 import { AppAccessRuleSchema } from "@k2b/cloud/contracts/app-access";
 import { PlatformPermissionSchema } from "@k2b/cloud/contracts/outgoing-mail";
 import { z } from "zod";
-import type { AcceptanceProviderSchema } from "../../../scripts/fixtures/code-acceptance-provider";
+import type { AcceptanceProviderSchema } from "../../../../../scripts/fixtures/code-acceptance-provider";
 
 const MetaSchema = z.object({
   id: z.string(),

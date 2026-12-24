@@ -26,9 +26,9 @@ export const unguidedSpecializedEntryPoints = (reference: string): string[] => {
 };
 
 if (import.meta.main) {
-  const workspaceRoot = resolve(import.meta.dir, "../..");
+  const workspaceRoot = resolve(import.meta.dir, "../../../..");
   const packageJson = await Bun.file(resolve(workspaceRoot, "packages/cloud/package.json")).json();
-  const referenceRoot = resolve(workspaceRoot, "docs-site/docs/en/reference");
+  const referenceRoot = resolve(workspaceRoot, "apps/cloud/docs/docs/en/reference");
   const reference = await Bun.file(resolve(referenceRoot, "api-surface.md")).text();
   const missing = undocumentedExports("@k2b/cloud", packageJson.exports, reference);
   const unguided = unguidedSpecializedEntryPoints(reference);

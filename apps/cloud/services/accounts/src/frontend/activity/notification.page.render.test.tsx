@@ -6,8 +6,8 @@ import type { CloudRuntime, User } from "@k2b/cloud/contracts";
 import type { AuthContext } from "@k2b/cloud/server";
 import { accountsAppService, type NotificationBatchRecipient, notificationBatches } from "@k2b/cloud/services";
 import { Hono } from "hono";
-import { stubRailSnapshot } from "../../../../../tests/fixtures/rail-snapshot";
-import { registerSsrTestPlugin } from "../../../../ui/test/ssr-test-plugin";
+import { registerSsrTestPlugin } from "../../../../../../../packages/ui/test/ssr-test-plugin";
+import { stubRailSnapshot } from "../../../../../../../tests/fixtures/rail-snapshot";
 
 const root = mkdtempSync(join(tmpdir(), "accounts-notification-record-render-"));
 // the pages group and word dates by "today": one fixed day for every run (the samples' 20 Nov 2026)

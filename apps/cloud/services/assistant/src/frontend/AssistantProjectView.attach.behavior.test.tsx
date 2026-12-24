@@ -1,7 +1,7 @@
 import { expect, mock, spyOn, test } from "bun:test";
 import type { ChooseFilesOptions } from "@k2b/cloud/browser/files";
 import { isServer, render } from "solid-js/web";
-import { createDomTestHarness, type DomTestHarness } from "../../../ui/test/dom";
+import { createDomTestHarness, type DomTestHarness } from "../../../../../../packages/ui/test/dom";
 
 const domTest = isServer ? test.skip : test;
 

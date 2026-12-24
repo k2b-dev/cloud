@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { createSignal, type JSX } from "solid-js";
 import { delegateEvents, isServer, render } from "solid-js/web";
-import { createDomTestHarness } from "../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../packages/ui/test/dom";
 import type {
   ActivityBatchContext,
   ActivityChain,

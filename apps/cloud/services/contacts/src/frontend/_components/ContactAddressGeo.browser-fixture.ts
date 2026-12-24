@@ -4,7 +4,7 @@ import { basename, resolve } from "node:path";
 import type { GeoAddress, GeoAvailabilityData } from "@k2b/cloud/contracts/geo";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
-import { appHostCss } from "../../../../ui/test/app-host-fixture";
+import { appHostCss } from "../../../../../../../packages/ui/test/app-host-fixture";
 import type { Contact, ContactAddressLocateResult } from "../../service";
 import type { ContactAddressInput } from "../../service/types";
 import "./ssr-test-plugin";
@@ -200,7 +200,7 @@ const entrySource = `
 /** Serves the real Contacts detail and editor with stub Core and Contacts APIs in a browser page. */
 export const startContactsGeoHarness = async () => {
   const directory = mkdtempSync(resolve(tmpdir(), "contacts-geo-browser-"));
-  const ui = resolve(import.meta.dir, "../../../../ui");
+  const ui = resolve(import.meta.dir, "../../../../../../../packages/ui");
   const { transformAsync } = await import(Bun.resolveSync("@babel/core", ui));
   const typescript = (await import(Bun.resolveSync("@babel/preset-typescript", ui))).default;
   const solid = (await import(Bun.resolveSync("babel-preset-solid", ui))).default;

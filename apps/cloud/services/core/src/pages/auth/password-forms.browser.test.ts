@@ -4,14 +4,14 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, Page } from "playwright";
-import { launchBrowser, settled } from "../../../../ui/test/browser";
+import { launchBrowser, settled } from "../../../../../../../packages/ui/test/browser";
 import { authMessages } from "./messages";
 
 // Setting a password on the sign-in page signs this browser in and ends every other sign-in.
 // If ending them fails, the form keeps a retry in place instead of continuing silently.
 const root = mkdtempSync(join(tmpdir(), "core-password-forms-browser-"));
 process.once("exit", () => rmSync(root, { recursive: true, force: true }));
-const ui = resolve(import.meta.dir, "../../../../ui");
+const ui = resolve(import.meta.dir, "../../../../../../../packages/ui");
 const { buildFontAssets } = await import("../../../scripts/font-assets");
 const { buildTablerIconAssets } = await import("../../../scripts/tabler-assets");
 const origin = "https://cloud.example.test";
@@ -68,7 +68,7 @@ beforeAll(async () => {
   // As a v2 visitor page links them: Core's own stylesheet, then Core's v2.css in place of global.css.
   const built = await Promise.all([
     Bun.build({ entrypoints: [resolve(import.meta.dir, "../../styles/app.css")], plugins: [tailwind] }),
-    Bun.build({ entrypoints: [resolve(import.meta.dir, "../../../../cloud/src/styles/v2-page.css")] }),
+    Bun.build({ entrypoints: [resolve(import.meta.dir, "../../../../../../../packages/cloud/src/styles/v2-page.css")] }),
   ]);
   for (const build of built) if (!build.success) throw new AggregateError(build.logs, "Could not compile the stylesheets.");
   css = (await Promise.all(built.map((build) => build.outputs[0]!.text()))).join("\n");

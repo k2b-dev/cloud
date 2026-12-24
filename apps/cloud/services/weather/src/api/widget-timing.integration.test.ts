@@ -1,6 +1,6 @@
 import type { CapabilityExecutionContext } from "@k2b/cloud/contracts";
-import { testFor } from "../../../../scripts/fixtures/test-infra";
-import { timeWidgetHandler, timingUser } from "../../../../scripts/fixtures/widget-timing";
+import { testFor } from "../../../../../../scripts/fixtures/test-infra";
+import { timeWidgetHandler, timingUser } from "../../../../../../scripts/fixtures/widget-timing";
 import { weatherCapabilities } from "../capabilities";
 
 // The time of the dashboard widget for the current weather (no saved place, so no forecast request), against the test Postgres: data for the dashboard's server-render

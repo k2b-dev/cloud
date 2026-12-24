@@ -8,7 +8,7 @@ import { err, fail, ok } from "@k2b/stdlib";
 import { Hono } from "hono";
 import { generateKeyPair } from "jose";
 import { z } from "zod";
-import { useUnitClients } from "../../../../scripts/fixtures/unit-clients";
+import { useUnitClients } from "../../../../../../scripts/fixtures/unit-clients";
 import { app } from "../config";
 import { createIdentityInvocationRoutes } from "./identity-invocation";
 

@@ -29,7 +29,7 @@ exits 1 below SEO ${TARGETS.seo} or performance ${TARGETS.performance}.
   --out <dir>  directory for the bundle and Lighthouse JSON reports (default .local/lighthouse-public-site)
 
 Requires CLOUD_TEST_DATABASE_URL, CLOUD_TEST_VALKEY_URL, CLOUD_TEST_NATS_SERVERS and, if needed,
-CLOUD_TEST_NATS_CREDS_FILE (see docs-site/docs/en/contributing/testing.md).`);
+CLOUD_TEST_NATS_CREDS_FILE (see apps/cloud/docs/docs/en/contributing/testing.md).`);
   process.exit(0);
 }
 const option = (name: string, fallback: string) => {
@@ -42,7 +42,7 @@ const out = resolve(option("--out", join(root, ".local/lighthouse-public-site"))
 const { CLOUD_TEST_DATABASE_URL: database, CLOUD_TEST_VALKEY_URL: valkey, CLOUD_TEST_NATS_SERVERS: servers } = Bun.env;
 if (!database || !valkey || !servers)
   throw new Error(
-    "Set CLOUD_TEST_DATABASE_URL, CLOUD_TEST_VALKEY_URL and CLOUD_TEST_NATS_SERVERS; see docs-site/docs/en/contributing/testing.md",
+    "Set CLOUD_TEST_DATABASE_URL, CLOUD_TEST_VALKEY_URL and CLOUD_TEST_NATS_SERVERS; see apps/cloud/docs/docs/en/contributing/testing.md",
   );
 
 const run = async (cmd: string[], env: Record<string, string | undefined> = {}, cwd = root) => {

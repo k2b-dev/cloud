@@ -1,7 +1,7 @@
 import { expect, spyOn, test } from "bun:test";
-import { aiDecisionInput } from "../../../core/src/ai-decision-capability";
-import { aiGenerationInput, aiGenerationOutputSchema } from "../../../core/src/ai-generation-capability";
-import * as codeAiLoop from "../../../core/src/code/ai-loop";
+import { aiDecisionInput } from "../../../../apps/cloud/services/core/src/ai-decision-capability";
+import { aiGenerationInput, aiGenerationOutputSchema } from "../../../../apps/cloud/services/core/src/ai-generation-capability";
+import * as codeAiLoop from "../../../../apps/cloud/services/core/src/code/ai-loop";
 
 const file = { id: "sealed-ref-from-this-run", mediaType: "application/pdf", size: 100 };
 const request = { task: "invoice.extract", prompt: "Extract invoice lines.", input: {}, output: { type: "text", maxChars: 100 } };
@@ -69,8 +69,8 @@ test("JSON output accepts bounded lists of strict line objects and enforces list
 
 test("a public AI request cannot attach a file or bind tools without direct signed Code provenance", async () => {
   const { geoTestContext } = await import("../services/geo/geo.test-fixture");
-  const { aiGenerationQuery } = await import("../../../core/src/ai-generation-capability");
-  const { aiDecisionQuery } = await import("../../../core/src/ai-decision-capability");
+  const { aiGenerationQuery } = await import("../../../../apps/cloud/services/core/src/ai-generation-capability");
+  const { aiDecisionQuery } = await import("../../../../apps/cloud/services/core/src/ai-decision-capability");
   const context = {
     ...geoTestContext,
     actor: geoTestContext.actor!,
@@ -99,7 +99,7 @@ test("a public AI request cannot attach a file or bind tools without direct sign
 });
 
 test("viewer call IDs satisfy the same normalized-call contract as direct SDK calls", async () => {
-  const { codeAiFileToolOperation } = await import("../../../core/src/code/ai-loop");
+  const { codeAiFileToolOperation } = await import("../../../../apps/cloud/services/core/src/code/ai-loop");
   const { NormalizedCapabilityCallSchema } = await import("../contracts/capabilities");
   for (const name of ["view_image", "read_file"] as const) {
     const capability = codeAiFileToolOperation(name);
@@ -117,8 +117,8 @@ test.each([
   [503, 403],
 ] as const)("file refusal status %s becomes %s through generation and decision capabilities", async (status, expected) => {
   const { geoTestContext } = await import("../services/geo/geo.test-fixture");
-  const { aiGenerationQuery } = await import("../../../core/src/ai-generation-capability");
-  const { aiDecisionQuery } = await import("../../../core/src/ai-decision-capability");
+  const { aiGenerationQuery } = await import("../../../../apps/cloud/services/core/src/ai-generation-capability");
+  const { aiDecisionQuery } = await import("../../../../apps/cloud/services/core/src/ai-decision-capability");
   const failure = Object.assign(new Error(`The owning app refused the file (${status}).`), { code: "code_file_source_refused", status });
   const prepare = spyOn(codeAiLoop, "prepareCodeAiLoop").mockRejectedValue(failure);
   const context = {

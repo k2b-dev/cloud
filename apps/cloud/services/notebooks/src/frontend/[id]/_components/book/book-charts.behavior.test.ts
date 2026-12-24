@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { createComponent } from "solid-js";
 import { isServer, render } from "solid-js/web";
-import { createDomTestHarness } from "../../../../../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../../../../../packages/ui/test/dom";
 import { BOOK_CONTENT_EVENT } from "./book-state";
 
 // The renderer imports @k2b/ui, which needs the DOM harness's window: load it inside the test.

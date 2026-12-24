@@ -7,7 +7,7 @@ import { canUseApp } from "@k2b/cloud/services";
 import { discoverableApps } from "@k2b/cloud/services/app-discovery";
 import { buildProjectedUser } from "@k2b/cloud/services/session/user";
 import { visibleNavigationApps } from "@k2b/cloud/ssr/app-navigation";
-import { httpAppIds } from "../../../scripts/workspace";
+import { httpAppIds } from "../../../../../scripts/workspace";
 
 // The workspace is authoritative: a newly added built-in must make a deliberate
 // migration choice here, rather than silently keeping the third-party fallback.

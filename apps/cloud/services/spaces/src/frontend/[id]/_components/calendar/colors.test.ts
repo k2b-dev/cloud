@@ -69,7 +69,9 @@ describe("calendar item colors", () => {
   });
 
   test("a person keeps the color of their avatar initials", async () => {
-    const css = await Bun.file(resolve(import.meta.dir, "../../../../../../ui/src/styles/surfaces-widgets-parity.css")).text();
+    const css = await Bun.file(
+      resolve(import.meta.dir, "../../../../../../../../../packages/ui/src/styles/surfaces-widgets-parity.css"),
+    ).text();
     for (const name of ["Robin Example", "Kim Example", "  Alex Doe ", "Zoë"]) {
       const tint = /data-tint="(\d+)"/.exec(renderToString(() => createComponent(Avatar, { name })))?.[1];
       const hue = new RegExp(`\\[data-tint="${tint}"\\] \\{ --k2b-avatar-hue: (#[0-9a-f]{6}); \\}`).exec(css)?.[1];
@@ -108,7 +110,7 @@ const contrast = (a: number[], b: number[]) => {
 };
 
 describe("calendar color contrast", async () => {
-  const tokens = await Bun.file(resolve(import.meta.dir, "../../../../../../ui/src/styles/index.css")).text();
+  const tokens = await Bun.file(resolve(import.meta.dir, "../../../../../../../../../packages/ui/src/styles/index.css")).text();
   // The calendar's tokens: light theme first, the dark theme's in the later block.
   const token = (name: string, theme: 0 | 1) => [...tokens.matchAll(new RegExp(`--k2b-${name}: (#[0-9a-f]{6});`, "g"))][theme]![1]!;
   const themes = [0, 1].map((theme) => ({

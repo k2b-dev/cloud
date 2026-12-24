@@ -70,7 +70,7 @@ to verify the rule against the application's actual behavior.
 
 Maintainers change the canonical page first, then its catalog row. Never
 renumber IDs; retire dropped rules instead of deleting their rows.
-`bun run --cwd docs-site check:docs` enforces ID format, uniqueness, no gaps,
+`bun run --cwd apps/cloud/docs check:docs` enforces ID format, uniqueness, no gaps,
 exactly five cells, and exactly one canonical link per row; it also requires
 every prefix to have at least one row and every prefix-table row to link to the
 conventions page that holds that prefix's rows. Escape literal pipes as `\|`,

@@ -1,7 +1,7 @@
 import { expect, mock, test } from "bun:test";
 import { createComponent } from "solid-js";
 import { isServer, render } from "solid-js/web";
-import { createDomTestHarness } from "../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../packages/ui/test/dom";
 import type { SpacesViewSnapshot } from "../src/frontend/[id]/_components/workspace/workspace-types";
 
 test.skipIf(isServer)("a late filter change cannot take history back from a tab chosen after it", async () => {

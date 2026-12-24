@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, Page } from "playwright";
-import { browserName, launchBrowser, settled } from "../../../../../ui/test/browser";
+import { browserName, launchBrowser, settled } from "../../../../../../../../packages/ui/test/browser";
 import { renderNotebookBook } from "../../../lib/book-renderer";
 import type { ReadingColumnHarness } from "./reading-column.browser-harness";
 
@@ -68,7 +68,7 @@ const queryDocument = "Intro\n\n:::query\nsource: notes\ncolumns:\n  - $title\n:
 let browser: Browser;
 let server: ReturnType<typeof Bun.serve>;
 beforeAll(async () => {
-  const ui = `${resolve(import.meta.dir, "../../../../../ui")}/`;
+  const ui = `${resolve(import.meta.dir, "../../../../../../../../packages/ui")}/`;
   const { transformAsync } = await import(Bun.resolveSync("@babel/core", ui));
   const typescript = (await import(Bun.resolveSync("@babel/preset-typescript", ui))).default;
   const solid = (await import(Bun.resolveSync("babel-preset-solid", ui))).default;
@@ -99,11 +99,13 @@ beforeAll(async () => {
   const bundle = await build.outputs[0]!.text();
   // The page head's order: the app's stylesheet, then Cloud's global one.
   const outputs = await Promise.all(
-    [resolve(import.meta.dir, "../../../styles/app.css"), resolve(import.meta.dir, "../../../../../../styles.css")].map(async (entry) => {
-      const build = await Bun.build({ entrypoints: [entry], plugins: [tailwind] });
-      if (!build.success) throw new AggregateError(build.logs, `Could not compile ${entry}.`);
-      return build.outputs[0]!.text();
-    }),
+    [resolve(import.meta.dir, "../../../styles/app.css"), resolve(import.meta.dir, "../../../../../../../../styles.css")].map(
+      async (entry) => {
+        const build = await Bun.build({ entrypoints: [entry], plugins: [tailwind] });
+        if (!build.success) throw new AggregateError(build.logs, `Could not compile ${entry}.`);
+        return build.outputs[0]!.text();
+      },
+    ),
   );
   const css = ["@layer properties, theme, base, components, utilities;", ...outputs].join("\n");
   // A 1600 × 400 PNG: its intrinsic width must exceed the reading column.

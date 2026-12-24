@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { checkStateTitleSource, formatBaseline, rule } from "./state-titles";
 
-const tsx = "packages/example/src/Workspace.tsx";
+const tsx = "apps/cloud/services/example/src/Workspace.tsx";
 const keys = (source: string, file = tsx) => checkStateTitleSource(file, source).map(({ key }) => key.slice(file.length + 3));
 
 test("finds an empty and a failed place that is one sentence", () => {
@@ -44,10 +44,10 @@ test("leaves quiet lines, loading and a cleared list alone", () => {
 
 test("reads apps only, not the libraries, tests and harnesses", () => {
   const place = "<Empty text={t.none} />";
-  expect(keys(place, "pwas/example/src/App.tsx")).toEqual(["Empty"]);
+  expect(keys(place, "apps/cloud/pwas/example/src/App.tsx")).toEqual(["Empty"]);
   expect(keys(place, "packages/ui/src/v2/part.tsx")).toEqual([]);
-  expect(keys(place, "packages/example/src/Workspace.render.test.tsx")).toEqual([]);
-  expect(keys(place, "packages/example/src/Workspace.browser-harness.tsx")).toEqual([]);
+  expect(keys(place, "apps/cloud/services/example/src/Workspace.render.test.tsx")).toEqual([]);
+  expect(keys(place, "apps/cloud/services/example/src/Workspace.browser-harness.tsx")).toEqual([]);
 });
 
 test("the baseline keeps known places, a new one fails, and --fix removes what is resolved", async () => {

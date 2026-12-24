@@ -59,8 +59,8 @@ suite("isolated account category policy", () => {
   };
   beforeAll(async () => {
     for (const name of ["auth", "settings", "audit", "logging"])
-      await (await import(`../../../core/src/migrate/core/${name}.ts`)).migrate();
-    await (await import("../../../oauth/src/migrate.ts")).migrate();
+      await (await import(`../../../../apps/cloud/services/core/src/migrate/core/${name}.ts`)).migrate();
+    await (await import("../../../../apps/cloud/services/oauth/src/migrate.ts")).migrate();
     server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: createIdentityPublicRoutes().fetch });
     await settings.set("app.url", `http://127.0.0.1:${server.port}`);
     invalidateIdentityRuntimeConfig();

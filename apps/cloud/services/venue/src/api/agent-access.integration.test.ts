@@ -5,12 +5,12 @@ import { useRegisteredTestApp } from "@k2b/cloud/services/identity/application.t
 import { registerNotificationDefinitions } from "@k2b/cloud/services/notifications/catalog";
 import { createTestSession } from "@k2b/cloud/services/session/session.test-fixture";
 import { z } from "zod";
-import { uniqueCallerAddress } from "../../../../scripts/fixtures/caller-address";
-import { capabilityHttp } from "../../../../scripts/fixtures/capability-http";
-import { personalApiKeys } from "../../../../scripts/fixtures/personal-api-keys";
-import { meterSql } from "../../../../scripts/fixtures/sql-meter";
-import { databaseSuite, initializeTestPlatform, suiteFor } from "../../../../scripts/fixtures/test-infra";
-import "../../../../scripts/fixtures/authorization-preload";
+import { uniqueCallerAddress } from "../../../../../../scripts/fixtures/caller-address";
+import { capabilityHttp } from "../../../../../../scripts/fixtures/capability-http";
+import { personalApiKeys } from "../../../../../../scripts/fixtures/personal-api-keys";
+import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
+import { databaseSuite, initializeTestPlatform, suiteFor } from "../../../../../../scripts/fixtures/test-infra";
+import "../../../../../../scripts/fixtures/authorization-preload";
 import { venueCapabilities } from "../capabilities";
 import { app } from "../config";
 import { newShortId } from "../lib/short-id";

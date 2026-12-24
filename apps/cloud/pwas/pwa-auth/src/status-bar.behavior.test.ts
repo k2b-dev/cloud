@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import type { Browser, Page } from "playwright";
-import { launchBrowser } from "../../../packages/ui/test/browser";
+import { launchBrowser } from "../../../../../packages/ui/test/browser";
 
 // Safari colors the status bar of an installed web app from the page: it hit-tests a point just below
 // the top edge and takes the first fixed or sticky layer there. For a layer that covers the whole

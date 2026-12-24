@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, setSystemTime, spyOn, test } from "bun:test";
 import { createRoot, createSignal } from "solid-js";
 import { isServer } from "solid-js/web";
-import { createDomTestHarness, type DomTestHarness } from "../../ui/test/dom";
+import { createDomTestHarness, type DomTestHarness } from "../../../../../packages/ui/test/dom";
 import { feedbackContact } from "./fixtures/feedback-contact";
 
 const until = async (done: () => boolean) => {

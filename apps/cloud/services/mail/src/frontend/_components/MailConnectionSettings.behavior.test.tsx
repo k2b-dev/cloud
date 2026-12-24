@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { createComponent, createSignal } from "solid-js";
 import { delegateEvents, isServer, render } from "solid-js/web";
-import { createDomTestHarness } from "../../../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../../../packages/ui/test/dom";
 import type { Mailbox, ProviderBinding, ProviderConnection, SenderIdentity } from "../../contracts";
 import type { MailboxAdminSettingsContext } from "../../settings-context";
 

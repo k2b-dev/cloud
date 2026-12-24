@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { LocaleProvider, type NavigationItem } from "@k2b/ui";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
-import { selectHtml } from "../../../../../../../tests/fixtures/select-html";
+import { selectHtml } from "../../../../../../../../../tests/fixtures/select-html";
 import "../detail/ssr-test-plugin";
 import { sidebarNote } from "../sidebar/sidebar-tree.test-fixture";
 

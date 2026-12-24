@@ -220,7 +220,7 @@ nor workerd binaries in its own image.
 `checkCode` before calling the executor. `simulateCode` accepts one case with
 exactly one run. These services do not activate versions or create production runs.
 
-Runner exports `createCodeTestExecutor` from `packages/runner/src/test-kit.ts`.
+Runner exports `createCodeTestExecutor` from `apps/cloud/services/runner/src/test-kit.ts`.
 The runner image also includes `code-test.js`, a trusted stdin/stdout role for
 hosts that launch a process. Its input is `{ execution, config, limits }`;
 `execution` has the checked bundle, manifest, generated SDK and cases, each with `{ file, fixture }`. It uses

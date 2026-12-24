@@ -1,10 +1,10 @@
 import { LocaleProvider } from "@k2b/ui";
 import { Bar, Canvas, Pane, Tabs } from "@k2b/ui/v2";
 import { render } from "solid-js/web";
-import { AutomationTitle } from "../packages/core/src/pages/admin/code/automations.port";
-import { createCodeReview, ReviewDialog } from "../packages/core/src/pages/admin/code/review";
-import { codeReviewMessages } from "../packages/core/src/pages/admin/code/review-messages";
-import { ReviewSections } from "../packages/core/src/pages/admin/code/review-page.port";
+import { AutomationTitle } from "../apps/cloud/services/core/src/pages/admin/code/automations.port";
+import { createCodeReview, ReviewDialog } from "../apps/cloud/services/core/src/pages/admin/code/review";
+import { codeReviewMessages } from "../apps/cloud/services/core/src/pages/admin/code/review-messages";
+import { ReviewSections } from "../apps/cloud/services/core/src/pages/admin/code/review-page.port";
 
 // The cross-package browser fixture belongs to the repository, never to the Cloud platform. The review stands as
 // Administration › Code › Freigaben opens it on v2: the question as its head, its views, the sections and the decisions at

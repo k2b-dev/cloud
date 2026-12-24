@@ -1,7 +1,7 @@
 import { expect, setSystemTime, test } from "bun:test";
 import type { AppKey } from "@k2b/cloud/app-key";
 import { RUNNER_PATHS } from "@k2b/cloud/code/runner";
-import { APP_KEY_FIXTURES, INSTALLATION_ID, KEY_ID } from "../../../scripts/fixtures/app-key-fixtures";
+import { APP_KEY_FIXTURES, INSTALLATION_ID, KEY_ID } from "../../../../../scripts/fixtures/app-key-fixtures";
 import { CoreBridge } from "../src/bridge";
 import { config } from "./fixtures";
 

@@ -1,9 +1,9 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
-import { type ApiOperation, extractOperations } from "../../../packages/api-docs/src/openapi";
-import { hoverInPlace, launchBrowser, pageErrors, settled } from "../../../packages/ui/test/browser";
-import { registerSsrTestPlugin } from "../../../packages/ui/test/ssr-test-plugin";
+import { hoverInPlace, launchBrowser, pageErrors, settled } from "../../../../../packages/ui/test/browser";
+import { registerSsrTestPlugin } from "../../../../../packages/ui/test/ssr-test-plugin";
+import { type ApiOperation, extractOperations } from "../../../services/api-docs/src/openapi";
 import { readCatalog } from "./catalog";
 
 registerSsrTestPlugin(await import("../ssr"));

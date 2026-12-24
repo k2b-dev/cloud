@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
-import { hoverInPlace, launchBrowser, pageErrors, settled, waitInPage } from "../../../ui/test/browser";
+import { hoverInPlace, launchBrowser, pageErrors, settled, waitInPage } from "../../../../../../packages/ui/test/browser";
 import { SystemChatPageSchema } from "../service/contracts";
 import { chatTestNow, nora, startChatHarness, tobias, viewer } from "./ChatWorkspace.browser-fixture";
 

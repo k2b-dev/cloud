@@ -1,13 +1,19 @@
 {
-  "extends": "../../tsconfig.base.json",
+  "extends": "../../../tsconfig.base.json",
   "compilerOptions": {
     "paths": {
-      "@/*": ["../notebooks/src/*"],
-      "@k2b/cloud/cli": ["../cloud/src/cli/index.ts"],
-      "@k2b/cloud/cli/account": ["../cloud/src/cli/account.ts"],
-      "@k2b/cloud/services/*": ["../cloud/src/services/*"]
+      "@/*": ["../services/notebooks/src/*"],
+      "@k2b/cloud/cli": ["../../../packages/cloud/src/cli/index.ts"],
+      "@k2b/cloud/cli/account": ["../../../packages/cloud/src/cli/account.ts"],
+      "@k2b/cloud/services/*": ["../../../packages/cloud/src/services/*"]
     }
   },
-  "include": ["./src/**/*.ts", "./scripts/**/*.ts", "./test/**/*.ts", "../cloud/src/types/**/*.d.ts", "../cloud/src/cli/**/*.ts"],
+  "include": [
+    "./src/**/*.ts",
+    "./scripts/**/*.ts",
+    "./test/**/*.ts",
+    "../../../packages/cloud/src/types/**/*.d.ts",
+    "../../../packages/cloud/src/cli/**/*.ts"
+  ],
   "exclude": ["./dist", "./node_modules"]
 }

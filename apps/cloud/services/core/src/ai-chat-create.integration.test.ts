@@ -16,8 +16,8 @@ import {
   invokeCompiledCapability,
   reviewCompiledCapability,
   serializeCapabilityProviderResult,
-} from "../../../scripts/fixtures/code-platform";
-import { suiteFor, useMigratedDatabase } from "../../../scripts/fixtures/test-infra";
+} from "../../../../../scripts/fixtures/code-platform";
+import { suiteFor, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
 import { aiChatCreateAction } from "./ai-chat-create";
 import { aiChatSendAction } from "./ai-chat-send";
 import { aiCapabilities } from "./capabilities";

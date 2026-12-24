@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { SQL } from "bun";
-import { createDisposableDatabase, createMigratedDatabase, databaseSuite } from "../../../../../scripts/fixtures/test-infra";
+import { createDisposableDatabase, createMigratedDatabase, databaseSuite } from "../../../../../../../scripts/fixtures/test-infra";
 import { migrateAccountSources } from "./account-sources";
 import { withoutRoomAccessBackfillEvents } from "./room-access-backfill";
 

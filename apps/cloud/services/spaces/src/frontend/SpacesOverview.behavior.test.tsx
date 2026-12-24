@@ -1,7 +1,7 @@
 import { expect, setSystemTime, test } from "bun:test";
 import { createComponent } from "solid-js";
 import { delegateEvents, isServer, render } from "solid-js/web";
-import { createDomTestHarness } from "../../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../../packages/ui/test/dom";
 import { installV2Globals } from "../../test/v2-dom";
 import type { OverviewView, OverviewWork } from "../overview-contracts";
 import { invalidateSpacesData } from "./[id]/_components/workspace/workspace-events";

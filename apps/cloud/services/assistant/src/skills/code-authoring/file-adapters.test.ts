@@ -8,17 +8,18 @@ import { compileScript } from "../../chat-code/runtime/compile";
 import { createServiceCalls, type RuntimeSdkCallOptions } from "../../chat-code/runtime/services";
 
 // Compile the current provider declarations in their own package contexts, just like examples.test.ts.
-const packages = resolve(import.meta.dir, "../../../..");
+const services = resolve(import.meta.dir, "../../../..");
+const repository = resolve(services, "../../..");
 const compile = Bun.spawnSync(
   [
     process.execPath,
     "-e",
     `
-const {compileCapabilityManifest} = await import(${JSON.stringify(`${packages}/cloud/src/capabilities/testing.ts`)});
+const {compileCapabilityManifest} = await import(${JSON.stringify(`${repository}/packages/cloud/src/capabilities/testing.ts`)});
 const providers = ${JSON.stringify([
-      ["assistant", `${packages}/assistant/src/capabilities.ts`, "assistantCapabilities"],
-      ["filesv2", `${packages}/filesv2/src/capabilities.ts`, "filesCapabilities"],
-      ["mail", `${packages}/mail/src/capabilities.ts`, "mailCapabilities"],
+      ["assistant", `${services}/assistant/src/capabilities.ts`, "assistantCapabilities"],
+      ["filesv2", `${services}/filesv2/src/capabilities.ts`, "filesCapabilities"],
+      ["mail", `${services}/mail/src/capabilities.ts`, "mailCapabilities"],
     ])};
 const manifests = [];
 for (const [id,path,name] of providers) manifests.push(compileCapabilityManifest(id,(await import(path))[name]));
@@ -30,7 +31,7 @@ process.stdout.write(JSON.stringify(manifests));
 if (compile.exitCode !== 0) throw new Error(compile.stderr.toString());
 const manifests = z.array(CapabilityManifestSchema).parse(JSON.parse(compile.stdout.toString()));
 const sdk = generateCodeSdk(manifests, { mode: "code_run" });
-const docs = await Bun.file(resolve(packages, "../docs-site/docs/en/platform/code-files-and-pages.md")).text();
+const docs = await Bun.file(resolve(repository, "apps/cloud/docs/docs/en/platform/code-files-and-pages.md")).text();
 const NOW = new Date("2026-11-11T10:00:00.000Z");
 afterEach(() => setSystemTime());
 

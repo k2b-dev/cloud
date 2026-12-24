@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
-import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
+import { registerSsrTestPlugin } from "../../../../../../packages/ui/test/ssr-test-plugin";
 import { mailCodeHistoryRedirect, opensMailCodeHistory } from "./mail-code-history-address";
 
 // The retired Mail rules' history, a step of the mailbox's Code page: readable lines instead of raw JSON, one entry

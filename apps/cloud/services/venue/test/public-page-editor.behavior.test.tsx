@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { createSignal } from "solid-js";
 import { isServer, render } from "solid-js/web";
-import { createDomTestHarness, type DomTestHarness } from "../../ui/test/dom";
+import { createDomTestHarness, type DomTestHarness } from "../../../../../packages/ui/test/dom";
 import {
   MAX_PUBLIC_MENU_ITEMS,
   MAX_PUBLIC_SECTIONS,

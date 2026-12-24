@@ -19,7 +19,7 @@ for (const name of ["ci", "nightly"]) {
     expect(env.CLOUD_TEST_S3_BUCKET).toBe("cloud-test");
     for (const key of ["ACCESS_KEY_ID", "SECRET_ACCESS_KEY", "REGION"]) expect(env[`CLOUD_TEST_S3_${key}`]).toBeTruthy();
     const start = steps.findIndex((step) => step.run?.includes("docker compose -f compose.test-s3.yml up -d --wait"));
-    const verify = steps.findIndex((step) => step.run?.startsWith("bun run --cwd packages/grids test:all"));
+    const verify = steps.findIndex((step) => step.run?.startsWith("bun run --cwd apps/cloud/services/grids test:all"));
     const stop = steps.findIndex((step) => step.run?.includes("docker compose -f compose.test-s3.yml down --volumes"));
     expect(start).toBeGreaterThanOrEqual(0);
     expect(verify).toBeGreaterThan(start);
@@ -31,7 +31,7 @@ for (const name of ["ci", "nightly"]) {
 test("Nightly preserves the failed Grids certification process logs and JUnit reports", () => {
   const nightly = workflow.parse(Bun.YAML.parse(readFileSync(new URL("../.github/workflows/nightly.yml", import.meta.url), "utf8")));
   const steps = nightly.jobs.grids.steps;
-  const verify = steps.findIndex((step) => step.run === "bun run --cwd packages/grids test:all");
+  const verify = steps.findIndex((step) => step.run === "bun run --cwd apps/cloud/services/grids test:all");
   expect(verify).toBeGreaterThanOrEqual(0);
   const reports = steps[verify]?.env?.GRIDS_VERIFY_REPORTS_DIR;
   expect(reports).toBe("${{ runner.temp }}/grids-certification");
@@ -49,8 +49,8 @@ test("Nightly preserves the failed Grids certification process logs and JUnit re
 test("Nightly installs Chromium before Grids certification starts its browser suites", () => {
   const nightly = workflow.parse(Bun.YAML.parse(readFileSync(new URL("../.github/workflows/nightly.yml", import.meta.url), "utf8")));
   const steps = nightly.jobs.grids.steps;
-  const install = steps.findIndex((step) => step.run === "./packages/grids/node_modules/.bin/playwright install chromium");
-  const verify = steps.findIndex((step) => step.run === "bun run --cwd packages/grids test:all");
+  const install = steps.findIndex((step) => step.run === "./apps/cloud/services/grids/node_modules/.bin/playwright install chromium");
+  const verify = steps.findIndex((step) => step.run === "bun run --cwd apps/cloud/services/grids test:all");
   expect(install).toBeGreaterThanOrEqual(0);
   expect(verify).toBeGreaterThan(install);
 });

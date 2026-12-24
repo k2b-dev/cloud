@@ -242,7 +242,7 @@ the refusal warning only for a failed run. A target's 404 does not distinguish
 missing access from an object that does not exist.
 
 Core maintainers consume the scheduling contracts from
-`packages/core/src/code/index.ts`: `CodeStartRequestSchema`, `CodeStartRequest`,
+`apps/cloud/services/core/src/code/index.ts`: `CodeStartRequestSchema`, `CodeStartRequest`,
 `CodeStartResult`, `codeSchedulingContracts`, `CodeRunLimits`,
 `CodeScheduleTick`, `CodeRunnerMetrics`,
 `startCodeRun`, `processCodeScheduleTick`, and `readCodeRunnerMetrics`.

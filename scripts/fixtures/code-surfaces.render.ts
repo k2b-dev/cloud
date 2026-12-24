@@ -26,14 +26,14 @@ const [
   import("../../packages/ui/src/index"),
   import("../../packages/cloud/src/ssr/code-page/CodePage"),
   import("../../packages/cloud/src/ssr/code-page/code-page.fixture"),
-  import("../../packages/core/src/pages/admin/code/screen"),
-  import("../../packages/core/src/pages/admin/admin-v2.fixture"),
-  import("../../packages/core/src/pages/admin/code/area"),
-  import("../../packages/core/src/pages/admin/code/CodeArea.fixture-data"),
+  import("../../apps/cloud/services/core/src/pages/admin/code/screen"),
+  import("../../apps/cloud/services/core/src/pages/admin/admin-v2.fixture"),
+  import("../../apps/cloud/services/core/src/pages/admin/code/area"),
+  import("../../apps/cloud/services/core/src/pages/admin/code/CodeArea.fixture-data"),
   import("../../packages/cloud/src/ai/ui"),
-  import("../../packages/core/src/code/read-model/fixtures"),
-  import("../../packages/assistant/src/frontend/AssistantCodeVersionCard"),
-  import("../../packages/assistant/src/frontend/assistant-live"),
+  import("../../apps/cloud/services/core/src/code/read-model/fixtures"),
+  import("../../apps/cloud/services/assistant/src/frontend/AssistantCodeVersionCard"),
+  import("../../apps/cloud/services/assistant/src/frontend/assistant-live"),
   import("../../packages/cloud/src/ssr/code-page/v2/CodeProject"),
 ]);
 const fixtures: { file: string; name: string; text: string }[] = [];
@@ -90,7 +90,7 @@ const pageStates: Parameters<typeof codePageFixture>[0][] = [
   "error",
 ];
 for (const locale of ["de", "en"] as const) {
-  collect("packages/assistant/src/frontend/AssistantCodeVersionCard.tsx", "chat/version-card", locale, () =>
+  collect("apps/cloud/services/assistant/src/frontend/AssistantCodeVersionCard.tsx", "chat/version-card", locale, () =>
     createComponent(AssistantLiveProvider, {
       value: createAssistantLiveHub(),
       get children() {
@@ -138,7 +138,7 @@ for (const locale of ["de", "en"] as const) {
   ];
   for (const state of admin.CODE_FIXTURE_STATES)
     for (const query of queries)
-      collect("packages/core/src/pages/admin/code/screen.tsx", `admin/${state}/${JSON.stringify(query)}`, locale, () =>
+      collect("apps/cloud/services/core/src/pages/admin/code/screen.tsx", `admin/${state}/${JSON.stringify(query)}`, locale, () =>
         createComponent(CodeScreen, {
           nav: adminNavFixture("/admin/code"),
           locale,
@@ -182,7 +182,7 @@ for (const locale of ["de", "en"] as const) {
             )
           : [];
   fixtures.push({
-    file: "packages/core/src/code/read-model/fixtures.ts",
+    file: "apps/cloud/services/core/src/code/read-model/fixtures.ts",
     name: `${locale}/version-words`,
     text: strings(model).join("\n"),
   });

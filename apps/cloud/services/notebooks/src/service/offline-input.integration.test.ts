@@ -6,7 +6,7 @@ import { ConflictError, createSync } from "@k2b/sync";
 import type { ServerWebSocket } from "bun";
 import { Awareness } from "y-protocols/awareness";
 import * as Y from "yjs";
-import { connectTestNats, testFor, testSyncNamespace, useFreshDatabase } from "../../../../scripts/fixtures/test-infra";
+import { connectTestNats, testFor, testSyncNamespace, useFreshDatabase } from "../../../../../../scripts/fixtures/test-infra";
 import { createYjsProvider } from "../frontend/lib/yjs/provider";
 import { notebooksYjs } from "../lib/yjs";
 

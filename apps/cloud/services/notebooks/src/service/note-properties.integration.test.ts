@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect } from "bun:test";
 import { sql } from "@k2b/cloud";
-import { testFor, testInfra } from "../../../../scripts/fixtures/test-infra";
+import { testFor, testInfra } from "../../../../../../scripts/fixtures/test-infra";
 import { migrate } from "../migrate";
 import { repairNoteDataProperties } from "./note-properties";
 import { reindexNotebook } from "./note-refs";

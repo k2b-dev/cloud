@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, jest, mock, setSystemTime, test } from "bun:test";
 import { setImmediate } from "node:timers";
 import { render } from "solid-js/web";
-import { createDomTestHarness } from "../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../packages/ui/test/dom";
 import type { PublicShare } from "../src/contracts";
 
 let creates = 0,

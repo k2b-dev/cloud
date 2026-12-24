@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { AI_INVALIDATION_DOMAINS, type AiInvalidation, type AiInvalidationDomain } from "@k2b/cloud/ai/live-events";
 import { isServer } from "solid-js/web";
-import { createDomTestHarness, type DomTestHarness } from "../../../ui/test/dom";
+import { createDomTestHarness, type DomTestHarness } from "../../../../../../packages/ui/test/dom";
 import { createAssistantLiveHub, followAssistantLive, matchesAssistantInvalidation } from "./assistant-live";
 
 class FakeWebSocket {

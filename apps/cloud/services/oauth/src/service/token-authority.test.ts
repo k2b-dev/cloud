@@ -2,7 +2,7 @@ import { describe, expect, setSystemTime, test } from "bun:test";
 import { formatAppKey, importAppPublicKey } from "@k2b/cloud/app-key";
 import { env } from "@k2b/cloud/config";
 import { decodeJwt, jwtVerify } from "jose";
-import { APP_KEY_FIXTURES } from "../../../../scripts/fixtures/app-key-fixtures";
+import { APP_KEY_FIXTURES } from "../../../../../../scripts/fixtures/app-key-fixtures";
 import {
   issueOAuthTokenBatch,
   OAuthAuthorityGrantRejectedError,

@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { formatBaseline, inScope, judge, liveConnectionCalls, parseBaseline } from "./live-create";
 
-const ISLAND = "packages/inventory/src/frontend/Stock.island.tsx";
+const ISLAND = "apps/cloud/services/inventory/src/frontend/Stock.island.tsx";
 const subscribing = `import { liveConnection } from "@k2b/cloud/browser/live";
 export default function Stock() {
   const subscription = liveConnection("/api/inventory/live").subscribe("stock", {}, handlers);
@@ -27,11 +27,11 @@ test("finds a direct liveConnection call, also under an alias, and nothing in li
 
 test("covers components and app browser code, not tests, @k2b/ui or Cloud's own browser modules", () => {
   expect(inScope(ISLAND)).toBe(true);
-  expect(inScope("packages/inventory/src/frontend/stock-store.ts")).toBe(true);
-  expect(inScope("packages/inventory/src/pwa/sync.ts")).toBe(true);
-  expect(inScope("packages/inventory/src/screens/v2/stock.ts")).toBe(true);
-  expect(inScope("packages/inventory/src/frontend/Stock.behavior.test.tsx")).toBe(false);
-  expect(inScope("packages/inventory/src/service/live.ts")).toBe(false);
+  expect(inScope("apps/cloud/services/inventory/src/frontend/stock-store.ts")).toBe(true);
+  expect(inScope("apps/cloud/services/inventory/src/pwa/sync.ts")).toBe(true);
+  expect(inScope("apps/cloud/services/inventory/src/screens/v2/stock.ts")).toBe(true);
+  expect(inScope("apps/cloud/services/inventory/src/frontend/Stock.behavior.test.tsx")).toBe(false);
+  expect(inScope("apps/cloud/services/inventory/src/service/live.ts")).toBe(false);
   expect(inScope("packages/ui/src/v2/Table.tsx")).toBe(false);
   expect(inScope("packages/cloud/src/browser/live-solid.ts")).toBe(false);
 });

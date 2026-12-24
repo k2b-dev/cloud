@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { RelativeDateContext } from "@k2b/stdlib";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
-import { createDomTestHarness } from "../../../../../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../../../../../packages/ui/test/dom";
 import "./ssr-test-plugin";
 
 const { LocaleProvider } = await import("@k2b/ui");

@@ -2,8 +2,8 @@ import { expect, test } from "bun:test";
 
 test("unavailable PostgreSQL sessions and indexes reject instead of reporting empty lists", async () => {
   // Closing the platform's shared pool is process-wide; isolate it from other tests.
-  const clientsUrl = new URL("../../../../cloud/src/runtime/clients.ts", import.meta.url).href;
-  const startUrl = new URL("../../../../cloud/src/start.ts", import.meta.url).href;
+  const clientsUrl = new URL("../../../../../../../packages/cloud/src/runtime/clients.ts", import.meta.url).href;
+  const startUrl = new URL("../../../../../../../packages/cloud/src/start.ts", import.meta.url).href;
   const serviceUrl = new URL("./service.ts", import.meta.url).href;
   const child = Bun.spawn(
     [

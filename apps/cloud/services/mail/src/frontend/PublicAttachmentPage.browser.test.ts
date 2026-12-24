@@ -9,8 +9,8 @@ import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, Page } from "playwright";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
-import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../ui/test/browser";
-import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
+import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../../../packages/ui/test/browser";
+import { registerSsrTestPlugin } from "../../../../../../packages/ui/test/ssr-test-plugin";
 
 // The page before a password-protected attachment downloads, as the server renders it inside `MinimalLayout ui="v2"`
 // beside a Core that serves v2.css. It has no island: the browser gets the server's page alone, and the password goes
@@ -23,7 +23,7 @@ process.once("exit", () => rmSync(root, { recursive: true, force: true }));
 const { default: PublicAttachmentPage } = await import("./PublicAttachmentPage");
 const { app } = await import("../config");
 
-const ui = resolve(import.meta.dir, "../../../ui");
+const ui = resolve(import.meta.dir, "../../../../../../packages/ui");
 const origin = "https://cloud.example.test";
 const address = "/share/mail/attachments/tok_Example01";
 const shotsDir = process.env.MAIL_PUBLIC_UNLOCK_SHOTS;
@@ -80,7 +80,7 @@ let browser: Browser;
 let css: string;
 beforeAll(async () => {
   const tailwind = (await import(Bun.resolveSync("bun-plugin-tailwind", ui))).default;
-  const styles = [resolve(import.meta.dir, "../styles/app.css"), resolve(import.meta.dir, "../../../../styles.css")];
+  const styles = [resolve(import.meta.dir, "../styles/app.css"), resolve(import.meta.dir, "../../../../../../styles.css")];
   const built = await Promise.all(styles.map((entry) => Bun.build({ entrypoints: [entry], plugins: [tailwind] })));
   for (const build of built) if (!build.success) throw new AggregateError(build.logs, "Could not compile the stylesheets.");
   const [appCss, globalCss] = await Promise.all(built.map((build) => build.outputs[0]!.text()));

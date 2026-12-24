@@ -1,6 +1,6 @@
 import { beforeAll, expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
-import { suiteFor } from "../../../../scripts/fixtures/test-infra";
+import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { installFixtureStore } from "../store/base-store.test-fixture";
 import { valueHash } from "./ingest-bulk";
 import { assertWrite, writeFixture } from "./write.test-fixture";
@@ -120,7 +120,7 @@ suiteFor(
     const f = await writeFixture("state-physical-order");
     const { BASE_SCHEMA_VERSIONS } = await import("../store/base-schema");
     const { quoteIdentifier: q } = await import("../store/validation");
-    const { clickhouseAdminQuery } = await import("../../../../scripts/fixtures/test-clickhouse");
+    const { clickhouseAdminQuery } = await import("../../../../../../scripts/fixtures/test-clickhouse");
     try {
       await f.store.query(`INSERT INTO ${q(f.base.database)}._states_current(state_key,variant_key,value,updated_at,version) VALUES
         ('door','variant','"newer"','2026-10-17 10:00:00',1),('door','variant','"older"','2026-10-17 09:00:00',2)`);

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { Browser, Page } from "playwright";
-import { launchBrowser, pageErrors, settled } from "../../../../../../ui/test/browser";
+import { launchBrowser, pageErrors, settled } from "../../../../../../../../../packages/ui/test/browser";
 import { LONG_AGENT_NAME, NOTE, NOW, startCommentsServer } from "./comments.browser-server";
 
 // Where comments stand is layout: the margin's width rule, the column that never moves, the marks the server

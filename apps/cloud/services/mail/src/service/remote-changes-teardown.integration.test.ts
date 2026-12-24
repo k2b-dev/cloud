@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { resolve } from "node:path";
-import { suiteFor } from "../../../../scripts/fixtures/test-infra";
+import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 
 if (process.env.MAIL_REMOTE_CHANGES_TEARDOWN_CHILD === "1") {
   await import("./remote-changes-teardown.child-suite");
@@ -12,7 +12,7 @@ if (process.env.MAIL_REMOTE_CHANGES_TEARDOWN_CHILD === "1") {
   )("remote changes teardown guard", () => {
     test("a timed-out sync ends before the next test starts", async () => {
       // #1460: a timed-out sync must finish teardown before later tests own the connector and rows.
-      const root = resolve(import.meta.dir, "../../../..");
+      const root = resolve(import.meta.dir, "../../../../../..");
       const child = Bun.spawn(
         [
           process.execPath,
@@ -22,7 +22,7 @@ if (process.env.MAIL_REMOTE_CHANGES_TEARDOWN_CHILD === "1") {
           "--preload",
           resolve(root, "scripts/fixtures/test-infra.ts"),
           "--preload",
-          resolve(root, "packages/mail/test/integration-preload.ts"),
+          resolve(root, "apps/cloud/services/mail/test/integration-preload.ts"),
           import.meta.path,
         ],
         {

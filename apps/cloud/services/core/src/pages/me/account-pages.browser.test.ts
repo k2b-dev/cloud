@@ -19,9 +19,9 @@ import tailwind from "bun-plugin-tailwind";
 import { Hono } from "hono";
 import type { Browser } from "playwright";
 import { createComponent, type JSX } from "solid-js";
-import { launchBrowser, settled } from "../../../../ui/test/browser";
-import { plexPreloads } from "../../../../ui/test/plex-preloads";
-import { registerSsrTestPlugin } from "../../../../ui/test/ssr-test-plugin";
+import { launchBrowser, settled } from "../../../../../../../packages/ui/test/browser";
+import { plexPreloads } from "../../../../../../../packages/ui/test/plex-preloads";
+import { registerSsrTestPlugin } from "../../../../../../../packages/ui/test/ssr-test-plugin";
 
 // The account pages on v2 as the server renders them, before any island hydrates: the v2 rules (outline and measured
 // layout), no loading state in the first picture, and what the address keeps. Only a real engine lays them out.
@@ -206,7 +206,7 @@ let css: string;
 let pageCss: { app: string; global: string; v2: string };
 beforeAll(async () => {
   // As the page template does: the layer order first, then Core's stylesheet, then the global one.
-  const styles = [resolve(import.meta.dir, "../../styles/app.css"), resolve(import.meta.dir, "../../../../../styles.css")];
+  const styles = [resolve(import.meta.dir, "../../styles/app.css"), resolve(import.meta.dir, "../../../../../../../styles.css")];
   const built = await Promise.all(styles.map((entry) => Bun.build({ entrypoints: [entry], plugins: [tailwind] })));
   for (const build of built) if (!build.success) throw new AggregateError(build.logs, "Could not compile the stylesheets.");
   const [appCss, globalCss] = await Promise.all(built.map((build) => build.outputs[0]!.text()));

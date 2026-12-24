@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import type { RequestActor } from "@k2b/cloud/server";
 import { FilegateError, type Node, type TransferState } from "@k2b/filegate";
-import { stubConnections } from "../../../../scripts/fixtures/platform";
+import { stubConnections } from "../../../../../../scripts/fixtures/platform";
 import { testCall } from "../../test/files-call";
 import type { BaseSummary } from "../contracts";
 import type { TrashRow, trash } from "../data/trash";

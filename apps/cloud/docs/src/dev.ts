@@ -1,7 +1,7 @@
 import { resolve } from "path";
 import { buildAssets } from "./build-assets";
 
-const uiBuildComplete = resolve(import.meta.dir, "../../packages/ui/dist/.build-complete");
+const uiBuildComplete = resolve(import.meta.dir, "../../../../packages/ui/dist/.build-complete");
 const uiBuildDeadline = Date.now() + 600_000;
 
 while (!(await Bun.file(uiBuildComplete).exists())) {

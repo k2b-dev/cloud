@@ -50,13 +50,13 @@ suite("FreeIPA guest reactivation through the real account services", () => {
   });
   for (const name of ["settings", "auth", "audit", "logging", "events"]) {
     beforeAll(async () => {
-      const path = `../../../../core/src/migrate/core/${name}.ts`;
+      const path = `../../../../../apps/cloud/services/core/src/migrate/core/${name}.ts`;
       await (await import(path)).migrate();
     });
   }
   beforeAll(async () => {
     // Core writes accounts through its source fence and handle reservations, as in production.
-    await (await import("../../../../core/src/migrate/core/account-source-writes")).migrateAccountSourceWrites();
+    await (await import("../../../../../apps/cloud/services/core/src/migrate/core/account-source-writes")).migrateAccountSourceWrites();
   });
   beforeEach(async () => {
     setSystemTime(now);

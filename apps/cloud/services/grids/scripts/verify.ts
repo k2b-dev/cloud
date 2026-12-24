@@ -32,7 +32,7 @@ import { jetstreamManager } from "@nats-io/jetstream";
 import { assertVerificationReport, localVerificationUrl, selectPhases, verificationSource } from "./verification";
 import { verificationPhases } from "./verification-phases";
 
-const root = resolve(import.meta.dir, "../../..");
+const root = resolve(import.meta.dir, "../../../../..");
 const argv = process.argv.slice(2);
 const option = (name: string): string | undefined => {
   const index = argv.indexOf(name);
@@ -41,13 +41,13 @@ const option = (name: string): string | undefined => {
 
 if (argv.includes("--bootstrap")) {
   // The caller passes the isolated database as DATABASE_URL.
-  const { initializeTestPlatform } = await import("../../../scripts/fixtures/platform");
+  const { initializeTestPlatform } = await import("../../../../../scripts/fixtures/platform");
   await initializeTestPlatform("grids");
   const databaseUrl = localVerificationUrl("PostgreSQL", connections().database.url);
   if (!/^\/grids_verify_[a-f0-9]{16,32}(?:_test)?$/.test(databaseUrl.pathname)) throw new Error("Unexpected verification database");
   // Match the shared integration bootstrap: real identity and session fixtures
   // depend on Core's complete, ordered setup rather than an app-owned subset.
-  const { runCoreSetup } = await import(`${root}/packages/core/src/runtime-helpers.ts`);
+  const { runCoreSetup } = await import(`${root}/apps/cloud/services/core/src/runtime-helpers.ts`);
   await runCoreSetup();
   const { migrate } = await import("../src/migrate");
   await migrate();
@@ -56,7 +56,7 @@ if (argv.includes("--bootstrap")) {
   await sql.close();
 } else {
   const allPhases = await verificationPhases(root);
-  const { connectTestNats, createDisposableDatabase, requireInfra, testInfra } = await import("../../../scripts/fixtures/test-infra");
+  const { connectTestNats, createDisposableDatabase, requireInfra, testInfra } = await import("../../../../../scripts/fixtures/test-infra");
   localVerificationUrl("S3", testInfra.s3);
   await requireInfra("database", "nats", "gotenberg", "valkey", "rsql", "s3");
   const adminUrl = localVerificationUrl("PostgreSQL", testInfra.database);

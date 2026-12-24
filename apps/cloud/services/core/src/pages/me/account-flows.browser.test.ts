@@ -5,13 +5,13 @@ import { fileURLToPath } from "node:url";
 import { describeV2Page } from "@k2b/ui/v2/testing";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, BrowserContext, Page, Request } from "playwright";
-import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../ui/test/browser";
+import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../../../../packages/ui/test/browser";
 import { pinPageClock } from "./account-pages.test-fixture";
 
 // The deeds of the account screens on v2, end to end in a browser: the screens render from frozen fixtures
 // and the test answers the API itself, so every request's address and payload is checked. Only presentation changed
 // in v2; these tests pin that the requests, the sign-in confirmation and the redirects are still the same.
-const ui = resolve(import.meta.dir, "../../../../ui");
+const ui = resolve(import.meta.dir, "../../../../../../../packages/ui");
 const origin = "https://cloud.example.test";
 
 const buildHarness = async (): Promise<string> => {
@@ -49,7 +49,7 @@ let css: string;
 let harness: string;
 beforeAll(async () => {
   harness = await buildHarness();
-  const styles = [resolve(import.meta.dir, "../../styles/app.css"), resolve(import.meta.dir, "../../../../../styles.css")];
+  const styles = [resolve(import.meta.dir, "../../styles/app.css"), resolve(import.meta.dir, "../../../../../../../styles.css")];
   const built = await Promise.all(styles.map((entry) => Bun.build({ entrypoints: [entry], plugins: [tailwind] })));
   for (const build of built) if (!build.success) throw new AggregateError(build.logs, "Could not compile the stylesheets.");
   const [appCss, globalCss] = await Promise.all(built.map((build) => build.outputs[0]!.text()));

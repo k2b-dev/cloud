@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { createSync, type Sync, type SyncEvent } from "@k2b/sync";
+import { migrate as migrateLogging } from "../../../../../apps/cloud/services/core/src/migrate/core/logging";
 import { connectTestNats, suiteFor, testSyncNamespace, useFreshDatabase } from "../../../../../scripts/fixtures/test-infra";
-import { migrate as migrateLogging } from "../../../../core/src/migrate/core/logging";
 import { bindProcessSync, unbindProcessSync } from "../../_internal/process-sync";
 import { sql } from "../../runtime/clients";
 import { startLinksRuntime } from "./runtime";

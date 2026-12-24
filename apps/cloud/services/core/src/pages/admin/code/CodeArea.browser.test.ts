@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
 import { measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, Page } from "playwright";
-import { launchBrowser, pageErrors, settled } from "../../../../../ui/test/browser";
+import { launchBrowser, pageErrors, settled } from "../../../../../../../../packages/ui/test/browser";
 import { paneStartsAtTop } from "../head-rule.test-fixture";
 import { codeAreaBrowserFixture } from "./CodeArea.browser-fixture";
 import { FIXTURE_NOW, FIXTURE_VERSIONS, fixtureApprovalDetail, fixtureHistory } from "./CodeArea.fixture-data";

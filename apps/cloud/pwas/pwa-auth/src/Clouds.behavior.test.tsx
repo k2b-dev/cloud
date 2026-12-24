@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { createComponent, createSignal } from "solid-js";
 import { render } from "solid-js/web";
-import { createDomTestHarness } from "../../../packages/ui/test/dom";
+import { createDomTestHarness } from "../../../../../packages/ui/test/dom";
 import type { Authenticator, Login } from "./authenticator";
 import { authMessages } from "./i18n";
 import type { Preferences } from "./preferences";

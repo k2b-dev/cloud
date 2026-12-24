@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { redis, sql } from "@k2b/cloud";
-import { suiteFor } from "../../../../scripts/fixtures/test-infra";
+import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { createActorCommand, createMaintenanceCommand } from "./commands";
 import { keepConversation, releaseConversationKeep } from "./conversation-keeps";
 import { executeMaintenanceCommand } from "./maintenance-runtime";

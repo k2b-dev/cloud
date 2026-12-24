@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import type { Browser, Page } from "playwright";
-import { launchBrowser, pageErrors } from "../../ui/test/browser";
+import { launchBrowser, pageErrors } from "../../../../../packages/ui/test/browser";
 import { type MaintenancePageModel, renderMaintenancePage } from "./maintenance-page";
 import { contentSecurityPolicy } from "./unavailable-answer";
 

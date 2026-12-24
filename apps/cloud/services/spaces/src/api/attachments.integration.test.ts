@@ -1,15 +1,17 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { serviceAccountCredentials } from "@k2b/cloud/services";
-import { databaseSuite } from "../../../../scripts/fixtures/test-infra";
-import "../../../../scripts/fixtures/authorization-preload";
+import { databaseSuite } from "../../../../../../scripts/fixtures/test-infra";
+import "../../../../../../scripts/fixtures/authorization-preload";
 import { newShortId } from "../lib/short-id";
 import spacesApi from ".";
 
 const suite = databaseSuite();
 setDefaultTimeout(30_000);
 
-const reel = new Uint8Array(await Bun.file(new URL("../../../ui/test/media/portrait-180x320.webm", import.meta.url)).arrayBuffer());
+const reel = new Uint8Array(
+  await Bun.file(new URL("../../../../../../packages/ui/test/media/portrait-180x320.webm", import.meta.url)).arrayBuffer(),
+);
 
 suite("Spaces task attachment content", () => {
   test("a video attachment plays inline by range, and downloads whole on request", async () => {

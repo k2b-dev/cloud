@@ -12,8 +12,8 @@ import {
 import { accountsAppService, serviceAccountCredentials } from "@k2b/cloud/services";
 import { createTestSession } from "@k2b/cloud/services/session/session.test-fixture";
 import { Hono } from "hono";
-import { suiteFor } from "../../../../scripts/fixtures/test-infra";
-import "../../../../scripts/fixtures/authorization-preload";
+import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
+import "../../../../../../scripts/fixtures/authorization-preload";
 import groups from "./groups";
 
 const suite = suiteFor("database", "nats", "valkey");

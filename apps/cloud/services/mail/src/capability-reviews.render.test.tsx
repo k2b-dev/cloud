@@ -7,7 +7,7 @@ import { actionCardText, approvalCard } from "@k2b/cloud/ai/question-text";
 import type { CapabilityActionCallReview } from "@k2b/cloud/contracts";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
-import { registerSsrTestPlugin } from "../../ui/test/ssr-test-plugin";
+import { registerSsrTestPlugin } from "../../../../../packages/ui/test/ssr-test-plugin";
 import { buildSendReview, draftPreview, mailActionReviews, reviewObject, type SendReviewSource } from "./capability-reviews";
 
 const root = mkdtempSync(resolve(tmpdir(), "mail-review-render-"));

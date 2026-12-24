@@ -7,7 +7,7 @@ import type { Finding, Rule } from "./rule";
 
 const BASELINE = "scripts/checks/settle-reads.baseline";
 const message =
-  "Read styles or geometry only after the page settled: await settled(page) from packages/ui/test/browser.ts, wait for the test's own condition (waitForFunction, expect.poll, locator.waitFor), or add // settled: <reason> when the first frame or the unsettled moment is the subject; see docs-site/docs/en/contributing/testing.md";
+  "Read styles or geometry only after the page settled: await settled(page) from packages/ui/test/browser.ts, wait for the test's own condition (waitForFunction, expect.poll, locator.waitFor), or add // settled: <reason> when the first frame or the unsettled moment is the subject; see apps/cloud/docs/docs/en/contributing/testing.md";
 const actions = new Set([
   "goto",
   "reload",

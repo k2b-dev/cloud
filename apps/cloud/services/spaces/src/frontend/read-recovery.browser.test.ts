@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import type { Page } from "playwright";
-import { launchHookMs, settled } from "../../../ui/test/browser";
+import { launchHookMs, settled } from "../../../../../../packages/ui/test/browser";
 import { createScreenBrowser, phone, wide } from "../../test/v2-screen-browser";
 import { spaceScreenProps } from "./[id]/_components/workspace/space-screen.fixture";
 import { OVERVIEW_NOW, overviewActivity, overviewWorkFor } from "./overview.fixture";
@@ -35,7 +35,7 @@ const invalidate = (tab: Page, domains: string[]) =>
   }, domains);
 const screenshot = async (tab: Page, name: string, width: number) => {
   if (!process.env.SPACES_RECOVERY_SHOTS) return;
-  const directory = resolve(import.meta.dir, "../../../..", process.env.SPACES_RECOVERY_SHOTS);
+  const directory = resolve(import.meta.dir, "../../../../../..", process.env.SPACES_RECOVERY_SHOTS);
   await mkdir(directory, { recursive: true });
   await tab.screenshot({ path: resolve(directory, `${name}-light-${width}.png`) });
 };

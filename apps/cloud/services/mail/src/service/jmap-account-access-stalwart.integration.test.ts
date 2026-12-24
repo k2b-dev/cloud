@@ -3,7 +3,7 @@ import { ok } from "node:assert/strict";
 import { request } from "node:http";
 import { sql } from "@k2b/cloud";
 import { encryptSecret } from "@k2b/cloud/services";
-import { requireInfraUrl, suiteFor } from "../../../../scripts/fixtures/test-infra";
+import { requireInfraUrl, suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { migrate } from "../migrate";
 import { verifyJmap } from "./connectors/jmap";
 import { callJmap, JMAP_CORE, JMAP_MAIL, jmapBasicAuthorization } from "./connectors/jmap-client";

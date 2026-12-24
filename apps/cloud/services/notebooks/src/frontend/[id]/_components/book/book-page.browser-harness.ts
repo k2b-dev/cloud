@@ -1,7 +1,7 @@
 import { collectContextAwareCommands } from "@k2b/cloud/browser/testing";
 import { openCloudMobileMenu } from "@k2b/cloud/ssr/MobileNavigation.tsx";
 import { attachWorkspaces } from "@k2b/ui/v2";
-import { mount } from "../../../../../../ssr/src/mount";
+import { mount } from "../../../../../../../../../packages/ssr/src/mount";
 import BookBar from "./BookBar";
 import BookCharts from "./BookCharts";
 import BookController from "./BookController";

@@ -6,7 +6,7 @@ import * as downloads from "./file-download";
 
 /** Run the Fibel example through the SDK. Stand in for the worker and the download ticket store. */
 export async function deliveryKit(root: string) {
-  const docs = await Bun.file(resolve(import.meta.dir, "../../../../docs-site/docs/en/platform/code-files-and-pages.md")).text();
+  const docs = await Bun.file(resolve(import.meta.dir, "../../../../docs/docs/en/platform/code-files-and-pages.md")).text();
   const block = (name: string) => docs.split(`<!-- code-delivery-${name} -->`)[1]!.split("```ts\n")[1]!.split("```")[0]!;
   const source = block("kit").replace("export default app;", block("hint")).replace('"@sdk"', '"./sdk.js"');
   await Bun.write(join(root, "sdk.js"), generateCodeSdk([], { mode: "personal" }).runtime);

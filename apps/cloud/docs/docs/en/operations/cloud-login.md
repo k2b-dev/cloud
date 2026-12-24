@@ -45,7 +45,7 @@ without one shows `unreleased`.
 
 ## Build and configure
 
-Run `bun run --cwd pwas/pwa-auth build` in the monorepo and serve the resulting
+Run `bun run --cwd apps/cloud/pwas/pwa-auth build` in the monorepo and serve the resulting
 `dist/` directory at the root of one stable HTTPS origin. Use
 `Cache-Control: no-store` for HTML and `sw.js` and `Referrer-Policy: no-referrer`. Host scripts
 and assets locally; do not add third-party scripts or analytics to this origin.

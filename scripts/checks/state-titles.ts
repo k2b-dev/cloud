@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import ts from "@typescript/typescript6";
+import { inPackageFolder, packageRoots, siteRoots } from "../workspace";
 import { isTestFile, listFiles, parseSource } from "./files";
 import type { Finding, Rule } from "./rule";
 
@@ -21,7 +22,7 @@ const LIBRARIES = /^packages\/(?:ui|editor|ssr|stdlib)\//;
 const STATE = /^(?:Empty|Failed|Placeholder)$/;
 
 const inScope = (file: string) =>
-  /^(?:packages|pwas)\/[^/]+\/src\//.test(file) &&
+  (inPackageFolder(file, "src") || /^(?:apps\/cloud\/pwas\/[^/]+|apps\/notes)\/src\//.test(file)) &&
   file.endsWith(".tsx") &&
   !LIBRARIES.test(file) &&
   !isTestFile(file) &&
@@ -79,7 +80,7 @@ export const checkStateTitleSource = (file: string, source: string): StateTitleF
 };
 
 export const collectStateTitleFindings = (workspaceRoot: string): StateTitleFinding[] =>
-  ["packages", "pwas"]
+  [...packageRoots, ...siteRoots]
     .map((folder) => join(workspaceRoot, folder))
     .filter((folder) => existsSync(folder))
     .flatMap((folder) => listFiles(folder, /\.tsx$/))

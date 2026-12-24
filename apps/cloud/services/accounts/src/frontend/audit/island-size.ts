@@ -14,7 +14,7 @@ if (entries.length === 0 || entries.includes("--help")) {
   process.exit(entries.length === 0 ? 1 : 0);
 }
 
-const ui = resolve(import.meta.dir, "../../../../ui");
+const ui = resolve(import.meta.dir, "../../../../../../../packages/ui");
 const { transformAsync } = await import(Bun.resolveSync("@babel/core", ui));
 const typescript = (await import(Bun.resolveSync("@babel/preset-typescript", ui))).default;
 const solid = (await import(Bun.resolveSync("babel-preset-solid", ui))).default;

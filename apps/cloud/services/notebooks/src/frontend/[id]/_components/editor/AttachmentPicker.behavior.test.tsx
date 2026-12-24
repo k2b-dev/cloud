@@ -1,7 +1,7 @@
 import { expect, mock, spyOn, test } from "bun:test";
 import type { ChooseFilesOptions } from "@k2b/cloud/browser/files";
 import { isServer } from "solid-js/web";
-import { createDomTestHarness } from "../../../../../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../../../../../packages/ui/test/dom";
 import { EDITOR_INSERT_ATTACHMENT_EVENT } from "../detail/events";
 
 const domTest = isServer ? test.skip : test;

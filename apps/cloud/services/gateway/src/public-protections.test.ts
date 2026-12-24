@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test";
 import { redis } from "@k2b/cloud";
 import * as settings from "@k2b/cloud/services/settings";
-import { useUnitClients } from "../../../scripts/fixtures/unit-clients";
+import { useUnitClients } from "../../../../../scripts/fixtures/unit-clients";
 import { checkPublicRate, PUBLIC_HOST_BUDGET_FACTOR } from "./public-protections";
 
 useUnitClients();

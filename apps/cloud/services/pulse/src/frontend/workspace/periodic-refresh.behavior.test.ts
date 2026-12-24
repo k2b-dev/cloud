@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, jest, test } from "bun:test";
 import { createRoot, createSignal } from "solid-js";
 import { isServer } from "solid-js/web";
-import { createDomTestHarness } from "../../../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../../../packages/ui/test/dom";
 import { installPeriodicRefresh } from "./periodic-refresh";
 
 const flush = async () => {

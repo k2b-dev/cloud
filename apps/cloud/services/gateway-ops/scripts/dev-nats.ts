@@ -81,7 +81,7 @@ const credsFile = (seed: Uint8Array): Uint8Array => {
  * bounded TEST account; diagnostics use `$SYS`. Tests reach TEST through
  * `NATS_CREDS_FILE`, the mechanism a deployment uses.
  */
-export async function prepareDevNats(directory = fileURLToPath(new URL("../../../.local/nats/", import.meta.url))) {
+export async function prepareDevNats(directory = fileURLToPath(new URL("../../../../../.local/nats/", import.meta.url))) {
   await mkdir(directory, { recursive: true, mode: 0o700 });
   const adminSeed = await userSeed(`${directory}/admin.seed`);
   const testSeed = await userSeed(`${directory}/test.seed`);

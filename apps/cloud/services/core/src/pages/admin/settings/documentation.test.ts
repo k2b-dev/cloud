@@ -26,7 +26,7 @@ test("unsafe or unavailable configuration never creates an external link", () =>
 });
 
 test("every settings article and heading exists in the canonical documentation", async () => {
-  const docs = new URL("../../../../../../docs-site/docs/en/", import.meta.url);
+  const docs = new URL("../../../../../../docs/docs/en/", import.meta.url);
   for (const target of Object.values(settingsDocumentation)) {
     const [path, anchor] = target.split("#");
     const source = await Bun.file(new URL(`${path}.md`, docs)).text();

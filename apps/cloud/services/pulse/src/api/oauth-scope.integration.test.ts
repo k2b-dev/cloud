@@ -1,8 +1,8 @@
 import { afterAll, beforeAll, test } from "bun:test";
-import { assertAdminMutationsRejectReadOAuth, withAdminOAuth } from "../../../../scripts/fixtures/admin-oauth";
-import { suiteFor } from "../../../../scripts/fixtures/test-infra";
+import { assertAdminMutationsRejectReadOAuth, withAdminOAuth } from "../../../../../../scripts/fixtures/admin-oauth";
+import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { settingsFixture } from "../store/settings.test-fixture";
-import "../../../../scripts/fixtures/authorization-preload";
+import "../../../../../../scripts/fixtures/authorization-preload";
 import routes from "./index";
 
 suiteFor(

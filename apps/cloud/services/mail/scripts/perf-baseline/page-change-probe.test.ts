@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { createDomTestHarness } from "../../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../../packages/ui/test/dom";
 import { installPageChangeProbe, pageChangeKey } from "./page-change-probe";
 
 // Frame timing is the subject: control rAF without replacing the global clock.

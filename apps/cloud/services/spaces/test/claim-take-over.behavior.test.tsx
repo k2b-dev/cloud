@@ -2,7 +2,7 @@ import { describe, expect, mock, test } from "bun:test";
 import { createComponent, createRoot, createSignal, getOwner } from "solid-js";
 import { isServer, render } from "solid-js/web";
 import type { SpaceItem, SpaceItemClaim } from "@/contracts";
-import { createDomTestHarness } from "../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../packages/ui/test/dom";
 
 const now = "2026-09-26T08:00:00.000Z";
 /** A writer, not a Space admin: claims coordinate work, and anyone who may change the task may take one over. */

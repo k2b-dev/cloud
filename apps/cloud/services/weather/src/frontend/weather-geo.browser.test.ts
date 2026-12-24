@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, Page } from "playwright";
-import { launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
+import { launchBrowser, pageErrors, settled } from "../../../../../../packages/ui/test/browser";
 import { weatherScreenFixtures } from "./weather-screen.fixture";
 import { renderWeatherShell } from "./weather-shell.browser-fixture";
 
@@ -15,7 +15,7 @@ const provenance = {
   computedAt: "2026-10-20T12:00:00.000Z",
 };
 const place = { name: "Ulm", state: "Baden-Württemberg", lat: 48.4, lon: 10, country: "DE", provenance };
-const screenshots = resolve(import.meta.dir, "../../../../.local/maps-weather/screenshots");
+const screenshots = resolve(import.meta.dir, "../../../../../../.local/maps-weather/screenshots");
 let browser: Browser;
 let server: ReturnType<typeof Bun.serve>;
 let posted: unknown;
@@ -30,7 +30,7 @@ let settingsSaved: unknown;
 let shell: Awaited<ReturnType<typeof renderWeatherShell>> | undefined;
 beforeAll(async () => {
   if (process.env.CLOUD_WEATHER_SHOTS) shell = await renderWeatherShell();
-  const ui = resolve(import.meta.dir, "../../../ui");
+  const ui = resolve(import.meta.dir, "../../../../../../packages/ui");
   const { transformAsync } = await import(Bun.resolveSync("@babel/core", ui));
   const typescript = (await import(Bun.resolveSync("@babel/preset-typescript", ui))).default;
   const solid = (await import(Bun.resolveSync("babel-preset-solid", ui))).default;
@@ -62,7 +62,7 @@ beforeAll(async () => {
   const assets = new Map(await Promise.all(built.outputs.map(async (asset) => [basename(asset.path), await asset.arrayBuffer()] as const)));
   // Cloud's styles and the app's own stylesheets, as a Weather page loads them (its drawings, the phone's week, the admin screen)
   const sheets = await Promise.all(
-    [resolve(import.meta.dir, "../../../../styles.css"), resolve(import.meta.dir, "../styles/app.css")].map((entry) =>
+    [resolve(import.meta.dir, "../../../../../../styles.css"), resolve(import.meta.dir, "../styles/app.css")].map((entry) =>
       Bun.build({ entrypoints: [entry], plugins: [tailwind] }),
     ),
   );
@@ -72,7 +72,7 @@ beforeAll(async () => {
     (await Promise.all(sheets.map((sheet) => sheet.outputs[0]!.text()))).join("\n") +
     // in the shell, the app's colour reaches the v2 scope through Cloud's ink sheet, which this bundle of global.css
     // leaves out (its @import stands after @plugin there)
-    (shell ? await Bun.file(resolve(import.meta.dir, "../../../cloud/src/styles/v2-app-ink.css")).text() : "");
+    (shell ? await Bun.file(resolve(import.meta.dir, "../../../../../../packages/cloud/src/styles/v2-app-ink.css")).text() : "");
   // the Tabler font, so the screenshots show the symbols
   const iconCssUrl = import.meta.resolve("@k2b/ui/icons/tabler.css");
   const iconCss = await Bun.file(fileURLToPath(iconCssUrl)).text();

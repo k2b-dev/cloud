@@ -58,7 +58,7 @@ const waitForDeliveries = async (count: number) => {
 suite("sign-in and reset requests never reveal accounts", () => {
   beforeAll(async () => {
     for (const name of ["auth", "settings", "audit", "logging"])
-      await (await import(`../../../../core/src/migrate/core/${name}.ts`)).migrate();
+      await (await import(`../../../../../apps/cloud/services/core/src/migrate/core/${name}.ts`)).migrate();
   }, 30000);
   beforeEach(async () => {
     release = Promise.withResolvers<void>();

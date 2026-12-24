@@ -3,7 +3,7 @@ import { forceParsing } from "@codemirror/language";
 import { StateEffect } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { isServer } from "solid-js/web";
-import { createDomTestHarness } from "../../../../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../../../../packages/ui/test/dom";
 import { notebookTableOptions } from "../../../lib/table-options";
 
 const measurements: (() => void)[] = [];

@@ -24,12 +24,12 @@ const playwright = `import type { Page } from "${["play", "wright"].join("")}";\
 test("accepts a test that aborts one chunk by its name, and one that holds every script without aborting it", async () => {
   expect(
     await findings({
-      "packages/demo/src/one.browser.test.ts": `${playwright}await page.route("**/ChatDialogsV2-*.js", (route) => route.abort());\n`,
-      "packages/demo/src/held.browser.test.ts": `${playwright}await page.route("**/*.js", async (route) => {\n  await held;\n  await route.continue();\n});\n`,
+      "apps/cloud/services/demo/src/one.browser.test.ts": `${playwright}await page.route("**/ChatDialogsV2-*.js", (route) => route.abort());\n`,
+      "apps/cloud/services/demo/src/held.browser.test.ts": `${playwright}await page.route("**/*.js", async (route) => {\n  await held;\n  await route.continue();\n});\n`,
       // a page without a network: it serves its own document and cuts the rest
-      "packages/demo/src/offline.browser.test.ts": `${playwright}await page.route("**/*", (route) =>\n  route.request().url() === "http://localhost/page" ? route.fulfill({ body: html }) : route.abort(),\n);\n`,
+      "apps/cloud/services/demo/src/offline.browser.test.ts": `${playwright}await page.route("**/*", (route) =>\n  route.request().url() === "http://localhost/page" ? route.fulfill({ body: html }) : route.abort(),\n);\n`,
       // not a browser test: a fixture's server may answer every script itself
-      "packages/demo/src/server.ts": `${playwright}await page.route("**/*.js", (route) => route.abort());\n`,
+      "apps/cloud/services/demo/src/server.ts": `${playwright}await page.route("**/*.js", (route) => route.abort());\n`,
     }),
   ).toEqual([]);
 });
@@ -37,8 +37,8 @@ test("accepts a test that aborts one chunk by its name, and one that holds every
 test("reports a test that aborts every script of the page", async () => {
   expect(
     await findings({
-      "packages/demo/src/all.browser.test.ts": `${playwright}\nawait page.route("**/*.js", (route) => route.abort());\n`,
-      "packages/demo/src/any.browser.test.ts": `${playwright}await page.route('**/*', (route) =>\n  route.abort("failed"),\n);\n`,
+      "apps/cloud/services/demo/src/all.browser.test.ts": `${playwright}\nawait page.route("**/*.js", (route) => route.abort());\n`,
+      "apps/cloud/services/demo/src/any.browser.test.ts": `${playwright}await page.route('**/*', (route) =>\n  route.abort("failed"),\n);\n`,
     }),
-  ).toEqual(["packages/demo/src/all.browser.test.ts:3", "packages/demo/src/any.browser.test.ts:2"]);
+  ).toEqual(["apps/cloud/services/demo/src/all.browser.test.ts:3", "apps/cloud/services/demo/src/any.browser.test.ts:2"]);
 });

@@ -8,9 +8,9 @@ import { mandates, requestPublicHttps as publicHttps, purposeSecretCipher, type 
 import { migrateApprovals } from "@k2b/cloud/services/approvals";
 import { resolvePublicNetworkAddresses } from "@k2b/cloud/services/network-security";
 import { createSync, type Sync } from "@k2b/sync";
-import { acceptanceProvider } from "../../../../scripts/fixtures/code-acceptance-provider";
-import { meterSql } from "../../../../scripts/fixtures/sql-meter";
-import { connectTestNats, suiteFor, testSyncNamespace, useFreshDatabase } from "../../../../scripts/fixtures/test-infra";
+import { acceptanceProvider } from "../../../../../../scripts/fixtures/code-acceptance-provider";
+import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
+import { connectTestNats, suiteFor, testSyncNamespace, useFreshDatabase } from "../../../../../../scripts/fixtures/test-infra";
 import { aiCapabilities } from "../capabilities";
 import { migrate as migrateAppApproval } from "../migrate/core/app-approval";
 import { migrate as migrateAudit } from "../migrate/core/audit";

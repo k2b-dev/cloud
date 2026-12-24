@@ -1,10 +1,10 @@
 import { afterAll, beforeAll, expect, setSystemTime, test } from "bun:test";
+import { migrateAppBootstrap } from "../../../../apps/cloud/services/core/src/migrate/core/app-bootstrap";
+import { migrate as migrateAppEvents } from "../../../../apps/cloud/services/core/src/migrate/core/app-events";
+import { migrate as migrateAuth } from "../../../../apps/cloud/services/core/src/migrate/core/auth";
+import { migrate as migrateEvents } from "../../../../apps/cloud/services/core/src/migrate/core/events";
+import { migrate as migrateNotifications } from "../../../../apps/cloud/services/core/src/migrate/core/notifications";
 import { suiteFor, testInfra, useFreshDatabase } from "../../../../scripts/fixtures/test-infra";
-import { migrateAppBootstrap } from "../../../core/src/migrate/core/app-bootstrap";
-import { migrate as migrateAppEvents } from "../../../core/src/migrate/core/app-events";
-import { migrate as migrateAuth } from "../../../core/src/migrate/core/auth";
-import { migrate as migrateEvents } from "../../../core/src/migrate/core/events";
-import { migrate as migrateNotifications } from "../../../core/src/migrate/core/notifications";
 import { sql } from "../runtime/clients";
 import type { RequestAuthority } from "../server/middleware/auth";
 import { appAccessManagers } from "./app-access-management";

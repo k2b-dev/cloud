@@ -6,7 +6,12 @@ import { suiteFor } from "../../../scripts/fixtures/test-infra";
 import "../../../scripts/fixtures/authorization-preload";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { createLocalJWKSet, decodeJwt } from "jose";
-import accountsRoutes from "../../../packages/accounts/src/api";
+import accountsRoutes from "../../../apps/cloud/services/accounts/src/api";
+import oauthAdminRoutes from "../../../apps/cloud/services/oauth/src/api";
+import type { OAuthScope } from "../../../apps/cloud/services/oauth/src/contracts";
+import oauthRoutes from "../../../apps/cloud/services/oauth/src/oauth";
+import * as clients from "../../../apps/cloud/services/oauth/src/service/clients";
+import * as refreshTokens from "../../../apps/cloud/services/oauth/src/service/refresh-tokens";
 import coreSettingsRoutes from "../../../packages/cloud/src/api/admin-core-settings";
 import identityRoutes from "../../../packages/cloud/src/api/admin-identity";
 import { AI_INFERENCE_SCOPE } from "../../../packages/cloud/src/contracts/shared";
@@ -31,11 +36,6 @@ import {
 import { loadCurrentUser } from "../../../packages/cloud/src/services/session/user";
 import * as settings from "../../../packages/cloud/src/services/settings";
 import { useTestSettings } from "../../../packages/cloud/src/services/settings/settings.test-fixture";
-import oauthAdminRoutes from "../../../packages/oauth/src/api";
-import type { OAuthScope } from "../../../packages/oauth/src/contracts";
-import oauthRoutes from "../../../packages/oauth/src/oauth";
-import * as clients from "../../../packages/oauth/src/service/clients";
-import * as refreshTokens from "../../../packages/oauth/src/service/refresh-tokens";
 import { uniqueCallerAddress } from "../../../scripts/fixtures/caller-address";
 
 const suite = suiteFor("database", "valkey", "nats");

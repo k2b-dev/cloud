@@ -58,20 +58,20 @@ test("checks only Assistant presentation code and skips tests", async () => {
     };
     await write("packages/cloud/src/ai/chat/receipt.tsx");
     await write("packages/cloud/src/ai/chat/receipt.test.tsx");
-    await write("packages/assistant/src/cli/actions.ts");
-    await write("packages/mail/src/capabilities.ts");
+    await write("apps/cloud/services/assistant/src/cli/actions.ts");
+    await write("apps/cloud/services/mail/src/capabilities.ts");
     for (const path of [
       "packages/cloud/src/_internal/capability-sentences.ts",
       "packages/cloud/src/ai/tool-sentences.ts",
-      "packages/assistant/src/chat-code/code-approval-message.ts",
-      "packages/assistant/src/frontend/empty.ts",
+      "apps/cloud/services/assistant/src/chat-code/code-approval-message.ts",
+      "apps/cloud/services/assistant/src/frontend/empty.ts",
     ]) {
       await mkdir(dirname(join(root, path)), { recursive: true });
       await writeFile(join(root, path), "export {};");
     }
     const found = await rule.run({ workspaceRoot: root, fix: false, flags: new Set() });
     expect(found.map((finding) => `${relative(root, finding.file ?? "")}:${finding.line}`)).toEqual([
-      "packages/assistant/src/cli/actions.ts:1",
+      "apps/cloud/services/assistant/src/cli/actions.ts:1",
       "packages/cloud/src/ai/chat/receipt.tsx:1",
     ]);
   } finally {

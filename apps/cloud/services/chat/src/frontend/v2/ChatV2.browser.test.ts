@@ -3,7 +3,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, Locator, Page } from "playwright";
-import { browserName, hoverInPlace, launchBrowser, pageErrors, settled, waitInPage } from "../../../../ui/test/browser";
+import { browserName, hoverInPlace, launchBrowser, pageErrors, settled, waitInPage } from "../../../../../../../packages/ui/test/browser";
 import { nora, pinPageClock, startChatHarness, tobias, viewer } from "../ChatWorkspace.browser-fixture";
 import { chatShellPage } from "../ChatWorkspace.shell-fixture";
 

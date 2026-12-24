@@ -88,7 +88,8 @@ export const rule: Rule = {
         findings.push({
           file,
           line: source.slice(0, call.index).split("\n").length,
-          message: "start the browser with launchBrowser() from packages/ui/test/browser; see docs-site/docs/en/contributing/testing.md",
+          message:
+            "start the browser with launchBrowser() from packages/ui/test/browser; see apps/cloud/docs/docs/en/contributing/testing.md",
         });
       }
       if (source.includes("launchBrowser(")) findings.push(...launchHookFindings(file, source));

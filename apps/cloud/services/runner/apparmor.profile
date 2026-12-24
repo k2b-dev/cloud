@@ -1,4 +1,4 @@
-# Load once per Docker host: sudo apparmor_parser -r packages/runner/apparmor.profile
+# Load once per Docker host: sudo apparmor_parser -r apps/cloud/services/runner/apparmor.profile
 #include <tunables/global>
 profile cloud-code-runner flags=(attach_disconnected,mediate_deleted) {
   #include <abstractions/base>

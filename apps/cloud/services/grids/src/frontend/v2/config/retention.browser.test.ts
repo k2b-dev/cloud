@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Page } from "playwright";
-import { launchHookMs, settled } from "../../../../../ui/test/browser";
+import { launchHookMs, settled } from "../../../../../../../../packages/ui/test/browser";
 import type { TableRetention } from "../../../v2/retention-contracts";
 import { rulesProps, serveWerkstatt, werkstattEngine } from "../_fixtures/werkstatt-engine";
 import {

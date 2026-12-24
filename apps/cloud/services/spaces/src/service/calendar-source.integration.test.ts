@@ -5,8 +5,8 @@ import { CalendarEventsDataSchema, CalendarListDataSchema, type CapabilityExecut
 import { accounts, serviceAccountCredentials, serviceAccounts } from "@k2b/cloud/services";
 import { createTestBrowserSignIn } from "@k2b/cloud/services/session/session.test-fixture";
 import { withAuthority } from "@/permissions.test-fixture";
-import "../../../../scripts/fixtures/authorization-preload";
-import { databaseSuite } from "../../../../scripts/fixtures/test-infra";
+import "../../../../../../scripts/fixtures/authorization-preload";
+import { databaseSuite } from "../../../../../../scripts/fixtures/test-infra";
 import spacesApi from "../api";
 import { spacesCapabilities } from "../capabilities";
 import { newShortId } from "../lib/short-id";

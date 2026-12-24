@@ -1,6 +1,13 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import type { Browser, BrowserContextOptions, Locator, Page } from "playwright";
-import { hoverInPlace, launchBrowser, pageErrors, settled, viewTransitionEnded, waitInPage } from "../../../ui/test/browser";
+import {
+  hoverInPlace,
+  launchBrowser,
+  pageErrors,
+  settled,
+  viewTransitionEnded,
+  waitInPage,
+} from "../../../../../../packages/ui/test/browser";
 import { chatMessages } from "../messages";
 import { CreateConversationSchema, CreateOutcomeSchema, ReadAllSchema } from "../service/contracts";
 import { chatTestNow, nora, pinPageClock, startChatHarness, tobias, viewer } from "./ChatWorkspace.browser-fixture";

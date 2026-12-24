@@ -474,7 +474,7 @@ Activate a version before using either operation.
 Core owns the services and tables. Other applications consume capabilities.
 Every push caller uses `submitCodeVersion`; `createCodeVersion` is an internal
 storage primitive and does not implement submission or approval lifecycle.
-`packages/core/src/code/index.ts` exports:
+`apps/cloud/services/core/src/code/index.ts` exports:
 
 - `codeVersionContracts` and `CodeVersionSubmission`;
 - `CodeVersionBinding`, `CodeVersionDecision`, `CodeVersionDiffFile` and their

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { sql } from "@k2b/cloud";
-import { testFor, testInfra } from "../../../../scripts/fixtures/test-infra";
+import { testFor, testInfra } from "../../../../../../scripts/fixtures/test-infra";
 import { parseNotebookQueryBlocks } from "../lib/query-blocks";
 import { migrate } from "../migrate";
 import { testPermissions } from "../permissions.test-fixture";

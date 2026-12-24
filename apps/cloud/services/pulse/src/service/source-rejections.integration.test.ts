@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { RedisClient } from "bun";
-import { requireInfraUrl, suiteFor, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
+import { requireInfraUrl, suiteFor, useMigratedDatabase } from "../../../../../../scripts/fixtures/test-infra";
 import { createRejectionRecorder } from "./source-rejection-recorder";
 import { flushSourceRejections, rejectionIndexKey, sourceRejectionSummaries } from "./source-rejections";
 

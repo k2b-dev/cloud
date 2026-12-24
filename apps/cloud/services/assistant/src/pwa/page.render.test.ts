@@ -11,9 +11,9 @@ import { announcements } from "@k2b/cloud/services/announcements";
 import { session } from "@k2b/cloud/services/session";
 import { Hono } from "hono";
 import { fromJSON } from "seroval";
-import { stubRailSnapshot } from "../../../../tests/fixtures/rail-snapshot";
-import { createDomTestHarness } from "../../../ui/test/dom";
-import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
+import { createDomTestHarness } from "../../../../../../packages/ui/test/dom";
+import { registerSsrTestPlugin } from "../../../../../../packages/ui/test/ssr-test-plugin";
+import { stubRailSnapshot } from "../../../../../../tests/fixtures/rail-snapshot";
 import * as sidebar from "../sidebar";
 
 const root = mkdtempSync(join(tmpdir(), "assistant-pwa-render-"));

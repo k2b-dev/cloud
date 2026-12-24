@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { launchHookMs, settled } from "../../../../../ui/test/browser";
+import { launchHookMs, settled } from "../../../../../../../../packages/ui/test/browser";
 import type { SchemaPreview } from "../../../engine/schema-change";
 import type { V2TableConfig } from "../../../v2/tables";
 import { TABLE_CONFIGS } from "../_fixtures/werkstatt";

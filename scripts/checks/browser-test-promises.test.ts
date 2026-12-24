@@ -24,19 +24,19 @@ const findings = async (files: Record<string, string>) => {
 test("reports each promise matcher in Playwright tests and shared-launcher browser suites", async () => {
   const found = await findings({
     "scripts/browser.test.ts": `import type { Page } from "playwright";\n\nawait expect(read()).resolves.toBe(1); await expect(write()).rejects.toThrow();\n`,
-    "packages/demo/flow.browser-suite.ts": `import { launchBrowser } from "${launcher}.ts";\nexpect(read()).resolves.toBe(1);\nexpect(write()).rejects.toThrow();\n`,
+    "apps/cloud/services/demo/flow.browser-suite.ts": `import { launchBrowser } from "${launcher}.ts";\nexpect(read()).resolves.toBe(1);\nexpect(write()).rejects.toThrow();\n`,
     "tests/flow.spec.tsx": `import { launchBrowser } from '${launcher}';\nexpect(read()).resolves.toBe(1);\n`,
   });
   expect(found.map(({ file, line }) => `${file}:${line}`)).toEqual([
-    "packages/demo/flow.browser-suite.ts:2",
-    "packages/demo/flow.browser-suite.ts:3",
+    "apps/cloud/services/demo/flow.browser-suite.ts:2",
+    "apps/cloud/services/demo/flow.browser-suite.ts:3",
     "scripts/browser.test.ts:3",
     "scripts/browser.test.ts:3",
     "tests/flow.spec.tsx:2",
   ]);
   for (const finding of found) {
     expect(finding.message).toBe(
-      "await the promise and assert on its value instead of expect(...).resolves/.rejects: Bun's matcher runs a nested event loop that reorders Playwright's channel messages and can close the browser connection (#1502); see docs-site/docs/en/contributing/testing.md",
+      "await the promise and assert on its value instead of expect(...).resolves/.rejects: Bun's matcher runs a nested event loop that reorders Playwright's channel messages and can close the browser connection (#1502); see apps/cloud/docs/docs/en/contributing/testing.md",
     );
   }
 });

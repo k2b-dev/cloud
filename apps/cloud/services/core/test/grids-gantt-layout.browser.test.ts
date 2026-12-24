@@ -5,7 +5,7 @@ import { type CodeRouteRequest, type CodeSdkBridge, codeFrameDocument, generateC
 import { CapabilityManifestSchema } from "@k2b/cloud/contracts";
 import type { Browser, Page } from "playwright";
 import { z } from "zod";
-import { launchBrowser, launchHookMs, settled } from "../../ui/test/browser";
+import { launchBrowser, launchHookMs, settled } from "../../../../../packages/ui/test/browser";
 import { codeKitTokens } from "../scripts/code-kit-assets";
 
 const FIXTURE_NOW = "2026-12-09T12:00:00Z";

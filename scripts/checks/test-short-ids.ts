@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import { relative } from "node:path";
 import ts from "@typescript/typescript6";
-import { listFiles, parseSource } from "./files";
+import { listPackageFiles, parseSource } from "./files";
 import type { Finding, Rule } from "./rule";
 
 const testSources = /\.(?:test|spec)\.tsx?$|[.-](?:test-)?fixtures?\.tsx?$|^test-.*\.tsx?$/;
@@ -108,7 +108,7 @@ export const checkTestShortIdsSource = (file: string, source: string): Finding[]
 };
 
 export const collectTestShortIdsFindings = (workspaceRoot: string): Finding[] =>
-  listFiles(join(workspaceRoot, "packages"), testSources)
+  listPackageFiles(workspaceRoot, testSources)
     .sort()
     .flatMap((file) => checkTestShortIdsSource(relative(workspaceRoot, file), readFileSync(file, "utf8")));
 

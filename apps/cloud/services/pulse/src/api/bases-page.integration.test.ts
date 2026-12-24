@@ -1,12 +1,12 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { createTestSession } from "@k2b/cloud/services/session/session.test-fixture";
-import { uniqueCallerAddress } from "../../../../scripts/fixtures/caller-address";
-import { suiteFor } from "../../../../scripts/fixtures/test-infra";
+import { uniqueCallerAddress } from "../../../../../../scripts/fixtures/caller-address";
+import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { newShortId } from "../lib/short-id";
 import { seedActiveBaseStore } from "../service/base-store.test-fixture";
 import { settingsFixture } from "../store/settings.test-fixture";
-import "../../../../scripts/fixtures/authorization-preload";
+import "../../../../../../scripts/fixtures/authorization-preload";
 import pulseApi from ".";
 
 /** The base list is one bounded page: a person with many bases pages through them or searches by name. */

@@ -1,7 +1,6 @@
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import ts from "@typescript/typescript6";
-import { isTestFile, listFiles } from "./files";
+import { isTestFile, listPackageFiles } from "./files";
 import type { Finding, Rule } from "./rule";
 
 const principalId =
@@ -124,7 +123,7 @@ export const rule: Rule = {
   name: "principal-id-labels",
   description: "Principal IDs never replace human names",
   run: async ({ workspaceRoot }) =>
-    listFiles(join(workspaceRoot, "packages"), /\.(?:tsx|ts)$/)
+    listPackageFiles(workspaceRoot, /\.(?:tsx|ts)$/)
       .filter((file) => file.endsWith(".tsx") || cliFile.test(file))
       .sort()
       .flatMap((file) => checkSource(file, readFileSync(file, "utf8"))),

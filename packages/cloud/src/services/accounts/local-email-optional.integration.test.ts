@@ -68,7 +68,7 @@ const createdId = async (result: Awaited<ReturnType<typeof create>>) => {
 suite("local accounts without email", () => {
   beforeAll(async () => {
     for (const name of ["auth", "settings", "audit", "logging"])
-      await (await import(`../../../../core/src/migrate/core/${name}.ts`)).migrate();
+      await (await import(`../../../../../apps/cloud/services/core/src/migrate/core/${name}.ts`)).migrate();
   }, 30000);
   beforeEach(() => {
     welcomes.length = 0;

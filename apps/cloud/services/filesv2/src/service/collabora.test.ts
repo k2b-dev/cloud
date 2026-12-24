@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { createHmac } from "node:crypto";
 import { connections } from "@k2b/cloud";
-import { stubConnections } from "../../../../scripts/fixtures/platform";
+import { stubConnections } from "../../../../../../scripts/fixtures/platform";
 
 let connectionStub: ReturnType<typeof stubConnections>;
 beforeAll(() => {

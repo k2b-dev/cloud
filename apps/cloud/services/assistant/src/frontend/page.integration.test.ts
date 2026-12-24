@@ -10,10 +10,10 @@ import type { CloudRuntime, User } from "@k2b/cloud/contracts";
 import type { AuthContext } from "@k2b/cloud/server";
 import * as rail from "@k2b/cloud/services/rail-snapshot";
 import { Hono } from "hono";
-import { aiConfigRequestScope } from "../../../../scripts/fixtures/ai-config-scope";
-import { meterSql } from "../../../../scripts/fixtures/sql-meter";
-import { databaseSuite, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
-import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
+import { registerSsrTestPlugin } from "../../../../../../packages/ui/test/ssr-test-plugin";
+import { aiConfigRequestScope } from "../../../../../../scripts/fixtures/ai-config-scope";
+import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
+import { databaseSuite, useMigratedDatabase } from "../../../../../../scripts/fixtures/test-infra";
 
 // The statements one server load of Gustav's page costs, against a migrated database: the first view of an open chat
 // is read in one go (the sidebar's bounded page, the chat, its timeline and context, its tabs), never per row. Core's

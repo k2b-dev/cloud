@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { connectTestNats, testFor, testSyncNamespace } from "../../../../../scripts/fixtures/test-infra";
+import { connectTestNats, testFor, testSyncNamespace } from "../../../../../../../scripts/fixtures/test-infra";
 import { natsMetricSamples } from "./metrics";
 import { nodeReplicaStatus } from "./replica-status";
 import {

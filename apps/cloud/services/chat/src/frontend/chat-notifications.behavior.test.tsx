@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, mock, test } from "bun:test";
 import { createComponent, createSignal } from "solid-js";
 import { delegateEvents, render } from "solid-js/web";
 import type { z } from "zod";
-import { createDomTestHarness, type DomTestHarness } from "../../../ui/test/dom";
+import { createDomTestHarness, type DomTestHarness } from "../../../../../../packages/ui/test/dom";
 import type { NotificationsSchema, NotificationUpdateSchema } from "../service/contracts";
 
 type Notifications = z.infer<typeof NotificationsSchema>;

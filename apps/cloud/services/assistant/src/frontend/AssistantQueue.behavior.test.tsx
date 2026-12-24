@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { createSignal } from "solid-js";
 import { render } from "solid-js/web";
-import { createDomTestHarness } from "../../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../../packages/ui/test/dom";
 import type { AssistantQueueEntry, AssistantQueueProps } from "./AssistantQueue";
 
 const bootstrap = createDomTestHarness();

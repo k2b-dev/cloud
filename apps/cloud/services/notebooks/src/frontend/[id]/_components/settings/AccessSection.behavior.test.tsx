@@ -2,7 +2,7 @@ import { expect, mock, test } from "bun:test";
 import type { AccessDialogProps } from "@k2b/cloud/access/v2";
 import type { AccessEntry } from "@k2b/cloud/contracts";
 import { isServer, render } from "solid-js/web";
-import { createDomTestHarness } from "../../../../../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../../../../../packages/ui/test/dom";
 import type { Notebook } from "../sidebar/types";
 
 let editor: AccessDialogProps | undefined;

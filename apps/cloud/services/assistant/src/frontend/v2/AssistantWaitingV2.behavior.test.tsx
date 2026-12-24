@@ -4,7 +4,7 @@ import type { PendingApproval } from "@k2b/cloud/contracts/approvals";
 import { type AiOpenQuestionsCursor, aiOpenQuestionsPage, compareAiOpenQuestions } from "@k2b/cloud/contracts/open-questions";
 import { createSignal } from "solid-js";
 import { delegateEvents, render } from "solid-js/web";
-import { createDomTestHarness } from "../../../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../../../packages/ui/test/dom";
 import type { WaitingAutomation } from "../../waiting-automations";
 
 // Waiting for you on v2 keeps the reader's place: the focus goes to the first new entry after "Load more", and a live

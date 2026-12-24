@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
-import { registerSsrTestPlugin } from "../../../../ui/test/ssr-test-plugin";
+import { registerSsrTestPlugin } from "../../../../../../../packages/ui/test/ssr-test-plugin";
 
 // Gustav › Code on v2 (mockup cloud-dev/code-ueberall v4 `gustavList`, the empty state from code-projekte v21 `#empty`)
 // in every state, from the fixtures of the person's Code list and the Code of places they manage.

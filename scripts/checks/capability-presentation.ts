@@ -6,7 +6,7 @@ import type {
   CapabilityManifest,
   CapabilityPresentationTranslation,
 } from "../../packages/cloud/src/contracts/capabilities";
-import { packageIds } from "../workspace";
+import { packageDir, packageIds } from "../workspace";
 import type { Finding, Rule } from "./rule";
 
 /** Every shipped application speaks these locales; the base presentation covers English. */
@@ -61,10 +61,10 @@ export const rule: Rule = {
   run: async ({ workspaceRoot }) => {
     const findings: Finding[] = [];
     for (const appId of packageIds(workspaceRoot)) {
-      const declaration = declarationOf(join(workspaceRoot, "packages", appId, "src"));
+      const declaration = declarationOf(join(workspaceRoot, packageDir(appId), "src"));
       if (!declaration) continue;
       if (declaration instanceof Error) {
-        findings.push({ file: join(workspaceRoot, "packages", appId, "src", "index.ts"), message: declaration.message });
+        findings.push({ file: join(workspaceRoot, packageDir(appId), "src", "index.ts"), message: declaration.message });
         continue;
       }
       const loaded = (await import(declaration.file)) as Record<string, CapabilityDefinitions | undefined>;

@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
-import { join, relative } from "node:path";
-import { isTestFile, listFiles, sourceFilePattern } from "./files";
+import { relative } from "node:path";
+import { isTestFile, listPackageFiles, sourceFilePattern } from "./files";
 import type { Finding, Rule } from "./rule";
 
 /**
@@ -9,7 +9,7 @@ import type { Finding, Rule } from "./rule";
  * Login push and the Pending approvals notification both apply it; deciding by
  * where the turn started left chats whose tab closed without either.
  */
-const CALL_SITES = ["packages/cloud/src/services/app-approval.ts", "packages/core/src/ai-notifications.ts"];
+const CALL_SITES = ["packages/cloud/src/services/app-approval.ts", "apps/cloud/services/core/src/ai-notifications.ts"];
 const STARTED_IN_BROWSER = /run_config\s*->>\s*'signedInSession'/;
 
 export const checkSource = (file: string, source: string, callSite: boolean): Finding[] => {
@@ -31,7 +31,7 @@ export const rule: Rule = {
   name: "approval-watchers",
   description: "Approval push and notices share the open-tab rule",
   run: async ({ workspaceRoot }) =>
-    listFiles(join(workspaceRoot, "packages"), sourceFilePattern).flatMap((file) => {
+    listPackageFiles(workspaceRoot, sourceFilePattern).flatMap((file) => {
       const source = readFileSync(file, "utf8");
       return checkSource(file, source, CALL_SITES.includes(relative(workspaceRoot, file)));
     }),

@@ -2,8 +2,8 @@ import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import type { CloudRuntime, User } from "@k2b/cloud/contracts";
 import type { AuthContext } from "@k2b/cloud/server";
 import { Hono } from "hono";
-import { stubRailSnapshot } from "../../../../tests/fixtures/rail-snapshot";
-import { selectHtml } from "../../../../tests/fixtures/select-html";
+import { stubRailSnapshot } from "../../../../../../tests/fixtures/rail-snapshot";
+import { selectHtml } from "../../../../../../tests/fixtures/select-html";
 import { notebooksService } from "../service";
 import "./[id]/_components/detail/ssr-test-plugin";
 

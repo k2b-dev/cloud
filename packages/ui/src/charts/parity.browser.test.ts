@@ -109,8 +109,8 @@ const demoFixture = async () => {
   const contents = `
     import {createComponent} from "solid-js";
     import {render} from "solid-js/web";
-    import {ChartDemo, BarChartStatesDemo} from ${JSON.stringify(resolve(repoRoot, "docs-site/src/ui/demo-sections/charts.tsx"))};
-    import {ChartExplorerShowcases} from ${JSON.stringify(resolve(repoRoot, "docs-site/src/ui/ChartExplorerShowcases.tsx"))};
+    import {ChartDemo, BarChartStatesDemo} from ${JSON.stringify(resolve(repoRoot, "apps/cloud/docs/src/ui/demo-sections/charts.tsx"))};
+    import {ChartExplorerShowcases} from ${JSON.stringify(resolve(repoRoot, "apps/cloud/docs/src/ui/ChartExplorerShowcases.tsx"))};
     // Keep the original label widths and tooltip text of the frozen pre-port drawings.
     const products = { categories: ["Furniture", "Lighting"], items: ["Chairs", "Tables"] };
     render(() => createComponent(ChartDemo,{window:"24h", products}), document.querySelector("#charts"));
@@ -119,7 +119,7 @@ const demoFixture = async () => {
   `;
   const afterBundle = await buildFixture(contents);
   const css = await Bun.file(resolve(uiRoot, "dist/styles.css")).text();
-  const docsCss = await Bun.file(resolve(repoRoot, "docs-site/src/ui/cloud-components.css")).text();
+  const docsCss = await Bun.file(resolve(repoRoot, "apps/cloud/docs/src/ui/cloud-components.css")).text();
   return { afterBundle, css, docsCss };
 };
 let demos: ReturnType<typeof demoFixture> | undefined;
@@ -235,7 +235,7 @@ test("reference styles and tones remain distinct at desktop and phone widths", a
   const bundle = await buildFixture(`
     import {createComponent} from "solid-js";
     import {render} from "solid-js/web";
-    import {ReferenceLineStylesDemo} from ${JSON.stringify(resolve(repoRoot, "docs-site/src/ui/demo-sections/charts.tsx"))};
+    import {ReferenceLineStylesDemo} from ${JSON.stringify(resolve(repoRoot, "apps/cloud/docs/src/ui/demo-sections/charts.tsx"))};
     render(() => createComponent(ReferenceLineStylesDemo,{}), document.querySelector("main"));
   `);
   const css = await Bun.file(resolve(uiRoot, "dist/styles.css")).text();

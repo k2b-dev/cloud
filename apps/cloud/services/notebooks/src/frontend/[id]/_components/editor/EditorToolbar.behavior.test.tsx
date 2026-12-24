@@ -1,6 +1,6 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { isServer, render } from "solid-js/web";
-import { createDomTestHarness } from "../../../../../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../../../../../packages/ui/test/dom";
 
 const loading = createDomTestHarness();
 const { createEditor } = await import("@k2b/editor");
@@ -264,7 +264,7 @@ describe("editor toolbar pointer and keyboard focus", () => {
   test("keeps keyboard focus styling inside buttons and prevents pointer focus transfer", async () => {
     const dom = createDomTestHarness();
     const style = dom.document.createElement("style");
-    style.textContent = `${await read("../../../../../../ui/src/styles/index.css")}\n${await read("../../../../styles/app.css")}`;
+    style.textContent = `${await read("../../../../../../../../../packages/ui/src/styles/index.css")}\n${await read("../../../../styles/app.css")}`;
     dom.document.head.append(style);
     dom.document.body.classList.add("k2b-ui");
     const { LocaleProvider } = await import("@k2b/ui");

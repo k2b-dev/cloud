@@ -9,7 +9,7 @@ import * as rail from "@k2b/cloud/services/rail-snapshot";
 import { buildProjectedUser } from "@k2b/cloud/services/session/user";
 import { err, fail, ok } from "@k2b/stdlib";
 import { Hono } from "hono";
-import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
+import { registerSsrTestPlugin } from "../../../../../../packages/ui/test/ssr-test-plugin";
 import type { MailDraft } from "../contracts";
 import * as access from "../service/access";
 import * as drafts from "../service/drafts";

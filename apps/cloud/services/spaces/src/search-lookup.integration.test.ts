@@ -2,9 +2,9 @@ import { beforeAll, expect } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { type CapabilityExecutionContext, UniversalSearchDataSchema, UserSchema } from "@k2b/cloud/contracts";
 import { withAuthority } from "@/permissions.test-fixture";
-import { meterSql } from "../../../scripts/fixtures/sql-meter";
-import { testFor, testInfra } from "../../../scripts/fixtures/test-infra";
-import { testShortId } from "../../../scripts/fixtures/test-short-id";
+import { meterSql } from "../../../../../scripts/fixtures/sql-meter";
+import { testFor, testInfra } from "../../../../../scripts/fixtures/test-infra";
+import { testShortId } from "../../../../../scripts/fixtures/test-short-id";
 import { spacesCapabilities } from "./capabilities";
 import { migrate } from "./migrate";
 

@@ -2,12 +2,12 @@ import { readFileSync } from "node:fs";
 import type { MarkdownLaunch } from "../contracts";
 import type { DirectoryView, WorkspaceSnapshot } from "./workspace-state";
 
-const ui = new URL("../../../ui/", import.meta.url).pathname;
+const ui = new URL("../../../../../../packages/ui/", import.meta.url).pathname;
 const tailwind = (await import(Bun.resolveSync("bun-plugin-tailwind", ui))).default;
 const cssBuild = await Bun.build({
   entrypoints: [
     new URL("../styles/app.css", import.meta.url).pathname,
-    new URL("../../../cloud/src/styles/global.css", import.meta.url).pathname,
+    new URL("../../../../../../packages/cloud/src/styles/global.css", import.meta.url).pathname,
   ],
   plugins: [tailwind],
   target: "browser",

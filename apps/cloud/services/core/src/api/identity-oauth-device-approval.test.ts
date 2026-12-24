@@ -5,7 +5,7 @@ import { appApproval } from "@k2b/cloud/services";
 import * as settings from "@k2b/cloud/services/settings";
 import { decodeJwt, generateKeyPair } from "jose";
 import { z } from "zod";
-import { databaseSuite } from "../../../../scripts/fixtures/test-infra";
+import { databaseSuite } from "../../../../../../scripts/fixtures/test-infra";
 import { migrate } from "../migrate/core/app-approval";
 import { cleanupTerminalLogins, createIdentityOAuthDeviceApprovalRoutes, terminalLogins } from "./identity-oauth-device-approval";
 import { authorizeOAuthRequest, createIdentityOAuthIssuanceRoutes } from "./identity-oauth-issuance";

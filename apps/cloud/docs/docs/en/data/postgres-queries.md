@@ -240,5 +240,5 @@ Use [Pagination and filtering](/en/docs/server/pagination-and-filtering) for
 the HTTP pagination contract.
 
 The complete
-[Inventory data example](https://github.com/k2b-dev/cloud/blob/main/docs-site/examples/cloud-docs/data.ts)
+[Inventory data example](https://github.com/k2b-dev/cloud/blob/main/apps/cloud/docs/examples/cloud-docs/data.ts)
 is checked by TypeScript.

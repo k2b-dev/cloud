@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
-import { launchBrowser, pageErrors } from "../../../ui/test/browser";
+import { launchBrowser, pageErrors } from "../../../../../../packages/ui/test/browser";
 import { demoDirectory, fixture } from "./Pagination.browser-fixture";
 
 // The real Files workspace and its navigation coordinator decide how long a search the field sent stays its own:

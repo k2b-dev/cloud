@@ -1,14 +1,13 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { SQL } from "bun";
+import { migrateAccountAdminSchema } from "../../../../../apps/cloud/services/core/src/migrate/core/account-admins";
+import { migrateAccountSourceWrites } from "../../../../../apps/cloud/services/core/src/migrate/core/account-source-writes";
+import { migrateAccountSources } from "../../../../../apps/cloud/services/core/src/migrate/core/account-sources";
+import { migrate as migrateAudit } from "../../../../../apps/cloud/services/core/src/migrate/core/audit";
+import { migrate as migrateEvents } from "../../../../../apps/cloud/services/core/src/migrate/core/events";
+import { migrateGroupLabels } from "../../../../../apps/cloud/services/core/src/migrate/core/group-labels";
+import { migratePosix } from "../../../../../apps/cloud/services/core/src/migrate/core/posix";
 import { databaseSuite, initializeTestPlatform, useFreshDatabase } from "../../../../../scripts/fixtures/test-infra";
-
-import { migrateAccountAdminSchema } from "../../../../core/src/migrate/core/account-admins";
-import { migrateAccountSourceWrites } from "../../../../core/src/migrate/core/account-source-writes";
-import { migrateAccountSources } from "../../../../core/src/migrate/core/account-sources";
-import { migrate as migrateAudit } from "../../../../core/src/migrate/core/audit";
-import { migrate as migrateEvents } from "../../../../core/src/migrate/core/events";
-import { migrateGroupLabels } from "../../../../core/src/migrate/core/group-labels";
-import { migratePosix } from "../../../../core/src/migrate/core/posix";
 import { mirrorIpaPosix } from "../ipa/posix";
 import { providers } from "../providers";
 import { set } from "../settings";

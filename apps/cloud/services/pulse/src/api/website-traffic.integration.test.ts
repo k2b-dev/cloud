@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, setSystemTime, spyOn, test } from "bun:tes
 import { sql } from "@k2b/cloud";
 import type { CapabilityExecutionContext } from "@k2b/cloud/contracts";
 import { Hono } from "hono";
-import { suiteFor, testInfra, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
+import { suiteFor, testInfra, useMigratedDatabase } from "../../../../../../scripts/fixtures/test-infra";
 import { sendWebsiteDelivery, WebsiteDeliverySchema } from "../../examples/website-tracking";
 import { userScope, withAuthority } from "../service/access.test-fixture";
 
@@ -32,8 +32,8 @@ let pulseApi: typeof import(".")["default"];
 const database =
   testInfra.database && testInfra.clickhouse && testInfra.valkey && testInfra.nats ? await useMigratedDatabase("pulse_website") : undefined;
 if (database) {
-  await import("../../../../scripts/fixtures/test-clickhouse");
-  await import("../../../../scripts/fixtures/authorization-preload");
+  await import("../../../../../../scripts/fixtures/test-clickhouse");
+  await import("../../../../../../scripts/fixtures/authorization-preload");
 }
 
 suiteFor(

@@ -4,15 +4,15 @@ import { join, resolve } from "node:path";
 import { loadShellAssets, type ShellAssets } from "@k2b/cloud/ssr/shell-page.test-fixture";
 import { describeV2Page, measureV2Layout, visibleCount } from "@k2b/ui/v2/testing";
 import type { Browser, BrowserContext, Page } from "playwright";
-import { cloudShellSheets } from "../../../../../scripts/fixtures/cloud-shell-sheets";
-import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../ui/test/browser";
+import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../../../../packages/ui/test/browser";
+import { cloudShellSheets } from "../../../../../../../scripts/fixtures/cloud-shell-sheets";
 import { FAKE_SECRET, fixtureClient, fixtureConnections, NORMAL } from "./oauth-fixture-data";
 
 // OAuth on v2, from invented clients: the screen keeps the v2 layout rules at desktop, tablet and phone width with
 // normal, worst-case and no data; a client opens beside the list, and every deed sends the contract it sent before,
 // asks first where it cannot be taken back, and shows a secret only once (a fake). `CLOUD_OAUTH_V2_SHOTS=<dir>` also
 // saves a light screenshot per view, data set and width.
-const ui = resolve(import.meta.dir, "../../../../ui");
+const ui = resolve(import.meta.dir, "../../../../../../../packages/ui");
 const origin = "https://cloud.example.test";
 const shots = process.env.CLOUD_OAUTH_V2_SHOTS;
 const API = "/api/oauth/admin/clients";

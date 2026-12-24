@@ -1,6 +1,6 @@
 import { afterAll } from "bun:test";
 import { createRsqlClient } from "@k2b/rsql";
-import { suiteFor, testInfra } from "../../../../scripts/fixtures/test-infra";
+import { suiteFor, testInfra } from "../../../../../../scripts/fixtures/test-infra";
 import { auditImagesSuite } from "./audit-images.suite";
 import { automationSuite } from "./automation.suite";
 import { filesSuite } from "./files.suite";

@@ -5,7 +5,7 @@ import tailwind from "bun-plugin-tailwind";
 import type { Browser, Page } from "playwright";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
-import { browserName, launchBrowser } from "../../../../../../ui/test/browser";
+import { browserName, launchBrowser } from "../../../../../../../../../packages/ui/test/browser";
 import { parseGraphViewState } from "../graph/view-state";
 import { bookNavigationState } from "../sidebar/sidebar-tree.test-fixture";
 import { BookGraphFixture, type BookGraphFixtureProps } from "./book-graph.browser-harness";
@@ -30,7 +30,7 @@ const graph = {
 let browser: Browser;
 let server: ReturnType<typeof Bun.serve>;
 beforeAll(async () => {
-  const ui = `${resolve(import.meta.dir, "../../../../../../ui")}/`;
+  const ui = `${resolve(import.meta.dir, "../../../../../../../../../packages/ui")}/`;
   const { transformAsync } = await import(Bun.resolveSync("@babel/core", ui));
   const typescript = (await import(Bun.resolveSync("@babel/preset-typescript", ui))).default;
   const solid = (await import(Bun.resolveSync("babel-preset-solid", ui))).default;
@@ -59,7 +59,10 @@ beforeAll(async () => {
   if (!build.success) throw new AggregateError(build.logs, "Could not bundle the Book graph harness.");
   const bundle = await build.outputs[0]!.text();
   // Match the shipped page-head order, including the app's Book styles and Cloud's responsive sidebar rules.
-  const stylesheets = [resolve(import.meta.dir, "../../../../styles/app.css"), resolve(import.meta.dir, "../../../../../../../styles.css")];
+  const stylesheets = [
+    resolve(import.meta.dir, "../../../../styles/app.css"),
+    resolve(import.meta.dir, "../../../../../../../../../styles.css"),
+  ];
   const outputs = await Promise.all(
     stylesheets.map(async (entry) => {
       const build = await Bun.build({ entrypoints: [entry], plugins: [tailwind] });

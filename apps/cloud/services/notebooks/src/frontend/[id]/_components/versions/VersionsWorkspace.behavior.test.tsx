@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { createComponent } from "solid-js";
 import { delegateEvents, isServer, render } from "solid-js/web";
-import { createDomTestHarness, type DomTestHarness } from "../../../../../../ui/test/dom";
+import { createDomTestHarness, type DomTestHarness } from "../../../../../../../../../packages/ui/test/dom";
 import type { SidebarFilter } from "../../../../lib/sidebar-filter";
 import { buildNoteUrl, buildVersionsUrl } from "../../../params";
 import { notesContext, sampleNotes } from "../../notes/notes-list.fixture";

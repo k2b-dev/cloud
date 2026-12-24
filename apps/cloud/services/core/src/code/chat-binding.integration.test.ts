@@ -2,8 +2,8 @@ import { afterAll, beforeAll, expect, setSystemTime, spyOn, test } from "bun:tes
 import { sql } from "@k2b/cloud";
 import { CODE_BOUND_CHAT_ID } from "@k2b/cloud/code";
 import { type CapabilityExecutionContext, type CodeCheckedVersionManifest, UserSchema } from "@k2b/cloud/contracts";
-import { meterSql } from "../../../../scripts/fixtures/sql-meter";
-import { databaseSuite, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
+import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
+import { databaseSuite, useMigratedDatabase } from "../../../../../../scripts/fixtures/test-infra";
 import type { CodeContext } from "./access";
 import { listCodeAttention, readCodeAttention } from "./attention";
 import { codeAuthoringServices } from "./authoring";

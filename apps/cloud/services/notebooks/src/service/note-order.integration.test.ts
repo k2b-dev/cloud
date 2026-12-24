@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, spyOn } from "bun:test";
 import { sql } from "@k2b/cloud";
-import { testFor, testInfra } from "../../../../scripts/fixtures/test-infra";
-import { testShortId } from "../../../../scripts/fixtures/test-short-id";
+import { testFor, testInfra } from "../../../../../../scripts/fixtures/test-infra";
+import { testShortId } from "../../../../../../scripts/fixtures/test-short-id";
 import { migrate } from "../migrate";
 import { testPermissions } from "../permissions.test-fixture";
 import { create, get, getTree, list, move, type Note, type NotePlacement, remove, resetOrder, update } from "./notes";

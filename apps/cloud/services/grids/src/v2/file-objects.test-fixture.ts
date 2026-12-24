@@ -1,6 +1,6 @@
 import { sql, storage } from "@k2b/cloud";
 import { invalidateSettingsCache, writeKey } from "@k2b/cloud/services/settings/store";
-import { testInfra } from "../../../../scripts/fixtures/test-infra";
+import { testInfra } from "../../../../../../scripts/fixtures/test-infra";
 import { attachmentArea, attachmentPrefix } from "./file-objects";
 
 export async function configureTestObjects() {

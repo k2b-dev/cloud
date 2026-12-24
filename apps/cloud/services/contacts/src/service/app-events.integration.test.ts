@@ -5,7 +5,7 @@ import type { AppEventEnvelope } from "@k2b/cloud/events";
 import { appEventFixture } from "@k2b/cloud/events/testing";
 import { accounts } from "@k2b/cloud/services";
 import { ok, type Result } from "@k2b/stdlib";
-import { databaseSuite, testInfra, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
+import { databaseSuite, testInfra, useMigratedDatabase } from "../../../../../../scripts/fixtures/test-infra";
 import * as producer from "../app-events";
 import { contactsCapabilities } from "../capabilities";
 import { newShortId } from "../lib/short-id";

@@ -6,7 +6,7 @@ import * as cloud from "@k2b/cloud";
 import type { AuthContext } from "@k2b/cloud/server";
 import { coreSettings, logging, type WebVitalsOverview } from "@k2b/cloud/services";
 import { Hono } from "hono";
-import { registerSsrTestPlugin } from "../../../../../ui/test/ssr-test-plugin";
+import { registerSsrTestPlugin } from "../../../../../../../../packages/ui/test/ssr-test-plugin";
 
 const root = mkdtempSync(join(tmpdir(), "browser-vitals-render-"));
 registerSsrTestPlugin({ dev: true, rootDir: root });

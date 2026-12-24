@@ -1,11 +1,11 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { launchBrowser, settled } from "../../../../ui/test/browser";
+import { launchBrowser, settled } from "../../../../../../../packages/ui/test/browser";
 
 type Browser = Awaited<ReturnType<typeof launchBrowser>>;
 type Page = Awaited<ReturnType<Browser["newPage"]>>;
 
-const ui = new URL("../../../../ui/", import.meta.url).pathname;
+const ui = new URL("../../../../../../../packages/ui/", import.meta.url).pathname;
 let browser: Browser;
 let assets: Record<string, [string, string]>;
 
@@ -37,9 +37,11 @@ beforeAll(async () => {
     ],
   });
   if (!build.success) throw new AggregateError(build.logs, "Venue chart tooltip harness failed");
-  const tailwind = (await import(Bun.resolveSync("bun-plugin-tailwind", new URL("../../../../cloud/", import.meta.url).pathname))).default;
+  const tailwind = (
+    await import(Bun.resolveSync("bun-plugin-tailwind", new URL("../../../../../../../packages/cloud/", import.meta.url).pathname))
+  ).default;
   const css = await Promise.all(
-    ["../../../../../styles.css", "../../styles/app.css"].map(async (path) => {
+    ["../../../../../../../styles.css", "../../styles/app.css"].map(async (path) => {
       const output = await Bun.build({ entrypoints: [new URL(path, import.meta.url).pathname], plugins: [tailwind] });
       if (!output.success) throw new AggregateError(output.logs, "Venue CSS build failed");
       return output.outputs[0]!.text();

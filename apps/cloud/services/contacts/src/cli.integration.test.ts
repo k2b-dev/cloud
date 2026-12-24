@@ -4,8 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { sql } from "@k2b/cloud";
 import type { User } from "@k2b/cloud/contracts";
-import { connectTestNats, testFor, testSyncNamespace } from "../../../scripts/fixtures/test-infra";
-import { installFirstPartyModules } from "../../cloud-cli/test/fixtures/first-party";
+import { connectTestNats, testFor, testSyncNamespace } from "../../../../../scripts/fixtures/test-infra";
+import { installFirstPartyModules } from "../../../cli/test/fixtures/first-party";
 
 /** The contacts module as a package plugin in a private config home; cld loads it like any installed module. */
 const cliHome = await mkdtemp(join(tmpdir(), "cld-contacts-cli-"));
@@ -47,7 +47,7 @@ if (process.env.CONTACTS_CLI_CHILD !== "1") {
     tags: { name: string }[];
   };
 
-  const cliEntry = new URL("../../cloud-cli/src/index.ts", import.meta.url).pathname;
+  const cliEntry = new URL("../../../cli/src/index.ts", import.meta.url).pathname;
   let home = "";
   let serverUrl = "";
   let cleanup: () => Promise<void> = async () => undefined;

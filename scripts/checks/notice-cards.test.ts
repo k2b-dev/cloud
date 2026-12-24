@@ -7,7 +7,7 @@ import { rule } from "./notice-cards";
 const findings = async (source: string) => {
   const root = await mkdtemp(join(tmpdir(), "cloud-notice-cards-"));
   try {
-    const path = join(root, "packages/demo/src/Panel.tsx");
+    const path = join(root, "apps/cloud/services/demo/src/Panel.tsx");
     await mkdir(dirname(path), { recursive: true });
     await writeFile(path, source);
     const found = await rule.run({ workspaceRoot: root, fix: false, flags: new Set() });
@@ -34,7 +34,7 @@ test("reports decorative icons and size, opacity, or palette overrides inside no
         "</>);",
       ].join("\n"),
     ),
-  ).toEqual([3, 4, 5, 6, 7, 9, 9].map((line) => `packages/demo/src/Panel.tsx:${line}`));
+  ).toEqual([3, 4, 5, 6, 7, 9, 9].map((line) => `apps/cloud/services/demo/src/Panel.tsx:${line}`));
 });
 
 test("accepts calm notice content, icons in controls, and overrides outside notices", async () => {
@@ -74,5 +74,5 @@ test("control icon sizes do not exempt colours, opacity or the control's text", 
         "</NoticeCard>;",
       ].join("\n"),
     ),
-  ).toEqual([3, 4, 5, 7].map((line) => `packages/demo/src/Panel.tsx:${line}`));
+  ).toEqual([3, 4, 5, 7].map((line) => `apps/cloud/services/demo/src/Panel.tsx:${line}`));
 });

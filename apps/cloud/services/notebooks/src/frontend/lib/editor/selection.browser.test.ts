@@ -1,8 +1,8 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { type Browser, type BrowserContextOptions, devices, type Page } from "playwright";
-import { appHostCss } from "../../../../../ui/test/app-host-fixture";
-import { browserName, launchBrowser } from "../../../../../ui/test/browser";
-import { solidTestPlugin } from "../../../../../ui/test/solid-test-plugin";
+import { appHostCss } from "../../../../../../../../packages/ui/test/app-host-fixture";
+import { browserName, launchBrowser } from "../../../../../../../../packages/ui/test/browser";
+import { solidTestPlugin } from "../../../../../../../../packages/ui/test/solid-test-plugin";
 import type {} from "./selection.browser-harness";
 
 // Painted selections, pointer drags and remote carets depend on real layout, so two editors run in a real browser.

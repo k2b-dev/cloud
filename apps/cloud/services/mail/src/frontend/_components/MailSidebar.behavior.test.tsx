@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { createComponent, createSignal } from "solid-js";
 import { delegateEvents, isServer, render } from "solid-js/web";
-import { createDomTestHarness } from "../../../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../../../packages/ui/test/dom";
 import { mailTestFolder } from "./mail-list-test-fixtures";
 
 const load = async () => {

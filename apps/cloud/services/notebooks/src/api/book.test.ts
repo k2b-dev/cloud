@@ -1,7 +1,7 @@
 import { afterAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import type { User } from "@k2b/cloud/contracts";
 import type { ServiceAccount } from "@k2b/cloud/services";
-import { useUnitClients } from "../../../../scripts/fixtures/unit-clients";
+import { useUnitClients } from "../../../../../../scripts/fixtures/unit-clients";
 import { decodeNotePdfOmissions, NOTE_PDF_OMISSIONS_HEADER, type NotePdfOmission } from "../lib/pdf-omissions";
 import type { Notebook } from "../service/notebooks";
 

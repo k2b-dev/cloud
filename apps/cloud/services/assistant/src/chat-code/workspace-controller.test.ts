@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, mock, test } from "bun:test";
 import { beginNavigation } from "@k2b/ssr/nav";
-import { createDomTestHarness } from "../../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../../packages/ui/test/dom";
 import { createChatWorkspace } from "./workspace-controller";
 import { resourceTab, type WorkspaceTab, webTab } from "./workspace-state";
 

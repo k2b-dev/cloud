@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { createComponent } from "solid-js";
 import { isServer, render } from "solid-js/web";
-import { createDomTestHarness } from "../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../packages/ui/test/dom";
 import { toWorkPage } from "../src/frontend/overview-rows";
 
 // Thirty invented Spaces as the server lists them, by name: "Space 01" … "Space 30".

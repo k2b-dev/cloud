@@ -45,7 +45,7 @@ export const ensureInfra = async (): Promise<void> => {
   await prepareDevClickhouse();
   await prepareDevRsql();
   await prepareDevFilegate();
-  await $`bun packages/gateway-ops/scripts/dev-nats.ts`;
+  await $`bun apps/cloud/services/gateway-ops/scripts/dev-nats.ts`;
   await $`docker compose -f ${INFRA_COMPOSE_FILE} up -d --wait --wait-timeout 60`;
 };
 

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { createRoot } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import { isServer } from "solid-js/web";
-import { createDomTestHarness, type DomTestHarness } from "../../../../ui/test/dom";
+import { createDomTestHarness, type DomTestHarness } from "../../../../../../../packages/ui/test/dom";
 import type { ConversationComment } from "../../service/collaboration";
 
 const now = "2026-11-12T10:00:00.000Z";

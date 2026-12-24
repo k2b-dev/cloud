@@ -60,7 +60,7 @@ Declared in `packages/cloud/src/config/env.ts`.
 
 ## Application: gateway-ops
 
-Declared in `packages/gateway-ops/src/env.ts`.
+Declared in `apps/cloud/services/gateway-ops/src/env.ts`.
 
 | Variable | Type | Scope | Default | Required | Description |
 | --- | --- | --- | --- | --- | --- |
@@ -72,7 +72,7 @@ Declared in `packages/gateway-ops/src/env.ts`.
 
 ## Application: gateway
 
-Declared in `packages/gateway/src/env.ts`.
+Declared in `apps/cloud/services/gateway/src/env.ts`.
 
 | Variable | Type | Scope | Default | Required | Description |
 | --- | --- | --- | --- | --- | --- |
@@ -83,7 +83,7 @@ Declared in `packages/gateway/src/env.ts`.
 
 ## Application: mail
 
-Declared in `packages/mail/src/env.ts`.
+Declared in `apps/cloud/services/mail/src/env.ts`.
 
 | Variable | Type | Scope | Default | Required | Description |
 | --- | --- | --- | --- | --- | --- |
@@ -91,7 +91,7 @@ Declared in `packages/mail/src/env.ts`.
 
 ## Application: notebooks
 
-Declared in `packages/notebooks/src/env.ts`.
+Declared in `apps/cloud/services/notebooks/src/env.ts`.
 
 | Variable | Type | Scope | Default | Required | Description |
 | --- | --- | --- | --- | --- | --- |
@@ -99,14 +99,14 @@ Declared in `packages/notebooks/src/env.ts`.
 
 ## Application: runner
 
-Declared in `packages/runner/src/env.ts`.
+Declared in `apps/cloud/services/runner/src/env.ts`.
 
 | Variable | Type | Scope | Default | Required | Description |
 | --- | --- | --- | --- | --- | --- |
 
 ## Application: notes
 
-Declared in `pwas/notes/server/env.ts`.
+Declared in `apps/notes/server/env.ts`.
 
 | Variable | Type | Scope | Default | Required | Description |
 | --- | --- | --- | --- | --- | --- |
@@ -119,7 +119,7 @@ Declared in `pwas/notes/server/env.ts`.
 
 ## Application: pwa-auth
 
-Declared in `pwas/pwa-auth/server/env.ts`.
+Declared in `apps/cloud/pwas/pwa-auth/server/env.ts`.
 
 | Variable | Type | Scope | Default | Required | Description |
 | --- | --- | --- | --- | --- | --- |

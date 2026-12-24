@@ -8,9 +8,9 @@ import { publicCloudOrigin } from "@k2b/cloud/shared";
 import { Hono } from "hono";
 import { websocket } from "hono/bun";
 import { z } from "zod";
-import { uniqueCallerAddress } from "../../../../scripts/fixtures/caller-address";
-import { suiteFor } from "../../../../scripts/fixtures/test-infra";
-import "../../../../scripts/fixtures/authorization-preload";
+import { uniqueCallerAddress } from "../../../../../../scripts/fixtures/caller-address";
+import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
+import "../../../../../../scripts/fixtures/authorization-preload";
 import {
   ChatLiveEventSchema,
   ConversationSchema,

@@ -3,7 +3,7 @@ import { sql } from "@k2b/cloud";
 import type { GeoAddress, GeoGeocodeInput } from "@k2b/cloud/contracts/geo";
 import { accounts } from "@k2b/cloud/services";
 import type { Result } from "@k2b/stdlib";
-import { suiteFor } from "../../../../scripts/fixtures/test-infra";
+import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { newShortId } from "../lib/short-id";
 import { createBookContext } from "../permissions.test-fixture";
 import { type BookCaller, contactsService } from ".";

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
-import { suiteFor, useFreshDatabase } from "../../../../scripts/fixtures/test-infra";
+import { suiteFor, useFreshDatabase } from "../../../../../../scripts/fixtures/test-infra";
 import { migrate as migrateAppEvents } from "../migrate/core/app-events";
 import { migrate as migrateAuth } from "../migrate/core/auth";
 

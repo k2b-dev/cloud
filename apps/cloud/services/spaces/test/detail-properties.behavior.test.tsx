@@ -2,7 +2,7 @@ import { describe, expect, spyOn, test } from "bun:test";
 import { createComponent, createSignal } from "solid-js";
 import { delegateEvents, isServer, render } from "solid-js/web";
 import type { SpaceItem, SpaceTag } from "@/contracts";
-import { createDomTestHarness, type DomTestHarness } from "../../ui/test/dom";
+import { createDomTestHarness, type DomTestHarness } from "../../../../../packages/ui/test/dom";
 import { installV2Globals } from "./v2-dom";
 
 const now = "2026-09-26T08:00:00.000Z";

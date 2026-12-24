@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { SQL } from "bun";
-import { createMigratedDatabase, databaseSuite } from "../../../../../scripts/fixtures/test-infra";
+import { createMigratedDatabase, databaseSuite } from "../../../../../../../scripts/fixtures/test-infra";
 import { migrateAccountSourceWrites } from "./account-source-writes";
 
 databaseSuite()("account source write storage", () => {

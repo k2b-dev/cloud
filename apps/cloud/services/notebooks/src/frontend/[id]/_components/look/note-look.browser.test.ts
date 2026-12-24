@@ -7,10 +7,10 @@ import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
-import { hoverInPlace, launchBrowser, settled } from "../../../../../../ui/test/browser";
+import { hoverInPlace, launchBrowser, settled } from "../../../../../../../../../packages/ui/test/browser";
 
 setDefaultTimeout(30_000);
-const ui = `${resolve(import.meta.dir, "../../../../../../ui")}/`;
+const ui = `${resolve(import.meta.dir, "../../../../../../../../../packages/ui")}/`;
 const shots = process.env.NOTE_LOOK_SHOTS;
 
 const buildHarness = async () => {
@@ -44,8 +44,9 @@ const buildHarness = async () => {
 };
 
 const buildCss = async (entry: string) => {
-  const tailwind = (await import(Bun.resolveSync("bun-plugin-tailwind", `${resolve(import.meta.dir, "../../../../../../cloud")}/`)))
-    .default;
+  const tailwind = (
+    await import(Bun.resolveSync("bun-plugin-tailwind", `${resolve(import.meta.dir, "../../../../../../../../../packages/cloud")}/`))
+  ).default;
   const build = await Bun.build({ entrypoints: [entry], plugins: [tailwind] });
   if (!build.success) throw new AggregateError(build.logs, `Could not compile ${entry}`);
   return build.outputs[0]!.text();
@@ -61,7 +62,7 @@ let server: ReturnType<typeof Bun.serve>;
 beforeAll(async () => {
   const bundle = await buildHarness();
   const css =
-    (await buildCss(resolve(import.meta.dir, "../../../../../../../styles.css"))) +
+    (await buildCss(resolve(import.meta.dir, "../../../../../../../../../styles.css"))) +
     (await buildCss(resolve(import.meta.dir, "../../../../styles/app.css"))) +
     (await Bun.file(Bun.resolveSync("@k2b/ui/v2.css", import.meta.dir)).text());
   server = Bun.serve({

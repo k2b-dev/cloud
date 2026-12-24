@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { createSignal } from "solid-js";
 import { delegateEvents, isServer, render } from "solid-js/web";
-import { createDomTestHarness } from "../../../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../../../packages/ui/test/dom";
 
 if (!isServer)
   test.each(["remove", "reorder"] as const)(

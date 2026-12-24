@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import { visibleCount } from "@k2b/ui/v2/testing";
-import { launchHookMs, settled } from "../../../../../../ui/test/browser";
+import { launchHookMs, settled } from "../../../../../../../../../packages/ui/test/browser";
 import { type Api, createScreenBrowser, layoutProblems, phone, type View, wide } from "../../../../../test/v2-screen-browser";
 
 // A Space's settings on v2 in a real browser: one head row with its four tabs, on the phone too.

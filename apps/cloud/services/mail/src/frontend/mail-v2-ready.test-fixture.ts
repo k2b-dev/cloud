@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { Browser, Page } from "playwright";
-import { pageErrors, waitInPage } from "../../../ui/test/browser";
+import { pageErrors, waitInPage } from "../../../../../../packages/ui/test/browser";
 import type { MailV2Server } from "./mail-v2.browser-server";
 
 export const mailV2Page = async (browser: Browser, server: MailV2Server, options?: Parameters<Browser["newPage"]>[0]) => {

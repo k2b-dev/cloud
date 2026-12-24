@@ -49,13 +49,13 @@ test("flags direct installs in production, development and nested checker Docker
   const found = await findings("      - uses: ./.github/actions/install", "ci.yml", {
     Dockerfile: "FROM oven/bun\nRUN bun install --frozen-lockfile\n",
     "Dockerfile.dev": "FROM oven/bun\nRUN bun ci\n",
-    "packages/runner/checker.Dockerfile": "FROM oven/bun\nRUN echo setup && \\\n  bun install --ignore-scripts\n",
+    "apps/cloud/services/runner/checker.Dockerfile": "FROM oven/bun\nRUN echo setup && \\\n  bun install --ignore-scripts\n",
   });
   expect(found).toHaveLength(3);
   expect(found).toContainEqual(expect.stringContaining("Dockerfile:2 bun install bypasses the image install bound"));
   expect(found).toContainEqual(expect.stringContaining("Dockerfile.dev:2 bun ci bypasses the image install bound"));
   expect(found).toContainEqual(
-    expect.stringContaining("packages/runner/checker.Dockerfile:2 bun install bypasses the image install bound"),
+    expect.stringContaining("apps/cloud/services/runner/checker.Dockerfile:2 bun install bypasses the image install bound"),
   );
 });
 
@@ -69,7 +69,7 @@ test("flags exec-form and continued install commands", async () => {
 test("accepts the shared image installer without flagging comments or build commands", async () => {
   expect(
     await findings("      - uses: ./.github/actions/install", "ci.yml", {
-      "docs-site/Dockerfile":
+      "apps/cloud/docs/Dockerfile":
         "FROM oven/bun\nARG INSTALL_LIMIT_SECONDS\n# Old command: bun install\nCOPY scripts/ci-install.ts scripts/\nRUN bun scripts/ci-install.ts --image --ignore-scripts --filter @k2b/cloud-docs\nRUN bun run build\n",
     }),
   ).toEqual([]);

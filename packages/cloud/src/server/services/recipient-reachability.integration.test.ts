@@ -1,8 +1,8 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
+import { migrate as migrateAuth } from "../../../../../apps/cloud/services/core/src/migrate/core/auth";
+import { migrate as migrateEvents } from "../../../../../apps/cloud/services/core/src/migrate/core/events";
 import { meterSql } from "../../../../../scripts/fixtures/sql-meter";
 import { suiteFor, useFreshDatabase } from "../../../../../scripts/fixtures/test-infra";
-import { migrate as migrateAuth } from "../../../../core/src/migrate/core/auth";
-import { migrate as migrateEvents } from "../../../../core/src/migrate/core/events";
 import { sql } from "../../runtime/clients";
 import { type AccessDb, type AccessUser, listUsersWithAccess } from "./access";
 

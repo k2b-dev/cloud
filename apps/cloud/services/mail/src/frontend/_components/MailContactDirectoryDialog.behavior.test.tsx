@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { isServer } from "solid-js/web";
-import { createDomTestHarness } from "../../../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../../../packages/ui/test/dom";
 import { MAIL_CONTACT_DIRECTORY_DEFAULTS } from "../../contact-directory-settings";
 import type { ContactDirectoryAdminView } from "../../service/contact-directory";
 

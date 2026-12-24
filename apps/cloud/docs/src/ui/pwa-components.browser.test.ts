@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { resolve } from "node:path";
-import { describeV2Page, measureV2Layout, visibleCount } from "../../../packages/ui/src/v2/testing";
-import { settled } from "../../../packages/ui/test/browser";
+import { describeV2Page, measureV2Layout, visibleCount } from "../../../../../packages/ui/src/v2/testing";
+import { settled } from "../../../../../packages/ui/test/browser";
 import directory from "../../assets/pwa/catalog.json" with { type: "json" };
 import { button, type Page, pwaFixture } from "./pwa-fixture";
 
@@ -99,7 +99,7 @@ test("the menu keeps the pane accessible and Escape returns to its trigger witho
     const dialog = page.getByRole("dialog", { name: "Menu" });
     await dialog.waitFor();
     await settled(page);
-    await page.addScriptTag({ path: Bun.resolveSync("axe-core/axe.min.js", resolve(import.meta.dir, "../../../packages/ui")) });
+    await page.addScriptTag({ path: Bun.resolveSync("axe-core/axe.min.js", resolve(import.meta.dir, "../../../../../packages/ui")) });
     const issues = await page.evaluate(async () => {
       const { violations } = await axe.run(document, { runOnly: ["scrollable-region-focusable", "aria-dialog-name"] });
       return violations.map(({ id, nodes }) => [id, nodes.map((node) => node.target)]);

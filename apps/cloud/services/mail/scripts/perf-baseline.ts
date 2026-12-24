@@ -9,7 +9,7 @@ if (import.meta.main) {
       const { rankFromFiles } = await import("./perf-baseline/rank");
       console.log(await rankFromFiles(options.rank, options.bottlenecks));
     } else {
-      const { runUnderHeavyLock } = await import("../../../scripts/heavy-lock");
+      const { runUnderHeavyLock } = await import("../../../../../scripts/heavy-lock");
       runUnderHeavyLock();
       const { run } = await import("./perf-baseline/runner");
       await run(options);

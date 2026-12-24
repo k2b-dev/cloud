@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, setSystemTime, spyOn, test } from "bun:t
 import { createComponent } from "solid-js";
 import { createStore } from "solid-js/store";
 import { delegateEvents, isServer, render } from "solid-js/web";
-import { createDomTestHarness } from "../../../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../../../packages/ui/test/dom";
 import type { DraftFolderItem, DraftFolderPage } from "../../contracts";
 
 beforeEach(() => setSystemTime(new Date("2026-10-14T10:00:00.000Z")));

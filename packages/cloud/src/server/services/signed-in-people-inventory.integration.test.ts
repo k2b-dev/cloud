@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { databaseSuite } from "../../../../../scripts/fixtures/test-infra";
 import { sql } from "../../runtime/clients";
 
-const note = readFileSync(new URL("../../../../../docs-site/docs/en/operations/app-access-upgrade.md", import.meta.url), "utf8");
+const note = readFileSync(new URL("../../../../../apps/cloud/docs/docs/en/operations/app-access-upgrade.md", import.meta.url), "utf8");
 const generator = note.split("BEGIN TRANSACTION READ ONLY;\n")[1]?.split("\\gexec")[0];
 
 databaseSuite()("a tier meant for people admits machines: pre-switch inventory", () => {

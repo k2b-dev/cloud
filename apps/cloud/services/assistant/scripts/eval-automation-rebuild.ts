@@ -6,7 +6,7 @@ const { values } = parseArgs({
   options: { help: { type: "boolean" }, case: { type: "string" }, trace: { type: "string" } },
 });
 if (values.help) {
-  console.log(`Usage: bun packages/assistant/scripts/eval-automation-rebuild.ts --case <mail-rule|routine|routine-agent> [--trace <file>]
+  console.log(`Usage: bun apps/cloud/services/assistant/scripts/eval-automation-rebuild.ts --case <mail-rule|routine|routine-agent> [--trace <file>]
 
 Without --trace, prints the fictional export, Gustav request and human review rubric.
 Run the request in an isolated Gustav evaluation chat, capture tool calls and answer

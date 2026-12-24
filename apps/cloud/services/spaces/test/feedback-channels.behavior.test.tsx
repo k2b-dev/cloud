@@ -2,7 +2,7 @@ import { afterAll, describe, expect, mock, spyOn, test } from "bun:test";
 import type { ShowToast } from "@k2b/ui/v2";
 import { createComponent, createRoot } from "solid-js";
 import { isServer, render } from "solid-js/web";
-import { createDomTestHarness } from "../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../packages/ui/test/dom";
 import type { SpaceItem } from "../src/contracts";
 import { buttonNamed, fieldControl, installV2Globals, sendDialog, writeMarkdownField } from "./v2-dom";
 

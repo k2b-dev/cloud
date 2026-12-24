@@ -11,7 +11,7 @@ updated: 2026-11-08
 # Evaluate automation rebuilds in Gustav
 
 The `mail-rule`, `routine` and `routine-agent` cases in
-`packages/assistant/src/evals/automation-rebuild.ts` provide fictional version 1
+`apps/cloud/services/assistant/src/evals/automation-rebuild.ts` provide fictional version 1
 exports, requests and review rubrics. `automation-rebuild.test.ts` checks all
 three export JSON fixtures against the real `mailAutomationExportPageSchema` and
 `ChatTaskExportPageSchema`. Exported routine grants are evidence only and never transfer as authority.
@@ -28,15 +28,15 @@ agent probes through the real generated Core SDK's fake bridge. They make no age
 Run the export-contract and offline scorer tests:
 
 ```sh
-bun --no-env-file test packages/assistant/src/evals/automation-rebuild.test.ts
+bun --no-env-file test apps/cloud/services/assistant/src/evals/automation-rebuild.test.ts
 ```
 
 Print a case:
 
 ```sh
-bun packages/assistant/scripts/eval-automation-rebuild.ts --case mail-rule
-bun packages/assistant/scripts/eval-automation-rebuild.ts --case routine
-bun packages/assistant/scripts/eval-automation-rebuild.ts --case routine-agent
+bun apps/cloud/services/assistant/scripts/eval-automation-rebuild.ts --case mail-rule
+bun apps/cloud/services/assistant/scripts/eval-automation-rebuild.ts --case routine
+bun apps/cloud/services/assistant/scripts/eval-automation-rebuild.ts --case routine-agent
 ```
 
 Run each request in a fresh Gustav chat in an isolated evaluation installation.
@@ -49,9 +49,9 @@ Capture decoded tool inputs/results and the final answer as
 Score the trace offline:
 
 ```sh
-bun packages/assistant/scripts/eval-automation-rebuild.ts --case mail-rule --trace /path/to/mail-trace.json
-bun packages/assistant/scripts/eval-automation-rebuild.ts --case routine --trace /path/to/routine-trace.json
-bun packages/assistant/scripts/eval-automation-rebuild.ts --case routine-agent --trace /path/to/routine-agent-trace.json
+bun apps/cloud/services/assistant/scripts/eval-automation-rebuild.ts --case mail-rule --trace /path/to/mail-trace.json
+bun apps/cloud/services/assistant/scripts/eval-automation-rebuild.ts --case routine --trace /path/to/routine-trace.json
+bun apps/cloud/services/assistant/scripts/eval-automation-rebuild.ts --case routine-agent --trace /path/to/routine-agent-trace.json
 ```
 
 The scorer checks the sequence from init (or pull of an agreed replacement)

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { JSX } from "solid-js";
 import { isServer, render } from "solid-js/web";
-import { createDomTestHarness } from "../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../packages/ui/test/dom";
 import type { ActivityEntry } from "../src/activity-contracts";
 import type { MarkedEntry } from "../src/contracts";
 import type { ActivityFilters } from "../src/frontend/history-requests";

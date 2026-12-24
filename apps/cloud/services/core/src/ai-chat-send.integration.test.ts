@@ -13,7 +13,7 @@ import { estimateCost } from "@k2b/nessi/ai";
 import { Hono } from "hono";
 import { createLocalJWKSet, exportJWK, generateKeyPair } from "jose";
 import { z } from "zod";
-import { useTestAppRegistry } from "../../../scripts/fixtures/app-registry";
+import { useTestAppRegistry } from "../../../../../scripts/fixtures/app-registry";
 import {
   AiTurnExecutor,
   aiAssignmentFixture,
@@ -35,9 +35,9 @@ import {
   reconcileQueuedInterruptions,
   requestQueuedMessageSendNow,
   updateQueuedMessage,
-} from "../../../scripts/fixtures/code-platform";
-import { meterSql } from "../../../scripts/fixtures/sql-meter";
-import { suiteFor, useMigratedDatabase } from "../../../scripts/fixtures/test-infra";
+} from "../../../../../scripts/fixtures/code-platform";
+import { meterSql } from "../../../../../scripts/fixtures/sql-meter";
+import { suiteFor, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
 import { admitCodeChatTurn } from "./ai-chat-budget";
 import { validateQueuedChatStart } from "./ai-chat-queue";
 import { aiChatSendAction, lockOwnerCodeChats } from "./ai-chat-send";

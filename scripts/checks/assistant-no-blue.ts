@@ -8,7 +8,7 @@ import type { Finding, Rule } from "./rule";
  * the primary tokens. A fixed Tailwind blue class (`text-blue-600`, `hover:bg-blue-50`, …) would stay blue inside that
  * scope, so the Assistant uses the role tokens (`--k2b-action`, `--k2b-selected`, …) instead.
  */
-const ROOT = "packages/assistant/src";
+const ROOT = "apps/cloud/services/assistant/src";
 const BLUE = /(?<![\w-])(?:[a-z-]+:)*[a-z-]+-blue-\d{2,3}(?:\/\d{1,3})?(?![\w-])/g;
 
 /** Every fixed blue utility class in one source, with its line. */

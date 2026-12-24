@@ -8,7 +8,7 @@ for (const [entry, appId] of [
   ["provider-process.ts", "bench-provider"],
 ] as const) {
   test(`${entry} initializes its selected transport before domain work`, async () => {
-    const root = resolve(import.meta.dir, "../../..");
+    const root = resolve(import.meta.dir, "../../../../..");
     const directory = await mkdtemp(resolve(tmpdir(), "cloud-bench-start-"));
     const preload = resolve(directory, "observe.ts");
     await Bun.write(
@@ -32,7 +32,7 @@ for (const [entry, appId] of [
     for (const key of Object.keys(env)) if (key.startsWith("CLOUD_TEST_")) delete env[key];
     const observations: unknown[] = [];
     const child = Bun.spawn([process.execPath, `bench/${entry}`], {
-      cwd: resolve(root, "packages/core"),
+      cwd: resolve(root, "apps/cloud/services/core"),
       env: {
         ...env,
         BUN_OPTIONS: `--no-env-file --preload=${preload}`,

@@ -7,7 +7,7 @@ setDefaultTimeout(30_000);
 
 databaseSuite()("guest app-access upgrade inventory", () => {
   test("the documented SELECT counts direct and nested grants across every access link table without duplicates", async () => {
-    const doc = await Bun.file(new URL("../docs-site/docs/en/operations/app-access-upgrade.md", import.meta.url)).text();
+    const doc = await Bun.file(new URL("../apps/cloud/docs/docs/en/operations/app-access-upgrade.md", import.meta.url)).text();
     const query = doc.split("## Check guest access before upgrading")[1]?.match(/```sql\n([\s\S]*?)\n```/)?.[1];
     if (!query) throw new Error("The upgrade note must contain its read-only inventory query");
     expect(query).not.toMatch(/\b(INSERT|UPDATE|DELETE|CREATE|DROP|ALTER)\b/i);

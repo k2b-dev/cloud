@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { createComponent, createSignal, Show } from "solid-js";
 import { delegateEvents, isServer, render } from "solid-js/web";
 import type { SpaceComment } from "@/contracts";
-import { createDomTestHarness, type DomTestHarness } from "../../ui/test/dom";
+import { createDomTestHarness, type DomTestHarness } from "../../../../../packages/ui/test/dom";
 import { buttonNamed, installV2Globals, menuEntry, writeInEditor, writeMarkdownField } from "./v2-dom";
 
 // The description and a comment are edited where they are read: no dialog opens, a refusal stays under the text with the

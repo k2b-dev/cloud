@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { checkTestWaitsSource, formatBaseline, rule } from "./test-waits";
 
-const file = "packages/demo/src/view.test.ts";
+const file = "apps/cloud/services/demo/src/view.test.ts";
 const baseline = "scripts/checks/test-waits.baseline";
 const check = (source: string) => checkTestWaitsSource(file, source).map(({ line }) => line);
 
@@ -143,19 +143,19 @@ const workspace = async (files: Record<string, string>, counts?: ReadonlyMap<str
 test("scopes test files across every source root and skips dependencies and build outputs", async () => {
   const included = [
     file,
-    "packages/demo/view.test.tsx",
-    "pwas/demo/view.test.ts",
-    "docs-site/src/view.test.tsx",
+    "apps/cloud/services/demo/view.test.tsx",
+    "apps/cloud/pwas/demo/view.test.ts",
+    "apps/cloud/docs/src/view.test.tsx",
     "scripts/demo.test.ts",
     "tests/demo.test.ts",
   ];
   const excluded = [
-    "packages/demo/view.ts",
-    "packages/demo/view.spec.ts",
-    "packages/demo/view.test.js",
-    "packages/demo/browser-harness.ts",
-    "packages/demo/node_modules/dependency/view.test.ts",
-    "packages/demo/dist/view.test.ts",
+    "apps/cloud/services/demo/view.ts",
+    "apps/cloud/services/demo/view.spec.ts",
+    "apps/cloud/services/demo/view.test.js",
+    "apps/cloud/services/demo/browser-harness.ts",
+    "apps/cloud/services/demo/node_modules/dependency/view.test.ts",
+    "apps/cloud/services/demo/dist/view.test.ts",
     "other/view.test.ts",
   ];
   const { root, locations } = await workspace(Object.fromEntries([...included, ...excluded].map((path) => [path, "await sleep(1000);"])));
@@ -181,8 +181,8 @@ test("an excess reports every finding in that file and fix never raises its coun
 });
 
 test("lower counts fail until fix lowers them and removes empty or missing entries", async () => {
-  const empty = "packages/demo/empty.test.ts";
-  const missing = "pwas/demo/missing.test.ts";
+  const empty = "apps/cloud/services/demo/empty.test.ts";
+  const missing = "apps/cloud/pwas/demo/missing.test.ts";
   const counts = new Map([
     [file, 2],
     [empty, 1],
@@ -207,7 +207,7 @@ test("lower counts fail until fix lowers them and removes empty or missing entri
 });
 
 test("fix lowers known counts without adding a new file or hiding its findings", async () => {
-  const other = "packages/demo/other.test.ts";
+  const other = "apps/cloud/services/demo/other.test.ts";
   const { root, locations } = await workspace({ [file]: "await Bun.sleep(1000);", [other]: "await sleep(2000);" }, new Map([[file, 2]]));
   try {
     expect(await locations(true)).toEqual([`${other}:1`]);

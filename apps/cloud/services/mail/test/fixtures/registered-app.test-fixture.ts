@@ -1,6 +1,6 @@
 import { afterAll, beforeAll } from "bun:test";
 import { appRegistry } from "@k2b/cloud";
-import { testInfra } from "../../../../scripts/fixtures/test-infra";
+import { testInfra } from "../../../../../../scripts/fixtures/test-infra";
 
 /** A directly mounted Mail integration router still needs application registration. */
 export const useRegisteredMailTestApp = (): void => {

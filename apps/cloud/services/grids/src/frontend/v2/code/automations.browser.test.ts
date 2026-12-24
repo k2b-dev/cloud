@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { Page } from "playwright";
-import { launchHookMs, settled } from "../../../../../ui/test/browser";
+import { launchHookMs, settled } from "../../../../../../../../packages/ui/test/browser";
 import { WERKSTATT_ACCESS, WERKSTATT_BASE } from "../_fixtures/bases";
 import { WERKSTATT_CODE_ACCOUNT } from "../_fixtures/code";
 import { v2Paths } from "../paths";

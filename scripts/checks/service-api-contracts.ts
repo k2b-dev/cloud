@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { appIds } from "../workspace";
+import { appIds, packageDir } from "../workspace";
 import { isDirectory, isTestFile, listFiles, sourceFilePattern } from "./files";
 import type { Finding, Rule } from "./rule";
 
@@ -41,13 +41,12 @@ export const rule: Rule = {
   name: "service-api-contracts",
   description: "Application facade, service module, capability, and API conventions",
   run: async ({ workspaceRoot }) => {
-    const packagesRoot = join(workspaceRoot, "packages");
-    const appNames = appIds(workspaceRoot).filter((name) => isDirectory(join(packagesRoot, name, "src")));
+    const appNames = appIds(workspaceRoot).filter((name) => isDirectory(join(workspaceRoot, packageDir(name), "src")));
     const findings: Finding[] = [];
     const report = (file: string, message: string) => findings.push({ file, message });
 
     for (const appName of appNames) {
-      const appDir = join(packagesRoot, appName, "src");
+      const appDir = join(workspaceRoot, packageDir(appName), "src");
       const indexPath = join(appDir, "index.ts");
       const serviceIndexPath = join(appDir, "service", "index.ts");
       const apiDirPath = join(appDir, "api", "index.ts");
@@ -126,7 +125,7 @@ export const rule: Rule = {
             specifier.includes("../core/") ||
             specifier.includes("../lib/") ||
             specifier.includes("../contracts/") ||
-            specifier.includes("../cloud/"),
+            specifier.includes("../packages/cloud/"),
         )
       ) {
         report(apiPath, "API must use public package surfaces, not deep filesystem imports.");

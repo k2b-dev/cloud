@@ -1,7 +1,7 @@
 import { describe, expect, mock, test } from "bun:test";
 import { createRoot, onCleanup, onMount } from "solid-js";
 import { delegateEvents, isServer, render } from "solid-js/web";
-import { createDomTestHarness } from "../../../../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../../../../packages/ui/test/dom";
 import { FULL_WIDTH_PREFERENCE_EVENT } from "./detail/events";
 import { readFullWidth, setFullWidth } from "./settings/NotebookSettingsStore";
 

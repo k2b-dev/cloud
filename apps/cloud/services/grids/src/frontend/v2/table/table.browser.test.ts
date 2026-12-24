@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { Locator, Page } from "playwright";
-import { hoverInPlace, launchHookMs, settled } from "../../../../../ui/test/browser";
+import { hoverInPlace, launchHookMs, settled } from "../../../../../../../../packages/ui/test/browser";
 import type { GridsBase } from "../../../engine/base";
 import { tablePage } from "../../../engine/page";
 import { applySchema } from "../../../engine/schema-change";

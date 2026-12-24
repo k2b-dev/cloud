@@ -20,7 +20,7 @@ test("reports raw shadows in CSS and class lists, and allows tokens, rings, and 
   const root = await mkdtemp(join(tmpdir(), "cloud-shadow-tokens-rule-"));
   try {
     const files = {
-      "package.json": JSON.stringify({ workspaces: { packages: ["packages/demo", "packages/ui"] } }),
+      "package.json": JSON.stringify({ workspaces: { packages: ["apps/cloud/services/demo", "packages/ui"] } }),
       "packages/ui/src/styles/index.css": [
         ".k2b-ui { --k2b-shadow-raised: 0 1px 2px rgb(15 23 19 / 0.05); --k2b-hover-depth: inset 0 -8px 12px rgb(0 0 0 / 0.1); }",
       ].join("\n"),
@@ -29,7 +29,7 @@ test("reports raw shadows in CSS and class lists, and allows tokens, rings, and 
         ".k2-ui { --k2-lift: 0 2px 4px rgb(0 0 0 / 0.2); }",
         ".k2-ui .k2-fab { box-shadow: var(--k2-float); }",
       ].join("\n"),
-      "packages/demo/src/app.css": [
+      "apps/cloud/services/demo/src/app.css": [
         ".card { box-shadow: var(--k2b-island-shadow); }",
         ".chip { box-shadow: inset 0 0 0 2px var(--k2b-border); }",
         ".bar { box-shadow: 0 2px 8px rgb(0 0 0 / 0.08); }",
@@ -44,7 +44,7 @@ test("reports raw shadows in CSS and class lists, and allows tokens, rings, and 
         ".calc { box-shadow: 0 2px calc(8px) black; }",
         ".line { filter: drop-shadow(0 1px 0 black); }",
       ].join("\n"),
-      "packages/demo/src/page.tsx": [
+      "apps/cloud/services/demo/src/page.tsx": [
         'const a = <div class="rounded-md border shadow-[var(--k2b-shadow-float)]" />;',
         'const b = <div class="rounded-md border shadow-lg" />;',
         'const c = <div class="ring-1 shadow-[0_0_0_2px_var(--k2b-surface)]" />;',
@@ -57,7 +57,7 @@ test("reports raw shadows in CSS and class lists, and allows tokens, rings, and 
         "const i = <div style={{ 'box-shadow': '0 2px 8px black' }} />;",
         'const j = <div style={{ filter: "drop-shadow(var(--k2b-shadow-float))" }} />;',
       ].join("\n"),
-      "packages/demo/src/page.test.tsx": '<div class="shadow-lg" />',
+      "apps/cloud/services/demo/src/page.test.tsx": '<div class="shadow-lg" />',
     };
     for (const [path, content] of Object.entries(files)) {
       await mkdir(dirname(join(root, path)), { recursive: true });
@@ -65,18 +65,18 @@ test("reports raw shadows in CSS and class lists, and allows tokens, rings, and 
     }
     const findings = await rule.run({ workspaceRoot: root, fix: false, flags: new Set() });
     expect(findings.map((finding) => `${relative(root, finding.file ?? "")}:${finding.line}`).sort()).toEqual([
-      "packages/demo/src/app.css:10",
-      "packages/demo/src/app.css:11",
-      "packages/demo/src/app.css:12",
-      "packages/demo/src/app.css:3",
-      "packages/demo/src/app.css:4",
-      "packages/demo/src/app.css:5",
-      "packages/demo/src/app.css:6",
-      "packages/demo/src/page.tsx:10",
-      "packages/demo/src/page.tsx:2",
-      "packages/demo/src/page.tsx:4",
-      "packages/demo/src/page.tsx:7",
-      "packages/demo/src/page.tsx:9",
+      "apps/cloud/services/demo/src/app.css:10",
+      "apps/cloud/services/demo/src/app.css:11",
+      "apps/cloud/services/demo/src/app.css:12",
+      "apps/cloud/services/demo/src/app.css:3",
+      "apps/cloud/services/demo/src/app.css:4",
+      "apps/cloud/services/demo/src/app.css:5",
+      "apps/cloud/services/demo/src/app.css:6",
+      "apps/cloud/services/demo/src/page.tsx:10",
+      "apps/cloud/services/demo/src/page.tsx:2",
+      "apps/cloud/services/demo/src/page.tsx:4",
+      "apps/cloud/services/demo/src/page.tsx:7",
+      "apps/cloud/services/demo/src/page.tsx:9",
       "packages/ui/src/styles/index.css:1",
       "packages/ui/src/v2/v2.css:2",
     ]);

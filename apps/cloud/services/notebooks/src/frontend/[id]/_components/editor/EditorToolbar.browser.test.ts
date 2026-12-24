@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import { readFloatingBars } from "@k2b/ui/v2/testing";
 import { type Browser, type BrowserContextOptions, type Page, devices as playwrightDevices } from "playwright";
-import { browserName, launchBrowser, settled } from "../../../../../../ui/test/browser";
+import { browserName, launchBrowser, settled } from "../../../../../../../../../packages/ui/test/browser";
 
 const indentLabel = "Indent";
 const outdentLabel = "Outdent";
@@ -12,7 +12,7 @@ const fullNote = `# Cold chain\n\n${Array.from({ length: 40 }, (_, index) => `Pa
 
 const buildHarness = async () => {
   // Resolve from the directory: `[id]` in a filesystem path is not a URL segment.
-  const ui = `${resolve(import.meta.dir, "../../../../../../ui")}/`;
+  const ui = `${resolve(import.meta.dir, "../../../../../../../../../packages/ui")}/`;
   const { transformAsync } = await import(Bun.resolveSync("@babel/core", ui));
   const typescript = (await import(Bun.resolveSync("@babel/preset-typescript", ui))).default;
   const solid = (await import(Bun.resolveSync("babel-preset-solid", ui))).default;
@@ -43,8 +43,9 @@ const buildHarness = async () => {
 };
 
 const buildCss = async (entry: string) => {
-  const tailwind = (await import(Bun.resolveSync("bun-plugin-tailwind", `${resolve(import.meta.dir, "../../../../../../cloud")}/`)))
-    .default;
+  const tailwind = (
+    await import(Bun.resolveSync("bun-plugin-tailwind", `${resolve(import.meta.dir, "../../../../../../../../../packages/cloud")}/`))
+  ).default;
   const build = await Bun.build({ entrypoints: [entry], plugins: [tailwind] });
   if (!build.success) throw new AggregateError(build.logs, `Could not compile ${entry}`);
   return build.outputs[0]!.text();
@@ -57,7 +58,7 @@ beforeAll(async () => {
   const bundle = await buildHarness();
   // The sidebar harness uses these same shipped styles, including @k2b/ui via global.css.
   const css =
-    (await buildCss(resolve(import.meta.dir, "../../../../../../../styles.css"))) +
+    (await buildCss(resolve(import.meta.dir, "../../../../../../../../../styles.css"))) +
     (await buildCss(resolve(import.meta.dir, "../../../../styles/app.css"))) +
     // the v2 tokens the note's pill uses (note.port.css), as the note page loads them
     (await Bun.file(Bun.resolveSync("@k2b/ui/v2.css", import.meta.dir)).text());

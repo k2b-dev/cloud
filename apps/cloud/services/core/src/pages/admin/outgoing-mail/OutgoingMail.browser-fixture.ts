@@ -7,8 +7,8 @@ import tailwind from "bun-plugin-tailwind";
 import { type Context, Hono } from "hono";
 import { createComponent, type JSX } from "solid-js";
 import { renderToString } from "solid-js/web";
-import { plexPreloads } from "../../../../../ui/test/plex-preloads";
-import { registerSsrTestPlugin } from "../../../../../ui/test/ssr-test-plugin";
+import { plexPreloads } from "../../../../../../../../packages/ui/test/plex-preloads";
+import { registerSsrTestPlugin } from "../../../../../../../../packages/ui/test/ssr-test-plugin";
 import { adminShellAsset, adminShellRuntime } from "../admin-v2.shell-fixture";
 
 const profile = (key: string, name: string, extra: Partial<AdminMailProfile> = {}): AdminMailProfile => ({
@@ -168,7 +168,7 @@ export async function outgoingMailBrowserFixture() {
   const { default: LogScreen } = await import("./LogScreen");
   const { logQuery, parseLogAddress } = await import("./log-query");
   const { adminNavFixture } = await import("../admin-v2.fixture");
-  const ui = resolve(import.meta.dir, "../../../../../ui");
+  const ui = resolve(import.meta.dir, "../../../../../../../../packages/ui");
   const { transformAsync } = await import(Bun.resolveSync("@babel/core", `${ui}/`));
   const typescript = (await import(Bun.resolveSync("@babel/preset-typescript", `${ui}/`))).default;
   const solid = (await import(Bun.resolveSync("babel-preset-solid", `${ui}/`))).default;
@@ -197,7 +197,7 @@ export async function outgoingMailBrowserFixture() {
   if (!bundle.success) throw new AggregateError(bundle.logs, "Could not compile the outgoing mail screens");
   const script = await bundle.outputs[0]!.text();
   const styles = await Promise.all(
-    [resolve(import.meta.dir, "../../../styles/app.css"), resolve(import.meta.dir, "../../../../../../styles.css")].map((entry) =>
+    [resolve(import.meta.dir, "../../../styles/app.css"), resolve(import.meta.dir, "../../../../../../../../styles.css")].map((entry) =>
       Bun.build({ entrypoints: [entry], plugins: [tailwind] }),
     ),
   );

@@ -3,8 +3,9 @@
  * (host decision, protections, compression) to the app's real `app.public` surface. Only the durable domain
  * table and the app registry are replaced by a fixed snapshot; Lighthouse measures the page, not discovery.
  */
+
+import type { DomainSnapshot } from "../../apps/cloud/services/gateway/src/app-domains";
 import { initializePlatform } from "../../packages/cloud/src/start";
-import type { DomainSnapshot } from "../../packages/gateway/src/app-domains";
 
 // Like the gateway process: connections come from the environment before any platform module loads.
 await initializePlatform({ appId: "gateway", source: "env" });
@@ -24,10 +25,10 @@ const [
   import("../../packages/cloud/src/_internal/process-sync"),
   import("../../packages/cloud/src/_internal/public-surface"),
   import("../../packages/cloud/src/contracts/app-domains"),
-  import("../../packages/gateway/src/app-domains"),
-  import("../../packages/gateway/src/handler"),
-  import("../../packages/gateway/src/proxy"),
-  import("../../packages/gateway/src/trie"),
+  import("../../apps/cloud/services/gateway/src/app-domains"),
+  import("../../apps/cloud/services/gateway/src/handler"),
+  import("../../apps/cloud/services/gateway/src/proxy"),
+  import("../../apps/cloud/services/gateway/src/trie"),
 ]);
 await import("../../packages/cloud/examples/public-site/src/site");
 

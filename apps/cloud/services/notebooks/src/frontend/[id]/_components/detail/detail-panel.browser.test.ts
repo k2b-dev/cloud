@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { describeV2Page, measureV2Layout, visibleCount } from "@k2b/ui/v2/testing";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, Locator, Page } from "playwright";
-import { launchBrowser } from "../../../../../../ui/test/browser";
+import { launchBrowser } from "../../../../../../../../../packages/ui/test/browser";
 import { pinPageClock } from "../pin-page-clock.browser-fixture";
 import type { DetailPanelHarness } from "./detail-panel.browser-harness";
 
@@ -245,7 +245,9 @@ for (const width of [1440, 390]) {
 }
 let browser: Browser;
 let server: ReturnType<typeof Bun.serve>;
-const axeSource = await Bun.file(Bun.resolveSync("axe-core/axe.min.js", `${resolve(import.meta.dir, "../../../../../../ui")}/`)).text();
+const axeSource = await Bun.file(
+  Bun.resolveSync("axe-core/axe.min.js", `${resolve(import.meta.dir, "../../../../../../../../../packages/ui")}/`),
+).text();
 /** What axe finds against WCAG 2.2 AA on the page, one line per rule. */
 const axeViolations = async (page: Page) => {
   await page.addScriptTag({ content: axeSource });
@@ -260,7 +262,7 @@ const axeViolations = async (page: Page) => {
   });
 };
 beforeAll(async () => {
-  const ui = `${resolve(import.meta.dir, "../../../../../../ui")}/`;
+  const ui = `${resolve(import.meta.dir, "../../../../../../../../../packages/ui")}/`;
   const { transformAsync } = await import(Bun.resolveSync("@babel/core", ui));
   const typescript = (await import(Bun.resolveSync("@babel/preset-typescript", ui))).default;
   const solid = (await import(Bun.resolveSync("babel-preset-solid", ui))).default;
@@ -291,7 +293,7 @@ beforeAll(async () => {
   const bundle = await build.outputs[0]!.text();
   // Use the shipped page-head order and cascade, including the responsive switch rule.
   const outputs = await Promise.all(
-    [resolve(import.meta.dir, "../../../../styles/app.css"), resolve(import.meta.dir, "../../../../../../../styles.css")].map(
+    [resolve(import.meta.dir, "../../../../styles/app.css"), resolve(import.meta.dir, "../../../../../../../../../styles.css")].map(
       async (entry) => {
         const build = await Bun.build({ entrypoints: [entry], plugins: [tailwind] });
         if (!build.success) throw new AggregateError(build.logs, `Could not compile ${entry}.`);

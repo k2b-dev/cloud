@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { type launchBrowser, pageErrors, settled } from "../../../../packages/ui/test/browser";
-import { recordResizeObservers } from "../../../../packages/ui/test/resize-observers";
+import { type launchBrowser, pageErrors, settled } from "../../../../../../packages/ui/test/browser";
+import { recordResizeObservers } from "../../../../../../packages/ui/test/resize-observers";
 import type { AnyShowcase } from "./showcase";
 import { variantSlug, variantValues } from "./values";
 

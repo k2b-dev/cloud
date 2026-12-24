@@ -1,6 +1,6 @@
 import { afterEach, mock, spyOn, test } from "bun:test";
-import { assertAdminReadAuthorization, assertAdminWriteAuthorization } from "../../../../scripts/fixtures/admin-read";
-import { useUnitClients } from "../../../../scripts/fixtures/unit-clients";
+import { assertAdminReadAuthorization, assertAdminWriteAuthorization } from "../../../../../../scripts/fixtures/admin-read";
+import { useUnitClients } from "../../../../../../scripts/fixtures/unit-clients";
 import * as administration from "../service/base-admin";
 import * as policy from "../service/base-policy";
 import { storeAdmin } from "../store/service";

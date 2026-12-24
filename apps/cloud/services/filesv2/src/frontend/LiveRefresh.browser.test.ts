@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { Browser, BrowserContext, Page } from "playwright";
-import { launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
+import { launchBrowser, pageErrors, settled } from "../../../../../../packages/ui/test/browser";
 import { fixture, longDirectory } from "./Pagination.browser-fixture";
 
 let browser: Browser;

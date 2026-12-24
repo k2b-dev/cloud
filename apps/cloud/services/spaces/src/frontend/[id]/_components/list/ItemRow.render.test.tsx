@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
 import type { SpaceItem } from "@/contracts";
-import { registerSsrTestPlugin } from "../../../../../../ui/test/ssr-test-plugin";
+import { registerSsrTestPlugin } from "../../../../../../../../../packages/ui/test/ssr-test-plugin";
 
 const root = mkdtempSync(join(tmpdir(), "spaces-item-row-render-tests-"));
 registerSsrTestPlugin({ dev: true, rootDir: root });

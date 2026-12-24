@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, Page } from "playwright";
 import { createComponent } from "solid-js";
-import { hoverInPlace, launchBrowser, settled } from "../../../ui/test/browser";
+import { hoverInPlace, launchBrowser, settled } from "../../../../../../packages/ui/test/browser";
 import { createFilesShell } from "./v2/files-shell.fixture";
 
 // A folder in the real shell (files-leicht v3 and werkstatt-dezember v6): its head, its rows and tiles, and an entry's

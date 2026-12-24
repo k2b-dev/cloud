@@ -1,5 +1,5 @@
 /**
- * HTTP side of the notes server (pwas/notes/server). Error bodies carry a stable `code`;
+ * HTTP side of the notes server (apps/notes/server). Error bodies carry a stable `code`;
  * the UI turns codes into its own sentences and never shows server text.
  */
 

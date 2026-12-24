@@ -1,14 +1,14 @@
 import { afterAll, beforeAll, expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import { resolve } from "node:path";
 import { Hono } from "hono";
+import { pageErrors } from "../../../../../../packages/ui/test/browser";
 import {
   columnMounted,
   type PageSwapApp,
   type PageSwapEnvironment,
   pageSwapContract,
   startPageSwapApp,
-} from "../../../../scripts/fixtures/page-swap-app";
-import { pageErrors } from "../../../ui/test/browser";
+} from "../../../../../../scripts/fixtures/page-swap-app";
 import { NOTES_NOW, sampleNotes } from "./[id]/notes/notes-list.fixture";
 import { notesHref, notesQuery, notesViews } from "./[id]/notes/query";
 

@@ -1,8 +1,8 @@
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { S3Client, SQL } from "bun";
+import { migrate as migrateAudit } from "../../../../../apps/cloud/services/core/src/migrate/core/audit";
+import { migrate as migrateSettings } from "../../../../../apps/cloud/services/core/src/migrate/core/settings";
 import { requireInfraUrl, suiteFor, useFreshDatabase } from "../../../../../scripts/fixtures/test-infra";
-import { migrate as migrateAudit } from "../../../../core/src/migrate/core/audit";
-import { migrate as migrateSettings } from "../../../../core/src/migrate/core/settings";
 import { objectStoreBackend, resolveObjectStoreConfig } from "../../_internal/object-store-config";
 import { bindProcessApplicationId, clearProcessApplicationId } from "../../_internal/process-identity";
 import { createAdminStorageRoutes } from "../../api/admin-storage";

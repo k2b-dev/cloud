@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import ts from "@typescript/typescript6";
+import { packageRoots } from "../workspace";
 import { listFiles, sourceFilePattern } from "./files";
 import type { Finding, Rule } from "./rule";
 
@@ -14,10 +15,10 @@ export function retiredStudioImports(file: string, source: string, workspaceRoot
       const path = specifier.startsWith(".")
         ? resolve(dirname(file), specifier)
         : specifier.startsWith("@/") && file.includes("/assistant/")
-          ? resolve(workspaceRoot, "packages/assistant/src", specifier.slice(2))
+          ? resolve(workspaceRoot, "apps/cloud/services/assistant/src", specifier.slice(2))
           : resolve(workspaceRoot, specifier);
       const local = relative(workspaceRoot, path).replaceAll("\\", "/");
-      if (/^packages\/assistant\/src\/(?:artifacts(?:\/|$)|cli\/code(?:\.ts$|$)|cli\/code-host(?:[.\/-]|$))/.test(local))
+      if (/^apps\/cloud\/services\/assistant\/src\/(?:artifacts(?:\/|$)|cli\/code(?:\.ts$|$)|cli\/code-host(?:[.\/-]|$))/.test(local))
         findings.push({
           file,
           line: parsed.getLineAndCharacterOfPosition(node.getStart(parsed)).line + 1,
@@ -33,7 +34,7 @@ export const rule: Rule = {
   name: "retired-studio",
   description: "No source or build references to retired Studio execution modules",
   run: async ({ workspaceRoot }) =>
-    ["packages", "scripts", "tests"].flatMap((path) =>
+    [...packageRoots, "scripts", "tests"].flatMap((path) =>
       listFiles(join(workspaceRoot, path), sourceFilePattern).flatMap((file) =>
         retiredStudioImports(file, readFileSync(file, "utf8"), workspaceRoot),
       ),

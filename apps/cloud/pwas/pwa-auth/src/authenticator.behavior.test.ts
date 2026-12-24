@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, mock, setSystemTime, test } from "bun:test";
 import { appApproval } from "@k2b/cloud/browser/app-approval";
 import { createRoot } from "solid-js";
-import { createDomTestHarness, type DomTestHarness } from "../../../packages/ui/test/dom";
+import { createDomTestHarness, type DomTestHarness } from "../../../../../packages/ui/test/dom";
 import type { Login } from "./authenticator";
 import type { Preferences } from "./preferences";
 import type { Vault } from "./vault";
@@ -53,7 +53,7 @@ mock.module("./vault-storage", () => ({
   },
 }));
 const { createAuthenticator } = await import("./authenticator");
-const { appActionDigest } = await import("../../../packages/cloud/src/contracts/app-approval");
+const { appActionDigest } = await import("../../../../../packages/cloud/src/contracts/app-approval");
 const { bindingId, storage } = await import("./storage");
 
 const issuer = "https://cloud.example.org";

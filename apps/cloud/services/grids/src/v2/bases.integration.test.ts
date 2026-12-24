@@ -10,10 +10,16 @@ import { invalidateSettingsCache, writeKey } from "@k2b/cloud/services/settings/
 import { fail, ok } from "@k2b/stdlib";
 import { Hono } from "hono";
 import { generateSpecs } from "hono-openapi";
-import { uniqueCallerAddress } from "../../../../scripts/fixtures/caller-address";
-import { bindProcessApplicationId, clearProcessApplicationId } from "../../../../scripts/fixtures/platform";
-import { meterSql } from "../../../../scripts/fixtures/sql-meter";
-import { initializeTestPlatform, requireInfraUrl, testFor, testInfra, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
+import { uniqueCallerAddress } from "../../../../../../scripts/fixtures/caller-address";
+import { bindProcessApplicationId, clearProcessApplicationId } from "../../../../../../scripts/fixtures/platform";
+import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
+import {
+  initializeTestPlatform,
+  requireInfraUrl,
+  testFor,
+  testInfra,
+  useMigratedDatabase,
+} from "../../../../../../scripts/fixtures/test-infra";
 import { gridsLiveChannels } from "../api/live-channels";
 import v2BasesApi from "../api/v2-bases";
 import { gridsCapabilities } from "../capabilities";

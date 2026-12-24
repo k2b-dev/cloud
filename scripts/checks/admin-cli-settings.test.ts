@@ -12,11 +12,14 @@ test("a new administrator setting cannot ship without a CLI setter", async () =>
     "packages/cloud/src",
     "packages/cloud/src/cli",
     "packages/cloud/src/cli/admin",
-    "packages/example",
-    "packages/example/src",
+    "apps",
+    "apps/cloud",
+    "apps/cloud/services",
+    "apps/cloud/services/example",
+    "apps/cloud/services/example/src",
   ];
   const cli = join(root, "packages/cloud/src/cli/admin/settings.ts");
-  const config = join(root, "packages/example/src/config.ts");
+  const config = join(root, "apps/cloud/services/example/src/config.ts");
   try {
     for (const dir of dirs) await mkdir(join(root, dir));
     await writeFile(cli, 'command("settings set", {});');

@@ -1,13 +1,13 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
-import { launchBrowser, pageErrors } from "../../../../ui/test/browser";
+import { launchBrowser, pageErrors } from "../../../../../../../packages/ui/test/browser";
 import type { ComposeSettingsHarnessOptions } from "./MailComposeSettings.browser-harness";
 
 // Whether the logo keeps its box while the image loads, and whether a state change moves the controls around it, is
 // layout, which only a real engine answers.
 const buildHarness = async (): Promise<string> => {
-  const ui = new URL("../../../../ui/", import.meta.url).pathname;
+  const ui = new URL("../../../../../../../packages/ui/", import.meta.url).pathname;
   const { transformAsync } = await import(Bun.resolveSync("@babel/core", ui));
   const typescript = (await import(Bun.resolveSync("@babel/preset-typescript", ui))).default;
   const solid = (await import(Bun.resolveSync("babel-preset-solid", ui))).default;
@@ -39,7 +39,9 @@ const buildHarness = async (): Promise<string> => {
 
 const buildCss = async (entry: string): Promise<string> => {
   // The production stylesheets compile through Cloud's Tailwind plugin.
-  const tailwind = (await import(Bun.resolveSync("bun-plugin-tailwind", new URL("../../../../cloud/", import.meta.url).pathname))).default;
+  const tailwind = (
+    await import(Bun.resolveSync("bun-plugin-tailwind", new URL("../../../../../../../packages/cloud/", import.meta.url).pathname))
+  ).default;
   const build = await Bun.build({ entrypoints: [entry], plugins: [tailwind] });
   if (!build.success) throw new AggregateError(build.logs, `Could not compile ${entry}`);
   return build.outputs[0]!.text();
@@ -52,9 +54,9 @@ const css =
   (await Bun.file(import.meta.resolve("@k2b/ui/v2.css").replace("file://", "")).text()) +
   "@layer properties, theme, base, components, utilities;" +
   (await buildCss(resolve(import.meta.dir, "../../styles/app.css"))) +
-  (await buildCss(resolve(import.meta.dir, "../../../../../styles.css")));
+  (await buildCss(resolve(import.meta.dir, "../../../../../../../styles.css")));
 // The icon font gives icon-only buttons their real width.
-const uiDist = new URL("../../../../ui/dist/", import.meta.url).pathname;
+const uiDist = new URL("../../../../../../../packages/ui/dist/", import.meta.url).pathname;
 const server = Bun.serve({
   port: 0,
   hostname: "127.0.0.1",

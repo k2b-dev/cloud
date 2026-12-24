@@ -7,7 +7,7 @@ import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, Locator, Page } from "playwright";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
-import { browserName, launchBrowser, pageErrors, settled } from "../../../../../../ui/test/browser";
+import { browserName, launchBrowser, pageErrors, settled } from "../../../../../../../../../packages/ui/test/browser";
 import { renderNotebookBook } from "../../../../lib/book-renderer";
 import { bookLookHtml } from "../../../../service/book";
 import { notesContext, sampleNotes } from "../../notes/notes-list.fixture";
@@ -21,7 +21,7 @@ const { default: BookPage } = await import("./BookPage");
 // without moving a line: note-preview.browser.test.ts)
 const { default: NoteWorkspace } = await import("../NoteWorkspace");
 
-const ui = `${resolve(import.meta.dir, "../../../../../../ui")}/`;
+const ui = `${resolve(import.meta.dir, "../../../../../../../../../packages/ui")}/`;
 const tree = [
   {
     id: "note01",
@@ -335,8 +335,9 @@ beforeAll(async () => {
   });
   if (!build.success) throw new AggregateError(build.logs, "Could not bundle the Book page harness.");
   const bundle = await build.outputs[0]!.text();
-  const tailwind = (await import(Bun.resolveSync("bun-plugin-tailwind", `${resolve(import.meta.dir, "../../../../../../cloud")}/`)))
-    .default;
+  const tailwind = (
+    await import(Bun.resolveSync("bun-plugin-tailwind", `${resolve(import.meta.dir, "../../../../../../../../../packages/cloud")}/`))
+  ).default;
   const sheet = async (entry: string) => {
     const output = await Bun.build({ entrypoints: [entry], plugins: [tailwind] });
     if (!output.success) throw new AggregateError(output.logs, `Could not compile ${entry}.`);
@@ -346,7 +347,7 @@ beforeAll(async () => {
   const css = [
     "@layer properties, theme, base, components, utilities;",
     await sheet(resolve(import.meta.dir, "../../../../styles/app.css")),
-    await sheet(resolve(import.meta.dir, "../../../../../../../styles.css")),
+    await sheet(resolve(import.meta.dir, "../../../../../../../../../styles.css")),
     await Bun.file(fileURLToPath(import.meta.resolve("@k2b/ui/v2.css"))).text(),
     "solid-client,solid-island{display:contents}",
   ].join("\n");

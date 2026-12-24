@@ -3,7 +3,7 @@ import { mkdtemp, readdir, rmdir, unlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
-import { launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
+import { launchBrowser, pageErrors, settled } from "../../../../packages/ui/test/browser";
 
 // The v2 measurement on the real public page (production build and server). Only the measurement's network is a
 // fixture inside the page: sessions, pings, a download stream and an upload, so a run is the same in every engine and
@@ -25,7 +25,7 @@ const removeBuild = async (directory: string): Promise<void> => {
 
 beforeAll(async () => {
   outdir = await mkdtemp(join(tmpdir(), "speedtest-pane-"));
-  const build = Bun.spawn(["bun", "packages/speedtest/scripts/build.ts", "--outdir", outdir], {
+  const build = Bun.spawn(["bun", "apps/speedtest/scripts/build.ts", "--outdir", outdir], {
     cwd: root,
     stdin: "ignore",
     stdout: "pipe",

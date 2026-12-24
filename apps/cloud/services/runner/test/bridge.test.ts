@@ -6,7 +6,7 @@ import type { AppKey } from "@k2b/cloud/app-key";
 import { formatAppKey, importAppPublicKey } from "@k2b/cloud/app-key";
 import { RUNNER_PATHS, RunnerLeaseLostError } from "@k2b/cloud/code/runner";
 import { jwtVerify } from "jose";
-import { APP_KEY_FIXTURES, INSTALLATION_ID, KEY_ID } from "../../../scripts/fixtures/app-key-fixtures";
+import { APP_KEY_FIXTURES, INSTALLATION_ID, KEY_ID } from "../../../../../scripts/fixtures/app-key-fixtures";
 import { CoreBridge, readBytes } from "../src/bridge";
 import { runnerEnvironment } from "../src/env";
 import { config } from "./fixtures";

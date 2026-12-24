@@ -3,10 +3,10 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, BrowserContextOptions, Locator, Page } from "playwright";
-import { hoverInPlace, launchBrowser, pageErrors, settled } from "../../../../../../ui/test/browser";
+import { hoverInPlace, launchBrowser, pageErrors, settled } from "../../../../../../../../../packages/ui/test/browser";
 import type { VersionSample } from "./version-history.browser-harness";
 
-const ui = `${resolve(import.meta.dir, "../../../../../../ui")}/`;
+const ui = `${resolve(import.meta.dir, "../../../../../../../../../packages/ui")}/`;
 declare global {
   interface Window {
     axe?: {
@@ -61,8 +61,9 @@ const buildHarness = async (): Promise<string> => {
   return build.outputs[0]!.text();
 };
 const buildCss = async (entry: string): Promise<string> => {
-  const tailwind = (await import(Bun.resolveSync("bun-plugin-tailwind", `${resolve(import.meta.dir, "../../../../../../cloud")}/`)))
-    .default;
+  const tailwind = (
+    await import(Bun.resolveSync("bun-plugin-tailwind", `${resolve(import.meta.dir, "../../../../../../../../../packages/cloud")}/`))
+  ).default;
   const build = await Bun.build({ entrypoints: [entry], plugins: [tailwind] });
   if (!build.success) throw new AggregateError(build.logs, `Could not compile ${entry}`);
   return build.outputs[0]!.text();
@@ -79,7 +80,7 @@ beforeAll(async () => {
   const css = [
     "@layer properties, theme, base, components, utilities;",
     await buildCss(resolve(import.meta.dir, "../../../../styles/app.css")),
-    await buildCss(resolve(import.meta.dir, "../../../../../../../styles.css")),
+    await buildCss(resolve(import.meta.dir, "../../../../../../../../../styles.css")),
     await Bun.file(fileURLToPath(import.meta.resolve("@k2b/ui/v2.css"))).text(),
   ].join("\n");
   server = Bun.serve({

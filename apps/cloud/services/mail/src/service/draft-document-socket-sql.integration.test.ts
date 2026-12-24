@@ -1,6 +1,6 @@
 import { expect, spyOn, test } from "bun:test";
 import { createSql, sql } from "@k2b/cloud";
-import { suiteFor } from "../../../../scripts/fixtures/test-infra";
+import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { lockDraftDocumentCoverage } from "./draft-document-log";
 import { awaitDraftDocumentQuery, stopDraftDocumentCancellation, withDraftDocumentTransaction } from "./draft-document-socket-sql";
 

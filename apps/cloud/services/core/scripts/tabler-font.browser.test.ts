@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Browser } from "playwright";
-import { launchBrowser, settled } from "../../ui/test/browser";
+import { launchBrowser, settled } from "../../../../../packages/ui/test/browser";
 import { buildTablerIconAssets } from "./tabler-assets";
 
 let output: string | undefined;

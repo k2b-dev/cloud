@@ -5,7 +5,7 @@ import { dirname, join, resolve } from "node:path";
 import { installFirstPartyModules } from "../test/fixtures/first-party";
 
 const tempDirs: string[] = [];
-const repoRoot = resolve(import.meta.dir, "../../..");
+const repoRoot = resolve(import.meta.dir, "../../../..");
 
 afterEach(async () => {
   await Promise.all(tempDirs.splice(0).map((directory) => rm(directory, { recursive: true, force: true })));
@@ -43,7 +43,7 @@ describe("API Docs CLI integration", () => {
 
     try {
       const proc = Bun.spawn({
-        cmd: [process.execPath, "run", "packages/cloud-cli/src/index.ts", "api-docs", "spec", "large"],
+        cmd: [process.execPath, "run", "apps/cloud/cli/src/index.ts", "api-docs", "spec", "large"],
         cwd: repoRoot,
         env: { ...process.env, CLD_CONFIG: configPath, XDG_CONFIG_HOME: directory },
         stdout: "pipe",

@@ -489,7 +489,7 @@ owner-deletion outbox.
 
 ## Maintainer contracts
 
-Core modules consume `packages/core/src/code/index.ts`. It exports Zod schemas
+Core modules consume `apps/cloud/services/core/src/code/index.ts`. It exports Zod schemas
 and types (`CodeOwner`, `Code`, `CodeVersion`, `CodeRun`, `CodeCall`,
 `CodeCallRefusalKind`, `CodeRefusedCall`),
 `codeQueryContracts`, `CODE_TABLES`, permission-aware reads and version/share

@@ -936,9 +936,9 @@ suite("isolated app approval protocol", () => {
     // Public, deterministic fixture material: never used outside the guarded DB.
     process.env.CLOUD_IDENTITY_KEY_ENCRYPTION_KEY = "a1".repeat(32);
     for (const name of ["auth", "settings", "audit", "logging", "device-trust", "app-approval"])
-      await (await import(`../../../core/src/migrate/core/${name}.ts`)).migrate();
+      await (await import(`../../../../apps/cloud/services/core/src/migrate/core/${name}.ts`)).migrate();
     // Rerunning additive migration must be safe.
-    await (await import("../../../core/src/migrate/core/app-approval")).migrate();
+    await (await import("../../../../apps/cloud/services/core/src/migrate/core/app-approval")).migrate();
     server = Bun.serve({
       hostname: "127.0.0.1",
       port: 0,
@@ -2134,7 +2134,7 @@ suite("isolated app approval protocol", () => {
   });
 
   test("context migration is idempotent and PostgreSQL rejects more than 512 JSONB text bytes", async () => {
-    const { migrate } = await import("../../../core/src/migrate/core/app-approval");
+    const { migrate } = await import("../../../../apps/cloud/services/core/src/migrate/core/app-approval");
     await migrate();
     await migrate();
     // An INSERT exercises the CHECK independently of the service's safe builder. A Bun SQL query is lazy:

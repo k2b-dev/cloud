@@ -3,6 +3,8 @@ import "../../../scripts/fixtures/authorization-preload";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { Hono } from "hono";
 import { decodeJwt } from "jose";
+import { createIdentityInvocationRoutes } from "../../../apps/cloud/services/core/src/api/identity-invocation";
+import { createIdentityMandateRoutes } from "../../../apps/cloud/services/core/src/api/identity-mandates";
 import { compileReviewFixture } from "../../../packages/cloud/src/_internal/capability-review.test-fixture";
 import { createMeMandateRoutes } from "../../../packages/cloud/src/api/me";
 import type { CapabilityActionPolicy } from "../../../packages/cloud/src/contracts/capabilities";
@@ -13,8 +15,6 @@ import { toPgTextArray } from "../../../packages/cloud/src/services/postgres";
 import { serviceAccountCredentials } from "../../../packages/cloud/src/services/service-account-credentials";
 import { createTestSession } from "../../../packages/cloud/src/services/session/session.test-fixture";
 import { useTestSettings } from "../../../packages/cloud/src/services/settings/settings.test-fixture";
-import { createIdentityInvocationRoutes } from "../../../packages/core/src/api/identity-invocation";
-import { createIdentityMandateRoutes } from "../../../packages/core/src/api/identity-mandates";
 import { useTestAppRegistry } from "../../../scripts/fixtures/app-registry";
 
 const suite = suiteFor("database", "nats", "valkey");

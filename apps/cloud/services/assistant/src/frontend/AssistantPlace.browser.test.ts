@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import type { AiConversation, AiStoredMessage } from "@k2b/cloud/ai";
 import type { PanelPageContext } from "@k2b/cloud/contracts";
 import type { Browser, Page, Route } from "playwright";
-import { launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
+import { launchBrowser, pageErrors, settled } from "../../../../../../packages/ui/test/browser";
 import type { AssistantPlaceView } from "./assistant-place";
 
 // Gustav at a place in the side panel: the place bar, following the page (O1), the empty chat with starters, "Start
@@ -12,8 +12,8 @@ import type { AssistantPlaceView } from "./assistant-place";
 // like Cloud's place loader (GET /api/ai/places/:type/:id) and the Assistant's server. Only fictional people and places.
 // Set GUSTAV_PLACE_SCREENSHOTS=<dir> to keep light screenshots for the mockup comparison.
 
-const ui = resolve(import.meta.dir, "../../../ui");
-const cloud = resolve(import.meta.dir, "../../../cloud");
+const ui = resolve(import.meta.dir, "../../../../../../packages/ui");
+const cloud = resolve(import.meta.dir, "../../../../../../packages/cloud");
 const entry = resolve(import.meta.dir, "AssistantPlace.browser-entry.tsx");
 const fakeLive = resolve(import.meta.dir, "AssistantPlace.browser-live.ts");
 const entrySource = `
@@ -266,7 +266,7 @@ beforeAll(async () => {
   if (!build.success) throw new AggregateError(build.logs, "Could not bundle the place harness.");
   script = await build.outputs[0]!.text();
   const tailwind = (await import(Bun.resolveSync("bun-plugin-tailwind", cloud))).default;
-  const stylesheets = [resolve(import.meta.dir, "../styles/app.css"), resolve(import.meta.dir, "../../../../styles.css")];
+  const stylesheets = [resolve(import.meta.dir, "../styles/app.css"), resolve(import.meta.dir, "../../../../../../styles.css")];
   const outputs = await Promise.all(
     stylesheets.map(async (path) => {
       const output = await Bun.build({ entrypoints: [path], plugins: [tailwind] });

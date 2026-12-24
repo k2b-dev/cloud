@@ -1,7 +1,7 @@
 import { afterAll, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
+import { registerSsrTestPlugin } from "../../../../../../packages/ui/test/ssr-test-plugin";
 
 // In one test process the first SSR plugin that loads an island compiles it: a render test that renders the mailbox
 // page registers its own plugin and loads the v2 island before the v2 harness starts (CI's Mail "rest" part).

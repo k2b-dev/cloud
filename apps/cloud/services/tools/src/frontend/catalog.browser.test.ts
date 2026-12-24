@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { resolve } from "node:path";
-import { appHostCss } from "../../../ui/test/app-host-fixture";
-import { launchBrowser, settled } from "../../../ui/test/browser";
+import { appHostCss } from "../../../../../../packages/ui/test/app-host-fixture";
+import { launchBrowser, settled } from "../../../../../../packages/ui/test/browser";
 import { buildHarness } from "./tools/image-intake/browser-harness";
 
 const harness = await buildHarness(new URL("./catalog.browser-harness.tsx", import.meta.url));

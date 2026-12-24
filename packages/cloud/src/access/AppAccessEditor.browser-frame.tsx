@@ -48,7 +48,7 @@ export default function AppAccessBrowserFrame(props: { children: JSX.Element }) 
   );
 }
 
-/** Core's repair page header (packages/core/src/pages/admin/apps/page.tsx), so captures show the real placement. */
+/** Core's repair page header (apps/cloud/services/core/src/pages/admin/apps/page.tsx), so captures show the real placement. */
 export function AppAccessRepairFrame(props: { name: string; children: JSX.Element }) {
   const locale = useLocale(),
     t = () => appAccessMessages.resolve([locale()]).t;

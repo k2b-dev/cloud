@@ -2,7 +2,7 @@ import { expect, mock, test } from "bun:test";
 import { history, undo } from "@codemirror/commands";
 import { Compartment, EditorState, StateEffect, Text } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import { createDomTestHarness } from "../../../../../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../../../../../packages/ui/test/dom";
 
 /** The draft answers when the test lets it, so the note can change in between. */
 let answerDraft: () => void = () => {};

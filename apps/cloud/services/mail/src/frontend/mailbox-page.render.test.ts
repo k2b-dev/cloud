@@ -8,9 +8,9 @@ import { type AuthContext, REQUEST_IDLE_TIMEOUT_SECONDS } from "@k2b/cloud/serve
 import * as services from "@k2b/cloud/services";
 import { err, fail } from "@k2b/stdlib";
 import { Hono } from "hono";
-import { stubRailSnapshot } from "../../../../tests/fixtures/rail-snapshot";
-import { selectHtml } from "../../../../tests/fixtures/select-html";
-import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
+import { registerSsrTestPlugin } from "../../../../../../packages/ui/test/ssr-test-plugin";
+import { stubRailSnapshot } from "../../../../../../tests/fixtures/rail-snapshot";
+import { selectHtml } from "../../../../../../tests/fixtures/select-html";
 import { DEFAULT_MAIL_CONTACT_DIRECTORY } from "../contact-directory-settings";
 import { resolveMailSearchRoute } from "../search-state";
 import { mailboxes, mailboxPreferences } from "../service";

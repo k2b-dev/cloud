@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import ts from "@typescript/typescript6";
+import { inPackageFolder, packageRoots, siteRoots } from "../workspace";
 import { isTestFile, listFiles, parseSource } from "./files";
 import type { Finding, Rule } from "./rule";
 
@@ -28,7 +29,7 @@ const UTILITY =
   /^(?:[\w-]+:)*!?(?:[a-z]+-)*(?:flex|events|outline|select|leading|list|pl|pr|shadow|border|resize|touch|scroll|snap|max-w|max-h|float|clear|transition|animate|transform|appearance|decoration|underline|ring|bg|content|grow|shrink|rounded|blur)-none!?$/;
 
 const inScope = (file: string) =>
-  /^(?:packages|pwas)\/[^/]+\/src\//.test(file) &&
+  (inPackageFolder(file, "src") || /^(?:apps\/cloud\/pwas\/[^/]+|apps\/notes)\/src\//.test(file)) &&
   file.endsWith(".tsx") &&
   !LIBRARIES.test(file) &&
   !isTestFile(file) &&
@@ -136,7 +137,7 @@ export const checkStateMotifSource = (file: string, source: string): StateMotifF
 };
 
 export const collectStateMotifFindings = (workspaceRoot: string): StateMotifFinding[] =>
-  ["packages", "pwas"]
+  [...packageRoots, ...siteRoots]
     .map((folder) => join(workspaceRoot, folder))
     .filter((folder) => existsSync(folder))
     .flatMap((folder) => listFiles(folder, /\.tsx$/))

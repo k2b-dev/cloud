@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, setSystemTime, spyOn, test } f
 import type { AccessEntry } from "@k2b/cloud/contracts";
 import * as navigation from "@k2b/ssr/nav";
 import { delegateEvents, isServer, render } from "solid-js/web";
-import { createDomTestHarness, type DomTestHarness } from "../../../../ui/test/dom";
+import { createDomTestHarness, type DomTestHarness } from "../../../../../../../packages/ui/test/dom";
 
 const accessRow = (dialog: Element, name: string) =>
   Array.from(dialog.querySelectorAll<HTMLElement>('[data-k2-part="Row"]')).find((row) => row.textContent?.includes(name))!;

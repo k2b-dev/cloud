@@ -231,7 +231,7 @@ describe("what a query reads, checked by SQLite", () => {
 test("a check that cannot start says why, not only that the base cannot be read", async () => {
   const before = process.env.APP_DIR;
   // a runner that starts elsewhere than the package finds no program in its own `src/assets`
-  process.env.APP_DIR = resolve(import.meta.dir, "../../../..");
+  process.env.APP_DIR = resolve(import.meta.dir, "../../../../../..");
   try {
     const plain = prepareSql(invoicesSchema.tables, "SELECT number FROM invoice");
     if (!plain.ok) throw new Error("the text prepares");

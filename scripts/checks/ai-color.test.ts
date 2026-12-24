@@ -33,16 +33,21 @@ const config = (appearance: string) => `export const app = {\n  id: "demo",\n  a
 test("reports plum accents and gradient stops with their line", async () => {
   expect(
     await findings({
-      "packages/hosts/src/config.ts": config(`{\n    accent: "#a21caf",\n    background: { from: "#0891b2", to: "#ec4899" },\n  }`),
+      "apps/cloud/services/hosts/src/config.ts": config(
+        `{\n    accent: "#a21caf",\n    background: { from: "#0891b2", to: "#ec4899" },\n  }`,
+      ),
     }),
-  ).toEqual(["packages/hosts/src/config.ts:4 The hosts app color #a21caf", "packages/hosts/src/config.ts:5 The hosts app color #ec4899"]);
+  ).toEqual([
+    "apps/cloud/services/hosts/src/config.ts:4 The hosts app color #a21caf",
+    "apps/cloud/services/hosts/src/config.ts:5 The hosts app color #ec4899",
+  ]);
 });
 
 test("accepts distinct hues, near-gray colors, colors outside appearance, and the Assistant", async () => {
   expect(
     await findings({
-      "packages/hosts/src/config.ts": config(`{ accent: "#0891b2", background: { from: "#57534e", to: "#7e22ce" } }`),
-      "packages/assistant/src/config.ts": config(`{ accent: "#8e1b6f" }`),
+      "apps/cloud/services/hosts/src/config.ts": config(`{ accent: "#0891b2", background: { from: "#57534e", to: "#7e22ce" } }`),
+      "apps/cloud/services/assistant/src/config.ts": config(`{ accent: "#8e1b6f" }`),
     }),
   ).toEqual([]);
 });
@@ -70,15 +75,15 @@ test("accepts the named machine-written surface and reports plum mixed into the 
     await findings({
       "packages/ui/src/styles/index.css": named,
       "packages/ui/src/styles/chat.css": ".bubble { background: var(--k2b-chat-machine-surface); }\n",
-      "packages/assistant/src/styles/app.css":
+      "apps/cloud/services/assistant/src/styles/app.css":
         ".hover { background: color-mix(in srgb, var(--k2b-ai-accent) 14%, var(--k2b-surface)); }\n" +
         ".bubble { background: color-mix(in srgb, var(--k2b-ai-accent) 8%, var(--k2b-surface-muted)); }\n",
-      "packages/chat/src/frontend/Row.tsx":
+      "apps/cloud/services/chat/src/frontend/Row.tsx":
         'const style = { background: "color-mix(in srgb, var(--k2b-surface-muted), var(--k2b-ai-accent) 9%)" };\n',
     }),
   ).toEqual([
-    "packages/assistant/src/styles/app.css:2 Plum mixed into the bubble grey is the named machine-written case; use var(--k2b-chat-machine-surface) instead of mixing it here.",
-    "packages/chat/src/frontend/Row.tsx:1 Plum mixed into the bubble grey is the named machine-written case; use var(--k2b-chat-machine-surface) instead of mixing it here.",
+    "apps/cloud/services/assistant/src/styles/app.css:2 Plum mixed into the bubble grey is the named machine-written case; use var(--k2b-chat-machine-surface) instead of mixing it here.",
+    "apps/cloud/services/chat/src/frontend/Row.tsx:1 Plum mixed into the bubble grey is the named machine-written case; use var(--k2b-chat-machine-surface) instead of mixing it here.",
   ]);
 });
 

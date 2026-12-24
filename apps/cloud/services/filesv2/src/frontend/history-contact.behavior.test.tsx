@@ -2,7 +2,7 @@ import { expect, mock, setSystemTime, spyOn, test } from "bun:test";
 import { createComponent } from "solid-js";
 import { delegateEvents, isServer, render } from "solid-js/web";
 import { z } from "zod";
-import { createDomTestHarness } from "../../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../../packages/ui/test/dom";
 import { entry, gone, hidden, page } from "../../test/history-fixtures";
 
 // Compile the workspace before the cases, as in the other workspace behavior suites.

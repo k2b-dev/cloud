@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { rule } from "./lookup-in-form";
 
-const findings = async (source: string, file = "packages/demo/src/Panel.tsx") => {
+const findings = async (source: string, file = "apps/cloud/services/demo/src/Panel.tsx") => {
   const root = await mkdtemp(join(tmpdir(), "cloud-lookup-in-form-"));
   try {
     const path = join(root, file);
@@ -32,7 +32,7 @@ test("reports a Lookup in a field, as the task form had it", async () => {
         ");",
       ),
     ),
-  ).toEqual(["packages/demo/src/Panel.tsx:5"]);
+  ).toEqual(["apps/cloud/services/demo/src/Panel.tsx:5"]);
 });
 
 test("reports a Lookup in a dialog that sends, as the group dialogs had it", async () => {
@@ -49,7 +49,7 @@ test("reports a Lookup in a dialog that sends, as the group dialogs had it", asy
         ");",
       ),
     ),
-  ).toEqual(["packages/demo/src/Panel.tsx:7"]);
+  ).toEqual(["apps/cloud/services/demo/src/Panel.tsx:7"]);
 });
 
 test("follows a condition, a helper and a component to where they stand in the file", async () => {
@@ -69,7 +69,11 @@ test("follows a condition, a helper and a component to where they stand in the f
         "};",
       ),
     ),
-  ).toEqual(["packages/demo/src/Panel.tsx:2", "packages/demo/src/Panel.tsx:4", "packages/demo/src/Panel.tsx:9"]);
+  ).toEqual([
+    "apps/cloud/services/demo/src/Panel.tsx:2",
+    "apps/cloud/services/demo/src/Panel.tsx:4",
+    "apps/cloud/services/demo/src/Panel.tsx:9",
+  ]);
 });
 
 test("keeps the Lookup in a popover and in a dialog whose choice is the answer", async () => {
@@ -96,5 +100,5 @@ test("keeps the Lookup in a popover and in a dialog whose choice is the answer",
 test("leaves another component with the same name and the fixtures alone", async () => {
   const field = "export const Form = () => <Field><Lookup label={t.people} value={[]} load={load} /></Field>;";
   expect(await findings(`import { Lookup } from "./Lookup";\n${field}`)).toEqual([]);
-  expect(await findings(page(field), "packages/demo/test/panel.fixture.tsx")).toEqual([]);
+  expect(await findings(page(field), "apps/cloud/services/demo/test/panel.fixture.tsx")).toEqual([]);
 });

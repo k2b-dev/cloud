@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { query } from "@k2b/stdlib/solid";
 import { createEffect, createSignal, onCleanup } from "solid-js";
 import { isServer, render } from "solid-js/web";
-import { createDomTestHarness } from "../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../packages/ui/test/dom";
 import {
   createContactFavoriteProjection,
   listenForContactFavoriteChanges,

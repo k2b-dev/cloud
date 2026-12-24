@@ -2,9 +2,9 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
+import { cloudHostSet, type DomainSnapshot, decideHost } from "../apps/cloud/services/gateway/src/app-domains";
+import { notebooksYjs } from "../apps/cloud/services/notebooks/src/lib/yjs";
 import { createSharedTextRoomSchemas } from "../packages/cloud/src/shared-text/room-protocol";
-import { cloudHostSet, type DomainSnapshot, decideHost } from "../packages/gateway/src/app-domains";
-import { notebooksYjs } from "../packages/notebooks/src/lib/yjs";
 import {
   assertBothReplicasServed,
   composeEnvironment,

@@ -20,12 +20,12 @@ each guard as a check, a test, or a convention, so a class that has only a
 convention still needs a check or a test.
 
 This page is assembled by Fibel from the files in
-`docs-site/docs/en/contributing/lessons/`. Do not add entries to this file.
+`apps/cloud/docs/docs/en/contributing/lessons/`. Do not add entries to this file.
 
 ## Add a lesson
 
 Add one Markdown file at
-`docs-site/docs/en/contributing/lessons/YYYY-MM-DD-<unique-slug>.md`.
+`apps/cloud/docs/docs/en/contributing/lessons/YYYY-MM-DD-<unique-slug>.md`.
 Include the PR number in the slug when known. Each PR adds its own file;
 leave this page and other entries unchanged.
 

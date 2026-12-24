@@ -7,11 +7,11 @@ import type { User } from "@k2b/cloud/contracts";
 import { accounts, appApproval, audit, coreSettings } from "@k2b/cloud/services";
 import { createTestSession } from "@k2b/cloud/services/session/session.test-fixture";
 import { Hono } from "hono";
-import { meterSql, type SqlMeter } from "../../../../../scripts/fixtures/sql-meter";
-import { suiteFor, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
+import { meterSql, type SqlMeter } from "../../../../../../../scripts/fixtures/sql-meter";
+import { suiteFor, useMigratedDatabase } from "../../../../../../../scripts/fixtures/test-infra";
 // a real Core identity authority, so the fixture can sign in with a browser session
-import "../../../../../scripts/fixtures/authorization-preload";
-import { registerSsrTestPlugin } from "../../../../ui/test/ssr-test-plugin";
+import "../../../../../../../scripts/fixtures/authorization-preload";
+import { registerSsrTestPlugin } from "../../../../../../../packages/ui/test/ssr-test-plugin";
 
 // What one first view of each account page costs the database, as the server renders it in the real Cloud shell: the
 // page's own reads and the shell's, with real services. Settings come from the settings cache in a running Cloud, so

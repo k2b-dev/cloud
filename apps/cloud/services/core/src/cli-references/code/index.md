@@ -240,7 +240,7 @@ reconcile before retrying. No command reads a secret value.
 ## Stable JSON
 
 The Core shared contract is `codeAuthoringContracts` in
-`packages/core/src/code/authoring-contracts.ts`, re-exported from `code/index.ts`.
+`apps/cloud/services/core/src/code/authoring-contracts.ts`, re-exported from `code/index.ts`.
 C19 chat tools use the same schemas and `codeAuthoringServices`.
 
 | Command | JSON success value |

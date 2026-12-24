@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { createComponent } from "solid-js";
 import { isServer, render } from "solid-js/web";
-import { createDomTestHarness } from "../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../packages/ui/test/dom";
 import type { ConsentDocument } from "../src/pages/auth/ConsentForm.island";
 
 const accept = mock(async (_input: unknown) => new Response(null, { status: 204 }));

@@ -4,11 +4,11 @@ import { sql } from "@k2b/cloud";
 import type { CloudRuntime } from "@k2b/cloud/contracts";
 import type { AuthContext } from "@k2b/cloud/server";
 import { Hono } from "hono";
-import { withAdminOAuth } from "../../../../scripts/fixtures/admin-oauth";
-import { personalApiKeys } from "../../../../scripts/fixtures/personal-api-keys";
-import { suiteFor } from "../../../../scripts/fixtures/test-infra";
-import "../../../../scripts/fixtures/authorization-preload";
-import { testShortId } from "../../../../scripts/fixtures/test-short-id";
+import { withAdminOAuth } from "../../../../../../scripts/fixtures/admin-oauth";
+import { personalApiKeys } from "../../../../../../scripts/fixtures/personal-api-keys";
+import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
+import "../../../../../../scripts/fixtures/authorization-preload";
+import { testShortId } from "../../../../../../scripts/fixtures/test-short-id";
 
 suiteFor(
   "database",
@@ -20,7 +20,7 @@ suiteFor(
     () =>
       withAdminOAuth(
         async ({ userId, sessionHeaders, readHeaders }) => {
-          const { stubRailSnapshot } = await import("../../../../tests/fixtures/rail-snapshot");
+          const { stubRailSnapshot } = await import("../../../../../../tests/fixtures/rail-snapshot");
           const layoutSettings = await import("@k2b/cloud/server/middleware/settings");
           const consent = await import("@k2b/cloud/ssr/panel-consent");
           const stops = [

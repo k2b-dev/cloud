@@ -2,7 +2,7 @@ import { describe, expect, spyOn, test } from "bun:test";
 import { files } from "@k2b/stdlib/browser";
 import { createComponent } from "solid-js";
 import { delegateEvents, isServer, render } from "solid-js/web";
-import { createDomTestHarness } from "../../../../../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../../../../../packages/ui/test/dom";
 
 const figure =
   '<figure class="notebook-book-mermaid"><figcaption>Diagram source</figcaption><pre><code class="language-mermaid">flowchart TD\n A-->B</code></pre></figure>';

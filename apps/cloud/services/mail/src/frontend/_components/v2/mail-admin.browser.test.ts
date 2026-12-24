@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
-import { launchBrowser, pageErrors, settled } from "../../../../../ui/test/browser";
+import { launchBrowser, pageErrors, settled } from "../../../../../../../../packages/ui/test/browser";
 import {
   KEPT_NOW,
   keptAdminNav,
@@ -24,7 +24,7 @@ import type { KeptHarnessOptions } from "./mail-admin.browser-harness";
 // Cloud administration › Mail › Kept on v2: the list selects and downloads, keeps the search in the address, and
 // keeps its shape with the worst data and a full page; the record shows kept mail without loading anything from the
 // network, and stops keeping with a reason, a refusal staying visible in the dialog.
-const ui = resolve(import.meta.dir, "../../../../../ui");
+const ui = resolve(import.meta.dir, "../../../../../../../../packages/ui");
 const buildHarness = async (): Promise<string> => {
   const { transformAsync } = await import(Bun.resolveSync("@babel/core", ui));
   const typescript = (await import(Bun.resolveSync("@babel/preset-typescript", ui))).default;
@@ -57,9 +57,11 @@ const buildHarness = async (): Promise<string> => {
 };
 
 const buildCss = async (): Promise<string> => {
-  const tailwind = (await import(Bun.resolveSync("bun-plugin-tailwind", resolve(import.meta.dir, "../../../../../cloud")))).default;
+  const tailwind = (
+    await import(Bun.resolveSync("bun-plugin-tailwind", resolve(import.meta.dir, "../../../../../../../../packages/cloud")))
+  ).default;
   const builds = await Promise.all(
-    [resolve(import.meta.dir, "../../../../../../styles.css"), resolve(import.meta.dir, "../../../styles/app.css")].map((entry) =>
+    [resolve(import.meta.dir, "../../../../../../../../styles.css"), resolve(import.meta.dir, "../../../styles/app.css")].map((entry) =>
       Bun.build({ entrypoints: [entry], plugins: [tailwind] }),
     ),
   );

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Browser, Page } from "playwright";
-import { launchBrowser, launchHookMs } from "../../../../ui/test/browser";
+import { launchBrowser, launchHookMs } from "../../../../../../../packages/ui/test/browser";
 import { echoGroups, trailingLines } from "./head-rule.test-fixture";
 
 // The head-rule checks read plain markup, so their own rules are pinned on small pages without a screen around them.

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect } from "bun:test";
 import { sql } from "@k2b/cloud";
-import { meterSql } from "../../../../scripts/fixtures/sql-meter";
-import { testFor, testInfra } from "../../../../scripts/fixtures/test-infra";
+import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
+import { testFor, testInfra } from "../../../../../../scripts/fixtures/test-infra";
 import { migrate } from "../migrate";
 import { ADMIN_ACTIVITY_DAYS, adminActivity, adminSummary, adminWriters, listAdmin } from "./notebooks";
 

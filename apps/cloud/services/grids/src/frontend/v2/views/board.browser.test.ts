@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { Page, WebSocketRoute } from "playwright";
-import { browserName, launchHookMs, settled } from "../../../../../ui/test/browser";
+import { browserName, launchHookMs, settled } from "../../../../../../../../packages/ui/test/browser";
 import type { PageQuery } from "../../../engine/page";
 import { boardEngine, changeElsewhere, serveBoard, WON_NEEDS_A_DAY } from "../_fixtures/board-engine";
 import { axeViolations, expectClean, open, phone, shoot, start, stop, wide } from "../_harness/lane-b.browser-page";

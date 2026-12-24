@@ -1,4 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
+import { migrate } from "../../../apps/cloud/services/core/src/migrate/core/auth";
+import { migrate as migrateLogging } from "../../../apps/cloud/services/core/src/migrate/core/logging";
+import { migrate as migrateSettings } from "../../../apps/cloud/services/core/src/migrate/core/settings";
 import { bindProcessApplicationId, clearProcessApplicationId } from "../../../packages/cloud/src/_internal/process-identity";
 import { sql } from "../../../packages/cloud/src/runtime/clients";
 import {
@@ -12,9 +15,6 @@ import {
   withActiveIdentitySigner,
 } from "../../../packages/cloud/src/services/identity";
 import { readIdentityKeyEncryptionConfig } from "../../../packages/cloud/src/services/identity/key-config";
-import { migrate } from "../../../packages/core/src/migrate/core/auth";
-import { migrate as migrateLogging } from "../../../packages/core/src/migrate/core/logging";
-import { migrate as migrateSettings } from "../../../packages/core/src/migrate/core/settings";
 import { suiteFor, useFreshDatabase } from "../../../scripts/fixtures/test-infra";
 
 const suite = suiteFor("database");

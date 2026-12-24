@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, setSystemTime, spyOn, test } from "bun:t
 import { redis } from "@k2b/cloud";
 import { ServiceAccountSchema, UserSchema } from "@k2b/cloud/contracts";
 import * as platform from "@k2b/cloud/services";
-import { useUnitClients } from "../../../../scripts/fixtures/unit-clients";
+import { useUnitClients } from "../../../../../../scripts/fixtures/unit-clients";
 import type { ChatContext } from "./access";
 import { DISCUSSION_BYTE_LIMIT, DISCUSSION_CALL_LIMIT, DiscussionRead } from "./discussion-read";
 import { mockDiscussionCatalog, providerApp } from "./discussions.test-fixture";

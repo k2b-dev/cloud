@@ -10,7 +10,7 @@ updated: 2026-11-19
 
 # Evaluate Gustav alarms
 
-`packages/assistant/src/evals/chat-alarms.ts` holds fictional cases for
+`apps/cloud/services/assistant/src/evals/chat-alarms.ts` holds fictional cases for
 [scheduled chat messages](/en/docs/ai/chat-alarms). Each case has a fixed clock,
 the person's time zone, the turn trigger, the chat's alarms before the request,
 the request and a review rubric:
@@ -32,13 +32,13 @@ clock to another year to prove that the scorer uses only the case clock. It make
 no agent or application calls.
 
 ```sh
-bun --no-env-file test packages/assistant/src/evals/chat-alarms.test.ts
+bun --no-env-file test apps/cloud/services/assistant/src/evals/chat-alarms.test.ts
 ```
 
 Print a case:
 
 ```sh
-bun packages/assistant/scripts/eval-chat-alarms.ts --case set-once
+bun apps/cloud/services/assistant/scripts/eval-chat-alarms.ts --case set-once
 ```
 
 Run each request in a fresh Gustav chat in an isolated evaluation installation
@@ -54,7 +54,7 @@ Capture decoded tool inputs and results and the final answer as
 Score the trace offline:
 
 ```sh
-bun packages/assistant/scripts/eval-chat-alarms.ts --case set-once --trace /path/to/trace.json
+bun apps/cloud/services/assistant/scripts/eval-chat-alarms.ts --case set-once --trace /path/to/trace.json
 ```
 
 The scorer counts successful alarm changes. A case expects exactly one change

@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { aiProjects, migrateCloudAi } from "@k2b/cloud/ai";
-import { meterSql } from "../../../scripts/fixtures/sql-meter";
-import { suiteFor } from "../../../scripts/fixtures/test-infra";
+import { meterSql } from "../../../../../scripts/fixtures/sql-meter";
+import { suiteFor } from "../../../../../scripts/fixtures/test-infra";
 import { testIdentity } from "./chat-code/test-identity";
 import { loadAssistantProjectContextSnapshot } from "./project-context";
 

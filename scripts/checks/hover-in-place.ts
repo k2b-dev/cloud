@@ -6,7 +6,7 @@ import { listFiles, sourceFilePattern } from "./files";
 import type { Finding, Rule } from "./rule";
 
 const message =
-  "hover with hoverInPlace(target, position) from packages/ui/test/browser.ts where a test reads geometry before and after the hover: Locator.hover() retries a failed actionability check with its own scrollIntoView, so one retry moves the page and every box read after it (#3013); add // hover: <reason> when the reads do not depend on the scroll position; see docs-site/docs/en/contributing/testing.md";
+  "hover with hoverInPlace(target, position) from packages/ui/test/browser.ts where a test reads geometry before and after the hover: Locator.hover() retries a failed actionability check with its own scrollIntoView, so one retry moves the page and every box read after it (#3013); add // hover: <reason> when the reads do not depend on the scroll position; see apps/cloud/docs/docs/en/contributing/testing.md";
 const readApis = new Set(["getBoundingClientRect", "getClientRects", "elementFromPoint", "elementsFromPoint"]);
 
 type BodyFunction = ts.FunctionDeclaration | ts.FunctionExpression | ts.ArrowFunction | ts.MethodDeclaration;

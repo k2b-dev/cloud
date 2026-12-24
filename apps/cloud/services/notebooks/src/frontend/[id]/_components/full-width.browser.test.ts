@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, Page } from "playwright";
-import { browserName, launchBrowser, settled } from "../../../../../ui/test/browser";
+import { browserName, launchBrowser, settled } from "../../../../../../../../packages/ui/test/browser";
 import { renderNotebookBook } from "../../../lib/book-renderer";
 import type { FullWidthHarness } from "./full-width.browser-harness";
 import { pinPageClock } from "./pin-page-clock.browser-fixture";
@@ -17,7 +17,7 @@ const markdown = Array.from({ length: 120 }, (_, index) => `Absatz ${index}. ${p
 let browser: Browser;
 let server: ReturnType<typeof Bun.serve>;
 beforeAll(async () => {
-  const ui = `${resolve(import.meta.dir, "../../../../../ui")}/`;
+  const ui = `${resolve(import.meta.dir, "../../../../../../../../packages/ui")}/`;
   const { transformAsync } = await import(Bun.resolveSync("@babel/core", ui));
   const typescript = (await import(Bun.resolveSync("@babel/preset-typescript", ui))).default;
   const solid = (await import(Bun.resolveSync("babel-preset-solid", ui))).default;
@@ -47,17 +47,19 @@ beforeAll(async () => {
   const bundle = await build.outputs[0]!.text();
   // Use the shipped page-head order and cascade, including the responsive switch rule.
   const outputs = await Promise.all(
-    [resolve(import.meta.dir, "../../../styles/app.css"), resolve(import.meta.dir, "../../../../../../styles.css")].map(async (entry) => {
-      const build = await Bun.build({ entrypoints: [entry], plugins: [tailwind] });
-      if (!build.success) throw new AggregateError(build.logs, `Could not compile ${entry}.`);
-      return build.outputs[0]!.text();
-    }),
+    [resolve(import.meta.dir, "../../../styles/app.css"), resolve(import.meta.dir, "../../../../../../../../styles.css")].map(
+      async (entry) => {
+        const build = await Bun.build({ entrypoints: [entry], plugins: [tailwind] });
+        if (!build.success) throw new AggregateError(build.logs, `Could not compile ${entry}.`);
+        return build.outputs[0]!.text();
+      },
+    ),
   );
   // the head's "Ansicht" menu is a v2 Menu; its styles come with v2.css
   const v2Css = await Bun.file(fileURLToPath(import.meta.resolve("@k2b/ui/v2.css"))).text();
   const css = ["@layer properties, theme, base, components, utilities;", ...outputs, v2Css].join("\n");
   const { html } = renderNotebookBook({ markdown, notebookId: "book01", locale: "de" });
-  const uiDist = fileURLToPath(new URL("../../../../../ui/dist/", import.meta.url));
+  const uiDist = fileURLToPath(new URL("../../../../../../../../packages/ui/dist/", import.meta.url));
   server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { resolve } from "node:path";
-import { launchHookMs } from "../../../../../../ui/test/browser";
+import { launchHookMs } from "../../../../../../../../../packages/ui/test/browser";
 import { createScreenBrowser, phone, wide } from "../../../../../test/v2-screen-browser";
 import { spaceOpener } from "./space-screen.browser-open";
 

@@ -6,8 +6,8 @@ import type { CloudRuntime, User } from "@k2b/cloud/contracts";
 import type { AuthContext } from "@k2b/cloud/server";
 import * as services from "@k2b/cloud/services";
 import { Hono } from "hono";
-import { stubRailSnapshot } from "../../../../tests/fixtures/rail-snapshot";
-import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
+import { registerSsrTestPlugin } from "../../../../../../packages/ui/test/ssr-test-plugin";
+import { stubRailSnapshot } from "../../../../../../tests/fixtures/rail-snapshot";
 import { proxyAuthService } from "../service";
 import { fixtureClients, fixtureFigures, fixtureList } from "./_components/proxy-auth-fixture-data";
 

@@ -1,7 +1,7 @@
 import type { CapabilityExecutionContext } from "@k2b/cloud/contracts";
 import { withAuthority } from "@/permissions.test-fixture";
-import { testFor } from "../../../../scripts/fixtures/test-infra";
-import { timeWidgetHandler, timingUser } from "../../../../scripts/fixtures/widget-timing";
+import { testFor } from "../../../../../../scripts/fixtures/test-infra";
+import { timeWidgetHandler, timingUser } from "../../../../../../scripts/fixtures/widget-timing";
 import { spacesCapabilities } from "../capabilities";
 
 // The time of the dashboard widget for Today, against the test Postgres: data for the dashboard's server-render

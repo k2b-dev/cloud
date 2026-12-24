@@ -4,8 +4,8 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { createComponent, type JSX } from "solid-js";
 import { renderToString } from "solid-js/web";
-import { createDomTestHarness } from "../../../../../ui/test/dom";
-import { registerSsrTestPlugin } from "../../../../../ui/test/ssr-test-plugin";
+import { createDomTestHarness } from "../../../../../../../../packages/ui/test/dom";
+import { registerSsrTestPlugin } from "../../../../../../../../packages/ui/test/ssr-test-plugin";
 
 // Skills and Projects as the server renders them: the first picture holds the rows, the source app and its state, the
 // problems in their colour, and no loading placeholder.

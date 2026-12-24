@@ -1,7 +1,7 @@
 import { afterEach, expect, mock, test } from "bun:test";
 import { createSignal } from "solid-js";
 import { render } from "solid-js/web";
-import { createDomTestHarness } from "../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../packages/ui/test/dom";
 import type { DirectoryResult, FileEntry } from "../src/contracts";
 import { browserWithUploads, fileInspector, openMenu } from "./browser-with-uploads";
 import { env, page } from "./history-fixtures";

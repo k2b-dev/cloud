@@ -5,8 +5,8 @@ import { type CodeDatabase, CodeDatabaseRequestSchema, type CodeKv, type CodeSdk
 import { connectRsql } from "@k2b/cloud/services/rsql";
 import { migrateRsqlSchema } from "@k2b/cloud/services/rsql-migration";
 import { encryptValue } from "@k2b/cloud/services/settings/crypto";
-import { bindProcessApplicationId, clearProcessApplicationId } from "../../../../scripts/fixtures/platform";
-import { requireInfraUrl, suiteFor, useFreshDatabase } from "../../../../scripts/fixtures/test-infra";
+import { bindProcessApplicationId, clearProcessApplicationId } from "../../../../../../scripts/fixtures/platform";
+import { requireInfraUrl, suiteFor, useFreshDatabase } from "../../../../../../scripts/fixtures/test-infra";
 import { CODE_RSQL_BUDGETS, type CodeDatabaseClient, createCodeDatabaseClient } from "./database-client";
 
 suiteFor(

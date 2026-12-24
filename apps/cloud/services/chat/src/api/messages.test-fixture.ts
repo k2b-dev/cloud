@@ -5,11 +5,11 @@ import { type AuthContext, createAccess, type PermissionLevel } from "@k2b/cloud
 import { accounts, serviceAccountCredentials, toPgUuidArray } from "@k2b/cloud/services";
 import { createTestSession } from "@k2b/cloud/services/session/session.test-fixture";
 import { Hono } from "hono";
-import { uniqueCallerAddress } from "../../../../scripts/fixtures/caller-address";
-import { testShortId } from "../../../../scripts/fixtures/test-short-id";
+import { uniqueCallerAddress } from "../../../../../../scripts/fixtures/caller-address";
+import { testShortId } from "../../../../../../scripts/fixtures/test-short-id";
 import { chatCapabilities } from "../capabilities";
 import { type ChatContext, conversationPermissions, readConversation } from "../service/access";
-import "../../../../scripts/fixtures/authorization-preload";
+import "../../../../../../scripts/fixtures/authorization-preload";
 import { migrate } from "../migrate";
 import type { ChatRequestContext } from "../request-context";
 import { CreateOutcomeSchema } from "../service/contracts";

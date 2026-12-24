@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
+import { acceptanceChecker } from "../../../../apps/cloud/services/core/src/code/acceptance.test-fixture";
 import { CHECKER_TEST_TIMEOUT } from "../../../../scripts/fixtures/checker-isolate";
-import { acceptanceChecker } from "../../../core/src/code/acceptance.test-fixture";
 import { checkCode } from "./checker";
 import { CODE_CHECK_LIMITS } from "./checker-contract";
 import { generateCodeSdk } from "./generator";

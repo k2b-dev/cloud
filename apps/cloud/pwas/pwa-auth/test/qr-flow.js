@@ -18,12 +18,13 @@ async function _run(page) {
     });
     await context.route("**/test-qr.svg", (r) =>
       r.fulfill({
-        path: mode === "invalid" ? "pwas/pwa-auth/test/fixtures/invalid.svg" : "pwas/pwa-auth/test/fixtures/pairing.svg",
+        path:
+          mode === "invalid" ? "apps/cloud/pwas/pwa-auth/test/fixtures/invalid.svg" : "apps/cloud/pwas/pwa-auth/test/fixtures/pairing.svg",
         contentType: "image/svg+xml",
       }),
     );
     await context.route("**/test-valid-qr.svg", (r) =>
-      r.fulfill({ path: "pwas/pwa-auth/test/fixtures/pairing.svg", contentType: "image/svg+xml" }),
+      r.fulfill({ path: "apps/cloud/pwas/pwa-auth/test/fixtures/pairing.svg", contentType: "image/svg+xml" }),
     );
     await context.addInitScript(
       ({ mode }) => {

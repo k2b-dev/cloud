@@ -1,7 +1,7 @@
 import { afterEach, expect, mock, test } from "bun:test";
 import { createComponent } from "solid-js";
 import { render } from "solid-js/web";
-import { createDomTestHarness } from "../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../packages/ui/test/dom";
 
 const calls: unknown[] = [];
 let status = 403;

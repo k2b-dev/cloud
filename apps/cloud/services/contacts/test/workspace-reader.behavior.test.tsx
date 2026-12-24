@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, setSystemTime, test } from "bun:test";
 import { delegateEvents, isServer, render } from "solid-js/web";
-import { publishedDetails } from "../../../scripts/fixtures/panel-references";
-import { createDomTestHarness } from "../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../packages/ui/test/dom";
+import { publishedDetails } from "../../../../../scripts/fixtures/panel-references";
 import { feedbackContact } from "./fixtures/feedback-contact";
 
 describe("Contacts workspace reader", () => {

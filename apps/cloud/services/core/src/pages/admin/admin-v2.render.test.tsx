@@ -4,8 +4,8 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { createComponent, type JSX } from "solid-js";
 import { renderToString } from "solid-js/web";
-import { createDomTestHarness } from "../../../../ui/test/dom";
-import { registerSsrTestPlugin } from "../../../../ui/test/ssr-test-plugin";
+import { createDomTestHarness } from "../../../../../../../packages/ui/test/dom";
+import { registerSsrTestPlugin } from "../../../../../../../packages/ui/test/ssr-test-plugin";
 
 // The v2 admin screens as the server renders them: the first picture holds the data, the admin bar with the open
 // entry, and no loading placeholder.

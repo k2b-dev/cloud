@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
-import { meterSql } from "../../../../scripts/fixtures/sql-meter";
-import { suiteFor } from "../../../../scripts/fixtures/test-infra";
+import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
+import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { migrate } from "../migrate";
 import { applyHostEdit, hostGet, hostgroupGetWithHosts, hostgroupListWithHosts, hostStats } from "./provider";
 

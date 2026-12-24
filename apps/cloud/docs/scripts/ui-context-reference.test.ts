@@ -3,8 +3,8 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import ts from "@typescript/typescript6";
 
-const root = new URL("../../", import.meta.url).pathname;
-const contextRoot = join(root, "docs-site/src/ui/context");
+const root = new URL("../../../../", import.meta.url).pathname;
+const contextRoot = join(root, "apps/cloud/docs/src/ui/context");
 const filesIn = (directory: string): string[] =>
   readdirSync(directory, { withFileTypes: true }).flatMap((entry) =>
     entry.isDirectory() ? filesIn(join(directory, entry.name)) : [join(directory, entry.name)],

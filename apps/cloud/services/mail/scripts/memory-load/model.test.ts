@@ -117,7 +117,7 @@ test("stream generation honors cancellation", async () => {
 });
 
 test("the small CSV warms the real document extractor without infrastructure", async () => {
-  const { extractDocumentMarkdown } = await import("../../../cloud/src/services/document-extraction");
+  const { extractDocumentMarkdown } = await import("../../../../../../packages/cloud/src/services/document-extraction");
   const f = fixtures(parseArgs(["--mailboxes", "1", "--folders", "0", "--large-per-mailbox", "0", "--small-per-mailbox", "1"]))[0]!;
   const parsed = await simpleParser(sourceStream(f), { skipImageLinks: true });
   const csv = parsed.attachments.find((a) => a.contentType === "text/csv")!;

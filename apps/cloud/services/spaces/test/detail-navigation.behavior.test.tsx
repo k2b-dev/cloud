@@ -1,7 +1,7 @@
 import { describe, expect, mock, test } from "bun:test";
 import { createComponent, type JSX, onCleanup, Show } from "solid-js";
 import { isServer, render } from "solid-js/web";
-import { createDomTestHarness } from "../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../packages/ui/test/dom";
 import type { ItemDetailRouteProps } from "../src/frontend/[id]/_components/detail/item-detail-route";
 
 const SPACE_ID = "11111111-1111-4111-8111-111111111111";

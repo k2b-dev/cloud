@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import ts from "@typescript/typescript6";
+import { packageRoots, siteRoots } from "../workspace";
 import { listFiles, parseSource, sourceFilePattern } from "./files";
 import type { Finding, Rule } from "./rule";
 
@@ -73,7 +74,7 @@ export function checkSqlJsonbTextSource(file: string, source: string): Finding[]
 }
 
 export const collectSqlJsonbTextFindings = (root: string): Finding[] =>
-  ["packages", "scripts", "docs-site/src", "pwas"]
+  [...packageRoots, "scripts", "apps/cloud/docs/src", ...siteRoots]
     .flatMap((dir) => listFiles(join(root, dir), sourceFilePattern))
     .sort()
     .flatMap((file) => checkSqlJsonbTextSource(relative(root, file), readFileSync(file, "utf8")));

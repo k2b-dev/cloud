@@ -11,7 +11,14 @@ import {
 } from "@k2b/cloud/services/app-events";
 import { createSync, type TopicDeadLetter } from "@k2b/sync";
 import { z } from "zod";
-import { connectTestNats, suiteFor, testFor, testInfra, testSyncNamespace, useFreshDatabase } from "../../../scripts/fixtures/test-infra";
+import {
+  connectTestNats,
+  suiteFor,
+  testFor,
+  testInfra,
+  testSyncNamespace,
+  useFreshDatabase,
+} from "../../../../../scripts/fixtures/test-infra";
 import { migrate as migrateAppEvents } from "./migrate/core/app-events";
 import { migrate as migrateAudit } from "./migrate/core/audit";
 import { migrate as migrateEvents } from "./migrate/core/events";

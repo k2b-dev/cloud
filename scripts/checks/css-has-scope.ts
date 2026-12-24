@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
-import { join, relative } from "node:path";
-import { listFiles } from "./files";
+import { relative } from "node:path";
+import { listPackageFiles } from "./files";
 import type { Finding, Rule } from "./rule";
 
 /**
@@ -26,13 +26,13 @@ const KNOWN = new Set<string>([]);
 /** Known debt of the anchor and repeated-part shapes, each with an issue: `file:selector start` after nesting. */
 const KNOWN_PAGE_WIDE = new Set([
   // #2493: the address editor's workspace layout.
-  "packages/contacts/src/styles/app.css:.k2b-app-workspace:has(.contacts-address-editor",
-  "packages/contacts/src/styles/app.css::is(.k2b-ui .k2b-app-workspace:has(> #contacts-book-navigation):has(.contacts-address-editor",
-  "packages/contacts/src/styles/app.css::is(:is(.k2b-ui .k2b-app-workspace:has(> #contacts-book-navigation):has(.contacts-address-editor",
+  "apps/cloud/services/contacts/src/styles/app.css:.k2b-app-workspace:has(.contacts-address-editor",
+  "apps/cloud/services/contacts/src/styles/app.css::is(.k2b-ui .k2b-app-workspace:has(> #contacts-book-navigation):has(.contacts-address-editor",
+  "apps/cloud/services/contacts/src/styles/app.css::is(:is(.k2b-ui .k2b-app-workspace:has(> #contacts-book-navigation):has(.contacts-address-editor",
   // #2493: the phone head while searching or selecting.
-  "packages/mail/src/styles/app.css:.k2b-ui .mail-workspace > .k2b-app-workspace__head:has([data-mail-head-search], [data-mail-head-selection]) .k2b-app-workspace__head-actions >",
+  "apps/cloud/services/mail/src/styles/app.css:.k2b-ui .mail-workspace > .k2b-app-workspace__head:has([data-mail-head-search], [data-mail-head-selection]) .k2b-app-workspace__head-actions >",
   // #2493: the navigation spinner's icon.
-  "packages/filesv2/src/styles/app.css:.k2b-app-workspace__nav-tree-row:has(.filesv2-nav-spinner) > .k2b-app-workspace__sidebar-item-icon i",
+  "apps/cloud/services/filesv2/src/styles/app.css:.k2b-app-workspace__nav-tree-row:has(.filesv2-nav-spinner) > .k2b-app-workspace__sidebar-item-icon i",
 ]);
 
 /** Elements that hold the page's content. A `:has()` on one of them that reaches any depth sees every change. */
@@ -257,8 +257,7 @@ export const rule: Rule = {
   description: "`:has()` never restyles the whole page on every DOM change: no unnamed or repeated last part, no deep page anchor",
   run: async ({ workspaceRoot }) => {
     const findings: Finding[] = [];
-    const root = join(workspaceRoot, "packages");
-    for (const file of listFiles(root, /\.css$/)) {
+    for (const file of listPackageFiles(workspaceRoot, /\.css$/)) {
       const path = relative(workspaceRoot, file);
       if (EXEMPT_FILES.has(path)) continue;
       for (const { selector, line } of cssSelectors(readFileSync(file, "utf8"))) {
@@ -268,7 +267,7 @@ export const rule: Rule = {
         if (pageWide && !known(KNOWN_PAGE_WIDE)) findings.push({ file: path, line, message: PAGE_WIDE_MESSAGE[pageWide] });
       }
     }
-    for (const file of listFiles(root, /\.tsx$/)) {
+    for (const file of listPackageFiles(workspaceRoot, /\.tsx$/)) {
       if (TAILWIND_HAS_VARIANT.test(readFileSync(file, "utf8"))) {
         findings.push({
           file: relative(workspaceRoot, file),

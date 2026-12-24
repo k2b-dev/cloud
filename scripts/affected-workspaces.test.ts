@@ -34,12 +34,12 @@ const graphOf = (nodes: Record<string, Partial<Node>>) =>
 
 // a <- b <- c through declared dependencies; d's tests read a file of c; e stands alone.
 const graph = graphOf({
-  "packages/a": {},
-  "packages/b": { dependsOn: ["packages/a"] },
-  "packages/c": { dependsOn: ["packages/b"] },
-  "packages/d": { references: ["packages/c"] },
-  "packages/e": {},
-  "packages/f": { dependsOn: ["packages/d"] },
+  "apps/cloud/services/a": {},
+  "apps/cloud/services/b": { dependsOn: ["apps/cloud/services/a"] },
+  "apps/cloud/services/c": { dependsOn: ["apps/cloud/services/b"] },
+  "apps/cloud/services/d": { references: ["apps/cloud/services/c"] },
+  "apps/cloud/services/e": {},
+  "apps/cloud/services/f": { dependsOn: ["apps/cloud/services/d"] },
   "packages/ui": {},
 });
 // Scanning every workspace's source takes seconds; read the repository's graph once.
@@ -53,27 +53,32 @@ const discovered = { unit, webkit, integration };
 const fullCounts = await testShardCounts();
 // Repository discovery reads thousands of files; prepare it outside a test's 5 s deadline.
 const [docsSelection, weatherSelection, emptySelection] = await Promise.all([
-  selectTests("pull_request", ["docs-site/docs/en/x.md"]),
-  selectTests("pull_request", ["packages/weather/src/x.ts"]),
+  selectTests("pull_request", ["apps/cloud/docs/docs/en/x.md"]),
+  selectTests("pull_request", ["apps/cloud/services/weather/src/x.ts"]),
   selectTests("pull_request", []),
 ]);
 const selectedSuites = (kind: keyof typeof discovered, workspaces: string[]) =>
   selectSuites(discovered[kind], { integration: kind === "integration", workspaces }, workspaceRoot);
 
 test("a change selects its workspace and every consumer through declared dependencies", () => {
-  expect(affectedWorkspaces(["packages/a/src/index.ts"], graph)).toEqual(["packages/a", "packages/b", "packages/c", "packages/d"]);
-  expect(affectedWorkspaces(["packages/b/README.md", "packages/e/x.ts"], graph)).toEqual([
-    "packages/b",
-    "packages/c",
-    "packages/d",
-    "packages/e",
+  expect(affectedWorkspaces(["apps/cloud/services/a/src/index.ts"], graph)).toEqual([
+    "apps/cloud/services/a",
+    "apps/cloud/services/b",
+    "apps/cloud/services/c",
+    "apps/cloud/services/d",
   ]);
-  expect(affectedWorkspaces(["packages/e/x.ts"], graph)).toEqual(["packages/e"]);
+  expect(affectedWorkspaces(["apps/cloud/services/b/README.md", "apps/cloud/services/e/x.ts"], graph)).toEqual([
+    "apps/cloud/services/b",
+    "apps/cloud/services/c",
+    "apps/cloud/services/d",
+    "apps/cloud/services/e",
+  ]);
+  expect(affectedWorkspaces(["apps/cloud/services/e/x.ts"], graph)).toEqual(["apps/cloud/services/e"]);
 });
 
 test("a source reference selects the referencing workspace but not its consumers", () => {
   // d reads a file of c, so d's tests run; f depends on d's package, not on c.
-  expect(affectedWorkspaces(["packages/c/src/x.ts"], graph)).toEqual(["packages/c", "packages/d"]);
+  expect(affectedWorkspaces(["apps/cloud/services/c/src/x.ts"], graph)).toEqual(["apps/cloud/services/c", "apps/cloud/services/d"]);
 });
 
 test("shared workspaces, configuration, scripts, workflows and shared fixtures select the full set", () => {
@@ -94,14 +99,14 @@ test("shared workspaces, configuration, scripts, workflows and shared fixtures s
     ".github/README.md",
     "biome.json",
     "fixtures/ui-ssr/src/fixture.ts",
-    "packages/a",
+    "apps/cloud/services/a",
   ])
-    expect({ file, selected: affectedWorkspaces(["packages/e/x.ts", file], graph) }).toEqual({ file, selected: "all" });
+    expect({ file, selected: affectedWorkspaces(["apps/cloud/services/e/x.ts", file], graph) }).toEqual({ file, selected: "all" });
   expect(fullSetWorkspaces).toEqual([
     "packages/cloud",
-    "packages/core",
+    "apps/cloud/services/core",
     "packages/editor",
-    "packages/gateway",
+    "apps/cloud/services/gateway",
     "packages/ssr",
     "packages/stdlib",
     "packages/ui",
@@ -109,10 +114,10 @@ test("shared workspaces, configuration, scripts, workflows and shared fixtures s
 });
 
 test("documentation selects the packages whose tests read it; skill and root files select the full set", () => {
-  const docs = affectedWorkspaces(["docs-site/docs/en/platform/code-sdk.md"], real);
+  const docs = affectedWorkspaces(["apps/cloud/docs/docs/en/platform/code-sdk.md"], real);
   expect(docs).toContain("packages/cloud");
-  expect(docs).toContain("packages/assistant");
-  expect(docs).toContain("docs-site");
+  expect(docs).toContain("apps/cloud/services/assistant");
+  expect(docs).toContain("apps/cloud/docs");
   const skills = affectedWorkspaces(["skills/cloud-cli/references/new.md"], real);
   expect(skills).toBe("all");
   for (const file of ["scripts/README.md", "README.md"]) expect(affectedWorkspaces([file], real)).toBe("all");
@@ -123,32 +128,50 @@ test("the graph finds relative imports, quoted workspace paths and package names
   const root = mkdtempSync(join(tmpdir(), "cloud-affected-graph-"));
   try {
     const files: Record<string, string> = {
-      "package.json": JSON.stringify({ workspaces: { packages: ["packages/a", "packages/b", "packages/c", "packages/d", "packages/e"] } }),
-      "packages/a/package.json": JSON.stringify({ name: "@x/a" }),
-      "packages/b/package.json": JSON.stringify({ name: "@x/b", dependencies: { "@x/a": "workspace:*" } }),
-      "packages/c/package.json": JSON.stringify({ name: "@x/c" }),
-      "packages/d/package.json": JSON.stringify({ name: "@x/d" }),
-      "packages/e/package.json": JSON.stringify({ name: "@x/e" }),
+      "package.json": JSON.stringify({
+        workspaces: {
+          packages: [
+            "apps/cloud/services/a",
+            "apps/cloud/services/b",
+            "apps/cloud/services/c",
+            "apps/cloud/services/d",
+            "apps/cloud/services/e",
+          ],
+        },
+      }),
+      "apps/cloud/services/a/package.json": JSON.stringify({ name: "@x/a" }),
+      "apps/cloud/services/b/package.json": JSON.stringify({ name: "@x/b", dependencies: { "@x/a": "workspace:*" } }),
+      "apps/cloud/services/c/package.json": JSON.stringify({ name: "@x/c" }),
+      "apps/cloud/services/d/package.json": JSON.stringify({ name: "@x/d" }),
+      "apps/cloud/services/e/package.json": JSON.stringify({ name: "@x/e" }),
       // A cron line and the MIME type for any file are no workspace globs; a glob over the packages directory is.
-      "packages/a/src/schedule.ts": 'export const every = "*/5 * * * *"; export const accept = "*/*";',
-      "packages/e/src/walk.test.ts": 'for await (const path of new Bun.Glob("*/src/skills.ts").scan({ cwd: "../.." })) void path;',
-      "packages/c/src/read.test.ts": 'import { fixture } from "../../a/src/fixture";\nconst page = "packages/b/README.md";',
-      "packages/d/src/names.test.ts": 'import { b } from "@x/b/helpers";\nimport { rule } from "../../../scripts/checks/rule-a";',
+      "apps/cloud/services/a/src/schedule.ts": 'export const every = "*/5 * * * *"; export const accept = "*/*";',
+      "apps/cloud/services/e/src/walk.test.ts":
+        'for await (const path of new Bun.Glob("*/src/skills.ts").scan({ cwd: "../.." })) void path;',
+      "apps/cloud/services/c/src/read.test.ts":
+        'import { fixture } from "../../a/src/fixture";\nconst page = "apps/cloud/services/b/README.md";',
+      "apps/cloud/services/d/src/names.test.ts":
+        'import { b } from "@x/b/helpers";\nimport { rule } from "../../../scripts/checks/rule-a";',
       "scripts/checks/rule-a.ts": 'import { listFiles } from "./files";\nexport const rule = 1;',
       "scripts/checks/files.ts": "export const listFiles = 1;",
-      "packages/a/node_modules/x/index.ts": 'import "../../../c/src/read.test";',
+      "apps/cloud/services/a/node_modules/x/index.ts": 'import "../../../c/src/read.test";',
     };
     for (const [path, content] of Object.entries(files)) {
       await mkdir(dirname(join(root, path)), { recursive: true });
       writeFileSync(join(root, path), content);
     }
     const scanned = workspaceGraph(root);
-    expect(scanned.get("packages/b")?.dependsOn).toEqual(["packages/a"]);
-    expect(scanned.get("packages/c")?.references.toSorted()).toEqual(["packages/a", "packages/b"]);
-    expect(scanned.get("packages/d")?.references).toEqual(["packages/b"]);
+    expect(scanned.get("apps/cloud/services/b")?.dependsOn).toEqual(["apps/cloud/services/a"]);
+    expect(scanned.get("apps/cloud/services/c")?.references.toSorted()).toEqual(["apps/cloud/services/a", "apps/cloud/services/b"]);
+    expect(scanned.get("apps/cloud/services/d")?.references).toEqual(["apps/cloud/services/b"]);
     // node_modules are not the workspace's source.
-    expect(scanned.get("packages/a")?.references).toEqual([]);
-    expect(scanned.get("packages/e")?.references.toSorted()).toEqual(["packages/a", "packages/b", "packages/c", "packages/d"]);
+    expect(scanned.get("apps/cloud/services/a")?.references).toEqual([]);
+    expect(scanned.get("apps/cloud/services/e")?.references.toSorted()).toEqual([
+      "apps/cloud/services/a",
+      "apps/cloud/services/b",
+      "apps/cloud/services/c",
+      "apps/cloud/services/d",
+    ]);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -159,34 +182,34 @@ test("the graph finds relative imports, quoted workspace paths and package names
  * to the second workspace must run the first one's tests. When code drops a reference, drop its line here.
  */
 const measuredReferences = [
-  ["packages/assistant", "packages/mail"],
-  ["packages/assistant", "packages/runner"],
-  ["packages/chat", "packages/assistant"],
-  ["packages/cloud", "packages/weather"],
-  ["packages/cloud", "packages/grids"],
-  ["packages/cloud", "packages/mail"],
-  ["packages/cloud", "packages/gateway-ops"],
-  ["packages/cloud", "packages/pulse"],
-  ["packages/cloud", "packages/oauth"],
-  ["packages/cloud", "packages/chat"],
-  ["packages/cloud", "packages/assistant"],
-  ["packages/cloud", "docs-site"],
-  ["packages/contacts", "packages/cloud-cli"],
-  ["packages/core", "packages/cloud-cli"],
-  ["packages/core", "packages/gateway-ops"],
-  ["packages/core", "packages/mail"],
-  ["packages/core", "packages/runner"],
-  ["packages/core", "packages/assistant"],
-  ["packages/editor", "docs-site"],
-  ["packages/filesv2", "packages/oauth"],
-  ["packages/mail", "packages/cloud-cli"],
-  ["packages/mail", "packages/spaces"],
-  ["packages/notebooks", "packages/cloud-cli"],
-  ["packages/runner", "packages/assistant"],
-  ["packages/spaces", "packages/cloud-cli"],
-  ["packages/spaces", "packages/mail"],
-  ["packages/ui", "docs-site"],
-  ["packages/venue", "packages/cloud-cli"],
+  ["apps/cloud/services/assistant", "apps/cloud/services/mail"],
+  ["apps/cloud/services/assistant", "apps/cloud/services/runner"],
+  ["apps/cloud/services/chat", "apps/cloud/services/assistant"],
+  ["packages/cloud", "apps/cloud/services/weather"],
+  ["packages/cloud", "apps/cloud/services/grids"],
+  ["packages/cloud", "apps/cloud/services/mail"],
+  ["packages/cloud", "apps/cloud/services/gateway-ops"],
+  ["packages/cloud", "apps/cloud/services/pulse"],
+  ["packages/cloud", "apps/cloud/services/oauth"],
+  ["packages/cloud", "apps/cloud/services/chat"],
+  ["packages/cloud", "apps/cloud/services/assistant"],
+  ["packages/cloud", "apps/cloud/docs"],
+  ["apps/cloud/services/contacts", "apps/cloud/cli"],
+  ["apps/cloud/services/core", "apps/cloud/cli"],
+  ["apps/cloud/services/core", "apps/cloud/services/gateway-ops"],
+  ["apps/cloud/services/core", "apps/cloud/services/mail"],
+  ["apps/cloud/services/core", "apps/cloud/services/runner"],
+  ["apps/cloud/services/core", "apps/cloud/services/assistant"],
+  ["packages/editor", "apps/cloud/docs"],
+  ["apps/cloud/services/filesv2", "apps/cloud/services/oauth"],
+  ["apps/cloud/services/mail", "apps/cloud/cli"],
+  ["apps/cloud/services/mail", "apps/cloud/services/spaces"],
+  ["apps/cloud/services/notebooks", "apps/cloud/cli"],
+  ["apps/cloud/services/runner", "apps/cloud/services/assistant"],
+  ["apps/cloud/services/spaces", "apps/cloud/cli"],
+  ["apps/cloud/services/spaces", "apps/cloud/services/mail"],
+  ["packages/ui", "apps/cloud/docs"],
+  ["apps/cloud/services/venue", "apps/cloud/cli"],
 ] as const;
 
 test("each of the 28 measured references without a declared dependency selects its tests", () => {
@@ -239,16 +262,16 @@ test("a moved file counts at both paths: the changes job's diff lists the deleti
         "data 4",
         "move",
         "from :2",
-        "R packages/cloud/src/x.ts packages/mail/src/x.ts",
+        "R packages/cloud/src/x.ts apps/cloud/services/mail/src/x.ts",
         "",
         "done",
         "",
       ].join("\n"),
     );
     // The fixture really is a rename: dropping --no-renames from the CI command must lose the old path.
-    expect(command(["git", "diff", "--name-only", "--find-renames", "HEAD^", "HEAD"])).toBe("packages/mail/src/x.ts");
+    expect(command(["git", "diff", "--name-only", "--find-renames", "HEAD^", "HEAD"])).toBe("apps/cloud/services/mail/src/x.ts");
     const changed = command(["bash", "-c", diff]).split("\n").filter(Boolean).toSorted();
-    expect(changed).toEqual(["packages/cloud/src/x.ts", "packages/mail/src/x.ts"]);
+    expect(changed).toEqual(["apps/cloud/services/mail/src/x.ts", "packages/cloud/src/x.ts"]);
     // Cloud is shared: whatever imported the old path runs too.
     expect(affectedWorkspaces(changed, real)).toBe("all");
   } finally {
@@ -293,20 +316,29 @@ test("the PR diff uses its merge base and excludes changes that landed only on t
 });
 
 test("a workspace whose source loops over every workspace references all of them (#4672 review 2)", () => {
-  expect(affectedWorkspaces(["packages/notebooks/src/index.ts"], real)).toContain("packages/core");
+  expect(affectedWorkspaces(["apps/cloud/services/notebooks/src/index.ts"], real)).toContain("apps/cloud/services/core");
   // A glob over the packages directory (`*/src/skills.ts`) walks every app too (#4672 delta review): Assistant's menu copy
   // test reads every app's skills, and Mail's rule-retirement test every package's source.
-  expect(affectedWorkspaces(["packages/notebooks/src/skills/cloud-notebooks/SKILL.md"], real)).toContain("packages/assistant");
-  expect(affectedWorkspaces(["packages/venue/src/x.ts"], real)).toContain("packages/mail");
-  for (const dir of ["packages/assistant", "packages/cloud", "packages/core", "packages/gateway", "packages/mail", "packages/runner"]) {
+  expect(affectedWorkspaces(["apps/cloud/services/notebooks/src/skills/cloud-notebooks/SKILL.md"], real)).toContain(
+    "apps/cloud/services/assistant",
+  );
+  expect(affectedWorkspaces(["apps/cloud/services/venue/src/x.ts"], real)).toContain("apps/cloud/services/mail");
+  for (const dir of [
+    "apps/cloud/services/assistant",
+    "packages/cloud",
+    "apps/cloud/services/core",
+    "apps/cloud/services/gateway",
+    "apps/cloud/services/mail",
+    "apps/cloud/services/runner",
+  ]) {
     const others = [...real.keys()].filter((other) => other !== dir);
     expect({ dir, missing: others.filter((other) => !real.get(dir)!.references.includes(other)) }).toEqual({ dir, missing: [] });
   }
 });
 
 test("only a pull request selects partially; every other event runs the full set (#4672 review 3)", () => {
-  const changed = ["packages/mail/src/x.ts"];
-  expect(selectionFor("pull_request", changed, real)).toContain("packages/mail");
+  const changed = ["apps/cloud/services/mail/src/x.ts"];
+  expect(selectionFor("pull_request", changed, real)).toContain("apps/cloud/services/mail");
   for (const event of ["merge_group", "workflow_dispatch", "push", "schedule", "pull_request_target", ""])
     expect({ event, selection: selectionFor(event, changed, real) }).toEqual({ event, selection: "all" });
   // The changes job passes the event and has no other way to a partial selection.
@@ -319,16 +351,16 @@ test("a quote closes only on the same quote character (#4672 review 4)", async (
   const root = mkdtempSync(join(tmpdir(), "cloud-affected-quotes-"));
   try {
     const files: Record<string, string> = {
-      "package.json": JSON.stringify({ workspaces: { packages: ["packages/a", "packages/b"] } }),
-      "packages/a/package.json": JSON.stringify({ name: "@x/a" }),
-      "packages/b/package.json": JSON.stringify({ name: "@x/b" }),
-      "packages/a/src/reads.test.ts": 'const label = "app\'s"; import { x } from "../../b/src/x";',
+      "package.json": JSON.stringify({ workspaces: { packages: ["apps/cloud/services/a", "apps/cloud/services/b"] } }),
+      "apps/cloud/services/a/package.json": JSON.stringify({ name: "@x/a" }),
+      "apps/cloud/services/b/package.json": JSON.stringify({ name: "@x/b" }),
+      "apps/cloud/services/a/src/reads.test.ts": 'const label = "app\'s"; import { x } from "../../b/src/x";',
     };
     for (const [path, content] of Object.entries(files)) {
       await mkdir(dirname(join(root, path)), { recursive: true });
       writeFileSync(join(root, path), content);
     }
-    expect(workspaceGraph(root).get("packages/a")?.references).toEqual(["packages/b"]);
+    expect(workspaceGraph(root).get("apps/cloud/services/a")?.references).toEqual(["apps/cloud/services/b"]);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -336,7 +368,7 @@ test("a quote closes only on the same quote character (#4672 review 4)", async (
 
 test("WebKit follows actual selected browser tests, including documentation readers; only empty selections skip", () => {
   const docs = docsSelection;
-  expect(docs.workspaces.split(" ")).toContain("docs-site");
+  expect(docs.workspaces.split(" ")).toContain("apps/cloud/docs");
   expect(docs.browsertests).toBeTrue();
   expect(docs.integrationtests).toBeTrue();
   expect(emptySelection.workspaces).toBe("");
@@ -345,7 +377,7 @@ test("WebKit follows actual selected browser tests, including documentation read
   expect(emptySelection.webkitshards).toEqual([1]);
   expect(emptySelection.integrationshards).toEqual([1]);
   const app = weatherSelection;
-  expect(app.workspaces.split(" ")).toContain("packages/weather");
+  expect(app.workspaces.split(" ")).toContain("apps/cloud/services/weather");
   expect(app.browsertests).toBeTrue();
   expect(app.webkitshards.length).toBeLessThan(fullShards.webkit);
   expect(changesStep).toContain("grep -qx 'browsertests=true'");
@@ -421,10 +453,15 @@ test("the real graph plans shards that fit the target for every single workspace
 
 test("the runner keeps only the selected workspaces and the root suites; `all` keeps every suite, an empty list only the root", () => {
   const suite = (dir: string): TestSuite => ({ name: dir, cwd: join(workspaceRoot, dir), command: [] });
-  const suites = ["packages/mail", "packages/mailbox", "packages/chat", "tests", "scripts"].map(suite);
+  const suites = ["apps/cloud/services/mail", "apps/cloud/services/mailbox", "apps/cloud/services/chat", "tests", "scripts"].map(suite);
   const names = (args: string[]) => selectSuites(suites, parseArgs(args), workspaceRoot).map((item) => item.name);
-  expect(names(["--workspaces", "packages/mail"])).toEqual(["packages/mail", "tests", "scripts"]);
-  expect(names(["--workspaces", "packages/mail packages/chat"])).toEqual(["packages/mail", "packages/chat", "tests", "scripts"]);
+  expect(names(["--workspaces", "apps/cloud/services/mail"])).toEqual(["apps/cloud/services/mail", "tests", "scripts"]);
+  expect(names(["--workspaces", "apps/cloud/services/mail apps/cloud/services/chat"])).toEqual([
+    "apps/cloud/services/mail",
+    "apps/cloud/services/chat",
+    "tests",
+    "scripts",
+  ]);
   expect(names(["--workspaces", "all"])).toEqual(suites.map((item) => item.name));
   // A change only to rule files selects no workspace: the root suites still run.
   expect(names(["--workspaces", ""])).toEqual(["tests", "scripts"]);
@@ -432,7 +469,7 @@ test("the runner keeps only the selected workspaces and the root suites; `all` k
 });
 
 test("a planned selection fits its shards the same way the runner splits it", () => {
-  const selected = affectedWorkspaces(["packages/mail/src/x.ts"], real);
+  const selected = affectedWorkspaces(["apps/cloud/services/mail/src/x.ts"], real);
   if (selected === "all") throw new Error("Mail is not a shared workspace");
   const { unit } = committedWeights;
   const owned = selectedSuites("unit", selected);
@@ -441,10 +478,12 @@ test("a planned selection fits its shards the same way the runner splits it", ()
 });
 
 test("a selection error fails open to full without needing a working graph", async () => {
-  expect(await selectTests("pull_request", ["packages/weather/src/x.ts"], join(workspaceRoot, "missing-selection-root"))).toEqual(
-    fullSelection(),
-  );
+  expect(
+    await selectTests("pull_request", ["apps/cloud/services/weather/src/x.ts"], join(workspaceRoot, "missing-selection-root")),
+  ).toEqual(fullSelection());
   for (const event of ["merge_group", "schedule", "workflow_dispatch"])
-    expect(await selectTests(event, ["packages/weather/src/x.ts"], join(workspaceRoot, "missing-selection-root"))).toEqual(fullSelection());
+    expect(await selectTests(event, ["apps/cloud/services/weather/src/x.ts"], join(workspaceRoot, "missing-selection-root"))).toEqual(
+      fullSelection(),
+    );
   expect(changesStep).toContain("|| selection=$(bun scripts/affected-workspaces.ts --all)");
 });

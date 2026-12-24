@@ -11,8 +11,8 @@ import { approvalReviewDigest, approvals, migrateApprovals } from "@k2b/cloud/se
 import { ok } from "@k2b/stdlib";
 import { Hono } from "hono";
 import { z } from "zod";
-import { createAssistantPlaceFixture, PLACE_FIXTURE_APP_ID, PLACE_FIXTURE_TYPE } from "../../../../scripts/fixtures/assistant-place";
-import { databaseSuite, useFreshDatabase } from "../../../../scripts/fixtures/test-infra";
+import { createAssistantPlaceFixture, PLACE_FIXTURE_APP_ID, PLACE_FIXTURE_TYPE } from "../../../../../../scripts/fixtures/assistant-place";
+import { databaseSuite, useFreshDatabase } from "../../../../../../scripts/fixtures/test-infra";
 import { migrateGroupLabels } from "../../../core/src/migrate/core/group-labels";
 import { createAgentHost } from "./agent-host";
 import { createChatCodeServiceRoutes } from "./api";

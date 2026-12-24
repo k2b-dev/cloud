@@ -1,11 +1,11 @@
 import { expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import type { Result } from "@k2b/cloud/server";
-import { meterSql } from "../../../scripts/fixtures/sql-meter";
-import { databaseSuite } from "../../../scripts/fixtures/test-infra";
+import { meterSql } from "../../../../../scripts/fixtures/sql-meter";
+import { databaseSuite } from "../../../../../scripts/fixtures/test-infra";
 import type { VenueAccessScope, VenuePermissions } from "./access-control";
-import "../../../scripts/fixtures/authorization-preload";
-import { testShortId } from "../../../scripts/fixtures/test-short-id";
+import "../../../../../scripts/fixtures/authorization-preload";
+import { testShortId } from "../../../../../scripts/fixtures/test-short-id";
 import { OpeningRuleInputSchema, PublicSectionInputSchema, ShiftTemplateInputSchema, VenueInputSchema } from "./contracts";
 import { resolveVenuePermissions, venueRule } from "./permissions";
 import { venueTestPermissions } from "./permissions.test-fixture";

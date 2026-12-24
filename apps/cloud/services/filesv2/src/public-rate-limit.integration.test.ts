@@ -3,7 +3,7 @@ import { redis } from "@k2b/cloud";
 import * as cloudServer from "@k2b/cloud/server";
 import { clientIpBucket } from "@k2b/cloud/server";
 import { Hono, type MiddlewareHandler } from "hono";
-import { valkeySuite } from "../../../scripts/fixtures/test-infra";
+import { valkeySuite } from "../../../../../scripts/fixtures/test-infra";
 import { FilesError } from "./service/errors";
 
 let authCalls = 0;

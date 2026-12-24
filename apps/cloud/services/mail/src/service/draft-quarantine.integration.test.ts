@@ -4,7 +4,7 @@ import type { Result } from "@k2b/stdlib";
 import { ConflictError } from "@k2b/sync";
 import { Hono } from "hono";
 import * as Y from "yjs";
-import { suiteFor } from "../../../../scripts/fixtures/test-infra";
+import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import api from "../api";
 import type { MailApiContext } from "../api/public-resource-boundary";
 import { newShortId } from "../lib/short-id";

@@ -3,7 +3,7 @@ import { sql } from "@k2b/cloud";
 import * as services from "@k2b/cloud/services";
 import { secrets } from "@k2b/cloud/services";
 import { encryptValue } from "@k2b/cloud/services/settings/crypto";
-import { databaseSuite, useFreshDatabase } from "../../../../scripts/fixtures/test-infra";
+import { databaseSuite, useFreshDatabase } from "../../../../../../scripts/fixtures/test-infra";
 import { migrateAssistant } from "../migrate";
 import { createLegacyChatSchema } from "./retired-studio.test-fixture";
 

@@ -8,9 +8,9 @@ const sdk = (value: string) => value === "@k2b/filegate" || value === "@k2b/file
 export function checkSource(file: string, source: string): Finding[] {
   const path = file.replaceAll("\\", "/");
   if (
-    !path.includes("packages/filesv2/") ||
+    !path.includes("apps/cloud/services/filesv2/") ||
     isTestFile(path) ||
-    path.includes("packages/filesv2/test/") ||
+    path.includes("apps/cloud/services/filesv2/test/") ||
     /\.browser-(?:harness|suite)\.[jt]sx?$/.test(path) ||
     path.endsWith("/src/service/filegate-facade.ts")
   )
@@ -21,7 +21,7 @@ export function checkSource(file: string, source: string): Finding[] {
       file,
       line: ast.getLineAndCharacterOfPosition(node.getStart(ast)).line + 1,
       message:
-        "Use the Files V2 Filegate facade (service/filegate-facade.ts) so every write is guarded; see docs-site/docs/en/operations/files-history.md",
+        "Use the Files V2 Filegate facade (service/filegate-facade.ts) so every write is guarded; see apps/cloud/docs/docs/en/operations/files-history.md",
     });
   function visit(node: ts.Node): void {
     if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier) && sdk(node.moduleSpecifier.text)) {
@@ -80,7 +80,7 @@ export const rule: Rule = {
   name: "filegate-facade",
   description: "Files V2 external writes cannot bypass domain history",
   run: async ({ workspaceRoot }) =>
-    listFiles(join(workspaceRoot, "packages/filesv2"), sourceFilePattern)
+    listFiles(join(workspaceRoot, "apps/cloud/services/filesv2"), sourceFilePattern)
       .sort()
       .flatMap((file) => checkSource(file, readFileSync(file, "utf8"))),
 };

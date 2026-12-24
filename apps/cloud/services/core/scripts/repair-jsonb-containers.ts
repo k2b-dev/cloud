@@ -109,7 +109,7 @@ if (import.meta.main) {
     }
   } catch (error) {
     if (error instanceof Error && "code" in error && typeof error.code === "string" && error.code.startsWith("ERR_PARSE_ARGS_")) {
-      console.error("Invalid arguments. Usage: bun packages/core/scripts/repair-jsonb-containers.ts --table TABLE [--apply]");
+      console.error("Invalid arguments. Usage: bun apps/cloud/services/core/scripts/repair-jsonb-containers.ts --table TABLE [--apply]");
       process.exitCode = 1;
     } else {
       // Database errors may contain credentials or JSON fragments in DETAIL/CONTEXT.

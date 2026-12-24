@@ -1,11 +1,11 @@
 import { afterAll, expect, spyOn, test } from "bun:test";
 import { SQL } from "bun";
+import { migrate as migrateAppEvents } from "../../../../apps/cloud/services/core/src/migrate/core/app-events";
+import { migrate as migrateAudit } from "../../../../apps/cloud/services/core/src/migrate/core/audit";
+import { migrate as migrateEvents } from "../../../../apps/cloud/services/core/src/migrate/core/events";
+import { migrate as migrateLogging } from "../../../../apps/cloud/services/core/src/migrate/core/logging";
+import { migrate as migrateWorkflows } from "../../../../apps/cloud/services/core/src/migrate/core/workflows";
 import { databaseSuite, testInfra, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
-import { migrate as migrateAppEvents } from "../../../core/src/migrate/core/app-events";
-import { migrate as migrateAudit } from "../../../core/src/migrate/core/audit";
-import { migrate as migrateEvents } from "../../../core/src/migrate/core/events";
-import { migrate as migrateLogging } from "../../../core/src/migrate/core/logging";
-import { migrate as migrateWorkflows } from "../../../core/src/migrate/core/workflows";
 import { migrateCloudAi } from "../ai/migrate";
 import { sql } from "../runtime/clients";
 import { addColumns, createIndexes, MIGRATION_LOCK_WAIT_MS, replaceTrigger } from "./migration-ddl";

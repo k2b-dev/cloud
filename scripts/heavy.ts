@@ -17,7 +17,7 @@ In CI, without flock, or when already held, runs the command directly.
 Exits with the command's exit code.
 
 Examples:
-  bun --no-env-file scripts/heavy.ts docker build -f packages/mail/Dockerfile .
+  bun --no-env-file scripts/heavy.ts docker build -f apps/cloud/services/mail/Dockerfile .
   bun --no-env-file scripts/heavy.ts bun test <file>.browser.test.ts
 `;
 

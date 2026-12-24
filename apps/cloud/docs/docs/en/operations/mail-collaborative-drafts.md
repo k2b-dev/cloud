@@ -53,8 +53,8 @@ back to replacing a broad shared span.
 To repeat the end-to-end CPU/wall measurements and the browser search profile:
 
 ```sh
-bun packages/mail/scripts/measure-draft-body-diff.ts
-bun packages/mail/scripts/measure-draft-body-diff.ts --search-profile
+bun apps/cloud/services/mail/scripts/measure-draft-body-diff.ts
+bun apps/cloud/services/mail/scripts/measure-draft-body-diff.ts --search-profile
 ```
 
 The search budget targets 100 ms for adversarial 8 Ki middles on a simulated slow

@@ -1,7 +1,7 @@
 import { beforeAll, expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
-import { clickhouseAdminQuery as admin } from "../../../../scripts/fixtures/test-clickhouse";
-import { suiteFor } from "../../../../scripts/fixtures/test-infra";
+import { clickhouseAdminQuery as admin } from "../../../../../../scripts/fixtures/test-clickhouse";
+import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { createBaseLifecycle } from "../service/base-lifecycle";
 import { READ_PROFILE_NAMES } from "./admin-contracts";
 import { READ_VIEWS } from "./base-schema";

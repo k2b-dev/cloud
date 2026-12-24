@@ -104,7 +104,7 @@ the command with `CLOUD_HEAVY_LOCK=held`, so a nested `bun run check` or
 `bun run test` does not wait again:
 
 ```bash
-bun --no-env-file scripts/heavy.ts docker build -f packages/mail/Dockerfile .
+bun --no-env-file scripts/heavy.ts docker build -f apps/cloud/services/mail/Dockerfile .
 bun --no-env-file scripts/heavy.ts bun test <file>.browser.test.ts
 ```
 
@@ -137,7 +137,7 @@ To run one file directly:
 ```bash
 bun --no-env-file test --isolate --conditions=browser \
   --preload ./packages/ui/test/solid-dom-preload.ts \
-  ./packages/core/test/consent.behavior.test.tsx
+  ./apps/cloud/services/core/test/consent.behavior.test.tsx
 ```
 
 Guard browser-only tests with `isServer` from `solid-js/web`, so a plain
@@ -178,7 +178,7 @@ Bun gives each test 5 s unless the test sets its own timeout. A fixture that
 several tests share and that starts its own process, such as a packed CLI
 plugin or a bundle, is built once at module scope. Its cost then stays
 outside every test's deadline, and the deadline covers only the steps the
-test checks. `packages/cloud-cli/src/served-plugins.test.ts` and
+test checks. `apps/cloud/cli/src/served-plugins.test.ts` and
 `plugins.test.ts` pack the echo plugin once at the top of the file. Installing
 a plugin from a directory reads the directory in place, so every test can use
 the same build.
@@ -187,7 +187,7 @@ A test file that runs the real Code checker sets a longer default instead.
 One check takes 1 to 3 s, so a test that checks twice and imports the bundle
 does not fit in 5 s on a loaded runner. Such a file imports its isolate from
 `scripts/fixtures/checker-isolate.ts` or the acceptance checker from
-`packages/core/src/code/acceptance.test-fixture.ts`, and calls
+`apps/cloud/services/core/src/code/acceptance.test-fixture.ts`, and calls
 `setDefaultTimeout(CHECKER_TEST_TIMEOUT)` at the top. The value comes from
 measured runs; a test that needs more sets its own timeout. `bun run check`
 (`checker-test-timeout`) fails a test file that runs the real checker without
@@ -203,7 +203,7 @@ In browser tests, fixtures stamp their data from a fixed clock, and each
 context gets an init script that replaces the page's `Date` with one that
 starts at that clock and flows from there. The Chat harness starts at
 `chatTestNow`, exposes its flowing clock as `harness.now()`, and pins pages
-with `pinPageClock` in `packages/chat/src/frontend/ChatWorkspace.browser.test.ts`.
+with `pinPageClock` in `apps/cloud/services/chat/src/frontend/ChatWorkspace.browser.test.ts`.
 A page built with `setContent` keeps the window of its blank page, so the
 continuous month test in `@k2b/ui` runs the same function with
 `page.evaluate` before `setContent`. Use `performance.now()` for durations
@@ -325,7 +325,7 @@ WebKit sends pointer input to `<html>`, so a click is lost, and the transition
 can stay active after its own animations ended, so `settled()` may return
 before it. After a navigation, a test awaits `viewTransitionEnded(page)` from
 `packages/ui/test/browser.ts` before its next click or Back. See the Info and
-thread tests in `packages/chat/src/frontend`.
+thread tests in `apps/cloud/services/chat/src/frontend`.
 
 On a wide screen, a closing `AppWorkspace` detail panel slides out first, and
 only 140 ms later the content takes its room back in one step. Playwright's
@@ -333,7 +333,7 @@ stability check can pass before that step, so a press can start on a control
 that then moves, and the click goes to an ancestor. After closing a detail
 panel, a test moves the pointer off the content that moves, so no hover starts
 while it settles, and awaits `settled(page)` before its next press. See the Info
-reopening test in `packages/chat/src/frontend/ChatWorkspace.browser.test.ts`
+reopening test in `apps/cloud/services/chat/src/frontend/ChatWorkspace.browser.test.ts`
 ([#2487](https://github.com/k2b-dev/cloud/issues/2487)).
 
 Media that gets its size late moves controls the same way. Without the shipped
@@ -386,7 +386,7 @@ starts new finite animations in that time, `settled()` throws and names them:
 a page that keeps animating is not settled, and the test must wait for its own
 condition. `settled()` does not change media emulation. Tests that are not
 about motion pass `reducedMotion: "reduce"` to `newPage()` or `newContext()`.
-See `open()` in `packages/oauth/src/frontend/authorization-page.browser.test.ts`
+See `open()` in `apps/cloud/services/oauth/src/frontend/authorization-page.browser.test.ts`
 ([#1476](https://github.com/k2b-dev/cloud/issues/1476),
 [#1499](https://github.com/k2b-dev/cloud/issues/1499)).
 
@@ -455,7 +455,7 @@ file-system order, so a module mock leaks into every file loaded after it and
 the result depends on the machine. A test or an imported helper that calls
 `mock.module`, including inside a hook or function, therefore needs a package
 `test` script with `--isolate`, or it runs the mocked part in a child process, as
-`packages/notebooks/src/ws-lifecycle.test.ts` does. Prefer the child process
+`apps/cloud/services/notebooks/src/ws-lifecycle.test.ts` does. Prefer the child process
 when `--isolate` would make the package suite much slower. `bun run check`
 fails on `mock.module` in shared test files and their relative imports,
 including `.test-fixture` helpers. It recognizes explicit `*_CHILD === "1"`

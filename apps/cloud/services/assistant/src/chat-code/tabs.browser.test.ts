@@ -3,12 +3,12 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
-import { browserName, hoverInPlace, launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
+import { browserName, hoverInPlace, launchBrowser, pageErrors, settled } from "../../../../../../packages/ui/test/browser";
 import { sidebarSnapshot } from "../frontend/AssistantChatSidebar.fixture";
 
 // The tabs beside the chat are the real Panes of @k2b/ui: arranging, dragging, boundaries, and the hint carry over
 // unchanged, and the chat keeps its place and width while tabs change. A real engine lays them out.
-const ui = new URL("../../../ui/", import.meta.url).pathname;
+const ui = new URL("../../../../../../packages/ui/", import.meta.url).pathname;
 /** The reading view's server: an address from the chat reads at once, the other one asks first. */
 const reads: Array<{ url: string; confirmed?: boolean }> = [];
 const webReader = async (request: Request) => {
@@ -43,7 +43,9 @@ beforeAll(async () => {
   );
   const code = await new Response(build.stdout).text();
   if (await build.exited) throw new Error(await new Response(build.stderr).text());
-  const tailwind = (await import(Bun.resolveSync("bun-plugin-tailwind", new URL("../../../cloud", import.meta.url).pathname))).default;
+  const tailwind = (
+    await import(Bun.resolveSync("bun-plugin-tailwind", new URL("../../../../../../packages/cloud", import.meta.url).pathname))
+  ).default;
   const appCss = await Bun.build({ entrypoints: [new URL("../styles/app.css", import.meta.url).pathname], plugins: [tailwind] });
   if (!appCss.success) throw new AggregateError(appCss.logs, "Could not compile the Assistant stylesheet.");
   const css = await appCss.outputs[0]!.text();

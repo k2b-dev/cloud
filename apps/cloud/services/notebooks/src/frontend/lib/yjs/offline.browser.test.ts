@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import type { Browser } from "playwright";
-import { launchBrowser, pageErrors } from "../../../../../ui/test/browser";
+import { launchBrowser, pageErrors } from "../../../../../../../../packages/ui/test/browser";
 import { startOfflineNotebookFixture } from "./offline.browser-fixture";
 
 let browser: Browser;

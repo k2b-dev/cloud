@@ -8,7 +8,7 @@ export const rule: Rule = {
   name: "chat-code-boundary",
   description: "Keep Assistant chat code independent of Studio and Chromium hosts",
   run: async ({ workspaceRoot }) => {
-    const assistant = resolve(workspaceRoot, "packages/assistant/src");
+    const assistant = resolve(workspaceRoot, "apps/cloud/services/assistant/src");
     const roots = listFiles(join(assistant, "chat-code"), sourceFilePattern).filter((file) => !isTestFile(file));
     const findings: Finding[] = [];
     const visited = new Set<string>();

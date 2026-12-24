@@ -1,10 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
-import { launchBrowser } from "../../../ui/test/browser";
+import { launchBrowser } from "../../../../../../packages/ui/test/browser";
 
 // Row heights, the toast rail's corner, scrolling and touch hit areas need a real layout engine.
-const ui = new URL("../../../ui/", import.meta.url).pathname;
+const ui = new URL("../../../../../../packages/ui/", import.meta.url).pathname;
 const appCss = readFileSync(new URL("../styles/app.css", import.meta.url), "utf8")
   // Tailwind directives; the panel uses only its own classes and @k2b/ui.
   .replace(/^@(import|source|custom-variant)[^\n]*\n/gm, "");

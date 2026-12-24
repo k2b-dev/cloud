@@ -2,7 +2,7 @@ import { afterEach, expect, mock, spyOn, test } from "bun:test";
 import * as catalog from "@k2b/cloud/capabilities/server";
 import { UserSchema } from "@k2b/cloud/contracts";
 import { auth } from "@k2b/cloud/server";
-import { useUnitClients } from "../../../../scripts/fixtures/unit-clients";
+import { useUnitClients } from "../../../../../../scripts/fixtures/unit-clients";
 import { createCodeAuthoringRoutes } from "../api/code-authoring";
 import * as access from "./access";
 import { codeOwnerCatalogFixture } from "./owner-registration.fixture";

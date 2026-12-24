@@ -2,7 +2,7 @@ import { expect, mock, test } from "bun:test";
 
 import { isServer, render } from "solid-js/web";
 import type { AccessEntry } from "@/contracts";
-import { createDomTestHarness } from "../../ui/test/dom";
+import { createDomTestHarness } from "../../../../../packages/ui/test/dom";
 
 const entry = (id: string, name: string, permission: AccessEntry["permission"], extra: Partial<AccessEntry> = {}): AccessEntry => ({
   id: `00000000-0000-4000-8000-00000000000${id}`,
