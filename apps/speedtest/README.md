@@ -1,4 +1,8 @@
-# Standalone speedtest
+# Speedtest
+
+Speedtest measures an internet connection in the browser or from the command
+line, against a server you run yourself. It is part of the
+[k2b monorepo](../../README.md).
 
 `@k2b/speedtest` contains the shared measurement engine, public DE/EN website,
 Node/Bun CLI and an independent Bun HTTP service. It uses `@k2b/ui` and

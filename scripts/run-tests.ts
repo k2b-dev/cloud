@@ -193,8 +193,9 @@ export const listBrowserFiles = async (cwd: string): Promise<string[]> =>
 export const discoverTestSuites = async (workspaceRoot: string, options: Options = { integration: false }): Promise<TestSuite[]> => {
   const preload = ["--preload", join(workspaceRoot, "scripts", "fixtures", "test-infra.ts")];
   const browser = ["--isolate", "--conditions=browser", "--preload", join(workspaceRoot, "packages", "ui", "test", "solid-dom-preload.ts")];
-  // Integration files migrate schemas and wait on brokers in their hooks; 5 s is too short on a slow runner.
-  const integrationTimeout = "30000";
+  // Integration files migrate schemas and wait on brokers in their hooks, and a browser test takes many steps through real
+  // pages. Bun's 5 s is too short for both on a slow runner.
+  const slowTimeout = ["--timeout", "30000"];
   const suites: TestSuite[] = [];
 
   const behaviorCommand = (paths: string[]) => ["bun", "--no-env-file", `--cwd=${workspaceRoot}`, "test", ...preload, ...browser, ...paths];
@@ -209,7 +210,9 @@ export const discoverTestSuites = async (workspaceRoot: string, options: Options
   ) => {
     if (options.browser) {
       for (const file of await listBrowserFiles(cwd)) {
-        const command = behaviorTest.test(file) ? behaviorCommand([join(cwd, file)]) : ["bun", "test", ...preload, file];
+        const command = behaviorTest.test(file)
+          ? behaviorCommand([...slowTimeout, join(cwd, file)])
+          : ["bun", "test", ...preload, ...slowTimeout, file];
         suites.push({ name: `${name} ${file}`, cwd, command });
       }
       return;
@@ -230,7 +233,7 @@ export const discoverTestSuites = async (workspaceRoot: string, options: Options
       // Bun's default sql/redis handles and the process-wide Sync binding are shared by every file in
       // one process, so each integration file runs in a process of its own.
       for (const file of await listIntegrationFiles(cwd)) {
-        suites.push({ name: `${name} ${file}`, cwd, command: ["bun", "test", ...preload, "--timeout", integrationTimeout, file] });
+        suites.push({ name: `${name} ${file}`, cwd, command: ["bun", "test", ...preload, ...slowTimeout, file] });
       }
       return;
     }

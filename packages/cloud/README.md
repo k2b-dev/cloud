@@ -5,10 +5,12 @@
 <h1 align="center">@k2b/cloud</h1>
 
 <p align="center">
-  <em>Modular Hono+SolidJS framework for building per-app docker services behind a dynamic gateway.</em>
+  <em>TypeScript library for building apps that run on Cloud.</em>
 </p>
 
-The runtime that powers [github.com/k2b-dev/cloud](https://github.com/k2b-dev/cloud) — an application platform that runs on infrastructure you operate, where every feature ships as its own Bun container, registers with a gateway through Redis, and inherits a shared session, UI kit, settings store, search, logging, email, websockets, and admin surface.
+[Cloud](https://github.com/k2b-dev/cloud/blob/main/apps/cloud/README.md) is an application platform that runs on infrastructure you operate. Every app is its own Bun container behind a shared gateway. `@k2b/cloud` connects your app to it and gives it the shared session, settings, search, logging, email, live updates, and admin pages.
+
+The package is developed in the [k2b monorepo](https://github.com/k2b-dev/cloud).
 
 ## Install
 
@@ -21,37 +23,30 @@ The package is published as `.ts` source. It is intended for **Bun** consumers.
 ## Quick start
 
 ```ts
-// packages/my-app/src/config.ts
+// src/config.ts
 import { defineApp } from "@k2b/cloud";
 
 export const app = defineApp({
-  id: "my-app",
-  name: "My App",
-  icon: "ti ti-rocket",
-  description: "What this app does",
-  basePath: "/app/my-app",
-  baseUrl: "http://app-my-app:3000",
-  nav: { href: "/app/my-app", section: "more", requiresAuth: true },
-  routes: ["/api/my-app", "/app/my-app", "/admin/my-app", "/public/my-app"],
+  id: "inventory",
+  name: "Inventory",
+  icon: "ti ti-packages",
+  description: "Track stock and warehouse movements.",
+  baseUrl: "http://inventory:3000",
+  routes: ["/api/inventory"],
 });
-
-export const { ssr, plugin } = app;
 ```
 
 ```ts
-// packages/my-app/src/index.ts
-import { app } from "./config";
+// src/index.ts
 import { Hono } from "hono";
+import { app } from "./config";
 
-export default await app.start({
-  routes: {
-    api: new Hono().get("/", (c) => c.json({ ok: true })),
-    pages: new Hono().get("/", ...ssr(() => () => <div>hello</div>)),
-  },
-});
+const router = new Hono().get("/api/inventory/health", (c) => c.json({ app: app.meta.id, status: "ok" }));
+
+export default await app.start({ fetch: router.fetch });
 ```
 
-A standard app declares four prefixes (`/api/<id>`, `/app/<id>`, `/admin/<id>`, `/public/<id>`); the gateway routes them to your container by URL prefix from a Redis-backed registry.
+`routes` lists the URL prefixes the app serves, such as `/api/<id>` and `/app/<id>`. At startup the app registers itself through NATS, and the gateway sends matching requests to `baseUrl`. [Your first Cloud application](https://github.com/k2b-dev/cloud/blob/main/apps/cloud/docs/docs/en/build/getting-started.md) continues from here and shows how to connect the app to a Cloud.
 
 ## Public building blocks
 
@@ -78,10 +73,9 @@ A standard app declares four prefixes (`/api/<id>`, `/app/<id>`, `/admin/<id>`, 
 
 ## Documentation
 
-Application setup, public contracts, and deployment guidance:
-
-- **[Create the first application](https://github.com/k2b-dev/cloud/blob/main/apps/cloud/docs/docs/en/build/getting-started.md)** — standalone project setup and a verified API endpoint
-- **[github.com/k2b-dev/cloud](https://github.com/k2b-dev/cloud)** — the platform monorepo (gateway, core, all platform apps)
+- **[Your first Cloud application](https://github.com/k2b-dev/cloud/blob/main/apps/cloud/docs/docs/en/build/getting-started.md)**: standalone project setup and a verified API endpoint
+- **[Cloud documentation](https://cloud.k2b.dev/en/docs)**: every public contract, and deployment guidance
+- **[Cloud app starter](https://github.com/k2b-dev/cloud-app-starter)**: a to-do app to copy
 
 ## Security
 
@@ -103,4 +97,4 @@ same license.
 Separate commercial licenses for proprietary, reseller, managed-service,
 white-label, or embedded product use are available by contacting the maintainer.
 
-See the repository `LICENSE` file.
+See the [LICENSE](https://github.com/k2b-dev/cloud/blob/main/LICENSE) file.

@@ -6,6 +6,11 @@ operator. The platform supplies identity, access, UI, data foundations,
 automation, observability, discovery, and operations. Each application owns
 its domain, routes, durable data, image, and release cycle.
 
+This repository also holds the libraries Cloud is built on and two standalone
+web apps; [README.md](README.md) lists them. [CONTRIBUTING.md](CONTRIBUTING.md)
+has the folders, the setup, the checks, the release entry, and the pull request
+rules. Read it first; it applies to agents too.
+
 The global agent defaults still apply. This file adds the context needed when
 working on Cloud itself.
 
@@ -90,7 +95,6 @@ never create or move tags, and never trigger a release.
 Create a branch and worktree for each task without asking for approval.
 Use the current branch if the maintainer explicitly requests it.
 
-- Branch names are `type/short-slug` (`fix/recovery-401`, `feat/grids-export`).
 - From the main checkout, set `slug` and `type` for the task. For example,
 
   ```bash
@@ -111,48 +115,23 @@ Use the current branch if the maintainer explicitly requests it.
   The queue checks the merge result again. After merge, remove the clean
   worktree with `git worktree remove "../cloud-wt/$slug"` from the main checkout.
 
-The PR title becomes the squash commit and must be a Conventional Commit of
-the form `type(scope): outcome`. Follow [Branch and merge](apps/cloud/docs/docs/en/contributing/release-process.md#branch-and-merge).
-Use demo data for screenshots. Use light mode unless reviewing dark rendering.
-
-A change to shipped code adds a release entry, a new file `.changeset/NAME.md`:
-
-```markdown
----
-"@k2b/cloud-product": patch
----
-
-Mail keeps list subscriptions after a provider restart.
-```
-
-Name the published package you changed (`@k2b/cloud`, `ui`, `ssr`, `stdlib`,
-`editor`); everything else ships as `@k2b/cloud-product`. Name both when Cloud
-users or operators notice a package change. Use `patch` for a fix
-and `minor` for a new feature. A breaking change is `minor` below 1.0, starts
-its text with `**Breaking:**` and requires explicit maintainer approval. Write
-the text for the person who uses the change. Tests, scripts, workflows and
-contributor pages need no entry. If something else ships nothing, leave out the
-package line and give the reason. Check your commits with
-`bun scripts/check-changeset.ts`; see
-[Describe the change](apps/cloud/docs/docs/en/contributing/release-process.md#describe-the-change).
-
-Never edit `version` fields or a `CHANGELOG.md`; the release pull request owns
-them.
+Use light mode for screenshots unless reviewing dark rendering. A breaking
+change requires explicit maintainer approval before you write its release entry.
+See [Release process](apps/cloud/docs/docs/en/contributing/release-process.md).
 
 ## Track work
 
 Use GitHub Issues as the only task tracker. Keep the scope and acceptance
 criteria in the issue. For work in progress, use an issue checklist or a
 comment with the remaining steps and links to the relevant pull requests.
-A pull request closes its issue with `Closes #n` when it resolves the whole
-issue.
+Use `Closes #n` only when the pull request resolves the whole issue.
 
 - An issue describes one problem in at most four short sections: what is
   wrong, how to reproduce it (a command), the suspected cause with
   `file:line`, and a proposal. Keep private operational details out of GitHub.
-- Use the "Agent report" issue form for issues an agent files; the "Bug
-  report" form is for people.
-- Ideas and feature requests go to Discussions, not Issues.
+- Use the "Agent report" issue form for issues an agent files. The forms
+  "Report a bug" and "Request a feature" are for people. Questions go to
+  Discussions.
 - A one-commit fix needs only a pull request.
 
 ## Keep the model small
@@ -160,11 +139,10 @@ issue.
 - Declare infrastructure variables in `packages/cloud/src/config/env.ts`
   or the application's `src/env.ts`. Run `bun scripts/generate-config-docs.ts`.
   Keep direct environment reads there. Leave generated files to the generators.
-- For a new application, add its folder under `apps/cloud/services` and update both
-  `scripts/templates/compose.dev.yml` and `scripts/templates/compose.prod.yml`.
-  Run `bun scripts/generate-app-deployments.ts` before generating configuration docs.
-- Add a repository rule in `scripts/checks/<name>.ts`. Export `rule` with that
-  name. Find applicable rules with `bun scripts/check.ts --help`.
+- For a new application, run `bun scripts/generate-app-deployments.ts` before
+  generating configuration docs.
+- Name a repository rule like its file in `scripts/checks`. Find applicable
+  rules with `bun scripts/check.ts --help`.
 - Give new scripts `--help`. Add a package script only if CI or docs use it.
 
 ## Hit every affected boundary
@@ -223,20 +201,13 @@ Before calling a change complete, decide which of these apply:
 
 ## Where things live
 
-- `packages/cloud` — public platform library and shared server/browser
-  mechanisms;
-- `apps/cloud/services/core` — authentication, profile, settings, legal, and other global
-  Cloud surfaces;
-- `apps/cloud/services/gateway` and `apps/cloud/services/gateway-ops` — routing, discovery, and
-  operational visibility;
-- `packages/ui` — standalone `@k2b/ui` package with no Cloud or
-  application-domain dependencies;
-- `packages/ssr` — standalone `@k2b/ssr` framework with no Cloud
-  dependencies; its `AGENTS.md` covers framework internals;
-- `packages/editor` — standalone `@k2b/editor` package (editor, toolbar,
-  bubble menu, slash menu) on `@k2b/ui`, with no Cloud dependencies;
-- `packages/stdlib` — standalone `@k2b/stdlib` library with no Cloud or UI
-  dependencies, also used by projects outside Cloud;
+The roles above and [CONTRIBUTING.md](CONTRIBUTING.md#where-things-are) name the
+main folders. In detail:
+
+- `packages/ui`, `packages/ssr`, `packages/editor`, and `packages/stdlib` — standalone
+  packages without Cloud dependencies; the editor builds on `@k2b/ui`, and
+  `packages/ssr/AGENTS.md` covers the internals of `@k2b/ssr`;
+- `apps/cloud/services/gateway-ops` — operational visibility for the gateway;
 - `apps/cloud/cli` — the `cld` host. `apps/speedtest` is a separate tool.
   See `appIds()` in `scripts/workspace.ts` for deployable applications.
   `runner` consumes leases without an HTTP entry point.
@@ -256,7 +227,6 @@ Before calling a change complete, decide which of these apply:
 - `.github/workflows` — `ci.yml` (PR gate), `nightly.yml`, `main.yml`
   (sha images, release PR and tags), `release.yml`, `build-images.yml`,
   `codeql.yml` (main and weekly; outside `gate`);
-- `scripts/checks` — repository rules;
 - `scripts/workspace.ts` — the application list.
 
 ## Develop without collateral damage
@@ -317,7 +287,7 @@ Keep detailed API knowledge in canonical documentation. Change `cloud-dev`
 or `cloud-ui` only when the stable development workflow or a cross-cutting
 platform invariant changes. Read
 [Document Cloud core changes](apps/cloud/docs/docs/en/contributing/document-cloud-core-changes.md)
-for exact ownership. Run `bun run --cwd apps/cloud/docs verify:docs` for site changes.
+for exact ownership.
 Update `apps/cloud/docs/evals/<skill>/evals.json` when the public workflow changes.
 Use `bun scripts/check.ts skills` for structure, required terms and local paths.
 
@@ -327,11 +297,8 @@ Start with the fastest check that can disprove the change. Reproduce bugs before
 fixing them when practical, run focused tests at the highest public seam, then
 widen to the owning package's typecheck, build, documentation checks, or root
 checks only when the boundary requires it.
-A fix pull request answers "How do we prevent this next time?" with a guard
-(check, test, or convention ID) or a reason why none, and adds one new file at
-`apps/cloud/docs/docs/en/contributing/lessons/YYYY-MM-DD-<unique-slug>.md`.
-Follow [Add a lesson](apps/cloud/docs/docs/en/contributing/lessons-learned.md#add-a-lesson);
-never insert entries into the shared page, which Fibel assembles at runtime.
+A lesson is a new file in `apps/cloud/docs/docs/en/contributing/lessons`. Never
+insert entries into the shared page, which Fibel assembles at runtime.
 
 Draft PRs run setup, `bun run check` and PR metadata checks. Their `gate`
 fails by design. Marking a PR ready starts a new run. PR test shards select
@@ -344,13 +311,9 @@ In workflows use `./.github/actions/install`, `.github/psql.sh` and
 Use the pinned GHCR mirror for Docker Hub images. Install image dependencies
 with `bun scripts/ci-install.ts --image`. Set `INSTALL_LIMIT_SECONDS=120` in CI.
 
-Locally, run `bun run --cwd <package folder> typecheck` and
-`bun run test --filter <package folder>` for each package you touched; the
-focused run includes the package's behavior and Chromium browser tests. Add
-`bun run test --integration --filter <package folder>` against the local
-test infrastructure when server code changed. Run the full `bun run check` and
-`bun run test` only when a change touches the repository checks, the build or
-test system, or many packages. See [What CI runs](apps/cloud/docs/docs/en/contributing/testing-ci.md#what-ci-runs).
+Add `bun run test --integration --filter <package folder>` against the local
+test infrastructure to the checks in [CONTRIBUTING.md](CONTRIBUTING.md#make-a-change-and-check-it)
+when server code changed.
 
 Read [Testing](apps/cloud/docs/docs/en/contributing/testing.md) before adding tests.
 Use `testShortId()` for short IDs and freeze clocks. Avoid `.only`, downloads
