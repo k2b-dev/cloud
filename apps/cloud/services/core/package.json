@@ -7,8 +7,9 @@
   "scripts": {
     "typecheck": "tsc --checkers 2 -p tsconfig.json --noEmit --pretty false",
     "test": "bun test --isolate --path-ignore-patterns '**/*.behavior.test.*'",
-    "test:part:admin": "bun test --isolate --path-ignore-patterns '**/*.behavior.test.*' ./src/pages/admin",
-    "test:part:rest": "bun test --isolate --path-ignore-patterns '**/*.behavior.test.*' --path-ignore-patterns 'src/pages/admin/**'"
+    "test:part:admin": "bun test --isolate --path-ignore-patterns 'src/pages/admin/ai/**' --path-ignore-patterns 'src/pages/admin/code/**' --path-ignore-patterns '**/*.behavior.test.*' ./src/pages/admin",
+    "test:part:admin-ai-code": "bun test --isolate --path-ignore-patterns '**/*.behavior.test.*' ./src/pages/admin/ai ./src/pages/admin/code",
+    "test:part:rest": "bun test --isolate --path-ignore-patterns '**/*.behavior.test.*' --path-ignore-patterns 'src/pages/admin/**' --path-ignore-patterns 'src/pages/admin/ai/**' --path-ignore-patterns 'src/pages/admin/code/**'"
   },
   "dependencies": {
     "@fontsource/ibm-plex-sans-condensed": "5.3.0",

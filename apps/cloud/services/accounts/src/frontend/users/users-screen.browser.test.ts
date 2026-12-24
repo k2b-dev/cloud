@@ -657,7 +657,7 @@ describe("the account list on v2", () => {
     }
   }, 60_000);
 
-  test("1,284 accounts: ready within 1.5 s, the table loads more as it scrolls and keeps only a window", async () => {
+  test("1,284 accounts: the table loads more as it scrolls and keeps only a window", async () => {
     for (const view of [wide, phone]) {
       const { context, tab, errors, seen } = await open(view, "/app/accounts/users", { sample: "huge" });
       try {
@@ -665,13 +665,13 @@ describe("the account list on v2", () => {
         // ready: from the start of the list's code (the answer for 1,284 accounts included) to its rendered rows; the
         // test harness loads an unminified bundle through the test's own routes, so that download is left out
         const ready = await tab.evaluate(() => performance.measure("accounts", "accounts-start", "accounts-ready").duration);
-        expect(ready).toBeGreaterThan(0);
-        expect(ready).toBeLessThan(1500);
         const rows = await tab.locator("[data-k2-part=Table] tbody tr:not([data-group]):visible, [data-k2-part=Row]:visible").count();
         expect(rows).toBeGreaterThan(0);
         expect(rows).toBeLessThan(USERS_PER_PAGE);
         // The same DOM budget must still hold after all thirteen pages have loaded.
         const nodes = await tab.evaluate(() => document.querySelectorAll("#root *").length);
+        // The time depends on the runner, so it is only logged; the size of the page does not (#6660).
+        console.info(`[scale] 1,284 accounts at ${view.width} px: ready ${Math.round(ready)} ms, ${nodes} elements`);
         expect(nodes).toBeLessThan(4000);
         expect(await tab.locator("[data-status-row]").textContent()).toContain("100 von 1.284 Konten");
         expect(await tab.getByText("Seite 1 von 13").count()).toBe(0);

@@ -7,6 +7,14 @@ import { gridsCapabilities } from "../capabilities";
 import { type BaseCaller, basePrincipalCondition, lookupManagedV2Bases, managedV2Bases, requireBase } from "./access";
 import { testCaller } from "./access.test-fixture";
 
+type PlanNode = {
+  "Node Type": string;
+  "Relation Name"?: string;
+  "Index Cond"?: string;
+  "Recheck Cond"?: string;
+  Plans?: PlanNode[];
+};
+
 suiteFor("database")("Grids Code owner management batch", () => {
   let database: Awaited<ReturnType<typeof useMigratedDatabase>>;
   const personId = crypto.randomUUID();
@@ -141,16 +149,41 @@ suiteFor("database")("Grids Code owner management batch", () => {
     } finally {
       await meter.close();
     }
+    // Bases of somebody else, so that looking the fifty up costs clearly less than any other way to find them.
+    await sql`WITH person AS (
+        INSERT INTO auth.users(id,uid,provider,profile) VALUES(gen_random_uuid(),'batch-other','local','user') RETURNING id
+      ), pairs AS MATERIALIZED (
+        SELECT gen_random_uuid() AS base_id,gen_random_uuid() AS access_id FROM generate_series(1,500)
+      ), bases AS (
+        INSERT INTO grids.bases(id,name) SELECT base_id,'Another base' FROM pairs
+      ), grants AS (
+        INSERT INTO auth.access(id,user_id,permission) SELECT pairs.access_id,person.id,'admin' FROM pairs,person
+      )
+      INSERT INTO grids.base_access(base_id,access_id) SELECT base_id,access_id FROM pairs`;
+    await sql`ANALYZE grids.bases, grids.base_access, auth.access`.simple();
     await sql.begin(async (tx) => {
-      await tx`SET LOCAL enable_seqscan=off`;
-      const plan = await tx`EXPLAIN SELECT b.id,b.name FROM grids.bases b
-        WHERE b.id=ANY(${tx.array(ids, "uuid")}) AND b.deleted_at IS NULL AND EXISTS (
-          SELECT 1 FROM grids.base_access ba JOIN auth.access a ON a.id=ba.access_id
-          WHERE ba.base_id=b.id AND a.permission='admin' AND ${basePrincipalCondition(caller.accessSubject)}) ORDER BY b.id`;
-      const text = JSON.stringify(plan);
-      expect(text).toContain("bases_pkey");
-      expect(text).toContain("base_access_pkey");
-      console.info("Grids Code owner batch EXPLAIN", text);
+      /** The tables that the batch query reads as a whole: a table scan, or an index walked from end to end. */
+      const readWhole = async () => {
+        const [plan] = await tx<{ "QUERY PLAN": { Plan: PlanNode }[] }[]>`EXPLAIN (FORMAT JSON) SELECT b.id,b.name FROM grids.bases b
+          WHERE b.id=ANY(${tx.array(ids, "uuid")}) AND b.deleted_at IS NULL AND EXISTS (
+            SELECT 1 FROM grids.base_access ba JOIN auth.access a ON a.id=ba.access_id
+            WHERE ba.base_id=b.id AND a.permission='admin' AND ${basePrincipalCondition(caller.accessSubject)}) ORDER BY b.id`;
+        const nodes = [plan!["QUERY PLAN"][0]!.Plan];
+        for (const node of nodes) nodes.push(...(node.Plans ?? []));
+        const reads = nodes.filter((node) => ["bases", "base_access"].includes(node["Relation Name"] ?? ""));
+        expect(new Set(reads.map((node) => node["Relation Name"]))).toEqual(new Set(["bases", "base_access"]));
+        return reads
+          .filter((node) => !node["Index Cond"] && !node["Recheck Cond"])
+          .map((node) => `${node["Relation Name"]}: ${node["Node Type"]}`);
+      };
+      // Left to itself, Postgres joins the whole tables: it takes the user for the owner of half of all grants. The test
+      // guards that an index can serve every lookup, so those joins are off. Which index of base_access Postgres takes
+      // depends on the statistics of the moment, and either will do (#6592).
+      await tx`SET LOCAL enable_hashjoin=off; SET LOCAL enable_mergejoin=off; SET LOCAL enable_seqscan=off`.simple();
+      expect(await readWhole()).toEqual([]);
+      // The check names the table once no index may serve the lookup.
+      await tx`SET LOCAL enable_seqscan=on; SET LOCAL enable_indexscan=off; SET LOCAL enable_indexonlyscan=off; SET LOCAL enable_bitmapscan=off`.simple();
+      expect(await readWhole()).toContain("base_access: Seq Scan");
     });
     expect((await requireBase(ids[0]!, testCaller(caller), "read"))?.permission ?? "none").toBe("admin");
     await sql`UPDATE auth.access SET permission='write' WHERE id IN (SELECT access_id FROM grids.base_access WHERE base_id=${ids[0]!}::uuid)`;

@@ -2,6 +2,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   discoverTestSuites,
+  median,
   planShards,
   shardTargetMinutes,
   suiteWeight,
@@ -10,7 +11,7 @@ import {
   unmeasuredRank,
 } from "./run-tests";
 
-/** Read only completed suite timing lines, keeping the slowest observation of each suite. */
+/** Read only one log's completed suite timing lines, keeping the slowest observation of each suite. */
 export const parseSuiteTimes = (log: string): Map<string, number> => {
   const times = new Map<string, number>();
   const timing = /^(?:\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z )?=== (.+): (\d+(?:\.\d+)?)s$/;
@@ -89,8 +90,17 @@ export const collectJobTimes = (
   return { ...times, cut };
 };
 
+/** One time per suite over several runs: the median, so a single slow runner cannot set a weight (#6641). */
+export const medianTimes = (runs: readonly Map<string, number>[]): Map<string, number> => {
+  const observed = new Map<string, number[]>();
+  for (const times of runs) {
+    for (const [name, seconds] of times) observed.set(name, [...(observed.get(name) ?? []), seconds]);
+  }
+  return new Map([...observed].map(([name, seconds]) => [name, median(seconds)]));
+};
+
 /**
- * Replace measured suites with this window's maxima; keep the unexecuted tail and prune deleted suites. A suite the
+ * Replace measured suites with this window's times; keep the unexecuted tail and prune deleted suites. A suite the
  * budget cut has no complete time, but it ran at least as long as it was cut after: its weight never stays below that
  * (#4594: a stale weight kept planning a grown suite into a full shard, which cut it again).
  */
@@ -137,11 +147,12 @@ const run = async (): Promise<void> => {
 Usage: bun scripts/test-weights.ts --run <id> [<id>...] [--mode browser|unit|integration]
        bun scripts/test-weights.ts --run <id> --run <id>
 
-Include slow and failed runs, not only green runs. Requires gh-agent authentication.
-Writes scripts/test-weights.json with the maximum seconds per suite in the selected runs, retaining
-previous measurements when the selected runs have no complete observation. Only
-completed suites count; a suite the time budget cut keeps at least the time it had
-run when it was cut.
+Select at least three recent runs, slow and failed ones included, not only green
+runs. Requires gh-agent authentication. Writes scripts/test-weights.json with the
+median seconds per suite over the selected runs, so one slow runner cannot set a
+weight, retaining previous measurements when the selected runs have no complete
+observation. Only completed suites count; a suite the time budget cut keeps at
+least the time it had run when it was cut.
 Plans the current checkout, excluding Grids from integration, and prints the
 smallest shard count at or below 11 minutes for WebKit, 15 for unit/integration.
 The WebKit target reserves 2 minutes for warm-up and a measured 1.61x slowdown
@@ -166,8 +177,7 @@ within the unchanged 20-minute execution budget (contributing/testing.md).`);
   }
   if (runs.length === 0) throw new Error("provide --run <id> [<id>...]; use --help for usage");
 
-  const times = { browser: new Map<string, number>(), unit: new Map<string, number>(), integration: new Map<string, number>() };
-  const cut = { browser: new Map<string, number>(), unit: new Map<string, number>(), integration: new Map<string, number>() };
+  const observed: ReturnType<typeof collectJobTimes>[] = [];
   for (const id of runs) {
     // @json yields one JSON object per line, including when --paginate fetches several pages.
     const jobs = github([
@@ -176,30 +186,24 @@ within the unchanged 20-minute execution budget (contributing/testing.md).`);
       "--jq",
       ".jobs[] | {id, name, conclusion} | @json",
     ]);
-    let observed: ReturnType<typeof collectJobTimes>;
     try {
-      observed = collectJobTimes(
-        jobs
-          .split("\n")
-          .filter((line) => line.trim())
-          .map((line): unknown => JSON.parse(line)),
-        (jobId) => github([`repos/k2b-dev/cloud/actions/jobs/${jobId}/logs`]),
-        selectedModes,
+      observed.push(
+        collectJobTimes(
+          jobs
+            .split("\n")
+            .filter((line) => line.trim())
+            .map((line): unknown => JSON.parse(line)),
+          (jobId) => github([`repos/k2b-dev/cloud/actions/jobs/${jobId}/logs`]),
+          selectedModes,
+        ),
       );
     } catch (error) {
       throw new Error(`run ${id}: ${error instanceof Error ? error.message : String(error)}`);
     }
-    for (const mode of selectedModes) {
-      for (const [name, seconds] of observed[mode]) {
-        times[mode].set(name, Math.max(times[mode].get(name) ?? 0, seconds));
-      }
-      for (const [name, seconds] of observed.cut[mode]) {
-        cut[mode].set(name, Math.max(cut[mode].get(name) ?? 0, seconds));
-      }
-    }
   }
   for (const mode of selectedModes) {
-    if (times[mode].size === 0) throw new Error(`no ${mode} suite times found; refusing to write scripts/test-weights.json`);
+    if (observed.every((run) => run[mode].size === 0))
+      throw new Error(`no ${mode} suite times found; refusing to write scripts/test-weights.json`);
   }
   const weights: TestWeights = JSON.parse(readFileSync(new URL("./test-weights.json", import.meta.url), "utf8"));
   for (const mode of selectedModes) {
@@ -208,7 +212,11 @@ within the unchanged 20-minute execution budget (contributing/testing.md).`);
       browser: mode === "browser",
       exclude: mode === "integration" ? "grids" : undefined,
     });
-    weights[mode] = refreshSuiteWeights(suites, weights[mode], times[mode], cut[mode]);
+    const cut = new Map<string, number>();
+    for (const run of observed) {
+      for (const [name, seconds] of run.cut[mode]) cut.set(name, Math.max(cut.get(name) ?? 0, seconds));
+    }
+    weights[mode] = refreshSuiteWeights(suites, weights[mode], medianTimes(observed.map((run) => run[mode])), cut);
     console.log(`\n${mode}: predicted slowest shard`);
     if (suites.length === 0) {
       console.log("  No suites selected in the current checkout.");

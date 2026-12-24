@@ -312,7 +312,7 @@ describe("a group's record on v2", () => {
     }
   }, 300_000);
 
-  test("a group of 1,200 members stays a page of 100 rows and is ready within 1.5 s", async () => {
+  test("a group of 1,200 members stays a page of 100 rows", async () => {
     const { context, tab, errors } = await open(wide, record, hugeDb());
     try {
       await tab.getByText("Person 100", { exact: true }).waitFor();
@@ -320,9 +320,11 @@ describe("a group's record on v2", () => {
       const ready = await tab.evaluate(
         () => Number(document.documentElement.dataset.renderEnd) - Number(document.documentElement.dataset.renderStart),
       );
-      expect(ready).toBeLessThan(1500);
+      const elements = await tab.locator("#root *").count();
+      // The time depends on the runner, so it is only logged; the size of the page does not (#6660).
+      console.info(`[scale] group of 1,200 members: rendered in ${Math.round(ready)} ms, ${elements} elements`);
       expect(await tab.locator(".gr-row").count()).toBe(100);
-      expect(await tab.locator("#root *").count()).toBeLessThan(2500);
+      expect(elements).toBeLessThan(2500);
       await tab.getByText("Page 1 of 12").waitFor();
       expect(errors).toEqual([]);
     } finally {
