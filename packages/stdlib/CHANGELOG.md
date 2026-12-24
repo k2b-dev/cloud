@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.42.1
+
+### Patch Changes
+
+- 1c5ea41: The install commands in the README name the supported versions. Without them, Bun and npm install SolidJS 2, and Hono 5 for `@k2b/ssr`, which do not work with these packages.
+- 9402ad3: The README leads to the k2b monorepo, and its links also work on npm.
+- 9402ad3: The package now contains its license text.
+
 ## [0.42.0](https://github.com/k2b-dev/cloud/compare/npm-stdlib-v0.41.2...npm-stdlib-v0.42.0) (2026-12-22)
 
 

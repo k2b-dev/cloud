@@ -1,5 +1,42 @@
 # Changelog
 
+## 0.90.0
+
+### Minor Changes
+
+- 3c288ec: `audit.browse` reads a page of the audit log from a cursor and stops its counts at 50,000 entries, so its cost does not grow with the log. `audit.list` keeps its numbered pages and exact total.
+- ed835c8: `appStatusProviders()` from `@k2b/cloud/capabilities/server` returns the running apps that report app status, without reading the capability catalog.
+- 7513e1a: `mail.send` and `mail.enqueue` accept `acceptWithinMs`, which limits the whole call until the mail is accepted, including checks, attachment uploads, and waits for database locks. The call never starts a commit after the limit, so a mail reported as not accepted is not accepted later either. Every error of both calls now says in `error.acceptance` whether nothing was recorded (`not_accepted`) or the outcome is open (`unknown`) and a retry with the same `key` settles it. Error codes and `signal` are unchanged.
+
+### Patch Changes
+
+- 9402ad3: The README says what the package is for, and its quick start uses the current API.
+- ed835c8: `cld admin apps migration status --strict` can succeed again: Core accepts each app's signed key probe, and the Code runner no longer counts as a missing app. For an app without a live instance, the text output says what to do.
+- a532831: An application that stops closes its open live connections first, so browsers reconnect to a running replica at once. Before, a restart waited up to 30 seconds for open tabs, and a container with a shorter stop time was killed before it had cleaned up. Requests that already run still finish.
+- 571f727: The build and preload scripts look for an application in `apps/cloud/services/<APP_ID>` when `APP_DIR` is not set. Projects outside the Cloud repository set `APP_DIR`, as before.
+- 9402ad3: The package now contains its license text.
+- 6aa2723: Formulas in Markdown tables read numbers with a decimal comma, thousands separators, a currency before the number and a typographic minus. `89,40` counts as 89.4, no longer as 89. Where a cell cannot be read as one certain number, such as `10-20`, the formula shows an error that names the cell instead of a wrong result.
+- ed835c8: Applications can compile the published sources with TypeScript 7.1.
+- Updated dependencies [86a17b5]
+- Updated dependencies [1c5ea41]
+- Updated dependencies [2e0bf9e]
+- Updated dependencies [9402ad3]
+- Updated dependencies [19aed53]
+- Updated dependencies [19aed53]
+- Updated dependencies [cb9d1f5]
+- Updated dependencies [9402ad3]
+- Updated dependencies [19aed53]
+- Updated dependencies [86a17b5]
+- Updated dependencies [6aa2723]
+- Updated dependencies [8edd745]
+- Updated dependencies [cb9d1f5]
+- Updated dependencies [571f727]
+- Updated dependencies [571f727]
+  - @k2b/ui@0.79.0
+  - @k2b/ssr@0.26.1
+  - @k2b/stdlib@0.42.1
+  - @k2b/editor@0.22.4
+
 ## 0.89.1
 
 ### Patch Changes

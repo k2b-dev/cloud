@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.79.0
+
+### Minor Changes
+
+- 86a17b5: `DateInput`, `TimeInput`, `DateTimeInput`, `DatePicker` and `DateRangePicker` tell the page through `onValidityChange` when they refuse typed text, such as `31.11.2026`, before the press on a button acts. A `prompts.form` dialog with a `dateOnly` field stays open until the date is right, and no longer closes with the one from before.
+- 2e0bf9e: `Presets` puts quick values below a control. `Select` can open a searched list with the focus (`openOnFocus`), `DateTimeInput` accepts a day without a time (`timeOptional`), and `Choice` can take a single value in a line (`inline`).
+- 86a17b5: Long selection lists open with a search at the top: from 8 options on, in forms, dialogs and table cells. The closed field looks as before. In `@k2b/ui`, `search={false}` (v2 `Select`) or `searchable={false}` (`Select` and the select field of `prompts.form`) leaves it out, and `Combobox` says when more entries match than it shows. Its `load` is now asked for one entry more than `limit`. On a touch screen the keyboard comes up when someone taps the search, also in lists that already had one. Enter in the search of a list no longer sends the form around it when nothing matches, also in fields with several values.
+- cb9d1f5: A quick value such as "Today" replaces a date that a field refused, also when it is the day from before. In `@k2b/ui`, `DateInput`, `TimeInput` and `DateTimeInput` take a `ref` whose `reset()` does the same for a button of your own. A press in `Presets` does it by itself.
+
+### Patch Changes
+
+- 9402ad3: The README leads to the k2b monorepo, and its links also work on npm.
+- 19aed53: On a touch screen, an entry looks as before once you have tapped it. It no longer keeps the colour of a hovering mouse. The focus ring of a path stands whole. The name in the head of a detail can take focus, so a screen reader says what opened. Tabs in the status of a pane start on the text edge, with their words in the middle of the row. A text button or menu as a value of `Facts` stands on the line of its label, its row is as high as the others, and on a touch screen it takes a tap on 44 px. A notice shows its sign once. Long technical values break after signs such as `/` or `.` and not inside a word. Emoji in running text appear in colour.
+  
+  For application tests: a long `mono` value of `Facts` holds `<wbr>` in its HTML. A test that turns tags into spaces must drop `<wbr>` first.
+- 19aed53: The open row and a chosen row of a list or table stand on their tint alone, without a line above or below them. A text button with `flush` starts on the same edge as the value above it.
+- cb9d1f5: In a narrow window, a list with a search shows again which entry Enter takes, with the mouse and with the keyboard. A finger on a touch screen still marks nothing.
+- 19aed53: A long list that comes back with fewer entries than before, for example after a search on the phone, no longer stays empty. It shows its end.
+- 8edd745: Grids keeps what you have entered until it is saved. A record waits for its attachment, keeps unfinished amounts when you remove a line item, and moves to the field that needs a correction. Changing a table's fields shows every value that will be lost, mentions a backup only when Grids makes one, and saves only what it checked. You can now choose what a sum adds up, and name, order, and delete the columns of a list. Closing a dialog no longer hides a table, a query, or an import name that is still being saved. What you type in a line item while the record is being saved stays in that line item. A line item with an empty optional cell can be saved. When you delete a column of a list, Grids now removes its values from every record, and a new field with the name of a deleted one starts empty. In `@k2b/ui`, a quiet `Select` fits into a dense table cell.
+- 571f727: Links and source comments point to the new folders of the Cloud repository. The components do not change.
+- 571f727: `Steps` no longer makes the browser report a "ResizeObserver loop" error when a new width changes the direction of the steps.
+- Updated dependencies [1c5ea41]
+- Updated dependencies [9402ad3]
+- Updated dependencies [9402ad3]
+  - @k2b/ssr@0.26.1
+  - @k2b/stdlib@0.42.1
+
 ## 0.78.0
 
 ### Minor Changes

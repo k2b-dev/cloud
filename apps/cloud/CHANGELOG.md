@@ -1,5 +1,64 @@
 # Changelog
 
+## 0.99.0
+
+### Minor Changes
+
+- 2e0bf9e: Tasks and events in Spaces share one calm form with quick values for days and durations, and it says in a sentence how a series repeats. Editing a series keeps the days that were taken out of it.
+- 86a17b5: Long selection lists open with a search at the top: from 8 options on, in forms, dialogs and table cells. The closed field looks as before. In `@k2b/ui`, `search={false}` (v2 `Select`) or `searchable={false}` (`Select` and the select field of `prompts.form`) leaves it out, and `Combobox` says when more entries match than it shows. Its `load` is now asked for one entry more than `limit`. On a touch screen the keyboard comes up when someone taps the search, also in lists that already had one. Enter in the search of a list no longer sends the form around it when nothing matches, also in fields with several values.
+
+### Patch Changes
+
+- cb9d1f5: The line items of a Grids record stand under their label and use the whole width of the record. Amounts are no longer cut off.
+- ed835c8: `cld admin apps migration status --strict` can succeed again: Core accepts each app's signed key probe, and the Code runner no longer counts as a missing app. For an app without a live instance, the text output says what to do.
+- ed835c8: Administration › Apps shows traffic and errors again in installations that run most of the Cloud apps.
+- 9402ad3: In a narrow window, the text below a table in a note's Book view keeps its place. Sometimes a sideways scroll bar appeared under the table although it fitted, and everything below moved down.
+- 8edd745: Grids names a record by the title you chose under Display, in the table and in the record's head, and shows the facts you chose there. On the phone, a table's amount is always the same field, also when it is zero, and the menu "…" leads to tiles and calendar. A calendar shows the filters that leave out appointments, and the phone's day list says what each color stands for. "Show more" waits while another filter loads, and the counts follow each load. Every page of a base lists your other bases in its switcher, and "New › Pages" opens the assistant.
+- 9402ad3: On GitHub, the forms "Report a bug" and "Request a feature" ask which product you mean. Ideas now go into the feature form, no longer into Discussions.
+- cb9d1f5: When you delete a field or a list column in Grids, its values now leave the trash too. A restored record no longer fills a later field of the same name with old values.
+- 19aed53: On a touch screen, an entry looks as before once you have tapped it. It no longer keeps the colour of a hovering mouse. The focus ring of a path stands whole. The name in the head of a detail can take focus, so a screen reader says what opened. Tabs in the status of a pane start on the text edge, with their words in the middle of the row. A text button or menu as a value of `Facts` stands on the line of its label, its row is as high as the others, and on a touch screen it takes a tap on 44 px. A notice shows its sign once. Long technical values break after signs such as `/` or `.` and not inside a word. Emoji in running text appear in colour.
+  
+  For application tests: a long `mono` value of `Facts` holds `<wbr>` in its HTML. A test that turns tags into spaces must drop `<wbr>` first.
+- 19aed53: The open row and a chosen row of a list or table stand on their tint alone, without a line above or below them. A text button with `flush` starts on the same edge as the value above it.
+- cb9d1f5: In a narrow window, a list with a search shows again which entry Enter takes, with the mouse and with the keyboard. A finger on a touch screen still marks nothing.
+- a532831: An application that stops closes its open live connections first, so browsers reconnect to a running replica at once. Before, a restart waited up to 30 seconds for open tabs, and a container with a shorter stop time was killed before it had cleaned up. Requests that already run still finish.
+- 063f5f6: Files keeps the previews in a folder when a single file changes or is being opened. Before, every preview in the list was built again.
+- 571f727: The Cloud repository has a new folder structure: the applications are in `apps/cloud/services`, the `cld` CLI is in `apps/cloud/cli`, and the documentation is in `apps/cloud/docs`. Application names, images, routes, settings and volumes stay the same. If you copy `compose.prod.yml` into a deployment folder, copy `apps/cloud/services/runner/seccomp.json` to the same relative path.
+- 3c288ec: The audit log under Accounts no longer opens more slowly every day, and later pages open as fast as the first. A page keeps its entries when you reload it or go back while new ones arrive. If 50,000 or more entries match, including hidden automatic ones, a count ends with a plus sign, such as "5,000+", instead of being exact.
+- ed835c8: `bun run release:preflight` accepts the release tag `vX.Y.Z` and compares only the images of Cloud, not those of Postgres or NATS. `.env.prod.example` asks for that release tag. `compose.prod.yml` no longer sets the deprecated `CLOUD_IDENTITY_JWKS_ORIGIN`, and it names the page that describes the services you add yourself.
+- 19aed53: A long list that comes back with fewer entries than before, for example after a search on the phone, no longer stays empty. It shows its end.
+- 6aa2723: Formulas in Markdown tables read numbers with a decimal comma, thousands separators, a currency before the number and a typographic minus. `89,40` counts as 89.4, no longer as 89. Where a cell cannot be read as one certain number, such as `10-20`, the formula shows an error that names the cell instead of a wrong result.
+- 8edd745: Grids keeps what you have entered until it is saved. A record waits for its attachment, keeps unfinished amounts when you remove a line item, and moves to the field that needs a correction. Changing a table's fields shows every value that will be lost, mentions a backup only when Grids makes one, and saves only what it checked. You can now choose what a sum adds up, and name, order, and delete the columns of a list. Closing a dialog no longer hides a table, a query, or an import name that is still being saved. What you type in a line item while the record is being saved stays in that line item. A line item with an empty optional cell can be saved. When you delete a column of a list, Grids now removes its values from every record, and a new field with the name of a deleted one starts empty. In `@k2b/ui`, a quiet `Select` fits into a dense table cell.
+- cb9d1f5: A quick value such as "Today" replaces a date that a field refused, also when it is the day from before. In `@k2b/ui`, `DateInput`, `TimeInput` and `DateTimeInput` take a `ref` whose `reset()` does the same for a button of your own. A press in `Presets` does it by itself.
+- Updated dependencies [9402ad3]
+- Updated dependencies [86a17b5]
+- Updated dependencies [ed835c8]
+- Updated dependencies [3c288ec]
+- Updated dependencies [1c5ea41]
+- Updated dependencies [2e0bf9e]
+- Updated dependencies [9402ad3]
+- Updated dependencies [19aed53]
+- Updated dependencies [19aed53]
+- Updated dependencies [cb9d1f5]
+- Updated dependencies [a532831]
+- Updated dependencies [ed835c8]
+- Updated dependencies [571f727]
+- Updated dependencies [9402ad3]
+- Updated dependencies [19aed53]
+- Updated dependencies [7513e1a]
+- Updated dependencies [86a17b5]
+- Updated dependencies [6aa2723]
+- Updated dependencies [8edd745]
+- Updated dependencies [ed835c8]
+- Updated dependencies [cb9d1f5]
+- Updated dependencies [571f727]
+- Updated dependencies [571f727]
+  - @k2b/cloud@0.90.0
+  - @k2b/ui@0.79.0
+  - @k2b/ssr@0.26.1
+  - @k2b/stdlib@0.42.1
+  - @k2b/editor@0.22.4
+
 ## 0.98.0
 
 ### Minor Changes
