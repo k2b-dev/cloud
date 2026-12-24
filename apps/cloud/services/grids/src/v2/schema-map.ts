@@ -187,7 +187,8 @@ export function withTableFields(schema: BaseSchema, table: string, fields: UiFie
   if (!t) return { ok: false, issues: [{ field: "", code: "table", message: "unknown table" }] };
   const issues: MapIssue[] = [];
   const before = new Map(t.fields.map((f) => [f.name, f]));
-  const taken = new Set(fields.filter((f) => before.has(f.id)).map((f) => f.id));
+  // also the identifiers of deleted fields: under one of theirs a new field would take over the values that go
+  const taken = new Set(before.keys());
   const ids = new Map(fields.map((f) => [f.id, before.has(f.id) ? f.id : identifierOf(f.name, taken)]));
   const labels = namesOf(fields, ids, before);
   const tableByLabel = new Map(schema.tables.map((x) => [labelOf(x), x]));
@@ -264,13 +265,12 @@ export function withTableFields(schema: BaseSchema, table: string, fields: UiFie
           : { ...base, type: "decimal", scale: ui.result.scale, rounding: ui.rounding, formula: tree };
       }
       case "list": {
-        const columnIds = new Set<string>();
         const prevColumns = new Map(prev?.type === "list" ? prev.fields.map((x) => [x.name, x]) : []);
-        const columnId = new Map(ui.columns.map((c) => [c.id, prevColumns.has(c.id) ? (columnIds.add(c.id), c.id) : ""]));
+        const columnIds = new Set(prevColumns.keys());
+        const columnId = new Map(ui.columns.map((c) => [c.id, prevColumns.has(c.id) ? c.id : identifierOf(c.name, columnIds)]));
         for (const c of ui.columns)
           if (c.type === "select" && !c.options.length)
             issues.push({ field: ui.id, column: c.id, code: "options", message: "a choice needs an option" });
-        for (const c of ui.columns) if (!columnId.get(c.id)) columnId.set(c.id, identifierOf(c.name, columnIds));
         const columnLabels = namesOf(ui.columns, columnId, prevColumns);
         const columns = ui.columns.map((c) =>
           listColumn(c, columnId.get(c.id)!, prevColumns.get(columnId.get(c.id)!), (e) =>
