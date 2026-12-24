@@ -261,97 +261,100 @@ export default function ExpiredScreen(props: ExpiredScreenProps) {
             }
           >
             {(page) => (
-              <Show
-                when={page().entries.length}
-                fallback={
-                  <Empty
-                    illustration={<Illustration name="done" />}
-                    text={t().expiredEmpty}
-                    inlineAction={{ label: t().toRetention, href: v2Paths.settings(props.base.id) }}
-                  />
-                }
-              >
-                <Show when={reloadFailed()}>
-                  <Notice tone="bad" actions={[{ label: t().reloadAgain, onClick: () => void reload() }]}>
-                    {t().reloadFailed}
-                  </Notice>
-                </Show>
+              <>
                 <Show
-                  when={outcomes().size}
+                  when={page().entries.length}
                   fallback={
-                    <Prose>
-                      <Text type="meta">{manages() ? t().expiredHint : t().expiredHintRead}</Text>
-                    </Prose>
+                    // a later page can empty while its reader is on it; that says nothing about the others
+                    <Empty
+                      illustration={<Illustration name="done" />}
+                      text={props.after ? t().emptyPage : t().expiredEmpty}
+                      inlineAction={props.after ? undefined : { label: t().toRetention, href: v2Paths.settings(props.base.id) }}
+                    />
                   }
                 >
-                  <Notice
-                    tone={tally().refused || tally().stopped ? "warn" : "neutral"}
-                    title={t().outcome(tally())}
-                    actions={
-                      tally().stopped
-                        ? [
-                            { label: t().reloadList, onClick: () => void reload() },
-                            // at most 20 at a time, the first in the list; the rest stay stopped for the next attempt
-                            {
-                              label: t().retryStopped({ count: Math.min(tally().stopped, DESTROY_AT_ONCE) }),
-                              onClick: () => void send(stoppedKeys().slice(0, DESTROY_AT_ONCE)),
-                            },
-                          ]
-                        : [{ label: t().reloadList, onClick: () => void reload() }]
+                  <Show when={reloadFailed()}>
+                    <Notice tone="bad" actions={[{ label: t().reloadAgain, onClick: () => void reload() }]}>
+                      {t().reloadFailed}
+                    </Notice>
+                  </Show>
+                  <Show
+                    when={outcomes().size}
+                    fallback={
+                      <Prose>
+                        <Text type="meta">{manages() ? t().expiredHint : t().expiredHintRead}</Text>
+                      </Prose>
                     }
                   >
-                    {[tally().refused ? t().outcomeRefused : "", tally().stopped ? t().outcomeStopped : ""].filter(Boolean).join(" ")}
-                  </Notice>
+                    <Notice
+                      tone={tally().refused || tally().stopped ? "warn" : "neutral"}
+                      title={t().outcome(tally())}
+                      actions={
+                        tally().stopped
+                          ? [
+                              { label: t().reloadList, onClick: () => void reload() },
+                              // at most 20 at a time, the first in the list; the rest stay stopped for the next attempt
+                              {
+                                label: t().retryStopped({ count: Math.min(tally().stopped, DESTROY_AT_ONCE) }),
+                                onClick: () => void send(stoppedKeys().slice(0, DESTROY_AT_ONCE)),
+                              },
+                            ]
+                          : [{ label: t().reloadList, onClick: () => void reload() }]
+                      }
+                    >
+                      {[tally().refused ? t().outcomeRefused : "", tally().stopped ? t().outcomeStopped : ""].filter(Boolean).join(" ")}
+                    </Notice>
+                  </Show>
+                  <List label={t().expired}>
+                    <For each={page().entries}>
+                      {(entry) => {
+                        const key = draftKey(entry);
+                        const gone = () => outcomeOf(entry)?.ok === true;
+                        const next = () => {
+                          const outcome = outcomeOf(entry);
+                          return outcome ? said(outcome).more : undefined;
+                        };
+                        return (
+                          <Row
+                            // a destroyed draft steps back: its title muted, in the row's weight, struck through
+                            strong={!gone()}
+                            value={key}
+                            mark={{ icon: gone() ? "check" : "file-text", color: GRIDS_ACCENT }}
+                            lines={[
+                              gone() ? (
+                                <Text muted>
+                                  <s>{entry.title}</s>
+                                </Text>
+                              ) : (
+                                entry.title
+                              ),
+                              gone()
+                                ? t().expiredGone({ table: entry.tableLabel })
+                                : next()
+                                  ? t().expiredNext({ table: entry.tableLabel, next: next() ?? "" })
+                                  : t().expiredLine({
+                                      table: entry.tableLabel,
+                                      deleted: day(entry.deletedAt),
+                                      eligible: day(entry.eligibleAt),
+                                    }),
+                            ]}
+                            select={
+                              manages()
+                                ? {
+                                    selected: chosen().has(key),
+                                    active: chosen().size > 0,
+                                    unavailable: unavailable(entry),
+                                    onChange: (selected, how) => choose(key, selected, how.range),
+                                  }
+                                : undefined
+                            }
+                            end={chip(entry)}
+                          />
+                        );
+                      }}
+                    </For>
+                  </List>
                 </Show>
-                <List label={t().expired}>
-                  <For each={page().entries}>
-                    {(entry) => {
-                      const key = draftKey(entry);
-                      const gone = () => outcomeOf(entry)?.ok === true;
-                      const next = () => {
-                        const outcome = outcomeOf(entry);
-                        return outcome ? said(outcome).more : undefined;
-                      };
-                      return (
-                        <Row
-                          // a destroyed draft steps back: its title muted, in the row's weight, struck through
-                          strong={!gone()}
-                          value={key}
-                          mark={{ icon: gone() ? "check" : "file-text", color: GRIDS_ACCENT }}
-                          lines={[
-                            gone() ? (
-                              <Text muted>
-                                <s>{entry.title}</s>
-                              </Text>
-                            ) : (
-                              entry.title
-                            ),
-                            gone()
-                              ? t().expiredGone({ table: entry.tableLabel })
-                              : next()
-                                ? t().expiredNext({ table: entry.tableLabel, next: next() ?? "" })
-                                : t().expiredLine({
-                                    table: entry.tableLabel,
-                                    deleted: day(entry.deletedAt),
-                                    eligible: day(entry.eligibleAt),
-                                  }),
-                          ]}
-                          select={
-                            manages()
-                              ? {
-                                  selected: chosen().has(key),
-                                  active: chosen().size > 0,
-                                  unavailable: unavailable(entry),
-                                  onChange: (selected, how) => choose(key, selected, how.range),
-                                }
-                              : undefined
-                          }
-                          end={chip(entry)}
-                        />
-                      );
-                    }}
-                  </For>
-                </List>
                 <Show when={props.after || page().next}>
                   <Bar
                     start={
@@ -370,7 +373,7 @@ export default function ExpiredScreen(props: ExpiredScreenProps) {
                     }
                   />
                 </Show>
-              </Show>
+              </>
             )}
           </Show>
         </Show>

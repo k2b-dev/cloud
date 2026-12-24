@@ -543,6 +543,30 @@ describe("Grids v2 trash", () => {
     }
   }, 60_000);
 
+  test("an empty later page says so and leads back to the first, for drafts and for bases", async () => {
+    for (const [address, first] of [
+      [`${RECORDS}?empty&after=b3BhcXVl&table=kunden`, `${RECORDS}?table=kunden`],
+      [`${BASES}?empty&after=b3BhcXVl`, BASES],
+    ] as const) {
+      const { context, tab, errors } = await openV2(phone, address);
+      try {
+        await tab.getByText("Auf dieser Seite ist nichts mehr.", { exact: true }).waitFor();
+        const back = await tab.getByRole("link", { name: "Erste Seite" }).getAttribute("href");
+        expect(back?.startsWith(first)).toBe(true);
+        expect(back).not.toContain("after");
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+    const bases = await openV2(phone, `${BASES}?empty`);
+    try {
+      await bases.tab.getByText("Im Papierkorb liegt keine Base.", { exact: true }).waitFor();
+    } finally {
+      await bases.context.close();
+    }
+  }, 60_000);
+
   test("empty and failed reads have explicit states and recovery; readers get no mutation controls", async () => {
     const reader = await openV2(phone, `${RECORDS}?as=read`);
     try {
@@ -559,7 +583,8 @@ describe("Grids v2 trash", () => {
       });
       try {
         if (state === "empty") {
-          await opened.tab.getByText("Der Papierkorb ist leer.", { exact: true }).waitFor();
+          // the trash of this table: other tables may still have drafts there
+          await opened.tab.getByText("Im Papierkorb liegt kein Entwurf dieser Tabelle.", { exact: true }).waitFor();
         } else {
           const message = opened.tab.getByRole("alert").filter({ hasText: "Der Papierkorb konnte nicht geladen werden." });
           await message.waitFor();

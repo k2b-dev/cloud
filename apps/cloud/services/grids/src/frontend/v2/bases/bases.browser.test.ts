@@ -367,6 +367,34 @@ describe("Grids v2 › bases", () => {
     }
   }, 60_000);
 
+  test("a table on its way holds its dialog until the base answers, and a refusal lets it go again", async () => {
+    const answer = Promise.withResolvers<void>();
+    const { context, tab, errors } = await openV2(wide, `${HOME}?new=table`, async (tab) => {
+      await tab.route("**/api/grids/bases/*/tables", async (route) => {
+        await answer.promise;
+        await route.fulfill({ status: 409, json: { code: "CONFLICT" } });
+      });
+    });
+    try {
+      const dialog = tab.getByRole("dialog", { name: "Neue Tabelle" });
+      await dialog.getByRole("textbox", { name: "Name der Tabelle" }).fill("Lieferanten");
+      await Promise.all([tab.waitForRequest("**/api/grids/bases/*/tables"), dialog.getByRole("button", { name: "Anlegen" }).click()]);
+      const cancel = dialog.getByRole("button", { name: "Abbrechen" });
+      expect(await cancel.isDisabled()).toBe(true);
+      await tab.keyboard.press("Escape");
+      await settled(tab);
+      expect(await dialog.isVisible()).toBe(true);
+      answer.resolve();
+      await dialog.getByRole("alert").waitFor();
+      await cancel.click();
+      await dialog.waitFor({ state: "hidden" });
+      expect(errors).toEqual([]);
+    } finally {
+      answer.resolve();
+      await context.close();
+    }
+  }, 60_000);
+
   test("Neu › Tabelle opens the dialog from the address; a name the base has is said before anything is sent", async () => {
     const { context, tab, errors } = await openV2(wide, `${HOME}?new=table`);
     try {
