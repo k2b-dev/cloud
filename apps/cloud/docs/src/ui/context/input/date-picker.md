@@ -87,10 +87,10 @@ and `TimeInput` inside it. A page that only wants to know uses
 leaving the field, and `true` once it no longer does.
 
 A disabled or read-only field refuses nothing, and a field that goes away
-reports `true`. When a limit moves, such as a `min` from another field, a field
-with `onValidityChange` reads its refused text again and takes it if it is
-allowed now. `prompts.form` does this for its `dateOnly` fields. Every other
-picker applies complete values only and never refuses one.
+reports `true`. When a limit moves, such as a `min` from another field, the
+field reads its refused text again and takes it if it is allowed now.
+`prompts.form` listens to its `dateOnly` fields in this way. Every other picker
+applies complete values only and never refuses one.
 
 A click into the text opens the calendar and keeps the caret; reaching the
 field with **Tab** does not. **↓** or **Alt+↓** opens the calendar with the
