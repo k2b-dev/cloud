@@ -2,7 +2,7 @@ import { LocaleProvider } from "@k2b/ui";
 import { Pane, Workspace } from "@k2b/ui/v2";
 import { createSignal, Show } from "solid-js";
 import { render } from "solid-js/web";
-import { ResourceShortIdSchema } from "../src/contracts";
+import { ResourceShortIdSchema, type UpdateItem } from "../src/contracts";
 import type { ItemFormData } from "../src/frontend/[id]/_components/shared/item-form/types";
 import { columns, SPACE, scenes, TIME_ZONE, tags } from "./item-form-data";
 
@@ -17,8 +17,8 @@ const scene = scenes[document.documentElement.dataset.state ?? ""] ?? {};
 /** One item dialog over an empty Space; it saves through the app's own requests, which the test answers. */
 function Stage() {
   const [open, setOpen] = createSignal(true);
-  const submit = async (data: ItemFormData, signal?: AbortSignal) => {
-    if (scene.item) await saveItemFormData({ spaceId: space.id, itemId: scene.item.id, data, locale, signal });
+  const submit = async (data: ItemFormData, signal: AbortSignal | undefined, changes: UpdateItem) => {
+    if (scene.item) await saveItemFormData({ spaceId: space.id, itemId: scene.item.id, changes, locale, signal });
     else await createSpaceItem(space.id, data, "The item could not be created", signal);
     setOpen(false);
   };

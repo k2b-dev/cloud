@@ -242,7 +242,8 @@ describe("the dialogs for a task and an event", () => {
         expect(await tab.locator(".k2-field-message[role=alert]").count()).toBe(1);
         expect(sent).toEqual([]);
         await write(tab, "Beginn", "day", day);
-        await write(tab, "Beginn", "time", time);
+        // another time than before: the same one would be no change, and nothing to send
+        await write(tab, "Beginn", "time", "11:15");
         await main(tab).click();
         await tab.getByRole("dialog").waitFor({ state: "detached" });
         expect(sent).toHaveLength(1);
@@ -282,8 +283,7 @@ describe("the dialogs for a task and an event", () => {
       expect(await field(tab, "Tags").locator(".k2-chip").allTextContents()).toEqual(["Barrierefreiheit"]);
       await main(tab).click();
       await tab.getByRole("dialog").waitFor({ state: "detached" });
-      expect(sent[0]).toMatchObject({
-        expectedTitle: "Startseite: Texte gegenlesen",
+      expect(sent[0]).toEqual({
         addAssigneeIds: ["00000000-0000-4000-8000-000000000000", "00000000-0000-4000-8000-000000000020"],
         removeAssigneeIds: [],
         tagIds: ["Tag006"],

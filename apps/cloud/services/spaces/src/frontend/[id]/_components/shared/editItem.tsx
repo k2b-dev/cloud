@@ -1,6 +1,6 @@
 import type { DateContext } from "@k2b/stdlib";
 import { apiClient } from "@/api/client";
-import type { SpaceColumn, SpaceItem, SpaceTag } from "@/contracts";
+import type { SpaceColumn, SpaceItem, SpaceTag, UpdateItem } from "@/contracts";
 import { openDialog } from "../../../lib/open-dialog";
 import { readResponseError, readSaveError } from "../../../lib/response";
 import { spaceMessages } from "../../messages";
@@ -43,35 +43,24 @@ export const createSpaceItem = async (spaceId: string, data: ItemFormData, failu
   return res.json();
 };
 
+/** Saves what the person changed in the form of an existing item; without a change there is nothing to send. */
 export const saveItemFormData = async (params: {
   spaceId: string;
   itemId: string;
-  data: ItemFormData;
+  changes: UpdateItem;
   claim?: ClaimFields;
   locale?: string;
   signal?: AbortSignal;
 }): Promise<void> => {
+  if (Object.keys(params.changes).length === 0) return;
   const { t } = spaceMessages.resolve(params.locale ? [params.locale] : []);
   const res = await apiClient[":id"].items[":itemId"].$patch(
-    {
-      param: { id: params.spaceId, itemId: params.itemId },
-      json: {
-        ...params.data,
-        ...(params.data.addAssigneeIds !== undefined || params.data.removeAssigneeIds !== undefined ? { assigneeIds: undefined } : {}),
-        description: params.data.description ?? null,
-        location: params.data.location ?? null,
-        url: params.data.url ?? null,
-        priority: params.data.priority ?? null,
-        deadline: params.data.deadline ?? null,
-        estimatedDurationMinutes: params.data.estimatedDurationMinutes ?? null,
-        startsAt: params.data.startsAt ?? null,
-        endsAt: params.data.endsAt ?? null,
-        ...params.claim,
-      },
-    },
+    { param: { id: params.spaceId, itemId: params.itemId }, json: { ...params.changes, ...params.claim } },
     { init: { signal: params.signal } },
   );
-  if (!res.ok) throw await readSaveError(res, "TITLE_CONFLICT", { changed: t.titleChanged, failed: t.itemUpdateFailed });
+  if (res.ok) return;
+  const changed = { TITLE_CONFLICT: t.titleChanged, DESCRIPTION_CONFLICT: t.descriptionChanged };
+  throw await readSaveError(res, { changed, failed: t.itemUpdateFailed });
 };
 
 /** Stores one generated event of a series as its own override: the series' event at `recurrenceId`, now with `data`. */
@@ -135,7 +124,7 @@ export const openEditItemDialog = async (params: EditItemParams): Promise<ItemFo
           claim = nextClaim;
           return true;
         }}
-        onSubmit={async (data, signal) => {
+        onSubmit={async (data, signal, changes) => {
           if (params.occurrence)
             await saveOccurrenceOverride({
               spaceId: params.space.id,
@@ -145,7 +134,7 @@ export const openEditItemDialog = async (params: EditItemParams): Promise<ItemFo
               locale,
               signal,
             });
-          else await saveItemFormData({ spaceId: params.space.id, itemId: params.item.id, data, claim, locale, signal });
+          else await saveItemFormData({ spaceId: params.space.id, itemId: params.item.id, changes, claim, locale, signal });
           close(data);
         }}
         onCancel={() => close(null)}
