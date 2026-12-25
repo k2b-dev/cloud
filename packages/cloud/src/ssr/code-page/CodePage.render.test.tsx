@@ -846,6 +846,9 @@ describe("Code page helpers", () => {
       expect(summarizeCallResult({ ok: false, error: { code } }, "en")).toContain("next installation calendar day");
       expect(summarizeCallResult({ ok: false, error: { code } }, "de-CH")).toContain("Kalendertag der Installation");
     }
+    const people = { ok: false, error: { code: "only_for_people", status: 400 } };
+    expect(summarizeCallResult(people, "en")).toBe("Only for people");
+    expect(summarizeCallResult(people, "de-CH")).toBe("Nur für Personen");
     expect(summarizeCallResult({ error: { code: "FORBIDDEN", message: "Zugriff entfernt" } })).toBe("Zugriff entfernt");
     expect(summarizeCallResult({ id: "t_1" })).toBe('{"id":"t_1"}');
     expect(summarizeCallResult("x".repeat(400))?.length).toBe(160);
