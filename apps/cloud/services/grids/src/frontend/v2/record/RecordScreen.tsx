@@ -275,6 +275,13 @@ export default function RecordScreen(props: RecordScreenProps) {
     draft.set(TYPED, next);
   };
   /**
+   * How many fields hold something that is not stored: a value that differs, or a moment with text it has not handed over,
+   * such as a day without its time. The draft never hears of that text. The bar, the question on leaving and a refresh of
+   * the page all go by this count.
+   */
+  const unsaved = () =>
+    draft.changes() + props.table.fields.filter((entry) => moments.pending(entry.name) && !draft.changed(entry.name)).length;
+  /**
    * What was typed becomes the field's value in one step: in two, the draft would be clean for a moment, the bar would
    * leave and come again, and a press on it ("Verwerfen" while a field is left) would be lost.
    */
@@ -516,7 +523,7 @@ export default function RecordScreen(props: RecordScreenProps) {
     for (const entry of Object.values(uploads())) entry.stop();
     batch(() => {
       draft.discard();
-      // refused text, and a day without its time, are no change of the draft: the fields drop them themselves
+      // text a moment has not handed over is no change of the draft: the fields drop it themselves
       for (const moment of momentFields) moment.reset();
       setRefusal(undefined);
       setTriedSave(false);
@@ -668,7 +675,7 @@ export default function RecordScreen(props: RecordScreenProps) {
    * made meanwhile keep the page waiting, as the base's live changes do, until they are saved or gone.
    */
   const reread = () => {
-    if (!draft.dirty()) void refreshCurrentPath();
+    if (!unsaved()) void refreshCurrentPath();
   };
   /**
    * One write at a time: the bar and the phone's foot both save, and a second press while the first write runs waits
@@ -691,7 +698,7 @@ export default function RecordScreen(props: RecordScreenProps) {
         // the new record is stored; a change in between changes this record, never makes a second one. Without such a
         // change the page opens the record's own address; with one it only takes the address, so nothing typed is lost
         const address = v2Paths.record(props.base.id, props.table.id, String(saved.id));
-        if (draft.dirty()) navigate(address, { scroll: "manual", replace: true });
+        if (unsaved()) navigate(address, { scroll: "manual", replace: true });
         else queueMicrotask(() => void swapPage(address, { replace: true }));
       } else reread();
       // the draft is up to date already: the bar only closes, or stays for the changes made meanwhile
@@ -943,7 +950,7 @@ export default function RecordScreen(props: RecordScreenProps) {
         </Match>
         <Match when={cell.field.type === "date"}>
           <dd data-gv-field={name}>
-            <moments.Fields>
+            <moments.Fields name={name}>
               <Field>
                 <DateTimeInput
                   ref={(moment) => {
@@ -1380,7 +1387,7 @@ export default function RecordScreen(props: RecordScreenProps) {
         footFixed
         foot={
           <Show when={!locked()}>
-            <Button busy={saveNow.loading()} disabled={!draft.dirty()} onClick={() => void saveNow.mutate()}>
+            <Button busy={saveNow.loading()} disabled={!unsaved()} onClick={() => void saveNow.mutate()}>
               {t().save}
             </Button>
             <Show when={!fresh() && props.table.finalise}>
@@ -1566,7 +1573,7 @@ export default function RecordScreen(props: RecordScreenProps) {
           </Show>
         </Dialog>
         <Show when={!locked()}>
-          <UnsavedBar changes={{ count: draft.changes, save, discard }} />
+          <UnsavedBar changes={{ count: unsaved, save, discard }} />
         </Show>
       </Pane>
     </GridsV2Frame>

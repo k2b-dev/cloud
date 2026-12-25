@@ -54,6 +54,8 @@ applications: screens, pages, and browser code. It points to the reference
 files, recipes, and tools that `@k2b/ui` ships in `packages/ui/skills/k2b-ui`
 and does not copy them. The `SKILL.md` there is the short entry for SolidJS
 projects without Cloud.
+Repository internals, the local Fibel setup, and workspace commands belong in
+`AGENTS.md`, `CONTRIBUTING.md`, or a contributor page, not in these skills.
 Each concept has one owning skill; the other skill refers to it and does not
 restate it. Detailed contracts stay in the canonical documentation, which agents
 search and read by HTTP or MCP.

@@ -1,6 +1,6 @@
 name: Request a feature
 description: Suggest a new feature or an improvement.
-labels: [feature, needs-triage]
+labels: [feature, new]
 body:
   - type: dropdown
     id: product

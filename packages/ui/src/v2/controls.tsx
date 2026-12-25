@@ -20,7 +20,7 @@ import { Dynamic, isServer } from "solid-js/web";
 import { dateInputWeekday, formatDateInput, parseDateInput } from "../inputs/date-input";
 import { dateKey, isCalendarDay, isDateKey } from "../inputs/date-picker";
 import { noteTouch } from "../internal/last-touch";
-import { reportValidity } from "../internal/typed-validity";
+import { createHandover, reportValidity } from "../internal/typed-validity";
 import { useLocale } from "../intl/locale";
 import { useUiMessages } from "../intl/messages";
 import { addressKey, scanAddresses } from "./addresses";
@@ -2207,15 +2207,19 @@ export const DateInput = (incoming: DateInputProps) => {
   createRenderEffect(() => setOwn(props.value));
   const [text, setText] = createSignal(shown(props.value));
   const [unreadable, setUnreadable] = createSignal(false);
+  /** Someone changed the text and has not left the field yet. */
+  const [typing, setTyping] = createSignal(false);
   // Another date takes the place of the text, also of one that was no date.
   createRenderEffect(() => {
     setText(shown(own()));
     setUnreadable(false);
+    setTyping(false);
   });
   hearReset(props.ref, () => {
     setOwn(props.value);
     setText(shown(props.value));
     setUnreadable(false);
+    setTyping(false);
   });
   // Keep the weekday outside the editable value so focus and selection never rewrite the input.
   const weekdayId = createUniqueId();
@@ -2228,13 +2232,17 @@ export const DateInput = (incoming: DateInputProps) => {
   let input: HTMLInputElement | undefined;
   // Keep native label activation for both authored and generated ids, even without browser code.
   field?.labelFor?.(() => props.id ?? field.control);
-  const take = (key: string) => {
-    setUnreadable(false);
-    setOwn(key);
-    setText(shown(key));
-    props.onInput?.(key);
-  };
-  const commit = (typed: string) => {
+  const take = (key: string) =>
+    handover.now(() => {
+      setTyping(false);
+      setUnreadable(false);
+      setOwn(key);
+      setText(shown(key));
+      props.onInput?.(key);
+    });
+  const commit = (typed: string) => handover.now(() => read(typed));
+  const read = (typed: string) => {
+    setTyping(false);
     if (!typed.trim()) {
       // emptied, also from text that was no date
       if (own() || unreadable()) take("");
@@ -2253,6 +2261,7 @@ export const DateInput = (incoming: DateInputProps) => {
   };
   /** What keeps a save from taking the field; the example is a date as this field shows it. */
   const problem = () => (unreadable() ? t().unreadable({ example: formatDateInput("2026-11-24", locale()) }) : field?.missing?.());
+  const handover = createHandover(() => typing() || problem() !== undefined);
   const refusal = createRefusal(field, problem, () => input);
   reportValidity(
     () => !unreadable(),
@@ -2265,6 +2274,7 @@ export const DateInput = (incoming: DateInputProps) => {
       },
       accepts: () => !problem(),
       say: refusal.say,
+      pending: handover.pending,
     },
   );
   const popover = usePopover(() => ({ open: open(), onOpenChange: setOpen }));
@@ -2288,7 +2298,10 @@ export const DateInput = (incoming: DateInputProps) => {
         aria-describedby={weekday() ? [field?.described, weekdayId].filter(Boolean).join(" ") : field?.described}
         title={invalid() ? problem() : undefined}
         required={field?.required || undefined}
-        onInput={(event) => setText(event.currentTarget.value)}
+        onInput={(event) => {
+          setText(event.currentTarget.value);
+          setTyping(text() !== shown(own()));
+        }}
         onChange={(event) => commit(event.currentTarget.value)}
         onKeyDown={(event) => {
           if (event.key === "Enter" && !isComposingKey(event)) commit(event.currentTarget.value);
@@ -2400,24 +2413,32 @@ export const TimeInput = (incoming: TimeInputProps) => {
   createRenderEffect(() => setOwn(props.value ?? ""));
   const [text, setText] = createSignal(shown(props.value));
   const [unreadable, setUnreadable] = createSignal(false);
+  /** Someone changed the text and has not left the field yet. */
+  const [typing, setTyping] = createSignal(false);
   // Another time takes the place of the text, also of one that was no time.
   createRenderEffect(() => {
     setText(shown(own()));
     setUnreadable(false);
+    setTyping(false);
   });
   hearReset(props.ref, () => {
     setOwn(props.value ?? "");
     setText(shown(props.value));
     setUnreadable(false);
+    setTyping(false);
   });
   let input: HTMLInputElement | undefined;
-  const take = (value: string) => {
-    setUnreadable(false);
-    setOwn(value);
-    setText(shown(value));
-    props.onInput?.(value);
-  };
-  const commit = (typed: string) => {
+  const take = (value: string) =>
+    handover.now(() => {
+      setTyping(false);
+      setUnreadable(false);
+      setOwn(value);
+      setText(shown(value));
+      props.onInput?.(value);
+    });
+  const commit = (typed: string) => handover.now(() => read(typed));
+  const read = (typed: string) => {
+    setTyping(false);
     if (!typed.trim()) {
       if (own()) take("");
       setUnreadable(false);
@@ -2443,6 +2464,7 @@ export const TimeInput = (incoming: TimeInputProps) => {
   };
   /** What keeps a save from taking the field. */
   const problem = () => (unreadable() ? t().timeUnreadable({ example: timeExample(locale()) }) : field?.missing?.());
+  const handover = createHandover(() => !props.disabled && (typing() || problem() !== undefined));
   const refusal = createRefusal(field, problem, () => input);
   reportValidity(
     () => Boolean(props.disabled) || !unreadable(),
@@ -2455,6 +2477,7 @@ export const TimeInput = (incoming: TimeInputProps) => {
       },
       accepts: () => Boolean(props.disabled) || !problem(),
       say: refusal.say,
+      pending: handover.pending,
     },
   );
   const invalid = () => field?.invalid || unreadable() || refusal.stands();
@@ -2482,7 +2505,10 @@ export const TimeInput = (incoming: TimeInputProps) => {
         aria-describedby={field?.described}
         title={invalid() ? problem() : undefined}
         required={field?.required || undefined}
-        onInput={(event) => setText(event.currentTarget.value)}
+        onInput={(event) => {
+          setText(event.currentTarget.value);
+          setTyping(text() !== shown(own()));
+        }}
         onChange={(event) => commit(event.currentTarget.value)}
         onKeyDown={(event) => {
           if (isComposingKey(event)) return;
