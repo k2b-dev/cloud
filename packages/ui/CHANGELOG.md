@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.81.1
+
+### Patch Changes
+
+- c121692: In a long list, the line under a row with chips or other words below it now stands under them. Before, it ran through the row. A small preview of a picture with transparent parts no longer shows the placeholder symbol through them. In the last row of such a list the symbol no longer sits a little lower than in the other rows.
+- 8a985de: In the head of a record, the emphasized amount now stays on one line, also on a phone. The words after it are as small as after other facts, and move below the amount if the two do not fit side by side.
+
 ## 0.81.0
 
 ### Minor Changes

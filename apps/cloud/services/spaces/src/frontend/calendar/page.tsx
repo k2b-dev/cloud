@@ -47,7 +47,7 @@ export default ssr<AuthContext>(async (c) => {
   try {
     sources = await loadCalendarSources(c, { deadlineMs: SSR_BUDGET_MS });
   } catch (error) {
-    log.warn("Could not list calendar sources", { error: error instanceof Error ? error.message : "Unknown error" });
+    log.warn("Could not list calendar sources", { error });
   }
   const known = new Set(sources?.flatMap((source) => source.calendars.map((calendar) => `${source.appId}:${calendar.id}`)) ?? []);
   const selection = route.selection ?? defaultSelection(sources ?? []);
@@ -74,7 +74,7 @@ export default ssr<AuthContext>(async (c) => {
           for (const item of answer.items) byKey.set(itemKey(item), item);
           for (const read of answer.sources) worse(read);
         } catch (error) {
-          log.warn("Could not read calendar events", { error: error instanceof Error ? error.message : "Unknown error" });
+          log.warn("Could not read calendar events", { error });
           // The browser asks once more for every source the server could not read.
           for (const entry of chosen) worse({ appId: entry.appId, state: "pending", error: null });
         }

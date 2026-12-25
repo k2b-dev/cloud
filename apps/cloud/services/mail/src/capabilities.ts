@@ -1023,7 +1023,7 @@ const searchMailboxes = async <T extends { id: string }, R>(
       const budget = Math.min(MAILBOX_SEARCH_BUDGET_MS, deadline - Date.now());
       if (budget <= 0 || signal.aborted) continue;
       pages[index] = await run(mailbox, budget).catch((error: unknown) => {
-        searchLog.error("Mail search failed", { mailboxId: mailbox.id, error: error instanceof Error ? error.message : String(error) });
+        searchLog.error("Mail search failed", { mailboxId: mailbox.id, error });
         return fail(err.internal("Mail search failed"));
       });
     }
@@ -1135,7 +1135,7 @@ const hitViews = async (
     requestContext(context),
     hits.map(({ message }) => message.attachmentMatch?.messageId ?? message.id),
   ).catch((error: unknown) => {
-    searchLog.error("Mail search left out its Actions", { error: error instanceof Error ? error.message : String(error) });
+    searchLog.error("Mail search left out its Actions", { error });
     return [];
   });
   const stateByMessage = new Map(states.map((state) => [state.messageId, state]));

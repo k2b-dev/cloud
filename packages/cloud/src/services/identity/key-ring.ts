@@ -354,7 +354,7 @@ export const prepareIdentitySigner = async (purpose: SigningKeyPurpose): Promise
         return signer;
       } catch (error) {
         identityMetrics.increment("rotation_failure");
-        log.error("Cloud identity signer refresh failed", { purpose, error: error instanceof Error ? error.message : String(error) });
+        log.error("Cloud identity signer refresh failed", { purpose, error });
         if (cached && cached.signer.signUntil.getTime() > now) return cached.signer;
         throw error;
       } finally {
@@ -591,7 +591,7 @@ export const startIdentityKeyMaintenance = (): (() => void) => {
   maintenanceTimer = setInterval(() => {
     void runIdentityKeyMaintenance().catch((error) => {
       identityMetrics.increment("rotation_failure");
-      log.error("Cloud identity key maintenance failed", { error: error instanceof Error ? error.message : String(error) });
+      log.error("Cloud identity key maintenance failed", { error });
     });
   }, IDENTITY_SIGNING_CACHE_MS);
   maintenanceTimer.unref?.();

@@ -15,7 +15,7 @@ export const createWorkflowWorker = (options: {
   run(): Promise<boolean>;
   recover(): Promise<unknown>;
 }) => {
-  const report = (error: unknown) => log.warn("Workflow worker failed", { appId: options.appId, error: String(error) });
+  const report = (error: unknown) => log.warn("Workflow worker failed", { appId: options.appId, error });
   const pool = createWorkflowWorkerPool({ ...options, onError: report });
   let controller: AbortController | undefined;
   let reader: Promise<void> | undefined;

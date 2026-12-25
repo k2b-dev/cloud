@@ -76,7 +76,7 @@ export function createCodeOverviewRoutes() {
             );
           if (error instanceof CodeOwnerUnavailableError)
             return c.json({ code: "code_owner_unavailable", message: "Code overview is unavailable. Retry the read." }, 503);
-          log.error("Code overview read failed", { error: error instanceof Error ? error.message : "Unknown error" });
+          log.error("Code overview read failed", { error });
           return c.json({ code: "code_overview_failed", message: "Code overview is unavailable. Retry the read." }, 500);
         }
       },

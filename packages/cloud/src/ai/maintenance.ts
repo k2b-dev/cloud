@@ -194,7 +194,7 @@ const doRegister = async (): Promise<void> => {
       key: AI_ENRICH_CRON_SETTING_KEY,
       configuredCron: enrichCron,
       fallbackCron: DEFAULT_ENRICH_CRON,
-      error: error instanceof Error ? error.message : String(error),
+      error,
     });
     await createSchedule({
       id: "ai:chat:enrich",
@@ -224,7 +224,7 @@ const doRegister = async (): Promise<void> => {
       key: AI_MEMORY_LEARNING_CRON_SETTING_KEY,
       configuredCron: memoryLearningCron,
       fallbackCron: DEFAULT_ENRICH_CRON,
-      error: error instanceof Error ? error.message : String(error),
+      error,
     });
     await createSchedule({
       id: "ai:memory:learn",

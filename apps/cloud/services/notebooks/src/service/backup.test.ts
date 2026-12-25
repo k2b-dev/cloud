@@ -96,6 +96,20 @@ describe("notebook S3 backup", () => {
     expect(describeSnapshotError({ code: "AccessDenied" })).toBe('{"code":"AccessDenied"}');
   });
 
+  test("keeps a database message without values and replaces one that can quote a value, also behind a wrapper", () => {
+    const refused = (message: string, errno: string) => Object.assign(new Error(message), { name: "PostgresError", errno });
+    const check = refused('new row for relation "samples" violates check constraint "samples_check"', "23514");
+    const invalid = refused('invalid input syntax for type uuid: "made-up value"', "22P02");
+    const fixed = "The database reported an error. The details are in the logs of Cloud.";
+
+    expect(describeSnapshotError(check)).toBe(`${check.message} (PostgresError)`);
+    expect(describeSnapshotError(new Error("Upload failed.", { cause: check }))).toBe(
+      `Upload failed. Cause: ${check.message} (PostgresError)`,
+    );
+    expect(describeSnapshotError(invalid)).toBe(fixed);
+    expect(describeSnapshotError(new Error(`Upload failed: ${invalid.message}`, { cause: invalid }))).toBe(fixed);
+  });
+
   test("summarizes HTML provider errors instead of returning whole pages", () => {
     const error = Object.assign(new Error("<html><head><title>403 - Forbidden</title></head><body>Status Code 403</body></html>"), {
       name: "S3Error",

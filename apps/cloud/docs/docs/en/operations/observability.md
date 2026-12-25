@@ -5,7 +5,7 @@ section: Operations
 order: 1160
 description: Use logs, traces, metrics, and health data to operate Cloud applications.
 tags: [observability, health, logs]
-updated: 2026-12-16
+updated: 2026-12-25
 ---
 
 # Observability
@@ -57,6 +57,29 @@ Do not log secrets, session tokens, authorization headers, prompts, or model
 output.
 
 See [Logging](/en/docs/platform/logging) for application APIs.
+
+### Find the cause of a database error
+
+A log entry, a trace, and a failed job name the SQLSTATE of a database error with
+the table, column, and constraint, when PostgreSQL supplies them. They do not
+show the values of the row when the application passes the error itself. To find
+the row, use the IDs in the same entry. The trace of a failed
+[backfill](#inspect-backfills) is an exception: it holds the message of
+PostgreSQL as it is, which can quote a value.
+
+For a code such as `22P02`, the entry holds the name of the condition, because
+the message of PostgreSQL would quote the value. See
+[Log an error](/en/docs/platform/logging#log-an-error) for all fields.
+
+The output of a container can still hold the values of a row. The runtime prints
+some errors by itself, such as one that ends a streamed answer in development mode
+or one that ends the process from a timer. Do not pass on container output as free
+of personal data. See
+[what the process still prints](/en/docs/platform/logging#know-what-the-process-still-prints).
+
+PostgreSQL writes a log of its own, which can hold the whole statement and the
+refused row. Cloud does not change it. Decide with `log_min_error_statement` and
+`log_error_verbosity` what it keeps, and limit who can read it.
 
 ### Diagnose Mail send attempts
 

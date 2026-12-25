@@ -1158,7 +1158,7 @@ const buildBackgroundIndex = async (index: BackgroundIndex, pool: SqlClient): Pr
           const after = await readBackgroundIndexState(db, index);
           if (after.valid) return "ready";
           if (after.building) return deferIndexStartup(index.name);
-          log.warn("Mail background index build failed; the next start retries", { index: index.name, error: String(error) });
+          log.warn("Mail background index build failed; the next start retries", { index: index.name, error });
           await drop();
           return "failed";
         }
@@ -1173,7 +1173,7 @@ const buildBackgroundIndex = async (index: BackgroundIndex, pool: SqlClient): Pr
       await mutex.release(lease).catch(() => false);
     }
   } catch (error) {
-    log.warn("Mail background index unavailable; the next start retries", { index: index.name, error: String(error) });
+    log.warn("Mail background index unavailable; the next start retries", { index: index.name, error });
     return "failed";
   }
 };
@@ -1221,7 +1221,7 @@ export const buildFolderIdentityIndexes = async (pool: SqlClient = sql): Promise
       return built ? "built" : "ready";
     });
   } catch (error) {
-    log.warn("Mail folder identity migration unfinished; the next start retries", { error: String(error) });
+    log.warn("Mail folder identity migration unfinished; the next start retries", { error });
     return migrationErrorCode(error) === "55P03" ? "busy" : "failed";
   }
 };
@@ -1341,7 +1341,7 @@ export const buildOptionalSearchIndex = async (): Promise<"unavailable" | "ready
     }
   } catch (error) {
     log.warn("Optional BM25 index for Mail search is unavailable; search stays native", {
-      error: error instanceof Error ? error.message : String(error),
+      error,
     });
     return "failed";
   }
@@ -1404,6 +1404,6 @@ export const startMailIndexBuilds = async (): Promise<void> => {
     await buildOptionalSearchIndex();
     await buildFolderIdentityIndexes();
   } catch (error) {
-    log.warn("Mail index startup unfinished; the next start continues", { error: String(error) });
+    log.warn("Mail index startup unfinished; the next start continues", { error });
   }
 };

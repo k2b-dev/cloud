@@ -7104,6 +7104,10 @@
   .k2-ui .k2-facts[data-ends] .k2-fact-main:has(> .k2-fact-value > .k2-held > a:any-link) {
     align-items: center;
   }
+  /* centred beside the link, the button takes the same room above and under it */
+  .k2-ui .k2-facts > .k2-fact-pair:has(.k2-fact-value .k2-held a:any-link) > dd > .k2-fact-main > .k2-btn {
+    margin-block: calc((20px - var(--k2-h-control-small)) / 2);
+  }
 }
 /* One baseline per row: a button or a menu is 28 px high on the value's line of 20 px, alone or in an `Inline`. The rest
    of its height takes no room, so its words stand on the label's baseline and its row keeps the 32 px of a row of words
@@ -7220,9 +7224,30 @@
   border-left: 2px solid var(--k2-n200);
   padding-left: 10px;
 }
-/* the copy button stands 2 px below the top of its row and adds no height to it */
+/* The copy button of a fact: its middle on the middle of the value's first line (20 px), however high the button is (48 px in a touch workspace),
+   and no higher than that line in the row. */
 .k2-ui .k2-fact-pair > dd > .k2-fact-main > .k2-btn {
-  margin: -4px -6px -4px 0;
+  margin: calc((20px - var(--k2-h-control-small)) / 2) -6px;
+  margin-left: 0;
+}
+/* A finger gets 44 px around it. Where the label stands beside its value, a row with a copy button is that high, so no
+   area covers the button of the next row. */
+@media (any-pointer: coarse) {
+  .k2-ui .k2-fact-pair > dd > .k2-fact-main > .k2-btn {
+    position: relative;
+  }
+  .k2-ui .k2-fact-pair > dd > .k2-fact-main > .k2-btn::after {
+    content: "";
+    position: absolute;
+    inset: min(0px, calc((100% - 44px) / 2));
+  }
+  .k2-ui .k2-fact-pair:has(> dd > .k2-fact-main > .k2-btn) {
+    --k2-fact-pad: calc((max(44px, var(--k2-h-control-small)) - 20px) / 2);
+  }
+  /* before a button at the row's end it keeps its whole room: its area ends where that button starts */
+  .k2-ui .k2-fact-main:has(+ .k2-fact-end a, + .k2-fact-end button) > .k2-btn {
+    margin-right: 0;
+  }
 }
 /* Facts with ends (Fact end): each value cell is a row, its value first and its end at the list's end edge. The
    values start on the label column's edge and each takes the room up to its own end, so a wide amount in one row
@@ -20698,8 +20723,9 @@
   .k2-ui .k2-fact-pair > dd {
     padding-block: 0 6px;
   }
+  /* the label stands above: the button keeps the row's height (24 px with the air under the value) and its first line */
   .k2-ui .k2-fact-pair > dd > .k2-fact-main > .k2-btn {
-    margin: 2px -6px -6px 0;
+    margin-block: calc(10px - var(--k2-h-control-small) / 2) calc(14px - var(--k2-h-control-small) / 2);
   }
   .k2-ui .k2-facts[data-inline] > .k2-fact-pair > :is(dt, dd) {
     padding: var(--k2-fact-pad, 6px) 0;
@@ -21629,6 +21655,33 @@
 }
 .k2-ui .k2-input-end > .k2-icon {
   margin-right: var(--k2-end-inset, 0px);
+}
+/* In a field of several lines a button at the end stands beside the first line (20 px), its middle on that line's. A
+   finger gets 44 px around it; between two buttons the area ends at each one's own edge, so none covers another. The
+   button is positioned, so the area that reaches down from a `Field action` above lies under it; it is 44 px high at
+   most (48 in a touch workspace elsewhere), so its own surface stays below that action. */
+.k2-ui .k2-input[data-multiline] > .k2-input-end:has(.k2-btn) {
+  margin-block: calc((20px - min(var(--k2-h-control-small), 44px)) / 2);
+}
+.k2-ui .k2-input[data-multiline] > .k2-input-end > .k2-btn {
+  position: relative;
+  height: min(var(--k2-h-control-small), 44px);
+}
+@media (any-pointer: coarse) {
+  .k2-ui .k2-input[data-multiline] > .k2-input-end > .k2-btn::after {
+    content: "";
+    position: absolute;
+    inset: min(0px, calc((100% - 44px) / 2));
+  }
+  .k2-ui .k2-input[data-multiline] > .k2-input-end > .k2-btn:not(:nth-child(1 of :not([popover], [data-slot$="-content"])))::after {
+    left: 0;
+  }
+  .k2-ui
+    .k2-input[data-multiline]
+    > .k2-input-end
+    > .k2-btn:not(:nth-last-child(1 of :not([popover], [data-slot$="-content"])))::after {
+    right: 0;
+  }
 }
 
 /* ── FilterBar: the filters of a list as statements (approved concept "ui-v2-filter-konzept" v4) ─────────────────
@@ -23391,7 +23444,7 @@
     padding-top: calc(var(--k2-fact-pad, 6px) + var(--k2-fact-drop, 0px));
   }
   .k2-ui .k2-facts[data-fixed] > .k2-fact-pair > dd > .k2-fact-main > .k2-btn {
-    margin: -4px -6px -4px 0;
+    margin-block: calc((20px - var(--k2-h-control-small)) / 2);
   }
   .k2-ui .k2-facts[data-total][data-fixed] {
     grid-template-columns: 104px minmax(0, max-content);

@@ -56,7 +56,7 @@ export const captureContactLiveCursor = async (): Promise<string | null> => {
   try {
     return await withTimeout(contactsLive.cursor());
   } catch (error) {
-    log.warn("Failed to capture the Contacts live cursor", { error: error instanceof Error ? error.message : String(error) });
+    log.warn("Failed to capture the Contacts live cursor", { error });
     return null;
   }
 };

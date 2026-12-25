@@ -96,7 +96,7 @@ const deliverSignInLink = async (params: SignInLinkRequest, notificationSender: 
       await sendIpaEmailLoginHint({ email, redirectTo: params.redirectTo, locale: params.locale }, notificationSender).catch((error) => {
         log.warn("Failed to send FreeIPA email-login hint", {
           email,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         });
       });
     }
@@ -122,7 +122,7 @@ const deliverSignInLink = async (params: SignInLinkRequest, notificationSender: 
   } catch (error) {
     // The durable sender records accepted delivery failures; pre-persistence failures land here.
     log.error("Magic link notification could not be accepted", {
-      error: error instanceof Error ? error.message : String(error),
+      error,
     });
   }
 };

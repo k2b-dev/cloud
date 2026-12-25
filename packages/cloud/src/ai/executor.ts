@@ -207,7 +207,7 @@ const indexConversationResources = async (input: Parameters<typeof aiConversatio
     log.warn("Failed to index AI conversation resources", {
       conversationId: input.conversationId,
       turnId: input.turnId,
-      error: error instanceof Error ? error.message : String(error),
+      error,
     });
   }
 };
@@ -220,7 +220,7 @@ const recordMemoryWorkflowEvidence = async (input: Parameters<typeof recordAiMem
       conversationId: input.conversationId,
       turnId: input.turnId,
       capabilityId: input.capabilityId,
-      error: error instanceof Error ? error.message : String(error),
+      error,
     });
   }
 };
@@ -323,7 +323,7 @@ const indexConversationToolSource = async (input: {
     log.warn("Failed to index AI conversation source", {
       conversationId: input.conversationId,
       turnId: input.turnId,
-      error: error instanceof Error ? error.message : String(error),
+      error,
     });
   }
 };
@@ -1027,7 +1027,7 @@ export class AiTurnExecutor {
           conversationId,
           turnId,
           status,
-          error: hookError instanceof Error ? hookError.message : "AI turn finalized hook failed",
+          error: hookError,
         });
       });
     }
@@ -1145,7 +1145,7 @@ export class AiTurnExecutor {
         "failed",
         {
           error: { code: "not_allowed" },
-          detail: error instanceof Error ? error.message : "Cloud capability actor resolution failed",
+          detail: error instanceof Error ? error : "Cloud capability actor resolution failed",
         },
         "chat",
         config.locale,
@@ -1516,7 +1516,7 @@ export class AiTurnExecutor {
           ...(capabilityAuthority ? { listRegistry: listCapabilities } : {}),
           onCapabilityRegistryError: (error) =>
             log.warn("AI Capability registry unavailable; continuing without app capabilities", {
-              error: error instanceof Error ? error.message : String(error),
+              error,
             }),
           locale: promptLocale,
           maxLoadedTools: resolved.profile.maxLoadedTools,
@@ -1635,7 +1635,7 @@ export class AiTurnExecutor {
                           code: "action_outcome_recovery_failed",
                           turnId,
                           callId: context.callId,
-                          error: recoveryError instanceof Error ? recoveryError.message : String(recoveryError),
+                          error: recoveryError,
                         });
                         throw unknown;
                       }
@@ -1658,7 +1658,7 @@ export class AiTurnExecutor {
                           code: "capability_bookkeeping_failed",
                           turnId,
                           callId: context.callId,
-                          error: error instanceof Error ? error.message : String(error),
+                          error,
                         }),
                       );
                     }
@@ -1730,7 +1730,7 @@ export class AiTurnExecutor {
         log.warn("AI turn guidance unavailable; continuing without it", {
           conversationId,
           turnId,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         });
       }
     }
@@ -2614,7 +2614,7 @@ export class AiTurnExecutor {
           conversationId,
           turnId,
           approvalId,
-          error: error instanceof Error ? error.message : "AI approval requested hook failed",
+          error,
         });
       });
     }

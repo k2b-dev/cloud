@@ -6,6 +6,7 @@ import { OutgoingMailError } from "../outgoing-mail/store";
 import * as settings from "../settings";
 import { coreSettings } from "../settings/api";
 import { getNotificationChannel } from "./channels";
+import { notificationMailError } from "./email-mail";
 
 const id = "00000000-0000-4000-8000-000000000001";
 const record: MailRecord = {
@@ -128,6 +129,12 @@ test("queued and sending mail stay pending with bounded polling and last SMTP er
   }
   lookup.mockResolvedValue({ ...row, status: "queued", next_attempt_at: new Date(0) });
   expect(await deliver()).toMatchObject({ retryAfterMs: 2_000 });
+});
+test("a mail failure keeps its text for people and the error behind it for the log", () => {
+  const cause = new Error("The database is gone");
+  const failure = notificationMailError(cause);
+  expect(failure).toMatchObject({ message: "The database is gone", code: "mail_unavailable", retryable: true });
+  expect(failure.cause).toBe(cause);
 });
 test("mail availability and quota failures retry; policy failures terminate", async () => {
   for (const code of [

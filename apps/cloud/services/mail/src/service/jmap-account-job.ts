@@ -1,5 +1,5 @@
 import { redis } from "@k2b/cloud";
-import { createRuntimeTaskTracker, logger, stopRuntimeJobs, trace } from "@k2b/cloud/services";
+import { createRuntimeTaskTracker, databaseFailure, errorText, logger, stopRuntimeJobs, trace } from "@k2b/cloud/services";
 import type { JobContext, JobFailureDecision, Worker } from "@k2b/sync";
 import { resolvePublicEndpoint } from "./connectors/endpoint-policy";
 import type { JmapAccountScan } from "./connectors/jmap-account-state";
@@ -395,6 +395,7 @@ export const runJmapAccountJob = async (
         log.warn("Mail could not wake body hydration after a JMAP account turn", {
           remoteResourceId: resource,
           code: providerErrorCode(error, "MAIL_HYDRATION_WAKE_FAILED"),
+          ...databaseFailure(error),
         });
       });
     if (next) continueWith(next.phase, next.delayMs);
@@ -434,8 +435,9 @@ export const onJmapAccountJobError = ({
     remoteResourceId: context.input.remoteResourceId,
     attempt: context.attempt,
     code: providerErrorCode(error, "JMAP_SYNC_FAILED"),
+    ...databaseFailure(error),
   });
-  return { action: "dead_letter", reason: error.message };
+  return { action: "dead_letter", reason: errorText(error) };
 };
 
 const tasks = createRuntimeTaskTracker();

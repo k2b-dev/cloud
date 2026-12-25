@@ -63,7 +63,7 @@ export const safelyRecordStructuredRun = async (record: AiStructuredRunRecord): 
   } catch (error) {
     logger("ai.structured").error("Could not persist AI structured-run usage", {
       task: record.task,
-      error: error instanceof Error ? error.message : String(error),
+      error,
     });
   }
 };

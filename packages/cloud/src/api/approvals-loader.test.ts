@@ -99,7 +99,7 @@ test("a registry outage warns and preserves rows without a fallback policy", asy
   expect(result).toMatchObject({ count: 1, elsewhere: 0, nextCursor: null });
   expect(result.items[0]).toMatchObject({ id: row.id, app: { name: "Demo" }, review: row.details });
   expect(registry.listCapabilities).toHaveBeenCalledTimes(1);
-  expect(warn).toHaveBeenCalledWith("Approval capability registry unavailable", { error: "Registry offline" });
+  expect(warn).toHaveBeenCalledWith("Approval capability registry unavailable", { error: new Error("Registry offline") });
 });
 
 test("only reviews without a stored snapshot fall back to current manifest policy", async () => {

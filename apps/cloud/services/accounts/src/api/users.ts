@@ -758,7 +758,7 @@ const app = new Hono<AuthContext>()
           if (result.revoked)
             await notificationSender
               .sendDeviceRevoked({ deviceId, userId: id, name: result.device.name, sentBy: actor.id, locale: getLocale(c) })
-              .catch((error) => log.error("Device revocation notice failed", { targetUserId: id, deviceId, error: String(error) }));
+              .catch((error) => log.error("Device revocation notice failed", { targetUserId: id, deviceId, error }));
           return { message: accountsApiMessages(getLocale(c)).deviceRevoked };
         }),
       );

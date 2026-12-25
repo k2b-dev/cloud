@@ -590,7 +590,7 @@ for (const failure of ["error", "gap", "empty"] as const)
         "Could not read shared text snapshot backlog history",
         {
           docId: "b",
-          error: failure === "empty" ? "Snapshot backlog replay returned no retained event" : expect.any(String),
+          error: failure === "empty" ? new Error("Snapshot backlog replay returned no retained event") : expect.any(Error),
         },
       ],
     ]);

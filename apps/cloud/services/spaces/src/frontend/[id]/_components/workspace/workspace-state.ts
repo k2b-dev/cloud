@@ -744,7 +744,7 @@ const loadEventCursor = async (spaceId: string): Promise<string | null> => {
   } catch (error) {
     log.warn("Could not capture workspace event cursor", {
       spaceId,
-      error: error instanceof Error ? error.message : String(error),
+      error,
     });
     return null;
   }

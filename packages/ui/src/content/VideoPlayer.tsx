@@ -9,6 +9,7 @@ import { useVideoMessages } from "./video-messages";
 
 import { batch, createEffect, createSignal, type JSX, Match, Switch } from "solid-js";
 
+import { resumeVideo } from "../internal/resume-video";
 import Placeholder from "../surfaces/Placeholder";
 
 export type VideoPlayerProps = {
@@ -71,7 +72,7 @@ export function VideoPlayer(props: VideoPlayerProps) {
    * The last renewal: where to continue once the renewed address has loaded, and since when it shows that point. Until
    * it has held there for a while, a failure means the video itself does not play, not that the address expired.
    */
-  let renewal: { time: number; rate: number; playing: boolean; loaded: boolean; readyAt: number | null } | null = null;
+  let renewal: { time: number; rate: number; loaded: boolean; readyAt: number | null } | null = null;
   /** Playing as the viewer meant it; a failing source may stop without a pause event. */
   let playing = false;
 
@@ -117,7 +118,7 @@ export function VideoPlayer(props: VideoPlayerProps) {
     if (!props.renew || recent) return giveUp();
     const requested = props.src;
     const time = element.currentTime;
-    renewal = { time, rate: element.playbackRate, playing, loaded: false, readyAt: null };
+    renewal = { time, rate: element.playbackRate, loaded: false, readyAt: null };
     try {
       const renewed = await props.renew();
       if (requested !== props.src) return;
@@ -144,14 +145,15 @@ export function VideoPlayer(props: VideoPlayerProps) {
     // seeks to the same point, and the fragment's seek that follows lands there too.
     if (renewal.time > 0 && Math.abs(element.currentTime - renewal.time) > RESUME_TOLERANCE) element.currentTime = renewal.time;
     element.playbackRate = renewal.rate;
-    if (renewal.playing) void element.play().catch(() => undefined);
   };
 
-  /** The renewed address holds once the video shows the point where it continues. */
+  /** The renewed address holds once the video shows the point where it continues, and only then a video that played does. */
   const ready = (event: Event & { currentTarget: HTMLVideoElement }) => {
     const element = event.currentTarget;
-    if (renewal?.loaded && renewal.readyAt === null && !element.seeking && element.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA)
-      renewal.readyAt = performance.now();
+    if (!renewal?.loaded || renewal.readyAt !== null) return;
+    if (element.seeking || element.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) return;
+    renewal.readyAt = performance.now();
+    if (playing) resumeVideo(element);
   };
 
   const fullscreen = (element: HTMLVideoElement) => {
@@ -162,8 +164,10 @@ export function VideoPlayer(props: VideoPlayerProps) {
   };
 
   const toggle = (element: HTMLVideoElement) => {
-    if (element.paused) void element.play().catch(() => undefined);
-    else element.pause();
+    if (element.paused) return void element.play().catch(() => undefined);
+    // The viewer's own pause counts also while the address is being renewed.
+    playing = false;
+    element.pause();
   };
 
   /** Whether the video was paused when Space went down; null while no Space press is open. */

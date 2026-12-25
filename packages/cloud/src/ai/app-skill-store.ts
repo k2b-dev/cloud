@@ -109,7 +109,7 @@ const reconcileApp = async (app: AppRegistryEntry, tx: TransactionSQL): Promise<
         VALUES (${key}, ${app.id}, ${app.name}, ${name}, ${manifest}, true, ${roleArray}::text[], 'invalid')
         ON CONFLICT(key) DO UPDATE SET app_name=EXCLUDED.app_name, manifest_hash=EXCLUDED.manifest_hash,
           available=true, required_roles=EXCLUDED.required_roles, conflict='invalid', updated_at=now()`;
-      log.warn("Invalid app skill skipped", { appId: app.id, name, error: error instanceof Error ? error.message : String(error) });
+      log.warn("Invalid app skill skipped", { appId: app.id, name, error });
       continue;
     }
     names.add(name);
@@ -182,7 +182,7 @@ export const reconcileAppSkills = async (apps: readonly AppRegistryEntry[], db: 
       if (!applied) complete = false;
     } catch (error) {
       complete = false;
-      log.error("App skill reconciliation failed", { appId: app.id, error: error instanceof Error ? error.message : String(error) });
+      log.error("App skill reconciliation failed", { appId: app.id, error });
     }
   }
   return complete;

@@ -25,7 +25,7 @@ const invalidateAfterMutation = async () => {
   } catch (error) {
     // The database mutation already succeeded; do not invite duplicate creates.
     // Unavailable Redis reads fall back to Postgres; old cache entries expire.
-    log.warn("Announcement saved but cache invalidation failed", { error: error instanceof Error ? error.message : String(error) });
+    log.warn("Announcement saved but cache invalidation failed", { error });
   }
 };
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -139,7 +139,7 @@ const create = async (params: { data: CreateAnnouncement; actorId: string }): Pr
     if (row) await invalidateAfterMutation();
     return row ? ok(mapRow(row)) : fail(err.internal("Failed to create announcement."));
   } catch (error) {
-    log.error("Failed to create announcement", { error: error instanceof Error ? error.message : String(error) });
+    log.error("Failed to create announcement", { error });
     return fail(err.internal("Failed to create announcement."));
   }
 };
@@ -177,7 +177,7 @@ const update = async (params: { id: string; data: UpdateAnnouncement; actorId: s
     if (row) await invalidateAfterMutation();
     return row ? ok(mapRow(row)) : fail(err.notFound("Announcement"));
   } catch (error) {
-    log.error("Failed to update announcement", { id: params.id, error: error instanceof Error ? error.message : String(error) });
+    log.error("Failed to update announcement", { id: params.id, error });
     return fail(err.internal("Failed to update announcement."));
   }
 };

@@ -184,7 +184,7 @@ const prepareChannel = async (input: {
   } catch (error) {
     log.error("Notification destination resolution failed", {
       channel: input.channel,
-      error: error instanceof Error ? error.message : "Notification destination resolution failed",
+      error,
     });
     return [preparationFailure(input)];
   }
@@ -228,7 +228,7 @@ const prepareChannel = async (input: {
   } catch (error) {
     log.error("Notification payload preparation failed", {
       channel: input.channel,
-      error: error instanceof Error ? error.message : "Notification payload preparation failed",
+      error,
     });
     return [preparationFailure(input)];
   }

@@ -2,6 +2,7 @@ import { lazySync } from "../_internal/process-sync";
 import { sql } from "../runtime/clients";
 import { get as getUser } from "../services/accounts/users";
 import { logger, trace } from "../services/logging";
+import { databaseFailure, errorText } from "../services/logging/database-error";
 import { startRuntimeInterval, superviseRuntimeTask } from "../services/runtime-lifecycle";
 import { aiModelAccess } from "./model-access";
 import { aiProjects } from "./projects";
@@ -118,13 +119,14 @@ export const processAiDictation = async (
       attempt: task.attempts,
       retry,
       errorCode: failure.code,
+      ...databaseFailure(failure),
     });
     await sql`UPDATE ai.dictations SET status = ${retry ? "queued" : "failed"}, lease_token = NULL, lease_until = NULL,
       error_code = ${retry ? null : failure.code}, next_attempt_at = now() + ${task.attempts * 2} * interval '1 second', updated_at = now()
       WHERE id = ${id} AND lease_token = ${token} AND status = 'running' AND disposition = 'pending'`;
   } finally {
     clearInterval(timer);
-    await trace.end({ context: span, status: failure ? "error" : "ok", statusMessage: failure?.message });
+    await trace.end({ context: span, status: failure ? "error" : "ok", statusMessage: failure && errorText(failure) });
   }
 };
 

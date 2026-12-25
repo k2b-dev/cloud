@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.22.7
+
+### Patch Changes
+
+- Updated dependencies [c121692]
+- Updated dependencies [8a985de]
+  - @k2b/ui@0.81.1
+
 ## 0.22.6
 
 ### Patch Changes

@@ -598,7 +598,7 @@ export const drainQueuedMessages = async (
         log.warn("Expired Code messages could not be retired", {
           code: "queue_expiry_failed",
           conversationId,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         }),
       )
     : undefined;
