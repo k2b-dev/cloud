@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import type { Browser, Page } from "playwright";
-import { browserName, launchBrowser, launchHookMs } from "../../../ui/test/browser";
+import { browserName, launchBrowser, launchHookMs, settled } from "../../../ui/test/browser";
 import { buildEditorPage, type EditorPage } from "../../test/editor-page";
 
 setDefaultTimeout(60_000);
@@ -55,6 +55,7 @@ describe(`saving and leaving (${browserName})`, () => {
       });
       const save = page.locator(".luma-save button");
       await save.focus();
+      await settled(page);
       const place = (await save.boundingBox())!;
       const press = () => (by === "mouse" ? page.mouse.click(place.x + 20, place.y + 15) : page.keyboard.press("Enter"));
       const held = page.waitForEvent("console", (message) => message.text() === "held");

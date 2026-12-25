@@ -1,4 +1,4 @@
-import { Button, VisuallyHidden } from "@k2b/ui/v2";
+import { Button, tipText, VisuallyHidden } from "@k2b/ui/v2";
 import { Show } from "solid-js";
 import { useMessages } from "./messages";
 import { useModel } from "./model";
@@ -14,14 +14,14 @@ export const TopBar = (props: { name?: string }) => {
     <div class="luma-top">
       <Show when={close}>
         {(close) => (
-          <div class="luma-glass luma-round">
+          <div class="k2b-overlay-surface luma-round">
             <Button icon="x" variant="ghost" label={t().close} onClick={() => close()()} />
           </div>
         )}
       </Show>
-      <div class="luma-glass luma-facts">
+      <div class="k2b-overlay-surface luma-facts">
         <Show when={session.unsaved()}>
-          <span class="luma-dot" title={t().unsaved}>
+          <span class="luma-dot" data-k2-tip={tipText(t().unsaved)}>
             <VisuallyHidden>{t().unsaved}</VisuallyHidden>
           </span>
         </Show>

@@ -25,7 +25,7 @@ export const ViewBar = () => {
   const { session, view } = model;
   const percent = () => `${Math.round(view.view().zoom * 100)} %`;
   return (
-    <div class="luma-glass luma-view" role="toolbar" aria-label={t().view}>
+    <div class="k2b-overlay-surface luma-view" role="toolbar" aria-label={t().view}>
       <Button icon="arrow-back-up" variant="ghost" label={t().undo} disabled={!session.canUndo()} onClick={session.undo} />
       <Button icon="arrow-forward-up" variant="ghost" label={t().redo} disabled={!session.canRedo()} onClick={session.redo} />
       <Button

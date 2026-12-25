@@ -14,6 +14,8 @@
 .luma-editor {
   --luma-gap: 12px;
   --luma-pane: 300px;
+  /* The dark line around what is white on the photo. A photo is light or dark in both themes, so the line stays the same. */
+  --luma-line: rgb(9 9 11 / 0.45);
   position: absolute;
   inset: 0;
   outline: none;
@@ -36,23 +38,24 @@
   padding: 16px;
 }
 
-/* What stays over the photo lets a little of it through. */
-.luma-glass {
+/* What stays over the photo is the shared glass for a layer over a picture. `v2.css` alone has no look for that class, so
+   the editor gives it one from the colors of v2, also where the styles of the Cloud shell are on the page. */
+.luma .luma-editor .k2b-overlay-surface {
   border-radius: 14px;
   background: color-mix(in srgb, var(--k2-surface) 84%, transparent);
   box-shadow:
     0 0 0 1px var(--k2-hairline),
-    0 12px 32px -18px rgb(9 9 11 / 0.35);
+    var(--k2-float);
   -webkit-backdrop-filter: blur(22px) saturate(1.6);
   backdrop-filter: blur(22px) saturate(1.6);
 }
 /* Blurring a picture that changes with every step of a slider costs a slow device most of its frames. */
-.luma-editor[data-moving] .luma-glass {
+.luma .luma-editor[data-moving] .k2b-overlay-surface {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
-  .luma-glass {
+  .luma .luma-editor .k2b-overlay-surface {
     background: var(--k2-surface);
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
@@ -126,7 +129,7 @@
   left: -1px;
   width: 2px;
   background: #fff;
-  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.18);
+  box-shadow: 0 0 0 1px var(--luma-line);
 }
 .luma-divider .luma-tag {
   top: 10px;
@@ -146,7 +149,9 @@
   margin-top: -22px;
   border-radius: 50%;
   background: #fff;
-  box-shadow: 0 1px 4px rgb(0 0 0 / 0.4);
+  box-shadow:
+    0 0 0 1px var(--luma-line),
+    var(--k2-float);
   outline: none;
   cursor: ew-resize;
   pointer-events: auto;
@@ -230,7 +235,8 @@
   content: "";
   position: absolute;
   box-sizing: border-box;
-  filter: drop-shadow(0 0 1px rgb(0 0 0 / 0.5));
+  /* A line on each side of the shape, without blur. A corner has no box that a ring could follow. */
+  filter: drop-shadow(1px 1px 0 var(--luma-line)) drop-shadow(-1px -1px 0 var(--luma-line));
 }
 .luma-crop-handle[data-handle^="n"] {
   top: 0;
@@ -398,11 +404,18 @@
   border-bottom: 1px solid var(--k2-hairline);
 }
 .luma-tools {
+  --luma-end: 16px;
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: 0 16px;
-  scrollbar-width: thin;
+  padding: 0 var(--luma-end) 0 16px;
+}
+/* With a mouse, the scrollbar is 8 px wide. It lies in the space at the end, so the tools are as wide with it as without. */
+@media (pointer: fine) {
+  .luma-tools {
+    --luma-end: 8px;
+    scrollbar-gutter: stable;
+  }
 }
 .luma-foot {
   display: grid;
@@ -479,11 +492,10 @@
 .luma-looks {
   display: flex;
   gap: 8px;
-  margin-inline: -16px;
+  margin-inline: -16px calc(-1 * var(--luma-end));
   padding: 0 16px 4px;
   overflow-x: auto;
   scroll-padding-inline: 16px;
-  scrollbar-width: thin;
 }
 .luma-look {
   display: grid;
@@ -619,7 +631,7 @@
   .luma-settings {
     display: flex;
     gap: 8px;
-    margin: 0 -16px 8px;
+    margin: 0 calc(-1 * var(--luma-end)) 8px -16px;
     padding: 0 16px 4px;
     overflow-x: auto;
     scrollbar-width: none;

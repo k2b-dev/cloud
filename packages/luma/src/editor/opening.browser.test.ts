@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import type { Browser, Page } from "playwright";
-import { browserName, launchBrowser, launchHookMs } from "../../../ui/test/browser";
+import { browserName, launchBrowser, launchHookMs, settled } from "../../../ui/test/browser";
 import { buildEditorPage, type EditorPage } from "../../test/editor-page";
 import { jpegWithExif, photo } from "../../test/files";
 
@@ -118,6 +118,7 @@ describe(`opening a photo (${browserName})`, () => {
     /** Drags one corner of the whole photo so far that a quarter of each length is left at the opposite one. */
     const crop = async (corner: "nw" | "se") => {
       await page.keyboard.press("1");
+      await settled(page);
       const { x, y, width, height } = (await page.locator(".luma-crop").boundingBox())!;
       const [from, to] = corner === "se" ? [1, 0.25] : [0, 0.75];
       await page.mouse.move(x + width * from, y + height * from);

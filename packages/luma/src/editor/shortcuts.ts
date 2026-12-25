@@ -1,3 +1,4 @@
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { onCleanup, onMount } from "solid-js";
 import { rotateRight } from "../geometry";
 import type { EditorModel } from "./model";
@@ -52,9 +53,11 @@ export const createShortcuts = (root: () => HTMLElement, model: EditorModel) => 
 
   onMount(() => {
     const press = (event: KeyboardEvent) => {
+      // An input method writes with this key, also with the one that ends a word in Safari.
+      if (isComposingKey(event)) return;
       // A key that is held on a button presses it again and again.
       if (event.repeat && event.key === "Enter" && isMine(event) && !writes(event.target)) event.preventDefault();
-      if (event.defaultPrevented || event.isComposing || writes(event.target) || !isMine(event)) return;
+      if (event.defaultPrevented || writes(event.target) || !isMine(event)) return;
       const action = actionFor(event);
       if (!action) return;
       event.preventDefault();

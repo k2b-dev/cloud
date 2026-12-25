@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import type { Browser, Page } from "playwright";
-import { browserName, launchBrowser, launchHookMs } from "../../../ui/test/browser";
+import { browserName, launchBrowser, launchHookMs, settled } from "../../../ui/test/browser";
 import { buildEditorPage, type EditorPage } from "../../test/editor-page";
 import { png } from "../../test/files";
 
@@ -34,6 +34,7 @@ const brightness = (pixels: number[]) =>
 const difference = (a: number[], b: number[]) => a.reduce((sum, value, index) => sum + Math.abs(value - b[index]!), 0) / a.length;
 const isUnsaved = async (page: Page) => (await page.getByText("Not saved yet").count()) > 0;
 const box = async (page: Page, selector: string) => {
+  await settled(page);
   const found = await page.locator(selector).first().boundingBox();
   if (!found) throw new Error(`${selector} is not on the page`);
   return { ...found, right: found.x + found.width, bottom: found.y + found.height };
@@ -279,7 +280,7 @@ describe(`the photo editor (${browserName})`, () => {
     const divider = slider(page, "Line between before and after");
     await divider.press("ArrowRight");
     expect(await divider.getAttribute("aria-valuenow")).toBe("52");
-    await drag(page, middle((await divider.boundingBox())!), -100, 0);
+    await drag(page, middle(await box(page, ".luma-divider-grip")), -100, 0);
     expect(Number(await divider.getAttribute("aria-valuenow"))).toBeLessThan(45);
     await button(page, "Compare").click();
     expect(await page.locator(".luma-picture canvas").count()).toBe(1);
@@ -364,8 +365,9 @@ describe(`the photo editor (${browserName})`, () => {
   for (const lang of ["en", "de"])
     test(`with 390 px everything is reachable, named and large enough for a finger (${lang})`, async () => {
       const { page, errors } = await open({ file: "photo" }, { ...phone, lang, dark: lang === "de" });
-      const problems = () =>
-        page.evaluate(() => {
+      const problems = async () => {
+        await settled(page);
+        return page.evaluate(() => {
           const wrong: string[] = [];
           for (const element of document.querySelectorAll<HTMLElement>(
             ".luma button, .luma-ruler, .luma .k2-slider, .luma [role=combobox], .luma label:has(input)",
@@ -387,6 +389,7 @@ describe(`the photo editor (${browserName})`, () => {
           if (scrollWidth > clientWidth) wrong.push(`the page is ${scrollWidth} wide`);
           return wrong;
         });
+      };
       expect(await problems()).toEqual([]);
       const last = page.getByRole("radio", { name: lang === "de" ? /Körnung/ : /Grain/ });
       await last.check({ force: true });
@@ -397,7 +400,7 @@ describe(`the photo editor (${browserName})`, () => {
       await page.getByRole("button", { name: lang === "de" ? "Zuschnitt" : "Crop", exact: true }).click();
       const reset = button(page, lang === "de" ? "Zuschnitt zurücksetzen" : "Reset crop");
       await reset.scrollIntoViewIfNeeded();
-      expect(await reset.isVisible()).toBe(true);
+      await reset.waitFor({ state: "visible" });
       expect(await problems()).toEqual([]);
       await page.getByRole("button", { name: lang === "de" ? "Ausgabe" : "Output" }).click();
       await page.getByRole("combobox").waitFor();
@@ -418,6 +421,28 @@ describe(`the photo editor (${browserName})`, () => {
     await page.keyboard.press("1");
     expect(await page.locator(".luma-crop").count()).toBe(1);
     expect(await editors.nth(0).locator(".luma-crop").count()).toBe(1);
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
+  test("a key that an input method uses is no shortcut", async () => {
+    const { page, errors } = await open();
+    const press = (key: string, composing: { isComposing?: boolean; keyCode?: number }) =>
+      page.evaluate(
+        ([key, { isComposing = false, keyCode = 0 }]) => {
+          const event = new KeyboardEvent("keydown", { key, isComposing, bubbles: true, cancelable: true });
+          // Safari says only with this number that the key ends a word.
+          Object.defineProperty(event, "keyCode", { value: keyCode });
+          document.querySelector(".luma-stage")!.dispatchEvent(event);
+          return event.defaultPrevented;
+        },
+        [key, composing] as const,
+      );
+    expect(await press("?", { isComposing: true })).toBe(false);
+    expect(await press("?", { keyCode: 229 })).toBe(false);
+    expect(await page.getByText("Keyboard shortcuts").count()).toBe(0);
+    expect(await press("?", {})).toBe(true);
+    await page.getByText("Keyboard shortcuts").first().waitFor();
     expect(errors).toEqual([]);
     await page.close();
   });

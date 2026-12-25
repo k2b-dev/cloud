@@ -12,7 +12,7 @@ export const ToolPane = () => {
   const t = useMessages();
   const { area, setArea, view } = useModel();
   return (
-    <div class="luma-glass luma-pane">
+    <div class="k2b-overlay-surface luma-pane">
       <div class="luma-tabs">
         <Tabs
           label={t().areas}
