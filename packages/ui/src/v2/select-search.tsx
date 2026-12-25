@@ -123,7 +123,30 @@ export const SelectSearch = (props: {
   let carry: SearchCarry = { focused: false, open: false };
   let gone = false;
   let composing = false;
+  /** A press on the field that is still going on; aborting it stops waiting for its end. */
+  let pressed: AbortController | undefined;
   let afterwards: (() => void) | undefined;
+  /** The takeover that waited, after the event that ends what it waited for and what still follows it. */
+  const resume = () => {
+    const run = afterwards;
+    afterwards = undefined;
+    if (run) setTimeout(run);
+  };
+  const release = () => {
+    pressed?.abort();
+    pressed = undefined;
+    resume();
+  };
+  const hold = (event: PointerEvent) => {
+    // only the main button's press ends in a `click`
+    if (event.button !== 0) return;
+    pressed?.abort();
+    pressed = new AbortController();
+    // A press ends with the button or the finger, also outside the field; with a scroll or a drag (`pointercancel`); or
+    // under a menu or another window, which may keep its end to themselves. The window's own `blur` alone: not captured.
+    for (const type of ["pointerup", "pointercancel", "contextmenu", "blur"])
+      window.addEventListener(type, release, { capture: type !== "blur", signal: pressed.signal });
+  };
   onCleanup(() => {
     gone = true;
   });
@@ -136,8 +159,8 @@ export const SelectSearch = (props: {
   model.onReset(drop);
   const takeOver = (module: typeof import("./select-search-live")) => {
     if (gone || Live()) return;
-    // an input method keeps the input it composes in
-    if (composing) {
+    // an input method keeps the input it composes in, and a press keeps the field its `click` is for
+    if (composing || pressed) {
       afterwards = () => takeOver(module);
       return;
     }
@@ -205,21 +228,22 @@ export const SelectSearch = (props: {
     const stop = () => {
       composing = false;
       // the text of the composition reaches the input after this event
-      const run = afterwards;
-      afterwards = undefined;
-      if (run) setTimeout(run);
+      resume();
     };
     box.addEventListener("focusin", enter);
     box.addEventListener("keydown", press);
     box.addEventListener("focusout", leave);
     box.addEventListener("compositionstart", start);
     box.addEventListener("compositionend", stop);
+    box.addEventListener("pointerdown", hold);
     onCleanup(() => {
       box.removeEventListener("focusin", enter);
       box.removeEventListener("keydown", press);
       box.removeEventListener("focusout", leave);
       box.removeEventListener("compositionstart", start);
       box.removeEventListener("compositionend", stop);
+      box.removeEventListener("pointerdown", hold);
+      pressed?.abort();
     });
   };
 
