@@ -637,6 +637,25 @@ describe(`the photo editor (${browserName})`, () => {
     await page.close();
   });
 
+  test("in a low window the tools beside the photo scroll to their last slider and end above Save", async () => {
+    const { page, errors } = await open({ file: "photo" }, { viewport: { width: 1440, height: 600 } });
+    const tools = page.locator(".luma-tools");
+    const isAbove = async () => {
+      const grain = (await page.locator(".luma-tools .k2-field", { hasText: "Grain" }).boundingBox())!;
+      const [place, foot] = [await box(page, ".luma-tools"), await box(page, ".luma-foot")];
+      expect(place.bottom).toBeLessThanOrEqual(foot.y);
+      return grain.y + grain.height <= place.bottom;
+    };
+    await settled(page);
+    expect(await isAbove()).toBe(false);
+    await tools.evaluate((element) => element.scrollTo({ top: element.scrollHeight }));
+    await settled(page);
+    expect(await isAbove()).toBe(true);
+    expect((await box(page, ".luma-foot")).bottom).toBeLessThanOrEqual(600);
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
   test("the photo keeps its place when the tool changes, and nothing is wider than the page", async () => {
     for (const options of [{}, phone]) {
       const { page, errors } = await open({ file: "photo" }, { ...options, dark: true });
