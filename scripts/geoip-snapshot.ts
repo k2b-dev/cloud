@@ -54,14 +54,14 @@ const download = async (kind: Kind, month: string, dir: string) => {
 const main = async (args: string[]) => {
   if (args.includes("--help") || args.includes("-h")) {
     console.log(
-      "Usage: bun scripts/geoip-snapshot.ts <YYYY-MM>\n\nDownload DB-IP City Lite and ASN Lite, print SHA-256 and byte sizes, and update the Dockerfile pin.\nThe pull request's mirror job copies the new month to the image mirror.\nDB-IP serves only the current and previous month; merge the pin bump within that window.\nA new GHCR package must be made public once. No runtime download is added.",
+      "Usage: bun scripts/geoip-snapshot.ts <YYYY-MM>\n\nDownload DB-IP City Lite and ASN Lite, print SHA-256 and byte sizes, and update the pin in apps/cloud/Dockerfile.\nThe pull request's mirror job copies the new month to the image mirror.\nDB-IP serves only the current and previous month; merge the pin bump within that window.\nA new GHCR package must be made public once. No runtime download is added.",
     );
     return;
   }
   const month = args[0];
   if (args.length !== 1 || !month || !/^\d{4}-(0[1-9]|1[0-2])$/.test(month))
     throw new Error("Usage: bun scripts/geoip-snapshot.ts <YYYY-MM> (for example 2026-10)");
-  const dockerfile = Bun.file(join(import.meta.dir, "..", "Dockerfile"));
+  const dockerfile = Bun.file(join(import.meta.dir, "..", "apps/cloud/Dockerfile"));
   const original = await dockerfile.text();
   const dir = await mkdtemp(join(tmpdir(), "cloud-geoip-snapshot-"));
   try {

@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { findStartupFailure } from "./dev-cli";
+import { COMPOSE_FILE, composeProject, findStartupFailure, INFRA_COMPOSE_FILE } from "./dev-cli";
 
 const downScript = await Bun.file(new URL("./dev-down.ts", import.meta.url)).text();
 
@@ -18,10 +18,29 @@ describe("development startup diagnostics", () => {
   });
 
   test("keeps separately composed infrastructure when removing the app stack", () => {
-    expect(downScript).toContain("COMPOSE_FILE} --profile extra down");
+    expect(downScript).toContain("composeIn(COMPOSE_FILE)} --profile extra down");
     expect(downScript).not.toContain("--remove-orphans");
     expect(downScript).not.toContain("--volumes");
     expect(downScript).toContain('inputs.includes("--infra")');
+  });
+});
+
+describe("development Compose project", () => {
+  test("is the folder name of the checkout, as Compose spells it, unless COMPOSE_PROJECT_NAME is set", () => {
+    // The names of `docker compose config` for these folders.
+    for (const [folder, name] of [
+      ["/src/cloud", "cloud"],
+      ["/src/cloud-wt/recovery-401", "recovery-401"],
+      ["/src/My.Cloud_2-x", "mycloud_2-x"],
+      ["/src/_cloud", "cloud"],
+    ] as const)
+      expect(composeProject(folder, "")).toBe(name);
+    expect(composeProject("/src/cloud", "mine")).toBe("mine");
+  });
+
+  test("has no default in the files, because every worktree would get the one of the running stack", async () => {
+    for (const file of [COMPOSE_FILE, INFRA_COMPOSE_FILE])
+      expect(await Bun.file(new URL(`../${file}`, import.meta.url)).text()).toMatch(/^name: \$\{COMPOSE_PROJECT_NAME:\?/m);
   });
 });
 
@@ -42,6 +61,10 @@ test("single-app start, restart and rebuild prepare missing key files before rec
     await writeFile(
       docker,
       `#!/bin/sh
+case "$*" in
+  "compose -f apps/cloud/compose.dev.yml -p cloud-dev-startup-"*|"compose -f apps/cloud/compose.yml -p cloud-dev-startup-"*) ;;
+  *) exit 93 ;;
+esac
 case "$*" in
   *"config --services"*|*"ps --status running --services"*) echo app-mail ;;
   *" up "*) test -r .local/dev-app-keys/mail.key || exit 91; echo mounted-key-ready ;;

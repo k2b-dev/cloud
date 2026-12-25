@@ -85,10 +85,26 @@ test("every page loads only files that the folder has, and only the code of its 
   expect(await island("de/qr/index.html")).not.toBe(await island("de/color/index.html"));
 });
 
+test("only a tool with a decoder may compile WebAssembly and start a worker, and no page may send anything", async () => {
+  const allowed = new Set(tools.filter((tool) => tool.wasmWorker).map((tool) => tool.id));
+  expect([...allowed]).toContain("image-converter");
+  for (const file of files().filter((name) => name.endsWith(".html"))) {
+    const text = await page(file);
+    const policy = /http-equiv="Content-Security-Policy" content="([^"]+)"/.exec(text)?.[1];
+    const tool = /^(?:de|en)\/([^/]+)\//.exec(file)?.[1];
+    expect(policy, file).toContain("connect-src 'none'");
+    expect(policy, file).not.toContain("'unsafe-eval'");
+    expect(policy?.includes("'wasm-unsafe-eval'"), file).toBe(allowed.has(tool ?? ""));
+    expect(policy?.includes("worker-src blob:"), file).toBe(allowed.has(tool ?? ""));
+  }
+});
+
 test("the licenses stand on the site", async () => {
   const text = await page("licenses.txt");
   expect(text).toContain("GNU AFFERO GENERAL PUBLIC LICENSE");
   expect(text).toContain("Onest");
+  for (const delivered of ["libheif-js", "libde265", "LGPL-3.0", "https://github.com/strukturag/libheif"])
+    expect(text).toContain(delivered);
 });
 
 test("the folder works on a plain static server under any host name", async () => {

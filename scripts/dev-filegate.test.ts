@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { devFilegateAllowedOrigins, prepareDevFilegate } from "./dev-filegate";
 
-const compose = await Bun.file(new URL("../compose.yml", import.meta.url)).text();
+const compose = await Bun.file(new URL("../apps/cloud/compose.yml", import.meta.url)).text();
 
 describe("development Filegate", () => {
   test("allows the local gateway and the configured public app origin", () => {
@@ -47,7 +47,7 @@ describe("development Filegate", () => {
     } finally {
       await rm(directory, { recursive: true, force: true });
     }
-    expect(compose).toContain("filegate_config:\n    file: ./.local/filegate/conf.yaml\n");
-    expect(compose).toContain("    env_file: ./.local/filegate/conf.env\n");
+    expect(compose).toContain("filegate_config:\n    file: ../../.local/filegate/conf.yaml\n");
+    expect(compose).toContain("    env_file: ../../.local/filegate/conf.env\n");
   });
 });

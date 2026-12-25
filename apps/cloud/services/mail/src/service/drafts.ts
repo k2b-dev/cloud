@@ -573,7 +573,7 @@ const copyForwardAttachments = async (params: {
   forwarded: boolean;
 }): Promise<Result<number>> => {
   // The attachments of a message whose links a policy turns off stay closed: a forward or copy leaves them out.
-  const blocked = await sourceMessageLinksDisabled(params.sourceMessageId);
+  const blocked = await sourceMessageLinksDisabled(params.sourceMessageId, params.db);
   if (!blocked.ok) return blocked;
   if (blocked.data) return ok(0);
   const [invalid] = await params.db<{ invalid: boolean }[]>`
@@ -746,7 +746,7 @@ export const draftAttachmentCapacity = (totals: { count: number; bytes: number }
 const prepareSourceAttachments = async (db: typeof sql, sourceMessageId: string | null): Promise<Result<DraftAttachment[]>> => {
   if (!sourceMessageId) return ok([]);
   // as copyForwardAttachments: a source whose links a policy turns off brings no attachments
-  const blocked = await sourceMessageLinksDisabled(sourceMessageId);
+  const blocked = await sourceMessageLinksDisabled(sourceMessageId, db);
   if (!blocked.ok) return blocked;
   if (blocked.data) return ok([]);
   const [invalid] = await db<{ invalid: boolean }[]>`
