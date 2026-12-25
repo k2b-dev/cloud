@@ -1,6 +1,6 @@
 import { MarkdownField } from "@k2b/editor/field";
 import { isComposingKey } from "@k2b/stdlib/browser";
-import { mutation } from "@k2b/stdlib/solid";
+import { mutation, query } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import {
   Button,
@@ -17,16 +17,17 @@ import {
   Select,
   Text,
 } from "@k2b/ui/v2";
-import { createSignal, For, onMount, Show } from "solid-js";
+import { batch, createSignal, For, onMount, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import type { SpaceItemAssignee } from "@/contracts";
 import { spaceCommandMessages } from "../../../../commands";
+import { ChangedMeanwhileError, changedMeanwhile, readResponseError } from "../../../lib/response";
 import { useSpaceMessages } from "../../messages";
 import { assigneeChoice } from "./item-form/assignee-choice";
 import { createItemDraft } from "./item-form/draft";
 import type { FormDateContext } from "./item-form/event-time";
 import { focusMainAction, focusProblem, focusTitle } from "./item-form/focus";
-import { FormBody, FormEnd, Pair } from "./item-form/ItemFormParts.port";
+import { ChangedText, FormBody, FormEnd, Pair } from "./item-form/ItemFormParts.port";
 import { useItemFormMessages } from "./item-form/messages";
 import { OrganizeFields } from "./item-form/OrganizeFields.port";
 import { PlanFields } from "./item-form/PlanFields.port";
@@ -80,11 +81,45 @@ export default function ItemForm(props: ItemFormProps) {
     if (id && templates.offered().some((template) => template.id === id)) void templates.choose(id, true);
   });
 
-  const failed = (error: Error) => {
-    // fetch says with a TypeError that no server answered
-    setFailure(t.notSaved({ reason: error instanceof TypeError ? t.noConnection : error.message }));
-    setAgain(true);
-  };
+  /** The title a save replaces: the one the form opened with, or one its status has named since. */
+  const [replacedTitle, setReplacedTitle] = createSignal(props.item?.title ?? null);
+  /** How often the server refused the title because someone else changed it; each time the form reads the new one. */
+  const [titleRefusals, setTitleRefusals] = createSignal(0);
+  const [titleRefused, setTitleRefused] = createSignal(false);
+  const titleRead = query.create<number, string | null>({
+    source: titleRefusals,
+    enabled: () => titleRefusals() > 0,
+    load: async (_, { abortSignal }) => {
+      if (!props.item) return null;
+      const response = await apiClient[":id"].items[":itemId"].$get(
+        { param: { id: props.space.id, itemId: props.item.id } },
+        { init: { signal: abortSignal } },
+      );
+      if (!response.ok) throw new Error(await readResponseError(response, spaces.loadItemFailed));
+      return (await response.json()).title;
+    },
+  });
+  const currentTitle = () => titleRead.data() ?? replacedTitle();
+  const titleChanged = () => changedMeanwhile(replacedTitle(), currentTitle(), titleRefused());
+  const titleNotice = () =>
+    t.notSaved({
+      reason: titleChanged() === "named" ? spaces.titleChangedMeanwhile({ title: currentTitle() ?? "" }) : spaces.titleChangedUnread,
+    });
+
+  const failureText = (words: string) => (
+    <Text tone="bad" weight="medium" icon="alert-circle">
+      {words}
+    </Text>
+  );
+  const failed = (error: Error) =>
+    batch(() => {
+      // fetch says with a TypeError that no server answered
+      setFailure(t.notSaved({ reason: error instanceof TypeError ? t.noConnection : error.message }));
+      setAgain(true);
+      if (!(error instanceof ChangedMeanwhileError)) return;
+      setTitleRefused(true);
+      setTitleRefusals((count) => count + 1);
+    });
   const save = mutation.create({
     mutation: (data: ItemFormData, { abortSignal }) => Promise.resolve(props.onSubmit(data, abortSignal)),
     onError: failed,
@@ -94,6 +129,9 @@ export default function ItemForm(props: ItemFormProps) {
   const typed = createTypedFields();
   const submit = async () => {
     if (save.loading() || confirming) return;
+    // The person read this title in the status, so this save may replace it.
+    if (failure() && titleChanged() === "named") setReplacedTitle(currentTitle());
+    setTitleRefused(false);
     setErrors({});
     setFailure("");
     // A date or time that is none, or a moment without its day or its time, says so at its field.
@@ -116,6 +154,7 @@ export default function ItemForm(props: ItemFormProps) {
       return;
     }
     const data = draft.data();
+    if (!isNew) data.expectedTitle = replacedTitle() ?? undefined;
     if (isNew) {
       const input = JSON.stringify(data);
       if (attempt?.input !== input) attempt = { input, key: crypto.randomUUID() };
@@ -206,9 +245,11 @@ export default function ItemForm(props: ItemFormProps) {
       onOpenChange={(open) => !open && props.onCancel()}
       status={
         failure() ? (
-          <Text tone="bad" weight="medium" icon="alert-circle">
-            {failure()}
-          </Text>
+          <Show when={titleChanged()} fallback={failureText(failure())}>
+            <Canvas label={spaces.title}>
+              <ChangedText>{failureText(titleNotice())}</ChangedText>
+            </Canvas>
+          </Show>
         ) : undefined
       }
       foot={

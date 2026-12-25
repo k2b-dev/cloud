@@ -550,6 +550,63 @@ test("the title saves with the title it started from; a change meanwhile keeps t
   expect(root.querySelector<HTMLTextAreaElement>(".spaces-pwa-task__title-edit textarea")!.value).toBe("Order the big tents");
 });
 
+const titleHint = (root: HTMLElement) => root.querySelector(".spaces-pwa-task__title-hint")?.textContent ?? "";
+/** Opens the title field, writes `title`, and returns how to press Enter in it. */
+const writeTitle = (root: HTMLElement, title: string) => {
+  root.querySelector<HTMLButtonElement>(".spaces-pwa-task__title-button")!.click();
+  const field = root.querySelector<HTMLTextAreaElement>(".spaces-pwa-task__title-edit textarea")!;
+  field.value = title;
+  field.dispatchEvent(new Event("input", { bubbles: true }));
+  return { field, save: () => field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })) };
+};
+const titleConflict = () => Response.json({ code: "TITLE_CONFLICT", message: "Title changed" }, { status: 409 });
+const titleWrites = () => calls.filter((call) => call.method === "PATCH").map((call) => call.body);
+
+test("a title refused as changed says so while the task cannot be read, and is replaced only once it was named", async () => {
+  let online = false;
+  extra = {
+    onRefresh: async () => {
+      if (!online) throw new Error("offline");
+      update({ kind: "ready", task: { ...task, title: "Order the big tents" } });
+    },
+  };
+  const root = mount({ kind: "ready", task });
+  const { field, save } = writeTitle(root, "Order two tents");
+  const unread = "Someone changed it meanwhile.Saving loads the new title first.";
+  answers.push(titleConflict());
+  save();
+  await waitFor(() => titleHint(root) === unread, `“${unread}” at the title`);
+  expect(field.value).toBe("Order two tents");
+  online = true;
+  answers.push(titleConflict());
+  save();
+  await waitFor(() => titleHint(root).includes("“Order the big tents”"), "the new title");
+  expect(titleHint(root)).toContain("Saving replaces it.");
+  expect(field.value).toBe("Order two tents");
+  answers.push(Response.json({}));
+  save();
+  await waitFor(() => root.querySelector(".spaces-pwa-task__title-edit") === null, "the saved title");
+  const start = { title: "Order two tents", expectedTitle: "Order the tents" };
+  expect(titleWrites()).toEqual([start, start, { ...start, expectedTitle: "Order the big tents" }]);
+});
+
+test("a title refused for another reason keeps the server's words, and one refused after Cancel still says so", async () => {
+  extra = { onRefresh: async () => {} };
+  const root = mount({ kind: "ready", task });
+  const said = () => dom!.document.body.textContent ?? "";
+  const { save } = writeTitle(root, "Order two tents");
+  answers.push(Response.json({ message: "Item moved to another Space" }, { status: 409 }));
+  save();
+  await waitFor(() => said().includes("Item moved to another Space"), "the server's reason");
+  expect(titleHint(root)).toBe("Enter saves.Cancel keeps the old title.");
+
+  save();
+  [...root.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent === "Cancel")!.click();
+  expect(root.querySelector(".spaces-pwa-task__title-edit")).toBeNull();
+  pending!(titleConflict());
+  await waitFor(() => said().includes("Title not saved") && said().includes("Someone changed it meanwhile."), "the refusal after Cancel");
+});
+
 test("offline the task stays readable, says why, and offers no picker", () => {
   extra = { online: false };
   const root = mount({ kind: "ready", task });

@@ -34,3 +34,10 @@ export const FormEnd = (props: { children: JSX.Element }) => (
     {props.children}
   </div>
 );
+
+/** What someone else changed, in the dialog's status: its room is there from the start, so the new text moves nothing. */
+export const ChangedText = (props: { children: JSX.Element }) => (
+  <div class="sp-if-changed" data-port>
+    {props.children}
+  </div>
+);
