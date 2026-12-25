@@ -52,21 +52,22 @@ export const createSaving = (photo: Photo, session: Session, output: Output, onS
   /** Whether the caller has the picture exactly as it is shown and with the present settings. */
   const done = () => !output.edge.isWrong() && saved()?.step === session.step() && saved()?.file === output.file() && !session.moving();
 
-  /** `maxEdge` is the smaller size that the person agreed to, for this file only. */
-  const save = async (maxEdge?: number) => {
+  const save = async () => {
     if (running()) return;
     session.settle();
-    if (!output.ready() || done()) return;
+    if (!output.ready()) return;
+    // Also when the caller has this file already, from before the save that failed.
+    setFailure(undefined);
+    if (done()) return;
     const step = session.step();
     const chosen = settings();
     const file = output.file();
-    setFailure(undefined);
     setRunning(true);
     setUnderway(true);
     // WebKit holds the page while it reads a large photo. Without this, it would hold back the message as well.
     const start = performance.now();
     await painted();
-    const failure = await make(step.state, maxEdge ? { ...chosen, maxEdge } : chosen);
+    const failure = await make(step.state, chosen);
     if (stop.signal.aborted) return;
     batch(() => {
       setUnderway(false);

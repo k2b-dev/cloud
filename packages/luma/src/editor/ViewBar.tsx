@@ -1,5 +1,5 @@
 import { Button, Facts, Kbd, Menu, menuKeys, Popover } from "@k2b/ui/v2";
-import { For, Show } from "solid-js";
+import { createEffect, For, Show } from "solid-js";
 import { type EditorMessages, useMessages } from "./messages";
 import { useModel } from "./model";
 
@@ -36,6 +36,11 @@ export const ViewBar = () => {
   const { session, view } = model;
   /** Whether the place has room for this many buttons beside the menu of the zoom. */
   const fits = (buttons: number) => buttons * (view.control() + gap) + zoomWidth + ends <= view.barRoom();
+  const hasKeys = () => !view.narrow() && fits(7);
+  // Without its button, the list cannot be shown. The key "?" then does nothing, also not later when the place grows.
+  createEffect(() => {
+    if (model.keysShown() && !hasKeys()) model.showKeys(false);
+  });
   const percent = () => `${Math.round(view.view().zoom * 100)} %`;
   return (
     <div class="k2b-overlay-surface luma-view" role="toolbar" aria-label={t().view}>
@@ -75,7 +80,7 @@ export const ViewBar = () => {
       <Show when={fits(4)}>
         <Button icon="maximize" variant="ghost" label={t().fit} onClick={view.fit} />
       </Show>
-      <Show when={!view.narrow() && fits(7)}>
+      <Show when={hasKeys()}>
         <Popover
           icon="keyboard"
           label={t().shortcuts}

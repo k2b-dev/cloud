@@ -9,7 +9,7 @@ import type { Preview } from "./preview";
 /** What did not work, over the photo and with a way on. */
 export const Problems = (props: { preview?: Preview }) => {
   const t = useMessages();
-  const { photo, session, saving } = useModel();
+  const { photo, session, saving, output } = useModel();
   const refused = () => {
     const failure = saving.failure();
     return failure?.code === "refused" ? failure : undefined;
@@ -18,10 +18,19 @@ export const Problems = (props: { preview?: Preview }) => {
     const failure = saving.failure();
     return failure && failure.code !== "refused" ? failure : undefined;
   };
-  const retry = (maxEdge?: number) => ({
-    label: maxEdge ? t().saveSmaller(outputSize(photo, session.state(), maxEdge)) : t().retry,
-    onClick: () => void saving.save(maxEdge),
-  });
+  const retry = () => ({ label: t().retry, onClick: () => void saving.save() });
+  /** Puts the size into the output settings, as if the person had typed it there, and saves. */
+  const saveSmaller = (maxEdge: number) => {
+    const size = outputSize(photo, session.state(), maxEdge);
+    return {
+      label: t().saveSmaller(size),
+      onClick: () => {
+        output.edge.type(String(Math.max(size.width, size.height)));
+        output.edge.finish();
+        void saving.save();
+      },
+    };
+  };
   return (
     <div class="luma-problems" role="status">
       <Switch>
@@ -33,11 +42,14 @@ export const Problems = (props: { preview?: Preview }) => {
           )}
         </Match>
         <Match when={unmade()}>
-          {(failure) => (
-            <Notice tone="bad" title={t().notSaved} actions={[retry(failure().maxEdge)]}>
-              {savingText(t(), failure().code)} {t().editsKept}
-            </Notice>
-          )}
+          {(failure) => {
+            const smaller = () => failure().maxEdge;
+            return (
+              <Notice tone="bad" title={t().notSaved} actions={[smaller() ? saveSmaller(smaller()!) : retry()]}>
+                {savingText(t(), failure().code)} {t().editsKept}
+              </Notice>
+            );
+          }}
         </Match>
       </Switch>
       <Show when={props.preview?.failure()}>

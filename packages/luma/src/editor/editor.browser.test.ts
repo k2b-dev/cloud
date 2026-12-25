@@ -447,6 +447,54 @@ describe(`the photo editor (${browserName})`, () => {
     await page.close();
   });
 
+  for (const by of ["mouse", "keyboard"] as const)
+    test(`Escape after "Full size" by ${by} closes the panel and not the editor`, async () => {
+      const { page, errors } = await open();
+      const panel = page.getByRole("dialog", { name: "Output" });
+      const closed = () => page.evaluate(() => window.host.closed);
+      await page.getByRole("button", { name: "Output", exact: true }).click();
+      const edge = page.getByRole("textbox", { name: "Long edge" });
+      await edge.fill("800");
+      const full = panel.getByRole("button", { name: "Full size" });
+      if (by === "mouse") await full.click();
+      else {
+        await full.focus();
+        await page.keyboard.press("Enter");
+      }
+      await full.waitFor({ state: "detached" });
+      await page.keyboard.press("Escape");
+      await panel.waitFor({ state: "hidden" });
+      expect(await closed()).toBe(0);
+      await page.keyboard.press("Escape");
+      await page.waitForFunction(() => window.host.closed === 1);
+      expect(errors).toEqual([]);
+      await page.close();
+    });
+
+  test("the key ? works where the list has its button, and is not kept for later elsewhere", async () => {
+    const { page, errors } = await open({ file: "photo" }, { viewport: { width: 1000, height: 760 } });
+    const list = page.getByRole("dialog", { name: "Keyboard shortcuts" });
+    const keys = page.getByRole("button", { name: "Keyboard shortcuts" });
+    await page.keyboard.press("?");
+    await list.waitFor();
+    // The list goes with its button, and does not come back with it.
+    for (const press of [false, true]) {
+      await page.setViewportSize({ width: 600, height: 760 });
+      await keys.waitFor({ state: "detached" });
+      if (press) await page.keyboard.press("?");
+      await settled(page);
+      expect(await list.count()).toBe(0);
+      await page.setViewportSize({ width: 1000, height: 760 });
+      await keys.waitFor();
+      await settled(page);
+      expect(await list.count()).toBe(0);
+    }
+    await page.keyboard.press("?");
+    await list.waitFor();
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
   /** Opens a photo of twelve million pixels whose columns are black and white in turn, which a smaller copy shows as gray. */
   const openLarge = async (options?: Parameters<EditorPage["open"]>[2]) => {
     const opened = await host.open(browser, {}, options);

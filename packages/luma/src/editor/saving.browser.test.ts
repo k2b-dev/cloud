@@ -147,6 +147,62 @@ describe(`saving and leaving (${browserName})`, () => {
     await page.close();
   });
 
+  test("an accepted smaller size is the size of the output, for the next try and until the full size comes back", async () => {
+    const { page, errors } = await edited();
+    await page.evaluate(() => {
+      const encode = HTMLCanvasElement.prototype.toBlob;
+      const memory = { limit: 1_000_000 };
+      Object.assign(window, { memory });
+      HTMLCanvasElement.prototype.toBlob = function (callback, ...rest) {
+        if (this.width * this.height > memory.limit) callback(null);
+        else encode.call(this, callback, ...rest);
+      };
+      window.host.answer = "refuse";
+    });
+    const limit = (limit: number) =>
+      page.evaluate((limit) => Object.assign((window as unknown as { memory: object }).memory, { limit }), limit);
+    const sizes = () => page.evaluate(() => window.host.saved.map(({ width, height }) => [width, height]));
+    const smaller = button(page, "Save with 1131 × 754 px");
+    const named = async (size: string, edge: string) => {
+      await page.locator(".luma-size").getByText(size).waitFor();
+      await button(page, "Output").click();
+      expect(await page.getByRole("textbox", { name: "Long edge" }).inputValue()).toBe(edge);
+      await page.getByText(`The saved picture has ${size}`).waitFor();
+    };
+
+    await button(page, "Save").click();
+    await smaller.click();
+    // The caller refuses it. The next try is the same file, without the question again.
+    await button(page, "Try again").waitFor();
+    await page.evaluate(() => (window.host.answer = "take"));
+    const before = await files(page);
+    await button(page, "Try again").click();
+    await button(page, "Saved").waitFor();
+    expect((await sizes()).slice(before)).toEqual([[1131, 754]]);
+    await named("1131 × 754 px", "1131");
+
+    // The full size fails again. The caller has the smaller file already, so the button only says so.
+    await button(page, "Full size").click();
+    await page.keyboard.press("Escape");
+    await button(page, "Save").click();
+    await smaller.click();
+    await button(page, "Saved").waitFor();
+    expect([await smaller.count(), (await sizes()).length]).toEqual([0, before + 1]);
+
+    await limit(Number.MAX_SAFE_INTEGER);
+    await named("1131 × 754 px", "1131");
+    await button(page, "Full size").click();
+    await page.keyboard.press("Escape");
+    await button(page, "Save").click();
+    await button(page, "Saved").waitFor();
+    expect((await sizes()).slice(before)).toEqual([
+      [1131, 754],
+      [1600, 1067],
+    ]);
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
   test("closing with unsaved edits asks first, once, and keeping them keeps everything", async () => {
     const { page, errors } = await edited();
     const closed = () => page.evaluate(() => window.host.closed);

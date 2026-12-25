@@ -77,12 +77,14 @@ export const createShortcuts = (root: () => HTMLElement, model: EditorModel) => 
     use();
     root().addEventListener("pointerdown", use, true);
     root().addEventListener("focusin", use);
-    document.addEventListener("keydown", press);
+    // On the window, after the document: there `@k2b/ui` closes what is open with Escape, wherever the focus is. An open
+    // panel, list or dialog takes the key first, and the editor closes only when there is none.
+    window.addEventListener("keydown", press);
     document.addEventListener("keyup", release);
     window.addEventListener("blur", away);
     onCleanup(() => {
       if (used === root()) used = undefined;
-      document.removeEventListener("keydown", press);
+      window.removeEventListener("keydown", press);
       document.removeEventListener("keyup", release);
       window.removeEventListener("blur", away);
     });
