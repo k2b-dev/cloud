@@ -1,6 +1,8 @@
 import type { EditState, Point, Rotation } from "./state";
 
 export type Size = { width: number; height: number };
+/** A part of the photo in its own pixels, before any crop or rotation. */
+export type Area = Size & { x: number; y: number };
 export type Matrix = { a: number; b: number; c: number; d: number; e: number; f: number };
 
 const multiply = (left: Matrix, right: Matrix): Matrix => ({
@@ -64,6 +66,41 @@ export const toPhoto = (matrix: Matrix, point: Point): Point => {
   const x = point.x - matrix.e;
   const y = point.y - matrix.f;
   return { x: (matrix.d * x - matrix.c * y) / determinant, y: (matrix.a * y - matrix.b * x) / determinant };
+};
+
+/** A part of the picture that a state gives, in shares of the picture: 0 to 1 from its left and top edge. */
+export type Section = Size & Point;
+/** A section in whole pixels of a picture of this size. */
+export const sectionPixels = (picture: Size, { x, y, width, height }: Section): Area => {
+  const left = Math.min(picture.width - 1, Math.round(x * picture.width));
+  const top = Math.min(picture.height - 1, Math.round(y * picture.height));
+  return {
+    x: left,
+    y: top,
+    width: Math.max(1, Math.min(picture.width, Math.round((x + width) * picture.width)) - left),
+    height: Math.max(1, Math.min(picture.height, Math.round((y + height) * picture.height)) - top),
+  };
+};
+const everything: Section = { x: 0, y: 0, width: 1, height: 1 };
+
+/**
+ * The part of the photo that a crop, or a section of it, shows: the smallest upright area around it, whole pixels, and a
+ * little more. Making a picture smaller mixes neighboring pixels, so its edge needs some of what lies outside.
+ */
+export const visibleArea = (photo: Size, state: EditState, section = everything): Area => {
+  const picture = outputSize(photo, state);
+  const matrix = pictureMatrix(photo, state, picture);
+  const shown = sectionPixels(picture, section);
+  const corners = [shown.x, shown.x + shown.width].flatMap((x) => [shown.y, shown.y + shown.height].map((y) => toPhoto(matrix, { x, y })));
+  const more = 4 + Math.max(shown.width, shown.height) / 50;
+  const side = (key: "x" | "y", length: number) => {
+    const places = corners.map((corner) => corner[key]);
+    const from = Math.max(0, Math.min(length - 1, Math.floor(Math.min(...places) - more)));
+    return { from, length: Math.max(1, Math.min(length, Math.ceil(Math.max(...places) + more)) - from) };
+  };
+  const across = side("x", photo.width);
+  const down = side("y", photo.height);
+  return { x: across.from, y: down.from, width: across.length, height: down.length };
 };
 
 /** Turns the picture as the person sees it by 90 degrees clockwise. The crop keeps its content and its shape. */

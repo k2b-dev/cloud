@@ -23,7 +23,8 @@ permissions:
 jobs:
   mirror:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    # Longest time of the green CI runs, 3.8 min, plus 5, and room to copy a new image.
+    timeout-minutes: 10
     permissions:
       contents: read
       packages: write

@@ -303,7 +303,8 @@ describe("live dictation in the composer", () => {
       await page.getByRole("button", { name: "Dictate" }).click();
       await page.evaluate(() => emit({ type: "state", state: "live", maxMs: 30_000 }));
       await page.locator(".k2b-dictation-bar__time[data-warning]").waitFor();
-      expect(await page.locator(".k2b-dictation-bar__time").textContent()).toMatch(/^0:(29|30) left$/);
+      // The countdown runs on while the test looks, so any second of the 30 it started with counts.
+      expect(await page.locator(".k2b-dictation-bar__time").textContent()).toMatch(/^0:([0-2]\d|30) left$/);
       await page.evaluate(() => {
         emit({ type: "text", text: "Kept" });
         emit({ type: "state", state: "finished", reason: "max_duration" });

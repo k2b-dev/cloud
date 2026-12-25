@@ -1,10 +1,10 @@
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { Readable } from "node:stream";
-import { sql } from "@k2b/cloud";
+import { getProcessSync, sql } from "@k2b/cloud";
 import type { CapabilityExecutionContext } from "@k2b/cloud/contracts";
 import { accounts, oauthTokens } from "@k2b/cloud/services";
 import { unwrap } from "@k2b/stdlib";
-import { jetstreamManager } from "@nats-io/jetstream";
+import { jetstreamManager, type StreamInfo } from "@nats-io/jetstream";
 import * as Y from "yjs";
 import { connectTestNats, suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import api from "../api";
@@ -830,17 +830,19 @@ suite("one reply draft per conversation", () => {
       held.resolve();
       await release.promise;
     });
-    let stream: string | undefined;
-    let maxBytes: number | undefined;
+    let log: StreamInfo | undefined;
     try {
       await held.promise;
-      for await (const info of manager.streams.list())
-        if (info.config.metadata?.["sync.id"] === mailDraftDocumentLog.id) {
-          stream = info.config.name;
-          maxBytes = info.config.max_bytes;
-          await manager.streams.update(stream, { max_bytes: Math.max(1, info.state.bytes) });
-        }
-      if (!stream) throw new Error("Missing room stream");
+      // Sync names only the streams of this suite's namespace. Suites beside it on the same server have the same log id.
+      const topic = (await getProcessSync().resources()).find(
+        (resource) => resource.kind === "topic" && resource.id === mailDraftDocumentLog.id,
+      );
+      for (const name of topic?.natsNames ?? []) {
+        const info = await manager.streams.info(name);
+        if (info.config.subjects.some((subject) => subject.endsWith(".t.*.event"))) log = info;
+      }
+      if (!log) throw new Error("Missing room stream");
+      await manager.streams.update(log.config.name, { max_bytes: Math.max(1, log.state.bytes) });
       expect(
         await drafts.switchDraftIntent({
           context: owner,
@@ -855,10 +857,13 @@ suite("one reply draft per conversation", () => {
         await sql`SELECT to_jsonb(attachment) AS value FROM mail.draft_attachments attachment WHERE draft_id = ${draft.id}::uuid ORDER BY id`,
       ).toEqual(attachments);
     } finally {
-      if (stream && maxBytes !== undefined) await manager.streams.update(stream, { max_bytes: maxBytes });
-      release.resolve();
-      await coverage;
-      await connection.close();
+      try {
+        if (log) await manager.streams.update(log.config.name, { max_bytes: log.config.max_bytes });
+      } finally {
+        release.resolve();
+        await coverage;
+        await connection.close();
+      }
     }
   });
 
