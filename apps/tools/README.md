@@ -64,6 +64,8 @@ and both pages follow from the list. Add packages that only this tool needs to
 Only import `tool.tsx` in the list, never in a page. Otherwise every page would load
 every tool.
 
+A test that imports a page imports `src/test-ssr.ts` first.
+
 Do not put what a person enters into the address, a request, or stored data. The
 pages forbid requests to other servers in their content security policy
 (`src/config.ts`).

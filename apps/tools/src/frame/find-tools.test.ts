@@ -1,10 +1,8 @@
 import { expect, test } from "bun:test";
-import { tmpdir } from "node:os";
-import { registerSsrTestPlugin } from "../../../../packages/ui/test/ssr-test-plugin";
+import "../test-ssr";
 import { siteFor } from "../site";
 import { findTools } from "./find-tools";
 
-registerSsrTestPlugin({ dev: true, rootDir: tmpdir() });
 const { tools } = await import("../tools");
 
 const find = (search: string, locale: "de" | "en" = "de") =>

@@ -1,12 +1,10 @@
 import { expect, test } from "bun:test";
 import { readdirSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { registerSsrTestPlugin } from "../../../../packages/ui/test/ssr-test-plugin";
+import "../test-ssr";
 import { categories } from "../frame/categories";
 import { siteMessages, toolMessages } from "../frame/messages";
 import { locales, siteFor } from "../site";
 
-registerSsrTestPlugin({ dev: true, rootDir: tmpdir() });
 const { tools } = await import(".");
 
 test("every folder with a tool stands in the list once, under its own name", () => {
