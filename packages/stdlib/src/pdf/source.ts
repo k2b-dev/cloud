@@ -82,12 +82,19 @@ const letters = (word: string) => [...word].map((letter) => `(?:${letter}|#${let
 const PACKED = new RegExp(`/(?:${letters("ObjStm")}|${letters("XRef")})`, "gi");
 
 type Bytes = { done(): boolean; peek(): number; next(): number };
+const SLASH = 47;
 /** The library decodes `#` in a name twice, so `/F#2341` would no longer fit the page content that uses it. */
 const readName = (bytes: Bytes) => {
-  bytes.next();
+  if (bytes.next() !== SLASH) throw damaged("A name is damaged.");
   let text = "";
   while (!bytes.done() && !isSpace(bytes.peek()) && !DELIMITERS.has(bytes.peek())) text += String.fromCharCode(bytes.next());
   return PDFName.of(text.replace(/#[0-9a-f]{2}/gi, (code) => code.toUpperCase()));
+};
+
+/** The library takes everything up to the next `>`, so a dictionary that lost a bracket would become a text. */
+const checkHex = (text: PDFHexString) => {
+  if (!/^[0-9a-f\s\0]*$/i.test(text.asString())) throw damaged("A text is damaged.");
+  return text;
 };
 
 const STREAM = [..."stream"].map((char) => char.charCodeAt(0));
@@ -97,10 +104,10 @@ const OBJ = [..."obj"].map((char) => char.charCodeAt(0));
 
 class FileParser extends PDFParser {
   constructor(
-    bytes: Uint8Array,
+    private readonly input: Uint8Array,
     private readonly lengthOf: (value: PDFObject | undefined) => number,
   ) {
-    super(bytes, Number.POSITIVE_INFINITY, true);
+    super(input, Number.POSITIVE_INFINITY, true);
   }
   get objects(): PDFContext {
     return this.context;
@@ -127,6 +134,9 @@ class FileParser extends PDFParser {
   protected override parseName() {
     return readName(this.bytes);
   }
+  protected override parseHexString() {
+    return checkHex(super.parseHexString());
+  }
   /** Takes the length from the file. The library searches for "endstream" when the length is another object. */
   protected override parseDictOrStream(): PDFDict | PDFRawStream {
     const dict = this.parseDict();
@@ -134,13 +144,14 @@ class FileParser extends PDFParser {
     if (!this.matchKeyword(STREAM)) return dict;
     let start = this.bytes.offset();
     while (this.bytes.peekAt(start) === 32) start++;
+    if (![10, 13].includes(this.bytes.peekAt(start)!)) throw damaged("A stream does not start on a new line.");
     if (this.bytes.peekAt(start) === 13) start++;
     if (this.bytes.peekAt(start) === 10) start++;
     const end = start + this.lengthOf(dict.get(name("Length")));
     this.bytes.moveTo(end);
     this.skipWhitespace();
     if (!this.matchKeyword(ENDSTREAM)) throw damaged("A stream does not end where its length says.");
-    return PDFRawStream.of(dict, this.bytes.slice(start, end));
+    return PDFRawStream.of(dict, this.input.subarray(start, end));
   }
 }
 
@@ -167,6 +178,9 @@ class PackedParser extends PDFObjectStreamParser {
   }
   protected override parseName() {
     return readName(this.bytes);
+  }
+  protected override parseHexString() {
+    return checkHex(super.parseHexString());
   }
 }
 
@@ -197,6 +211,14 @@ const unfilter = (data: Uint8Array, columns: number) => {
   return out;
 };
 
+type Attempt<T> = { value: T } | { error: unknown };
+const attempt = <T>(run: () => T): Attempt<T> => {
+  try {
+    return { value: run() };
+  } catch (error) {
+    return { error };
+  }
+};
 type Entry = { kind: "free" } | { kind: "plain"; offset: number; generation: number } | { kind: "packed"; stream: number };
 
 export type SourcePage = {
@@ -216,16 +238,21 @@ export class Source {
   /** The file packs its objects, so the result does too. */
   readonly packed: boolean;
   private readonly lookup: (ref: PDFRef) => PDFObject | undefined;
+  private readonly refs: () => Iterable<PDFRef>;
+  /** The position of the file in the call, for errors that show up while several files are at work. */
+  document?: number;
 
   private constructor(parts: {
     trailer: PDFDict;
     version: [number, number];
     packed: boolean;
     lookup: (ref: PDFRef) => PDFObject | undefined;
+    refs: () => Iterable<PDFRef>;
   }) {
     this.trailer = parts.trailer;
     this.packed = parts.packed;
     this.lookup = parts.lookup;
+    this.refs = parts.refs;
     const catalog = this.dict(this.trailer.get(name("Root")));
     if (!catalog || this.get(catalog.get(name("Type"))) !== name("Catalog")) throw damaged("The file has no catalog.");
     this.catalog = catalog;
@@ -252,12 +279,26 @@ export class Source {
     const entries = new Map<number, Entry>();
     const cache = new Map<number, PDFObject>();
     const loading = new Set<number>();
-    const packs = new Map<number, PackedParser>();
+    const packs = new Map<number, Attempt<PackedParser>>();
     let shift = 0;
     let packed = false;
     let unpackedSize = 0;
     let decrypted: PDFContext | undefined;
 
+    const openPack = (number: number): PackedParser => {
+      const stream = lookup(PDFRef.of(number));
+      if (!(stream instanceof PDFRawStream)) throw damaged(`Object ${number} is missing.`);
+      const numeric = (key: string) => {
+        const value = stream.dict.get(name(key));
+        const direct = value instanceof PDFRef ? lookup(value) : value;
+        if (!(direct instanceof PDFNumber)) throw damaged("A group of objects is damaged.");
+        return direct.asNumber();
+      };
+      const plain = PDFRawStream.of(PDFDict.withContext(parser.objects), decode(stream));
+      plain.dict.set(name("First"), PDFNumber.of(numeric("First")));
+      plain.dict.set(name("N"), PDFNumber.of(numeric("N")));
+      return new PackedParser(plain, numeric("First"), numeric("N"));
+    };
     const load = (number: number, entry: Exclude<Entry, { kind: "free" }>): PDFObject => {
       if (entry.kind === "plain") {
         if (decrypted) {
@@ -266,40 +307,34 @@ export class Source {
           return value;
         }
         const object = parser.objectAt(entry.offset + shift, number);
-        if (!object) throw damaged(`Object ${number} is missing.`);
+        if (object?.generation !== entry.generation) throw damaged(`Object ${number} is missing.`);
         return object.value;
       }
       let pack = packs.get(entry.stream);
       if (!pack) {
-        const stream = lookup(PDFRef.of(entry.stream));
-        if (!(stream instanceof PDFRawStream)) throw damaged(`Object ${number} is missing.`);
-        const numeric = (key: string) => {
-          const value = stream.dict.get(name(key));
-          const direct = value instanceof PDFRef ? lookup(value) : value;
-          if (!(direct instanceof PDFNumber)) throw damaged("A group of objects is damaged.");
-          return direct.asNumber();
-        };
-        const plain = PDFRawStream.of(PDFDict.withContext(parser.objects), decode(stream));
-        plain.dict.set(name("First"), PDFNumber.of(numeric("First")));
-        plain.dict.set(name("N"), PDFNumber.of(numeric("N")));
-        pack = new PackedParser(plain, numeric("First"), numeric("N"));
+        // A pack that cannot be read stays so. Without this it would be unpacked again for each object in it.
+        pack = attempt(() => openPack(entry.stream));
         packs.set(entry.stream, pack);
       }
-      return pack.read(number);
+      if ("error" in pack) throw pack.error;
+      return pack.value.read(number);
     };
     const lookup = (ref: PDFRef): PDFObject | undefined => {
-      const known = cache.get(ref.objectNumber);
-      if (known) return known;
       const entry = entries.get(ref.objectNumber);
       if (!entry || entry.kind === "free") return undefined;
-      if (entry.kind === "plain" && entry.generation !== ref.generationNumber)
+      if ((entry.kind === "plain" ? entry.generation : 0) !== ref.generationNumber)
         throw damaged(`Object ${ref.objectNumber} has another generation.`);
+      const known = cache.get(ref.objectNumber);
+      if (known) return known;
       if (loading.has(ref.objectNumber)) throw damaged(`Object ${ref.objectNumber} needs itself.`);
       loading.add(ref.objectNumber);
-      const value = load(ref.objectNumber, entry);
-      loading.delete(ref.objectNumber);
-      cache.set(ref.objectNumber, value);
-      return value;
+      try {
+        const value = load(ref.objectNumber, entry);
+        cache.set(ref.objectNumber, value);
+        return value;
+      } finally {
+        loading.delete(ref.objectNumber);
+      }
     };
     const decode = (stream: PDFRawStream) => {
       const direct = (value: PDFObject | undefined) => (value instanceof PDFRef ? lookup(value) : value);
@@ -458,12 +493,16 @@ export class Source {
       if (previous instanceof PDFNumber) pending.push(previous.asNumber());
     }
     if (!trailer) throw damaged("The file has no trailer.");
-    const parts = { trailer, packed, lookup, version: [Number(header[1]), Number(header[2])] as [number, number] };
+    const refs = function* () {
+      for (const [number, entry] of entries)
+        if (entry.kind !== "free") yield PDFRef.of(number, entry.kind === "plain" ? entry.generation : 0);
+    };
+    const parts = { trailer, packed, lookup, refs, version: [Number(header[1]), Number(header[2])] as [number, number] };
     if (!trailer.get(name("Encrypt"))) return { source: new Source(parts) };
     const unlock = async (signal?: AbortSignal) => {
       // The library decrypts, but it also unpacks everything it finds, however large. It gets a copy in which the packed
       // objects and tables have other names, so it leaves them packed and `decode` with its limit reads them.
-      const end = ["Root", "Encrypt", "ID"].map((key) => (parts.trailer.has(name(key)) ? `/${key} ${parts.trailer.get(name(key))}` : ""));
+      const end = ["Root", "Encrypt", "ID"].map((key) => `/${key} ${parts.trailer.get(name(key)) ?? "[<> <>]"}`);
       const last = Uint8Array.from(`\ntrailer\n<< ${end.join(" ")} >>\nstartxref\n0\n%%EOF\n`, (char) => char.charCodeAt(0));
       const copy = new Uint8Array(bytes.length + last.length);
       copy.set(bytes);
@@ -473,7 +512,10 @@ export class Source {
         const options = { password: "", updateMetadata: false, preserveXFA: true };
         decrypted = (await cancellable(signal, PDFDocument.load(copy, options))).context;
       } catch (error) {
-        if (!(error instanceof Refusal) && /password/i.test(String(error))) return undefined;
+        if (error instanceof Refusal) throw error;
+        if (/password/i.test(String(error))) return undefined;
+        // For example a certificate instead of a password. The file itself is healthy.
+        if (/crypt/i.test(String(error))) throw new Refusal("UNSUPPORTED", "The file is protected in an unknown way.");
         throw error;
       }
       cache.clear();
@@ -483,18 +525,46 @@ export class Source {
     return { unlock };
   }
 
+  /**
+   * Reads all objects ahead, with pauses. The steps after it look at many objects at once and only find them here. An
+   * object that nothing uses may be damaged, so an error counts when something needs the object.
+   */
+  async load(pace: Pace) {
+    for (const ref of this.refs()) {
+      try {
+        this.lookup(ref);
+      } catch (error) {
+        if (error instanceof Refusal && error.code === "TOO_LARGE") throw error;
+      }
+      if (pace.due) await pace.pause();
+    }
+  }
+
+  private damaged(message: string) {
+    return new Refusal("DAMAGED", message, this.document);
+  }
   /** The value behind a reference. `null` counts as missing, as the standard says. */
   get(value: PDFObject | undefined): PDFObject | undefined {
     let steps = 0;
     while (value instanceof PDFRef) {
-      if (++steps > 32) throw damaged("A reference leads nowhere.");
-      value = this.lookup(value);
+      if (++steps > 32) throw this.damaged("A reference leads nowhere.");
+      try {
+        value = this.lookup(value);
+      } catch (error) {
+        throw error instanceof Refusal ? new Refusal(error.code, error.message, this.document) : this.damaged("The file is damaged.");
+      }
     }
     return value === PDFNull ? undefined : value;
   }
   dict(value: PDFObject | undefined): PDFDict | undefined {
     const found = this.get(value);
     return found instanceof PDFDict ? found : undefined;
+  }
+  /** A part of a chain or tree. Behind something else in its place, the rest would be lost without a word. */
+  node(value: PDFObject | undefined): PDFDict | undefined {
+    const found = this.get(value);
+    if (found && !(found instanceof PDFDict)) throw this.damaged("A list in the file is damaged.");
+    return found;
   }
   array(value: PDFObject | undefined): PDFObject[] {
     const found = this.get(value);
@@ -546,9 +616,9 @@ export class Source {
     const pairs: [PDFObject, PDFObject][] = [];
     const visited = new Set<PDFDict>();
     const walk = (node: PDFObject | undefined) => {
-      const dict = this.dict(node);
+      const dict = this.node(node);
       if (!dict) return;
-      if (visited.has(dict)) throw damaged("A list in the file contains itself.");
+      if (visited.has(dict)) throw this.damaged("A list in the file contains itself.");
       visited.add(dict);
       const items = this.array(dict.get(name(list)));
       for (let i = 0; i + 1 < items.length; i += 2) {

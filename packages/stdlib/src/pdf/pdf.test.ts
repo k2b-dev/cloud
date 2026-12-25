@@ -1,7 +1,7 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { inflateSync } from "node:zlib";
 import { invoice as invoiceInput } from "../../examples/einvoice";
-import { bomb, damaged, invoice, large, PASSWORD, protectedFiles, readable } from "../../test/pdf/collection";
+import { bomb, brokenTrailers, damaged, invoice, large, manyLinks, PASSWORD, protectedFiles, readable } from "../../test/pdf/collection";
 import { changes, expected } from "../../test/pdf/compare";
 import { latin1 } from "../../test/pdf/raw-pdf";
 import { type ReadPdf, readPdfjs, withoutIds } from "../../test/pdf/readers";
@@ -44,27 +44,60 @@ describe("every function on every file of the collection", async () => {
 });
 
 describe("damaged and protected files", () => {
-  const all = (bytes: Uint8Array) => [
+  const all = (bytes: Uint8Array, order = [1, 2, 3, 4, 5]) => [
     pdf.append([file("plain"), bytes]),
     pdf.append([bytes]),
     pdf.extractPages(bytes, [1]),
-    pdf.reorderPages(bytes, [1, 2, 3, 4, 5]),
+    pdf.reorderPages(bytes, order),
     pdf.rotatePages(bytes, { degrees: 90 }),
     pdf.split(bytes, [[1]]),
   ];
   for (const { name, bytes } of damaged())
     test(name, async () => {
       const before = bytes.slice();
-      const code = ["xfa-dynamic", "unknown-packing"].includes(name) ? "UNSUPPORTED" : "DAMAGED";
-      const errors = (await Promise.all(all(bytes))).map(refused);
+      const code = ["xfa-dynamic", "unknown-packing", "certificate"].includes(name) ? "UNSUPPORTED" : "DAMAGED";
+      const errors = (await Promise.all(all(bytes, name.startsWith("bookmark") ? [1, 2, 3, 4] : undefined))).map(refused);
       expect(errors.map((error) => error.code)).toEqual(errors.map(() => code));
       expect(errors[0]!.document).toBe(1);
       if (name === "xfa-dynamic") expect(data(await pdf.inspect(bytes))).toMatchObject({ dynamicForm: true });
-      // `inspect` does not read what is drawn on the pages.
-      else if (name === "wrong-length") expect((await pdf.inspect(bytes)).ok).toBe(true);
+      // `inspect` does not read what is drawn on the pages, and no bookmarks.
+      else if (["wrong-length", "wrong-reference", "stream-without-line", "bookmark-without-bracket"].includes(name))
+        expect((await pdf.inspect(bytes)).ok).toBe(true);
       else expect(refused(await pdf.inspect(bytes)).code).toBe(code);
       expect(bytes).toEqual(before);
     });
+  for (const { name, bytes } of brokenTrailers())
+    test(name, async () => {
+      expect((await pdf.inspect(bytes)).ok).toBe(true);
+      for (const result of await Promise.all(all(bytes).slice(1)))
+        expect(refused(result)).toMatchObject({ code: "DAMAGED", status: 422, document: 0 });
+      // The ID of an appended file is not used.
+      const appended = await pdf.append([file("plain"), bytes]);
+      if (name === "bad-id") expect(appended.ok).toBe(true);
+      else expect(refused(appended)).toMatchObject({ code: "DAMAGED", document: 1 });
+    });
+  test("wrong bytes give a result or a named error", async () => {
+    // The same places in every run: a row of numbers that looks random.
+    let seed = 1;
+    const next = (below: number) => {
+      seed = (seed * 48271) % 2147483647;
+      return seed % below;
+    };
+    const codes = new Set<string>();
+    for (const name of ["form", "attachments", "bookmarks", "tagged", "signed", "plain-compressed", "notes-and-scripts"])
+      for (let round = 0; round < 60; round++) {
+        const bytes = file(name).slice();
+        for (let i = 0; i <= round % 3; i++) bytes[next(bytes.length)] = " ()/<>[]09x\0".charCodeAt(next(12));
+        for (const result of [
+          await pdf.inspect(bytes),
+          await pdf.append([bytes, file("plain")]),
+          await pdf.rotatePages(bytes, { degrees: 90 }),
+        ])
+          codes.add(result.ok ? "ok" : result.error.code);
+      }
+    expect([...codes].filter((code) => !["ok", "DAMAGED", "UNSUPPORTED", "PASSWORD_REQUIRED"].includes(code))).toEqual([]);
+    expect(codes).toContain("DAMAGED");
+  });
   for (const { name, bytes, protection, pages } of protectedFiles())
     test(name, async () => {
       // pdf.js opens the file, so the protection made for the collection is a real one.
@@ -214,7 +247,7 @@ describe("what the result cannot keep", () => {
   test("one new name for a name that a file uses twice, also for a field that the form does not list", async () => {
     const { bytes, notices } = data(await pdf.append([file("form-odd"), file("form-odd-again")]));
     expect(notices).toEqual(
-      ["same", "hour.00", "shared", "choice", "both", "base", "twin", "loose"].map((field) => ({
+      ["same", "hour", "shared", "choice", "both", "base", "twin", "loose"].map((field) => ({
         code: "form_field_renamed",
         document: 1,
         field,
@@ -226,7 +259,60 @@ describe("what the result cannot keep", () => {
       ["same", "", "shared", "loose", "choice", "base"],
       ["same", "hour.00", "shared", "choice", "both.same", "base.below", "twin.twin"],
       ["same_2", "", "shared_2", "loose_2", "choice_2", "base_2"],
-      ["same_2", "hour.00_2", "shared_2", "choice_2", "both_2.same", "base_2.below", "twin_2.twin"],
+      ["same_2", "hour_2.00", "shared_2", "choice_2", "both_2.same", "base_2.below", "twin_2.twin"],
+    ]);
+  });
+  test("one full name that two files build in different ways", async () => {
+    const [dot, level] = [file("field-with-dot"), file("field-with-level")];
+    const notice = { code: "form_field_renamed", document: 1, field: "address", renamedTo: "address_2" } as const;
+    for (const [list, values] of [
+      [[dot, level], { "address.city": "Flat", "address_2.city": "Nested" }],
+      [[level, dot], { "address.city": "Nested", "address_2.city": "Flat" }],
+    ] as const) {
+      const { bytes, notices } = data(await pdf.append(list));
+      expect(notices).toEqual([notice]);
+      const { fields, pages } = await readPdfjs(bytes);
+      expect(Object.fromEntries(Object.entries(fields).map(([name, [first]]) => [name, String(first!.value)]))).toEqual(values);
+      expect(pages.map((page) => page.annotations.find(({ field }) => field)?.field)).toEqual([
+        "address.city",
+        undefined,
+        "address_2.city",
+        undefined,
+      ]);
+      // The buttons of the second file still mean its own field.
+      for (const key of ["/Fields \\[ ", "/T "]) expect(contents(bytes)).toMatch(new RegExp(`${key}${hexText("address_2.city")}`));
+    }
+  });
+  test("a field that only a page shows", async () => {
+    const [listed, unlisted] = [file("form"), file("field-unlisted")];
+    const notice = { code: "form_field_renamed", document: 1, field: "customer", renamedTo: "customer_2" } as const;
+    expect(await notices(pdf.append([listed, unlisted]))).toEqual([notice]);
+    expect(await notices(pdf.append([unlisted, unlisted]))).toEqual([notice]);
+    expect(await notices(pdf.extractPages(unlisted, [2]))).toEqual([{ code: "form_fields_removed", document: 0, fields: ["customer"] }]);
+    expect(data(await pdf.inspect(unlisted))).toMatchObject({ fields: [{ name: "customer", kind: "text" }] });
+    const signature = { code: "signature_invalidated", document: 0, field: "Signature1" } as const;
+    expect(data(await pdf.inspect(file("signed-unlisted")))).toMatchObject({ signatures: ["Signature1"] });
+    expect(await notices(pdf.rotatePages(file("signed-unlisted"), { degrees: 90 }))).toEqual([signature]);
+  });
+  test("the author of a comment is no field name", async () => {
+    const comments = file("notes-and-scripts");
+    const { bytes, notices } = data(await pdf.append([comments, comments]));
+    expect(notices.map(({ code }) => code)).not.toContain("form_field_renamed");
+    expect(contents(bytes).match(/\/T \(Example Author\)/g)).toHaveLength(2);
+    expect(data(await pdf.inspect(comments))).toMatchObject({ fields: [] });
+  });
+  test("links into attached files find the file of their own document", async () => {
+    const [one, two] = [file("file-links"), file("file-links-same-names")];
+    const both = data(await pdf.append([one, two]));
+    expect(both.notices).toEqual([]);
+    const targets = (result: Uint8Array) =>
+      [...contents(result).matchAll(/\/R \/C\s*\/[NP] (\([^)]*\)|<[^>]*>|\d+)/g)].map((match) => match[1]!).sort();
+    expect(targets(both.bytes)).toEqual(["(data.csv)", "1", "3", hexText("data.csv (2)")].sort());
+    expect((await readPdfjs(both.bytes)).attachments).toHaveLength(2);
+    expect(targets(data(await pdf.reorderPages(one, [2, 1])).bytes)).toEqual(["(data.csv)", "0"]);
+    expect(await notices(pdf.extractPages(one, [1]))).toEqual([
+      { code: "links_removed", document: 0, count: 1 },
+      { code: "attachments_removed", document: 0, files: ["note.txt"] },
     ]);
   });
   test("tags, scripts and data about an appended file", async () => {
@@ -275,6 +361,7 @@ test("an electronic invoice stays readable for programs after every function", a
   }
 });
 
+const hexText = (text: string) => `<FEFF${Buffer.from(text, "utf16le").swap16().toString("hex").toUpperCase()}>`;
 /** Everything that the file holds, unpacked. */
 const contents = (bytes: Uint8Array) => {
   const text = Buffer.from(bytes).toString("latin1");
@@ -326,6 +413,12 @@ describe("limits, page numbers and cancelling", () => {
       expect(bytes.length).toBeLessThan(1024 * 1024);
       expect(refused(await pdf.inspect(bytes)).code).toBe("TOO_LARGE");
     }
+  });
+  test("90,000 packed objects", async () => {
+    // Every step must grow with the number of objects. When one grew with its square, this took minutes.
+    const result = data(await pdf.rotatePages(manyLinks(90_000), { degrees: 90 }));
+    expect(result.notices).toEqual([]);
+    expect(contents(result.bytes).split("https://example.com/")).toHaveLength(90_001);
   });
   test("impossible calls", async () => {
     const plain = file("plain");

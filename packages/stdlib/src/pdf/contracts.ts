@@ -4,9 +4,9 @@ import type { Result, ServiceError } from "../result";
  * Why a function gave no result:
  * - `DAMAGED`: the file is no PDF, is cut off, or contradicts itself.
  * - `PASSWORD_REQUIRED`: the file opens only with a password.
- * - `RESTRICTED`: the file opens without a password but is protected against changes.
+ * - `RESTRICTED`: the file opens without a password but is protected with an owner password.
  * - `UNSUPPORTED`: the pages of the file are built by a form program (dynamic XFA) and are not in the file, or the file
- *   is packed in a way that the library does not know.
+ *   is packed or protected in a way that the library does not know, for example with a certificate.
  * - `TOO_LARGE`, `TOO_MANY_PAGES`: a limit was reached.
  * - `INVALID_INPUT`: the call names no file, a page that does not exist, or an impossible rotation.
  * - `ABORTED`: the signal stopped the work.
@@ -44,7 +44,7 @@ export type PdfNotice = { document: number } & (
       code: "signature_invalidated";
       field: string;
     }
-  | /** Another file already has a field with this name. Both values are kept under two names. */ {
+  | /** Another file already has a field whose name is the same up to the first dot. Both values are kept under two names. */ {
       code: "form_field_renamed";
       field: string;
       renamedTo: string;
@@ -95,7 +95,7 @@ export type PdfAttachmentInfo = {
 export type PdfInfo =
   | { /** The file opens only with a password, so nothing else is known. */ protection: "password" }
   | {
-      /** `restricted`: opens without a password, but the functions here refuse to change it. */
+      /** `restricted`: opens without a password but has an owner password. The functions here refuse to change it. */
       protection: "none" | "restricted";
       pages: PdfPageInfo[];
       fields: PdfFieldInfo[];

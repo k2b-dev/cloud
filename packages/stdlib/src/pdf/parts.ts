@@ -12,7 +12,7 @@ import {
   PDFString,
 } from "@cantoo/pdf-lib";
 import type { PdfFieldInfo, PdfNotice } from "./contracts";
-import type { Copier } from "./copy";
+import { altered, type Copier, headOf } from "./copy";
 import { isText, name, type Source, type SourcePage } from "./source";
 
 /** The parts of a document that lie beside its pages. Each function writes its part of the result from all files. */
@@ -37,13 +37,6 @@ const DEST = name("Dest");
 const A = name("A");
 const D = name("D");
 
-export const altered = (source: PDFDict, changes: readonly [PDFName, PDFObject | undefined][]) => {
-  const out = PDFDict.fromMapWithContext(new Map(source.entries()), source.context);
-  for (const [key, value] of changes)
-    if (value) out.set(key, value);
-    else out.delete(key);
-  return out;
-};
 const arrayOf = (context: PDFContext, values: readonly PDFObject[]) => {
   const out = PDFArray.withContext(context);
   for (const value of values) out.push(value);
@@ -57,18 +50,25 @@ const namesOf = (source: Source) => source.dict(source.catalog.get(name("Names")
 export const above = (source: Source, value: PDFObject): PDFObject[] => {
   const levels: PDFObject[] = [];
   const first = source.dict(value);
-  if (!first || !(first.has(T) || first.has(FT) || source.get(first.get(name("Subtype"))) === name("Widget"))) return levels;
+  // A comment has `T` as well, for its author.
+  const kind = first && source.get(first.get(name("Subtype")));
+  if (!first || !(kind === name("Widget") || first.has(FT) || (first.has(T) && !kind))) return levels;
   for (let next: PDFObject | undefined = value; next && source.dict(next) && !levels.includes(next); next = source.dict(next)?.get(PARENT))
     levels.push(next);
   return levels;
 };
 
+/** What lies on these pages. */
+export const annotationsOf = (source: Source, pages: readonly SourcePage[]) =>
+  pages.flatMap((page) => source.array(page.dict.get(name("Annots"))));
+
 /**
- * Walks all fields with their full names. A field goes when `gone` says so for all places that show it, unless `shown`
- * holds it.
+ * Walks all fields with their full names: those that the form lists, and `loose` ones that only `annotations` show. A
+ * field goes when `gone` says so for all places that show it, unless `shown` holds it.
  */
 const walkFields = (
   source: Source,
+  annotations: readonly PDFObject[],
   gone: (value: PDFObject) => boolean,
   shown: ReadonlySet<PDFObject>,
   visit: (field: Field, dict: PDFDict, kept: PDFObject[] | undefined, value: PDFObject) => void,
@@ -103,13 +103,18 @@ const walkFields = (
   // Some forms list a field and also a level below it. The field brings that level along.
   const listed = source.array(formOf(source)?.get(name("Fields")));
   const tops = new Set(listed.filter((value) => !source.dict(source.dict(value)?.get(PARENT))));
-  return listed.filter((value) => (tops.has(value) || !tops.has(above(source, value).at(-1)!)) && walk(value, "", undefined, undefined));
+  const kept = listed.filter(
+    (value) => (tops.has(value) || !tops.has(above(source, value).at(-1)!)) && walk(value, "", undefined, undefined),
+  );
+  const others = new Set(annotations.flatMap((value) => above(source, value).slice(-1)));
+  return { kept, loose: [...others].filter((value) => walk(value, "", undefined, undefined)) };
 };
 
-export const listFields = (source: Source): Field[] => {
+export const listFields = (source: Source, pages: readonly SourcePage[]): Field[] => {
   const fields: Field[] = [];
   walkFields(
     source,
+    annotationsOf(source, pages),
     () => false,
     new Set(),
     (field) => {
@@ -144,8 +149,8 @@ export const writeForms = (copiers: readonly Copier[], out: PDFContext, notify: 
   let signed = false;
   for (const [document, copier] of copiers.entries()) {
     const { source } = copier;
-    const from = formOf(source);
-    if (!from) continue;
+    const listed = formOf(source);
+    const from = listed ?? PDFDict.withContext(out);
     const gone: string[] = [];
     const fonts = new Map<string, string>();
     const resources = source.dict(from.get(name("DR")));
@@ -164,13 +169,12 @@ export const writeForms = (copiers: readonly Copier[], out: PDFContext, notify: 
       if (!isText(text)) return undefined;
       return fonts.size > 0 ? PDFString.of(renameFonts(text instanceof PDFString ? text.asString() : text.decodeText(), fonts)) : text;
     };
-    const reached = new Set<PDFDict | undefined>();
-    const kept = walkFields(
+    const { kept, loose } = walkFields(
       source,
+      copier.annotations,
       (value) => value instanceof PDFRef && copier.removed.has(value),
       copier.shown,
       (field, dict, kids, value) => {
-        reached.add(dict);
         if (!kids) {
           if (value instanceof PDFRef) copier.removed.add(value);
           if (field.name) gone.push(field.name);
@@ -199,13 +203,13 @@ export const writeForms = (copiers: readonly Copier[], out: PDFContext, notify: 
     const renamed = new Map<string, string>();
     // Names count at the top of a field. The form may list a lower level as well, and pages may show fields that the
     // form does not list at all. Those get no entry in the result either.
-    const top = (value: PDFObject) => above(source, value).slice(-1);
-    const tops = new Set([...kept.flatMap(top), ...[...copier.shown].flatMap(top).filter((value) => !reached.has(source.dict(value)))]);
-    const own = new Set([...tops].map((value) => source.text(source.dict(value)?.get(T))));
+    const tops = new Set([...kept.flatMap((value) => above(source, value).slice(-1)), ...loose]);
+    const own = new Set([...tops].map((value) => headOf(source.text(source.dict(value)?.get(T)) ?? "")));
     for (const value of tops) {
       const dict = source.dict(value)!;
       const changes: [PDFName, PDFObject | undefined][] = [];
-      const root = source.text(dict.get(T));
+      const full = source.text(dict.get(T)) ?? "";
+      const root = headOf(full);
       if (root && taken.has(root)) {
         let renamedTo = renamed.get(root);
         if (!renamedTo) {
@@ -216,7 +220,7 @@ export const writeForms = (copiers: readonly Copier[], out: PDFContext, notify: 
           roots.add(renamedTo);
           notify({ code: "form_field_renamed", document, field: root, renamedTo });
         }
-        changes.push([T, PDFHexString.fromText(renamedTo)]);
+        changes.push([T, PDFHexString.fromText(renamedTo + full.slice(root.length))]);
       } else if (root) roots.add(root);
       if (form) {
         // Values that a field takes from the form of its own file.
@@ -225,6 +229,8 @@ export const writeForms = (copiers: readonly Copier[], out: PDFContext, notify: 
       }
       if (changes.length > 0) copier.replaced.set(dict, altered(copier.replaced.get(dict) ?? dict, changes));
     }
+    copier.fieldNames = renamed;
+    if (!listed) continue;
     for (const value of kept) fields.push(copier.copy(value));
     for (const value of source.array(from.get(name("CO")))) {
       const copy = copier.copy(value);
@@ -294,7 +300,7 @@ export const writeBookmarks = (copiers: readonly Copier[], out: PDFContext, noti
     let count = 0;
     const read = (value: PDFObject | undefined): Bookmark[] => {
       const items: Bookmark[] = [];
-      for (let dict = source.dict(value); dict; dict = source.dict(dict.get(NEXT))) {
+      for (let dict = source.node(value); dict; dict = source.node(dict.get(NEXT))) {
         if (visited.has(dict)) break;
         visited.add(dict);
         const hadKids = source.dict(dict.get(FIRST)) !== undefined;
@@ -377,6 +383,25 @@ const nameTree = (pairs: readonly [PDFString | PDFHexString, PDFObject][], out: 
   return out.register(tree);
 };
 
+/** Gives every attached file a key of its own. Only the key must be unique, the file keeps its name. */
+export const nameFiles = (copiers: readonly Copier[]) => {
+  const used = new Set<string>();
+  for (const copier of copiers) {
+    const { source } = copier;
+    const keys = new Map<string, string>();
+    copier.files = source.tree(namesOf(source)?.get(name("EmbeddedFiles")), "Names").flatMap(([key, value]) => {
+      if (!isText(key)) return [];
+      const text = key.decodeText();
+      let unique = text;
+      for (let next = 2; used.has(unique); next++) unique = `${text} (${next})`;
+      used.add(unique);
+      if (!keys.has(text)) keys.set(text, unique);
+      return [{ key: unique === text ? key : PDFHexString.fromText(unique), value }];
+    });
+    copier.fileKeys = keys;
+  }
+};
+
 /** Attached files, named places and what else the first file keeps under names. */
 export const writeNames = (
   copiers: readonly Copier[],
@@ -386,7 +411,6 @@ export const writeNames = (
   const attached: [PDFString | PDFHexString, PDFObject][] = [];
   const places: [PDFString | PDFHexString, PDFObject][] = [];
   const old = PDFDict.withContext(out);
-  const usedFiles = new Set<string>();
   const usedPlaces = new Set<string>();
   const associated = PDFArray.withContext(out);
   let names: PDFDict | undefined;
@@ -394,15 +418,9 @@ export const writeNames = (
     const { source } = copier;
     const from = namesOf(source);
     if (from && document === 0) names = copier.dictionary(from, new Set(["Dests", "EmbeddedFiles"].map(name)));
-    for (const [key, value] of source.tree(from?.get(name("EmbeddedFiles")), "Names")) {
+    for (const { key, value } of copier.files) {
       const copy = copier.copy(value);
-      if (!isText(key) || copy === PDFNull) continue;
-      // Only the key must be unique. The attached file keeps its own name.
-      const text = key.decodeText();
-      let unique = text;
-      for (let next = 2; usedFiles.has(unique); next++) unique = `${text} (${next})`;
-      usedFiles.add(unique);
-      attached.push([unique === text ? key : PDFHexString.fromText(unique), copy]);
+      if (copy !== PDFNull) attached.push([key, copy]);
     }
     for (const value of source.array(source.catalog.get(name("AF")))) {
       const copy = copier.copy(value);

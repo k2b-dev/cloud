@@ -11,17 +11,16 @@ import {
   type PDFObject,
   PDFRawStream,
   PDFRef,
-  PDFStreamWriter,
-  PDFWriter,
 } from "@cantoo/pdf-lib";
 import type { PdfFile, PdfInfo, PdfNotice, PdfPageInfo } from "./contracts";
-import { Copier } from "./copy";
+import { altered, Copier } from "./copy";
 import {
   above,
-  altered,
+  annotationsOf,
   documentFiles,
   listFields,
   listFiles,
+  nameFiles,
   pageFiles,
   writeBookmarks,
   writeForms,
@@ -30,7 +29,8 @@ import {
   writeNames,
   writeTags,
 } from "./parts";
-import { cancellable, isText, name, Pace, Refusal, Source, type SourcePage } from "./source";
+import { isText, name, Pace, Refusal, Source, type SourcePage } from "./source";
+import { writeFile } from "./write";
 
 export const isRefusal = (error: unknown): error is Refusal => error instanceof Refusal;
 export type Limits = { maxBytes: number; maxPages: number; signal?: AbortSignal };
@@ -95,15 +95,18 @@ export const open = async (files: readonly Uint8Array[], limits: Limits): Promis
   const opened: Opened[] = [];
   let left = limits.maxPages;
   for (const [document, file] of files.entries()) {
-    await new Pace(limits.signal).pause();
+    const pace = new Pace(limits.signal);
+    await pace.pause();
     const entry = await step(document, async () => {
       const read = Source.read(file);
       if (!read.source) {
         throw (await read.unlock(limits.signal))
-          ? new Refusal("RESTRICTED", "The file is protected against changes.")
+          ? new Refusal("RESTRICTED", "The file is protected with an owner password.")
           : new Refusal("PASSWORD_REQUIRED", "The file opens only with a password.");
       }
       if (isDynamicForm(read.source)) throw new Refusal("UNSUPPORTED", "The pages of this form are built by a program.");
+      read.source.document = document;
+      await read.source.load(pace);
       return { source: read.source, pages: read.source.pages(left) };
     });
     left -= entry.pages.length;
@@ -120,8 +123,9 @@ export const inspect = async (file: Uint8Array, limits: Limits): Promise<PdfInfo
     const read = Source.read(file);
     const source = read.source ?? (await read.unlock(limits.signal));
     if (!source) return { protection: "password" };
+    await source.load(pace);
     const pages = source.pages(limits.maxPages);
-    const fields = listFields(source);
+    const fields = listFields(source, pages);
     const files = documentFiles(source);
     const info: PdfInfo = {
       protection: read.source ? "none" : "restricted",
@@ -195,7 +199,10 @@ const fileId = (source: Source, picks: readonly Pick[], objects: number, context
  * Writes a new file with the picked pages. The first file is the base: its settings, metadata and scripts stay. Of the
  * other files come pages, fields, attached files, bookmarks, named places, layers and page numbers.
  */
-export const assemble = async (opened: readonly Opened[], picks: readonly Pick[], limits: Limits): Promise<PdfFile> => {
+export const assemble = (opened: readonly Opened[], picks: readonly Pick[], limits: Limits): Promise<PdfFile> =>
+  step(opened.length === 1 ? 0 : undefined, () => build(opened, picks, limits));
+
+const build = async (opened: readonly Opened[], picks: readonly Pick[], limits: Limits): Promise<PdfFile> => {
   const pace = new Pace(limits.signal);
   await pace.pause();
   const out = PDFContext.create();
@@ -203,26 +210,34 @@ export const assemble = async (opened: readonly Opened[], picks: readonly Pick[]
   const notify = (notice: PdfNotice) => notices.push(notice);
 
   const refs = picks.map(() => out.nextRef());
-  const kept = opened.map(() => new Map<PDFRef, PDFRef>());
+  const kept = opened.map(() => new Map<PDFRef, number>());
   for (const [position, pick] of picks.entries()) {
     const { ref } = opened[pick.document]!.pages[pick.index]!;
-    if (!kept[pick.document]!.has(ref)) kept[pick.document]!.set(ref, refs[position]!);
+    if (!kept[pick.document]!.has(ref)) kept[pick.document]!.set(ref, position);
   }
+  const base = opened[0]!.source;
+  const incomplete = opened[0]!.pages.some((page) => !kept[0]!.has(page.ref));
   const copiers = await Promise.all(
     opened.map(({ source, pages }, document) =>
       step(document, () => {
-        const copier = new Copier(source, out, pages, kept[document]!);
+        const copier = new Copier(source, out, pages, kept[document]!, refs);
         copier.dropTags = document > 0;
         copier.resolveNames = document > 0;
         copier.shared = opened.length > 1;
+        copier.dropThreads = document > 0 || incomplete;
+        copier.annotations = annotationsOf(source, pages);
         // What lies on a page goes with it, unless it lies on a page of the result as well.
-        const annotations = (list: readonly SourcePage[]) => list.flatMap((page) => source.array(page.dict.get(name("Annots"))));
         // A field stays with all levels above it, even if one of them is also a place on a page that is left out.
-        const inside = annotations(pages.filter((page) => kept[document]!.has(page.ref)));
-        copier.shown = new Set(inside.flatMap((value) => [value, ...above(source, value)]));
+        const inside = new Set(
+          annotationsOf(
+            source,
+            pages.filter((page) => kept[document]!.has(page.ref)),
+          ),
+        );
+        copier.shown = new Set([...inside].flatMap((value) => [value, ...above(source, value)]));
         for (const value of copier.shown) {
           const dict = source.dict(value);
-          if (dict?.has(name("Rect")) && !inside.includes(value))
+          if (dict?.has(name("Rect")) && !inside.has(value))
             copier.replaced.set(
               dict,
               altered(
@@ -231,18 +246,16 @@ export const assemble = async (opened: readonly Opened[], picks: readonly Pick[]
               ),
             );
         }
-        for (const value of annotations(pages.filter((page) => !kept[document]!.has(page.ref))))
-          if (value instanceof PDFRef && !copier.shown.has(value)) copier.removed.add(value);
+        for (const value of copier.annotations) if (value instanceof PDFRef && !copier.shown.has(value)) copier.removed.add(value);
         return copier;
       }),
     ),
   );
-  const base = opened[0]!.source;
   const first = copiers[0]!;
-  const incomplete = opened[0]!.pages.some((page) => !kept[0]!.has(page.ref));
 
   const catalog = await step(undefined, () => {
-    // Forms and tags come first: they decide which further objects stay out of the result.
+    // Files, forms and tags come first: they decide what gets another name and which further objects stay out.
+    nameFiles(copiers);
     const form = writeForms(copiers, out, notify);
     const tags = writeTags(first, out);
     const written = new Set<PDFName>(HANDLED.map(name));
@@ -329,15 +342,17 @@ export const assemble = async (opened: readonly Opened[], picks: readonly Pick[]
   out.assign(tree, root);
   catalog.set(name("Pages"), tree);
 
-  const info = base.trailer.get(name("Info"));
-  if (info) {
-    const copy = first.copy(info);
-    out.trailerInfo.Info = copy instanceof PDFDict ? out.register(copy) : copy === PDFNull ? undefined : copy;
-  }
+  await step(0, () => {
+    const info = base.trailer.get(name("Info"));
+    if (info) {
+      const copy = first.copy(info);
+      out.trailerInfo.Info = copy instanceof PDFDict ? out.register(copy) : copy === PDFNull ? undefined : copy;
+    }
+  });
   for (const [document, copier] of copiers.entries()) await step(document, () => copier.drain(pace));
 
-  await step(undefined, () => {
-    for (const [document, { source }] of opened.entries()) {
+  for (const [document, { source }] of opened.entries())
+    await step(document, () => {
       const copier = copiers[document]!;
       if (copier.lostLinks > 0) notify({ code: "links_removed", document, count: copier.lostLinks });
       const staying = new Set(documentFiles(source).keys());
@@ -351,7 +366,7 @@ export const assemble = async (opened: readonly Opened[], picks: readonly Pick[]
       const dropped = (entry: string) => notify({ code: "document_entry_removed", document, entry });
       if (source.catalog.has(name("Perms"))) dropped("Perms");
       if (source.catalog.has(name("Threads")) && (document > 0 || incomplete)) dropped("Threads");
-      if (document === 0) continue;
+      if (document === 0) return;
       if (source.catalog.has(name("StructTreeRoot"))) notify({ code: "tags_removed", document });
       if (source.catalog.has(name("Metadata")) || (source.dict(source.trailer.get(name("Info")))?.keys().length ?? 0) > 0)
         notify({ code: "metadata_removed", document });
@@ -360,7 +375,8 @@ export const assemble = async (opened: readonly Opened[], picks: readonly Pick[]
       const names = source.dict(source.catalog.get(name("Names")));
       for (const key of names?.keys() ?? [])
         if (!["Dests", "EmbeddedFiles"].includes(key.decodeText())) dropped(`Names.${key.decodeText()}`);
-    }
+    });
+  await step(undefined, () => {
     const order = picks.filter((pick) => pick.document === 0).map((pick) => pick.index);
     if (catalog.has(name("StructTreeRoot")) && order.some((index, i) => i > 0 && index < order[i - 1]!))
       notify({ code: "reading_order_unchanged", document: 0 });
@@ -383,9 +399,7 @@ export const assemble = async (opened: readonly Opened[], picks: readonly Pick[]
   out.trailerInfo.Root = out.register(catalog);
   const packed = base.packed;
   const [major, minor] = opened.map(({ source }) => source.version).reduce((a, b) => (b[0] * 10 + b[1] > a[0] * 10 + a[1] ? b : a));
-  out.header = PDFHeader.forVersion(major, major === 1 && packed ? Math.max(5, minor) : minor);
-  out.trailerInfo.ID = fileId(base, picks, out.largestObjectNumber, out);
-  const writer = packed ? PDFStreamWriter.forContext(out, 200) : PDFWriter.forContext(out, 200);
-  const bytes = await step(undefined, () => cancellable(limits.signal, writer.serializeToBuffer()));
-  return { bytes: new Uint8Array(bytes), notices };
+  const header = PDFHeader.forVersion(major, major === 1 && packed ? Math.max(5, minor) : minor);
+  out.trailerInfo.ID = await step(0, () => fileId(base, picks, out.largestObjectNumber, out));
+  return { bytes: await writeFile(out, header, packed, pace), notices };
 };

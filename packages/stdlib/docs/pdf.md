@@ -60,11 +60,14 @@ page. The crop, the rotation and the unit of the page are already part of them.
 | `protection` | Meaning | `inspect` | Other functions |
 |---|---|---|---|
 | `none` | Not protected | Tells everything | Work |
-| `restricted` | Opens without a password, but its author forbids changes | Tells everything | `RESTRICTED` |
+| `restricted` | Opens without a password, but is protected with an owner password | Tells everything | `RESTRICTED` |
 | `password` | Opens only with a password | Tells only this | `PASSWORD_REQUIRED` |
 
+A `restricted` file may still allow some or all changes. The functions do not look at that
+and refuse every such file, because the result would no longer be protected.
+
 `signatures` lists the signed fields. `inspect` does not check whether a signature is
-valid. `inspect` also does not read what is drawn on the pages, so a file with a damaged
+valid. `inspect` also does not read page content and bookmarks, so a file with a damaged
 page can pass here and end with `DAMAGED` in another function.
 
 ## Find out what was not kept
@@ -76,7 +79,7 @@ An empty list means that nothing in the table below was lost.
 | `code` | Further values | Meaning |
 |---|---|---|
 | `signature_invalidated` | `field` | The file was signed. The field stays, but the signature no longer fits the file. |
-| `form_field_renamed` | `field`, `renamedTo` | Another file has a field with this name. Both keep their values. Scripts in the form still use the old name. |
+| `form_field_renamed` | `field`, `renamedTo` | Another file has a field with this name, or one whose name starts the same up to the first dot. Both keep their values. `field` and `renamedTo` are the names up to that dot. Buttons that show, reset or send the field use the new name. Scripts still use the old one. |
 | `form_fields_removed` | `fields` | These fields were only on pages that are not in the result. |
 | `attachments_removed` | `files` | These files belonged to a page that is not in the result. |
 | `bookmarks_removed` | `count` | The page of these bookmarks is not in the result. |
@@ -97,7 +100,7 @@ fields with their values, attached files, bookmarks, links, layers and page labe
 from all files.
 
 - Files that belong to the document stay in every result, also in every part of a split.
-- If two attached files have the same name, both stay.
+- If two attached files have the same name, both stay. Links open the file of their own document.
 - A field with several places keeps the places on the remaining pages.
 - Comments go with their page.
 - Nothing from a page that you leave out stays hidden in the result. A form field that
@@ -113,8 +116,8 @@ result.
 |---|---|---|
 | `DAMAGED` | 422 | The file is no PDF, is cut off or contradicts itself |
 | `PASSWORD_REQUIRED` | 422 | The file opens only with a password |
-| `RESTRICTED` | 422 | The author forbids changes |
-| `UNSUPPORTED` | 422 | A program builds the pages when the file opens (dynamic XFA), or the file is packed in an unknown way |
+| `RESTRICTED` | 422 | The file is protected with an owner password |
+| `UNSUPPORTED` | 422 | A program builds the pages when the file opens (dynamic XFA), or the file is packed or protected in an unknown way, for example with a certificate instead of a password |
 | `TOO_LARGE` | 413 | The files, the parts of a split or the unpacked data are over a limit |
 | `TOO_MANY_PAGES` | 413 | The files have more pages than `maxPages` |
 | `INVALID_INPUT` | 400 | The call names no file, a page that does not exist or an impossible rotation |

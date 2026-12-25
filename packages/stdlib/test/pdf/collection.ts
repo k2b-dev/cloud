@@ -255,7 +255,7 @@ export const invoice = (title: string, xml: string) => {
 };
 
 /** A signature field with a value. The bytes of the signature are invented; only its structure matters here. */
-const signed = (title: string, certified = false) => {
+const signed = (title: string, { certified = false, listed = true } = {}) => {
   const draft = new Draft(title);
   const { pdf } = draft;
   const page = pdf.reserve();
@@ -267,7 +267,9 @@ const signed = (title: string, certified = false) => {
   );
   draft.page({ annotations: [`${field} 0 R`] }, page);
   draft.page();
-  return draft.build(`/AcroForm << /Fields [${field} 0 R] /SigFlags 3 >> ${certified ? `/Perms << /DocMDP ${value} 0 R >>` : ""}`);
+  return draft.build(
+    `/AcroForm << /Fields [${listed ? `${field} 0 R` : ""}] /SigFlags 3 >> ${certified ? `/Perms << /DocMDP ${value} 0 R >>` : ""}`,
+  );
 };
 
 /** Nested bookmarks, named destinations of both kinds, and links to pages, names and an address. */
@@ -370,7 +372,7 @@ const extras = () => {
   const [one, two] = [pdf.reserve(), pdf.reserve()];
   const note = pdf.reserve();
   const popup = pdf.add(`<< /Type /Annot /Subtype /Popup /Rect [150 250 250 300] /Parent ${note} 0 R >>`);
-  const reply = pdf.add(`<< /Type /Annot /Subtype /Text /Rect [180 300 200 320] /Contents (reply) /IRT ${note} 0 R >>`);
+  const reply = pdf.add(`<< /Type /Annot /Subtype /Text /Rect [180 300 200 320] /T (Example Author) /Contents (reply) /IRT ${note} 0 R >>`);
   pdf.set(note, `<< /Type /Annot /Subtype /Text /Rect [150 300 170 320] /Contents (first note) /Popup ${popup} 0 R /P ${one} 0 R >>`);
   draft.page(
     { annotations: [note, popup, reply].map((n) => `${n} 0 R`), entries: "/AA << /O << /S /JavaScript /JS (var a = 1;) >> >>" },
@@ -450,6 +452,58 @@ const pageFiles = () => {
   return draft.build(`/Outlines ${root} 0 R /Metadata ${metadata} 0 R`);
 };
 
+/** One field on a page. `listed` says whether the form knows it, `above` puts it below a level with that name. */
+const oneField = (title: string, field: string, value: string, { above = "", listed = true } = {}) => {
+  const draft = new Draft(title);
+  const { pdf } = draft;
+  const [page, place, level] = [pdf.reserve(), pdf.reserve(), pdf.reserve()];
+  pdf.set(level, above ? `<< /T (${above}) /Kids [${place} 0 R] >>` : "<< >>");
+  // Buttons name fields by text.
+  const buttons = [
+    `/S /ResetForm /Fields [(${above ? `${above}.` : ""}${field})]`,
+    `/S /Hide /T (${above ? `${above}.` : ""}${field}) /H true`,
+  ].map((action) => pdf.add(`<< /Type /Annot /Subtype /Link /Border [0 0 1] /Rect [20 300 140 315] /A << ${action} >> >>`));
+  pdf.set(
+    place,
+    `<< /Type /Annot /Subtype /Widget /F 4 /P ${page} 0 R /Rect [20 100 140 118] /FT /Tx /T (${field}) /V (${value}) ${above && `/Parent ${level} 0 R`} /DA (/Helv 10 Tf 0 g) /AP << /N ${draft.look(value)} 0 R >> >>`,
+  );
+  draft.page({ annotations: [place, ...buttons].map((number) => `${number} 0 R`) }, page);
+  draft.page();
+  const form = `/AcroForm << /Fields [${above ? level : place} 0 R] /DR << /Font << /Helv ${draft.font} 0 R >> >> >>`;
+  return draft.build(listed ? form : "");
+};
+/** Links that open an attached file: one by its key, one by its place on page 2. */
+const fileLinks = (title: string, content: string) => {
+  const draft = new Draft(title);
+  const { pdf } = draft;
+  const [table, note] = [draft.file("data.csv", content), draft.file("note.txt", `note of ${title}`)];
+  const pin = pdf.add(
+    `<< /Type /Annot /Subtype /FileAttachment /Rect [200 200 220 220] /F 4 /FS ${note} 0 R /AP << /N ${draft.look("pin", 20, 20)} 0 R >> >>`,
+  );
+  const links = ["/N (data.csv)", "/P 1 /A 0"].map((target, index) =>
+    pdf.add(
+      `<< /Type /Annot /Subtype /Link /Border [0 0 1] /Rect [20 ${300 - index * 20} 140 ${315 - index * 20}] /A << /S /GoToE /D [0 /Fit] /T << /R /C ${target} >> >> >>`,
+    ),
+  );
+  draft.page({ annotations: links.map((number) => `${number} 0 R`) });
+  draft.page({ annotations: [`${pin} 0 R`] });
+  return draft.build(`/Names << /EmbeddedFiles << /Names [(data.csv) ${table} 0 R] >> >>`);
+};
+/** Many small objects: `count` links on 300 pages. */
+export const manyLinks = (count: number): Uint8Array => {
+  const draft = new Draft("links");
+  const pages = 300;
+  for (let page = 0; page < pages; page++)
+    draft.page({
+      annotations: Array.from(
+        { length: count / pages },
+        (_, i) =>
+          `${draft.pdf.add(`<< /Type /Annot /Subtype /Link /Border [0 0 0] /Rect [${i % 290} 300 ${(i % 290) + 5} 305] /A << /S /URI /URI (https://example.com/${page}/${i}) >> >>`)} 0 R`,
+      ),
+    });
+  return draft.build("", { compressed: true });
+};
+
 /** Files that can be read without a password. Every function must pass all of them or refuse with a named error. */
 export const readable = (): Sample[] => [
   { name: "plain", bytes: plain("plain", 5) },
@@ -469,7 +523,13 @@ export const readable = (): Sample[] => [
   { name: "portfolio", bytes: portfolio() },
   { name: "page-files", bytes: pageFiles() },
   { name: "signed", bytes: signed("signed") },
-  { name: "certified", bytes: signed("certified", true) },
+  { name: "certified", bytes: signed("certified", { certified: true }) },
+  { name: "signed-unlisted", bytes: signed("signed unlisted", { listed: false }) },
+  { name: "field-with-dot", bytes: oneField("dot", "address.city", "Flat") },
+  { name: "field-with-level", bytes: oneField("level", "city", "Nested", { above: "address" }) },
+  { name: "field-unlisted", bytes: oneField("unlisted", "customer", "Unlisted", { listed: false }) },
+  { name: "file-links", bytes: fileLinks("file links", "one;1") },
+  { name: "file-links-same-names", bytes: fileLinks("more file links", "two;1") },
   { name: "bookmarks", bytes: bookmarks("book") },
   { name: "bookmarks-same-names", bytes: bookmarks("second book", { compressed: true }) },
   { name: "labels-start-late", bytes: lateLabels() },
@@ -510,6 +570,14 @@ const loop = (kind: "tree" | "parent" | "length") => {
   if (kind === "tree") return latin1(file.replace(/\/Kids \[4 0 R\]/, "/Kids [2 0 R]"));
   if (kind === "parent") return latin1(file.replace(/\/MediaBox \[0 0 300 400\]/, "/Parent 4 0 R").padEnd(file.length));
   return latin1(file.replace(/\/Length \d+/, "/Length 5 0 R"));
+};
+/** A healthy file whose trailer names one more object. */
+const withTrailer = (key: string, body: string) => {
+  const draft = new Draft("trailer");
+  for (let i = 0; i < 5; i++) draft.page();
+  const object = draft.pdf.add(body);
+  const text = Buffer.from(draft.build()).toString("latin1");
+  return latin1(key === "/ID" ? text.replace(/\/ID \[.*?\]/, `/ID ${object} 0 R`) : text.replace("/Root", `${key} ${object} 0 R /Root`));
 };
 const deep = () => {
   const draft = new Draft("deep");
@@ -556,5 +624,21 @@ export const damaged = (): Sample[] => {
     { name: "length-loop", bytes: loop("length") },
     { name: "deep-nesting", bytes: deep() },
     { name: "xfa-dynamic", bytes: xfa(true) },
+    { name: "key-without-slash", bytes: edit(file, (text) => text.replace("/Type /Page /Parent", " Type /Page /Parent")) },
+    {
+      name: "bookmark-without-bracket",
+      bytes: edit(bookmarks("broken"), (text) => text.replace("<< /Title (broken one a)", "<  /Title (broken one a)")),
+    },
+    { name: "stream-without-line", bytes: edit(file, (text) => text.replace("stream\n", "stream)")) },
+    { name: "wrong-generation", bytes: edit(file, (text) => text.replace("\n6 0 obj", "\n6 9 obj")) },
+    { name: "wrong-reference", bytes: edit(file, (text) => text.replace(/\/Contents (\d+) 0 R/, "/Contents $1 9 R")) },
+    { name: "contents-without-slash", bytes: edit(file, (text) => text.replace("/Contents", "xContents")) },
+    { name: "certificate", bytes: withTrailer("/Encrypt", "<< /Filter /Adobe.PubSec /V 4 /SubFilter /adbe.pkcs7.s5 >>") },
   ];
 };
+
+/** Files whose pages are fine, but the entry of the trailer that has the title or the ID is damaged. */
+export const brokenTrailers = (): Sample[] => [
+  { name: "bad-info", bytes: withTrailer("/Info", "<< /Title (never closed >>") },
+  { name: "bad-id", bytes: withTrailer("/ID", "[ }{ ]") },
+];
