@@ -81,11 +81,11 @@ An empty list means that nothing in the table below happened.
 | `code` | Further values | Meaning |
 |---|---|---|
 | `signature_invalidated` | `field` | The file was signed. The field stays, but the signature no longer fits the file. |
-| `form_field_renamed` | `field`, `renamedTo` | Another file has a field with this name, or one whose name starts the same up to the first dot. Both keep their values. `field` and `renamedTo` are the names up to that dot. Buttons that show, reset or send the field use the new name. Scripts still use the old one. |
+| `form_field_renamed` | `field`, `renamedTo` | Another file has a field with this name, or one whose name starts the same up to the first dot. Both keep their values. `field` and `renamedTo` are the names up to that dot. Buttons that show, reset or send the field use the new name, and so do signatures that lock it. Scripts still use the old one. |
 | `form_look_changed` | | The form fields of this file may look different, and a viewer may show less of them, such as no selected radio button. One file tells viewers to draw all fields anew (`NeedAppearances`), and another file with fields does not. A PDF can only say one of the two. The values stay. |
 | `attachments_removed` | `files` | These files belonged to something that is not in the result, such as a tag of an appended file. |
 | `bookmarks_removed` | `count` | The page of these bookmarks, or what their action names, is not in the result. |
-| `links_removed` | `count` | These links and other actions named something that is not in the result, such as an article or a tag of an appended file. An action that names several things keeps the rest. Actions that start after a lost one still run. |
+| `links_removed` | `count` | These links and other actions named something that is not in the result, such as an article or a tag of an appended file. When you append, this is also for actions that could act on another file: a button that names a field which its own file does not have, one that imports data into the form (`ImportData`), one that finds a movie by its title, and every kind of action that the PDF standard does not know. An action that names several things keeps the rest. Actions that start after a lost one still run. |
 | `destinations_removed` | `count` | These named places lost their page, or another file uses the same name. Links and bookmarks of the file still work. |
 | `xfa_removed` | | The second description of the form (XFA) is gone. The normal fields stay. |
 | `tags_removed` | | The tags for screen readers of an appended file are gone. |
@@ -106,6 +106,9 @@ can bring them. This table says what happens to each part:
 | Pages, comments, links, form fields with their values, attached files, bookmarks, layers and page labels | From all files | |
 | Links that name only the end of an address, when the file says how it starts (`URI`) | They get the full address, so they open the same page as before. | `document_entry_removed` if there is no full address |
 | Buttons that reset or send all form fields | They only act on the fields of their own file. | `document_entry_shared` with `ResetForm` or `SubmitForm` if the button sends the whole document, names the fields that it leaves out, or finds no field of its own file |
+| Signature fields that lock other fields when somebody signs | They lock the fields of their own file. | `document_entry_shared` with `SigFieldLock` if the field locks all but some fields, forbids changes to the whole document, or finds no field of its own file, and with `SV` if signing closes the whole document |
+| Scripts of buttons, fields and pages | They stay and can act on the pages and fields of all files. | `document_entry_shared` with `JavaScript`, except for scripts that only format a number, a date or a text in their own field |
+| Buttons that go to the first or the last page, print, or do something else to the whole document | They stay and act on the whole result. | `document_entry_shared` with `Named`, except for the next and the previous page |
 | Title, author, tags, articles, the first look of the window, and data that only programs read | From the first file. They do nothing to the pages of the other files. | `metadata_removed`, `tags_removed` or `document_entry_removed` for the other files |
 | Language (`Lang`) | From the first file. Programs may read the other pages aloud in the wrong language. | `document_entry_shared` |
 | The mark that the document has tags (`MarkInfo`) | From the first file. Screen readers may skip the pages of the other files. | `document_entry_shared` |
@@ -126,8 +129,17 @@ files say the same, there is no notice.
   fields anew. The result only says so if one of their fields has no stored look. If files
   differ in this, the notice `form_look_changed` names each file whose fields may look
   different. Text comments also keep the font that the form of their file gives them.
+- A name of a field, a place or an attached file never finds something in another file. Only
+  scripts can still do that.
 - If two attached files have the same name, both stay. Links open the file of their own document.
 - Comments go with their page.
+
+### When pages move
+
+Links, bookmarks, named places, page labels and the page at which the document opens follow
+their page. A PDF can also say which pages the print dialog selects at first
+(`PrintPageRange`). `reorderPages` removes this setting when a page moves, and reports
+`document_entry_removed` with `ViewerPreferences.PrintPageRange`.
 
 ### What is not copied
 
@@ -245,6 +257,8 @@ errors are plain data, so they pass between threads unchanged.
 - It does not remove passwords or repair damaged files.
 - It does not check whether a result meets PDF/A or is a valid electronic invoice.
 - It does not change the order of the tags when pages move.
+- It does not change scripts. A script that names a field, a page or an attached file still
+  uses the old name or number.
 
 ## How it is tested
 
@@ -265,7 +279,9 @@ are appended in every pair. Each must keep what the form of its own file gives i
 
 A table in the code says for each setting of a document what happens to it. A test appends a
 file with this setting to a plain one, in both orders, and compares the setting and the
-notices with the table. A setting without such a test fails.
+notices with the table. A setting without such a test fails. The kinds of action have such a
+table and such tests as well. Further tests go through every key that a form field can have,
+and through every place where a PDF names a page by its number.
 
 Another test puts each kind of action that can name a page, or something on it, into every place
 where an action can stand, and appends the file. An action that lost its target must be

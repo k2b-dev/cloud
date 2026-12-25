@@ -72,6 +72,35 @@ export const ENTRIES = new Map<string, Decision>([
   ["AcroForm.XFA", "gone"],
 ]);
 
+/**
+ * What becomes of the kinds of action in ISO 32000-2 when files are appended, wherever such an action stands:
+ * - `each`: acts only on what it names in its own file, or opens something else. `Copier` moves the names.
+ * - `all`: can act on the pages and fields of all files. It stays, and a notice says so.
+ * - `gone`: left out, and a notice says so. This is also for a kind that is not in this table.
+ */
+export const ACTIONS = new Map<string, Exclude<Decision, "first">>([
+  ["GoTo", "each"],
+  ["GoToR", "each"], // Opens another file.
+  ["GoToE", "each"],
+  ["GoToDp", "each"],
+  ["Launch", "each"], // Starts a program.
+  ["Thread", "each"],
+  ["URI", "each"],
+  ["Sound", "each"],
+  ["Movie", "each"], // One that finds its movie by the title is gone.
+  ["Hide", "each"],
+  ["SubmitForm", "each"], // Reported when no list can limit it.
+  ["ResetForm", "each"], // Reported when no list can limit it.
+  ["SetOCGState", "each"],
+  ["Rendition", "each"], // Its script counts as `JavaScript`.
+  ["Trans", "each"], // Changes how the next page appears.
+  ["GoTo3DView", "each"],
+  ["RichMediaExecute", "each"],
+  ["Named", "all"], // For example the first page, the last page or printing. `NextPage` and `PrevPage` need no notice.
+  ["JavaScript", "all"], // Names fields by text. A script that only formats its own field needs no notice.
+  ["ImportData", "gone"], // The data names its fields itself, in another file.
+]);
+
 export const decisionOf = (entry: string, several: boolean): Decision => ENTRIES.get(entry) ?? (several ? "gone" : "first");
 
 /** The entries that a file has, named as in the table. */

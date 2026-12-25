@@ -54,11 +54,13 @@ to look at the result. The values are kept.
 The first file of `append` keeps its title, settings, scripts and tags. Fields, attached
 files, bookmarks, links, layers and page labels come from all files.
 `document_entry_shared` names a setting or action of `document`, such as `Lang`, `MarkInfo`,
-`OutputIntents` or `ResetForm`, that now also counts for the pages of the other files.
+`OutputIntents`, `ResetForm`, `SigFieldLock` or `JavaScript`, that now also counts for the pages
+and fields of the other files.
 
 `links_removed` counts all actions that lost their target, not only jumps to a page. The
-usual reason is an article or a tag of an appended file. A page that another program took
-out before, but left in the file, is not in the result.
+usual reason is an article or a tag of an appended file. A button that names a field which its
+own file does not have goes as well, so that it does not act on another file. A page that
+another program took out before, but left in the file, is not in the result.
 
 ## Errors and limits
 

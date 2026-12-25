@@ -59,7 +59,7 @@ export type PdfNotice = { document: number } & (
     }
   | /** The second description of the form (XFA) is gone. The normal form fields are kept. */ { code: "xfa_removed" }
   | /** Bookmarks whose page or other target is not in the result. */ { code: "bookmarks_removed"; count: number }
-  | /** Links and actions that lost what they name, for example a page or an article. */ {
+  | /** Links and actions that lost what they name, for example a page or an article, or that could act on another file. */ {
       code: "links_removed";
       count: number;
     }

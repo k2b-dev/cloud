@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, type PDFObject, PDFRawStream, PDFRef, PDFString } from "@cantoo/pdf-lib";
-import { Draft } from "../../test/pdf/collection";
+import { Draft, locks } from "../../test/pdf/collection";
 import { type PdfFile, type PdfNotice, pdf } from ".";
-import { ENTRIES } from "./entries";
+import { ACTIONS, ENTRIES } from "./entries";
 
 const append = async (...files: Uint8Array[]): Promise<PdfFile> => {
   const result = await pdf.append(files);
@@ -45,7 +45,12 @@ type Case = {
   /** The notices when the file is the first one, and when it is the second one, if they are not the usual ones. */
   notices?: [PdfNotice[], PdfNotice[]];
 };
-const SCRIPT = "<< /S /JavaScript /JS (mark) >>";
+const SCRIPT = "<< /S /JavaScript /JS (var a;) >>";
+/** The script in the first file counts for all files as well. */
+const runs = (entry: string): Case["notices"] => [
+  ["JavaScript", entry].map((entry) => ({ code: "document_entry_shared", document: 0, entry })),
+  [{ code: "document_entry_removed", document: 1, entry }],
+];
 const code = (one: string) => [{ code: one, document: 1 } as PdfNotice];
 const CASES: Record<string, Case> = {
   Type: { value: "/Catalog", kept: /\/Type \/Catalog/ },
@@ -95,8 +100,8 @@ const CASES: Record<string, Case> = {
   MarkInfo: { value: "<< /Marked true >>", notices: [[{ code: "document_entry_shared", document: 0, entry: "MarkInfo" }], []] },
   OutputIntents: { value: "[<< /Type /OutputIntent /S /GTS_PDFX /OutputConditionIdentifier (mark) >>]" },
   ViewerPreferences: { value: "<< /PrintScaling /None /DisplayDocTitle true >>" },
-  AA: { value: `<< /WP ${SCRIPT} >>` },
-  OpenAction: { value: SCRIPT },
+  AA: { value: `<< /WP ${SCRIPT} >>`, notices: runs("AA") },
+  OpenAction: { value: SCRIPT, notices: runs("OpenAction") },
   Legal: { value: "<< /JavaScriptActions 0 >>" },
   Collection: { value: "<< /Type /Collection /View /T >>" },
   Perms: { value: "<< /DocMDP << /Type /Sig >> >>" },
@@ -113,7 +118,7 @@ const CASES: Record<string, Case> = {
   "Names.IDS": { value: "<< /Names [(mark) << /S /SPS >>] >>" },
   "Names.URLS": { value: "<< /Names [(mark) << /S /SPS >>] >>" },
   "Names.AlternatePresentations": { value: "<< /Names [(mark) << /Type /SlideShow >>] >>" },
-  "Names.JavaScript": { value: `<< /Names [(mark) ${SCRIPT}] >>` },
+  "Names.JavaScript": { value: `<< /Names [(mark) ${SCRIPT}] >>`, notices: runs("Names.JavaScript") },
   AcroForm: { value: ({ field }) => `<< /Fields [${field} 0 R] >>`, kept: /\/Fields \[.*\/T \(mark\)/ },
   "AcroForm.Fields": { value: ({ field }) => `[${field} 0 R]`, kept: /\/Fields \[.*\/T \(mark\)/ },
   "AcroForm.CO": { value: ({ field }) => `[${field} 0 R]`, kept: /\/CO \[<<[^>]*\/T \(mark\)/ },
@@ -196,7 +201,7 @@ describe("entries that stand once in a file", () => {
     expect(await run("MarkInfo", "<< /Marked false >>")).toEqual([]);
     expect(await run("OpenAction", ({ page }) => `[${page} 0 R /Fit]`)).toEqual([]);
     expect(await run("OpenAction", ({ page }) => `<< /S /GoTo /D [${page} 0 R /Fit] >>`)).toEqual([]);
-    expect(await run("OpenAction", ({ page }) => `<< /S /GoTo /D [${page} 0 R /Fit] /Next ${SCRIPT} >>`)).toHaveLength(1);
+    expect(await run("OpenAction", ({ page }) => `<< /S /GoTo /D [${page} 0 R /Fit] /Next ${SCRIPT} >>`)).toHaveLength(2);
   });
   test("nothing to report when all files say the same", async () => {
     const [one, two, other] = ["(de-DE)", "(de-DE)", "(en-GB)"].map((value, index) => fileWith("Lang", value, `file ${index}`));
@@ -238,10 +243,14 @@ const actionsOf = async (bytes: Uint8Array) => {
 const linking = (title: string, actions: readonly string[], catalog = "", listed = true) => {
   const draft = new Draft(title);
   const field = draft.pdf.add(`<< /Type /Annot /Subtype /Widget /Rect [20 100 140 118] /FT /Tx /T (${title}) >>`);
-  const links = actions.map((action) =>
-    draft.pdf.add(`<< /Type /Annot /Subtype /Link /Rect [20 300 140 315] /A << /Type /Action ${action} >> >>`),
-  );
-  draft.page({ annotations: [...links, field].map((number) => `${number} 0 R`) });
+  const [page, note] = [draft.pdf.reserve(), draft.pdf.add("<< /Type /Annot /Subtype /Square /Rect [20 20 40 40] >>")];
+  const mailing = draft.pdf.add(`<< /Type /DPart /Start ${page} 0 R >>`);
+  const parts: Record<string, number> = { PAGE: page, NOTE: note, MAILING: mailing };
+  const links = actions.map((action) => {
+    const text = action.replace(/PAGE|NOTE|MAILING/g, (part) => `${parts[part]} 0 R`);
+    return draft.pdf.add(`<< /Type /Annot /Subtype /Link /Rect [20 300 140 315] /A << /Type /Action ${text} >> >>`);
+  });
+  draft.page({ annotations: [...links, field, note].map((number) => `${number} 0 R`) }, page);
   return draft.build(`${listed ? `/AcroForm << /Fields [${field} 0 R] >>` : ""} ${catalog}`);
 };
 
@@ -305,5 +314,274 @@ describe("a link or a button acts on its own file", () => {
     expect(await run("/S /ResetForm", false)).toEqual(shared("ResetForm"));
     // This one sends the whole document.
     expect(await run("/S /SubmitForm /F (https://example.com/) /Flags 256")).toEqual(shared("SubmitForm"));
+  });
+  for (const action of [
+    "/S /Hide /T (total)",
+    "/S /ResetForm /Fields [(total)]",
+    "/S /SubmitForm /F (https://example.com/) /Fields [(total)]",
+  ])
+    test(`a button does not find a field that only another file has: ${action}`, async () => {
+      const [total, button] = [linking("total", []), linking("x", [action])];
+      for (const [document, files] of [[1, [total, button]] as const, [0, [button, total]] as const]) {
+        const { bytes, notices } = await append(...files);
+        expect(notices).toEqual([{ code: "links_removed", document, count: 1 }]);
+        expect(await actionsOf(bytes)).toEqual([]);
+      }
+      // It keeps the fields that its file has.
+      const both = await append(total, linking("x", [action.replace("(total)", "(x) (total)").replace(/T (.*)$/, "T [$1]")]));
+      expect(both.notices).toEqual([{ code: "links_removed", document: 1, count: 1 }]);
+      expect((await actionsOf(both.bytes))[0]).toContain("[(x)]");
+    });
+  type ActionCase = { value: string; first?: PdfNotice[]; second?: PdfNotice[] };
+  const lost = (document: number): PdfNotice => ({ code: "links_removed", document, count: 1 });
+  // Of an appended file, articles and the parts of a mailing go, and with them what names one.
+  const KINDS: Record<string, ActionCase> = {
+    GoTo: { value: "/D [PAGE /Fit]" },
+    GoToR: { value: "/F (other.pdf) /D [0 /Fit]" },
+    GoToE: { value: "/F (other.pdf) /D [0 /Fit]" },
+    GoToDp: { value: "/Dp MAILING", second: [lost(1)] },
+    Launch: { value: "/F (other.txt)" },
+    Thread: { value: "/D 0", second: [lost(1)] },
+    URI: { value: "/URI (https://example.com/)" },
+    Sound: { value: "/Volume 0.5" },
+    Movie: { value: "/Annotation NOTE" },
+    Hide: { value: "/T (kinds)" },
+    SubmitForm: { value: "/F (https://example.com/) /Fields [(kinds)]" },
+    ResetForm: { value: "/Fields [(kinds)]" },
+    SetOCGState: { value: "/State []" },
+    Rendition: { value: "/OP 1 /AN NOTE" },
+    Trans: { value: "/Trans << /S /Dissolve >>" },
+    GoTo3DView: { value: "/TA NOTE /V /F" },
+    RichMediaExecute: { value: "/TA NOTE" },
+    Named: { value: "/N /LastPage" },
+    JavaScript: { value: "/JS (mark)" },
+    ImportData: { value: "/F (data.fdf)" },
+  };
+  test("each kind of action has a case", () => expect(Object.keys(KINDS).sort()).toEqual([...ACTIONS.keys()].sort()));
+  for (const [kind, { value, first, second }] of [...Object.entries(KINDS), ["Unknown", { value: "" }] as [string, ActionCase]])
+    test(`an action of the kind ${kind}`, async () => {
+      const decision = ACTIONS.get(kind) ?? "gone";
+      const bytes = linking("kinds", [`/S /${kind} ${value}`]);
+      const usual = (document: number): PdfNotice[] =>
+        ({ each: [], all: [{ code: "document_entry_shared" as const, document, entry: kind }], gone: [lost(document)] })[decision];
+      for (const [files, notices] of [
+        [[bytes, plain], first ?? usual(0)],
+        [[plain, bytes], second ?? usual(1)],
+      ] as const) {
+        const result = await append(...files);
+        expect(result.notices).toEqual(notices);
+        const stays = !notices.some((notice) => notice.code === "links_removed");
+        expect(await actionsOf(result.bytes)).toEqual(stays ? await actionsOf(bytes) : []);
+      }
+      // One file alone keeps every action.
+      const alone = await pdf.rotatePages(bytes, { degrees: 90 });
+      expect(alone.ok && alone.data.notices).toEqual([]);
+      expect(alone.ok && (await actionsOf(alone.data.bytes))).toEqual(await actionsOf(bytes));
+    });
+  test("actions that need no notice, and more that do", async () => {
+    const run = async (action: string) => (await append(plain, linking("x", [action]))).notices;
+    const script: PdfNotice[] = [{ code: "document_entry_shared", document: 1, entry: "JavaScript" }];
+    expect(await run("/S /Named /N /NextPage")).toEqual([]);
+    expect(await run('/S /JavaScript /JS (AFNumber_Format\\(2, 0, 0, 0, "", true\\);)')).toEqual([]);
+    expect(await run('/S /JavaScript /JS (AFSimple_Calculate\\("SUM", "a, b"\\);)')).toEqual(script);
+    expect(await run("/S /Rendition /JS (mark)")).toEqual(script);
+    expect(await run("/S /Movie /T (title)")).toEqual([lost(1)]);
+    // What a lost action starts afterwards stays.
+    const { bytes } = await append(plain, linking("x", ["/S /Unknown /Next << /S /URI /URI (https://example.com/) >>"]));
+    expect((await actionsOf(bytes))[0]).toContain("(https://example.com/)");
+  });
+
+  /**
+   * Keys of fields and of their places on a page in ISO 32000-2. The value names nothing by text and counts only for its
+   * own field, or it has notices, or `after` in the result.
+   */
+  const KEYS: Record<string, { value: string; after?: string; shared?: string }> = {
+    FT: { value: "/Tx" },
+    Parent: { value: "LEVEL" },
+    Kids: { value: "[<< /T (below) /Parent FIELD >>]" },
+    T: { value: "(mark)" },
+    TU: { value: "(mark for people)" },
+    TM: { value: "(name in exported data)" }, // A button that sends data sends only the fields of its own file.
+    Ff: { value: "4096" },
+    V: { value: "(value)" },
+    DV: { value: "(value)" },
+    DA: { value: "(/Helv 9 Tf 0 g)" },
+    Q: { value: "2" },
+    DS: { value: "(font: 9pt Helvetica)" }, // Names a font of the computer.
+    RV: { value: "(<body>value</body>)" },
+    Opt: { value: "[(one) (two)]" },
+    TI: { value: "1" },
+    I: { value: "[0]" },
+    MaxLen: { value: "9" },
+    Lock: { value: "<< /Action /All >>", after: "<</Action /Include /Fields [(mark)]>>" },
+    SV: { value: "<< /MDP << /P 1 >> >>", shared: "SV" },
+    H: { value: "/P" },
+    MK: { value: "<< /CA (caption) >>" },
+    A: { value: "<< /S /ResetForm >>", after: "<</Fields [(mark)] /S /ResetForm>>" },
+    AA: { value: `<< /C ${SCRIPT} >>`, shared: "JavaScript" },
+    BS: { value: "<< /W 2 >>" },
+    AP: { value: "<< /N << /mark << >> >> >>" },
+    AS: { value: "/Off" },
+    NM: { value: "(name of a comment)" }, // Only has to be different on one page.
+    OC: { value: "<< /Type /OCG /Name (layer) >>" },
+  };
+  for (const [key, { value, after, shared }] of Object.entries(KEYS))
+    test(`the key ${key} of a field`, async () => {
+      const draft = new Draft("key");
+      const [field, level] = [draft.pdf.reserve(), draft.pdf.reserve()];
+      const own = value.replace("FIELD", `${field} 0 R`).replace("LEVEL", `${level} 0 R`);
+      const entries = { Type: "/Annot", Subtype: "/Widget", Rect: "[20 100 140 118]", FT: "/Tx", T: "(mark)", [key]: own };
+      draft.pdf.set(level, `<< /T (level) /Kids [${field} 0 R] >>`);
+      draft.pdf.set(
+        field,
+        `<< ${Object.entries(entries)
+          .map(([key, value]) => `/${key} ${value}`)
+          .join(" ")} >>`,
+      );
+      draft.page({ annotations: [`${field} 0 R`] });
+      const bytes = draft.build(`/AcroForm << /Fields [${key === "Parent" ? level : field} 0 R] >>`);
+      const fields = async (file: Uint8Array) => {
+        const document = await PDFDocument.load(file, { updateMetadata: false });
+        return document.getPages().map(({ node }) => written(document, node.lookup(PDFName.of("Annots"), PDFArray).get(0)));
+      };
+      const { bytes: both, notices } = await append(bytes, bytes);
+      const top = key === "Parent" ? "level" : "mark";
+      expect(notices).toEqual([
+        { code: "form_field_renamed", document: 1, field: top, renamedTo: `${top}_2` },
+        ...(shared ? [0, 1].map((document) => ({ code: "document_entry_shared" as const, document, entry: shared })) : []),
+      ]);
+      const [before] = await fields(bytes);
+      const [one, two] = await fields(both);
+      if (after) expect(one).toContain(`/${key} ${after}`);
+      else expect(one).toBe(before!);
+      expect(two).toBe(one!.replaceAll(`(${top})`, `(${top}_2)`));
+    });
+  test("a signature that locks fields when it is there already", async () => {
+    const value = (rule: string) => `/V << /Type /Sig /Reference [<< /TransformMethod /FieldMDP /TransformParams << ${rule} >> >>] >>`;
+    const bytes = locks("signed", [`/Action /All >> ${value("/Action /Include /Fields [(amount)]")} /MK <<`]);
+    const { bytes: both } = await append(bytes, bytes);
+    const document = await PDFDocument.load(both, { updateMetadata: false });
+    expect(written(document, document.getPage(1).node)).toContain("/TransformParams <</Action /Include /Fields [(amount_2)]>>");
+  });
+  /** What each signature of the result locks, in the order of the pages. */
+  const lockedBy = async (bytes: Uint8Array) => {
+    const document = await PDFDocument.load(bytes, { updateMetadata: false });
+    return document.getPages().flatMap(({ node }) =>
+      node
+        .lookup(PDFName.of("Annots"), PDFArray)
+        .asArray()
+        .flatMap((item) => {
+          const lock = document.context.lookup(item, PDFDict).lookupMaybe(PDFName.of("Lock"), PDFDict);
+          return lock ? [written(document, lock)] : [];
+        }),
+    );
+  };
+  test("a signature locks the fields of its own file", async () => {
+    const [one, two] = [locks("one"), locks("two", ["/Action /Include /Fields [(amount) (missing)]", "/Action /All"])];
+    const { bytes, notices } = await append(one, two);
+    expect(notices.map((notice) => ("renamedTo" in notice ? notice.renamedTo : notice.code))).toEqual(["amount_2", "Sign1_2", "Sign2_2"]);
+    const lock = (...fields: string[]) =>
+      `<</Action /Include /Fields [${fields.map((field) => `(${field})`).join(" ")}] /Type /SigFieldLock>>`;
+    expect(await lockedBy(bytes)).toEqual([
+      lock("amount"),
+      lock("amount", "Sign1", "Sign2"),
+      lock("amount_2"),
+      lock("amount_2", "Sign1_2", "Sign2_2"),
+    ]);
+    const alone = await pdf.rotatePages(one, { degrees: 90 });
+    expect(alone.ok && (await lockedBy(alone.data.bytes))[1]).toBe("<</Action /All /Type /SigFieldLock>>");
+  });
+  test("a signature that would lock more than a list can say is reported", async () => {
+    const run = async (rule: string) => (await append(plain, locks("two", [rule]))).notices;
+    const shared = (entry: string): PdfNotice[] => [{ code: "document_entry_shared", document: 1, entry }];
+    expect(await run("/Action /Include /Fields [(amount)]")).toEqual([]);
+    expect(await run("/Action /Exclude /Fields [(amount)]")).toEqual(shared("SigFieldLock"));
+    expect(await run("/Action /Include /Fields [(amount)] /P 1")).toEqual(shared("SigFieldLock"));
+    expect(await run("/Action /All >> /SV << /MDP << /P 0 >>")).toEqual([]);
+    expect(await run("/Action /All >> /SV << /MDP << /P 2 >>")).toEqual(shared("SV"));
+    expect(await run("/Action /All >> /SV << /LockDocument /true")).toEqual(shared("SV"));
+  });
+  test("fields below a level without a name get a new name as well", async () => {
+    const draft = new Draft("no name");
+    const [level, field] = [draft.pdf.reserve(), draft.pdf.reserve()];
+    draft.pdf.set(level, `<< /Kids [${field} 0 R] >>`);
+    draft.pdf.set(field, `<< /Type /Annot /Subtype /Widget /Rect [20 100 140 118] /FT /Tx /T (plain) /Parent ${level} 0 R >>`);
+    draft.page({ annotations: [`${field} 0 R`] });
+    const bytes = draft.build(`/AcroForm << /Fields [${level} 0 R] >>`);
+    for (const files of [
+      [plain, bytes],
+      [bytes, plain],
+      [bytes, bytes],
+    ])
+      expect((await append(...files)).notices).toEqual([{ code: "form_field_renamed", document: 1, field: "plain", renamedTo: "plain_2" }]);
+  });
+});
+
+describe("positions of pages as numbers", () => {
+  // Without these, a file holds no positions: every other value refers to the page itself.
+  test("links, bookmarks, named places, jumps into attached files and the start of the document", async () => {
+    const draft = new Draft("numbers");
+    const { pdf: raw } = draft;
+    const [root, item] = [raw.reserve(), raw.reserve()];
+    raw.set(root, `<< /First ${item} 0 R /Last ${item} 0 R /Count 1 >>`);
+    raw.set(item, `<< /Title (mark) /Parent ${root} 0 R /Dest [1 /Fit] >>`);
+    const file = draft.file("mark.txt", "mark");
+    const pin = `<< /Type /Annot /Subtype /FileAttachment /Rect [9 9 20 20] /FS ${file} 0 R >>`;
+    const links = ["/Dest [1 /Fit]", "/A << /S /GoTo /D [1 /Fit] >>", "/A << /S /GoToE /D [0 /Fit] /T << /R /C /P 1 /A 0 >> >>"].map(
+      (target) => `<< /Type /Annot /Subtype /Link /Rect [0 0 9 9] ${target} >>`,
+    );
+    draft.page({ annotations: links });
+    draft.page({ annotations: [pin], entries: "/Mark (two)" });
+    const bytes = draft.build(`/OpenAction [1 /Fit] /Outlines ${root} 0 R /Names << /Dests << /Names [(mark) [1 /Fit]] >> >>`);
+    const moved = await pdf.reorderPages(bytes, [2, 1]);
+    if (!moved.ok) throw new Error(moved.error.message);
+    const cases = [
+      [moved.data, 0, 1, true],
+      [await append(plain, bytes), 2, 1, false],
+    ] as const;
+    for (const [{ bytes, notices }, position, from, first] of cases) {
+      expect(notices).toEqual(first ? [] : [{ code: "document_entry_removed", document: 1, entry: "OpenAction" }]);
+      const document = await PDFDocument.load(bytes, { updateMetadata: false });
+      const { context, catalog } = document;
+      const page = document.getPage(position).ref;
+      const annotations = document.getPage(from).node.lookup(PDFName.of("Annots"), PDFArray);
+      const value = (start: PDFDict, ...keys: string[]) =>
+        keys.reduce<PDFObject | undefined>((dict, key) => (context.lookup(dict) as PDFDict).get(PDFName.of(key)), start);
+      const goal = (found: PDFObject | undefined) => context.lookup(found, PDFArray).get(0);
+      const [one, two, three] = [0, 1, 2].map((index) => annotations.lookup(index, PDFDict));
+      const names = context.lookup(value(catalog, "Names", "Dests", "Names"), PDFArray);
+      const goals = [value(one!, "Dest"), value(two!, "A", "D"), value(catalog, "Outlines", "First", "Dest"), names.get(1)];
+      if (first) goals.push(value(catalog, "OpenAction"));
+      expect(goals.map(goal)).toEqual(goals.map(() => page));
+      expect(String(value(three!, "A", "T", "P"))).toBe(String(position));
+    }
+  });
+  test("page labels stay with their pages, and the mark for fast viewing in the web goes", async () => {
+    const draft = new Draft("labels");
+    draft.pdf.add("<< /Linearized 1 /L 9 /H [9 9] /O 9 /E 9 /N 2 /T 9 /P 1 >>");
+    for (let page = 0; page < 2; page++) draft.page();
+    const result = await pdf.reorderPages(draft.build("/PageLabels << /Nums [0 << /P (a) >> 1 << /P (b) >>] >>"), [2, 1]);
+    if (!result.ok) throw new Error(result.error.message);
+    const { all } = await read(result.data.bytes);
+    expect(all).toContain("/PageLabels <</Nums [0 <</P (b)>> 1 <</P (a)>>]>>");
+    expect(Buffer.from(result.data.bytes).toString("latin1")).not.toContain("Linearized");
+  });
+  test("the pages to print go when pages move", async () => {
+    const draft = new Draft("print");
+    for (let page = 0; page < 4; page++) draft.page();
+    const bytes = draft.build("/ViewerPreferences << /PrintPageRange [1 1] /DisplayDocTitle true >>");
+    const run = async (order: number[]) => {
+      const result = await pdf.reorderPages(bytes, order);
+      if (!result.ok) throw new Error(result.error.message);
+      return { notices: result.data.notices, value: (await read(result.data.bytes, "ViewerPreferences")).value };
+    };
+    expect(await run([4, 3, 2, 1])).toEqual({
+      notices: [{ code: "document_entry_removed", document: 0, entry: "ViewerPreferences.PrintPageRange" }],
+      value: "<</DisplayDocTitle true>>",
+    });
+    expect(await run([1, 2, 3, 4])).toEqual({ notices: [], value: "<</DisplayDocTitle true /PrintPageRange [1 1]>>" });
+    // After appending, the pages of the first file keep their positions.
+    expect((await append(bytes, plain)).notices).toEqual([{ code: "document_entry_shared", document: 0, entry: "ViewerPreferences" }]);
+    expect((await append(plain, bytes)).notices).toEqual([{ code: "document_entry_removed", document: 1, entry: "ViewerPreferences" }]);
   });
 });

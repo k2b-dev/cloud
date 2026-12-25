@@ -390,8 +390,9 @@ describe("what the result cannot keep", () => {
   });
   for (const [kind, action] of Object.entries(ACTIONS))
     test(`an action and its target: ${kind}`, async () => {
-      // Tags, articles and mailings of an appended file go, and with them what names one. Everything else stays.
-      const lost = ["GoTo with a tag", "Thread", "GoToDp"].includes(kind);
+      // Tags, articles and mailings of an appended file go, and with them what names one. So does what could find a movie
+      // of another file by its title, and what nobody knows. Everything else stays.
+      const lost = ["GoTo with a tag", "Thread", "GoToDp", "Movie with a title", "a kind that nobody knows"].includes(kind);
       for (const place of ACTION_PLACES) {
         const bytes = withAction(action, place);
         const appended = data(await pdf.append([file("plain"), bytes]));
@@ -412,9 +413,9 @@ describe("what the result cannot keep", () => {
       const { bytes, notices } = data(await pdf.append([file("plain"), withAction(action, "link")]));
       return { text: contents(bytes), count: notices.flatMap((notice) => (notice.code === "links_removed" ? [notice.count] : []))[0] ?? 0 };
     };
-    const both = await run(({ tag, comment }) => `/S /Example /What [${tag} 0 R ${comment} 0 R]`);
+    const both = await run(({ tag, comment }) => `/S /Rendition /What [${tag} 0 R ${comment} 0 R]`);
     expect(both.count).toBe(1);
-    expect(both.text).toMatch(/\/S \/Example\s*\/What \[ \d+ 0 R \]/);
+    expect(both.text).toMatch(/\/S \/Rendition\s*\/What \[ \d+ 0 R \]/);
     // What a lost action starts afterwards still runs.
     const chain = await run(({ tag }) => `/S /GoTo /SD [${tag} 0 R /Fit] /Next << /S /URI /URI (https://example.org) >>`);
     expect(chain.count).toBe(1);
@@ -554,6 +555,8 @@ describe("what the result cannot keep", () => {
       { code: "document_entry_removed", document: 1, entry: "OpenAction" },
       { code: "document_entry_removed", document: 1, entry: "AA" },
       { code: "document_entry_removed", document: 1, entry: "Names.JavaScript" },
+      // The page has a script of its own.
+      { code: "document_entry_shared", document: 1, entry: "JavaScript" },
     ]);
     expect(await notices(pdf.reorderPages(file("tagged"), [3, 1, 2]))).toEqual([{ code: "reading_order_unchanged", document: 0 }]);
     expect(await notices(pdf.rotatePages(file("xfa-static"), { degrees: 90 }))).toEqual([{ code: "xfa_removed", document: 0 }]);

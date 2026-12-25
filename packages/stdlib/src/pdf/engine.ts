@@ -12,7 +12,7 @@ import {
   type PDFRef,
 } from "@cantoo/pdf-lib";
 import type { PdfFile, PdfInfo, PdfNotice, PdfPageInfo } from "./contracts";
-import { Copier } from "./copy";
+import { altered, Copier } from "./copy";
 import { countsForAll, decisionOf, entriesOf, sameValue } from "./entries";
 import { type Files, findFiles, listedFiles } from "./files";
 import { checkFrame, frameOf, hasOnlyShownFiles } from "./frame";
@@ -230,6 +230,13 @@ const build = async (opened: readonly Opened[], picks: readonly Pick[], limits: 
       const decision = decisionOf(entry, several);
       return ["StructTreeRoot", "OpenAction"].includes(entry) || (entry === "URI" ? several : decision === "each" || decision === "gone");
     });
+    // The pages that a person prints are stored as positions, which now mean other pages.
+    const settings = base.dict(base.catalog.get(name("ViewerPreferences")));
+    const range = name("PrintPageRange");
+    if (settings?.has(range) && picks.some((pick, position) => pick.document === 0 && pick.index !== position)) {
+      first.replaced.set(settings, altered(settings, [[range, undefined]]));
+      first.lostEntries.add("ViewerPreferences.PrintPageRange");
+    }
     const catalog = first.dictionary(base.catalog, new Set(skipped));
     const set = (key: string, value: PDFObject | undefined) => {
       if (!value || value === PDFNull) return;
@@ -241,7 +248,7 @@ const build = async (opened: readonly Opened[], picks: readonly Pick[], limits: 
     set("StructTreeRoot", tags);
     const start = base.catalog.get(name("OpenAction"));
     if (start) {
-      const place = base.get(start) instanceof PDFArray ? first.place(start) : first.action(start);
+      const place = base.get(start) instanceof PDFArray ? first.place(start) : first.action(start, true);
       if (place) set("OpenAction", first.copy(place));
       else if (base.get(start) instanceof PDFArray) first.lostLinks++;
     }

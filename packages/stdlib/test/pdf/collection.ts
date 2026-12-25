@@ -693,6 +693,20 @@ const fontAbove = () => {
   draft.page();
   return draft.build(`/AcroForm << /Fields [${field} 0 R] /DR << /Font << /F1 ${draft.font} 0 R >> >> >>`);
 };
+/** Fields for signatures that nobody has signed yet. Each says which fields a signature locks. */
+export const locks = (title: string, rules = ["/Action /Include /Fields [(amount)]", "/Action /All"]) => {
+  const draft = new Draft(title);
+  const field = (name: string, top: number, entries: string) =>
+    draft.pdf.add(
+      `<< /Type /Annot /Subtype /Widget /F 4 /Rect [20 ${top} 140 ${top + 18}] /T (${name}) /AP << /N ${draft.look(name)} 0 R >> ${entries} >>`,
+    );
+  const fields = [
+    field("amount", 100, `/FT /Tx /V (${title}) /DA (/Helv 10 Tf 0 g)`),
+    ...rules.map((rule, index) => field(`Sign${index + 1}`, 130 + index * 30, `/FT /Sig /Lock << /Type /SigFieldLock ${rule} >>`)),
+  ].map((number) => `${number} 0 R`);
+  draft.page({ annotations: fields });
+  return draft.build(`/AcroForm << /Fields [${fields.join(" ")}] /DR << /Font << /Helv ${draft.font} 0 R >> >> >>`);
+};
 /** Links without the start of their address, which the catalog gives them. */
 const relativeLinks = () => {
   const draft = new Draft("relative links");
@@ -1060,6 +1074,7 @@ export const readable = (): Sample[] => [
   { name: "signed", bytes: signed("signed") },
   { name: "certified", bytes: signed("certified", { certified: true }) },
   { name: "signed-unlisted", bytes: signed("signed unlisted", { listed: false }) },
+  { name: "signature-locks", bytes: locks("signature locks") },
   { name: "field-with-dot", bytes: oneField("dot", "address.city", "Flat") },
   { name: "field-with-level", bytes: oneField("level", "city", "Nested", { above: "address" }) },
   { name: "field-unlisted", bytes: oneField("unlisted", "customer", "Unlisted", { listed: false }) },

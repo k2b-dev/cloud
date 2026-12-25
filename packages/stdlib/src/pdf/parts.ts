@@ -286,12 +286,17 @@ export const writeForms = async (copiers: readonly Copier[], out: PDFContext, no
     // Names count at the top of a field. The form may list a lower level as well, and pages may show fields that the
     // form does not list at all. Those get no entry in the result either.
     const levels = await levelsOf(source, all.listed, pace);
-    const tops = new Set([...all.listed.flatMap((value) => levels.get(value) ?? []), ...all.loose]);
-    const own = new Set([...tops].map((value) => headOf(source.text(source.dict(value)?.get(T)) ?? "")));
-    for (const value of tops) {
+    const tops = new Set([...all.listed.map((value) => levels.get(value) ?? value), ...all.loose]);
+    // Below a level without a name, the names begin with its kids.
+    const kidsOf = new Map(all.nodes.map(({ dict, kids }) => [dict, kids]));
+    const named = (value: PDFObject): PDFDict[] => {
+      const dict = source.dict(value);
+      return !dict ? [] : source.text(dict.get(T)) ? [dict] : (kidsOf.get(dict) ?? []).flatMap(named);
+    };
+    const starts = new Set([...tops].flatMap(named));
+    const own = new Set([...starts].map((dict) => headOf(source.text(dict.get(T)) ?? "")));
+    for (const dict of starts) {
       if (pace.due) await pace.pause();
-      const dict = source.dict(value)!;
-      const changes: [PDFName, PDFObject | undefined][] = [];
       const full = source.text(dict.get(T)) ?? "";
       const root = headOf(full);
       if (root && taken.has(root)) {
@@ -302,16 +307,21 @@ export const writeForms = async (copiers: readonly Copier[], out: PDFContext, no
           roots.add(renamedTo);
           notify({ code: "form_field_renamed", document, field: root, renamedTo });
         }
-        changes.push([T, PDFHexString.fromText(renamedTo + full.slice(root.length))]);
+        const next = PDFHexString.fromText(renamedTo + full.slice(root.length));
+        copier.replaced.set(dict, altered(copier.replaced.get(dict) ?? dict, [[T, next]]));
       } else if (root) roots.add(root);
-      if (several) {
-        if (!dict.has(DA) && from.has(DA)) changes.push([DA, restyle(from.get(DA))]);
-        if (!dict.has(Q) && from.has(Q)) changes.push([Q, from.get(Q)]);
-      }
+    }
+    for (const value of several ? tops : []) {
+      if (pace.due) await pace.pause();
+      const dict = source.dict(value)!;
+      const changes: [PDFName, PDFObject | undefined][] = [];
+      if (!dict.has(DA) && from.has(DA)) changes.push([DA, restyle(from.get(DA))]);
+      if (!dict.has(Q) && from.has(Q)) changes.push([Q, from.get(Q)]);
       if (changes.length > 0) copier.replaced.set(dict, altered(copier.replaced.get(dict) ?? dict, changes));
     }
     copier.fieldNames = renamed;
     copier.ownFields = all.names;
+    copier.ownHeads = own;
     if (!listed) continue;
     for (const value of all.listed) fields.push(copier.copy(value));
     for (const value of source.array(from.get(name("CO")))) {
