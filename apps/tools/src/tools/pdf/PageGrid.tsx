@@ -185,13 +185,14 @@ export default function PageGrid(props: PageGridProps) {
     });
   });
 
-  const focusNow = () =>
-    requestAnimationFrame(() => {
-      const key = props.selection.focused();
-      const tile = key ? grid.querySelector<HTMLElement>(`[data-key="${key}"]`) : null;
-      tile?.focus({ preventScroll: true });
-      tile?.scrollIntoView({ block: "nearest" });
-    });
+  // Moving a tile takes the focus from it. It comes back at once, so the next key press finds it: Solid has moved the
+  // tiles when the step returns, and the focused one is drawn also out of view.
+  const focusNow = () => {
+    const key = props.selection.focused();
+    const tile = key ? grid.querySelector<HTMLElement>(`[data-key="${key}"]`) : null;
+    tile?.focus({ preventScroll: true });
+    tile?.scrollIntoView({ block: "nearest" });
+  };
   const keyDown = (event: KeyboardEvent, key: string) => {
     const columns = layout()?.columns ?? 1;
     const index = at().get(key) ?? 0;
