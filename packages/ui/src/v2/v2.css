@@ -13168,15 +13168,19 @@
 }
 /* A deed beside the words can stand 4 px under the band's top edge (beside a title or a wrapped sentence), and nearer
    the taller it is: its area reaches up to that edge only and takes the rest of its 44 px below, so it never leaves its
-   message, where a pane's top would cut it. On a phone only a notice without sign and title keeps its deeds there. */
-@media (any-pointer: coarse) and (min-width: 1024px) {
+   message, where a pane's top would cut it. */
+@media (any-pointer: coarse) {
   .k2-ui .k2-notice > .k2-notice-end > .k2-btn::after {
     inset-block: min(0px, 50% - 18px) min(0px, 50% - 26px);
   }
 }
-@media (any-pointer: coarse) and (not (min-width: 1024px)) {
-  .k2-ui .k2-notice[data-bare]:not([data-title]) > .k2-notice-end > .k2-btn::after {
-    inset-block: min(0px, 50% - 18px) min(0px, 50% - 26px);
+/* On a phone the deeds stand under the words, with room above them: the area stands around its button's middle. Only a
+   notice without sign and title keeps them beside the words. */
+@media not all and (min-width: 1024px) {
+  @media (any-pointer: coarse) {
+    .k2-ui .k2-notice:not([data-bare]:not([data-title])) > .k2-notice-end > .k2-btn::after {
+      inset-block: min(0px, calc((100% - 44px) / 2));
+    }
   }
 }
 .k2-ui .k2-notice-deeds > .k2-btn:not([data-variant]) {
