@@ -236,8 +236,8 @@ capacity is short; that runner is billed per minute. Deleting the variable
 returns the jobs to standard runners without a pull request.
 
 Each shard prints its predicted and actual time. Its runner stops an active
-suite and fails with an annotation at the 20-minute budget, before the job limit
-of 28 minutes (27 for WebKit). A shard that finishes above its target (11 minutes for
+suite and fails with an annotation at the 20-minute budget, before the 28-minute
+job limit. A shard that finishes above its target (11 minutes for
 WebKit, 15 for unit and integration) stays green and gets a warning annotation
 that asks for a weight refresh. The budget also includes NATS housekeeping and
 integration database bootstrap.
@@ -334,8 +334,9 @@ The job limit of a test shard is the 20-minute budget, 5 minutes for the end of
 the job, and the setup. GitHub counts both against the limit, and the end of a
 job took up to about 5 minutes during a GitHub Actions incident. With the usual
 setup of 1 to 2 minutes, 6 to 7 minutes are left for such an incident. The
-runner tests fail when a test job's limit no longer exceeds its budget by more
-than 5 minutes.
+longest setups seen took 6 to 8 minutes; then about 1 minute or less is left.
+The runner tests require a test job's limit to be more than 5 and less than 10
+minutes above its budget.
 
 The `packed` job packs `@k2b/cloud`, `@k2b/ui`, `@k2b/ssr`, `@k2b/editor`, and `@k2b/stdlib` with
 `npm pack`, using the same file list as `npm publish`. It installs them in a

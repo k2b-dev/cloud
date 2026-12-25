@@ -310,14 +310,16 @@ jobs:
   # 1.61x slowdown:
   # 11 * 1.61 + 2 < 20. The runner tests enforce this 55%-of-budget guard.
   # timeout-minutes follows the unit job: 20 for the tests, 5 for the end of the
-  # job, and the setup, usually about 1 min, which leaves 6 min for the end. The
-  # longest setup seen took 5.8 min, and the runner still ends the suite first.
+  # job, and the setup, usually about 1 min, which leaves 7 min for the end. The
+  # longest setup seen took 7.1 min (10 December 2026, slow start of the
+  # Playwright image): the runner still ends the suite first, but only about
+  # 1 min is then left for the end of the job.
   # strategy.job-total is the divisor.
   webkit:
     needs: [changes, setup]
     if: (github.event_name != 'pull_request' || github.event.pull_request.draft != true) && (needs.changes.outputs.webkit == 'true')
     runs-on: ${{ vars.CI_HEAVY_RUNNER || 'ubuntu-24.04' }}
-    timeout-minutes: 27
+    timeout-minutes: 28
     strategy:
       fail-fast: false
       matrix:
