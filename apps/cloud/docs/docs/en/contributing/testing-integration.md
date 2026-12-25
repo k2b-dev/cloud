@@ -310,7 +310,10 @@ the suites across parallel jobs, balanced by measured suite time, which is how
 the gate runs them. `--max-minutes <m>` fails a run that takes longer than m
 minutes. `--exclude <name>` leaves out suites whose name or path matches, and
 `--filter <name>` keeps only those. Repeat `--filter` to run suites matching
-any of the given names or workspace paths, each suite once:
+any of the given names or workspace paths, each suite once. A filter that
+matches no suite of the selected kind fails the run before the first test, and
+the message names it and the closest names that exist. Without `--integration`
+or `--browser`, a filter names a package or folder, not a test file:
 
 ```bash
 bun run test --filter apps/cloud/services/core --filter packages/cloud

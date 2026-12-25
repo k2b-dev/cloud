@@ -174,20 +174,61 @@ describe("root test orchestration", () => {
     expect(byName.has("@k2b/cloud-app-assistant src/frontend/AssistantChatSidebar.browser.test.ts")).toBeTrue();
   });
 
-  test("browser mode fails instead of passing when it selects no test file", () => {
-    const run = Bun.spawnSync(
-      ["bun", "--no-env-file", join(workspaceRoot, "scripts", "run-tests.ts"), "--browser", "--filter", "no-such-suite"],
-      {
-        cwd: workspaceRoot,
-        // This empty selection starts no suites and must not wait for a local heavy slot.
-        env: { ...process.env, CLOUD_HEAVY_LOCK: "held" },
-        stdout: "pipe",
-        stderr: "pipe",
-      },
-    );
-    expect(run.exitCode).toBe(2);
-    expect(run.stderr.toString()).toContain("--browser selected no test file");
-    expect(run.stdout.toString()).not.toContain("passed");
+  // Runs the runner itself. These selections start no suite, so they must not wait for a local heavy slot.
+  const runRunner = (...args: string[]) => {
+    const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("CLOUD_TEST_")));
+    const run = Bun.spawnSync(["bun", "--no-env-file", join(workspaceRoot, "scripts", "run-tests.ts"), ...args], {
+      cwd: workspaceRoot,
+      env: { ...env, CLOUD_HEAVY_LOCK: "held" },
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    return { code: run.exitCode, stdout: run.stdout.toString(), stderr: run.stderr.toString() };
+  };
+
+  test("a filter that matches nothing ends the run, also next to one that matches (#6672)", () => {
+    const run = runRunner("--filter", "packages/ssr", "--filter", "apps/cloud/services/mial", "--filter", "no-such-suite");
+    expect(run.code).toBe(2);
+    expect(run.stdout).toBe("");
+    expect(run.stderr).toContain('"apps/cloud/services/mial": no name or path contains it. Closest: apps/cloud/services/mail, ');
+    expect(run.stderr).toContain('"no-such-suite": no name or path contains it.');
+    expect(run.stderr).not.toContain('"packages/ssr"');
+    expect(run.stderr.trim().split("\n").length).toBeLessThanOrEqual(4);
+  });
+
+  test("a name without a test of the wanted kind is called that, not wrong, also with --list", () => {
+    for (const [flag, kind] of [
+      ["--integration", "integration"],
+      ["--browser", "browser"],
+    ] as const) {
+      const run = runRunner(flag, "--filter", "apps/cloud/cli", "--list");
+      expect(run.code).toBe(2);
+      expect(run.stderr).toContain(`"apps/cloud/cli": exists, but has no ${kind} test. It has unit tests.`);
+      const wrong = runRunner(flag, "--filter", "no-such-suite", "--list");
+      expect(wrong.code).toBe(2);
+      expect(wrong.stderr).toContain(`--filter matched no ${kind} test.`);
+      expect(wrong.stderr).toContain('"no-such-suite": no name or path contains it.');
+    }
+    // The default run selects whole packages, so a name that only an integration file carries has no unit test.
+    const run = runRunner("--filter", "widget-timing.integration", "--list");
+    expect(run.code).toBe(2);
+    expect(run.stderr).toContain('"widget-timing.integration": exists, but has no unit test. It has integration tests.');
+  });
+
+  test("a selection that --exclude, a shard or --workspaces empties still succeeds", () => {
+    for (const args of [
+      ["--filter", "packages/ssr", "--exclude", "packages/ssr"],
+      ["--filter", "packages/ssr", "--shard", "2/2"],
+      ["--filter", "packages/ssr", "--workspaces", ""],
+      ["--browser", "--filter", "touch-targets", "--shard", "2/2"],
+      ["--browser", "--filter", "touch-targets", "--exclude", "touch-targets"],
+    ]) {
+      const run = runRunner(...args);
+      expect(run.stderr).toBe("");
+      expect(run.code).toBe(0);
+      expect(run.stdout).toContain("All 0 test suites passed.");
+      expect(run.stdout).not.toContain("browser warm-up");
+    }
   });
 
   test("a failed browser warm-up stops the run before any suite starts", () => {
@@ -429,7 +470,17 @@ describe("root test orchestration", () => {
   test("reports wall time and fails a run that exceeds its budget even with no failed suites", () => {
     for (const maxMinutes of ["0.000001", "60"]) {
       const run = Bun.spawnSync(
-        ["bun", "--no-env-file", join(workspaceRoot, "scripts", "run-tests.ts"), "--filter", "no-such-suite", "--max-minutes", maxMinutes],
+        [
+          "bun",
+          "--no-env-file",
+          join(workspaceRoot, "scripts", "run-tests.ts"),
+          "--filter",
+          "packages/ssr",
+          "--exclude",
+          "packages/ssr",
+          "--max-minutes",
+          maxMinutes,
+        ],
         {
           cwd: workspaceRoot,
           env: {
@@ -963,7 +1014,9 @@ test("integration NATS housekeeping is stopped by the shard deadline", async () 
         join(workspaceRoot, "scripts/run-tests.ts"),
         "--integration",
         "--filter",
-        "no-such-suite",
+        "widget-timing",
+        "--exclude",
+        "widget-timing",
         "--max-minutes",
         "0.02",
       ],
