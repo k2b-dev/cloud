@@ -356,6 +356,7 @@ describe(`saving and leaving (${browserName})`, () => {
     await edge(page).tap();
     await edge(page).fill("1200");
     // The settings are a sheet here, and the first tap beside it only closes it.
+    await settled(page);
     const { x, y, width, height } = (await page.locator(".luma-save button").boundingBox())!;
     await page.touchscreen.tap(x + width / 2, y + height / 2);
     await edge(page).waitFor({ state: "hidden" });

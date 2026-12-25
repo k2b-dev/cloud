@@ -1,4 +1,4 @@
-import { useLocale } from "@k2b/ui/v2";
+import { tipText, useLocale } from "@k2b/ui/v2";
 import { For } from "solid-js";
 import { drag } from "./drag";
 import { useMessages } from "./messages";
@@ -55,7 +55,7 @@ export const Ruler = () => {
         class="luma-ruler"
         role="slider"
         tabindex="0"
-        title={t().straightenTip}
+        data-k2-tip={tipText(t().straightenTip)}
         aria-label={t().straighten}
         aria-valuemin={-widest}
         aria-valuemax={widest}

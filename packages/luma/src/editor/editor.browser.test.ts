@@ -641,15 +641,14 @@ describe(`the photo editor (${browserName})`, () => {
     const { page, errors } = await open({ file: "photo" }, { viewport: { width: 1440, height: 600 } });
     const tools = page.locator(".luma-tools");
     const isAbove = async () => {
+      await settled(page);
       const grain = (await page.locator(".luma-tools .k2-field", { hasText: "Grain" }).boundingBox())!;
       const [place, foot] = [await box(page, ".luma-tools"), await box(page, ".luma-foot")];
       expect(place.bottom).toBeLessThanOrEqual(foot.y);
       return grain.y + grain.height <= place.bottom;
     };
-    await settled(page);
     expect(await isAbove()).toBe(false);
     await tools.evaluate((element) => element.scrollTo({ top: element.scrollHeight }));
-    await settled(page);
     expect(await isAbove()).toBe(true);
     expect((await box(page, ".luma-foot")).bottom).toBeLessThanOrEqual(600);
     expect(errors).toEqual([]);
