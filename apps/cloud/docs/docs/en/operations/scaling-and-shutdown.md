@@ -543,7 +543,7 @@ Replicas of one application can boot together: setup runs on one replica at a
 time, and the later ones wait for it; see
 [Use lifecycle hooks](#use-lifecycle-hooks).
 
-On `SIGTERM` or `SIGINT`, a running application immediately changes readiness to
+On `SIGTERM` or `SIGINT`, an application immediately changes readiness to
 HTTP 503 and closes HTTP admission. It closes its live WebSockets and every
 socket guarded by `guardAppAccessSocket` with **1012 (service restart)**, so
 clients reconnect to a running replica. A socket whose handshake is still

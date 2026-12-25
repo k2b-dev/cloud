@@ -96,7 +96,6 @@ spyOn(heartbeat, "createRegistryMembership").mockReturnValue({
   instanceId: "0123456789abcdef",
   register: async () => {},
   leave: async () => report("leave-membership"),
-  withdraw: async () => true,
   join: async () => {},
   publish: async () => {},
   adopt: async () => {},

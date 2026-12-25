@@ -5,7 +5,7 @@ section: Build an app
 order: 130
 description: Start the service, prepare required state, run process work, and stop cleanly.
 tags: [applications, lifecycle, shutdown]
-updated: 2026-12-25
+updated: 2026-09-30
 ---
 
 # Start and stop an application
@@ -155,7 +155,7 @@ See [Lifecycle background work](/en/docs/automation/lifecycle-background-work).
 
 ## Stop in reverse order
 
-Once the application has started, Cloud calls `stop` for `SIGTERM` and `SIGINT`.
+Cloud calls `stop` for `SIGTERM` and `SIGINT`.
 
 Stop resources in the reverse order from startup:
 
@@ -173,16 +173,6 @@ before releasing the database clients or other dependencies they use.
 
 See [Scaling and shutdown](/en/docs/operations/scaling-and-shutdown) for
 deployment behavior and shutdown deadlines.
-
-### Stop during the start
-
-A `SIGTERM` or `SIGINT` that arrives before the start has finished ends the
-process at once, with status 0. A running `setup` or `start` hook is cut off, and
-Cloud does not call `stop`. This is one more reason to keep `setup` safe to run
-again, and to start only work that survives a crash.
-
-If the signal cuts off `setup`, its lock stays until its lease ends. The next
-start can then wait up to 60 seconds before it runs `setup`.
 
 ## Lifecycle context
 

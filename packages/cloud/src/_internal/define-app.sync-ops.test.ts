@@ -91,7 +91,6 @@ test("internal Sync operations require a bound invocation and current admin auth
       instanceId: "0123456789abcdef",
       register: async () => {},
       leave: async () => {},
-      withdraw: async () => true,
       join: async () => {},
       publish: async () => {},
       adopt: async () => {},

@@ -261,19 +261,6 @@ answer and the hook does not handle that, the process exits with status 1. The
 restart policy starts it again, and the new process waits for NATS as described
 above.
 
-An application that gets `SIGTERM` or `SIGINT` during its start logs
-`Stopping: <id>` and exits with status 0. It waits at most one second, to end its
-own instance entry in the registry. This holds from the moment `app.start()`
-runs, also while the application still waits for NATS to connect or runs its
-`setup` or `start` hook. See
-[Stop during the start](/en/docs/build/lifecycle#stop-during-the-start). It does
-not hold earlier, while the application still asks Core for its connections.
-
-The application does not remove the shared entries `apps/<id>` and
-`capabilities/<id>`, because another instance may need them. If it had already
-written them, they stay until their 180-second lease ends. When no other
-instance runs, the gateway may answer 503 for this application until then.
-
 ### When NATS stops answering later
 
 After a successful start, the NATS client keeps reconnecting for the life of

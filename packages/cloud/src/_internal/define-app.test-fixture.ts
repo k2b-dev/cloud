@@ -75,7 +75,6 @@ export const publishedEntry = async (
         await onRegister?.();
       },
       leave: async () => {},
-      withdraw: async () => true,
       join: async () => {},
       publish: async () => {},
       adopt: async () => {},

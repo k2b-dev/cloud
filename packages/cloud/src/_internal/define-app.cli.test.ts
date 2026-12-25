@@ -32,7 +32,6 @@ test.each(["core", "inventory"])("%s enforces the cookie boundary and serves dec
       instanceId: "0123456789abcdef",
       register: async () => {},
       leave: async () => {},
-      withdraw: async () => true,
       join: async () => {},
       publish: async () => {},
       adopt: async () => {},

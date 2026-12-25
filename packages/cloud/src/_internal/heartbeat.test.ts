@@ -659,55 +659,6 @@ describe("replica membership", () => {
     expect(await f.keys(f.apps, "apps/")).toEqual([]);
   });
 
-  test("a withdrawal sends one short-lived instance write, and says when the registry does not answer", async () => {
-    const f = fixture();
-    const replica = f.process("0123456789abcdef");
-    await replica.membership.register();
-    const writes: { key: string; ttlMs?: number }[] = [];
-    f.instances.upsert = (input) => {
-      writes.push(input);
-      return new Promise(() => {});
-    };
-    expect(await replica.membership.withdraw()).toBe(false);
-    expect(writes).toMatchObject([{ key: `${appInstancePrefix("test")}0123456789abcdef`, ttlMs: 1_000 }]);
-    // Whatever still runs for this process writes nothing after its farewell.
-    await replica.membership.publish("apps/test");
-    expect(writes).toHaveLength(1);
-  });
-
-  test("an instance that never registered has nothing to withdraw", async () => {
-    const f = fixture();
-    const replica = f.process("0123456789abcdef");
-    expect(await replica.membership.withdraw()).toBe(false);
-    expect(await f.keys(f.instances, "instances/")).toEqual([]);
-  });
-
-  test("a withdrawal leaves the shared entries alone, also when it was the only instance as it joined", async () => {
-    const f = fixture();
-    const stopped = f.process("0123456789abcdef");
-    const running = f.process("fedcba9876543210");
-    await stopped.start();
-    await running.start();
-    const before = await f.values();
-    expect(await stopped.membership.withdraw()).toBe(true);
-    expect(await f.values()).toEqual(before);
-    await stopped.membership.leave();
-    expect(await f.values()).toEqual(before);
-    await running.membership.leave();
-    expect(await f.values()).toEqual([undefined, undefined]);
-  });
-
-  test("an attempt that outlives a withdrawn start writes nothing", async () => {
-    const f = fixture();
-    const preparing = Promise.withResolvers<void>();
-    const replica = f.process("0123456789abcdef", 500, 3_600_000, "test", { beforeWrite: () => preparing.promise });
-    const start = replica.app.start();
-    expect(await replica.membership.withdraw()).toBe(false);
-    preparing.resolve();
-    await start;
-    expect(await f.keys(f.apps, "apps/")).toEqual([]);
-  });
-
   test("capability repair gates both shared entries on app publication after registry recreation", async () => {
     const f = fixture();
     let fail = false;

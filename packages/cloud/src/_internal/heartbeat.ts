@@ -8,12 +8,10 @@ const HEARTBEAT_INTERVAL_MS = 60_000;
 const HEARTBEAT_WRITE_TIMEOUT_MS = 10_000;
 const HEARTBEAT_RETRY_MS = 5_000;
 const HEARTBEAT_STALE_MARGIN_MS = 15_000;
-/** Bounds the farewell of a start that ends while the registry may not answer; Docker kills after 10 seconds. */
-const WITHDRAW_TIMEOUT_MS = 1_000;
 
 /** The subset of a @k2b/sync `Ephemeral<T>` the heartbeat needs. */
 type HeartbeatRegistry<T> = {
-  upsert: (input: { key: string; value: T; ttlMs?: number }) => Promise<unknown>;
+  upsert: (input: { key: string; value: T }) => Promise<unknown>;
   /** Renews the lease; false when the key is absent. */
   touch: (input: { key: string }) => Promise<boolean>;
   delete: (input: { key: string }) => Promise<unknown>;
@@ -69,8 +67,6 @@ export const createRegistryMembership = (
   const writeTimeoutMs = options.writeTimeoutMs ?? HEARTBEAT_WRITE_TIMEOUT_MS;
   if (!Number.isFinite(writeTimeoutMs) || writeTimeoutMs <= 0) throw new RangeError("Membership write timeout must be positive and finite");
   let left = false;
-  let withdrawn = false;
-  let announced = false;
   const sharedEntries = new Map<string, SharedEntry>();
 
   // Prepare idempotent dependent data outside the lock to preserve its bounded lease.
@@ -89,10 +85,7 @@ export const createRegistryMembership = (
       });
     if (result === null) throw new Error(`Registry membership lock unavailable for app ${appId}`);
   };
-  const upsert = () => {
-    announced = true;
-    return options.registry().upsert({ key, value });
-  };
+  const upsert = () => options.registry().upsert({ key, value });
   const publishShared = async (): Promise<void> => {
     if (left) return;
     await upsert();
@@ -124,8 +117,7 @@ export const createRegistryMembership = (
       }
     },
     join: async (sharedKey: string, sharedValue: unknown, entry: SharedEntry): Promise<void> => {
-      // An attempt that outlives its start must not write after the start withdrew.
-      left = withdrawn;
+      left = false;
       await prepareShared(sharedKey);
       await locked(async () => {
         value.entries[sharedKey] = entryDigest(sharedValue);
@@ -184,30 +176,6 @@ export const createRegistryMembership = (
           if (!left) await upsert();
         });
       }
-    },
-    /**
-     * End a start that did not finish; false when the registry does not answer, or was never told of this instance.
-     * A delete reads first, so it cannot be left behind in a connection that hangs. This single write can: NATS applies
-     * it after every earlier write of this connection, also once the process is gone, and the liveness key then expires
-     * within a second.
-     *
-     * The shared entries stay: only an answer can tell whether another instance needs them. With one, `leave` asks
-     * and removes them; without one, their lease ends them.
-     */
-    withdraw: async (): Promise<boolean> => {
-      left = true;
-      withdrawn = true;
-      if (!announced) return false;
-      return Promise.race([
-        options
-          .registry()
-          .upsert({ key, value, ttlMs: 1_000 })
-          .then(
-            () => true,
-            () => false,
-          ),
-        Bun.sleep(WITHDRAW_TIMEOUT_MS).then(() => false),
-      ]);
     },
     leave: async (): Promise<void> => {
       left = true;

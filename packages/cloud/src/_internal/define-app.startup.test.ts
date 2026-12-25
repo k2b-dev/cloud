@@ -45,10 +45,8 @@ describe("application startup readiness", () => {
 
       const signals = ["SIGTERM", "SIGINT"] as const;
       const previousListeners = signals.map((signal) => new Set(process.listeners(signal)));
-      const ownListeners = () => signals.map((signal, index) => process.listenerCount(signal) - previousListeners[index]!.size);
       const step = async (name: string) => {
         events.push(name);
-        expect(ownListeners()).toEqual([1, 1]);
         // Any other error of a registry step counts as a missing answer, which the start waits for.
         if (name === failure) throw new registryStartup.RegistrationRefusedError(`failed:${name}`);
       };
@@ -96,8 +94,6 @@ describe("application startup readiness", () => {
         spyOn(processSync, "startProcessSync").mockImplementation(async () => {
           processSync.bindProcessSync(sync);
           events.push("connect");
-          // The first wait for NATS happens here.
-          expect(ownListeners()).toEqual([1, 1]);
           if (mode === "budget") elapsed = 4 * 60_000;
           if (mode === "spent-budget") elapsed = 5 * 60_000;
           return {
@@ -112,7 +108,6 @@ describe("application startup readiness", () => {
           instanceId: "0123456789abcdef",
           register: () => step("register-instance"),
           leave: () => step("leave-instance"),
-          withdraw: () => step("withdraw").then(() => true),
           join: async () => {},
           publish: async () => {},
           adopt: async () => {},
@@ -197,14 +192,8 @@ describe("application startup readiness", () => {
           await expect(started).rejects.toThrow(`failed:${failure}`);
           if (failure === "skills") await expect(started).rejects.toThrow('"startup-test" could not write its Skills to PostgreSQL');
           if (failure !== "links") expect(events).toContain("setup-lock-release");
-          // A start that waited in vain withdraws its instance first and ends without a stack trace.
-          expect(events.filter((event) => event === "withdraw" || event.startsWith("exit-"))).toEqual(
-            failure === "unanswered" ? ["withdraw", "exit-1"] : [],
-          );
-          if (failure === "unanswered") {
-            expect(events.indexOf("withdraw")).toBeLessThan(events.indexOf("stop-lifecycle"));
-            expect(events.pop()).toBe("exit-1");
-          }
+          // A start that waited in vain cleans up like any other and then ends without a stack trace.
+          if (failure === "unanswered") expect(events.pop()).toBe("exit-1");
           expect(events.at(-1)).toBe("disconnect");
           expect(events).toContain("stop-lifecycle");
           expect(events).toContain("stop-watch");
@@ -218,8 +207,6 @@ describe("application startup readiness", () => {
           expect(() => processSync.getProcessSync()).toThrow("not available");
         } else {
           const server = await started;
-          // Only the handlers of the running application are left.
-          expect(ownListeners()).toEqual([1, 1]);
           expect(publishCatalogs).toBeDefined();
           const skillHash = skillWrite.mock.calls[0]?.[2];
           if (!skillHash) throw new Error("Missing published catalogs");
@@ -270,7 +257,6 @@ describe("application startup readiness", () => {
             release: "development",
           });
         }
-        if (failure) expect(ownListeners()).toEqual([0, 0]);
       } finally {
         for (const [index, signal] of signals.entries()) {
           for (const listener of process.listeners(signal)) {

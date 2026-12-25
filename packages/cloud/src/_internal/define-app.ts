@@ -147,7 +147,6 @@ import { createRegistryStartup, RegistryStartupEndedError } from "./registry-sta
 import { canonicalRoute, isOwnAppPath, validateAppRegistryEntry } from "./registry-validation";
 import { ensureRuntimeWatcher, getCurrentRuntime, registeredCoreRelease, stopRuntimeWatcher } from "./runtime-watcher";
 import { runSetupExclusively } from "./setup-lock";
-import { endOnStopSignal, type StartupStop } from "./startup-stop";
 import { publicFileVersion, servePublicAsset, sharedStylesheetVersion } from "./static-assets";
 import { createStatusPreservingSsrHandler } from "./status-preserving-ssr";
 import { WEB_VITALS_ASSET_HREF } from "./web-vitals-asset";
@@ -156,6 +155,9 @@ import { createAppWorkloadCredential } from "./workload-credential";
 
 /** Only development links use this start stamp to pick up rebuilds. */
 const developmentStamp = Date.now();
+
+/** Bounds the cleanup of a start that waited for the app registry in vain: long enough for what does not need NATS. */
+const UNANSWERED_START_CLEANUP_MS = 3_000;
 
 export type PageOptions = {
   title?: string;
@@ -804,9 +806,7 @@ export const defineApp = <
   };
 
   // ── 3. start() — builds and boots the Hono server ────────────────────
-  const start = (startOpts: StartOptions): Promise<StartResult> => endOnStopSignal(meta.id, (stop) => boot(startOpts, stop));
-
-  const boot = async (startOpts: StartOptions, stop: StartupStop): Promise<StartResult> => {
+  const start = async (startOpts: StartOptions): Promise<StartResult> => {
     if (!opts.public && publicRouter.routes.length)
       throw new Error(`App "${opts.id}" adds app.public routes without declaring public: true`);
     const port = startOpts.port ?? 3000;
@@ -958,14 +958,8 @@ export const defineApp = <
         startedAt: entry.startedAt,
         bootstrap: connections().bootstrap,
       });
-      stop.withdraw = membership.withdraw;
       // Every registry step of this start shares one allowance.
       const registryStartup = createRegistryStartup({ appId: meta.id });
-      const registryStep = (step: string, attempt: () => Promise<void>) =>
-        registryStartup.run(step, async () => {
-          await stop.checkpoint();
-          await attempt().finally(stop.checkpoint);
-        });
       const publishCatalog = createCatalogPublication();
       const publishSkills = async (options?: Parameters<typeof publishCatalog>[2]): Promise<void> => {
         if (appSkills && skillsManifestHash)
@@ -975,7 +969,7 @@ export const defineApp = <
       const heartbeat = createHeartbeat(meta.id, entry, {
         registry: appRegistry(),
         membership,
-        startup: (register) => registryStep("register the app", register),
+        startup: (register) => registryStartup.run("register the app", register),
         beforeWrite: async (force = false) => {
           const current = force ? null : await getApp(meta.id);
           if (appSkills && skillsManifestHash)
@@ -1013,7 +1007,7 @@ export const defineApp = <
             key: `capabilities/${meta.id}`,
             registry: capabilityRegistry(),
             membership,
-            startup: (register) => registryStep("register its capabilities", register),
+            startup: (register) => registryStartup.run("register its capabilities", register),
             onError: (error) =>
               log.error("Capability registry heartbeat failed", {
                 appId: meta.id,
@@ -1038,7 +1032,7 @@ export const defineApp = <
       // the lifecycle context below see populated cluster state. Idempotent: the
       // watcher is a module-level singleton, only one runs per process.
       cleanup.push(() => stopRuntimeWatcher());
-      await registryStep("read the registered apps", ensureRuntimeWatcher);
+      await registryStartup.run("read the registered apps", ensureRuntimeWatcher);
 
       // Build Hono server. Framework owns these mounts (registered first so
       // they take precedence over any catch-all in the user's fetch):
@@ -1390,7 +1384,7 @@ export const defineApp = <
       // never runs under an earlier approval.
       if (compiledCapabilities) await applyCapabilityRevisions(meta.id, compiledCapabilities.manifest);
       // The instance can obtain its credential before workers run; routes remain undiscoverable.
-      await registryStep("register this instance", membership.register);
+      await registryStartup.run("register this instance", membership.register);
       workloadCredential = createAppWorkloadCredential({
         appId: meta.id,
         instanceId: membership.instanceId,
@@ -1406,7 +1400,6 @@ export const defineApp = <
       // The NATS request has a five-second timeout; an outage leaves workers fail-closed.
       await workloadCredential.start();
 
-      await stop.checkpoint();
       if (startOpts.lifecycle?.start) {
         log.info(`Start: ${meta.id}`);
         await startOpts.lifecycle.start(cloudCtx);
@@ -1414,7 +1407,7 @@ export const defineApp = <
       cleanup.push(await startPreviewsRuntime());
 
       // Provision resources declared during application setup before exposing readiness.
-      await registryStep("prepare its NATS resources", () => processSync.sync.ready());
+      await registryStartup.run("prepare its NATS resources", () => processSync.sync.ready());
 
       // Only advertise after setup, workers, and their declared resources are ready.
       // Publish supporting entries first; the app entry makes them discoverable.
@@ -1461,11 +1454,9 @@ export const defineApp = <
           http.fetch(request, bunServer, (request) => withRequestSql(request, () => server.fetch(request, bunServer))),
       };
     } catch (error) {
-      // A step that fails because the process is ending changes nothing about how it ends.
-      await stop.checkpoint();
       if (error instanceof RegistryStartupEndedError) {
-        // Without an answer every further release would only wait; the leases in NATS end by themselves.
-        if (await stop.withdraw?.()) await stopStartedResources();
+        // Releases that need the silent registry would only wait again; the leases in NATS end by themselves.
+        await Promise.race([stopStartedResources(), Bun.sleep(UNANSWERED_START_CLEANUP_MS)]);
         process.exit(1);
       }
       await stopStartedResources();

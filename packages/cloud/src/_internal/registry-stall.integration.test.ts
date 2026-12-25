@@ -17,8 +17,6 @@ import { APP_REGISTRY_CONFIG, CAPABILITY_REGISTRY_CONFIG } from "./registry";
 
 /** Longer than the 5 seconds after which a NATS request fails, so at least one attempt does. */
 const STALL_MS = 7_000;
-/** Docker kills a container 10 seconds after it asked it to stop. */
-const STOP_BUDGET_MS = 5_000;
 
 /** NATS behind a wire that can stop. Nobody reads the sockets meanwhile, as with a broker that hangs. */
 const stallableNats = async () => {
@@ -67,9 +65,6 @@ const stallableNats = async () => {
       return held;
     },
     hold,
-    get connected() {
-      return sockets.size > 0;
-    },
     /** Holds from the first client data that contains `text`. */
     holdWhenSending: (text: string) => {
       holdAt = text;
@@ -87,31 +82,20 @@ const stallableNats = async () => {
   };
 };
 
-/**
- * One application process behind its own wire, and a reader of its registry that never stalls. The process starts with
- * its stop signals ignored, which `exec` hands on. As for process 1 of a container, only an application that listens for
- * the signal can then end with status 0.
- */
-const startApplication = async (
-  id: string,
-  prepare?: (nats: Awaited<ReturnType<typeof stallableNats>>) => void,
-  { namespace = testSyncNamespace(id), inSetup = false }: { namespace?: string; inSetup?: boolean } = {},
-) => {
+/** One application process behind its own wire, and a reader of its registry that never stalls. */
+const startApplication = async (id: string, prepare?: (nats: Awaited<ReturnType<typeof stallableNats>>) => void) => {
+  const namespace = testSyncNamespace(id);
   const nats = await stallableNats();
   prepare?.(nats);
   // app.start writes a development island build under cwd. Keep it private to the child.
   const directory = mkdtempDisposableSync(new URL("../../node_modules/.registry-stall-", import.meta.url).pathname);
   const child = Bun.spawn({
     cwd: directory.path,
-    cmd: [
-      ...["sh", "-c", 'trap "" TERM INT; exec "$@"', "sh"],
-      ...[process.execPath, "--no-env-file", new URL("./registry-stall.test-fixture.ts", import.meta.url).pathname],
-    ],
+    cmd: [process.execPath, "--no-env-file", new URL("./registry-stall.test-fixture.ts", import.meta.url).pathname],
     env: {
       ...process.env,
       NODE_ENV: "development",
       STALL_APP_ID: id,
-      ...(inSetup ? { STALL_IN_SETUP: "1" } : {}),
       DATABASE_URL: requireDatabaseUrl(),
       REDIS_URL: requireInfraUrl("valkey"),
       NATS_SERVERS: nats.url,
@@ -136,25 +120,11 @@ const startApplication = async (
       await Bun.sleep(20);
     }
   };
-  const stop = async () => {
-    const signaled = performance.now();
-    child.kill("SIGTERM");
-    const overdue = setTimeout(() => child.kill("SIGKILL"), STOP_BUDGET_MS);
-    const code = await child.exited;
-    clearTimeout(overdue);
-    await output;
-    expect({ code, output: code === 0 ? "" : lines.join("\n") }).toEqual({ code: 0, output: "" });
-    expect(performance.now() - signaled).toBeLessThan(STOP_BUDGET_MS);
-    const signaledAt = lines.findIndex((line) => line.includes(`Stopping: ${id}`));
-    expect(lines.slice(signaledAt)).toEqual([expect.stringContaining(`Stopping: ${id}`)]);
-  };
   return {
     nats,
     child,
     lines,
-    namespace,
     until,
-    stop,
     count: (text: string) => lines.filter((line) => line.includes(text)).length,
     /** Lets the start hook return, so the application registers next. */
     proceed: () => {
@@ -183,16 +153,6 @@ const startApplication = async (
 
 const RETRY = "The app registry did not answer; trying again";
 const registered = (id: string) => [`apps/${id}`, `capabilities/${id}`, "instances/*"];
-/** The first bytes that only the registry entry of the app, or of its capabilities, has. */
-const APP_ENTRY = '"baseUrl":"http';
-const CAPABILITY_ENTRY = '"manifest":{';
-
-/** The entries once they are as expected, or after ten seconds. */
-const settledKeys = async (app: Awaited<ReturnType<typeof startApplication>>, expected: string[]) => {
-  const deadline = performance.now() + 10_000;
-  while ((await app.keys()).join() !== expected.join() && performance.now() < deadline) await Bun.sleep(100);
-  return app.keys();
-};
 
 suiteFor(
   "database",
@@ -238,95 +198,4 @@ suiteFor(
     await app.until("listening", () => app.url() !== undefined);
     expect(await app.keys()).toEqual(registered(id));
   }, 60_000);
-
-  test.concurrent("does not keep an app from stopping that has never reached NATS", async () => {
-    await using app = await startApplication("stall-connect", (nats) => nats.hold());
-    await app.until("first connection", () => app.nats.connected);
-    await app.stop();
-    app.nats.release();
-    expect(await app.keys()).toEqual([]);
-  }, 60_000);
-
-  for (const during of ["its setup", "the release of the setup lock"])
-    test.concurrent(`does not keep an app from stopping during ${during}`, async () => {
-      const lock = during !== "its setup";
-      await using app = await startApplication(`stall-setup-${lock ? "lock" : "hook"}`, undefined, { inSetup: true });
-      await app.until("setup", () => app.count("in-setup") === 1);
-      app.nats.hold();
-      if (lock) {
-        app.proceed();
-        // fixed wait: nothing shows from outside that the request for the lock waits for its answer.
-        await Bun.sleep(500);
-      }
-      await app.stop();
-      // Nothing that was left behind in the connection may register the ended process.
-      app.nats.release();
-      // fixed wait: an absent entry has no event; NATS applies the held requests within milliseconds.
-      await Bun.sleep(1_000);
-      expect(await app.keys()).toEqual([]);
-    }, 60_000);
-
-  test.concurrent("lets an app stop during its start hook while the registry answers", async () => {
-    await using app = await startApplication("stall-hook");
-    await app.until("start hook", () => app.count("before-registration") === 1);
-    await app.stop();
-    expect(await settledKeys(app, [])).toEqual([]);
-  }, 60_000);
-
-  test.concurrent("does not keep an app from stopping at once, and no entry appears afterwards", async () => {
-    await using app = await startApplication("stall-stop");
-    await app.until("start hook", () => app.count("before-registration") === 1);
-    app.nats.hold();
-    app.proceed();
-    await app.until("failed attempt", () => app.count(RETRY) === 1);
-    await app.stop();
-    // The broker continues with what the ended process had sent.
-    app.nats.release();
-    expect(await settledKeys(app, [])).toEqual([]);
-  }, 60_000);
-
-  for (const [what, text] of [
-    ["capabilities", CAPABILITY_ENTRY],
-    ["app", APP_ENTRY],
-  ] as const)
-    test.concurrent(`removes the instance of an app that stops without an answer after it has sent its ${what} entry`, async () => {
-      const id = `stall-sent-${what}`;
-      const sent = what === "app" ? [`apps/${id}`, `capabilities/${id}`] : [`capabilities/${id}`];
-      await using app = await startApplication(id, (nats) => nats.holdWhenSending(text));
-      await app.until("start hook", () => app.count("before-registration") === 1);
-      app.proceed();
-      await app.until("held", () => app.nats.held);
-      await app.stop();
-      app.nats.release();
-      expect(app.url()).toBeUndefined();
-      // Nobody could say whether another instance needs the shared entries, so their lease ends them.
-      expect(await settledKeys(app, sent)).toEqual(sent);
-    }, 60_000);
-
-  for (const answers of [false, true])
-    test.concurrent(`never takes the entries of an instance that joined later, with the registry ${answers ? "answering again" : "still silent"}`, async () => {
-      const id = `stall-replica-${answers ? "answers" : "silent"}`;
-      await using waiting = await startApplication(id, (nats) => nats.holdWhenSending(APP_ENTRY));
-      await waiting.until("start hook", () => waiting.count("before-registration") === 1);
-      waiting.proceed();
-      await waiting.until("held", () => waiting.nats.held);
-      // The first instance was alone as it joined, and hears nothing of the second one.
-      await using healthy = await startApplication(id, undefined, { namespace: waiting.namespace });
-      healthy.proceed();
-      await healthy.until("listening", () => healthy.url() !== undefined);
-      const failed = waiting.count(RETRY);
-      await waiting.until("another failed attempt", () => waiting.count(RETRY) > failed);
-
-      if (answers) waiting.nats.release();
-      const stopped = waiting.stop().then(() => waiting.nats.release());
-      const seen = new Set<string>();
-      const until = performance.now() + 8_000;
-      while (performance.now() < until) {
-        for (const key of [`apps/${id}`, `capabilities/${id}`]) if (!(await healthy.keys()).includes(key)) seen.add(`${key} was gone`);
-        await Bun.sleep(50);
-      }
-      await stopped;
-      expect([...seen]).toEqual([]);
-      expect(await healthy.keys()).toEqual(registered(id));
-    }, 90_000);
 });
