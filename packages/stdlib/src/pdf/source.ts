@@ -56,6 +56,7 @@ export const isText = (value: unknown): value is PDFString | PDFHexString => val
 
 /** Decoded size of one internal stream (object stream or cross-reference stream). Larger ones are no honest file. */
 const MAX_DECODED = 256 * 1024 * 1024;
+const PIECE = 256 * 1024;
 const isSpace = (byte: number | undefined) => byte === 0 || byte === 9 || byte === 10 || byte === 12 || byte === 13 || byte === 32;
 const isDigit = (byte: number | undefined) => byte !== undefined && byte >= 48 && byte <= 57;
 const DELIMITERS = new Set([..."()<>[]{}/%"].map((char) => char.charCodeAt(0)));
@@ -71,6 +72,7 @@ const readName = (bytes: Bytes) => {
 
 const STREAM = [..."stream"].map((char) => char.charCodeAt(0));
 const ENDSTREAM = [..."endstream"].map((char) => char.charCodeAt(0));
+const ENDOBJ = [..."endobj"].map((char) => char.charCodeAt(0));
 const OBJ = [..."obj"].map((char) => char.charCodeAt(0));
 
 class FileParser extends PDFParser {
@@ -98,7 +100,9 @@ class FileParser extends PDFParser {
     const generation = this.parseRawInt();
     this.skipWhitespaceAndComments();
     if (!this.matchKeyword(OBJ) || (number !== undefined && found !== number)) return undefined;
-    return { number: found, generation, value: this.parseObject() };
+    this.skipWhitespaceAndComments();
+    // An object without a value counts as missing, as readers do it.
+    return { number: found, generation, value: this.matchKeyword(ENDOBJ) ? PDFNull : this.parseObject() };
   }
   protected override parseName() {
     return readName(this.bytes);
@@ -273,9 +277,26 @@ export class Source {
         const value = direct(stream.dict.get(name(key)));
         if (value) stream.dict.set(name(key), value);
       }
-      const unpacked = decodePDFRawStream(stream).getBytes(MAX_DECODED + 1);
-      const data = new Uint8Array(unpacked.buffer, unpacked.byteOffset, unpacked.byteLength);
-      if (data.length > MAX_DECODED) throw new Refusal("TOO_LARGE", "The file unpacks to more than it may.");
+      let unpacker: ReturnType<typeof decodePDFRawStream>;
+      try {
+        unpacker = decodePDFRawStream(stream);
+      } catch {
+        throw new Refusal("UNSUPPORTED", "The file is packed in an unknown way.");
+      }
+      // Piece by piece: asking for the largest size at once would reserve that much memory.
+      const pieces: Uint8Array[] = [];
+      let size = 0;
+      for (let piece = unpacker.getBytes(PIECE); piece.length > 0; piece = unpacker.getBytes(PIECE)) {
+        size += piece.length;
+        if (size > MAX_DECODED) throw new Refusal("TOO_LARGE", "The file unpacks to more than it may.");
+        pieces.push(new Uint8Array(piece));
+      }
+      const data = new Uint8Array(size);
+      for (let at = 0; pieces.length > 0; ) {
+        const piece = pieces.shift()!;
+        data.set(piece, at);
+        at += piece.length;
+      }
       const list = stream.dict.get(name("DecodeParms"));
       const parameters = direct(list instanceof PDFArray ? list.get(list.size() - 1) : list);
       if (!(parameters instanceof PDFDict)) return data;

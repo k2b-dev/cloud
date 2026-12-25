@@ -1,9 +1,11 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { inflateSync } from "node:zlib";
+import { invoice as invoiceInput } from "../../examples/einvoice";
 import { damaged, invoice, large, PASSWORD, protectedFiles, readable } from "../../test/pdf/collection";
 import { changes, expected } from "../../test/pdf/compare";
 import { latin1 } from "../../test/pdf/raw-pdf";
 import { type ReadPdf, readPdfjs, withoutIds } from "../../test/pdf/readers";
+import { einvoice } from "../finance";
 import { type PdfError, type PdfResult, pdf } from ".";
 
 // Each test runs every function on one file and reads all results with pdf.js.
@@ -46,19 +48,21 @@ describe("damaged and protected files", () => {
     pdf.append([file("plain"), bytes]),
     pdf.append([bytes]),
     pdf.extractPages(bytes, [1]),
-    pdf.reorderPages(bytes, [1]),
+    pdf.reorderPages(bytes, [1, 2, 3, 4, 5]),
     pdf.rotatePages(bytes, { degrees: 90 }),
     pdf.split(bytes, [[1]]),
   ];
   for (const { name, bytes } of damaged())
     test(name, async () => {
       const before = bytes.slice();
-      const code = name === "xfa-dynamic" ? "UNSUPPORTED" : "DAMAGED";
+      const code = ["xfa-dynamic", "unknown-packing"].includes(name) ? "UNSUPPORTED" : "DAMAGED";
       const errors = (await Promise.all(all(bytes))).map(refused);
       expect(errors.map((error) => error.code)).toEqual(errors.map(() => code));
       expect(errors[0]!.document).toBe(1);
       if (name === "xfa-dynamic") expect(data(await pdf.inspect(bytes))).toMatchObject({ dynamicForm: true });
-      else expect(refused(await pdf.inspect(bytes)).code).toBe("DAMAGED");
+      // `inspect` does not read what is drawn on the pages.
+      else if (name === "wrong-length") expect((await pdf.inspect(bytes)).ok).toBe(true);
+      else expect(refused(await pdf.inspect(bytes)).code).toBe(code);
       expect(bytes).toEqual(before);
     });
   for (const { name, bytes, protection, pages } of protectedFiles())
@@ -162,6 +166,11 @@ describe("what the result cannot keep", () => {
       customer_3: ["Ada", "Ada"],
       "address_2.city": ["Grace city"],
     });
+    // Both files call another font "Helv". The second one gets a new name wherever a field looks it up.
+    const text = contents(result.bytes).replace(/\s+/g, " ");
+    expect(text).toMatch(
+      /\/T <[0-9A-F]+> \/V \(Austria\)[^/]*\/Opt \[[^\]]*\] \/DA \(\/Helv_2 10 Tf 0 g\) \/DR << \/Font << \/Helv_2 \d+ 0 R >>/,
+    );
   });
   test("fields, bookmarks, links and places of pages that are left out", async () => {
     expect(await notices(pdf.extractPages(file("form"), [1, 2]))).toEqual([
@@ -172,6 +181,11 @@ describe("what the result cannot keep", () => {
       { code: "destinations_removed", document: 0, count: 2 },
       { code: "links_removed", document: 0, count: 3 },
     ]);
+    // Bookmarks above one that stays keep their title and lose their target.
+    expect(await notices(pdf.extractPages(file("bookmarks"), [4]))).toEqual([
+      { code: "bookmarks_removed", document: 0, count: 3 },
+      { code: "destinations_removed", document: 0, count: 2 },
+    ]);
   });
   test("files attached to a page that is left out", async () => {
     expect(await notices(pdf.extractPages(file("attachments"), [1, 3]))).toEqual([
@@ -181,7 +195,7 @@ describe("what the result cannot keep", () => {
   test("one new name for a name that a file uses twice, also for a field that the form does not list", async () => {
     const { bytes, notices } = data(await pdf.append([file("form-odd"), file("form-odd-again")]));
     expect(notices).toEqual(
-      ["same", "hour.00", "shared", "choice", "loose"].map((field) => ({
+      ["same", "hour.00", "shared", "choice", "both", "base", "twin", "loose"].map((field) => ({
         code: "form_field_renamed",
         document: 1,
         field,
@@ -190,10 +204,10 @@ describe("what the result cannot keep", () => {
     );
     const read = await readPdfjs(bytes);
     expect(read.pages.map((page) => page.annotations.map((annotation) => annotation.field))).toEqual([
-      ["same", "", "shared", "loose", "choice"],
-      ["same", "hour.00", "shared", "choice"],
-      ["same_2", "", "shared_2", "loose_2", "choice_2"],
-      ["same_2", "hour.00_2", "shared_2", "choice_2"],
+      ["same", "", "shared", "loose", "choice", "base"],
+      ["same", "hour.00", "shared", "choice", "both.same", "base.below", "twin.twin"],
+      ["same_2", "", "shared_2", "loose_2", "choice_2", "base_2"],
+      ["same_2", "hour.00_2", "shared_2", "choice_2", "both_2.same", "base_2.below", "twin_2.twin"],
     ]);
   });
   test("tags, scripts and data about an appended file", async () => {
@@ -219,6 +233,24 @@ describe("what the result cannot keep", () => {
     expect((await readPdfjs(both.bytes)).attachments).toHaveLength(2);
     expect(await notices(pdf.extractPages(one, [1]))).toEqual([]);
   });
+});
+
+test("an electronic invoice stays readable for programs after every function", async () => {
+  const xml = einvoice.serialize(invoiceInput, { format: "zugferd-2.5-en16931" });
+  if (!xml.ok) throw new Error("the example invoice is not valid");
+  const bytes = invoice("invoice", xml.data.xml);
+  const results = [
+    data(await pdf.append([bytes, file("attachments")])),
+    data(await pdf.append([file("form"), bytes])),
+    data(await pdf.extractPages(bytes, [2])),
+    data(await pdf.reorderPages(bytes, [2, 1])),
+    data(await pdf.rotatePages(bytes, { degrees: 90 })),
+    ...data(await pdf.split(bytes, [[1], [2]])),
+  ];
+  for (const result of results) {
+    const parsed = await einvoice.parsePdf(result.bytes);
+    expect(parsed.ok && parsed.data.invoice.number).toBe(invoiceInput.number);
+  }
 });
 
 /** Everything that the file holds, unpacked. */

@@ -37,7 +37,7 @@ const DEST = name("Dest");
 const A = name("A");
 const D = name("D");
 
-const altered = (source: PDFDict, changes: readonly [PDFName, PDFObject | undefined][]) => {
+export const altered = (source: PDFDict, changes: readonly [PDFName, PDFObject | undefined][]) => {
   const out = PDFDict.fromMapWithContext(new Map(source.entries()), source.context);
   for (const [key, value] of changes)
     if (value) out.set(key, value);
@@ -52,6 +52,16 @@ const arrayOf = (context: PDFContext, values: readonly PDFObject[]) => {
 
 const formOf = (source: Source) => source.dict(source.catalog.get(name("AcroForm")));
 const namesOf = (source: Source) => source.dict(source.catalog.get(name("Names")));
+
+/** A field or its place on a page, followed by the levels above it. Empty for everything else that lies on a page. */
+export const above = (source: Source, value: PDFObject): PDFObject[] => {
+  const levels: PDFObject[] = [];
+  const first = source.dict(value);
+  if (!first || !(first.has(T) || first.has(FT) || source.get(first.get(name("Subtype"))) === name("Widget"))) return levels;
+  for (let next: PDFObject | undefined = value; next && source.dict(next) && !levels.includes(next); next = source.dict(next)?.get(PARENT))
+    levels.push(next);
+  return levels;
+};
 
 /**
  * Walks all fields with their full names. A field goes when `gone` says so for all places that show it, unless `shown`
@@ -90,7 +100,10 @@ const walkFields = (
     else visit({ name: "", kind: "other", signed: false }, dict, stays ? kept : undefined, value);
     return stays;
   };
-  return source.array(formOf(source)?.get(name("Fields"))).filter((value) => walk(value, "", undefined, undefined));
+  // Some forms list a field and also a level below it. The field brings that level along.
+  const listed = source.array(formOf(source)?.get(name("Fields")));
+  const tops = new Set(listed.filter((value) => !source.dict(source.dict(value)?.get(PARENT))));
+  return listed.filter((value) => (tops.has(value) || !tops.has(above(source, value).at(-1)!)) && walk(value, "", undefined, undefined));
 };
 
 export const listFields = (source: Source): Field[] => {
@@ -106,6 +119,7 @@ export const listFields = (source: Source): Field[] => {
   return fields;
 };
 
+const fontName = (key: PDFName) => key.asString().slice(1);
 /** Renames fonts in the text that says how a field looks. */
 const renameFonts = (text: string, fonts: ReadonlyMap<string, string>) =>
   text.replace(/\/([^\s()<>[\]{}/%]+)/g, (whole, font: string) => (fonts.has(font) ? `/${fonts.get(font)}` : whole));
@@ -137,7 +151,7 @@ export const writeForms = (copiers: readonly Copier[], out: PDFContext, notify: 
     const resources = source.dict(from.get(name("DR")));
     const fontList = source.dict(resources?.get(name("Font")));
     for (const [key, value] of fontList?.entries() ?? []) {
-      const [font, dict] = [key.asString().slice(1), source.dict(value)];
+      const [font, dict] = [fontName(key), source.dict(value)];
       if (usedFonts.has(font) && !sameFont(usedFonts.get(font), dict)) {
         let next = 2;
         while (usedFonts.has(`${font}_${next}`)) next++;
@@ -150,11 +164,13 @@ export const writeForms = (copiers: readonly Copier[], out: PDFContext, notify: 
       if (!isText(text)) return undefined;
       return fonts.size > 0 ? PDFString.of(renameFonts(text instanceof PDFString ? text.asString() : text.decodeText(), fonts)) : text;
     };
+    const reached = new Set<PDFDict | undefined>();
     const kept = walkFields(
       source,
       (value) => value instanceof PDFRef && copier.removed.has(value),
       copier.shown,
       (field, dict, kids, value) => {
+        reached.add(dict);
         if (!kids) {
           if (value instanceof PDFRef) copier.removed.add(value);
           if (field.name) gone.push(field.name);
@@ -167,6 +183,13 @@ export const writeForms = (copiers: readonly Copier[], out: PDFContext, notify: 
         const changes: [PDFName, PDFObject | undefined][] = [];
         if (kids.length < source.array(dict.get(KIDS)).length) changes.push([KIDS, arrayOf(out, kids)]);
         if (fonts.size > 0 && dict.has(DA)) changes.push([DA, restyle(dict.get(DA))]);
+        // A field may bring its own list of fonts, where programs look first.
+        const own = source.dict(dict.get(name("DR")));
+        const list = source.dict(own?.get(name("Font")));
+        if (own && list && fonts.size > 0) {
+          const names = list.entries().map(([key, font]): [PDFName, PDFObject] => [name(fonts.get(fontName(key)) ?? fontName(key)), font]);
+          changes.push([name("DR"), altered(own, [[name("Font"), PDFDict.fromMapWithContext(new Map(names), out)]])]);
+        }
         if (changes.length > 0) copier.replaced.set(dict, altered(copier.replaced.get(dict) ?? dict, changes));
       },
     );
@@ -174,15 +197,12 @@ export const writeForms = (copiers: readonly Copier[], out: PDFContext, notify: 
     const taken = new Set(roots);
     // A file may list one name twice. Both stay together under the new name.
     const renamed = new Map<string, string>();
-    // Some pages show fields that the form does not list. They get no entry, but their names count as well.
-    const unlisted = new Set<PDFObject>();
-    for (const value of copier.shown) {
-      let top = value;
-      for (let steps = 0; steps < 32 && source.dict(source.dict(top)?.get(PARENT)); steps++) top = source.dict(top)!.get(PARENT)!;
-      if (source.get(source.dict(value)?.get(name("Subtype"))) === name("Widget") && !kept.includes(top)) unlisted.add(top);
-    }
-    const own = new Set([...kept, ...unlisted].map((value) => source.text(source.dict(value)?.get(T))));
-    for (const value of [...kept, ...unlisted]) {
+    // Names count at the top of a field. The form may list a lower level as well, and pages may show fields that the
+    // form does not list at all. Those get no entry in the result either.
+    const top = (value: PDFObject) => above(source, value).slice(-1);
+    const tops = new Set([...kept.flatMap(top), ...[...copier.shown].flatMap(top).filter((value) => !reached.has(source.dict(value)))]);
+    const own = new Set([...tops].map((value) => source.text(source.dict(value)?.get(T))));
+    for (const value of tops) {
       const dict = source.dict(value)!;
       const changes: [PDFName, PDFObject | undefined][] = [];
       const root = source.text(dict.get(T));
@@ -204,8 +224,8 @@ export const writeForms = (copiers: readonly Copier[], out: PDFContext, notify: 
         if (!dict.has(Q) && from.has(Q)) changes.push([Q, from.get(Q)]);
       }
       if (changes.length > 0) copier.replaced.set(dict, altered(copier.replaced.get(dict) ?? dict, changes));
-      if (!unlisted.has(value)) fields.push(copier.copy(value));
     }
+    for (const value of kept) fields.push(copier.copy(value));
     for (const value of source.array(from.get(name("CO")))) {
       const copy = copier.copy(value);
       if (copy !== PDFNull) order.push(copy);
@@ -232,7 +252,7 @@ export const writeForms = (copiers: readonly Copier[], out: PDFContext, notify: 
           (target as PDFDict).set(group, merged);
         }
         for (const [key, value] of entries.entries()) {
-          const other = group === name("Font") ? fonts.get(key.asString().slice(1)) : undefined;
+          const other = group === name("Font") ? fonts.get(fontName(key)) : undefined;
           const target = other ? name(other) : key;
           if (!(merged as PDFDict).has(target)) (merged as PDFDict).set(target, copier.copy(value));
         }

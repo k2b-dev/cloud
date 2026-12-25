@@ -5,7 +5,8 @@ import type { Result, ServiceError } from "../result";
  * - `DAMAGED`: the file is no PDF, is cut off, or contradicts itself.
  * - `PASSWORD_REQUIRED`: the file opens only with a password.
  * - `RESTRICTED`: the file opens without a password but is protected against changes.
- * - `UNSUPPORTED`: the pages of the file are built by a form program (dynamic XFA) and are not in the file.
+ * - `UNSUPPORTED`: the pages of the file are built by a form program (dynamic XFA) and are not in the file, or the file
+ *   is packed in a way that the library does not know.
  * - `TOO_LARGE`, `TOO_MANY_PAGES`: a limit was reached.
  * - `INVALID_INPUT`: the call names no file, a page that does not exist, or an impossible rotation.
  * - `ABORTED`: the signal stopped the work.

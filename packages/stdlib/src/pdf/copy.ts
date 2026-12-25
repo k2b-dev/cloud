@@ -21,7 +21,7 @@ export class Copier {
   readonly replaced = new Map<PDFDict, PDFDict>();
   /** Objects that must not reach the result, because they belong to a page that is not in it. */
   readonly removed = new Set<PDFRef>();
-  /** What lies on the pages of the result. */
+  /** What lies on the pages of the result, and the levels above the fields there. */
   shown: ReadonlySet<PDFObject> = new Set();
   /** Tags of this file are not taken over, so no object may point into them. */
   dropTags = false;

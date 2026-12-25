@@ -17,6 +17,8 @@ import {
 import type { PdfFile, PdfInfo, PdfNotice, PdfPageInfo } from "./contracts";
 import { Copier } from "./copy";
 import {
+  above,
+  altered,
   documentFiles,
   listFields,
   listFiles,
@@ -214,7 +216,20 @@ export const assemble = async (opened: readonly Opened[], picks: readonly Pick[]
         copier.resolveNames = document > 0;
         // What lies on a page goes with it, unless it lies on a page of the result as well.
         const annotations = (list: readonly SourcePage[]) => list.flatMap((page) => source.array(page.dict.get(name("Annots"))));
-        copier.shown = new Set(annotations(pages.filter((page) => kept[document]!.has(page.ref))));
+        // A field stays with all levels above it, even if one of them is also a place on a page that is left out.
+        const inside = annotations(pages.filter((page) => kept[document]!.has(page.ref)));
+        copier.shown = new Set(inside.flatMap((value) => [value, ...above(source, value)]));
+        for (const value of copier.shown) {
+          const dict = source.dict(value);
+          if (dict?.has(name("Rect")) && !inside.includes(value))
+            copier.replaced.set(
+              dict,
+              altered(
+                dict,
+                ["Type", "Subtype", "Rect", "AP", "AS", "P"].map((key) => [name(key), undefined]),
+              ),
+            );
+        }
         for (const value of annotations(pages.filter((page) => !kept[document]!.has(page.ref))))
           if (value instanceof PDFRef && !copier.shown.has(value)) copier.removed.add(value);
         return copier;

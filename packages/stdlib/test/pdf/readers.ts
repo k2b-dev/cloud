@@ -17,6 +17,8 @@ export type ReadPage = {
     value?: unknown;
     target?: number | string;
     contents?: string;
+    /** Name of the file that is attached here. */
+    file?: string;
   }[];
 };
 export type ReadPdf = {
@@ -78,6 +80,7 @@ export const readPdfjs = async (bytes: Uint8Array, password?: string): Promise<R
               rect: (item.rect ?? []).map(round),
               ...(item.fieldName === undefined || item.fieldName === null ? {} : { field: item.fieldName, value: item.fieldValue }),
               ...(place === undefined ? {} : { target: place }),
+              ...(item.file ? { file: item.file.filename } : {}),
               ...(item.contentsObj?.str ? { contents: item.contentsObj.str } : {}),
             };
           }),

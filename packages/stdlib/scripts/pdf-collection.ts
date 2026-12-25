@@ -26,8 +26,11 @@ import sourceList from "./pdf-collection-sources.json";
 type PublicSample = { name: string; url: string; sha256: string; license: string; refused?: string };
 const sources: PublicSample[] = sourceList;
 
-/** Pages that were not turned must look the same. A turned page is drawn anew, so its blocks may differ this much. */
-const TURNED_TOLERANCE = 0.1;
+/**
+ * Pages that were not turned must look the same, dot by dot. A turned page is drawn anew, and the edges of small letters
+ * come out differently. Its blocks may differ this much, and turned back it must look the same dot by dot.
+ */
+const TURNED_TOLERANCE = 0.2;
 
 const args = process.argv.slice(2);
 if (args.includes("--help")) {
@@ -87,31 +90,55 @@ const problemsOf = async (change: Change, bytes: Uint8Array, notices: PdfNotice[
   if (!seen) return problems;
   const drawn = await readPoppler(bytes);
   if (drawn.pages.length !== change.picks.length) return [...problems, `Poppler: ${drawn.pages.length} pages`];
-  const files = seen.flatMap((source) => source.attachments).sort();
-  // Files of pages that are left out go with them, but only with a notice.
-  for (const notice of notices)
-    if (notice.code === "attachments_removed") for (const file of notice.files) files.splice(files.indexOf(file), 1);
-  if (!isDeepStrictEqual(drawn.attachments, files)) problems.push(`Poppler: attachments ${files} became ${drawn.attachments}`);
+  // Poppler lists the files of the document and those that lie on its pages.
+  const attached = (read: ReadPdf, pages: readonly number[]) => [
+    ...read.attachments.map((entry) => entry.replace(/: \w+$/, "")),
+    ...pages.flatMap((index) => read.pages[index]!.annotations.flatMap(({ file }) => (file === undefined ? [] : [file]))),
+  ];
+  const files = change.sources.flatMap((source, document) =>
+    attached(
+      source,
+      change.picks.filter(([file]) => file === document).map(([, index]) => index),
+    ),
+  );
+  if (!isDeepStrictEqual(drawn.attachments, files.sort())) problems.push(`Poppler: attachments ${files} became ${drawn.attachments}`);
+  const named = new Set(notices.flatMap((notice) => (notice.code === "attachments_removed" ? notice.files : [])));
+  for (const file of new Set(seen.flatMap((source) => source.attachments)))
+    if (!drawn.attachments.includes(file) && !named.has(file)) problems.push(`${file} is gone without a notice`);
   // The sign of a comment stays upright on a turned page, so such pages are compared without comments and fields.
   const upright = change.picks.map(
     ([file, index, turn]) => turn !== 0 && change.sources[file]!.pages[index]!.annotations.some(({ kind }) => kind === "Text"),
   );
   const bare =
     upright.includes(true) && (await Promise.all([...change.files, bytes].map((content) => readPoppler(content, { annotations: false }))));
+  const back = await turnedBack(change, bytes);
   for (const [position, [file, index, turn]] of change.picks.entries()) {
     const [before, after] =
       bare && upright[position]
         ? [bare[file]!.pages[index]!, bare.at(-1)!.pages[position]!]
         : [seen[file]!.pages[index]!, drawn.pages[position]!];
+    if (back && distance(seen[file]!.pages[index]!.picture, back.pages[position]!.picture) > 0)
+      problems.push(`Poppler: page ${position + 1} looks different after turning it back`);
     if (before.size !== after.size) problems.push(`Poppler: page ${position + 1} size ${before.size} became ${after.size}`);
     if ((((before.rotation + turn) % 360) + 360) % 360 !== ((after.rotation % 360) + 360) % 360)
       problems.push(`Poppler: page ${position + 1} rotation`);
-    if (turn === 0 && before.words !== after.words) problems.push(`Poppler: page ${position + 1} text`);
+    if (turn === 0 && before.words !== after.words)
+      problems.push(`Poppler: page ${position + 1} text: ${before.words.slice(0, 150)} became ${after.words.slice(0, 150)}`);
     const far = distance(turned(before.picture, turn), after.picture);
     row.distance = Math.max(row.distance, far);
     if (far > (turn === 0 ? 0 : TURNED_TOLERANCE)) problems.push(`Poppler: page ${position + 1} looks different (${far.toFixed(3)})`);
   }
   return problems;
+};
+
+/** The result with every page turned back. It must look exactly like the original. */
+const turnedBack = async ({ picks }: Change, bytes: Uint8Array): Promise<PopplerPdf | undefined> => {
+  const turn = Math.max(...picks.map((pick) => pick[2])) as 0 | 90 | 180 | 270;
+  if (turn === 0) return undefined;
+  const pages = picks.flatMap((pick, position) => (pick[2] === 0 ? [] : [position + 1]));
+  const result = await pdf.rotatePages(bytes, { degrees: (360 - turn) as 90 | 180 | 270, pages });
+  if (!result.ok) throw new Error(result.error.message);
+  return readPoppler(result.data.bytes);
 };
 
 const check = async ({ name, bytes }: Sample, refusal?: string) => {

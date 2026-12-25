@@ -84,6 +84,18 @@ describe("consumer bundles", () => {
     expect(result.stdout).toBe("1234567\n");
   });
 
+  it("the PDF functions name the missing package", async () => {
+    const file = join(tempDir, "no-pdf-library.ts");
+    await writeFile(
+      file,
+      'import { pdf } from "@k2b/stdlib/pdf";\nconst result = await pdf.inspect(new Uint8Array());\nconsole.log(result.ok || result.error.code);',
+    );
+    const outdir = join(tempDir, "no-pdf-library");
+    await Bun.build({ entrypoints: [file], target: "bun", splitting: true, external: ["@cantoo/pdf-lib"], outdir });
+    const child = Bun.spawn([process.execPath, "--no-install", join(outdir, "no-pdf-library.js")], { stdout: "pipe", stderr: "inherit" });
+    expect(await new Response(child.stdout).text()).toBe("UNAVAILABLE\n");
+  });
+
   describe("the PDF library", async () => {
     const { exports } = (await Bun.file(join(repoRoot, "package.json")).json()) as { exports: Record<string, string> };
     for (const entry of Object.keys(exports))

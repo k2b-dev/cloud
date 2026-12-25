@@ -163,7 +163,8 @@ const form = (title: string, value: string, font = "Helvetica", options?: RawOpt
     two,
     210,
     draft.look("Austria", 120, 18, "Helv", helv),
-    "/FT /Ch /Ff 131072 /T (country) /V (Austria) /Opt [(Austria) (Belgium)] /DA (/Helv 10 Tf 0 g)",
+    "/FT /Ch /Ff 131072 /T (country) /V (Austria) /Opt [(Austria) (Belgium)] /DA (/Helv 10 Tf 0 g)" +
+      ` /DR << /Font << /Helv ${helv} 0 R >> >>`,
   );
   const refs = (...numbers: number[]) => numbers.map((number) => `${number} 0 R`);
   draft.page({ annotations: refs(kids[0]!, city, agreed, buttons[0]!) }, one);
@@ -192,6 +193,17 @@ const oddForm = (title: string, value: string) => {
   const dotted = widget(two, 270, text("hour.00"));
   // One place shown on both pages.
   const shared = widget(one, 240, text("shared"));
+  // The form lists both levels of one field.
+  const upper = pdf.reserve();
+  const lower = widget(two, 210, `${text("same")} /Parent ${upper} 0 R`);
+  pdf.set(upper, `<< /T (both) /Kids [${lower} 0 R] >>`);
+  // A place on page 1 is also the level above a place on page 2.
+  const [base, below] = [pdf.reserve(), pdf.reserve()];
+  widget(one, 150, `${text("base")} /Kids [${below} 0 R]`, base);
+  widget(two, 150, `/FT /Tx /T (below) /V (${value} below) /Parent ${base} 0 R`, below);
+  // The lower level does not say what is above it.
+  const twin = widget(two, 120, text("twin"));
+  const twins = pdf.add(`<< /T (twin) /Kids [${twin} 0 R] >>`);
   // The page shows a field that the form does not list.
   const loose = pdf.reserve();
   const unlisted = widget(one, 210, `/Parent ${loose} 0 R`);
@@ -202,10 +214,10 @@ const oddForm = (title: string, value: string) => {
   const forgotten = widget(two, 180, `/Parent ${choice} 0 R`);
   pdf.set(choice, `<< ${text("choice")} /Kids [${back} 0 R (nothing)] >>`);
   const list = (...numbers: number[]) => numbers.map((number) => `${number} 0 R`);
-  draft.page({ annotations: list(same[0]!, unnamed, shared, unlisted, back) }, one);
-  draft.page({ annotations: list(same[1]!, dotted, shared, forgotten) }, two);
+  draft.page({ annotations: list(same[0]!, unnamed, shared, unlisted, back, base) }, one);
+  draft.page({ annotations: list(same[1]!, dotted, shared, forgotten, lower, below, twin) }, two);
   return draft.build(
-    `/AcroForm << /Fields [${list(...same, unnamed, dotted, shared, choice).join(" ")} (nothing)] /DR << /Font << /Helv ${draft.font} 0 R >> >> >>`,
+    `/AcroForm << /Fields [${list(...same, unnamed, dotted, shared, choice, upper, lower, base, twins).join(" ")} (nothing)] /DR << /Font << /Helv ${draft.font} 0 R >> >> >>`,
   );
 };
 
@@ -502,6 +514,8 @@ export const damaged = (): Sample[] => {
     { name: "cut-in-attachment", bytes: cut(files, 0.5) },
     { name: "without-end", bytes: file.slice(0, file.length - 30) },
     { name: "hole-in-the-middle", bytes: file.map((byte, i) => (i > 900 && i < 1500 ? 0 : byte)) },
+    { name: "wrong-length", bytes: edit(file, (text) => text.replace(/\/Length (\d+)/, (_, length) => `/Length ${Number(length) - 9}`)) },
+    { name: "unknown-packing", bytes: edit(compressed, (text) => text.replace(/(\/Type \/ObjStm.*?)\/FlateDecode/, "$1/BrotliDecode")) },
     { name: "missing-page", bytes: edit(file, (text) => text.replace(/\n6 0 obj/, "\n6 0 xxx")) },
     { name: "no-catalog", bytes: edit(file, (text) => text.replace("/Type /Catalog", "/Type /Cutalog")) },
     { name: "no-pages", bytes: edit(file, (text) => text.replace("/Kids [", "/Sids [")) },
