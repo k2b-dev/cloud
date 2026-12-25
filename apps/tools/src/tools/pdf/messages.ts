@@ -24,7 +24,8 @@ export const pdfMessages = i18n.define({
       pageCount: ({ count }: { count: number }) => i18n.plural(count, "en", { one: `${count} page`, other: `${count} pages` }),
       fileCount: ({ count }: { count: number }) => i18n.plural(count, "en", { one: `${count} file`, other: `${count} files` }),
       filesTitle: "Files",
-      moveHint: "Choose pages, then drag them or press Alt and an arrow key. R turns them.",
+      moveHint:
+        "Choose pages and drag them; on a touch screen, hold a page first. On a keyboard, Alt and an arrow key move them, R turns them.",
       rotateRight: "Turn right",
       rotateLeft: "Turn left",
       earlier: "Move earlier",
@@ -87,7 +88,8 @@ export const pdfMessages = i18n.define({
       pageCount: ({ count }) => i18n.plural(count, "de", { one: `${count} Seite`, other: `${count} Seiten` }),
       fileCount: ({ count }) => i18n.plural(count, "de", { one: `${count} Datei`, other: `${count} Dateien` }),
       filesTitle: "Dateien",
-      moveHint: "Wähle Seiten aus und zieh sie, oder drücke Alt und eine Pfeiltaste. R dreht sie.",
+      moveHint:
+        "Wähle Seiten aus und zieh sie; mit dem Finger erst kurz halten. Mit der Tastatur verschieben Alt und eine Pfeiltaste, R dreht.",
       rotateRight: "Nach rechts drehen",
       rotateLeft: "Nach links drehen",
       earlier: "Nach vorn",

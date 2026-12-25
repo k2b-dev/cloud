@@ -38,6 +38,19 @@ materials.
   [libde265](https://github.com/strukturag/libde265).
   License: [LGPL-3.0](https://www.gnu.org/licenses/lgpl-3.0.html).
 
+- The tools website (`apps/tools`) delivers `@cantoo/pdf-lib` 2.11.1 to change
+  PDF files. It is MIT-licensed, with parts from pdf.js under Apache-2.0, and
+  brings `culori` (MIT), `fflate` (MIT), `node-html-better-parser` (MIT),
+  `html-entities` (MIT), and `tslib` (0BSD).
+  Source: [cantoo-scribe/pdf-lib](https://github.com/cantoo-scribe/pdf-lib).
+- The tools website delivers `pdfjs-dist` 6.5.438 (Apache-2.0, Mozilla
+  Foundation) to draw PDF pages, including `core-js` polyfills (MIT, © Denis
+  Pushkarev and CoreJS Company) and the decoders for JBIG2 (from PDFium,
+  BSD-3-Clause, with a wrapper under Apache-2.0) and JPEG 2000 (OpenJPEG,
+  BSD-2-Clause). Source: [mozilla/pdf.js](https://github.com/mozilla/pdf.js).
+  Both libraries reach a browser only when somebody opens a PDF file. The full
+  license texts follow this list in the site's `licenses.txt`.
+
 ## Dependency Licenses
 
 For a full dependency inventory, inspect the lockfile and installed dependency

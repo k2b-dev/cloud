@@ -14,6 +14,7 @@ import {
   Notice,
   Pane,
   Progress,
+  Prose,
   Row,
   Section,
   SelectionBar,
@@ -420,13 +421,12 @@ export default function PdfEditor(props: { site: Site }) {
               </For>
             </Section>
           </Show>
-          <Show when={chosen() === 0}>
-            <Section title={t().gridLabel}>
-              <Text type="meta" muted>
-                {t().moveHint}
-              </Text>
-            </Section>
-          </Show>
+          {/* it stays while pages are chosen, so nothing moves under the pointer */}
+          <Section title={t().gridLabel}>
+            <Text type="meta" muted>
+              {t().moveHint}
+            </Text>
+          </Section>
           <PageGrid
             pages={pages()}
             facts={facts}
@@ -490,9 +490,12 @@ export default function PdfEditor(props: { site: Site }) {
             when={noticesOf(false).length > 0}
             fallback={<Show when={noticesOf(true).length === 0}>{<Text>{t().nothingLost}</Text>}</Show>}
           >
-            <Section title={t().lostTitle} level={3}>
-              <For each={noticesOf(false)}>{(text) => <Text>{text}</Text>}</For>
-            </Section>
+            <Prose>
+              <h3>{t().lostTitle}</h3>
+              <ul>
+                <For each={noticesOf(false)}>{(text) => <li>{text}</li>}</For>
+              </ul>
+            </Prose>
           </Show>
           <Field label={t().nameLabel} hint={t().originalsStay} error={validName(name()) ? undefined : t().nameInvalid}>
             <Input value={name()} onInput={setName} />

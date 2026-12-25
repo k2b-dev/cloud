@@ -8,7 +8,10 @@ export async function readBack(bytes: Uint8Array) {
   for (let number = 1; number <= document.numPages; number++) {
     const page = await document.getPage(number);
     const content = await page.getTextContent();
-    const text = content.items.map((item) => ("str" in item ? item.str : "")).join("").trim();
+    const text = content.items
+      .map((item) => ("str" in item ? item.str : ""))
+      .join("")
+      .trim();
     pages.push({ text, rotation: page.rotate, width: Math.round(page.view[2]!), height: Math.round(page.view[3]!) });
   }
   const found: unknown = await document.getAttachments();

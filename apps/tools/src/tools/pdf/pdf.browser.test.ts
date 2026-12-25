@@ -1,0 +1,420 @@
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { PDFDocument, PDFName, PDFString } from "@cantoo/pdf-lib";
+import { measureV2Layout } from "@k2b/ui/v2/testing";
+import type { BrowserContextOptions, Page } from "playwright";
+import { browserName, launchBrowser, pageErrors, settled, waitInPage } from "../../../../../packages/ui/test/browser";
+import { staticFile } from "../../../scripts/static-files";
+import * as fixtures from "./fixtures";
+import { readBack } from "./read-back";
+
+// The built folder behind a plain static server, with every other origin blocked: the workers have to run here too.
+let site: string;
+let server: ReturnType<typeof Bun.serve>;
+let origin: string;
+let files: string;
+let browser: Awaited<ReturnType<typeof launchBrowser>>;
+
+beforeAll(async () => {
+  site = await mkdtemp(join(tmpdir(), "tools-pdf-site-"));
+  files = await mkdtemp(join(tmpdir(), "tools-pdf-files-"));
+  const build = Bun.spawn([process.execPath, resolve(import.meta.dir, "../../../scripts/build.ts"), "--outdir", site], {
+    stdio: ["ignore", "ignore", "pipe"],
+  });
+  const [code, error] = await Promise.all([build.exited, new Response(build.stderr).text()]);
+  if (code !== 0) throw new Error(error);
+  server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: (request) => staticFile(site, request) });
+  origin = `http://localhost:${server.port}`;
+  browser = await launchBrowser();
+}, 120_000);
+afterAll(async () => {
+  await browser?.close();
+  await server?.stop(true);
+  await rm(site, { recursive: true, force: true });
+  await rm(files, { recursive: true, force: true });
+});
+
+type Visit = { page: Page; loaded: string[]; add: (chosen: [string, Uint8Array][]) => Promise<void> };
+
+const visit = async (options: BrowserContextOptions & { init?: () => void }, run: (visit: Visit) => Promise<void>) => {
+  const { init, ...settings } = options;
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce", ...settings });
+  const loaded: string[] = [];
+  const foreign: string[] = [];
+  const violations: string[] = [];
+  try {
+    const page = await context.newPage();
+    const errors = pageErrors(page);
+    await page.exposeFunction("reportViolation", (violation: string) => violations.push(violation));
+    await page.addInitScript(() =>
+      document.addEventListener("securitypolicyviolation", (event) =>
+        Reflect.get(globalThis, "reportViolation")(`${event.violatedDirective} ${event.blockedURI}`),
+      ),
+    );
+    if (init) await page.addInitScript(init);
+    await context.route(
+      (url) => url.protocol.startsWith("http") && url.origin !== origin,
+      (route) => {
+        foreign.push(route.request().url());
+        return route.abort();
+      },
+    );
+    page.on("request", (request) => {
+      const url = new URL(request.url());
+      if (url.protocol !== "blob:") loaded.push(url.pathname);
+    });
+    await page.goto(`${origin}/en/pdf/`);
+    await waitInPage(page, "the page came alive", () => {
+      const island = document.querySelector("solid-island");
+      return Reflect.get(globalThis, Symbol.for("@k2b/ssr/islands"))?.mounted.has(island) === true;
+    });
+    const add: Visit["add"] = async (chosen) => {
+      const chooser = page.waitForEvent("filechooser");
+      await page
+        .getByRole("button", { name: /^Add PDF/ })
+        .first()
+        .click();
+      await (await chooser).setFiles(chosen.map(([name, bytes]) => ({ name, mimeType: "application/pdf", buffer: Buffer.from(bytes) })));
+    };
+    await run({ page, loaded, add });
+    expect(foreign).toEqual([]);
+    expect(violations).toEqual([]);
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+};
+
+const tiles = (page: Page) => page.getByRole("listbox", { name: "Pages of the new PDF" }).getByRole("option");
+const tile = (page: Page, from: string) => page.getByRole("option", { name: from });
+/** The pages in their order, as "a1 b2". */
+const order = (page: Page) =>
+  tiles(page).evaluateAll((all) =>
+    all
+      .map((each) => {
+        const label = each.getAttribute("aria-label") ?? "";
+        const found = /^Page (\d+): page (\d+) of (.+?)\.pdf$/.exec(label)!;
+        return { place: Number(found[1]), name: `${found[3]}${found[2]}` };
+      })
+      .sort((a, b) => a.place - b.place)
+      .map((each) => each.name)
+      .join(" "),
+  );
+const drawn = (page: Page, count: number) =>
+  page.waitForFunction((count) => document.querySelectorAll(".pdf-grid img").length >= count, count, { timeout: 30_000 });
+
+const save = async (page: Page) => {
+  await page.getByRole("button", { name: "Save PDF" }).last().click();
+  const dialog = page.getByRole("dialog", { name: "Save PDF" });
+  await dialog.getByRole("textbox", { name: "Name of the new PDF" }).waitFor();
+  return dialog;
+};
+const download = async (page: Page) => {
+  const dialog = page.getByRole("dialog", { name: "Save PDF" });
+  const started = page.waitForEvent("download");
+  await dialog.getByRole("button", { name: "Download" }).click();
+  const file = await started;
+  const path = join(files, `saved-${crypto.randomUUID()}.pdf`);
+  await file.saveAs(path);
+  return { name: file.suggestedFilename(), bytes: await Bun.file(path).bytes() };
+};
+
+const letters = async (): Promise<[string, Uint8Array][]> => [
+  ["a.pdf", await fixtures.words(["A1", "A2", "A3"])],
+  ["b.pdf", await fixtures.words(["B1", "B2"], [[842, 595]])],
+];
+
+test("pages are chosen, moved, turned and taken back, and the saved PDF has them so", async () => {
+  await visit({}, async ({ page, add, loaded }) => {
+    expect(loaded.filter((path) => path.endsWith(".js")).length).toBeGreaterThan(0);
+    const before = loaded.length;
+    await add(await letters());
+    await drawn(page, 5);
+    console.log(`${browserName} loads for the first file: ${loaded.slice(before).join(", ")}`);
+    expect(await order(page)).toBe("a1 a2 a3 b1 b2");
+
+    // the keyboard: choose with Space, move with Alt and an arrow, turn with R
+    await tile(page, "Page 1: page 1 of a.pdf").focus();
+    await page.keyboard.press("Space");
+    await page.keyboard.press("Alt+ArrowRight");
+    expect(await order(page)).toBe("a2 a1 a3 b1 b2");
+    // the selection and the focus stay with the page
+    const moved = tile(page, "Page 2: page 1 of a.pdf");
+    await expect(moved.getAttribute("aria-selected")).resolves.toBe("true");
+    await page.keyboard.press("r");
+    await expect(moved.getAttribute("aria-selected")).resolves.toBe("true");
+
+    // the mouse: two chosen pages move together to the front
+    await tile(page, "Page 4: page 1 of b.pdf").click();
+    const target = (await tiles(page).first().boundingBox())!;
+    const source = (await tile(page, "Page 4: page 1 of b.pdf").boundingBox())!;
+    await page.mouse.move(source.x + source.width / 2, source.y + source.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(target.x + 4, target.y + target.height / 2, { steps: 8 });
+    await page.locator(".pdf-ghost").filter({ hasText: "2 pages" }).waitFor();
+    await page.mouse.up();
+    expect(await order(page)).toBe("a1 b1 a2 a3 b2");
+
+    await page.getByRole("button", { name: "Undo" }).click();
+    expect(await order(page)).toBe("a2 a1 a3 b1 b2");
+
+    const dialog = await save(page);
+    expect(await dialog.getByRole("textbox", { name: "Name of the new PDF" }).inputValue()).toBe("a-combined.pdf");
+    await dialog.getByRole("textbox", { name: "Name of the new PDF" }).fill("new name.pdf");
+    const saved = await download(page);
+    expect(saved.name).toBe("new name.pdf");
+    const { pages } = await readBack(saved.bytes);
+    expect(pages.map(({ text, rotation }) => [text, rotation])).toEqual([
+      ["A2", 0],
+      ["A1", 90],
+      ["A3", 0],
+      ["B1", 0],
+      ["B2", 0],
+    ]);
+  });
+}, 120_000);
+
+test("a finger drags a page after a short rest and only chooses it with a tap", async () => {
+  await visit({ viewport: { width: 390, height: 844 }, hasTouch: true }, async ({ page, add }) => {
+    await add(await letters());
+    await drawn(page, 3);
+    await tile(page, "Page 2: page 2 of a.pdf").tap();
+    await expect(tile(page, "Page 2: page 2 of a.pdf").getAttribute("aria-selected")).resolves.toBe("true");
+    await tile(page, "Page 2: page 2 of a.pdf").tap();
+    await page.evaluate(async () => {
+      const [first, , third] = [...document.querySelectorAll<HTMLElement>(".pdf-tile")];
+      const at = (element: HTMLElement, x: number) => {
+        const box = element.getBoundingClientRect();
+        return { clientX: box.left + box.width * x, clientY: box.top + box.height / 2 };
+      };
+      const fire = (type: string, point: { clientX: number; clientY: number }) =>
+        third!.dispatchEvent(
+          new PointerEvent(type, { ...point, bubbles: true, pointerId: 7, pointerType: "touch", isPrimary: true, button: 0 }),
+        );
+      fire("pointerdown", at(third!, 0.5));
+      await new Promise((done) => setTimeout(done, 450));
+      fire("pointermove", at(first!, 0.1));
+      fire("pointerup", at(first!, 0.1));
+    });
+    expect(await order(page)).toBe("a3 a1 a2 b1 b2");
+  });
+}, 90_000);
+
+test("a form file comes first or not at all, and a protected or broken file is named while the others stay", async () => {
+  await visit({}, async ({ page, add }) => {
+    await add([
+      ["plain.pdf", await fixtures.words(["PLAIN"])],
+      ["secret.pdf", await fixtures.protectedByPassword()],
+      ["cut.pdf", await fixtures.cutOff()],
+      ["form.pdf", await fixtures.form("FIRST")],
+      ["other.pdf", await fixtures.form("SECOND")],
+    ]);
+    await page.getByText("form.pdf has form fields", { exact: true }).waitFor();
+    await page.getByText(/^secret\.pdf opens only with a password/).waitFor();
+    await page.getByText(/^cut\.pdf is damaged or cut off/).waitFor();
+    expect(await order(page)).toBe("plain1");
+    await page.getByRole("button", { name: "Put it first" }).first().click();
+    expect(await order(page)).toBe("form1 plain1");
+    await page.getByText("other.pdf and form.pdf both have form fields, so they cannot be put into one PDF.").waitFor();
+    // pages of the form file may move back; the saved PDF keeps its field
+    await tile(page, "Page 1: page 1 of form.pdf").focus();
+    await page.keyboard.press("Alt+ArrowRight");
+    await save(page);
+    const saved = await download(page);
+    expect((await readBack(saved.bytes)).pages.map(({ text }) => text)).toEqual(["PLAIN", "FIRST"]);
+    const fields = (await PDFDocument.load(saved.bytes)).getForm().getFields();
+    expect(fields.map((field) => field.getName())).toEqual(["FIRST.name"]);
+  });
+}, 120_000);
+
+test("what is not kept is said before saving, and a setting that spreads stands out", async () => {
+  const lang = async (word: string, language: string) => {
+    const doc = await PDFDocument.load(await fixtures.words([word]));
+    doc.catalog.set(PDFName.of("Lang"), PDFString.of(language));
+    doc.setTitle(word);
+    return doc.save();
+  };
+  await visit({}, async ({ page, add }) => {
+    await add([
+      ["de.pdf", await lang("DE", "de")],
+      ["en.pdf", await lang("EN", "en")],
+    ]);
+    await drawn(page, 2);
+    const dialog = await save(page);
+    await dialog.getByText("Look at this before you save").waitFor();
+    await dialog.getByText(/A setting of de\.pdf now also applies to the pages of the other files: the language/).waitFor();
+    await dialog.getByText(/The title, author, and other details of en\.pdf are not taken over/).waitFor();
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await dialog.waitFor({ state: "hidden" });
+    expect(await order(page)).toBe("de1 en1");
+  });
+}, 90_000);
+
+test("a scanned JBIG2 page is drawn, which needs WebAssembly in the worker", async () => {
+  await visit({}, async ({ page, add }) => {
+    await add([["scan.pdf", await fixtures.scanned()]]);
+    await drawn(page, 1);
+    const middle = await page.evaluate(async () => {
+      const image = document.querySelector<HTMLImageElement>(".pdf-grid img")!;
+      await image.decode();
+      const canvas = Object.assign(document.createElement("canvas"), { width: image.naturalWidth, height: image.naturalHeight });
+      const context = canvas.getContext("2d")!;
+      context.drawImage(image, 0, 0);
+      const at = (x: number) => context.getImageData(Math.round(canvas.width * x), Math.round(canvas.height / 2), 1, 1).data[0]!;
+      return [at(0.1), at(0.5), at(0.9)];
+    });
+    expect(middle[1]).toBeLessThan(60);
+    expect(Math.min(middle[0]!, middle[2]!)).toBeGreaterThan(200);
+  });
+}, 90_000);
+
+test("cancel ends a function that hangs, the open files stay, and a new worker does the next one", async () => {
+  // the worker that reads the second file never answers
+  const hang = () => {
+    const Native = Worker;
+    let asked = 0;
+    globalThis.Worker = class extends Native {
+      override postMessage(message: unknown, options?: StructuredSerializeOptions | Transferable[]): void {
+        if (typeof message === "object" && message !== null && Reflect.get(message, "type") === "inspect" && ++asked === 2) return;
+        if (Array.isArray(options)) super.postMessage(message, options);
+        else super.postMessage(message, options);
+      }
+      override terminate(): void {
+        Reflect.set(globalThis, "ended", Number(Reflect.get(globalThis, "ended") ?? 0) + 1);
+        super.terminate();
+      }
+    };
+  };
+  await visit({ init: hang }, async ({ page, add }) => {
+    await add([["a.pdf", await fixtures.words(["A1"])]]);
+    await drawn(page, 1);
+    await add([["b.pdf", await fixtures.words(["B1"])]]);
+    await page.getByRole("button", { name: "Cancel" }).click();
+    expect(await page.evaluate(() => Reflect.get(globalThis, "ended"))).toBe(1);
+    expect(await order(page)).toBe("a1");
+    await add([["c.pdf", await fixtures.words(["C1"])]]);
+    await drawn(page, 2);
+    expect(await order(page)).toBe("a1 c1");
+  });
+}, 90_000);
+
+test("a file made to cause harm leaves the page reacting and is cancelled at once", async () => {
+  await visit({}, async ({ page, add }) => {
+    await add([["a.pdf", await fixtures.words(["A1"])]]);
+    await drawn(page, 1);
+    const bytes = fixtures.harmful();
+    await add([["harm.pdf", bytes]]);
+    const cancel = page.getByRole("button", { name: "Cancel" });
+    await cancel.waitFor();
+    // frames keep coming while the worker is busy with the file
+    const longest = await page.evaluate(async () => {
+      let last = performance.now();
+      let gap = 0;
+      for (let frame = 0; frame < 30; frame++) {
+        await new Promise(requestAnimationFrame);
+        gap = Math.max(gap, performance.now() - last);
+        last = performance.now();
+      }
+      return gap;
+    });
+    const busy = await cancel.isVisible();
+    const started = performance.now();
+    if (busy) await cancel.click();
+    await cancel.waitFor({ state: "hidden" });
+    console.log(
+      `${browserName}: ${Math.round(bytes.length / 1e6)} MB harmful file, longest frame ${Math.round(longest)} ms, busy when cancelled ${busy}, gone after ${Math.round(performance.now() - started)} ms`,
+    );
+    expect(longest).toBeLessThan(1000);
+    expect(await order(page)).toBe("a1");
+  });
+}, 120_000);
+
+test("200 pages with pictures on a phone: only the pages near the view are drawn and kept", async () => {
+  const bytes = await fixtures.pictures(200);
+  await visit({ viewport: { width: 390, height: 844 }, hasTouch: true }, async ({ page, add }) => {
+    const chosen = performance.now();
+    await add([["long.pdf", bytes]]);
+    await drawn(page, 1);
+    const first = performance.now() - chosen;
+    const kept = () =>
+      page.evaluate(() => ({
+        tiles: document.querySelectorAll(".pdf-tile").length,
+        heap: Math.round((Reflect.get(performance, "memory")?.usedJSHeapSize ?? 0) / 1e6),
+      }));
+    /** Scrolls there and waits until every page in view has its picture. */
+    const scrolled = async (part: number) => {
+      const from = performance.now();
+      await page.evaluate((part) => {
+        const grid = document.querySelector(".pdf-grid")!;
+        const top = grid.getBoundingClientRect().top + scrollY;
+        let scroller: Element = document.scrollingElement!;
+        for (let element = grid.parentElement; element; element = element.parentElement)
+          if (element.scrollHeight > element.clientHeight && /auto|scroll/.test(getComputedStyle(element).overflowY)) {
+            scroller = element;
+            break;
+          }
+        const height = grid.getBoundingClientRect().height;
+        scroller.scrollTop = scroller === document.scrollingElement ? top + height * part : height * part;
+      }, part);
+      await page.waitForFunction(
+        () => {
+          const shown = [...document.querySelectorAll(".pdf-tile")].filter((each) => {
+            const box = each.getBoundingClientRect();
+            return box.bottom > 0 && box.top < innerHeight;
+          });
+          return shown.length > 0 && shown.every((each) => each.querySelector("img"));
+        },
+        null,
+        { timeout: 30_000 },
+      );
+      return Math.round(performance.now() - from);
+    };
+    const start = await kept();
+    const times: number[] = [];
+    const sizes = [];
+    for (const part of [0.25, 0.5, 0.75, 0.98, 0.1, 0.6, 0.98, 0]) {
+      times.push(await scrolled(part));
+      sizes.push(await kept());
+    }
+    for (const size of sizes) expect(size.tiles).toBeLessThan(60);
+    console.log(
+      `${browserName} 200 pages, ${Math.round(bytes.length / 1e6)} MB, 390 px: first picture ${Math.round(first)} ms, scrolls ${times.join(", ")} ms, ` +
+        `tiles ${start.tiles} then at most ${Math.max(...sizes.map((size) => size.tiles))}, page heap MB ${start.heap}, ${sizes.map((size) => size.heap).join(", ")}`,
+    );
+  });
+}, 180_000);
+
+test("nothing is cut off and the grid starts and ends where the other parts do", async () => {
+  for (const width of [1440, 390])
+    for (const colorScheme of ["light", "dark"] as const)
+      await visit({ viewport: { width, height: 900 }, colorScheme, hasTouch: width === 390 }, async ({ page, add }) => {
+        await add(await letters());
+        await drawn(page, 3);
+        await tiles(page).nth(1).click();
+        await settled(page);
+        const where = `${width} ${colorScheme}`;
+        expect((await measureV2Layout(page)).problems, where).toEqual([]);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), where).toBe(true);
+        const edges = await page.evaluate(() => {
+          const grid = document.querySelector(".pdf-grid")!.getBoundingClientRect();
+          const boxes = [...document.querySelectorAll(".pdf-tile")].map((each) => each.getBoundingClientRect());
+          const heading = document.querySelector('[data-k2-part="Section"] h2')!.getBoundingClientRect();
+          return {
+            left: [grid.left, Math.min(...boxes.map((box) => box.left)), heading.left].map(Math.round),
+            right: [grid.right, Math.max(...boxes.map((box) => box.right))].map(Math.round),
+            cut: [...document.querySelectorAll(".pdf-label")].filter((each) => each.scrollWidth > each.clientWidth + 1).length,
+          };
+        });
+        expect(new Set(edges.left).size, `${where} ${edges.left}`).toBe(1);
+        if (width === 390) {
+          expect(new Set(edges.right).size, `${where} ${edges.right}`).toBe(1);
+          for (const button of await page.locator("button:visible").all()) {
+            const box = (await button.boundingBox())!;
+            expect(Math.min(box.width, box.height), `${where} ${await button.textContent()}`).toBeGreaterThanOrEqual(32);
+          }
+        }
+        expect(edges.cut, where).toBe(0);
+      });
+}, 180_000);

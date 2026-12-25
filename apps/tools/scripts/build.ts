@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, join, relative, resolve } from "node:path";
+import { basename, dirname, join, relative, resolve } from "node:path";
 
 const root = resolve(import.meta.dir, "..");
 const repository = resolve(root, "../..");
@@ -32,6 +32,31 @@ export const ensureUi = async (start: <Child extends Bun.Subprocess>(spawn: () =
   if ((await build.exited) !== 0) throw new Error("The build of @k2b/ui failed");
 };
 
+/**
+ * The license texts of the PDF libraries, which their licenses ask to be passed on with the code. The build of
+ * `@cantoo/pdf-lib` and pdf.js takes their code into the site, so their files are read from the installed packages.
+ */
+const pdfLicenses = async () => {
+  const installed = (name: string, from: string) => dirname(Bun.resolveSync(`${name}/package.json`, from));
+  const library = installed("@cantoo/pdf-lib", root);
+  const parser = installed("node-html-better-parser", library);
+  const pdfjs = installed("pdfjs-dist", root);
+  const files = [
+    ["@cantoo/pdf-lib", join(library, "LICENSE.md")],
+    ["culori", join(installed("culori", library), "LICENSE")],
+    ["fflate", join(installed("fflate", library), "LICENSE")],
+    ["node-html-better-parser", join(parser, "LICENSE")],
+    ["html-entities", join(installed("html-entities", parser), "LICENSE")],
+    ["tslib", join(installed("tslib", library), "LICENSE.txt")],
+    ["pdfjs-dist", join(pdfjs, "LICENSE")],
+    ["JBIG2 decoder (PDFium)", join(pdfjs, "wasm/LICENSE_JBIG2")],
+    ["JBIG2 decoder, pdf.js wrapper", join(pdfjs, "wasm/LICENSE_PDFJS_JBIG2")],
+    ["OpenJPEG", join(pdfjs, "wasm/LICENSE_OPENJPEG")],
+    ["OpenJPEG, pdf.js wrapper", join(pdfjs, "wasm/LICENSE_PDFJS_OPENJPEG")],
+  ] as const;
+  return Promise.all(files.map(async ([name, path]) => `---- ${name} ----\n\n${await Bun.file(path).text()}`));
+};
+
 /** Writes the whole site into `outdir`, which must be empty. */
 const buildSite = async (outdir: string) => {
   await ensureUi();
@@ -54,7 +79,7 @@ const buildSite = async (outdir: string) => {
     });
     if ((await render.exited) !== 0) throw new Error("The pages could not be written");
     const licenses = await Promise.all(["LICENSE", "THIRD_PARTY_NOTICES.md"].map((file) => Bun.file(join(repository, file)).text()));
-    await Bun.write(join(outdir, "licenses.txt"), licenses.join("\n\n"));
+    await Bun.write(join(outdir, "licenses.txt"), [...licenses, ...(await pdfLicenses())].join("\n\n"));
   } finally {
     await rm(temporary, { recursive: true, force: true });
   }

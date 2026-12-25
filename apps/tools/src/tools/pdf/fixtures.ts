@@ -18,7 +18,13 @@ export async function words(pages: readonly string[], sizes: readonly [number, n
     page.drawRectangle({ x: 24, y: size[1] - 90, width: size[0] - 48, height: 50, color: rgb(0.76, 0.25, 0.05) });
     page.drawText(word, { x: 40, y: size[1] / 2, size: 54, font });
     for (let line = 0; line < 8; line++)
-      page.drawRectangle({ x: 40, y: size[1] / 2 - 60 - line * 24, width: size[0] - 80 - (line % 3) * 60, height: 8, color: rgb(0.7, 0.7, 0.72) });
+      page.drawRectangle({
+        x: 40,
+        y: size[1] / 2 - 60 - line * 24,
+        width: size[0] - 80 - (line % 3) * 60,
+        height: 8,
+        color: rgb(0.7, 0.7, 0.72),
+      });
   }
   return doc.save();
 }
@@ -73,7 +79,12 @@ function png(width: number, height: number, seed: number) {
   header.writeUInt32BE(width);
   header.writeUInt32BE(height, 4);
   header.set([8, 2], 8);
-  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", header), chunk("IDAT", deflateSync(rows)), chunk("IEND", Buffer.alloc(0))]);
+  return Buffer.concat([
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    chunk("IHDR", header),
+    chunk("IDAT", deflateSync(rows)),
+    chunk("IEND", Buffer.alloc(0)),
+  ]);
 }
 
 /** A long document as a scanner makes it: a picture on every page. */
@@ -110,7 +121,15 @@ export async function scanned() {
   const stream = Buffer.concat([segment(0, 48, info), segment(1, 38, region)]);
   const doc = await PDFDocument.create({ updateMetadata: false });
   const image = doc.context.register(
-    doc.context.stream(stream, { Type: "XObject", Subtype: "Image", Width: width, Height: height, ColorSpace: "DeviceGray", BitsPerComponent: 1, Filter: "JBIG2Decode" }),
+    doc.context.stream(stream, {
+      Type: "XObject",
+      Subtype: "Image",
+      Width: width,
+      Height: height,
+      ColorSpace: "DeviceGray",
+      BitsPerComponent: 1,
+      Filter: "JBIG2Decode",
+    }),
   );
   const page = doc.addPage([300, 300]);
   page.node.setXObject(PDFName.of("Scan"), image);
@@ -120,7 +139,8 @@ export async function scanned() {
 
 /** A file made to cause harm: very many tiny objects in a list the functions have to walk. */
 export function harmful(objects = 700_000) {
-  const head = "%PDF-1.7\n1 0 obj<</Type/Catalog/Pages 2 0 R/Junk 4 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj\n";
+  const head =
+    "%PDF-1.7\n1 0 obj<</Type/Catalog/Pages 2 0 R/Junk 4 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj\n";
   const parts: string[] = [head];
   const offsets = [head.indexOf("1 0 obj"), head.indexOf("2 0 obj"), head.indexOf("3 0 obj")];
   let length = head.length;
