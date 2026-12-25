@@ -4,7 +4,6 @@ import { CloudResourceRefSchema } from "../contracts/capabilities";
 import { sql } from "../runtime/clients";
 import { coreSettings } from "../services";
 import { logger } from "../services/logging";
-import { errorText } from "../services/logging/database-error";
 import { normalizeLocale } from "../shared/locale";
 import { aiUserWordsForModel } from "./chat/message-utils";
 import { AiDecisionError, runAiDecision } from "./decision";
@@ -644,7 +643,7 @@ export const learnAiMemoriesFromPrivateChats = async (
       await markFailed(candidate).catch(() => undefined);
       if (runId) {
         await aiMemoryLearningRuns
-          .fail({ runId, durationMs: Date.now() - startedAt, error: errorText(error), changes })
+          .fail({ runId, durationMs: Date.now() - startedAt, error: error instanceof Error ? error.message : String(error), changes })
           .catch(() => undefined);
       }
       log.warn("Memory turn learning failed", {
@@ -782,7 +781,7 @@ export const learnAiMemoriesFromPrivateChats = async (
       summary.failed += 1;
       if (runId) {
         await aiMemoryLearningRuns
-          .fail({ runId, durationMs: Date.now() - startedAt, error: errorText(error), changes: [] })
+          .fail({ runId, durationMs: Date.now() - startedAt, error: error instanceof Error ? error.message : String(error), changes: [] })
           .catch(() => undefined);
       }
       log.warn("Memory workflow learning failed", {

@@ -1,5 +1,5 @@
 import { lazySync, sql } from "@k2b/cloud";
-import { createRuntimeTaskTracker, errorText, stopRuntimeJobs } from "@k2b/cloud/services";
+import { createRuntimeTaskTracker, databaseFailure, logger, stopRuntimeJobs } from "@k2b/cloud/services";
 import { toPgTextArray } from "@k2b/cloud/services/postgres";
 import type { JobContext, Worker } from "@k2b/sync";
 import { expBackoff } from "@k2b/sync/retry";
@@ -24,6 +24,7 @@ import {
   requestedSyncProgress,
 } from "./sync-runtime";
 
+const log = logger("mail:maintenance");
 const MAINTENANCE_JOB_LEASE_MS = 6 * 60_000;
 const STALE_EXECUTION_MINUTES = 10;
 // A sync command that asks to wait stays `executing` after it queued its folder syncs. One checker
@@ -56,7 +57,7 @@ const errorCode = (error: unknown): string => {
 };
 
 const errorMessage = (error: unknown): string =>
-  (error instanceof Error ? errorText(error) : "Mail maintenance command failed").slice(0, 1_000);
+  (error instanceof Error ? error.message : "Mail maintenance command failed").slice(0, 1_000);
 
 const claimMaintenanceCommand = async (commandId: string): Promise<DbMaintenanceCommand | null> =>
   sql.begin(async (tx) => {
@@ -108,6 +109,9 @@ const finishMaintenanceCommand = async (params: {
 }): Promise<void> => {
   const code = params.error ? errorCode(params.error) : null;
   const message = params.error ? errorMessage(params.error) : null;
+  // The mailbox shows the message to its members. The log names the code, the table and the constraint.
+  const failure = databaseFailure(params.error);
+  if (failure) log.error("Mail maintenance command failed in the database", { commandId: params.command.id, ...failure });
   await sql.begin(async (tx) => {
     const [updated] = await tx<{ mailbox_id: string; actor_kind: string; actor_id: string | null }[]>`
       UPDATE mail.commands

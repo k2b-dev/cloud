@@ -126,8 +126,8 @@ The same applies to an error that has a database error as its `cause`, at any
 depth. The log then holds the fields of the database error, and not the message of
 the error around it.
 
-When you need text, such as for a status column that an operator reads, use
-`errorText(error)` from `@k2b/cloud/services`. It returns one line:
+When you need text that only operators read, such as the reason of a dead letter,
+use `errorText(error)` from `@k2b/cloud/services`. It returns one line:
 
 ```text
 duplicate key value violates unique constraint "items_sku_key" (23505, table inventory.items, constraint items_sku_key)
@@ -139,7 +139,22 @@ Cloud applies the same rule to [traces](/en/docs/platform/tracing), to the dead
 letters and stored errors of [jobs](/en/docs/automation/jobs-and-queues), and to
 what the process prints. A route without an error handler needs no code for this.
 A message that you put into text yourself, such as `` `Failed: ${error.message}` ``,
-is out of Cloud's reach.
+is out of Cloud's reach. When you wrap an error in one of your own, pass it on as
+the cause: `new ImportError("Import failed", { cause: error })`.
+
+### Keep the text for people apart
+
+A failure text that a person or an API client reads, such as the last error of an
+import, is not the place for codes and table names. Store the text that your
+application words for people, and write a log entry beside it.
+
+`databaseFailure(error)` returns `{ error }` for a database error, and nothing for
+any other failure. Use it when the entry must not repeat other messages, such as
+the answer of a mail server that names a recipient:
+
+```ts
+log.warn("Import failed", { importId, code, ...databaseFailure(error) });
+```
 
 ## Log delivery
 

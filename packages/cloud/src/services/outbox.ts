@@ -3,7 +3,6 @@ import { sql } from "../runtime/clients";
 import { withoutRequestSql } from "../runtime/request-sql";
 
 import { logger } from "./logging";
-import { errorText } from "./logging/database-error";
 import { processQuiesce, type QuiesceParticipant } from "./runtime-quiesce";
 
 /**
@@ -206,7 +205,7 @@ export const createPgOutbox = <Row extends OutboxRow>(config: PgOutboxConfig<Row
 
   const retryLater = async (rows: readonly Row[], error: unknown) => {
     const deferred = error instanceof PgOutboxDeferred;
-    const message = errorText(error);
+    const message = error instanceof Error ? error.message : String(error);
     const [schedule] = await sql<{ wake_after_ms: number }[]>`
       WITH retry AS (
         SELECT * FROM jsonb_to_recordset(${JSON.stringify(

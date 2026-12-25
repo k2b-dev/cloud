@@ -2,7 +2,8 @@ import { StructuredOutputError } from "@k2b/nessi";
 import { type Job, StoreFullError, type Worker } from "@k2b/sync";
 import { lazySync } from "../../_internal/process-sync";
 import { DEFAULT_WORKFLOW_AI_BUDGET } from "../../config/workflow-ai";
-import { errorText } from "../../services/logging/database-error";
+import { logger } from "../../services/logging";
+import { databaseFailure } from "../../services/logging/database-error";
 import { startRuntimeInterval } from "../../services/runtime-lifecycle";
 import { coreSettings } from "../../services/settings/api";
 import { AiBackgroundCostError } from "../inference-calls";
@@ -48,6 +49,7 @@ export type WorkflowAiProcessOptions = Required<Omit<WorkflowAiRuntimeOptions, "
   attemptTimeoutMs?: number;
 };
 
+const log = logger("ai:workflow-tasks");
 let workerBudget = DEFAULT_WORKFLOW_AI_BUDGET;
 const workflowAiJob = lazySync((sync) =>
   sync.job<{ taskId: string }>({
@@ -68,8 +70,9 @@ class WorkflowAiAttemptError extends Error {
     readonly code: string,
     message: string,
     readonly retryable: boolean,
+    cause?: unknown,
   ) {
-    super(message);
+    super(message, { cause });
   }
 }
 
@@ -224,8 +227,9 @@ export const processWorkflowAiTask = async (
     }
     throw new WorkflowAiAttemptError(
       errorCode(error),
-      error instanceof Error ? errorText(error) : "Workflow AI provider call failed.",
+      error instanceof Error ? error.message : "Workflow AI provider call failed.",
       retryableError(error),
+      error,
     );
   } finally {
     clearInterval(monitor);
@@ -280,7 +284,14 @@ export const startWorkflowAiRuntime = async (input: WorkflowAiRuntimeOptions = {
         const error =
           caught instanceof WorkflowAiAttemptError
             ? caught
-            : new WorkflowAiAttemptError("WORKFLOW_AI_RUNTIME_ERROR", errorText(caught), true);
+            : new WorkflowAiAttemptError(
+                "WORKFLOW_AI_RUNTIME_ERROR",
+                caught instanceof Error ? caught.message : String(caught),
+                true,
+                caught,
+              );
+        const failure = databaseFailure(caught);
+        if (failure) log.error("Workflow AI task failed in the database", { taskId: context.input.taskId, ...failure });
         const outcome = await settleWorkflowAiAttemptFailure(context.input.taskId, error, context.failureCount, options.maxAttempts);
         if (outcome === "retry") throw error;
         // Postgres owns the terminal result, including intentional cancellation.

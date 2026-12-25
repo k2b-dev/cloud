@@ -263,7 +263,13 @@ export const deliverHealthWebhook = async (webhook: HealthWebhook, health: Gatew
           ? error.message
           : String(error);
     await markResult(webhook, health, false, message);
-    log.error("Health webhook failed", { webhookId: webhook.id, name: webhook.name, mode, status: health.status, error: message });
+    log.error("Health webhook failed", {
+      webhookId: webhook.id,
+      name: webhook.name,
+      mode,
+      status: health.status,
+      error: error instanceof NetworkTargetBlockedError ? message : error,
+    });
     throw new HealthWebhookDeliveryError(message, { cause: error });
   } finally {
     clearTimeout(timeout);

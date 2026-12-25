@@ -1,10 +1,10 @@
 /**
- * The one place that decides what an operator may read of a database error. The logger, traces, failed jobs, stored
- * failure texts, request logs and the process console all use it.
+ * The one place that decides what an operator may read of a database error. The logger, traces, failed jobs, request
+ * logs and the process console all use it. A text that a person or an API client reads does not come from here.
  *
  * Postgres names the code, the table, the column and the constraint in fields of their own. Its other fields quote
  * data: `detail` holds the whole refused row, `where` the parameters, `hint` and often the message a value. Those
- * fields are never read here, and the message is kept only for the codes below.
+ * fields are never read here, and the message is kept only for the codes and routines below.
  *
  * Keep this file free of imports: `start.ts` loads it before any application module.
  */
@@ -23,41 +23,42 @@ export type DatabaseErrorFacts = {
 };
 
 /**
- * Codes whose messages name tables, columns, constraints, types or limits, but quote no value. `database-error.test.ts`
- * holds a real message for each kind, and `database-error.integration.test.ts` asks Postgres itself.
+ * Codes with not a single message that quotes a value: every message that the source of PostgreSQL 18.1 has under them,
+ * with `contrib`, names only tables, columns, constraints, types, commands, roles or limits. One code covers many
+ * messages, so read them all before you add one, and leave it out when in doubt. A replaced message costs little,
+ * because the code and the condition stay.
  */
 const VALUE_FREE_CODES = new Set([
-  // Connection exceptions and what a pooler answers
-  ...["08000", "08001", "08003", "08004", "08006", "08P01"],
   // "value too long for type character varying(5)", "division by zero"
   ...["22001", "22012"],
   // Not null, foreign key, unique, check and exclusion constraints
   ...["23502", "23503", "23505", "23514", "23P01"],
   // Read-only, missing, failed and timed-out transactions
   ...["25006", "25P01", "25P02", "25P03", "25P04"],
-  // Prepared statements that are missing or exist twice
-  ...["26000", "42P05"],
   // Serialization failure and deadlock
   ...["40001", "40P01"],
-  // Permission denied, row-level security
-  "42501",
-  // Full disk, no memory, too many connections
-  ...["53000", "53100", "53200", "53300"],
-  // Row, index entry or statement over a limit
-  ...["54000", "54001"],
-  // Object in use, lock not available
-  ...["55006", "55P03"],
-  // Canceled, shut down, starting up
-  ...["57014", "57P01", "57P02", "57P03", "57P04", "57P05"],
+  // Too many connections, statement too deep
+  ...["53300", "54001"],
+  // Shut down, crashed, starting up, idle for too long
+  ...["57P01", "57P02", "57P03", "57P05"],
 ]);
 
 /**
- * A missing column or table is named in the SQL text when these parts of Postgres report it. Others report a value
- * under the same code, such as `'…'::regclass`.
+ * Codes under which some messages quote a value and others do not. The message stays when one of these parts of
+ * Postgres wrote it. `'…'::regclass` also reports a missing table, and `to_tsquery('…')` also reports a limit.
  */
 const VALUE_FREE_ROUTINES: Record<string, ReadonlySet<string>> = {
+  // Permission denied for a table or column, row-level security
+  "42501": new Set(["aclcheck_error", "aclcheck_error_col", "ExecWithCheckOptions"]),
+  // A column or table that the SQL text names
   "42703": new Set(["errorMissingColumn", "checkInsertTargets", "transformUpdateTargetList"]),
   "42P01": new Set(["parserOpenTable"]),
+  // Row or index entry over a limit
+  "54000": new Set(["index_form_tuple_context", "_bt_check_third_page", "RelationGetBufferForTuple"]),
+  // Lock timeout, `NOWAIT` on a row
+  "55P03": new Set(["ProcessInterrupts", "heap_lock_tuple", "heap_acquire_tuplock", "heapam_tuple_lock"]),
+  // Statement timeout, canceled by a person
+  "57014": new Set(["ProcessInterrupts"]),
 };
 
 /** `RAISE EXCEPTION` in a trigger or function writes any text under any code. */
@@ -68,6 +69,12 @@ const LOST_CONNECTION = /^ERR_POSTGRES_(?:CONNECTION|IDLE|LIFETIME)_[A-Z_]+$/;
 
 /** Names from the Postgres manual, "PostgreSQL Error Codes". */
 const CONDITIONS: Record<string, string> = {
+  "08000": "connection_exception",
+  "08001": "sqlclient_unable_to_establish_sqlconnection",
+  "08003": "connection_does_not_exist",
+  "08004": "sqlserver_rejected_establishment_of_sqlconnection",
+  "08006": "connection_failure",
+  "08P01": "protocol_violation",
   "0A000": "feature_not_supported",
   "21000": "cardinality_violation",
   "22000": "data_exception",
@@ -92,6 +99,7 @@ const CONDITIONS: Record<string, string> = {
   "23505": "unique_violation",
   "23514": "check_violation",
   "23P01": "exclusion_violation",
+  "26000": "invalid_sql_statement_name",
   "28000": "invalid_authorization_specification",
   "28P01": "invalid_password",
   "2BP01": "dependent_objects_still_exist",
@@ -116,12 +124,21 @@ const CONDITIONS: Record<string, string> = {
   "42883": "undefined_function",
   "42P01": "undefined_table",
   "42P02": "undefined_parameter",
+  "42P05": "duplicate_prepared_statement",
   "42P06": "duplicate_schema",
   "42P07": "duplicate_table",
   "42P08": "ambiguous_parameter",
   "42P10": "invalid_column_reference",
   "42P18": "indeterminate_datatype",
+  "53000": "insufficient_resources",
+  "53100": "disk_full",
+  "53200": "out_of_memory",
+  "54000": "program_limit_exceeded",
   "55000": "object_not_in_prerequisite_state",
+  "55006": "object_in_use",
+  "55P03": "lock_not_available",
+  "57014": "query_canceled",
+  "57P04": "database_dropped",
   "58000": "system_error",
   "58030": "io_error",
   P0001: "raise_exception",
@@ -184,7 +201,7 @@ export const databaseErrorFacts = (error: unknown): DatabaseErrorFacts | null =>
 };
 
 /**
- * One line about a failure for an operator, such as the last error of a job. For a database error it names the code,
+ * One line about a failure for an operator, such as the reason in a dead letter. For a database error it names the code,
  * the table, the column and the constraint, and quotes no value of the row; any other error keeps its message.
  */
 export const errorText = (error: unknown): string => {
@@ -199,6 +216,13 @@ export const errorText = (error: unknown): string => {
   ];
   return `${facts.message} (${where.join(", ")})`;
 };
+
+/**
+ * `{ error }` for a log entry when the database refused something, and nothing for every other failure. It belongs beside
+ * a text that people read, or in an entry that otherwise keeps to its own code, such as one about an answer of a mail
+ * server that can name recipients.
+ */
+export const databaseFailure = (error: unknown): { error: unknown } | undefined => (databaseErrorFacts(error) ? { error } : undefined);
 
 /** The error itself, or for a database error one that carries only `errorText()` and the place where it was thrown. */
 export const withoutDatabaseValues = (error: unknown): unknown => {

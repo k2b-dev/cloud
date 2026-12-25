@@ -2,7 +2,6 @@ import { z } from "zod";
 import { coreSettings } from "../services";
 import type { TraceContext } from "../services/logging";
 import { logger, trace } from "../services/logging";
-import { errorText } from "../services/logging/database-error";
 import { aiUserWordsForModel } from "./chat/message-utils";
 import { AiBackgroundCostError } from "./inference-calls";
 import { aiConversations } from "./store";
@@ -262,7 +261,12 @@ export const enrichDirtyAiConversations = async (input: {
           summary.failed += 1;
           await store.markEnrichmentFailed({ conversationId: conversation.id }).catch(() => undefined);
           await store
-            .recordEnrichmentRun({ conversationId: conversation.id, status: "failed", trigger, error: errorText(error) })
+            .recordEnrichmentRun({
+              conversationId: conversation.id,
+              status: "failed",
+              trigger,
+              error: error instanceof Error ? error.message : String(error),
+            })
             .catch(() => undefined);
           log.warn("Conversation enrichment failed", {
             conversationId: conversation.id,

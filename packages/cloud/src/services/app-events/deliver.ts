@@ -3,12 +3,14 @@ import type { getCapability } from "../../_internal/registry";
 import type { AppEventEnvelope } from "../../contracts/app-events";
 import { audit } from "../audit";
 import { signAppEventInvocation } from "../identity/invocation-token";
-import { errorText } from "../logging/database-error";
+import { logger } from "../logging";
+import { databaseFailure } from "../logging/database-error";
 import { toPgTextArray } from "../postgres";
 import { authorizeResourceEvent, ResourceEventBindingSchema, resourceEventConsumer } from "./resources";
 
 export const APP_EVENT_DELIVERY_BACKOFF_MS = [1_000, 5_000, 30_000, 120_000, 600_000, 1_800_000, 3_600_000] as const;
 export const APP_EVENT_DELIVERY_ATTEMPTS = APP_EVENT_DELIVERY_BACKOFF_MS.length + 1;
+const log = logger("app-events:deliver");
 const BATCH_SIZE = 32;
 const CONCURRENCY = 4;
 // The subscriber has 30 seconds to answer before Core ends the request.
@@ -29,7 +31,7 @@ type Dependencies = {
   authorizeResource?: typeof authorizeResourceEvent;
   resourceConsumer?: typeof resourceEventConsumer;
 };
-const message = (error: unknown) => errorText(error).slice(0, 1000);
+const message = (error: unknown) => (error instanceof Error ? error.message : String(error)).slice(0, 1000);
 async function auditFailure(tx: SQL, row: Delivery, code: string | null) {
   await audit.record(
     {
@@ -247,6 +249,8 @@ export function createEventDelivery(
       }
       throw new Error(`Subscriber returned HTTP ${response.status}`);
     } catch (error) {
+      const failure = databaseFailure(error);
+      if (failure) log.error("App event delivery failed in the database", { deliveryId: row.id, appId: row.app_id, ...failure });
       await finish(
         row,
         row.attempts >= APP_EVENT_DELIVERY_ATTEMPTS ? "failed" : "retrying",

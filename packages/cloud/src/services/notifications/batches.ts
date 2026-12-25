@@ -8,7 +8,6 @@ import { markdown } from "../../shared/markdown";
 import { accountLockedSql } from "../account-lock";
 import { type AuditActor, audit } from "../audit";
 import { logger, trace } from "../logging";
-import { errorText } from "../logging/database-error";
 import { enqueueMail } from "../outgoing-mail/enqueue";
 import { outgoingMailStore } from "../outgoing-mail/store";
 import { parsePgJsonValue, toPgTextArray, toPgUuidArray } from "../postgres";
@@ -411,7 +410,7 @@ const processBatchChunk = async (batchId: string): Promise<{ processed: number; 
       }
     } catch (error) {
       const failure = notificationMailError(error);
-      log.error("Notification batch enqueue failed", { batchId, code: failure.code, error: failure.message });
+      log.error("Notification batch enqueue failed", { batchId, code: failure.code, error });
       await failRecipients(recipients, failure);
       // Backlog/quota/storage failures are not terminal recipient failures.
       await refreshBatchCounters(batchId);
@@ -446,7 +445,7 @@ const startBatchWorker = () =>
     {
       onError: async ({ context, error }) => {
         if (context.attempt < 4) return { action: "retry" };
-        const message = errorText(error);
+        const message = error instanceof Error ? error.message : String(error);
         log.error("Notification batch job failed", { batchId: context.input.batchId, attempt: context.attempt, error });
         await sql`
       UPDATE notifications.batches

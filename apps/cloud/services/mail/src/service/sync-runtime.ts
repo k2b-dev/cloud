@@ -3,6 +3,7 @@ import { lazySync, redis, sql } from "@k2b/cloud";
 import {
   createRuntimeLifecycle,
   createRuntimeTaskTracker,
+  databaseFailure,
   errorText,
   logger,
   stopRuntimeJobs,
@@ -30,7 +31,7 @@ import { readJmapEmailBlobs } from "./connectors/jmap";
 import type { JmapTransportDependencies } from "./connectors/jmap-transport";
 import { keepLastKeptPlacements, retireKeptCopyPlacements } from "./conversation-keep-rules";
 import { isAutomaticSubmission } from "./conversation-work-state";
-import { databaseErrorCode, databaseErrorConstraint, databaseErrorFacts, isPermanentDataError } from "./database-errors";
+import { databaseErrorFacts, isPermanentDataError } from "./database-errors";
 import { retryPendingDraftSendCloses } from "./draft-document-send";
 import { draftDocumentSnapshots } from "./draft-document-snapshots";
 import {
@@ -2183,6 +2184,7 @@ const checkVanishedMessages = async (params: {
       log.warn("Mail could not count a folder's drafts and searches it for removed messages", {
         folderId: params.folderId,
         code: providerErrorCode(error, "DRAFT_COUNT_FAILED"),
+        ...databaseFailure(error),
       });
       return null;
     });
@@ -2951,7 +2953,7 @@ export const syncFolderBatch = async (
     }
     if (activeFence)
       await closeSyncClaim(sql, resource, activeFence, { state: "failed", code, message: "Mail synchronization failed" }).catch((cause) =>
-        log.error("Failed to close the sync claim", { code: databaseErrorCode(cause) }),
+        log.error("Failed to close the sync claim", { error: cause }),
       );
     if (
       fenced &&
@@ -3232,8 +3234,7 @@ const runSyncFolderJobOutcome = async (
       await markFolderDegraded(ctx.input.folderId);
       log.error("Mail folder sync stopped on data the database rejected", {
         folderId: ctx.input.folderId,
-        sqlState: databaseErrorCode(error),
-        constraint: databaseErrorConstraint(error),
+        error,
         recheckInMs: SYNC_FOLDER_DATA_ERROR_RECHECK_MS,
       });
       ctx.resubmit({ delayMs: SYNC_FOLDER_DATA_ERROR_RECHECK_MS });

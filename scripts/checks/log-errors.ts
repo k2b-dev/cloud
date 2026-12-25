@@ -8,11 +8,18 @@ const TRACE_WRITES = new Set(["record", "end", "complete"]);
 /** A log function that a caller handed over, such as `warn(…)` or `logError(…)`. */
 const LOG_FUNCTION = /^(?:warn|log[A-Z]\w*)$/;
 const LOGGER = /(?:^|\.)(?:\w*[lL]og|\w*[lL]ogger)(?:\([^]*\))?$/;
-const ERROR_NAME = /^(?:e|err|error|cause|reason|\w+Error)$/;
+const ERROR_NAME = /^(?:e|err|error|cause|reason|failure|caught|thrown|\w+Error)$/;
+/** Where a promise or an error keeps another error, as in `result.reason` and `error.cause`. `result.error` is a refusal. */
+const ERROR_PROPERTY = /^(?:cause|reason)$/;
 /** A local helper that turns an error into its message. `errorText` from the platform is the safe one. */
 const MESSAGE_HELPER = /^\w*[mM]essage$/;
 
-const isErrorName = (node: ts.Node | undefined): node is ts.Identifier => !!node && ts.isIdentifier(node) && ERROR_NAME.test(node.text);
+const isErrorName = (node: ts.Expression | undefined): node is ts.Expression => {
+  if (!node) return false;
+  const bare = ts.isParenthesizedExpression(node) ? node.expression : node;
+  if (ts.isAsExpression(bare) || ts.isNonNullExpression(bare)) return isErrorName(bare.expression);
+  return ts.isPropertyAccessExpression(bare) ? ERROR_PROPERTY.test(bare.name.text) : ts.isIdentifier(bare) && ERROR_NAME.test(bare.text);
+};
 
 /** The error whose message `node` reads, or undefined. */
 export const flattenedError = (node: ts.Node): ts.Expression | undefined => {
@@ -48,7 +55,12 @@ const deadLetterReason = (node: ts.Node): ts.Expression | undefined => {
   return value("action")?.initializer.getText() === '"dead_letter"' ? value("reason")?.initializer : undefined;
 };
 
-/** Every place in a log, a trace or a dead letter that turns an error into text before the platform can read its fields. */
+/**
+ * Every place in a log, a trace or a dead letter that turns an error into text before the platform can read its fields.
+ *
+ * This reads one call. It does not see a text that was made earlier or in another file, such as a `detail` that a helper
+ * filled with `error.message`. A helper therefore returns the error itself, or keeps it as the `cause` of its own error.
+ */
 export const findFlattenedErrors = (source: ts.SourceFile): { node: ts.Node; error: ts.Expression }[] => {
   const found: { node: ts.Node; error: ts.Expression }[] = [];
   const inside = (node: ts.Node): void => {

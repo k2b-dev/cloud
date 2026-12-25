@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { databaseErrorFacts, errorStack, errorText, withoutDatabaseValues } from "./database-error";
+import { databaseErrorFacts, databaseFailure, errorStack, errorText, withoutDatabaseValues } from "./database-error";
 import { redactMetadata } from "./redaction";
 
 const SECRET = "Größe Jürgen";
@@ -28,7 +28,9 @@ const kept: [errno: string, message: string, routine: string][] = [
   ["23P01", 'conflicting key value violates exclusion constraint "people_during_excl"', "check_exclusion_or_unique_constraint"],
   ["42703", 'column "nickname" does not exist', "errorMissingColumn"],
   ["42P01", 'relation "persons" does not exist', "parserOpenTable"],
+  ["42501", "permission denied for table people", "aclcheck_error"],
   ["54000", "index row requires 64016 bytes, maximum size is 8191", "index_form_tuple_context"],
+  ["55P03", 'could not obtain lock on row in relation "people"', "heap_lock_tuple"],
   ["57014", "canceling statement due to statement timeout", "ProcessInterrupts"],
 ];
 
@@ -50,6 +52,13 @@ const replaced: [errno: string, message: string, routine: string, condition: str
   ["42601", `syntax error in tsquery: "${SECRET}"`, "makepol", "syntax_error"],
   ["42703", `column "${SECRET}" does not exist`, "convert_column_name", "undefined_column"],
   ["42P01", `relation "${SECRET}" does not exist`, "RangeVarGetRelidExtended", "undefined_table"],
+  // One code covers messages of many parts of Postgres, and some of them quote a value.
+  ["54000", `word is too long in tsquery: "${SECRET}"`, "pushValue", "program_limit_exceeded"],
+  ["57014", `COPY from stdin failed: ${SECRET}`, "CopyGetData", "query_canceled"],
+  ["42501", `permission denied to set role "${SECRET}"`, "check_role", "insufficient_privilege"],
+  ["55P03", `could not obtain lock on relation "${SECRET}"`, "RangeVarGetRelidExtended", "lock_not_available"],
+  ["26000", `prepared statement "${SECRET}" does not exist`, "FetchPreparedStatement", "invalid_sql_statement_name"],
+  ["08P01", `no such user: ${SECRET}`, "", "protocol_violation"],
   // A trigger writes any text under any code.
   ["P0001", `The name ${SECRET} is taken`, "exec_stmt_raise", "raise_exception"],
   ["23514", `The name ${SECRET} is taken`, "exec_stmt_raise", "check_violation"],
@@ -63,7 +72,7 @@ test.each(replaced)("replaces the message of %s, which can quote a value: %s", (
     message: condition,
     code: errno,
     severity: "ERROR",
-    routine,
+    ...(routine ? { routine } : {}),
   });
 });
 
@@ -110,6 +119,12 @@ test("finds a database error behind several causes, in a collection, and in a ci
     cause: postgresError("40P01", "deadlock detected", { routine: "DeadLockReport" }),
   });
   expect(errorText(wrapped)).toBe("deadlock detected (40P01)");
+});
+
+test("a log entry about another failure gets no error from it", () => {
+  const failure = refused();
+  expect(databaseFailure(failure)).toEqual({ error: failure });
+  expect(databaseFailure(new Error(`550 ${SECRET} is unknown`))).toBeUndefined();
 });
 
 test("names a lost connection, which has no SQLSTATE", () => {

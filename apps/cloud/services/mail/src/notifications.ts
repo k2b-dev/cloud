@@ -337,7 +337,7 @@ const completeClaimedDelivery = async (delivery: DeliveryRow, claimId: string): 
 };
 
 const retryClaimedDelivery = async (delivery: DeliveryRow, claimId: string, error: unknown): Promise<void> => {
-  const message = errorText(error);
+  const message = error instanceof Error ? error.message : "Notification delivery failed";
   if (delivery.attempt >= MAX_DELIVERY_ATTEMPTS) {
     await skipClaimedDelivery(delivery, claimId, `Giving up after ${delivery.attempt} attempts: ${message}`);
     return;

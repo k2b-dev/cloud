@@ -1,5 +1,5 @@
 import { lazySync, sql } from "@k2b/cloud";
-import { createRuntimeLifecycle, errorText, logger } from "@k2b/cloud/services";
+import { createRuntimeLifecycle, databaseFailure, errorText, logger } from "@k2b/cloud/services";
 import type { Lock, Mutex } from "@k2b/sync";
 import { parseConnectorCapabilities } from "../contracts";
 import { sha256Json } from "./canonical";
@@ -1173,7 +1173,10 @@ export const createImapPushRuntime = (
       // runtime-timer: runs only while its runtime lifecycle is started; quiesce stops that lifecycle.
       scanTimer = setInterval(() => {
         void reconcile().catch((error) => {
-          log.warn("IMAP push binding scan failed", { code: providerErrorCode(error, "IMAP_PUSH_SCAN_FAILED") });
+          log.warn("IMAP push binding scan failed", {
+            code: providerErrorCode(error, "IMAP_PUSH_SCAN_FAILED"),
+            ...databaseFailure(error),
+          });
         });
       }, SCAN_INTERVAL_MS);
     },

@@ -9,9 +9,12 @@ import {
   testSyncNamespace,
 } from "../../../../../scripts/fixtures/test-infra";
 import { wrapProcessSync } from "../../_internal/process-sync";
+import { describeTranscriptionFailure } from "../../ai/transcription";
+import { aiTurnFailureFromThrown } from "../../ai/turn-failure";
 import { sql } from "../../runtime/clients";
 import type { AuthContext } from "../../server/middleware/auth";
 import { requestLogger } from "../../server/middleware/request-logger";
+import { notificationMailError } from "../notifications/email-mail";
 import { createQuiesceController } from "../runtime-quiesce";
 import { flushLogWrites, logger, trace } from "./index";
 import { flushSyncTraceEvents, observeSyncEvent } from "./trace";
@@ -67,6 +70,11 @@ const failures: Failure[] = [
     name: "a wrong date",
     run: async (value) => await sql`SELECT ${value}::text::date`,
     facts: { code: "22007", message: "invalid_datetime_format" },
+  },
+  {
+    name: "a search word over the limit",
+    run: async (value) => await sql`SELECT ${`'${value.repeat(Math.ceil(2_100 / value.length))}'`}::text::tsquery`,
+    facts: { code: "54000", message: "program_limit_exceeded" },
   },
   {
     name: "a value inside the statement",
@@ -194,6 +202,27 @@ suiteFor(
       expectNoValue(JSON.stringify({ logs, spans, events, console_ }));
     });
   }
+
+  test.each(VALUES)("a failure that travels through another part of Cloud first still names the code and not %s", async (_, value) => {
+    await forget();
+    const failure = await sql`SELECT ${value}::text::uuid`.then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+    const stopped = (await Promise.allSettled([Promise.reject(failure)]))[0];
+    const log = logger(source);
+    log.error("AI turn failed", { error: aiTurnFailureFromThrown(failure, "AI turn failed").detail });
+    log.error("Batch failed", { error: notificationMailError(failure) });
+    log.error("Task stopped", { error: stopped?.status === "rejected" ? stopped.reason : undefined });
+    log.error("Transcription failed", { error: describeTranscriptionFailure(failure, "configuration") });
+
+    const { logs } = await stored();
+    expect(logs).toHaveLength(4);
+    for (const { metadata } of logs) expect(metadata.error).toMatchObject({ code: "22P02", message: "invalid_text_representation" });
+    expectNoValue(JSON.stringify({ logs, console_ }));
+    // The text that people read in the history of a batch is not for operators and stays as it was.
+    expect(notificationMailError(failure).message).toBe(`invalid input syntax for type uuid: "${value}"`);
+  });
 
   test("a failed job names the check in its dead letter and trace, and its own handler still gets the database error", async () => {
     await forget();

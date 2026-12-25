@@ -13,10 +13,13 @@
 import { Buffer } from "node:buffer";
 import type { SQL } from "bun";
 import { sql } from "../../runtime/clients";
-import { errorText } from "../../services/logging/database-error";
+import { logger } from "../../services/logging";
+import { databaseFailure } from "../../services/logging/database-error";
 import type { WorkflowJsonValue } from "../contracts";
 import { createWorkflowRun } from "./runs";
 import { withTransaction } from "./transaction";
+
+const log = logger("workflows:events");
 
 /** UTF-8 bytes of serialized JSON, independently for data and context. */
 export const WORKFLOW_EVENT_MAX_PAYLOAD_BYTES = 16 * 1024 * 1024;
@@ -334,10 +337,12 @@ export const dispatchPendingWorkflowEvents = async (
       });
     } catch (error) {
       failed += 1;
+      const failure = databaseFailure(error);
+      if (failure) log.error("Workflow event could not be dispatched", { eventId: id, ...failure });
       const [recorded] = await db<{ dispatch_failed_at: Date | null }[]>`
         UPDATE workflows.event
         SET attempts = attempts + 1,
-            last_error = ${errorText(error)},
+            last_error = ${error instanceof Error ? error.message : String(error)},
             dispatch_after = now() + (
               LEAST(
                 ${EVENT_DISPATCH_MAX_BACKOFF_MS}::double precision,

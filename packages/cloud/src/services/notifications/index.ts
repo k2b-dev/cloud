@@ -7,7 +7,6 @@ import { logger } from "../logging";
 import { escapeLikePattern } from "../postgres";
 import { notificationMailOutcome, sendNotificationMail } from "./email-mail";
 import "./browser";
-import { errorText } from "../logging/database-error";
 import { notificationObservability } from "./observability";
 import { sendTypedNotification, type TypedNotificationSendResult } from "./platform";
 import { userNotifications } from "./user";
@@ -123,7 +122,7 @@ const deliverLegacyMail = async (row: LegacyMailRow, body: { content?: string; r
       WHERE id = ${row.id}::uuid AND mail_generation = ${row.mail_generation}`;
     return "sent" as const;
   } catch (error) {
-    await sql`UPDATE notifications.messages SET sent_at = NULL, error = ${errorText(error)}
+    await sql`UPDATE notifications.messages SET sent_at = NULL, error = ${error instanceof Error ? error.message : String(error)}
       WHERE id = ${row.id}::uuid AND mail_generation = ${row.mail_generation}`;
     throw error;
   }
@@ -525,6 +524,7 @@ export const resend = async (id: string): Promise<{ ok: true } | { ok: false; co
     await deliverLegacyMail(notification, { rawHtml: notification.content });
     return { ok: true };
   } catch (e) {
+    log.error("Failed to send again", { id, error: e });
     return { ok: false, code: "delivery_failed", error: e instanceof Error ? e.message : String(e) };
   }
 };
@@ -611,6 +611,7 @@ export const sendAllPendingSystem = async (): Promise<{
       sent++;
     } catch (e) {
       const error = e instanceof Error ? e.message : String(e);
+      log.error("Failed to send", { id, recipient, error: e });
       failed++;
       errors.push({ id, recipient, error });
     }

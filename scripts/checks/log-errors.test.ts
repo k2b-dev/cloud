@@ -18,6 +18,10 @@ test.each([
   'log.error("Failed", { errors: errors.map((error) => (error instanceof Error ? error.message : String(error))) });',
   'log.error("Failed", { error: result.reason instanceof Error ? result.reason.message : String(result.reason) });',
   'log.error("Failed", { stack: error.stack });',
+  'log.error("Stopped", { error: String(result.reason) });',
+  'log.error("Failed", { error, cause: error instanceof Error && error.cause instanceof Error ? error.cause.message : undefined });',
+  'log.error("Failed", { cause: (error.cause as Error).message });',
+  'log.error("Failed", { code: failure.code, error: failure.message });',
   'await trace.end({ context, status: "error", statusMessage: error instanceof Error ? error.message : "failed" });',
   'const decide = () => ({ action: "dead_letter", reason: error.message });',
 ])("refuses an error that became text before the log: %s", (source) => {
@@ -37,6 +41,8 @@ test.each([
   'log.error("Failed", { name: error instanceof Error ? error.name : "unknown" });',
   'await trace.end({ context, status: "error", statusMessage: errorText(error) });',
   'const decide = () => ({ action: "dead_letter", reason: errorText(error) });',
+  // It cannot see that a helper filled this text with a message.
+  'log.error("Failed", { code: failed.error.code, error: failed.detail });',
   "return fail(err.badInput(error instanceof Error ? error.message : String(error)));",
   "Math.log(error instanceof Error ? error.message.length : 1);",
 ])("allows the error itself and other uses of its message: %s", (source) => {

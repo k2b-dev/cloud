@@ -8,7 +8,7 @@ import { prepareNotificationEmail } from "./email-frame";
 
 export const notificationMailError = (error: unknown): Error & { code: string; retryable: boolean } => {
   const code = error instanceof OutgoingMailError ? error.code : "mail_unavailable";
-  return Object.assign(new Error(error instanceof Error ? error.message : "Outgoing mail is unavailable."), {
+  return Object.assign(new Error(error instanceof Error ? error.message : "Outgoing mail is unavailable.", { cause: error }), {
     code,
     retryable: ["mail_unavailable", "backlog_full", "quota_exceeded", "attachment_storage_full"].includes(code),
   });

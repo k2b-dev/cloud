@@ -10,6 +10,7 @@ import {
   type AiTurnFailureReason,
   aiIssueDiagnostic,
   aiTurnErrorFromProviderIssue,
+  aiTurnFailureFromThrown,
   aiTurnReasonFromThrown,
   rememberProviderErrors,
 } from "./turn-failure";
@@ -32,6 +33,12 @@ test("a thrown error names the reason a person can act on, not its text", () => 
   const stopped = new AiBackgroundCostError();
   expect(aiTurnReasonFromThrown(stopped)).toEqual({ error: { code: "not_allowed" }, message: stopped.message });
   expect(aiTurnReasonFromThrown(new Error("socket hang up"))).toEqual({ error: { code: "failed" } });
+});
+
+test("the log gets the error itself, so that it can leave out what a database error quotes", () => {
+  const error = new Error("socket hang up");
+  expect(aiTurnFailureFromThrown(error, "AI turn failed")).toEqual({ error: { code: "failed" }, detail: error });
+  expect(aiTurnFailureFromThrown("gone", "AI turn failed").detail).toBe("AI turn failed");
 });
 
 test("a model call's own issue ends the turn as an unavailable model or a full context; tool issues do not", () => {

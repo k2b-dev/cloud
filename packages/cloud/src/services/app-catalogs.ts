@@ -61,7 +61,7 @@ export const startAppCatalogMaintenance = (tables?: readonly AppCatalogTable[]):
     clearTimeout(timer);
     const results = await Promise.allSettled([task, inFlight]);
     for (const result of results) {
-      if (result.status === "rejected") log.error("App catalog maintenance stopped after a failure", { error: String(result.reason) });
+      if (result.status === "rejected") log.error("App catalog maintenance stopped after a failure", { error: result.reason });
     }
   };
 };

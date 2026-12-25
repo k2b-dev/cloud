@@ -5,7 +5,6 @@ import type { z } from "zod";
 import type { AccessSubject } from "../server";
 import type { TraceContext } from "../services/logging";
 import { trace } from "../services/logging";
-import { errorText } from "../services/logging/database-error";
 import type { AiModelRequest, AiResolvedModelRef } from "../shared/ai-models";
 import { taskReasoningEffort } from "./provider";
 import { AiProviderError } from "./provider-errors";
@@ -199,7 +198,7 @@ export const runAiStructured = async <TOutput extends z.ZodType>(
                 : failure instanceof Error
                   ? failure.name
                   : "unknown",
-          error: errorText(failure),
+          error: failure instanceof Error ? failure.message : String(failure),
         });
         throw failure;
       }

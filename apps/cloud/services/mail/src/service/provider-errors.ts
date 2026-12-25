@@ -1,4 +1,3 @@
-import { errorText } from "@k2b/cloud/services";
 import { safeErrorDetail } from "./error-messages";
 
 export const providerErrorCode = (error: unknown, fallback: string): string => {
@@ -7,7 +6,7 @@ export const providerErrorCode = (error: unknown, fallback: string): string => {
 };
 
 export const providerErrorMessage = (error: unknown, fallback: string): string =>
-  (error instanceof Error ? errorText(error) : fallback).slice(0, 1_000);
+  (error instanceof Error ? error.message : fallback).slice(0, 1_000);
 
 // RFC 5530 codes with which an IMAP server refuses a login for now, not the credentials: the
 // service is temporarily unavailable, the account is in use elsewhere, or a connection limit is

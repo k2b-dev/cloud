@@ -14,7 +14,6 @@ import { getIpaUrl } from "../ipa/guard";
 import { createIpaRuntimeCheckpoint, type IpaSyncRuntime } from "../ipa/runtime";
 import { getServiceIpaSession } from "../ipa/service-account";
 import { logger } from "../logging";
-import { errorText } from "../logging/database-error";
 import { parsePgJsonRecord } from "../postgres";
 import { providers } from "../providers";
 import { session } from "../session";
@@ -636,7 +635,7 @@ export const accountLifecycle = {
           await markReminderSuccess(attempt.id);
           changed += 1;
         } catch (error) {
-          await markReminderError(attempt.id, errorText(error));
+          await markReminderError(attempt.id, error instanceof Error ? error.message : String(error));
           failed += 1;
           log.error("Failed to send expiry reminder", {
             userId: candidate.userId,

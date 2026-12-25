@@ -14,7 +14,8 @@
  * shape that cannot occur.
  */
 import { SQL } from "bun";
-import { errorText } from "../../services/logging/database-error";
+import { logger } from "../../services/logging";
+import { databaseFailure } from "../../services/logging/database-error";
 import { workflowEffectKey } from "../../shared/effect-key";
 import { type WorkflowDependency, type WorkflowJsonValue, type WorkflowStepOutcome, workflowPathKey } from "../contracts";
 import type { ErasedWorkflowAction, WorkflowActionContext } from "../definition";
@@ -40,6 +41,15 @@ import {
 import { withTransaction } from "./transaction";
 
 export { workflowEffectKey } from "../../shared/effect-key";
+
+const log = logger("workflows:actions");
+
+/** The run shows the failure to people as a text. The log names the code, the table and the constraint. */
+const logDatabaseFailure = (ctx: WorkflowExecuteActionContext, step: WorkflowActionStep, error: unknown): void => {
+  const failure = databaseFailure(error);
+  if (failure)
+    log.error("Workflow action failed in the database", { runId: ctx.run.runId, step: ctx.step.key, action: step.action, ...failure });
+};
 
 /** Unwinds a transactional action's transaction while keeping how it failed. */
 class WorkflowTransactionalFailure extends Error {
@@ -245,9 +255,10 @@ const runDeclaredAction = async (
       try {
         verdict = await action.reconcile(actionContext(ctx, step, prior.key), prior.key);
       } catch (error) {
+        logDatabaseFailure(ctx, step, error);
         return {
           state: "failed",
-          error: asError(errorText(error), true, "WORKFLOW_EFFECT_RECONCILE_FAILED"),
+          error: asError(error instanceof Error ? error.message : String(error), true, "WORKFLOW_EFFECT_RECONCILE_FAILED"),
         };
       }
       if (verdict.state === "succeeded") {
@@ -329,9 +340,10 @@ const runDeclaredAction = async (
     // The exception happened after the external effect was marked executing.
     // Its fate is unknown, so never turn it into a retryable ordinary failure.
     await journal.settle(journalStep, "ambiguous");
+    logDatabaseFailure(ctx, step, error);
     return {
       state: "needs_attention",
-      error: asError(errorText(error), false, "WORKFLOW_EFFECT_OUTCOME_UNKNOWN"),
+      error: asError(error instanceof Error ? error.message : String(error), false, "WORKFLOW_EFFECT_OUTCOME_UNKNOWN"),
     };
   }
 
@@ -373,7 +385,10 @@ export const createWorkflowActionPort = (
       if (!action) return undefined;
       return {
         execute: async (ctx, step) => {
-          const outcome = await runDeclaredAction(action, ctx, step, options);
+          const outcome = await runDeclaredAction(action, ctx, step, options).catch((error: unknown) => {
+            logDatabaseFailure(ctx, step, error);
+            throw error;
+          });
           if (outcome.state === "completed") applySaveAs(ctx, step, outcome.output);
           return outcome;
         },

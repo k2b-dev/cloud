@@ -1,6 +1,6 @@
 import { sql } from "@k2b/cloud";
 import { REQUEST_IDLE_TIMEOUT_SECONDS } from "@k2b/cloud/server";
-import { errorText, logger } from "@k2b/cloud/services";
+import { logger } from "@k2b/cloud/services";
 import { SharedTextBoundaryError, type SharedTextRoomFreeze } from "@k2b/cloud/shared-text";
 import { isServiceError } from "@k2b/stdlib";
 import { ConflictError } from "@k2b/sync";
@@ -169,7 +169,7 @@ export const withFrozenDraftSends = async <T>(
         log.error("Shared draft preparation failed before command creation", {
           draftId: input.draftId,
           error,
-          cause: error instanceof Error && error.cause instanceof Error ? error.cause.message : undefined,
+          cause: error instanceof Error ? error.cause : undefined,
           errors: error instanceof AggregateError ? error.errors : undefined,
         });
         throw Object.assign(
@@ -321,7 +321,7 @@ export const retryDraftSendClose = async (commandId: string, signal?: AbortSigna
   try {
     await finishDraftSendClose(commandId, signal);
   } catch (error) {
-    await sql`UPDATE mail.draft_document_sends SET last_error = ${errorText(error)}
+    await sql`UPDATE mail.draft_document_sends SET last_error = ${error instanceof Error ? error.message : "Shared draft close failed"}
       WHERE command_id = ${commandId}::uuid AND close_pending`;
     log.error("Committed send document close awaits retry", { commandId, error });
   }

@@ -1145,7 +1145,7 @@ export class AiTurnExecutor {
         "failed",
         {
           error: { code: "not_allowed" },
-          detail: error instanceof Error ? error.message : "Cloud capability actor resolution failed",
+          detail: error instanceof Error ? error : "Cloud capability actor resolution failed",
         },
         "chat",
         config.locale,
