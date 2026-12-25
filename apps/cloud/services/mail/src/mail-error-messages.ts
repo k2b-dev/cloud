@@ -9,6 +9,8 @@ export const mailErrorMessages = i18n.define({
       draftStorageFull:
         "Mail's draft storage is full. Keep your unsent text and try again later. If the problem continues, ask a mailbox administrator to check draft storage.",
       invalidInput: "Check the details, then try again.",
+      remindersOnlyForPeople: "Personal reminders are only for people",
+      acknowledgementOnlyForPeople: "Only a person can acknowledge draft consolidation",
       attachmentsBlocked:
         "A mailbox rule closes the attachments and the original of this message. A mailbox administrator can review the rule.",
       draftMoveNotAllowed: ({ reason }: { reason: string | null }): string =>
@@ -28,6 +30,8 @@ export const mailErrorMessages = i18n.define({
       draftStorageFull:
         "Der Entwurfsspeicher von Mail ist voll. Sichere deinen ungesendeten Text und versuche es später erneut. Bleibt das Problem bestehen, bitte die Postfach-Administration, den Entwurfsspeicher zu prüfen.",
       invalidInput: "Die Angaben sind ungültig. Prüfe sie und versuche es erneut.",
+      remindersOnlyForPeople: "Persönliche Erinnerungen gibt es nur für Personen",
+      acknowledgementOnlyForPeople: "Nur eine Person kann die Zusammenführung von Entwürfen bestätigen",
       attachmentsBlocked:
         "Eine Regel des Postfachs schließt die Anhänge und das Original dieser Nachricht. Die Postfach-Administration kann die Regel prüfen.",
       draftMoveNotAllowed: ({ reason }: { reason: string | null }): string =>
