@@ -262,7 +262,9 @@ scripts in the package become the suites `<package> <name>` in place of its `tes
 script, and together they must run the same files. Cloud runs `src/ssr`,
 `src/ai`, and `src/code` as separate `ssr`, `ai`, and `code` parts, and the shell's
 files of `src/ssr` as `ssr-shell`; its `rest` part excludes these files,
-and browser behavior tests keep their separate suite. A WebKit suite is one test
+and browser behavior tests keep their separate suite. Spaces splits the
+folder of its Space page by file name: `workspace-item` runs the
+`space-screen-*` files, and `workspace` runs every other file there. A WebKit suite is one test
 file, so split the file. Each new file imports `packages/ui/test/browser` itself,
 because the runner finds WebKit files by that import. When splitting a suite,
 the importer cannot divide its old aggregate measurement between new names.
@@ -322,6 +324,10 @@ to [51600177665](https://github.com/k2b-dev/cloud/actions/runs/51600177665).
 The unit suites take 346.5 minutes in total and the WebKit files 595.8 minutes.
 With the 15% reserve this gives 28 unit shards of at most 12.7 minutes and
 64 WebKit shards of at most 9.6 minutes.
+The parts `workspace` and `workspace-item` of Spaces and the WebKit files
+`space-screen-leaving*` and `space-screen-left-texts` are newer. Their weights are
+estimates from run [51840914046](https://github.com/k2b-dev/cloud/actions/runs/51840914046)
+until the next refresh. With them, a unit shard takes at most 13.1 minutes.
 These are historical planning estimates, not new CI wall times or a guarantee
 for files of any size. Keep contexts isolated between tests, as required above.
 Refresh the weights and reconsider the matrix when the measured workload grows;

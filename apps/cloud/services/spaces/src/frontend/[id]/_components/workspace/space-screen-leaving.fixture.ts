@@ -1,3 +1,4 @@
+import { test } from "bun:test";
 import { resolve } from "node:path";
 import type { Page } from "playwright";
 import { browserName, pageErrors, settled } from "../../../../../../../../../packages/ui/test/browser";
@@ -31,6 +32,18 @@ export const LATER = LEFT_AT + 60_000;
 
 export type Text = "title" | "description" | "subtask";
 export const texts: Text[] = ["title", "description", "subtask"];
+/**
+ * One test that does the same with each text at the same time, each in a browser context and on a server of its own.
+ * Every one runs to its end, so none leaves its context behind, and a failure names its text.
+ */
+export const testTexts = <Name extends Text>(name: string, names: readonly Name[], run: (text: Name) => Promise<void>) =>
+  test(name, async () => {
+    const ends = await Promise.allSettled(names.map(run));
+    const failed = ends.flatMap((end, index) =>
+      end.status === "rejected" ? [new Error(`${names[index]}: ${end.reason}`, { cause: end.reason })] : [],
+    );
+    if (failed.length > 0) throw new AggregateError(failed, failed.map((error) => error.message).join("\n"));
+  }, 60_000);
 export const field = (tab: Page, text: Text) =>
   text === "title"
     ? tab.locator(`${PANE} .it-h1-edit`)

@@ -11,6 +11,7 @@ import {
   LEFT_AT,
   PANE,
   type Text,
+  testTexts,
   texts,
   ways,
   write,
@@ -73,49 +74,53 @@ const leave = async (space: Space, text: Text, outcome: string, way: keyof typeo
   await tab.close();
   return stored(text);
 };
-const cases = Object.entries(outcomes).flatMap(([outcome, { ways: list }]) =>
-  list.flatMap((way) => texts.map((text) => ({ outcome, way, text }))),
-);
-for (const { outcome, way, text } of cases)
-  test(`a ${text} that ${outcome}, after ${way}: the next Space page says what stands there now and still has the words`, async () => {
-    const space = await openSpace(wide);
-    const { openList, stop, stored, arrives } = space;
-    try {
-      const now = await leave(space, text, outcome, way);
-      const { tab, errors } = await openList(LATER);
-      if (text === "subtask") {
-        const say = `You left before the subtask “${MINE}” in “Count stock on shelf B” was confirmed: Now it says “${now}”, and Try again replaces it with yours.`;
-        await toast(tab).getByText(say, { exact: true }).waitFor();
-        await settled(tab);
-        await shoot(tab, "spaces-left-subtask-toast.png");
-        expect(stored(text)).toBe(now);
-        await toast(tab).getByRole("button", { name: "Try again" }).click();
-      } else {
-        await toast(tab)
-          .getByText("You left “Count stock on shelf B” before your text was confirmed: Now it says something else.", { exact: true })
-          .waitFor();
-        await settled(tab);
-        await shoot(tab, `spaces-left-${text}-toast.png`);
-        await toast(tab).getByRole("link", { name: "Open" }).click();
-        const say = `You left before this ${text} was confirmed. Now it says “${now}”. Retry replaces it with yours.`;
-        await notice(tab, text).getByText(say, { exact: true }).waitFor();
-        await settled(tab);
-        await shoot(tab, `spaces-left-${text}-notice.png`);
-        expect((await field(tab, text).textContent())?.trim()).toBe(MINE);
-        expect(stored(text)).toBe(now);
-        await notice(tab, text).getByRole("button", { name: "Retry" }).click();
-        await notice(tab, text).waitFor({ state: "detached" });
+const cases = Object.entries(outcomes).flatMap(([outcome, { ways: list }]) => list.map((way) => ({ outcome, way })));
+for (const { outcome, way } of cases)
+  testTexts(
+    `a text that ${outcome}, after ${way}: the next Space page says what stands there now and still has the words`,
+    texts,
+    async (text) => {
+      const space = await openSpace(wide);
+      const { openList, stop, stored, arrives } = space;
+      try {
+        const now = await leave(space, text, outcome, way);
+        const { tab, errors } = await openList(LATER);
+        if (text === "subtask") {
+          const say = `You left before the subtask “${MINE}” in “Count stock on shelf B” was confirmed: Now it says “${now}”, and Try again replaces it with yours.`;
+          await toast(tab).getByText(say, { exact: true }).waitFor();
+          await settled(tab);
+          await shoot(tab, "spaces-left-subtask-toast.png");
+          expect(stored(text)).toBe(now);
+          await toast(tab).getByRole("button", { name: "Try again" }).click();
+        } else {
+          await toast(tab)
+            .getByText("You left “Count stock on shelf B” before your text was confirmed: Now it says something else.", { exact: true })
+            .waitFor();
+          await settled(tab);
+          await shoot(tab, `spaces-left-${text}-toast.png`);
+          await toast(tab).getByRole("link", { name: "Open" }).click();
+          const say = `You left before this ${text} was confirmed. Now it says “${now}”. Retry replaces it with yours.`;
+          await notice(tab, text).getByText(say, { exact: true }).waitFor();
+          await settled(tab);
+          await shoot(tab, `spaces-left-${text}-notice.png`);
+          expect((await field(tab, text).textContent())?.trim()).toBe(MINE);
+          expect(stored(text)).toBe(now);
+          await notice(tab, text).getByRole("button", { name: "Retry" }).click();
+          await notice(tab, text).waitFor({ state: "detached" });
+        }
+        expect(await arrives(() => stored(text), MINE)).toBe(MINE);
+        await decided(tab);
+        expect(errors).toEqual([]);
+      } finally {
+        await stop();
       }
-      expect(await arrives(() => stored(text), MINE)).toBe(MINE);
-      await decided(tab);
-      expect(errors).toEqual([]);
-    } finally {
-      await stop();
-    }
-  }, 60_000);
+    },
+  );
 
-for (const text of ["title", "description"] as const)
-  test(`Retry of a ${text} that was left does not replace a text that its notice did not name`, async () => {
+testTexts(
+  "Retry of a title or a description that was left does not replace a text that its notice did not name",
+  ["title", "description"],
+  async (text) => {
     const space = await openSpace(wide);
     const { openList, stop, server, stored } = space;
     try {
@@ -132,7 +137,8 @@ for (const text of ["title", "description"] as const)
     } finally {
       await stop();
     }
-  }, 60_000);
+  },
+);
 
 test("Try again of a subtask that was left does not replace words that its message did not name", async () => {
   const space = await openSpace(wide);
@@ -172,25 +178,24 @@ for (const [status, reason] of [
   [404, "Item not found"],
   [403, "Access denied"],
 ] as const)
-  for (const text of texts)
-    test(`a ${text} that was left in an item that answers ${status} by now is told once`, async () => {
-      const space = await openSpace(wide);
-      const { openList, stop, server } = space;
-      try {
-        await leave(space, text, "did not arrive", "a link to another app");
-        server.closed = status;
-        const { tab, errors } = await openList(LATER);
-        const say = `You left “Count stock on shelf B” before your text was confirmed: ${reason}`;
-        await toast(tab).getByText(say, { exact: true }).waitFor();
-        expect(await toast(tab).getByRole("button", { name: "Try again" }).count()).toBe(0);
-        expect(await toast(tab).getByRole("link", { name: "Open" }).count()).toBe(0);
-        await decided(tab);
-        expect(server.saves.length).toBe(1);
-        expect(errors).toEqual([]);
-      } finally {
-        await stop();
-      }
-    }, 60_000);
+  testTexts(`a text that was left in an item that answers ${status} by now is told once`, texts, async (text) => {
+    const space = await openSpace(wide);
+    const { openList, stop, server } = space;
+    try {
+      await leave(space, text, "did not arrive", "a link to another app");
+      server.closed = status;
+      const { tab, errors } = await openList(LATER);
+      const say = `You left “Count stock on shelf B” before your text was confirmed: ${reason}`;
+      await toast(tab).getByText(say, { exact: true }).waitFor();
+      expect(await toast(tab).getByRole("button", { name: "Try again" }).count()).toBe(0);
+      expect(await toast(tab).getByRole("link", { name: "Open" }).count()).toBe(0);
+      await decided(tab);
+      expect(server.saves.length).toBe(1);
+      expect(errors).toEqual([]);
+    } finally {
+      await stop();
+    }
+  });
 
 test("a title that its page saw refused was not saved, and the next Space page says so", async () => {
   const space = await openSpace(wide);
