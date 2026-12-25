@@ -662,6 +662,7 @@ export const formDefaults = (): Sample[] => {
     return { name: title, bytes: draft.build(listed ? `/AcroForm << /Fields [${note ? "" : `${text} 0 R`}] ${fonts} ${form} >>` : "") };
   };
   const style = "/DA (/Arial#2CBold 10 Tf 0 g)";
+  const plain = "/DA (/Helv 10 Tf 0 g)";
   return [
     one("own values", { field: `${style} /Q 1`, key: "Arial#2CBold" }),
     one("values of the form", { form: `${style} /Q 2`, key: "Arial#2CBold", font: "Courier" }),
@@ -672,11 +673,12 @@ export const formDefaults = (): Sample[] => {
     one("drawn anew without a look", { form: `${style} /Q 2 /NeedAppearances true`, key: "Arial#2CBold", look: false }),
     one("not listed", { listed: false }),
     one("not listed, with a font", { field: style, listed: false }),
-    // Comments without a stored look take their font from the form as well.
-    one("note", { note: "FreeText", field: style, key: "Arial#2CBold", font: "Courier-Oblique" }),
-    one("note with a font that is missing", { note: "FreeText", field: style }),
-    one("note without a form", { note: "FreeText", field: style, listed: false }),
-    one("mark for blackening", { note: "Redact", field: style, key: "Arial#2CBold", font: "Times-Italic" }),
+    // Comments without a stored look take their font from the form as well. Poppler finds it only by a plain name.
+    one("plain name", { field: plain, key: "Helv", font: "Courier" }),
+    one("note", { note: "FreeText", field: plain, key: "Helv", font: "Times-Roman" }),
+    one("note with a font that is missing", { note: "FreeText", field: plain }),
+    one("note without a form", { note: "FreeText", field: plain, listed: false }),
+    one("mark for blackening", { note: "Redact", field: plain, key: "Helv", font: "Times-Bold" }),
   ];
 };
 /** A damaged form: the field on page 2 names the font of all pages as the level above it. */
