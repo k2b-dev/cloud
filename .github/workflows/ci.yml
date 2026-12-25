@@ -56,6 +56,9 @@ env:
 # variable switches them to a larger GitHub-hosted runner, which is billed per minute
 # against the enterprise Actions budget; delete the variable to fall back without a PR.
 
+# Each timeout-minutes lies shortly above what the job needs, so a lost machine holds up the run
+# only a few minutes longer than a normal job. A job without a time budget gets the longest time
+# of 487 green runs of 11 to 25 December 2026 plus 5 minutes; 5 minutes is the smallest limit.
 jobs:
   changes:
     runs-on: ubuntu-24.04
@@ -168,7 +171,7 @@ jobs:
 
   setup:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 9
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
@@ -187,7 +190,7 @@ jobs:
   check:
     needs: setup
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 21
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -223,7 +226,7 @@ jobs:
     if: github.event_name != 'pull_request' || github.event.pull_request.draft != true
     needs: [changes, setup, mirror]
     runs-on: ${{ vars.CI_HEAVY_RUNNER || 'ubuntu-24.04' }}
-    timeout-minutes: 30
+    timeout-minutes: 28
     strategy:
       fail-fast: false
       # All three modes balance measured suite times from scripts/test-weights.json:
@@ -247,9 +250,12 @@ jobs:
       # 46776494880, 46796717488, 46805146942 and 46810420938 of 2 December 2026.
       # Their weights are the maxima of their file times. Those measurements fit
       # fifteen shards at 14.63 min; fourteen needed 15.78 min, above the 15-min target.
-      # --max-minutes 20 fails above 2/3 of the job limit. The last third covers
-      # setup and GitHub finalization, which counts against timeout-minutes and
-      # took up to about 5 min during the Actions incident of 19 October 2026.
+      # --max-minutes 20 must end a slow shard before GitHub ends the job, which
+      # would lose the log. timeout-minutes is 25 plus the setup: 20 for the tests
+      # and 5 for the end of the job, which GitHub counts too and which took up to
+      # about 5 min during the Actions incident of 19 October 2026. With the usual
+      # setup of about 1 min, 7 min are left for the end of the job. The longest
+      # setup seen took 7.7 min, and the runner still ends the suite first.
       # strategy.job-total keeps the --shard divisor in sync with the matrix.
       matrix:
         # At least 15 full-set shards (#4689); measured weight adds shards automatically.
@@ -303,13 +309,15 @@ jobs:
   # The 11-min target reserves the full 2-min warm-up plus the measured p95
   # 1.61x slowdown:
   # 11 * 1.61 + 2 < 20. The runner tests enforce this 55%-of-budget guard.
-  # The 20-min guard reserves the last third for setup and finalization;
+  # timeout-minutes follows the unit job: 20 for the tests, 5 for the end of the
+  # job, and the setup, usually about 1 min, which leaves 6 min for the end. The
+  # longest setup seen took 5.8 min, and the runner still ends the suite first.
   # strategy.job-total is the divisor.
   webkit:
     needs: [changes, setup]
     if: (github.event_name != 'pull_request' || github.event.pull_request.draft != true) && (needs.changes.outputs.webkit == 'true')
     runs-on: ${{ vars.CI_HEAVY_RUNNER || 'ubuntu-24.04' }}
-    timeout-minutes: 30
+    timeout-minutes: 27
     strategy:
       fail-fast: false
       matrix:
@@ -346,7 +354,7 @@ jobs:
     if: (github.event_name != 'pull_request' || github.event.pull_request.draft != true) && (needs.changes.outputs.mail == 'true')
     needs: [changes, setup, mirror]
     runs-on: ${{ vars.CI_HEAVY_RUNNER || 'ubuntu-24.04' }}
-    timeout-minutes: 20
+    timeout-minutes: 8
     services:
       valkey:
         image: *valkey-image
@@ -400,12 +408,15 @@ jobs:
     if: (github.event_name != 'pull_request' || github.event.pull_request.draft != true) && (github.event_name != 'pull_request' || needs.changes.outputs.integrationtests == 'true')
     needs: [changes, setup, mirror]
     runs-on: ${{ vars.CI_HEAVY_RUNNER || 'ubuntu-24.04' }}
-    timeout-minutes: 30
+    timeout-minutes: 28
     strategy:
       fail-fast: false
       # Mail runs each integration file as its own suite (#2055). Maxima from
       # runs 51448749420, 51445890280, 51442307889, 51440456656 and 51440208908
       # total 99.8 min: 7 shards need 14.3 min.
+      # timeout-minutes follows the unit job: 20 for the tests, 5 for the end of the
+      # job, and the setup with its services, usually about 1.5 min, which leaves
+      # 6.5 min for the end. The longest setup seen took 5.6 min.
       matrix:
         # The full set's 7 shards are fullShards.integration in scripts/affected-workspaces.ts.
         shard: ${{ fromJSON(needs.changes.outputs.integrationshards) }}
@@ -600,7 +611,7 @@ jobs:
     needs: [changes, setup, mirror]
     if: (github.event_name != 'pull_request' || github.event.pull_request.draft != true) && (needs.changes.outputs.grids == 'true' || needs.changes.outputs.cloud == 'true')
     runs-on: ${{ vars.CI_HEAVY_RUNNER || 'ubuntu-24.04' }}
-    timeout-minutes: 40
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -719,7 +730,7 @@ jobs:
     needs: [changes, setup]
     if: (github.event_name != 'pull_request' || github.event.pull_request.draft != true) && (needs.changes.outputs.stdlib == 'true')
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 6
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
@@ -737,7 +748,7 @@ jobs:
     needs: [changes, setup]
     if: (github.event_name != 'pull_request' || github.event.pull_request.draft != true) && (needs.changes.outputs.ui == 'true')
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 7
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
@@ -753,7 +764,7 @@ jobs:
     needs: [changes, setup, mirror]
     if: (github.event_name != 'pull_request' || github.event.pull_request.draft != true) && (needs.changes.outputs.docs == 'true' || needs.changes.outputs.ui == 'true' || needs.changes.outputs.cloud == 'true')
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 17
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
@@ -811,7 +822,7 @@ jobs:
     needs: [changes, setup, mirror]
     if: (github.event_name != 'pull_request' || github.event.pull_request.draft != true) && (needs.changes.outputs.packed == 'true' || needs.changes.outputs.cloud == 'true' || needs.changes.outputs.release == 'true')
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 8
     services:
       postgres:
         image: *postgres-17-image
@@ -871,7 +882,7 @@ jobs:
     needs: [changes, setup]
     if: (github.event_name != 'pull_request' || github.event.pull_request.draft != true) && (needs.changes.outputs.bundles != '')
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 21
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
@@ -900,7 +911,7 @@ jobs:
     needs: [changes, mirror]
     if: (github.event_name != 'pull_request' || github.event.pull_request.draft != true) && (needs.changes.outputs.images == 'true' || needs.changes.outputs.cloud == 'true')
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 27
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -1130,7 +1141,7 @@ jobs:
     needs: [changes, setup, mirror]
     if: (github.event_name != 'pull_request' || github.event.pull_request.draft != true) && (needs.changes.outputs.runner == 'true')
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 11
     services:
       postgres:
         image: *postgres-17-image

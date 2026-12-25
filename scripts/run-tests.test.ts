@@ -609,7 +609,9 @@ for (const mode of ["unit", "webkit", "integration"] as const) {
     expect(shards).toEqual(Array.from({ length: shards.length }, (_, index) => index + 1));
     expect(job.strategy["fail-fast"]).toBeFalse();
     expect(options.maxMinutes).toBe(20);
-    expect(options.maxMinutes).toBeLessThan(job["timeout-minutes"]);
+    // The budget has to end a slow shard before GitHub does, or the log is lost: beside the budget the job
+    // limit holds the setup and the end of the job, which took up to about 5 minutes during an Actions incident.
+    expect(job["timeout-minutes"]).toBeGreaterThan(options.maxMinutes! + 5);
     // Check the whole plan once. Rediscovering and planning the entire repository per WebKit shard timed out under load.
     const all = await discoverTestSuites(workspaceRoot, { ...options, shard: undefined });
     const weights = (await import("./test-weights.json")).default[mode === "webkit" ? "browser" : mode];
