@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
 import { browserName, launchBrowser } from "../../test/browser";
+import { explained, recordVideos } from "../../test/video-events";
 
 // Range requests, decoding, the frame's geometry, and the engines' own keyboard handling only exist in a real
 // browser. A real HTTP server answers the media requests, so the engine's media stack sees genuine 206 responses.
@@ -191,10 +192,12 @@ afterAll(async () => {
 });
 
 type MountOptions = { src: string | null; srcOnMount?: string; host: string; ratio?: number; renew?: string; locale?: "en" | "de" };
-const open = async (options: MountOptions, viewport = { width: 1024, height: 768 }, touch = false): Promise<Page> => {
+type Fault = NonNullable<Parameters<typeof recordVideos>[1]>;
+const open = async (options: MountOptions, viewport = { width: 1024, height: 768 }, touch = false, fault?: Fault): Promise<Page> => {
   // Every page starts with its own request log.
   requests.length = 0;
   const page = await browser.newPage({ viewport, ...(touch ? { isMobile: true, hasTouch: true } : {}) });
+  if (fault) await recordVideos(page, fault);
   await page.goto(server.url.href);
   await page.evaluate((next) => (window as unknown as { mount: (options: MountOptions) => void }).mount(next), {
     ...options,
@@ -501,6 +504,26 @@ describe(`VideoPlayer (${browserName})`, () => {
     }
   });
 
+  /** Fails the address once the video has played for a second, and returns the point where it stopped. */
+  const expireWhilePlaying = (page: Page): Promise<number> =>
+    // The engines fetch this short video whole while it loads, so a real expiry could not happen this late. The video
+    // element's own error event is what an expired address causes, here at the first second of playback. The page
+    // fails it in the same task that reads the time, so no round trip from the test adds to the delay. A page that
+    // runs no task for the two seconds the video still plays would fail it only at the end.
+    page.$eval(".k2b-video-player__video", (element) => {
+      const video = element as HTMLVideoElement;
+      video.muted = true;
+      return new Promise<number>((resolve, reject) => {
+        video.addEventListener("timeupdate", function expire() {
+          if (video.currentTime < 1) return;
+          video.removeEventListener("timeupdate", expire);
+          resolve(video.currentTime);
+          video.dispatchEvent(new Event("error"));
+        });
+        video.play().catch(reject);
+      });
+    });
+
   test("an address that expires during playback is renewed and playback continues where it stopped", async () => {
     const page = await open({
       src: "/video/landscape.webm",
@@ -509,34 +532,9 @@ describe(`VideoPlayer (${browserName})`, () => {
     });
     try {
       await firstFrame(page);
-      // The engines fetch this short video whole while it loads, so a real expiry could not happen this late. The video
-      // element's own error event is what an expired address causes, here at the first second of playback. The page
-      // fails it in the same task that reads the time, so no round trip from the test adds to the delay. A page that
-      // runs no task for the two seconds the video still plays would fail it only at the end.
-      const stopped = await page.$eval(".k2b-video-player__video", (element) => {
-        const video = element as HTMLVideoElement;
-        video.muted = true;
-        return new Promise<number>((resolve, reject) => {
-          video.addEventListener("timeupdate", function expire() {
-            if (video.currentTime < 1) return;
-            video.removeEventListener("timeupdate", expire);
-            resolve(video.currentTime);
-            video.dispatchEvent(new Event("error"));
-          });
-          video.play().catch(reject);
-        });
-      });
-      // Nobody presses play again: the renewed address plays by itself. Chromium shows that it plays on to the end. The
-      // player plays it once its metadata has loaded, in WebKit during the seek to the point where it continues, and
-      // WebKit on Linux can stop a video for good when play() comes during or right after a seek. There the test waits
-      // only for the renewed address's `playing` event, as contributing/testing.md describes.
-      if (browserName === "chromium") await playsToEnd(page);
-      else
-        await page.waitForFunction(() =>
-          (window as unknown as { mediaEvents: { type: string; src: string }[] }).mediaEvents.some(
-            (event) => event.type === "playing" && event.src.includes("renewal=1"),
-          ),
-        );
+      const stopped = await expireWhilePlaying(page);
+      // Nobody presses play again: the renewed address plays by itself, on to the end.
+      await playsToEnd(page);
       expect(await counters(page)).toEqual({ renewals: 1, fallbacks: 0 });
       expect((await state(page)).src).toContain("renewal=1");
       const events = await page.evaluate(
@@ -547,6 +545,48 @@ describe(`VideoPlayer (${browserName})`, () => {
       // address starts there instead of starting over and seeking back.
       expect(renewed.find((event) => event.type === "playing")?.time).toBeGreaterThanOrEqual(stopped - 0.05);
       expect(renewed.filter((event) => event.readyState >= 2 && event.time < stopped - 0.05)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  });
+
+  const renewWith = (kind: Fault["kind"]) =>
+    open(
+      { src: "/video/landscape.webm", renew: "/video/landscape.webm?renewal=RENEWAL", host: "width:640px;height:360px" },
+      undefined,
+      false,
+      { kind, address: "renewal=1" },
+    );
+
+  test("a renewed address that counts as playing and stands still is started again", async () => {
+    const page = await renewWith("stands");
+    try {
+      await firstFrame(page);
+      await expireWhilePlaying(page);
+      await playsToEnd(page);
+    } finally {
+      await page.close();
+    }
+  });
+
+  test("a renewed address the browser refuses to play waits paused where the video stopped, and one press plays it", async () => {
+    const page = await renewWith("refused");
+    try {
+      await firstFrame(page);
+      const stopped = await expireWhilePlaying(page);
+      await explained(
+        page,
+        "the browser refuses the renewed address",
+        page.waitForFunction(() =>
+          (window as unknown as { videoEvents: string[] }).videoEvents.some((event) => event.startsWith("play() NotAllowedError")),
+        ),
+      );
+      const { paused, time } = await state(page);
+      expect(paused).toBe(true);
+      expect(Math.abs(time - stopped)).toBeLessThan(0.1);
+      await page.focus(".k2b-video-player__video");
+      await page.keyboard.press("k");
+      await playsToEnd(page);
     } finally {
       await page.close();
     }
