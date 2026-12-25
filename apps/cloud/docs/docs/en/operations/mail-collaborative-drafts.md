@@ -383,9 +383,9 @@ update that emptied the text always has its own.
 
 | `source` | Where the change came from |
 | --- | --- |
-| `typing` | Someone typed, pasted or deleted in the editor. |
+| `typing` | Someone typed, pasted, deleted or inserted a template in the editor. |
 | `undo` | Someone used Undo or Redo. |
-| `page` | The page wrote the text, for example a template or a signature. |
+| `page` | The page wrote the text without the editor, for example a refused change that someone adds again with **Apply proposal**. |
 | `replay` | The browser synced: it sent input it still held when it connected or reconnected. |
 | `server` | No editor sent it: a table action, the API, the CLI, or a copy that changed at the mail provider. |
 | `unknown` | A browser tab from before the update sent it. |

@@ -6,7 +6,7 @@ import { compileDraftTextChanges } from "./draft-document-text-diff";
 
 // Body shares the platform editor's existing identity; headers belong to Mail.
 export const DRAFT_BODY = "codemirror";
-/** The Yjs origin of what the page writes by itself, such as a header or a signature; typing has the editor's origin. */
+/** The Yjs origin of what the page writes without the editor, such as a header or a restored text; typing has the editor's origin. */
 export const DRAFT_PAGE_WRITE = "mail-headers";
 export const DRAFT_SUBJECT = "mail.subject";
 const SETTINGS = "mail.settings";
