@@ -1,0 +1,80 @@
+# Tools
+
+Tools is a website with small tools that run in the browser. It has a color
+converter and QR codes, in German and English. It is part of the
+[k2b monorepo](../../README.md) and has not been launched yet.
+
+The site needs no Cloud, database, or account. What a person enters stays in the
+browser. The build is a folder of static files without server code.
+
+## Start it
+
+You need Bun 1.4.4 or newer. Run these commands in the root of the repository:
+
+```bash
+bun install --frozen-lockfile
+bun apps/tools/scripts/dev.ts
+```
+
+Open `http://127.0.0.1:4300`. After a change in `apps/tools/src`, the next page
+load builds the site again. In a new checkout, the first start also builds
+`@k2b/ui`. If you change `packages/ui`, run `bun run --cwd packages/ui build` and
+restart the command.
+
+`--host` and `--port` set the address. By default only your own computer can open
+the site. It also works behind a reverse proxy under another host name.
+
+## Build it
+
+```bash
+bun apps/tools/scripts/build.ts
+python3 -m http.server 4301 --bind 127.0.0.1 --directory apps/tools/dist
+```
+
+The first command writes `apps/tools/dist`. `--outdir` takes another folder,
+which must be empty. The second command is one example of a web server. Any
+server that delivers files will do.
+
+- The site has to be at the root of its host name, because its addresses start
+  with `/`.
+- Every page is a folder with an `index.html`, such as `de/qr/index.html`. A
+  static server redirects `/de/qr` to `/de/qr/`.
+- `/` opens the site in German or English, as the browser prefers.
+- `404.html` is for unknown addresses. Most servers have to be told, such as nginx
+  with `error_page 404 /404.html;`. Python's server shows a page of its own.
+- The files in `_ssr/` and `assets/` get a new address when their content changes,
+  so a server may let browsers cache them for a year.
+
+## Add a tool
+
+A tool is one folder in `src/tools/` and one entry in the list in
+[`src/tools/index.ts`](src/tools/index.ts). `src/tools/color/` is a short example:
+
+| File | Contents |
+| --- | --- |
+| `tool.tsx` | Its address, category, icon, name, description, and keywords |
+| `ColorConverter.island.tsx` | Its page inside `ToolScreen` |
+| `messages.ts` | Its texts in German and English |
+| `*.test.ts` | Its tests |
+
+The folder has the name of the address. The navigation, the overview, the search,
+and both pages follow from the list. Add packages that only this tool needs to
+`package.json`. Only the page of the tool loads its code.
+
+Only import `tool.tsx` in the list, never in a page. Otherwise every page would load
+every tool.
+
+The shared tests take the tools from the list. They check the pages, titles, keywords,
+and layout of a new tool without a change. Only what the tool does needs its own tests.
+A test that imports a page imports `src/test-ssr.ts` first.
+
+Do not put what a person enters into the address, a request, or stored data. The
+pages forbid requests to other servers in their content security policy
+(`src/config.ts`).
+
+## Check it
+
+```bash
+bun run --cwd apps/tools typecheck
+bun run test --filter apps/tools
+```
