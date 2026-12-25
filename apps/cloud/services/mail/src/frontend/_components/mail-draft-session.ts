@@ -116,6 +116,8 @@ export const createMailDraftSession = (options: {
    * local journal and the draft is created only once this turns false.
    */
   holdCreate?: Accessor<boolean>;
+  /** A seed closed with typing its draft does not hold yet; resolves once that was saved, null when it failed. */
+  onSeedClosing?: (saved: Promise<MailDraft | null>) => void;
   /** A shared draft closed inside the page with text that neither the server nor this device holds. */
   onClosedUnsaved?: () => void;
   locale: Accessor<string>;
@@ -1438,9 +1440,14 @@ export const createMailDraftSession = (options: {
       });
     if (seedUnsaved) {
       // The first save may be on its way with older text: what was typed since follows once its draft exists.
-      void persist()
+      const saved = persist()
         .then(() => (isShared() ? undefined : saveLockBeforeRelease()))
-        .finally(closeShared);
+        .finally(closeShared)
+        .then(
+          () => draft(),
+          () => draft(),
+        );
+      options.onSeedClosing?.(saved);
       return;
     }
     void closeShared();

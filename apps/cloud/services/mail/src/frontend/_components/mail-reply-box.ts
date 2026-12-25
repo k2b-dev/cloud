@@ -39,12 +39,28 @@ export const replyBoxDelivery = (messages: readonly Pick<MailWorkspaceMessage, "
 
 /**
  * The box's local text per conversation, in the signed-in person's Mail storage (cleared when they sign out):
- * `note` is unsaved note text (never in the draft), `pending` what was typed while another send held the reply place,
+ * `note` is unsaved note text (never in the draft), `pending` what was typed while another send held the reply place
+ * or what a closed box had not saved yet,
  * and `meanwhile` those texts after Undo brought the earlier reply back (a JSON list, newest first).
  */
 export type MailReplyBoxPart = "note" | "pending" | "meanwhile";
 export const mailReplyBoxKey = (mailboxId: string, conversationId: string, part: MailReplyBoxPart): string =>
   `reply-box:${mailboxId}:${conversationId}:${part}`;
+
+/**
+ * Replies whose box closed before the server had their draft, by conversation. The box that opens there next waits for
+ * that draft; without it, it would start an empty reply beside the text that is still on its way.
+ */
+const closingReplies = new Map<string, Promise<string | null>>();
+const closingReplyKey = (mailboxId: string, conversationId: string) => `${mailboxId}:${conversationId}`;
+export const closingReply = (mailboxId: string, conversationId: string) => closingReplies.get(closingReplyKey(mailboxId, conversationId));
+export const keepClosingReply = (mailboxId: string, conversationId: string, saved: Promise<string | null>): void => {
+  const key = closingReplyKey(mailboxId, conversationId);
+  closingReplies.set(key, saved);
+  void saved.finally(() => {
+    if (closingReplies.get(key) === saved) closingReplies.delete(key);
+  });
+};
 
 export const readMailReplyNote = (storage: Pick<Storage, "getItem"> | null, key: string): string => {
   try {

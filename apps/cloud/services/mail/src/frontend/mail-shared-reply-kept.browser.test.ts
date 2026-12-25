@@ -125,3 +125,75 @@ for (const people of ["one person", "two people"] as const)
         await page.close();
       }
     }, 60_000);
+
+/** Types a reply and leaves its conversation while the first save still runs. */
+const leaveDuringFirstSave = async () => {
+  const { page, room } = await openFirst();
+  const first = room.hold("POST /draft-seeds/materialize");
+  await startReply(page);
+  await textOf(page).click();
+  await page.keyboard.type(WRITTEN);
+  await first.reached;
+  await page.keyboard.type(" Bis bald.");
+  await assign(page);
+  await openAnother(page);
+  return { page, room, first, text: `${WRITTEN} Bis bald.` };
+};
+const openAgain = async (page: Page) => {
+  await rowLink(page, "Holzwerk Brandt").click();
+  await page.waitForURL(/conversation=Demo01/);
+};
+
+test("a shared reply shows its text again when its conversation is loaded while the first save still runs", async () => {
+  const { page, room, first, text } = await leaveDuringFirstSave();
+  try {
+    await openAgain(page);
+    first.release();
+    await textOf(page).waitFor();
+    await shown(page, text);
+    await stored(room, text);
+    await textOf(page).click();
+    await page.keyboard.press("ControlOrMeta+End");
+    await page.keyboard.type(" Mira");
+    await stored(room, `${text} Mira`);
+    neverEmptied(room);
+    expect(errorsOf.get(page)).toEqual([]);
+  } finally {
+    first.release();
+    await page.close();
+  }
+}, 60_000);
+
+test("a shared reply whose first save fails after its conversation closed comes back with its text and is saved then", async () => {
+  const { page, room, first, text } = await leaveDuringFirstSave();
+  try {
+    await openAgain(page);
+    room.fail("POST /draft-seeds/materialize");
+    first.release();
+    await textOf(page).waitFor();
+    await shown(page, text);
+    await stored(room, text);
+    expect(errorsOf.get(page)).toEqual([]);
+  } finally {
+    first.release();
+    await page.close();
+  }
+}, 60_000);
+
+test("a shared reply comes back with its text when the page reloads before the first save of its closed conversation ends", async () => {
+  const { page, room, first, text } = await leaveDuringFirstSave();
+  try {
+    // The reload ends the request, and the server never sees it.
+    room.fail("POST /draft-seeds/materialize");
+    await page.goto(new URL(MAIL_V2_PATH, page.url()).href);
+    first.release();
+    await waitForMailV2(page);
+    await comeBack(page);
+    await shown(page, text);
+    await stored(room, text);
+    expect(errorsOf.get(page)).toEqual([]);
+  } finally {
+    first.release();
+    await page.close();
+  }
+}, 60_000);
