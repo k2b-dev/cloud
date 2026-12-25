@@ -1,5 +1,5 @@
 import { LumaError } from "./error";
-import { type Area, type Matrix, outputSize, pictureMatrix, type Size } from "./geometry";
+import { type Area, type Matrix, outputSize, pictureMatrix, type Section, type Size, sectionPixels } from "./geometry";
 import { type EditState, type Mark, type Redaction, readState } from "./state";
 import { toneOf } from "./tone";
 
@@ -20,6 +20,8 @@ export type Target = {
   canvas: HTMLCanvasElement;
   /** Long edge in pixels. The picture never gets larger than the pixels that `image` has of the visible part. */
   maxEdge?: number;
+  /** Draws only this part of the picture, exactly as it is in the whole one. The canvas gets the size of the part. */
+  section?: Section;
   /** Fills what is transparent, for a format without transparency. */
   background?: string;
   /** Keeps the photo at its place for the next drawing on this canvas, because most edits leave the place alone. */
@@ -133,17 +135,19 @@ const rowsAtOnce = (width: number) => Math.max(1, Math.floor(2_000_000 / width))
  * photo is not needed any more after the first pause.
  */
 export function* render(source: Source, input: EditState, target: Target): Generator<void, void> {
-  const { canvas, maxEdge = Infinity, background, placed } = target;
+  const { canvas, maxEdge = Infinity, section, background, placed } = target;
   const { image, area = { x: 0, y: 0, width: source.width, height: source.height } } = source;
   const state = readState(input);
   const whole = outputSize(source, state);
   const size = outputSize(source, state, Math.min(maxEdge, Math.max(1, Math.max(whole.width, whole.height) * density(source))));
-  const { width, height } = size;
-  const matrix = pictureMatrix(source, state, size);
-  const context = canvasContext(canvas, size);
+  const drawn = section ? sectionPixels(size, section) : { x: 0, y: 0, ...size };
+  const { width, height } = drawn;
+  const inWhole = pictureMatrix(source, state, size);
+  const matrix = { ...inWhole, e: inWhole.e - drawn.x, f: inWhole.f - drawn.y };
+  const context = canvasContext(canvas, drawn);
 
   const { crop, rotation, straighten, flipX, flipY } = state;
-  const key = JSON.stringify({ width, height, crop, rotation, straighten, flipX, flipY });
+  const key = JSON.stringify({ size, drawn, crop, rotation, straighten, flipX, flipY });
   const kept = placed?.image === image && placed.key === key ? placed.pixels : undefined;
   if (!kept) {
     context.setTransform(matrix);
@@ -153,7 +157,7 @@ export function* render(source: Source, input: EditState, target: Target): Gener
   }
   yield;
 
-  const tone = toneOf(state, size);
+  const tone = toneOf(state, size, drawn);
   if (tone) {
     const most = rowsAtOnce(width);
     for (let top = 0; top < height; top += most) {

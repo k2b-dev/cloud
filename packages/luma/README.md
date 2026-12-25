@@ -46,14 +46,15 @@ const PhotoEditor = lazy(async () => ({ default: (await import("@k2b/luma/editor
   and can try again. Write that message for people and in their language.
   The `signal` ends when the editor goes away. Edits that a person makes in the
   meantime are not marked as saved.
-- **`onClose` is called after the question about unsaved edits.** Without
-  `onClose`, the editor shows no way to close.
+- **`onClose` is called after the question.** The editor asks before a person
+  loses something: unsaved edits, or a file that is still being made or that your
+  `onSave` still stores. Without `onClose`, it shows no way to close.
 - **Ask before you close the place yourself.** `ref` gives you a handle with
-  `mayLeave()`. It asks the person if there are unsaved edits, and resolves to
-  `false` if they stay. A page change inside the application and the browser's own
+  `mayLeave()`. It asks the same question, and resolves to `false` if the person
+  stays. A page change inside the application and the browser's own
   way out are covered without it.
-- **Another `source` replaces the photo.** If there are unsaved edits, the editor
-  asks first. If the person keeps them, it calls `onSourceKept` with the photo that
+- **Another `source` replaces the photo.** Here too, the editor asks first if
+  something would be lost. If the person stays, it calls `onSourceKept` with the photo that
   is still open. Set `source` back to that photo.
 
 The texts are in English and German, after the `LocaleProvider` of `@k2b/ui` or the
@@ -136,7 +137,10 @@ The history holds states and never pictures. It reaches 50 edits back
 - Of an animation, only the first frame is saved.
 
 `supportedFormats()` says what this browser can save. JPEG and PNG work
-everywhere, WebP does not.
+everywhere, WebP does not. Without a `format`, `savePhoto` takes the one that
+`ownFormat(photo)` names: that of the photo, or, where the browser cannot save it,
+PNG for a photo with transparent parts and JPEG for every other one. A crop does
+not change it.
 
 ## Errors
 
@@ -165,8 +169,15 @@ opening and saving early.
   reads the photo once more and keeps a second copy of only the part that the crop
   shows, again with at most three million pixels. Call it after a change of the
   crop, and draw again when it resolves to `true`. The preview is never enlarged.
+- To show every pixel of a large photo, pass a `section` to `sharpenPreview` and
+  `drawPreview`: the part of the picture that the person sees, in shares.
+  `previewEdge` says from which size on you need it. The section has the pixels of
+  the saved file. Its copy is a third one, with up to three million pixels, or as
+  many as the screen shows if that is more.
 - The full photo is in the memory only while it is opened, saved, or read for a
-  sharper crop, and never twice at the same time.
+  sharper preview. After opening, all this work on one photo waits in a line, so
+  the full photo is never there twice, whichever came first. A save that starts
+  during such a reading waits for it.
 - A file that was cut off and then closed with a correct end, or whose image data
   was overwritten in the middle, still looks complete from the outside. A JPEG
   like this opens with visible damage, as it does in any browser.

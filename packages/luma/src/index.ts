@@ -1,7 +1,18 @@
 export { type SuggestedAdjustments, suggestAdjustments } from "./auto";
 export { type Aspect, type Corner, type Crop, type CropHandle, largestCrop, moveCrop, resizeCrop } from "./crop";
 export { LumaError, type LumaErrorCode } from "./error";
-export { flip, type Matrix, outputSize, pictureMatrix, rotateRight, type Size, toPhoto, toPicture, turnedSize } from "./geometry";
+export {
+  flip,
+  type Matrix,
+  outputSize,
+  pictureMatrix,
+  rotateRight,
+  type Section,
+  type Size,
+  toPhoto,
+  toPicture,
+  turnedSize,
+} from "./geometry";
 export {
   canRedo,
   canUndo,
@@ -30,8 +41,8 @@ export {
   removeLayer,
   scaleLayer,
 } from "./layers";
-export { drawPreview, openPhoto, type Photo, type PreviewOptions, sharpenPreview } from "./photo";
-export { type SavedPhoto, type SaveFormat, type SaveOptions, savePhoto, supportedFormats } from "./save";
+export { drawPreview, openPhoto, type Photo, type PreviewOptions, previewEdge, sharpenPreview } from "./photo";
+export { ownFormat, type SavedPhoto, type SaveFormat, type SaveOptions, savePhoto, supportedFormats } from "./save";
 export {
   type Adjustments,
   type DrawnMark,

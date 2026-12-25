@@ -43,6 +43,24 @@ describe("colors", () => {
     expect(cold![0]!).toBeLessThan(cold![2]!);
   });
 
+  test("a part of a picture has the same colors as in the whole picture", () => {
+    const state = { ...plain, look: "vintage" as const, adjustments: { ...neutralAdjustments, grain: 0.7, vignette: 0.5 } };
+    const size = { width: 700, height: 400 };
+    const part = { x: 333, y: 91, width: 250, height: 200 };
+    const gray = (length: number) => new Uint8ClampedArray(length * 4).map((_, index) => (index % 4 === 3 ? 255 : 128));
+    const whole = gray(size.width * size.height);
+    toneOf(state, size)!(whole, 0);
+    const alone = gray(part.width * part.height);
+    // In two pieces, as the saved file is made.
+    const tone = toneOf(state, size, part)!;
+    tone(alone.subarray(0, part.width * 80 * 4), 0);
+    tone(alone.subarray(part.width * 80 * 4), 80);
+    for (let row = 0; row < part.height; row++) {
+      const from = ((part.y + row) * size.width + part.x) * 4;
+      expect(alone.slice(row * part.width * 4, (row + 1) * part.width * 4)).toEqual(whole.slice(from, from + part.width * 4));
+    }
+  });
+
   test("each step of the contrast slider changes something, up to its end", () => {
     const steps = [1.1, 1.3, 1.5, 1.7, 1.9, 2].map((contrast) => toned({ contrast }, [[90, 90, 90]])[0]![0]!);
     expect(steps).toEqual(steps.toSorted((a, b) => b - a));

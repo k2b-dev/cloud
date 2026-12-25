@@ -168,4 +168,173 @@ describe(`a preview of a crop from the full photo (${browserName})`, () => {
     expect(result).toEqual({ transparent: true, late: false, part: undefined });
     await page.close();
   });
+
+  test("a section of a zoomed preview has every pixel of the saved file, with all edits, and moves a little without a new reading", async () => {
+    const { page } = await openPage(browser);
+    const result = await page.evaluate(
+      async (state) => {
+        const { difference, draw, enlarged, openPhoto, previewEdge, readBack, savePhoto, sharpenPreview } = window.luma;
+        const photo = await openPhoto(await enlarged("photo", 8000, 6000));
+        const [width, height] = [6000, 4500];
+        const section = { x: 2000 / width, y: 1500 / height, width: 900 / width, height: 700 / height };
+        const before = draw(photo, state, { section }).width;
+        const sharper = await sharpenPreview(photo, state, { section });
+        const after = draw(photo, state, { section });
+        const { blob } = await savePhoto(photo, state, { format: "image/png" });
+        const saved = await readBack(blob);
+        const cut = document.createElement("canvas");
+        cut.width = 900;
+        cut.height = 700;
+        cut.getContext("2d")!.putImageData(saved, -2000, -1500);
+        const { mean, worst } = difference(after, cut.getContext("2d")!.getImageData(0, 0, 900, 700));
+        const moved = await sharpenPreview(photo, state, { section: { ...section, x: 2150 / width } });
+        const far = await sharpenPreview(photo, state, { section: { ...section, x: 0.8 } });
+        const farther = draw(photo, state, { section: { ...section, x: 0.8 } }).width;
+        photo.close();
+        return {
+          saved: [saved.width, saved.height],
+          edge: Math.round(previewEdge(photo, state)),
+          before,
+          sharper,
+          after: [after.width, after.height],
+          mean,
+          worst,
+          moved,
+          far,
+          farther,
+          left: photo.detail,
+        };
+      },
+      {
+        ...plain,
+        straighten: 3,
+        flipX: true,
+        look: "vintage",
+        crop: { x: 0.1, y: 0.2, width: 0.75, height: 0.75 },
+        marks: [
+          {
+            id: 1,
+            tool: "pen",
+            color: "#e03131",
+            width: 8,
+            points: [
+              { x: 0.3, y: 0.3 },
+              { x: 0.8, y: 0.8 },
+            ],
+          },
+        ],
+        redactions: [
+          {
+            id: 2,
+            tool: "redact",
+            points: [
+              { x: 0.55, y: 0.5 },
+              { x: 0.6, y: 0.55 },
+            ],
+          },
+        ],
+      } satisfies EditState,
+    );
+    const { mean, worst, before, edge, ...rest } = result;
+    expect(rest).toEqual({
+      saved: [6000, 4500],
+      sharper: true,
+      after: [900, 700],
+      moved: false,
+      far: true,
+      farther: 900,
+      left: undefined,
+    });
+    // The copy of the whole photo has a quarter of its pixels in each direction.
+    expect(before).toBeLessThan(300);
+    expect(edge).toBeLessThan(2500);
+    expect(mean).toBeLessThanOrEqual(1.2);
+    expect(worst).toBeLessThanOrEqual(3);
+    await page.close();
+  });
+
+  test("the full photo is never in the memory twice, whichever work comes first", async () => {
+    const { page } = await openPage(browser);
+    const result = await page.evaluate(
+      async ({ plain, eighth, turned }) => {
+        const { enlarged, openPhoto, savePhoto, sharpenPreview } = window.luma;
+        const file = await enlarged("photo", 4000, 3000);
+        const [read, close] = [window.createImageBitmap.bind(window), ImageBitmap.prototype.close];
+        let held = 0;
+        let most = 0;
+        let readings = 0;
+        const begin = () => {
+          readings++;
+          most = Math.max(most, ++held);
+        };
+        /** Starts each piece of work once the one before holds the photo, or the first one waits for it. */
+        const count = async (...works: ((photo: Awaited<ReturnType<typeof openPhoto>>) => Promise<unknown>)[]) => {
+          const photo = await openPhoto(file);
+          [held, most, readings] = [0, 0, 0];
+          const Original = window.Worker;
+          window.createImageBitmap = ((source: Blob) => {
+            begin();
+            return read(source);
+          }) as typeof read;
+          window.Worker = class extends Original {
+            constructor(address: string | URL) {
+              super(address);
+              begin();
+            }
+          };
+          ImageBitmap.prototype.close = function () {
+            held--;
+            close.call(this);
+          };
+          const [first, ...others] = works;
+          const running = [first!(photo)];
+          while (readings === 0) await new Promise((resolve) => setTimeout(resolve, 1));
+          for (const work of others) running.push(work(photo));
+          await Promise.all(running);
+          window.createImageBitmap = read;
+          window.Worker = Original;
+          ImageBitmap.prototype.close = close;
+          photo.close();
+          return { most, readings, held };
+        };
+        const section = { x: 0.5, y: 0.5, width: 0.2, height: 0.2 };
+        return [
+          await count(
+            (photo) => savePhoto(photo, eighth),
+            (photo) => sharpenPreview(photo, eighth),
+          ),
+          await count(
+            (photo) => sharpenPreview(photo, eighth),
+            (photo) => savePhoto(photo, eighth),
+          ),
+          await count(
+            (photo) => savePhoto(photo, eighth),
+            (photo) => savePhoto(photo, plain),
+            (photo) => sharpenPreview(photo, turned),
+          ),
+          // A crop and a section that are missing at the same time need one reading.
+          await count(
+            (photo) => savePhoto(photo, plain),
+            (photo) => sharpenPreview(photo, turned),
+            (photo) => sharpenPreview(photo, turned, { section }),
+          ),
+          // What was given up while a file is made is not read at all.
+          await count(
+            (photo) => savePhoto(photo, eighth),
+            (photo) => sharpenPreview(photo, eighth),
+            (photo) => sharpenPreview(photo, plain),
+          ),
+        ];
+      },
+      { plain, eighth, turned },
+    );
+    expect(result).toEqual([
+      { most: 1, readings: 2, held: 0 },
+      { most: 1, readings: 2, held: 0 },
+      { most: 1, readings: 3, held: 0 },
+      { most: 1, readings: 2, held: 0 },
+      { most: 1, readings: 1, held: 0 },
+    ]);
+    await page.close();
+  });
 });

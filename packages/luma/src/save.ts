@@ -1,6 +1,6 @@
 import { LumaError } from "./error";
 import { outputSize, type Size } from "./geometry";
-import { backgroundFor, canRead, decode, type Photo, previewRead } from "./photo";
+import { backgroundFor, canRead, decode, inTurn, type Photo, safePixels } from "./photo";
 import { releaseCanvas, render } from "./render";
 import { type EditState, readState } from "./state";
 
@@ -8,7 +8,7 @@ export const saveFormats = ["image/jpeg", "image/png", "image/webp"] as const;
 export type SaveFormat = (typeof saveFormats)[number];
 
 export type SaveOptions = {
-  /** Without a format, the photo keeps its own. If that cannot be saved, it becomes a PNG when it is transparent, or a JPEG. */
+  /** Without a format, it is that of `ownFormat`. */
   format?: SaveFormat;
   /** 0 to 1, for JPEG and WebP. */
   quality?: number;
@@ -20,8 +20,6 @@ export type SavedPhoto = Size & { blob: Blob };
 
 /** WebP cannot store a longer edge. Chromium cuts the rest off without an error. */
 const longestWebp = 16_383;
-/** Every browser that is known to limit the size of a canvas allows this many pixels. */
-const safePixels = 16_700_000;
 
 /** An error that offers the next smaller size, if there is one. */
 const tooLarge = ({ width, height }: Size, cause?: unknown) => {
@@ -72,6 +70,16 @@ const isVisible = (alpha: number) => alpha > 0;
 const isTransparent = (alpha: number) => alpha < 255;
 
 /**
+ * The format that a photo gets when nobody chooses one: its own. Where this browser cannot save that, such as AVIF, it is
+ * PNG for a photo with transparent parts and JPEG for every other one.
+ */
+export const ownFormat = async (photo: Photo): Promise<SaveFormat> => {
+  const formats = await supportedFormats();
+  const own = formats.find((format) => format === photo.type);
+  return own ?? ((await hasAlpha(photo.preview.image, isTransparent)) ? "image/png" : "image/jpeg");
+};
+
+/**
  * Makes sure that the photo reached the canvas. With too little memory, a browser may hand over an empty photo or ignore
  * the drawing, both without an error. A crop can be empty for a good reason, but an opened photo never is as a whole. So
  * an empty canvas gets the whole photo for a moment, and if that does not show either, the memory was not enough.
@@ -96,44 +104,45 @@ export const savePhoto = async (photo: Photo, input: EditState, options: SaveOpt
   const { quality = 0.9, maxEdge, signal } = options;
   signal?.throwIfAborted();
   const state = readState(input);
-  const formats = await supportedFormats();
-  const known = options.format ?? formats.find((format) => format === photo.type);
-  if (known && !formats.includes(known)) throw new LumaError("cannot-encode");
+  const format = options.format ?? (await ownFormat(photo));
+  if (!(await supportedFormats()).includes(format)) throw new LumaError("cannot-encode");
   const size = outputSize(photo, state, maxEdge);
-  if (known === "image/webp" && Math.max(size.width, size.height) > longestWebp) throw new LumaError("too-large", { maxEdge: longestWebp });
+  if (format === "image/webp" && Math.max(size.width, size.height) > longestWebp)
+    throw new LumaError("too-large", { maxEdge: longestWebp });
 
-  const canvas = document.createElement("canvas");
-  try {
-    await previewRead(photo);
-    const bitmap = await decode(photo.file, signal);
-    const work = render({ image: bitmap, width: photo.width, height: photo.height }, state, {
-      canvas,
-      maxEdge,
-      background: backgroundFor(known),
-    });
-    try {
-      work.next();
-      await checkPlaced(canvas, bitmap, signal);
-    } finally {
-      bitmap.close();
-    }
-    for (const _ of work) {
-      await pause();
-      signal?.throwIfAborted();
-    }
-    const format = known ?? ((await hasAlpha(canvas, isTransparent, signal)) ? "image/png" : "image/jpeg");
-    const blob = await encode(canvas, format, quality, signal);
-    if (!blob?.size) throw tooLarge(size);
-    if (blob.type !== format) throw new LumaError("cannot-encode");
-    return { blob, ...size };
-  } catch (cause) {
+  return inTurn(photo, async () => {
     signal?.throwIfAborted();
-    if (cause instanceof LumaError && cause.code !== "too-large") throw cause;
-    // The file opened before. If it cannot even be read now, it is gone; otherwise the memory is not enough.
-    if (!(await canRead(photo.file))) throw new LumaError("unreadable", { cause });
-    if (cause instanceof LumaError || cause instanceof RangeError || cause instanceof DOMException) throw tooLarge(size, cause);
-    throw cause;
-  } finally {
-    releaseCanvas(canvas);
-  }
+    const canvas = document.createElement("canvas");
+    try {
+      const bitmap = await decode(photo.file, signal);
+      const work = render({ image: bitmap, width: photo.width, height: photo.height }, state, {
+        canvas,
+        maxEdge,
+        background: backgroundFor(format),
+      });
+      try {
+        work.next();
+        await checkPlaced(canvas, bitmap, signal);
+      } finally {
+        bitmap.close();
+      }
+      for (const _ of work) {
+        await pause();
+        signal?.throwIfAborted();
+      }
+      const blob = await encode(canvas, format, quality, signal);
+      if (!blob?.size) throw tooLarge(size);
+      if (blob.type !== format) throw new LumaError("cannot-encode");
+      return { blob, ...size };
+    } catch (cause) {
+      signal?.throwIfAborted();
+      if (cause instanceof LumaError && cause.code !== "too-large") throw cause;
+      // The file opened before. If it cannot even be read now, it is gone; otherwise the memory is not enough.
+      if (!(await canRead(photo.file))) throw new LumaError("unreadable", { cause });
+      if (cause instanceof LumaError || cause instanceof RangeError || cause instanceof DOMException) throw tooLarge(size, cause);
+      throw cause;
+    } finally {
+      releaseCanvas(canvas);
+    }
+  });
 };
