@@ -1,0 +1,94 @@
+import type { EditState, Point, Rotation } from "./state";
+
+export type Size = { width: number; height: number };
+export type Matrix = { a: number; b: number; c: number; d: number; e: number; f: number };
+
+const multiply = (left: Matrix, right: Matrix): Matrix => ({
+  a: left.a * right.a + left.c * right.b,
+  b: left.b * right.a + left.d * right.b,
+  c: left.a * right.c + left.c * right.d,
+  d: left.b * right.c + left.d * right.d,
+  e: left.a * right.e + left.c * right.f + left.e,
+  f: left.b * right.e + left.d * right.f + left.f,
+});
+const scale = (x: number, y: number): Matrix => ({ a: x, b: 0, c: 0, d: y, e: 0, f: 0 });
+const translate = (x: number, y: number): Matrix => ({ a: 1, b: 0, c: 0, d: 1, e: x, f: y });
+const rotate = (cos: number, sin: number): Matrix => ({ a: cos, b: sin, c: -sin, d: cos, e: 0, f: 0 });
+/** Exact, so that a turned photo keeps its pixels: `Math.cos(Math.PI / 2)` is not 0. */
+const quarterTurns = {
+  0: rotate(1, 0),
+  90: rotate(0, 1),
+  180: rotate(-1, 0),
+  270: rotate(0, -1),
+} satisfies Record<Rotation, Matrix>;
+
+/** Size of the photo after quarter turns, before the crop. */
+export const turnedSize = (photo: Size, { rotation }: Pick<EditState, "rotation">): Size =>
+  rotation === 90 || rotation === 270 ? { width: photo.height, height: photo.width } : { width: photo.width, height: photo.height };
+
+/**
+ * Size of the picture that a state gives, in pixels of the photo. `maxEdge` makes it smaller, never larger.
+ */
+export const outputSize = (photo: Size, state: Pick<EditState, "rotation" | "crop">, maxEdge = Infinity): Size => {
+  const turned = turnedSize(photo, state);
+  const width = Math.max(1, Math.round(turned.width * state.crop.width));
+  const height = Math.max(1, Math.round(turned.height * state.crop.height));
+  const factor = Math.min(1, maxEdge / Math.max(width, height));
+  return { width: Math.max(1, Math.round(width * factor)), height: Math.max(1, Math.round(height * factor)) };
+};
+
+/** The one way from pixels of the photo to pixels of the picture, for the photo itself, its marks and the pointer. */
+export const pictureMatrix = (photo: Size, state: EditState, output: Size): Matrix => {
+  const turned = turnedSize(photo, state);
+  const angle = (state.straighten * Math.PI) / 180;
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  // A straightened photo is enlarged until it has no empty corners.
+  const zoom = Math.max(cos + (turned.height / turned.width) * Math.abs(sin), cos + (turned.width / turned.height) * Math.abs(sin));
+  return [
+    scale(output.width / (turned.width * state.crop.width), output.height / (turned.height * state.crop.height)),
+    translate((0.5 - state.crop.x) * turned.width, (0.5 - state.crop.y) * turned.height),
+    rotate(cos, sin),
+    scale(state.flipX ? -zoom : zoom, state.flipY ? -zoom : zoom),
+    quarterTurns[state.rotation],
+    translate(-photo.width / 2, -photo.height / 2),
+  ].reduce(multiply);
+};
+
+export const toPicture = (matrix: Matrix, { x, y }: Point): Point => ({
+  x: matrix.a * x + matrix.c * y + matrix.e,
+  y: matrix.b * x + matrix.d * y + matrix.f,
+});
+export const toPhoto = (matrix: Matrix, point: Point): Point => {
+  const determinant = matrix.a * matrix.d - matrix.b * matrix.c;
+  const x = point.x - matrix.e;
+  const y = point.y - matrix.f;
+  return { x: (matrix.d * x - matrix.c * y) / determinant, y: (matrix.a * y - matrix.b * x) / determinant };
+};
+
+/** Turns the picture as the person sees it by 90 degrees clockwise. The crop keeps its content and its shape. */
+export const rotateRight = (state: EditState): EditState => ({
+  ...state,
+  rotation: ({ 0: 90, 90: 180, 180: 270, 270: 0 } as const)[state.rotation],
+  crop: {
+    x: Math.max(0, 1 - state.crop.y - state.crop.height),
+    y: state.crop.x,
+    width: state.crop.height,
+    height: state.crop.width,
+  },
+  aspect: typeof state.aspect === "string" ? state.aspect : { width: state.aspect.height, height: state.aspect.width },
+  flipX: state.flipY,
+  flipY: state.flipX,
+});
+
+/** Mirrors the picture as the person sees it. The crop keeps its content. */
+export const flip = (state: EditState, axis: "x" | "y"): EditState => {
+  const { crop, flipX, flipY } = state;
+  return {
+    ...state,
+    straighten: 0 - state.straighten,
+    ...(axis === "x"
+      ? { flipX: !flipX, crop: { ...crop, x: Math.max(0, 1 - crop.x - crop.width) } }
+      : { flipY: !flipY, crop: { ...crop, y: Math.max(0, 1 - crop.y - crop.height) } }),
+  };
+};

@@ -419,7 +419,8 @@ stop at once. Warning/error markers inside BuildKit are plain build-log text,
 not GitHub annotations, because BuildKit prefixes their output.
 The `ci-image-builds` rule requires the explicit CI build argument on build-push
 actions and literal `docker build` / `docker buildx build` commands at the start
-of a run-step command. The `ci-install` rule also requires an
+of a run-step command. Such a command must also reach a Dockerfile that exists:
+the top folder has none, so it needs `--file`. The `ci-install` rule also requires an
 `ARG INSTALL_LIMIT_SECONDS` declaration in each Dockerfile using the image helper.
 Its install detection strips leading Docker RUN `--flag` words, then checks
 literal first command words: `bun` (or a path ending in `/bun`) followed by `ci`,
@@ -524,7 +525,8 @@ pin to a newer tag before that.
 
 The nightly `scale-acceptance` job runs `scripts/scale-acceptance.ts`. It boots
 one gateway and two replicas each of Core, Mail, Chat, and Notebooks from
-`compose.prod.yml` and the test overlay `compose.scale-test.yml`, in its own
+`apps/cloud/deploy/compose.prod.yml` and the test overlay
+`scripts/fixtures/compose.scale-test.yml`, in its own
 Compose project with its own PostgreSQL, NATS, Valkey, and SMTP sink. It never
 uses the development stack or `.env`, and it removes every container, volume,
 and built image tag when it ends, also after a failure or a signal.
@@ -612,14 +614,21 @@ from `scripts/fixtures/test-infra.ts`. Without all three `CLOUD_TEST_*` targets
 it skips; configured but unreachable targets fail. The measured stacks own
 fresh infrastructure so release and main do not share schemas, caches or
 broker state. No installation settings or credentials are used. The fixture
-is explicitly invoked by nightly and is outside ordinary test discovery:
+is explicitly invoked by nightly and is outside ordinary test discovery.
+
+The job runs only on `main`, so a branch run on GitHub skips it. Try a change
+to it by hand before it lands, with the usual test-infrastructure variables and
+a main commit whose images have been published:
 
 ```bash
-bun --no-env-file test ./scripts/gateway-load.test-fixture.ts
+GITHUB_SHA=$(git rev-parse origin/main) bun --no-env-file test ./scripts/gateway-load.test-fixture.ts
 ```
 
-Run with the usual test-infrastructure variables and `GITHUB_SHA` set to the
-full main commit whose images have been published. The fixture cleans up its
+A newer Docker can accept what the older one on GitHub's machines refuses, so
+use the runner's Docker version when a change touches how containers or
+networks start. The two stacks use `10.231.71.0/24` and `10.231.72.0/24`.
+Docker refuses to create them while another of its networks overlaps, and the
+run stops with that error. The fixture cleans up its
 containers, volumes and networks on success, failure and normal interruption;
 private scratch is retained under `.local/` and excluded from the artifact.
 

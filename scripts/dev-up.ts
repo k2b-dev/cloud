@@ -4,7 +4,7 @@
  * in the foreground. `--full` also starts the optional `extra` profile.
  */
 import { $ } from "bun";
-import { COMPOSE_FILE, ensureInfra, helpFor } from "./dev-cli";
+import { COMPOSE_FILE, composeIn, ensureInfra, helpFor } from "./dev-cli";
 
 const inputs = process.argv.slice(2);
 if (inputs.some((input) => input !== "--full")) {
@@ -17,4 +17,4 @@ if (inputs.some((input) => input !== "--full")) {
 
 await ensureInfra();
 const profile = inputs.includes("--full") ? ["--profile", "extra"] : [];
-await $`docker compose -f ${COMPOSE_FILE} ${profile} up --build`;
+await $`docker ${composeIn(COMPOSE_FILE)} ${profile} up --build`;

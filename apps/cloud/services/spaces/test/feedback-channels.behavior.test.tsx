@@ -284,6 +284,9 @@ describe("Spaces feedback channels", () => {
       currentUserId: "33333333-3333-4333-8333-333333333333",
     });
     await flush();
+    const title = dom.document.querySelector<HTMLTextAreaElement>('textarea[name="title"]')!;
+    title.value = "Another title";
+    title.dispatchEvent(new Event("input", { bubbles: true }));
     sendDialog(dom);
     await flush();
 

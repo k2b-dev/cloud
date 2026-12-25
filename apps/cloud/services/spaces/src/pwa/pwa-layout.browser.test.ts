@@ -227,12 +227,14 @@ describe("Spaces in the Cloud app keeps its places", () => {
       const saving = gated();
       const reading = gated();
       let renamed = false;
+      let saves = 0;
       const read = answers();
       const { context, tab, errors } = await screen.open(view, "/pwa/spaces/Space1", {
         pages: ["/pwa/spaces/Space1"],
         apiPaths: ["/pwa/spaces/"],
         api: async (url, route) => {
           if (url.pathname === "/api/spaces/Space1/items/Item001" && route.request().method() === "PATCH") {
+            saves += 1;
             await saving.wait();
             renamed = true;
             return Response.json({ code: "TITLE_CONFLICT", message: "The title changed meanwhile." }, { status: 409 });
@@ -280,6 +282,12 @@ describe("Spaces in the Cloud app keeps its places", () => {
         expect(await shifts(tab)).toEqual([]);
         expect(await editor()).toEqual(before);
         expect(await field.inputValue()).toBe("Book the stage");
+        // Leaving the field saves nothing here, so the other title can be taken also from inside it.
+        await field.click();
+        await tab.getByRole("button", { name: "Use the new title" }).click();
+        await settled(tab);
+        expect(await field.inputValue()).toBe("Book the band");
+        expect(saves).toBe(1);
         expect(errors).toEqual([]);
       } finally {
         await context.close();

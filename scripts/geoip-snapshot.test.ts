@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { rewriteGeoIpPin } from "./geoip-snapshot";
 
 test("rewrites exactly the snapshot reference and gzip checksums in the geoip stages", async () => {
-  const original = await Bun.file(new URL("../Dockerfile", import.meta.url)).text();
+  const original = await Bun.file(new URL("../apps/cloud/Dockerfile", import.meta.url)).text();
   const pin = { month: "2026-11", city: "a".repeat(64), asn: "b".repeat(64) };
   const updated = rewriteGeoIpPin(original, pin);
   expect(updated).toContain("FROM --platform=linux/amd64 ghcr.io/k2b-dev/mirror/dbip-lite:2026-11 AS geoip-snapshot");
@@ -24,7 +24,7 @@ test("rewrites exactly the snapshot reference and gzip checksums in the geoip st
 test("takes the snapshot's linux/amd64 manifest on every target platform", async () => {
   // The mirror pushes the snapshot for linux/amd64, possibly as an index with an
   // attestation; the pin lets source builds for other architectures copy the same data.
-  const dockerfile = await Bun.file(new URL("../Dockerfile", import.meta.url)).text();
+  const dockerfile = await Bun.file(new URL("../apps/cloud/Dockerfile", import.meta.url)).text();
   const stage = dockerfile.split("\n").filter((line) => line.includes("mirror/dbip-lite:"));
   expect(stage).toEqual([
     expect.stringMatching(/^FROM --platform=linux\/amd64 ghcr\.io\/k2b-dev\/mirror\/dbip-lite:\S+ AS geoip-snapshot$/),

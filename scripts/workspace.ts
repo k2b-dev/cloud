@@ -20,12 +20,18 @@ type WorkspaceManifest = { name?: string; version?: string; private?: boolean };
 /** Folders that hold the platform's code: the libraries, every Cloud service, the `cld` host and Speedtest. */
 export const packageRoots = ["packages", "apps/cloud/services", "apps/cloud/cli", "apps/speedtest"];
 
-/** Folders of the standalone websites that ship with Cloud: Cloud Login and Notes. */
-export const siteRoots = ["apps/cloud/pwas", "apps/notes"];
+/** Folders of the standalone websites: Cloud Login, Notes and the tools site. */
+export const siteRoots = ["apps/cloud/pwas", "apps/notes", "apps/tools"];
+
+/**
+ * Private workspaces that nobody releases yet: no image, no npm package and no part of a Cloud release, so a change
+ * needs no entry in `.changeset/`. A workspace leaves this list with the pull request that releases it.
+ */
+export const unreleasedWorkspaces = ["apps/tools", "packages/luma"];
 
 const servicesDir = "apps/cloud/services/";
 const librariesDir = "packages/";
-const libraryIds = new Set(["cloud", "editor", "ssr", "stdlib", "ui"]);
+const libraryIds = new Set(["cloud", "editor", "luma", "ssr", "stdlib", "ui"]);
 /** Workspaces of `packageRoots` whose folder does not end in their id. */
 const toolDirs: Record<string, string> = { "cloud-cli": "apps/cloud/cli", speedtest: "apps/speedtest" };
 
@@ -90,7 +96,7 @@ export const httpAppIds = (root = workspaceRoot): string[] => appIds(root).filte
 /** GHCR image name (without registry and owner) for an application id. */
 export const imageName = (appId: string): string => (appId === "gateway" || appId === "core" ? `cloud-${appId}` : `cloud-app-${appId}`);
 
-/** Service name of an application in `compose.dev.yml`. */
+/** Service name of an application in `apps/cloud/compose.dev.yml`. */
 export const devServiceName = (appId: string): string => (appId === "gateway" || appId === "runner" ? appId : `app-${appId}`);
 
 /** The private workspace that carries the Cloud product's version and changelog. */
@@ -119,7 +125,7 @@ export type ReleaseImage = { image: string; dockerfile: string; appId?: string }
 export const releaseImages = (): ReleaseImage[] => [
   ...appIds().map((appId) => ({
     image: imageName(appId),
-    dockerfile: appId === "runner" ? "apps/cloud/services/runner/Dockerfile" : "Dockerfile",
+    dockerfile: appId === "runner" ? "apps/cloud/services/runner/Dockerfile" : "apps/cloud/Dockerfile",
     appId,
   })),
   { image: "cloud-speedtest", dockerfile: "apps/speedtest/Dockerfile" },

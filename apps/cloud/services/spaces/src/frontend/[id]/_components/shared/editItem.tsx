@@ -1,12 +1,13 @@
 import type { DateContext } from "@k2b/stdlib";
 import { apiClient } from "@/api/client";
-import type { SpaceColumn, SpaceItem, SpaceTag } from "@/contracts";
+import type { SpaceColumn, SpaceItem, SpaceTag, UpdateItem } from "@/contracts";
 import { openDialog } from "../../../lib/open-dialog";
 import { readResponseError, readSaveError } from "../../../lib/response";
 import { spaceMessages } from "../../messages";
 import { type ClaimFields, resolveAssigneeClaim, resolveCompletionClaim } from "./claim/claim";
 import ItemForm, { type ItemFormData } from "./ItemForm";
 import type { SpaceSign } from "./item-form/types";
+import { snapshotOf } from "./leaving";
 
 type EditItemParams = {
   space: SpaceSign;
@@ -43,35 +44,24 @@ export const createSpaceItem = async (spaceId: string, data: ItemFormData, failu
   return res.json();
 };
 
+/** Saves what the person changed in the form of an existing item; without a change there is nothing to send. */
 export const saveItemFormData = async (params: {
   spaceId: string;
   itemId: string;
-  data: ItemFormData;
+  changes: UpdateItem;
   claim?: ClaimFields;
   locale?: string;
   signal?: AbortSignal;
 }): Promise<void> => {
+  if (Object.keys(params.changes).length === 0) return;
   const { t } = spaceMessages.resolve(params.locale ? [params.locale] : []);
   const res = await apiClient[":id"].items[":itemId"].$patch(
-    {
-      param: { id: params.spaceId, itemId: params.itemId },
-      json: {
-        ...params.data,
-        ...(params.data.addAssigneeIds !== undefined || params.data.removeAssigneeIds !== undefined ? { assigneeIds: undefined } : {}),
-        description: params.data.description ?? null,
-        location: params.data.location ?? null,
-        url: params.data.url ?? null,
-        priority: params.data.priority ?? null,
-        deadline: params.data.deadline ?? null,
-        estimatedDurationMinutes: params.data.estimatedDurationMinutes ?? null,
-        startsAt: params.data.startsAt ?? null,
-        endsAt: params.data.endsAt ?? null,
-        ...params.claim,
-      },
-    },
+    { param: { id: params.spaceId, itemId: params.itemId }, json: { ...params.changes, ...params.claim } },
     { init: { signal: params.signal } },
   );
-  if (!res.ok) throw await readSaveError(res, "TITLE_CONFLICT", { changed: t.titleChanged, failed: t.itemUpdateFailed });
+  if (res.ok) return;
+  const changed = { TITLE_CONFLICT: t.titleChanged, DESCRIPTION_CONFLICT: t.descriptionChanged };
+  throw await readSaveError(res, { changed, failed: t.itemUpdateFailed });
 };
 
 /** Stores one generated event of a series as its own override: the series' event at `recurrenceId`, now with `data`. */
@@ -112,12 +102,15 @@ const saveOccurrenceOverride = async (params: {
 export const openEditItemDialog = async (params: EditItemParams): Promise<ItemFormData | null> => {
   const locale = params.dateConfig?.locale;
   const { t } = spaceMessages.resolve(locale ? [locale] : []);
+  // The page may show the item from a store that a live change writes into. What the person changed is measured against
+  // the item as it was when the form opened; only the claim and the completion are asked about as they are by now.
+  const opened = snapshotOf(params.item);
   let claim: ClaimFields = {};
   return (
     (await openDialog<ItemFormData | null>(locale ?? (document.documentElement.lang || "en"), (close) => (
       <ItemForm
         space={params.space}
-        item={params.item}
+        item={opened}
         single={Boolean(params.occurrence)}
         columns={params.columns}
         tags={params.tags}
@@ -126,26 +119,26 @@ export const openEditItemDialog = async (params: EditItemParams): Promise<ItemFo
           // declining keeps the dialog open. One answer covers both.
           const completed = params.columns.find((column) => column.id === data.columnId)?.isDone ?? false;
           const nextClaim =
-            data.columnId !== params.item.columnId && completed !== Boolean(params.item.completedAt)
+            data.columnId !== opened.columnId && completed !== Boolean(params.item.completedAt)
               ? await resolveCompletionClaim(params.item.claim, params.currentUserId, completed, t)
               : data.assigneeIds
-                ? await resolveAssigneeClaim(params.item.claim, params.currentUserId, params.item.assignees ?? [], data.assigneeIds, t)
+                ? await resolveAssigneeClaim(params.item.claim, params.currentUserId, opened.assignees ?? [], data.assigneeIds, t)
                 : {};
           if (!nextClaim) return false;
           claim = nextClaim;
           return true;
         }}
-        onSubmit={async (data, signal) => {
+        onSubmit={async (data, signal, changes) => {
           if (params.occurrence)
             await saveOccurrenceOverride({
               spaceId: params.space.id,
               ...params.occurrence,
               // unchanged people stay the series' people: the form sends them only when they change
-              data: { ...data, assigneeIds: data.assigneeIds ?? (params.item.assignees ?? []).map((assignee) => assignee.id) },
+              data: { ...data, assigneeIds: data.assigneeIds ?? (opened.assignees ?? []).map((assignee) => assignee.id) },
               locale,
               signal,
             });
-          else await saveItemFormData({ spaceId: params.space.id, itemId: params.item.id, data, claim, locale, signal });
+          else await saveItemFormData({ spaceId: params.space.id, itemId: params.item.id, changes, claim, locale, signal });
           close(data);
         }}
         onCancel={() => close(null)}

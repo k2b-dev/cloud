@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { openLayers, outlastLayers, standAbove } from "../../internal/open-layers";
+import { belowModal, openLayers, outlastLayers, standAbove } from "../../internal/open-layers";
 
 const frame = { contains: () => true } as unknown as HTMLElement;
 
@@ -19,6 +19,7 @@ test("a page without @ui-sdk/core has no open layers", () => {
     expect(openLayers()).toBeUndefined();
     standAbove(frame, () => true)();
     outlastLayers(frame)();
+    expect(belowModal(frame)).toBe(false);
   } finally {
     Reflect.set(globalThis, place, page);
   }
@@ -88,6 +89,28 @@ test("Escape goes to the layer below while the surface does not take it, and to 
   leaveWindow();
   stack.pop();
   expect(stack).toEqual([]);
+});
+
+test("a surface is below a modal one only while that is open above it", () => {
+  const stack = openLayers()!;
+  const element = (modal: boolean) => ({ contains: () => false, matches: () => modal }) as unknown as HTMLElement;
+  const panel = element(false);
+  let open = true;
+  const layer = (el: HTMLElement, modal: boolean) => ({ ...modalLayer().layer, el, modal, active: () => open });
+  // A modal surface below the panel, and one above it that blocks nothing, take no focus from it for good.
+  stack.push(layer(element(false), true), layer(panel, false), layer(element(false), false));
+  expect(belowModal(panel)).toBe(false);
+  // A dialog of v2 says itself that it is modal. One of `dialogCore` joins as a plain layer around a native modal dialog.
+  for (const join of [() => void stack.push(layer(element(false), true)), () => void standAbove(element(true), () => open)]) {
+    join();
+    expect(belowModal(panel)).toBe(true);
+    open = false;
+    expect(belowModal(panel)).toBe(false);
+    open = true;
+    stack.pop();
+    expect(belowModal(panel)).toBe(false);
+  }
+  stack.length = 0;
 });
 
 test("what outlasts the layers is in the set @ui-sdk/core keeps, and the open ones keep it live", async () => {

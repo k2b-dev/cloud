@@ -61,6 +61,15 @@ export const repeatRule = (draft: RepeatDraft): RecurrenceFormState => ({
   count: whole(draft.count) || null,
 });
 
+/** Whether both stand for the same rule, whichever way it was entered. */
+export const sameRepeat = (one: RepeatDraft, other: RepeatDraft, dateConfig: FormDateContext) => {
+  const rule = (draft: RepeatDraft) => {
+    const state = repeatRule(draft);
+    return recurrenceFromFormState({ ...state, byDay: [...state.byDay].sort() }, "", dateConfig)?.rrule;
+  };
+  return rule(one) === rule(other);
+};
+
 /** The repetition as it is saved. A series that already exists keeps the days taken out of it, moved along with its start. */
 export const savedRepeat = (
   draft: RepeatDraft,

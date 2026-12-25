@@ -3,7 +3,7 @@ import { err, fail, ok, type Result } from "@k2b/stdlib";
 import type { CancelConversationReminder, SetConversationReminder } from "../contracts";
 import { withShortIdDb } from "../lib/short-id";
 import { requireMailboxAccess, requireVisibleConversation } from "./access";
-import { type MailRequestContext, userBackedActor } from "./auth";
+import { type MailRequestContext, onlyForPeople, userBackedActor } from "./auth";
 import { lockMailboxForCollaboration } from "./collaboration";
 import { enqueueCollaborationNotifications } from "./notification-outbox";
 
@@ -55,9 +55,10 @@ const reminderColumns = () => sql`
   updated_at
 `;
 
-const requireReminderUser = (context: MailRequestContext): Result<{ id: string }> => {
+/** Whose reminder a request reads or changes. Callers without a person are refused before any mailbox or conversation is read. */
+export const requireReminderUser = (context: MailRequestContext) => {
   const user = userBackedActor(context);
-  return user ? ok(user) : fail(err.forbidden("Personal reminders require a user-backed actor"));
+  return user ? ok(user) : fail(onlyForPeople("reminders", "Personal reminders are only for people"));
 };
 
 const lockConversationReminder = async (params: {

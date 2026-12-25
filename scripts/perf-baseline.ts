@@ -114,7 +114,7 @@ async function run() {
   const timestamp = new Date().toISOString();
   const out = await worktreePath(options.out ?? `.local/perf-baseline/${timestamp.replaceAll(":", "-")}`);
   const previous = options.compare ? resultSchema.parse(JSON.parse(await readFile(options.compare, "utf8"))) : undefined;
-  const image = runtimeImage(await readFile(join(repository, "Dockerfile"), "utf8"));
+  const image = runtimeImage(await readFile(join(repository, "apps/cloud/Dockerfile"), "utf8"));
   const playwright = z
     .object({ version: z.string() })
     .parse(JSON.parse(await readFile(join(repository, "packages/ui/node_modules/playwright/package.json"), "utf8")));

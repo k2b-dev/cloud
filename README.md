@@ -1,6 +1,6 @@
 # k2b monorepo
 
-This repository contains the k2b projects: Cloud, two standalone web apps, and the TypeScript libraries they use. All of them are open source.
+This repository contains the k2b projects: Cloud, three standalone web apps, and the TypeScript libraries they use. All of them are open source.
 
 ## Products
 
@@ -12,6 +12,7 @@ This repository contains the k2b projects: Cloud, two standalone web apps, and t
 | [Cloud website](apps/cloud/docs/README.md) | The source of [cloud.k2b.dev](https://cloud.k2b.dev/en), with the documentation of Cloud and `@k2b/ui`. |
 | [Notes](apps/notes/README.md) | A website for writing notes in the browser and sharing them by link, without an account. It has not been launched yet. |
 | [Speedtest](apps/speedtest/README.md) | A website and a command line program that measure an internet connection. |
+| [Tools](apps/tools/README.md) | A website with small tools that run in the browser, such as a color converter and QR codes. It has not been launched yet. |
 
 ## Libraries
 
@@ -41,7 +42,7 @@ bun install --frozen-lockfile
 bun run dev
 ```
 
-Then open `http://localhost:3000`. The [Cloud README](apps/cloud/README.md#quick-start) has the sign-in for development and the commands for the other Cloud apps. The READMEs of Notes, Speedtest, and the Cloud website say how to start them.
+Then open `http://localhost:3000`. The [Cloud README](apps/cloud/README.md#quick-start) has the sign-in for development and the commands for the other Cloud apps. The READMEs of Notes, Speedtest, Tools, and the Cloud website say how to start them.
 
 ## Get help or report something
 

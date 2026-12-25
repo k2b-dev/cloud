@@ -102,6 +102,14 @@ test("shared workspaces, configuration, scripts, workflows and shared fixtures s
     "apps/cloud/services/a",
   ])
     expect({ file, selected: affectedWorkspaces(["apps/cloud/services/e/x.ts", file], graph) }).toEqual({ file, selected: "all" });
+  // apps/cloud has a manifest, but its deployment files belong to every service.
+  for (const file of [
+    "apps/cloud/Dockerfile",
+    "apps/cloud/compose.yml",
+    "apps/cloud/deploy/compose.prod.yml",
+    "apps/cloud/deploy/seccomp.json",
+  ])
+    expect({ file, selected: affectedWorkspaces([file], real) }).toEqual({ file, selected: "all" });
   expect(fullSetWorkspaces).toEqual([
     "packages/cloud",
     "apps/cloud/services/core",

@@ -24,6 +24,8 @@ import { Icon } from "./marks";
 import { ActionMenu } from "./menu";
 import { noMemo } from "./no-memo";
 import { tipText } from "./tips";
+import type { ShowToast } from "./toast";
+import { pageToaster } from "./toast-host";
 import type { Action, OnNavigate } from "./types";
 
 /**
@@ -508,15 +510,20 @@ export const ActionButton = (props: {
 /** The copy button beside a value (internal to Facts); `disabled` while the value is on its way. */
 export const CopyButton = (props: { label: string; value: string; disabled?: boolean }) => {
   const t = useUiMessages();
-  return (
-    <Button
-      variant="ghost"
-      icon="copy"
-      label={`${t().copy}: ${props.label}`}
-      disabled={props.disabled}
-      onClick={() => {
-        void navigator.clipboard?.writeText(props.value);
-      }}
-    />
-  );
+  const owner = getOwner();
+  const detached: { show?: ShowToast } = {};
+  // a page without https has no clipboard, and a browser may refuse it: a press never ends without a word. The toast
+  // is loaded only then, so a page with `Facts` carries none of it.
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(props.value);
+    } catch {
+      const options = { status: "bad" as const };
+      const page = pageToaster();
+      if (page) return void page(t().notCopied, options);
+      const { showDetachedToast } = await import("./toast");
+      runWithOwner(owner, () => showDetachedToast(t().notCopied, options, detached));
+    }
+  };
+  return <Button variant="ghost" icon="copy" label={`${t().copy}: ${props.label}`} disabled={props.disabled} onClick={() => void copy()} />;
 };

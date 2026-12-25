@@ -105,3 +105,21 @@ export const outlastLayers = (el: HTMLElement): (() => void) => {
 /** Whether `opened` shows a layer that covers the page, such as a v2 dialog with its backdrop. */
 export const coversPage = (opened: Element): boolean =>
   openLayers()?.some((layer) => layer.modal === true && layer.active() && !!layer.el && opened.contains(layer.el)) ?? false;
+
+/**
+ * Whether a modal surface has opened above the layer of `el`: a dialog of v2, or a native one that joined with
+ * `standAbove`. Nobody reaches the page until it closes, so the focus it takes has not left `el` for the page.
+ */
+export const belowModal = (el: Element): boolean => {
+  const stack = openLayers() ?? [];
+  const own = stack.findIndex((layer) => layer.el === el);
+  return own >= 0 && stack.slice(own + 1).some((layer) => layer.active() && (layer.modal === true || !!layer.el?.matches(":modal")));
+};
+
+/** Whether a popover is open in front of `el`. One that is a layer below it, such as the panel it was opened from, is not. */
+export const popoverInFront = (el: Element): boolean => {
+  const stack = openLayers() ?? [];
+  const own = stack.findIndex((layer) => layer.el === el);
+  const below = stack.slice(0, Math.max(own, 0)).map((layer) => layer.el);
+  return [...document.querySelectorAll(":popover-open")].some((popover) => !below.includes(popover));
+};

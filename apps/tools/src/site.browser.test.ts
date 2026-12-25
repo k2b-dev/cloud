@@ -1,0 +1,649 @@
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { describeV2Page, measureV2Layout, visibleCount, visibleTexts } from "@k2b/ui/v2/testing";
+import type { BrowserContextOptions, Page } from "playwright";
+import { browserName, launchBrowser, pageErrors, settled, waitInPage } from "../../../packages/ui/test/browser";
+import { staticFile } from "../scripts/static-files";
+import "./test-ssr";
+import { categories } from "./frame/categories";
+import { findTools } from "./frame/find-tools";
+import { siteMessages } from "./frame/messages";
+import { type Locale, locales, pageHref, siteFor } from "./site";
+
+const { tools } = await import("./tools");
+
+/** What the search has to find, from the list of tools, so a new tool needs no change here. */
+const found = (locale: Locale, search: string) => findTools(search, siteFor(tools, locale).tools, (tool) => tool.words);
+
+// The built folder in a real browser. Every request is answered from the folder as a plain static server would, and a
+// request to another origin fails the test. The origin is a secure one, so storage and the clipboard are the real ones.
+const origin = "http://localhost:4300";
+/** The search's shortcut: WebKit calls itself a Mac in these tests, where it is Command+K. */
+const searchKeys = browserName === "webkit" ? "Meta+k" : "Control+k";
+let site: string;
+let browser: Awaited<ReturnType<typeof launchBrowser>>;
+
+beforeAll(async () => {
+  site = await mkdtemp(join(tmpdir(), "tools-site-browser-"));
+  const build = Bun.spawn([process.execPath, resolve(import.meta.dir, "../scripts/build.ts"), "--outdir", site], {
+    stdio: ["ignore", "ignore", "pipe"],
+  });
+  const [code, error] = await Promise.all([build.exited, new Response(build.stderr).text()]);
+  if (code !== 0) throw new Error(error);
+  browser = await launchBrowser();
+}, 90_000);
+afterAll(async () => {
+  await browser?.close();
+  await rm(site, { recursive: true, force: true });
+});
+
+const visit = async (options: BrowserContextOptions, run: (page: Page, seen: string[]) => Promise<void>) => {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce", ...options });
+  /** Everything a request carries: its address, its headers and its body. */
+  const seen: string[] = [];
+  const foreign: string[] = [];
+  const failed: string[] = [];
+  try {
+    const page = await context.newPage();
+    const errors = pageErrors(page);
+    // a `blob:` address never leaves the browser, and WebKit would hand it over too
+    await context.route(
+      (url) => url.protocol !== "blob:",
+      async (route) => {
+        const request = route.request();
+        seen.push(request.url(), JSON.stringify(request.headers()), request.postData() ?? "");
+        if (new URL(request.url()).origin !== origin) {
+          foreign.push(request.url());
+          return route.abort();
+        }
+        const response = await staticFile(site, new Request(request.url(), { method: request.method() }));
+        if (response.status !== 200 && !request.url().endsWith("/nothing")) failed.push(`${response.status} ${request.url()}`);
+        return route.fulfill({
+          status: response.status,
+          contentType: response.headers.get("content-type") ?? "text/html; charset=utf-8",
+          body: Buffer.from(await response.arrayBuffer()),
+        });
+      },
+    );
+    await run(page, seen);
+    expect(foreign).toEqual([]);
+    expect(failed).toEqual([]);
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+};
+
+const alive = (page: Page) =>
+  waitInPage(page, "the page came alive", () => {
+    const island = document.querySelector("solid-island");
+    return Reflect.get(globalThis, Symbol.for("@k2b/ssr/islands"))?.mounted.has(island) === true;
+  });
+const open = async (page: Page, path: string) => {
+  await page.goto(`${origin}${path}`);
+  await alive(page);
+};
+
+/** Every place of the browser where a page can leave a value. */
+const stored = (page: Page) =>
+  page.evaluate(async () =>
+    JSON.stringify([
+      location.href,
+      history.state,
+      window.name,
+      document.cookie,
+      { ...localStorage },
+      { ...sessionStorage },
+      await indexedDB.databases(),
+      await caches.keys(),
+    ]),
+  );
+
+for (const id of [undefined, ...tools.map((tool) => tool.id)])
+  test(`${id ?? "the overview"} is drawn without a layout problem at every width and in both languages`, async () => {
+    for (const width of [1440, 1024, 390])
+      await visit({ viewport: { width, height: 900 }, colorScheme: "light" }, async (page) => {
+        for (const locale of locales) {
+          await open(page, pageHref(locale, id));
+          await settled(page);
+          const outline = await describeV2Page(page);
+          expect(outline.includes("Problems") ? outline : "", `${locale} ${width}`).toBe("");
+          expect((await measureV2Layout(page)).problems, `${locale} ${width}`).toEqual([]);
+          expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${locale} ${width}`).toBe(true);
+        }
+      });
+  }, 90_000);
+
+test("the site follows the light or dark mode of the system, also while it is open", async () => {
+  await visit({ colorScheme: "dark" }, async (page) => {
+    const words = () => page.evaluate(() => getComputedStyle(document.querySelector('[data-k2-part="Pane"]') ?? document.body).color);
+    await open(page, "/de/qr/");
+    const dark = await words();
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.waitForFunction(() => !document.documentElement.classList.contains("dark"));
+    expect(await words()).not.toBe(dark);
+  });
+}, 60_000);
+
+test("a direct link, reload and back show the tool, and the other language keeps it", async () => {
+  await visit({}, async (page) => {
+    await open(page, "/de/");
+    await page.getByRole("list", { name: "Text und Codes" }).getByRole("link", { name: "Farben", exact: true }).click();
+    await page.waitForURL(`${origin}/de/color/`);
+    await page.reload();
+    await alive(page);
+    expect(await page.title()).toBe("Farben · Werkzeuge");
+    await page.getByRole("link", { name: "English" }).click();
+    await page.waitForURL(`${origin}/en/color/`);
+    expect(await page.title()).toBe("Colors · Tools");
+    await page.getByLabel("HEX").waitFor();
+    await page.goBack();
+    await page.waitForURL(`${origin}/de/color/`);
+    await page.goBack();
+    await page.waitForURL(`${origin}/de/`);
+    await page.getByRole("heading", { name: "Oft gebraucht" }).waitFor();
+  });
+}, 60_000);
+
+test("the start address follows the language of the browser, and an unknown address leads to the tools", async () => {
+  for (const [locale, start, title, action] of [
+    ["de-CH", "/de/", "Diese Seite gibt es nicht", "Alle Werkzeuge zeigen"],
+    ["fr-FR", "/en/", "This page does not exist", "Show all tools"],
+  ] as const)
+    await visit({ locale }, async (page) => {
+      await page.goto(`${origin}/`);
+      await page.waitForURL(`${origin}${start}`);
+      await page.goto(`${origin}/nothing`);
+      expect(await visibleTexts(page.getByRole("heading", { level: 1 }))).toEqual([title]);
+      await page.getByRole("link", { name: action }).click();
+      await page.waitForURL(`${origin}${start}`);
+    });
+  // the address knows its language better than the browser
+  await visit({ locale: "de" }, async (page) => {
+    await page.goto(`${origin}/en/nothing`);
+    await page.getByRole("link", { name: "Show all tools" }).waitFor();
+  });
+}, 60_000);
+
+test("the keyboard opens the search on every page, walks its results and opens a tool", async () => {
+  await visit({}, async (page) => {
+    await open(page, "/de/color/");
+    const dialog = page.getByRole("dialog", { name: "Werkzeuge suchen" });
+    await page.keyboard.press(searchKeys);
+    await dialog.getByRole("searchbox").waitFor();
+    await page.keyboard.type("colors");
+    await dialog.getByRole("option").filter({ hasText: "Farben" }).first().waitFor();
+    expect(await visibleCount(dialog.getByRole("option"))).toBe(found("de", "colors").length);
+    await dialog.getByRole("searchbox").fill("§§§§");
+    await dialog.getByRole("button", { name: "Suche zurücksetzen" }).click();
+    expect(await dialog.getByRole("searchbox").evaluate((field) => field === document.activeElement)).toBe(true);
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "hidden" });
+    await page.keyboard.press(searchKeys);
+    await page.keyboard.type("wifi");
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Enter");
+    await page.waitForURL(`${origin}${pageHref("de", found("de", "wifi")[0]?.id)}`);
+    await alive(page);
+    await page.keyboard.press(searchKeys);
+    await page.keyboard.type("palette");
+    await page.keyboard.press("Enter");
+    await page.waitForURL(`${origin}${pageHref("de", found("de", "palette")[0]?.id)}`);
+  });
+}, 60_000);
+
+test("the overview narrows to what is searched and says when nothing fits", async () => {
+  await visit({}, async (page) => {
+    await open(page, "/en/");
+    const { t } = siteMessages.resolve(["en"]);
+    const matching = found("en", "kontakt").length;
+    const search = page.getByRole("searchbox", { name: "Search tools" });
+    expect(await visibleTexts(page.locator('[data-k2-part="Section"] h2'))).toEqual([
+      t.quickTools,
+      ...categories.filter(({ id }) => tools.some((tool) => tool.category === id)).map(({ id }) => t[id]),
+    ]);
+    await search.fill("kontakt");
+    await page.getByText(t.matchingTools({ count: matching }), { exact: true }).waitFor();
+    expect(await visibleCount(page.locator('[data-k2-part="Pane"] [data-k2-part="Row"]'))).toBe(matching);
+    await search.fill("§§§§");
+    await page.getByRole("button", { name: "Clear search" }).last().press("Enter");
+    expect(await search.inputValue()).toBe("");
+    expect(await search.evaluate((field) => field === document.activeElement)).toBe(true);
+    expect(page.url()).toBe(`${origin}/en/`);
+  });
+}, 60_000);
+
+test("the phone reaches the other tools, the search and the other language", async () => {
+  await visit({ viewport: { width: 390, height: 844 }, hasTouch: true }, async (page) => {
+    await open(page, "/de/qr/");
+    await page.getByRole("button", { name: "Seitenleiste zeigen" }).click();
+    const menu = page.getByRole("dialog");
+    await menu.getByRole("link", { name: "Quellcode" }).waitFor();
+    await menu.getByRole("link", { name: "Lizenzen" }).waitFor();
+    await menu.getByRole("link", { name: "Farben", exact: true }).click();
+    await page.waitForURL(`${origin}/de/color/`);
+    await alive(page);
+    await page.getByRole("button", { name: "Seitenleiste zeigen" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Werkzeuge suchen" }).click();
+    await page.getByRole("dialog", { name: "Werkzeuge suchen" }).getByRole("searchbox").fill("wlan");
+    await page.getByRole("option").filter({ hasText: "QR-Code" }).first().click();
+    await page.waitForURL(`${origin}/de/qr/`);
+    await alive(page);
+    await page.getByRole("link", { name: "English" }).click();
+    await page.waitForURL(`${origin}/en/qr/`);
+  });
+}, 60_000);
+
+test("nothing a person enters is in an address, a request, stored data or the delivered pages", async () => {
+  const typed = ["geheim-4711", "Werkstatt-Netz", "#a1b2c3", "161, 178, 195", "suche-0815", "dialog-0816", "urlaub-2207", "73119"];
+  const leaked = (text: string) => typed.filter((value) => text.includes(value) || text.includes(encodeURIComponent(value)));
+  await visit({}, async (page, seen) => {
+    await open(page, "/de/qr/");
+    await page.getByRole("combobox", { name: "Inhaltstyp" }).click();
+    await page.getByRole("option", { name: "WLAN-Netzwerk" }).click();
+    await page.getByRole("textbox", { name: /^Netzwerkname/ }).fill("Werkstatt-Netz");
+    await page
+      .getByLabel(/^Passwort/)
+      .first()
+      .fill("geheim-4711");
+    await page.waitForFunction(() => document.querySelector('[data-k2-part="Facts"]')?.textContent?.includes("Werkstatt-Netz"));
+    const download = page.waitForEvent("download");
+    await page.getByRole("button", { name: "PNG" }).click();
+    expect((await download).suggestedFilename()).toMatch(/\.png$/);
+    expect(leaked(await stored(page))).toEqual([]);
+    await page.keyboard.press(searchKeys);
+    await page.getByRole("dialog").getByRole("searchbox").fill("dialog-0816");
+    expect(leaked(await stored(page))).toEqual([]);
+    await page.keyboard.press("Escape");
+    await page.getByRole("link", { name: "English" }).click();
+    await page.waitForURL(`${origin}/en/qr/`);
+    await open(page, "/de/color/");
+    await page.getByLabel("HEX").fill("#a1b2c3");
+    expect(await page.getByLabel("RGB").inputValue()).toBe("161, 178, 195");
+    expect(leaked(await stored(page))).toEqual([]);
+    await page.reload();
+    await alive(page);
+    expect(await page.getByLabel("HEX").inputValue()).toBe("#3b82f6");
+    await open(page, "/de/image-converter/");
+    const chooser = page.waitForEvent("filechooser");
+    await page.getByRole("button", { name: "Bilder hinzufügen" }).first().click();
+    const pixel = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGMQaPgPAAIzAZDtHsO2AAAAAElFTkSuQmCC";
+    await (await chooser).setFiles([{ name: "urlaub-2207.png", mimeType: "image/png", buffer: Buffer.from(pixel, "base64") }]);
+    await page.getByRole("spinbutton", { name: /Breite höchstens/ }).fill("73119");
+    const picture = page.waitForEvent("download");
+    await page.getByRole("button", { name: "1 Bild exportieren" }).last().click();
+    expect((await picture).suggestedFilename()).toMatch(/^urlaub-2207\./);
+    expect(leaked(await stored(page))).toEqual([]);
+    await open(page, "/de/");
+    await page.getByRole("searchbox", { name: "Werkzeuge suchen" }).fill("suche-0815");
+    expect(leaked(await stored(page))).toEqual([]);
+    expect(leaked(seen.join("\n"))).toEqual([]);
+    for (const file of new Bun.Glob("**/*.{html,js}").scanSync(site))
+      expect(leaked(await Bun.file(join(site, file)).text()), file).toEqual([]);
+    // the look into the storage does find a value that is there
+    await page.evaluate(() => sessionStorage.setItem("probe", "geheim-4711"));
+    expect(leaked(await stored(page))).toEqual(["geheim-4711"]);
+  });
+}, 60_000);
+
+test("a color goes from one field into the others, and an unreadable one says so", async () => {
+  await visit({}, async (page) => {
+    await open(page, "/en/color/");
+    await page.getByLabel("HSL").fill("0, 100%, 50%");
+    expect(await page.getByLabel("HEX").inputValue()).toBe("#ff0000");
+    expect(await page.getByLabel("RGB").inputValue()).toBe("255, 0, 0");
+    await page.getByLabel("RGB").fill("300, 0, 0");
+    await page.getByLabel("RGB").and(page.locator('[aria-invalid="true"]')).waitFor();
+    expect(await page.getByLabel("HEX").inputValue()).toBe("#ff0000");
+    await page.getByRole("button", { name: "Copy" }).first().click();
+    await page
+      .getByText(/^(?:Copied|Not copied)$/)
+      .first()
+      .waitFor();
+  });
+}, 60_000);
+
+test("a QR code downloads as SVG, and an event with an unreadable start says so and makes none", async () => {
+  await visit({}, async (page) => {
+    await open(page, "/de/qr/");
+    await page.getByLabel("Link oder Text").fill("https://example.org/kontakt");
+    const download = page.waitForEvent("download");
+    const svg = page.getByRole("button", { name: "SVG herunterladen" }).first();
+    await svg.click();
+    expect((await download).suggestedFilename()).toMatch(/\.svg$/);
+    await page.getByRole("combobox", { name: "Inhaltstyp" }).click();
+    await page.getByRole("option", { name: "Kalendertermin" }).click();
+    await page.getByLabel("Termintitel").fill("Wartung");
+    await page.getByLabel(/^Beginn/).fill("morgen früh");
+    await page.getByText("Datum und Uhrzeit, z. B. 15.06.2026 14:30").first().waitFor();
+    expect(await svg.isDisabled()).toBe(true);
+    await page.getByLabel(/^Beginn/).fill("15.06.2026 14:30");
+    await page.waitForFunction(() => !document.body.textContent?.includes("Datum und Uhrzeit, z. B."));
+    expect(await svg.isDisabled()).toBe(false);
+    await page.getByLabel(/^Ende/).fill("15.06.2026 10:00");
+    await page.getByText("Das Ende liegt vor dem Beginn").first().waitFor();
+    expect(await svg.isDisabled()).toBe(true);
+    await page.getByRole("button", { name: "Im Kalender wählen" }).first().click();
+    await page.getByRole("grid").first().waitFor();
+    // the time of the moment is part of the picker (hour and minute as spinbuttons)
+    expect(await visibleCount(page.getByRole("spinbutton"))).toBeGreaterThanOrEqual(2);
+  });
+}, 60_000);
+
+test("a Wi-Fi password stands masked in the QR content", async () => {
+  await visit({}, async (page) => {
+    await open(page, "/de/qr/");
+    await page.getByRole("combobox", { name: "Inhaltstyp" }).click();
+    await page.getByRole("option", { name: "WLAN-Netzwerk" }).click();
+    await page.getByRole("textbox", { name: /^Netzwerkname/ }).fill("Werkstatt");
+    await page
+      .getByLabel(/^Passwort/)
+      .first()
+      .fill("geheim-4711");
+    await page.waitForFunction(() => document.querySelector('[data-k2-part="Facts"]')?.textContent?.includes("Werkstatt"));
+    const shown = (await page.locator('[data-k2-part="Facts"]').first().textContent()) ?? "";
+    expect(shown).toContain("••••••••");
+    expect(shown).not.toContain("geheim-4711");
+  });
+}, 60_000);
+
+/** Each tool with something in it, in German, so a test and a picture see it as a person does. */
+const inUse: Record<string, (page: Page) => Promise<void>> = {
+  mailto: async (page) => {
+    await page.getByLabel("An", { exact: true }).fill("empfang@example.com");
+    await page.getByRole("combobox", { name: /^CC/ }).fill("team@example.com");
+    await page.getByRole("combobox", { name: /^CC/ }).press("Enter");
+    await page.getByLabel(/^Betreff/).fill("Grüße aus der Werkstatt 🌱");
+    await page.getByLabel(/^Nachricht/).fill("Hallo,\nder Termin passt.");
+    await page.getByText("Mailto-Link", { exact: true }).waitFor();
+  },
+  encoding: async (page) => {
+    await page.getByLabel("Eingabetext").fill("Grüße aus der Werkstatt 🌱");
+    await page.getByText("Base64-Ausgabe").waitFor();
+  },
+  lorem: async (page) => {
+    await page.locator('[data-k2-part="Prose"] p').first().waitFor();
+  },
+  uuid: async (page) => {
+    const slider = page.getByRole("slider");
+    await slider.focus();
+    await slider.press("PageUp");
+    await page.locator('[data-k2-part="Facts"]').first().waitFor();
+  },
+  password: async (page) => {
+    await page.getByRole("button", { name: "Passwort neu generieren" }).click();
+    await page.getByRole("button", { name: "Passwort neu generieren" }).click();
+    await page.getByText("Zuvor erzeugt").waitFor();
+  },
+  encryption: async (page) => {
+    await page.getByLabel("Inhalt").fill("Grüße aus der Werkstatt 🌱");
+    await page.getByLabel("Schlüssel / Passwort").fill("erfundenes-kennwort");
+    await page.getByRole("button", { name: "Verschlüsseln", exact: true }).click();
+    await page.locator('[data-k2-part="Facts"]').waitFor();
+  },
+  hash: async (page) => {
+    await page.getByPlaceholder("Text zum Hashen...").fill("Grüße aus der Werkstatt 🌱");
+    await page.getByText("Nicht kryptografisch").waitFor();
+  },
+};
+
+/**
+ * Where the parts of a page in use start and end. Headings, fields and values start on one edge, and the fields end
+ * on one edge. A part that reaches out of the window, or cuts its own words off, is named.
+ */
+const edges = (page: Page) =>
+  page.evaluate(() => {
+    const all = (selector: string) => [...document.querySelectorAll(selector)].filter((element) => element.getClientRects().length > 0);
+    const section = '[data-k2-part="Section"]';
+    const inside = (element: Element) => {
+      const box = element.getBoundingClientRect();
+      const style = getComputedStyle(element);
+      return { left: box.left + parseFloat(style.paddingLeft), right: box.right - parseFloat(style.paddingRight) };
+    };
+    const fields: { left: number; right: number }[] = all(
+      `${section} :is([data-k2-part="Input"], [data-k2-part="TagsInput"], [data-k2-part="Slider"])`,
+    ).map((element) => element.getBoundingClientRect());
+    // fields beside each other count as one: from where the first starts to where the last ends
+    for (const row of all('[data-k2-part="Field.Row"]')) {
+      const boxes = [...row.querySelectorAll('[data-k2-part="Field"]')].map(inside);
+      fields.push({ left: Math.min(...boxes.map((box) => box.left)), right: Math.max(...boxes.map((box) => box.right)) });
+    }
+    const words = all(`${section} :is(h2, .k2-facts dt, .k2-prose p)`).map((element) => element.getBoundingClientRect());
+    const round = (value: number) => Math.round(value);
+    return {
+      starts: [...new Set([...fields, ...words].map((box) => round(box.left)))],
+      ends: [...new Set(fields.map((box) => round(box.right)))],
+      cut: all(`${section} *`)
+        .filter((element) => {
+          const box = element.getBoundingClientRect();
+          const clips = getComputedStyle(element).overflowX !== "visible" && !element.matches("input, textarea, .k2-hidden-text");
+          return (
+            box.right > innerWidth + 0.5 ||
+            box.left < -0.5 ||
+            (clips && element.clientWidth > 1 && element.scrollWidth > element.clientWidth + 1)
+          );
+        })
+        .map((element) => element.outerHTML.slice(0, 120)),
+    };
+  });
+
+const aligned = async (page: Page, where: string) => {
+  await settled(page);
+  const { starts, ends, cut } = await edges(page);
+  expect(starts, where).toHaveLength(1);
+  expect(ends.length, where).toBeLessThanOrEqual(1);
+  expect(cut, where).toEqual([]);
+  expect((await measureV2Layout(page)).problems, where).toEqual([]);
+};
+
+const asymmetric = async (page: Page) => {
+  await page.getByRole("button", { name: "Asymmetrisch" }).click();
+  await page.getByRole("button", { name: "Schlüssel generieren" }).click();
+  await page.getByLabel("Inhalt").fill("Grüße 🌱");
+  await page.getByRole("button", { name: "Verschlüsseln", exact: true }).click();
+  await page.getByText("Geheimtext", { exact: true }).waitFor();
+};
+
+test("in use, the fields of a tool start and end on the same edges and nothing is cut off", async () => {
+  for (const width of [1440, 390])
+    for (const [id, use] of Object.entries(inUse))
+      await visit({ viewport: { width, height: 900 } }, async (page) => {
+        await open(page, `/de/${id}/`);
+        await use(page);
+        await aligned(page, `${id} ${width}`);
+        if (id === "encoding") {
+          // very long text without a place to break it
+          await page.getByLabel("Eingabetext").fill("Grüße🌱".repeat(2000));
+          await aligned(page, `${id} with very long text ${width}`);
+          await page.getByRole("radio", { name: "Dekodieren" }).check();
+          await page.getByLabel("Base64-Eingabe").fill(btoa("erste Zeile\nzweite Zeile"));
+          // a text of two lines reads as two lines
+          expect(await page.locator('[data-k2-part="Facts"] .k2-fact-value').innerText()).toBe("erste Zeile\nzweite Zeile");
+        }
+        if (id !== "encryption") return;
+        await asymmetric(page);
+        await aligned(page, `${id} with a key pair ${width}`);
+        await page.getByRole("button", { name: "Entschlüsseln", exact: true }).click();
+        await page.getByText("Das ist kein Text").waitFor();
+        await aligned(page, `${id} with an error ${width}`);
+      });
+}, 180_000);
+
+test("no address, password or text of a tool is in an address, a request, stored data or a delivered page", async () => {
+  await visit({}, async (page, seen) => {
+    const values = ["kodiert-5101", "empfang-5201@example.com", "betreff-5202", "klartext-5301", "schluessel-5302", "summe-5401"];
+    const noTrace = async () => {
+      const left = await stored(page);
+      for (const value of values)
+        for (const form of [value, encodeURIComponent(value)]) {
+          expect(left).not.toContain(form);
+          expect(seen.join("\n")).not.toContain(form);
+        }
+    };
+    const facts = () => page.locator('[data-k2-part="Facts"] .k2-fact-value').allTextContents();
+
+    await open(page, "/de/encoding/");
+    await page.getByLabel("Eingabetext").fill("kodiert-5101");
+    values.push((await facts())[0]!);
+    await noTrace();
+
+    await open(page, "/de/mailto/");
+    await page.getByLabel("An", { exact: true }).fill("empfang-5201@example.com");
+    await page.getByLabel(/^Betreff/).fill("betreff-5202");
+    // the link holds them, because it is an address itself; the address of the page does not
+    await page.getByRole("link", { name: "Im E-Mail-Programm öffnen" }).waitFor();
+    expect(page.url()).toBe(`${origin}/de/mailto/`);
+    await noTrace();
+
+    await open(page, "/de/encryption/");
+    await page.getByLabel("Inhalt").fill("klartext-5301");
+    await page.getByLabel("Schlüssel / Passwort").fill("schluessel-5302");
+    await page.getByRole("button", { name: "Verschlüsseln", exact: true }).click();
+    await page.getByText("Geheimtext", { exact: true }).waitFor();
+    values.push((await facts())[0]!);
+    await asymmetric(page);
+    values.push((await page.getByLabel("Privater Schlüssel").inputValue()).slice(4, 200));
+    await noTrace();
+
+    await open(page, "/de/hash/");
+    await page.getByPlaceholder("Text zum Hashen...").fill("summe-5401");
+    await page.getByText("Nicht kryptografisch").waitFor();
+    values.push((await facts())[0]!);
+    await noTrace();
+
+    for (const [id, use] of [
+      ["uuid", inUse.uuid!],
+      ["password", inUse.password!],
+    ] as const) {
+      await open(page, `/de/${id}/`);
+      await use(page);
+      values.push(...(await facts()).filter((value) => value.length > 10));
+      await noTrace();
+    }
+    await open(page, "/de/lorem/");
+    await inUse.lorem!(page);
+    values.push((await page.locator('[data-k2-part="Prose"] p').first().textContent())!.slice(0, 60));
+    await noTrace();
+
+    for (const file of new Bun.Glob("**/*.{html,js}").scanSync(site)) {
+      const text = await Bun.file(join(site, file)).text();
+      expect(
+        values.filter((value) => text.includes(value)),
+        file,
+      ).toEqual([]);
+    }
+  });
+}, 90_000);
+
+test("keys and passwords are not saved by the browser and are gone when a person leaves the page", async () => {
+  await visit({}, async (page) => {
+    const leave = () => page.evaluate(() => dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true })));
+    const empty = async (label: string) => expect(await page.getByLabel(label).inputValue(), label).toBe("");
+
+    await open(page, "/de/password/");
+    await inUse.password!(page);
+    const shown = () => page.getByRole("group", { name: "Erstelltes Passwort" }).textContent();
+    const before = await shown();
+    await leave();
+    await page.getByText("Zuvor erzeugt").waitFor({ state: "hidden" });
+    expect(await shown()).not.toBe(before);
+    await inUse.password!(page);
+    await page.getByRole("link", { name: "UUID", exact: true }).click();
+    await page.waitForURL(`${origin}/de/uuid/`);
+    await page.goBack();
+    await alive(page);
+    expect(await page.getByText("Zuvor erzeugt").count()).toBe(0);
+
+    await open(page, "/de/encryption/");
+    await inUse.encryption!(page);
+    const key = page.getByLabel("Schlüssel / Passwort");
+    expect(await key.getAttribute("type")).toBe("password");
+    expect(await key.getAttribute("autocomplete")).toBe("one-time-code");
+    await leave();
+    await empty("Inhalt");
+    await empty("Schlüssel / Passwort");
+    await page.getByText("Geheimtext", { exact: true }).waitFor({ state: "hidden" });
+    await asymmetric(page);
+    await page.getByRole("link", { name: "UUID", exact: true }).click();
+    await page.waitForURL(`${origin}/de/uuid/`);
+    await page.goBack();
+    await alive(page);
+    await page.getByRole("button", { name: "Asymmetrisch" }).click();
+    for (const label of ["Öffentlicher Schlüssel", "Privater Schlüssel", "Inhalt"]) await empty(label);
+  });
+}, 90_000);
+
+test("wrong input is said at its field, and the keyboard alone encrypts and decrypts", async () => {
+  await visit({}, async (page) => {
+    const invalid = (label: string | RegExp) => page.getByLabel(label).and(page.locator('[aria-invalid="true"]')).waitFor();
+    await open(page, "/de/mailto/");
+    await page.getByLabel("An", { exact: true }).fill("keine-adresse");
+    await page.keyboard.press("Tab");
+    await invalid("An");
+
+    await open(page, "/de/encoding/");
+    await page.getByRole("radio", { name: "Dekodieren" }).check();
+    await page.getByLabel("Base64-Eingabe").fill("kein base64!");
+    await invalid("Base64-Eingabe");
+    await page.getByText("Das ist kein gültiges Base64.").waitFor();
+
+    await open(page, "/de/encryption/");
+    await page.getByLabel("Inhalt").focus();
+    await page.keyboard.type("Grüße 🌱");
+    await page.keyboard.press("Tab");
+    await page.keyboard.type("erfunden");
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Space");
+    await invalid("Schlüssel / Passwort");
+    await page.keyboard.press("Space");
+    // past the switch stand "Decrypt" and "Encrypt"
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Enter");
+    await page.getByText("Geheimtext", { exact: true }).waitFor();
+    const made = (await page.locator('[data-k2-part="Facts"] .k2-fact-value').textContent())!;
+    await page.getByLabel("Inhalt").fill(made);
+    await page.getByLabel("Schlüssel / Passwort").fill("falsch");
+    await page.getByRole("button", { name: "Entschlüsseln", exact: true }).press("Enter");
+    await invalid("Schlüssel / Passwort");
+    await page.getByLabel("Schlüssel / Passwort").fill("erfunden");
+    await page.getByRole("button", { name: "Entschlüsseln", exact: true }).press("Enter");
+    await page.getByText("Klartext", { exact: true }).waitFor();
+    expect(await page.locator('[data-k2-part="Facts"] .k2-fact-value').textContent()).toBe("Grüße 🌱");
+  });
+}, 90_000);
+
+test("without https a tool says what the browser does not do there", async () => {
+  const context = await browser.newContext();
+  try {
+    await context.route("**/*", async (route) => {
+      const response = await staticFile(site, new Request(route.request().url()));
+      await route.fulfill({
+        status: response.status,
+        contentType: response.headers.get("content-type") ?? "text/html",
+        body: Buffer.from(await response.arrayBuffer()),
+      });
+    });
+    const page = await context.newPage();
+    const errors = pageErrors(page);
+    for (const [id, words] of [
+      ["uuid", "Dieser Browser erzeugt UUIDs nur"],
+      ["encryption", "Dieser Browser verschlüsselt nur"],
+      ["hash", "Dieser Browser berechnet SHA-Prüfsummen nur"],
+    ] as const) {
+      await page.goto(`http://tools.example/de/${id}/`);
+      await alive(page);
+      await page.getByText(words).waitFor();
+    }
+    await page.getByPlaceholder("Text zum Hashen...").fill("abc");
+    await page.getByText("1a47e90b").waitFor();
+    // no clipboard either: the copy button at a value says so
+    await page.getByRole("button", { name: "Kopieren: FNV-1a" }).click();
+    await page.getByText("Nicht kopiert").first().waitFor();
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+}, 60_000);

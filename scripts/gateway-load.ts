@@ -26,6 +26,9 @@ const INFRA_IMAGES = {
   nats: "ghcr.io/k2b-dev/mirror/nats:2.14.3-alpine@sha256:c11af972c99ae542de8925e6a7d9c533aa1eb039660420d2074beed6089b3bf0",
 };
 const HOST = "cloud.gateway-load.test";
+// Docker 28 takes a replica's fixed address only on a network whose subnet the caller chose. Docker
+// refuses to create one that overlaps a network it already has, so a clash stops the run with its error.
+const SUBNET_PREFIXES = { release: "10.231.71", candidate: "10.231.72" } as const;
 
 function check(value: unknown, message: string): asserts value {
   if (!value) throw new Error(message);
@@ -146,10 +149,7 @@ export const runComparison = async () => {
     const prefix = `${run}-${label}`;
     const network = `${prefix}-net`;
     networks.add(network);
-    await docker(["network", "create", network]);
-    const gatewayIP = await docker(["network", "inspect", "--format", "{{(index .IPAM.Config 0).Gateway}}", network]);
-    check(/^\d+\.\d+\.\d+\.1$/.test(gatewayIP), "Expected a disposable IPv4 Docker network");
-    const addressPrefix = gatewayIP.slice(0, gatewayIP.lastIndexOf(".") + 1);
+    await docker(["network", "create", "--subnet", `${SUBNET_PREFIXES[label]}.0/24`, network]);
     const env = {
       NODE_ENV: "production",
       APP_URL: `https://${HOST}`,
@@ -198,7 +198,7 @@ export const runComparison = async () => {
       const number = serial++;
       const name = await start(`${prefix}-core-${number}`, network, [
         "--ip",
-        `${addressPrefix}${10 + number}`,
+        `${SUBNET_PREFIXES[label]}.${10 + number}`,
         "--network-alias",
         "app-core",
         "--env-file",
@@ -353,7 +353,8 @@ export const runComparison = async () => {
     }
     for (const name of networks) {
       try {
-        await docker(["network", "rm", name], 10_000, true);
+        // A network that Docker refused to create is not left over.
+        await docker(["network", "rm", "--force", name], 10_000, true);
       } catch {
         cleanup.push(`network ${name}`);
       }

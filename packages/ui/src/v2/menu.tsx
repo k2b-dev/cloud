@@ -392,21 +392,28 @@ const Entries = (props: { level: MenuLevelParts; entries: readonly MenuEntry[]; 
   // Keyed by kind and by its `value` or its place among the entries of its kind, not by object or words: new data for
   // an open menu (a tick that flipped, an entry that turned disabled or got new words, "Favorit" to "Favorit
   // entfernen") keeps every entry's element, so the highlight and the focus stay. An entry that turns into another
-  // kind gets a new key and is made anew, with the right role and handler.
+  // kind gets a new key and is made anew, with the right role and handler. A line belongs to the entry after it: with a
+  // key by its place, a section that arrives in an open menu would make every later line anew, and Solid would move the
+  // entries between them, which takes the focus out of the one that has it (#6739).
   const keyed = createMemo(() => {
     const seen = new Map<string, number>();
-    return menuEntries(props.entries).map((entry, index) => {
-      const base =
-        entry === "separator"
-          ? `separator:${index}`
-          : isSection(entry)
-            ? `${entry.choice === undefined ? "section" : "choice"}:${entry.title}`
-            : entry.value !== undefined
-              ? `${kindOf(entry)}:${entry.value}`
-              : kindOf(entry);
-      const count = seen.get(base) ?? 0;
-      seen.set(base, count + 1);
-      return { key: count ? `${base}#${count}` : base, entry };
+    let line: { key: string } | undefined;
+    return menuEntries(props.entries).map((entry) => {
+      const each = { key: "", entry };
+      if (entry === "separator") line = each;
+      else {
+        const base = isSection(entry)
+          ? `${entry.choice === undefined ? "section" : "choice"}:${entry.title}`
+          : entry.value !== undefined
+            ? `${kindOf(entry)}:${entry.value}`
+            : kindOf(entry);
+        const count = seen.get(base) ?? 0;
+        seen.set(base, count + 1);
+        each.key = count ? `${base}#${count}` : base;
+        if (line) line.key = `before ${each.key}`;
+        line = undefined;
+      }
+      return each;
     });
   });
   return (

@@ -1,5 +1,14 @@
 import type { DateContext } from "@k2b/stdlib";
-import type { Recurrence, Space, SpaceColumn, SpaceItem, SpaceItemResourceReferenceInput, SpaceItemTemplate, SpaceTag } from "@/contracts";
+import type {
+  Recurrence,
+  Space,
+  SpaceColumn,
+  SpaceItem,
+  SpaceItemResourceReferenceInput,
+  SpaceItemTemplate,
+  SpaceTag,
+  UpdateItem,
+} from "@/contracts";
 
 export type Priority = "low" | "medium" | "high" | "urgent";
 export type ItemType = "task" | "event";
@@ -8,10 +17,7 @@ export type ItemFormData = {
   references?: SpaceItemResourceReferenceInput[];
   columnId: string;
   title: string;
-  expectedTitle?: string;
   requestKey?: string;
-  addAssigneeIds?: string[];
-  removeAssigneeIds?: string[];
   description?: string;
   location?: string | null;
   url?: string | null;
@@ -53,8 +59,11 @@ export type ItemFormProps = {
   templates?: SpaceItemTemplate[];
   /** Confirm a change before the save starts; returning false keeps the draft. */
   beforeSubmit?: (data: ItemFormData) => Promise<boolean>;
-  /** May return a promise: the form then stays busy until it settles and shows a rejection as its error. */
-  onSubmit: (data: ItemFormData, signal?: AbortSignal) => void | Promise<void>;
+  /**
+   * `data` is the whole item as the form shows it, `changes` what the person changed in an existing one, empty for
+   * nothing. May return a promise: the form then stays busy until it settles and shows a rejection as its error.
+   */
+  onSubmit: (data: ItemFormData, signal: AbortSignal | undefined, changes: UpdateItem) => void | Promise<void>;
   onCancel: () => void;
   dateConfig?: DateContext;
 };

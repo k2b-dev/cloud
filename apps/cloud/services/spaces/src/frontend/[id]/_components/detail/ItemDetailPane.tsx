@@ -268,7 +268,7 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
   const saveTitle = async (itemId: string, title: string, expectedTitle: string) => {
     const res = await apiClient[":id"].items[":itemId"].$patch({ param: { id: spaceId, itemId }, json: { title, expectedTitle } });
     if (res.ok) return reconcileAfterWrite();
-    throw readChanged(await readSaveError(res, "TITLE_CONFLICT", { changed: t.titleChanged, failed: t.updateItemFailed }));
+    throw readChanged(await readSaveError(res, { changed: { TITLE_CONFLICT: t.titleChanged }, failed: t.updateItemFailed }));
   };
   const updateMutation = mutations.create<SpaceItem, Record<string, unknown>>({
     mutation: (data) => patchItem(item().id, data),
@@ -1512,8 +1512,8 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
                   { init: { signal } },
                 );
                 if (response.ok) return reconcileAfterWrite();
-                const say = { changed: t.descriptionChanged, failed: t.updateItemFailed };
-                throw readChanged(await readSaveError(response, "DESCRIPTION_CONFLICT", say));
+                const say = { changed: { DESCRIPTION_CONFLICT: t.descriptionChanged }, failed: t.updateItemFailed };
+                throw readChanged(await readSaveError(response, say));
               }}
             />
           </Show>

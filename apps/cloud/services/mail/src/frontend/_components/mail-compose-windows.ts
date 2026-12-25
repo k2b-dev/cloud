@@ -1,6 +1,7 @@
 import type { FloatingWindowRect, FloatingWindowState } from "@k2b/ui";
 import { createSignal } from "solid-js";
 import type { MailDraft } from "../../contracts";
+import type { InlineDraftData } from "./MailInlineDraft";
 
 /**
  * Drafts open as floating windows over the mailbox. The open windows are a state of this tab and mailbox: they live in
@@ -73,6 +74,8 @@ export const writeComposeWindows = (
 export type DraftWindowOpenOptions = {
   /** The draft as the caller already has it; the window then skips loading it once more. */
   initialDraft?: MailDraft;
+  /** All the window would load, from the box that had it open: the text then stands with the window and takes the next key. */
+  loaded?: InlineDraftData;
   /** True when this click created the draft: closing it unchanged discards it again. */
   fresh?: boolean;
   /** Where the focus returns when the window closes; defaults to the element focused when it opened. */
