@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import {
   type Browser,
   type BrowserContext,
@@ -42,10 +42,12 @@ export const slowRunnerError = (warmSceneMs: number[]): string | undefined => {
   return `${browserName} needed at least ${Math.round(fastest)} ms for each warm-up scene after the first, half of a test's ${defaultTestMs / 1000} s or more; a normal runner needs about 1 s. This runner is too slow for browser tests, so no suite runs.`;
 };
 
-// Bun's default hook timeout is 5 s, and most afterAll hooks keep it. Graceful close and kill each get 2 s,
-// which leaves 1 s for the rest of the hook; a launch still pending after 4 s reports before the hook fails (#1473).
+// Bun's default hook timeout is 5 s, and most afterAll hooks keep it. Graceful close and kill each get 2 s of one
+// deadline, which leaves 1 s for the rest of the hook; a launch still pending after 4 s reports before the hook fails (#1473).
 const gracefulCloseMs = 2000;
 const killWaitMs = 2000;
+// A kill sent with the deadline nearly or already past still gets this long to take effect before it counts as failed.
+const killFloorMs = 500;
 // Once its process group has no living members, the browser is closed; Playwright then only removes the profile, which can take
 // seconds on a busy runner. That cleanup finishes in the background instead of using up the hook's last second.
 const profileWaitMs = 250;
@@ -113,7 +115,60 @@ const within = async (promise: Promise<unknown>, timeoutMs: number): Promise<boo
   }
 };
 
-export const processGroupAlive = (pid: number): boolean => {
+/** The process ended while the list was read, or it belongs to another user. */
+const unlisted = (error: unknown) => ["ENOENT", "ESRCH", "EACCES", "EPERM"].includes(String(field(error, "code")));
+
+/** Whether a member of `group` has not ended, from Linux's process list. Reading it starts no process. */
+const livingInProc = (group: number, proc: string): boolean =>
+  readdirSync(proc).some((name) => {
+    if (!/^\d+$/.test(name)) return false;
+    let stat: string;
+    try {
+      stat = readFileSync(`${proc}/${name}/stat`, "utf8");
+    } catch (error) {
+      if (unlisted(error)) return false;
+      throw error;
+    }
+    // "pid (name) state ppid pgrp …", and the name may hold spaces and parentheses.
+    const [state = "", , pgrp] = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+    return Number(pgrp) === group && !/^[ZXx]/.test(state);
+  });
+
+/** The same from `ps`, for systems without `/proc`. It blocks this process while it runs, so it ends at `deadline`. */
+const livingInPs = (group: number, deadline: number, ps: string[]): boolean => {
+  const began = Date.now();
+  const failed = (reason: string, cause?: unknown) =>
+    new Error(`Cannot inspect browser process group ${group}: ps ${reason} after ${Date.now() - began} ms`, { cause });
+  const run = () => {
+    try {
+      return Bun.spawnSync([...ps, "-eo", "pid=,pgid=,stat="], {
+        stdout: "pipe",
+        stderr: "pipe",
+        timeout: Math.max(killFloorMs, deadline - began),
+        killSignal: "SIGKILL",
+      });
+    } catch (error) {
+      throw failed(`could not start (${error instanceof Error ? error.message : String(error)})`, error);
+    }
+  };
+  const result = run();
+  if (result.exitedDueToTimeout) throw failed("did not finish");
+  if (result.exitCode !== 0) {
+    const ended = result.signalCode ? `was ended by ${result.signalCode}` : `exited with code ${result.exitCode}`;
+    throw failed(`${ended} (${result.stderr.toString().trim() || "no error output"})`);
+  }
+  return result.stdout
+    .toString()
+    .trim()
+    .split("\n")
+    .some((line) => {
+      const match = /^\s*(\d+)\s+(\d+)\s+(\S+)\s*$/.exec(line);
+      return match !== null && Number(match[2]) === group && !/^[ZX]/.test(match[3]!);
+    });
+};
+
+/** Whether the process group `pid` still has a member that has not ended. Tests stand in another system with `proc` and `ps`. */
+export const processGroupAlive = (pid: number, { proc = "/proc", ps = ["ps"], deadline = Date.now() + killWaitMs } = {}): boolean => {
   try {
     process.kill(-pid, 0);
   } catch (error) {
@@ -122,22 +177,21 @@ export const processGroupAlive = (pid: number): boolean => {
   }
   // Signal 0 also succeeds for a group made up only of zombies. They have exited and released their resources;
   // only their parent can reap them. Inspect every group member: a living orphan still counts after its leader exits.
-  const result = Bun.spawnSync(["ps", "-eo", "pid=,pgid=,stat="], { stdout: "pipe", stderr: "pipe" });
-  if (result.exitCode !== 0) throw new Error(`Cannot inspect browser process group ${pid}: ${result.stderr.toString()}`);
-  return result.stdout
-    .toString()
-    .trim()
-    .split("\n")
-    .some((line) => {
-      const match = /^\s*(\d+)\s+(\d+)\s+(\S+)\s*$/.exec(line);
-      return match !== null && Number(match[2]) === pid && !/^[ZX]/.test(match[3]!);
-    });
+  return existsSync(`${proc}/self/stat`) ? livingInProc(pid, proc) : livingInPs(pid, deadline, ps);
 };
 
-/** Kills the browser's process group and waits until no living member is left; its leader exiting alone is not enough (#1473). */
-export const killProcessGroup = async (browserProcess: BrowserProcess, gracefulMs: number): Promise<number> => {
+/**
+ * Kills the browser's process group and waits until no living member is left; its leader exiting alone is not enough (#1473).
+ * It waits at most `killWaitMs` and not past `deadline`, the end of the whole close, but always `killFloorMs`.
+ */
+export const killProcessGroup = async (
+  browserProcess: BrowserProcess,
+  gracefulMs: number,
+  { deadline = Date.now() + killWaitMs, proc }: { deadline?: number; proc?: string } = {},
+): Promise<number> => {
   const { pid } = browserProcess;
   const started = Date.now();
+  const until = Math.max(started + killFloorMs, Math.min(deadline, started + killWaitMs));
   // Playwright's kill() also removes the profile, but it signals nothing once the leader has exited, so signal the
   // group directly too. A live group keeps its id from being reused, so the signal reaches only this browser.
   const killing = browserProcess.kill().catch(() => {});
@@ -146,18 +200,27 @@ export const killProcessGroup = async (browserProcess: BrowserProcess, gracefulM
   } catch (error) {
     if (!(error instanceof Error && "code" in error && error.code === "ESRCH")) throw error;
   }
-  while (processGroupAlive(pid) && Date.now() - started < killWaitMs) await Bun.sleep(processPollMs);
-  if (processGroupAlive(pid)) {
+  let alive = processGroupAlive(pid, { deadline: until, proc });
+  while (alive && Date.now() < until) {
+    await Bun.sleep(processPollMs);
+    alive = processGroupAlive(pid, { deadline: until, proc });
+  }
+  if (alive) {
     throw new Error(
       `launchBrowser: ${browserName} process group ${pid} still alive after the kill; graceful wait ${gracefulMs} ms, kill wait ${Date.now() - started} ms`,
     );
   }
-  await within(killing, Math.min(profileWaitMs, Math.max(0, killWaitMs - (Date.now() - started))));
+  await within(killing, Math.min(profileWaitMs, Math.max(0, until - Date.now())));
   return Date.now() - started;
 };
 
 /** Closes one started browser within the hook budget; concurrent callers share one close (#1473). */
-const closeStarted = (started: StartedBrowser, options: Parameters<Browser["close"]>[0] | undefined, gracefulMs: number): Promise<void> => {
+const closeStarted = (
+  started: StartedBrowser,
+  options: Parameters<Browser["close"]>[0] | undefined,
+  gracefulMs: number,
+  deadline: number,
+): Promise<void> => {
   started.closing ??= (async () => {
     const began = Date.now();
     let killed = false;
@@ -169,9 +232,9 @@ const closeStarted = (started: StartedBrowser, options: Parameters<Browser["clos
       });
       const waitedMs = Date.now() - began;
       const browserProcess = started.process;
-      if (browserProcess && (!finished || processGroupAlive(browserProcess.pid))) {
+      if (browserProcess && (!finished || processGroupAlive(browserProcess.pid, { deadline }))) {
         killed = true;
-        const killMs = await killProcessGroup(browserProcess, waitedMs);
+        const killMs = await killProcessGroup(browserProcess, waitedMs, { deadline });
         // Children that outlive a finished close by a few milliseconds are routine; only a hung or failed close is news.
         if (!finished) {
           const reason = failure ? `failed after ${waitedMs} ms` : `did not finish within ${gracefulMs} ms`;
@@ -649,7 +712,8 @@ const wrapContext = async (
  * a timed-out test names the step that hung, not its cleanup (#1355).
  * Navigation timeouts and navigations cut off by a closed browser carry document, request, load, and main-thread evidence (#1367).
  * Failed requests carry their error, and WebKit's internal error names a crashed network process as one cause (#1431).
- * Close waits at most 2 s gracefully and 2 s for a killed local process group; a surviving group fails cleanup.
+ * Close waits at most 2 s gracefully and 2 s for a killed local process group, both against one deadline; a surviving
+ * group fails cleanup. With `/proc`, inspecting the group starts no process, so a slow process start does not add to it.
  * A forced close, a launch pending after 4 s, and a failed launch carry timing evidence (#1473).
  * A launch fails with its own error after `launchBudgetMs`, and a failed local launch kills its own process group first;
  * a hook that launches keeps at least `launchHookMs` (#3874).
@@ -686,12 +750,13 @@ export const launchBrowser = async ({
   let unavailable: Error | undefined;
   // Closes of replaced browsers run beside the tests; close() waits for them, so no browser outlives the file (#1473).
   const closes = new Set<Promise<void>>();
-  // From close() on, waiting for a replacement and every graceful close share one budget.
+  // From close() on, waiting for a replacement, every graceful close and every kill share one deadline.
   let gracefulDeadline: number | undefined;
   const retire = (started: StartedBrowser, closeOptions?: Parameters<Browser["close"]>[0]): void => {
     started.retired = true;
     const gracefulMs = gracefulDeadline === undefined ? gracefulCloseMs : Math.max(0, gracefulDeadline - Date.now());
-    const closing = closeStarted(started, closeOptions, gracefulMs);
+    const deadline = (gracefulDeadline ?? Date.now() + gracefulMs) + killWaitMs;
+    const closing = closeStarted(started, closeOptions, gracefulMs, deadline);
     if (closes.has(closing)) return;
     closes.add(closing);
     closing.catch(() => {});

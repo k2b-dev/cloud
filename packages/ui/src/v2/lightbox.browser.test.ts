@@ -4,7 +4,7 @@ import { basename, resolve } from "node:path";
 import { files } from "@k2b/stdlib/browser";
 import type { Browser, Page } from "playwright";
 import { browserName, launchBrowser, pageErrors, settled } from "../../test/browser";
-import { pdfFixture, scanFixture } from "../../test/pdf-fixture";
+import { emptyPageFixture, pdfFixture, scanFixture, whiteScanFixture } from "../../test/pdf-fixture";
 import { toneFixture } from "../../test/tone-fixture";
 
 // #6121: the v2 Lightbox. A page offers it with its shell; the frame loads when one opens, from the shipped browser
@@ -202,6 +202,8 @@ type Options = {
   failFrame?: { count: number };
   failPdf?: { count: number };
   scan?: { name: string; requests: string[]; failDecoder?: boolean };
+  /** The PDF to show in place of the usual four pages. */
+  document?: Uint8Array;
   clock?: boolean;
   /** The PDF answers only once this settles. */
   hold?: Promise<void>;
@@ -214,6 +216,7 @@ const load = async ({
   failFrame,
   failPdf,
   scan,
+  document,
   clock,
   hold,
 }: Options = {}): Promise<Page> => {
@@ -246,7 +249,7 @@ const load = async ({
     if (path === "doc.pdf")
       return failPdf && failPdf.count-- > 0
         ? route.fulfill({ status: 503, body: "" })
-        : route.fulfill({ body: scan ? scanFixture(scan.name) : Buffer.from(pdf), contentType: "application/pdf" });
+        : route.fulfill({ body: scan ? scanFixture(scan.name) : Buffer.from(document ?? pdf), contentType: "application/pdf" });
     if (scan?.failDecoder && path.startsWith("pdf-viewer-openjpeg")) {
       scan.failDecoder = false;
       return route.fulfill({ status: 503, body: "" });
@@ -357,18 +360,24 @@ const shot = async (page: Page, file: string) => {
 const shown = (page: Page, selector: string) =>
   page.locator(selector).evaluateAll((all) => all.filter((element) => element.getClientRects().length > 0).length);
 
-// A loaded image can be an entirely white page. Count the seven distinct dark bands in the actual page bitmap.
-const scanBars = (page: Page) =>
+/**
+ * What the first page's picture holds: its distinct dark bands, because a loaded picture can be an entirely white page,
+ * and its lowest color or alpha value, 255 for a page that is white everywhere.
+ */
+const pagePicture = (page: Page) =>
   page.locator('[data-pdf-page="0"] img').evaluate(async (image) => {
     if (!(image instanceof HTMLImageElement)) throw new Error("Missing scan");
     await image.decode();
+    // Read the packed picture, not the element: while WebKit decodes a picture to paint it on the page, `drawImage` of
+    // that element draws nothing and reports no error, even right after `decode()` (#6566).
+    const picture = await createImageBitmap(await (await fetch(image.src)).blob());
     const canvas = document.createElement("canvas");
     canvas.width = 595;
     canvas.height = 842;
     const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
-    ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+    ctx.drawImage(picture, 0, 0, canvas.width, canvas.height);
     const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
-    let rows = 0;
+    let bars = 0;
     let inside = false;
     for (let y = 0; y < canvas.height; y++) {
       let dark = 0;
@@ -376,11 +385,12 @@ const scanBars = (page: Page) =>
         const offset = (y * canvas.width + x) * 4;
         if (pixels[offset]! < 100 && pixels[offset + 3]! > 200) dark++;
       }
-      if (dark > 40 && !inside) rows++;
+      if (dark > 40 && !inside) bars++;
       inside = dark > 40;
     }
-    return rows;
+    return { bars, lowest: pixels.reduce((lowest, value) => Math.min(lowest, value), 255) };
   });
+const scanBars = async (page: Page) => (await pagePicture(page)).bars;
 
 describe("v2 Lightbox", () => {
   for (const [name, codec] of [
@@ -399,6 +409,36 @@ describe("v2 Lightbox", () => {
         const decoders = requests.filter((url) => /pdf-viewer-(openjpeg|jbig2)/.test(url));
         expect(decoders).toEqual(codec ? [expect.stringContaining(`${origin}pdf-viewer-${codec}`)] : []);
         expect(requests.filter((url) => /^https?:/.test(url) && !url.startsWith(origin))).toEqual([]);
+      } finally {
+        await page.context().close();
+      }
+    });
+
+  test("the bars are counted while the browser cannot draw the picture on the page to a canvas", async () => {
+    const page = await load({ search: "?embedded", scan: { name: "DCTDecode-4960", requests: [] } });
+    try {
+      // WebKit does this now and then, while it decodes the picture for the page; here it happens every time (#6566)
+      await page.evaluate(() => {
+        const draw = CanvasRenderingContext2D.prototype.drawImage;
+        CanvasRenderingContext2D.prototype.drawImage = function (...args: unknown[]) {
+          if (!(args[0] instanceof HTMLImageElement && args[0].isConnected)) Reflect.apply(draw, this, args);
+        };
+      });
+      expect(await scanBars(page)).toBe(7);
+    } finally {
+      await page.context().close();
+    }
+  });
+
+  for (const [name, document] of [
+    ["an empty page", emptyPageFixture],
+    ["the scan of a white sheet", whiteScanFixture],
+  ] as const)
+    test(`${name} appears white and never as a failed preview`, async () => {
+      const page = await load({ search: "?embedded", document: document() });
+      try {
+        expect(await pagePicture(page)).toEqual({ bars: 0, lowest: 255 });
+        expect(await page.getByRole("alert").count()).toBe(0);
       } finally {
         await page.context().close();
       }
