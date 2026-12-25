@@ -1,8 +1,11 @@
-import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import { connect } from "node:net";
 import { kernelConnections } from "./kernel-connections";
 import { openSilentAddress } from "./silent-address.test-fixture";
 import { fetchUpstream } from "./upstream";
+
+// These tests wait for the kernel's own timers, up to 3.6 s, so a loaded machine needs more than Bun's 5 s.
+setDefaultTimeout(15_000);
 
 const OTHER = "127.0.0.1";
 const FIRST = "127.0.0.2";
@@ -154,14 +157,16 @@ describe.skipIf(process.platform !== "linux")("a request that waits for a connec
       (error: unknown) => error,
     );
     try {
-      await Bun.sleep(1_200);
-      expect(await kernelConnections(FIRST, other.port)).toEqual({ established: false, connecting: true, unanswered: true });
+      const started = performance.now();
+      while (!(await kernelConnections(FIRST, other.port))?.connecting && performance.now() - started < 1_000) await Bun.sleep(5);
+      expect(await kernelConnections(FIRST, other.port)).toEqual({ established: false, connecting: true, unanswered: false });
       person.abort();
       expect(await outcome).toBe(person.signal.reason);
       const deadline = performance.now() + 1_000;
       while ((await kernelConnections(FIRST, other.port))?.connecting && performance.now() < deadline) await Bun.sleep(5);
       expect(await kernelConnections(FIRST, other.port)).toEqual({ established: false, connecting: false, unanswered: false });
-      await Bun.sleep(1_000);
+      // Past the moment at which the gateway would have looked.
+      await Bun.sleep(1_700);
       expect(other.requests).toEqual([]);
     } finally {
       silent.close();

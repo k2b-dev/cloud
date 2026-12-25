@@ -94,8 +94,8 @@ A reading request can still wait until the client gives up in these cases:
 
 Docker can give the address of a stopped container to a new one. A connection
 request that is still being repeated then reaches the new container, whichever
-application it runs. The gateway repeats it for 1.5 seconds at most when it has
-another replica to ask.
+application it runs. A reading request that leaves the silent address after 1.5
+seconds also ends that repetition.
 
 Publish only ready replicas in service DNS and remove retiring addresses
 before stopping them. Drain accepted work before termination: a request that

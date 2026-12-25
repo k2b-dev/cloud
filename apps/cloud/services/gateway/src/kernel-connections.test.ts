@@ -29,10 +29,10 @@ describe.skipIf(process.platform !== "linux")("what the kernel says about connec
     const silent = await openSilentAddress("127.0.0.2", port);
     const client = connect(port, "127.0.0.2").on("error", () => {});
     try {
-      await Bun.sleep(300);
-      expect(await kernelConnections("127.0.0.2", port)).toEqual({ established: false, connecting: true, unanswered: false });
-      await Bun.sleep(1_100);
+      const started = performance.now();
+      while (!(await kernelConnections("127.0.0.2", port))?.unanswered && performance.now() - started < 4_000) await Bun.sleep(20);
       expect(await kernelConnections("127.0.0.2", port)).toEqual({ established: false, connecting: true, unanswered: true });
+      expect(performance.now() - started).toBeGreaterThan(800);
       // The same port on another address is another application.
       expect(await kernelConnections("127.0.0.1", port)).toEqual({ established: false, connecting: false, unanswered: false });
     } finally {
