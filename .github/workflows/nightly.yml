@@ -610,7 +610,7 @@ jobs:
           echo "${stale:-No shard takes more than 1.2 times its planned time.}"
           if [[ -z "$stale" ]]; then exit 0; fi
           if [[ "$GITHUB_REF" != refs/heads/main ]]; then echo "Only a run on main writes the issue."; exit 0; fi
-          issue=$(gh issue list --state open --app github-actions --json number,title --jq "map(select(.title == \"$TITLE\"))[0].number // empty")
+          issue=$(gh issue list --state open --author 'github-actions[bot]' --json number,title --jq "map(select(.title == \"$TITLE\"))[0].number // empty")
           body=$(printf 'The [nightly run](%s) found test shards of `ci.yml` that take more than 1.2 times their planned time, by the median of the merge queue runs %s:\n\n%s\n\nRefresh `scripts/test-weights.json` with `bun scripts/test-weights.ts --run %s`.\n' "$RUN" "$(echo $runs)" "$stale" "$(echo $runs)")
           if [[ -n "$issue" ]]; then gh issue comment "$issue" --body "$body"; else gh issue create --title "$TITLE" --label new --label bug --body "$body"; fi
 
