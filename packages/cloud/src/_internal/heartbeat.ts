@@ -70,6 +70,7 @@ export const createRegistryMembership = (
   if (!Number.isFinite(writeTimeoutMs) || writeTimeoutMs <= 0) throw new RangeError("Membership write timeout must be positive and finite");
   let left = false;
   let withdrawn = false;
+  let announced = false;
   const sharedEntries = new Map<string, SharedEntry>();
 
   // Prepare idempotent dependent data outside the lock to preserve its bounded lease.
@@ -88,7 +89,10 @@ export const createRegistryMembership = (
       });
     if (result === null) throw new Error(`Registry membership lock unavailable for app ${appId}`);
   };
-  const upsert = () => options.registry().upsert({ key, value });
+  const upsert = () => {
+    announced = true;
+    return options.registry().upsert({ key, value });
+  };
   const publishShared = async (): Promise<void> => {
     if (left) return;
     await upsert();
@@ -182,9 +186,10 @@ export const createRegistryMembership = (
       }
     },
     /**
-     * End a start that did not finish; false when the registry does not answer. A delete reads first, so it cannot
-     * be left behind in a connection that hangs. This single write can: NATS applies it after every earlier write of
-     * this connection, also once the process is gone, and the liveness key then expires within a second.
+     * End a start that did not finish; false when the registry does not answer, or was never told of this instance.
+     * A delete reads first, so it cannot be left behind in a connection that hangs. This single write can: NATS applies
+     * it after every earlier write of this connection, also once the process is gone, and the liveness key then expires
+     * within a second.
      *
      * The shared entries stay: only an answer can tell whether another instance needs them. With one, `leave` asks
      * and removes them; without one, their lease ends them.
@@ -192,6 +197,7 @@ export const createRegistryMembership = (
     withdraw: async (): Promise<boolean> => {
       left = true;
       withdrawn = true;
+      if (!announced) return false;
       return Promise.race([
         options
           .registry()

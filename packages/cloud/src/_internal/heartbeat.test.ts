@@ -675,6 +675,13 @@ describe("replica membership", () => {
     expect(writes).toHaveLength(1);
   });
 
+  test("an instance that never registered has nothing to withdraw", async () => {
+    const f = fixture();
+    const replica = f.process("0123456789abcdef");
+    expect(await replica.membership.withdraw()).toBe(false);
+    expect(await f.keys(f.instances, "instances/")).toEqual([]);
+  });
+
   test("a withdrawal leaves the shared entries alone, also when it was the only instance as it joined", async () => {
     const f = fixture();
     const stopped = f.process("0123456789abcdef");
@@ -695,7 +702,7 @@ describe("replica membership", () => {
     const preparing = Promise.withResolvers<void>();
     const replica = f.process("0123456789abcdef", 500, 3_600_000, "test", { beforeWrite: () => preparing.promise });
     const start = replica.app.start();
-    expect(await replica.membership.withdraw()).toBe(true);
+    expect(await replica.membership.withdraw()).toBe(false);
     preparing.resolve();
     await start;
     expect(await f.keys(f.apps, "apps/")).toEqual([]);

@@ -5,16 +5,20 @@ import * as logging from "../services/logging";
 import { createRegistryStartup, RegistrationRefusedError, RegistryStartupEndedError } from "./registry-startup";
 
 const warnings: { message: string; retryInMs: unknown }[] = [];
+const errors: unknown[] = [];
 let logs: ReturnType<typeof spyOn>;
 beforeEach(() => {
   warnings.length = 0;
+  errors.length = 0;
   logs = spyOn(logging, "logger").mockReturnValue({
     debug: () => {},
     info: () => {},
     warn: (message, metadata) => {
       warnings.push({ message, retryInMs: metadata?.retryInMs });
     },
-    error: () => {},
+    error: (message, metadata) => {
+      errors.push([message, metadata]);
+    },
   });
 });
 afterEach(() => {
@@ -24,10 +28,8 @@ afterEach(() => {
 const quick = { baseMs: 1, maxMs: 1, jitter: 0 };
 const answer = (code: number, err_code: number, description: string) => new JetStreamApiError({ code, err_code, description });
 const noAnswer = () => Promise.reject(new Error("timeout"));
-const signalListeners = () => process.listenerCount("SIGTERM") + process.listenerCount("SIGINT");
 
 test("repeats a step until it succeeds, one attempt at a time, and logs each failure once", async () => {
-  const listeners = signalListeners();
   let attempts = 0;
   let running = 0;
   await createRegistryStartup({ appId: "inventory", backoff: quick }).run("register the app", async () => {
@@ -42,7 +44,7 @@ test("repeats a step until it succeeds, one attempt at a time, and logs each fai
   });
   expect(attempts).toBe(3);
   expect(warnings.map(({ message }) => message)).toEqual(Array(2).fill("The app registry did not answer; trying again"));
-  expect(signalListeners()).toBe(listeners);
+  expect(errors).toEqual([]);
 });
 
 test("ends with one line that names the app, the wait and the last error once all steps used up their time", async () => {
@@ -53,11 +55,12 @@ test("ends with one line that names the app, the wait and the last error once al
   // The first step already took most of the shared allowance.
   expect(performance.now() - startedAt).toBeLessThan(95);
   expect(ended).toBeInstanceOf(RegistryStartupEndedError);
-  expect(ended).toMatchObject({
-    reason: "unanswered",
-    message:
-      'App "inventory" stops: the app registry in NATS did not answer for 0.1 seconds while it waited to register the app (last error: timeout)',
-  });
+  expect(errors).toEqual([
+    [
+      'App "inventory" stops: the app registry in NATS did not answer for 0.1 seconds while it waited to register the app',
+      { appId: "inventory", error: "timeout" },
+    ],
+  ]);
   const attempts = warnings.length;
   await Bun.sleep(10);
   expect(warnings).toHaveLength(attempts);
@@ -65,7 +68,7 @@ test("ends with one line that names the app, the wait and the last error once al
 
 test("an attempt that never settles still ends", async () => {
   const startup = createRegistryStartup({ appId: "inventory", budgetMs: 10 });
-  await expect(startup.run("register the app", () => new Promise(() => {}))).rejects.toMatchObject({ reason: "unanswered" });
+  await expect(startup.run("register the app", () => new Promise(() => {}))).rejects.toBeInstanceOf(RegistryStartupEndedError);
 });
 
 test("a refusal fails at once", async () => {
@@ -93,17 +96,6 @@ test("what JetStream answers only shortly after a stall is asked again", async (
   });
   expect(answers).toEqual([]);
   expect(warnings).toHaveLength(2);
-});
-
-test("a stop signal ends the wait between two attempts", async () => {
-  const listeners = signalListeners();
-  const startup = createRegistryStartup({ appId: "inventory", backoff: { baseMs: 60_000, maxMs: 60_000, jitter: 0 } });
-  const waiting = startup.run("register the app", noAnswer);
-  const ended = waiting.catch((error: unknown) => error);
-  while (warnings.length === 0) await Bun.sleep(1);
-  process.emit("SIGTERM");
-  expect(await ended).toMatchObject({ reason: "stopped", message: "Stopping: inventory" });
-  expect(signalListeners()).toBe(listeners);
 });
 
 test("twenty apps that fail together ask again at different moments", async () => {

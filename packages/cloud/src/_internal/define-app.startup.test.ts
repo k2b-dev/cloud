@@ -45,8 +45,10 @@ describe("application startup readiness", () => {
 
       const signals = ["SIGTERM", "SIGINT"] as const;
       const previousListeners = signals.map((signal) => new Set(process.listeners(signal)));
+      const ownListeners = () => signals.map((signal, index) => process.listenerCount(signal) - previousListeners[index]!.size);
       const step = async (name: string) => {
         events.push(name);
+        expect(ownListeners()).toEqual([1, 1]);
         // Any other error of a registry step counts as a missing answer, which the start waits for.
         if (name === failure) throw new registryStartup.RegistrationRefusedError(`failed:${name}`);
       };
@@ -94,6 +96,8 @@ describe("application startup readiness", () => {
         spyOn(processSync, "startProcessSync").mockImplementation(async () => {
           processSync.bindProcessSync(sync);
           events.push("connect");
+          // The first wait for NATS happens here.
+          expect(ownListeners()).toEqual([1, 1]);
           if (mode === "budget") elapsed = 4 * 60_000;
           if (mode === "spent-budget") elapsed = 5 * 60_000;
           return {
@@ -139,7 +143,7 @@ describe("application startup readiness", () => {
           ? [
               spyOn(registryStartup, "createRegistryStartup").mockReturnValue({
                 run: async (step, attempt) => {
-                  if (step === "prepare its NATS resources") throw new registryStartup.RegistryStartupEndedError("no answer", "unanswered");
+                  if (step === "prepare its NATS resources") throw new registryStartup.RegistryStartupEndedError();
                   await attempt();
                 },
               }),
@@ -214,6 +218,8 @@ describe("application startup readiness", () => {
           expect(() => processSync.getProcessSync()).toThrow("not available");
         } else {
           const server = await started;
+          // Only the handlers of the running application are left.
+          expect(ownListeners()).toEqual([1, 1]);
           expect(publishCatalogs).toBeDefined();
           const skillHash = skillWrite.mock.calls[0]?.[2];
           if (!skillHash) throw new Error("Missing published catalogs");
@@ -264,6 +270,7 @@ describe("application startup readiness", () => {
             release: "development",
           });
         }
+        if (failure) expect(ownListeners()).toEqual([0, 0]);
       } finally {
         for (const [index, signal] of signals.entries()) {
           for (const listener of process.listeners(signal)) {

@@ -6,7 +6,7 @@ import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
 import { initializePlatform } from "../start";
 
 // A real application against real services, while the test holds its NATS connection back.
-// Its start hook, the last one before it registers, waits until the test writes a line.
+// Its start hook, the last one before it registers, waits until the test writes a line, and so does its setup if asked.
 const id = process.env.STALL_APP_ID ?? "registry-stall";
 const report = (event: string, details = {}) => console.log(JSON.stringify({ event, ...details }));
 const lines = createInterface({ input: Readable.from(Bun.stdin.stream()) })[Symbol.asyncIterator]();
@@ -40,6 +40,11 @@ const started = await app.start({
     },
   }),
   lifecycle: {
+    setup: async () => {
+      if (!process.env.STALL_IN_SETUP) return;
+      report("in-setup");
+      await lines.next();
+    },
     start: async () => {
       report("before-registration");
       await lines.next();
