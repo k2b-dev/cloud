@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { openLayers, standAbove } from "../../internal/open-layers";
+import { openLayers, outlastLayers, standAbove } from "../../internal/open-layers";
 
 const frame = { contains: () => true } as unknown as HTMLElement;
 
@@ -18,6 +18,7 @@ test("a page without @ui-sdk/core has no open layers", () => {
   try {
     expect(openLayers()).toBeUndefined();
     standAbove(frame, () => true)();
+    outlastLayers(frame)();
   } finally {
     Reflect.set(globalThis, place, page);
   }
@@ -60,4 +61,49 @@ test("each layer below keeps the element live once, until the last level above i
   expect(outer.calls).toEqual({ kept: 1, released: 1 });
   expect(stack).toEqual([outer.layer]);
   stack.pop();
+});
+
+test("Escape goes to the layer below while the surface does not take it, and to nobody twice", () => {
+  const stack = openLayers()!;
+  const heard: string[] = [];
+  const layer = (name: string) => ({ ...modalLayer().layer, onEscape: () => void heard.push(name) });
+  const escape = () => stack.findLast((other) => other.active())!.onEscape?.(new Event("keydown") as KeyboardEvent);
+  stack.push(layer("dialog"));
+  let focused = true;
+  const leaveWindow = standAbove(
+    frame,
+    () => true,
+    () => focused,
+  );
+  escape();
+  expect(heard).toEqual([]);
+  focused = false;
+  escape();
+  expect(heard).toEqual(["dialog"]);
+  // A surface that always takes Escape has no `onEscape`: the layers leave the key alone, and it closes itself.
+  const leaveMenu = standAbove(frame, () => true);
+  escape();
+  expect(heard).toEqual(["dialog"]);
+  leaveMenu();
+  leaveWindow();
+  stack.pop();
+  expect(stack).toEqual([]);
+});
+
+test("what outlasts the layers is in the set @ui-sdk/core keeps, and the open ones keep it live", async () => {
+  const { bindPersistentLayer } = await import("@ui-sdk/core");
+  const page: { stack: unknown[]; persistent?: Set<unknown> } = Reflect.get(globalThis, Symbol.for("ui-sdk.layers@2"));
+  const ownerDocument = { addEventListener: () => {}, removeEventListener: () => {} };
+  const ofCore = { ownerDocument } as unknown as HTMLElement;
+  const unbind = bindPersistentLayer(ofCore);
+  const below = modalLayer();
+  page.stack.push(below.layer);
+  const end = outlastLayers(frame);
+  expect([...page.persistent!]).toEqual([ofCore, frame]);
+  expect(below.calls).toEqual({ kept: 1, released: 0 });
+  end();
+  expect([...page.persistent!]).toEqual([ofCore]);
+  expect(below.calls).toEqual({ kept: 1, released: 1 });
+  page.stack.pop();
+  unbind();
 });

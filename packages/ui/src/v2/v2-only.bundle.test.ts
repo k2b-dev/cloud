@@ -36,6 +36,7 @@ const allowed: Record<string, number> = {
   "internal/illustration.tsx": 7_708, // 6,285 B
   "internal/menu-groups.ts": 560, // 448 B, the hint to group a long menu, shared with the original Dropdown
   "internal/motif-frame.tsx": 413, // 330 B, the frame of one motif
+  "internal/open-layers.ts": 804, // 643 B: the Lightbox stands above an open dialog, shared with the v1 surfaces, measured 24.12.2026
   "internal/state-drawings.ts": 1_727, // 1,381 B with the motif of an unchosen detail, shared with the standalone Balance Flow frame
   "internal/state-action.tsx": 970, // 776 B
   "internal/state-sentence.tsx": 290, // 232 B: it keeps the mark after the action beside it, measured 23.12.2026
@@ -499,15 +500,17 @@ const lightbox = `import { Lightbox } from ${v2Index};\nconsole.log(Lightbox);\n
 // controls, a bounded file reader, file navigation and printing. The table and PDF engines load separately. Measured
 // 23.12.2026 for the flat viewer: shell 14,280 B, frame 70,423 B (type signs, the picture surface with its own scale
 // menu, the file list, tools in the head or on a strip of their own). With the motif of a frame that failed to load
-// (1.8 KB) and the tip of its button (715 B) the shell measured 16,817 B the same day.
+// (1.8 KB) and the tip of its button (715 B) the shell measured 16,817 B the same day. Measured 24.12.2026 with its place
+// above an open dialog (#6703): frame 73,985 B.
 const lightboxShellBudget = Math.ceil(16_817 * 1.1);
-const lightboxFrameBudget = Math.ceil(70_423 * 1.05);
+const lightboxFrameBudget = Math.ceil(73_985 * 1.05);
 /** The shared modules a lightbox can use, including the sentence in a failed preview. */
 const frameHelpers = [
   "content/file-view-preview.ts",
   "internal/focus-return.ts",
   "internal/menu-groups.ts", // the scale menu
   "internal/motif-frame.tsx", // Failed draws its motif
+  "internal/open-layers.ts", // the viewer above a dialog
   "internal/state-drawings.ts",
   "internal/state-sentence.tsx",
   "internal/truncated-title.ts",

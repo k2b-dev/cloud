@@ -631,10 +631,6 @@ export function RichSelect(props: RichSelectProps): JSX.Element {
           data-status={status()}
           style={{ width: props.size?.width, height: height() }}
           onKeyDown={onKeyDown}
-          onPointerDown={(event) => {
-            // Keep focus on the trigger or search field, so the keys keep working after a click on the preview.
-            if (!(event.target as Element).closest("input, button, textarea, a")) event.preventDefault();
-          }}
         >
           <Show when={!withPreview()}>
             <div class="k2b-rich-select__title" aria-hidden="true">

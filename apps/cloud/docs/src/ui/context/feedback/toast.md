@@ -304,7 +304,7 @@ Messages must identify the affected operation. Do not write "Success" or "Error"
 
 `toast` is a browser API. Calls made without `document`, including during SSR, return a no-op handle.
 
-The toast rail uses the browser top layer when available so feedback remains visible above dialogs. A toast displayed over a modal is read-only until the modal closes because the browser makes content outside the modal inert. For the same reason, screen readers do not announce toasts that appear while a modal dialog is open; show a failure that belongs to a dialog in the dialog itself.
+The toast rail uses the browser top layer when available so feedback remains visible above dialogs. Over a [v2 dialog](/en/ui/v2/dialogs-and-overlays) a toast stays usable, also one from before the dialog: a click in it leaves the dialog open, and Escape goes to the dialog. A toast displayed over another modal is read-only until the modal closes because the browser makes content outside the modal inert. For the same reason, screen readers do not announce toasts that appear while a modal dialog is open; show a failure that belongs to a dialog in the dialog itself.
 
 The rail sits at the bottom right, 1rem from the edges. Regular cards are up
 to 345 px wide. At 550 px or narrower they span the available width with

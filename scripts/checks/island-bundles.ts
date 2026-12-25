@@ -28,7 +28,9 @@ const budgets = [
   // 10 KB of money code). Chat Markdown evaluates formulas on its first frame. Seven more KiB, 1,813 B headroom.
   // Measured 2026-12-24 on the test VM after a date field says why a save refused its text (#6666): 2,454,650 B
   // (2,454,341 B before it, +309 B in the shared fields); one more KiB, 902 B headroom.
-  { file: "apps/cloud/services/assistant/src/pwa/AssistantPwa.island.tsx", kib: 2398 },
+  // Measured 2026-12-24 on the test VM after menus, toasts and windows stand among the open layers of v2 (#6703):
+  // 2,457,104 B (2,455,144 B before it, +1,960 B in the shared surfaces); three more KiB, 1,520 B headroom.
+  { file: "apps/cloud/services/assistant/src/pwa/AssistantPwa.island.tsx", kib: 2401 },
   // The web Assistant renders chat Markdown; KaTeX loads only for math, so it stays out of the static closure.
   // Measured 2026-11-07 with first-use table controls: 3,058,884 B (KaTeX remains on demand).
   // Measured 2026-11-07 with the model trigger's level indicator and its load-error card: 3,062,712 B.

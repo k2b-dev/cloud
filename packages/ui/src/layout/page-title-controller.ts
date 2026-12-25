@@ -1,4 +1,5 @@
 import { dropdownPosition } from "../actions/Dropdown";
+import { standAbovePopover } from "../internal/open-layers";
 
 /**
  * Marks the root of a controller. A controller owns the titles whose nearest
@@ -138,6 +139,7 @@ export const installPageTitleController = (root: Element | Document = document):
       return;
     }
     menu.showPopover();
+    standAbovePopover(menu);
     place(menu, button);
     menuItems(menu)[0]?.focus();
   };

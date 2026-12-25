@@ -6,6 +6,7 @@ import { prefersMenuSheet } from "../actions/phone-sheet";
 import { readDialogCall } from "../feedback/dialog-call";
 import { createFieldMeta, Field, fieldControlAria } from "../internal/field";
 import { returnFocus, ringOnReturn } from "../internal/focus-return";
+import { standAbovePopover } from "../internal/open-layers";
 import { createHandover, reportValidity } from "../internal/typed-validity";
 import { useDateConfigLocale } from "../intl/locale";
 import { useUiMessages } from "../intl/messages";
@@ -180,6 +181,7 @@ function PickerShell<T>(props: {
     props.onOpen?.();
     triggerRing = ringOnReturn(trigger);
     popover.showPopover();
+    standAbovePopover(popover);
     setOpen(true);
     void preloadDatePickerPanel().then(() => {
       place();
@@ -401,6 +403,7 @@ function createCalendarPopover(options: {
     if (!popover || popoverIsOpen(popover)) return;
     setOpen(true);
     popover.showPopover();
+    standAbovePopover(popover);
     place();
     // A calendar opened before its panel arrived places itself again around the days.
     void preloadDatePickerPanel().then(place);

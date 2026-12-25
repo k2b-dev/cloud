@@ -5,6 +5,7 @@ import { isServer } from "solid-js/web";
 import { renderSafeMarkdown } from "../../content/MarkdownView";
 import { Tooltip } from "../../feedback/Tooltip";
 import { createFieldMeta, Field, fieldControlAria } from "../../internal/field";
+import { standAbovePopover } from "../../internal/open-layers";
 import { useLocale } from "../../intl/locale";
 import { useUiMessages } from "../../intl/messages";
 import {
@@ -263,7 +264,10 @@ export function MarkdownEditor(props: MarkdownEditorProps): JSX.Element {
       dropdown.style.setProperty("top", `${rect.bottom + 4}px`, "important");
       dropdown.style.setProperty("bottom", "auto", "important");
     }
-    if (!dropdown.matches(":popover-open")) dropdown.showPopover();
+    if (!dropdown.matches(":popover-open")) {
+      dropdown.showPopover();
+      standAbovePopover(dropdown);
+    }
     // The list sizes to its suggestions in CSS; measured once shown, it is
     // clamped into the viewport before the next paint.
     const width = dropdown.getBoundingClientRect().width;

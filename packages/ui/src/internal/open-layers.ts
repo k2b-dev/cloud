@@ -1,4 +1,4 @@
-/** A layer in the stack of `@ui-sdk/core`, reduced to what `standAbove` reads and gives. */
+/** A layer in the stack of `@ui-sdk/core`, reduced to what this module reads and gives. */
 type OpenLayer = {
   el?: Element;
   active: () => boolean;
@@ -6,33 +6,50 @@ type OpenLayer = {
   modal: boolean | "pointer";
   /** A modal layer makes the page around it inert; this keeps `el` live until the returned function runs. */
   keep?: (el: HTMLElement) => () => void;
+  onEscape?: (event: KeyboardEvent) => void;
   /** What `standAbove` still has to give back. */
   releases?: (() => void)[];
 };
 
-/**
- * The layers open on this page, the topmost last; nothing until a script of v2 has loaded. `@ui-sdk/core` keeps them on
- * `globalThis`, so that its copies in separate scripts share one stack, and raises the number in the key when their
- * shape changes. `v2/behavior/open-layers.test.ts` fails when an update of the package does.
- */
-export const openLayers = (): OpenLayer[] | undefined => {
-  const page: { stack: OpenLayer[] } | undefined = Reflect.get(globalThis, Symbol.for("ui-sdk.layers@2"));
-  return page?.stack;
+type OpenPage = {
+  stack: OpenLayer[];
+  /** What lasts while layers come and go, such as a toast: a press in it closes no layer. */
+  persistent?: Set<Element>;
 };
+
+/**
+ * What `@ui-sdk/core` knows of this page; nothing until a script of v2 has loaded. It keeps it on `globalThis`, so that
+ * its copies in separate scripts share one stack, and raises the number in the key when the shape changes.
+ * `v2/behavior/open-layers.test.ts` fails when an update of the package does.
+ */
+const openPage = (): OpenPage | undefined => Reflect.get(globalThis, Symbol.for("ui-sdk.layers@2"));
+
+/** The layers open on this page, the topmost last. */
+export const openLayers = (): OpenLayer[] | undefined => openPage()?.stack;
+
+/** Keeps `el` live in the page that each of these layers makes inert. */
+const keepLive = (el: HTMLElement, layers: OpenLayer[]) =>
+  layers.flatMap((layer) => (layer.active() && layer.keep ? [layer.keep(el)] : []));
 
 /**
  * Stands `el` above the layers open now: while it is `active`, a press in it is no press outside them, and Escape is not
  * theirs. The layer answers neither itself, so what shows `el` closes it as it did. (`bindLayer` of core would take
- * Escape from it, and from a native popover open in it.) It joins only where a layer is open below, and this module
- * imports nothing, so a page without v2 pays these lines alone. Returns the function that takes it out again.
+ * Escape from it, and from a native popover open in it.) With `takesEscape`, Escape goes to the layer below whenever that
+ * says no, for a surface that answers it only while the focus is inside. It joins only where a layer is open below, and
+ * this module imports nothing, so a page without v2 pays these lines alone. Returns the function that takes it out again.
  */
-export const standAbove = (el: HTMLElement, active: () => boolean): (() => void) => {
+export const standAbove = (el: HTMLElement, active: () => boolean, takesEscape?: () => boolean): (() => void) => {
   const stack = openLayers();
   if (!stack?.length) return () => {};
   // The layers under another level of the same element keep it live already.
-  const below = stack.slice(stack.findLastIndex((other) => other.el === el) + 1);
-  const releases = below.flatMap((other) => (other.active() && other.keep ? [other.keep(el)] : []));
+  const releases = keepLive(el, stack.slice(stack.findLastIndex((other) => other.el === el) + 1));
   const layer: OpenLayer = { el, active, contains: (target) => el.contains(target), modal: false, releases };
+  if (takesEscape)
+    layer.onEscape = (event) => {
+      if (takesEscape()) return;
+      const below = stack.slice(0, stack.indexOf(layer)).findLast((other) => other.active());
+      below?.onEscape?.(event);
+    };
   stack.push(layer);
   return () => {
     const index = stack.indexOf(layer);
@@ -44,3 +61,47 @@ export const standAbove = (el: HTMLElement, active: () => boolean): (() => void)
     else for (const release of releases) release();
   };
 };
+
+/**
+ * `standAbove` for a native popover, from right after its `showPopover()` until it is hidden or leaves the page. Every
+ * popover of this package that closes on Escape calls it; `popovers-above.test.ts` finds one that does not.
+ */
+export const standAbovePopover = (surface: HTMLElement, takesEscape?: () => boolean): void => {
+  if (!openLayers()?.length) return;
+  const leave = standAbove(surface, () => surface.matches(":popover-open"), takesEscape);
+  const end = () => {
+    removed.disconnect();
+    surface.removeEventListener("beforetoggle", toggled);
+    leave();
+  };
+  const toggled = (event: ToggleEvent) => {
+    if (event.newState === "closed") end();
+  };
+  // The browser hides a popover that leaves the page without an event.
+  const removed = new MutationObserver(() => {
+    if (!surface.isConnected) end();
+  });
+  surface.addEventListener("beforetoggle", toggled);
+  removed.observe(surface.ownerDocument, { childList: true, subtree: true });
+};
+
+/**
+ * Lets `el` outlast the layers of the page, as the toasts of v2 do (`bindPersistentLayer` of core, which a page without
+ * v2 must not load): a press in it closes none of them, whichever opened first, and Escape stays theirs. Returns the
+ * function that ends it.
+ */
+export const outlastLayers = (el: HTMLElement): (() => void) => {
+  const page = openPage();
+  if (!page) return () => {};
+  page.persistent ??= new Set();
+  page.persistent.add(el);
+  const releases = keepLive(el, page.stack);
+  return () => {
+    page.persistent?.delete(el);
+    for (const release of releases) release();
+  };
+};
+
+/** Whether `opened` shows a layer that covers the page, such as a v2 dialog with its backdrop. */
+export const coversPage = (opened: Element): boolean =>
+  openLayers()?.some((layer) => layer.modal === true && layer.active() && !!layer.el && opened.contains(layer.el)) ?? false;

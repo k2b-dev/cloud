@@ -12888,6 +12888,19 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
   display: none;
 }
 
+/* Around a window above a dialog of v2: a popover only to stand in the top layer, without a box of its own. */
+.k2b-ui .k2b-floating-window-raised {
+  inset: 0 auto auto 0;
+  overflow: visible;
+  width: 0;
+  height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  color: inherit;
+  background: none;
+}
+
 /* A maximized window dims the rest of its area. */
 .k2b-ui .k2b-floating-window-scrim {
   position: fixed;

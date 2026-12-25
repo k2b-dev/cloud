@@ -466,7 +466,9 @@ const CodeFieldFrame = (incoming: CodeFieldProps) => {
               // its last input finishes it where one follows; otherwise the end of this task does
               ending = window.setTimeout(finish, 0);
             }}
-            onKeyDown={keyDown}
+            // On the element itself: Solid's own listener stands on the document, where a dialog around the field has
+            // taken the Escape already that closes the popup.
+            on:keydown={keyDown}
             onFocus={caretMoved}
             // the field is as large as its text and never scrolls itself: the box around it scrolls the picture too
             onScroll={(event) => {

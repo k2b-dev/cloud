@@ -3,6 +3,7 @@ import { CommandList, commandListKey, commandOptionId, createCommandNavigator } 
 import { dockCommandList, followComposer } from "../../actions/command-dock";
 import { type CommandSource, commandPlace } from "../../actions/command-items";
 import { useCommandMessages } from "../../actions/command-messages";
+import { standAbovePopover } from "../../internal/open-layers";
 import { type Completion, detectQuery, type QueryContext } from "../completion";
 import { isInCodeZone } from "./code-zone";
 
@@ -221,7 +222,10 @@ function AttachedCommands(props: { textarea: HTMLTextAreaElement; items: Command
 
   const position = () => {
     if (!popover?.isConnected) return;
-    if (!popover.matches(":popover-open")) popover.showPopover?.();
+    if (!popover.matches(":popover-open")) {
+      popover.showPopover?.();
+      standAbovePopover(popover);
+    }
     dockCommandList(popover, composer());
   };
 

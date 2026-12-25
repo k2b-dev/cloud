@@ -1,6 +1,7 @@
 import { createEffect, createMemo, createSignal, For, type JSX, on, onCleanup, Show } from "solid-js";
 import { Button } from "../actions/Button";
 import { InlineGuidance } from "../feedback/InlineGuidance";
+import { standAbovePopover } from "../internal/open-layers";
 import { useUiMessages } from "../intl/messages";
 import { Skeleton } from "../surfaces/Skeleton";
 import type { CalendarEvent } from "./Calendar";
@@ -148,6 +149,7 @@ export const CalendarOverflow = (props: {
     }
     if (pressed) return;
     list.showPopover();
+    standAbovePopover(list);
     reposition();
     (list.querySelector<HTMLElement>("a,button,[tabindex]:not([tabindex='-1'])") ?? list).focus();
   };

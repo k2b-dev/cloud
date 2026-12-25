@@ -1,4 +1,5 @@
 import { ensureLiveRegions } from "../internal/live-region";
+import { coversPage, outlastLayers } from "../internal/open-layers";
 import { getK2bPortalRoot } from "../internal/portal";
 import { inheritUiScope } from "../internal/portal-scope";
 import { resolveUiMessages } from "../intl/messages";
@@ -105,6 +106,8 @@ const isShortLabel = (text: string): boolean =>
   text.trim().length <= TITLE_MAX_CHARACTERS && text.trim().split(/\s+/).filter(Boolean).length <= TITLE_MAX_WORDS;
 /** Toasts in the stack at every width; older ones leave by the eviction rule below. */
 const MAX_VISIBLE_TOASTS = 3;
+/** A `FloatingWindow` above a dialog of v2 stands in the top layer, as the stack does. */
+const RAISED_WINDOW = ".k2b-floating-window-raised";
 /** The same media query that moves the rail to the top edge in the stylesheet. */
 const NARROW_RAIL_QUERY = "(max-width: 63.999rem), (max-height: 29.999rem)";
 /** A leaving toast fades in this time, then leaves the document. */
@@ -293,20 +296,20 @@ const shownRail = (doc: Document): HTMLElement | null =>
   rails(doc).find((rail) => Array.from(rail.children).some((slot) => slot instanceof HTMLElement && slot.dataset.state !== "closing")) ??
   null;
 
-/** Where focus was before the shortcut moved it to the stack; Escape on the stack returns it. */
-let shortcutOrigin: HTMLElement | null = null;
+/** Where focus was before the shortcut, a press or Tab moved it to the stack; Escape on the stack returns it. */
+let focusBefore: HTMLElement | null = null;
 
 /** Escape on the focused stack: it folds, unless the pointer still rests on it, and focus goes back. */
 const foldStack = (rail: HTMLElement): void => {
   const doc = rail.ownerDocument;
   for (const element of Array.from(tapHolds)) setHold(tapHolds, element, false);
   if (rail.contains(doc.activeElement)) {
-    const origin = shortcutOrigin?.isConnected ? shortcutOrigin : null;
+    const origin = focusBefore?.isConnected ? focusBefore : null;
     if (origin) origin.focus({ preventScroll: true });
     else (doc.activeElement as HTMLElement | null)?.blur();
   }
   setHold(focusHolds, rail, false);
-  shortcutOrigin = null;
+  focusBefore = null;
 };
 
 const isTextEntry = (target: EventTarget | null): boolean =>
@@ -328,8 +331,6 @@ const wireDocument = (doc: Document): void => {
     // Option+T types a character on Apple keyboards; there the shortcut leaves text entry alone.
     if (isTextEntry(event.target) && appleKeyboard()) return;
     event.preventDefault();
-    const active = doc.activeElement;
-    if (active instanceof HTMLElement && !active.closest(`[${CONTAINER_ATTRIBUTE}]`) && active !== doc.body) shortcutOrigin = active;
     rail.focus({ preventScroll: true });
     // Behind a modal dialog the rail is inert and takes no focus; then nothing holds the stack open.
     if (doc.activeElement === rail) setHold(focusHolds, rail, true);
@@ -377,9 +378,15 @@ const wireDocument = (doc: Document): void => {
   doc.addEventListener(
     "toggle",
     (event) => {
-      if (!(event.target instanceof Element && event.target.matches("dialog"))) return;
-      for (const rail of rails(doc)) syncModal(rail);
-      relayout();
+      if (!(event.target instanceof Element)) return;
+      if (event.target.matches("dialog")) {
+        for (const rail of rails(doc)) syncModal(rail);
+        relayout();
+      } else if (event.newState === "open" && (coversPage(event.target) || event.target.matches(RAISED_WINDOW))) {
+        // What opens later would cover the shown stack: a press on a toast then lands on a dialog's backdrop and closes it.
+        const rail = shownRail(doc);
+        if (rail) promoteToTopLayer(rail);
+      }
     },
     true,
   );
@@ -401,9 +408,16 @@ const wireRail = (rail: HTMLElement): HTMLElement => {
   wiredRails.add(rail);
   rail.addEventListener("keydown", (event) => {
     if (event.key !== "Escape" || event.target !== rail || event.defaultPrevented) return;
-    event.preventDefault();
-    event.stopPropagation();
+    // Only the shortcut takes a person into the stack. After a press on a message Escape is still for what they were in.
+    if (focusHolds.has(rail)) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
     foldStack(rail);
+  });
+  rail.addEventListener("focusin", (event) => {
+    const from = event.relatedTarget;
+    if (from instanceof HTMLElement && !from.closest(`[${CONTAINER_ATTRIBUTE}]`)) focusBefore = from;
   });
   rail.addEventListener("focusout", (event) => {
     if (event.target === rail) setHold(focusHolds, rail, false);
@@ -468,9 +482,22 @@ const handOverHolds = (from: HTMLElement, to: HTMLElement): void => {
   for (const holds of [focusHolds, tapHolds]) if (holds.delete(from)) holds.add(to);
 };
 
+/** Per rail with toasts, what ends its outlasting the layers of v2. */
+const outlasting = new WeakMap<HTMLElement, () => void>();
+const endOutlasting = (rail: HTMLElement): void => {
+  outlasting.get(rail)?.();
+  outlasting.delete(rail);
+};
+const outlast = (rail: HTMLElement): void => {
+  endOutlasting(rail);
+  outlasting.set(rail, outlastLayers(rail));
+};
+
 const promoteToTopLayer = (container: HTMLElement): HTMLElement => {
   const modal = syncModal(container);
   if (typeof container.showPopover !== "function" || !container.isConnected) return wireRail(container);
+  // Before the clone below, which would copy the `inert` that a v2 dialog gave the empty rail.
+  outlast(container);
   let active = container;
   let restore: ((rail: HTMLElement) => void) | null = null;
   try {
@@ -483,6 +510,8 @@ const promoteToTopLayer = (container: HTMLElement): HTMLElement => {
       container.remove();
       root.appendChild(next);
       active = next;
+      endOutlasting(container);
+      outlast(next);
     }
     if (!active.matches(":popover-open")) active.showPopover();
   } catch {
@@ -501,6 +530,7 @@ const hideEmptyContainers = (): void => {
   if (typeof document === "undefined") return;
   for (const container of rails(document)) {
     if (container.childElementCount > 0 || typeof container.hidePopover !== "function") continue;
+    endOutlasting(container);
     try {
       if (container.matches(":popover-open")) container.hidePopover();
     } catch {
@@ -1088,9 +1118,12 @@ const showToast = (description: string, options?: ToastOptions): ToastHandle => 
 
   /** A focused toast hands focus to its neighbour, or back to where the user was, instead of dropping it on the page. */
   const moveFocusAway = () => {
-    if (!toastElement.contains(doc.activeElement)) return;
     const next = nearestOpenClose((slot) => slot.nextElementSibling) ?? nearestOpenClose((slot) => slot.previousElementSibling);
-    const target = next ?? (opener?.isConnected ? opener : null);
+    // A press on the message puts the focus on the rail, which hides with its last toast.
+    const onRail = !next && doc.activeElement === item.slot.parentElement;
+    if (!onRail && !toastElement.contains(doc.activeElement)) return;
+    // The opener can lie behind a dialog that opened since; then the focus goes back to where it was in that dialog.
+    const target = next ?? [opener, focusBefore].find((element) => element?.isConnected && !element.closest("[inert]"));
     if (target) target.focus({ preventScroll: true });
     else (doc.activeElement as HTMLElement | null)?.blur();
   };

@@ -47,6 +47,8 @@ provided.
 
 Desktop windows can be moved and resized. Geometry stays inside the `area`, or the viewport without one. Clicking a window brings it in front of other floating windows. Moving or resizing a window never selects page text.
 
+A window that opens while a [v2 dialog](/en/ui/v2/dialogs-and-overlays) is open stands in front of that dialog. A click in the window leaves the dialog open. Escape closes the window while the focus is in it, and the next Escape closes the dialog. A window that was open before the dialog stays behind it.
+
 The header shows the title on one line, ending with an ellipsis; pointing at a cut title shows all of it. An optional `status`, such as "Saved", follows the title. Optional `actions` of the content, such as Send, come next. Then come Minimize, Maximize, and Close. A minimized bar hides the status and the actions.
 
 Set `sizeControl="text"` when the size changes what the window shows, such as a composer that spreads out into panes when it is large: Maximize and Restore size then show their name beside the icon. Both names share one place, so the control keeps its width and position when the window grows or shrinks.

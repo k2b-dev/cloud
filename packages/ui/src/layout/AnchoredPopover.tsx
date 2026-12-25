@@ -1,6 +1,7 @@
 import { createEffect, createSignal, type JSX, onCleanup, onMount, Show, untrack } from "solid-js";
 import { placeAtAnchor, SHEET_QUERY } from "../internal/anchor-placement";
 import { returnFocus, ringOnReturn } from "../internal/focus-return";
+import { standAbovePopover } from "../internal/open-layers";
 
 export type AnchoredPopoverProps = {
   /** The control the panel belongs to. The panel is open while this is set. */
@@ -115,7 +116,10 @@ export function AnchoredPopover(props: AnchoredPopoverProps): JSX.Element {
       setSheet(props.sheet !== false && typeof matchMedia === "function" && matchMedia(SHEET_QUERY).matches);
       setShown(anchor);
       // Without the popover API, as in test DOMs, the panel stays in the flow instead of the top layer.
-      if (!surface.matches(":popover-open") && typeof surface.showPopover === "function") surface.showPopover();
+      if (!surface.matches(":popover-open") && typeof surface.showPopover === "function") {
+        surface.showPopover();
+        standAbovePopover(surface);
+      }
       place();
       queueMicrotask(() => (props.initialFocus?.() ?? surface)?.focus({ preventScroll: true }));
     });
