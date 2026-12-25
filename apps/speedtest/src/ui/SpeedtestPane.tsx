@@ -50,7 +50,14 @@ export const speedtestAction = (s: Speedtest) => ({
  * `SpeedtestStart` there; otherwise the start stands at the end of the statement.
  */
 export default function SpeedtestPane(
-  props: SpeedtestProps & { speedtest?: Speedtest; label?: string; intro?: string; footer?: JSX.Element },
+  props: SpeedtestProps & {
+    speedtest?: Speedtest;
+    label?: string;
+    intro?: string;
+    footer?: JSX.Element;
+    /** What the host says about the server's limit, under the reason of a test that the limit refused. */
+    limitNote?: string;
+  },
 ) {
   const s = props.speedtest ?? createSpeedtest(props);
   const t = s.t;
@@ -76,9 +83,9 @@ export default function SpeedtestPane(
   const modeLabel = () => (s.mode() === "quick" ? t().quick : t().accurate);
   const measuredAt = () => {
     const result = s.result();
-    if (!result) return "–";
+    if (!result) return t().pending;
     const at = new Date(result.timestamp);
-    if (Number.isNaN(at.getTime())) return "–";
+    if (Number.isNaN(at.getTime())) return t().pending;
     const time = new Intl.DateTimeFormat(s.locale(), { hour: "2-digit", minute: "2-digit" }).format(at);
     return at.toDateString() === new Date().toDateString()
       ? t().todayAt({ time })
@@ -98,6 +105,7 @@ export default function SpeedtestPane(
             <Show when={reason()}>
               <Notice tone={wrong() ? "bad" : "note"} title={s.copyFailed() ? t().copyFailedTitle : s.phaseLabel()}>
                 {s.status()}
+                <Show when={s.limited() && props.limitNote}>{(note) => <p>{note()}</p>}</Show>
               </Notice>
             </Show>
           }
@@ -131,7 +139,11 @@ export default function SpeedtestPane(
               // the rate stands from the start, so the facts keep their height when a result comes
               {
                 label: t().rate,
-                value: !s.result() ? "–" : s.result()?.stable.download && s.result()?.stable.upload ? t().rateSteady : t().rateVaried,
+                value: !s.result()
+                  ? t().pending
+                  : s.result()?.stable.download && s.result()?.stable.upload
+                    ? t().rateSteady
+                    : t().rateVaried,
               },
             ],
           }}

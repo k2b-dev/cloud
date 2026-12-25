@@ -14010,8 +14010,25 @@
   }
 }
 .k2-ui .k2-ohead-hint {
-  font-weight: 400;
+  font: var(--k2-t-row);
   color: var(--k2-subtle);
+}
+/* A lead value in words or figures (an amount, a count) stands on its hint's baseline and moves as one: the hint goes
+   below it where both do not fit side by side, and the value wraps only where the fact itself is too narrow for it. A
+   state's dot keeps its place before the first line. A value with a chip, a face or a control stays centred. */
+.k2-ui .k2-ohead-fact[data-lead] > dd:not(:has(> [class]:not(.k2-dot, .k2-ohead-hint))) {
+  flex-wrap: wrap;
+  align-items: baseline;
+  align-content: center;
+}
+.k2-ui .k2-ohead-fact[data-lead] > dd:has(> .k2-dot):not(:has(> [class]:not(.k2-dot, .k2-ohead-hint))) {
+  position: relative;
+  padding-inline-start: 14px;
+}
+.k2-ui .k2-ohead-fact[data-lead] > dd:not(:has(> [class]:not(.k2-dot, .k2-ohead-hint))) > .k2-dot {
+  position: absolute;
+  inset-inline-start: 0;
+  top: 8px;
 }
 /* what stands under the facts at the name's edge (`RecordHead steps`): one block with the facts' rhythm, from the
    name's line as well where a head has no facts */
@@ -14262,6 +14279,10 @@
     flex: 1 1 calc(50% - 8px);
     min-width: min-content;
     max-width: 100%;
+  }
+  /* A lead fact takes at least the width of its amount and hint, up to the whole row: its amount never gives way. */
+  .k2-ui .k2-ohead-fact[data-lead] {
+    min-width: fit-content;
   }
   .k2-ui .k2-ohead-tabs {
     margin: 12px 0 -15px;
