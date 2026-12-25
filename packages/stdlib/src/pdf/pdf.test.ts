@@ -1,7 +1,7 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { inflateSync } from "node:zlib";
 import { invoice as invoiceInput } from "../../examples/einvoice";
-import { damaged, invoice, large, PASSWORD, protectedFiles, readable } from "../../test/pdf/collection";
+import { bomb, damaged, invoice, large, PASSWORD, protectedFiles, readable } from "../../test/pdf/collection";
 import { changes, expected } from "../../test/pdf/compare";
 import { latin1 } from "../../test/pdf/raw-pdf";
 import { type ReadPdf, readPdfjs, withoutIds } from "../../test/pdf/readers";
@@ -297,6 +297,13 @@ describe("limits, page numbers and cancelling", () => {
     expect((await pdf.append([plain, plain], { maxPages: 10 })).ok).toBe(true);
     expect(refused(await pdf.inspect(plain, { maxPages: 4 })).code).toBe("TOO_MANY_PAGES");
     expect(refused(await pdf.inspect(plain, { maxPages: 0 })).code).toBe("INVALID_INPUT");
+  });
+  test("a small file that unpacks to 140 MB", async () => {
+    for (const protect of [false, true]) {
+      const bytes = bomb(protect);
+      expect(bytes.length).toBeLessThan(1024 * 1024);
+      expect(refused(await pdf.inspect(bytes)).code).toBe("TOO_LARGE");
+    }
   });
   test("impossible calls", async () => {
     const plain = file("plain");

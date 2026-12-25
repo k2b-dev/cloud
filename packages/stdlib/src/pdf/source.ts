@@ -51,15 +51,35 @@ export class Pace {
   }
 }
 
+/** Waits for work of the library. It knows no signal, so a cancelled call stops waiting for it. */
+export const cancellable = async <T>(signal: AbortSignal | undefined, work: Promise<T>): Promise<T> => {
+  if (!signal) return work;
+  let stop = () => {};
+  const aborted = new Promise<never>((_, reject) => {
+    stop = () => reject(new Refusal("ABORTED", "The work was cancelled."));
+    if (signal.aborted) stop();
+    signal.addEventListener("abort", stop, { once: true });
+  });
+  try {
+    return await Promise.race([work, aborted]);
+  } finally {
+    signal.removeEventListener("abort", stop);
+  }
+};
+
 export const name = (text: string) => PDFName.of(text);
 export const isText = (value: unknown): value is PDFString | PDFHexString => value instanceof PDFString || value instanceof PDFHexString;
 
-/** Decoded size of one internal stream (object stream or cross-reference stream). Larger ones are no honest file. */
-const MAX_DECODED = 256 * 1024 * 1024;
+/** Unpacked size of all packed objects and cross-reference tables of a file. An honest file stays far below. */
+const MAX_DECODED = 128 * 1024 * 1024;
 const PIECE = 256 * 1024;
 const isSpace = (byte: number | undefined) => byte === 0 || byte === 9 || byte === 10 || byte === 12 || byte === 13 || byte === 32;
 const isDigit = (byte: number | undefined) => byte !== undefined && byte >= 48 && byte <= 57;
 const DELIMITERS = new Set([..."()<>[]{}/%"].map((char) => char.charCodeAt(0)));
+
+const letters = (word: string) => [...word].map((letter) => `(?:${letter}|#${letter.charCodeAt(0).toString(16)})`).join("");
+/** The names of packed objects and packed tables, also when some letters are written as numbers. */
+const PACKED = new RegExp(`/(?:${letters("ObjStm")}|${letters("XRef")})`, "gi");
 
 type Bytes = { done(): boolean; peek(): number; next(): number };
 /** The library decodes `#` in a name twice, so `/F#2341` would no longer fit the page content that uses it. */
@@ -214,8 +234,10 @@ export class Source {
       later && Number(later[1]) * 10 + Number(later[2]) > major * 10 + minor ? [Number(later[1]), Number(later[2])] : [major, minor];
   }
 
-  /** `encrypted` is set when the file is protected. Then only `Source.unlock` can read it. */
-  static read(input: Uint8Array): { source: Source; encrypted: false } | { encrypted: true } {
+  /** A protected file has `unlock` instead, which gives the source if the file opens without a password. */
+  static read(
+    input: Uint8Array,
+  ): { source: Source } | { source?: undefined; unlock: (signal?: AbortSignal) => Promise<Source | undefined> } {
     // A plain view: `slice` of a Node buffer would not copy.
     const bytes = new Uint8Array(input.buffer, input.byteOffset, input.byteLength);
     const text = (from: number, to: number) => new TextDecoder("latin1").decode(bytes.subarray(Math.max(0, from), to));
@@ -232,9 +254,16 @@ export class Source {
     const packs = new Map<number, PackedParser>();
     let shift = 0;
     let packed = false;
+    let unpackedSize = 0;
+    let decrypted: PDFContext | undefined;
 
     const load = (number: number, entry: Exclude<Entry, { kind: "free" }>): PDFObject => {
       if (entry.kind === "plain") {
+        if (decrypted) {
+          const value = decrypted.lookup(PDFRef.of(number, entry.generation));
+          if (!value || value instanceof PDFInvalidObject) throw damaged(`Object ${number} is missing.`);
+          return value;
+        }
         const object = parser.objectAt(entry.offset + shift, number);
         if (!object) throw damaged(`Object ${number} is missing.`);
         return object.value;
@@ -288,7 +317,8 @@ export class Source {
       let size = 0;
       for (let piece = unpacker.getBytes(PIECE); piece.length > 0; piece = unpacker.getBytes(PIECE)) {
         size += piece.length;
-        if (size > MAX_DECODED) throw new Refusal("TOO_LARGE", "The file unpacks to more than it may.");
+        unpackedSize += piece.length;
+        if (unpackedSize > MAX_DECODED) throw new Refusal("TOO_LARGE", "The file unpacks to more than it may.");
         pieces.push(new Uint8Array(piece));
       }
       const data = new Uint8Array(size);
@@ -427,29 +457,29 @@ export class Source {
       if (previous instanceof PDFNumber) pending.push(previous.asNumber());
     }
     if (!trailer) throw damaged("The file has no trailer.");
-    if (trailer.get(name("Encrypt"))) return { encrypted: true };
-    return { encrypted: false, source: new Source({ trailer, packed, lookup, version: [Number(header[1]), Number(header[2])] }) };
-  }
-
-  /** Reads a protected file without a password, for `inspect`. Undefined when it needs one. */
-  static async unlock(input: Uint8Array): Promise<Source | undefined> {
-    let document: PDFDocument;
-    try {
-      // The library first reads the file without the password. Packed objects look broken then, so it must not stop there.
-      document = await PDFDocument.load(input, { password: "", updateMetadata: false, preserveXFA: true });
-    } catch (error) {
-      if (/password/i.test(String(error))) return undefined;
-      throw error;
-    }
-    const { context } = document;
-    const trailer = PDFDict.withContext(context);
-    if (context.trailerInfo.Root) trailer.set(name("Root"), context.trailerInfo.Root);
-    const lookup = (ref: PDFRef) => {
-      const value = context.lookup(ref);
-      if (value instanceof PDFInvalidObject) throw damaged(`Object ${ref.objectNumber} is damaged.`);
-      return value;
+    const parts = { trailer, packed, lookup, version: [Number(header[1]), Number(header[2])] as [number, number] };
+    if (!trailer.get(name("Encrypt"))) return { source: new Source(parts) };
+    const unlock = async (signal?: AbortSignal) => {
+      // The library decrypts, but it also unpacks everything it finds, however large. It gets a copy in which the packed
+      // objects and tables have other names, so it leaves them packed and `decode` with its limit reads them.
+      const end = ["Root", "Encrypt", "ID"].map((key) => (parts.trailer.has(name(key)) ? `/${key} ${parts.trailer.get(name(key))}` : ""));
+      const last = Uint8Array.from(`\ntrailer\n<< ${end.join(" ")} >>\nstartxref\n0\n%%EOF\n`, (char) => char.charCodeAt(0));
+      const copy = new Uint8Array(bytes.length + last.length);
+      copy.set(bytes);
+      copy.set(last, bytes.length);
+      for (const { 0: found, index } of text(0, bytes.length).matchAll(PACKED)) copy.fill(88, index + 1, index + found.length);
+      try {
+        const options = { password: "", updateMetadata: false, preserveXFA: true };
+        decrypted = (await cancellable(signal, PDFDocument.load(copy, options))).context;
+      } catch (error) {
+        if (!(error instanceof Refusal) && /password/i.test(String(error))) return undefined;
+        throw error;
+      }
+      cache.clear();
+      packs.clear();
+      return new Source(parts);
     };
-    return new Source({ trailer, packed: false, version: [1, 7], lookup });
+    return { unlock };
   }
 
   /** The value behind a reference. `null` counts as missing, as the standard says. */

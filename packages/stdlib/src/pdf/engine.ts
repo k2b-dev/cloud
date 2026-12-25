@@ -30,7 +30,7 @@ import {
   writeNames,
   writeTags,
 } from "./parts";
-import { isText, name, Pace, Refusal, Source, type SourcePage } from "./source";
+import { cancellable, isText, name, Pace, Refusal, Source, type SourcePage } from "./source";
 
 export const isRefusal = (error: unknown): error is Refusal => error instanceof Refusal;
 export type Limits = { maxBytes: number; maxPages: number; signal?: AbortSignal };
@@ -98,9 +98,8 @@ export const open = async (files: readonly Uint8Array[], limits: Limits): Promis
     await new Pace(limits.signal).pause();
     const entry = await step(document, async () => {
       const read = Source.read(file);
-      if (read.encrypted) {
-        const readableWithout = await Source.unlock(file);
-        throw readableWithout
+      if (!read.source) {
+        throw (await read.unlock(limits.signal))
           ? new Refusal("RESTRICTED", "The file is protected against changes.")
           : new Refusal("PASSWORD_REQUIRED", "The file opens only with a password.");
       }
@@ -119,12 +118,12 @@ export const inspect = async (file: Uint8Array, limits: Limits): Promise<PdfInfo
   await pace.pause();
   return step(undefined, async () => {
     const read = Source.read(file);
-    const source = read.encrypted ? await Source.unlock(file) : read.source;
+    const source = read.source ?? (await read.unlock(limits.signal));
     if (!source) return { protection: "password" };
     const pages = source.pages(limits.maxPages);
     const fields = listFields(source);
     const info: PdfInfo = {
-      protection: read.encrypted ? "restricted" : "none",
+      protection: read.source ? "none" : "restricted",
       pages: [],
       fields: fields.map(({ name, kind }) => ({ name, kind })),
       signatures: fields.filter((field) => field.signed).map((field) => field.name),
@@ -381,23 +380,7 @@ export const assemble = async (opened: readonly Opened[], picks: readonly Pick[]
   const [major, minor] = opened.map(({ source }) => source.version).reduce((a, b) => (b[0] * 10 + b[1] > a[0] * 10 + a[1] ? b : a));
   out.header = PDFHeader.forVersion(major, major === 1 && packed ? Math.max(5, minor) : minor);
   out.trailerInfo.ID = fileId(base, picks, out.largestObjectNumber, out);
-  const bytes = await step(undefined, () => write(out, packed, limits.signal));
-  return { bytes, notices };
-};
-
-/** The library writes in steps but knows no signal, so a cancelled call stops waiting for it. */
-const write = async (out: PDFContext, packed: boolean, signal: AbortSignal | undefined): Promise<Uint8Array<ArrayBuffer>> => {
   const writer = packed ? PDFStreamWriter.forContext(out, 200) : PDFWriter.forContext(out, 200);
-  if (!signal) return new Uint8Array(await writer.serializeToBuffer());
-  let stop = () => {};
-  const aborted = new Promise<never>((_, reject) => {
-    stop = () => reject(new Refusal("ABORTED", "The work was cancelled."));
-    if (signal.aborted) stop();
-    signal.addEventListener("abort", stop, { once: true });
-  });
-  try {
-    return new Uint8Array(await Promise.race([writer.serializeToBuffer(), aborted]));
-  } finally {
-    signal.removeEventListener("abort", stop);
-  }
+  const bytes = await step(undefined, () => cancellable(limits.signal, writer.serializeToBuffer()));
+  return { bytes: new Uint8Array(bytes), notices };
 };

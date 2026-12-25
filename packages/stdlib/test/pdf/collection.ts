@@ -497,6 +497,14 @@ const deep = () => {
   return draft.build();
 };
 
+/** A small file whose packed objects are 140 MB of spaces. It must end quickly and without that much memory. */
+export const bomb = (protect: boolean): Uint8Array => {
+  const draft = new Draft("bomb");
+  draft.page();
+  draft.pdf.add(`<< /Filler 1 ${" ".repeat(140 * 1024 * 1024)} >>`);
+  return draft.build("", { compressed: true, ...(protect ? { encryption: { method: "aes-128", user: "", owner: "owner" } } : {}) });
+};
+
 /** Files that no function may change: each one ends with a named error and never with a result. */
 export const damaged = (): Sample[] => {
   const file = plain("broken", 5);
