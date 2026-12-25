@@ -159,6 +159,12 @@ const pictureProblems = async (bytes: Uint8Array, read: ReadPdf, seen: PopplerPd
   for (const { code } of result.data.notices) codes.add(code);
   const undrawn = (file: ReadPdf) => ({ ...file, pages: file.pages.map((page) => ({ ...page, drawn: "" })) });
   if (!isDeepStrictEqual(undrawn(read), undrawn(await readPdfjs(result.data.bytes)))) problems.push("pdf.js finds something else");
+  // One public file has pages of 1.4 mm. A picture of a few dots shows no quarters, so only the dots around it count.
+  const inside: typeof wrongInside = (before, after, page, places, options) => {
+    const scale = after.width / page.width;
+    const visible = places.filter(({ width, height }) => Math.min(width, height) * scale > 8);
+    return wrongInside(before, after, page, visible, options);
+  };
   type Pictures = PopplerPdf["pages"][number]["picture"][];
   const compare = async (reader: string, before: Pictures, after: Pictures, bare: (file: Uint8Array) => Promise<Pictures>) => {
     const wrong = (check: typeof wrongInside, before: Pictures, after: Pictures) =>
@@ -169,8 +175,7 @@ const pictureProblems = async (bytes: Uint8Array, read: ReadPdf, seen: PopplerPd
       );
     problems.push(...wrong(wrongAround, before, after));
     // Comments and form fields lie above the picture and can hide it. Without them it must be there.
-    if (wrong(wrongInside, before, after).length > 0)
-      problems.push(...wrong(wrongInside, await bare(bytes), await bare(result.data.bytes)));
+    if (wrong(inside, before, after).length > 0) problems.push(...wrong(inside, await bare(bytes), await bare(result.data.bytes)));
   };
   await compare("pdf.js", await drawPdfjs(bytes), await drawPdfjs(result.data.bytes), (file) => drawPdfjs(file, { annotations: false }));
   if (!seen) return problems;
