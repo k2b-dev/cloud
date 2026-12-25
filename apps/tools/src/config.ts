@@ -10,6 +10,8 @@ export type PageOptions = {
   stylesheet: string;
   /** The address of the page in the other languages and its own. */
   alternates?: Record<Locale, string>;
+  /** The one other origin the page may contact. Without it the page talks to nobody. */
+  connect?: string;
   /** A script that runs before the first paint. */
   script?: string;
   /** See `wasmWorker` of a tool. */
@@ -20,11 +22,12 @@ export const escapeHtml = (value: string) =>
   value.replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 
 /**
- * The page talks to nobody: no request but for its own files, and no form that could send something. A tool with
- * `wasmWorker` also gets `'wasm-unsafe-eval'`, which lets WebAssembly compile and nothing else, and workers from
- * `blob:` addresses. Such a worker keeps this policy, so it cannot send anything either.
+ * A page talks to nobody: no request but for its own files, and no form that could send something. Only a tool that
+ * needs a server names that one origin in `connect`. A tool with `wasmWorker` also gets `'wasm-unsafe-eval'`, which
+ * lets WebAssembly compile and nothing else, and workers from `blob:` addresses. Such a worker keeps this policy, so it
+ * cannot send anything either.
  */
-const policy = (wasmWorker = false) =>
+const policy = ({ connect = "'none'", wasmWorker }: Pick<PageOptions, "connect" | "wasmWorker">) =>
   [
     "default-src 'self'",
     `script-src 'self' 'unsafe-inline'${wasmWorker ? " 'wasm-unsafe-eval'" : ""}`,
@@ -32,7 +35,7 @@ const policy = (wasmWorker = false) =>
     "style-src 'self' 'unsafe-inline'",
     "font-src 'self' data:",
     "img-src 'self' data: blob:",
-    "connect-src 'none'",
+    `connect-src ${connect}`,
     "form-action 'none'",
     "base-uri 'none'",
   ].join("; ");
@@ -51,11 +54,12 @@ export const { plugin, html } = createConfig<PageOptions>({
     description,
     stylesheet,
     alternates,
+    connect,
     script,
     wasmWorker,
   }) => `<!doctype html><html lang="${locale}"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="${policy(wasmWorker)}">
+<meta http-equiv="Content-Security-Policy" content="${policy({ connect, wasmWorker })}">
 <script>${darkScript}</script>${script ? `<script>${script}</script>` : ""}<script>${popupPropertiesScript}</script><script>${foldScript}</script>
 <meta name="color-scheme" content="light dark"><meta name="referrer" content="no-referrer">
 <title>${escapeHtml(title)}</title>${description ? `<meta name="description" content="${escapeHtml(description)}">` : ""}
