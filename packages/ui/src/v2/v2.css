@@ -13149,11 +13149,11 @@
    area. */
 @media (any-pointer: coarse) {
   .k2-ui :is(.k2-notice-end, .k2-notice-deeds) > .k2-btn,
-  .k2-ui .k2-notice-text > .k2-btn[data-variant="text"]:only-child {
+  .k2-ui .k2-notice-text > .k2-btn:only-child {
     position: relative;
   }
   .k2-ui :is(.k2-notice-end, .k2-notice-deeds) > .k2-btn::after,
-  .k2-ui .k2-notice-text > .k2-btn[data-variant="text"]:only-child::after {
+  .k2-ui .k2-notice-text > .k2-btn:only-child::after {
     content: "";
     position: absolute;
     inset: min(0px, calc((100% - 44px) / 2)) 0;
@@ -13164,6 +13164,18 @@
   .k2-ui .k2-notice-text a[href] {
     position: relative;
     z-index: 1;
+  }
+  /* A sentence that is itself a button is 20 px high and reaches 12 px above and below. Under a title it keeps 4 px of
+     room, so its area stays in the message; with deeds under it, 12 px below, so the two areas meet half way. Beside a
+     title it wraps beside the deeds at the end, never under their areas. */
+  .k2-ui .k2-notice[data-title] > .k2-notice-text:has(> .k2-btn:where([data-variant="text"]):only-child) {
+    padding-block: 4px;
+  }
+  .k2-ui .k2-notice[data-deeds] > .k2-notice-text:has(> .k2-btn:only-child) {
+    padding-block: 4px 12px;
+  }
+  .k2-ui .k2-notice[data-title]:has(> .k2-notice-end) > .k2-notice-text:has(> .k2-btn:only-child) {
+    grid-column: 2;
   }
 }
 /* A deed beside the words can stand 4 px under the band's top edge (beside a title or a wrapped sentence), and nearer
@@ -13180,6 +13192,9 @@
   @media (any-pointer: coarse) {
     .k2-ui .k2-notice:not([data-bare]:not([data-title])) > .k2-notice-end > .k2-btn::after {
       inset-block: min(0px, calc((100% - 44px) / 2));
+    }
+    .k2-ui .k2-notice:not([data-bare]:not([data-title])):has(> .k2-notice-end) > .k2-notice-text:has(> .k2-btn:only-child) {
+      padding-block: 4px 12px;
     }
   }
 }

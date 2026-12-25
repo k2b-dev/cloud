@@ -3,4 +3,4 @@
 "@k2b/cloud-product": patch
 ---
 
-On a touch screen every button of a `Notice` now takes taps in an area at least 44 px high.
+On a touch screen the actions and deeds of a `Notice`, and a button that is the only element among its words, now take taps in an area at least 44 px high. A message with such a button and deeds under it is a little higher there.

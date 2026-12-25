@@ -21,7 +21,12 @@ afterAll(async () => {
   await browser?.close();
 });
 
-const withPage = async (width: number, touch: boolean, run: (page: Page) => Promise<void>, which: "page" | "dialog" = "page") => {
+const withPage = async (
+  width: number,
+  touch: boolean,
+  run: (page: Page) => Promise<void>,
+  which: "page" | "dialog" | "content" = "page",
+) => {
   const context = await browser.newContext({ viewport: { width, height: 844 }, isMobile: touch && width < 1024, hasTouch: touch });
   const page = await context.newPage();
   page.setDefaultTimeout(3000);
@@ -193,6 +198,56 @@ for (const width of [320, 390, 1440])
       });
       expect(taken).toEqual([]);
     });
+  });
+
+const content = [
+  "Get demo messages here",
+  "Not now",
+  "Turn the demo on",
+  "Dismiss",
+  "Pick a demo day",
+  "Later",
+  "Choose",
+  "Open the demo copy",
+  "Try now",
+  "Drop",
+  "Retry live",
+];
+
+for (const width of [320, 390, 820, 1440])
+  test(`${browserName}, ${width} px touch: a button among the words and the deeds by it each keep 44 px`, async () => {
+    await withPage(
+      width,
+      true,
+      async (page) => {
+        const found = await page.evaluate(() =>
+          [...document.querySelectorAll<HTMLElement>(".k2-notice .k2-btn")].map((button) => {
+            button.scrollIntoView({ block: "center" });
+            const box = button.getBoundingClientRect();
+            const band = button.closest(".k2-notice")!.getBoundingClientRect();
+            const middle = box.top + box.height / 2;
+            // near both sides, where a button above or below may stand, and in the middle
+            const runs = [box.left + 4, box.left + box.width / 2, box.right - 4].map((x) => {
+              const takes = (y: number) => document.elementFromPoint(x, y)?.closest(".k2-btn") === button;
+              let top = middle;
+              let bottom = middle;
+              while (takes(top - 0.5)) top -= 0.5;
+              while (takes(bottom + 0.5)) bottom += 0.5;
+              return { area: bottom - top + 0.5, inside: top >= band.top - 0.5 && bottom <= band.bottom + 0.5 };
+            });
+            return {
+              name: button.textContent?.trim() ?? "",
+              // where two areas meet, the half pixel on the line itself goes to the lower button
+              enough: runs.every((run) => run.area >= 43.5),
+              inside: runs.every((run) => run.inside),
+            };
+          }),
+        );
+        expect(found).toEqual(content.map((name) => ({ name, enough: true, inside: true })));
+        for (const name of content) expect({ name, taken: await tapAround(page, name, 0.2) }).toEqual({ name, taken: [name, name] });
+      },
+      "content",
+    );
   });
 
 test(`${browserName}, 390 px touch: in a dialog that scrolls the message takes a finger and nothing scrolls sideways`, async () => {

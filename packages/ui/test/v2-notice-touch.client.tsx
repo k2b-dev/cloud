@@ -4,13 +4,14 @@ import { Button, Dialog, Notice, Pane, Text, Workspace } from "../src/v2";
 
 // The buttons of messages a finger meets (test of src/v2/notice-touch.browser.test.ts): one deed at the end, two, four
 // under the words, a sentence that is itself a button, a long text with a link, and a message in a dialog that scrolls.
+// "content" shows a button among the words together with deeds, and a framed one.
 // `window.__k2Taken` holds every button and link taken, in order.
 
 declare global {
   interface Window {
     __k2Mounted?: boolean;
     __k2Taken: string[];
-    __k2NoticeTouch?: "page" | "dialog";
+    __k2NoticeTouch?: "page" | "dialog" | "content";
   }
 }
 
@@ -27,12 +28,41 @@ const link = (label: string) => (
     {label}
   </a>
 );
+const sentence = (label: string) => (
+  <Button variant="text" onClick={() => window.__k2Taken.push(label)}>
+    {label}
+  </Button>
+);
 const root = document.getElementById("root");
 if (!root) throw new Error("notice touch: #root is missing");
 render(
   () => (
     <LocaleProvider locale="en">
-      {window.__k2NoticeTouch === "dialog" ? (
+      {window.__k2NoticeTouch === "content" ? (
+        <Workspace>
+          <Pane label="Demo">
+            <Notice tone="note" icon="bell" actions={[take("Not now")]}>
+              {sentence("Get demo messages here")}
+            </Notice>
+            <Text>Between the messages.</Text>
+            <Notice tone="note" title="Titled" actions={[take("Dismiss")]}>
+              {sentence("Turn the demo on")}
+            </Notice>
+            <Text>Between the messages.</Text>
+            <Notice tone="note" actions={[take("Later")]} primary={take("Choose")}>
+              {sentence("Pick a demo day")}
+            </Notice>
+            <Text>Between the messages.</Text>
+            <Notice tone="warn" deeds={[take("Try now"), take("Drop")]}>
+              {sentence("Open the demo copy")}
+            </Notice>
+            <Text>Between the messages.</Text>
+            <Notice tone="bad" title="Updates stopped">
+              <Button onClick={() => window.__k2Taken.push("Retry live")}>Retry live</Button>
+            </Notice>
+          </Pane>
+        </Workspace>
+      ) : window.__k2NoticeTouch === "dialog" ? (
         <Dialog title="Demo" open onOpenChange={() => {}} foot={undefined}>
           {Array.from({ length: 12 }, (_, index) => (
             <Text>Line {index + 1} of the demo text before the message.</Text>
