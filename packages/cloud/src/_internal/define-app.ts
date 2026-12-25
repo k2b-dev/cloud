@@ -108,6 +108,7 @@ import {
 import { normalizeInvocationRequestId } from "../services/identity/invocation-token";
 import { startLinksRuntime } from "../services/links/runtime";
 import { logger } from "../services/logging";
+import { errorText } from "../services/logging/database-error";
 import { startMaintenanceQuiesce } from "../services/maintenance-quiesce";
 import { startNotificationDefinitionRegistration } from "../services/notifications/catalog";
 import { startPreviewsRuntime } from "../services/previews/runtime";
@@ -1412,8 +1413,7 @@ export const defineApp = <
       // Only advertise after setup, workers, and their declared resources are ready.
       // Publish supporting entries first; the app entry makes them discoverable.
       await publishSkills().catch((error: unknown) => {
-        const reason = error instanceof Error ? error.message : String(error);
-        throw new Error(`App "${meta.id}" could not write its Skills to PostgreSQL: ${reason}`, { cause: error });
+        throw new Error(`App "${meta.id}" could not write its Skills to PostgreSQL: ${errorText(error)}`, { cause: error });
       });
       await capabilityHeartbeat?.start();
       await heartbeat.start();

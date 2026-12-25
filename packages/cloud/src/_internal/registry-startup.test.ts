@@ -58,7 +58,7 @@ test("ends with one line that names the app, the wait and the last error once al
   expect(errors).toEqual([
     [
       'App "inventory" stops: the app registry in NATS did not answer for 0.1 seconds while it waited to register the app',
-      { appId: "inventory", error: "timeout" },
+      { appId: "inventory", error: new Error("timeout") },
     ],
   ]);
   const attempts = warnings.length;

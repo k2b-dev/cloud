@@ -31,8 +31,6 @@ const isPermanent = (error: unknown): boolean =>
   (error instanceof SyncError && !(error instanceof SyncLifecycleError)) ||
   (error instanceof JetStreamApiError && (error.status === 400 || error.status === 500));
 
-const errorMessage = (error: unknown): string => (error instanceof Error ? error.message : String(error));
-
 export const createRegistryStartup = ({
   appId,
   budgetMs = REGISTRY_STARTUP_BUDGET_MS,
@@ -53,7 +51,7 @@ export const createRegistryStartup = ({
     const startedAt = performance.now();
     const ended = Promise.withResolvers<never>();
     let over = false;
-    let lastError: string | undefined;
+    let lastError: unknown;
     const allowance = setTimeout(() => {
       log.error(
         `App "${appId}" stops: the app registry in NATS did not answer for ${budgetMs / 1_000} seconds while it waited to ${step}`,
@@ -70,14 +68,14 @@ export const createRegistryStartup = ({
         } catch (error) {
           if (isPermanent(error)) throw error;
           if (over) return;
-          lastError = errorMessage(error);
+          lastError = error;
           const retryInMs = expBackoff(attempts, backoff);
           log.warn("The app registry did not answer; trying again", {
             appId,
             step,
             attempt: attempts,
             retryInMs,
-            error: lastError,
+            error,
           });
           await Bun.sleep(retryInMs);
         }
