@@ -1361,3 +1361,28 @@ test("input the document cannot take safely stays as a proposal instead of disap
     await f.cleanup();
   }
 });
+
+test("each update tells the server whether it was typed, undone, written by the page or sent again after a reconnect", async () => {
+  const f = fixture();
+  try {
+    const client = await f.open();
+    const text = client.doc.getText("codemirror");
+    // The editor writes with an origin of its own.
+    client.doc.transact(() => text.insert(0, "Typed. "), {});
+    client.edit({ ...client.content(), body: "Template. Typed. Hello" });
+    client.undoManager.undo();
+    f.disconnect();
+    client.doc.transact(() => text.insert(0, "Offline. "), {});
+    client.provider.reconnectNow();
+    await until(() => !client.provider.hasUnsentChanges());
+    const sources = f.sockets.flatMap((socket) =>
+      socket.sent
+        .map((raw) => JSON.parse(raw) as { type: string; payload: { source?: string } })
+        .filter((packet) => packet.type === "syncPublish")
+        .map((packet) => packet.payload.source),
+    );
+    expect(sources).toEqual(["typing", "page", "undo", "replay"]);
+  } finally {
+    await f.cleanup();
+  }
+});

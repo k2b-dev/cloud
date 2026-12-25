@@ -26,7 +26,9 @@ import type { MailComposerSignatures } from "./mail-composer-signature";
 import { showDeliveryToast } from "./mail-delivery-toast";
 import { messageDeliveryAllowsResponses } from "./mail-message-presentation";
 import {
+  closingReply,
   isMailReplyMailMode,
+  keepClosingReply,
   type MailReplyBoxPart,
   type MailReplyMailMode,
   type MailReplyMode,
@@ -209,6 +211,8 @@ export default function MailReplyBox(props: {
   let releasedForSwitch = false;
   /** A load is on its way; a state change meanwhile must not start a second one that would replace it. */
   let loading = false;
+  /** The conversation's earlier box still saves its reply; what is asked of this one follows once that draft is here. */
+  let waitsForClosing = false;
   let disposed = false;
   let frame: HTMLDivElement | undefined;
   let noteField: HTMLTextAreaElement | undefined;
@@ -378,12 +382,12 @@ export default function MailReplyBox(props: {
   };
 
   /** The box's place: the reply draft where one exists, a fresh seed otherwise; never while scheduled or detached. */
-  const settle = (options: { autofocus?: boolean } = {}) => {
+  const settle = (options: { autofocus?: boolean; saved?: string | null } = {}) => {
     if (disposed || detachedId() !== null || scheduled() || justSent() || switching()) return;
-    const existing = replyDraft();
+    const existing = replyDraft()?.id ?? options.saved;
     // After a reload the draft can stand in a window of this tab again: the box then offers to bring it back.
-    if (existing && draftWindowOpen(existing.id)) return void holdForWindow(existing.id);
-    if (existing && !gone.has(existing.id)) return void load({ kind: "draft", id: existing.id }, options);
+    if (existing && draftWindowOpen(existing)) return void holdForWindow(existing);
+    if (existing && !gone.has(existing)) return void load({ kind: "draft", id: existing }, options);
     const message = sourceMessage();
     if (message) void load({ kind: "seed", intent: mailMode(), message, withText: false }, options);
   };
@@ -392,7 +396,18 @@ export default function MailReplyBox(props: {
   onMount(() => {
     if (storedNote) writeSummary = props.frame?.summaryWriter?.();
     if (storedNote || storedText("pending") || meanwhile().length) props.frame?.reveal?.();
-    settle();
+    const closing = closingReply(props.mailboxId, props.conversationId);
+    if (!closing) return settle();
+    // This conversation's reply closed during its first save: show that draft, not an empty reply beside it.
+    props.frame?.reveal?.();
+    loading = true;
+    waitsForClosing = true;
+    void closing.then((saved) => {
+      if (disposed) return;
+      loading = false;
+      waitsForClosing = false;
+      settle({ saved });
+    });
   });
   // A colleague's new reply draft replaces an untouched seed; a scheduled send ends and the box fills again.
   createEffect(
@@ -672,7 +687,7 @@ export default function MailReplyBox(props: {
       const current = mount();
       const message = options.message;
       // The list of drafts does not say which message a draft answers: compare once the draft itself is here.
-      if (message && !current && (replyDraft() || draftId())) {
+      if (!current && (waitsForClosing || (message && (replyDraft() || draftId())))) {
         afterLoad = [requested, options];
         if (!loading) settle({ autofocus: !options.window });
         return;
@@ -1042,6 +1057,12 @@ export default function MailReplyBox(props: {
         storeText("pending", "");
         if (!disposed) setDraftId(draft.id);
       },
+      closing: (saved) =>
+        keepClosingReply(
+          props.mailboxId,
+          props.conversationId,
+          saved.then((draft) => draft?.id ?? null),
+        ),
       buffer: (text) => storeText("pending", text),
       detach: (id, large) => {
         if (current.key !== untrack(mount)?.key) return;

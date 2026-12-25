@@ -3,6 +3,7 @@ import { SharedTextBoundaryError, sharedTextNodeId } from "@k2b/cloud/shared-tex
 import { ConflictError } from "@k2b/sync";
 import { mailDraftDocumentLog, withDraftDocumentCommit } from "./draft-document-log";
 import { withDraftDocumentTransaction } from "./draft-document-socket-sql";
+import { traceDraftTextReplacement } from "./draft-text-trace";
 
 export type ReplaceDraftDocument = (previousGeneration: string, expectedAfter?: string | null) => Promise<string>;
 
@@ -23,12 +24,14 @@ export const withDraftDocumentReplacement = async <T>(
     }
     const topic = mailDraftDocumentLog.topic();
     let pending: { cursor: string; previousGeneration: string } | undefined;
+    let trace: (() => Promise<void>) | undefined;
     try {
-      return await withDraftDocumentTransaction(signal, (db) =>
-        operation(
+      return await withDraftDocumentTransaction(signal, async (db) => {
+        const result = await operation(
           db,
           async (previousGeneration, expectedAfter) => {
             signal.throwIfAborted();
+            trace = await traceDraftTextReplacement(db, draftId);
             // An importer already classified this exact tail. A newer event must
             // fail the CAS, including when its classified tail was empty (null).
             const target = expectedAfter === undefined ? await topic.latestCursor({ tenantId: draftId }) : expectedAfter;
@@ -50,8 +53,10 @@ export const withDraftDocumentReplacement = async <T>(
             return marker.cursor;
           },
           signal,
-        ),
-      );
+        );
+        await trace?.();
+        return result;
+      });
     } catch (error) {
       // Like a platform restore, a rolled-back SQL replacement must put back
       // its old generation marker. Exact CAS cannot undo a later replacement.
