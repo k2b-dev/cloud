@@ -64,6 +64,8 @@ and both pages follow from the list. Add packages that only this tool needs to
 Only import `tool.tsx` in the list, never in a page. Otherwise every page would load
 every tool.
 
+The shared tests take the tools from the list. They check the pages, titles, keywords,
+and layout of a new tool without a change. Only what the tool does needs its own tests.
 A test that imports a page imports `src/test-ssr.ts` first.
 
 Do not put what a person enters into the address, a request, or stored data. The

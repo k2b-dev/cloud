@@ -1,7 +1,7 @@
 import { mkdtemp, readdir, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { staticFile } from "./static-files";
+import { isPageAddress, staticFile } from "./static-files";
 
 const help = `Usage: bun apps/tools/scripts/dev.ts [--host 127.0.0.1] [--port 4300]
 
@@ -68,7 +68,7 @@ const server = Bun.serve({
   // A build on a busy machine can take longer than the default ten seconds.
   idleTimeout: 120,
   fetch: async (request) => {
-    if (request.headers.get("sec-fetch-dest") === "document") await refresh();
+    if (isPageAddress(new URL(request.url).pathname)) await refresh();
     else await building;
     if (!current || current.error !== undefined)
       return new Response(`The build failed:\n\n${current?.error}`, {

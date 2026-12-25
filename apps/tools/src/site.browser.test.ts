@@ -6,6 +6,16 @@ import { describeV2Page, measureV2Layout, visibleCount, visibleTexts } from "@k2
 import type { BrowserContextOptions, Page } from "playwright";
 import { browserName, launchBrowser, pageErrors, settled, waitInPage } from "../../../packages/ui/test/browser";
 import { staticFile } from "../scripts/static-files";
+import "./test-ssr";
+import { categories } from "./frame/categories";
+import { findTools } from "./frame/find-tools";
+import { siteMessages } from "./frame/messages";
+import { type Locale, locales, pageHref, siteFor } from "./site";
+
+const { tools } = await import("./tools");
+
+/** What the search has to find, from the list of tools, so a new tool needs no change here. */
+const found = (locale: Locale, search: string) => findTools(search, siteFor(tools, locale).tools, (tool) => tool.words);
 
 // The built folder in a real browser. Every request is answered from the folder as a plain static server would, and a
 // request to another origin fails the test. The origin is a secure one, so storage and the clipboard are the real ones.
@@ -87,18 +97,19 @@ const stored = (page: Page) =>
     ]),
   );
 
-for (const width of [1440, 1024, 390])
-  test(`${width}: every page is drawn without a layout problem`, async () => {
-    await visit({ viewport: { width, height: 900 }, colorScheme: "light" }, async (page) => {
-      for (const path of ["/de/", "/en/", "/de/qr/", "/en/qr/", "/de/color/", "/en/color/"]) {
-        await open(page, path);
-        await settled(page);
-        const outline = await describeV2Page(page);
-        expect(outline.includes("Problems") ? outline : "", path).toBe("");
-        expect((await measureV2Layout(page)).problems, path).toEqual([]);
-        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), path).toBe(true);
-      }
-    });
+for (const id of [undefined, ...tools.map((tool) => tool.id)])
+  test(`${id ?? "the overview"} is drawn without a layout problem at every width and in both languages`, async () => {
+    for (const width of [1440, 1024, 390])
+      await visit({ viewport: { width, height: 900 }, colorScheme: "light" }, async (page) => {
+        for (const locale of locales) {
+          await open(page, pageHref(locale, id));
+          await settled(page);
+          const outline = await describeV2Page(page);
+          expect(outline.includes("Problems") ? outline : "", `${locale} ${width}`).toBe("");
+          expect((await measureV2Layout(page)).problems, `${locale} ${width}`).toEqual([]);
+          expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${locale} ${width}`).toBe(true);
+        }
+      });
   }, 90_000);
 
 test("the site follows the light or dark mode of the system, also while it is open", async () => {
@@ -115,7 +126,7 @@ test("the site follows the light or dark mode of the system, also while it is op
 test("a direct link, reload and back show the tool, and the other language keeps it", async () => {
   await visit({}, async (page) => {
     await open(page, "/de/");
-    await page.getByRole("list", { name: "Text und Codes" }).getByRole("link", { name: "Farben" }).click();
+    await page.getByRole("list", { name: "Text und Codes" }).getByRole("link", { name: "Farben", exact: true }).click();
     await page.waitForURL(`${origin}/de/color/`);
     await page.reload();
     await alive(page);
@@ -159,8 +170,8 @@ test("the keyboard opens the search on every page, walks its results and opens a
     await page.keyboard.press(searchKeys);
     await dialog.getByRole("searchbox").waitFor();
     await page.keyboard.type("colors");
-    await dialog.getByRole("option").filter({ hasText: "Farben" }).waitFor();
-    expect(await visibleCount(dialog.getByRole("option"))).toBe(1);
+    await dialog.getByRole("option").filter({ hasText: "Farben" }).first().waitFor();
+    expect(await visibleCount(dialog.getByRole("option"))).toBe(found("de", "colors").length);
     await dialog.getByRole("searchbox").fill("zzzz");
     await dialog.getByRole("button", { name: "Suche zurücksetzen" }).click();
     expect(await dialog.getByRole("searchbox").evaluate((field) => field === document.activeElement)).toBe(true);
@@ -170,23 +181,28 @@ test("the keyboard opens the search on every page, walks its results and opens a
     await page.keyboard.type("wifi");
     await page.keyboard.press("ArrowDown");
     await page.keyboard.press("Enter");
-    await page.waitForURL(`${origin}/de/qr/`);
+    await page.waitForURL(`${origin}${pageHref("de", found("de", "wifi")[0]?.id)}`);
     await alive(page);
     await page.keyboard.press(searchKeys);
     await page.keyboard.type("palette");
     await page.keyboard.press("Enter");
-    await page.waitForURL(`${origin}/de/color/`);
+    await page.waitForURL(`${origin}${pageHref("de", found("de", "palette")[0]?.id)}`);
   });
 }, 60_000);
 
 test("the overview narrows to what is searched and says when nothing fits", async () => {
   await visit({}, async (page) => {
     await open(page, "/en/");
+    const { t } = siteMessages.resolve(["en"]);
+    const matching = found("en", "kontakt").length;
     const search = page.getByRole("searchbox", { name: "Search tools" });
-    expect(await visibleTexts(page.locator('[data-k2-part="Section"] h2'))).toEqual(["Used often", "Text and codes"]);
+    expect(await visibleTexts(page.locator('[data-k2-part="Section"] h2'))).toEqual([
+      t.quickTools,
+      ...categories.filter(({ id }) => tools.some((tool) => tool.category === id)).map(({ id }) => t[id]),
+    ]);
     await search.fill("kontakt");
-    await page.getByText("1 matching tool").waitFor();
-    expect(await visibleCount(page.locator('[data-k2-part="Pane"] [data-k2-part="Row"]'))).toBe(1);
+    await page.getByText(t.matchingTools({ count: matching }), { exact: true }).waitFor();
+    expect(await visibleCount(page.locator('[data-k2-part="Pane"] [data-k2-part="Row"]'))).toBe(matching);
     await search.fill("zzzz");
     await page.getByRole("button", { name: "Clear search" }).last().press("Enter");
     expect(await search.inputValue()).toBe("");
@@ -202,13 +218,13 @@ test("the phone reaches the other tools, the search and the other language", asy
     const menu = page.getByRole("dialog");
     await menu.getByRole("link", { name: "Quellcode" }).waitFor();
     await menu.getByRole("link", { name: "Lizenzen" }).waitFor();
-    await menu.getByRole("link", { name: "Farben" }).click();
+    await menu.getByRole("link", { name: "Farben", exact: true }).click();
     await page.waitForURL(`${origin}/de/color/`);
     await alive(page);
     await page.getByRole("button", { name: "Seitenleiste zeigen" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Werkzeuge suchen" }).click();
     await page.getByRole("dialog", { name: "Werkzeuge suchen" }).getByRole("searchbox").fill("wlan");
-    await page.getByRole("option").filter({ hasText: "QR-Code" }).click();
+    await page.getByRole("option").filter({ hasText: "QR-Code" }).first().click();
     await page.waitForURL(`${origin}/de/qr/`);
     await alive(page);
     await page.getByRole("link", { name: "English" }).click();
@@ -218,7 +234,7 @@ test("the phone reaches the other tools, the search and the other language", asy
 
 test("nothing a person enters is in an address, a request, stored data or the delivered pages", async () => {
   const typed = ["geheim-4711", "Werkstatt-Netz", "#a1b2c3", "161, 178, 195", "suche-0815", "dialog-0816"];
-  const found = (text: string) => typed.filter((value) => text.includes(value) || text.includes(encodeURIComponent(value)));
+  const leaked = (text: string) => typed.filter((value) => text.includes(value) || text.includes(encodeURIComponent(value)));
   await visit({}, async (page, seen) => {
     await open(page, "/de/qr/");
     await page.getByRole("combobox", { name: "Inhaltstyp" }).click();
@@ -232,29 +248,29 @@ test("nothing a person enters is in an address, a request, stored data or the de
     const download = page.waitForEvent("download");
     await page.getByRole("button", { name: "PNG" }).click();
     expect((await download).suggestedFilename()).toMatch(/\.png$/);
-    expect(found(await stored(page))).toEqual([]);
+    expect(leaked(await stored(page))).toEqual([]);
     await page.keyboard.press(searchKeys);
     await page.getByRole("dialog").getByRole("searchbox").fill("dialog-0816");
-    expect(found(await stored(page))).toEqual([]);
+    expect(leaked(await stored(page))).toEqual([]);
     await page.keyboard.press("Escape");
     await page.getByRole("link", { name: "English" }).click();
     await page.waitForURL(`${origin}/en/qr/`);
     await open(page, "/de/color/");
     await page.getByLabel("HEX").fill("#a1b2c3");
     expect(await page.getByLabel("RGB").inputValue()).toBe("161, 178, 195");
-    expect(found(await stored(page))).toEqual([]);
+    expect(leaked(await stored(page))).toEqual([]);
     await page.reload();
     await alive(page);
     expect(await page.getByLabel("HEX").inputValue()).toBe("#3b82f6");
     await open(page, "/de/");
     await page.getByRole("searchbox", { name: "Werkzeuge suchen" }).fill("suche-0815");
-    expect(found(await stored(page))).toEqual([]);
-    expect(found(seen.join("\n"))).toEqual([]);
+    expect(leaked(await stored(page))).toEqual([]);
+    expect(leaked(seen.join("\n"))).toEqual([]);
     for (const file of new Bun.Glob("**/*.{html,js}").scanSync(site))
-      expect(found(await Bun.file(join(site, file)).text()), file).toEqual([]);
+      expect(leaked(await Bun.file(join(site, file)).text()), file).toEqual([]);
     // the look into the storage does find a value that is there
     await page.evaluate(() => sessionStorage.setItem("probe", "geheim-4711"));
-    expect(found(await stored(page))).toEqual(["geheim-4711"]);
+    expect(leaked(await stored(page))).toEqual(["geheim-4711"]);
   });
 }, 60_000);
 

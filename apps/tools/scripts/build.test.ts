@@ -3,8 +3,12 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { workspaceManifests, workspaceRoot } from "../../../scripts/workspace";
+import "../src/test-ssr";
+import { escapeHtml } from "../src/config";
 import { cloudInputs } from "./build";
-import { staticFile } from "./static-files";
+import { isPageAddress, staticFile } from "./static-files";
+
+const { tools } = await import("../src/tools");
 
 let site: string;
 
@@ -33,7 +37,8 @@ test("neither the manifest nor a library it uses names Cloud", async () => {
     const used = { ...dependencies, ...peerDependencies, ...(name === "@k2b/tools-site" ? devDependencies : {}) };
     for (const other of Object.keys(used)) if (names.has(other)) seen.add(other);
   }
-  expect([...seen].toSorted()).toEqual(["@k2b/ssr", "@k2b/stdlib", "@k2b/tools-site", "@k2b/ui"]);
+  expect([...seen]).toEqual(expect.arrayContaining(["@k2b/ssr", "@k2b/stdlib", "@k2b/ui"]));
+  expect([...seen].filter((name) => name.startsWith("@k2b/cloud"))).toEqual([]);
 });
 
 test("the build refuses every file of Cloud, and no file of the site names it", async () => {
@@ -47,14 +52,14 @@ test("the build refuses every file of Cloud, and no file of the site names it", 
 });
 
 test("every tool has a page of its own for each language, with its title, its language and the other language", async () => {
-  const pages = {
+  const pages: Record<string, [string, string, string]> = {
     "de/index.html": ["de", "Werkzeuge", "/en/"],
     "en/index.html": ["en", "Tools", "/de/"],
-    "de/qr/index.html": ["de", "QR-Code · Werkzeuge", "/en/qr/"],
-    "en/qr/index.html": ["en", "QR Code · Tools", "/de/qr/"],
-    "de/color/index.html": ["de", "Farben · Werkzeuge", "/en/color/"],
-    "en/color/index.html": ["en", "Colors · Tools", "/de/color/"],
   };
+  for (const { id, text } of tools) {
+    pages[`de/${id}/index.html`] = ["de", `${escapeHtml(text.de.name)} · Werkzeuge`, `/en/${id}/`];
+    pages[`en/${id}/index.html`] = ["en", `${escapeHtml(text.en.name)} · Tools`, `/de/${id}/`];
+  }
   expect(files().filter((file) => file.endsWith(".html"))).toEqual(["404.html", ...Object.keys(pages), "index.html"].toSorted());
   for (const [file, [locale, title, other]] of Object.entries(pages)) {
     const text = await page(file);
@@ -95,4 +100,10 @@ test("the folder works on a plain static server under any host name", async () =
   expect(missing.status).toBe(404);
   expect(await missing.text()).toContain("Diese Seite gibt es nicht");
   expect((await get("/..%2f..%2fpackage.json")).status).toBe(404);
+});
+
+test("the development server looks for a change whenever a page is opened, and not for the files a page loads", () => {
+  for (const page of ["/", "/de", "/de/", "/de/qr", "/en/qr/", "/index.html", "/nothing"]) expect(isPageAddress(page), page).toBe(true);
+  for (const file of ["/assets/styles-a1.css", "/_ssr/a1/chunk-b2.js", "/licenses.txt", "/favicon.ico"])
+    expect(isPageAddress(file), file).toBe(false);
 });

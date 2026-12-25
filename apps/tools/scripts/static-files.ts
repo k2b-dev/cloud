@@ -2,6 +2,12 @@ import { stat } from "node:fs/promises";
 import { join, normalize, sep } from "node:path";
 
 /**
+ * Whether an address is one of a page and not of a file that a page loads. The address decides, because browsers send
+ * `Sec-Fetch-Dest` only over https and to the own computer.
+ */
+export const isPageAddress = (pathname: string) => /(?:^|\/)[^./]*$|\.html$/.test(pathname);
+
+/**
  * Answers a request from a folder the way a plain static server does: a folder's address ends with a slash and shows
  * its `index.html`, and an unknown address gets `404.html`. The redirect names no host, so it also works behind a proxy.
  */

@@ -14,7 +14,7 @@ export type PageOptions = {
   script?: string;
 };
 
-const escapeHtml = (value: string) =>
+export const escapeHtml = (value: string) =>
   value.replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 
 /** The page talks to nobody: no request but for its own files, and no form that could send something. */
