@@ -54,23 +54,27 @@ const visit = async (options: BrowserContextOptions, run: (page: Page, seen: str
   try {
     const page = await context.newPage();
     const errors = pageErrors(page);
-    await context.route("**/*", async (route) => {
-      const request = route.request();
-      seen.push(request.url(), JSON.stringify(request.headers()), request.postData() ?? "");
-      const target = new URL(request.url()).origin;
-      if (target === measurement.origin && new URL(request.frame().url()).pathname.endsWith("/speedtest/")) return route.continue();
-      if (target !== origin) {
-        foreign.push(request.url());
-        return route.abort();
-      }
-      const response = await staticFile(site, new Request(request.url(), { method: request.method() }));
-      if (response.status !== 200 && !request.url().endsWith("/nothing")) failed.push(`${response.status} ${request.url()}`);
-      return route.fulfill({
-        status: response.status,
-        contentType: response.headers.get("content-type") ?? "text/html; charset=utf-8",
-        body: Buffer.from(await response.arrayBuffer()),
-      });
-    });
+    // a `blob:` address never leaves the browser, and WebKit would hand it over too
+    await context.route(
+      (url) => url.protocol !== "blob:",
+      async (route) => {
+        const request = route.request();
+        seen.push(request.url(), JSON.stringify(request.headers()), request.postData() ?? "");
+        const target = new URL(request.url()).origin;
+        if (target === measurement.origin && new URL(request.frame().url()).pathname.endsWith("/speedtest/")) return route.continue();
+        if (target !== origin) {
+          foreign.push(request.url());
+          return route.abort();
+        }
+        const response = await staticFile(site, new Request(request.url(), { method: request.method() }));
+        if (response.status !== 200 && !request.url().endsWith("/nothing")) failed.push(`${response.status} ${request.url()}`);
+        return route.fulfill({
+          status: response.status,
+          contentType: response.headers.get("content-type") ?? "text/html; charset=utf-8",
+          body: Buffer.from(await response.arrayBuffer()),
+        });
+      },
+    );
     await run(page, seen);
     expect(foreign).toEqual([]);
     expect(failed).toEqual([]);
@@ -259,7 +263,7 @@ test("the speed test contacts its measurement server and nobody else, and sends 
 }, 90_000);
 
 test("nothing a person enters is in an address, a request, stored data or the delivered pages", async () => {
-  const typed = ["geheim-4711", "Werkstatt-Netz", "#a1b2c3", "161, 178, 195", "suche-0815", "dialog-0816"];
+  const typed = ["geheim-4711", "Werkstatt-Netz", "#a1b2c3", "161, 178, 195", "suche-0815", "dialog-0816", "urlaub-2207", "73119"];
   const leaked = (text: string) => typed.filter((value) => text.includes(value) || text.includes(encodeURIComponent(value)));
   await visit({}, async (page, seen) => {
     await open(page, "/de/qr/");
@@ -288,6 +292,16 @@ test("nothing a person enters is in an address, a request, stored data or the de
     await page.reload();
     await alive(page);
     expect(await page.getByLabel("HEX").inputValue()).toBe("#3b82f6");
+    await open(page, "/de/image-converter/");
+    const chooser = page.waitForEvent("filechooser");
+    await page.getByRole("button", { name: "Bilder hinzufügen" }).first().click();
+    const pixel = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGMQaPgPAAIzAZDtHsO2AAAAAElFTkSuQmCC";
+    await (await chooser).setFiles([{ name: "urlaub-2207.png", mimeType: "image/png", buffer: Buffer.from(pixel, "base64") }]);
+    await page.getByRole("spinbutton", { name: /Breite höchstens/ }).fill("73119");
+    const picture = page.waitForEvent("download");
+    await page.getByRole("button", { name: "1 Bild exportieren" }).last().click();
+    expect((await picture).suggestedFilename()).toMatch(/^urlaub-2207\./);
+    expect(leaked(await stored(page))).toEqual([]);
     await open(page, "/de/");
     await page.getByRole("searchbox", { name: "Werkzeuge suchen" }).fill("suche-0815");
     expect(leaked(await stored(page))).toEqual([]);

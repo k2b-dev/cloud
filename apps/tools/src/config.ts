@@ -14,6 +14,8 @@ export type PageOptions = {
   connect?: string;
   /** A script that runs before the first paint. */
   script?: string;
+  /** See `wasmWorker` of a tool. */
+  wasmWorker?: boolean;
 };
 
 export const escapeHtml = (value: string) =>
@@ -21,12 +23,15 @@ export const escapeHtml = (value: string) =>
 
 /**
  * A page talks to nobody: no request but for its own files, and no form that could send something. Only a tool that
- * needs a server names that one origin.
+ * needs a server names that one origin in `connect`. A tool with `wasmWorker` also gets `'wasm-unsafe-eval'`, which
+ * lets WebAssembly compile and nothing else, and workers from `blob:` addresses. Such a worker keeps this policy, so it
+ * cannot send anything either.
  */
-const policy = ({ connect = "'none'" }: Pick<PageOptions, "connect">) =>
+const policy = ({ connect = "'none'", wasmWorker }: Pick<PageOptions, "connect" | "wasmWorker">) =>
   [
     "default-src 'self'",
-    "script-src 'self' 'unsafe-inline'",
+    `script-src 'self' 'unsafe-inline'${wasmWorker ? " 'wasm-unsafe-eval'" : ""}`,
+    ...(wasmWorker ? ["worker-src blob:"] : []),
     "style-src 'self' 'unsafe-inline'",
     "font-src 'self' data:",
     "img-src 'self' data: blob:",
@@ -51,9 +56,10 @@ export const { plugin, html } = createConfig<PageOptions>({
     alternates,
     connect,
     script,
+    wasmWorker,
   }) => `<!doctype html><html lang="${locale}"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="${policy({ connect })}">
+<meta http-equiv="Content-Security-Policy" content="${policy({ connect, wasmWorker })}">
 <script>${darkScript}</script>${script ? `<script>${script}</script>` : ""}<script>${popupPropertiesScript}</script><script>${foldScript}</script>
 <meta name="color-scheme" content="light dark"><meta name="referrer" content="no-referrer">
 <title>${escapeHtml(title)}</title>${description ? `<meta name="description" content="${escapeHtml(description)}">` : ""}
