@@ -1,6 +1,7 @@
 import { isComposingKey } from "@k2b/stdlib/browser";
 import { onCleanup, onMount } from "solid-js";
 import { rotateRight } from "../geometry";
+import { markAction } from "./markKeys";
 import type { EditorModel } from "./model";
 
 /** The editor that a person used last. With two of them on one page, only this one hears keys pressed outside of both. */
@@ -40,6 +41,8 @@ export const createShortcuts = (root: () => HTMLElement, model: EditorModel) => 
   };
   const actionFor = (event: KeyboardEvent): (() => void) | undefined => {
     const key = event.key.toLowerCase();
+    const mark = model.area() === "mark" ? markAction(model.marking, event) : undefined;
+    if (mark) return mark;
     if (event.ctrlKey || event.metaKey) {
       if (key === "z") return event.shiftKey ? session.redo : session.undo;
       if (key === "y") return session.redo;
@@ -49,6 +52,7 @@ export const createShortcuts = (root: () => HTMLElement, model: EditorModel) => 
     // Digits by their place on the keyboard: with Shift, `key` is another sign on every layout.
     if (event.code === "Digit1") return event.shiftKey ? view.fit : () => model.setArea("crop");
     if (event.code === "Digit2" && !event.shiftKey) return () => model.setArea("adjust");
+    if (event.code === "Digit3" && !event.shiftKey) return () => model.setArea("mark");
     if (event.code === "Digit0" && event.shiftKey) return () => view.zoomTo(1);
     if (key === "escape") return model.close;
     return (event.shiftKey && shifted[key]) || (event.shiftKey && /[a-z]/.test(key) ? undefined : plain[key]);
