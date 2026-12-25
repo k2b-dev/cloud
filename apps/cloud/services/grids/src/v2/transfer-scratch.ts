@@ -34,7 +34,7 @@ export async function withTransferFiles<T>(run: (paths: { input: string; output:
           });
     if (failures.length)
       log.warn("Transfer scratch cleanup failed; the sweep retries after the next process start", {
-        errors: failures.map((error) => (error instanceof Error ? error.message : String(error))),
+        errors: failures,
       });
   }
 }

@@ -393,7 +393,7 @@ const issueUserGrant = async (
       return tokenError(c, "invalid_grant", `${grant.grantName} grant is no longer allowed`);
     }
     log.error("Failed to generate tokens", {
-      error: err instanceof Error ? err.message : String(err),
+      error: err,
       clientId: client.clientId,
       userId: grant.userId,
     });
@@ -425,7 +425,7 @@ const app = new Hono<AuthContext>()
       return c.json(jwks);
     } catch (err) {
       log.error("Failed to get JWKS", {
-        error: err instanceof Error ? err.message : String(err),
+        error: err,
       });
       return c.json(
         {
@@ -485,7 +485,7 @@ const app = new Hono<AuthContext>()
           scopes: parsed.data.scope ? (parseScopes(parsed.data.scope) as OAuthScope[]) : [...DYNAMIC_CLIENT_SCOPES],
         });
         await oauth.clients.cleanupUnusedDynamic().catch((error) => {
-          log.warn("Failed to clean abandoned dynamic OAuth clients", { error: error instanceof Error ? error.message : String(error) });
+          log.warn("Failed to clean abandoned dynamic OAuth clients", { error });
         });
         return c.json(
           {
@@ -502,7 +502,7 @@ const app = new Hono<AuthContext>()
           201,
         );
       } catch (error) {
-        log.error("Failed to register dynamic OAuth client", { error: error instanceof Error ? error.message : String(error) });
+        log.error("Failed to register dynamic OAuth client", { error });
         return registrationError(c, "invalid_client_metadata", "Dynamic client registration failed", 500);
       }
     },
@@ -815,7 +815,7 @@ const app = new Hono<AuthContext>()
           }
 
           log.error("Failed to generate client credentials token", {
-            error: err instanceof Error ? err.message : String(err),
+            error: err,
             clientId: client_id,
           });
           return tokenError(c, "server_error", "Token generation failed. Please try again or contact an administrator.", 500);
@@ -871,7 +871,7 @@ const app = new Hono<AuthContext>()
             return tokenError(c, "invalid_grant", "Refresh token grant is no longer allowed");
           }
           log.error("Failed to generate refreshed access token", {
-            error: err instanceof Error ? err.message : String(err),
+            error: err,
             clientId: client_id,
           });
           return tokenError(c, "server_error", "Token generation failed. Please try again or contact an administrator.", 500);
@@ -905,7 +905,7 @@ const app = new Hono<AuthContext>()
           result = await oauth.device.poll({ deviceCode: body.device_code, clientId: client.clientId, resolveLoginLifetime });
         } catch (err) {
           log.error("Failed to generate tokens", {
-            error: err instanceof Error ? err.message : String(err),
+            error: err,
             clientId: client.clientId,
           });
           return tokenError(c, "server_error", "Token generation failed. Please try again or contact an administrator.", 500);
@@ -931,7 +931,7 @@ const app = new Hono<AuthContext>()
         loginLifetimeSeconds = await resolveLoginLifetime(body.ttl === undefined ? undefined : Number(body.ttl));
       } catch (err) {
         log.error("Failed to generate tokens", {
-          error: err instanceof Error ? err.message : String(err),
+          error: err,
           clientId: client_id,
         });
         return tokenError(c, "server_error", "Token generation failed. Please try again or contact an administrator.", 500);
@@ -1059,7 +1059,7 @@ const app = new Hono<AuthContext>()
         return c.json(userInfo);
       } catch (err) {
         log.error("Failed to process userinfo request", {
-          error: err instanceof Error ? err.message : String(err),
+          error: err,
         });
         return c.json({ message: "Invalid token" }, 401);
       }

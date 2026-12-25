@@ -113,3 +113,29 @@ test("the platform logger scrubs one-time tokens in console messages and ordinar
   expect(entries[0]?.[2]).toEqual({ address: "/confirm/[REDACTED]", nested: { value: "[REDACTED]" } });
   expect(JSON.stringify(entries)).not.toContain(token);
 });
+
+test("names the constraint of a database error, and stays silent about any other error", async () => {
+  const refused = Object.assign(new Error('duplicate key value violates unique constraint "people_email_key"'), {
+    name: "PostgresError",
+    code: "ERR_POSTGRES_SERVER_ERROR",
+    errno: "23505",
+    severity: "ERROR",
+    detail: "Key (email)=(größe@example.test) already exists.",
+    table: "people",
+    constraint: "people_email_key",
+  });
+  const app = new Hono<AuthContext>()
+    .use("*", requestLogger)
+    .get("/api/save", () => {
+      throw new Error("Could not save größe@example.test", { cause: refused });
+    })
+    .get("/api/other", () => {
+      throw new Error("Lookup of https://example.test/?key=größe failed");
+    });
+  expect(await (await app.request("/api/save")).text()).toBe("Internal Server Error");
+  expect((await app.request("/api/other")).status).toBe(500);
+  expect(entries).toHaveLength(2);
+  expect(entries[0]?.[2]).toMatchObject({ status: 500, error: { code: "23505", table: "people", constraint: "people_email_key" } });
+  expect(entries[1]?.[2]).not.toHaveProperty("error");
+  expect(JSON.stringify(entries)).not.toContain("größe");
+});

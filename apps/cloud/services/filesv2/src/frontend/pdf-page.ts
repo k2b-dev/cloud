@@ -28,7 +28,7 @@ export const pdfPage = new Hono<AuthContext>().get(
       return inlinePdfResponse(await filesService.inlinePdf(requestCall(c), { baseId, path: path.data }, c.req.raw.signal));
     } catch (error) {
       const { code, status } = apiError(error);
-      if (status >= 500) log.error("Files PDF could not be opened", { code, status, error: describeError(error) });
+      if (status >= 500) log.error("Files PDF could not be opened", { code, status, error });
       if (code !== "not_pdf") return ssr.error(c, status);
       const t = browserMessages.resolve([getLocale(c)]).t;
       return ssr.error(c, status, {

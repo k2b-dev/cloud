@@ -605,7 +605,7 @@ const processMessage = async (
     log.error("AI turn worker error", {
       conversationId: message.data.conversationId,
       turnId: message.data.turnId,
-      error: error instanceof Error ? error.message : "AI turn worker failed",
+      error,
     });
   } finally {
     clearInterval(touch);
@@ -736,7 +736,7 @@ export const startAiRuntime = (
     },
     onError: ({ error, failureCount, retryInMs }) =>
       log.error("AI turn worker failed to start; retrying", {
-        error: error instanceof Error ? error.message : String(error),
+        error,
         failureCount,
         retryInMs,
       }),
@@ -747,7 +747,7 @@ export const startAiRuntime = (
       await Promise.all([sweepAiRuntime(dispatchTurnFinalized), input.onSweep?.()]);
     },
     intervalMs: AI_QUEUE_SWEEP_INTERVAL_MS,
-    onError: (error) => log.warn("AI runtime sweep failed", { error: error instanceof Error ? error.message : "sweep failed" }),
+    onError: (error) => log.warn("AI runtime sweep failed", { error }),
   });
 
   const stopDictations = startAiDictationRuntime();

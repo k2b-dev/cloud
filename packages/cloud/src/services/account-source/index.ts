@@ -85,7 +85,7 @@ const run = async <T>(work: () => Promise<T>): Promise<Result<T, AccountSourceEr
         status: 409,
         ...(error.suggestion ? { suggestion: error.suggestion } : {}),
       });
-    log.error("Account source write failed", { error: error instanceof Error ? error.message : String(error) });
+    log.error("Account source write failed", { error });
     return fail({ code: "account_source_unavailable", message: "Core could not store the account source write.", status: 500 });
   }
 };

@@ -688,7 +688,7 @@ export const ensureConversationReference = async (params: {
       mailboxId: params.mailboxId,
       conversationId: params.conversationId,
       code: databaseCode(error),
-      error: error instanceof Error ? error.message : String(error),
+      error,
     });
     return failure(error, "Failed to allocate conversation reference");
   }

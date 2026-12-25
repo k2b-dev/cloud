@@ -108,7 +108,7 @@ export const remoteAdminMutation = async <T>(
       logger("auth:ipa:users").error("FreeIPA user was deleted but local DB update failed. Manual reconciliation needed.", {
         userId: change.id,
         operation: change.operation,
-        error: error instanceof Error ? error.message : String(error),
+        error,
       });
     throw error;
   }

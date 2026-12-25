@@ -52,7 +52,7 @@ const health = async (): Promise<ChatHealth> => {
     const [row] = await sql<{ ready: boolean }[]>`SELECT to_regnamespace('chat') IS NOT NULL AS ready`;
     ready = row?.ready === true;
   } catch (error) {
-    log.warn("Chat health probe could not reach the database", { error: error instanceof Error ? error.message : String(error) });
+    log.warn("Chat health probe could not reach the database", { error });
     return {
       systemNotifications: await systemNotificationHealth(),
       status: "unavailable",

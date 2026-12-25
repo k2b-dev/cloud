@@ -140,7 +140,7 @@ async function tableMatches(tx: SQL, baseId: string, table: string, tableId: str
     return current === tableId.toLowerCase() ? ok(undefined) : fail(err.conflict("The table's incarnation changed. Read it again."));
   } catch (error) {
     if (!(error instanceof GridsDbError) && !(error instanceof RsqlTransportError)) throw error;
-    log.warn("The table incarnation could not be checked", { baseId, table, code: error.code, error: error.message });
+    log.warn("The table incarnation could not be checked", { baseId, table, code: error.code, error });
     return fail(err.unavailable("The table's incarnation cannot be checked right now."));
   }
 }
@@ -345,7 +345,7 @@ export async function retentionSummary(base: V2Base, caller: BaseCaller): Promis
     return await summarise(base, caller);
   } catch (error) {
     if (!(error instanceof SQL.PostgresError || error instanceof GridsDbError || error instanceof RsqlTransportError)) throw error;
-    log.warn("The retention summary could not be read", { baseId: base.id, name: error.name, message: error.message });
+    log.warn("The retention summary could not be read", { baseId: base.id, name: error.name, error });
     return null;
   }
 }

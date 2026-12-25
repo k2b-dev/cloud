@@ -314,7 +314,7 @@ export const startCapabilityExecutionMaintenance = (): (() => void) => {
       const claims = await pruneCapabilityIdempotencyClaims(new Date(Date.now() - CAPABILITY_CLAIM_RETENTION_HOURS * 3_600_000));
       if (claims > 0) log.info("Pruned expired capability idempotency claims", { removed: claims });
     } catch (error) {
-      log.error("Capability retention sweep failed", { error: error instanceof Error ? error.message : String(error) });
+      log.error("Capability retention sweep failed", { error });
     }
   };
   const interval = startRuntimeInterval({ run: prune, intervalMs: PRUNE_INTERVAL_MS, onError: () => undefined });

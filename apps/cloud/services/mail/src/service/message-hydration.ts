@@ -751,7 +751,7 @@ const applyTerminalHydrationFailureTransitions = async (db: TransactionSQL, mess
       // `cld mail repair hydration` retries the message and its transition.
       log.error("Mail could not set the work status for a message it cannot load", {
         messageId,
-        error: error instanceof Error ? error.message : String(error),
+        error,
       });
     }
   }
