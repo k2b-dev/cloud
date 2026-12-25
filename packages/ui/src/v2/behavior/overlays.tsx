@@ -10,6 +10,7 @@ import { drawer as drawerPrimitive } from "@ui-sdk/core/drawer";
 import { menu as menuPrimitive } from "@ui-sdk/core/menu";
 import { popover as popoverPrimitive } from "@ui-sdk/core/popover";
 import { type JSX, onCleanup } from "solid-js";
+import { belowModal } from "../../internal/open-layers";
 import { type PartProps, partId, popupComponent, type SlotComponent, slotComponent, usePrimitive } from "./adapter";
 import { bindSlot } from "./bind";
 import { useCoreBehaviorMessages } from "./core-messages";
@@ -293,6 +294,9 @@ export type PopoverParts = {
 /**
  * A non-modal popover next to its trigger; Escape and an outside press close it. `presentation: "sheet"` slides it up
  * from the bottom of the screen instead, modal, and a swipe down closes it too.
+ *
+ * Core also closes it when the focus moves out of it. The focus that a dialog above it takes is no such move: the popover
+ * stays, with what was typed into it, and has the focus back when the dialog closes (#6704).
  */
 export function usePopover(
   options: () => OverlayOptions & {
@@ -302,7 +306,17 @@ export function usePopover(
     presentation?: "popover" | "sheet";
   } = () => ({}),
 ): PopoverParts {
-  const handle = usePrimitive(popoverPrimitive, options);
+  let surface: HTMLElement | undefined;
+  const handle = usePrimitive(popoverPrimitive, () => {
+    const given = options();
+    return {
+      ...given,
+      onOpenChange: (open: boolean, details: { reason: string; cancel: () => void }) => {
+        if (!open && details.reason === "focus-out" && surface && belowModal(surface)) return details.cancel();
+        given.onOpenChange?.(open);
+      },
+    };
+  });
   const Content = popupComponent(handle, "content");
   return {
     Trigger: slotComponent(handle, "trigger", "button"),
@@ -312,6 +326,7 @@ export function usePopover(
       <Content
         {...props}
         ref={(element: HTMLElement) => {
+          surface = element;
           holdSheetBottom(element);
           holdSheetOpen(element);
           props.ref?.(element);

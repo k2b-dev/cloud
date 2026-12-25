@@ -1,5 +1,5 @@
 import { FileDropzone, prompts } from "@k2b/ui";
-import { Button, Dialog, Field, Input } from "@k2b/ui/v2";
+import { Button, Dialog, Field, Input, Popover } from "@k2b/ui/v2";
 import { createSignal } from "solid-js";
 import { render } from "solid-js/web";
 import { chooseFiles } from "./files";
@@ -12,7 +12,8 @@ import { chooseFiles } from "./files";
  * Each call gets a fresh signal that `window.abortChoosing()` aborts. Each result lands in `window.chosen` as plain
  * facts. `?dropzone` opens, like Notebooks, a dialog whose `FileDropzone` chooses with
  * `chooseFiles`; what it hands over lands in `window.chosen` the same way. `?form` opens a UI v2 dialog with two fields
- * and a "Choose a file" button that calls `chooseFiles`, as a form does whose file is required.
+ * and a "Choose a file" button that calls `chooseFiles`, as a form does whose file is required. `?popover` shows a UI v2
+ * popover "New receipt" with the same fields and button.
  */
 const params = new URLSearchParams(location.search);
 type Chosen = { name: string; type: string; size: number; text: string }[];
@@ -29,21 +30,31 @@ button.id = "attach";
 button.textContent = "Attach";
 document.body.append(button);
 const [form, setForm] = createSignal(false);
-if (params.has("form")) {
+const ReceiptFields = () => (
+  <>
+    <Field label="Subject">
+      <Input value="" />
+    </Field>
+    <Field label="Supplier">
+      <Input value="" />
+    </Field>
+    <Button onClick={() => void chooseFiles({}).then(async (files) => void results.push(await facts(files)))}>Choose a file</Button>
+  </>
+);
+if (params.has("form") || params.has("popover")) {
   const host = document.createElement("div");
   document.body.append(host);
   render(
-    () => (
-      <Dialog title="New receipt" open={form()} onOpenChange={setForm} foot={<Button variant="primary">Save</Button>}>
-        <Field label="Subject">
-          <Input value="" />
-        </Field>
-        <Field label="Supplier">
-          <Input value="" />
-        </Field>
-        <Button onClick={() => void chooseFiles({}).then(async (files) => void results.push(await facts(files)))}>Choose a file</Button>
-      </Dialog>
-    ),
+    () =>
+      params.has("popover") ? (
+        <Popover title="New receipt" content={<ReceiptFields />}>
+          Add a receipt
+        </Popover>
+      ) : (
+        <Dialog title="New receipt" open={form()} onOpenChange={setForm} foot={<Button variant="primary">Save</Button>}>
+          <ReceiptFields />
+        </Dialog>
+      ),
     host,
   );
 }
