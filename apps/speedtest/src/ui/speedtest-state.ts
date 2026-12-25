@@ -257,7 +257,14 @@ export function createSpeedtest(props: SpeedtestProps) {
     window.addEventListener("offline", updateOnline);
     // runtime-timer: browser countdown to the next allowed test while the page is open; no server work to quiesce.
     const timer = setInterval(() => {
-      if (retryAt()) setNow(Date.now());
+      if (!retryAt()) return;
+      if (Date.now() < retryAt()) return void setNow(Date.now());
+      // the wait is over, and its reason with it: no "0 s until the next test" stays on the page
+      batch(() => {
+        setRetryAt(0);
+        setError(undefined);
+        if (state() === "error") setState("idle");
+      });
     }, 250);
     onCleanup(() => {
       clearInterval(timer);

@@ -1,6 +1,7 @@
 @import "@k2b/ui/fonts/onest.css";
 @import "@k2b/ui/icons/tabler.css";
 @import "@k2b/ui/v2.css";
+@import "@k2b/speedtest/pane.css";
 
 /* The page is one v2 workspace that fills the window, in the accent of the Tools app. */
 html { color-scheme: light dark; }

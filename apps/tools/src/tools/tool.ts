@@ -16,6 +16,8 @@ export type Tool = {
   keywords: readonly string[];
   /** Stands under "Used often" on the overview. */
   featured?: boolean;
+  /** The one other origin its page may contact, as the content security policy of that page names it. */
+  connect?: string;
   /** Its page, an island. Only the page of this tool loads the code. */
   page: (site: Site) => JSX.Element;
 };

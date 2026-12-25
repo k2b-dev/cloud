@@ -13,6 +13,7 @@ import { siteMessages } from "./frame/messages";
 import { type Locale, locales, pageHref, siteFor } from "./site";
 
 const { tools } = await import("./tools");
+const { startMeasurementServer } = await import("./tools/speedtest/test-server");
 
 /** What the search has to find, from the list of tools, so a new tool needs no change here. */
 const found = (locale: Locale, search: string) => findTools(search, siteFor(tools, locale).tools, (tool) => tool.words);
@@ -20,6 +21,8 @@ const found = (locale: Locale, search: string) => findTools(search, siteFor(tool
 // The built folder in a real browser. Every request is answered from the folder as a plain static server would, and a
 // request to another origin fails the test. The origin is a secure one, so storage and the clipboard are the real ones.
 const origin = "http://localhost:4300";
+/** The one server a page of the site may contact: the measurement server, and only the page of the speed test. */
+const measurement = startMeasurementServer();
 /** The search's shortcut: WebKit calls itself a Mac in these tests, where it is Command+K. */
 const searchKeys = browserName === "webkit" ? "Meta+k" : "Control+k";
 let site: string;
@@ -28,14 +31,17 @@ let browser: Awaited<ReturnType<typeof launchBrowser>>;
 beforeAll(async () => {
   site = await mkdtemp(join(tmpdir(), "tools-site-browser-"));
   const build = Bun.spawn([process.execPath, resolve(import.meta.dir, "../scripts/build.ts"), "--outdir", site], {
+    env: { ...process.env, TOOLS_SPEEDTEST_SERVER: measurement.origin },
     stdio: ["ignore", "ignore", "pipe"],
   });
   const [code, error] = await Promise.all([build.exited, new Response(build.stderr).text()]);
   if (code !== 0) throw new Error(error);
-  browser = await launchBrowser();
+  // the pages come from the test, so Chromium takes them for public ones and would keep them from this computer
+  browser = await launchBrowser({ args: ["--disable-features=LocalNetworkAccessChecks"] });
 }, 90_000);
 afterAll(async () => {
   await browser?.close();
+  await measurement.stop();
   await rm(site, { recursive: true, force: true });
 });
 
@@ -51,7 +57,9 @@ const visit = async (options: BrowserContextOptions, run: (page: Page, seen: str
     await context.route("**/*", async (route) => {
       const request = route.request();
       seen.push(request.url(), JSON.stringify(request.headers()), request.postData() ?? "");
-      if (new URL(request.url()).origin !== origin) {
+      const target = new URL(request.url()).origin;
+      if (target === measurement.origin && new URL(request.frame().url()).pathname.endsWith("/speedtest/")) return route.continue();
+      if (target !== origin) {
         foreign.push(request.url());
         return route.abort();
       }
@@ -231,6 +239,24 @@ test("the phone reaches the other tools, the search and the other language", asy
     await page.waitForURL(`${origin}/en/qr/`);
   });
 }, 60_000);
+
+test("the speed test contacts its measurement server and nobody else, and sends it nothing a person entered", async () => {
+  const typed = "tempo-0817";
+  await visit({}, async (page, seen) => {
+    await open(page, "/de/speedtest/");
+    await page.keyboard.press(searchKeys);
+    await page.getByRole("dialog").getByRole("searchbox").fill(typed);
+    await page.keyboard.press("Escape");
+    measurement.requests.length = 0;
+    await page.getByRole("button", { name: "Test starten" }).click();
+    await page.getByRole("button", { name: "Erneut testen" }).waitFor({ timeout: 40_000 });
+    expect(measurement.requests.map((request) => request.path)).toContain("/upload");
+    for (const { headers } of measurement.requests) expect([headers.get("cookie"), headers.get("referer")]).toEqual([null, null]);
+    expect(seen.join("\n")).not.toContain(typed);
+    expect(await stored(page)).not.toContain(typed);
+    for (const file of new Bun.Glob("**/*.{html,js}").scanSync(site)) expect(await Bun.file(join(site, file)).text()).not.toContain(typed);
+  });
+}, 90_000);
 
 test("nothing a person enters is in an address, a request, stored data or the delivered pages", async () => {
   const typed = ["geheim-4711", "Werkstatt-Netz", "#a1b2c3", "161, 178, 195", "suche-0815", "dialog-0816"];
