@@ -5,12 +5,19 @@ const LeftTextSchema = z.object({
   spaceId: z.string(),
   itemId: z.string(),
   itemTitle: z.string(),
-  /** The text as it was sent, and the one it was to replace. A description can be empty. */
+  /** The text as the person left it, and the one it was to replace. A description can be empty. */
   text: z.string().nullable(),
   base: z.string().nullable(),
 });
 /** A text of an item without an answer from the server that it is saved. */
 export type LeftText = z.infer<typeof LeftTextSchema>;
+const KeptTextSchema = LeftTextSchema.extend({
+  /** When the page sent it or was about to, by the clock of this device; `null` when the server surely does not have it. */
+  sentAt: z.number().nullable(),
+  /** What stood there before `base` while the saves of this page were still on their way. */
+  earlier: z.array(z.string().nullable()),
+});
+export type KeptText = z.infer<typeof KeptTextSchema>;
 
 /** Saves of this page that wait for their answer. The component that sent one reports it, also after it closed. */
 const sending = new Set<string>();
@@ -31,10 +38,17 @@ export class ItemDrafts extends Map<string, string> {
     this.#spaceId = spaceId;
   }
 
-  /** Keeps a text beyond this page. A browser that stores nothing keeps it for the page only. */
-  keep(key: string, text: Omit<LeftText, "spaceId">): void {
+  /**
+   * Keeps a text beyond this page; without `sentAt` it is one the server surely does not have. A browser that stores
+   * nothing keeps it for the page only.
+   */
+  keep(key: string, { itemId, itemTitle, text, base }: Omit<LeftText, "spaceId">, sentAt: number | null = null): void {
+    const last = this.#read(key);
+    const running = last && last.sentAt !== null && last.text !== text;
+    const earlier = running ? [...last.earlier, last.base, last.text] : (last?.earlier ?? []);
+    const kept: KeptText = { spaceId: this.#spaceId, itemId, itemTitle, text, base, sentAt, earlier };
     try {
-      localStorage.setItem(this.#prefix + key, JSON.stringify({ spaceId: this.#spaceId, ...text }));
+      localStorage.setItem(this.#prefix + key, JSON.stringify(kept));
     } catch {}
   }
 
@@ -46,13 +60,20 @@ export class ItemDrafts extends Map<string, string> {
     this.delete(`base:${key}`);
   }
 
-  /** Runs a save. Its text stays kept when `save` rejects or the page goes before the answer. */
-  async send<Answer>(key: string, text: Omit<LeftText, "spaceId">, save: () => Promise<Answer>): Promise<Answer> {
-    this.keep(key, text);
+  /** Sends a text. It stays kept when the server refuses it, or when no answer reaches this page. */
+  async send<Answer extends { ok: boolean }>(
+    key: string,
+    text: Omit<LeftText, "spaceId">,
+    request: () => Promise<Answer>,
+  ): Promise<Answer> {
+    this.keep(key, text, Date.now());
     sending.add(key);
     try {
-      const answer = await save();
-      if (this.#read(key)?.text === text.text) this.#remove(key);
+      const answer = await request();
+      if (this.#read(key)?.text === text.text) {
+        if (answer.ok) this.#remove(key);
+        else this.keep(key, text);
+      }
       return answer;
     } finally {
       sending.delete(key);
@@ -66,7 +87,7 @@ export class ItemDrafts extends Map<string, string> {
   }
 
   /** The texts that a page before this one left without an answer. */
-  left(): [key: string, text: LeftText][] {
+  left(): [key: string, text: KeptText][] {
     try {
       return Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index)).flatMap((name) => {
         const key = name?.startsWith(this.#prefix) ? name.slice(this.#prefix.length) : undefined;
@@ -83,9 +104,9 @@ export class ItemDrafts extends Map<string, string> {
     sending.clear();
   }
 
-  #read(key: string): LeftText | undefined {
+  #read(key: string): KeptText | undefined {
     try {
-      return LeftTextSchema.safeParse(JSON.parse(localStorage.getItem(this.#prefix + key) ?? "null")).data;
+      return KeptTextSchema.safeParse(JSON.parse(localStorage.getItem(this.#prefix + key) ?? "null")).data;
     } catch {
       return undefined;
     }

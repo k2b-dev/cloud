@@ -261,7 +261,14 @@ button take it away without a blur. Handle all of them:
   answer to a page that is gone. Put the text under
   `userStoragePrefix(userId)` from `@k2b/cloud/browser/user-storage`, which
   signing out clears. The next page of the application compares it with the
-  stored one and tells the person when they differ.
+  stored one.
+- **Send a text that waits behind an earlier save on `pagehide` too.** A queue
+  in the page ends with the page, so a text that is only in it is lost.
+- **Say only what is certain.** If the text from before the change still
+  stands there and no save can be on its way anymore, the save did not arrive:
+  tell the person and offer the text again. If any other text stands there,
+  nobody knows whether the save was refused or was stored and then changed.
+  Leave the newer text alone and do not call the other one lost.
 
 Save each change once, whichever way out comes first. The open item in Spaces
 does this in `createTypedChange`, `sendPastPage`, and `ItemDrafts`.

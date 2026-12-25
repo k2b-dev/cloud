@@ -19,6 +19,16 @@ export const wide: View = { width: 1440, height: 900, touch: false, name: "1440"
 export const narrow: View = { width: 1024, height: 768, touch: false, name: "1024" };
 export const phone: View = { width: 390, height: 844, touch: true, name: "390" };
 
+/** Only Date stands at `at` in every page that opens from here on; timers and animation frames stay real. */
+export const pinDate = (target: BrowserContext | Page, at: number) =>
+  target.addInitScript((now: number) => {
+    const Real = Date;
+    window.Date = new Proxy(Real, {
+      construct: (date, args) => new date(...((args.length > 0 ? args : [now]) as [number])),
+      get: (date, key) => (key === "now" ? () => now : Reflect.get(date, key)),
+    });
+  }, at);
+
 /** Answers one API call; return `undefined` to answer 404. */
 export type Api = (url: URL, route: Route) => Promise<unknown> | unknown;
 
@@ -143,15 +153,7 @@ export const createScreenBrowser = (entry: string) => {
     },
   ) => {
     const context = await newContext(view);
-    // Only Date stands at the fixture time, as the server rendered it; timers and animation frames stay real.
-    if (options.now)
-      await context.addInitScript((at: number) => {
-        const Real = Date;
-        window.Date = new Proxy(Real, {
-          construct: (target, args) => new target(...((args.length > 0 ? args : [at]) as [number])),
-          get: (target, key) => (key === "now" ? () => at : Reflect.get(target, key)),
-        });
-      }, Date.parse(options.now));
+    if (options.now) await pinDate(context, Date.parse(options.now));
     const tab = await context.newPage();
     tab.setDefaultTimeout(10_000);
     const errors = pageErrors(tab);

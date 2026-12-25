@@ -69,7 +69,9 @@ export default function TaskChecklistSection(props: Props) {
     if (!next.text || next.text === current) return;
     // The page may be gone before a tick on its way is answered, so these words do not queue behind it.
     if (leaving === "gone") return void subtasks.sendOrTell(next);
+    const turn = subtasks.wait(next);
     updates.change(next.entryId, { label: next.text }, async () => {
+      if (!turn()) return;
       try {
         const saved = await subtasks.send(next);
         onChanged();

@@ -269,25 +269,25 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
   };
   const { drafts } = props.route;
   /** Never overwrites a name someone else gave meanwhile. */
-  const saveTitle = (itemId: string, title: string, expectedTitle: string) =>
-    drafts.send(`title:${itemId}`, { itemId, itemTitle: expectedTitle, text: title, base: expectedTitle }, async () => {
-      const json = { title, expectedTitle };
-      const res = await sendPastPage(json, (init) =>
-        apiClient[":id"].items[":itemId"].$patch({ param: { id: spaceId, itemId }, json }, { init }),
-      );
-      if (res.ok) return reconcileAfterWrite();
-      throw readChanged(await readSaveError(res, { changed: { TITLE_CONFLICT: t.titleChanged }, failed: t.updateItemFailed }));
-    });
+  const saveTitle = async (itemId: string, title: string, expectedTitle: string) => {
+    const json = { title, expectedTitle };
+    const res = await drafts.send(`title:${itemId}`, { itemId, itemTitle: expectedTitle, text: title, base: expectedTitle }, () =>
+      sendPastPage(json, (init) => apiClient[":id"].items[":itemId"].$patch({ param: { id: spaceId, itemId }, json }, { init })),
+    );
+    if (res.ok) return reconcileAfterWrite();
+    throw readChanged(await readSaveError(res, { changed: { TITLE_CONFLICT: t.titleChanged }, failed: t.updateItemFailed }));
+  };
   /** Never overwrites a description someone else changed meanwhile. */
-  const saveDescription = (change: DescriptionChange, signal: AbortSignal) =>
-    drafts.send(`description:${change.itemId}`, change, async () => {
-      const json = { description: change.text, expectedDescription: change.base };
-      const res = await sendPastPage(json, (init) =>
+  const saveDescription = async (change: DescriptionChange, signal: AbortSignal) => {
+    const json = { description: change.text, expectedDescription: change.base };
+    const res = await drafts.send(`description:${change.itemId}`, change, () =>
+      sendPastPage(json, (init) =>
         apiClient[":id"].items[":itemId"].$patch({ param: { id: spaceId, itemId: change.itemId }, json }, { init: { ...init, signal } }),
-      );
-      if (res.ok) return reconcileAfterWrite();
-      throw readChanged(await readSaveError(res, { changed: { DESCRIPTION_CONFLICT: t.descriptionChanged }, failed: t.updateItemFailed }));
-    });
+      ),
+    );
+    if (res.ok) return reconcileAfterWrite();
+    throw readChanged(await readSaveError(res, { changed: { DESCRIPTION_CONFLICT: t.descriptionChanged }, failed: t.updateItemFailed }));
+  };
   const updateMutation = mutations.create<SpaceItem, Record<string, unknown>>({
     mutation: (data) => patchItem(item().id, data),
     onSuccess: () => reconcileAfterWrite(),
