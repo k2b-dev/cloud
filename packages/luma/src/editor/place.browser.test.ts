@@ -129,7 +129,7 @@ describe(`the place of the editor (${browserName})`, () => {
       by === "box" ? { lang, viewport: { width: 1600, height: 1000 } } : { lang, isMobile: true, hasTouch: true },
     );
     await page.locator(".luma-picture canvas").first().waitFor();
-    if (by === "phone") await page.addStyleTag({ content: "body { letter-spacing: 0.1em; }" });
+    if (by === "phone") await page.addStyleTag({ content: "* { letter-spacing: 0.1em !important; }" });
     // The longest texts: a look with a strength, an edit that is not saved, and three digits of the zoom.
     await page.getByRole("radio", { name: words[lang].look, exact: true }).check({ force: true });
     await page.keyboard.press("Shift+Digit0");
@@ -173,6 +173,33 @@ describe(`the place of the editor (${browserName})`, () => {
         expect((await Promise.all(lanes)).flat()).toEqual([]);
       });
     }
+
+  // Only WebKit shows its scrollbars in a test. Chromium hides them, and then nothing takes width.
+  test.if(browserName === "webkit")("the tools end where the button below them ends, with a scrollbar and without one", async () => {
+    const { page, errors } = await host.open(browser);
+    await page.locator(".luma-picture canvas").first().waitFor();
+    const seen: number[][] = [];
+    for (const height of [500, 900])
+      for (const [key, tools] of [
+        ["1", ".luma-shapes"],
+        ["2", ".luma-looks"],
+      ] as const) {
+        await page.setViewportSize({ width: 1440, height });
+        await page.keyboard.press(key);
+        await page.locator(tools).waitFor();
+        await settled(page);
+        seen.push(
+          await page.evaluate(() =>
+            [".luma-section", ".luma-foot .luma-save"].map((part) =>
+              Math.round(document.querySelector(part)!.getBoundingClientRect().right),
+            ),
+          ),
+        );
+      }
+    expect(seen).toEqual(Array.from({ length: 4 }, () => [1412, 1412]));
+    expect(errors).toEqual([]);
+    await page.close();
+  });
 
   for (const lang of ["en", "de"] as const)
     test(`the size stays whole beside every word of the button that saves (${lang})`, async () => {

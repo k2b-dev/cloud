@@ -362,7 +362,8 @@
   .luma-facts {
     padding: 0 8px;
   }
-  .luma-name {
+  .luma-name,
+  .luma-save .k2-icon {
     display: none;
   }
 }
@@ -446,11 +447,12 @@
   overflow: auto;
   padding: 0 var(--luma-end) 0 16px;
 }
-/* With a mouse, the scrollbar is 8 px wide. It lies in the space at the end, so the tools are as wide with it as without. */
+/* With a mouse, the scrollbar is 8 px wide. It lies in the space at the end, so the tools are as wide with it as without.
+   `scroll` keeps that space also while nothing scrolls, where WebKit ignores `scrollbar-gutter` and nobody sees a bar. */
 @media (pointer: fine) {
   .luma-tools {
     --luma-end: 8px;
-    scrollbar-gutter: stable;
+    overflow-y: scroll;
   }
 }
 .luma-foot {
