@@ -3,8 +3,9 @@ import { render } from "solid-js/web";
 import { List, ListGroup, Nav, Pane, Row, Section, Table, type TableGroup, Text, VirtualList, Workspace } from "../src/v2";
 
 // Every place where v2 draws a line between rows, each with rows the test marks as open (`current`) or chosen
-// (`select`): a list, the rows of a navigation, a virtual list whose lines start at the words, a small table, a grid, a
-// virtual table, both with group heads, and an open row's details. `row-separators.browser.test.ts` measures the lines.
+// (`select`): a list, the rows of a navigation, a virtual list whose lines start at the words, one with lines across the
+// whole row, a small table, a grid, a virtual table, most with group heads, an open row's details, and tables whose whole
+// row is the choice. `row-separators.browser.test.ts` measures the lines.
 
 type Entry = { id: string; name: string; place: string; late: boolean };
 const entries: Entry[] = [
@@ -20,12 +21,19 @@ export type MarkedScene =
   | "list-groups"
   | "nav"
   | "virtual"
+  | "virtual-full"
+  | "virtual-groups"
+  | "virtual-nav"
   | "table"
   | "table-groups"
   | "grid"
   | "grid-groups"
+  | "grid-rows"
   | "virtual-table"
-  | "details";
+  | "virtual-table-groups"
+  | "virtual-table-rows"
+  | "details"
+  | "virtual-details";
 
 declare global {
   interface Window {
@@ -56,7 +64,19 @@ const PlainList = () => (
     <For each={entries}>{(entry) => <EntryRow entry={entry} />}</For>
   </List>
 );
-const Entries = (props: { groups?: boolean; grid?: boolean; virtual?: boolean; details?: boolean }) => (
+const VirtualEntries = (props: { groups?: boolean; full?: boolean }) => (
+  <VirtualList
+    label="Stock"
+    lines={2}
+    items={entries}
+    rowKey={(entry) => entry.id}
+    fullDividers={props.full}
+    group={props.groups ? (entry) => ({ key: String(entry.late), label: entry.late ? "Late" : "On time" }) : undefined}
+  >
+    {(entry) => <EntryRow entry={entry} />}
+  </VirtualList>
+);
+const Entries = (props: { groups?: boolean; grid?: boolean; virtual?: boolean; details?: boolean; wholeRow?: boolean }) => (
   <Table
     label="Stock"
     rows={entries}
@@ -67,8 +87,14 @@ const Entries = (props: { groups?: boolean; grid?: boolean; virtual?: boolean; d
     ]}
     current={current()}
     select={
-      props.grid || props.virtual
-        ? { selected: selected(), onChange: () => undefined, all: "All stock", row: (entry: Entry) => entry.name }
+      props.grid || (props.virtual && !props.details)
+        ? {
+            mode: props.wholeRow ? "row" : undefined,
+            selected: selected(),
+            onChange: () => undefined,
+            all: "All stock",
+            row: (entry: Entry) => entry.name,
+          }
         : undefined
     }
     group={
@@ -82,7 +108,7 @@ const Entries = (props: { groups?: boolean; grid?: boolean; virtual?: boolean; d
   />
 );
 
-const scenes: Record<Exclude<MarkedScene, "nav">, () => JSX.Element> = {
+const scenes: Record<Exclude<MarkedScene, "nav" | "virtual-nav">, () => JSX.Element> = {
   list: PlainList,
   "list-groups": () => (
     <List label="Stock">
@@ -92,11 +118,9 @@ const scenes: Record<Exclude<MarkedScene, "nav">, () => JSX.Element> = {
       <For each={entries.filter((entry) => entry.late)}>{(entry) => <EntryRow entry={entry} />}</For>
     </List>
   ),
-  virtual: () => (
-    <VirtualList label="Stock" lines={2} items={entries} rowKey={(entry) => entry.id}>
-      {(entry) => <EntryRow entry={entry} />}
-    </VirtualList>
-  ),
+  virtual: () => <VirtualEntries />,
+  "virtual-full": () => <VirtualEntries full />,
+  "virtual-groups": () => <VirtualEntries groups />,
   table: () => (
     <>
       <Section title="Stock">
@@ -110,8 +134,12 @@ const scenes: Record<Exclude<MarkedScene, "nav">, () => JSX.Element> = {
   "table-groups": () => <Entries groups />,
   grid: () => <Entries grid />,
   "grid-groups": () => <Entries grid groups />,
+  "grid-rows": () => <Entries grid wholeRow />,
   "virtual-table": () => <Entries virtual />,
+  "virtual-table-groups": () => <Entries virtual groups />,
+  "virtual-table-rows": () => <Entries virtual wholeRow />,
   details: () => <Entries details />,
+  "virtual-details": () => <Entries virtual details />,
 };
 
 const root = document.getElementById("root");
@@ -119,8 +147,14 @@ if (!root) throw new Error("marked rows: #root is missing");
 const scene = window.__markedScene;
 render(
   () => (
-    <Workspace sidebar={scene === "nav" ? <Nav title="Stock" icon="box" groups={[]} list={<PlainList />} phone="page" /> : undefined}>
-      {scene === "nav" ? undefined : <Pane label="Stock">{scenes[scene]()}</Pane>}
+    <Workspace
+      sidebar={
+        scene === "nav" || scene === "virtual-nav" ? (
+          <Nav title="Stock" icon="box" groups={[]} list={scene === "nav" ? <PlainList /> : <VirtualEntries />} phone="page" />
+        ) : undefined
+      }
+    >
+      {scene === "nav" || scene === "virtual-nav" ? undefined : <Pane label="Stock">{scenes[scene]()}</Pane>}
     </Workspace>
   ),
   root,
