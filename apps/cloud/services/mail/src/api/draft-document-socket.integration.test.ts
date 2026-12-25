@@ -26,6 +26,7 @@ import type { MailRequestContext } from "../service/auth";
 import { createActorCommand } from "../service/commands";
 import { reviewDraftComposeSafety } from "../service/compose-safety";
 import { pruneDraftDocumentLog } from "../service/draft-document-log";
+import { withDraftDocumentReplacement } from "../service/draft-document-replacement";
 import { mailDraftRoom } from "../service/draft-document-room";
 import {
   draftDocumentSnapshotStore,
@@ -441,6 +442,30 @@ suite("Mail document socket with real SQL, retained topic and WebSockets", () =>
     } finally {
       doc.destroy();
     }
+  });
+
+  test("a text the server replaces is logged as its own change, and one that was rolled back is not", async () => {
+    const target = await draft();
+    const base = await read();
+    const empty = (fails: boolean) =>
+      withDraftDocumentReplacement(target.id, async (db, replace) => {
+        await db`SELECT id FROM mail.drafts WHERE id = ${target.id}::uuid FOR UPDATE`;
+        if (!replace) throw new Error("Expected shared replacement admission");
+        const cursor = await replace(base.generation);
+        await db`UPDATE mail.drafts SET body_markdown = '', revision = revision + 1, doc_generation = doc_generation + 1,
+          doc_cursor = ${cursor}, doc_seq = ${mailDraftDocumentLog.topic().cursorSequence(cursor)}, doc_state = NULL
+          WHERE id = ${target.id}::uuid`;
+        if (fails) throw new Error("Rolled back");
+      });
+    await expect(empty(true)).rejects.toThrow("Rolled back");
+    await empty(false);
+
+    const entries = await textTrace(target.id, 1);
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({
+      message: "Draft text emptied",
+      metadata: { before: 8, after: 0, changes: [{ source: "server", connectionId: null, inserted: 0, deleted: 8, emptied: true }] },
+    });
   });
 
   /** A device's whole state with one unsent body, offered to Rest for the draft's open generation. */

@@ -1,0 +1,6 @@
+### A shared reply lost its whole text, and nothing said why
+
+- **What happened:** In one installation, a shared reply was saved twice with an empty text. One update had deleted everything. Once it happened about a second before the person assigned the conversation and opened another one ([#3845](https://github.com/k2b-dev/cloud/issues/3845)).
+- **Root cause:** Unknown. The log named the draft and the saves, but not where a change came from. The updates themselves were pruned soon after the save. The steps did not bring the loss back, neither in a browser test nor in a running Cloud.
+- **Error class:** A save records that data changed, but not who or what changed it. By the time someone asks, the evidence is gone.
+- **Guard:** Each save of a shared draft logs the source, the person and the lengths of every change of the text since the last save, and names an update that emptied it. `draft-document-socket.integration.test.ts` reads that entry and checks that it holds no part of the text. `mail-shared-reply-kept.browser.test.ts` types a reply, assigns the conversation, opens another one and comes back, with one and two people, during the first save, right after typing, and over a slow and a lost connection.

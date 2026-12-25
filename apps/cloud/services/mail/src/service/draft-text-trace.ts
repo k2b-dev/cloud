@@ -70,7 +70,8 @@ export const readDraftTextChanges = async (input: {
       if (!applySharedTextEvent(doc, event, input.draftId, input.generation) || inserted + deleted === 0) continue;
       const { actor } = event.data;
       const wasBlank = blank;
-      blank = isBlank();
+      // Only a deletion can empty a text, so typing in a long one never reads it whole.
+      if (wasBlank || deleted > 0) blank = isBlank();
       const at = event.publishedAt.toISOString();
       const change: DraftTextChange = {
         source: event.data.source ?? (fromBrowser(event.data) ? "unknown" : "server"),
