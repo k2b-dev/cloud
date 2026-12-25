@@ -139,6 +139,84 @@ describe("Mail v2 Events", () => {
     }
   }, 60_000);
 
+  test("a chosen filter is shown as set while its feed loads, also a second one, the way back and a failed load", async () => {
+    const { page, errors } = await open("?folder=Inbox1");
+    try {
+      await page.locator('.k2-ws-main > [data-slot="head"]').getByRole("button", { name: "Weitere Aktionen" }).click();
+      await page.getByRole("menuitem", { name: /^Ereignisse/ }).click();
+      await status(page).getByRole("button", { name: "Art" }).waitFor();
+      // every load of a feed waits until the test answers it
+      const held: ((fail: boolean) => Promise<void>)[] = [];
+      const asked: string[] = [];
+      await page.route(/\/workspace-(route|list)\?/, async (route) => {
+        asked.push(new URL(route.request().url()).searchParams.get("href") ?? "");
+        const fail = await new Promise<boolean>((resolve) => held.push(async (failed) => resolve(failed)));
+        // a load that a newer one replaced is already cancelled
+        await (fail ? route.fulfill({ status: 503, json: {} }) : route.fallback()).catch(() => undefined);
+      });
+      const answer = async (fail = false) => Promise.all(held.splice(0).map((release) => release(fail)));
+      const concernsMe = status(page).getByRole("button", { name: "Betrifft mich" });
+      const set = async (pressed: boolean) =>
+        page.waitForFunction(
+          (wanted) => document.querySelector('[data-k2-part="StatusRow"] [aria-pressed]')?.getAttribute("aria-pressed") === wanted,
+          String(pressed),
+        );
+      const loading = status(page).getByText("Wird geladen");
+      const loads = async (count: number) => {
+        while (asked.length < count) await Bun.sleep(20);
+      };
+
+      await concernsMe.click();
+      await loads(1);
+      await loading.waitFor();
+      await set(true);
+
+      // another filter while the first loads keeps the first
+      await status(page).getByRole("button", { name: "Art" }).click();
+      await page.getByRole("menuitemradio", { name: "Gesendet" }).click();
+      await loads(2);
+      await set(true);
+      await status(page).getByRole("button", { name: "Art: Gesendet" }).waitFor();
+      expect(asked[1]).toContain("eventMine=1");
+      expect(asked[1]).toContain("eventKind=sent");
+
+      // the way back leaves the feed, and the way forward shows it as it was, without the filter that never loaded
+      await page.goBack();
+      await page.waitForURL((url) => url.searchParams.get("folder") === "Inbox1");
+      await loads(3);
+      await answer();
+      await page.locator('[data-k2-part="VirtualList"]').waitFor();
+      await page.goForward();
+      await page.waitForURL((url) => url.searchParams.get("view") === "events");
+      await loads(4);
+      await answer();
+      await set(false);
+      await status(page).getByRole("button", { name: "Art", exact: true }).waitFor();
+
+      // a load that fails leaves the feed and its filter as they were, with a way to try again
+      await concernsMe.click();
+      await set(true);
+      while (held.length === 0) await Bun.sleep(20);
+      await answer(true);
+      const notice = page.locator("[data-k2b-toast-container] .k2b-toast");
+      await notice.getByRole("button", { name: "Erneut versuchen" }).waitFor();
+      await set(false);
+
+      // switching it off again while it loads is shown at once, too
+      await concernsMe.click();
+      await set(true);
+      await concernsMe.click();
+      await set(false);
+      while (held.length === 0) await Bun.sleep(20);
+      await answer();
+      await loading.waitFor({ state: "hidden" });
+      await set(false);
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
   // Review of #4597: the feed's clock ticks every minute and presents every event anew; the sections and rows stand by
   // their keys, so a focused event keeps its element and its focus over the tick.
   test("a focused event keeps the focus when the feed's clock ticks", async () => {
