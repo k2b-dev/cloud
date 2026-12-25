@@ -30,6 +30,13 @@ materials.
   (LGPL-3.0) and `libde265` (LGPL-3.0). It reaches browsers only as a lazily
   loaded Tools chunk for HEIC/HEIF conversion. LGPL-3.0 is compatible with
   Cloud's AGPL-3.0 distribution; these libraries retain their LGPL terms.
+- The tools website (`apps/tools`) delivers the same `libheif-js` 1.23.5, with
+  `libheif` and `libde265`, under LGPL-3.0. It reaches a browser only when
+  somebody opens a HEIC/HEIF photo that the browser cannot read itself.
+  Sources: [libheif-js](https://github.com/catdad-experiments/libheif-js),
+  [libheif](https://github.com/strukturag/libheif),
+  [libde265](https://github.com/strukturag/libde265).
+  License: [LGPL-3.0](https://www.gnu.org/licenses/lgpl-3.0.html).
 
 ## Dependency Licenses
 
